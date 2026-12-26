@@ -320,6 +320,8 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     val max =
       "cap Big extends Limits:\n    fn tag -> u8\nu16 satisfies Big:\n    fn tag = 0\n    Self.fn max -> u16 = 3\n"
     assertEquals(diags(max), List(DiagCode.E066), "a bound read as a constant")
+    val to = "cap To extends ToInteger:\n    fn toU64 -> u64 with Overflow = 0\nu16 satisfies To\n"
+    assertEquals(diags(to), List(DiagCode.E066), "a conversion, whose value the prover takes as unchanged")
     val nan = "cap Nan extends Float:\n    fn isNaN -> bool = true\nf64 satisfies Nan\n"
     assertEquals(diags(nan), List(DiagCode.E066), "Ordered's trusted laws read Float's members")
     val no = "cap No extends Boolean:\n    fn fold(onYes: () -> R, onNo: () -> R) -> R = onNo()\nbool satisfies No\n"

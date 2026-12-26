@@ -39,12 +39,18 @@ enum VarType(val lo: BigInt, val hi: BigInt) extends IntSort:
 
   def contains(v: BigInt): Boolean = lo <= v && v <= hi
 
+  /** Whether every value of `t` is one of this type. */
+  def holds(t: VarType): Boolean = contains(t.lo) && contains(t.hi)
+
 object VarType:
   /** The type spelled `name` in Fixed, if it is one of these. */
   def named(name: String): Option[VarType] = values.find(_.spelling == name)
 
   /** The integer type spelled `name`, if it is one. */
   def integer(name: String): Option[VarType] = named(name).filter(_ != Bool)
+
+  /** The integer type that member `name` of `ToInteger` gives: `u8` for `toU8`. */
+  def target(name: String): Option[VarType] = integer(name.stripPrefix("to").toLowerCase)
 
 object Sort:
   /** A value of a type the prover does not interpret (`Self`): it may be compared and passed to uninterpreted calls. */

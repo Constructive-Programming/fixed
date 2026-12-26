@@ -1,0 +1,60 @@
+// Every conversion between integer types (spec/stdlib.md Rule S4.9.l), at the edges of each: `ToInteger` keeps the value,
+// or performs `Overflow` where the type does not have it. A line is one source type and value, and what each of the
+// eight conversions gives, `-` where it overflows: through a bound, then directly.
+use std.io.Console
+
+fn kept(n: () -> (N is Show) with Overflow) -> String = arithmeticOrNone(n).fold((v) -> v.show(), () -> "-").concat(" ")
+
+fn all(n: N is ToInteger + Show) -> String =
+    kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64()))
+
+fn i8s(n: i8) -> () with Console =
+    Console.printLine("i8 ".concat(n.show()).concat(": ").concat(all(n)))
+    Console.printLine(kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64())))
+
+fn i16s(n: i16) -> () with Console =
+    Console.printLine("i16 ".concat(n.show()).concat(": ").concat(all(n)))
+    Console.printLine(kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64())))
+
+fn i32s(n: i32) -> () with Console =
+    Console.printLine("i32 ".concat(n.show()).concat(": ").concat(all(n)))
+    Console.printLine(kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64())))
+
+fn i64s(n: i64) -> () with Console =
+    Console.printLine("i64 ".concat(n.show()).concat(": ").concat(all(n)))
+    Console.printLine(kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64())))
+
+fn u8s(n: u8) -> () with Console =
+    Console.printLine("u8 ".concat(n.show()).concat(": ").concat(all(n)))
+    Console.printLine(kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64())))
+
+fn u16s(n: u16) -> () with Console =
+    Console.printLine("u16 ".concat(n.show()).concat(": ").concat(all(n)))
+    Console.printLine(kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64())))
+
+fn u32s(n: u32) -> () with Console =
+    Console.printLine("u32 ".concat(n.show()).concat(": ").concat(all(n)))
+    Console.printLine(kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64())))
+
+fn u64s(n: u64) -> () with Console =
+    Console.printLine("u64 ".concat(n.show()).concat(": ").concat(all(n)))
+    Console.printLine(kept(() -> n.toI8()).concat(kept(() -> n.toI16())).concat(kept(() -> n.toI32())).concat(kept(() -> n.toI64()))
+        .concat(kept(() -> n.toU8())).concat(kept(() -> n.toU16())).concat(kept(() -> n.toU32())).concat(kept(() -> n.toU64())))
+
+fn main() -> () with Console =
+    [-128, -127, -1, 0, 1, 126, 127].fold((), (_, n) -> i8s(n))
+    [-32768, -32767, -129, -128, -127, -1, 0, 1, 126, 127, 128, 200, 254, 255, 256, 32766, 32767].fold((), (_, n) -> i16s(n))
+    [-2147483648, -2147483647, -32769, -32768, -32767, -129, -128, -127, -1, 0, 1, 126, 127, 128, 200, 254, 255, 256, 32766, 32767, 32768, 65534, 65535, 65536, 2147483646, 2147483647].fold((), (_, n) -> i32s(n))
+    [-9223372036854775808, -9223372036854775807, -2147483649, -2147483648, -2147483647, -32769, -32768, -32767, -129, -128, -127, -1, 0, 1, 126, 127, 128, 200, 254, 255, 256, 32766, 32767, 32768, 65534, 65535, 65536, 2147483646, 2147483647, 2147483648, 4294967294, 4294967295, 4294967296, 9223372036854775806, 9223372036854775807].fold((), (_, n) -> i64s(n))
+    [0, 1, 126, 127, 128, 200, 254, 255].fold((), (_, n) -> u8s(n))
+    [0, 1, 126, 127, 128, 200, 254, 255, 256, 32766, 32767, 32768, 65534, 65535].fold((), (_, n) -> u16s(n))
+    [0, 1, 126, 127, 128, 200, 254, 255, 256, 32766, 32767, 32768, 65534, 65535, 65536, 2147483646, 2147483647, 2147483648, 4294967294, 4294967295].fold((), (_, n) -> u32s(n))
+    [0, 1, 126, 127, 128, 200, 254, 255, 256, 32766, 32767, 32768, 65534, 65535, 65536, 2147483646, 2147483647, 2147483648, 4294967294, 4294967295, 4294967296, 9223372036854775806, 9223372036854775807, 9223372036854775808, 18446744073709551614, 18446744073709551615].fold((), (_, n) -> u64s(n))

@@ -162,7 +162,20 @@ object Ranges:
           val gone = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, e) => e }
           dropped(s, t.span, gone)
         }
+      case (None, Type.PrimType(n)) if s.symbols.preludeName(s.symbols(member).owner) == "ToInteger" =>
+        VarType.target(s.symbols(member).name).filterNot(to => bounded(n).exists(to.holds)).fold(s)(converted(s, t, _))
       case _ => s
+
+  /** `t`, the conversion of an integer to `to`, which may not have its value: the range goal of an operation, whose
+    * proof removes `Overflow` and the check (`spec/stdlib.md` Rule S4.9.l).
+    */
+  private def converted(s: TyperState, t: Trees.MethodCall, to: VarType)(using ctx: Context): TyperState =
+    val (fits, _, left) = decide(s, t, to, None)
+    val open = left.map(_._2)
+    if !ctx.erased then
+      s.types.recordRead(t, if fits then Some(ReadGoal(None, Nil)) else open.headOption.flatMap(unneeded(s, t, to, _)))
+    if fits then dropped(s, t.span, List("Overflow"))
+    else effect(s, "Overflow").fold(s)(e => EffectTables.enter(s, t.span, e.sym, open))
 
   /** The operator `Numeric`'s member `member`, called by `t`, stands for, as a tree over the call's operands. */
   private[typer] def operator(s: TyperState, member: SymbolId, t: Trees.MethodCall): Option[Tree] =
@@ -191,6 +204,8 @@ object Ranges:
       case ("Numeric", Type.PrimType("f32" | "f64")) => List("Overflow", "DivideByZero")
       case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
       case ("Sequencing", _) if isOwn(s, recv, "List") && name == "length"               =>
+        List("Overflow")
+      case ("ToInteger", Type.PrimType(n)) if bounded(n).exists(from => VarType.target(name).exists(_.holds(from))) =>
         List("Overflow")
       case _ => Nil
     dropped(s, t.span, free)
@@ -856,14 +871,14 @@ object Ranges:
       }
     )
 
-  /** What the prover finds of the `Overflow` goal of `+`, `-` or `*` `t`, left as `plain` by [[decide]], with the
+  /** What the prover finds of the `Overflow` goal of `t`, a `+`, `-`, `*` or a conversion, left as `plain` by [[decide]], with the
     * premises of a read ([[read]]): a proof removes the check and not the effect (Rule E3.6.e.6). The prelude's
     * operations keep their checks.
     */
   private def unneeded(s: TyperState, t: Tree, vt: VarType, plain: Obligation)(using ctx: Context): Option[ReadGoal] =
     import Trees.BinOperator.*
     t match
-      case Trees.BinOp(Add | Sub | Mul, _, _, _) if !s.inPrelude =>
+      case Trees.BinOp(Add | Sub | Mul, _, _, _) | _: Trees.MethodCall if !s.inPrelude =>
         val g = RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)
         goals(g, t, vt)._1.map(g.fits(_, plain))
       case _ => None
@@ -897,7 +912,8 @@ object Ranges:
           ),
           None
         )
-      case _ => (None, None)
+      case Trees.MethodCall(a, _, _, _) => (g.term(a, ctx.local).map(inRange), None)
+      case _                            => (None, None)
 
   /** Whether the path at `at`, with the conditions and facts `ctx` holds, is excluded by the
     * facts-lane props `accepted` allows (`spec/properties.md` Rules P7.8, P9.2). Used by the

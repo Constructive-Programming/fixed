@@ -14,6 +14,12 @@ private[backend] object Instructions:
     PrimOp.Floor -> "floor"
   )
 
+  /** The conversion of an integer of `from` bits, `signed` or not, to type `to` of another width or a float. */
+  def conversion(from: Int, signed: Boolean, to: CType): String = to match
+    case CType.Int(bits, _) if bits < from => "trunc"
+    case CType.Int(_, _)                   => if signed then "sext" else "zext"
+    case _                                 => if signed then "sitofp" else "uitofp"
+
   def instruction(op: PrimOp, t: CType): String =
     (op, t) match
       case (PrimOp.Add, CType.Float(_)) => "fadd"

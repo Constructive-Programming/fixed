@@ -115,7 +115,7 @@ fn truncateToU64 -> u64 with Overflow   // f32, f64: toward zero; NaN, negative 
 fn truncateToU8 -> u8 with Overflow     // the same (S12), for the pixels of an 8-bit image
 ```
 
-`x.floor().truncateToU64()` is the index of a sample. A negative or NaN index overflows; it is never cast silently. Integer-to-integer conversion is out of scope, because indices are already `u64`.
+`x.floor().truncateToU64()` is the index of a sample. A negative or NaN index overflows; it is never cast silently. Integer-to-integer conversion was out of scope, because indices are already `u64`; it was added later (owner, 2026-12-26) as `ToInteger` (`spec/stdlib.md` Rule S4.9.l), with the same form: `n.toU16()`, `n.toI64()`.
 
 `Float` gains required members, provided on `f32` and `f64`, IEEE 754 as the C maths library gives them. They are new PrimOps beside `Sqrt` and `Abs`:
 

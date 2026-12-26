@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.3.35
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-25
+**Last revised:** 2026-12-26
+
+**Changes from v0.3.34.** Rule S4.9.l (new; owner's request of 2026-12-26): `ToInteger` converts between the integer types. A conversion to a type that has every value of the source performs nothing, and any other performs `Overflow`, which the prover can remove. §5: its members cannot be replaced on a primitive (`E066`).
 
 **Changes from v0.3.34.** §4.18 (owner's decision of 2026-12-26): the function `both` is gone; `par` before a call takes its place, for two to eight arguments (`spec/quantities.md` Rule Q5.13.e.1).
 
@@ -175,6 +177,7 @@ It does **not** specify:
 | `Ordered`     | data | The subset of `f32` or `f64` with `Eq` and `Ord`: no NaN, no `-0.0`; built by `ordered()` (Rule S4.9.g) |
 | `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h); `sin`, `cos`, `exp`, `log`, `floor` (Rule S4.9.i); `truncateToI64`, `truncateToU64`, `truncateToU8` (Rule S4.9.j) |
 | `ToFloat`     | cap  | A number as a float, `toF64`, `toF32` (Rule S4.9.j); every numeric type satisfies it |
+| `ToInteger`   | cap  | An integer in another integer type, its value unchanged, `toU16`, `toI64` (Rule S4.9.l); every integer type satisfies it |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
 | `Text`        | cap  | Members of `String` that are not operators: `trim`, `trimAscii` (§3.7)   |
@@ -637,6 +640,35 @@ pub cap Float:
 ```
 
 `toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. `truncateToI64`, `truncateToU64` and `truncateToU8` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. Where conditions bound the float on both sides, `if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: …`, the check is not compiled and the result is known to be below `n` (`spec/effects.md` Rule E3.6.e.7). `modes/numeric_convert` checks both directions, the edges of the three integer types among them.
+
+**Rule S4.9.l (Conversions between integer types).** An integer becomes a value of another integer type through a capability that every integer type satisfies, the compiler providing it (owner's request of 2026-12-26; the names and the form are the author's choice, after `ToFloat`):
+
+```fixed
+pub cap ToInteger:
+    fn toI8 -> i8 with Overflow
+    fn toI16 -> i16 with Overflow
+    fn toI32 -> i32 with Overflow
+    fn toI64 -> i64 with Overflow
+    fn toU8 -> u8 with Overflow
+    fn toU16 -> u16 with Overflow
+    fn toU32 -> u32 with Overflow
+    fn toU64 -> u64 with Overflow
+```
+
+A conversion keeps the value. Where the target type does not have the value, the conversion performs `Overflow` (`spec/effects.md` Rule E3.6.b): nothing is truncated and no sign is lost silently.
+
+- **To a type that has every value of the source** (`u8` to `u64`, `u8` to `i16`, any type to itself) a conversion on a known type performs nothing and needs no proof (`spec/effects.md` Rule E3.6.c, item 1).
+- **To any other type** (`u64` to `u16`, `i8` to `u64`, `u64` to `i64`) it performs `Overflow`, unless the prover shows that the value fits. Its range goal is decided as that of an operator (`spec/effects.md` Rule E3.6.d, item 2): the effect leaves the row, and no check is compiled. A caller can prove it for the function it calls (Rule E3.6.e.4).
+- **Through a bound**, `n: N is ToInteger`, each conversion has the row of the requirement, `Overflow` (Rule E3.6.c, item 2).
+- **For the prover** a conversion is the integer it converts: what is known of `n` is known of `n.toU64()`, and the other way round, in code, in a refinement and in a prop. So `forall (n: u16) -> n.toU64().toU16() == n` is `proved`.
+
+```fixed
+fn low(n: u64) -> u8 = (n % 256).toU8()                            // no effect: the remainder is below 256
+fn clamped(n: u64) -> u16 = if n < 65536: n.toU16() else: 65535    // no effect
+fn narrow(n: u64) -> u16 with Overflow = n.toU16()
+```
+
+A call is no constant operand (Rule E3.6.d, item 1): a conversion that cannot fit, `(300 is u16).toU8()`, performs `Overflow` and is not `T025`. So does a conversion whose operand has no known type at the call, a literal or a `let` of one (`let n = 5` then `n.toU64()`); an ascription, `let n = 5 is u8`, gives it one. `arithmeticOrNone(() -> n.toU8())` gives `none` where the value does not fit. A conversion that wraps or saturates is not provided. On `bool`, `char`, a float or `String` the members are not found (`T001`). `modes/integer_convert` runs the 64 conversions at the edges of each type, directly and through a bound.
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 
@@ -1289,7 +1321,7 @@ which is derived only on request *(author's choice)*.
 
 Canonicity never chooses between two satisfactions of the same type and capability. Those differ in results, and only `using` and the scope decide between them (`spec/type_system.md` Rule 8.4). The prelude's satisfactions are always in scope (Rule 8.4).
 
-**A program's replacement of a built-in member** (owner's decision of 2026-12-01, evening, item 12). A program's satisfaction of a capability of its own that reaches one the type already has from the prelude (built in, derived, or declared here) may give the prelude's member a body, written in the block or by a default of that capability: `cap Loud extends Show: fn show -> String = "loud"` with `u8 satisfies Loud`. The program's member is then the type's member in the whole program, on every path: a direct call, a bound, a table, the derived members of a data type that call it on a field of that type (`show`, `==` and the order; a derived `clone` returns its receiver, §4.11), every place the compiler calls the member itself, and over a body the prelude writes for the member (`ParseError`'s `show`); each such block is `warning[W113]` (`spec/reports.md`), whose hint names a wrapper `data` type as the way to keep the prelude's. The laws of the capabilities the block reaches are obligations of the block, as for any declared satisfaction. It does not reach a member the prover, constant folding or a trusted law reads by its built-in meaning on a primitive: `eq` and the orders on a primitive other than a float and on `String` (`error[E066]`, Rule S4.9.f), the members of `Numeric` and `Limits` on every primitive (`error[E066]`; on a float too, whose `+` and literals run the compiler's arithmetic: owner's decision of 2026-12-03, item 13, since it is not needed for soundness but a choice of reach and cost, which can be widened later without breaking a program), and the members of `Float`, which the trusted laws of the prelude's `Ordered` read (`error[E066]`). A static member is replaced as an instance member is (`Self.fn parse(text: String) -> ... ` in `u8 satisfies MyParse`, or a default `Self.fn yes -> Self` of `cap Yes extends Boolean`), and `u8.parse(s)` and `bool.yes()` run it; a call of a static member through a bound (`T.parse(s)`) runs the type's member, the program's where it replaces the compiler's. A block whose capability gives a member a default that another block of the type writes claims nothing: the written body runs, and only its block is `W113`. Satisfying the prelude's capability itself again (`u8 satisfies Show`) stays `E066`. The prelude capabilities a primitive satisfies, and which side each falls on: `Show`, `Clone` (on request), `Text` and `Concat` (`String`) and the instance members of `Boolean` (`bool`) are replaced with `W113`; `Parseable`, whose member is static, with `W113` too; `Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord` and `Substitutive` (which has no members) are `E066` on an integer, `char`, `bool` and `String`, and `W112` on a float (Rule S4.9.f); `Numeric`, `Limits` and `Float` are `E066`. On a data type of the prelude every replaced member is `W113`, `eq` and the order included, whose laws are then decided as on a program's data type. The printed form of `inspect` and `trace` is not `show` (`spec/diagnostics.md` §4), so a replaced `show` does not change it.
+**A program's replacement of a built-in member** (owner's decision of 2026-12-01, evening, item 12). A program's satisfaction of a capability of its own that reaches one the type already has from the prelude (built in, derived, or declared here) may give the prelude's member a body, written in the block or by a default of that capability: `cap Loud extends Show: fn show -> String = "loud"` with `u8 satisfies Loud`. The program's member is then the type's member in the whole program, on every path: a direct call, a bound, a table, the derived members of a data type that call it on a field of that type (`show`, `==` and the order; a derived `clone` returns its receiver, §4.11), every place the compiler calls the member itself, and over a body the prelude writes for the member (`ParseError`'s `show`); each such block is `warning[W113]` (`spec/reports.md`), whose hint names a wrapper `data` type as the way to keep the prelude's. The laws of the capabilities the block reaches are obligations of the block, as for any declared satisfaction. It does not reach a member the prover, constant folding or a trusted law reads by its built-in meaning on a primitive: `eq` and the orders on a primitive other than a float and on `String` (`error[E066]`, Rule S4.9.f), the members of `ToInteger`, which the prover takes to keep the value (`error[E066]`), the members of `Numeric` and `Limits` on every primitive (`error[E066]`; on a float too, whose `+` and literals run the compiler's arithmetic: owner's decision of 2026-12-03, item 13, since it is not needed for soundness but a choice of reach and cost, which can be widened later without breaking a program), and the members of `Float`, which the trusted laws of the prelude's `Ordered` read (`error[E066]`). A static member is replaced as an instance member is (`Self.fn parse(text: String) -> ... ` in `u8 satisfies MyParse`, or a default `Self.fn yes -> Self` of `cap Yes extends Boolean`), and `u8.parse(s)` and `bool.yes()` run it; a call of a static member through a bound (`T.parse(s)`) runs the type's member, the program's where it replaces the compiler's. A block whose capability gives a member a default that another block of the type writes claims nothing: the written body runs, and only its block is `W113`. Satisfying the prelude's capability itself again (`u8 satisfies Show`) stays `E066`. The prelude capabilities a primitive satisfies, and which side each falls on: `Show`, `Clone` (on request), `Text` and `Concat` (`String`) and the instance members of `Boolean` (`bool`) are replaced with `W113`; `Parseable`, whose member is static, with `W113` too; `Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord` and `Substitutive` (which has no members) are `E066` on an integer, `char`, `bool` and `String`, and `W112` on a float (Rule S4.9.f); `Numeric`, `Limits`, `ToInteger` and `Float` are `E066`. On a data type of the prelude every replaced member is `W113`, `eq` and the order included, whose laws are then decided as on a program's data type. The printed form of `inspect` and `trace` is not `show` (`spec/diagnostics.md` §4), so a replaced `show` does not change it.
 
 **Diagnostic sinks.** The prelude also declares the two diagnostic sinks:
 

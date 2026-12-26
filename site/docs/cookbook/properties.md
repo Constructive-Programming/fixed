@@ -324,7 +324,7 @@ built in. A program's `cap Loud extends Show: fn show -> String =
 `u8` everywhere: a direct call, a bound, and the derived `show` of a
 data type with a `u8` field. The block is `warning[W113]`; a wrapper
 `data` type keeps the prelude's `show`. The arithmetic of `Numeric`, the
-bounds of `Limits` and the members of `Float` cannot be replaced on a
+bounds of `Limits`, the conversions of `ToInteger` and the members of `Float` cannot be replaced on a
 primitive, since the prover, constant folding and the laws of `Ordered`
 read them as what they are: `error[E066]`
 ([`stdlib.md`](../stdlib.md) §5).

@@ -322,6 +322,19 @@ cap ToFloat:
     fn toF64 -> f64
     fn toF32 -> f32
 
+// An integer in another integer type, its value unchanged (spec/stdlib.md Rule S4.9.l): `Overflow` where the
+// type does not have it. On an integer type, a conversion to one that has every value performs nothing. The
+// compiler provides it on the integer types.
+cap ToInteger:
+    fn toI8 -> i8 with Overflow
+    fn toI16 -> i16 with Overflow
+    fn toI32 -> i32 with Overflow
+    fn toI64 -> i64 with Overflow
+    fn toU8 -> u8 with Overflow
+    fn toU16 -> u16 with Overflow
+    fn toU32 -> u32 with Overflow
+    fn toU64 -> u64 with Overflow
+
 // The subset of a float type that has `Eq` and `Ord` (spec/stdlib.md Rule S4.9.g): no NaN, no
 // negative zero; the infinities stay. `x.ordered()` is the one way in; arithmetic is on `value`, a
 // plain float, which enters again through `ordered`. On the subset the IEEE comparisons are exact
@@ -706,6 +719,14 @@ u32 satisfies ToFloat
 u64 satisfies ToFloat
 f32 satisfies ToFloat
 f64 satisfies ToFloat
+i8 satisfies ToInteger
+i16 satisfies ToInteger
+i32 satisfies ToInteger
+i64 satisfies ToInteger
+u8 satisfies ToInteger
+u16 satisfies ToInteger
+u32 satisfies ToInteger
+u64 satisfies ToInteger
 i8 satisfies Parseable
 i16 satisfies Parseable
 i32 satisfies Parseable

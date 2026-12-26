@@ -94,6 +94,28 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
     )
 
   test(
+    "Rule S4.9.l: a conversion performs Overflow where the type may not have the value and nothing proves that it does"
+  ):
+    val below = "fn below(m: u64) -> cap of u16 =\n    prop inside: Self.toU64() < m\n"
+    val free = below + "fn a(x: u8, y: u16, z: i32) -> i64 = x.toI64() * 2 + y.toI64() + z.toI64()\n" +
+      "fn b(n: u64) -> u8 = (n % 256).toU8()\nfn c(n: u64) -> u16 = if n < 65536: n.toU16() else: 0\n" +
+      "fn d(n: i64) -> u64 = if n >= 0: n.toU64() else: 0\nfn e(x: u32, y: u32) -> u64 = x.toU64() + y.toU64()\n" +
+      "fn f(n: u64) -> u8 with Overflow = n.toU8()\nfn g(n: u64) -> u8 = f(n % 100)\n" +
+      "fn h(n: N is ToInteger) -> u64 with Overflow = n.toU64()\nfn i(n: u16 is below(9)) -> u8 = n.toU8()\n" +
+      "fn j(n: u16) -> u8 = if n.toU64() < 9: i(n) else: 0\n" +
+      "prop back: forall (n: u16) -> n.toU64().toU16() == n\n"
+    assertEquals(diags(free), Nil, "widened, or proved: by a condition, a caller, a refinement")
+    val wrong = below + "fn a(n: u64) -> u8 = n.toU8()\nfn b(n: i8) -> u64 = n.toU64()\n" +
+      "fn c(n: N is ToInteger) -> u64 = n.toU64()\nfn d(n: u64) -> u8 = if n <= 256: n.toU8() else: 0\n" +
+      "fn e(n: bool) -> u64 = n.toU64()\nfn f(n: u16 is below(9)) -> u16 = n\n" +
+      "fn g(n: u16) -> u16 = if n.toU64() < 10: f(n) else: 0\n" +
+      "prop p: forall (n: u64) -> n.toU8().toU64() == n\n"
+    assertEquals(
+      typedUnit(wrong).diags.map(_.code).sortBy(_.toString),
+      List(DiagCode.E080, DiagCode.E080, DiagCode.E080, DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.T001)
+    )
+
+  test(
     "Rule S4.9.h (E19, A): a program's type that satisfies Float writes the three; a member of its own named so is E067"
   ):
     val fx =

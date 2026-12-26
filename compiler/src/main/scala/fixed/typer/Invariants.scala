@@ -356,7 +356,10 @@ object Invariants:
           value(recv, env).flatMap {
             case Value.Data(_, fields)         => known(fields.toMap.get(f), t)
             case Value.Sized(n) if f == "size" => Right(Value.Num(n))
-            case _                             => Left(outside(t))
+
+            /** A conversion of `ToInteger`, the one capability with such a member on an integer, keeps the value. */
+            case Value.Num(n) if VarType.target(f).isDefined => Right(Value.Num(n))
+            case _                                           => Left(outside(t))
           }
         case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) =>
           term(a, env).map(x => Value.Num(Term.Sub(Term.Const(0), x)))

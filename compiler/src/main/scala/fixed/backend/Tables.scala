@@ -1,6 +1,7 @@
 package fixed.backend
 
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.prover.VarType
 import fixed.typer.Members
 import fixed.util.Span
 
@@ -463,6 +464,8 @@ private[backend] trait Tables extends Satisfied:
         Some(of(List(self), checked, Tables.truncations(name)))
       case ("toF64" | "toF32", _) if numeric =>
         Some(of(List(self), Rhs.Prim(PrimOp.ToFloat, List(self)), CType.Float(if member == "toF64" then 64 else 32)))
+      case (name, _: CType.Int) if Tables.conversion(name, c, "").isDefined =>
+        Tables.conversion(name, c, "").map((op, to) => of(List(self), located(op, List(self)), to))
       case ("pi", _: CType.Float)                            => Some(of(Nil, Rhs.Move(Atom.FloatC(Tables.pi, c)), c))
       case ("lt", _) if numeric || t == "char"               => Some(binary(PrimOp.Lt, CType.Bool))
       case ("le", _) if numeric || t == "char"               => Some(binary(PrimOp.Le, CType.Bool))
@@ -545,15 +548,28 @@ object Tables:
     "truncateToU8" -> CType.Int(8, signed = false)
   )
 
-  /** The operation of a scalar's member of one operand in `Float` or `ToFloat`, checked at `at`: the
-    * float operations above, the conversions to a float (Rule S4.9.j) and the truncations, whose
-    * range is checked (`Overflow`).
+  /** `ToInteger`'s `member` on an integer of type `from` (Rule S4.9.l): its operation, checked at `at` where the type
+    * it gives does not have every value of `from`, and that type.
     */
-  private[backend] def scalarUnary(cap: String, member: String, at: String): Option[PrimOp] =
+  private def conversion(member: String, from: CType, at: String): Option[(PrimOp, CType)] =
+    def signed(t: VarType) = t.lo < 0
+    VarType.target(member).zip(Some(from).collect { case CType.Int(n, s) => s"${if s then "i" else "u"}$n" }).map {
+      (to, name) =>
+        val all = VarType.integer(name).exists(to.holds)
+        val op = if all then PrimOp.Convert else PrimOp.Checked(PrimOp.Convert, at, true, false)
+        op -> CType.Int(to.spelling.drop(1).toInt, signed(to))
+    }
+
+  /** The operation of a scalar's member of one operand in `Float`, `ToFloat` or `ToInteger`, on type `t`, checked at
+    * `at`: the float operations above, the conversions (Rules S4.9.j, S4.9.l) and the truncations, whose range is
+    * checked (`Overflow`).
+    */
+  private[backend] def scalarUnary(cap: String, member: String, t: CType, at: String): Option[PrimOp] =
     (cap, member) match
       case ("Float", name) if floatUnary.contains(name)  => floatUnary.get(name)
       case ("Float", name) if truncations.contains(name) => Some(PrimOp.Checked(PrimOp.Truncate, at, true, false))
       case ("ToFloat", "toF64" | "toF32")                => Some(PrimOp.ToFloat)
+      case ("ToInteger", name)                           => conversion(name, t, at).map(_._1)
       case _                                             => None
 
   /** `Float`'s comparisons: the IEEE ones, `fcmp oeq`, `olt`, `ole` (`spec/stdlib.md` Rule S4.9.f). */

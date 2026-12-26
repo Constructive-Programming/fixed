@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.3.41
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
-**Last revised:** 2026-12-25
+**Last revised:** 2026-12-26
+
+**Changes from v0.3.40.** Rules E3.6.b to E3.6.d (owner's request of 2026-12-26): the conversions between integer types are built (`spec/stdlib.md` Rule S4.9.l). One that every value of its source fits performs nothing, and the prover removes the `Overflow` of any other as that of an operator.
 
 **Changes from v0.3.40.** Rule E4.7: `par` takes the place of `both`.
 
@@ -243,13 +245,13 @@ The operations take no argument, so a handler learns which effect occurred, not 
 | `-a` (`negate`) | `Overflow` | `a` is the most negative value of a signed type, or a nonzero value of an unsigned type |
 | `a / b`, `a % b` (`div`, `rem`) | `DivideByZero` | `b` is zero |
 | `a / b`, `a % b` | `Overflow` | `a` is the most negative value of a signed type and `b` is `-1` |
-| a narrowing conversion: `fromI64` at a type other than `i64`, and every conversion from an integer type to one whose range does not contain the source's range | `Overflow` | the value is outside the range of the target type |
+| a narrowing conversion: `fromI64` at a type other than `i64`, and every conversion of `ToInteger` (`spec/stdlib.md` Rule S4.9.l) from an integer type to one whose range does not contain the source's range | `Overflow` | the value is outside the range of the target type |
 
 `f32` and `f64` perform neither effect: their arithmetic follows IEEE 754, which gives infinities, NaN and signed zeros instead. No other primitive type has arithmetic.
 
 The type that decides is the operands' type once types are solved, not the type known where the operation is typed (owner's decision of 2026-11-25, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24 and 25). An operation, or a call of a member of `Numeric`, typed while its type is still a unification variable (a numeric literal's, or that of a lambda's parameter without annotation) performs nothing if that type is later solved or defaulted to `f32` or `f64`: `let h = (x, y) -> x * y - 7 / x` applied as `h(1.5, 2.5)` has an empty row, and so has `let a = if b: 1 else: 2` followed by `a * a` and `a + y` with `y: f64`. The row of the enclosing lambda or body holds no effect for it. If the variable is solved or defaulted to an integer type (an integer literal's defaults to `i64`), the operation performs what the table says. A type parameter is not such a variable (Rule E3.6.c, item 2). As built, a round notes each operation typed at a variable, and the next round types those whose type the round solved to `f32` or `f64` as float operations (Rule E3.6.e, "When the prover runs").
 
-**Rule E3.6.c (Rows through `Numeric`).** The requirements of `Numeric` declare the effects (`spec/stdlib.md` §4.9): `fromI64`, `add`, `sub`, `mul` and `negate` are `with Overflow`, and `div` and `rem` are `with Arithmetic`. A satisfaction's member may perform fewer effects than its requirement declares (Rule E4.4): the built-in satisfactions of `f32` and `f64` perform none, those of the integer types perform what Rule E3.6.b says, and a program's satisfaction performs what its body performs.
+**Rule E3.6.c (Rows through `Numeric`).** The requirements of `Numeric` declare the effects (`spec/stdlib.md` §4.9): `fromI64`, `add`, `sub`, `mul` and `negate` are `with Overflow`, and `div` and `rem` are `with Arithmetic`. A satisfaction's member may perform fewer effects than its requirement declares (Rule E4.4): the built-in satisfactions of `f32` and `f64` perform none, those of the integer types perform what Rule E3.6.b says, and a program's satisfaction performs what its body performs. The same holds of `ToInteger`, whose eight members are `with Overflow`.
 
 1. **Known type.** An operation on a value whose type is known at the site (a primitive type, a data type) has the row of that type's member: `x + y` is pure for `x: f64` and performs `Overflow` for `x: u8`.
 2. **Type parameter or choice point.** An operation on a value of a type parameter or of a choice point (`x: T is Numeric`) has the row of the requirement, whatever type is supplied later. A generic function that adds declares `with Overflow`, even if every caller supplies `f64`. An integer literal there reaches its type through `fromI64` (`spec/type_system.md` §5.7) and performs `Overflow` like it, since a satisfaction other than the primitive types may have a narrow range. A literal that is a value argument of a type (an `of` value parameter or its default, `spec/type_system.md` §7.3: `data Bounded of (N is Numeric + Ord, lo: N = 16, …)`) is not such an operation: it is evaluated where the type is instantiated, where it is `T023` or fits, and performs nothing.

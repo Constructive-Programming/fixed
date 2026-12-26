@@ -699,18 +699,14 @@ final class EmitLLVM(
           case (CType.Float(a), CType.Float(b)) => emit(s"${if a < b then "fpext" else "fptrunc"} $ty $ops to $to")
           case (CType.Int(_, signed), _)        => emit(s"${if signed then "si" else "ui"}tofp $ty $ops to $to")
           case _                                => emit(s"uitofp $ty $ops to $to")
-      case (PrimOp.Truncate, _)           => emit(truncated(ty, ops, x.ctype))
-      case (PrimOp.Neg, _)                => emit(s"sub $ty 0, $ops")
-      case (PrimOp.Not, _)                => emit(s"xor i1 $ops, true")
-      case (PrimOp.Widen, CType.Float(_)) => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
-      case (PrimOp.Convert, _)            =>
-        val to = EmitLLVM.llType(x.ctype)
+      case (PrimOp.Truncate, _)                                => emit(truncated(ty, ops, x.ctype))
+      case (PrimOp.Neg, _)                                     => emit(s"sub $ty 0, $ops")
+      case (PrimOp.Not, _)                                     => emit(s"xor i1 $ops, true")
+      case (PrimOp.Widen, CType.Float(_))                      => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
+      case (PrimOp.Convert | PrimOp.Widen, CType.Int(from, s)) =>
         x.ctype match
-          case CType.Int(64, _) => aliases(x.name) = ops; label
-          case CType.Int(_, _)  => emit(s"trunc i64 $ops to $to")
-          case _                => emit(s"sitofp i64 $ops to $to")
-      case (PrimOp.Widen, CType.Int(_, s)) =>
-        emit(s"${if s then "sext" else "zext"} $ty $ops to ${EmitLLVM.llType(x.ctype)}")
+          case CType.Int(`from`, _) => aliases(x.name) = ops; label
+          case to => emit(s"${Instructions.conversion(from, s, to)} $ty $ops to ${EmitLLVM.llType(to)}")
       case (PrimOp.Eq | PrimOp.Ne, CType.Unit) => emit(s"icmp ${if op == PrimOp.Eq then "eq" else "ne"} i8 0, 0")
       case _                                   => emit(s"${Instructions.instruction(op, t)} $ty $ops")
 
@@ -812,15 +808,16 @@ final class EmitLLVM(
         if saturate && signed then line(s"  %${x.name} = select i1 %ovf.$n, $ty $max, $ty $result")
       case PrimOp.Convert if overflow =>
         x.ctype match
-          case CType.Int(64, _) =>
-            line(s"  %ovf.$n = icmp slt i64 $a, 0")
+          case CType.Int(to, true) if signed =>
+            line(s"  %${x.name} = trunc $ty $a to i$to")
+            line(s"  %back.$n = sext i$to %${x.name} to $ty")
+            line(s"  %ovf.$n = icmp ne $ty %back.$n, $a")
             guard(s"%ovf.$n", 0)
-            aliases(x.name) = a
           case CType.Int(to, toSigned) =>
-            line(s"  %${x.name} = trunc i64 $a to i$to")
-            line(s"  %back.$n = ${if toSigned then "sext" else "zext"} i$to %${x.name} to i64")
-            line(s"  %ovf.$n = icmp ne i64 %back.$n, $a")
+            val most = (BigInt(1) << (if toSigned then to - 1 else to)) - 1
+            line(s"  %ovf.$n = icmp ${if to >= bits && signed then s"slt $ty $a, 0" else s"ugt $ty $a, $most"}")
             guard(s"%ovf.$n", 0)
+            blocks += prim(x, op, operands, blocks.last)
           case _ => blocks += prim(x, op, operands, label)
       case _ => blocks += prim(x, op, operands, label)
     blocks.last

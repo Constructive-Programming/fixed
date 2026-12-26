@@ -38,6 +38,10 @@ private[backend] trait Methods:
       r => bind(Rhs.Call(Methods.cloneCell, List(r), runtime = true), m, sc)(k)
     else k
 
+  /** The operation of `m`, member `name` of `cap` without arguments, on a scalar of type `t` ([[Tables.scalarUnary]]). */
+  private def scalarUnary(cap: String, name: String, t: Type, m: Trees.MethodCall): Option[PrimOp] =
+    Scalars.scalar(t).flatMap(Tables.scalarUnary(cap, name, _, position(m.span)))
+
   /** `m` by the typer's resolution of it: none, a nested `fn` or an arithmetic one is unsupported. */
   private def resolved(m: Trees.MethodCall, recvType: Type, sc: Scope)(k: K): Expr =
     val args = m.args.getOrElse(Nil)
@@ -103,11 +107,11 @@ private[backend] trait Methods:
               case "isNaN" => Rhs.Prim(PrimOp.Ne, List(r, r))
               case _       => Rhs.Prim(checked(PrimOp.Neg, m, List(r), sc), List(r))
             expr(m.receiver, sc)(r => bind(unary(r), m, sc)(k))
-          case (c @ ("Float" | "ToFloat"), name, Nil)
-              if Scalars.scalar(recvType).isDefined && Tables.scalarUnary(c, name, position(m.span)).isDefined =>
-            val op = Tables.scalarUnary(c, name, position(m.span)).get match
-              case PrimOp.Checked(PrimOp.Truncate, _, _, _) if inRange(m, sc) => PrimOp.Truncate
-              case op                                                         => op
+          case (c @ ("Float" | "ToFloat" | "ToInteger"), name, Nil)
+              if scalarUnary(c, name, recvType, m).isDefined =>
+            val op = scalarUnary(c, name, recvType, m).get match
+              case PrimOp.Checked(op, _, _, _) if inRange(m, sc) => op
+              case op                                            => op
             expr(m.receiver, sc)(r => bind(Rhs.Prim(op, List(r)), m, sc)(k))
           case (c, name, List(arg)) if Scalars.scalar(recvType).isDefined && Tables.scalarBinary.contains((c, name)) =>
             val op = Tables.scalarBinary((c, name))

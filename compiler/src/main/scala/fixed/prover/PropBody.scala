@@ -594,11 +594,20 @@ private[prover] object PropBody:
       case Trees.BinOp(B.Div, a, b, _) => op(a, b)(Term.Div(_, _))
       case Trees.BinOp(B.Mod, a, b, _) => op(a, b)(Term.Mod(_, _))
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if signed(t) => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))
-      case Call(app)                                                 => uninterpreted(app, env)
+      case Call(app)                                                 => called(app, env)
       case i: Trees.IfExpr            => ifElse(i, env)(num(_, t, env))(Term.Ite(_, _, _))
       case m: Trees.MatchExpr         => PropMatch.num(m, t, env)
       case Trees.Block(List(only), _) => num(only, t, env)
       case _                          => Left(outside(e))
+
+  /** The call `e` as an integer: an integer converted to another type (`spec/stdlib.md` Rule S4.9.l) keeps its value. */
+  private def called(e: Tree, env: Env): Either[String, Term] = e match
+    case m: Trees.MethodCall if ownedBy(m, "ToInteger", env) =>
+      intType(m.receiver, env).flatMap {
+        case Some(from: VarType) => num(m.receiver, from, env)
+        case _                   => uninterpreted(m, env)
+      }
+    case _ => uninterpreted(e, env)
 
   /** Whether the operation `e`, read at `t`, was typed at a type with `t`'s limits: one typed at a bound that reaches
     * `Integral` may have no value there (Rule P4.2.a).

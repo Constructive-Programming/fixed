@@ -9,15 +9,15 @@ import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** A program's satisfaction that replaces a built-in member of a primitive or prelude type (owner's decision of
   * 2026-12-01, evening, item 12; `spec/type_system.md` Rule 6.1): the program's member is the type's on every path,
-  * with `W113` at each such block; a member read by its built-in meaning on a primitive, of `Numeric`, `Limits` or
-  * `Float`, is `E066` (`eq` and the orders: `Premises`). A block whose default of a member another block of the type
+  * with `W113` at each such block; a member read by its built-in meaning on a primitive, of `Numeric`, `Limits`,
+  * `ToInteger` or `Float`, is `E066` (`eq` and the orders: `Premises`). A block whose default of a member another block of the type
   * writes claims nothing: the written body runs.
   */
 object Replacements:
   /** The prelude's capabilities whose members are read by their built-in meaning on a primitive: by the prover and
-    * constant folding (`Numeric`, `Limits`), or by the trusted laws of the prelude's `Ordered` (`Float`).
+    * constant folding (`Numeric`, `Limits`, `ToInteger`), or by the trusted laws of the prelude's `Ordered` (`Float`).
     */
-  private val interpreted = Set("Numeric", "Limits", "Float")
+  private val interpreted = Set("Numeric", "Limits", "ToInteger", "Float")
 
   /** The members of `==` and the order, which `Premises.primitive` reports on a primitive or `String`. */
   private val ordered = MemberTables.ladder.map(_._1).toSet

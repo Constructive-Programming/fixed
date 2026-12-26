@@ -50,7 +50,10 @@ S4.9.h), and `sin`, `cos`, `exp`, `log` and `floor`, as the C maths
 library gives them (Rule S4.9.i). A float becomes an integer by
 `b.truncateToI64()`, `b.truncateToU64()` or `b.truncateToU8()`, which perform `Overflow` on
 NaN and out of range, and a number becomes a float by `n.toF64()` or
-`n.toF32()` (Rule S4.9.j). A float literal has them too: `let z = 2.0` then `z.sqrt()`
+`n.toF32()` (Rule S4.9.j). An integer becomes one of another type by
+`n.toU8()`, `n.toI64()` and their kin: with no effect where the type has
+every value of `n`'s or the prover shows that `n` fits, as in
+`(n % 256).toU8()`, and with `Overflow` elsewhere (Rule S4.9.l). A float literal has them too: `let z = 2.0` then `z.sqrt()`
 is an `f64`, unless a later use makes `z` an `f32` ([`type_system.md`](../type_system.md)
 Rule 5.7). `Fail` is declared in
 the prelude. `fail` returns `!`, so the clause gives the value of the
