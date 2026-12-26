@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.40
+**Status:** Draft v0.3.41
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-25
+
+**Changes from v0.3.40.** Rule E4.7: `par` takes the place of `both`.
 
 **Changes from v0.3.39.** Rule E4.7 (new; owner's decision of 2026-12-25; not built): `Concurrent` is the effect of a program whose result depends on timing, such as a `race`. §7, "Lanes": a lane may perform abortive effects (`spec/quantities.md` Rule Q5.13.a.1).
 
@@ -531,7 +533,7 @@ The corresponding question for `effect` declarations (whether `effect MyConsole 
 
 ### 4.7 Results that depend on timing (Rule E4.7)
 
-*Specified in outline, not built. The operations come with async I/O, which they need.* A program whose result may depend on which of two computations ends first performs the effect `Concurrent`. `race(l, r)`, which ends as the side that ends first does, performs it. Evaluation in lanes does not: its result is that of sequential evaluation (`spec/quantities.md` Rule Q5.13.c), so `both` and `parMap` have the rows of their arguments and no more.
+*Specified in outline, not built. The operations come with async I/O, which they need.* A program whose result may depend on which of two computations ends first performs the effect `Concurrent`. `race(l, r)`, which ends as the side that ends first does, performs it. Evaluation in lanes does not: its result is that of sequential evaluation (`spec/quantities.md` Rule Q5.13.c), so `par` and `parMap` have the rows of their arguments and no more.
 
 1. A program without `Concurrent` in its row has one result. With it, it has a set of possible results, and no prop may state what it equals.
 2. `Concurrent` never enters a lane (`spec/quantities.md` Rule Q5.13.a.1).

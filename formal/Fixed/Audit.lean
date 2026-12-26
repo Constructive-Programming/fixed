@@ -352,7 +352,11 @@ import Fixed.Concurrent
 #guard_msgs in
 #print axioms Fixed.Parallel.same_result
 
-/-- info: 'Fixed.Concurrent.quiet_unique' does not depend on any axioms -/
+/-- info: 'Fixed.Parallel.par_same' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Parallel.par_same
+
+/-- info: 'Fixed.Concurrent.quiet_unique' depends on axioms: [Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Concurrent.quiet_unique
 

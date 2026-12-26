@@ -4,7 +4,8 @@
    An element is a function of its index that ends with a value or an abort. That it ends is an
    assumption about the lanes, which a row without `Diverge` gives, and so is that it depends on
    nothing else: `Memory/Runtime/Lanes.lean` proves that no lane touches what another one owns. The
-   lanes of a tree `fold` or `unfold` are elements too, numbered in sequential order. -/
+   lanes of a tree `fold` or `unfold` are elements too, numbered in sequential order, and so are the
+   arguments of a `par`, whose types differ (`par_same`). -/
 namespace Fixed.Parallel
 
 variable {α ε : Type} {f : Nat → Except ε α} {n : Nat}
@@ -138,28 +139,133 @@ theorem sequential_error {e : ε} {j : Nat} (hj : f j = .error e) : ∀ (n i : N
       have := sequential_error hj n (i + 1) (by omega) (by omega) fun k h3 h4 => h k (by omega) h4
       simp [sequential, hf, this, Except.map]
 
-/-- **Same result.** `es` is what all the lanes did, in the order it happened: any split into chunks,
-    any interleaving. If every element below `n`, and no other, was computed or skipped, the join is
-    the sequential loop: the same elements in the same places, or the abort of the lowest index. -/
-theorem same_result {es : List Event} {s : Shared α} (r : run f .empty es = some s)
-    (all : ∀ i, i ∈ es.map Event.index ↔ i < n) : join f n s = sequential f 0 n := by
+/-- What a complete run knows, `n` elements each computed or skipped: every value, or the first abort. -/
+theorem run_ends {es : List Event} {s : Shared α} (r : run f .empty es = some s)
+    (all : ∀ i, i ∈ es.map Event.index ↔ i < n) :
+    (s.failed = none ∧ ∀ k, k < n → ∃ v, s.elems k = some v ∧ f k = .ok v) ∨
+      ∃ j e, s.failed = some j ∧ j < n ∧ f j = .error e ∧ ∀ k, k < j → ∃ v, f k = .ok v := by
   obtain ⟨seen, h, new, _, only⟩ := run_sound es
     (⟨by simp [Shared.empty], by simp [Shared.empty], by simp⟩ : Sound f .empty []) r
   cases hf : s.failed with
   | none =>
-    simp only [join, hf]
-    rw [sequential_ok s.elems n 0 fun k _ hk => ?_, List.range_eq_range']
-    rcases h.seen k (new k ((all k).mpr (by omega))) with ⟨v, hv⟩ | ⟨j, hj, _⟩
+    refine .inl ⟨rfl, fun k hk => ?_⟩
+    rcases h.seen k (new k ((all k).mpr hk)) with ⟨v, hv⟩ | ⟨j, hj, _⟩
     · exact ⟨v, hv, h.elems k v hv⟩
     · simp [hf] at hj
   | some j =>
     obtain ⟨hj, e, he⟩ := h.failed j hf
     have lt : j < n := (all j).mp ((only j hj).resolve_left (by simp))
-    simp only [join, hf, he, Except.map]
-    refine (sequential_error he n 0 (Nat.zero_le j) (by omega) fun k _ hk => ?_).symm
+    refine .inr ⟨j, e, rfl, lt, he, fun k hk => ?_⟩
     rcases h.seen k (new k ((all k).mpr (by omega))) with ⟨v, hv⟩ | ⟨i, hi, le⟩
     · exact ⟨v, h.elems k v hv⟩
     · rw [hf] at hi; cases hi; omega
+
+/-- **Same result.** `es` is what all the lanes did, in the order it happened: any split into chunks,
+    any interleaving. If every element below `n`, and no other, was computed or skipped, the join is
+    the sequential loop: the same elements in the same places, or the abort of the lowest index. -/
+theorem same_result {es : List Event} {s : Shared α} (r : run f .empty es = some s)
+    (all : ∀ i, i ∈ es.map Event.index ↔ i < n) : join f n s = sequential f 0 n := by
+  rcases run_ends r all with ⟨hf, h⟩ | ⟨j, e, hf, lt, he, h⟩
+  · simp only [join, hf]
+    rw [sequential_ok s.elems n 0 fun k _ hk => h k (by omega), List.range_eq_range']
+  · simp only [join, hf, he, Except.map]
+    exact (sequential_error he n 0 (Nat.zero_le j) (by omega) fun k _ hk => h k hk).symm
+
+/-! ## `par`
+
+   `par f(a, b, c)` computes the arguments in lanes and then makes the call (Rule Q5.13.e). Each argument
+   has a type of its own. One that is no lane, such as a name, is an element that the parent computes. -/
+
+variable {T : Nat → Type} {β : Type}
+
+/-- The first `n` arguments, from left to right: the first abort ends it. -/
+def arguments (arg : ∀ i, Except ε (T i)) : ∀ n, Except ε (∀ i : Fin n, T i)
+  | 0 => .ok fun i => i.elim0
+  | n + 1 => (arguments arg n).bind fun vs => (arg n).map fun v i =>
+      if h : i.val < n then vs ⟨i, h⟩ else (show n = i.val by omega) ▸ v
+
+/-- The call without `par`. -/
+def call (arg : ∀ i, Except ε (T i)) (n : Nat) (callee : (∀ i : Fin n, T i) → Except ε β) : Except ε β :=
+  (arguments arg n).bind callee
+
+/-- What the lanes compute: argument `i`, and which one it is. -/
+def element (arg : ∀ i, Except ε (T i)) (i : Nat) : Except ε (Σ i, T i) := (arg i).map (⟨i, ·⟩)
+
+/-- The slot of argument `i`, read at its type; `none` if it is not filled, or with something else. -/
+def slot (s : Shared (Σ i, T i)) (i : Nat) : Option (T i) :=
+  (s.elems i).bind fun v => if h : v.1 = i then some (h ▸ v.2) else none
+
+def slots (s : Shared (Σ i, T i)) : ∀ n, Option (∀ i : Fin n, T i)
+  | 0 => some fun i => i.elim0
+  | n + 1 => (slots s n).bind fun vs => (slot s n).map fun v i =>
+      if h : i.val < n then vs ⟨i, h⟩ else (show n = i.val by omega) ▸ v
+
+/-- The join of a `par`: the argument with the lowest recorded index again, or the call with what is in
+    the slots. `none` where it has nothing to go on with. -/
+def parCall (arg : ∀ i, Except ε (T i)) (n : Nat) (callee : (∀ i : Fin n, T i) → Except ε β)
+    (s : Shared (Σ i, T i)) : Option (Except ε β) :=
+  match s.failed with
+  | some i => match arg i with
+    | .error e => some (.error e)
+    | .ok _ => none
+  | none => (slots s n).map callee
+
+theorem element_ok {arg : ∀ i, Except ε (T i)} {i : Nat} {v} (h : element arg i = .ok v) :
+    ∃ w, arg i = .ok w ∧ v = ⟨i, w⟩ := by
+  unfold element at h
+  cases ha : arg i with
+  | error e => simp [ha, Except.map] at h
+  | ok w => simp only [ha, Except.map, Except.ok.injEq] at h; exact ⟨w, rfl, h.symm⟩
+
+theorem element_error {arg : ∀ i, Except ε (T i)} {i : Nat} {e} (h : element arg i = .error e) :
+    arg i = .error e := by
+  unfold element at h
+  cases ha : arg i with
+  | error e' => simpa [ha, Except.map] using h
+  | ok w => simp [ha, Except.map] at h
+
+theorem arguments_ok {arg : ∀ i, Except ε (T i)} {s : Shared (Σ i, T i)} : ∀ n,
+    (∀ k, k < n → ∃ v, s.elems k = some v ∧ element arg k = .ok v) →
+    ∃ vs, slots s n = some vs ∧ arguments arg n = .ok vs
+  | 0, _ => ⟨_, rfl, rfl⟩
+  | n + 1, h => by
+    obtain ⟨vs, h1, h2⟩ := arguments_ok n fun k hk => h k (by omega)
+    obtain ⟨v, hs, he⟩ := h n (by omega)
+    obtain ⟨w, hw, rfl⟩ := element_ok he
+    exact ⟨_, by simp [slots, h1, slot, hs]; rfl, by simp [arguments, h2, hw, Except.bind, Except.map]⟩
+
+theorem arguments_error {arg : ∀ i, Except ε (T i)} {j : Nat} {e} (he : arg j = .error e) : ∀ n, j < n →
+    (∀ k, k < j → ∃ v, arg k = .ok v) → arguments arg n = .error e
+  | 0, lt, _ => by omega
+  | n + 1, lt, h => by
+    by_cases hj : j = n
+    · subst hj
+      have : ∀ m, m ≤ j → ∃ vs, arguments arg m = .ok vs := fun m => by
+        induction m with
+        | zero => exact fun _ => ⟨_, rfl⟩
+        | succ m ih =>
+          intro hm
+          obtain ⟨vs, hv⟩ := ih (by omega)
+          obtain ⟨w, hw⟩ := h m (by omega)
+          exact ⟨_, by simp [arguments, hv, hw, Except.bind, Except.map]; rfl⟩
+      obtain ⟨vs, hv⟩ := this j (Nat.le_refl _)
+      simp [arguments, hv, he, Except.bind, Except.map]
+    · simp [arguments, arguments_error he n (by omega) h, Except.bind]
+
+/-- **`par` changes no result.** Whatever order the lanes ran in, the join has what it needs, and ends as
+    the call without `par`: with its result, its abort, or the abort of the first argument that has one. -/
+theorem par_same {arg : ∀ i, Except ε (T i)} {callee : (∀ i : Fin n, T i) → Except ε β}
+    {es : List Event} {s : Shared (Σ i, T i)} (r : run (element arg) .empty es = some s)
+    (all : ∀ i, i ∈ es.map Event.index ↔ i < n) : parCall arg n callee s = some (call arg n callee) := by
+  rcases run_ends r all with ⟨hf, h⟩ | ⟨j, e, hf, lt, he, h⟩
+  · obtain ⟨vs, h1, h2⟩ := arguments_ok n h
+    simp [parCall, hf, h1, call, h2, Except.bind]
+  · have he := element_error he
+    have := arguments_error he n lt fun k hk => by
+      obtain ⟨v, hv⟩ := h k hk
+      obtain ⟨w, hw, _⟩ := element_ok hv
+      exact ⟨w, hw⟩
+    simp [parCall, hf, he, call, this, Except.bind]
 
 /-! ## Examples -/
 
@@ -177,5 +283,23 @@ example : (outcome [.compute 4, .compute 5, .compute 0, .compute 2, .skip 3, .co
 
 /- An abort at 5 is no reason to skip 2. -/
 example : (run sample .empty [.compute 5, .skip 2]).isNone := by decide
+
+/-- Three arguments of three types; the second aborts if `bad`. -/
+def Three : Nat → Type
+  | 0 => Nat
+  | 1 => Bool
+  | _ => String
+def three (bad : Bool) : ∀ i, Except String (Three i)
+  | 0 => .ok (7 : Nat)
+  | 1 => if bad then .error "second" else .ok true
+  | n + 2 => if bad then .error "third" else .ok (show Three (n + 2) from "x")
+def row (vs : ∀ i : Fin 3, Three i) : Except String (Nat × Bool × String) := .ok (vs 0, vs 1, vs 2)
+def ran (bad : Bool) (es : List Event) : Option (Except String (Nat × Bool × String)) :=
+  (run (element (three bad)) .empty es).bind (parCall (three bad) 3 row)
+
+example : ran false [.compute 2, .compute 0, .compute 1] = some (.ok (7, true, "x")) := by rfl
+
+/- The third aborts first in time; the abort is that of the second. -/
+example : ran true [.compute 2, .compute 0, .compute 1] = some (.error "second") := by rfl
 
 end Fixed.Parallel

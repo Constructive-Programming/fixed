@@ -29,7 +29,7 @@ best of 9, equal checksums. These are not Fixed programs.
 4. **Lanes only borrow.** A lane changes only the counts of cells it made, so counts stay non-atomic.
    The rule before let each lane consume a child of an exclusively owned node. The Lean model showed
    the fault: in `Node(t, t)` both lanes own `t`.
-5. `cap Parallel` (`parMap`, `parFold`) and `both` ask for lanes and fail to compile where there can be
+5. `cap Parallel` (`parMap`, `parFold`) and `par` before a call ask for lanes and fail to compile where there can be
    none. No `fork` / `join` handles, and no copy of cats' `Parallel`, which relates a monad to an
    applicative because effects are values there.
 6. `race` is no part of it. A result that depends on timing has the effect `Concurrent`.
@@ -80,11 +80,31 @@ Both wait for `cap Monoid` (step 6).
    takes is the oldest offer of another, so the largest. Generic code forks as well: a witness is static data, and its
    `kind`, read before the fork, tells whether a lane would change a count. Left: calls through a capability table,
    which need the row the capability declares.
-6. `both`, on the same runtime call; `cap Monoid`, `cap Parallel`; then integer sums (OQ-Q6).
+6. `par f(a(x), b(y), …)`, on the same runtime call (below); then `cap Monoid`, `cap Parallel`; then integer sums
+   (OQ-Q6).
 7. **Done.** Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
    stack, which two lanes cannot both push on. A side that another thread runs builds in an area of its own, whose
    chunks the parent links into its area at the join (`area_link`; `formal/Fixed/Memory/Runtime/Splice.lean`).
 8. GPU, `tabulate` first: one work item an element.
+
+## `par` (owner's decision of 2026-12-26)
+
+The plan had `both(() -> f(x), () -> g(y))`. The owner asked for a better name and for any number of sides. A function
+cannot give that: a tuple has two elements (`spec/type_system.md` Rule 5.12, OQ-T7), so three results would have no
+type. `par` stands before a call instead, and the callee says how many arguments there are. It is Multilisp's `pcall`.
+Without the word it is the same program, there is no closure for a side, and a lambda that is called names the results.
+
+Refused: `together(…, …, (a, b) -> …)`, which needs a typing rule of its own and a closure a side; `par let a = …, b = …`,
+a larger change of the grammar. `par` is reserved: `par (a, b)` would call a function of that name.
+
+Order of work:
+
+1. **Done.** Lean model: arguments of different types (`par_same`), any number of sides (`Concurrent.lean`), and sides that
+   build for different areas (`Splice.lean`). The word is reserved, and answers `P099`.
+2. Parser and typer: what `par` may stand before, two to eight lanes, lane rows.
+3. The lane check for sides that call different functions, and its reasons as errors. Lanes borrow, so a side that
+   stores a heap value it was given, or takes it apart, is refused (see "Results that keep a lent value").
+4. Runtime: one flag "is a counted reference" and one destination for each side; both are one for all sides now.
 
 ## What independent calls showed
 

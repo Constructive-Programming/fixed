@@ -272,8 +272,8 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "Ratio(0, 1) == Ratio(2, 1), and num tells them apart: the unit does not compile"
     )
     val written = ratio(
-      "cap HasPar:\n    fn par -> u8\nRatio satisfies HasPar:\n    fn par = self.num % 2\n" +
-        "cap K:\n    fn k -> Ratio\n    assume prop par: forall (a: Ratio, b: Ratio) -> a == b implies a.par() == b.par()\n"
+      "cap HasRest:\n    fn rest -> u8\nRatio satisfies HasRest:\n    fn rest = self.num % 2\n" +
+        "cap K:\n    fn k -> Ratio\n    assume prop rest: forall (a: Ratio, b: Ratio) -> a == b implies a.rest() == b.rest()\n"
     )
     assertEquals(errors(written), Nil, "a written member with its assumed prop")
 

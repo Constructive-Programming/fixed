@@ -11,33 +11,44 @@ import Fixed.Memory.Runtime.Lanes
    finds its place (`link_reset`), and every chunk stays in one area or is freed once (`link_chunks`). -/
 namespace Fixed.Memory.Runtime
 
-variable {own : List Nat → Nat} {st st' : State} {sk : Stacks} {d : Nat} {areas : List Bumps}
+variable {own : List Nat → Nat} {st st' : State} {sk : Stacks} {areas : List (Nat × Bumps)}
 
 /-! ## The cells -/
 
-/-- The stacks after the join of sides that each built for scope `d` in an area of its own. -/
-def Stacks.link (sk : Stacks) (d : Nat) (areas : List Bumps) : Stacks :=
-  { sk with now := fun b => if b = stackOf sk.acts d then areas.flatten ++ sk.now b else sk.now b }
+/-- The areas that go on stack `b`, each with the scope it is for. The sides of a tree's `unfold` all build
+    for one scope; the arguments of a `par` may each have another. -/
+def linked (sk : Stacks) (areas : List (Nat × Bumps)) (b : Nat) : Bumps :=
+  areas.flatMap fun a => if stackOf sk.acts a.1 = b then a.2 else []
 
-/-- What the sides did to the heap, the parent's own cells for `d` counted as one more area. Of the frame
+/-- The stacks after the join of sides that each built in an area of its own. -/
+def Stacks.link (sk : Stacks) (areas : List (Nat × Bumps)) : Stacks :=
+  { sk with now := fun b => linked sk areas b ++ sk.now b }
+
+theorem mem_linked {b : Nat} {x : Nat × Nat} :
+    x ∈ linked sk areas b ↔ ∃ a ∈ areas, stackOf sk.acts a.1 = b ∧ x ∈ a.2 := by
+  simp only [linked, List.mem_flatMap]
+  refine exists_congr fun a => and_congr_right fun _ => ?_
+  split <;> simp [*]
+
+/-- What the sides did to the heap, the parent's own new cells counted as more areas. Of the frame
     cells that were there none has another scope now, and each new one is in the area of a side, whose own
     scopes have ended: what is left there is the result. -/
-structure Sides (st st' : State) (d : Nat) (areas : List Bumps) : Prop where
+structure Sides (st st' : State) (areas : List (Nat × Bumps)) : Prop where
   dests : st'.dests = st.dests
   next : st.heap.next ≤ st'.heap.next
   kept : ∀ p, p < st.heap.next → ∀ c, st'.heap.cells p = some c →
     ∃ c', st.heap.cells p = some c' ∧ c'.count.kind = c.count.kind
-  made : ∀ p, st.heap.next ≤ p → ∀ k ss, st'.heap.cells p = some ⟨.frame k, ss⟩ → ∃ a ∈ areas, (p, k) ∈ a
-  area : ∀ a ∈ areas, ∀ x ∈ a, x.2 = d ∧ st.heap.next ≤ x.1 ∧ x.1 < st'.heap.next ∧
-    ∀ c, st'.heap.cells x.1 = some c → c.count.kind = .frame d
+  made : ∀ p, st.heap.next ≤ p → ∀ k ss, st'.heap.cells p = some ⟨.frame k, ss⟩ → ∃ a ∈ areas, (p, k) ∈ a.2
+  area : ∀ a ∈ areas, ∀ x ∈ a.2, x.2 = a.1 ∧ st.heap.next ≤ x.1 ∧ x.1 < st'.heap.next ∧
+    ∀ c, st'.heap.cells x.1 = some c → c.count.kind = .frame a.1
 
 /-- Lanes as in `Lanes.lean` do that, whatever the order of their calls, if at the join each lane's area has
-    the frame cells it made and only those, for scope `d`. -/
-theorem Fork.sides {f : Fork} (k : f.Ok) {ds : List (List Nat)} (area : Lane → Bumps)
+    the frame cells it made and only those, for the scope its result goes to. -/
+theorem Fork.sides {f : Fork} (k : f.Ok) {ds : List (List Nat)} (dest : Lane → Nat) (area : Lane → Bumps)
     (all : ∀ l ∈ f.lanes, ∀ p ∈ l.own, ∀ n ss, f.heap.cells p = some ⟨.frame n, ss⟩ → (p, n) ∈ area l)
-    (only : ∀ l ∈ f.lanes, ∀ x ∈ area l, x.2 = d ∧ x.1 ∈ l.own ∧
-      ∀ c, f.heap.cells x.1 = some c → c.count.kind = .frame d) :
-    Sides ⟨f.before, f.base, ds⟩ (f.join ds) d (f.lanes.map area) where
+    (only : ∀ l ∈ f.lanes, ∀ x ∈ area l, x.2 = dest l ∧ x.1 ∈ l.own ∧
+      ∀ c, f.heap.cells x.1 = some c → c.count.kind = .frame (dest l)) :
+    Sides ⟨f.before, f.base, ds⟩ (f.join ds) (f.lanes.map fun l => (dest l, area l)) where
   dests := rfl
   next := k.next
   kept p hp c hc := by
@@ -50,7 +61,7 @@ theorem Fork.sides {f : Fork} (k : f.Ok) {ds : List (List Nat)} (area : Lane →
     · exact ⟨c, (k.kept p hp e).symm.trans hc, rfl⟩
   made p hp n ss hc := by
     obtain ⟨l, hl, hm⟩ := k.new p _ hp hc
-    exact ⟨area l, List.mem_map.mpr ⟨l, hl, rfl⟩, all l hl p hm n ss hc⟩
+    exact ⟨(dest l, area l), List.mem_map.mpr ⟨l, hl, rfl⟩, all l hl p hm n ss hc⟩
   area a ha x hx := by
     obtain ⟨l, hl, rfl⟩ := List.mem_map.mp ha
     obtain ⟨hd, hm, tag⟩ := only l hl x hx
@@ -59,32 +70,24 @@ theorem Fork.sides {f : Fork} (k : f.Ok) {ds : List (List Nat)} (area : Lane →
     exact ⟨hd, own.1, own.2, tag⟩
 
 /-- **The join.** The parent goes on with stacks that agree with the heap. -/
-theorem join_on (o : On st sk) (s : Sides st st' d areas) (hd : d = st.scope ∨ d ∈ st.dests.headD []) :
-    On st' (sk.link d areas) where
+theorem join_on (o : On st sk) (s : Sides st st' areas)
+    (hd : ∀ a ∈ areas, a.1 = st.scope ∨ a.1 ∈ st.dests.headD []) : On st' (sk.link areas) where
   dests := s.dests.trans o.dests
   within := o.within.grow fun b => by
-    by_cases e : b = stackOf sk.acts d
-    · refine ⟨areas.flatten, by simp [Stacks.link, e], fun x hx => ?_⟩
-      obtain ⟨a, ha, hx⟩ := List.mem_flatten.mp hx
-      rw [(s.area a ha x hx).1]; exact ⟨o.dest hd, e.symm⟩
-    · exact ⟨[], by simp [Stacks.link, e], by simp⟩
+    refine ⟨linked sk areas b, rfl, fun x hx => ?_⟩
+    obtain ⟨a, ha, hb, hx⟩ := mem_linked.mp hx
+    rw [(s.area a ha x hx).1]; exact ⟨o.dest (hd a ha), hb⟩
   held p k ss hc := by
     by_cases old : p < st.heap.next
     · obtain ⟨c, hp, hk⟩ := s.kept p old _ hc
       obtain ⟨b, hb⟩ := o.held p k _ (hp.trans (congrArg some (kind_frame hk)))
-      exact ⟨b, by simp only [Stacks.link]; split <;> simp [hb]⟩
+      exact ⟨b, List.mem_append_right _ hb⟩
     · obtain ⟨a, ha, hm⟩ := s.made p (Nat.not_lt.mp old) k ss hc
-      have : k = d := (s.area a ha _ hm).1
-      exact ⟨stackOf sk.acts d, by simp only [Stacks.link, ite_true]
-                                   exact List.mem_append_left _ (List.mem_flatten.mpr ⟨a, ha, hm⟩)⟩
+      exact ⟨stackOf sk.acts a.1, List.mem_append_left _ (mem_linked.mpr ⟨a, ha, rfl, hm⟩)⟩
   tags b p k hm := by
-    have hm : (∃ a ∈ areas, (p, k) ∈ a) ∨ (p, k) ∈ sk.now b := by
-      simp only [Stacks.link] at hm
-      split at hm
-      · simpa [List.mem_flatten] using hm
-      · exact .inr hm
-    rcases hm with ⟨a, ha, hm⟩ | hm
-    · obtain ⟨hk, _, lt, tag⟩ := s.area a ha _ hm
+    rcases List.mem_append.mp hm with hm | hm
+    · obtain ⟨a, ha, _, hm⟩ := mem_linked.mp hm
+      obtain ⟨hk, _, lt, tag⟩ := s.area a ha _ hm
       simp only at hk; subst hk; exact ⟨lt, tag⟩
     · have old := o.tags b p k hm
       refine ⟨Nat.lt_of_lt_of_le old.1 s.next, fun c hc => ?_⟩
@@ -92,16 +95,24 @@ theorem join_on (o : On st sk) (s : Sides st st' d areas) (hd : d = st.scope ∨
       exact hk.symm.trans (old.2 c' hp)
 
 /-- **One reset frees the lanes' cells too.** The return that ends a scope moves one top back, and that
-    frees the cells of the scope, those the sides built among them, and no other. -/
-theorem join_reset (o : On st sk) (s : Sides st st' d areas) (hd : d = st.scope ∨ d ∈ st.dests.headD [])
-    (h : 0 < st'.scope) : pop st'.heap (sk.link d areas).popped = reset st'.heap st'.scope :=
+    frees the cells of the scope, those the sides built for it among them, and no other. -/
+theorem join_reset (o : On st sk) (s : Sides st st' areas)
+    (hd : ∀ a ∈ areas, a.1 = st.scope ∨ a.1 ∈ st.dests.headD []) (h : 0 < st'.scope) :
+    pop st'.heap (sk.link areas).popped = reset st'.heap st'.scope :=
   pop_is_reset (join_on o s hd) h
 
 /-- **After the join** the parent runs on, on its stacks, as `Machine.lean` says. -/
-theorem join_run (own_ok : ∀ used, own used ∉ used) (g : Good st') (o : On st sk)
-    (s : Sides st st' d areas) (hd : d = st.scope ∨ d ∈ st.dests.headD []) (ops : List Op) :
-    (run own st' (sk.link d areas) ops).map Prod.fst = exec st' ops :=
+theorem join_run (own_ok : ∀ used, own used ∉ used) (g : Good st') (o : On st sk) (s : Sides st st' areas)
+    (hd : ∀ a ∈ areas, a.1 = st.scope ∨ a.1 ∈ st.dests.headD []) (ops : List Op) :
+    (run own st' (sk.link areas) ops).map Prod.fst = exec st' ops :=
   (run_ok own_ok ops g (join_on o s hd)).1
+
+/- A `par` in scope 2 with a side for the caller's result, scope 1, and one for its own frame: each area goes
+   on its own stack, above what is there. -/
+example : let sk : Stacks := ⟨fun b => if b = 0 then [(3, 1)] else [(4, 2)],
+      [⟨[1], 1, fun _ => []⟩, ⟨[], 0, fun _ => []⟩]⟩
+    let now := (sk.link [(1, [(6, 1), (5, 1)]), (2, [(7, 2)])]).now
+    (now 0, now 1) = ([(6, 1), (5, 1), (3, 1)], [(7, 2), (4, 2)]) := by decide
 
 /-! ## The chunks -/
 

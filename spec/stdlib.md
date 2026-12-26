@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.34
+**Status:** Draft v0.3.35
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-25
+
+**Changes from v0.3.34.** §4.18 (owner's decision of 2026-12-26): the function `both` is gone; `par` before a call takes its place, for two to eight arguments (`spec/quantities.md` Rule Q5.13.e.1).
 
 **Changes from v0.3.33.** §4.18 (new; owner's decision of 2026-12-25; not built): `cap Parallel`, `cap Monoid` and `both`.
 
@@ -1184,7 +1186,7 @@ effect Cleanup of T
 - `E` is an effect row given as an `of` argument: one effect (`Resource of Console`), several in parentheses (`Resource of (File of FileHandle + Fail of IOError)`, `spec/effects.md` §8.4), or `()`.
 - `Cleanup of T` is a row entry, not an operation. It stands for the effects of cleaning up a value of type `T` and is written (`fn discard(consume x: T) -> () with Cleanup of T`) or inferred after typing. Where `T` is known it is the structural cleanup row of `T` (`spec/effects.md` §8.4). A written one is never an unused effect (`W081`).
 
-### 4.18 `cap Parallel`, `cap Monoid` and `both`
+### 4.18 `cap Parallel` and `cap Monoid`
 
 *Specified, not built* (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
 
@@ -1199,13 +1201,11 @@ cap Monoid extends Eq:
 cap Parallel extends Functor + Folding:
     fn parMap(f: Part -> B with E) -> Self of B with E
     fn parFold(f: Part -> (M is Monoid) with E) -> M with E
-
-fn both(left: () -> A with E, right: () -> B with E) -> (A, B) with E
 ```
 
-**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, `parFold(f)` equals the `fold` that combines `f` of each part in order from `zero`, and `both(l, r)` equals `(l(), r())`, aborts included. `E` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is an error at the call.
+**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, and `parFold(f)` equals the `fold` that combines `f` of each part in order from `zero`, aborts included. `E` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is an error at the call.
 
-- `both` is a function and not a member: its two sides are unrelated computations. `let (a, b) = both(() -> f(x), () -> g(y))` is the parallel `let` of other languages.
+- Computations that are not the same function over many parts are for `par`, which is syntax and no member: `par f(a(x), b(y))`. It has no function form, since a tuple has two elements (`spec/type_system.md` Rule 5.12), so a function could return the results of two sides at most.
 - `parFold` needs the props of `Monoid` `proved` or `assumed`. Floating-point `+` is not associative, so such a satisfaction has to `assume` them, and its result may then differ from the sequential one.
 - There are no task handles. A `fork` whose `join` comes later could be joined twice, or never, and its value would cross threads outside a fork.
 - `race` is not one of these: its result depends on timing, so it performs `Concurrent` (`spec/effects.md` Rule E4.7).

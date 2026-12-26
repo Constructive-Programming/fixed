@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.19
+**Status:** Draft v0.6.20
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-25
+
+**Changes from v0.6.19.** Rule Q5.13.e (owner's decision of 2026-12-26): `par` before a call computes its arguments in lanes. It replaces the function `both`, which had two sides only. Not built.
 
 **Changes from v0.6.18.** Rule Q5.13.d: a function that builds its result in its caller's area forks as well, so site 2 is built. The runtime compares the times of short calls with and without other threads.
 
@@ -340,7 +342,7 @@ If a satisfying type provides an explicit `satisfies`-block override (an `Instan
 
 ### 5.13 Parallel composition (Rule Q5.13)
 
-Fixed has no syntax for parallelism: the compiler finds the places, and a program that wants a promise asks for it with ordinary calls (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1, 2 and 4, and a program's own recursions of the same shape (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
+The compiler finds the places for parallelism; a program that wants a promise asks for it, with `par` before a call or with the members of `Parallel` (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1, 2 and 4, and a program's own recursions of the same shape (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
 
 **Rule Q5.13.a (fork sites).** A parallel composition may be introduced only at one of these sites:
 
@@ -394,7 +396,23 @@ Proved for the model (`formal/Fixed/Parallel.lean`, `same_result`): any order of
 
 The test build offers the first calls of each site to other threads at once, and waits a little for one to take them.
 
-**Rule Q5.13.e (asking for lanes).** `Parallel` and `both` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a call of `parMap`, `parFold` or `both` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call.
+**Rule Q5.13.e (asking for lanes).** `par` and the members of `Parallel` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a `par` or a call of `parMap` or `parFold` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call.
+
+**Rule Q5.13.e.1 (`par`).** *Not built; the word is reserved (`P099`).* `par f(e1, …, en)` computes the arguments in lanes and then calls `f`. Type, row, quantities and result are those of `f(e1, …, en)`.
+
+```text
+let row = par Row.Row(parse(header), decode(body), checksum(body))
+let (l, r) = par (left(x), right(y))
+let s = par ((a, b, c) -> a.concat(b).concat(c))(f(x), g(y), h(z))
+```
+
+1. **What it applies to**: the last call of the application after it, whose receiver counts as an argument (`par a(x).join(b(y))` has two); a constructor or a lambda that is called; a tuple, a list or a struct literal, with its elements; or, in parentheses, an operator, with its operands. Not `&&` or `||`, whose right side may not run.
+2. **Lanes.** Each argument is a lane, but for a name, a literal and a lambda, which cost nothing to compute: the parent takes those. Inside a lane evaluation is sequential, unless it has a `par` of its own or a fork site.
+3. **Two to eight lanes.** Fewer or more is an error. A row of values of one type is for `parMap`.
+4. **Each lane has a lane row** (Rule Q5.13.a.1) and borrows what it shares (Rule Q5.13.b).
+5. **Aborts.** The first argument in order that aborts gives the outcome (Rule Q5.13.c), and `f` is not called.
+
+Proved for the model: `par_same` in `formal/Fixed/Parallel.lean`, for arguments of any types, and `quiet_unique` in `formal/Fixed/Concurrent.lean`. The arguments may be for different places, one for the result of the caller and one for its own frame: `join_on` and `join_reset` in `formal/Fixed/Memory/Runtime/Splice.lean`.
 
 ## 6. Erasure (quantity 0)
 

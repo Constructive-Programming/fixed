@@ -237,12 +237,20 @@ private[parsing] object ExprParsers:
     case TokenKind.KwSelfLower =>
       val (s1, tok) = consume(s)
       (s1, Trees.Ident("self", tok.span))
-    case TokenKind.KwIf       => parseIfExpr(s)
-    case TokenKind.KwLet      => parseLetExpr(s)
-    case TokenKind.KwMatch    => parseMatchExpr(s)
-    case TokenKind.KwHandle   => parseHandleExpr(s)
-    case TokenKind.KwDo       => parseDoExpr(s)
-    case TokenKind.KwForall   => parseForallExpr(s)
+    case TokenKind.KwIf     => parseIfExpr(s)
+    case TokenKind.KwLet    => parseLetExpr(s)
+    case TokenKind.KwMatch  => parseMatchExpr(s)
+    case TokenKind.KwHandle => parseHandleExpr(s)
+    case TokenKind.KwDo     => parseDoExpr(s)
+    case TokenKind.KwForall => parseForallExpr(s)
+    case TokenKind.KwPar    =>
+      summon[Reporter].error(
+        DiagCode.P099,
+        s.current.span,
+        "`par` (arguments computed in parallel, spec/quantities.md Rule Q5.13.e) is not yet implemented",
+        Some("leave the `par` out: the result is the same")
+      )
+      parseAtomExpr(s.advance)
     case TokenKind.LBracket   => parseListExpr(s)
     case TokenKind.LParen     => parseParenOrLambdaOrTuple(s)
     case TokenKind.LowerIdent =>

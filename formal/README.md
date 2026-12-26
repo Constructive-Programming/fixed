@@ -58,8 +58,9 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   quantity pass or memory management.
 - `Parallel.lean`: a forked `tabulate` (`spec/quantities.md` Rule Q5.13.c). `same_result`: whatever
   order the lanes take the elements in, and whatever they skip after an abort, the join has the
-  elements of the sequential loop, or the abort of the lowest index.
-- `Concurrent.lean`: `both` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
+  elements of the sequential loop, or the abort of the lowest index. `par_same`: a `par`, whose arguments have
+  different types, always has what the call needs, and ends as the call without `par`.
+- `Concurrent.lean`: `par` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
   `race` has one result. `race_differs`: with it there may be two. `leftFirst_ends`: a handler that runs
   the left side only gives a result the program may have.
 - `Examples.lean`: accepted and rejected terms, a beta step, substitution under
@@ -178,7 +179,7 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   depend on what the others write, so the counts need not be atomic. `Fork.join_good`: the parent goes
   on as after a legal program, and what it lent is unchanged. `Fork.stop_ok`: a lane can drop what it
   owns at any point, as one that aborts does. An example shows why lanes borrow: with `Node(t, t)`, lanes
-  that each consumed a field would both own `t`. The compiler has no lanes yet.
+  that each consumed a field would both own `t`.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.

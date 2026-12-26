@@ -162,7 +162,7 @@
         },
         {
           "name": "keyword.other.fixed",
-          "match": "\\b(?:forall|suchThat|implies|is|of|with|as|extends|in|mod|impossible|unreachable)\\b"
+          "match": "\\b(?:forall|suchThat|implies|is|of|with|as|extends|in|mod|par|impossible|unreachable)\\b"
         }
       ]
     },

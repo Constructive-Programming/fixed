@@ -15,7 +15,7 @@ import fixed.util.Span
 enum TokenKind:
   case KwAs, KwCap, KwData, KwDo, KwEffect, KwElse, KwExtends, KwFalse,
     KwFip, KwFn, KwForall, KwHandle, KwIf, KwImplies, KwImpossible, KwIn, KwIs,
-    KwLet, KwLinear, KwMatch, KwMod, KwOf, KwPart, KwProp, KwPub,
+    KwLet, KwLinear, KwMatch, KwMod, KwOf, KwPar, KwPart, KwProp, KwPub,
     KwResume, KwReturn, KwSatisfies, KwSelf, KwSelfLower, KwSuchThat,
     KwTrue, KwType, KwUnreachable, KwUse, KwUsing, KwWith
 
@@ -119,6 +119,7 @@ object Tokens:
     "match" -> TokenKind.KwMatch,
     "mod" -> TokenKind.KwMod,
     "of" -> TokenKind.KwOf,
+    "par" -> TokenKind.KwPar,
     "Part" -> TokenKind.KwPart,
     "prop" -> TokenKind.KwProp,
     "pub" -> TokenKind.KwPub,

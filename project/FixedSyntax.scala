@@ -60,6 +60,7 @@ object FixedSyntax extends SyntaxHighlighter {
         "extends",
         "in",
         "mod",
+        "par",
         "impossible",
         "unreachable",
         "fn",

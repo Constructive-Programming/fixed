@@ -172,6 +172,7 @@ class FixedLexer(RegexLexer):
                         "extends",
                         "in",
                         "mod",
+                        "par",
                         "impossible",
                         "unreachable",
                     ),

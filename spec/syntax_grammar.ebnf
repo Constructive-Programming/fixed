@@ -3,9 +3,17 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.25
+   Status:        DRAFT v0.4.26
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-23
+   Last revised:  2026-12-26
+
+   Refinements in v0.4.26
+   ----------------------
+   `par` before a call asks for its arguments in parallel lanes
+   (owner's decision of 2026-12-26; spec/quantities.md Rule Q5.13.e).
+   It is a reserved word, since `par (a, b)` would otherwise call a
+   function `par`. The compiler reserves it and answers `P099`: what it
+   asks for is not built.
 
    Refinements in v0.4.25
    ----------------------
@@ -520,9 +528,9 @@ DEDENT          = (* synthetic token: closing of an indented block *) ;
      extends false       fip         fn          forall      handle
      if      implies     impossible  in          is          let
      linear  match       mod         of          prop        pub
-     Part    resume      return      Self        self        satisfies
-     suchThat true       type        unreachable use         using
-     with                                                                  *)
+     par     Part        resume      return      Self        self
+     satisfies suchThat  true        type        unreachable use
+     using   with                                                          *)
 (* `phantom` removed in v0.4.1 — phantom-ness is now inferred from usage.
    `linear` added in v0.4.2 — modifier on `effect` declarations.
    `suchThat` added in v0.4.4 — filter clause in `forall` quantifiers.
@@ -531,6 +539,7 @@ DEDENT          = (* synthetic token: closing of an indented block *) ;
    Rule 8.4). It is a separate token from `use`: the scanner takes the
    longest identifier, so `using` never lexes as `use` followed by `ing`.
    `mod` and `in` are reserved without productions.
+   `par` added in v0.4.26 — arguments in parallel lanes.
    `Part` and `self` listed in v0.4.22 — reserved by the compiler from the
    start: `Part` a capability's element type, `self` a member's receiver.
    Contextual words, not reserved: `assume` (before `prop`), `strict` (inside
@@ -1288,8 +1297,15 @@ UnaryExpr
    in AtomExpr, with an optional string-literal message. Their meaning
    is given by spec/diagnostics.md. *)
 AppExpr
-    = AtomExpr AppSuffix* UsingClause?
+    = "par"? AtomExpr AppSuffix* UsingClause?
     ;
+
+(* v0.4.26. `par` applies to the last application of the AppExpr after
+   it, or to its tuple, list or struct literal: `par f(a(x), b(y))`,
+   `par (a(x), b(y))`, `par a(x).join(b(y))`. It binds tighter than
+   every operator: `par f(x) + g(y)` is `(par f(x)) + g(y)`, and
+   `par (f(x) + g(y))` computes both operands in lanes. What may
+   follow is a rule, not grammar: spec/quantities.md Rule Q5.13.e. *)
 
 UsingClause
     = "using" ( SatisfactionRef

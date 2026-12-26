@@ -19,10 +19,16 @@ class KeywordSuite extends FunSuite with ParserTestSupport:
     val listed = grammar.substring(start, grammar.indexOf("*)", start)).split("\\s+").filter(_.nonEmpty).toSet
     assertEquals(Tokens.keywords.keySet, listed)
 
-  test("using, Part and self are refused as names"):
-    List("using", "Part", "self").foreach { w =>
+  test("using, par, Part and self are refused as names"):
+    List("using", "par", "Part", "self").foreach { w =>
       assertEquals(codes(s"fn main() -> () =\n    let $w = 1\n    ()\n").take(1), List(DiagCode.P010), w)
       assertEquals(codes(s"fn f($w: u64) -> u64 = 0\n").take(1), List(DiagCode.P001), w)
+    }
+
+  test("`par` before a call is P099, not built, and the call is read as without it"):
+    List("f(g(1), h(2))", "(g(1), h(2))", "[g(1), h(2)]", "g(1).f(h(2))", "((a, b) -> a)(g(1), h(2))").foreach { e =>
+      val ds = parseResult(s"fn main() -> u64 = par $e\n").diagnostics.toList
+      assertEquals(ds.map(_.code), List(DiagCode.P099), e)
     }
 
   test("each place the grammar gives `using` is P099, satisfaction choice not built, and nothing else"):
