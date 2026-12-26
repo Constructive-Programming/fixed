@@ -1,7 +1,7 @@
 // Connected components of a synthetic n × n mask, 4-connected: a union-find over one array of parents, linked in one
 // pass over the pixels and flattened in a second, then the area of each component. The other kernels read at positions
 // computed from the pixel; here most positions are read from memory, and the array is read and written in the same loop.
-// `root` declares `Diverge`: nothing in the language states that its position decreases (spec/type_system.md OQ-T4).
+// `root` needs no `Diverge`: its test `p < i` proves that the position decreases (spec/type_system.md Rule 7.4.h).
 // The result is the sum of the squares of the areas.
 // Size: side n; input: n (2048)
 use std.io.Console
@@ -21,12 +21,12 @@ fn upto(n: u64) -> List of u64 =
     )
 
 // The first pixel of the component of `i`: each parent comes before its child, so the walk ends, and is a position.
-fn root(parent: Labels, i: u64 is within(parent)) -> u64 is within(parent) with OutOfBounds + Diverge =
+fn root(parent: Labels, i: u64 is within(parent)) -> u64 is within(parent) with OutOfBounds =
     let p = parent.at(i)
     if p < i: root(parent, p) else: i
 
 // The components of `a` and `b` made one, under the earlier first pixel.
-fn joined(parent: Labels, a: u64 is within(parent), b: u64 is within(parent)) -> Labels with OutOfBounds + Diverge =
+fn joined(parent: Labels, a: u64 is within(parent), b: u64 is within(parent)) -> Labels with OutOfBounds =
     let (ra, rb) = (root(parent, a), root(parent, b))
     if ra < rb: parent.set(rb, ra)
     else if rb < ra: parent.set(ra, rb)
@@ -39,7 +39,7 @@ fn mask(n: u64) -> Mask with Arithmetic =
     )
 
 // Each step passes on labels of one size, so it links its pixel without a test.
-fn labelled(m: Mask, n: u64) -> Labels with Overflow + OutOfBounds + Diverge =
+fn labelled(m: Mask, n: u64) -> Labels with Overflow + OutOfBounds =
     let own = Updating.tabulate(n * n, (i) -> i)
     let linked = upto(n * n).fold(own, (parent, i) ->
         if m.at(i) == 0: parent
@@ -60,7 +60,7 @@ fn areas(m: Mask, labels: Labels) -> Labels with Overflow + OutOfBounds =
         else: a
     )
 
-fn main() -> () with Console + Decode + Arithmetic + OutOfBounds + Diverge =
+fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
     let n = readSize()
     let m = mask(n)
     let a = areas(m, labelled(m, n))

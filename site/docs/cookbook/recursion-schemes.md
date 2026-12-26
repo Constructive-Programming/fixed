@@ -5,8 +5,9 @@ Recursion goes through the data type's derived `fold`, `unfold` and
 `para` ([`type_system.md` §7.4](../type_system.md)), or it is
 structural: along one parameter position of each function, every call
 around the cycle passes a strict sub-value bound by a `match` on that
-parameter, or the parameter whole, and every way round has at least
-one call of the first kind. So `fn left = via(self)` in a satisfaction,
+parameter, or an integer proved to be smaller
+([below](#recursion-on-an-integer)), or the parameter whole, and every
+way round has at least one call that passes something smaller. So `fn left = via(self)` in a satisfaction,
 with `via` matching its tree and calling `l.left()` on a branch, is
 structural.
 Other recursion between functions needs `with Diverge`; without it,
@@ -217,29 +218,50 @@ fn size(tree: Tree of A) -> u64 with Overflow =
         Tree.Empty => 0
 ```
 
-## When you need a loop
+## Recursion on an integer
 
-A loop that does not recurse on a part of a parameter is rejected:
+A function may also call itself with a smaller integer. The compiler
+must be able to prove that the argument is at least 0 and below the
+parameter:
 
 ```fixed
-fn countdown(n: u64) -> u64 =
-    if n == 0: 0 else: countdown(n / 2)
+fn gcd(a: u64, b: u64) -> u64 =
+    if b == 0: a else: gcd(b, a % b)
+
+fn root(parent: RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 with OutOfBounds =
+    let p = parent.at(i)
+    if p < i: root(parent, p) else: i
+```
+
+The proof uses what the program tests (`p < i`), the refinements of the
+parameters and the props in scope. `gcd` needs only the test of `b`: a
+law of `Integral` says that a remainder is below its divisor. With an
+`i64`, test `n <= 0` and not `n == 0`, since the parameter may start
+below 0.
+
+## When you need a loop
+
+A loop that passes nothing smaller is rejected:
+
+```fixed
+fn countup(i: u64, n: u64) -> u64 with Overflow =
+    if i >= n: i else: countup(i + 1, n)
 ```
 
 The compiler reports:
 
 ```text
-error[T027]: `countdown` calls itself
-  hint: `countdown` does not recurse on a part of a parameter: declare `with Diverge` in its row (and its callers') if it may not return, or count down a `Nat` matched by its pattern. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
+error[T027]: `countup` calls itself
+  hint: `countup` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at least 0 and below the parameter in that position: test it with an `if` whose condition the prover reads, or declare `with Diverge` in its row (and its callers') if it may not return. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
 ```
 
-Either bound the loop by folding a `Nat` unfolded from an iteration
-count, as `fibIter` in `examples/01_basics.fixed` does, or declare
+Either count down instead, or bound the loop by folding a `Nat`
+unfolded from an iteration count, as `fibIter` in `examples/01_basics.fixed` does, or declare
 `with Diverge` on the function and on its callers:
 
 ```fixed
-fn halve(n: u64) -> u64 with Diverge =
-    if n == 0: 0 else: halve(n / 2)
+fn countup(i: u64, n: u64) -> u64 with Diverge + Overflow =
+    if i >= n: i else: countup(i + 1, n)
 ```
 
 `Diverge` has no handler, so it reaches `main`'s row. Codata, for

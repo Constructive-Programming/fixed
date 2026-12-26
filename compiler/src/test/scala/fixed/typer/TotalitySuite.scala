@@ -21,6 +21,11 @@ class TotalitySuite extends munit.FunSuite:
   private def divergeFirst(fn: String): String =
     s"`$fn` does not recurse on a part of a parameter: declare `with Diverge`"
 
+  /** The hint for `fn` where a call passes an integer. */
+  private def notBelow(fn: String): String =
+    s"`$fn` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at " +
+      "least 0 and below the parameter in that position: test it with an `if`"
+
   /** The first way out the hint names. */
   private def first(d: Diagnostic): String = d.suggestion.getOrElse("").split(". Other ways out").head
 
@@ -72,11 +77,12 @@ class TotalitySuite extends munit.FunSuite:
       List((DiagCode.T005, 99, big.indexOf("fn fa("), "`fa`, `fb`, `fc` and `fd` call each other"))
     )
 
-  test("a count down a u64 is T027 with `with Diverge` first; the Diverge and Nat twins pass"):
-    val src = "fn sum(n: u64, acc: u64) -> u64 with Overflow = if n == 0: acc else: sum(n - 1, acc + n)\n"
+  test("a count up a u64 is T027 with a test and `with Diverge` first; the Diverge, u64 and Nat twins pass"):
+    val src = "fn sum(n: u64, acc: u64) -> u64 with Overflow = if n == 9: acc else: sum(n + 1, acc + n)\n"
     val List(d) = rejected(src): @unchecked
-    assertEquals((d.message, d.span.start), ("`sum` calls itself", at(src, "sum(n - 1")))
-    assert(first(d).startsWith(divergeFirst("sum")), d)
+    assertEquals((d.message, d.span.start), ("`sum` calls itself", at(src, "sum(n + 1")))
+    assert(first(d).startsWith(notBelow("sum")), d)
+    accepted(src.replace("n == 9", "n == 0").replace("n + 1", "n - 1"))
     accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
     accepted(
       "fn sum(n: Nat, acc: u64) -> u64 with Overflow =\n    match n:\n        Nat.Zero => acc\n        Nat.Succ(k) => sum(k, acc + 1)\n"
@@ -91,7 +97,7 @@ class TotalitySuite extends munit.FunSuite:
   test("a `-> !` function that calls itself needs Diverge"):
     val src = "fn spin(n: u64) -> ! with Overflow = spin(n + 1)\n"
     val List(d) = rejected(src): @unchecked
-    assert(first(d).startsWith(divergeFirst("spin")), d)
+    assert(first(d).startsWith(notBelow("spin")), d)
     accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
 
   test("a call on the whole parameter is not structural"):
@@ -377,9 +383,41 @@ class TotalitySuite extends munit.FunSuite:
     val List(d) = rejected(src): @unchecked
     assertEquals((d.message, d.span.start), ("`f` and `g` call each other", at(src, "g(xs)")))
     accepted(src.replace("f(xs)", "f(t)"))
-    val three = "fn f(n: u64) -> u64 = if n == 0: 0 else: g(n - 1)\n" +
+    val three = "fn f(n: u64) -> u64 = if n == 0: 0 else: g(n)\n" +
       "fn g(n: u64) -> u64 = h(n)\nfn h(n: u64) -> u64 = f(n)\nfn k(n: u64) -> u64 = f(n)\n"
     assertEquals(rejected(three).map(_.message), List("`f`, `g` and `h` call each other"))
+    accepted(three.replace("else: g(n)", "else: g(n - 1)"))
+
+  test("Rule 7.4.h: a call is smaller where the prover shows its integer at least 0 and below the parameter"):
+    List(
+      "fn gcd(a: u64, b: u64) -> u64 = if b == 0: a else: gcd(b, a % b)\n",
+      "fn aborts(n: u64) -> u64 with Overflow = aborts(n - 1)\n",
+      "fn halves(n: u64) -> u64 = if n < 2: 0 else: halves(n / 2)\n",
+      "fn half(n: u64) -> u64 with Overflow = if n < 2: 0 else: half((n + 1) / 2)\n",
+      "fn signed(n: i64) -> i64 = if n <= 0: 0 else: signed(n - 1)\n",
+      "fn arm(n: u64) -> u64 =\n    match n:\n        0 => 0\n        k => arm(k - 1)\n",
+      "fn named(n: u64) -> u64 =\n    let m = n / 3\n    if m == 0: n else: named(m)\n",
+      "fn hop(n: u64) -> u64 = step(n)\nfn step(n: u64) -> u64 = if n < 3: n else: hop(n - 3)\n",
+      "fn deep(p: T is Show, n: u64) -> String = if n == 0: p.show() else: deep((p, p), n - 1)\n",
+      "fn each(n: u64) -> u64 with Overflow = if n == 0: 1 else: [1, 2].fold(0, (s, _) -> s + each(n - 1))\n",
+      "fn root(p: RandomAccess of (u64, u64), i: u64 is within(p)) -> u64 with OutOfBounds =\n" +
+        "    let q = p.at(i)\n    if q < i: root(p, q) else: i\n"
+    ).foreach(accepted)
+
+  test("Rule 7.4.h: a call whose integer is not shown to be from 0 up to the parameter is T027"):
+    List(
+      "fn f(n: i64) -> i64 with Overflow = if n == 0: 0 else: f(n - 1)\n",
+      "fn f(n: u64) -> u64 = if n == 0: 0 else: f(n)\n",
+      "fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: i else: f(i + 1, n)\n",
+      "fn f(a: u64, b: u64) -> u64 = if a == 0: b else: f(b, a - 1)\n",
+      "fn f(n: u64) -> u64 =\n    let k = n\n    let n = 10\n    if n == 0: k else: f(n - 1)\n",
+      "fn f(n: u64) -> u64 = f(n.wrappingSub(1))\n",
+      "fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: f((n + 1) / 2)\n",
+      "fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: [n - 1].map(f).fold(0, (a, b) -> a + b)\n"
+    ).foreach(src => assertEquals(rejected(src).map(_.message), List("`f` calls itself"), src))
+    val round = "fn p(n: u64) -> u64 with Overflow = if n == 0: 0 else: q(n - 1)\n" +
+      "fn q(n: u64) -> u64 with Overflow = p(n + 1)\n"
+    assertEquals(rejected(round).map(_.message), List("`p` and `q` call each other"))
 
   test("recursion through a lambda over a field: `fold` first, and its twin"):
     val rose = "data Rose of A:\n    R(v: A, kids: List of Rose of A)\n\nRose satisfies Functor\n\n"
@@ -415,12 +453,12 @@ class TotalitySuite extends munit.FunSuite:
     accepted(list + "fn upto(i: u64, n: u64) -> L = L.unfold(i, (k) -> if k >= n: L.E else: L.C(k, k + 1))\n")
 
   test("a nested fn, a lambda, a value use, a satisfies body and a default body are all edges"):
-    val nested = "fn f(n: u64) -> u64 =\n    fn go(i: u64) -> u64 = if i == 0: 0 else: go(i - 1)\n    go(n)\n"
+    val nested = "fn f(n: u64) -> u64 =\n    fn go(i: u64) -> u64 = if i == 0: 0 else: go(i)\n    go(n)\n"
     assertEquals(rejected(nested).map(_.message), List("`go` calls itself"))
-    val outer = "fn f(n: u64) -> u64 =\n    fn go(i: u64) -> u64 = if i == 0: 0 else: f(i - 1)\n    go(n)\n"
+    val outer = "fn f(n: u64) -> u64 =\n    fn go(i: u64) -> u64 = if i == 0: 0 else: f(i)\n    go(n)\n"
     val List(o) = rejected(outer): @unchecked
     assertEquals((o.message, o.span.start), ("`f` and `go` call each other", at(outer, "go(n)")))
-    val lambda = "fn f(n: u64) -> u64 =\n    let g = (i: u64) -> if i == 0: 0 else: f(i - 1)\n    g(n)\n"
+    val lambda = "fn f(n: u64) -> u64 =\n    let g = (i: u64) -> if i == 0: 0 else: f(i)\n    g(n)\n"
     assertEquals(rejected(lambda).map(_.message), List("`f` calls itself"))
     val value = "fn apply(g: u64 -> u64, n: u64) -> u64 = g(n)\nfn f(n: u64) -> u64 = apply(f, n)\n"
     val List(v) = rejected(value): @unchecked

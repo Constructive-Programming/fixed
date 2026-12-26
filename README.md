@@ -240,7 +240,7 @@ A capability generator is used in a bound by calling it (`between(0, 150)`); as 
 1. **`cap` is the primary abstraction** — capabilities describe what values can do, not what they are
 2. **`data` is where structure gets planned** — `data` lets you express the shape of your data when you need a specific closed set of variants
 3. **`prop` invariants are specified in place** — properties (from property-based testing) are built into the language as a form of lightweight theorem proving
-4. **Functions are total unless they declare `Diverge`** — recursion goes through `fold`, `para` and `unfold` on recursive data, or is structural (each recursive call passes, in the same parameter position, a strict sub-value bound by a `match` on that parameter); other recursion between functions needs `with Diverge`, otherwise it is an error (`T027`); a capability's default bodies may not recurse through `self` at all (`T028`)
+4. **Functions are total unless they declare `Diverge`** — recursion goes through `fold`, `para` and `unfold` on recursive data, or is structural (each recursive call passes, in the same parameter position, a strict sub-value bound by a `match` on that parameter, or an integer that the prover shows to be at least 0 and below it); other recursion between functions needs `with Diverge`, otherwise it is an error (`T027`); a capability's default bodies may not recurse through `self` at all (`T028`)
 5. **No mutation** — purely functional; the compiler optimizes in-place updates via FBIP
 6. **Everything is an expression** — no statements, no semicolons; blocks return their last expression
 7. **No explicit layouts** — the programmer never writes references; the compiler handles borrowing/moving/cloning via Perceus

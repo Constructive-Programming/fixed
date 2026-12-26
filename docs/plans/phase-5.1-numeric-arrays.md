@@ -412,7 +412,7 @@ What is left: an array in a tuple that a fold passes on, and the `set` of a prog
 
 The other kernels run the same number of instructions. The code of `components` grows by 5%, of `phantom_cone` and `walnut_fdk` by 1%, and of the others not at all. The gain on `components` is smaller than the 14 million cycles of the trial by hand, which had no direct abort exit.
 
-What the program could not say: `root` needs `Diverge`, since a recursion on an integer that a guard proves smaller is `T027` (`spec/type_system.md` OQ-T4); a mask is an array of `u8`, since `Array of bool` is `B005`; and an array of zeros that starts a fold needs a function with a result type, since its literal is `i64` before the fold's step is read (`T010`).
+What the program could not say: `root` needed `Diverge`, since a recursion on an integer that a guard proves smaller was `T027` (accepted since 2026-12-26, `spec/type_system.md` Rule 7.4.h: `components` has no `Diverge`, and runs the same number of instructions); a mask is an array of `u8`, since `Array of bool` is `B005`; and an array of zeros that starts a fold needs a function with a result type, since its literal is `i64` before the fold's step is read (`T010`).
 
 ## 7. Decisions for the owner
 

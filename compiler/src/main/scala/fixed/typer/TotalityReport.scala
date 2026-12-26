@@ -19,6 +19,7 @@ final private[typer] class TotalityReport(
     copied: Code => Option[Type]
 ):
   private val symbols = s.symbols
+  private val descent = Descent(s)
 
   private def reach(from: Node): Set[Node] =
     val seen = mutable.Set.empty[Node]
@@ -42,26 +43,29 @@ final private[typer] class TotalityReport(
           case _                         => false
 
   /** Whether a position of each function of `cycle` decreases around it (size-change termination along one line of
-    * parameters): each call passes, in the callee's position, a strict sub-value of the caller's position (smaller)
-    * or that position whole (equal), and the equal calls alone close no cycle, so every way round has a smaller
-    * call. The declaration of a nested `fn` runs nothing, so it is not one of the calls: each use of the nested `fn` is
-    * its own edge. `None` where the assignments of
-    * positions are more than [[assignments]], a limit of the compiler.
+    * parameters): each call passes, in the callee's position, that position whole (equal), or something smaller: a
+    * strict sub-value of the caller's position, or an integer below it that is not negative ([[Descent]]). The equal
+    * calls alone close no cycle, so every way round has a smaller call. The declaration of a nested `fn` runs nothing,
+    * so it is not one of the calls: each use of the nested `fn` is its own edge. `None` where the assignments of
+    * positions are more than [[assignments]], a limit of the compiler. The prover is asked only where no strict
+    * sub-values suffice.
     * ponytail: tries every assignment of positions; a search that prunes would lift the limit.
     */
   private def structural(cycle: List[Code]): Option[Boolean] =
     val inCycle = cycle.map(_.node).toSet
-    val calls = cycle.flatMap(c => edges(c.node).filter(e => e.call && inCycle(e.to)).map(c.node -> _))
-    def ok(pos: Map[Node, Int]): Boolean =
-      def smaller(from: Node, e: Edge) = e.descent.get(pos(e.to)).contains(pos(from))
-      def equal(from: Node, e: Edge) = e.same.get(pos(e.to)).contains(pos(from))
-      calls.forall((from, e) => smaller(from, e) || equal(from, e)) &&
-      acyclic(calls.collect { case (from, e) if !smaller(from, e) => from -> e.to })
+    val calls = cycle.flatMap(c => edges(c.node).filter(e => e.call && inCycle(e.to)).map(c -> _))
+    def ok(proving: Boolean)(pos: Map[Node, Int]): Boolean =
+      def equal(from: Code, e: Edge) = e.same.get(pos(e.to)).contains(pos(from.node))
+      val (whole, others) = calls.partition(equal)
+      acyclic(whole.map((from, e) => from.node -> e.to)) && others.forall { (from, e) =>
+        val (i, j) = (pos(from.node), pos(e.to))
+        e.descent.get(j).contains(i) || proving && descent.smaller(from, i, e, j)
+      }
     Option.when(cycle.map(c => BigInt(c.params.size)).product <= assignments) {
-      cycle.foldLeft(List(Map.empty[Node, Int]))((acc, c) =>
+      val positions = cycle.foldLeft(List(Map.empty[Node, Int]))((acc, c) =>
         acc.flatMap(m => c.params.indices.map(i => m + (c.node -> i)))
       )
-        .exists(ok)
+      positions.exists(ok(proving = false)) || positions.exists(ok(proving = true))
     }
 
   /** Whether the arcs close no cycle: removing every node no arc enters, again and again, removes them all. */
@@ -106,7 +110,7 @@ final private[typer] class TotalityReport(
         else
           val calls = edges(c.node).filter(e => inCycle(e.to))
           val at = calls.find(_.call).getOrElse(calls.head).span
-          Some(Diagnostic(Severity.Error, DiagCode.T027, at, naming(cycle, ""), Some(Shape(s, c, calls).hint)))
+          Some(Diagnostic(Severity.Error, DiagCode.T027, at, naming(cycle, ""), Some(Shape(s, c, calls, descent).hint)))
     }.distinct
 
   /** The default body `c` is a copy of: a cycle of copies alone is the defaults' own, reported by them, unless a
@@ -143,7 +147,7 @@ object TotalityReport:
     * value computed from a parameter or recurses inside a callback of the parameter's derived
     * `fold`; `unfold` when the function builds data; `with Diverge` otherwise.
     */
-  final private class Shape(s: TyperState, c: Code, calls: Vector[Edge]):
+  final private class Shape(s: TyperState, c: Code, calls: Vector[Edge], descent: Descent):
     private val symbols = s.symbols
     private val body = c.fn.body.toList.flatMap(Trees.subtrees)
     private val params = c.params.toSet
@@ -219,10 +223,15 @@ object TotalityReport:
                 case Node.Fn(_, _) => "in its row (and its callers')"
                 case _             =>
                   "in the row of a function that does the recursion (a capability member's row is the capability's)"
+              val counts =
+                if calls.exists(_.args.exists(descent.integer)) then
+                  ", and the prover does not show that an integer it passes is at least 0 and below the parameter in " +
+                    "that position: test it with an `if` whose condition the prover reads, or"
+                else ":"
               (
                 diverge,
-                s"`${c.fn.name}` does not recurse on a part of a parameter: declare `with Diverge` $where if it " +
-                  "may not return, or count down a `Nat` matched by its pattern"
+                s"`${c.fn.name}` does not recurse on a part of a parameter$counts declare `with Diverge` $where if " +
+                  "it may not return"
               )
       s"$text. Other ways out: ${List(fold, para, matching, unfold, diverge).filterNot(_ == first).mkString(", ")}"
 
