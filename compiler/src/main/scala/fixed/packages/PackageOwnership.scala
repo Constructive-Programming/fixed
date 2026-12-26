@@ -103,7 +103,8 @@ private[packages] object PackageOwnership:
           val types = f.params.map(p => p.name -> p.tpe).toMap
           val normalized = c.params.map { p =>
             val tpe = types(p.name)
-            val unguarded = f.typeParams.contains(tpe) && !c.cleanupTypeParams.contains(tpe)
+            val unguarded =
+              f.typeParams.exists(t => (tpe == t || tpe.startsWith(s"$t is ")) && !c.cleanupTypeParams.contains(t))
             if p.mode == "dispose" && unguarded then p.copy(affineOnly = true) else p
           }
           Right(f.copy(ownership = Some(c.copy(params = normalized))))

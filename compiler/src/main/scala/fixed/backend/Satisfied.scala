@@ -835,7 +835,7 @@ private[backend] trait Satisfied extends Generated:
     }
 
   /** Function `name`, which calls `callee` on its hidden arguments and its own parameters. */
-  private def forward(name: String, sig: Signature, scope: Scope, callee: Rhs.Call): Fn =
+  private[backend] def forward(name: String, sig: Signature, scope: Scope, callee: Rhs.Call): Fn =
     val vars = sig.params.map { p =>
       val t = concrete(p.tpe, scope.sigma, scope.bounds)
       typed(fresh(p.name, ctype(t, p.span)), t, p.span)

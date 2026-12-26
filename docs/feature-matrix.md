@@ -210,8 +210,9 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | function on known types; `par` in it; `fip`; `Diverge` | yes |
 | closure passed in, closure returned | yes |
 | generic function that needs no witness, `fn f(x: A) -> A = x` | yes |
-| **generic function that needs its witness**: `show`, a list, an array, a member, a callback | **gap**: `clang` refuses the IR (`B004`) |
-| **the same with a `par`** | **gap**: links, then crashes (`SIGSEGV`) |
+| generic function that needs its witness: `show`, a list, an array, a member, a callback; as a value; with a `par` | yes; the `par` runs in order for a value that is counted (gap 17) |
+| the same, its bound missing at the call | `T010` |
+| effect of the library, handled by the application | yes |
 | effect row `E` with a `Fail of String` through it | yes |
 | resource, its satisfaction `pub` or private; generic too | yes, released once; a copy is `E072` |
 | the same, `release` called by name | yes with `pub`; `T001` if private |
@@ -224,9 +225,9 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | result chosen by the compiler, `-> is Folding of u64` | `B005`, in one program too |
 
 Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
-should be. The border is the axis with most holes. The test
-corpus did not show them, as it compiles a whole program as one package. The witness is missing from the exported
-signature: `fx_u_f(i64, i64)` uses `%t.A.Show`, which nothing passes.
+should be. The border was the axis with most holes. The test
+corpus did not show them, as it compiles a whole program as one package. What is left is what an interface does not say:
+refinements, invariants, props and arithmetic entries (gap 11).
 
 ## Cut 8: target × form × depth of the stack
 
@@ -279,13 +280,13 @@ than the "few thousand" calls of a plain recursion.
 |---|---|---|---|---|
 | Counts and reuse in place (Perceus, FBIP: Koka) | · | lost for what a lane gets | yes, by clones | yes |
 | `fip` (Koka) | · | excludes `par` | only where no count is needed | yes |
-| Effect rows, evidence (Koka) | removes arithmetic effects | aborts only | **gap** 4 | yes |
+| Effect rows, evidence (Koka) | removes arithmetic effects | aborts only | yes | yes |
 | Forks near the root, blocks in the leaves (Bend) | needs no props | yes | test for own calls and `par` | yes |
 | `pcall` (Multilisp), as `par` | facts reach every lane | is the form | seq behind a table | crash with a witness |
 | Closures as data (Reynolds, ParLang) | not a cycle for `T027` | made closures possible | yes | at the link |
 | Numbered refusals (ParLang) | · | planned | · | · |
 | No shared writes (disentanglement: MPL) | · | plain counts, no atomics | yes | yes |
-| Witness tables (Swift) | hides facts | seq behind a table | is the form | **gap** 2 |
+| Witness tables (Swift) | hides facts | seq behind a table | is the form | yes |
 | Refinements (Liquid Haskell) | is the form | yes | yes | `E107` |
 | Classes with laws (Haskell) | **gap** 7 | `Monoid` not built | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
@@ -363,7 +364,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
-| 2 | A generic `pub fn` that needs its witness: invalid IR, or a crash with `par` | wrong code | 7 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
@@ -404,7 +404,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 4 | `fn walk(xs: List of A, f: A -> A with E)` that calls itself, given a pure callback: `B005`, "values of type ?7" | refused | 3 |
 | 8 | An array holds numbers and `bool` only: no strings, records, arrays or resources | refused | 1, 6 |
 | 11 | Interfaces of packages carry no refinements, invariants, `pub prop` or arithmetic entries | refused | 7 |
 | 23 | A recursion too deep for the stack ends with `SIGSEGV` and no message, or with the engine's `RangeError`; the GPU's build says so | crash | 8 |
@@ -416,7 +415,6 @@ Suggestions:
 
 - **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
   data would perform `Diverge`; the lanes then refuse it by the rule they have. This reopens OQ-T5, so it is the owner's decision.
-- **2.** Export the shared version with its witnesses, and let an importer pass them. Until then an error is better than bad code.
 - **6 and 7** make the prover and generics one feature, in place of two that hide from each other. They need no new syntax.
 
 ## What the Lean proofs say of each interaction
@@ -437,7 +435,7 @@ Suggestions:
 | the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |
 | measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
 | measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gaps 13 and 10: both recursions end, so to accept them is sound |
-| generics × packages | `Packages.export_needs_witness` | gap 2: no code without the witness is right for two types with one representation |
+| generics × packages | `Packages.export_needs_witness` | no code without the witness is right for two types with one representation, so an importer passes it |
 | generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
 | resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |
 | counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |

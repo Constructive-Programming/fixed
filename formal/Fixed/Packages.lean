@@ -8,7 +8,7 @@ namespace Fixed.Packages
 /-- `pub fn f(x: A is Show) -> String`: its code, given the witness. -/
 def shared {Rep Str : Type} (witness : Rep → Str) (x : Rep) : Str := witness x
 
-/-- **An export without the witness cannot be right** (gap 2): two types with one representation that show a value in
+/-- **An export without the witness cannot be right**: two types with one representation that show a value in
     two ways leave no code that serves both. The interface has to name the witness, and the importer to pass it. -/
 theorem export_needs_witness {Rep Str : Type} {w1 w2 : Rep → Str} {x : Rep} (differ : w1 x ≠ w2 x) :
     ¬∃ exported : Rep → Str, ∀ w ∈ [w1, w2], ∀ x, exported x = shared w x := by

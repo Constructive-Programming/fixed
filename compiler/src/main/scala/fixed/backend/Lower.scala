@@ -173,9 +173,24 @@ final class Lower(
       impossibleConstructors.get((d, cap, ctor)).map(name => s"impossible constructor '$ctor' invoked on $name")
     )
 
-  /** Top-level functions with bodies, the prelude's and the unit's, by the name of their symbol. */
+  /** Top-level functions, by [[declKey]]: those with bodies, the prelude's and the unit's, and those that dependency
+    * packages export.
+    */
   private[backend] val decls =
-    fixed.typer.Stdlib.functions(unit.tree, symbols).map((id, f) => symbols(id).name -> (id, f))
+    val imported =
+      for
+        (pkg, items) <- unit.externalModules
+        case f: Trees.FnDecl <- items
+        id <- symbols.modules.get(pkg).flatMap(_.get(f.name))
+      yield id -> f
+    (fixed.typer.Stdlib.functions(unit.tree, symbols) ++ imported).map((id, f) => declKey(id) -> (id, f))
+
+  /** The name of function `id`, after its package's if that is a dependency. */
+  private def declKey(id: SymbolId): String =
+    symbols.ownerPackage(id).fold("")(_ + ".") + symbols(id).name
+
+  /** Whether the unit is a package that exports function `name` of its own. */
+  private[backend] def exported(name: String): Boolean = unit.packageName.isDefined && roots.contains(name)
 
   /** The baseline versions built: functions and generated members compiled once for all
     * instantiations of their type parameters (Rule CM3.1).
@@ -246,6 +261,11 @@ final class Lower(
   private def root(r: String): Unit =
     if r.startsWith(Cleanups.releasePrefix) then releaseRoot(r)
     else if r.startsWith(fixed.typer.Imports.memberPrefix) then memberRoot(r)
+    else if exported(r) && polymorphic(decls(r)._1) then
+      val id = decls(r)._1
+      val (declared, ret) = TypeOps.signature(symbols(id).info)
+      baselineOf(r, symbols.typeParamsOf(id), declared, ret)
+        .foreach(_.left.foreach(why => report(s"`$r` has no baseline version ($why)")))
     else
       val before = fns.keySet.toSet
       attempt {
@@ -325,7 +345,8 @@ final class Lower(
   /** Instance `name` of `decl`, its body lowered in `outer`: its `sigma` for the type parameters, its
     * `bounds` for the anonymously bound parameter types (each replaced by the argument type at the call,
     * or in a baseline version by its implicit type parameter); the witnesses and tables `hidden` come
-    * before the declared parameters, and `reads` are the reads its callers prove in range ([[ReadVersions]]).
+    * before the declared parameters, and `reads` are the reads its callers prove in range ([[ReadVersions]]). One of a
+    * dependency package calls the package's, with every hidden parameter.
     */
   private[backend] def function(
       fn: (SymbolId, Trees.FnDecl),
@@ -336,7 +357,7 @@ final class Lower(
   ): Fn =
     val (id, decl) = fn
     val (paramTypes, ret) = TypeOps.signature(symbols(id).info)
-    decl.fip.foreach(fips(name) = _)
+    decl.fip.filter(_ => decl.body.isDefined).foreach(fips(name) = _)
     diagNames(name) = s"${symbols(id).name} @ ${diagLocation(decl.span)}"
     val fx = inferredRow(effectRow(symbols(id).info), id)
     if diverges(fx) then diverging += name
@@ -344,7 +365,11 @@ final class Lower(
     val outerEv = outer.copy(evidence = (outer.evidence -- evidence.map(_._1)) ++ evidence)
     val sig =
       Signature(hidden ++ evidence.map(_._2), decl.params.zip(paramTypes).map((p, t) => Param(p.name, p.span, t)), ret)
-    inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(granting(reads)(code(name, sig, decl, outerEv)))
+    symbols.ownerPackage(id) match
+      case Some(pkg) =>
+        forward(name, sig, outerEv, Rhs.Call(s"$pkg::${symbols(id).name}", sig.hidden, runtime = true))
+      case None =>
+        inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(granting(reads)(code(name, sig, decl, outerEv)))
 
   /** Function `name` of signature `sig` over `body`, lowered in `outer` with its parameters bound, its
     * types made concrete by `outer`'s substitution. Run inside `instance(name)`, it records the signature in `fns` before lowering the
@@ -389,10 +414,10 @@ final class Lower(
       case Trees.UnitLit(_)        => k(Atom.UnitC)
       case Trees.Ident(name, span) =>
         sc.env.get(name).filterNot(sc.generic.contains) match
-          case Some(v)                                                                                        => k(v)
-          case None if !sc.env.contains(name) && fnNamed(name).exists(id => decls.contains(symbols(id).name)) =>
-            namedValue(symbols(fnNamed(name).get).name, t, sc)(k)
-          case None => unsupported(span, s"`$name` as a value", k)
+          case Some(v) => k(v)
+          case None    =>
+            fnNamed(name).map(declKey).filter(key => !sc.env.contains(name) && decls.contains(key))
+              .fold(unsupported(span, s"`$name` as a value", k))(namedValue(_, t, sc)(k))
       case Trees.TupleExpr(elems, _)           => all(elems, sc)(as => bind(Rhs.Con(0, as), t, sc)(k))
       case b @ Trees.Block(stmts, _)           => block(stmts, sc, Some(b))(k)
       case b: Trees.BinOp                      => binOp(b, sc)(k)
@@ -467,14 +492,8 @@ final class Lower(
             nestedCall(sc.env(name), t, sc)(k)
           case Trees.Ident(name, _) if sc.env.get(name).exists(selfCalled) => selfCall(sc, sc.env(name))(t, k)
           case Trees.Ident(name, span) if !sc.env.contains(name) && fnNamed(name).isDefined =>
-            fnNamed(name).map(symbols(_).name).filter(decls.contains) match
-              case Some(key) => call(key, t, sc)(k)
-              case None      =>
-                fnNamed(name).flatMap(id => symbols.ownerPackage(id).map(pkg => s"$pkg::${symbols(id).name}")) match
-                  case Some(extSym) =>
-                    all(args, sc)(as => bind(Rhs.Call(extSym, as, runtime = true), t, sc)(k))
-                  case None =>
-                    unsupported(span, s"call of `$name`, which has no body", k)
+            fnNamed(name).map(declKey).filter(decls.contains)
+              .fold(unsupported(span, s"call of `$name`, which has no body", k))(call(_, t, sc)(k))
           case _ =>
             expr(fn, sc)(c =>
               all(args, sc) { as =>

@@ -39,7 +39,7 @@ use lib.f
 fn main() -> () with Console = Console.printLine(f(2, 3))
 @out
 23
-=> bad code (gap 2) | yes
+=> yes | yes
 
 ## row generic, builds a list
 @lib
@@ -50,7 +50,7 @@ use lib.f
 fn main() -> () with Console = Console.printLine(f(["a".concat("b")], "c").fold("", (s, x) -> s.concat(x)))
 @out
 cab
-=> bad code (gap 2) | yes
+=> yes | yes
 
 ## row generic, a callback
 @lib
@@ -61,7 +61,7 @@ use lib.f
 fn main() -> () with Console = Console.printLine(f([1, 2], (x: u64) -> x).show())
 @out
 3
-=> bad code (gap 2) | yes
+=> yes | yes
 
 ## row generic, fills an array
 @lib
@@ -72,7 +72,7 @@ use lib.f
 fn main() -> () with Console = Console.printLine(f(5, 2.5).size().show())
 @out
 5
-=> bad code (gap 2) | yes
+=> yes | yes
 
 ## row generic, a capability of the library
 @lib
@@ -91,7 +91,280 @@ P satisfies Score:
 fn main() -> () with Console = Console.printLine(f(P.P(1), P.P(2)).show())
 @out
 3
-=> bad code (gap 2) | yes
+=> yes | yes
+
+## row an effect of the library, handled by the application
+@lib
+pub linear effect Ask:
+    fn ask() -> u64
+
+pub fn f(n: u64) -> u64 with Ask = Ask.ask().wrappingAdd(n)
+@app
+use std.io.Console
+use lib.{f, Ask}
+fn go() -> u64 =
+    handle f(1):
+        Ask.ask() => resume(41)
+        return(v) => v
+fn main() -> () with Console = Console.printLine(go().show())
+@out
+42
+=> yes | yes
+
+## row the same, generic
+@lib
+pub linear effect Ask:
+    fn ask() -> u64
+
+pub fn f(x: A is Show) -> String with Ask = x.show().concat(Ask.ask().show())
+@app
+use std.io.Console
+use lib.{f, Ask}
+fn go() -> String =
+    handle f(true):
+        Ask.ask() => resume(41)
+        return(v) => v
+fn main() -> () with Console = Console.printLine(go())
+@out
+true41
+=> yes | yes
+
+## row generic, two bounds and a call from generic code
+@lib
+pub fn f(x: A is Show, y: B is Show, n: u64) -> String = x.show().concat(y.show()).concat(n.show())
+@app
+use std.io.Console
+use lib.f
+fn two(x: A is Show) -> String = f(x, 7, 1)
+fn main() -> () with Console =
+    Console.printLine(f(4, "a", 2))
+    Console.printLine(f([1, 2], true, 3))
+    Console.printLine(two([3.5]))
+@out
+4a2
+Cons(1, Cons(2, Nil))true3
+Cons(3.5, Nil)71
+=> yes | yes
+
+## row generic, bounds on parts of types, in another order
+@lib
+pub cap Boxy of X:
+    fn open -> X
+pub data Bx of A:
+    Bx(v: A)
+pub Bx satisfies Boxy of A:
+    fn open = self.v
+pub fn f(z: Z is Show, x: C is Boxy of (Y is Show)) -> String = z.show().concat(x.open().show())
+pub fn g(a: C, z: Z, b: C is Boxy of (Y is Show), c: Z is Show) -> String = b.open().show().concat(c.show()).concat(a.open().show()).concat(z.show())
+pub fn h(ks: List of (A is Ord), p: (B, u64), k: A, q: B is Show) -> String =
+    q.show().concat(ks.fold(0, (n, x) -> if x < k: n.wrappingAdd(1) else: n).show())
+pub fn w(x: A, key: A -> (K is Ord), y: A) -> bool = key(x) < key(y)
+@app
+use std.io.Console
+use lib.{f, g, h, w, Bx}
+fn main() -> () with Console =
+    Console.printLine(f("z", Bx.Bx(4)))
+    Console.printLine(g(Bx.Bx(true), 7, Bx.Bx(false), 8))
+    Console.printLine(h(["a", "b", "c"], (1.5, 1), "c", 2.5))
+    Console.printLine(w("abc", (s) -> s.concat("z"), "ab").show())
+@out
+z4
+false8true7
+2.52
+true
+=> yes | yes
+
+## row generic, a bound of the data type
+@lib
+pub data Sorted of (K is Ord + Show):
+    Sorted(a: K, b: K)
+pub cap Low of K:
+    fn low -> K
+pub Sorted satisfies Low of K:
+    fn low = if self.a < self.b: self.a else: self.b
+pub fn text(s: Sorted of (K is Ord + Show)) -> String = s.low().show()
+@app
+use std.io.Console
+use lib.{Sorted, Low, text}
+fn main() -> () with Console =
+    Console.printLine(Sorted.Sorted(4, 3).low().show())
+    Console.printLine(text(Sorted.Sorted("b", "a")))
+@out
+3
+a
+=> yes | yes
+
+## row generic, an argument without the bound
+@lib
+pub fn f(x: A is Show) -> String = x.show()
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f((x) -> x))
+@out
+
+=> T010 | T010
+
+## row generic, a constructor and members of the library's capability
+@lib
+pub cap Sh:
+    fn area -> u64
+    Self.fn unit -> Self
+pub fn both(a: A is Sh, b: A) -> u64 = a.area().wrappingAdd(b.area())
+pub fn fresh(a: A is Sh) -> A = A.unit()
+@app
+use std.io.Console
+use lib.{Sh, both, fresh}
+data Sq:
+    Sq(n: u64)
+Sq satisfies Sh:
+    fn area = self.n
+    Self.fn unit -> Self = Sq.Sq(9)
+fn main() -> () with Console =
+    Console.printLine(both(Sq.Sq(1), Sq.Sq(2)).show())
+    Console.printLine(fresh(Sq.Sq(1)).n.show())
+@out
+3
+9
+=> yes | yes
+
+## row generic, recursive data
+@lib
+pub data T of A:
+    L
+    N(l: T of A, v: A, r: T of A)
+pub fn put(t: T of A, x: A is Ord) -> T of A = match t:
+    T.L => T.N(T.L, x, T.L)
+    T.N(l, v, r) => if x < v: T.N(put(l, x), v, r) else: T.N(l, v, put(r, x))
+pub fn text(t: T of A is Show) -> String = t.show()
+@app
+use std.io.Console
+use lib.{T, put, text}
+fn main() -> () with Console =
+    Console.printLine(put(put(put(T.L, 2), 1), 3).show())
+    Console.printLine(put(put(T.L, "b"), "a").show())
+@out
+N(N(L, 1, L), 2, N(L, 3, L))
+N(N(L, a, L), b, L)
+=> yes | yes
+
+## row generic, anonymous bounds
+@lib
+pub fn total(xs: is Folding of u64) -> u64 = xs.fold(0, (a, x) -> a.wrappingAdd(x))
+pub fn text(x: is Show) -> String = x.show()
+@app
+use std.io.Console
+use lib.{total, text}
+fn main() -> () with Console =
+    Console.printLine(total([1, 2, 3]).show())
+    Console.printLine(text(true))
+@out
+6
+true
+=> yes | yes
+
+## row generic, as a value
+@lib
+pub fn f(x: A is Show) -> String = x.show()
+pub fn g(x: u64) -> String = x.show()
+@app
+use std.io.Console
+use lib.{f, g}
+fn g1() -> u64 = 1
+fn main() -> () with Console =
+    let xs = List.cons(g1(), [2])
+    Console.printLine(xs.map(g).show())
+    Console.printLine(xs.map(f).show())
+    Console.printLine(xs.map((x) -> f(x)).show())
+@out
+Cons(1, Cons(2, Nil))
+Cons(1, Cons(2, Nil))
+Cons(1, Cons(2, Nil))
+=> yes | yes
+
+## row generic, a row variable, a pure callback
+@lib
+pub fn twice(x: A, f: A -> A with E) -> A with E = f(f(x))
+pub fn each(xs: List of A, f: A -> () with E) -> () with E = match xs:
+    Cons(x, rest) =>
+        f(x)
+        each(rest, f)
+    Nil => ()
+@app
+use std.io.Console
+use lib.{twice, each}
+fn main() -> () with Console =
+    Console.printLine(twice(3, (x) -> x.wrappingMul(2)).show())
+    each(["a", "b"], (s) -> Console.printLine(s))
+@out
+12
+a
+b
+=> yes | yes
+
+## row generic, owns a resource
+@lib
+use std.io.Console
+pub data H:
+    H(n: u64)
+
+pub H satisfies Resource of Console:
+    fn release = Console.printLine(self.n.show())
+
+pub H satisfies Show:
+    fn show = "h"
+
+pub fn drop(consume x: T) -> () = ()
+pub fn look(x: T is Show) -> String = x.show()
+pub fn keep(consume x: T) -> T = x
+@app
+use std.io.Console
+use lib.{H, drop, look, keep}
+fn main() -> () with Console =
+    let h = H.H(1)
+    Console.printLine(look(h))
+    drop(H.H(2))
+    let k = keep(H.H(3))
+    drop(5)
+    Console.printLine("x")
+@out
+h
+2
+x
+3
+1
+=> yes | yes
+
+## row lends and gives a resource
+@lib
+use std.io.Console
+pub data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine(self.n.show())
+
+pub fn make(n: u64) -> H = H.H(n)
+pub fn look(h: H) -> u64 = h.n
+pub fn end(consume h: H) -> () with Console = ()
+pub fn say(s: String) -> () with Console = Console.printLine(s)
+@app
+use std.io.Console
+use lib.{H, make, look, end, say}
+fn main() -> () with Console =
+    let h = make(1)
+    say(look(h).show())
+    say(look(make(5)).show())
+    end(make(2))
+    say("x")
+@out
+1
+5
+5
+2
+x
+1
+=> yes | yes
 
 ## row closure passed in
 @lib
@@ -161,7 +434,7 @@ use lib.{f, Two}
 fn main() -> () with Console = Console.printLine(f(1, 3).b.show())
 @out
 3
-=> bad code (gap 2) | yes
+=> yes | yes
 
 ## row par, generic, a value on the heap
 @lib
@@ -176,7 +449,7 @@ use lib.{f, Two}
 fn main() -> () with Console = Console.printLine(f("a".concat("b"), "c").b)
 @out
 c
-=> bad code (gap 2) | E113 (gap 17)
+=> yes | E113 (gap 17)
 
 ## row par, calls a closure
 @lib

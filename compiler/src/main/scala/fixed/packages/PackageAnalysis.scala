@@ -97,7 +97,9 @@ private[packages] object PackageAnalysis:
               ParamSpec(p.name, tStr, p.default.isDefined, p.binding.isConsume)
             }
             val fxStrs = fx.effects.map(e => renderEffectBound(symbols, e))
-            (specs, symbols.render(rhs), fxStrs)
+            val named = idOpt.toList.flatMap(symbols.typeParamsOf).filterNot(symbols(_).name.startsWith("is "))
+            val bound = bounded(symbols, named, specs.map(_.tpe) :+ symbols.render(rhs))
+            (specs.lazyZip(bound).map((s, t) => s.copy(tpe = t)), bound.last, fxStrs)
           case _ => fnLikeSig(f)
         val ownership = idOpt.flatMap(PackageOwnership.contract(unit, pkg, _, paramSpecs))
         val effects = PackageOwnership.exportedEffects(declaredEffects, ownership)
@@ -232,9 +234,33 @@ private[packages] object PackageAnalysis:
 
     PackageExports(fns, datas, caps, effects, aliases, satisfies)
 
+  /** The declaration `name`, and its type parameters; a data type or a capability writes their bounds there. */
   private def declTypeParams(symbols: SymbolTable, name: String, kind: SymKind): (Option[SymbolId], List[String]) =
     val idOpt = symbols.scope.get(name).filter(symbols(_).kind == kind)
-    (idOpt, idOpt.toList.flatMap(symbols.typeParamsOf).map(symbols(_).name))
+    val shown =
+      if kind == SymKind.Data || kind == SymKind.Cap then withBounds(symbols, _) else symbols(_: SymbolId).name
+    (idOpt, idOpt.toList.flatMap(symbols.typeParamsOf).map(shown))
+
+  /** The type parameter `p` as a declaration writes it, with its bounds. */
+  private def withBounds(symbols: SymbolTable, p: SymbolId): String =
+    symbols(p).info match
+      case b @ Type.IsBound(_ :: _) => s"${symbols(p).name} ${symbols.render(b)}"
+      case _                        => symbols(p).name
+
+  /** The types `texts` of a signature, each of its type parameters `ps` with its bounds where it is first named, which
+    * may be in the bounds of another.
+    */
+  @annotation.tailrec
+  private def bounded(symbols: SymbolTable, ps: List[SymbolId], texts: List[String]): List[String] =
+    val named = (p: SymbolId) => s"(?<![\\w.])${symbols(p).name}(?![\\w.])".r
+    ps.find(p => texts.exists(named(p).findFirstIn(_).isDefined)) match
+      case None    => texts
+      case Some(p) =>
+        val i = texts.indexWhere(named(p).findFirstIn(_).isDefined)
+        val full = withBounds(symbols, p)
+        val text = if texts(i) == symbols(p).name || full == symbols(p).name then full else s"($full)"
+        val at = named(p).replaceFirstIn(texts(i), scala.util.matching.Regex.quoteReplacement(text))
+        bounded(symbols, ps.filterNot(_ == p), texts.updated(i, at))
 
   private def fnLikeSig(m: Trees.FnLike): (List[ParamSpec], String, List[String]) =
     (

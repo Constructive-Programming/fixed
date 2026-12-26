@@ -115,7 +115,7 @@ private[backend] trait Callees:
 
   /** Callee `callee` of a call through `ref`, if it is a baseline version: it takes the evidence of its own row. */
   private def genericCallee(callee: String, ref: Tree, sc: Scope): Option[GenericCallee] =
-    fnNamed(callee).filter(_ => baselines(callee) || building.contains(callee)).map { id =>
+    decls.get(callee).map(_._1).filter(_ => baselines(callee) || building.contains(callee)).map { id =>
       val row = inferredRow(effectRow(symbols(id).info), id)
       GenericCallee(row, Scope(Map.empty, Map.empty, Map.empty), solvedAt(id, ref, sc))
     }
@@ -138,7 +138,7 @@ private[backend] trait Callees:
           /** The callee takes evidence for its own row at this instantiation, with the inferred `Cleanup of X`
             * ([[inferredRow]]) the value's arrow type may not carry: missing cleanup evidence is synthesized.
             */
-          val calleeRow = fnNamed(name).fold(fx) { id =>
+          val calleeRow = decls.get(name).map(_._1).fold(fx) { id =>
             val sigma = solvedAt(id, t, sc)
             inferredRow(effectRow(symbols(id).info), id).map(TypeOps.subst(_, sigma))
           }
@@ -147,7 +147,7 @@ private[backend] trait Callees:
             val evs = generic.fold(evidenceArgs(calleeRow, csc, t.span))(genericEvidenceArgs(_, csc, t.span))
             Expr.Let(r, Rhs.Call(callee, ws ++ evs ++ params, runtime = false), Expr.Ret(r))
           }
-          val disp = fnNamed(name).map { id =>
+          val disp = decls.get(name).map(_._1).map { id =>
             val at = unit.items.collectFirst { case f: Trees.FnDecl if f.name == symbols(id).name => f.span }
             val loc = at.fold("")(s => " @ " + diagLocation(s))
             symbols(id).name + loc
@@ -202,7 +202,9 @@ private[backend] trait Callees:
     })
     val (inner, deeper) = recursionFrame(params, symbols(id).info, unit.typeOf(ref))
     val callText = if atCall then s"a call of `$name`" else s"`$name` as a value"
+    val imported = symbols.ownerPackage(id).isDefined
     version match
+      case Some(Left(why)) if imported => Left(s"$callText, whose package cannot be given what it needs ($why)")
       case Some(Left(why)) if typeArgs.exists(typeParamsIn(_).nonEmpty) =>
         Left(s"$callText at a type parameter, which has no baseline version ($why)")
       case Some(Left(why)) if deeper =>
@@ -211,7 +213,7 @@ private[backend] trait Callees:
         /** The callee, its hidden arguments, the bounds to build it at if it is an instance, and its key if a clone. */
         val (built, ws, at, cloneKey) = version match
           case Some(Right((keyed, ws))) =>
-            (if deeper then None else specialised(name, keyed.map(_._2), abortiveAtTypeParam(id))) match
+            (if deeper || imported then None else specialised(name, keyed.map(_._2), abortiveAtTypeParam(id))) match
               case Some(key) =>
                 /** The clone: this function lowered again at the key's types (Rule CM5.1). */
                 (s"$name[$key]", Nil, Some(bounds ++ keyed.filter((d, _) => TypeOps.anonymous(d))), Some(key))
@@ -330,10 +332,13 @@ private[backend] trait Callees:
     *
     * The version takes a witness per type parameter, each followed by a table per capability of
     * its bound set, the implicit ones after the declared ones ([[Tables.hiddenOf]], Rule CM4.3),
-    * except for a phantom type parameter, whose witness and tables the code never uses; a
+    * except for a row variable, which stands for no type, and for a phantom type parameter, whose witness and tables the code never uses; a
     * recursive call, made while the version is being built, passes them all ([[building]]). A call
     * whose type arguments have no full table of a bound (an entry the backend does not build) calls
     * an instance.
+    *
+    * A version that crosses the border of a package takes them all, whatever its code uses, in the order of the type
+    * parameters' names, and its result is not the caller's to choose: an importer knows its signature only (Rule CM6.3).
     */
   private[backend] def baselineOf(
       name: String,
@@ -341,7 +346,9 @@ private[backend] trait Callees:
       declared: List[Type],
       ret: Type
   ): Option[Either[String, List[(Type, Type)]]] =
-    val resultImplicit = TypeOps.anonymous(ret) && !declared.contains(ret)
+    val imported = symbols.ownerPackage(decls(name)._1).isDefined
+    val crosses = imported || exported(name)
+    val resultImplicit = TypeOps.anonymous(ret) && !declared.contains(ret) && !crosses
     def build(callerChosen: Boolean): Either[String, List[(Type, Type)]] =
       val anonymous = (declared ++ Option.when(callerChosen)(ret)).filter(TypeOps.anonymous).distinct
       val implicits = anonymous.map { d =>
@@ -349,7 +356,12 @@ private[backend] trait Callees:
         implicitBounds(p) = d
         d -> p
       }
-      val all = params.map(p => Type.TypeRef(p, Nil)).map(p => p -> p) ++ implicits
+
+      /** Those of anonymous bounds, named as written, stay in their order. */
+      val byName = (p: SymbolId) => Some(symbols(p).name).filterNot(_.startsWith("is ")).getOrElse("")
+      val rows = rowVariables(symbols(decls(name)._1).info)
+      val ordered = (if crosses then params.sortBy(byName) else params).filterNot(rows)
+      val all = ordered.map(p => Type.TypeRef(p, Nil)).map(p => p -> p) ++ implicits
       val hidden = all.flatMap((_, p) => hiddenOf(p))
       val before = fns.keySet.toSet
       building(name) = all
@@ -368,10 +380,22 @@ private[backend] trait Callees:
           f.body.freeVars ++ (f.params ++ Core.lets(f.body).map(_._1)).flatMap(Core.witnessOf) ++
             Core.witnessOf(Atom.Var("result", f.ret))
         )
-        val kept = if recursed(name) then all else all.filter((_, p) => hiddenOf(p).exists(used))
+        if imported then
+          for (_, p) <- all; c <- boundCaps(p) do calledEntries(p) ++= Tables.members(symbols, c)
+        val kept = if recursed(name) || crosses then all else all.filter((_, p) => hiddenOf(p).exists(used))
         fns(name) = f.copy(params = kept.flatMap((_, p) => hiddenOf(p)) ++ f.params.drop(hidden.size))
         kept
       }
-    val polymorphic = params.nonEmpty || declared.exists(TypeOps.anonymous)
     def version = if resultImplicit then build(true).orElse(build(false)) else build(false)
-    Option.when(polymorphic)(building.get(name).fold(tried.getOrElseUpdate(name, version))(Right(_)))
+    Option.when(polymorphic(decls(name)._1))(building.get(name).fold(tried.getOrElseUpdate(name, version))(Right(_)))
+
+  /** The symbols in the effect rows of `t`, among them its row variables. */
+  private def rowVariables(t: Type): Set[SymbolId] =
+    val own = t match
+      case Type.ArrowType(_, _, fx) => fx.effects.map(_.sym).toSet
+      case _                        => Set.empty
+    t.children.foldLeft(own)(_ ++ rowVariables(_))
+
+  /** Whether function `id` has a type parameter, declared or implicit ([[baselineOf]]). */
+  private[backend] def polymorphic(id: SymbolId): Boolean =
+    symbols.typeParamsOf(id).nonEmpty || TypeOps.signature(symbols(id).info)._1.exists(TypeOps.anonymous)

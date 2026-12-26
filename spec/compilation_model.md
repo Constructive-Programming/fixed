@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.27
+**Status:** Draft v0.3.28
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.27.** Rules CM4.3, CM6.3 and CM7.1, as built: a public function with type parameters takes, at the border of its package, the witnesses and tables of all of them, in the order of their names, and an importer passes them and the evidence of the function's row; the interface writes the bounds of type parameters. Rule CM4.3: a row variable is a type parameter without a witness.
 
 **Changes from v0.3.26.** Rule CM7.1, as built: the object code of a package exports the body of each member that a public satisfaction gives, under a name of its own, and an importer calls it; before, an importer used the derived `==` or `show` in place of a written one. The interface also lists, for every `pub data`, its satisfaction of `Resource` or `AffineResource`, private or not (§6.2).
 
@@ -280,7 +282,7 @@ A link unit may hold several satisfactions of one pair (Rule CM6.6). Each has it
 
 A baseline version takes its witnesses as hidden parameters before its declared parameters, in this order:
 
-1. for each non-phantom type parameter of the signature, in order of introduction (`spec/type_system.md` Rule 4.1): its value witness, then one capability table for each capability in its bound set, after `extends`-flattening has removed tables that another table already contains, in the canonical bound order of `spec/type_system.md` §6.5.8. Together these are the parameter's witness record (Rule CM4.2);
+1. for each type parameter of the signature that is not phantom and is no row variable (which stands for effects, not for a type), in order of introduction (`spec/type_system.md` Rule 4.1): its value witness, then one capability table for each capability in its bound set, after `extends`-flattening has removed tables that another table already contains, in the canonical bound order of `spec/type_system.md` §6.5.8. Together these are the parameter's witness record (Rule CM4.2);
 2. for each owned parameter whose class is not fixed (Rule CM4.1, case 2), in parameter order: its value witness;
 3. the `of` value parameters the body reads (Rule CM4.4);
 4. the evidence vector for the function's effect row (`spec/effects.md` §7);
@@ -546,6 +548,7 @@ Every public function has a **floor entry**: one symbol, always present, with a 
 - Every part of every parameter is passed under demand `own`, shared.
 - Every owned parameter comes with a value witness (Rule CM4.1). The callee uses it to `drop` what it does not keep and to `evacuate` what it stores beyond the call (`spec/memory_management.md` Rule MM5.5). The caller need not know the parameter's escape.
 - Type parameters, effect evidence and the destination follow Rule CM4.3. Result witnesses follow Rule CM4.5.
+- *(As built.)* The type parameters come in the order of their names, then those of anonymous bounds in order of introduction, so that the convention does not depend on where the interface writes a bound. Phantom ones are passed as well: an importer sees the signature, not what the code uses. An importer reaches the entry through a function of its own that has the function's signature and hidden parameters and only calls it; a call of it, or its use as a value, is then as for any baseline version. A type with a table entry that the compiler does not build is `error[B005]` at the call, whether the function uses that member or not.
 
 The floor entry is the baseline version when the baseline's inferred demands are already these, and otherwise an adapter over it. A public `fip fn` exports its one body, the all-exclusive version (Rule CM6.4), so that a `fip fn` of another package can call it in place; a caller that cannot give it its arguments exclusively is refused (Rule CM5.5). A closure's shared pointer has the same convention as the floor entry, so a public function can be stored as a closure without a second adapter. A capability table entry follows the requirement's convention instead (Rule CM4.6), and is an adapter where the two differ.
 
@@ -618,7 +621,7 @@ A satisfaction of `Resource` by a public type, private or not and including one 
 
 Always present. For every public declaration:
 
-- its signature: types, bounds, effect row, `of` parameters; for a constant, that it is one, and the value of a literal constant that is a number or a truth value, which signatures may use as a capability-generator argument (`spec/type_system.md` Rules 5.13 and 6.3.3);
+- its signature: types, the bounds of each type parameter (written where the signature first names it; a `data` or `cap` writes them in its `of` clause), effect row, `of` parameters; for a constant, that it is one, and the value of a literal constant that is a number or a truth value, which signatures may use as a capability-generator argument (`spec/type_system.md` Rules 5.13 and 6.3.3);
 - each parameter's written `consume` flag and each public function's ownership contract (Rule Q7.6). The contract records the borrow, transfer, dispose or duplicate mode per parameter, any affine-only restrictions, whether the result carries ownership, the type parameters requiring cleanup evidence and concrete cleanup effects. Include inferred `Cleanup of T` entries in the exported row. Separately record the effect instances and payload types whose obligations can accompany an escaping failure, and the type parameters at which the function projects a payload without proof of a live clause. Preserve the defining identities and substitute the caller’s actual arguments before checking cleanup and projection. An instance carried only by suppression adds no catchable effect to the exported row (Rule E3.3.a). Importers validate and apply the contract even when bodies are unavailable. Capabilities carry their `singular` flag. These facts and the defining modules of imported effects participate in interface identity. Reconstruct the defining scope for cleanup rows without re-exporting its imports.
 - the signature facts of `spec/memory_management.md` Rule MM20.2, for the floor entry and for each exported version: demand per part, escape, class-polymorphic or fixed, result destination and result witness (Rule CM4.5), stack demand, `fip` level, key and symbol;
 - for effects, the declared `linear` guarantee (Rule E3.5), included in interface identity. A change in either direction requires rechecking dependents, since callers rely on the guarantee and handlers must meet it. Inferred guarantees are local to the verified implementation and may be used at link only with the corresponding evidence;

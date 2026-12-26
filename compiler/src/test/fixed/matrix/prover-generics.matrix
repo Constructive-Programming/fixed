@@ -170,7 +170,7 @@ fn walk(xs: List of A, f: A -> A with E) -> List of A with E =
         List.Cons(h, t) => List.Cons(f(h), walk(t, f))
 
 fn main() -> () with Console = Console.printLine(walk([1, 2], (x: u64) -> x.wrappingAdd(1)).length().show())
-=> B005 (gap 4)
+=> yes
 
 ## row row variable, a callback with an effect, recursion
 @code
