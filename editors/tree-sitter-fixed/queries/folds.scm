@@ -3,6 +3,7 @@
   (fn_decl)
   (fn_decl_no_params)
   (static_fn_decl)
+  (const_decl)
   (cap_decl)
   (data_decl)
   (effect_decl)

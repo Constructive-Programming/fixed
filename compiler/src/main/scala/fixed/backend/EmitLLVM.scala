@@ -52,6 +52,7 @@ final class EmitLLVM(
   private val strings = mutable.LinkedHashMap.empty[String, String]
   private val declared = mutable.LinkedHashMap.empty[String, String]
   private val statics = mutable.LinkedHashMap.from(offers)
+  private val cells = StaticCells(s => operand(Atom.StrC(s)))
   private val entries = mutable.Set.empty[String]
 
   /** The code of each closure built, and its exclusive entry. */
@@ -82,7 +83,8 @@ final class EmitLLVM(
       ClosureLink.tagSymbol(closureId(code)) +
         ClosureLink.line(closureId(code), signatures(code), exclusive, displayOf(code).getOrElse("?"))
     ).mkString
-    val globals = strings.map((s, name) => EmitLLVM.stringGlobal(name, s)).mkString + statics.values.mkString + built
+    val globals = strings.map((s, name) => EmitLLVM.stringGlobal(name, s)).mkString + cells.lines +
+      statics.values.mkString + built
     val decls = (EmitLLVM.always ++ declared.values).mkString("\n")
     s"${InstanceIds.lines(failureKeys)}${EmitLLVM.types}$globals\n$decls\n\n$bodies${LoopHints.nodes(short.values)}"
 
@@ -241,6 +243,7 @@ final class EmitLLVM(
         val branches = labelled.init.map((tag, l, _) => s"i32 $tag, label %${l.name}").mkString(" ")
         line(s"  switch i32 $tag, label %${labelled.last._2.name} [ $branches ]")
         join(x, Label(s"join.$n"), labelled.map((_, l, c) => l -> c), tail)
+      case Rhs.Static(cell)                => aliases(x.name) = cells(cell); Some(label)
       case c: Rhs.Con if x.ctype.immediate => pack(x, c); Some(label)
       case Rhs.Con(tag, Nil)               =>
         val name = s"nullary.$tag"

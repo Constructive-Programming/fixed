@@ -3,9 +3,16 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.26
+   Status:        DRAFT v0.4.27
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-26
+   Last revised:  2026-12-27
+
+   Refinements in v0.4.27
+   ----------------------
+   ConstDecl: a `let` at the top level is a constant, with its type
+   (owner's decision of 2026-12-26; spec/type_system.md Rule 5.13).
+   FnDecl: the parameter list is written, `()` where there is none, as
+   the parser has always asked; only a member may leave it out (§4).
 
    Refinements in v0.4.26
    ----------------------
@@ -564,6 +571,7 @@ TopItem
                   | EffectDecl
                   | DataDecl
                   | TypeAlias
+                  | ConstDecl
                   | FnDecl
                   | SatisfiesDecl )
     ;
@@ -573,6 +581,13 @@ TopItem
    any other modifier: `pub fip fn`, `pub linear effect`. *)
 Visibility
     = "pub"
+    ;
+
+(* v0.4.27. A constant (spec/type_system.md Rule 5.13). Its type is
+   written, a bound included: `let table: is Folding of Point = [...]`.
+   A `let` inside a body is a LetExpr and takes no type. *)
+ConstDecl
+    = "let" LOWER_IDENT ":" TypeExpr FnBody
     ;
 
 
@@ -783,7 +798,7 @@ TypeAliasRhs
    ============================================================ *)
 
 FnDecl
-    = FipModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" FnReturnType WithClause? FnBody
+    = FipModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList "->" FnReturnType WithClause? FnBody
     ;
 
 (* Checked in-place contract (v0.4.9); see spec/memory_management.md §18.

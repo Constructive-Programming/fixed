@@ -88,21 +88,21 @@ extension (rhs: Rhs)
   /** `rhs` with `f` applied to its own operands ([[Core.atoms]]), not to those of its branches. */
   def mapAtoms(f: Atom => Atom): Rhs =
     rhs match
-      case Rhs.Move(a)                    => Rhs.Move(f(a))
-      case Rhs.Prim(op, as)               => Rhs.Prim(op, as.map(f))
-      case Rhs.Call(g, as, rt)            => Rhs.Call(g, as.map(f), rt)
-      case Rhs.If(c, t, e)                => Rhs.If(f(c), t, e)
-      case Rhs.Con(tag, fs)               => Rhs.Con(tag, fs.map(f))
-      case Rhs.Field(o, slot)             => Rhs.Field(f(o), slot)
-      case Rhs.Switch(s, cases)           => Rhs.Switch(f(s), cases)
-      case Rhs.Closure(c, cs, x)          => Rhs.Closure(c, cs.map(f), x)
-      case Rhs.CallClosure(c, as, x)      => Rhs.CallClosure(f(c), as.map(f), x)
-      case Rhs.CallTable(t, entry, as, x) => Rhs.CallTable(f(t), entry, as.map(f), x)
-      case Rhs.Catch(g, as)               => Rhs.Catch(g, as.map(f))
-      case Rhs.Reuse(c, tag, fs, u)       => Rhs.Reuse(f(c), tag, fs.map(f), u)
-      case Rhs.Hole(c, slot)              => Rhs.Hole(f(c), slot)
-      case Rhs.Fill(h, v)                 => Rhs.Fill(f(h), f(v))
-      case p: Rhs.Panic                   => p
+      case Rhs.Move(a)                     => Rhs.Move(f(a))
+      case Rhs.Prim(op, as)                => Rhs.Prim(op, as.map(f))
+      case Rhs.Call(g, as, rt)             => Rhs.Call(g, as.map(f), rt)
+      case Rhs.If(c, t, e)                 => Rhs.If(f(c), t, e)
+      case Rhs.Con(tag, fs)                => Rhs.Con(tag, fs.map(f))
+      case Rhs.Field(o, slot)              => Rhs.Field(f(o), slot)
+      case Rhs.Switch(s, cases)            => Rhs.Switch(f(s), cases)
+      case Rhs.Closure(c, cs, x)           => Rhs.Closure(c, cs.map(f), x)
+      case Rhs.CallClosure(c, as, x)       => Rhs.CallClosure(f(c), as.map(f), x)
+      case Rhs.CallTable(t, entry, as, x)  => Rhs.CallTable(f(t), entry, as.map(f), x)
+      case Rhs.Catch(g, as)                => Rhs.Catch(g, as.map(f))
+      case Rhs.Reuse(c, tag, fs, u)        => Rhs.Reuse(f(c), tag, fs.map(f), u)
+      case Rhs.Hole(c, slot)               => Rhs.Hole(f(c), slot)
+      case Rhs.Fill(h, v)                  => Rhs.Fill(f(h), f(v))
+      case fixed: (Rhs.Static | Rhs.Panic) => fixed
 
 /** Scalar operations. `Widen` converts to the result's wider type of the same kind; `Convert` converts an integer to
   * the result's type, which has its value (`Numeric.fromI64`, `ToInteger`). On integers, the operations wrap and
@@ -155,6 +155,9 @@ enum Rhs:
     * the fields.
     */
   case Con(tag: Int, fields: List[Atom])
+
+  /** A cell of the static data, never counted and never exclusive: the value of a constant ([[Constants]]). */
+  case Static(cell: fixed.backend.Static.Cell)
 
   /** Read payload slot `slot` of `obj` (see [[Layout]]), or, where `obj` is an immediate, the field
     * at bit offset `slot` ([[Layout.fieldsOf]]). Borrows: `obj` is not consumed, and a counted result
@@ -289,21 +292,21 @@ object Core:
   /** The operands of `rhs` itself, not of its branches. */
   def atoms(rhs: Rhs): List[Atom] =
     rhs match
-      case Rhs.Move(a)                => List(a)
-      case Rhs.Prim(_, as)            => as
-      case Rhs.Call(_, as, _)         => as
-      case Rhs.If(c, _, _)            => List(c)
-      case Rhs.Con(_, fs)             => fs
-      case Rhs.Field(o, _)            => List(o)
-      case Rhs.Switch(x, _)           => List(x)
-      case Rhs.Closure(_, cs, _)      => cs
-      case Rhs.CallClosure(c, as, _)  => c :: as
-      case Rhs.CallTable(t, _, as, _) => t :: as
-      case Rhs.Catch(_, as)           => as
-      case Rhs.Reuse(c, _, fs, _)     => c :: fs
-      case Rhs.Hole(c, _)             => List(c)
-      case Rhs.Fill(h, v)             => List(h, v)
-      case Rhs.Panic(_, _)            => Nil
+      case Rhs.Move(a)                  => List(a)
+      case Rhs.Prim(_, as)              => as
+      case Rhs.Call(_, as, _)           => as
+      case Rhs.If(c, _, _)              => List(c)
+      case Rhs.Con(_, fs)               => fs
+      case Rhs.Field(o, _)              => List(o)
+      case Rhs.Switch(x, _)             => List(x)
+      case Rhs.Closure(_, cs, _)        => cs
+      case Rhs.CallClosure(c, as, _)    => c :: as
+      case Rhs.CallTable(t, _, as, _)   => t :: as
+      case Rhs.Catch(_, as)             => as
+      case Rhs.Reuse(c, _, fs, _)       => c :: fs
+      case Rhs.Hole(c, _)               => List(c)
+      case Rhs.Fill(h, v)               => List(h, v)
+      case _: Rhs.Static | _: Rhs.Panic => Nil
 
   /** The code of the closures and table entries `fns` name: called only indirectly, with slots (Rule CM3.3(3)). */
   def indirectEntries(fns: List[Fn]): Set[String] =

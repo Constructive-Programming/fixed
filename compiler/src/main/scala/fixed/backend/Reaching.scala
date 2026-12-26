@@ -100,7 +100,7 @@ final private[backend] class Reaching(fns: List[Fn]):
       case Rhs.Fill(h, v) =>
         of(f, h).foreach(hole => put(Place.Part(hole, 0), of(f, v)))
         Set.empty
-      case _: Rhs.Prim | _: Rhs.If | _: Rhs.Switch | _: Rhs.Panic | _: Rhs.Field => Set.empty
+      case _: Rhs.Prim | _: Rhs.If | _: Rhs.Switch | _: Rhs.Panic | _: Rhs.Field | _: Rhs.Static => Set.empty
 
   /** What the call of `g` in `f` gives, if `g` is known. */
   private def call(f: String, g: String, as: List[Atom]): Option[Set[Cell]] =

@@ -99,6 +99,7 @@ object CountedCore:
     private def right(x: Var, rhs: Rhs, place: String => String): String =
       rhs match
         case Rhs.Move(a)            => s"m ${atom(a)}"
+        case _: Rhs.Static          => "m \""
         case Rhs.Prim(op, as)       => s"p ${bit(arithmetic && Aborts.checks(op))} ${atoms(as)}"
         case Rhs.Call(f, as, false) =>
           val to = place(x.name)

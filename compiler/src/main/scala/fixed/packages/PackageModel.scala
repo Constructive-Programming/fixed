@@ -92,6 +92,7 @@ final case class ExportedVersion(
     fip: String
 )
 
+/** `constant` is there for a constant (`spec/type_system.md` Rule 5.13): its literal, or `""` if it is not one. */
 final case class ExportedFn(
     name: String,
     symbol: String,
@@ -105,7 +106,8 @@ final case class ExportedFn(
     cardinality: String,
     costContracts: List[String],
     contentHash: String,
-    ownership: Option[OwnershipContract] = None
+    ownership: Option[OwnershipContract] = None,
+    constant: Option[String] = None
 )
 
 final case class ExportedVariant(name: String, fields: List[ParamSpec])

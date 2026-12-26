@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
-import fixed.prover.{CmpOp, Formula, Laws, Obligation, Products, Prover, Result, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Laws, Obligation, Products, Props, Prover, Result, Term, VarType}
 import fixed.typer.RangeGoal.{maxBranches, maxBranchings, reading, zeroC}
 import fixed.typer.Ranges.{
   bounded,
@@ -244,7 +244,7 @@ final private[typer] class RangeGoal(
         }
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) => term(a, scope, sure).map(x => ranged(Term.Sub(zeroC, x)))
       case Trees.Ascribed(a, _, _)                      => term(a, scope, sure)
-      case Trees.BinOp(Div, a, Trees.IntLit(k, _), _) if k > 0 =>
+      case Trees.BinOp(Div, a, Props.IntLiteral(k), _) if k > 0 =>
         intType(t).map { vt =>
           val q = fresh(vt)
           val kq = Term.Mul(Term.Const(k), q)
@@ -674,8 +674,8 @@ final private[typer] class RangeGoal(
     */
   private def callName(t: Tree, scope: Map[String, SymbolId]): Option[String] =
     def arg(a: Tree): Option[String] = a match
-      case Trees.IntLit(v, _) => Some(v.toString)
-      case _                  => path(a, scope).orElse(callName(a, scope))
+      case Props.IntLiteral(v) => Some(v.toString)
+      case _                   => path(a, scope).orElse(callName(a, scope))
     def args(as: List[Tree]): Option[String] =
       val named = as.map(arg)
       Option.when(named.forall(_.isDefined))(named.flatten.mkString("(", ",", ")"))

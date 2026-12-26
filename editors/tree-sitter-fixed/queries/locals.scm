@@ -9,6 +9,7 @@
 (fn_decl name: (identifier) @local.definition)
 (fn_decl_no_params name: (identifier) @local.definition)
 (static_fn_decl name: (identifier) @local.definition)
+(const_decl name: (identifier) @local.definition)
 (fn_param name: (identifier) @local.definition)
 (lambda_param name: (identifier) @local.definition)
 (let_expr pattern: (identifier) @local.definition)

@@ -390,6 +390,10 @@
           "named": true
         },
         {
+          "type": "const_decl",
+          "named": true
+        },
+        {
           "type": "data_decl",
           "named": true
         },
@@ -680,6 +684,122 @@
     }
   },
   {
+    "type": "const_decl",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          },
+          {
+            "type": ")",
+            "named": false
+          },
+          {
+            "type": "+",
+            "named": false
+          },
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "->",
+            "named": false
+          },
+          {
+            "type": "cap",
+            "named": false
+          },
+          {
+            "type": "cap_bound",
+            "named": true
+          },
+          {
+            "type": "cap_bound_chain",
+            "named": true
+          },
+          {
+            "type": "extends",
+            "named": false
+          },
+          {
+            "type": "is",
+            "named": false
+          },
+          {
+            "type": "is_bound",
+            "named": true
+          },
+          {
+            "type": "never_type",
+            "named": true
+          },
+          {
+            "type": "of",
+            "named": false
+          },
+          {
+            "type": "of_args",
+            "named": true
+          },
+          {
+            "type": "primitive_type",
+            "named": true
+          },
+          {
+            "type": "self",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          },
+          {
+            "type": "unit",
+            "named": true
+          },
+          {
+            "type": "using",
+            "named": false
+          },
+          {
+            "type": "using_clause",
+            "named": true
+          },
+          {
+            "type": "with_clause",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "block_tail",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "cost_bound",
     "named": true,
     "fields": {},
@@ -855,6 +975,10 @@
         },
         {
           "type": "cap_decl",
+          "named": true
+        },
+        {
+          "type": "const_decl",
           "named": true
         },
         {
@@ -3540,6 +3664,10 @@
         },
         {
           "type": "cap_decl",
+          "named": true
+        },
+        {
+          "type": "const_decl",
           "named": true
         },
         {

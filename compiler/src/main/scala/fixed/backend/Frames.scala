@@ -239,11 +239,11 @@ object Frames:
           if params.contains(z) then Some(found + z)
           else
             defs.get(z).collect {
-              case Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _) | Rhs.Call("fx_hole", _, true)        => found
-              case _: Rhs.Con | Rhs.Call(_, _, false)                                             => found + z
-              case Rhs.Field(o, _) if Core.countedVar(o).isDefined                                => found
-              case _: Rhs.Hole                                                                    => found
-              case _: Rhs.Move | _: Rhs.If | _: Rhs.Switch | Rhs.Call(Accessors.openGet, _, true) => found
+              case Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _) | _: Rhs.Static | Rhs.Call("fx_hole", _, true) => found
+              case _: Rhs.Con | Rhs.Call(_, _, false)                                                      => found + z
+              case Rhs.Field(o, _) if Core.countedVar(o).isDefined                                         => found
+              case _: Rhs.Hole                                                                             => found
+              case _: Rhs.Move | _: Rhs.If | _: Rhs.Switch | Rhs.Call(Accessors.openGet, _, true)          => found
             }
         )
       }

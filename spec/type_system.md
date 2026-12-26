@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.31
-**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.22.
-**Last revised:** 2026-12-26
+**Status:** Draft v0.5.32
+**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.27.
+**Last revised:** 2026-12-27
+
+**Changes from v0.5.31.** New Rule 5.13 (owner's decision of 2026-12-26): constants, a `let` with its type at the top level. Rule 6.3.3: which of them an argument of a refinement may be. Rule 8.6: `pub let`.
 
 **Changes from v0.5.30.** Rule 7.4.h, case 1 (owner's decision of 2026-12-26): a line of parameters is a measure like the others, so that a function may recurse on a part of one parameter at one call and of another at the next, as a merge of two lists does, or on parts and counters. An integer parameter may fall below 0 in the last call. The limit of 65536 assignments of parameters (`T005`) is gone.
 
@@ -603,6 +605,29 @@ State of the implementation: built, points 1 to 4 (`typer/Ascriptions.scala`; th
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 34.
 
+### 5.13 Constants (Rule 5.13)
+
+```fixed
+let width: u64 = 16 * 4
+pub let table: is Sequencing + Folding of Ellipse = [ellipse(2.0, 0.69, 0.0), ellipse(-0.98, 0.6624, 18.0)]
+
+fn covered(x: u64) -> bool = x < width
+```
+
+**Rule 5.13.** A top-level `let name: T = e` (grammar `ConstDecl`) declares the constant `name`. It means the function `fn name() -> T = e`, called wherever `name` is written: the same types, bounds, choice points and proofs hold for both, and neither can be told from the other by what a program prints. From this follows:
+
+1. **The type is written** *(author's choice)*. No declaration at the top level has a type that another body decides, so a change inside `e` cannot change what a reader of `name` is checked against, and an importer reads `T` from the interface. `T` may be an anonymous bound: the constant is then a choice point, as a function's result is (Rule 5.1.2).
+2. **It has no effect.** The effect row is empty, so `e` performs nothing, may not abort and always ends: an effect in `e` is `E080` at the constant. A `handle` inside `e` is no effect of `e`. Arithmetic that may overflow needs `Overflow`, so `e` has none; arithmetic on literals is checked here instead (`T025`, §5.7).
+3. **It does not depend on itself.** A constant whose value needs that value, directly or through other constants and functions, is `T027`; `Diverge` cannot admit it, by item 2. The order in which constants are written means nothing.
+4. **It is used by its name**, without `()`. `name(x)` calls the value of `name`, and is `T007` if that is no function; `x |> name` passes `x` to it.
+5. **Scope.** The name is a value name of the top level (§4). A parameter, a `let` of a body, a nested `fn` or a name bound by a pattern hides it as it hides a function. Two declarations of one name are `T003`.
+6. **A literal constant** is one whose type is a primitive type and whose value is a literal, a negated number, another literal constant, or `+`, `-`, `*`, `/`, `%` on integers of these kinds. A use of it is that literal, at that type. So the static prover knows its number (`spec/effects.md` Rule E3.6.j), and it may be the argument of a refinement (Rule 6.3.3). Arithmetic on floats is no literal: its result is rounded, and the prover works with exact numbers.
+7. **It may be `pub`** (Rule 8.6). The interface has the type, and the literal of a literal constant (`spec/compilation_model.md` Rule CM7.1).
+
+When the value is computed, and where it is kept, is no matter of the type system: `spec/compilation_model.md` Rule CM5.9 says that the compiler computes it where it can, `spec/memory_management.md` Rule PR3.2.b that it is then static data.
+
+State of the implementation: built (`typer/ConstantUses.scala`; the uses are replaced before names are resolved).
+
 ## 6. Capability declarations
 
 ### 6.1 Members
@@ -849,7 +874,7 @@ Not admitted in v0:
 - Field access on bindings (`config.max`)
 - `match`/`if` expressions
 - Capability-method calls
-- Module-level constant references that aren't covered by the above (a `let` at module scope with a literal initializer **is** admitted; anything else isn't)
+- Constants that are not literal constants (Rule 5.13, item 6): a top-level `let width: u64 = 64 * 64` **is** admitted, `let width: u64 = widest()` is not
 
 Programs that need richer computed bounds must lift the computation to a `let` whose initializer satisfies the rule.
 
@@ -1740,7 +1765,7 @@ A refinement-only expected type (e.g. `is between(0, 10)` alone) is rejected: re
 
 ### 8.6 Visibility (Rule 8.6)
 
-A declaration is private to its package by default. `pub` makes a `fn`, `data`, `cap`, `effect`, type alias or `satisfies` declaration public: other packages may name it (`spec/compilation_model.md` Rule CM6.2). A `use` declaration and a `using` declaration are never public.
+A declaration is private to its package by default. `pub` makes a `fn`, a constant (`pub let`, Rule 5.13), `data`, `cap`, `effect`, type alias or `satisfies` declaration public: other packages may name it (`spec/compilation_model.md` Rule CM6.2). A `use` declaration and a `using` declaration are never public.
 
 There is no opaque-type feature. `pub data` exposes its variants and their fields. To hide a representation, make the capability public, keep the `data` private, and let its values leave the package as a choice point (`-> is C`, Rule 5.1.2):
 

@@ -173,6 +173,24 @@ private[packages] object CoreCodec:
       }
     }
 
+  private def encodeStatic(s: Static): Value = s match
+    case Static.Cell(tag, fs) =>
+      tagged("cell", "tag" -> Value.Num(tag), "fields" -> Value.Arr(fs.map(encodeStatic)))
+    case Static.Bits(slot) => tagged("bits", "slot" -> Value.Str(slot.toString))
+    case Static.Text(s)    => tagged("str", "value" -> Value.Str(s))
+
+  private def decodeStatic(v: Value): Option[Static] =
+    asObj(v).flatMap { fs =>
+      str(fs, "kind").flatMap {
+        case "cell" =>
+          for tag <- num(fs, "tag"); fields <- listField(fs, "fields")(decodeStatic)
+          yield Static.Cell(tag.toInt, fields)
+        case "bits" => str(fs, "slot").flatMap(_.toLongOption).map(Static.Bits(_))
+        case "str"  => str(fs, "value").map(Static.Text(_))
+        case _      => None
+      }
+    }
+
   private def encodeRhs(rhs: Rhs): Value = rhs match
     case Rhs.Move(a)          => tagged("move", "atom" -> encodeAtom(a))
     case Rhs.Prim(op, as)     => tagged("prim", "op" -> encodePrimOp(op), "args" -> atoms(as))
@@ -200,6 +218,7 @@ private[packages] object CoreCodec:
       )
     case Rhs.Hole(c, slot) => tagged("hole", "cell" -> encodeAtom(c), "slot" -> Value.Num(slot))
     case Rhs.Fill(h, v)    => tagged("fill", "hole" -> encodeAtom(h), "value" -> encodeAtom(v))
+    case Rhs.Static(cell)  => tagged("static", "cell" -> encodeStatic(cell))
     case Rhs.Panic(m, d)   => tagged("panic", "message" -> Value.Str(m), "discharged" -> Value.Bool(d))
 
   private def encodeIndirect(
@@ -255,8 +274,9 @@ private[packages] object CoreCodec:
           for c <- fs.get("cell").flatMap(decodeAtom); slot <- num(fs, "slot") yield Rhs.Hole(c, slot.toInt)
         case "fill" =>
           for h <- fs.get("hole").flatMap(decodeAtom); vl <- fs.get("value").flatMap(decodeAtom) yield Rhs.Fill(h, vl)
-        case "panic" => for m <- str(fs, "message"); d <- bool(fs, "discharged") yield Rhs.Panic(m, d)
-        case _       => None
+        case "static" => fs.get("cell").flatMap(decodeStatic).collect { case c: Static.Cell => Rhs.Static(c) }
+        case "panic"  => for m <- str(fs, "message"); d <- bool(fs, "discharged") yield Rhs.Panic(m, d)
+        case _        => None
       }
     }
 

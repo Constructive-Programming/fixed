@@ -48,6 +48,7 @@ const core = {
     $.fn_decl,
     $.fn_decl_no_params,
     $.static_fn_decl,
+    $.const_decl,
     $.satisfies_decl,
     $.prop_decl,
     $.satisfies_mapping,
@@ -136,6 +137,17 @@ const declarations = {
     optional($.with_clause),
     optional(seq('=', $.block_tail))
   )),
+  // A constant: `let width: u64 = 16` at the top level. The type tells it
+  // from a `let` of a block.
+  const_decl: $ => seq(
+    optional('pub'),
+    'let',
+    field('name', $.identifier),
+    ':',
+    field('type', $._return_type),
+    '=',
+    $.block_tail
+  ),
   // Capability members and satisfies methods may omit the parameter list:
   // `fn head -> Part`, `fn top = self.head`. A separate rule keeps the
   // `fn name (` decision unambiguous.

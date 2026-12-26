@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.24
+**Status:** Draft v0.3.25
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-26
+**Last revised:** 2026-12-27
+
+**Changes from v0.3.24.** New Rule CM5.9 (owner's decision of 2026-12-26): the compiler computes the value of a constant. Rule CM6.2: `pub let`. Rule CM7.1: how the interface has a constant.
 
 **Changes from v0.3.23.** Rule CM8.8.a, as built: in a program compiled from its source a dispatch function has the closures that can reach its calls (`spec/memory_management.md` Rule PR5.6.a); the link of packages goes by the kinds alone.
 
@@ -484,6 +486,27 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase status, 
 
 `fixed compile --explain-memory` (`spec/memory_management.md` §19) lists, per function: the size of its baseline version; every clone built, with its key, `removed`, `weight`, score and charge, and whether the weight was static or measured; and every candidate not built, with the reason (budget exhausted, function larger than `B`, `removed = 0`, or `unused`: chosen, then reached by no call when the pass ended). `--format json` gives the same data.
 
+### 5.9 Constants (Rule CM5.9)
+
+A constant (`spec/type_system.md` Rule 5.13) is lowered as the function without parameters that it means. Then the compiler runs the body of each one the program uses, on Core before copies are made of loops and before versioning. The result takes the place of the body and of every use, as static data (`spec/memory_management.md` Rule PR3.2.b). This is no build mode and no clone: every mode does it.
+
+**The result is what the program would compute.** Integers wrap at the width of their type, a float operation is rounded to its type, and NaN, infinities and the sign of zero are kept. `sin`, `cos`, `exp` and `log` are those of the compiler's library (`StrictMath`), which may differ in the last place from the target's, as two targets may from each other (`spec/stdlib.md` Rule S4.9.i). A program that has both, `cos` of a number in a constant and of the same number at run time, may see that difference.
+
+**A constant that cannot be computed** stays a function that each use calls. The program prints the same and is slower, so the compiler says so: `W115` at the constant, with the reason. A constant that no code uses has no warning. The reasons, as built:
+
+- it needs a function of the runtime: text is joined or cut, a number is written or parsed, an array is made;
+- it is a function that captures a value, or has a function in a field;
+- its value is a float that is NaN, infinite or `-0.0` by itself; as a field of a cell each of them is fine;
+- it takes more than 5,000,000 steps of evaluation, some tenths of a second. A step is a binding or a branch;
+- it has more than 10,000 cells, a shared cell counted at each place that holds it: `clang` recurses along a chain of globals, and overflows an 8 MiB stack after some 35,000;
+- it ends in a panic, or installs a handler.
+
+*(Author's choices: the warning in place of an error, since the meaning is the same; the two limits.)*
+
+An exported constant keeps its function, `pkg::name`, which gives the static cell. An importer calls it, or has its literal (Rule CM7.1). Its value is not in the interface, so changing it is no change of the interface's hash, unless it is a literal constant.
+
+State of the implementation: built (`backend/Constants.scala`, `backend/StaticCells.scala`).
+
 ## 6. Packages
 
 ### 6.1 Package and link unit (Rule CM6.1)
@@ -496,7 +519,7 @@ Packages depend on each other without cycles. Mutually recursive declarations (`
 
 ### 6.2 Public surface (Rule CM6.2)
 
-Declarations are **private** by default. `pub` makes a `fn`, `data`, `cap`, `effect`, type alias or `satisfies` declaration public. The **public surface** of a package is the set of declarations marked `pub`; only those may be named by other packages.
+Declarations are **private** by default. `pub` makes a `fn`, a constant (`pub let`), `data`, `cap`, `effect`, type alias or `satisfies` declaration public. The **public surface** of a package is the set of declarations marked `pub`; only those may be named by other packages.
 
 There is no opaque-type feature. `pub data` exposes its variants and fields. A package hides a representation by making the capability public and keeping the `data` private: values of the type then cross the package edge only as values of a choice point (Rule CM8.1).
 
@@ -589,7 +612,7 @@ A public satisfaction of `Resource`, including one inherited through another cap
 
 Always present. For every public declaration:
 
-- its signature: types, bounds, effect row, `of` parameters; for a module-level `let` that signatures may use as a capability-generator argument (`spec/type_system.md` Rule 6.3.3), its literal value;
+- its signature: types, bounds, effect row, `of` parameters; for a constant, that it is one, and the value of a literal constant that is a number or a truth value, which signatures may use as a capability-generator argument (`spec/type_system.md` Rules 5.13 and 6.3.3);
 - each parameter's written `consume` flag and each public function's ownership contract (Rule Q7.6). The contract records the borrow, transfer, dispose or duplicate mode per parameter, any affine-only restrictions, whether the result carries ownership, the type parameters requiring cleanup evidence and concrete cleanup effects. Include inferred `Cleanup of T` entries in the exported row. Separately record the effect instances and payload types whose obligations can accompany an escaping failure, and the type parameters at which the function projects a payload without proof of a live clause. Preserve the defining identities and substitute the caller’s actual arguments before checking cleanup and projection. An instance carried only by suppression adds no catchable effect to the exported row (Rule E3.3.a). Importers validate and apply the contract even when bodies are unavailable. Capabilities carry their `singular` flag. These facts and the defining modules of imported effects participate in interface identity. Reconstruct the defining scope for cleanup rows without re-exporting its imports.
 - the signature facts of `spec/memory_management.md` Rule MM20.2, for the floor entry and for each exported version: demand per part, escape, class-polymorphic or fixed, result destination and result witness (Rule CM4.5), stack demand, `fip` level, key and symbol;
 - for effects, the declared `linear` guarantee (Rule E3.5), included in interface identity. A change in either direction requires rechecking dependents, since callers rely on the guarantee and handlers must meet it. Inferred guarantees are local to the verified implementation and may be used at link only with the corresponding evidence;

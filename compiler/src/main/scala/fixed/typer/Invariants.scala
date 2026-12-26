@@ -304,7 +304,7 @@ object Invariants:
   /** `t`'s connectives (`!`, `&&`, `||`, `implies`) and `bool` literals as a formula's, every other form as `leaf`
     * reads it.
     */
-  private def logical(t: Tree)(leaf: Tree => Either[String, Formula]): Either[String, Formula] = t match
+  private def logical(t: Tree)(leaf: Tree => Either[String, Formula]): Either[String, Formula] = Trees.bare(t) match
     case Trees.BoolLit(b, _)                          => Right(Formula.Lit(b))
     case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _) => logical(a)(leaf).map(Formula.Not(_))
     case Props.Connective(a, b, f)                    => logical(a)(leaf).flatMap(x => logical(b)(leaf).map(f(x, _)))
@@ -346,7 +346,7 @@ object Invariants:
 
     def value(t: Tree, env: Env): Either[String, Value] =
       import Trees.BinOperator.*
-      t match
+      Trees.bare(t) match
         case Props.IntLiteral(v)                                          => Right(Value.Num(Term.Const(v)))
         case Trees.BoolLit(b, _)                                          => Right(Value.Bool(Formula.Lit(b)))
         case Trees.Ident(n, _)                                            => known(env.get(n), t)

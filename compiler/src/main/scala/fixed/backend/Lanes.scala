@@ -231,10 +231,11 @@ private[backend] object Lanes:
     private def right(rhs: Rhs, in: Scope): Option[String] =
       val built = Core.atoms(rhs).collectFirst { case _: Atom.DynTable => "builds a capability table" }
       built.orElse(rhs match
-        case _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Prim | _: Rhs.If | _: Rhs.Switch | _: Rhs.Panic => None
-        case Rhs.Call(g, as, false)             => call(g, as, in)
-        case Rhs.Catch(g, as)                   => call(g, as, in)
-        case Rhs.Call(g, _, true) if !inLane(g) =>
+        case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Prim => None
+        case _: Rhs.If | _: Rhs.Switch                                                       => None
+        case Rhs.Call(g, as, false)                                                          => call(g, as, in)
+        case Rhs.Catch(g, as)                                                                => call(g, as, in)
+        case Rhs.Call(g, _, true) if !inLane(g)                                              =>
           val by = RuntimeCalls.table.get(g).map(_.by).filter(_.nonEmpty)
           Some(s"calls ${by.getOrElse(s"the runtime's `$g`")}, which is not for lanes")
         case Rhs.Call(g, as, true)                 => in.held(RuntimeCalls.args(g, as)._2*)

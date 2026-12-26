@@ -164,7 +164,10 @@ private[packages] object InterfaceLoader:
       val ps = f.params.map(renderParam).mkString(", ")
       val ret = if f.returnType == "()" then "" else s" -> ${f.returnType}"
       val fx = if f.effects.isEmpty then "" else s" with ${f.effects.mkString(" + ")}"
-      emit(s"pub ${fip}fn ${f.name}($ps)$ret$fx")
+      f.constant match
+        case Some("")      => emit(s"pub let ${f.name}: ${f.returnType}")
+        case Some(literal) => emit(s"pub let ${f.name}: ${f.returnType} = $literal")
+        case None          => emit(s"pub ${fip}fn ${f.name}($ps)$ret$fx")
     }
 
     iface.exports.satisfies.foreach { s =>

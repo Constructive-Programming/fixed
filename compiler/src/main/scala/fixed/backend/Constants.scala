@@ -1,0 +1,325 @@
+package fixed.backend
+
+import scala.util.boundary
+import scala.util.boundary.{Label, break}
+
+import fixed.CompilationUnit
+import fixed.ast.Trees
+import fixed.backend.Expr.{Let, Ret}
+import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+
+/** Evaluation of the program's constants, the top-level `let`s (`spec/compilation_model.md` Rule CM5.9). A constant is
+  * a function without parameters and without effects, so its code can run here, over Core before versions: its result
+  * then takes the place of its body and of each call of it. One that needs what [[Evaluation]] does not have stays a
+  * function, evaluated at each use, with the same results.
+  *
+  * ponytail: a tree walk with no array and no string operation, and at most [[limit]] steps; give it the runtime's
+  * functions that a program's tables need when one does.
+  */
+object Constants:
+
+  /** The `let`s that the evaluation of one constant runs at most: some tenths of a second. */
+  private val limit = 5_000_000
+
+  /** The cells of one constant at most, a shared one counted at each place that holds it. `clang` recurses along
+    * a chain of globals and overflows an 8 MiB stack after some 35,000.
+    */
+  private val size = 10_000
+
+  /** `fns` with each function among `constants` that can be evaluated replaced by its value, and why each other cannot. */
+  def apply(fns: List[Fn], constants: Set[String]): (List[Fn], Map[String, String]) =
+    val byName = fns.map(f => f.name -> f).toMap
+    val (refused, known) = fns.filter(f => constants(f.name)).partitionMap { f =>
+      val found = boundary[Either[String, Rhs]](Right(Evaluation(byName).constant(f)))
+      found.fold(why => Left(f.name -> why), rhs => Right(f.name -> rhs))
+    }
+    val values = known.toMap
+    if values.isEmpty then (fns, refused.toMap)
+    else
+      val replaced = fns.map { f =>
+        values.get(f.name) match
+          case Some(rhs) =>
+            val x: Atom.Var = Atom.Var(s"${f.name}.value", f.ret)
+            f.copy(body = Let(x, rhs, Ret(x)))
+          case None =>
+            f.copy(body = Core.mapLets(f.body) {
+              case (_, Rhs.Call(g, Nil, false)) if values.contains(g) => values(g)
+              case (_, rhs)                                           => rhs
+            })
+      }
+      (replaced, refused.toMap)
+
+  /** The constants `unit` declares, each with its position. */
+  def declared(unit: CompilationUnit): Map[String, Span] =
+    unit.items.collect { case f: Trees.FnDecl if f.isConstant => f.name -> f.span }.toMap
+
+  /** `W115` at each constant that the code of `a` evaluates at each use. */
+  def warnings(unit: CompilationUnit, a: Analysed): List[Diagnostic] =
+    declared(unit).toList.sortBy(_._2.start).flatMap { (name, at) =>
+      a.unevaluated.get(name).map(why =>
+        Diagnostic(Severity.Warning, DiagCode.W115, at, s"`$name` is evaluated at each use, not once: $why")
+      )
+    }
+
+  /** A value of the program run here. An integer is its value, not its bits; `bool` is 0 or 1, `()` 0. */
+  private enum Value:
+    case Whole(value: BigInt)
+    case Real(value: Double, single: Boolean)
+    case Packed(bits: BigInt)
+    case Text(value: String)
+
+    /** A cell, a closure of code `code` or a table's captures; its fields are written once, some after it is built. */
+    case Cell(tag: Int, fields: Array[Value], code: String = "")
+    case Hole(cell: Cell, slot: Int)
+    case Table(entries: List[(String, String)], captures: List[Value])
+    case Witness
+
+  /** The run of one constant's code. */
+  final private class Evaluation(byName: Map[String, Fn])(using Label[Either[String, Rhs]]):
+    import Value.*
+
+    private type Env = Map[String, Value]
+    private val steps = Iterator.from(1)
+    private val cells = Iterator.from(1)
+
+    private def refuse(why: String): Nothing = break(Left(why))
+
+    /** The value of constant `f`, as what a variable is bound to. */
+    def constant(f: Fn): Rhs =
+      (run(f.body, Map.empty), f.ret) match
+        case (Whole(v), CType.Bool)        => Rhs.Move(Atom.BoolC(v == 1))
+        case (_: Whole, CType.Unit)        => Rhs.Move(Atom.UnitC)
+        case (Whole(v), t)                 => Rhs.Move(Atom.IntC(v, t))
+        case (Packed(bits), t)             => Rhs.Move(Atom.IntC(BigInt(bits.toLong), t))
+        case (Text(s), _)                  => Rhs.Move(Atom.StrC(s))
+        case (Cell(tag, Array(), ""), _)   => Rhs.Con(tag, Nil)
+        case (Cell(_, Array(), code), _)   => Rhs.Closure(code, Nil)
+        case (Real(d, _), t) if decimal(d) => Rhs.Move(Atom.FloatC(BigDecimal(d), t))
+        case (Real(d, _), _)               => refuse(s"its value is $d")
+        case (c: Cell, _)                  =>
+          stored(c) match
+            case cell: Static.Cell => Rhs.Static(cell)
+            case _                 => refuse("it is no cell")
+        case (_: Hole | _: Table | Witness, _) => refuse("its value is no value of the program")
+
+    /** Whether a [[Atom.FloatC]] can hold `d`. */
+    private def decimal(d: Double): Boolean =
+      !d.isNaN && !d.isInfinite && java.lang.Double.doubleToRawLongBits(d) != Long.MinValue
+
+    private def stored(v: Value): Static =
+      v match
+        case Cell(tag, fields, "") =>
+          if cells.next() > size then refuse(s"it has more than $size cells")
+          Static.Cell(tag, fields.toList.map(stored))
+        case _: Cell => refuse("it holds a function")
+        case Text(s) => Static.Text(s)
+        case other   => Static.Bits(bits(other).toLong)
+
+    /** The bits of `v` in a slot (Rule CM3.3), from 0 to 2^64 - 1. */
+    private def bits(v: Value): BigInt =
+      v match
+        case Whole(n)       => n.mod(BigInt(1) << 64)
+        case Packed(n)      => n
+        case Real(d, true)  => BigInt(java.lang.Integer.toUnsignedLong(java.lang.Float.floatToRawIntBits(d.toFloat)))
+        case Real(d, false) => BigInt(java.lang.Double.doubleToRawLongBits(d)).mod(BigInt(1) << 64)
+        case _              => refuse("it reads a reference as a number")
+
+    /** The value of `e`; what it does last, in a call or a branch too, takes no stack. */
+    @annotation.tailrec
+    private def run(e: Expr, env: Env): Value =
+      if steps.next() > limit then refuse(s"it takes more than $limit steps")
+      e match
+        case Ret(a)          => value(a, env)
+        case Expr.Dup(_, b)  => run(b, env)
+        case Expr.Drop(_, b) => run(b, env)
+        case Let(x, rhs, b)  =>
+          val last = b == Ret(x)
+          rhs match
+            case branch: (Rhs.If | Rhs.Switch) if last => run(taken(branch, env), env)
+            case Rhs.Call(g, as, false) if last        =>
+              val f = known(g)
+              run(f.body, bound(f, as.map(value(_, env))))
+            case _ => run(b, env.updated(x.name, right(x, rhs, env)))
+
+    private def known(g: String): Fn = byName.getOrElse(g, refuse(s"it calls `$g`, whose code is not here"))
+
+    private def bound(f: Fn, as: List[Value]): Env = f.params.map(_.name).zip(as).toMap
+
+    private def call(g: String, as: List[Value]): Value =
+      val f = known(g)
+      run(f.body, bound(f, as))
+
+    private def value(a: Atom, env: Env): Value =
+      a match
+        case Atom.Var(x, _)                  => env.getOrElse(x, refuse(s"internal: no value of `$x`"))
+        case Atom.IntC(v, _: CType.Imm)      => Packed(v.mod(BigInt(1) << 64))
+        case Atom.IntC(v, _)                 => Whole(v)
+        case Atom.FloatC(v, CType.Float(32)) => Real(v.toFloat.toDouble, single = true)
+        case Atom.FloatC(v, _)               => Real(v.toDouble, single = false)
+        case Atom.BoolC(b)                   => truth(b)
+        case Atom.UnitC                      => Whole(0)
+        case Atom.StrC(s)                    => Text(s)
+        case _: Atom.StaticWitness           => Witness
+        case Atom.StaticTable(_, entries)    => Table(entries, Nil)
+        case Atom.DynTable(layout, captures) => Table(layout.entries, captures.map(value(_, env)))
+
+    private def truth(b: Boolean): Value = Whole(if b then 1 else 0)
+
+    private def taken(branch: Rhs.If | Rhs.Switch, env: Env): Expr =
+      branch match
+        case Rhs.If(c, t, f)      => if value(c, env) == Whole(1) then t else f
+        case Rhs.Switch(s, cases) => chosen(s, cases, env)
+
+    private def chosen(s: Atom, cases: List[(Int, Expr)], env: Env): Expr =
+      val tag = (value(s, env), s.tpe) match
+        case (Cell(tag, _, _), _)                => tag
+        case (Packed(bits), CType.Imm(_, true))  => (bits & 255).toInt
+        case (_: Packed, CType.Imm(_, false))    => 0
+        case (_: Packed, _) if cases.sizeIs == 1 => 0
+        case (Packed(bits), _)                   => (bits & 255).toInt
+        case _                                   => refuse("it branches on what has no variant")
+      cases.find(_._1 == tag).orElse(cases.lastOption).fold(refuse("it has a `match` without a case"))(_._2)
+
+    private def right(x: Atom.Var, rhs: Rhs, env: Env): Value =
+      rhs match
+        case Rhs.Move(a)                   => value(a, env)
+        case Rhs.Prim(op, as)              => primitive(op, as.map(value(_, env)), x.ctype)
+        case branch: (Rhs.If | Rhs.Switch) => run(taken(branch, env), env)
+        case Rhs.Call(g, as, false)        => call(g, as.map(value(_, env)))
+        case Rhs.Con(tag, fs)              =>
+          x.ctype match
+            case CType.Imm(_, tagged) => packed(tag, fs.map(a => (value(a, env), a.tpe)), tagged)
+            case _                    => Cell(tag, fs.map(value(_, env)).toArray)
+        case Accessors.Read(o, slot)   => field(value(o, env), slot, o.tpe, x.ctype)
+        case Rhs.Closure(code, cs, _)  => Cell(0, cs.map(value(_, env)).toArray, code)
+        case Rhs.CallClosure(c, as, _) =>
+          value(c, env) match
+            case self @ Cell(_, _, code) if code.nonEmpty => call(code, self :: as.map(value(_, env)))
+            case _                                        => refuse("it calls what is no function")
+        case Rhs.CallTable(t, entry, as, _) =>
+          value(t, env) match
+            case self @ Table(entries, _) => call(entries(entry)._1, self :: as.map(value(_, env)))
+            case _                        => refuse("it calls through what is no table")
+        case Rhs.Call("fx_hole", _, true) => Whole(0)
+        case Rhs.Hole(c, slot)            =>
+          value(c, env) match
+            case cell: Cell => Hole(cell, slot)
+            case _          => refuse("it fills what is no cell")
+        case Rhs.Fill(h, v) =>
+          value(h, env) match
+            case Hole(cell, slot) =>
+              cell.fields(slot) = value(v, env)
+              Whole(0)
+            case _ => refuse("it fills what is no field")
+        case Rhs.Call(f, _, true) =>
+          val by = RuntimeCalls.table.get(f).map(_.by).filter(_.nonEmpty)
+          refuse(s"it calls ${by.getOrElse(s"the runtime's `$f`")}")
+        case _: Rhs.Catch                                => refuse("it handles an effect")
+        case _: Rhs.Panic                                => refuse("it ends in a panic")
+        case _: Rhs.Reuse | _: Rhs.Static | _: Rhs.Field => refuse("internal: it is evaluated after versions")
+
+    private def packed(tag: Int, fields: List[(Value, CType)], tagged: Boolean): Value =
+      val at = Layout.offsets(fields.map(_._2), tagged)
+      Packed(fields.zip(at).foldLeft(BigInt(if tagged then tag else 0)) { case (acc, ((v, t), at)) =>
+        acc | (bits(v).mod(BigInt(1) << (8 * Layout.width(t).getOrElse(0))) << at)
+      })
+
+    /** Field `slot` of `o`, of type `of`, read as a value of type `t`. */
+    private def field(o: Value, slot: Int, of: CType, t: CType): Value =
+      (o, of) match
+        case (Cell(_, fields, _), _)       => fields(slot)
+        case (Table(entries, captures), _) => captures(slot - Layout.captured(entries.size, 0))
+        case (Packed(bits), _: CType.Imm)  =>
+          val raw = (bits >> slot).mod(BigInt(1) << (8 * Layout.width(t).getOrElse(8)))
+          t match
+            case CType.Float(32) => Real(java.lang.Float.intBitsToFloat(raw.toInt).toDouble, single = true)
+            case CType.Float(_)  => Real(java.lang.Double.longBitsToDouble(raw.toLong), single = false)
+            case _: CType.Imm    => Packed(raw)
+            case t: CType.Int    => Whole(wrapped(raw, t))
+            case CType.Bool      => Whole(raw)
+            case CType.Unit      => Whole(0)
+            case _               => refuse("it reads a field whose type is not known")
+        case _ => refuse("it reads a field of what has none")
+
+    private def wrapped(v: BigInt, t: CType.Int): BigInt =
+      val m = v.mod(BigInt(1) << t.bits)
+      if t.signed && m.testBit(t.bits - 1) then m - (BigInt(1) << t.bits) else m
+
+    /** `op` on `as`, of type `t`: what the code generated for it gives. A check that fails is refused: the constant would
+      * end the program at each use.
+      */
+    private def primitive(op: PrimOp, as: List[Value], t: CType): Value =
+      op match
+        case PrimOp.Exact(inner)            => primitive(inner, as, t)
+        case PrimOp.Checked(inner, _, _, _) =>
+          fitted(exact(inner, as, t), t)((_, _) => refuse("its arithmetic overflows"))
+        case PrimOp.Saturating(inner, _) =>
+          fitted(exact(inner, as, t), t) { (v, t) =>
+            val least = if t.signed then -(BigInt(1) << (t.bits - 1)) else BigInt(0)
+            v.max(least).min(least + (BigInt(1) << t.bits) - 1)
+          }
+        case _ => fitted(exact(op, as, t), t)(wrapped)
+
+    /** `v`, or what `outside` makes of it if it is an integer that the type `t` does not have. */
+    private def fitted(v: Value, t: CType)(outside: (BigInt, CType.Int) => BigInt): Value =
+      (v, t) match
+        case (Whole(n), t: CType.Int) if wrapped(n, t) != n => Whole(outside(n, t))
+        case _                                              => v
+
+    /** `op` on `as`, an integer result as if its type had no bounds. */
+    private def exact(op: PrimOp, as: List[Value], t: CType): Value =
+      (op, as) match
+        case (PrimOp.Neg, List(Whole(a), _*))                    => Whole(-a)
+        case (PrimOp.Not, List(Whole(a)))                        => truth(a == 0)
+        case (PrimOp.Abs, List(Whole(a), _*))                    => Whole(a.abs)
+        case (PrimOp.Widen | PrimOp.Convert, List(Whole(a), _*)) => Whole(a)
+        case (PrimOp.ToFloat, List(Whole(a), _*))                =>
+          if t == CType.Float(32) then Real(a.toFloat.toDouble, single = true) else Real(a.toDouble, single = false)
+        case (PrimOp.Div | PrimOp.Rem, List(_: Whole, Whole(b), _*)) if b == 0 => refuse("it divides by zero")
+        case (_, List(Whole(a), Whole(b), _*))                                 =>
+          op match
+            case PrimOp.Add => Whole(a + b)
+            case PrimOp.Sub => Whole(a - b)
+            case PrimOp.Mul => Whole(a * b)
+            case PrimOp.Div => Whole(a / b)
+            case PrimOp.Rem => Whole(a % b)
+            case _          => compared(op, a.compare(b), ordered = true)
+        case (PrimOp.Truncate, List(Real(a, _), _*)) if !a.isNaN && !a.isInfinite => Whole(BigDecimal(a).toBigInt)
+        case (_, List(Real(a, _), Real(b, _), _*))                                =>
+          op match
+            case PrimOp.Add => real(a + b, t)
+            case PrimOp.Sub => real(a - b, t)
+            case PrimOp.Mul => real(a * b, t)
+            case PrimOp.Div => real(a / b, t)
+            case PrimOp.Rem => real(a % b, t)
+            case _ => compared(op, if a < b then -1 else if a > b then 1 else 0, ordered = !a.isNaN && !b.isNaN)
+        case (_, List(Real(a, _), _*)) =>
+          op match
+            case PrimOp.Neg                    => real(-a, t)
+            case PrimOp.Abs                    => real(a.abs, t)
+            case PrimOp.Sqrt                   => real(StrictMath.sqrt(a), t)
+            case PrimOp.Floor                  => real(StrictMath.floor(a), t)
+            case PrimOp.Sin                    => real(StrictMath.sin(a), t)
+            case PrimOp.Cos                    => real(StrictMath.cos(a), t)
+            case PrimOp.Exp                    => real(StrictMath.exp(a), t)
+            case PrimOp.Log                    => real(StrictMath.log(a), t)
+            case PrimOp.Widen | PrimOp.ToFloat => real(a, t)
+            case _                             => refuse(s"it uses `$op` on a float")
+        case _ => refuse(s"it uses `$op` on what is no number")
+
+    /** `d` rounded to the float type `t`. A `f64` result rounded again is the `f32` result for the operations of
+      * arithmetic and `sqrt`.
+      */
+    private def real(d: Double, t: CType): Value =
+      if t == CType.Float(32) then Real(d.toFloat.toDouble, single = true) else Real(d, single = false)
+
+    /** Comparison `op`, given how its operands compare; of a NaN, only `!=` holds. */
+    private def compared(op: PrimOp, by: Int, ordered: Boolean): Value =
+      truth(op match
+        case PrimOp.Eq => ordered && by == 0
+        case PrimOp.Ne => !ordered || by != 0
+        case PrimOp.Lt => ordered && by < 0
+        case PrimOp.Le => ordered && by <= 0
+        case PrimOp.Gt => ordered && by > 0
+        case PrimOp.Ge => ordered && by >= 0
+        case _         => refuse(s"it uses `$op`"))

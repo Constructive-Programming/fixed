@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.31
+**Status:** Draft v0.2.32
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-26
+**Last revised:** 2026-12-27
+
+**Changes from v0.2.31.** Rule RP5.5: `W115`, a constant that the compiler could not compute, the next free number.
 
 **Changes from v0.2.30.** Rule RP5.5: `E113`, a lane of a `par` that may not run in parallel, joins class 14, and `P020`, a `par` without a call or without two to eight arguments to compute, class 4 (`spec/quantities.md` Rule Q5.13.e.1).
 
@@ -416,6 +418,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W112` | a program's own satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a primitive type: the type has it in the whole program, and a float's laws fail at NaN; one per block, whatever the state of its laws, but not on a block refused by `E109` | — | `spec/stdlib.md` Rule S4.9.f |
 | `W113` | a program's satisfaction that gives a built-in member of a primitive, `String` or a data type of the prelude a body, written or by its capability's default (`cap Loud extends Show` with `u8 satisfies Loud`): the type gets the program's member in the whole program, in place of the prelude's; one per block whose body runs (a default that another block's written body replaces is none), a static member's included; the hint names a wrapper `data` type | — | `spec/stdlib.md` §5 |
 | `W114` | a `fip fn` the `fip` check has no code to read, so it is not checked: generic with no instance, refused by lowering for a reason that is not the contract (the reason is given), nested in a function nothing calls, or generic and nested; at its declaration, at build | — | `spec/memory_management.md` Rule MM18.1.a |
+| `W115` | a constant the program uses whose value the compiler could not compute, with the reason; each use computes it; at its declaration, at build | — | `spec/compilation_model.md` Rule CM5.9 |
 
 The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 

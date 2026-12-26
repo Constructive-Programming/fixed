@@ -192,7 +192,7 @@ object Steps:
               case Rhs.Reuse(c, _, fs, _)         => safe(c :: fs)
               case Rhs.Hole(c, _)                 => safeOne(c)
               case Rhs.Fill(h, v)                 => safe(List(h, v))
-              case Rhs.Panic(_, _)                => Some(Set.empty)
+              case _: Rhs.Static | _: Rhs.Panic   => Some(Set.empty)
             val branches = Core.branches(rhs).foldLeft(Option(Set.empty[(String, Int)])) { (acc, br) =>
               for got <- acc; more <- scan(br) yield got ++ more
             }

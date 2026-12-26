@@ -562,11 +562,11 @@ object Ranges:
   def after(t: Tree, ctx: Context): Context =
     ctx.copy(facts = reads(t).map(_ -> ctx.local) ++ ctx.facts)
 
-  private[typer] def isLiteral(t: Tree): Boolean = t match
+  private[typer] def isLiteral(t: Tree): Boolean = Trees.bare(t) match
     case _: Trees.IntLit => true
     case _               => false
 
-  private[typer] def nonzeroLiteral(t: Tree): Boolean = t match
+  private[typer] def nonzeroLiteral(t: Tree): Boolean = Trees.bare(t) match
     case Trees.IntLit(k, _) => k != 0
     case _                  => false
 

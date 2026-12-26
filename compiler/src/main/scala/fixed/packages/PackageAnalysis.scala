@@ -5,6 +5,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.backend.{Analysed, Need, ParamEscape}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, Type, render}
 import fixed.prover.{PropStatus, PropVerdict}
+import fixed.typer.ConstantUses
 import fixed.util.ArtifactJson
 
 /** Extracts the interface tier (CM7.1/CM7.2), choice points (CM8.1), usage summaries (CM8.3),
@@ -118,8 +119,9 @@ private[packages] object PackageAnalysis:
             )
           }
         val card = idOpt.flatMap(id => Cardinality.ofType(symbols, symbols(id).info)).fold("symbolic")(_.render)
-        val raw =
-          s"fn:$symName:${tps.mkString(",")}:${paramSpecs.mkString(",")}:$retType:${effects.mkString("+")}:$fipStr:$ownership"
+        val constant = Option.when(f.isConstant)(ConstantUses.written(f).getOrElse(""))
+        val raw = s"fn:$symName:${tps.mkString(",")}:${paramSpecs.mkString(",")}:$retType:${effects.mkString("+")}:" +
+          s"$fipStr:$ownership${constant.fold("")(":" + _)}"
         ExportedFn(
           f.name,
           symName,
@@ -133,7 +135,8 @@ private[packages] object PackageAnalysis:
           card,
           Nil,
           ArtifactJson.sha256(raw),
-          ownership
+          ownership,
+          constant
         )
     }
 

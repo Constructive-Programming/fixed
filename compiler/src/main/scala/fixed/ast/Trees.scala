@@ -32,6 +32,13 @@ object Trees:
       case CapType(Some(CapReturnSpec.Extends(cs)), _) => cs
       case _                                           => Plated.children(t)(using plated)
 
+  /** `t` with `f` of each of its direct subtrees, a function's types included, in its place. */
+  def mapChildren(t: Tree)(f: Tree => Tree): Tree =
+    t match
+      case CapType(Some(CapReturnSpec.OfArg(a)), at)    => CapType(Some(CapReturnSpec.OfArg(f(a))), at)
+      case CapType(Some(CapReturnSpec.Extends(cs)), at) => CapType(Some(CapReturnSpec.Extends(cs.map(f))), at)
+      case _                                            => plated.mapChildren(t, f)
+
   /** `t` and every tree below it, `t` first. */
   def subtrees(t: Tree): List[Tree] = t :: children(t).flatMap(subtrees)
 
@@ -100,8 +107,16 @@ object Trees:
   enum Fip:
     case Plain, Strict
 
-  /** Top-level or block-local `fn`, with its `fip` contract and visibility if declared. */
-  final case class FnDecl(sig: FnSig, span: Span, fip: Option[Fip] = None, isPublic: Boolean = false) extends FnLike
+  /** Top-level or block-local `fn`, with its `fip` contract and visibility if declared. A constant, the top-level
+    * `let name: T = e`, is one without parameters and effects (`spec/type_system.md` Rule 5.13).
+    */
+  final case class FnDecl(
+      sig: FnSig,
+      span: Span,
+      fip: Option[Fip] = None,
+      isPublic: Boolean = false,
+      isConstant: Boolean = false
+  ) extends FnLike
   object FnDecl extends FnLikeCompanion[FnDecl]
 
   /** A `cap` declaration. `valueParams` is the optional `(min: N, max: N)`

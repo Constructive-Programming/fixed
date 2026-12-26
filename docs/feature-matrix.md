@@ -408,7 +408,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 8 | An array holds numbers and `bool` only: no strings, records, arrays or resources | refused | 1, 6 |
 | 11 | Interfaces of packages carry no refinements, invariants, `pub prop` or arithmetic entries | refused | 7 |
 | 23 | A recursion too deep for the stack ends with `SIGSEGV` and no message, or with the engine's `RangeError`; the GPU's build says so | crash | 8 |
-| 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let`: `T005`, though Rule 6.3.3 admits both | refused | 10 |
+| 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
 | 22 | A member called on a result the compiler chooses, `-> is Folding of u64`: `B005` | refused | 7 |
 

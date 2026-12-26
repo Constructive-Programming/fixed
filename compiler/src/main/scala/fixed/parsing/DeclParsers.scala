@@ -18,6 +18,7 @@ private[parsing] object DeclParsers:
     case TokenKind.KwUse      => parseUseDecl(s)
     case TokenKind.KwFn       => parseFnLike(s, FnKind.Free)
     case TokenKind.KwFip      => parseFipFn(s)
+    case TokenKind.KwLet      => parseConstant(s)
     case TokenKind.KwCap      => s.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest)
     case TokenKind.KwData     => parseDataDecl(s)
     case TokenKind.KwEffect   => parseEffectDecl(s)
@@ -45,7 +46,7 @@ private[parsing] object DeclParsers:
         DiagCode.P002,
         startSpan,
         s"unexpected token at top level: ${s.current.kind}${describeLexeme(s.current)}",
-        Some("expected `use`, `fn`, `cap`, `data`, `effect`, `type`, `prop`, `mod`, or `<TypeName> satisfies …`")
+        Some("expected `use`, `fn`, `let`, `cap`, `data`, `effect`, `type`, `prop`, `mod`, or `<TypeName> satisfies …`")
       )
 
       /** syncToAnchors stops at the next anchor (top-level keyword or EOF)
@@ -74,6 +75,7 @@ private[parsing] object DeclParsers:
         mark(parseTopItem(s1))
       case TokenKind.KwFn                          => mark(parseFnLike(s1, FnKind.Free))
       case TokenKind.KwFip                         => mark(parseFipFn(s1))
+      case TokenKind.KwLet                         => mark(parseConstant(s1))
       case TokenKind.KwCap                         => mark(s1.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest))
       case TokenKind.KwData                        => mark(parseDataDecl(s1))
       case TokenKind.KwEffect | TokenKind.KwLinear => mark(parseEffectDecl(s1))
@@ -86,7 +88,7 @@ private[parsing] object DeclParsers:
           pubTok.span,
           s"`pub` cannot precede ${s1.current.kind}${describeLexeme(s1.current)}",
           Some(
-            "`pub` may precede `fn`, `fip fn`, `data`, `cap`, `effect`, `linear effect`, `type`, or `<Type> satisfies`"
+            "`pub` may precede `fn`, `fip fn`, `let`, `data`, `cap`, `effect`, `linear effect`, `type`, or `<Type> satisfies`"
           )
         )
         (s1, Trees.Error(Nil, pubTok.span))
@@ -198,6 +200,21 @@ private[parsing] object DeclParsers:
         span(startTok.span, s5.current.span)
       )
     )
+
+  /** ConstDecl ::= "let" LOWER_IDENT ":" TypeExpr "=" FnBody. A package's interface leaves the value of one out. */
+  private def parseConstant(s0: ParserState)(using reporter: Reporter): Parsed[Tree] =
+    val (s1, letTok) = expect(s0, TokenKind.KwLet, "`let`")
+    val (s2, nameTok) = expect(s1, TokenKind.LowerIdent, "constant name")
+    val (s3, _) = expect(s2, TokenKind.Colon, "`:` and the constant's type")
+    val (s4, tpe) = parseTypeExpr(s3)
+    val (s5, body) =
+      if reporter.source.library then s4.optionally(TokenKind.Eq)(parseInlineOrBlockExpr)
+      else
+        val (s, _) = expect(s4, TokenKind.Eq, "`=`")
+        val (s5, e) = parseInlineOrBlockExpr(s)
+        (s5, Some(e))
+    val sig = Trees.FnSig(nameTok.lexeme, Nil, Nil, Some(tpe), None, body)
+    (s5, Trees.FnDecl(sig, span(letTok.span, s5.current.span), isConstant = true))
 
   /** `fip fn ...` or `fip(strict) fn ...` (grammar v0.4.9 `FipModifier`); `strict` is contextual. */
   private[parsing] def parseFipFn(s0: ParserState)(using Reporter): Parsed[Trees.FnLike] =

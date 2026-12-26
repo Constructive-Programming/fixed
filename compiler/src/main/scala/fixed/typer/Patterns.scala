@@ -77,7 +77,7 @@ object Patterns:
       case other          => (s.unsupported(other.span, "this pattern"), ctx)
 
   /** The names pattern `p` binds. */
-  private def binders(p: Tree): Set[String] = Trees.subtrees(p).collect { case Trees.BinderPat(n, _) => n }.toSet
+  private[typer] def binders(p: Tree): Set[String] = Trees.subtrees(p).collect { case Trees.BinderPat(n, _) => n }.toSet
 
   /** Rule M5.5.a: the alternatives of `or` bind the same names (`E095`), each at one type; `left` and `right` are the
     * contexts they bind in.

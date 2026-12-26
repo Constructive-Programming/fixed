@@ -16,7 +16,8 @@ import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
   * `Overflow` and `DivideByZero` where a `handle` names one, so that a failed check aborts to it
   * ([[Arith]]) instead of ending the program. `described` names a variable in a diagnostic, as the
   * program wrote it ([[Lower.described]]). `nested` names the code of each nested `fip fn` and gives its position, and
-  * `unlowered` says why each extra root of the `fip` check did not lower ([[Lower.roots]]).
+  * `unlowered` says why each extra root of the `fip` check did not lower ([[Lower.roots]]), and `unevaluated` why each
+  * constant the program uses is not static data ([[Constants]]).
   */
 final case class Analysed(
     fns: List[Fn],
@@ -42,7 +43,8 @@ final case class Analysed(
     diverging: Set[String] = Set.empty,
     failureKeys: Map[BigInt, String] = Map.empty,
     closures: Dispatch.Closures = Dispatch.Closures(),
-    pkg: String = ""
+    pkg: String = "",
+    unevaluated: Map[String, String] = Map.empty
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -135,7 +137,7 @@ object Backend:
             judge(of(Mode.Default.copy(selections = mode.selections), _), roots).map(Some(_))
           else Right(None)
         judged.flatMap { j =>
-          val warnings = FipCheck.unchecked(declared, j.getOrElse(a))
+          val warnings = FipCheck.unchecked(declared, j.getOrElse(a)) ++ Constants.warnings(unit, a)
 
           /** `--no-scalar` keeps cells that the analysis judged does not have, and one may still hold what a call gives
             * a `fip fn`: the code of each then tests counts, as any other function's.
@@ -266,7 +268,8 @@ object Backend:
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar, roots, checking, selections).map { s =>
       val lower = s.lower
-      val copied = Steps(s.fns, lower.fips.contains, steps, Some(lower)).map(Retests(_))
+      val (evaluated, unevaluated) = Constants(s.fns, Constants.declared(unit).keySet)
+      val copied = Steps(evaluated, lower.fips.contains, steps, Some(lower)).map(Retests(_))
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
       val closures = Dispatch.closures(copied, versionRoots)
@@ -324,7 +327,8 @@ object Backend:
         lower.diverging.toSet,
         lower.failureKeys.toMap,
         closures,
-        unit.packageName.getOrElse("")
+        unit.packageName.getOrElse(""),
+        unevaluated
       )
     }
   }

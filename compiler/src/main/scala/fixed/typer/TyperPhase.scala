@@ -11,14 +11,16 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   */
 object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
-    unit.tree.fold(unit) { tree =>
-      val (symbols, namerDiags) = Namer.index(tree, unit.externalModules)
-      val recorded = PropsLock.recordedGoals(unit)
-      val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.source))
-      val typed = rounds(tree, symbols, goals, preludeFacts, Some(unit))
-      val recursion = if typed.errors == 0 then Totality.check(tree, typed) else Nil
-      unit.copy(typing = Some(typed), goals = goals.decided).report(namerDiags ++ typed.diags ++ recursion)
-    }
+    unit.tree.fold(unit)(written => typed(unit, ConstantUses(written, unit.externalModules)))
+
+  private def typed(source: CompilationUnit, tree: Tree): CompilationUnit =
+    val unit = source.copy(tree = Some(tree))
+    val (symbols, namerDiags) = Namer.index(tree, unit.externalModules)
+    val recorded = PropsLock.recordedGoals(unit)
+    val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.source))
+    val typed = rounds(tree, symbols, goals, preludeFacts, Some(unit))
+    val recursion = if typed.errors == 0 then Totality.check(tree, typed) else Nil
+    unit.copy(typing = Some(typed), goals = goals.decided).report(namerDiags ++ typed.diags ++ recursion)
 
   /** Type every top-level `fn` body and check the declarations, the program's in its scope and the
     * prelude's in the prelude's; returns the finished state of the last round (`spec/effects.md`

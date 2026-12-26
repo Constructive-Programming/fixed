@@ -3,9 +3,9 @@ package fixed.packages
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import fixed.Main
 import fixed.prover.{PropsLock, Prover}
 import fixed.util.{ArtifactJson, DiagCode, SourceFile}
+import fixed.{Main, backend}
 
 class PackageCompilationSuite extends munit.FunSuite:
 
@@ -45,6 +45,30 @@ class PackageCompilationSuite extends munit.FunSuite:
     ) ++ proverSteps.map(n => "prover-steps" -> ArtifactJson.Value.Num(n)) ++
       shipBodies.map(b => "ship-bodies" -> ArtifactJson.Value.Bool(b))
     ArtifactJson.render(ArtifactJson.Value.Obj(fields)) + "\n"
+
+  test("a package's bodies carry static data and read it back"):
+    val src =
+      "use std.io.Console\n\ndata P:\n    P(x: f64, k: u64)\n\nlet table: List of P = [P.P(1.5, 2), P.P(-0.5, 3)]\nlet names: List of String = [\"a\", \"\"]\n" +
+        "fn main() -> () with Console =\n    Console.printLine(table.length().show())\n    Console.printLine(names.length().show())\n"
+    val fns = backend.Backend.analyse(backend.Native.compiled("<unit>", src)).fold(ds => fail(ds.toString), _.fns)
+    val cells = fns.filter(f =>
+      backend.Core.lets(f.body).exists { (_, r) => r match { case _: backend.Rhs.Static => true; case _ => false } }
+    )
+    assert(cells.nonEmpty)
+    cells.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(f)))
+
+  test("a package's build warns of an exported constant that is evaluated at each use"):
+    withTempDir("fixed-pkg-constant") { dir =>
+      writeFile(
+        dir.resolve("a.fixed"),
+        "pub let joined: String = \"a\".concat(\"b\")\npub let whole: String = \"ab\"\n"
+      )
+      val built = PackageCompiler.compile(
+        writeFile(dir.resolve("fixed.json"), manifestJson("a", List("a.fixed"))),
+        dir.resolve("out")
+      )
+      assertEquals(built.map(_.warnings.filter(_.code == DiagCode.W115).map(_.span.start)), Right(List(0)))
+    }
 
   test("manifest validation rejects malformed, unsupported version, unknown fields, missing sources, and self-cycle"):
     withTempDir("fixed-pkg-manifest") { dir =>

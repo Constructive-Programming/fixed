@@ -183,6 +183,42 @@ the argument itself: `doubled(Updating.tabulate(3, (i) -> i.toF32()))`
 needs no `let`
 ([`type_system.md` §6.5.1](../type_system.md)).
 
+## Tables that never change
+
+A `let` at the top level is a constant. It asks for capabilities too, so a table
+says what you do with it and not how it is stored:
+
+```fixed
+data Ellipse:
+    Ellipse(value: f64, a: f64, b: f64, cos: f64, sin: f64)
+
+fn ellipse(value: f64, a: f64, b: f64, degrees: f64) -> Ellipse =
+    let t = degrees * f64.pi / 180.0
+    Ellipse.Ellipse(value, a, b, t.cos(), t.sin())
+
+let head: is Sequencing + Folding of Ellipse = [
+    ellipse(2.0, 0.69, 0.92, 0.0),
+    ellipse(-0.02, 0.11, 0.31, -18.0)
+]
+
+let width: u64 = 64 * 4
+let pixels: u64 = width * width
+
+fn total() -> f64 = head.fold(0.0, (sum, e) -> sum + e.value)
+```
+
+You write the type, and the value may have no effect. The compiler
+computes it, the cosines included, and puts the result in the
+executable as read-only data: `total` allocates nothing, and lanes read
+the table without copying it. If the compiler cannot compute a
+constant, `W115` says why, and each use computes it.
+
+A constant that is a number is that number to the prover too:
+`fn cell(i: u64 is below(width)) -> u64` works, with `below` a generator
+of your own. `pub let` exports a constant from a package
+([`type_system.md` Rule 5.13](../type_system.md),
+[`compilation_model.md` Rule CM5.9](../compilation_model.md)).
+
 ## Two capabilities, one member name
 
 A sum of capabilities is symmetric: `Stack + TaskQueue` and

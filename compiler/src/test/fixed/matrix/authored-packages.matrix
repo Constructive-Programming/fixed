@@ -157,3 +157,19 @@ fn main() -> () with Console = Console.printLine(part(held(5)).show())
 @out
 20
 => bad package (gap 11) | yes
+
+## row constants: a literal, one made of another, a table of records
+@lib
+pub data Spot:
+    At(x: u64, y: u64)
+let step: u64 = 5
+pub let width: u64 = step * 3
+pub let table: List of Spot = [Spot.At(1, 2), Spot.At(3, width)]
+@app
+use std.io.Console
+use lib.{width, table}
+let area: u64 = width * width
+fn main() -> () with Console = Console.printLine(table.fold(area, (a, s) -> a.wrappingAdd(s.x.wrappingMul(s.y))).show())
+@out
+272
+=> yes | yes

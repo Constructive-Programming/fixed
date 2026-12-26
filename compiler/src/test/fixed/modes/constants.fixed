@@ -1,0 +1,90 @@
+// Constants: a top-level `let` is a value of the program, computed when the program is compiled and never copied or freed.
+use std.io.Console
+
+fn below(n: u64) -> cap of u64 =
+    prop small: Self < n
+
+data Opt:
+    Some(value: u64)
+    None
+
+data Spot:
+    At(x: u64, y: f64, name: String, turn: f64)
+
+fn spot(x: u64, degrees: f64, name: String) -> Spot =
+    Spot.At(x.wrappingMul(x) % 1000, -0.0, name, (degrees * f64.pi / 180.0).cos())
+
+// Literals: a proof sees their numbers.
+let width: u64 = 16
+let size: u64 = width * width - 1
+let low: i64 = -5
+let small: i8 = -128
+let ratio: f64 = -1.5
+let third: f32 = 0.1
+let odd: bool = true
+let title: String = "spots"
+
+// Values made of cells, one made of another.
+let spots: is Sequencing + Folding of Spot = [spot(width, 60.0, title), spot(2, 90.0, "b"), spot(31, 180.0, title)]
+let table: List of u64 = [3, 1, 2]
+let doubled: List of u64 = table.map((x) -> x.wrappingMul(2))
+let empty: List of u64 = []
+let pair: (u64, f64) = (3, 0.25)
+let half: u64 -> u64 = (x) -> x / 2
+let one: Opt = Opt.Some(table.fold(0, (a, b) -> a.wrappingAdd(b)))
+let wrapped: u8 = (250).wrappingAdd(10)
+let single: f32 = third * third + 1.0
+
+// One that needs the runtime is computed at each use.
+let joined: String = title.concat("!")
+let squares: Array of u64 = Updating.tabulate(4, (i) -> i.wrappingMul(i))
+
+fn shadowed(width: u64) -> u64 = width
+fn local() -> u64 =
+    let before = width
+    let width = 3
+    before.wrappingMul(100).wrappingAdd(width)
+fn inner() -> u64 =
+    fn width(n: u64) -> u64 = n.wrappingAdd(1)
+    width(1)
+fn matched(o: Opt) -> u64 = match o:
+    Opt.Some(width) => width
+    Opt.None => width
+
+fn cell(i: u64 is below(size)) -> u64 = i % width
+fn changed(xs: List of u64) -> List of u64 = xs.map((x) -> x.wrappingAdd(1))
+fn digits(xs: List of u64) -> u64 = xs.fold(0, (a, b) -> a.wrappingMul(10).wrappingAdd(b))
+
+fn tree(d: u64, k: u64) -> u64 =
+    if d == 0: spots.fold(k, (a, s) -> a.wrappingMul(31).wrappingAdd(s.x)) % 1000003
+    else:
+        let (a, b) = par (tree(d - 1, k), tree(d - 1, k.wrappingAdd(1)))
+        a.wrappingAdd(b) % 1000003
+
+fn main() -> () with Console =
+    Console.printLine(shadowed(1).show())
+    Console.printLine(local().show())
+    Console.printLine(inner().show())
+    Console.printLine(matched(Opt.None).show())
+    Console.printLine(matched(one).show())
+    Console.printLine(cell(200).show())
+    Console.printLine((width |> shadowed).show())
+    Console.printLine(low.show())
+    Console.printLine(small.show())
+    Console.printLine(ratio.show())
+    Console.printLine(third.show())
+    Console.printLine(single.show())
+    Console.printLine(odd.show())
+    Console.printLine(wrapped.show())
+    Console.printLine(spots.fold(0.0, (a, s) -> a + s.turn + s.y).show())
+    Console.printLine(spots.fold("", (a, s) -> a.concat(s.name)))
+    Console.printLine(digits(changed(doubled)).show())
+    Console.printLine(digits(doubled).show())
+    Console.printLine(digits(empty).show())
+    let (n, q) = pair
+    Console.printLine(n.show())
+    Console.printLine(q.show())
+    Console.printLine(half(9).show())
+    Console.printLine(joined)
+    Console.printLine(squares.size().show())
+    Console.printLine(tree(8, 1).show())

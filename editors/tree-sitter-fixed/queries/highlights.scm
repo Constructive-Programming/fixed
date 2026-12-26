@@ -35,6 +35,7 @@
 (fn_decl name: (identifier) @function)
 (fn_decl_no_params name: (identifier) @function)
 (static_fn_decl name: (identifier) @function.method)
+(const_decl name: (identifier) @constant)
 (cap_decl name: (type_identifier) @type)
 (data_decl name: (type_identifier) @type)
 (effect_decl name: (type_identifier) @type)

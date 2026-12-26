@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.59
+**Status:** Draft v0.5.60
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-26
+**Last revised:** 2026-12-27
+
+**Changes from v0.5.59.** New Rule PR3.2.b (owner's decision of 2026-12-26): the value of a constant is static data. Rule MM5.3, case 2, is built for constants.
 
 **Changes from v0.5.58.** Rule PR5.6.a: a call of a closure branches between the closures that can reach it, and no longer between all closures of its kinds. So a closure in another part of the program does not make `E113` of a `par` that cannot call it, and `E113` names the closure it refuses.
 
@@ -290,7 +292,7 @@ Duration is never a criterion. Totality guarantees termination, not short runnin
 For each allocation, in order (an immediate is not an allocation, §3.3):
 
 1. Quantity 0: `Erased`.
-2. A compile-time constant with no free runtime variables: `Static`.
+2. A compile-time constant with no free runtime variables: `Static`. *As built,* the values of the constants a program declares (Rule PR3.2.b), nullary variants, strings, and closures with no captures; a list of literals inside a function is still built at each run.
 3. Not long-lived, and every use lies within a scope `s`: `Frame(s)` for the innermost such `s`. If the only escape is into the enclosing function's result: `Dest(result)`; if it is into the hole that parameter `p` is (§7.1): `Dest(p)`, as the cell with the hole is a caller's. A value filled into a hole of a cell of this function escapes where that cell does, as a field does. *As built,* the class says how long a value may live, not where it is: a cell of class `Dest(p)`, or one that a loop carries (`Heap`), is still built in the function's destination where Rule MM7.1 ("As built") allows it. A value that goes both into the result and into such a hole, or into two of them, is `Heap`: the two destinations may differ.
 4. Long-lived and a member of a **cohesive group** (§5.4): `Region(r)`.
 5. Otherwise: `Heap`.
@@ -525,6 +527,15 @@ The v0.1 rules that tied stack allocation to quantity 1 and a size budget, and R
 `dup` and `drop` are emitted by the compiler (§10); they are not user-visible. Where the class is unknown they are witness calls (§7.3).
 
 **Rule PR3.2.a (Static values take no count operation).** A value the compiler knows to be a `Static` cell, a nullary variant or a closure with no captures, takes no `dup` and no `drop`: its count never changes. So does the closure that the code of a closure with no captures receives as its first argument: that closure is always static. A value that is static only at run time (a parameter that holds a nullary variant) reaches `dup` and `drop`, which leave the sentinel alone and perform no count operation; the runtime's counters (`FIXED_RT_STATS`) count only operations that change a count.
+
+**Rule PR3.2.b (The value of a constant).** The value the compiler computed for a constant (`spec/type_system.md` Rule 5.13, `spec/compilation_model.md` Rule CM5.9) is a cell of class `Static`, and so is every cell it reaches: read-only data of the executable, with the header and layout of Rule PR3.1 and the immortal sentinel for a count.
+
+- Reading the constant allocates nothing, and nothing frees it. The compiler knows its cell, and each field it reads out of it, to be static, so Rule PR3.2.a applies: no `dup` and no `drop`.
+- No code writes to it. Static data is never exclusive (Rule PR6.3), so an update of a value taken from a constant builds a new one, as it does for a value another reader holds.
+- Lanes read it without a copy and without a count (`spec/quantities.md` Rule Q5.13.e).
+- Cells with the same tag and the same fields are one cell. No program can tell, since a value has no identity.
+
+A number, a truth value or an immediate has no cell: it is an operand where it is used.
 
 ### 8.3 Last-use semantics (Rule PR3.3)
 

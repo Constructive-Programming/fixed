@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
 import fixed.ast.{Tree, Trees}
-import fixed.backend.{Analysed, Backend, Cleanups, Mode}
+import fixed.backend.{Analysed, Backend, Cleanups, Constants, Mode}
 import fixed.parsing.Parser
 import fixed.prover.{PropsLock, Prover}
 import fixed.typer.Resources
@@ -153,7 +153,7 @@ object PackageCompiler:
             )
           }
           if emitLlvm && missing.nonEmpty then Left(PackageError.CompilationFailed(missing, Main.exitCode(missing)))
-          else if !emitLlvm then Right((Some(a), None, Nil))
+          else if !emitLlvm then Right((Some(a), None, Constants.warnings(unit, a)))
           else
             val exports = a.fns.filter(f =>
               releases.contains(f.name) || pubFns.contains(f.name) || pubFns.contains(f.instance)
@@ -161,5 +161,5 @@ object PackageCompiler:
               f.name -> s"$pkg::${f.name}"
             ).toMap
             Backend.emit(a, mode.frames, mode.internal, exports = exports, parallel = mode.parallel) match
-              case Right(ir) => Right((Some(a), Some(ir), Nil))
+              case Right(ir) => Right((Some(a), Some(ir), Constants.warnings(unit, a)))
               case Left(ds)  => Left(PackageError.CompilationFailed(ds, Main.exitCode(ds)))

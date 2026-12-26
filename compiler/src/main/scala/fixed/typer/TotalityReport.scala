@@ -71,7 +71,7 @@ final private[typer] class TotalityReport(
             DiagCode.T027,
             at,
             naming(cycle, ""),
-            Some(Shape(s, c, calls, ranking.tried(inside(cycle))).hint)
+            Some(constant(cycle).getOrElse(Shape(s, c, calls, ranking.tried(inside(cycle))).hint))
           ))
     }.distinct
 
@@ -81,6 +81,13 @@ final private[typer] class TotalityReport(
     */
   private def defaultOf(c: Code): Option[Node] =
     codes.collectFirst { case Code(d @ Node.Default(_), _, fn, _, _) if fn eq c.fn => d }
+
+  /** The way out of a cycle through a constant, whose row can hold no `Diverge`. */
+  private def constant(cycle: List[Code]): Option[String] =
+    cycle.map(_.fn).collectFirst {
+      case d: Trees.FnDecl if d.isConstant =>
+        s"`${d.name}` is a constant: its value may not depend on itself"
+    }
 
   /** "`f` calls itself", or "`f` and `g` call each other", then `how`. */
   private def naming(cycle: List[Code], how: String): String =

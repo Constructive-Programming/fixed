@@ -83,15 +83,19 @@ object Rc:
       case Dup(x, b)    => Dup(x, undropped(b, v))
       case _            => e
 
-  /** The variables bound to a static object, a nullary variant or a closure with no captures
-    * (Rule PR3.2.a): no count operation, as their count never changes. A reference, not a slot,
-    * whose `dup` and `drop` go through the witness, and not a cell some `Reuse` names.
+  /** The variables bound to a static object, a nullary variant, a closure with no captures or a constant's cell
+    * (Rule PR3.2.a), and to what is read out of a constant: no count operation, as their count never changes. A
+    * reference, not a slot, whose `dup` and `drop` go through the witness, and not a cell some `Reuse` names.
     */
   private def statics(e: Expr): Set[String] =
     val cells = reused(e).map(_.name)
-    Core.lets(e).collect {
-      case (x, Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _)) if x.ctype == CType.Boxed && !cells(x.name) => x.name
-    }.toSet
+    val lets = Core.lets(e).filter((x, _) => x.ctype == CType.Boxed && !cells(x.name))
+    val constants = lets.foldLeft(Set.empty[String]) {
+      case (known, (x, _: Rhs.Static))                         => known + x.name
+      case (known, (x, Rhs.Field(o: Var, _))) if known(o.name) => known + x.name
+      case (known, _)                                          => known
+    }
+    constants ++ lets.collect { case (x, Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _)) => x.name }
 
   /** Whether `v` is a reuse token [[tokens]] made: the memory of a cell whose children are gone. */
   private[backend] def token(v: Var): Boolean = v.name.contains(".tok")
@@ -385,7 +389,7 @@ object Rc:
         case Rhs.Fill(_, v)                   => counted(List(v))
         case Rhs.If(c, t, f)                  => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
         case Rhs.Switch(s, cases)             => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
-        case _: Rhs.Panic                     => Nil
+        case _: Rhs.Static | _: Rhs.Panic     => Nil
 
     /** Counted variables `rhs` only borrows. */
     private def reads(rhs: Rhs): Set[Var] =

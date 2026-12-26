@@ -491,6 +491,18 @@ class ParserDeclSuite extends FunSuite with ParserTestSupport:
         case other                                      => fail(s"expected two DataDecls, got $other")
     }
 
+  test("a top-level `let` is a constant: a name, its type and its value, `pub` before it if exported"):
+    def constants(src: String) =
+      topItems(parseClean(src)).collect { case d @ Trees.FnDecl(n, _, Nil, Some(_), None, Some(_), _) =>
+        (n, d.isPublic, d.isConstant)
+      }
+    assertEquals(
+      constants("let a: u64 = 1\npub let b: is Folding of u64 =\n    let x = 2\n    [x]\nfn c() -> u64 = 1\n"),
+      List(("a", false, true), ("b", true, true), ("c", false, false))
+    )
+    assertEquals(errorsAt(parseResult("let a = 1\nfn f() -> u64 = 1\n")).headOption, Some((DiagCode.P001, 6)))
+    assertEquals(errorsAt(parseResult("let a: u64\nfn f() -> u64 = 1\n")).headOption, Some((DiagCode.P001, 11)))
+
   test("a declaration ends with its line: a second one on the line, or an indented line below, is one P001"):
     List(
       ("data Metres data Other: A\n", 12),

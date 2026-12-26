@@ -446,7 +446,7 @@ object Props extends Phase:
 
   /** An integer literal, negated or not: its value. */
   object IntLiteral:
-    def unapply(e: Tree): Option[BigInt] = e match
+    def unapply(e: Tree): Option[BigInt] = Trees.bare(e) match
       case Trees.IntLit(v, _)                                            => Some(v)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(v, _), _) => Some(-v)
       case _                                                             => None

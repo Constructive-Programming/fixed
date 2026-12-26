@@ -367,3 +367,36 @@ fn f(a: u64) -> u64 = par g(h(a), h(1)) + par (h(a), 2)
                   (identifier))))
             (postfix_expression
               (number))))))))
+
+====================
+constants
+====================
+
+pub let width: u64 = 16
+let table: is Folding of u64 = [width]
+
+---
+
+(source_file
+  (const_decl
+    (identifier)
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (number))))
+  (const_decl
+    (identifier)
+    (is_bound
+      (cap_bound_chain
+        (cap_bound
+          (type_identifier)
+          (of_args
+            (of_simple_arg
+              (primitive_type
+                (identifier)))))))
+    (block_tail
+      (postfix_expression
+        (list_expression
+          (postfix_expression
+            (identifier)))))))

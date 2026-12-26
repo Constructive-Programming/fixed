@@ -2,6 +2,7 @@
 (fn_decl name: (identifier) @name) @definition.function
 (fn_decl_no_params name: (identifier) @name) @definition.function
 (static_fn_decl name: (identifier) @name) @definition.method
+(const_decl name: (identifier) @name) @definition.constant
 (cap_decl name: (type_identifier) @name) @definition.class
 (data_decl name: (type_identifier) @name) @definition.class
 (effect_decl name: (type_identifier) @name) @definition.class

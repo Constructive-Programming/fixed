@@ -175,7 +175,7 @@ private[backend] object Panics:
         case Rhs.Con(tag, fs)               => Res(false, constructed(tag, fs, env), true)
         case Rhs.Reuse(_, tag, fs, _)       => Res(false, constructed(tag, fs, env), true)
         case Rhs.Field(obj, slot)           => Res(false, fieldValue(eval(obj, env), slot), true)
-        case Rhs.Hole(_, _)                 => Res(false, UnknownVal, true)
+        case Rhs.Hole(_, _) | _: Rhs.Static => Res(false, UnknownVal, true)
         case Rhs.Fill(_, _)                 => Res(false, UnknownVal, true)
         case Rhs.Closure(code, captures, _) =>
           Res(false, FnVal(code, captures.map(eval(_, env))), true)

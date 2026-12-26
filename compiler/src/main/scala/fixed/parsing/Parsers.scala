@@ -334,6 +334,7 @@ object Parser:
       TokenKind.KwUse,
       TokenKind.KwFn,
       TokenKind.KwFip,
+      TokenKind.KwLet,
       TokenKind.KwCap,
       TokenKind.KwData,
       TokenKind.KwEffect,
