@@ -175,35 +175,39 @@ Ten programs over the packed array of numbers, each with a C version
 
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
-a loaded machine (2026-12-24,
-[`docs/baselines/imaging-2026-12-24.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-24.md)):
+a loaded machine (2026-12-26,
+[`docs/baselines/imaging-2026-12-26.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `beer_lambert` | 1.01 | 0.99 | 1.00 |
-| `components` | 1.07 | 1.29 | 1.02 |
-| `filter_chain` | 0.94 | 1.02 | 0.99 |
-| `filter_grid` | 0.97 | 1.05 | 1.01 |
-| `lodopab_fbp` | 1.02 | 1.12 | 1.00 |
-| `median_filter` | 1.04 | 1.22 | 1.08 |
-| `phantom_cone` | 1.02 | 1.21 | 1.03 |
-| `phantom_fbp` | 0.98 | 1.03 | 1.00 |
-| `sirt` | 0.95 | 1.01 | 1.00 |
-| `walnut_fdk` | 1.03 | 1.12 | 0.97 |
+| `beer_lambert` | 1.01 | 0.99 | 0.99 |
+| `components` | 1.15 | 1.21 | 1.00 |
+| `filter_chain` | 0.92 | 0.98 | 1.03 |
+| `filter_grid` | 0.93 | 1.00 | 1.01 |
+| `lodopab_fbp` | 1.02 | 1.12 | 0.97 |
+| `median_filter` | 1.01 | 1.22 | 1.01 |
+| `phantom_cone` | 1.03 | 1.20 | 0.97 |
+| `phantom_fbp` | 0.99 | 1.04 | 0.93 |
+| `sirt` | 0.99 | 1.12 | 1.02 |
+| `walnut_fdk` | 1.05 | 1.12 | 0.96 |
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result
-([`docs/baselines/lanes-2026-12-25.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/lanes-2026-12-25.md)):
+(the same baseline; other numbers of threads are in
+[`docs/baselines/lanes-2026-12-25.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/lanes-2026-12-25.md)):
 
-| Program | 1 thread (ms) | 4 | 16 |
+| Program | C (ms) | 1 thread (ms) | 16 threads (ms) |
 |---|---:|---:|---:|
-| `median_filter` | 120 | 38 | 15 |
-| `phantom_cone` | 352 | 102 | 34 |
-| `phantom_fbp` | 302 | 83 | 28 |
-| `sirt` | 424 | 117 | 40 |
-| `filter_grid` | 33 | 13 | 10 |
-| `beer_lambert` | 41 | 21 | 16 |
-| `components` | 74 | 47 | 48 |
+| `beer_lambert` | 17.8 | 17.7 | 7.2 |
+| `components` | 22.2 | 25.0 | 19.7 |
+| `filter_chain` | 13.2 | 11.3 | 4.3 |
+| `filter_grid` | 12.7 | 11.5 | 4.4 |
+| `lodopab_fbp` | 444.4 | 451.4 | 42.2 |
+| `median_filter` | 65.4 | 66.3 | 7.2 |
+| `phantom_cone` | 192.3 | 198.7 | 18.6 |
+| `phantom_fbp` | 169.1 | 165.4 | 13.9 |
+| `sirt` | 235.6 | 232.3 | 22.7 |
+| `walnut_fdk` | 1154.7 | 1227.8 | 116.2 |
 
 The programs that gain least spend their time in what stays sequential:
 reading the input, or a loop that writes one array over and over.
