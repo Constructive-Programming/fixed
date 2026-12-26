@@ -148,7 +148,7 @@ What building it showed:
   their page faults, but peak memory of a loop of builds went from 43 MB to 438 MB and most times got worse.
 - **Limit.** Calls of 1 to 2 ms that build and drop a tree in a loop gain up to 4 threads and nothing on 16.
 
-## Next: closures and table entries with a signature
+## Measured: closures and table entries with a signature
 
 The second half of "who frees an argument follows from what the callee does with it". A call through a closure or a
 capability table shows no callee, so today it takes every argument over. The caller cannot know the function, but it knows
@@ -175,14 +175,103 @@ the type of the closure, or the member of the capability. Either could say which
 - **Lanes.** Of the fork sites in the reports of `bench`, `examples` and the modes corpus, 22 are refused for a count and 3
   for an unknown function. At least 7 of the 22 count a closure (type `A -> B` or `A -> u64`), all in generic code; borrowing
   it removes that reason, and the call of an unknown function then remains.
-- **So**: a call borrows its closure, and arguments stay owned, for a closure and for a table alike. To settle in the model
-  first: a call in tail position whose closure ends there must keep taking it over, else it is no jump (Rule MM5.1), so one
-  body of code needs both forms or the caller hands the closure to someone who frees it; and code that moves its captures out
-  of a closure held once loses that.
+- **So**: what counts is the closure itself, and borrowing it by a rule of its own is not the way (next section).
 - **Seen on the way, and built**: the 25 million count operations of `inversions` were not of this kind. The derived `fold`
   owned the list it walks, as each call is the last use of its argument, while `para` still held every cell of it: two
   operations a cell. Now a part of a value that outlasts it is borrowed (`spec/memory_management.md` Rule PR5.4.b), and `para`
   ends a frame of its stack after the callback, not before: 15,000 count operations are left.
+
+## Next: a closure is a cell, and its call a `match` (2026-12-26)
+
+**Why not a rule for closures.** If every call borrowed its closure, the caller would free it after the call, and a call in
+tail position whose closure ends there would be no jump. A machine whose next state is a closure in a cell runs 2,000,000
+steps today; in the prototype that borrows it runs 200,000 and overflows the stack at 300,000. Rule PR7.3.a guarantees no
+such jump, but programs have it. The other way out, a second entry of each closure's code that takes the closure over, is a
+second convention to maintain.
+
+**The design.** A closure cell says which code it holds. A call tests for the closures the compiler knows; where one
+matches, the captures are fields read from a cell of known shape, and the code is called directly with them
+(`code@explicit`, which exists):
+
+```
+f(v)   if f holds lambda.17: read its captures, call lambda.17@explicit
+       if f holds lambda.23: read its captures, call lambda.23@explicit
+       otherwise:            call through the pointer, as today
+```
+
+The closure is then a value that is matched, and the rules for every other cell say who frees it, what is borrowed, what is
+reused, and that a scope closes before a tail call. This is defunctionalisation (Reynolds); the owner pointed to ParLang
+0.5.0, whose Core machine is derived that way (its ADR 0008) and whose check for GPU kernels refuses unknown functions (its
+ADR 0010).
+
+**Measured** on programs that write the closures as `data` by hand, built by the compiler as it is:
+
+| Program | Closures today | Borrowed (prototype) | As `data` |
+|---|---|---|---|
+| `closures`, instructions | 151.6 M | 87.6 M | 69.8 M |
+| `closures`, median time | 11.6 ms | 10.3 ms | 9.7 ms |
+| the machine above, 2,000,000 steps | runs | stack overflow | runs |
+
+**Order of work.**
+
+1. **Done.** Lean model: a condition "this closure holds that code" (`Rhs.holds` in `formal/Fixed/Counting/Code.lean`), in the
+   checker, the interpreter and the random programs of `CountingRuns.lean`. No other rule was needed. `Examples.lean` has a
+   call of a closure it borrows, with no count operation where the code is known, and of one it owns, with nothing left to do
+   after the call.
+2. Core: the condition, and one dispatch function for each function type, made after lowering and before demands, so that
+   every later pass sees ordinary code. A type with one closure needs no test.
+3. The fallback only where a closure may come from elsewhere (below).
+4. Lanes: the dispatch function is judged as any function is.
+5. The same for a capability table, which is static data: a test of which table it is.
+
+**The limits, and what clears each.**
+
+- *Closures of another package.* The set of closures of a function type is known when an application is linked, not when a
+  package is compiled. The link step already is to assign tags that are unique in the program and to write the type table
+  (Rule CM8.8, `docs/plans/implementation-plan.md` item 8, not started). Closures can take their tags there, and the dispatch
+  functions can be written there, so an executable has no unknown closure. A package's interface then lists its closures: the
+  type, the code, and what is captured. Until that exists, a program built from its sources is complete, and only code that
+  another package can call keeps the fallback.
+- *Lanes.* Without a fallback, a call of a closure is a call of known functions. Tried by hand with `par` over a list of
+  functions: with closures `E113` (it changes a count), with `data` accepted, also where a capture is a string that is only
+  read. A closure that keeps a shared capture is refused, as such a function is today (Rule MM17.3). One such closure would
+  refuse every site that calls its type, wherever it is in the program. So a site should take the closures that can reach it
+  where that is known, and otherwise test before the fork which code the closure holds, as generic code tests a witness's
+  `kind`; that needs the closure at the fork, so not one still inside a list.
+- *Size.* None found up to 128 closures of one type. The arms are in one function for each type, so the code grows with the
+  closures and not with closures times calls. A list of 128 functions applied to 50,000 values:
+
+  | Closures of the type | Instructions, closures / `data` | Median time | Binary |
+  |---|---|---|---|
+  | 2 | 296 M / 132 M | 25.3 / 23.8 ms | 20 / 20 KB |
+  | 8 | 299 M / 160 M | 26.4 / 25.2 ms | 21 / 20 KB |
+  | 32 | 299 M / 162 M | 26.4 / 26.6 ms | 30 / 28 KB |
+  | 128 | 299 M / 163 M | 29.0 / 26.3 ms | 57 / 40 KB |
+
+  This needs a tag that a jump table can use, a small number in place of the two code pointers; a chain of comparisons of
+  pointers would grow with the number of closures.
+
+## Numbered refusals
+
+Asked for by the owner (2026-12-26), after the rule numbers of ParLang's `kernel-check`. The memory report and `E113` say in
+words why a call stays sequential. Each reason gets a number that never changes and is never given to another reason, so
+that a test, a script or a page of the documentation can name it. To number, as they are in `backend/Lanes.scala` and
+`backend/Forks.scala`:
+
+| Number | Reason |
+|---|---|
+| L1 | changes the count of a value the lanes would share |
+| L2 | calls a function that is not known here |
+| L3 | may diverge |
+| L4 | calls a runtime function, or has an effect, that is not for lanes |
+| L5 | builds a capability table |
+| L6 | its result goes to the caller's frame, or into a cell of its caller |
+| L7 | its calls of itself build cells without a count word |
+| L8 | something must run between the lanes, such as the release of a resource |
+| L9 | fills one element at most |
+
+The report's `reason` starts with the number, and `spec/quantities.md` Rule Q5.13 gets the table. The GPU, step 8 of the
+order of work, continues it for what only a kernel refuses. Independent of the closures; small.
 
 ## To explore
 
@@ -198,6 +287,12 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   is built before the old one is dropped. It needs a fact that a whole tree has no sharing, not only its
   root: from types (an affine capability), from how the tree was built (the result of an `unfold` whose
   seeds hold no counted value), or a count test on the way down that forks only below cells held once.
+- **The last rest that `para` gives out** (2026-12-26). `para` ends a frame of its stack after the callback, so the frame
+  holds the cell and the callback borrows the rest (Rule PR5.4.b). At the last step nothing else would hold that rest if
+  the list is on its last use, and a callback that rebuilds it could reuse its cells; now it copies them, at most one
+  list length of cells a walk. `para` could test for the last frame and end it before the callback there: a test a step
+  and a second copy of the callback's code. Only for a program that rebuilds the rest at the first element and nowhere
+  else; none is known.
 - **Steps per node as a first guess** (2026-12-26). The runtime times a site's short calls with and without other
   threads. Inferred costs (`spec/cost.md` Rule CT6.1, deferred to a future release) cannot replace that: the size is erased
   (Rule CT5.1), so nobody knows how large a tree an `unfold` will build; a step is no unit of time, and `O(n)` hides

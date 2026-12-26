@@ -43,6 +43,8 @@ inductive Rhs where
   | switch (s : Atom) (cases : List Expr)
   /-- A call through a closure, its first argument, or through a table. -/
   | indirect (as : List Atom)
+  /-- Whether the closure `o` holds `code`, its shared entry: a condition, true in the branch that knows its captures. -/
+  | holds (o : Atom) (code : String)
   | reuse (token : Atom) (as : List Atom)
   | hole (cell : Atom) (slot : Nat)
   | fill (h v : Atom)

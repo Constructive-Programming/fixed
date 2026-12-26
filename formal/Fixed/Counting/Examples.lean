@@ -321,4 +321,24 @@ def part (rest : String) :=
 #guard both 3 (part "L oz c g 1 bt X bt X bx") =
   some (["f: bt is dropped, but it is not owned"], some "drops a reference nobody owns")
 
+-- A call of a closure whose code is known: a test of the code, reads of the captures, a direct call. The closure needs
+-- no rule of its own then. `keep` captures a reference, `plus` a word; `keep'` is what `keep` does, given its capture.
+def known (borrowed : Nat) (keep other after : String) :=
+  "fn keep' 2 bk 1 ov 0 L oz g bk 0 R _ fn plus 2 bc 0 ov 0 L oi g bc 2 X bc R _ " ++
+    "fn keep 2 bc 0 ov 0 L bk g bc 2 D bk X bc L oy c keep' 2 bk ov X bk R _ " ++
+    s!"fn f 2 bc {borrowed} ov 0 L oq q bc keep L or i oq L bk g bc 2 {keep} L op q bc plus L os i op L oi g bc 2 {other} R os R or " ++
+    s!"fn main 0 L bk k 0 1 _ L bc l 1 keep 0 1 bk L bd l 1 plus 0 1 _ L oy c f 2 bc _ L oz c f 2 bd _ {after} R _"
+-- A borrowed closure: no count changes where the code is known, so a lane may make this call.
+#guard both 5 (known 1 "L oy c keep' 2 bk ov R oy" "R _ D bc L oy v 2 bc ov R oy" "X bc X bd") = some ([], none)
+-- One that ends here: all of it is given up before the call of unknown code, which is a jump.
+#guard both 5 (known 0 "D bk X bc L oy c keep' 2 bk ov X bk R oy" "X bc R _ L oy v 2 bc ov R oy" "") = some ([], none)
+-- A capture lent after the closure is gone; a closure one arm keeps.
+#guard both 5 (known 0 "X bc L oy c keep' 2 bk ov R oy" "X bc R _ L oy v 2 bc ov R oy" "") =
+  some (["f: bk is lent to keep' after its last reference is gone"], some "reads a freed cell")
+#guard both 5 (known 0 "D bk X bc L oy c keep' 2 bk ov X bk R oy" "R _ L oy v 2 bc ov R oy" "") =
+  some (["f: branches of os leave bc owned differently"], some "ends owning 1 references")
+-- Asked for its code after its end.
+#guard both 2 "fn g 1 bc 0 X bc R _ fn main 0 L bv k 0 1 _ L bc l 1 g 0 1 bv X bc L oq q bc g R _" =
+  some (["main: bc is asked for its code after its last reference is gone"], some "asks the code of a freed cell")
+
 end Fixed.Counting.Examples

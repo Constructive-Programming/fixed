@@ -355,6 +355,14 @@ partial def body (fuel : Nat) (c : Ctx) : G (Expr × Bool) := do
       fill fuel c
     | 18 => do
       if let some (x, n) ← pick (c.closures.filter fun (x, _) => c.usable x) then
+        if ← chance 2 then
+          -- Asked for its code; in the branch that knows it, what it captured is lent.
+          let (t, y, z) := (← fresh, ← fresh, ← fresh)
+          let lent := .bind z .counted (.field (counted x) 2) <| .bind y .other (runtime "fx_size" [counted z] (lent := 1)) (.ret .none)
+          let arm := if c.static x then .ret .none else lent
+          let (e, p) ← body fuel c
+          return (.bind t .other (.holds (counted x) (if ← chance 4 then "main" else "code")) <|
+            .bind (← fresh) .other (.cond (.var t .other) arm (.ret .none)) e, p)
         if c.aborts then
           let (own, k) := if c.spare.contains x then (c.own.erase x, id) else (c.own, (if c.free.contains x then id else .dup x : Code))
           let (as, k', c) ← operands { c with own } n
@@ -550,7 +558,7 @@ partial def at' [Monad m] (f : List (Var × Cls) → Expr → m Expr) (n : Nat) 
   | .bind x c r b => let (b, l) ← at' f (n - 1) ((x, c) :: scope) b; return (.bind x c r b, l)
 
 def atoms : Rhs → List Atom
-  | .move a | .field a _ | .switch a _ | .hole a _ | .cond a _ _ => [a]
+  | .move a | .field a _ | .switch a _ | .hole a _ | .holds a _ | .cond a _ _ => [a]
   | .call _ _ as | .catch _ as | .runtime _ _ _ _ as | .con _ as | .closure _ _ as | .indirect as => as
   | .reuse t as => t :: as
   | .fill h v => [h, v]
@@ -559,7 +567,7 @@ def atoms : Rhs → List Atom
 def withAtoms (r : Rhs) (as : List Atom) : Rhs :=
   let a := as.headD .none
   match r with
-  | .move _ => .move a | .field _ i => .field a i | .switch _ cs => .switch a cs | .hole _ i => .hole a i
+  | .move _ => .move a | .field _ i => .field a i | .switch _ cs => .switch a cs | .hole _ i => .hole a i | .holds _ f => .holds a f
   | .cond _ t e => .cond a t e
   | .call f to _ => .call f to as | .catch f _ => .catch f as | .runtime f x y m _ => .runtime f x y m as
   | .con b _ => .con b as | .closure cs b _ => .closure cs b as | .indirect _ => .indirect as
@@ -665,7 +673,7 @@ partial def showExpr (pad : String) : Expr → String
       | .runtime f a b m _ => s!"{f} {as}{if m ≠ 0 then s!" mask {m}" else ""}{if a then " aborts" else ""}{if b ≠ 0 then s!" lent {b}" else ""}\n"
       | .con f _ => s!"{showPlace f}cell {as}\n"
       | .closure cs _ _ => s!"closure {cs} {as}\n" | .indirect _ => s!"indirect {as}\n"
-      | .field _ i => s!"{as}.{i}\n" | .hole _ i => s!"hole {as}.{i}\n"
+      | .field _ i => s!"{as}.{i}\n" | .hole _ i => s!"hole {as}.{i}\n" | .holds _ f => s!"holds {f} {as}\n"
       | .reuse _ _ => s!"reuse {as}\n" | .fill _ _ => s!"fill {as}\n" | .panic => "panic\n") ++ showExpr pad b
 
 def showProgram (p : Program) : String :=
@@ -745,7 +753,8 @@ def main (args : List String) : IO UInt32 := do
     println! "{what}:"
     for (k, n) in counts.mergeSort (·.1 ≤ ·.1) do println! "  {n} {k}"
   -- The programs are there to do each of these.
-  let all := ["a call given an area", "a call given its caller's destination", "a call given null", "a frame cell with a hole", "a hole of an outer frame filled"]
+  let all := ["a call given an area", "a call given its caller's destination", "a call given null", "a frame cell with a hole", "a hole of an outer frame filled",
+    "a closure asked for its code"]
   if count ≥ 1000 then for what in all do
     if (did.lookup what).isNone then println! "no program does this: {what}"; return 1
   return if faults = 0 then 0 else 1

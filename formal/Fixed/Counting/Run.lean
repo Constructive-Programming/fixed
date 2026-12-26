@@ -243,6 +243,11 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
     let _ ← cell p n "calls"
     let some f := (← get).codes.lookup p | throw (.outside "a call of no closure")
     call fns { act with tail := false } f .heap vs
+  | .holds o code => do
+    let .ref p n ← look env o | throw (.outside "the code of no closure")
+    let _ ← cell p n "asks the code of"
+    note "a closure asked for its code"
+    return .flag ((← get).codes.lookup p == some code)
   | .con place as => do
     idle "makes a cell"
     alloc (act.count place as) (← fields env as)

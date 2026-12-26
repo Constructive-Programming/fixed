@@ -282,6 +282,7 @@ no space in it: `CountedCore.scala` writes `_` for each.
 | `r` | function, may abort, lent, mask, atoms | a call of the runtime; bit *i* of `lent`: it only borrows argument *i*, and takes the others over; bit *i* of the mask: field *i* of the first atom, read before, is moved out. `Check.lean` knows `fx_hole`, `fx_open_get`, `fx_drop_moved`, `fx_reuse…`, `fx_abort…` and `fx_panic…` by name |
 | `k` | place, atoms | a cell and its fields; an immediate is no cell, but a `p` |
 | `l` | list of functions, place, atoms | a closure, its code and that for its last use if there is one, and what it captures |
+| `q` | atom, function | whether a closure holds this code, its shared entry: a condition. In the branch where it does, its captures are read from slot 2 on and the code is called directly |
 | `u` | token, atoms | a cell in the memory of a reuse token, on the heap |
 | `g` | atom, slot | a field read |
 | `h`, `f` | atom, slot; hole, atom | the address of a hole; a fill |

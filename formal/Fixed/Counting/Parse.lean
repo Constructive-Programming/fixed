@@ -92,6 +92,7 @@ partial def rhs : P Rhs := do
   | "g" => return .field (← atom) (← number)
   | "s" => return .switch (← atom) (← many expr)
   | "v" => return .indirect (← many atom)
+  | "q" => return .holds (← atom) (← word)
   | "u" => return .reuse (← atom) (← many atom)
   | "h" => return .hole (← atom) (← number)
   | "f" => return .fill (← atom) (← atom)

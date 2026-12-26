@@ -363,6 +363,9 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
     let s ← takeAll names s as "is passed to unknown code"
     let s := give s x c
     return some (if g.aborts then pend s x else s)
+  | .holds o _ => do
+    if let .var y .counted := o then need names s y "is asked for its code"
+    return some s
   | .con place as | .closure _ place as => do
     enter s "a cell is made"
     if place = .dest && !g.self.dest then throw "a cell is made in the destination of a function without one"
