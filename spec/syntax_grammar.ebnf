@@ -3,9 +3,15 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.27
+   Status:        DRAFT v0.4.28
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
    Last revised:  2026-12-27
+
+   Refinements in v0.4.28
+   ----------------------
+   ArrowLhsItem: a parameter of a function type may have a name, which a
+   refinement of a later one may use (owner's decision of 2026-12-27;
+   spec/type_system.md Rule 6.3.3). Names stand only before `->`.
 
    Refinements in v0.4.27
    ----------------------
@@ -918,7 +924,11 @@ ArrowLhs
     ;
 
 ArrowLhsList
-    = TypeExpr ( "," TypeExpr )* ","?
+    = ArrowLhsItem ( "," ArrowLhsItem )* ","?
+    ;
+
+ArrowLhsItem
+    = ( LOWER_IDENT ":" )? TypeExpr        (* a name only where "->" follows the list *)
     ;
 
 TypeAtom

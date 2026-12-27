@@ -443,7 +443,7 @@ private[parsing] object DeclParsers:
     *   - TypeExpr: any of the type forms (incl. NamedAlias `N is C`).
     */
   private[parsing] def parseDataOfItem(s: ParserState)(using Reporter): Parsed[Tree] =
-    if s.current.kind == TokenKind.LowerIdent && s.peek(1).kind == TokenKind.Colon then parseFnParam(s)
+    if TypeParsers.isNamed(s) then parseFnParam(s)
     else
       s.current.kind match
         case LiteralStart() =>

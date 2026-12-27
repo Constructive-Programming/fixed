@@ -569,6 +569,19 @@ fn h(m: u64) -> u64 = m - capped(m)
 lambda, `m - i` needs no check for it. `capped` must prove its result of
 each value it returns, and `h` knows it of the call.
 
+The parameters of a function type may have names, so that one may
+speak of another:
+
+```fixed
+fn pairs(n: u64, f: (k: u64 is below(n), i: u64 is below(k)) -> u64) -> u64 =
+    if n < 2: 0 else: f(n - 1, n - 2)
+
+fn p(m: u64) -> u64 = pairs(m, (k, i) -> k - i)
+```
+
+The names are no part of the type: a lambda names its parameters as it
+likes.
+
 A refinement of a data type speaks of its fields:
 
 ```fixed

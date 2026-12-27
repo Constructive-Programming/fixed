@@ -259,9 +259,9 @@ object Ranges:
     */
   def passing(s: TyperState, t: Trees.Apply)(using ctx: Context): Context =
     val args = arguments(s, t)
-    val lambdas = args.collect {
-      case (p, l: Trees.LambdaExpr, _) if s.symbols.inputsOf(p).nonEmpty => l -> s.symbols.inputsOf(p).map(Met(_, args))
-    }
+    val lambdas = args.collect { case (p, l: Trees.LambdaExpr, _) =>
+      l -> valueParams(s, p).map(q => q -> Met(s.symbols.refinementsOf(q), args))
+    }.filter(_._2.nonEmpty)
     if lambdas.isEmpty then ctx else ctx.copy(passing = lambdas)
 
   /** Each parameter of the `fn` call `t` names with its argument. */
@@ -275,9 +275,10 @@ object Ranges:
     val filled = ctx.filling.filter(_.args.exists(_.lastOption.exists(_ eq t))).toList.flatMap(c =>
       t.params.zip(c.args.toList.flatten.init).flatMap((p, n) => inner.local.get(p.name).map((_, n, c, ctx.local)))
     )
-    val met = ctx.passing.filter(_._1 eq t).flatMap((_, ms) =>
-      t.params.zip(ms).flatMap((p, m) => inner.local.get(p.name).map(_ -> m))
-    )
+    val met = ctx.passing.filter(_._1 eq t).flatMap { (_, ms) =>
+      val own = passed(ms.map(_._1), t.params.map(p => Trees.Ident(p.name, p.span)))(using inner)
+      t.params.zip(ms).flatMap((p, m) => inner.local.get(p.name).map(_ -> m._2.copy(args = own ++ m._2.args)))
+    }
     known.fold(inner)((e, p) => inner.copy(elements = (p, e, ctx.local) :: inner.elements))
       .copy(
         filled = filled ++ inner.filled,
@@ -529,19 +530,15 @@ object Ranges:
     * `E107` (Rule E3.6.e).
     */
   def established(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
-    val args = arguments(s, t)
-    val inputs = (t.fn match
+    val named = t.fn match
       case Trees.Ident(n, _) => ctx.lookup(n)
       case _                 => None
-    ).toList.flatMap { f =>
-      s.symbols(f).info match
-        case Type.ArrowType(lhs, _, _) => s.symbols.inputsOf(f).zip(Members.params(lhs))
-        case _                         => Nil
-    }
-    val met = args.map((p, a, _) => (s.symbols.refinementsOf(p), s.symbols(p).info, a)) ++
-      inputs.zip(t.args).map { case ((rs, ty), a) => (rs, ty, a) }
+    val args = passed(named.toList.flatMap(valueParams(s, _)), t.args)
     if ctx.erased then s
-    else met.foldLeft(s) { case (si, (rs, ty, a)) => establish(si, Met(rs, args), ty, a) }
+    else
+      args.foldLeft(s) { case (si, (p, a, _)) =>
+        establish(si, Met(s.symbols.refinementsOf(p), args), s.symbols(p).info, a)
+      }
 
   /** The context of what runs after `t`: each read `a.at(i)` that `t` certainly ran has passed. */
   def after(t: Tree, ctx: Context): Context =
@@ -725,8 +722,7 @@ object Ranges:
     if ctx.callee.contains(span) || ctx.erased then s
     else
       val own = valueParams(s, id).map(p => s"parameter ${s.symbols(p).name}" -> s.symbols.refinementsOf(p))
-      val inputs = s.symbols.inputsOf(id).zipWithIndex.map((rs, i) => s"parameter ${i + 1}" -> rs)
-      (own ++ inputs).find(_._2.nonEmpty).fold(s)((parameter, rs) => usedAsValue(s, parameter, rs, id, span))
+      own.find(_._2.nonEmpty).fold(s)((parameter, rs) => usedAsValue(s, parameter, rs, id, span))
 
   private[typer] def usedAsValue(
       s: TyperState,

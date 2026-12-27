@@ -60,7 +60,6 @@ final case class SymbolTable(
     modules: Map[String, Map[String, SymbolId]] = Map.empty,
     arities: IntMap[(Int, Int)] = IntMap.empty,
     refinements: IntMap[List[Type.RefinementType]] = IntMap.empty,
-    inputs: IntMap[List[List[Type.RefinementType]]] = IntMap.empty,
     generators: IntMap[List[fixed.ast.Trees.PropDecl]] = IntMap.empty,
     publicSymbols: BitSet = BitSet.empty,
     packageOf: IntMap[String] = IntMap.empty
@@ -143,15 +142,6 @@ final case class SymbolTable(
     copy(refinements = refinements.updated(id.toInt, rs))
 
   def refinementsOf(id: SymbolId): List[Type.RefinementType] = refinements.getOrElse(id.toInt, Nil)
-
-  /** Record the refinements of the parameters of the function type of parameter `id` (`f: (u64 is below(n), u64) ->
-    * f64`), in order: established at each call of `id`, premises in a lambda passed for it.
-    */
-  def refinedInputs(id: SymbolId, rs: List[List[Type.RefinementType]]): SymbolTable =
-    copy(inputs = inputs.updated(id.toInt, rs))
-
-  /** The refinements [[refinedInputs]] recorded; none where no parameter has one. */
-  def inputsOf(id: SymbolId): List[List[Type.RefinementType]] = inputs.getOrElse(id.toInt, Nil)
 
   /** Record the `prop` declarations of the cap-generating function `id` (`fn between(lo, hi) -> cap of N = prop …`). */
   def generator(id: SymbolId, props: List[fixed.ast.Trees.PropDecl]): SymbolTable =

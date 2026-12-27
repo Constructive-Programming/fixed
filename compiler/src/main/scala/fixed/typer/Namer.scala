@@ -1,7 +1,6 @@
 package fixed.typer
 
-import dev.constructive.eo.edit.*
-import fixed.ast.{Tree, Trees}
+import fixed.ast.*
 import fixed.core.*
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 
@@ -309,8 +308,8 @@ object Namer:
 
   /** A parameter of a top-level `fn` whose type is refined by generator calls (`n: u64 is between(0, 9)`), or is a
     * function type with such parameters (`f: (u64 is below(n)) -> f64`): its type is the one without them, and the
-    * refinements are recorded on it (`spec/effects.md` Rule E3.6.e). An argument names an earlier parameter, and in a
-    * capability's method `self`.
+    * refinements are recorded on it (`spec/effects.md` Rule E3.6.e), or on a parameter of `f` for each of the type. An
+    * argument names an earlier parameter, of the `fn` or of the same function type, and in a capability's method `self`.
     */
   private def refinedParam(c: Ctx, p: Trees.FnParam, refinable: Boolean): Option[(Ctx, Type)] =
     if !refinable || p.default.nonEmpty then None
@@ -329,10 +328,20 @@ object Namer:
         case single                        => List(single)
       val split = written.map(t => refinedType(c, t).getOrElse(t -> Nil))
       Option.when(split.exists(_._2.nonEmpty)) {
-        val (c1, rs) = mapAccum(c, split.map(_._2))(refinements)
-        val plain = a.copy(lhs = Trees.TupleArrowLhs(split.map(_._1), a.lhs.span))
-        val (c2, t) = valueParam(c1, p.edit(_.binding.typeAnn := plain))
-        (c2.copy(table = c2.lookup(p.name).fold(c2.table)(c2.table.refinedInputs(_, rs))), t)
+        val (c1, t) = typeOf(c, a.copy(lhs = Trees.TupleArrowLhs(split.map(_._1), a.lhs.span)))
+        val (c2, f) = param(c1, p, t)
+        val types = t match
+          case Type.ArrowType(lhs, _, _) => Members.params(lhs)
+          case _                         => Nil
+        val inputs = split.map(_._2).lazyZip(types).lazyZip(a.names.padTo(split.size, None)).toList.zipWithIndex
+        val c3 =
+          inputs.foldLeft(c1.copy(table = c2.table, diags = c2.diags, owner = f)) { case (ci, ((calls, ty, n), i)) =>
+            val (cj, rs) = refinements(ci, calls)
+            val (ck, id) = cj.enter(n.getOrElse(s"${i + 1}"), SymKind.ValueParam, ty, p.span)
+            val named = ck.copy(table = ck.table.refined(id, rs))
+            n.fold(named)(named.bind(_, id))
+          }
+        (c2.copy(table = c3.table, diags = c3.diags), t)
       }
     case _ => None
 
@@ -523,7 +532,7 @@ object Namer:
         (unestablished(c1, t.bounds, span), t)
 
       /** A parameter list is a list, not a tuple: no limit on its size (Rule 5.12). */
-      case Trees.ArrowType(lhs, rhs, withClause, _) =>
+      case Trees.ArrowType(lhs, rhs, withClause, _, _) =>
         val (c1, params) = lhs match
           case Trees.TupleArrowLhs(types, _) => mapAccum(c, types)(typeOf)
           case _: Trees.UnitType             => (c, Nil)

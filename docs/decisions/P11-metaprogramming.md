@@ -46,7 +46,7 @@ It is to close two gaps:
 | B1 | The callback of the derived `fold` and `para` knows the invariants of the value, as a case of a `match` does (Rule E3.6.d, item 2) | built |
 | C | What a capability states of its members may be used at a call, also through a bound: the refinement of a result and a prop. A satisfaction that does not establish a refined result is an error. One whose prop is not proved is a warning, and then the prop is not used through a bound | built, `spec/effects.md` Rule E3.6.e and `spec/properties.md` Rule P3.1.a |
 | D | The derived `==` states its prop: `a == b` says that each field is equal by the `==` of its type. The report of the props shows it, marked as derived. An `==` written by hand states what the program's own prop says of it (gap 30) | built, `spec/properties.md` Rule P3.2.b |
-| B2 | The parameters of a function type may have names, `f: (k: u64, i: u64 is over(k)) -> R`, so that a refinement of one may name another | to be built, as a feature of its own |
+| B2 | The parameters of a function type may have names, `f: (k: u64, i: u64 is over(k)) -> R`, so that a refinement of one may name another | built, `spec/type_system.md` Rule 6.3.3 |
 
 ## 5. Level 1: values computed at compile time
 

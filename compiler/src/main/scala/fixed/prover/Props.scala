@@ -439,13 +439,13 @@ object Props extends Phase:
   private[prover] def written(t: Tree): String =
     def of(a: Option[Tree]) = a.fold("")(o => s"[${written(o)}]")
     t match
-      case r: Trees.NamedRef           => r.name + of(r.ofArg)
-      case Trees.TypeRef(n, a, _)      => n + of(a)
-      case Trees.PrimitiveType(n, _)   => n
-      case Trees.TupleArrowLhs(ts, _)  => ts.map(written).mkString("(", ",", ")")
-      case Trees.ArrowType(l, r, _, _) => s"${written(l)}->${written(r)}"
-      case _: Trees.UnitType           => "()"
-      case _                           => "_"
+      case r: Trees.NamedRef              => r.name + of(r.ofArg)
+      case Trees.TypeRef(n, a, _)         => n + of(a)
+      case Trees.PrimitiveType(n, _)      => n
+      case Trees.TupleArrowLhs(ts, _)     => ts.map(written).mkString("(", ",", ")")
+      case Trees.ArrowType(l, r, _, _, _) => s"${written(l)}->${written(r)}"
+      case _: Trees.UnitType              => "()"
+      case _                              => "_"
 
   /** `if c: x else: y` of conditions, as every reader of a prop body writes it. */
   def choice(c: Formula, x: Formula, y: Formula): Formula =

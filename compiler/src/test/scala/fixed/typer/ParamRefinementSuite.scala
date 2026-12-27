@@ -75,6 +75,25 @@ class ParamRefinementSuite extends munit.FunSuite, EmitHarness:
       "fn g(m: u64, l: u64) -> u64 = first(m, (i, _k) -> l - i)" -> List(E080 -> "(i, _k) -> l - i")
     )
 
+  test("a refinement in a function type may name an earlier parameter of the same type"):
+    val rows = "fn rows(n: u64, f: (k: u64 is below(n), i: u64 is below(k)) -> u64) -> u64 ="
+    val within = "fn inside(a: Array of u64) -> cap of u64 =\n    prop ok: Self < a.size()\n\n"
+    accepted(
+      s"$rows if 3 < n: f(3, 2) else: 0\nfn g() -> u64 = rows(9, (k, i) -> 100 / (k - i) + (9 - k) / 9)",
+      s"$rows if n > 5: f(n - 1, n - 2) else: 0",
+      "fn g(n: u64, f: (n: u64, i: u64 is below(n)) -> u64) -> u64 = f(3, 2)",
+      "fn g(f: (k: u64, u64) -> u64, m: u64) -> u64 = f(m, m)",
+      s"${within}fn g(a: Array of u64, f: (xs: Array of u64, i: u64 is inside(xs)) -> u64) -> u64 =\n" +
+        "    if 1 < a.size(): f(a, 1) else: 0"
+    )
+    refused(
+      s"$rows if 3 < n: f(3, 3) else: 0" -> List(E107 -> "3"),
+      s"$rows if 3 < n: f(2, 3) else: 0" -> List(E107 -> "3"),
+      "fn g(f: (i: u64 is below(k), k: u64) -> u64) -> u64 = 1" -> List(T001 -> "k"),
+      "fn g(f: (k: u64) -> u64, i: u64 is below(k)) -> u64 = 1" -> List(T001 -> "k"),
+      s"$rows 0\nfn g() -> u64 = rows(9, (k, i) -> i - k)" -> List(E080 -> "(k, i) -> i - k")
+    )
+
   test("a refinement of a result is proved of each value returned and a premise at a call"):
     accepted(
       "fn g(m: u64) -> u64 = m - capped(m)",

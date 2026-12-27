@@ -510,12 +510,14 @@ object Trees:
   final case class TypeRef(name: String, ofArg: Option[Tree], span: Span) extends Tree
 
   /** Function type `Lhs -> Rhs [with R]`. Lhs is either a single
-    * TypeAtom-shape or a parenthesized type list. */
+    * TypeAtom-shape or a parenthesized type list. `names`: those of its parameters, `(k: u64, u64) -> R`, in
+    * order; none where no parameter has one. */
   final case class ArrowType(
       lhs: Tree,
       rhs: Tree,
       withClause: Option[Tree],
-      span: Span
+      span: Span,
+      names: List[Option[String]] = Nil
   ) extends Tree
 
   /** A parenthesised list of types, `(A, B, ...)`: an arrow's parameters (`(A, B) -> R`) or a

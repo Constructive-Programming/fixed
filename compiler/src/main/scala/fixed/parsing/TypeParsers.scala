@@ -7,7 +7,7 @@ private[parsing] object TypeParsers:
   import DeclParsers.*
   import ExprParsers.*
 
-  /** TypeExpr ::= ArrowType ::= ArrowLhs ("->" ArrowType WithClause?)?
+  /** TypeExpr ::= ArrowType ::= ArrowLhs ("->" ArrowType WithClause?)?, where an item of ArrowLhs may have a name.
     * The anchor frame lets a failed `parseTypeAtom` sync to whatever
     * plausibly follows a type.
     */
@@ -16,12 +16,40 @@ private[parsing] object TypeParsers:
 
   private[parsing] def parseArrowType(s0: ParserState)(using Reporter): Parsed[Tree] =
     val (s1, lhs) = parseArrowLhs(s0)
+    val (names, types) = unnamed(lhs)
     accept(s1, TokenKind.Arrow) match
       case (s2, Some(_)) =>
         val (s3, rhs) = parseArrowType(s2)
         val (s4, withClause) = parseOptionalWithClause(s3)
-        (s4, Trees.ArrowType(lhs, rhs, withClause, span(lhs.span, s4.current.span)))
-      case (s2, None) => (s2, lhs)
+        (s4, Trees.ArrowType(types, rhs, withClause, span(lhs.span, s4.current.span), names))
+      case (s2, None) =>
+        (if names.isEmpty then s2 else expect(s2, TokenKind.Arrow, "`->` after named parameters")._1, types)
+
+  /** The names of the parameters `lhs` lists, if any has one, and their types alone. */
+  private def unnamed(lhs: Tree): (List[Option[String]], Tree) = lhs match
+    case Trees.TupleArrowLhs(items, sp) if items.exists(name(_).isDefined) =>
+      val types = items.map {
+        case p: Trees.FnParam => p.typeAnn
+        case t                => t
+      }
+      (items.map(name), Trees.TupleArrowLhs(types, sp))
+    case _ => (Nil, lhs)
+
+  private def name(item: Tree): Option[String] = item match
+    case p: Trees.FnParam => Some(p.name)
+    case _                => None
+
+  /** Whether an item starts with a name, `n: T`. */
+  private[parsing] def isNamed(s: ParserState): Boolean =
+    s.current.kind == TokenKind.LowerIdent && s.peek(1).kind == TokenKind.Colon
+
+  /** ArrowLhsItem ::= (LOWER_IDENT ":")? TypeExpr */
+  private def parseArrowItem(s: ParserState)(using Reporter): Parsed[Tree] =
+    if isNamed(s) then
+      val (s1, tok) = consume(s)
+      val (s2, t) = parseTypeExpr(s1.advance)
+      (s2, Trees.FnParam(Trees.Binding(tok.lexeme, t, None), span(tok.span, t.span)))
+    else parseTypeExpr(s)
 
   /** Shape of a parenthesised group whose `(` is already consumed. */
   private[parsing] enum Paren:
@@ -60,7 +88,7 @@ private[parsing] object TypeParsers:
         */
       val startSpan = s0.current.span
       val s1 = s0.advance
-      val (s2, p) = parseParenBody(s1, startSpan)(parseTypeExpr)
+      val (s2, p) = parseParenBody(s1, startSpan)(parseArrowItem)
       p match
         case Paren.Empty(sp)    => (s2, Trees.UnitType(sp))
         case Paren.Many(ts, sp) => (s2, Trees.TupleArrowLhs(ts, sp))
@@ -70,7 +98,11 @@ private[parsing] object TypeParsers:
               val (s4, arg) = parseOfArg(s3)
               (s4, Trees.ParenTypeApp(first, arg, span(startSpan, s4.current.span)))
             case (s3, None) =>
-              (s3, if s3.current.kind == TokenKind.Arrow then listOfOne(first, startSpan, s3) else first)
+              (
+                s3,
+                if s3.current.kind == TokenKind.Arrow || name(first).isDefined then listOfOne(first, startSpan, s3)
+                else first
+              )
     else parseTypeAtom(s0)
 
   private[parsing] def parseTypeAtom(s: ParserState)(using Reporter): Parsed[Tree] = s.current.kind match
@@ -250,8 +282,9 @@ private[parsing] object TypeParsers:
     * any other item stands for the list (a list of one is its item).
     */
   private def listOfOne(item: Tree, start: Span, end: ParserState): Tree = item match
-    case _: (Trees.TupleArrowLhs | Trees.UnitType) => Trees.TupleArrowLhs(List(item), span(start, end.current.span))
-    case _                                         => item
+    case _: (Trees.TupleArrowLhs | Trees.UnitType | Trees.FnParam) =>
+      Trees.TupleArrowLhs(List(item), span(start, end.current.span))
+    case _ => item
 
   /** CapType ::= "cap" CapReturnSpec?
     * CapReturnSpec ::= "of" OfArg

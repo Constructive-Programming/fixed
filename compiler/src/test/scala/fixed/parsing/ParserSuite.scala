@@ -149,7 +149,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
             List(
               Trees.FnParam(
                 "g",
-                Trees.ArrowType(Trees.PrimitiveType("u64", _), Trees.PrimitiveType("u64", _), None, _),
+                Trees.ArrowType(Trees.PrimitiveType("u64", _), Trees.PrimitiveType("u64", _), None, _, Nil),
                 None,
                 _
               )
@@ -160,6 +160,21 @@ class ParserSuite extends FunSuite with ParserTestSupport:
             _
           ) => ()
       case other => fail(s"expected g: (u64) -> u64 and body g(5), got $other")
+
+  test("the parameters of a function type may have names, which stand only before `->`"):
+    def arrow(t: String) = single(parseClean(s"fn f(g: $t) -> u64 = 1\n")) match
+      case Trees.FnDecl(_, _, List(Trees.FnParam("g", a: Trees.ArrowType, None, _)), _, _, _, _) => (a.names, a.lhs)
+      case other => fail(s"expected a function type, got $other")
+    val (names, lhs) = arrow("(k: u64, bool) -> u64")
+    assertEquals(names, List(Some("k"), None))
+    lhs match
+      case Trees.TupleArrowLhs(List(Trees.PrimitiveType("u64", _), Trees.PrimitiveType("bool", _)), _) => ()
+      case other => fail(s"expected the types alone, got $other")
+    assertEquals(arrow("(p: (u64, u64)) -> u64")._1, List(Some("p")))
+    assertEquals(arrow("(u64, bool) -> u64")._1, Nil)
+    List("(k: u64)", "(k: u64, bool)").foreach(t =>
+      assertEquals(errorsAt(parseResult(s"fn f(g: $t) -> u64 = 1\n")).map(_._1), List(DiagCode.P001), t)
+    )
 
   test("inline lambda argument"):
     onlyFnBody(parseClean("fn f() -> u64 = call((x) -> x + 1)\n")) match

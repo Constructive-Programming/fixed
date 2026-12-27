@@ -47,8 +47,8 @@ object PropLiterals:
     val refined = s.symbols.denotations.toList.flatMap { d =>
       val own = s.symbols.refinementsOf(d.id)
       val places = d.info match
-        case Type.ArrowType(lhs, ret, _) => (ret -> own) :: Members.params(lhs).zip(s.symbols.inputsOf(d.id))
-        case t                           => List(t -> own)
+        case Type.ArrowType(_, ret, _) => List(ret -> own)
+        case t                         => List(t -> own)
       places.collect { case (Type.PrimType(n), rs) =>
         rs.flatMap(r => constrained(s, r.generator)).map((_, n, d.span))
       }.flatten

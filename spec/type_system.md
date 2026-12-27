@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.34
-**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.27.
+**Status:** Draft v0.5.35
+**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.34.** Rule 6.3.3 (owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, level 0): the parameters of a function type may have names, and a refinement of one may name an earlier one.
 
 **Changes from v0.5.33.** OQ-T5 names what is decided about its lanes: no `Diverge` for now, and an attribute first (`docs/decisions/P11-metaprogramming.md`, §9). No rule changes.
 
@@ -884,7 +886,7 @@ Programs that need richer computed bounds must lift the computation to a `let` w
 
 **A parameter as an argument** (owner's decision of 2026-12-23, `docs/decisions/P9-algebraic-props.md` §4; it revises "Let's start with constants", fourth round of P6). A leaf may also be a parameter of the signature the refinement stands in:
 
-- on a parameter, and on a parameter of its function type, one written **before** it: `fn pick(n: u64, i: u64 is below(n)) -> u64`, `f: (u64 is below(n)) -> f64`;
+- on a parameter, and on a parameter of its function type, one written **before** it: `fn pick(n: u64, i: u64 is below(n)) -> u64`, `f: (u64 is below(n)) -> f64`. The parameters of a function type may have names, and then one written before it **in the same function type** too: `f: (k: u64 is below(n), i: u64 is below(k)) -> f64`. Such a name hides one of the `fn`, is in scope in the rest of that parameter list and nowhere else, and is no part of the type: `(k: u64) -> u64` is `(u64) -> u64`, a lambda names its parameters as it likes, and a function type written elsewhere (a field, a result) may have names too, which only a reader uses;
 - on the result, any parameter: `-> Volume is sized(width, height, depth)`;
 - on a parameter of a capability's method, one written before it, or `self`: `fn set(index: I is within(self), value: A) -> Self`.
 
