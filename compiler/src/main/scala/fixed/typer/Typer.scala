@@ -283,7 +283,8 @@ object Typer:
             si.fresh
         val si2 = p.typeAnn.fold(si1) { ann =>
           val (table, annotated, diags) = Namer.translate(si1.symbols, ci.frames, ci.owner, ann)
-          unify(si1.copy(symbols = table).report(diags), p.span, annotated, declared)
+          val (si2, one) = oneType(si1.copy(symbols = table).report(diags), annotated)
+          unify(si2, p.span, one, declared)
         }
         val (table, id) = si2.symbols.enter(p.name, ci.owner, SymKind.Local, declared, p.span)
         (
@@ -300,6 +301,16 @@ object Typer:
     /** The body was already checked against an expected result; report its mismatch once. */
     val result = expectedResult.getOrElse(bodyType)
     (s2, Type.ArrowType(Type.TupleType(paramTypes), result, Effects.rowOf(row)))
+
+  /** The type written on a lambda's parameter, with each anonymous bound in it one type that the lambda's uses
+    * decide and that has the bound (Rule 5.1.1): a lambda is not generic.
+    */
+  private def oneType(s: TyperState, t: Type): (TyperState, Type) =
+    t match
+      case _: (Type.IsBound | Type.TypeRef | Type.CapRef | Type.TupleType | Type.ArrowType) =>
+        val (s1, inner) = t.mapAccumChildren(s)(oneType)
+        choicePoint(s1, inner)
+      case other => (s, other)
 
   /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type, chosen by [[choose]];
     * `only`: among the members of that capability's chain (a qualified call).

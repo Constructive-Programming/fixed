@@ -287,9 +287,7 @@ object Namer:
 
   /** Each anonymous bound `is C` in a parameter type of a `fn` (top-level or nested), a capability
     * method, a static method or an effect operation becomes a type parameter of its own, named as
-    * written (`spec/type_system.md` §5.1). A bound inside a function-typed parameter
-    * (`f: (is C) -> u64`, not matched below) keeps the bound as written for now: it would be a type
-    * the caller picks, and when a lambda without annotations leaves it unsolved, nothing reports it.
+    * written (`spec/type_system.md` §5.1), also inside a function type (`f: (is C) -> u64`).
     */
   private def anonymous(c: Ctx, t: Type, span: Span): (Ctx, Type) =
     t match
@@ -297,7 +295,7 @@ object Namer:
         val (c1, inner) = mapAccum(c, bs)(anonymous(_, _, span))
         val (c2, id) = c1.enter(c1.table.render(Type.IsBound(inner)), SymKind.TypeParam, Type.IsBound(inner), span)
         (c2, Type.TypeRef(id, Nil))
-      case _: Type.TypeRef | _: Type.CapRef | _: Type.TupleType =>
+      case _: Type.TypeRef | _: Type.CapRef | _: Type.TupleType | _: Type.ArrowType =>
         t.mapAccumChildren(c)(anonymous(_, _, span))
       case other => (c, other)
 

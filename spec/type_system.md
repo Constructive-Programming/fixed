@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.35
+**Status:** Draft v0.5.36
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.35.** Rule 5.1.1, item 1: an anonymous bound on a parameter of a lambda is one type that the uses of the lambda decide, and one inside a function type of a parameter is a type parameter. Before, both stayed bounds that any satisfying type fits: `(a: is Eq, b) -> a == b` took `1` and `"x"`, and a call with an integer stopped the compiler.
 
 **Changes from v0.5.34.** Rule 6.3.3 (owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, level 0): the parameters of a function type may have names, and a refinement of one may name an earlier one.
 
@@ -314,7 +316,7 @@ fn evenDoubled(numbers: C is Filtering of (N is Numeric) + Functor of N) -> C
 
 An abstract type is bound at one of three times.
 
-1. **Per use: a type parameter.** A named bound (`x: T is C`, `-> R is C`), an `of` parameter (`data D of T`), and an anonymous bound in a parameter position (`c: is Folding`). The user of the declaration picks the type: the caller of a function, or the writer of `D of u8`. The witness is a hidden parameter (`spec/compilation_model.md` Rule CM4.3).
+1. **Per use: a type parameter.** A named bound (`x: T is C`, `-> R is C`), an `of` parameter (`data D of T`), and an anonymous bound in a parameter position (`c: is Folding`). The user of the declaration picks the type: the caller of a function, or the writer of `D of u8`. The witness is a hidden parameter (`spec/compilation_model.md` Rule CM4.3). An anonymous bound inside a function type of a parameter is one too: in `fn f(g: (is Show) -> String)` the caller picks the type that `g` takes, so `f` cannot call `g` with a number. A lambda is not generic: a bound on its parameter (`(a: is Show) -> a.show()`) is one type, which the uses of the lambda decide and which has to satisfy the bound. A `fn` nested in the body takes a value of another type at each call.
 2. **Per link unit: a choice point** (Rule CM8.1). An anonymous bound in a result position (`-> is C`) or in a field (`xs: is Sequencing of Json`). A type variable local to a `data` variant field (Rule 4.1.a). An abstract constructor call whose type is not a type parameter of the enclosing function (`Optional.some(42)` where `is Optional of u64` is expected, §8.5); a list literal whose type no concrete expected type or ascription fixes is one (Rule 5.10). There is one choice for the whole program. It is made at application link from summaries (Rule CM8.4) and bound by the linker (Rule CM8.2).
 3. **Per package: a choice point whose values never leave the package.** This is decided when the package is compiled (§6.5). It is an optimisation of item 2 and is not visible in the language: the program means the same thing either way.
 

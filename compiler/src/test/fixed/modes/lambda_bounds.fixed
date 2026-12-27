@@ -1,0 +1,22 @@
+// A bound on a parameter of a lambda is one type, which the calls of the lambda decide (Rule 5.1.1):
+// a scalar is then passed as itself, not as a value of an unknown type. The bound may be inside a
+// type, or have a bound as its argument. In a generic function the type may be the function's own.
+use std.io.Console
+
+fn shown(x: T is Show) -> String =
+    let f = (a: is Show) -> a.show()
+    f(x)
+
+fn main() -> () with Console =
+    let same = (a: is Eq, b, rest: () -> bool) -> if a == b: rest() else: false
+    Console.printLine(same(1, 1, () -> same(2, 3, () -> true)).show())
+    let small = (a: is Show) -> a.show()
+    Console.printLine(small(200 is u8))
+    let head = (xs: is Sequencing of (is Show)) -> xs.head().fold((x) -> x.show(), () -> "none")
+    Console.printLine(head([1, 2]))
+    let first = (p: (is Show, u64)) -> p.first.show()
+    Console.printLine(first((true, 1)))
+    let apply = (g: (is Show) -> String, x) -> g(x)
+    Console.printLine(apply((n) -> n.show(), 3))
+    Console.printLine(shown(5))
+    Console.printLine(shown("text"))

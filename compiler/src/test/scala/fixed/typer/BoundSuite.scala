@@ -16,6 +16,20 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       List((DiagCode.T001, code.indexOf("x.size"), true))
     )
 
+  test("Rule 5.1.1: a bound on a lambda's parameter is one type, which its uses decide"):
+    def uses(lambda: String, calls: String*) =
+      codes(typedUnit(s"fn f() -> () =\n    let g = $lambda\n${calls.map(c => s"    let _ = $c\n").mkString}    ()\n"))
+    val show = "(a: is Show) -> a.show()"
+    assertEquals(uses(show, "g(1)", "g(2)"), Nil)
+    assertEquals(uses(show, "g(1)", "g(true)"), List(DiagCode.T002), "a lambda is not generic")
+    assertEquals(uses("(a: is Eq, b) -> a == b", "g(1, \"x\")"), List(DiagCode.T002), "`b` has the type of `a`")
+    assert(uses("(a: is Eq) -> a", "g(1.5)").contains(DiagCode.T010), "the type has the bound")
+
+  test("Rule 5.1.1: a bound inside a function type of a parameter is a type the caller picks"):
+    val take = "fn take(g: (is Show) -> String) -> String = "
+    assertEquals(codes(typedUnit(take + "g(4)\n")), List(DiagCode.T002))
+    assertEquals(codes(typedUnit(take + "\"\"\nfn f() -> String = take((a: u64) -> a.show())\n")), Nil)
+
   test("§6.5.1: a member called on a choice point adds the one capability that declares it"):
     val make = "cap Make of A:\n    Self.fn make(a: A) -> Self\n    fn got -> A\n"
     val a = "cap Lit:\n    fn lit -> u64\n"
@@ -340,9 +354,9 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       s"fn outer() -> u64 =\n    fn inner(c: bool, a: is Show, rhs: is Show) -> u64 =\n        let x = $pick\n        0\n    0\n"
     assertEquals(typedUnit(nested).diags.map(_.code), List(DiagCode.T002))
 
-    /** Not yet: a bound inside a function-typed parameter keeps the bound as written. */
+    /** So are the bounds inside function-typed parameters. */
     val hof = s"fn hof(c: bool, a: (is Show) -> u64, rhs: (is Show) -> u64) -> u64 =\n    let x = $pick\n    0\n"
-    assertEquals(typedUnit(hof).diags, Nil)
+    assertEquals(typedUnit(hof).diags.map(_.code), List(DiagCode.T002))
 
   test("spec 5.1: two anonymous bounds that print the same are named by their parameters in a mismatch"):
     val messages = List(
