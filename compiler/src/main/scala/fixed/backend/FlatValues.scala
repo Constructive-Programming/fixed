@@ -4,6 +4,7 @@ import scala.collection.mutable.{HashMap, LinkedHashSet}
 
 import fixed.backend.Atom.{UnitC, Var}
 import fixed.backend.Expr.{Drop, Dup, Let, Ret}
+import fixed.core.render
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Flat values as their words (`spec/compilation_model.md` Rule CM3.9; `docs/plans/flat-values.md`, part 2b): Core to
@@ -45,6 +46,7 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
         Core.operands(f.body).flatMap(held).foreach(t => refuse(s"a value of type `$t`"))
       )
     )
+    lower.unsized.foreach((f, t) => emitting.withValue(f)(refuse(s"a value of type `${lower.symbols.render(t)}`")))
     val found = problems.toList.collect { case (f, d) if runs(f) => d }.distinct
     Either.cond(found.isEmpty, kept, found)
 

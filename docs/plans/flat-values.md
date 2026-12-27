@@ -55,8 +55,9 @@ Measured 2026-12-27 on `bench/imaging/mri_sense.fixed`, one thread, million user
 
 The estimate by hand was 2150 for `n` = 256; what is left of the difference is not explained yet, and is for step 3.
 
-Of the 213 programs of the corpus and of `bench/runtime`, 203 print the same with the flag and free all they build. The other 10 use a record in code that does not know its type, and are `B005` until part 2c.
+Of the 219 programs of the corpus and of `bench/runtime`, 203 print the same with the flag and free all they build. The other 16 use a record in code that does not know its type, and are `B005` until part 2c. With `--no-specialise` as well, 161 print the same and 58 are `B005`; part 2c is done when none is.
 
+- **A record can be of unknown size where every type argument is a plain number.** The pass refused a record given for a type parameter. That was not enough: a generic function on a list of `(T, u64)` took each pair for a cell, while its caller, which knew that `T` is `f64`, had stored two words. The program read garbage or crashed. A closure that is generic in its own type has the same border. Now code that lays out such a value is refused where it runs (`Immediates.sized`).
 - **The analyses had to learn that words travel together.** Ownership, escapes, frames and lanes follow counted variables. The words of a result are one variable that is not counted, so what flowed through it was lost, and two fields that were one list were each updated in place. `CType.refs` says what a reference may flow through, and those analyses ask that.
 - **A proof can order two calls.** `g(p.i)` may rely on a call whose result is another field of `p`. The record's cell showed that order to the pass that forks calls. Removing the cell removes it, as removing cells that are only read did before, so the same notes and marks keep it (`Relied.scala`).
 - **A side of a fork gives back several words.** The runtime no longer has to know which results are references: the compiled code puts each result in its place and frees it where nobody takes it.

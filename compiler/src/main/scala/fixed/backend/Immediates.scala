@@ -166,6 +166,18 @@ private[backend] trait Immediates:
           )
         }
 
+  /** Each function that handles a value whose words its type parameters decide ([[flatOf]] at some of them), with its type:
+    * the code takes it for a cell, and other code need not (`docs/plans/flat-values.md`, 2c).
+    */
+  private[backend] val unsized = mutable.LinkedHashSet.empty[(String, Type)]
+
+  /** Notes in [[unsized]] that `t` is laid out in the function being lowered. */
+  protected def sized(t: Type): Unit =
+    if flat && !known(t) && immediate(t).isEmpty &&
+      dataOf(t).exists((d, _) => symbols.variantsOf(d).size == 1 && !recursive(d))
+    then
+      unsized += owner.value -> t
+
   /** The type of each word of a value of type `t`: `t`, or its fields' where it is flat. */
   private[backend] def wordTypes(t: Type): List[Type] =
     dataOf(t).filter(_ => flatOf(t).isDefined).fold(List(t))((d, args) =>

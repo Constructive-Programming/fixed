@@ -146,6 +146,7 @@ private[backend] trait Fusion:
       val live = Core.reach(roots.toSet + "main", fns)
       val moved = requests.toList.flatMap(r => (into(r.owner) + r.owner).toList.map(o => r.copy(owner = o)))
       requests.clear()
+      unsized ++= unsized.toList.flatMap((o, t) => into(o).map(_ -> t))
       requests ++= moved.filter(r =>
         live(r.owner) && fns.get(r.owner).exists(f =>
           Core.callees(f.body).exists(g => g == r.of || typeClones.get(g).contains((r.of, r.key)))

@@ -334,7 +334,7 @@ Calls through a closure or a capability table follow the same rule (Rules CM4.2 
 - A closure's code and an entry of a table get an argument of several words as the address of storage with one word in each slot. For a result of several words they get, last, the address of the storage to write.
 - Taking a word out of a value moves it, and joining words takes them over. What the compiler knows of who owns a value, where it goes and which lane may touch it is known for each word.
 - A call that a proof keeps after an earlier one stays after it, also where no word of the record is left that showed the order (`spec/quantities.md` Rule Q5.13.a).
-- Data types with several variants are cells or immediates as without the flag. A record in code that does not know its type is `B005`: no size is guessed (Rule CM3.8).
+- Data types with several variants are cells or immediates as without the flag. A record in code that does not know its type is `B005`: no size is guessed (Rule CM3.8). So is a value of a data type with one variant whose arguments mention a type parameter of that code, such as `(T, u64)`: at some types it is words.
 
 **An ABI change.** The size of a `pub data` type depends on its fields, as its layout does today (Rule CM6.7).
 

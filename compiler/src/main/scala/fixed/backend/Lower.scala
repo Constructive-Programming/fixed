@@ -343,7 +343,7 @@ final class Lower(
     val (built, instead, entries) = (baselines.toSet, instances.keySet.toSet, calledEntries.toMap)
     val (asked, cloned, recursing) = (requests.size, typeClones.keySet.toSet, recursed.toSet)
     val (marked, nestedMarked) = (fips.keySet.toSet, nestedFips.keySet.toSet)
-    val forgetPrinters = printersMark()
+    val (forgetPrinters, handled) = (printersMark(), unsized.toSet)
     val result = body
     if problems.size == count then Right(result)
     else
@@ -356,6 +356,7 @@ final class Lower(
       calledEntries.clear()
       calledEntries ++= entries
       requests.dropRightInPlace(requests.size - asked)
+      unsized.filterInPlace(handled)
       typeClones.filterInPlace((c, _) => cloned(c))
       recursed.filterInPlace(recursing)
       fips.filterInPlace((f, _) => marked(f))
@@ -851,6 +852,7 @@ final class Lower(
       /** Pointer or immediate: Rule CM3.5 as [[Immediates]] applies it to the data type. */
       case _ if isByteBuffer(t) || dataOf(t).isDefined =>
         arrayFields(t, span)
+        sized(t)
         immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).orElse(flatOf(t))
           .getOrElse(CType.Boxed)
       case _ if isTypeParam(t)                                        => CType.Slot(witnessVar(t).name)
