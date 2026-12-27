@@ -53,9 +53,8 @@ private[fixed] object Premises:
         case d: Trees.DataDecl =>
           symbols.dataNamed(d.name).map(id => Home(name, props, Some(selfOf(id)), capsOf(selfOf(id)), Some(id)))
         case c: Trees.CapDecl =>
-          val shown = props.filter(p =>
-            !p.assumed && laws.exists(l => l.prop == p.span && l.everywhere && l.shown.nonEmpty)
-          ).map(_.name).toSet
+          val shown = props.filter(p => !p.assumed && laws.exists(l => l.prop == p.span && l.everywhere))
+            .map(_.name).toSet
           capNamed(c.name).map(cap =>
             Home(name, props, Some(capSelf(unit, cap)), closure(cap), Some(cap), shown = shown)
           )

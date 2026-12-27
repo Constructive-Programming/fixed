@@ -56,6 +56,12 @@ class MemberLawSuite extends munit.FunSuite:
     )
     assertEquals(public.diagnostics.map(_.code).toList, List(E080))
 
+  test("a capability that no type satisfies has no fact, so a false prop hides no E103 of another"):
+    val props = List("plusOne: forall (d: Self) -> d.g + 1 == d.g", "noWrap: forall (d: Self) -> d.g + 1 > d.g")
+    val out =
+      compileCode(s"cap EP:\n    fn g -> u8\n${props.map(p => s"    prop $p\n").mkString}fn main() -> () = ()\n")
+    assertEquals(out.diagnostics.map(_.code).toList, List(E103, E103))
+
   test("no proof in what a body runs rests on the prop that the body is to uphold"):
     val over = "fn over() -> cap of u64 =\n    prop ok: 0 < Self\n\n"
     val via = s"${over}fn via(x: is Mk, i: u64) -> u64 is over() = if i == 0: 1 else: x.mk(i - 1)\n"

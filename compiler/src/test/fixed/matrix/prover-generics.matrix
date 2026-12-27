@@ -101,9 +101,15 @@ fn run(i: u64) -> u64 = if i < 9: once((x) -> x.wrappingAdd(i + 1), 2) else: 0
 
 ## row law of a bound, in generic code
 @code
+data Sq:
+    Sq
+
 cap Sh:
     fn area -> u64
     prop small: forall (s: Self) -> s.area() < 100
+
+Sq satisfies Sh:
+    fn area -> u64 = 9
 
 fn run(s: S is Sh) -> u64 = s.area() + 1
 => yes

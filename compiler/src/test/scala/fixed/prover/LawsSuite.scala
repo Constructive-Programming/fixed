@@ -338,9 +338,10 @@ class LawsSuite extends munit.FunSuite:
     val v = statuses(mod + use)
     assertEquals(v("U.sym"), PropStatus.Proved)
     assertEquals(v("U.wrong"), PropStatus.Failed, "a declared eq gives no substitution")
-    val opaque = "cap Near:\n    fn near(other: Self) -> bool\ndata Op of (A is Near):\n    Op(a: A)\nOp satisfies Eq:\n" +
-      "    fn eq(other: Self) = self.a.near(other.a)\n    assume prop reflexive\n    assume prop symmetric\n" +
-      "    assume prop transitive\ncap V of (N is Near):\n    fn v -> Op of N\n    prop t: forall (a: Op of N, b: Op of N, c: Op of N) -> a == b && c == b implies a == c\n"
+    val opaque =
+      "cap Near:\n    fn near(other: Self) -> bool\ndata Op of (A is Near):\n    Op(a: A)\nOp satisfies Eq:\n" +
+        "    fn eq(other: Self) = self.a.near(other.a)\n    assume prop reflexive\n    assume prop symmetric\n" +
+        "    assume prop transitive\ncap V of (N is Near):\n    fn v -> Op of N\n    prop t: forall (a: Op of N, b: Op of N, c: Op of N) -> a == b && c == b implies a == c\n"
     val (st, used) = verdicts(opaque)("V.t")
     assertEquals(st, PropStatus.Assumed)
     assertEquals(used.toSet, Set("Op.Eq.symmetric", "Op.Eq.transitive"), "rests on the assumed laws")

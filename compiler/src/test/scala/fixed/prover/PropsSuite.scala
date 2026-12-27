@@ -409,17 +409,6 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(unit.props.map(_.name), List("Box.small", "Box.Sized.sized", "bounded.low"))
     assert(unit.props.map(_.result).forall(isProved), unit.props)
 
-  test("--prover-steps=N is taken from any position; a malformed one stays for the usage error"):
-    assertEquals(
-      fixed.Main.proverSteps(List("compile", "--prover-steps=500", "f.fixed")),
-      (Some(500L), List("compile", "f.fixed"))
-    )
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=7", "f.fixed")), (Some(7L), List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("f.fixed", "--prover-steps=7")), (Some(7L), List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("f.fixed")), (None, List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=-1")), (None, List("--prover-steps=-1")))
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
-
   test("E102 stops the compile before quantity inference; the count names proved, open and failed props"):
     val failed = compile(List("prop bounded: forall (x: u8) -> x < 255", "prop ofSelf: forall (s: Self) -> true"))
     assert(failed.hasErrors && failed.quantities.isEmpty)

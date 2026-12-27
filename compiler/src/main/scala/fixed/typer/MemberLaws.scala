@@ -10,7 +10,7 @@ import fixed.util.Span
   * a goal may take instances of it. `shown`: for each satisfaction of the program that must uphold it, by its span, the
   * type and whether the prover shows the prop of the bodies that run there. `within`: the names of what those bodies
   * may run, so that no proof in one rests on the prop. `everywhere`: a value known by a bound of `cap` upholds it, since
-  * every satisfaction does, and another package can write none.
+  * there is a satisfaction, every one does, and another package can write none.
   */
 final case class MemberLaw(
     cap: SymbolId,
@@ -39,7 +39,7 @@ object MemberLaws:
           case t: Trees.SatisfiesDecl <- items
           c <- Merges.capOf(s, t).toList if s.members.closure(c).contains(cap.toInt)
         yield (t.span, Merges.named(s.symbols, t.typeName), p.assumed || upholds(s, unit, p, cap, t.typeName))
-      val everywhere = p.assumed || shown.forall(_._3) && !d.isPublic
+      val everywhere = p.assumed || shown.nonEmpty && shown.forall(_._3) && !d.isPublic
       MemberLaw(cap, p.span, law, shown, law.fold(Set.empty)(l => reached(runs, members(l))), everywhere)
 
   /** The names of the functions and members that `l` calls. */

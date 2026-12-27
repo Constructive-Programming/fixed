@@ -382,3 +382,14 @@ class CliSuite extends munit.FunSuite:
     val (status, json, errors) = runCliWith(Main.defaultHandlers, (args ++ List("--format", "json"))*)
     assertEquals((status, errors), (0, ""))
     assert(json.contains("\"finite\":4"), json)
+
+  test("--prover-steps=N is taken from any position; a malformed one stays for the usage error"):
+    assertEquals(
+      fixed.Main.proverSteps(List("compile", "--prover-steps=500", "f.fixed")),
+      (Some(500L), List("compile", "f.fixed"))
+    )
+    assertEquals(fixed.Main.proverSteps(List("--prover-steps=7", "f.fixed")), (Some(7L), List("f.fixed")))
+    assertEquals(fixed.Main.proverSteps(List("f.fixed", "--prover-steps=7")), (Some(7L), List("f.fixed")))
+    assertEquals(fixed.Main.proverSteps(List("f.fixed")), (None, List("f.fixed")))
+    assertEquals(fixed.Main.proverSteps(List("--prover-steps=-1")), (None, List("--prover-steps=-1")))
+    assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
