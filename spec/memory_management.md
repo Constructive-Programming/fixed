@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.70
+**Status:** Draft v0.5.71
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.70.** New Rule MM6.5 (owner's decision of 2026-12-28): a program on the host runs on a native stack of 16 MiB, which `FIXED_RT_STACK` changes, and a recursion that outgrows it ends with a message and status 102. Rule MM16.4 compares the GPU with that.
 
 **Changes from v0.5.69.** OQ-PR5: the members of `Folding` that linear data gets run in bounded native stack.
 
@@ -421,6 +423,17 @@ A `Region(r)` has a descriptor holding a count and an **outset**: the set of oth
 - Owned `Heap` references held by values of `r` go on the region's drop list (Rule MM4.2), walked when the count reaches zero.
 
 Retention: one live reference into `r` keeps all of `r` alive. Rule MM5.4(3) and copy-out (§16.2) bound this.
+
+### 6.5 The native stack (Rule MM6.5)
+
+*(Owner's decision of 2026-12-28.)* On the host the program runs on a native stack of **16 MiB**, and so does each of its lanes (§17). That is address space: the system gives memory for a page when the program first uses it, so a program that does not recurse deeply takes no more memory than before. A recursion that is not a loop (Rule PR7.3.a; `spec/type_system.md` Rule 7.4.b.3) takes a frame for each level, of 32 bytes or more, so it may go about 500,000 levels deep, or fewer where the frames are larger: about 80,000 in a generic function that is not specialised and holds two values of unknown size.
+
+- The environment variable `FIXED_RT_STACK=n` makes each of these stacks `n` MiB, for a program that recurses deeper. With 0 the program stays on the stack that the system gave it, and a lane has one of the same size.
+- Where the system refuses the size, for example under a limit of the address space, the runtime asks for half of it, and so on.
+- A recursion that outgrows its stack ends the program with `fixed: stack overflow` and **status 102**, in a lane too, as on the GPU (Rule MM16.4). What the program printed before is printed. With `FIXED_RT_STACK=0` that is not so: a signal ends the program.
+- In WebAssembly the stack is the engine's, and so are its size and the message.
+
+The size of the stack is no part of what a program means: it decides only whether a run ends for lack of memory.
 
 ## 7. Destinations and calling convention
 
@@ -996,7 +1009,7 @@ The reason: an array of `u8` or of a two-byte enumeration should take one or two
 - **Refused builds:** `--stats` and the checked build of the tests (`FX_CHECK_*`): the device runtime keeps no counters and makes no checks. Both are refused with `B004` *(author's choice)*.
 - The heap is a 64 MiB arena in device memory. A block of a listed size returns to its free list; a larger block (a long string), a chunk of the data stack the program has left and a table built at run time are never returned. Running out stops the program with status 102, as on the host. There is no system allocator and no address-space reservation, as §6 requires.
 - The data stack uses the same chunks as §6, drawn from the arena; a reset rewinds it as on the host, and a chunk kept above the top is used again.
-- The native stack of the program is 64 KiB: a non-tail recursion the program writes is bounded by it (a few thousand frames), where the host has 8 MiB. A program function that is still a call after inlining checks the stack at its entry, and a recursion that outgrows it stops the program with `fixed: stack overflow` and status 102. The work item has 8 KiB more, for the frame that crosses the limit and the runtime functions it calls. The build optimises the program and the runtime as one module, so a self tail call runs as a loop, as on the host. The library's builders and folds run as loops (Rule PR7.3) and are not bounded by it.
+- The native stack of the program is 64 KiB: a non-tail recursion the program writes is bounded by it (a few thousand frames), where the host has 16 MiB (Rule MM6.5). A program function that is still a call after inlining checks the stack at its entry, and a recursion that outgrows it stops the program with `fixed: stack overflow` and status 102. The work item has 8 KiB more, for the frame that crosses the limit and the runtime functions it calls. The build optimises the program and the runtime as one module, so a self tail call runs as a loop, as on the host. The library's builders and folds run as loops (Rule PR7.3) and are not bounded by it.
 - Reference counts are non-atomic: one lane runs, so §17.2's rule holds trivially.
 - `Console.printLine` and `Console.writeByte` append to a device buffer of 64 MiB that the host writes to standard output after the kernel; `Console.readLine` reads a buffer the host filled from standard input. Writes keep the program's order. A program that prints more stops with status 102.
 - **A stop on the device** (an arithmetic panic, an abort that reaches the end of `main`, an internal error, out of memory, a stack overflow) writes its message and status to a buffer the host passed, and ends the wave. The host then writes the output printed so far, then `fixed: <message>` on the standard error, and exits with the status: `fixed: panic: arithmetic overflow at <file>:<line>:<column>` and status 101, as the host runtime does.

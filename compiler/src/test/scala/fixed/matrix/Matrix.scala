@@ -122,7 +122,7 @@ object MatrixTests:
   def ended(run: (Int, String, String)): String =
     run match
       case (0, _, _)                                         => "yes"
-      case (102, _, err) if err.contains("fixed: ")          => err.trim.stripPrefix("fixed: ")
+      case (102, _, err) if err.contains("fixed: ")          => err.stripPrefix("fixed: ").takeWhile(_ != '(').trim
       case (_, _, err) if err.contains("Maximum call stack") => "host error"
       case (code, _, "") if code > 128                       => "crash"
       case other                                             => other.toString

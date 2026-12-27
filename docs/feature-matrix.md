@@ -255,29 +255,30 @@ bytes a call, and a frame with a handler is larger. It is the limit of Rule MM16
 than the "few thousand" calls of a plain recursion.
 
 **Second face: depth.** One cell is one recursion of 1,000, 50,000 or 10,000,000 calls, elements or closures
-(`stack.matrix`). The host has a stack of 8 MiB, Node its default of about 1 MiB, the GPU 64 KiB.
+(`stack.matrix`). The host has a stack of 16 MiB (`FIXED_RT_STACK`), Node its default of about 1 MiB, the GPU 64 KiB.
 
 | Shape | Native, 50,000 | Native, 10,000,000 | WebAssembly, 50,000 | GPU, 50,000 |
 |---|---|---|---|---|
 | own call, last | yes | yes | yes | yes |
-| own call, not last | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
 | two functions, last | yes | yes | yes | yes |
 | derived fold of a list | yes | yes | yes | yes |
 | map of a list | yes | yes | yes | yes |
 | recursion over a list | yes | yes | yes | yes |
-| recursion that rebuilds a list | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+| recursion that rebuilds a list | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
 | release of a list of strings | yes | yes | yes | yes |
 | derived fold of a deep tree | yes | yes | yes | yes |
-| own call, not last, in lanes | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
-| abort from the deepest call | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last, in lanes | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| abort from the deepest call | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
 | closures that call closures | yes | yes | yes | yes |
 | equality of lists | yes | yes | yes | yes |
-| own call, not last, generic | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last, generic | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
 
 - **What the library builds has no limit**: maps, folds, equality, releases and chains of closures run as loops.
-- **What a program writes has one**, and it is a different one on each target. Only the GPU says what happened: `fixed: stack
-  overflow`, status 102. The host's build dies by `SIGSEGV` with no message, and in WebAssembly the message is the engine's
-  `RangeError` (gap 23). No report warns that a recursion takes stack.
+- **What a program writes has one**, and it is a different one on each target. The host and the GPU say what happened:
+  `fixed: stack overflow`, status 102 (`spec/memory_management.md` Rule MM6.5). In WebAssembly the message is the engine's
+  `RangeError` (gap 23). No report warns that a recursion takes stack. Until 2026-12-28 the host's build had 8 MiB and died
+  by `SIGSEGV`.
 
 ## Cut 9: borrowed idea × the axes
 
@@ -412,7 +413,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 8 | An array holds numbers and `bool` only: no strings, records, arrays or resources | refused | 1, 6 |
 | 11 | Interfaces of packages carry no refinements, invariants, `pub prop` or arithmetic entries | refused | 7 |
-| 23 | A recursion too deep for the stack ends with `SIGSEGV` and no message, or with the engine's `RangeError`; the GPU's build says so | crash | 8 |
+| 23 | In WebAssembly a recursion too deep for the stack ends with the engine's `RangeError`, at about 1 MiB in Node; the builds for the host and the GPU say what happened | crash | 8 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
 | 22 | A member called on a result the compiler chooses, `-> is Folding of u64`: `B005` | refused | 7 |

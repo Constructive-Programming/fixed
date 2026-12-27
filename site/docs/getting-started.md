@@ -102,6 +102,12 @@ that comes first in that order is the one you see. `FIXED_RT_LANES=4` runs the
 executable on 4 threads, and `--no-parallel` on `ship` builds one that uses a
 single thread.
 
+A recursion that is not a loop takes a stack frame for each level. A program has a stack
+of 16 MiB for that: about 500,000 levels of a small function, and fewer where the frames are
+larger. A recursion that goes deeper ends with `fixed: stack overflow` and status 102.
+`FIXED_RT_STACK=1024` runs the executable with a stack of 1024 MiB; memory is used only as
+deep as the recursion goes.
+
 To ask for threads yourself, write `par` before a call. It computes the arguments in
 parallel and then makes the call:
 

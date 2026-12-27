@@ -35,7 +35,9 @@
 #include <pthread.h>
 #include <sched.h>
 #include <setjmp.h>
+#include <signal.h>
 #include <stdatomic.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -106,6 +108,68 @@ static __attribute__((noreturn, cold)) void fx_die(const char *msg, int code) {
     fprintf(stderr, "fixed: %s\n", msg);
     exit(code);
 }
+
+#ifndef __wasm__
+/* ---- native stacks (spec/memory_management.md Rule MM6.5) ----
+
+   The program and each of its lanes run on a stack that is mapped here: 16 MiB, or FIXED_RT_STACK MiB. That is address
+   space; the system gives memory for a page when it is first used, but for Linux with `vm.overcommit_memory` 2, which
+   counts all of it. A guard lies below each stack, wider than a page so
+   that a large frame does not step over it. */
+#define STACK_GUARD ((size_t)1 << 20)
+#define MAX_LANES 256
+static char *guards[MAX_LANES];
+static _Atomic int guards_len;
+
+/* A fault in a guard is a stack overflow. Any other is what it was: the handler is gone when the access is repeated. */
+static void on_fault(int sig, siginfo_t *at, void *context) {
+    static const char msg[] = "fixed: stack overflow (FIXED_RT_STACK=n gives the program n MiB)\n";
+    (void)sig, (void)context;
+    for (int i = 0; i < guards_len; i++)
+        if ((size_t)((char *)at->si_addr - guards[i]) < STACK_GUARD) {
+            fflush(stdout);
+            if (write(2, msg, sizeof msg - 1)) {}
+            _exit(102);
+        }
+    signal(SIGSEGV, SIG_DFL);
+    signal(SIGBUS, SIG_DFL);
+}
+
+/* The size of a stack: 0 where the program is to stay on the one the system gave it. */
+static size_t stack_size(void) {
+    const char *asked = getenv("FIXED_RT_STACK");
+    long mib = asked ? atol(asked) : 16;
+    return mib > 0 ? (size_t)mib << 20 : 0;
+}
+
+/* Run `body(x)` in a thread with a stack of `size` bytes, or of what the system can map. Whether there is one. */
+static bool thread_start(pthread_t *t, void *(*body)(void *), void *x, size_t size) {
+    char *low;
+    while ((low = mmap(NULL, STACK_GUARD + size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0)) == MAP_FAILED)
+        if ((size /= 2) < STACK_GUARD) return false;
+    mprotect(low, STACK_GUARD, PROT_NONE);
+    guards[guards_len] = low;
+    guards_len++;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstack(&attr, low + STACK_GUARD, size);
+    bool ok = pthread_create(t, &attr, body, x) == 0;
+    pthread_attr_destroy(&attr);
+    if (ok) return true;
+    guards_len--;
+    munmap(low, STACK_GUARD + size);
+    return false;
+}
+
+/* Every thread starts with this: the handler needs a stack of its own. */
+static void thread_begin(void) {
+    static LANE char room[1 << 14];
+    sigaltstack(&(stack_t){.ss_sp = room, .ss_size = sizeof room}, NULL);
+    struct sigaction act = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+    sigaction(SIGSEGV, &act, NULL);
+    sigaction(SIGBUS, &act, NULL);
+}
+#endif
 
 /* Checked builds put a check word in front of every frame cell (the data stack below): minus the
    size of a live cell with a count word, FRAME_BARE minus the size of a live cell without one, and
@@ -1951,7 +2015,6 @@ typedef struct {
 #define SLICE_NS 5000
 #define CHUNK_NS 20000
 #endif
-#define MAX_LANES 256
 
 typedef struct fx_job {
     void (*work)(struct fx_job *); /* what each thread that joins runs */
@@ -2063,6 +2126,7 @@ static void lane_run(fx_job *j) {
 }
 
 static void *lane_thread(void *deque) {
+    thread_begin();
     forks.mine = deque;
     frame_next(&fx_frame_a, 0);
     frame_next(&fx_frame_b, 0);
@@ -2096,18 +2160,17 @@ static int lanes_limit(void) {
 }
 
 /* Start threads until there are `n` besides the caller, or the system gives no more. Each has as much stack as the
-   caller, 1 GiB of address space where that has no limit. */
+   caller, 1 GiB where that has no limit. */
 static void lanes_start(int n) {
     if (lanes_started >= n) return;
-    struct rlimit stack;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    if (getrlimit(RLIMIT_STACK, &stack) == 0)
-        pthread_attr_setstacksize(&attr, stack.rlim_cur == RLIM_INFINITY ? (size_t)1 << 30 : (size_t)stack.rlim_cur);
+    struct rlimit system;
+    size_t size = stack_size();
+    if (!size) size = getrlimit(RLIMIT_STACK, &system) || system.rlim_cur == RLIM_INFINITY ? (size_t)1 << 30 : (size_t)system.rlim_cur;
     pthread_t t;
-    while (lanes_started < n && pthread_create(&t, &attr, lane_thread, &deques[lanes_started + 1]) == 0) lanes_started++;
-    pthread_attr_destroy(&attr);
+    while (lanes_started < n && thread_start(&t, lane_thread, &deques[lanes_started + 1], size)) {
+        pthread_detach(t);
+        lanes_started++;
+    }
 }
 
 /* Let up to `others` more threads join `j`. */
@@ -2452,8 +2515,11 @@ void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *e
 
 extern int8_t fx_u_main(void);
 
-int main(void) {
-    clock_gettime(CLOCK_MONOTONIC, &t_start);
+/* The program, in a thread of its own unless `thread` is null. It ends the process, so the thread's state lasts as long. */
+static void *program(void *thread) {
+#ifndef __wasm__
+    if (thread) thread_begin();
+#endif
     frame_next(&fx_frame_a, 0);
     frame_next(&fx_frame_b, 0);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
@@ -2489,5 +2555,15 @@ int main(void) {
                 peak, wall_ns);
 #endif
     }
-    return 0;
+    exit(0);
+}
+
+int main(void) {
+    clock_gettime(CLOCK_MONOTONIC, &t_start);
+#ifndef __wasm__
+    pthread_t t;
+    size_t size = stack_size();
+    if (size && thread_start(&t, program, &t, size)) pthread_join(t, NULL);
+#endif
+    program(NULL);
 }
