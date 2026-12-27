@@ -98,7 +98,7 @@ fn ellipsoid(v: f64, a: f64, b: f64, h: f64, x: f64, y: f64, z: f64, degrees: f6
     let t = degrees * f64.pi / 180.0
     Ellipsoid.Ellipsoid(v, a, b, h, x, y, z, t.cos(), t.sin())
 
-fn sheppLogan() -> List of Ellipsoid =
+let sheppLogan: is Sequencing + Folding of Ellipsoid =
     [
         ellipsoid(1.0, 0.69, 0.92, 0.81, 0.0, 0.0, 0.0, 0.0),
         ellipsoid(-0.8, 0.6624, 0.874, 0.78, 0.0, -0.0184, 0.0, 0.0),
@@ -125,7 +125,7 @@ fn valueAt(e: Ellipsoid, px: f64, py: f64, pz: f64) -> f64 =
 fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
 
 fn phantom(n: u64) -> Volume is sized(n, n, n) with Overflow =
-    let es = sheppLogan()
+    let es = sheppLogan
     volume(n, n, n, (x, y, z) ->
         let (px, py) = (centre(x, n), centre(y, n))
         let pz = centre(z, n)

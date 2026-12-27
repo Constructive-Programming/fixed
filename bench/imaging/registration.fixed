@@ -32,7 +32,7 @@ fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse =
     let t = degrees * f64.pi / 180.0
     Ellipse.Ellipse(v, a, b, x, y, t.cos(), t.sin())
 
-fn sheppLogan() -> is Sequencing + Folding of Ellipse =
+let sheppLogan: is Sequencing + Folding of Ellipse =
     [
         ellipse(1.0, 0.69, 0.92, 0.0, 0.0, 0.0),
         ellipse(-0.8, 0.6624, 0.874, 0.0, -0.0184, 0.0),
@@ -68,12 +68,12 @@ data Pose:
     Pose(x: f64, y: f64, angle: f64)
 
 fn still(n: u64) -> Image with Overflow =
-    let es = sheppLogan()
+    let es = sheppLogan
     Grid.tabulate(n, n, (x, y) -> head(es, centre(x, n), centre(y, n)))
 
 // The image that pose `t` lays over the still one.
 fn moving(n: u64, t: Pose) -> Image with Overflow =
-    let es = sheppLogan()
+    let es = sheppLogan
     let (c, s) = (t.angle.cos(), t.angle.sin())
     Grid.tabulate(n, n, (x, y) ->
         let (px, py) = (centre(x, n), centre(y, n))

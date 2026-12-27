@@ -1,12 +1,12 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.60
+**Status:** Draft v0.5.61
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-27
 
-**Changes from v0.5.59.** New Rule PR3.2.b (owner's decision of 2026-12-26): the value of a constant is static data. Rule MM5.3, case 2, is built for constants.
+**Changes from v0.5.60.** Rule PR8.2.a: a function that takes a value apart to build another in its cell (`moved(p, d)`) has a copy that borrows the value also for the lanes that share it: a lane of a `par`, a step of an array, and a call of itself that is a side of a fork. So `par f(g(moved(p, 1)), g(moved(p, 2)))` is no longer `E113`, and an array whose steps call such a function is filled in lanes. These copies are built in every mode, so that no build option decides whether a program is accepted. No program changes its result.
 
-**Changes from v0.5.59.** Rule PR8.2.a: a function that takes a value apart to build another in its cell (`moved(p, d)`) has a copy that borrows the value also for the lanes that share it: a lane of a `par`, a step of an array, and a call of itself that is a side of a fork. So `par f(g(moved(p, 1)), g(moved(p, 2)))` is no longer `E113`, and an array whose steps call such a function is filled in lanes. These copies are built in every mode, so that no build option decides whether a program is accepted. No program changes its result.
+**Changes from v0.5.59.** New Rule PR3.2.b (owner's decision of 2026-12-26): the value of a constant is static data. Rule MM5.3, case 2, is built for constants.
 
 **Changes from v0.5.58.** Rule PR5.6.a: a call of a closure branches between the closures that can reach it, and no longer between all closures of its kinds. So a closure in another part of the program does not make `E113` of a `par` that cannot call it, and `E113` names the closure it refuses.
 

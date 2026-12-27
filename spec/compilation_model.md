@@ -1,12 +1,12 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.25
+**Status:** Draft v0.3.26
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
 
-**Changes from v0.3.24.** New Rule CM5.9 (owner's decision of 2026-12-26): the compiler computes the value of a constant. Rule CM6.2: `pub let`. Rule CM7.1: how the interface has a constant.
+**Changes from v0.3.25.** Rules CM5.5 and CM5.7: every build mode makes the copies `F#kept[…]` that lanes need (`spec/memory_management.md` Rule PR8.2.a), since without them a `par` could be an error in one mode and not in another.
 
-**Changes from v0.3.24.** Rules CM5.5 and CM5.7: every build mode makes the copies `F#kept[…]` that lanes need (`spec/memory_management.md` Rule PR8.2.a), since without them a `par` could be an error in one mode and not in another.
+**Changes from v0.3.24.** New Rule CM5.9 (owner's decision of 2026-12-26): the compiler computes the value of a constant. Rule CM6.2: `pub let`. Rule CM7.1: how the interface has a constant.
 
 **Changes from v0.3.23.** Rule CM8.8.a, as built: in a program compiled from its source a dispatch function has the closures that can reach its calls (`spec/memory_management.md` Rule PR5.6.a); the link of packages goes by the kinds alone.
 

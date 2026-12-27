@@ -28,7 +28,7 @@ fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse =
     let t = degrees * f64.pi / 180.0
     Ellipse.Ellipse(v, a, b, x, y, t.cos(), t.sin())
 
-fn sheppLogan() -> List of Ellipse =
+let sheppLogan: is Sequencing + Folding of Ellipse =
     [
         ellipse(1.0, 0.69, 0.92, 0.0, 0.0, 0.0),
         ellipse(-0.8, 0.6624, 0.874, 0.0, -0.0184, 0.0),
@@ -54,7 +54,7 @@ fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
 fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
 
 fn phantom(n: u64) -> Image with Overflow =
-    let es = sheppLogan()
+    let es = sheppLogan
     Grid.tabulate(n, n, (x, y) ->
         let (px, py) = (centre(x, n), centre(y, n))
         es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py))
