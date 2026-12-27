@@ -119,7 +119,8 @@ object Specialise:
   /** Rule CM5.4's `removed` for a key of `f`, which fixes every type argument: in `f`'s baseline
     * version and the closures it builds, the calls through a table parameter, the witness calls
     * (slot `dup`s and `drop`s, as `FipCheck` counts them), the reads and writes of an array's element in a slot
-    * ([[Arrays.inSlot]]) and the calls that pass a witness or
+    * ([[Arrays.inSlot]]), the accessor calls that build, read and match a value whose layout a witness decides
+    * ([[Accessors.whole]]), and the calls that pass a witness or
     * table parameter on, which under the key request a clone of their callee.
     */
   private def removed(f: Fn, byName: Map[String, Fn]): Int =
@@ -129,9 +130,10 @@ object Specialise:
         case _: Atom.DynTable                         => true
         case _                                        => false
     val sites = Core.lets(f.body).count {
-      case (_, Rhs.CallTable(t, _, _, _)) => hidden(t)
-      case (_, Rhs.Call(_, as, false))    => as.exists(hidden)
-      case (_, Rhs.Call(f, _, true))      => Arrays.inSlot(f)
-      case _                              => false
+      case (_, Rhs.CallTable(t, _, _, _))  => hidden(t)
+      case (_, Rhs.Call(_, as, false))     => as.exists(hidden)
+      case (_, Rhs.Call(f, _, true))       => Arrays.inSlot(f) || Accessors.whole(f)
+      case (_, Rhs.Switch(v: Atom.Var, _)) => Core.witnessOf(v).isDefined
+      case _                               => false
     }
     sites + Core.witnessOps(Rc(f, built = false).body).size + built(f).flatMap(byName.get).map(removed(_, byName)).sum

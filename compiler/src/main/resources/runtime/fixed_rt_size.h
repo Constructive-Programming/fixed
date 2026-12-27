@@ -235,7 +235,11 @@ int64_t fx_unfit(int64_t v, const fx_witness *w, int64_t most, int64_t *to) {
    The witness of an instance, with the form of its values: one record for each number of variants and witnesses of their
    fields, kept until exit, since a closure or a table that captures it may outlive the call that computed it. So
    `fx_table` finds the table of a type again. A thread has records of its own.
-   ponytail: 64 lists; a program has as many records as it has instances that only a run finds. */
+
+   Instances whose fields have the same sizes have one witness (`as`), that of the first of them: nothing else of a field's
+   type decides how a value is handled. So a function that calls itself at a larger type each time (Rule CM4.2) makes a
+   few records, not one for each call.
+   ponytail: 64 lists, and a new record is compared with all others; a hash of the sizes if programs have thousands. */
 typedef struct fx_field {
     const fx_witness *w;
     int64_t at; /* the field's first byte among the words, or its slot in the cell */
@@ -249,6 +253,7 @@ typedef struct fx_variant {
 
 typedef struct fx_shape {
     fx_witness w;
+    const struct fx_shape *as;
     struct fx_shape *next;
     int64_t form, large, at, first; /* the variant that is not small; where the numbers go, and the first of them */
     int64_t variants, len;
@@ -345,24 +350,49 @@ static fx_shape *shape_new(int64_t variants, const int64_t *sig, int64_t len) {
     return s;
 }
 
+static bool size_is(const fx_size *a, const fx_size *b) {
+    return a->bytes == b->bytes && a->count == b->count && a->map == b->map && a->at == b->at && a->first == b->first &&
+           a->free == b->free;
+}
+
+/* Whether the variants of `a` and `b` have as many fields, of the same sizes. */
+static bool laid_alike(const fx_shape *a, const fx_shape *b) {
+    if (a->variants != b->variants || a->len != b->len) return false;
+    for (int64_t v = 0; v < a->variants; v++) {
+        if (a->each[v].n != b->each[v].n) return false;
+        for (int64_t i = 0; i < a->each[v].n; i++)
+            if (!size_is(&a->each[v].parts[i].w->size, &b->each[v].parts[i].w->size)) return false;
+    }
+    return true;
+}
+
+/* The record whose witness the new record `s` has: itself if no other is laid out alike. */
+static const fx_shape *shape_as(const fx_shape *s) {
+    for (int64_t i = 0; i < 64; i++)
+        for (const fx_shape *o = shapes[i]; o; o = o->next)
+            if (laid_alike(o, s)) return o->as;
+    return s;
+}
+
 __attribute__((noinline)) static const fx_witness *shape_find(int64_t place, int64_t variants, const int64_t *sig,
                                                               int64_t len) {
     fx_shape **list = &shapes[shape_hash(variants, sig, len) % 64], *s;
     for (s = *list; s && !shape_is(s, variants, sig, len); s = s->next) {}
     if (!s) {
         s = shape_new(variants, sig, len);
+        s->as = shape_as(s);
         s->next = *list;
         *list = s;
     }
     recent[place] = s;
-    return &s->w;
+    return &s->as->w;
 }
 
 /* Inlined, where `len` is a constant, so that a place that asks for the same instance again pays a few comparisons. */
 __attribute__((always_inline)) const fx_witness *fx_w_data(int64_t place, int64_t variants, const int64_t *sig,
                                                            int64_t len) {
     const fx_shape *s = recent[place];
-    return s && shape_is(s, variants, sig, len) ? &s->w : shape_find(place, variants, sig, len);
+    return s && shape_is(s, variants, sig, len) ? &s->as->w : shape_find(place, variants, sig, len);
 }
 
 /* An instance's witness is the first member of its shape. */

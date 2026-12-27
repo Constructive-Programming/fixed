@@ -1,5 +1,6 @@
 // `Folding` that a type asks for (spec/type_system.md Rule 7.4.l), and its `find` and `foldMap` (spec/stdlib.md §4.18): the
-// parts from the first field to the last, through the containers in the fields, a long one in bounded stack, a rose tree.
+// parts from the first field to the last, through the containers in the fields, a long one by `fold` in bounded stack, a
+// rose tree. `foldRight` has the stack its `match` needs (item 4), so its list is short enough for any build.
 use std.io.Console
 data Tree of A:
     Leaf
@@ -44,7 +45,7 @@ fn main() -> () with Console =
     Console.printLine(r.fold(0, d).show())
     Console.printLine(r.foldRight(0, (x, a) -> d(a, x)).show())
     Console.printLine(upto(3000000).fold(0, (a, b) -> a.wrappingAdd(b)).show())
-    Console.printLine(upto(3000000).foldRight(0, (b, a) -> a.wrappingAdd(b)).show())
+    Console.printLine(upto(10000).foldRight(0, (b, a) -> a.wrappingAdd(b)).show())
     let m = Many.Many("k", 1, Maybe.Just(2), [Maybe.Just(3), Maybe.Nothing, Maybe.Just(4)], 5) is Many of (String, u64)
     Console.printLine(m.fold(0, d).show())
     Console.printLine(m.foldRight(0, (x, a) -> d(a, x)).show())

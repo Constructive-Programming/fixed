@@ -1,12 +1,14 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.68
+**Status:** Draft v0.5.69
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-27
 
-**Changes from v0.5.67.** Flat values are built and are the default (`spec/compilation_model.md` Rule CM3.9). Rule PR3.1: how many words of a field are in the cell. Rule PR6.1.a: where a field moved out of a cell lies after one of unknown size, a run finds its place. Rule MM5.5.a: a `clone` of a flat value builds no cell. Rule PR6.2 says what the comparison of word counts is.
+**Changes from v0.5.68.** Flat values are built and are the default (`spec/compilation_model.md` Rule CM3.9). Rule PR3.1: how many words of a field are in the cell. Rule PR6.1.a: where a field moved out of a cell lies after one of unknown size, a run finds its place. Rule MM5.5.a: a `clone` of a flat value builds no cell. Rule PR6.2 says what the comparison of word counts is.
 
-**Changes from v0.5.66.** Rule PR8.2.a: a parameter that a function only reads is lent through a copy also where a round of the function's loop gives it a value of its own. A lane that shared such a parameter was `E113`.
+**Changes from v0.5.67.** Rule PR8.2.a: a parameter that a function only reads is lent through a copy also where a round of the function's loop gives it a value of its own. A lane that shared such a parameter was `E113`.
+
+**Changes from v0.5.66.** Rule MM16.4: the value witnesses and the sizes of types are one source for both runtimes.
 
 **Changes from v0.5.65.** §13 and §14.1 (owner's decision of 2026-12-27, `docs/decisions/P12-effect-rows.md`): a closure captures no handler's evidence, so the extent of a handler is no region that a closure could leave.
 

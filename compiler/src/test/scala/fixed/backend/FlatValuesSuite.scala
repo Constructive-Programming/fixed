@@ -20,6 +20,7 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
     "flat_variants",
     "flat_generic",
     "flat_unfold",
+    "flat_handlers",
     "flat_escapes",
     "excl_alias",
     "excl_branch",

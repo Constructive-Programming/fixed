@@ -311,5 +311,8 @@ private[backend] object Accessors:
         case Rhs.Call(`openGet`, List(o, _, _, _, Atom.IntC(slot, _)), true) => Some((o, slot.toInt))
         case _                                                               => None
 
+  /** Whether `f` builds a value whose layout its witness decides, or reads a field of one. */
+  def whole(f: String): Boolean = f == build || f == openGet || f == immPut
+
   /** The runtime functions behind the accessors: pure, so `Memory` treats calls of them as it does arithmetic. */
   val runtime: Set[String] = Set("fx_w_size", "fx_max", "fx_w_fit", immPut, openGet, fits)

@@ -1,0 +1,45 @@
+// Records given to a handler's clause and got back from it, by functions that are values and by generic code
+// (spec/compilation_model.md Rule CM3.9; spec/effects.md Rule E7.8).
+use std.io.Console
+
+data Wave:
+    Wave(re: u64, im: u64, name: String)
+
+effect Ask:
+    fn ask(w: Wave) -> Wave
+
+fn all(fs: List of ((T) -> T with E), x: T) -> T with E = fs.fold(x, (a, f) -> f(a))
+
+fn turn(w: Wave) -> Wave with Ask =
+    let v = Ask.ask(w)
+    Wave.Wave(v.im, v.re, v.name.concat("t"))
+
+fn maybe(m: Maybe of Wave) -> Maybe of Wave with Ask = match m:
+    Maybe.Just(w) => Maybe.Just(Ask.ask(w))
+    Maybe.Nothing => Maybe.Just(Ask.ask(Wave.Wave(7, 8, "n")))
+
+fn shown(w: Wave) -> String = w.re.show().concat(" ").concat(w.im.show()).concat(" ").concat(w.name)
+
+fn twice(g: (Wave) -> Wave, w: Wave) -> Wave = g(g(w))
+
+fn same(w: Wave) -> Wave = w
+
+fn asked(w: Wave) -> Wave with Ask = Ask.ask(turn(w))
+
+fn main() -> () with Console =
+    let w = Wave.Wave(1, 2, "w")
+    let a = handle all([turn, same, turn], w):
+        Ask.ask(v) => resume(Wave.Wave(5, 6, "h"))
+    Console.printLine(shown(a))
+    let b = handle all([turn], w):
+        Ask.ask(v) => resume(v)
+    Console.printLine(shown(b))
+    let c = handle twice(asked, w):
+        Ask.ask(v) => resume(v)
+    Console.printLine(shown(c))
+    let m = handle all([maybe, maybe], Maybe.Nothing):
+        Ask.ask(v) => resume(v)
+    match m:
+        Maybe.Just(v) => Console.printLine(shown(v))
+        Maybe.Nothing => Console.printLine("none")
+    Console.printLine(shown(w))

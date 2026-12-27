@@ -79,6 +79,11 @@ The others differ by less than 6 %. Such code tests for each value of unknown si
 
 The first measurement of this table had `filter_grid` at 35 times its cycles. Two causes, both mended: the type `Raster of A` was held as one of unknown size, though it is two numbers and an array whatever `A` is, and the runtime looked for a witness in a table at each call. So a benchmark of generic code belongs to every change of layout.
 
+The instructions of all 209 test programs that build were then compared, with flat values and with cells. That found two causes of slow code which no benchmark has, in the default build too:
+
+- `growing_tables` calls a function at a larger type 100,000 times. Each type got a witness of its own, found in a list of all others: 5 s in place of 0.006 s. Types with the same layout now share one, and the program takes 0.008 s.
+- `param_imm_loop` ran 9 times the instructions. The choice of copies did not count what a copy saves when it builds or reads a value of unknown size, though Rule CM5.4 says so, and one function stayed generic. It runs the same number now. With `--no-specialise` it runs 31 times the instructions, the worst case found: a loop that does nothing but build and match such values.
+
 ## What building it showed
 
 - **A record can be of unknown size where every type argument is a plain number.** The pass refused a record given for a type parameter. That was not enough: a generic function on a list of `(T, u64)` took each pair for a cell, while its caller, which knew that `T` is `f64`, had stored two words. The program read garbage or crashed. A closure that is generic in its own type has the same border. Such code now reads the witness.
@@ -91,6 +96,7 @@ The first measurement of this table had `filter_grid` at 35 times its cycles. Tw
 - **What generic code builds goes where the instance goes.** The runtime builds such an instance, so the escape analysis saw a call that keeps nothing. A cell could have been put on a frame that its record outlives (`modes/flat_escapes`).
 - **A result of unknown size is written where the caller says**, and a function that hands on another's result has to pass that place on. Its own witness may be the wrong one: an adapter between packages does not know the callee's type.
 - **More than two values that a call protects are nested pairs**, as a tuple has two elements. One of more was cut to two by the layout.
+- **Generic code needs more stack.** Each place for a value of unknown size is eight words in the frame of the function. A generic `foldRight` that is a `match` took 208 bytes for each level, of which two such places are 128, so it ends at 40,000 levels in a stack of 8 MiB. With known types a level took 32 bytes, with cells and with flat values. Rule 7.4.l of `spec/type_system.md` promises no bounded stack there. `modes/part_folds` relied on LLVM to make a loop of such a recursion, which it does only for a step like `+` and not where the frame has a place; the test has a shorter list now.
 
 ## TODO
 
