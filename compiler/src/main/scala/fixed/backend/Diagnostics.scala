@@ -99,8 +99,8 @@ private[backend] trait Diagnostics:
   /** Whether a diagnostic printer is generated for `t`. */
   private def printable(t: Type): Boolean =
     val arrow = t match
-      case _: Type.ArrowType => true
-      case _                 => false
+      case _: (Type.ArrowType | Type.Generic) => true
+      case _                                  => false
     Scalars.scalar(t).isDefined || t == Type.UnitType || isStringType(t) || dataOf(t).isDefined ||
     arrow || productFields(t).isDefined || isByteBuffer(t)
 
@@ -134,8 +134,8 @@ private[backend] trait Diagnostics:
   private def printRoot(t: Type, x: Var, rest: Expr): Expr =
     printSimple(t, x, rest).getOrElse {
       t match
-        case Type.ArrowType(_, _, _) => call(true, "fx_diag_closure", List(x), rest)
-        case _                       =>
+        case _: (Type.ArrowType | Type.Generic) => call(true, "fx_diag_closure", List(x), rest)
+        case _                                  =>
           dataOf(t) match
             case Some((data, args)) => printData(data, args, x, rest)
             case None               =>
@@ -157,7 +157,7 @@ private[backend] trait Diagnostics:
     else
       printSimple(t, a, rest).getOrElse {
         t match
-          case Type.ArrowType(_, _, _) =>
+          case _: (Type.ArrowType | Type.Generic) =>
             withBoxed(a)(p => call(true, "fx_diag_closure", List(p), rest))
           case _ =>
             if dataOf(t).isDefined then printViaPrinter(t, a, rest)

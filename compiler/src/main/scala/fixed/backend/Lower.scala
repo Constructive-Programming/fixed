@@ -421,6 +421,12 @@ final class Lower(
     untilMoved(t, sc)((s, k1) => rawExpr(t, s)(a => wrapCapture(t, a, s, k1)))(k)
 
   private def rawExpr(t: Tree, sc: Scope)(k: K): Expr =
+    writtenOut(t).fold(written(t, sc)(k))(expr(_, sc)(k))
+
+  /** The lambda that the typer writes function `t` out as, where one generic otherwise is needed (Rule 5.1.4). */
+  private def writtenOut(t: Tree): Option[Tree] = unit.typing.flatMap(_.types.expanded(t))
+
+  private def written(t: Tree, sc: Scope)(k: K): Expr =
     t match
       case l: Trees.IntLit   => intLit(l.value, l, sc)(k)
       case l: Trees.FloatLit =>
@@ -484,9 +490,15 @@ final class Lower(
   private[backend] val inLinearClause = scala.util.DynamicVariable(false)
 
   private[backend] def arrowOfType(t: Type): Type.ArrowType =
-    t match
+    t.function match
       case a: Type.ArrowType => a
       case _                 => Type.ArrowType(Type.TupleType(Nil), Type.UnitType, fixed.core.EffectRow.empty)
+
+  /** The hidden parameters that a closure of function type `t` takes first: those of the type parameters `t` owns. */
+  private[backend] def ownHidden(t: Type): List[Var] =
+    t match
+      case Type.Generic(ps, _, _) => ps.flatMap(p => hiddenOf(Type.TypeRef(p, Nil)))
+      case _                      => Nil
 
   private[backend] def tail(t: Tree, sc: Scope): Expr = expr(t, sc)(Expr.Ret(_))
 
@@ -514,14 +526,27 @@ final class Lower(
             fnNamed(name).map(declKey).filter(decls.contains)
               .fold(unsupported(span, s"call of `$name`, which has no body", k))(call(_, t, sc)(k))
           case _ =>
-            expr(fn, sc)(c =>
-              all(args, sc) { as =>
-                withCleanupEvidence(callRow(arrowOfType(typeOf(fn, sc)).fx, t, sc), sc, t.span) { scc =>
-                  val evs = callEvidence(fn, scc, t)
-                  callThenClean(Rhs.CallClosure(c, evs ++ as), t, args, as, sc)(k)
+            unit.typing.flatMap(_.types.openingOf(fn)).fold(
+              expr(fn, sc)(c =>
+                all(args, sc) { as =>
+                  withCleanupEvidence(callRow(arrowOfType(typeOf(fn, sc)).fx, t, sc), sc, t.span) { scc =>
+                    callThenClean(Rhs.CallClosure(c, callEvidence(fn, scc, t) ++ as), t, args, as, sc)(k)
+                  }
                 }
-              }
-            )
+              )
+            )((generic, at) => openedCall(t, generic, concreteTypes(at, sc), sc)(k))
+
+  /** A call of a closure that is generic, of type `generic`, at the types `at` for the type parameters it owns: their
+    * hidden arguments first, then the evidence of its own row.
+    */
+  private def openedCall(t: Trees.Apply | Trees.Pipe, generic: Type.Generic, at: List[Type], sc: Scope)(k: K): Expr =
+    val own = generic.params.map(Type.TypeRef(_, Nil)).zip(at)
+    val (fn, args) = callParts(t)
+    checkEntries(own).flatMap(_ => hiddenArgs(own)) match
+      case Left(why) => unsupported(t.span, s"a call of a generic function ($why)", k)
+      case Right(ws) =>
+        val callee = GenericCallee(effectRow(zonked(generic)), sc, generic.params.zip(at).toMap)
+        expr(fn, sc)(c => callEvidenceWith(fn, args, t, sc, Some(callee))(k)(as => Rhs.CallClosure(c, ws ++ as)))
 
   /** The function and the arguments of call `t`; a pipe passes its left side first. */
   private[backend] def callParts(t: Trees.Apply | Trees.Pipe): (Tree, List[Tree]) =
@@ -681,7 +706,9 @@ final class Lower(
     * loaded from the closure on entry. The code of one whose row is empty is in `pureCode`.
     */
   private def lambda(l: Trees.LambdaExpr, sc: Scope)(k: K): Expr =
-    val (paramTypes, ret, pure, fx) = typeOf(l, sc) match
+    val of = typeOf(l, sc)
+    val own = ownHidden(of)
+    val (paramTypes, ret, pure, fx) = of.function match
       case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable), fx)
       case _                          => (Nil, Type.UnitType, false, fixed.core.EffectRow.empty)
     val captured = capturedEffects(l)
@@ -691,7 +718,7 @@ final class Lower(
     params.zip(paramTypes).foreach((p, t) => typed(p, t, l.span))
     val inner = inner0.copy(evidence = (sc.evidence -- hidden.map(_._1)) ++ hidden, pending = Nil)
     closure(
-      hidden.map(_._2) ++ params,
+      own ++ hidden.map(_._2) ++ params,
       tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span)),
       ctype(ret, l.span),
       pure,
@@ -819,7 +846,7 @@ final class Lower(
         arrayFields(t, span)
         immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).getOrElse(CType.Boxed)
       case _ if isTypeParam(t)                                        => CType.Slot(witnessVar(t).name)
-      case _: Type.ArrowType                                          => CType.Boxed
+      case _: (Type.ArrowType | Type.Generic)                         => CType.Boxed
       case _ if isSuppressedEntry(t)                                  => CType.Boxed
       case Type.CapRef(c, _, _) if represent.constructor(c).isDefined => CType.Boxed
       case _                                                          =>

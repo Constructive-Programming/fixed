@@ -86,12 +86,12 @@ object Satisfaction:
         if numeric || clone then Some(s)
         else if declared(s, p, cap) then withDeclared(s, p, cap, args)
         else None
-      case Type.IsBound(bs)         => throughBounds(s, bs, cap, args)
-      case c @ Type.CapRef(_, _, _) => throughBounds(s, List(c), cap, args)
-      case Type.TypeVar(id)         => unsolved(s, id, cap)
-      case Type.AppliedVar(id, _)   => unsolved(s, id, cap)
-      case _: Type.ArrowType        => None
-      case _                        => Some(s)
+      case Type.IsBound(bs)                   => throughBounds(s, bs, cap, args)
+      case c @ Type.CapRef(_, _, _)           => throughBounds(s, List(c), cap, args)
+      case Type.TypeVar(id)                   => unsolved(s, id, cap)
+      case Type.AppliedVar(id, _)             => unsolved(s, id, cap)
+      case _: (Type.ArrowType | Type.Generic) => None
+      case _                                  => Some(s)
 
   /** Check that `value` satisfies every entry of `bound` (an `is ...` chain or a capability):
     * capabilities through [[holds]], primitives and named types by unification; refinement calls
@@ -435,7 +435,7 @@ object Satisfaction:
     @annotation.tailrec
     def reach(todo: List[Type], seen: Set[SymbolId]): Option[SymbolId] = todo match
       case Nil                                                                            => None
-      case (_: Type.ArrowType) :: rest                                                    => reach(rest, seen)
+      case (_: (Type.ArrowType | Type.Generic)) :: rest                                   => reach(rest, seen)
       case Type.TypeRef(d, _) :: _ if unordered(d)                                        => Some(d)
       case Type.TypeRef(d, args) :: rest if s.symbols(d).kind == SymKind.Data && !seen(d) =>
         reach(args ++ fields(d) ++ rest, seen + d)

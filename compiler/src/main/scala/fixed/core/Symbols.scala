@@ -90,6 +90,17 @@ final case class SymbolTable(
       id
     )
 
+  /** The type parameters `ps` of `from` given to `to`, in order. */
+  def moved(ps: List[SymbolId], from: SymbolId, to: SymbolId): SymbolTable =
+    val left = typeParamsOf(from).filterNot(ps.contains)
+    copy(
+      entries = ps.foldLeft(entries)((es, p) =>
+        es.updated(p.toInt - SymbolTable.firstId, apply(p).copy(owner = to))
+      ),
+      children = children.updated(from.toInt, children.getOrElse(from.toInt, Vector.empty).filterNot(ps.contains)),
+      typeParams = typeParams.updated(from.toInt, left).updated(to.toInt, typeParamsOf(to) ++ ps)
+    )
+
   /** The type variables `owner` declared (`of` parameters, signature variables), in order. */
   def typeParamsOf(owner: SymbolId): List[SymbolId] = typeParams.getOrElse(owner.toInt, Nil)
 
@@ -293,6 +304,17 @@ extension (table: SymbolTable)
           case Type.TupleType(List(p))                                    => render(p)
           case other                                                      => render(other)
         s"$lhs -> ${render(r)}$row"
+
+      /** Each parameter with its bound where it is first written; one made for a bound has that as its name. */
+      case g @ Type.Generic(ps, bounds, _) =>
+        def mark(p: SymbolId) = s"<${p.toInt}>"
+        ps.zip(bounds).foldLeft(ps.foldLeft(table)((tb, p) => tb.rename(p, mark(p))).render(g.writtenFunction)) {
+          case (text, (p, bs)) =>
+            val name = table(p).name
+            val first = if bs.isEmpty || name.startsWith("is ") then name else s"$name ${render(Type.IsBound(bs))}"
+            val i = text.indexOf(mark(p))
+            if i < 0 then text else (text.take(i) + first + text.drop(i + mark(p).length)).replace(mark(p), name)
+        }
       case Type.TupleType(elems)       => elems.map(render).mkString("(", ", ", ")")
       case Type.IsBound(bounds)        => bounds.map(render).mkString("is ", " + ", "")
       case Type.CapType(ret)           => ret.fold("cap")(r => s"cap of ${render(r)}")

@@ -89,5 +89,6 @@ object TypeChildrenSuite:
     ValueArg(SymbolicTerm.LitInt(1)),
     Layer(sym, List(a, b), c),
     c,
-    AppliedVar(3, List(a, b))
+    AppliedVar(3, List(a, b)),
+    Generic(List(sym), List(List(a)), ArrowType(c, b, EffectRow.empty))
   )

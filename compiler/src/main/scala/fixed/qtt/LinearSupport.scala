@@ -2,7 +2,7 @@ package fixed.qtt
 
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.{SymKind, SymbolId, SymbolTable, Type, TypeF, render}
 import fixed.typer.{Stdlib, TyperState}
 import fixed.util.{Diagnostic, Span}
 
@@ -14,7 +14,16 @@ object LinearEffects:
 
   def key(effect: SymbolId, argsKey: String, op: String): OpKey = (effect, argsKey, op)
 
-  def argsKey(symbols: SymbolTable, args: List[Type]): String = args.map(symbols.render).mkString("|")
+  /** `args` as a text, equal for equal types: with the identity of each type parameter, since two may print the same
+    * (`is Show` of two parameters).
+    */
+  def argsKey(symbols: SymbolTable, args: List[Type]): String =
+    args.map { t =>
+      val params = t.folded[List[SymbolId]] {
+        case TypeF.TypeRefF(p, rest) if symbols(p).kind == SymKind.TypeParam => p :: rest.flatten
+      }
+      (symbols.render(t) :: params.map(_.toInt.toString)).mkString("#")
+    }.mkString("|")
 
   /** Effect arguments of `effect` in an arrow signature. */
   def effectArgsOf(sig: Type, effect: SymbolId): List[Type] = sig match

@@ -81,7 +81,10 @@ object Namer:
       val names = entered.flatten.collect { case (_, id) if id != SymbolId.Root => c1.table(id).name -> id }.toMap
       (c1.copy(modules = c1.modules.updated(module, names)), entered.flatten)
     }
-    val typed = typeAll(withModules, preludeDecls.flatten ++ moduleDecls.flatten)
+
+    /** A signature with a generic function reads the prelude's `Cleanup` ([[Generics.generic]]). */
+    val named = withModules.copy(table = withModules.table.copy(prelude = preluded.global))
+    val typed = typeAll(named, preludeDecls.flatten ++ moduleDecls.flatten)
 
     /** `SuppressedFailure` (`docs/plans/resource-ownership.md`): opaque, no variant a program could build; entered
       * last, so that the stdlib's symbols keep their numbers.
@@ -91,12 +94,44 @@ object Namer:
 
   /** Translate a type annotation met inside a body (a lambda parameter's), or the types a
     * `satisfies` body writes (`Declarations.conform`), in `frames`; type variables it introduces
-    * are owned by `owner`.
+    * are owned by `owner`. With `open`, each anonymous bound is a type parameter of `owner`: a lambda's parameter.
     */
-  def translate(table: SymbolTable, frames: List[Map[String, SymbolId]], owner: SymbolId, tree: Tree)
-      : (SymbolTable, Type, List[Diagnostic]) =
-    val (c, t) = typeOf(Ctx.at(table, frames, owner), tree)
-    (c.table, t, c.diags.reverse)
+  def translate(
+      table: SymbolTable,
+      frames: List[Map[String, SymbolId]],
+      owner: SymbolId,
+      tree: Tree,
+      open: Boolean = false
+  ): (SymbolTable, Type, List[Diagnostic]) =
+    if open then
+      val (c0, written) = typeOf(Ctx.at(table, frames, owner), tree)
+      val (c, t) = anonymous(c0, written, tree.span)
+      (c.table, t, c.diags.reverse)
+    else
+      val (after, ts, diags) = translateAll(table, frames, owner, List(tree))
+      (after, ts.head, diags)
+
+  /** [[translate]] for the types `trees` of one signature, in which a name written twice is one variable. */
+  def translateAll(table: SymbolTable, frames: List[Map[String, SymbolId]], owner: SymbolId, trees: List[Tree])
+      : (SymbolTable, List[Type], List[Diagnostic]) =
+    val functions = trees.exists { case _: Trees.ArrowType => true; case _ => false }
+    if !functions then
+      val (c, ts) = mapAccum(Ctx.at(table, frames, owner), trees)(typeOf)
+      (c.table, ts, c.diags.reverse)
+    else
+      val at = trees.head.span
+      val (t0, holder) = table.enter("function type", owner, SymKind.Local, Type.UnitType, at)
+      val (c, ts) = mapAccum(Ctx.at(t0, frames, holder), trees) { (ci, tree) =>
+        typeOf(ci, tree) match
+          case (cj, a: Type.ArrowType) => anonymous(cj, a, tree.span)
+          case other                   => other
+      }
+      val (scoped, types) = Generics.scoped(c.table, holder, ts)
+
+      /** A bound that no function type owns stays the bound that is written. */
+      val (bounds, left) = scoped.typeParamsOf(holder).partition(p => scoped(p).name.startsWith("is "))
+      val written = bounds.foldLeft(Map.empty[SymbolId, Type])((m, p) => m.updated(p, scoped(p).info.substituted(m)))
+      (scoped.moved(left, holder, owner), types.map(_.substituted(written)), c.diags.reverse)
 
   /** The capability a `satisfies` clause names, with its arguments, read with the names `own` binds over the top
     * level (no diagnostics: the Namer gave them where it read the clause first).
@@ -283,7 +318,17 @@ object Namer:
       val (ci, rs) = refinements(c1, calls)
       typeOf(if rs.isEmpty then ci else ci.copy(table = ci.table.refined(c.owner, rs)), base)
     }
-    arrow(c2, Type.TupleType(params), ret, fn.withClause)
+    val (c3, result) = ret match
+      case Type.ArrowType(lhs, r, fx) =>
+        val (ci, l) = anonymous(c2, lhs, fn.span)
+        (ci, Type.ArrowType(l, r, fx))
+      case _ => (c2, ret)
+    val (table, types) = Generics.scoped(c3.table, c.owner, params :+ result)
+    val ids = table.membersOf(c.owner).filter(_.kind == SymKind.ValueParam).map(_.id).toList
+    val typed = ids.zip(types).foldLeft(table) { case (t, (id, ty)) =>
+      if t(id).info == ty then t else t.refine(id, ty)
+    }
+    arrow(c3.copy(table = typed), Type.TupleType(types.init), types.last, fn.withClause)
 
   /** Each anonymous bound `is C` in a parameter type of a `fn` (top-level or nested), a capability
     * method, a static method or an effect operation becomes a type parameter of its own, named as
@@ -437,11 +482,30 @@ object Namer:
           val (cf2, fid) = cf1.enter(f.name, SymKind.Field, t, f.span)
           (if f.default.isDefined then cf2.copy(table = cf2.table.markDefaulted(fid)) else cf2, t)
         }
-        (cv1, if fields.isEmpty then self else Type.ArrowType(Type.TupleType(fields), self, EffectRow.empty))
+        val info = if fields.isEmpty then self else Type.ArrowType(Type.TupleType(fields), self, EffectRow.empty)
+        (genericFields(cv1, v, fields), info)
       }
       ci2.copy(table = ci2.table.refine(vid, info))
     }
     (c2, self)
+
+  /** `T005` for a field of `v` that holds a function which each call chooses a type for, alone or inside another type
+    * (Rule 5.1.4, OQ-T8).
+    */
+  private def genericFields(c: Ctx, v: Trees.DataVariant, fields: List[Type]): Ctx =
+    def functions(t: Type): List[Type] =
+      t match
+        case _: Type.ArrowType                                   => List(t)
+        case _ if !t.any { case _: TypeF.ArrowTypeF[?] => true } => List(t)
+        case _                                                   => t.children.flatMap(functions)
+    val (own, types) = mapAccum(c, fields)(anonymous(_, _, v.span))
+    val parts = types.map(functions)
+    val each = Generics.scoped(own.table, c.owner, parts.flatten)._2.iterator
+    v.fields.zip(parts).foldLeft(c) { case (ci, (f, ps)) =>
+      if ps.map(_ => each.next()).exists(_.any { case _: TypeF.GenericF[?] => true }) then
+        ci.error(DiagCode.T005, f.span, "a function that each call chooses a type for is not supported in a field yet")
+      else ci
+    }
 
   private def effectSignature(c: Ctx, eff: Trees.EffectDecl, id: SymbolId): (Ctx, Type) =
     val (c1, params) = ofParams(c, eff.ofParams)

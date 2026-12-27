@@ -163,7 +163,7 @@ final private class Confinement(unit: CompilationUnit, typing: TyperState):
   private def diagnostic(span: Span, effect: CoreEffectBound, expected: Option[Type]): Diagnostic =
     val name = symbols.render(Type.TypeRef(effect.sym, effect.args))
     val hint = expected match
-      case Some(t: Type.ArrowType) =>
+      case Some(t: (Type.ArrowType | Type.Generic)) =>
         s"write the row in the type where the closure is stored: `${symbols.render(t)} with $name`"
       case _ =>
         s"write the row in the type where the closure is stored, or keep the closure inside the handler of `$name`"
@@ -377,8 +377,8 @@ final private class Confinement(unit: CompilationUnit, typing: TyperState):
     */
   private def containsFunction(t0: Type, seen: Set[SymbolId]): Boolean =
     unifier.zonk(t0) match
-      case _: Type.ArrowType | _: Type.TypeVar | _: Type.AppliedVar => true
-      case Type.TypeRef(sym, args)                                  =>
+      case _: Type.ArrowType | _: Type.Generic | _: Type.TypeVar | _: Type.AppliedVar => true
+      case Type.TypeRef(sym, args)                                                    =>
         symbols(sym).kind match
           case SymKind.Data =>
             val subst = symbols.typeParamsOf(sym).zip(args).toMap

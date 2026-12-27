@@ -1,0 +1,88 @@
+// A function type owns the type parameters that only its own parameters speak of (Rule 5.1.4): each
+// call of a value of that type chooses them. So `f` below is called with a number and with text, and
+// a lambda, a nested `fn`, a named function or the result of a call can be passed for it.
+use std.io.Console
+
+fn both(f: (is Show) -> String) -> String = f(1).concat(f("s"))
+fn shown(a: is Show) -> String = a.show()
+fn loud(a: is Show) -> String = "!".concat(a.show())
+fn pass(f: (is Show) -> String) -> String = both(f)
+fn mono(f: (u64) -> String) -> String = f(7)
+fn made(pre: String) -> (is Show) -> String = (a) -> pre.concat(a.show())
+fn pair(step: (F is Eq, F, () -> bool) -> bool) -> bool = step(1, 1, () -> step("a", "a", () -> true))
+fn twice(f: (T) -> T, x: u64, s: String) -> String = f(x).show().concat(f(s))
+fn deep(f: (is Show) -> String, x: T is Show) -> String = f([x, x]).concat(f(x))
+fn named(a: is Show) -> String with Fail of String = if a.show() == "s": Fail.fail("named") else: a.show()
+fn failing(f: (is Show) -> String with Fail of String) -> String with Fail of String = f(1).concat(f("s"))
+
+cap Walk:
+    fn walk(f: (is Show) -> String) -> String
+data P:
+    P(x: u64, y: String)
+P satisfies Walk:
+    fn walk(f: (is Show) -> String) = f(self.x).concat(f(self.y))
+fn walked(w: is Walk) -> String = w.walk((a) -> a.show().concat(";"))
+
+// A member with a bounded type parameter of its own, called through a bound (`spec/compilation_model.md` §4.3).
+cap Shower:
+    fn on(a: is Show) -> String
+    fn pick(a: T is Show, b: T, c: U is Eq, d: U) -> T
+data Bracket of X:
+    Bracket(x: X)
+P satisfies Shower:
+    fn on(a: is Show) = a.show()
+    fn pick(a: T is Show, b: T, c: U is Eq, d: U) = if c == d: a else: b
+Bracket satisfies Shower:
+    fn on(a: is Show) = "[".concat(a.show())
+    fn pick(a: T is Show, b: T, c: U is Eq, d: U) = if a.show() == "1": b else: a
+fn through(s: is Shower) -> String =
+    s.on(1).concat(s.on(true)).concat(s.pick("a", "b", 1 is u8, 2)).concat(s.pick(1, 7, "x", "x").show())
+
+// The step of a derivation, which knows a field by its bound only.
+cap Same:
+    fn same(other: Self) -> bool =
+        self.foldFieldsWith(other, (a: is Same, b, rest: () -> bool) -> if a.same(b): rest() else: false, () -> true, (_, _) -> false)
+u64 satisfies Same:
+    fn same(other: u64) = self == other
+data Tree:
+    Leaf
+    Node(l: Tree, v: u64, r: Tree)
+Tree satisfies Same
+
+fn main() -> () with Console =
+    let pre = "<"
+    Console.printLine(both((a) -> a.show()))
+    Console.printLine(both((a) -> pre.concat(a.show())))
+    Console.printLine(both(shown).concat(pass(loud)))
+    fn inner(x: is Show) -> String = pre.concat("?").concat(x.show())
+    Console.printLine(both(inner))
+    let f = (a: is Show) -> pre.concat(a.show())
+    Console.printLine(f(1).concat(f(true)).concat(both(f)).concat(mono(f)))
+    Console.printLine(both(made("[")).concat(mono(made("{"))).concat(made("(")(true)))
+    Console.printLine(both(if pre == "<": shown else: f))
+    Console.printLine(both((a) -> both((b) -> a.show().concat(b.show()))))
+    Console.printLine(deep((a) -> both((b) -> a.show().concat(b.show())), "z"))
+    Console.printLine(both((a) -> [a, a].fold("", (acc, x) -> acc.concat(x.show()))))
+    Console.printLine(pair((a, b, rest) -> if a == b: rest() else: false).show())
+    Console.printLine(twice((a) -> a, 3, "k"))
+    Console.printLine(P.P(1, "b").walk(shown).concat(walked(P.P(1, "b"))))
+    Console.printLine(through(P.P(1, "b")).concat(through(Bracket.Bracket("q"))))
+    let t = Tree.Node(Tree.Leaf, 3, Tree.Node(Tree.Leaf, 4, Tree.Leaf))
+    Console.printLine(t.same(t).show().concat(t.same(Tree.Leaf).show()))
+
+    // An effect of the function: in its row, or met by the handler around the call.
+    let row = handle failing((a) -> if a.show() == "s": Fail.fail("row") else: a.show()):
+        Fail.fail(e) => "caught ".concat(e)
+        return(v) => v
+    let met = handle both((a) -> if a.show() == "s": Fail.fail("met") else: a.show()):
+        Fail.fail(e) => "caught ".concat(e)
+        return(v) => v
+    let other = handle both(named):
+        Fail.fail(e) => "caught ".concat(e)
+        return(v) => v
+    Console.printLine(row.concat(met).concat(other))
+
+    // A layout inside the function that its own type decides: what `head` gives, `Maybe of` the element.
+    fn first(xs: is Sequencing of (is Show)) -> String = xs.head().fold((x) -> x.show(), () -> "none")
+    let head = (xs: is Sequencing of (is Show)) -> xs.head().fold((x) -> x.show(), () -> "none")
+    Console.printLine(first([1, 2]).concat(head(["b"])).concat(head([true])))

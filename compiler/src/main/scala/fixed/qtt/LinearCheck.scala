@@ -101,14 +101,14 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     }
 
   private def arrowOf(t: Tree): Option[Type.ArrowType] =
-    unit.typeOf(t) match
+    unit.typeOf(t).map(_.function) match
       case Some(a: Type.ArrowType) => Some(a)
       case _                       => None
 
   private def callRowIssues(callee: Tree, at: Span, ctx: Ctx): List[Issue] =
     arrowOf(callee).fold(List.empty[Issue])(a => rowIssues(a.fx, at, ctx))
 
-  private def typeRow(t: Type, at: Span, ctx: Ctx): List[Issue] = t match
+  private def typeRow(t: Type, at: Span, ctx: Ctx): List[Issue] = t.writtenFunction match
     case Type.ArrowType(_, _, fx) => rowIssues(fx, at, ctx)
     case _                        => Nil
 
@@ -727,7 +727,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
 
   private def isArrowType(t: Tree): Boolean =
     unit.typeOf(t).exists(t =>
-      zonk(t) match
+      zonk(t).function match
         case _: Type.ArrowType => true
         case _                 => false
     )

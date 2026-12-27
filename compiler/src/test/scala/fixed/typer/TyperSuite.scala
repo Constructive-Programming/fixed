@@ -371,7 +371,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(src).diags, Nil)
     val lambda = show + "fn help(y: U is Show) -> String = y.show()\nfn outer(v: u8) -> String =\n" +
       "    fn inner(z: R is Show) -> String = z.show()\n    let f = (x: Q is Show) -> help(x)\n    inner(v).concat(f(v))\n"
-    assertEquals(codes(typedUnit(lambda)), List(DiagCode.T002), "a lambda's annotation entered after it: no crash")
+    assertEquals(codes(typedUnit(lambda)), Nil, "a lambda's annotation entered after it")
 
   test("M5: cap statics, do-notation and higher-kinded type variables"):
     val s = typedUnit(

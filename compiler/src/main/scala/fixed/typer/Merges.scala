@@ -221,7 +221,7 @@ object Merges:
 
   /** The effects a member call performs, as its callee's signature declares them. */
   private def rowOf(s: TyperState, call: Trees.StaticCall): List[fixed.core.EffectBound] =
-    called(s, call).map(s.symbols(_).info).collect { case Type.ArrowType(_, _, fx) => fx.effects }.getOrElse(Nil)
+    called(s, call).toList.flatMap(s.symbols(_).info.row)
 
   /** `forall (r: T, p1: P1, …) -> C.m(r, p1, …) == D.n(r, p1, …)`, either side first, no `suchThat`: the two sides,
     * the first binder's type and the two calls. Each side is the member's identity and the qualifier's capability.

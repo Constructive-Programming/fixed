@@ -182,7 +182,7 @@ private[backend] trait Methods:
       case None     => unsupported(m.span, s"`release` of ${symbols.render(t)} without its `Cleanup` evidence", k)
 
   /** `m`, resolved to capability member `member`, on a receiver whose type is a type parameter, through the
-    * table of its bound set that holds the member: the witness of each of the member's own type
+    * table of its bound set that holds the member: the hidden arguments of the member's own type
     * parameters, solved from the argument and result types, then the receiver and the arguments
     * (Rule CM4.3). A member type parameter the types do not solve is `B005`.
     */
@@ -194,13 +194,14 @@ private[backend] trait Methods:
     own.find(!solved.contains(_)) match
       case Some(q) => unsupported(m.span, s"`${m.method}` whose `${symbols(q).name}` the call does not determine", k)
       case None    =>
-        val witnesses = own.map(solved andThen witnessAtom)
-
-        /** A `release` entry takes the evidence of its row after the witnesses, as the body it adapts does. */
-        val evs = evidenceArgs(tableReleaseRow(member, recvType), sc, m.span)
-        expr(m.receiver, sc)(r =>
-          all(args, sc)(as => tableCall(TableCall(recvType, d.owner, d.name, witnesses ++ evs ++ (r :: as)), m, sc)(k))
-        )
+        hiddenArgs(memberTypes(member).zip(own.map(solved))) match
+          case Left(why)     => unsupported(m.span, why, k)
+          case Right(hidden) =>
+            /** A `release` entry takes the evidence of its row after them, as the body it adapts does. */
+            val evs = evidenceArgs(tableReleaseRow(member, recvType), sc, m.span)
+            expr(m.receiver, sc)(r =>
+              all(args, sc)(as => tableCall(TableCall(recvType, d.owner, d.name, hidden ++ evs ++ (r :: as)), m, sc)(k))
+            )
 
   /** `m`, a call of capability `member`, through its receiver type's `satisfies` body. */
   private def bodyCall(m: Trees.MethodCall, member: SymbolId, sc: Scope)(k: K): Expr =

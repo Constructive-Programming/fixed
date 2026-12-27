@@ -20,8 +20,8 @@ private[typer] object Unsolved:
       t match
         case Type.TypeRef(d, args) if s.symbols(d).kind == SymKind.Data =>
           args.flatMap { case Type.TypeVar(id) => List(id -> d); case a => vars(a) }
-        case _: Type.ArrowType => Nil
-        case _                 => t.children.flatMap(vars)
+        case _: (Type.ArrowType | Type.Generic) => Nil
+        case _                                  => t.children.flatMap(vars)
     val listed = typed.collect { case (Trees.ListExpr(Nil, _), Type.TypeRef(_, List(Type.TypeVar(id)))) => id }.toSet
 
     /** Each variable with its data type and the smallest tree whose type holds it, a function's aside: where it is

@@ -31,6 +31,7 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
         val bs = unit.typing.map(_.unifier.boundsOf(id)).getOrElse(Nil)
         if bs.nonEmpty then caps(bs).getOrElse(t) else t
       case Type.ArrowType(l, r, fx) => Type.ArrowType(apply(l), apply(r), fx)
+      case g: Type.Generic          => g.copy(fn = apply(g.fn))
       case other                    => other.mapChildren(apply)
 
   private def caps(bounds: List[Type]): Option[Type] =

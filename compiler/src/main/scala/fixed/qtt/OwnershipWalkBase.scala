@@ -129,7 +129,7 @@ abstract private[qtt] class WalkBase(
     case _                 => None
 
   protected def paramTypes(arity: Int, info: Option[Type]): List[Option[Type]] =
-    info match
+    info.map(_.function) match
       case Some(Type.ArrowType(Type.TupleType(ts), _, _)) => ts.map(Some(_)).padTo(arity, None)
       case Some(Type.ArrowType(t, _, _)) if arity == 1    => List(Some(t))
       case _                                              => List.fill(arity)(None)
@@ -344,7 +344,7 @@ abstract private[qtt] class WalkBase(
       else Nil
     }.distinct
 
-  protected def arrowAborts(t: Option[Type]): List[Option[SymbolId]] = t match
+  protected def arrowAborts(t: Option[Type]): List[Option[SymbolId]] = t.map(_.function) match
     case Some(Type.ArrowType(_, _, fx)) => noteRow(fx.effects); rowAborts(fx.effects)
     case _                              => Nil
 
@@ -435,7 +435,7 @@ abstract private[qtt] class WalkBase(
   private def instantiation(s: SymbolId, inst: Option[Type]): Map[SymbolId, Type] =
     val tps = symbols.typeParamsOf(s).toSet
     val acc = mutable.HashMap.empty[SymbolId, Type]
-    def go(p: Type, a: Type): Unit = (p, a) match
+    def go(p: Type, a: Type): Unit = (p.function, a.function) match
       case (Type.TypeRef(x, Nil), _) if tps(x)                    => if !acc.contains(x) then acc(x) = a
       case (Type.ArrowType(pl, pr, _), Type.ArrowType(al, ar, _)) => pairwise(List(pl, pr), List(al, ar))
       case (Type.TupleType(ps), Type.TupleType(as))               => pairwise(ps, as)

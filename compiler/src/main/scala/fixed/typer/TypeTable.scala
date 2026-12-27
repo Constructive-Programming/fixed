@@ -134,12 +134,23 @@ final class TypeTable private (
   /** The member call a qualified call stands for (`spec/type_system.md` Rule 6.2.e). */
   def qualified(call: Tree): Option[Trees.MethodCall] = Option(qualifieds.get(call))
 
-  /** Record that the short form of an equivalence `short` is the prop body `as` (`spec/type_system.md` Rule 6.2.h). */
+  /** The type parameters of a generic function value and what each is, at the callee of each call of one. */
+  private val openings = java.util.IdentityHashMap[Tree, (Type.Generic, List[Type])]()
+
+  def opened(callee: Tree, generic: Type.Generic, at: List[Type]): TypeTable =
+    val _ = openings.put(callee, generic -> at)
+    this
+
+  def openingOf(callee: Tree): Option[(Type.Generic, List[Type])] = Option(openings.get(callee))
+
+  /** Record that `short` is written out as `as`: the short form of an equivalence as the prop body it is
+    * (`spec/type_system.md` Rule 6.2.h), a function where one generic otherwise is needed as a lambda (Rule 5.1.4).
+    */
   def expand(short: Tree, as: Tree): TypeTable =
     val _ = expansions.put(short, as)
     this
 
-  /** The written-out form of the short form of an equivalence. */
+  /** The written-out form of `short`, if it has one. */
   def expanded(short: Tree): Option[Tree] = Option(expansions.get(short))
 
   /** The elements of the list `tree` evaluates to, where the typer knows them ([[Ranges]]); a

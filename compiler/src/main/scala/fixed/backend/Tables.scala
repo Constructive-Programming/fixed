@@ -227,8 +227,7 @@ private[backend] trait Tables extends Satisfied:
 
   /** The entry over the `satisfies` body of `member` for `t` (keyed by its [[satisfier]]), the
     * program's or the prelude's as `fromPrelude` says; for a data type, built at its own parameters.
-    * A member with one type parameter of its own is built at [[Generated.R]]; one with several is
-    * built at those parameters, and the entry takes a witness for each.
+    * It is built at [[memberTypes]], and the entry takes the hidden parameters of each.
     */
   private def bodyEntry(t: Type, cap: SymbolId, member: String, fromPrelude: Boolean): Option[String] =
     val (own, args) = dataOf(t) match
@@ -237,11 +236,16 @@ private[backend] trait Tables extends Satisfied:
     for
       d <- declared(cap, member) if hasBody(t, d.id, fromPrelude)
       head <- satisfier(t)
-      types = symbols.typeParamsOf(d.id) match
-        case List(_) => List(Generated.R)
-        case ps      => ps.map(Type.TypeRef(_, Nil))
-      g <- satisfactionBody(head, d.id, own, types)
+      g <- satisfactionBody(head, d.id, own, memberTypes(d.id))
     yield adapter(entryName(t, cap, member), g, args, own)
+
+  /** The types that a table entry of `member` is built at, one for each type parameter of the member's own: the
+    * parameters themselves, or for a single one that has no table [[Generated.R]].
+    */
+  private[backend] def memberTypes(member: SymbolId): List[Type] =
+    symbols.typeParamsOf(member).map(Type.TypeRef(_, Nil)) match
+      case List(p) if boundCaps(p).isEmpty => List(Generated.R)
+      case ps                              => ps
 
   /** The declaration of `member` in `cap` or the nearest capability its `extends` chain reaches. */
   protected def declared(cap: SymbolId, member: String): Option[fixed.core.Denotation] =

@@ -84,52 +84,68 @@ private[backend] trait LowerEvidence:
     */
   private[backend] def wrapCapture(t: Tree, a: Atom, sc: Scope, k: K): Expr =
     val captured = capturedEffects(t)
-    val isLambda = t match
-      case _: Trees.LambdaExpr => true
-      case _                   => false
-    if captured.isEmpty then adaptCleanup(t, a, sc, k)
-    else if isLambda then k(a)
-    else
-      val fx = arrowOfType(typeOf(t, sc)).fx
+    t match
+      /** Wrapped where its value was made, which met the same type. */
+      case _: (Trees.Block | Trees.IfExpr | Trees.MatchExpr) => k(a)
+      case _: Trees.LambdaExpr                               => adapted(t, a, captured, sc, k)
+      case _ if captured.isEmpty                             => adapted(t, a, captured, sc, k)
+      case _                                                 =>
+        val fx = effectRow(typeOf(t, sc).writtenFunction)
 
-      /** A captured `Cleanup of X` of a concrete X has no handler: synthesize its closure here. */
-      withCleanupEvidence(fx, sc, t.span)(scc => wrapWith(t, a, evidenceArgs(fx, scc, t.span), sc, k))
+        /** A captured `Cleanup of X` of a concrete X has no handler: synthesize its closure here. */
+        withCleanupEvidence(fx, sc, t.span)(scc => wrapWith(t, a, evidenceArgs(fx, scc, t.span), sc, k))
 
-  /** A callback taking Cleanup of T may meet an arrow naming the effects of T's release. The caller supplies
-    * operation evidence in the expected arrow's order. Build the cleanup closure under those handlers at invocation.
+  /** Closure `a` of function `t` for a caller that passes the evidence of the row `t` was expected with. `t` may take
+    * less (it performs fewer effects, or `captured` ones by the handler around it), or the `Cleanup of T` of a `T`
+    * whose release performs the effects the expected row names: its cleanup closure is then built under those
+    * handlers at the call.
     */
-  private def adaptCleanup(t: Tree, a: Atom, sc: Scope, k: K): Expr =
-    unit.typing.flatMap(s => s.types.callbackType(t).map(s.unifier.zonk)) match
+  private def adapted(t: Tree, a: Atom, captured: Set[SymbolId], sc: Scope, k: K): Expr =
+    val of = typeOf(t, sc)
+    val wanted = unit.typing.flatMap(s => s.types.callbackType(t).map(s.unifier.zonk)).map { e =>
+      (e, of) match
+        case (g: Type.Generic, h: Type.Generic) if g.params.sizeIs == h.params.size =>
+          g.fn.renamed(g.params.zip(h.params).toMap)
+        case _ => e.function
+    }
+    wanted match
       case Some(Type.ArrowType(_, _, expected)) if expected.effects.nonEmpty =>
-        val actual = arrowOfType(typeOf(t, sc))
+        val own = ownHidden(of)
+        val actual = arrowOfType(of)
         val slots = evidenceSlots(expected, sc)
-        if slots.map(_.key) == evidenceSlots(actual.fx, sc).map(_.key) then k(a)
+        val taken = evidenceSlots(actual.fx, sc).filterNot(slot => captured.contains(slot.effect))
+        if slots.map(_.key) == taken.map(_.key) then k(a)
         else
           val hidden = slots.map(slot => slot.key -> evidenceVar(slot))
           val inner = sc.copy(evidence = sc.evidence ++ hidden)
           val params = Members.params(actual.lhs).map(p => typed(fresh("arg", ctype(p, t.span)), p, t.span))
           val rt = ctype(actual.rhs, t.span)
           val r = typed(fresh("result", rt), actual.rhs, t.span)
-          val body = withCleanupEvidence(actual.fx, inner, t.span) { bound =>
-            val args = evidenceArgs(actual.fx, bound, t.span) ++ params
-            Expr.Let(r, Rhs.CallClosure(a, args), Expr.Ret(r))
-          }
-          closure(hidden.map(_._2) ++ params, body, rt, pure = false)(k)
+          val body =
+            withCleanupEvidence(EffectRow(actual.fx.effects.filterNot(e => captured(e.sym))), inner, t.span) { bound =>
+              val args = own ++ taken.map(slot => evidenceAt(slot, slot.key, bound, t.span)) ++ params
+              Expr.Let(r, Rhs.CallClosure(a, args), Expr.Ret(r))
+            }
+          closure(own ++ hidden.map(_._2) ++ params, body, rt, pure = false)(k)
       case _ => k(a)
 
   private def wrapWith(t: Tree, a: Atom, evs: List[Atom], sc: Scope, k: K): Expr =
     if evs.isEmpty then k(a)
     else
-      capturedExpected(t).orElse(unit.typeOf(t)).map(typeAt(_, sc)) match
+      val expected = capturedExpected(t).orElse(unit.typeOf(t)).map(typeAt(_, sc))
+      val own = expected.toList.flatMap(ownHidden)
+      val cleaned =
+        expected.toList.flatMap(e => evidenceSlots(effectRow(e), sc).filter(_ => own.nonEmpty)).map(evidenceVar)
+      expected.map(_.function) match
         case Some(Type.ArrowType(lhs, ret, _)) =>
           val argTypes = Members.params(lhs)
           val params = argTypes.zipWithIndex.map { (ty, i) =>
             typed(fresh(s"arg$i", ctype(ty, t.span)), ty, t.span)
           }
           val r = typed(fresh("r", ctype(ret, t.span)), ret, t.span)
-          val body = Expr.Let(r, Rhs.CallClosure(a, evs ++ params), Expr.Ret(r))
+          val body = Expr.Let(r, Rhs.CallClosure(a, own ++ evs ++ cleaned ++ params), Expr.Ret(r))
           closure(
-            params,
+            own ++ cleaned ++ params,
             body,
             ctype(ret, t.span),
             pure = false,
@@ -138,7 +154,7 @@ private[backend] trait LowerEvidence:
         case _ => k(a)
 
   /** Effect row of a function type, empty when it is not an arrow. */
-  private[backend] def effectRow(t: Type): EffectRow = t match
+  private[backend] def effectRow(t: Type): EffectRow = t.function match
     case Type.ArrowType(_, _, row) => row
     case _                         => EffectRow.empty
 

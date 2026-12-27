@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.IntMap
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, EffectRow, Elem, Proto, SymKind, SymbolId, Type, TypeF, render}
+import fixed.core.{Context, EffectBound, EffectRow, Proto, SymKind, SymbolId, Type, TypeF, render}
 import fixed.util.{DiagCode, Span, mapAccum}
 
 /** `op` on a value of type `value`, typed in `owner`, needs capability `cap` if `value` is abstract
@@ -55,7 +55,7 @@ object Typer:
       case Trees.Pipe(lhs, rhs, span)                     => typedPipe(s, lhs, rhs, span)
       case Trees.Ascribed(e, _: Trees.Lane, _)            => Effects.lane(s)(typedExpr(_, e, pt))
       case t: Trees.Ascribed                              => Ascriptions.typed(s, t)
-      case t: Trees.LambdaExpr                            => typedLambda(s, t, pt)
+      case t: Trees.LambdaExpr                            => Lambdas.typed(s, t, pt)
       case t: Trees.MethodCall                            => typedMethodCall(s, t, pt = pt)
       case t: Trees.StaticCall if Suppressed.lookup(s, t) => Suppressed.typedLookup(s, t)
       case t: Trees.StaticCall                            => typedStaticCall(s, t, pt)
@@ -63,6 +63,14 @@ object Typer:
       case t: Trees.Implies                               => PropTyper.typedImplies(s, t)
       case t: Trees.PropDecl                              => PropTyper.typedProp(s, t, pt)
       case other => (s.unsupported(other.span, other.getClass.getSimpleName), Type.NeverType)
+    Generics.adapted(s1, tree, t, pt) match
+      case Some(as) =>
+        val (s2, at) = typedExpr(s.copy(types = s.types.expand(tree, as)), as, pt)
+        (s2.record(tree, at), at)
+      case None => typedAs(s1, tree, t, pt)
+
+  /** `tree`, whose own type is `t`, at prototype `pt`. */
+  private def typedAs(s1: TyperState, tree: Tree, t: Type, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val recorded = check(s1, tree.span, t, pt, tree).record(tree, t)
     val checked = recorded.copy(types = recorded.types.withContext(tree, ctx))
     tree match
@@ -71,10 +79,9 @@ object Typer:
 
   /** Reconcile an inferred type with the prototype; a function value's row meets the expected one. */
   private def check(s: TyperState, span: Span, t: Type, pt: Proto, tree: Tree): TyperState =
-    t match
-      case Type.ArrowType(_, _, fx) if fx.effects.exists(Resources.isCleanup(s.symbols, _)) =>
-        s.types.recordCallback(tree, pt.expected.map(s.unifier.resolve))
-      case _ => ()
+    t.function match
+      case Type.ArrowType(_, _, fx) => s.types.recordCallback(tree, pt.expected.map(s.unifier.resolve))
+      case _                        => ()
     pt.expected.fold(s) { e =>
       val met = s.unifier.resolve(e)
       Effects.meet(unify(s, span, e, t), span, met, t, tree)
@@ -219,11 +226,12 @@ object Typer:
 
   private def typedApply(s: TyperState, t: Trees.Apply)(using ctx: Context): (TyperState, Type) =
     val named = t.fn match
-      case n: Trees.Ident => Some(n.span)
-      case _              => None
+      case n: (Trees.Ident | Trees.LambdaExpr) => Some(n.span)
+      case _                                   => None
     val sink = sinkName(s, t.fn)
     val (s1, fnType) = typedExpr(s, t.fn, Proto.Wildcard)(using ctx.copy(callee = named))
-    val (s2, ty) = applyArgs(s1, fnType, Some(t.args), t.span)(using Ranges.passing(s1, t))
+    val (s0, called) = Generics.called(s1, t.fn, fnType)
+    val (s2, ty) = applyArgs(s0, called, Some(t.args), t.span)(using Ranges.passing(s0, t))
     val s3 = t.args match
       case List(a) => checkTrace(s2, s1.errors, sink, a)
       case _       => s2
@@ -263,54 +271,6 @@ object Typer:
     val negated = Trees.UnaryOp(Trees.UnaryOperator.Not, t.cond, t.cond.span)
     val (s3, elseType) = typedExpr(s2, t.elseBranch, pt.orExpect(decided))(using ctx.knowing(negated))
     (s3, pt.orElse(decided.getOrElse(elseType)))
-
-  /** A lambda. Against an expected function type of the same arity, parameters take its parameter
-    * types and the body its result type; otherwise they are fresh variables.
-    */
-  private def typedLambda(s: TyperState, t: Trees.LambdaExpr, pt: Proto)(using ctx: Context): (TyperState, Type) =
-    val expected = pt.expected.fold(Type.NeverType)(s.unifier.resolve)
-    val (expectedParams, expectedResult) = expected match
-      case Type.ArrowType(lhs, rhs, _) =>
-        val ps = Members.params(lhs)
-        (Option.when(ps.size == t.params.size)(ps), Some(rhs))
-      case _ => (None, None)
-    val withExpected = expectedParams.fold(t.params.map(_ -> Option.empty[Type]))(ps => t.params.zip(ps.map(Some(_))))
-    val (s1, inner, paramTypes) = withExpected.foldLeft((s, ctx, List.empty[Type])) {
-      case ((si, ci, acc), (p, expectedParam)) =>
-        val (si1, declared) = expectedParam match
-          case Some(e) => (si, e)
-          case None    =>
-            si.fresh
-        val si2 = p.typeAnn.fold(si1) { ann =>
-          val (table, annotated, diags) = Namer.translate(si1.symbols, ci.frames, ci.owner, ann)
-          val (si2, one) = oneType(si1.copy(symbols = table).report(diags), annotated)
-          unify(si2, p.span, one, declared)
-        }
-        val (table, id) = si2.symbols.enter(p.name, ci.owner, SymKind.Local, declared, p.span)
-        (
-          si2.reservedName(p.name, p.span).copy(symbols = table).record(p, declared),
-          ci.bind(p.name, id),
-          acc :+ declared
-        )
-    }
-    val bodyProto = expectedResult.fold(Proto.Wildcard)(Proto.ExpectedType(_))
-    val known = Ranges.lambda(t, inner)
-    val (s2, bodyType, row) = Effects.isolated(s1)(typedExpr(_, t.body, bodyProto)(using known))
-    val _ = s2.types.withElements(t, Elem(t.body, known))
-
-    /** The body was already checked against an expected result; report its mismatch once. */
-    val result = expectedResult.getOrElse(bodyType)
-    (s2, Type.ArrowType(Type.TupleType(paramTypes), result, Effects.rowOf(row)))
-
-  /** The type written on a lambda's parameter, with each anonymous bound in it one type that the lambda's uses
-    * decide and that has the bound (Rule 5.1.1): a lambda is not generic.
-    */
-  private def oneType(s: TyperState, t: Type): (TyperState, Type) =
-    t match
-      case _: (Type.IsBound | Type.TypeRef | Type.CapRef | Type.TupleType | Type.ArrowType) =>
-        val (s1, inner) = t.mapAccumChildren(s)(oneType)
-        choicePoint(s1, inner)
-      case other => (s, other)
 
   /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type, chosen by [[choose]];
     * `only`: among the members of that capability's chain (a qualified call).
@@ -592,8 +552,12 @@ object Typer:
       case Trees.Apply(f, as, _) => (f, as)
       case other                 => (other, Nil)
     val sink = sinkName(s, fn)
-    val (s1, fnType) = typedExpr(s, fn, Proto.Wildcard)
-    val (s2, ty) = applyArgs(s1, fnType, Some(lhs :: args), span)
+    val written = fn match
+      case l: Trees.LambdaExpr => Some(l.span)
+      case _                   => ctx.callee
+    val (s1, fnType) = typedExpr(s, fn, Proto.Wildcard)(using ctx.copy(callee = written))
+    val (s0, called) = Generics.called(s1, fn, fnType)
+    val (s2, ty) = applyArgs(s0, called, Some(lhs :: args), span)
     val s3 = if args.isEmpty then checkTrace(s2, s1.errors, sink, lhs) else s2
     (s3, ty)
 
@@ -656,7 +620,7 @@ object Typer:
     * passed where `RandomAccess` is wanted), and selection reads the bound they leave. A variable without bounds (`R` of
     * `fold`) is solved to the call's own bound instead, so that the call stays the choice of the result it reaches.
     */
-  private def choicePoint(s: TyperState, ty: Type): (TyperState, Type) =
+  private[typer] def choicePoint(s: TyperState, ty: Type): (TyperState, Type) =
     s.unifier.resolve(ty) match
       case Type.IsBound(bs) if bs.nonEmpty =>
         val (u, v) = s.unifier.choice(Members.expandAliases(s.symbols, bs))

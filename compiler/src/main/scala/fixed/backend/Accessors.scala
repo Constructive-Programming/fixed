@@ -47,6 +47,14 @@ private[backend] trait Accessors:
   protected def openDeps(vs: Set[Var]): Set[Var] =
     Core.fix(vs)(acc => acc ++ acc.filter(v => openNamed.contains(v.name)).flatMap(v => definition(v).freeVars))
 
+  /** `vs` with each open-instance witness that is computed from one of `bound` as what it is computed from: a function
+    * lifted out of its creator computes it itself.
+    */
+  @annotation.tailrec
+  final protected def outside(vs: Set[Var], bound: Set[Var]): Set[Var] =
+    val (own, others) = vs.partition(v => openNamed.contains(v.name) && openDeps(Set(v)).exists(bound))
+    if own.isEmpty then others else outside(others ++ own.flatMap(definition(_).freeVars) -- bound, bound)
+
   /** The variables `e` uses but does not bind, with each open-instance witness among them replaced
     * by the witnesses it is computed from.
     */

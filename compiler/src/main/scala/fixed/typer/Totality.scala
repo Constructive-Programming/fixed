@@ -853,7 +853,12 @@ object Totality:
         case sc: Trees.StaticCall =>
           noteConstruction(c, sc)
           s.types.qualified(sc).fold(applied(t, Nil, None))(go)
-        case _: Trees.Ident          => applied(t, Nil, None)
+        case _: Trees.Ident                                                            => applied(t, Nil, None)
+        case Trees.Apply(l: Trees.LambdaExpr, args, _) if l.params.sizeIs == args.size =>
+          /** A lambda called where it is written: each parameter holds what its argument does. */
+          val held = l.params.map(_.name).zip(args.map(fieldOf(_, env).getOrElse(Origin.Local)))
+          walk(l.body, c, env ++ held, nested, locals -- held.map(_._1))
+          (l.params.flatMap(_.default) ++ args).foreach(go)
         case Trees.Apply(f, args, _) =>
           applied(f, args, Some(t))
           args.foreach(go)

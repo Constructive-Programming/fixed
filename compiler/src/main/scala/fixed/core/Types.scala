@@ -14,6 +14,11 @@ enum Type:
   case NeverType
   case ArrowType(lhs: Type, rhs: Type, fx: EffectRow)
 
+  /** A function type whose type parameters `params`, each with its `bounds`, every call chooses
+    * (`spec/type_system.md` Rule 5.1.4): `(is Show) -> String` as the type of a parameter.
+    */
+  case Generic(params: List[SymbolId], bounds: List[List[Type]], fn: Type)
+
   /** A multi-parameter arrow left-hand side `(A, B)`. */
   case TupleType(elems: List[Type])
 
@@ -65,6 +70,7 @@ enum Type:
   /** Whether this type holds a variable, bound or capability. */
   def unresolved: Boolean = any {
     case _: (TypeF.TypeVarF | TypeF.AppliedVarF[?] | TypeF.IsBoundF[?] | TypeF.CapRefF[?]) => true
+    case TypeF.GenericF(_, _, fn)                                                          => fn
   }
 
   /** Whether `part` is this type or a type in it. */
@@ -82,6 +88,37 @@ enum Type:
       case TypeRef(p, Nil) if by.contains(p) => by(p)
       case other                             => other.mapChildren(_.substituted(by))
 
+  /** This type with each type parameter in `by` replaced by another, also where it is applied. */
+  def renamed(by: Map[SymbolId, SymbolId]): Type =
+    this match
+      case TypeRef(p, args) if by.contains(p) => TypeRef(by(p), args.map(_.renamed(by)))
+      case other                              => other.mapChildren(_.renamed(by))
+
+  /** The function type of a generic function, any other type itself. */
+  def function: Type =
+    this match
+      case Generic(_, _, fn) => fn
+      case other             => other
+
+  /** The entries of a function's row; none for any other type. */
+  def row: List[EffectBound] =
+    function match
+      case ArrowType(_, _, fx) => fx.effects
+      case _                   => Nil
+
+  /** [[function]] as a program writes it: without the `Cleanup of T` that a generic function's row has for each type
+    * parameter `T` it owns, the only entries that speak of one.
+    */
+  def writtenFunction: Type =
+    this match
+      case Generic(ps, _, ArrowType(l, r, fx)) =>
+        ArrowType(
+          l,
+          r,
+          EffectRowF(fx.effects.filterNot(_.args.exists { case TypeRef(p, Nil) => ps.contains(p); case _ => false }))
+        )
+      case other => other.function
+
   /** This type with `f` applied to each of its children. */
   def mapChildren(f: Type => Type): Type = TypeF.build(TypeF.layer(this).map(f))
 
@@ -98,6 +135,7 @@ enum TypeF[+A]:
   case UnitTypeF extends TypeF[Nothing]
   case NeverTypeF extends TypeF[Nothing]
   case ArrowTypeF(lhs: A, rhs: A, fx: EffectRowF[A])
+  case GenericF(params: List[SymbolId], bounds: List[List[A]], fn: A)
   case TupleTypeF(elems: List[A])
   case IsBoundF(bounds: List[A])
   case CapTypeF(retType: Option[A])

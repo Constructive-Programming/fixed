@@ -1,0 +1,42 @@
+// A generic function given as a value can be called with a resource, which it knows by its bounds only.
+// The row of its type has `Cleanup of T` for each type parameter `T` it owns (Rule 5.1.4), so it
+// releases what it drops, by the release of the type that the call chooses.
+use std.io.Console
+
+data Res:
+    Res(n: u64)
+Res satisfies Show:
+    fn show = "res"
+Res satisfies Resource of Console:
+    fn release = Console.printLine("released ".concat(self.n.show()))
+data Sec:
+    Sec(name: String)
+Sec satisfies Show:
+    fn show = "sec"
+Sec satisfies Resource of Console:
+    fn release = Console.printLine("closed ".concat(self.name))
+
+fn drop(f: (is Show) -> u64, r: Res) -> u64 with Console = f(r).wrappingAdd(f(Sec.Sec("a"))).wrappingAdd(f(3))
+fn keep(f: (T, T) -> T, r: Res) -> u64 with Console =
+    let q = f(r, Res.Res(5))
+    q.n
+fn pass(f: (is Show) -> String, x: X is Show) -> String = f(x)
+fn shown(x: is Show) -> String = x.show()
+
+// Two anonymous bounds print the same and are two types: each has its own cleanup.
+fn two(a: is Show, b: is Show) -> u64 =
+    let _x = a
+    let _y = b
+    1
+
+// Two type parameters that a call makes one type take a cleanup each.
+fn both(f: (A is Show, B is Show) -> String) -> String with Console =
+    f(Res.Res(6), Res.Res(7)).concat(f(Sec.Sec("b"), 8))
+
+fn main() -> () with Console =
+    Console.printLine(drop((_) -> 1, Res.Res(1)).show())
+    Console.printLine(keep((a, _) -> a, Res.Res(4)).show())
+    Console.printLine(pass((x) -> x.show(), Res.Res(2)))
+    Console.printLine(pass(shown, Sec.Sec("c")))
+    Console.printLine(two(Res.Res(3), Sec.Sec("d")).show())
+    Console.printLine(both((a, b) -> a.show().concat(b.show())))

@@ -1,0 +1,26 @@
+// A function that performs fewer effects than the row it is expected with, or the ones of the handler around
+// it, is called with the evidence of that row (`spec/compilation_model.md` §4.3).
+use std.io.Console
+effect Ask:
+    fn ask() -> u64
+fn app(f: u64 -> u64) -> u64 = f(1)
+fn plain(a: u64) -> u64 = a
+fn asks(a: u64) -> u64 with Ask = Ask.ask().wrappingAdd(a)
+fn rowed(f: u64 -> u64 with Ask) -> u64 with Ask = f(1)
+fn main() -> () with Console =
+    let b = 1 < 2
+    let r = handle app(if b: (a) -> Ask.ask().wrappingAdd(a) else: (a) -> a):
+        Ask.ask() => resume(2)
+    let q = handle app(if b: (a) -> a else: (a) -> Ask.ask().wrappingAdd(a)):
+        Ask.ask() => resume(2)
+    let s = handle app(match b:
+            true => asks
+            false => plain):
+        Ask.ask() => resume(2)
+    let t = handle rowed(if b: plain else: asks):
+        Ask.ask() => resume(2)
+    let u = handle rowed(if b: asks else: (a) -> a):
+        Ask.ask() => resume(2)
+    let v = handle rowed(plain):
+        Ask.ask() => resume(2)
+    Console.printLine([r, q, s, t, u, v].show())

@@ -1,6 +1,6 @@
-// A bound on a parameter of a lambda is one type, which the calls of the lambda decide (Rule 5.1.1):
-// a scalar is then passed as itself, not as a value of an unknown type. The bound may be inside a
-// type, or have a bound as its argument. In a generic function the type may be the function's own.
+// A bound on a parameter of a lambda is a type parameter of the lambda (Rule 5.1.4). The bound may be
+// inside a type, have a bound as its argument, or be inside a function type. In a generic function a
+// call may choose the function's own type.
 use std.io.Console
 
 fn shown(x: T is Show) -> String =

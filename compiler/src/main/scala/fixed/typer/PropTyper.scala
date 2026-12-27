@@ -22,7 +22,7 @@ object PropTyper:
     * type stand for the enclosing prop's (Rule 4.4).
     */
   def typedForall(s: TyperState, f: Trees.ForallExpr)(using ctx: Context): (TyperState, Type) =
-    val (s1, written) = binderTypes(s, f.binders, f.span)
+    val (s1, written) = binderTypes(s, f.binders)
     typedForallAt(s1, f, written)
 
   /** [[typedForall]] with the binders' types `written` given, as the short form of an equivalence gives them. */
@@ -398,16 +398,7 @@ object PropTyper:
   private def typeLocals(s: TyperState, params: List[SymbolId]): Map[String, SymbolId] =
     params.map(p => s.symbols(p).name -> p).toMap
 
-  /** Translate the binders' written types as one arrow, so that a name written twice is one type
-    * variable (`Declarations.conform` does the same for a signature).
-    */
-  private def binderTypes(s: TyperState, binders: List[Trees.FnParam], span: Span)(using
-      ctx: Context
-  )
-      : (TyperState, List[Type]) =
-    val written = Trees.ArrowType(Trees.TupleArrowLhs(binders.map(_.typeAnn), span), Trees.UnitType(span), None, span)
-    val (table, t, diags) = Namer.translate(s.symbols, ctx.frames, ctx.owner, written)
-    val types: List[Type] = t match
-      case Type.ArrowType(Type.TupleType(ts), _, _) => ts
-      case _                                        => binders.map(_ => Type.NeverType)
+  /** The binders' written types, in which a name written twice is one type variable, as in a signature. */
+  private def binderTypes(s: TyperState, binders: List[Trees.FnParam])(using ctx: Context): (TyperState, List[Type]) =
+    val (table, types, diags) = Namer.translateAll(s.symbols, ctx.frames, ctx.owner, binders.map(_.typeAnn))
     (s.copy(symbols = table).report(diags), types)

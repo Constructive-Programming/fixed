@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.BitSet
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Denotation, SymKind, SymbolId, Type, TypeF, render}
+import fixed.core.{Context, Denotation, EffectRow, SymKind, SymbolId, Type, TypeF, render}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
@@ -452,20 +452,17 @@ object Declarations:
     * what their variables stand for. A wrong number of parameters is [[method]]'s to report.
     */
   private def conform(s: TyperState, fn: Trees.FnLike, sub: Members.Subst, sig: Type): TyperState =
-    /** One arrow, so that a name written twice is one variable; its result is `()` when none is written. */
+    /** The result is `()` when none is written. */
     val params = fn.params.map(_.typeAnn)
-    val tree = Trees.ArrowType(
-      Trees.TupleArrowLhs(params, fn.span),
-      fn.returnType.getOrElse(Trees.UnitType(fn.span)),
-      None,
-      fn.span
-    )
     val own = sub.self match
       case Some(Type.TypeRef(_, args)) => args.collect { case Type.TypeRef(id, Nil) => s.symbols(id).name -> id }.toMap
       case _                           => Map.empty
-    val (table, written, diags) = Namer.translate(s.symbols, List(own, s.symbols.scope), SymbolId.Root, tree)
-    val introduced = (s.symbols.nextId until table.nextId).map(SymbolId(_)).filter(table(_).kind ==
-      SymKind.TypeParam).toList
+    val trees = params :+ fn.returnType.getOrElse(Trees.UnitType(fn.span))
+    val (table, types, diags) = Namer.translateAll(s.symbols, List(own, s.symbols.scope), SymbolId.Root, trees)
+    val written = Type.ArrowType(Type.TupleType(types.init), types.last, EffectRow.empty)
+    val introduced = (s.symbols.nextId until table.nextId).map(SymbolId(_)).filter(id =>
+      table(id).kind == SymKind.TypeParam && table(id).owner == SymbolId.Root
+    ).toList
     val applied = table.written.take(table.written.size - s.symbols.written.size)
 
     /** One instantiation, so that the written types, their variables and the applied types share fresh variables. */

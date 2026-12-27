@@ -128,6 +128,10 @@ final case class Unifier(
       case (expected, value: Type.IsBound)                        => Right(oblige(expected, value))
       case (Type.ArrowType(l1, r1, _), Type.ArrowType(l2, r2, _)) =>
         unify(l1, l2, numeric).flatMap(_.unify(r1, r2, numeric))
+      case (Type.Generic(ps, bs, f), Type.Generic(qs, cs, g)) if ps.sizeIs == qs.size =>
+        val by = qs.zip(ps).toMap
+        if bs.map(_.map(zonk)) == cs.map(_.map(c => zonk(c).renamed(by))) then unify(f, g.renamed(by), numeric)
+        else Left(())
       case (Type.TupleType(xs), Type.TupleType(ys)) if xs.size == ys.size => unifyAll(xs, ys, numeric)
 
       /** A higher-kinded type variable used bare (`M`) and applied (`M of A`) names the same type. */

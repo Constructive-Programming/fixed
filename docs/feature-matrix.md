@@ -210,6 +210,7 @@ A library with one `pub` declaration, an application that uses it, and the link 
 |---|---|
 | function on known types; `par` in it; `fip`; `Diverge` | yes |
 | closure passed in, closure returned | yes |
+| generic function passed in, generic function returned, `(is Show) -> String` | yes, with a resource too |
 | generic function that needs no witness, `fn f(x: A) -> A = x` | yes |
 | generic function that needs its witness: `show`, a list, an array, a member, a callback; as a value; with a `par` | yes |
 | the same, its bound missing at the call | `T010` |

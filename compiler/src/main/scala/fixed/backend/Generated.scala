@@ -686,7 +686,10 @@ private[backend] trait Generated:
 
   /** The type parameters `t` mentions, in order of first occurrence, [[Generated.R]] included. */
   protected def typeParamsIn(t: Type): List[Type] =
-    if isTypeParam(t) then List(t) else t.children.flatMap(typeParamsIn).distinct
+    t match
+      case Type.Generic(ps, _, fn) => typeParamsIn(fn).filterNot(ps.map(Type.TypeRef(_, Nil)).contains)
+      case _ if isTypeParam(t)     => List(t)
+      case _                       => t.children.flatMap(typeParamsIn).distinct
 
   /** Whether `t` is a type parameter: a declared one, [[Generated.R]] or an implicit one. */
   protected def isTypeParam(t: Type): Boolean =

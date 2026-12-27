@@ -107,7 +107,7 @@ final private[qtt] class Walk(
   /** A value in a taking position hands its obligation on (the backend protects it until the receiver has it). */
   private def expr(t: Tree, pos: Pos, env: Env): Unit =
     if pos != Pos.Borrow && typeOf(t).exists(types.tracked) then { val _ = round.transfers.put(t, t) }
-    t match
+    unit.typing.flatMap(_.types.expanded(t)).getOrElse(t) match
       case i @ Trees.Ident(n, _) =>
         env.get(n) match
           case Some(Bound.Var(b))        => use(b, pos, i)
@@ -344,7 +344,7 @@ final private[qtt] class Walk(
     */
   private def lambda(l: Trees.LambdaExpr, pos: Pos, env: Env): Unit =
     val pts = paramTypes(l.params.size, typeOf(l))
-    val row = typeOf(l) match
+    val row = typeOf(l).map(_.function) match
       case Some(Type.ArrowType(_, _, fx)) => fx.effects.map(_.sym).toSet
       case _                              => Set.empty[SymbolId]
     val capturedBorrows = mutable.ArrayBuffer.empty[Binder]
@@ -434,6 +434,7 @@ final private[qtt] class Walk(
         expr(f, Pos.Borrow, env)
         args.foreach(expr(_, Pos.Move, env))
         noteUnknown()
+        cleaned(typeOf(Trees.bare(f)))
         abortPoint(arrowAborts(typeOf(Trees.bare(f))), t.span)
       case Some((sym, s)) =>
         val inst = typeOf(Trees.bare(f))
@@ -451,6 +452,14 @@ final private[qtt] class Walk(
           ev.foreach((_, it, plan) => require(plan, t.span, s"`${symbols.render(it)}` in a call to `${s.name}`"))
         val evidence = round.calls.getOrDefault(t, Nil).flatMap((_, _, plan) => planAborts(plan))
         abortPoint((arrowAborts(inst) ++ evidence).distinct, t.span)
+
+  /** The cleanups that a closure of type `t` runs by the evidence of its row: that of a type parameter is this
+    * function's to be given.
+    */
+  private def cleaned(t: Option[Type]): Unit =
+    t.toList.flatMap(_.row).filter(fixed.typer.Resources.isCleanup(symbols, _)).flatMap(_.args).foreach(x =>
+      types.effects(types.cleanup(zonk(x)))._2.foreach(needParam)
+    )
 
   /** Argument `a` of a call of `s` for parameter `p`, instantiated at `instParam`. */
   private def argument(s: FnSummary, p: Option[ParamSummary], instParam: Option[Type], a: Tree, env: Env): Unit =
@@ -516,7 +525,7 @@ final private[qtt] class Walk(
     ).flatten
 
   /** The type parameters `T` of the `Cleanup of T` entries a function type's row writes. */
-  private def rowCleanups(t: Type): List[SymbolId] = t match
+  private def rowCleanups(t: Type): List[SymbolId] = t.function match
     case Type.ArrowType(_, _, row) =>
       row.effects.filter(e => symbols.prelude.get("Cleanup").contains(e.sym)).flatMap(_.args).collect {
         case Type.TypeRef(p, Nil) => p

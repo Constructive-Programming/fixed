@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.48
+**Status:** Draft v0.3.49
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.48.** Rule E8.4.b: the row of a function type that owns type parameters (`spec/type_system.md` Rule 5.1.4) has `Cleanup of T` for each of them, written or not.
 
 **Changes from v0.3.47.** Section 7: an entry passes a flat value as `spec/compilation_model.md` Rule CM3.9 says (not built).
 
@@ -937,6 +939,8 @@ For example, `T is Resource of (Console + E)` accepts `Resource of Console` with
 **Rule E8.4.a (A row as an argument).** A capability's `of` parameter may stand for an effect row, as `E` does in `cap Resource of E` whose member declares `with E` (`spec/stdlib.md` §4.17). The argument is one effect (`Resource of Console`), several joined by `+` inside the parentheses of the `of` list (`Resource of (Console + Log)`), or `()` for the empty row. A member body of the satisfaction is checked against the row with the argument substituted, and a call of the member performs that row: `Handle satisfies Resource of Console` makes `Handle.Handle(1).release()` perform `Console`. A row argument that is a row variable of the enclosing function (`T is Resource of E` in `fn close(consume x: T is Resource of E) -> () with E`) is that variable, so `x.release()` performs the function's own `E`. An effect alias names its effects (`type IOs = Console + Log` makes `Resource of IOs` the row `Console + Log`), and an effect may carry its own arguments (`Resource of (State of u64)`). Any other argument at such a parameter, in a satisfaction or in a bound, is `T010` (`Handle satisfies Resource of u64`, `Resource of (Console + Handle)`, an alias of a non-effect type); a name that is neither an effect nor a type parameter in scope is `T001` (`Resource of Consol`), in a satisfaction a row variable being one of the satisfying type's parameters (`G of E satisfies Resource of E`). The parameters that stand for rows are those a member's `with` clause names as a row variable, and those a capability passes at such a position of a capability it extends.
 
 **Rule E8.4.b (`Cleanup of T`).** The prelude's `effect Cleanup of T` has no operations. A row entry `Cleanup of X` stands for the effects of cleaning up a value of type `X`. Performed with `X` known, it is the structural cleanup row of `X`: for a type satisfying `Resource of E`, the entries of `E` (its `release` accounts for its fields); for a data type or tuple without such a satisfaction, the cleanup rows of its fields, with the data type's parameters substituted; for a type parameter `T`, `Cleanup of T`; for anything else, nothing. Recursion is followed to a fixpoint over the data types involved, each summarized once over its own parameters, so nested, recursive, swapped (`S(a: A, rest: S of (B, A))`) and growing (`G(next: G of (Box of A))`) shapes lose no effect: `Box of Box of Handle` is `Handle`'s row. A row that does not settle, which only a release row whose effect arguments grow with the recursion gives, stays `Cleanup of X` as written, declared only by a written `Cleanup of X`. Those effects are then checked like any other (`E080`). A `Cleanup of T` for a type parameter that the body's row does not name is not `E080` in the typer: ownership analysis infers it (`docs/plans/resource-ownership.md`, "Generic code and abstraction"). A written `Cleanup of T` is a requirement on callers and is never `W081`.
+
+A function type that owns a type parameter `T` (`spec/type_system.md` Rule 5.1.4) performs `Cleanup of T`, written or not: a value of the type may be called with a resource, and its body is not known there. A call performs it at the type the call picks, so `f(handle)` performs the row of the handle's `release` and `f(1)` nothing. The function that makes such a value performs nothing by it.
 
 ## 9. Open questions
 

@@ -83,6 +83,37 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
       |        Fail.fail(h: H) => Console.printLine("inner")
       |""".stripMargin
 
+  test("a package takes and gives generic functions, which release the resources of its importer"):
+    withTempDir("fixed-generic-link") { dir =>
+      val lib = compile(
+        dir,
+        "gen",
+        """pub fn both(f: (is Show) -> String) -> String = f(1).concat(f("s"))
+          |pub fn on(f: (T is Show, T) -> String, x: X is Show, y: X) -> String = f(x, y)
+          |pub fn made(pre: String) -> (is Show) -> String = (a) -> pre.concat(a.show())
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use gen.{both, made, on}
+          |use std.io.Console
+          |data H:
+          |    H(n: u64)
+          |H satisfies Show:
+          |    fn show = "h"
+          |H satisfies Resource of Console:
+          |    fn release = Console.printLine("release ".concat(self.n.show()))
+          |pub fn main() -> () with Console =
+          |    let m = made("<")
+          |    Console.printLine(both((a) -> a.show()).concat(both(m)).concat(m(true)))
+          |    Console.printLine(on((a, b) -> a.show().concat(b.show()), H.H(1), H.H(2)))
+          |""".stripMargin,
+        Map("gen" -> lib)
+      )
+      val _ = prints(dir, app, lib, "1s<1<s<true\nrelease 2\nrelease 1\nhh\n")
+    }
+
   test("a suppressed resource payload raised in a package is released by its importer's clause: one id in both"):
     withTempDir("fixed-instance-link") { dir =>
       val lib = compile(dir, "res.hidden", hiddenLib)

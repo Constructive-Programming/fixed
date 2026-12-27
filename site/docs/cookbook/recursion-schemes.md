@@ -235,6 +235,30 @@ field and `rest`, the fold of the fields after it. A step that does not
 call `rest` stops there. A field whose type does not satisfy `Print` is
 an error at `Point satisfies Print`.
 
+## Functions that work for any type, as values
+
+A type that only the parameters of a function type speak of is chosen by
+each call of that function
+([`type_system.md` Rule 5.1.4](../type_system.md)). So `both` below calls
+`f` with a number and with text:
+
+```fixed
+fn both(f: (is Show) -> String) -> String = f(1).concat(f("a"))
+
+fn boxed(pre: String) -> (is Show) -> String = (a) -> pre.concat(a.show())
+```
+
+`both((a) -> a.show())` is `1a`, and `both(boxed("<"))` is `<1<a`. The
+lambda knows `a` by its bound only. A lambda with a bound in its own
+annotation can be named and called at several types:
+`let f = (a: is Show) -> a.show()`.
+
+If another part of the signature speaks of the type, the caller of the
+outer function chooses it, once: in
+`fn apply(f: (T is Show) -> String, x: T) -> String`, `f` takes what `x`
+is. Such a function cannot be kept in a field of a `data` type yet
+(`T005`).
+
 ## Structural recursion
 
 A function may call itself on a strict part of a parameter, bound by a

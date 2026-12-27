@@ -42,9 +42,9 @@ object Effects:
     * effect an enclosing `handle` handles, the value captures that handler's evidence (Rule E7.8).
     */
   def meet(s: TyperState, span: Span, met: Type, actual: Type, value: Tree): TyperState =
-    actual match
+    actual.writtenFunction match
       case Type.ArrowType(_, _, fx) if fx.effects.nonEmpty =>
-        s.unifier.resolve(met) match
+        s.unifier.resolve(met).writtenFunction match
           case Type.ArrowType(_, _, bound) if bound.effects.nonEmpty =>
             absorb(
               s,
@@ -105,13 +105,13 @@ object Effects:
     * is not known to stay empty.
     */
   def unjoined(s: TyperState, params: List[Type]): Set[Int] =
-    def vars(t: Type): Set[Int] = s.unifier.resolve(t) match
+    def vars(t: Type): Set[Int] = s.unifier.resolve(t).function match
       case Type.ArrowType(l, r, fx) =>
         vars(l) ++ vars(r) ++ fx.effects.filter(isRowVar(s, _)).flatMap(e => e.args.map(s.unifier.resolve)).collect {
           case Type.TypeVar(id) => id
         }
       case other => other.children.toSet.flatMap(vars)
-    params.toSet.flatMap {
+    params.toSet.map(_.function).flatMap {
       case Type.ArrowType(l, r, _) => vars(l) ++ vars(r)
       case other                   => vars(other)
     }
