@@ -1,0 +1,65 @@
+// `Folding` that a type asks for (spec/type_system.md Rule 7.4.l), and its `find` and `foldMap` (spec/stdlib.md §4.18): the
+// parts from the first field to the last, through the containers in the fields, a long one in bounded stack, a rose tree.
+use std.io.Console
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+data Rose of A:
+    Rose(value: A, kids: List of (Rose of A))
+data Rev of A:
+    Snoc(r: Rev of A, a: A)
+    E
+data Li of A:
+    N
+    C(a: A, r: Li of A)
+Tree satisfies Folding
+Rose satisfies Folding
+Li satisfies Folding
+fn upto(n: u64) -> Li of u64 = Li.unfold(0, (i, build) -> if i >= n: Li.N else: Li.C(i, build(i + 1)))
+Rev satisfies Folding
+data Many of (K, A):
+    Many(k: K, a: A, m: Maybe of A, r: List of (Maybe of A), z: A)
+Many satisfies Folding
+data Wrap of A:
+    Wrap(v: u64, t: Tree of A)
+cap Named extends Folding:
+    fn name -> String
+Wrap satisfies Named:
+    fn name = "w"
+data Sum:
+    Sum(n: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Sum) = Sum.Sum(self.n.wrappingAdd(other.n))
+    assume prop associates
+    assume prop zeroLeft
+    assume prop zeroRight
+fn d(a: u64, b: u64) -> u64 = a.wrappingMul(10).wrappingAdd(b)
+fn big(n: u64) -> bool with Console =
+    Console.printLine("at ".concat(n.show()))
+    n > 1
+fn all(c: C is Folding of u64) -> String = c.foldMap((x) -> x.show())
+fn main() -> () with Console =
+    let t = Tree.Node(Tree.Node(Tree.Leaf, 1, Tree.Leaf), 2, Tree.Node(Tree.Leaf, 3, Tree.Leaf)) is Tree of u64
+    Console.printLine(t.fold(0, d).show())
+    Console.printLine(t.foldRight(0, (x, a) -> d(a, x)).show())
+    let r = Rose.Rose(1, [Rose.Rose(2, [Rose.Rose(3, List.Nil)]), Rose.Rose(4, List.Nil)]) is Rose of u64
+    Console.printLine(r.fold(0, d).show())
+    Console.printLine(r.foldRight(0, (x, a) -> d(a, x)).show())
+    Console.printLine(upto(3000000).fold(0, (a, b) -> a.wrappingAdd(b)).show())
+    Console.printLine(upto(3000000).foldRight(0, (b, a) -> a.wrappingAdd(b)).show())
+    let m = Many.Many("k", 1, Maybe.Just(2), [Maybe.Just(3), Maybe.Nothing, Maybe.Just(4)], 5) is Many of (String, u64)
+    Console.printLine(m.fold(0, d).show())
+    Console.printLine(m.foldRight(0, (x, a) -> d(a, x)).show())
+    let w = Wrap.Wrap(9, t)
+    Console.printLine(w.fold(0, d).show())
+    Console.printLine(w.find((x) -> x > 1).fold((x) -> x, () -> 0).show())
+    Console.printLine(t.foldMap((x) -> x.show()))
+    Console.printLine(r.foldMap((x) -> Sum.Sum(x)).n.show())
+    Console.printLine([1, 2, 3].foldMap((x: u64) -> x.show()))
+    Console.printLine([Order.Equal, Order.Greater, Order.Less].foldMap((x) -> x).show())
+    Console.printLine(Maybe.Just(4).foldMap((x: u64) -> Sum.Sum(x)).n.show())
+    Console.printLine(upto(10).foldRight(0, (b, a) -> a.wrappingMul(3).wrappingAdd(b)).show())
+    Console.printLine(t.find(big).fold((x) -> x, () -> 0).show())
+    Console.printLine([1, 2, 3].find(big).fold((x) -> x, () -> 0).show())
+    Console.printLine(all(t).concat(all([1, 2, 3])))

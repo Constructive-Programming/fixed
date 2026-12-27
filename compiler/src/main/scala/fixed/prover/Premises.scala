@@ -76,10 +76,11 @@ private[fixed] object Premises:
     }
 
   /** The capabilities that are a tag with laws, each with whether a satisfaction must discharge them: density may stay
-    * open, the laws of `Integral` (`spec/stdlib.md` Rule S4.9.k), and those of a size, which the typer shows of bodies
-    * (Rule S4.16.c, `fixed.typer.OwnSizes`), may not.
+    * open, the laws of `Integral` (`spec/stdlib.md` Rule S4.9.k), those of `Monoid` (Rule S4.18.b), and
+    * those of a size, which the typer shows of bodies (Rule S4.16.c, `fixed.typer.OwnSizes`), may not.
     */
-  private val tags = Map("DenseIndexed" -> false, "Integral" -> true, "Updating" -> true, "Grid" -> true)
+  private val tags =
+    Map("DenseIndexed" -> false, "Integral" -> true, "Updating" -> true, "Grid" -> true, "Monoid" -> true)
 
   /** The laws of the [[tags]] are ordinary obligations per satisfaction, including through extends.
     * Keep them out of the order laws, which are offered as proved on abstract bounds.

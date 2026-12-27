@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.40
+**Status:** Draft v0.5.41
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.40.** New Rule 7.4.l (owner's decision of 2026-12-27): a data type that asks for `Folding` gets `fold` and `foldRight`. Before, it was `T010`. Rule 7.4.h, case 1: the parts that a member of a list gives its callback are parts of the list, so a function may recurse on the children of a node that are in a `List`.
 
 **Changes from v0.5.39.** Rule 5.1.1 (owner's decision of 2026-12-27, `docs/decisions/P12-effect-rows.md`): the effects of a function are an ordinary part of its type. A function type without `with` in a parameter has an unnamed row variable, as an anonymous bound there is an unnamed type parameter.
 
@@ -1418,6 +1420,8 @@ Self-recursion (a single data type referencing itself) is the trivial 1-element 
 
 1. **Structural recursion.** Each call of a cycle is read, for a fixed parameter position of each function of the cycle, as **smaller** (it passes, in the callee's position, a **strict sub-value** of the caller's: a variable bound by a pattern of a `match` (or of the parameter's own pattern) on the parameter, or on a strict sub-value of it; a field read of the parameter or of a strict sub-value of it, `self.k` or `self.k.n`, which names a part of the value as such a variable does; or a wrapper of such values as below). The field read that counts is that of a field of a single-variant data type, which returns the value stored in it; no other expression does: a member call, a capability's member that a representation gives (an auto-flat struct's), and a call of any kind return a value that need not be a part *(coordinator's decision of 2026-12-08)*, **equal** (it passes the caller's parameter in that position whole) or **unknown** (anything else). The recursion is structural when there are such positions, one line of parameters, for which no call of the cycle is unknown and every way round the cycle has at least one smaller call, that is, the equal calls alone close no cycle (size-change termination along one line; owner's decision of 2026-12-04, item 15). The declaration of a nested `fn` by its enclosing function runs nothing and is not one of the calls; each call or use of the nested `fn` is. `Tr satisfies Sized: fn left = via(self)` with `fn via(t: Tr) -> u64 = match t: Tr.Leaf => 7; Tr.Node(l, r) => l.left()` is structural: `left` passes `self` whole, `via` passes `l`, smaller; so is the same with `via` nested in `left`; `fn f(xs: L) = g(xs)` with `g` calling `f(xs)` is not, since no call around it is smaller. Such a function is total, and its row is unchanged. This is how a user writes a fold that the derivation does not provide: a traversal of a type that refers to itself at other arguments (`M of (B, A)` inside `M of (A, B)`), or through a position that the derived `fold` passes unfolded (Rule 7.4.a.1). The recursive call may be at other type arguments than the caller's.
 
+   **Parts given to a callback** *(2026-12-27)*. Where a member of the prelude's `Folding`, `Functor` or `Filtering` is called on a parameter, or on a strict sub-value of one, whose type is a data type of the prelude (`List`, `Maybe`), and an argument is a lambda written there, the lambda's parameter for the part is a strict sub-value too: it is an element of that value. So `Rose.Rose(v, ks) => ks.fold(1, (n, k) -> n + size(k))` in `size` is structural. A member that a program's type satisfies is not read so: use the derived `fold` there.
+
    **Measures** *(owner's decisions of 2026-12-26)*. More generally, a cycle is accepted where its calls end by **measures**. A line of parameters, as above, is one: it does not rise at a call that is equal, and falls at one that is smaller. The other measures are integers. Such a measure gives each function of the cycle an integer made of its parameters: `m_f` for `f`. For a call of `g` by `f`, let `m_g'` be `m_g` with the arguments of the call in place of the parameters of `g`. The static prover shows of each call one of two things, or nothing:
 
    - the measure **does not rise**: `m_g' <= m_f`;
@@ -1560,6 +1564,21 @@ P satisfies Same                    // P asks for the derivation
 5. **It means the `match`.** The body is the `match` on `self` written out for the type, and is checked, proved and compiled as if the program had written it: its effects are those of the member's row, its recursion is under Rule 7.4.h, and it has no cost of its own. A step that has bounds in its annotations, or is a named `fn`, is generic (Rule 5.1.4) and is called at the type of each field; one without is checked at each of them. So a field without the capability that the step's bound names is an error, `T010`, reported at the capability in the satisfaction. A generic type needs the bound in its declaration (`data Box of (A is Same)`).
 6. **Laws.** The props of the capability are obligations of each type, as with a body that the type writes. The prover sees through a step that is a lambda without annotations and does not see through a named one.
 7. **Where.** The two members exist only on `self`, in a default body of a capability or in a body that a satisfaction of a data type writes. Elsewhere, and with another number of arguments, the call is `T001`. The default body is checked at each type that asks for it, and not before. Primitive types and the types of the prelude have no such derivation: a satisfaction of one of them writes the member. A package's interface does not carry default bodies, so a type of another package writes it too.
+
+**Rule 7.4.l (`Folding` for a type that asks).** A data type of the program that has a satisfaction of `Folding`, or of a capability that extends it, gets each of `fold(init, f)` and `foldRight(init, f)` that no satisfaction of the type writes:
+
+```fixed
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+Tree satisfies Folding              // no syntax of its own: a satisfaction without a body asks
+```
+
+1. **Parts.** A part is a value of the type's last parameter, `A` here. `fold` gives `f` the parts from the first field to the last, and `foldRight` from the last to the first. So for a `Tree` it is the order from left to right.
+2. **Fields.** A field of type `A` is a part. A field of type `T of (…, X)`, where `X` holds `A` and the other arguments do not, holds the parts of each `X` in it: `T` must satisfy `Folding`, which the recursive fields of the type itself do. So `kids: List of (Rose of A)` and `List of (Maybe of A)` are folded through. A field whose type does not name `A` holds none.
+3. **What cannot be folded.** In a tuple, a function, or an argument that is not the last, `A` has no `Folding` to find it. The type then gets neither member, and the satisfaction is `T010`, as it is for a type without a parameter. Where `T` does not satisfy `Folding`, the `T010` names `T`.
+4. **It means the `match`.** The member is checked and compiled as the `match` on `self` that a program could have written: under Rule 7.4.h, and with the stack that this `match` needs. The derived `fold` with a function for each variant (Rule 7.4.a) stays beside it.
+5. `find` and `foldMap` come from the default bodies of the capability (`spec/stdlib.md` §4.18).
 
 ### 7.6 GADT-style equality constraints (deferred to v0.3, resolves OQ5)
 

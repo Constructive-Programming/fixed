@@ -574,11 +574,6 @@ object Totality:
           }
         case _ => None
 
-    private def isField(r: Resolution): Boolean =
-      r match
-        case _: Resolution.Field => true
-        case _                   => false
-
     /** Whether `sc` builds a value of a data type in `from`'s scope: `W.W(a)`. */
     private def constructor(from: Code, sc: Trees.StaticCall): Boolean =
       inference.dataType(symbols.scopeFor(from.prelude), sc.qualifier).exists {
@@ -849,6 +844,11 @@ object Totality:
               }
         }
         if unread && known(Node.Default(member)) then link(Node.Default(member), span, args, res = callTree)
+
+      /** `l`, whose parameters hold what `held` says. */
+      def lambda(l: Trees.LambdaExpr, held: Env): Unit =
+        l.params.flatMap(_.default).foreach(go)
+        walk(l.body, c, env ++ l.params.map(_.name -> Origin.Local) ++ held, nested, locals -- l.params.map(_.name))
       t match
         case sc: Trees.StaticCall =>
           noteConstruction(c, sc)
@@ -856,9 +856,8 @@ object Totality:
         case _: Trees.Ident                                                            => applied(t, Nil, None)
         case Trees.Apply(l: Trees.LambdaExpr, args, _) if l.params.sizeIs == args.size =>
           /** A lambda called where it is written: each parameter holds what its argument does. */
-          val held = l.params.map(_.name).zip(args.map(fieldOf(_, env).getOrElse(Origin.Local)))
-          walk(l.body, c, env ++ held, nested, locals -- held.map(_._1))
-          (l.params.flatMap(_.default) ++ args).foreach(go)
+          lambda(l, l.params.map(_.name).zip(args.map(fieldOf(_, env).getOrElse(Origin.Local))).toMap)
+          args.foreach(go)
         case Trees.Apply(f, args, _) =>
           applied(f, args, Some(t))
           args.foreach(go)
@@ -870,12 +869,9 @@ object Totality:
               args.foreach(go)
             case other => applied(other, List(lhs), Some(t))
           go(lhs)
-        case Trees.Block(stmts, _)         => sequence(stmts, c, locals, env, nested)
-        case Trees.DoExpr(stmts, _)        => sequence(stmts, c, locals, env, nested)
-        case Trees.LambdaExpr(ps, body, _) =>
-          ps.flatMap(_.default).foreach(go)
-          val names = ps.map(_.name).toSet
-          walk(body, c, env ++ ps.map(_.name -> Origin.Local), nested, locals -- names)
+        case Trees.Block(stmts, _)                => sequence(stmts, c, locals, env, nested)
+        case Trees.DoExpr(stmts, _)               => sequence(stmts, c, locals, env, nested)
+        case l: Trees.LambdaExpr                  => lambda(l, Map.empty)
         case Trees.MatchExpr(scrutinee, cases, _) =>
           go(scrutinee)
           val of = fieldOf(scrutinee, env).getOrElse(Origin.Local)
@@ -905,7 +901,13 @@ object Totality:
             case (None, r) if inference.unreadable(r)   =>
               inference.membersNamed(m.method).distinct.foreach(capMember(_, m.span, args, Some(m)))
             case _ => ()
-          Trees.children(m).foreach(go)
+          go(m.receiver)
+          val part = fieldOf(m.receiver, env).collect { case a: Origin.Arg => a.copy(strict = true) }
+          m.args.getOrElse(Nil).foreach {
+            case l: Trees.LambdaExpr =>
+              lambda(l, handed(s.types.resolution(m), typeAt(c, m.receiver), l).zip(part).toMap)
+            case other => go(other)
+          }
         case b @ Trees.BinOp(op, lhs, rhs, _) =>
           import Trees.BinOperator.*
 

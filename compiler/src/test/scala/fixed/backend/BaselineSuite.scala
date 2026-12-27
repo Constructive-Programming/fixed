@@ -58,8 +58,10 @@ class BaselineSuite extends munit.FunSuite:
   private val programs = List(
     "examples/01_basics" -> 4,
     "examples/03_option_result" -> 2,
-    /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. */
-    "examples/04_json" -> 10,
+    /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. A list's `find` is
+      * the default of `Folding`, which folds the `Maybe` it has found so far.
+      */
+    "examples/04_json" -> 11,
     "examples/05_phantom_types" -> 14,
     "bench/runtime/bintrees" -> 2,
     "bench/runtime/nat_loop" -> 1,

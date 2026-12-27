@@ -162,7 +162,7 @@ programs, the pure generic `a.set`, did not type check as written.)
 | on parts, or by a measure | yes | yes |
 | `with Diverge` | yes | seq, or `E113` |
 | through a list of closures, or a member | `T027` | · |
-| through the children of a node, `List of R`, in a `fold` | `T027` | · |
+| through the children of a node, `List of R`, in a `fold` | yes | yes |
 | filling an array, `f(a.set(i, v), i + 1)` | `T027` | · |
 | through data that holds a function of itself | yes, with no `Diverge` | **gap**: may hang |
 
@@ -293,7 +293,7 @@ than the "few thousand" calls of a plain recursion.
 | No shared writes (disentanglement: MPL) | · | plain counts, no atomics | yes | yes |
 | Witness tables (Swift) | hides facts | seq behind a table | is the form | yes |
 | Refinements (Liquid Haskell) | is the form | yes | yes | `E107` |
-| Classes with laws (Haskell) | is a form | `Monoid` not built | is the form | · |
+| Classes with laws (Haskell) | is a form | `Parallel` not built | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
 | Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes |
 | Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
@@ -392,7 +392,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 10 | A recursion by hand over the `List of R` children of a node is `T027` | refused | 5 |
 | 13 | Filling an array, `f(a.set(i, v), i + 1)` up to `a.size()`, is `T027`: the size of the result of `set` is not known there | refused | 5 |
 
 **D. Lanes that are lost.** The result is right, and the work runs in order or the `par` is refused.
@@ -442,7 +441,7 @@ Suggestions:
 | associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |
 | the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |
 | measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
-| measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gaps 13 and 10: both recursions end, so to accept them is sound |
+| measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gap 13: the recursion ends, so to accept it is sound. The second is accepted since 2026-12-27 (`spec/type_system.md` Rule 7.4.h, case 1); it was gap 10 |
 | generics × packages | `Packages.export_needs_witness` | no code without the witness is right for two types with one representation, so an importer passes it |
 | generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
 | resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |

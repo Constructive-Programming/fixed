@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.37
+**Status:** Draft v0.3.38
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-26
+**Last revised:** 2026-12-27
+
+**Changes from v0.3.37.** §4.18 (owner's decisions of 2026-12-27): `cap Monoid` is built, and `Folding` gets `foldMap`, with a default body. `find` has one too. `parFold` is now `parFoldMap`. `String` and `Order` satisfy `Monoid`. Rule S4.18.b: a type owes the laws of `Monoid` (`E112` until assumed).
 
 **Changes from v0.3.36.** Rule S4.9.j (owner's request of 2026-12-26): how a `u64` is converted to and from a float. No value changes.
 
@@ -1222,11 +1224,11 @@ effect Cleanup of T
 - `E` is an effect row given as an `of` argument: one effect (`Resource of Console`), several in parentheses (`Resource of (File of FileHandle + Fail of IOError)`, `spec/effects.md` §8.4), or `()`.
 - `Cleanup of T` is a row entry, not an operation. It stands for the effects of cleaning up a value of type `T` and is written (`fn discard(consume x: T) -> () with Cleanup of T`) or inferred after typing. Where `T` is known it is the structural cleanup row of `T` (`spec/effects.md` §8.4). A written one is never an unused effect (`W081`).
 
-### 4.18 `cap Parallel` and `cap Monoid`
+### 4.18 `cap Monoid`, `Folding.foldMap` and `cap Parallel`
 
-*Specified, not built* (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
+A monoid is a way to combine two values, with a value that changes nothing.
 
-```text
+```fixed
 cap Monoid extends Eq:
     Self.fn zero -> Self
     fn combine(other: Self) -> Self
@@ -1234,15 +1236,35 @@ cap Monoid extends Eq:
     prop zeroLeft: forall (a: Self) -> Self.zero.combine(a) == a
     prop zeroRight: forall (a: Self) -> a.combine(Self.zero) == a
 
-cap Parallel extends Functor + Folding:
-    fn parMap(f: Part -> B with E) -> Self of B with E
-    fn parFold(f: Part -> (M is Monoid) with E) -> M with E
+cap Folding:
+    fn fold(init: R, f: (R, Part) -> R) -> R
+    fn foldRight(init: R, f: (Part, R) -> R) -> R
+    fn find(pred: Part -> bool) -> is Optional of Part =
+        self.fold(Optional.none, (found, x) -> found.fold((_) -> found, () -> if pred(x): Optional.some(x) else: found))
+    fn foldMap(f: Part -> (M is Monoid)) -> M = self.fold(M.zero, (acc, x) -> acc.combine(f(x)))
 ```
 
-**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, and `parFold(f)` equals the `fold` that combines `f` of each part in order from `zero`, aborts included. `E` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is an error at the call.
+**Rule S4.18.a (`foldMap`).** `foldMap(f)` combines `f` of each part, in order, from `zero`. The effects of `f` are those of the call. The program chooses the way to combine by the type that `f` returns: `words.foldMap((w) -> w.length().show())` joins text.
+
+- `combine` performs no effect, so `u64` with `+`, which can perform `Overflow`, is no monoid. A program declares a type for the operation it wants, such as a `Sum` over `wrappingAdd`.
+- The prelude gives `Monoid` to `String` (`""` and `concat`), with the laws assumed since the compiler provides `concat`, and to `Order` (`Equal`, and the first that is not `Equal`), so that comparisons by one key after another are one `foldMap`.
+- A type that does not write `find` gets the one above. It calls `pred` on the parts in order, up to the first that `pred` accepts, and on none after it. A list also stops there.
+- A type of a program that satisfies `Folding` need not write `fold` and `foldRight` (`spec/type_system.md` Rule 7.4.l).
+
+**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. A `combine` that returns a data value is outside the prover's fragment, so each law is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`. The laws are equations of values by `==`. An assumed law is the program's word: a `combine` over `wrappingSub` breaks all but `zeroRight`, and the compiler does not find it.
+
+**`cap Parallel`** is *specified, not built* (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
+
+```text
+cap Parallel extends Functor + Folding:
+    fn parMap(f: Part -> B with E) -> Self of B with E
+    fn parFoldMap(f: Part -> (M is Monoid) with E) -> M with E
+```
+
+**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, and `parFoldMap(f)` equals `foldMap(f)`, aborts included. `E` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is an error at the call.
 
 - Computations that are not the same function over many parts are for `par`, which is syntax and no member: `par f(a(x), b(y))`. It has no function form, since a tuple has two elements (`spec/type_system.md` Rule 5.12), so a function could return the results of two sides at most.
-- `parFold` needs the props of `Monoid` `proved` or `assumed`. Floating-point `+` is not associative, so such a satisfaction has to `assume` them, and its result may then differ from the sequential one.
+- `parFoldMap` needs the props of `Monoid` `proved` or `assumed`. Floating-point `+` is not associative, so such a satisfaction has to `assume` them, and its result may then differ from the sequential one.
 - There are no task handles. A `fork` whose `join` comes later could be joined twice, or never, and its value would cross threads outside a fork.
 - `race` is not one of these: its result depends on timing, so it performs `Concurrent` (`spec/effects.md` Rule E4.7).
 

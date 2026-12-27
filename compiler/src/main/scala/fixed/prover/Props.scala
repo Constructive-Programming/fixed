@@ -136,6 +136,7 @@ object Props extends Phase:
       s"the prover does not show that `${v.name}` holds$why",
       Some(
         (if cap == "Integral" then "the operators of a data type are outside the prover's fragment: "
+         else if cap == "Monoid" then "the value that `combine` returns is outside the prover's fragment: "
          else if Set("Updating", "Grid")(cap) then
            "write the bodies over an `Updating` or `Grid` field, or with the sizes the prover reads, or "
          else

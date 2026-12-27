@@ -29,7 +29,7 @@ best of 9, equal checksums. These are not Fixed programs.
 4. **Lanes only borrow.** A lane changes only the counts of cells it made, so counts stay non-atomic.
    The rule before let each lane consume a child of an exclusively owned node. The Lean model showed
    the fault: in `Node(t, t)` both lanes own `t`.
-5. `cap Parallel` (`parMap`, `parFold`) and `par` before a call ask for lanes and fail to compile where there can be
+5. `cap Parallel` (`parMap`, `parFoldMap`) and `par` before a call ask for lanes and fail to compile where there can be
    none. No `fork` / `join` handles, and no copy of cats' `Parallel`, which relates a monad to an
    applicative because effects are values there.
 6. `race` is no part of it. A result that depends on timing has the effect `Concurrent`.
@@ -50,7 +50,7 @@ bound on the number of terms. A *type* can say it, since a type chooses its oper
   a type of its own (`ExactSum of F`) with a wide accumulator. It gives another, more accurate, result
   than the sequential float sum, so the program has to ask for it.
 
-Both wait for `cap Monoid` (step 6).
+`cap Monoid` is built (2026-12-27, `spec/stdlib.md` §4.18); neither of the two types is.
 
 ## Taken from Bend 2 (`paper/BendRT.pdf`), and not
 
@@ -80,7 +80,7 @@ Both wait for `cap Monoid` (step 6).
    takes is the oldest offer of another, so the largest. Generic code forks as well: a witness is static data, and its
    `kind`, read before the fork, tells whether a lane would change a count. Left: calls through a capability table,
    which need the row the capability declares.
-6. **Done:** `par f(a(x), b(y), …)`, on the same runtime call (below). Then `cap Monoid`, `cap Parallel`; then integer
+6. **Done:** `par f(a(x), b(y), …)`, on the same runtime call (below). `cap Monoid`: done. Then `cap Parallel`; then integer
    sums (OQ-Q6).
 7. **Done.** Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
    stack, which two lanes cannot both push on. A side that another thread runs builds in an area of its own, whose

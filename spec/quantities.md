@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.30
+**Status:** Draft v0.6.31
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-27
+
+**Changes from v0.6.30.** Rule Q5.13.e: `parFold` is now `parFoldMap` (owner's decision of 2026-12-27).
 
 **Changes from v0.6.29.** Rule Q5.13.a.1 (owner's decision of 2026-12-27, `docs/decisions/P12-effect-rows.md`): the row of a function type says what a call performs, also for a parameter written without `with`, so a fork site tests no bit of a closure.
 
@@ -419,7 +421,7 @@ Proved for the model (`formal/Fixed/Parallel.lean`, `same_result`): any order of
 
 The test build offers the first calls of each site to other threads at once, and waits a little for one to take them.
 
-**Rule Q5.13.e (asking for lanes).** `par` and the members of `Parallel` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a `par` or a call of `parMap` or `parFold` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call.
+**Rule Q5.13.e (asking for lanes).** `par` and the members of `Parallel` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a `par` or a call of `parMap` or `parFoldMap` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call.
 
 **Rule Q5.13.e.1 (`par`).** `par f(e1, …, en)` computes the arguments in lanes and then calls `f`. Type, row, quantities and result are those of `f(e1, …, en)`.
 

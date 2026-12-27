@@ -11,7 +11,7 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   */
 object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
-    unit.tree.fold(unit)(written => typed(unit, FieldFolds(ConstantUses(written, unit.externalModules))))
+    unit.tree.fold(unit)(written => typed(unit, FieldFolds(PartFolds(ConstantUses(written, unit.externalModules)))))
 
   /** `written` typed with each `unfold` in the form that `choices` leaves it ([[Unfolding]]), and again where its types
     * show that one needs another.

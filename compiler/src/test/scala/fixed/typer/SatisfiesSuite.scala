@@ -86,7 +86,8 @@ class SatisfiesSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(prim).diags, Nil, "`Self` in a primitive's block is the primitive")
     val nope = typedUnit(prim.replace("= Self.zero()", "= Self.nope()")).diags.map(d => (d.code, d.message))
     assertEquals(nope, List((DiagCode.T001, "not found: member nope of u8")))
-    val text = typedUnit(prim.replace("u8 satisfies", "String satisfies").replace("= 0", "= \"\""))
+    val text =
+      typedUnit(prim.replace("u8 satisfies", "String satisfies").replace("= 0", "= \"\"").replace("zero", "start"))
     assertEquals(text.diags, Nil, "`String` is the prelude's data type, its `Self` too")
 
   test("stdlib §4.15: the compiler provides Decimal's members on the prelude's BigDecimal only"):
@@ -102,7 +103,7 @@ class SatisfiesSuite extends munit.FunSuite, TyperTestSupport:
     val ab = "data AB:\n    A\n    B\n"
     assertEquals(
       typedUnit(ab + "AB satisfies Folding\n").diags.map(_.message),
-      List("AB does not satisfy Folding: missing find, fold, foldRight")
+      List("AB does not satisfy Folding: missing fold, foldRight")
     )
     assertEquals(
       typedUnit(ab + "cap K:\n    fn fold(x: u64) -> bool\nAB satisfies K\n").diags.map(_.message),

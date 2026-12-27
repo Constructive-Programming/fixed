@@ -81,7 +81,7 @@ fn sum(t: R) -> u64 =
         R.R(v, ks) => ks.fold(v, (s, k) -> s.wrappingAdd(sum(k)))
 @call sum(R.R(1, [R.R(2, [])]))
 @more
-=> T027 (gap 10) | T027 (gap 10)
+=> yes | yes
 
 ## row filling an array
 @code

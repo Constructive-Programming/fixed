@@ -85,11 +85,12 @@ private[fixed] object FieldFolds:
           }
         case _ => Nil
 
-    private def parameter(t: Tree): Option[String] =
-      t match
-        case TypeRef(name, _, _)    => Some(name)
-        case NamedAlias(name, _, _) => Some(name)
-        case _                      => None
+  /** The name of the type parameter that `t` declares. */
+  private[typer] def parameter(t: Tree): Option[String] =
+    t match
+      case TypeRef(name, _, _)    => Some(name)
+      case NamedAlias(name, _, _) => Some(name)
+      case _                      => None
 
   private def withBody(f: FnLike, body: Option[Tree]): FnLike =
     f match
@@ -178,7 +179,7 @@ private[fixed] object FieldFolds:
   private def position(i: Int, at: Span): Tree = Ascribed(IntLit(i, at), PrimitiveType("u64", at), at)
 
   /** Variant `v` with its fields bound to names no source can write. */
-  private def pattern(d: DataDecl, v: DataVariant, prefix: String, at: Span): Tree =
+  private[typer] def pattern(d: DataDecl, v: DataVariant, prefix: String, at: Span): Tree =
     variantPattern(d, v, v.fields.indices.toList.map(i => BinderPat(s"$$$prefix$i", at)), at)
 
   private def variantPattern(d: DataDecl, v: DataVariant, fields: List[Tree], at: Span): Tree =

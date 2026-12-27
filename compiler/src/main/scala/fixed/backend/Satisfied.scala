@@ -115,14 +115,14 @@ private[backend] trait Satisfied extends Generated:
       m <- MemberTables.defined(symbols, cap, fn)
     yield m.id -> (fn, prelude)).toMap
 
-  /** For each program's satisfaction, and those of the packed array, the default of each member its capability reaches, at the arguments that
-    * capability has there; a written body of the same member, in any block of the type, replaces it.
+  /** For each satisfaction, the default of each member its capability reaches, at the arguments that capability has
+    * there; a written body of the same member, in any block of the type, replaces it.
     */
   private def defaultBodies: Map[(Type, SymbolId), Body] =
     val own =
       for
         typing <- unit.typing.toList
-        case d: Trees.SatisfiesDecl <- TyperPhase.preludeSatisfactions.filter(Satisfied.packed) ++ unitItems
+        case d: Trees.SatisfiesDecl <- TyperPhase.preludeSatisfactions ++ unitItems
         self = Merges.named(symbols, d.typeName)
         cap <- Merges.capOf(typing, d).toList
       yield (self, cap, symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as, _) => as })
@@ -848,11 +848,3 @@ private[backend] trait Satisfied extends Generated:
         val own = satisfier(self).flatMap(dataOf).fold(Nil)((d, _) => ownParams(d))
         val _ = satisfactionBody(self, m, own, symbols.typeParamsOf(m).map(Type.TypeRef(_, Nil)))
       case None => report(s"missing exported member `$root`")
-
-private[backend] object Satisfied:
-
-  /** Whether `d` is a satisfaction of the packed array, whose other members the compiler provides ([[Arrays]]). */
-  def packed(d: fixed.ast.Tree): Boolean =
-    d match
-      case s: Trees.SatisfiesDecl => s.typeName == "Array"
-      case _                      => false

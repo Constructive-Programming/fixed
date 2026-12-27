@@ -519,8 +519,11 @@ class WitnessSuite extends munit.FunSuite:
     assertEquals(order("Ord"), List("compare", "le", "lt", "eq"))
     assertEquals(order("PartialOrd"), List("le", "lt", "eq"))
     assertEquals(order("StrictPartialOrd"), List("lt"))
-    assertEquals(order("Optional"), List("some", "none", "fold", "isDefined", "orElse", "map", "foldRight", "find"))
-    assertEquals(order("Folding"), List("fold", "foldRight", "find"))
+    assertEquals(
+      order("Optional"),
+      List("some", "none", "fold", "isDefined", "orElse", "map", "foldRight", "find", "foldMap")
+    )
+    assertEquals(order("Folding"), List("fold", "foldRight", "find", "foldMap"))
     assertEquals(order("Show"), List("show"))
     assertEquals(
       Lower(unit).table(PrimType("bool"), symbols.scope("Numeric")),

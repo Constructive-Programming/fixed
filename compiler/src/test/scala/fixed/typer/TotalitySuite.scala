@@ -415,8 +415,24 @@ class TotalitySuite extends munit.FunSuite:
       "fn q(n: u64) -> u64 with Overflow = p(n + 1)\n"
     assertEquals(rejected(round).map(_.message), List("`p` and `q` call each other"))
 
+  /** A container of the program, whose `fold` may give its callback anything. */
+  private val seq = "data Seq of A:\n    E\n    C(x: A, rest: Seq of A)\n\nSeq satisfies Folding\n\n"
+
+  test("a member of a list gives its callback the parts of the list, and nothing else counts as one"):
+    def size(over: String, on: String) =
+      "data Rose of A:\n    R(v: A, kids: List of Rose of A)\n\nfn size(r: Rose of A) -> u64 = match r:\n" +
+        s"    Rose.R(_, ks) => $over.fold(1, (n, k) -> n.wrappingAdd(size($on)))\n"
+    accepted(size("ks", "k"))
+    accepted(size("ks", "k").replace(".fold(1, (n, k) ->", ".foldRight(1, (k, n) ->"))
+    List(
+      size("ks", "r"),
+      size("[r]", "k"),
+      size("ks", "k").replace("(n, k)", "(k, n)").replace("n.wrap", "k.wrap")
+        .replace("size(k)", "size(r)")
+    ).foreach(src => assertEquals(rejected(src).size, 1, src))
+
   test("recursion through a lambda over a field: `fold` first, and its twin"):
-    val rose = "data Rose of A:\n    R(v: A, kids: List of Rose of A)\n\nRose satisfies Functor\n\n"
+    val rose = seq + "data Rose of A:\n    R(v: A, kids: Seq of Rose of A)\n\nRose satisfies Functor\n\n"
     val src = rose +
       "fn sum(r: Rose of u64) -> u64 with Overflow =\n    match r:\n        Rose.R(v, ks) => ks.fold(v, (n, k) -> n + sum(k))\n"
     val List(d) = rejected(src): @unchecked
@@ -425,13 +441,15 @@ class TotalitySuite extends munit.FunSuite:
     accepted(rose + "fn sum(r: Rose of u64) -> u64 with Overflow = r.fold((v, ks) -> ks.fold(v, (n, k) -> n + k))\n")
 
   test("a field used as it is beside the call through a lambda: `para` first"):
-    val rose = "data Rose:\n    R(v: u64, kids: List of Rose)\n\n"
+    val rose = seq + "data Rose:\n    R(v: u64, kids: Seq of Rose)\n\n"
     val src = rose +
-      "fn f(r: Rose) -> u64 with Overflow =\n    match r:\n        Rose.R(v, ks) => ks.fold(v, (n, k) -> n + f(k)) + ks.length()\n"
+      "fn f(r: Rose) -> u64 with Overflow =\n    match r:\n        Rose.R(v, ks) => ks.fold(v, (n, k) -> n + f(k)) + ks.fold(0, (n, _) -> n + 1)\n"
     val List(d) = rejected(src): @unchecked
     assert(first(d).contains("with `para`"), d)
-    accepted(rose +
-      "fn f(r: Rose) -> u64 with Overflow = r.para((v, ks, sums) -> sums.fold(v, (n, s) -> n + s) + ks.length())\n")
+    accepted(
+      rose +
+        "fn f(r: Rose) -> u64 with Overflow = r.para((v, ks, sums) -> sums.fold(v, (n, s) -> n + s) + ks.fold(0, (n, _) -> n + 1))\n"
+    )
 
   test("a call on a member of the parameter: a `match` on the parameter first"):
     val src =

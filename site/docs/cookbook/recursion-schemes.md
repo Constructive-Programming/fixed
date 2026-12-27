@@ -262,6 +262,42 @@ field and `rest`, the fold of the fields after it. A step that does not
 call `rest` stops there. A field whose type does not satisfy `Print` is
 an error at `Point satisfies Print`.
 
+## Folding over the parts
+
+The derived `fold` has a function for each variant. To go over the
+*elements* of your own type, as over those of a list, ask for `Folding`
+([`type_system.md` Rule 7.4.l](../type_system.md)). A satisfaction without
+a body asks for it:
+
+```fixed
+data Rose of A:
+    Rose(value: A, kids: List of (Rose of A))
+Rose satisfies Folding
+
+data Sum:
+    Sum(n: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Sum) = Sum.Sum(self.n.wrappingAdd(other.n))
+    assume prop associates
+    assume prop zeroLeft
+    assume prop zeroRight
+```
+
+Now `r.fold(0, (n, x) -> n + x)`, `foldRight`, `find` and `foldMap` go
+over each element, the fields from first to last and through the list.
+`foldMap` turns each element into a value of a
+[`Monoid`](../stdlib.md) and combines them: `r.foldMap((x) -> x.show())`
+joins text, since `String` is a monoid, and
+`r.foldMap((x) -> Sum.Sum(x)).n` adds. `combine` has no effects, so a sum
+says what it does at the limit of `u64`; this one wraps.
+
+A monoid owes three laws: grouping does not matter, and `zero` changes
+nothing on either side. The prover cannot read the value that `combine`
+returns yet, so each law is `error[E112]` until the satisfaction says
+`assume prop`. Check those laws yourself: with `wrappingSub` in place of
+`wrappingAdd` two of them are false.
+
 ## Functions that work for any type, as values
 
 A type that only the parameters of a function type speak of is chosen by

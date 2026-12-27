@@ -95,7 +95,9 @@ cap Functor:
 cap Folding:
     fn fold(init: R, f: (R, Part) -> R) -> R
     fn foldRight(init: R, f: (Part, R) -> R) -> R
-    fn find(pred: Part -> bool) -> is Optional of Part
+    fn find(pred: Part -> bool) -> is Optional of Part =
+        self.fold(Optional.none, (found, x) -> found.fold((_) -> found, () -> if pred(x): Optional.some(x) else: found))
+    fn foldMap(f: Part -> (M is Monoid)) -> M = self.fold(M.zero, (acc, x) -> acc.combine(f(x)))
 
 cap Sequencing:
     fn length -> u64 with Overflow
@@ -196,6 +198,14 @@ cap Eq:
     prop reflexive: forall (a: Self) -> a == a
     prop symmetric: forall (a: Self, b: Self) -> a == b implies b == a
     prop transitive: forall (a: Self, b: Self, c: Self) -> a == b && b == c implies a == c
+
+// A way to combine two values, with a value that changes nothing (spec/stdlib.md §4.18).
+cap Monoid extends Eq:
+    Self.fn zero -> Self
+    fn combine(other: Self) -> Self
+    prop associates: forall (a: Self, b: Self, c: Self) -> a.combine(b).combine(c) == a.combine(b.combine(c))
+    prop zeroLeft: forall (a: Self) -> Self.zero.combine(a) == a
+    prop zeroRight: forall (a: Self) -> a.combine(Self.zero) == a
 
 // The ladder of order (spec/stdlib.md §4.8), three tiers: `<` and `>` ask for `StrictPartialOrd`,
 // which needs no `Eq`; `<=` and `>=` for `PartialOrd`; `compare` for `Ord`. `>` and `>=` are `lt`
@@ -544,7 +554,6 @@ List satisfies Sequencing:
 List satisfies Folding:
     fn fold(init: R, f: (R, Part) -> R) = self.fold((h, rest: R -> R) -> (acc) -> rest(f(acc, h)), () -> (acc) -> acc)(init)
     fn foldRight(init: R, f: (Part, R) -> R) = self.fold((h, acc) -> f(h, acc), () -> init)
-    fn find(pred: Part -> bool) = self.fold((x, found) -> if pred(x): Optional.some(x) else: found, () -> Optional.none)
 List satisfies Functor
 List satisfies Filtering:
     fn filter(pred: Part -> bool) = self.fold((x, kept) -> if pred(x): List.Cons(x, kept) else: kept, () -> List.Nil)
@@ -563,9 +572,6 @@ Maybe satisfies Folding:
     fn foldRight(init: R, f: (Part, R) -> R) = match self:
         Maybe.Just(v) => f(v, init)
         Maybe.Nothing => init
-    fn find(pred: Part -> bool) = match self:
-        Maybe.Just(v) => if pred(v): self else: Maybe.Nothing
-        Maybe.Nothing => self
 Json satisfies Show
 Json satisfies Eq
 BigDecimal satisfies Decimal
@@ -761,6 +767,20 @@ Ordered satisfies PartialOrd:
 Ordered satisfies Ord:
     fn compare(other: Ordered of F) = if self.value.ieeeLt(other.value): Order.Less else: if self.value.ieeeEq(other.value): Order.Equal else: Order.Greater
 String satisfies Text
+String satisfies Monoid:
+    Self.fn zero = ""
+    fn combine(other: String) = self.concat(other)
+    assume prop associates
+    assume prop zeroLeft
+    assume prop zeroRight
+Order satisfies Monoid:
+    Self.fn zero = Order.Equal
+    fn combine(other: Order) = match self:
+        Order.Equal => other
+        _ => self
+    assume prop associates
+    assume prop zeroLeft
+    assume prop zeroRight
 
 singular cap AffineResource
 singular cap Resource of E extends AffineResource:

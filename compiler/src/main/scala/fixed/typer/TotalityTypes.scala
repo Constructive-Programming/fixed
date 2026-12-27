@@ -26,6 +26,23 @@ private[typer] trait TotalityTypes:
   /** Whether `t` names no type parameter, unsolved variable or bound. */
   protected def closed(t: Type): Boolean = shapeOk(t, bareParam = false)
 
+  protected def isField(r: Resolution): Boolean =
+    r match
+      case _: Resolution.Field => true
+      case _                   => false
+
+  /** The parameter of `l`, an argument of the member `m` of a value of type `of`, that gets the parts of the value
+    * (Rule 7.4.h, point 1): the bodies that the prelude gives its own types hand out nothing else.
+    */
+  protected def handed(m: Option[Resolution], of: Option[Type], l: fixed.ast.Trees.LambdaExpr): Option[String] =
+    (m, of) match
+      case (Some(Resolution.CapMember(_, member)), Some(Type.TypeRef(d, _)))
+          if !symbols.preludeName(d).isEmpty && handing(symbols.preludeName(symbols(member).owner)) =>
+        (if symbols(member).name == "fold" then l.params.lastOption else l.params.headOption).map(_.name)
+      case _ => None
+
+  private val handing = Set("Folding", "Functor", "Filtering")
+
   protected def dataParamsOf(h: Type): List[SymbolId] =
     h match
       case Type.TypeRef(d, _) if symbols(d).kind == SymKind.Data => symbols.typeParamsOf(d)
