@@ -389,8 +389,9 @@ object Typer:
     def attempt(c: Members.Candidate) =
       val (sj, member) = c()
       sj.types.recordMethod(t, member)
-      applyArgs(sj, member, t.args, t.span)(using
-        Folds.passing(sj, c.origin, t)(using Ranges.elementArg(sj, resolved, c.origin, t))
+      val (sk, taking) = Folds.taking(sj, c.origin, resolved, t)
+      applyArgs(sk, member, t.args, t.span)(using
+        Folds.passing(sk, c.origin, t)(using Ranges.elementArg(sk, resolved, c.origin, t)(using taking))
       )
     val (winner, (s2, result)) = choose(s1, candidates, t.span, Members.mergesOn(s1, resolved))(attempt)
     val s3 = winner.origin match
@@ -399,7 +400,8 @@ object Typer:
       case Resolution.CapMember(_, m) => Ranges.met(Ranges.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
       case _                          => s2
     val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
-    (Folds.folded(Ranges.mapped(s3.copy(types = recorded), resolved, winner.origin, t), t), result)
+    val called = Ranges.builderCall(s3.copy(types = recorded), t)
+    (Folds.folded(Ranges.mapped(called, resolved, winner.origin, t), t), result)
 
   /** `x.m(…)` needs capability `cap` of `x`'s type `resolved`. */
   private def memberBound(resolved: Type, t: Trees.MethodCall, cap: SymbolId)(using ctx: Context): BoundCheck =
@@ -673,7 +675,7 @@ object Typer:
         case (Some(recv), Some(own)) => unify(s2, t.span, recv, own)
         case _                       => s2
       val types = winner.self.foldLeft(s3.types.resolved(t, winner.origin))(_.staticOn(t, _))
-      val s4 = s3.copy(types = types.instantiated(t, winner.at))
+      val s4 = Ranges.builderCall(s3.copy(types = types.instantiated(t, winner.at)), t)
 
       /** A capability's static constructor requirement returns its `Self` bound (`Sequencing.cons`,
             * `Sequencing.empty`). Where the context expects a concrete type, keep that type as the call's
@@ -812,11 +814,14 @@ object Typer:
       sig: Type.ArrowType
   )(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
-      val (s1, inner) = s.enterLocals(ctx, locals, body.span)
+      val known = s.bodies.symbolOf.get(fn.span)
+      val (s1, inner) = known.fold(s.enterLocals(ctx, locals, body.span))(Ranges.within(s, _, locals))
       val (s2, row) = typedResult(s1, body, Some(sig.rhs), s1.unifier.resolve(sig.rhs) == Type.NeverType)(using
         Ranges.implementing(s1, member, fn, inner)
       )
-      s2.checkRow(RowCheck(row, sig.fx, fn.name, body.span, unused = false, runtime = false))
+      known.foreach(Ranges.builder(s2, _, body))
+      known.fold(s2)(EffectTables.found(s2, _, row, body, sig.fx)(using inner))
+        .checkRow(RowCheck(row, sig.fx, fn.name, body.span, unused = false, runtime = false))
     }
 
   /** A function or method body against its result `ret`, and the effects it performs. Under a result `!`

@@ -54,16 +54,17 @@ object TyperPhase extends Phase:
     */
   private def rounds(
       tree: Tree,
-      symbols: SymbolTable,
+      named: SymbolTable,
       goals: RangeGoals,
       start: BuilderFacts,
       source: Option[CompilationUnit] = None
   ): TyperState =
+    val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
     val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
     val publicFnSpans = fns.filter(d => symbols.isPublic(d.id)).map(_.span).toSet
     val effects = fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum
-    val bound = (fns.size + 2) * (effects + 2) + 1
+    val bound = (fns.size + bodies.symbolOf.size + 2) * (effects + 2) + 1
     @scala.annotation.tailrec
     def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts, floats: Set[Span]): TyperState =
       assert(round <= bound, s"typing did not settle within $bound rounds")
@@ -72,7 +73,8 @@ object TyperPhase extends Phase:
       val typed =
         typeOnce(
           tree,
-          TyperState(table).copy(removed = removed, known = known, goals = goals, lateFloats = floats),
+          TyperState(table)
+            .copy(removed = removed, known = known, goals = goals, lateFloats = floats, bodies = bodies),
           resourceUnit,
           source
         )
@@ -136,15 +138,17 @@ object TyperPhase extends Phase:
         })
       case _ => state
 
+  private def itemsOf(tree: Tree): List[Tree] = tree match
+    case Trees.CompilationUnit(items, _) => items
+    case _                               => Nil
+
   private def typeOnce(
       tree: Tree,
       start: TyperState,
       source: Option[CompilationUnit],
       unit: Option[CompilationUnit]
   ): TyperState =
-    val items = tree match
-      case Trees.CompilationUnit(items, _) => items
-      case _                               => Nil
+    val items = itemsOf(tree)
     val eq = declaredEq(start.symbols, items, preludeSatisfactions) ++
       importedEq(unit.fold(Map.empty)(_.externalModules), start)
     val stated =

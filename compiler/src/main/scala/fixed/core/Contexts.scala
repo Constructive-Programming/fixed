@@ -7,6 +7,8 @@ package fixed.core
   * holds each position parameter of each enclosing `tabulate` lambda, the count it is below, the call and the scope
   * around it. `passing` holds the lambdas passed for a parameter with a refined function type, by the call that is
   * typed; `met` what each parameter of an enclosing such lambda met. `folding`, `steady`: a [[Steady]] value's step, passed.
+  * `cases`: each callback of the derived `fold` or `para` that is typed, with the value it takes apart and the path of
+  * each of its parameters that is a field of it.
   */
 final case class Context(
     local: Map[String, SymbolId],
@@ -26,8 +28,13 @@ final case class Context(
     passing: List[(fixed.ast.Tree, List[Met])] = Nil,
     met: Map[SymbolId, Met] = Map.empty,
     folding: Option[(fixed.ast.Trees.LambdaExpr, String, Steady)] = None,
-    steady: Map[SymbolId, Steady] = Map.empty
+    steady: Map[SymbolId, Steady] = Map.empty,
+    cases: List[(fixed.ast.Tree, SymbolId, List[Option[String]])] = Nil,
+    body: Option[SymbolId] = None
 ):
+  /** The `fn` or the member's `body` that the code is in. */
+  def caller: SymbolId = body.getOrElse(owner)
+
   def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
 
   def lookup(name: String): Option[SymbolId] =

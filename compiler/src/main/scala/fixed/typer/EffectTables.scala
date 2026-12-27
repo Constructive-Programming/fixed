@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.Tree
-import fixed.core.{Context, EffectBound, SymbolId}
+import fixed.core.{Context, EffectBound, EffectRow, SymKind, SymbolId}
 import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
 import fixed.util.Span
 
@@ -23,14 +23,15 @@ final case class Took(caller: SymbolId, callee: SymbolId, summary: Option[Summar
 
 /** A `fn`'s effect summary table ([[EffectTables]]): entries per effect (`None`: never removable), parameters' names,
   * the result where it is known, the entries for reads ([[ReadTables]]), and the size of a result that is an array or the
-  * sides of one that is a grid, by name ([[Ranges.resultSizes]]).
+  * sides of one that is a grid, by name ([[Ranges.resultSizes]]), and the data type of each parameter that has one.
   */
 final case class EffectTable(
     params: Map[SymbolId, String],
     entries: Map[SymbolId, Option[List[Entry]]],
     returned: Option[Returned],
     reads: List[ReadEntry] = Nil,
-    sizes: List[(String, Returned)] = Nil
+    sizes: List[(String, Returned)] = Nil,
+    data: Map[SymbolId, SymbolId] = Map.empty
 )
 
 /** The result of a `fn` as the term `value` over its parameters, with the variables and premises true at its return. */
@@ -40,8 +41,8 @@ final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], va
   def shown(name: String): String =
     Obligation.show(Obligation(Nil, hyps, Formula.Cmp(CmpOp.Eq, Term.Var(name), value)))
 
-/** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn` and arithmetic effect its body performs,
-  * an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
+/** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn`, and each body of a member
+  * ([[MemberBodies]]), and arithmetic effect it performs, an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
   * generic operation, a lambda) makes the effect never removable. A call proves the callee's entries
   * ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
   */
@@ -80,12 +81,24 @@ object EffectTables:
     }
 
   /** `s` with the table of `fn`, whose body `body` performs `row` (row variables expanded), and its result; none
-    * without an arithmetic effect, a known result or an entry for a read.
+    * without an arithmetic effect, a known result or an entry for a read. For a member, `declared` is the row of its
+    * signature, which each body has: an effect of it that this body does not perform has no entry to prove.
     */
-  def found(s: TyperState, fn: SymbolId, row: List[(EffectBound, Span)], body: Tree)(using Context): TyperState =
+  def found(
+      s: TyperState,
+      fn: SymbolId,
+      row: List[(EffectBound, Span)],
+      body: Tree,
+      declared: EffectRow = EffectRow.empty
+  )(using Context): TyperState =
     val performed = row.flatMap((e, at) => Effects.expand(s, List(e)).map(_.sym -> at)).distinct
     val effects = arithmetic.flatMap(s.symbols.prelude.get).filter(e => performed.exists(_._1 == e))
-    val entries = effects.map { e =>
+    val silent = if performed.exists((e, _) => s.symbols(e).kind == SymKind.TypeParam) then Nil
+    else
+      arithmetic.flatMap(s.symbols.prelude.get).filter(e => declared.effects.exists(_.sym == e)).filterNot(
+        effects.contains
+      )
+    val entries = silent.map(_ -> Some(Nil)) ++ effects.map { e =>
       val sites = performed.collect { case (`e`, at) => s.entries.get(at -> e).map(_.map(Entry(at, _))) }
       e -> Option.when(sites.forall(_.isDefined))(sites.flatten.flatten).filter(_.size <= limit)
     }
@@ -94,7 +107,8 @@ object EffectTables:
     val sizes = Ranges.resultSizes(s, fn, body).filter((_, r) => short(r))
     if entries.isEmpty && returned.isEmpty && reads.isEmpty && sizes.isEmpty then s
     else
-      val table = EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned, reads, sizes)
+      val data = Ranges.valueParams(s, fn).flatMap(p => Ranges.dataType(s, s.symbols(p).info).map(p -> _)).toMap
+      val table = EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned, reads, sizes, data)
       s.copy(tables = s.tables.updated(fn, table))
 
   /** The tables of `s`, effects `fx` of the `fn`s around `at` (a site found late) never removable. */

@@ -259,9 +259,58 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val (without, withCall) = (goals(triple), goals(triple + "fn fifteen() -> u64 = triple(5)\n"))
     assertEquals(
       (withCall.size - without.size, proved(withCall) - proved(without)),
-      (2, 2),
-      "one for the effect, one for the check"
+      (1, 1),
+      "one for the effect and the check"
     )
+
+  /** A capability with one member, `sig`, that `One` satisfies with `body`, and then `use`. */
+  private def member(sig: String, body: String, use: String) =
+    s"data One:\n    One\n\ncap Step:\n    $sig\n\nOne satisfies Step:\n    $sig = $body\n\n$use\n"
+
+  test("a call of a member whose body is known proves its entries, as a call of a fn does"):
+    val step = "fn step(i: u64, n: u64) -> u64 with DivideByZero + Overflow"
+    def use(cond: String) = s"fn u(i: u64, n: u64) -> u64 = if $cond: One.One.step(i, n) else: 0"
+    assertEquals(diags(member(step, "n / i", use("0 < i"))), Nil, "Overflow is declared, and this body has none")
+    assertEquals(diags(member(step, "n / i", use("0 < n"))), List(undeclared("DivideByZero", "u")))
+    val make = "Self.fn make(i: u64) -> u64 with DivideByZero"
+    assertEquals(diags(member(make, "9 / i", "fn u(i: u64) -> u64 = if 0 < i: One.make(i) else: 0")), Nil)
+    val low = "fn low(i: u64) -> u64"
+    assertEquals(diags(member(low, "if i < 5: 5 else: i", "fn u(i: u64) -> u64 = 9 / One.One.low(i)")), Nil, "its result")
+    val byDefault = s"data One:\n    One\n\ncap Step:\n    $step = n / i\n\nOne satisfies Step\n\n"
+    assertEquals(diags(byDefault + use("0 < i")), Nil, "a default body")
+    val bound = "fn u(x: is Step, i: u64, n: u64) -> u64 = if 0 < i: x.step(i, n) else: 0"
+    assertEquals(
+      diags(byDefault + bound),
+      List(undeclared("Overflow", "u"), undeclared("DivideByZero", "u")),
+      "no body is known through a bound"
+    )
+
+  test("a member's body that calls back, or that is one of two, gives a call nothing"):
+    val ap = "fn ap(i: u64, f: u64 -> u64 with E) -> u64 with DivideByZero + E"
+    val use = "fn u(i: u64) -> u64 = One.One.ap(i, (x) -> 8 / x)"
+    assertEquals(diags(member(ap, "f(i)", use)), List(undeclared("DivideByZero", "u")))
+    val two = "data One:\n    One\n\ncap Conv of T:\n    fn conv(i: u64, t: T) -> u64 with DivideByZero\n\n" +
+      "One satisfies Conv of u8:\n    fn conv(i: u64, t: u8) -> u64 with DivideByZero = 8 / i\n\n" +
+      "One satisfies Conv of bool:\n    fn conv(i: u64, t: bool) -> u64 with DivideByZero = 0\n\n"
+    assertEquals(diags(two + "fn u(i: u64) -> u64 = One.One.conv(i, true)\n"), List(undeclared("DivideByZero", "u")))
+    val down = "fn down(n: u64) -> u64 with DivideByZero"
+    assertEquals(
+      diags(member(down, "if n == 0: 0 else: One.One.down(n / 2)", "fn u(n: u64) -> u64 = One.One.down(n)")),
+      List(undeclared("DivideByZero", "u")),
+      "a cycle"
+    )
+
+  test("an entry reads the fields of a data parameter, and of self, as those of its argument"):
+    val w = "data W:\n    W(i: u64, k: u64)\n\n"
+    def fn(f: String) = s"fn quot(w: W, n: u64) -> u64 with DivideByZero = n / w.$f\n\n" +
+      "fn u(w: W, n: u64) -> u64 = if 0 < w.i: quot(w, n) else: 0\n"
+    def onSelf(f: String) = "cap Quot:\n    fn quot(n: u64) -> u64 with DivideByZero\n\nW satisfies Quot:\n" +
+      s"    fn quot(n: u64) -> u64 with DivideByZero = n / self.$f\n\n" +
+      "fn u(w: W, n: u64) -> u64 = if 0 < w.i: w.quot(n) else: 0\n"
+    List(fn, onSelf).foreach { code =>
+      assertEquals(diags(w + code("i")), Nil)
+      assertEquals(diags(w + code("k")), List(undeclared("DivideByZero", "u")))
+    }
 
   test("a removal can make a declared effect unused (W081), in the last round only"):
     val code = triple + "fn fifteen() -> u64 with Overflow = triple(5)\n"

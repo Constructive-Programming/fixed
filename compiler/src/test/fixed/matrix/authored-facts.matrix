@@ -1,5 +1,5 @@
 # An operation that is safe by a fact, by who wrote the code that states the fact or that holds the operation. `test`: a read
-# that keeps its test. In the row of `fold`, `yes` for the read is wrong: its test stays, and no report says so.
+# that keeps its test. The body of a member keeps its test at every call: only a `fn` has a version without it (gap 28).
 
 ## program
 fn from(lo: u64) -> cap of u64 =
@@ -15,16 +15,19 @@ $code
 @when 0 < i
 @self Self > 0 && 0 <= a.size()
 @field w.i > 0
+@mine i > 0
 ## column i - 1
 @op i - 1
 @when i > 0
 @self Self > 0 && 0 <= a.size()
 @field w.i > 0
+@mine i > 0
 ## column a.at(i)
 @op a.at(i)
 @when i < a.size()
 @self Self < a.size()
 @field w.i < w.a.size()
+@mine i < a.size()
 
 ## row a condition, written
 @code
@@ -96,7 +99,7 @@ data One:
 One satisfies Step
 
 fn run(i: u64, n: u64, a: Array of u64) -> u64 with OutOfBounds = if $when: One.One.step(i, n, a) else: 0
-=> E080 (gap 28) | E080 (gap 28) | E080 (gap 28)
+=> yes | yes | test (gap 28)
 
 ## row inherited: a refined parameter of a requirement
 @code
@@ -131,7 +134,31 @@ data Held:
     prop ok: forall (w: Self) -> $field
 
 fn run(w: Held, n: u64) -> u64 with OutOfBounds = w.fold((i, a) -> $op)
-=> E080 (gap 29) | E080 (gap 29) | yes (gap 29)
+=> yes | yes | yes
+
+## row derived: the callback of `fold` for one of two variants, recursive
+@code
+data Held:
+    End
+    Held(i: u64, a: Array of u64, rest: Held)
+
+    prop ok: forall (w: Self) ->
+        match w:
+            Held.End => true
+            Held.Held(i, a, _) => $mine
+
+fn run(w: Held, n: u64) -> u64 with OutOfBounds = w.fold(() -> 0, (i, a, r) -> r.wrappingAdd($op))
+=> yes | yes | yes
+
+## row derived: the callback of `para`
+@code
+data Held:
+    Held(i: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> $field
+
+fn run(w: Held, n: u64) -> u64 with OutOfBounds = w.para((i, a) -> $op)
+=> yes | yes | yes
 
 ## row derived: `==` of data
 @code

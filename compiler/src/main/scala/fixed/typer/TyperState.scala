@@ -53,7 +53,8 @@ final case class ClauseInfo(
   * ([[typeErrors]]); `onArrays`: each call that a proof of `E107` took for one of the built-in array, with the error
   * where it is not ([[Ranges.checkArrays]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]).
   * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the
-  * laws of a size that a satisfaction's bodies show ([[OwnSizes]]).
+  * laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may
+  * know as it knows a `fn`.
   */
 final case class TyperState(
     types: TypeTable,
@@ -104,7 +105,8 @@ final case class TyperState(
     steady: Map[Span, List[Tree]] = Map.empty,
     ownAt: Set[SymbolId] = Set.empty,
     ownSizes: OwnSizes.Table = Map.empty,
-    shown: Set[(Span, String)] = Set.empty
+    shown: Set[(Span, String)] = Set.empty,
+    bodies: MemberBodies = MemberBodies.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

@@ -282,7 +282,8 @@ object Ranges:
       .copy(
         filled = filled ++ inner.filled,
         met = inner.met ++ met,
-        steady = inner.steady ++ Folds.accumulator(t, inner)
+        steady = inner.steady ++ Folds.accumulator(t, inner),
+        paths = inner.paths ++ Folds.fields(t, inner)
       )
 
   /** The context of the arguments of static call `t` of a member of `owner`: the lambda of `Updating.tabulate(n, f)`
@@ -467,21 +468,45 @@ object Ranges:
   def ident(s: TyperState, t: Trees.Ident)(using ctx: Context): TyperState =
     has(s, t, ctx.local.get(t.name).filter(s.symbols(_).kind == SymKind.Local).flatMap(s.types.boundOf))
 
-  /** A call of a `fn` by name, recorded; of a builder outside a cycle with the caller: its elements are those of its
+  /** The `fn` that call `t` names or the body of a member that it runs ([[MemberBodies]]), and each of its parameters
+    * with its argument. In a prop body, no member with a refined parameter, which its body takes as true.
+    */
+  private[typer] def run(s: TyperState, t: Tree)(using ctx: Context): Option[(SymbolId, List[Argument])] =
+    def member(on: Option[Type], args: List[Tree]) =
+      s.types.resolution(t).collect { case Resolution.CapMember(_, m) => m }
+        .filterNot(m => ctx.erased && valueParams(s, m).exists(s.symbols.refinementsOf(_).nonEmpty))
+        .flatMap(m => on.flatMap(s.bodies.of(s, _, m))).map(_ -> args)
+    val found = t match
+      case a: Trees.Apply      => callee(s, a).map(_ -> a.args)
+      case m: Trees.MethodCall => member(s.typeOf(m.receiver), m.receiver :: m.args.toList.flatten)
+      case c: Trees.StaticCall => member(s.staticSelf(c), c.args.toList.flatten)
+      case _                   => None
+    found.map((id, args) => (id, valueParams(s, id), args)).collect {
+      case (id, params, args) if params.sizeCompare(args) == 0 =>
+        id -> params.zip(args).map((p, a) => (p, a, ctx.local))
+    }
+
+  /** The scope of the member's body `id`, whose parameters and `self` have the types `locals` gives. */
+  def within(s: TyperState, id: SymbolId, locals: List[(String, Type)])(using ctx: Context): (TyperState, Context) =
+    val types = locals.toMap
+    valueParams(s, id).foldLeft((s, ctx.copy(body = Some(id)))) { case ((si, ci), p) =>
+      val name = si.symbols(p).name
+      (types.get(name).fold(si)(t => si.copy(symbols = si.symbols.refine(p, t))), ci.bind(name, p))
+    }
+
+  /** A call of a `fn` by name, or of a member whose body is known, recorded; of a builder outside a cycle with the caller: its elements are those of its
     * summary, its parameters equal to the arguments, read in the caller's scope. A call in a prop body too: the callee's
     * table may remove its effects there, which must be shown absent (`spec/properties.md` Rule P4.2).
     */
-  def builderCall(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
-    callee(s, t).fold(s) { id =>
-      val params = valueParams(s, id)
-      val fits = params.size == t.args.size && !s.known.reaches(id, ctx.owner)
+  def builderCall(s: TyperState, t: Tree)(using ctx: Context): TyperState =
+    run(s, t).fold(s) { (id, args) =>
+      val fits = !s.known.reaches(id, ctx.caller)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
       val taken = Option.when(fits)(s.known.summaries.get(id).orElse(now)).flatten
       val table = Option.when(fits)(s.known.tables.get(id).orElse(s.tables.get(id))).flatten
-      val args = arguments(s, t)
       val noted = s.copy(
-        calls = s.calls + (ctx.owner -> id),
-        consulted = if fits then s.consulted + Took(ctx.owner, id, taken, table) else s.consulted,
+        calls = s.calls + (ctx.caller -> id),
+        consulted = if fits then s.consulted + Took(ctx.caller, id, taken, table) else s.consulted,
         known = taken.fold(s.known)(sm => s.known.copy(summaries = s.known.summaries + (id -> sm)))
       )
       val site = table.map(EffectTables.Call(t.span, _, args))
@@ -681,51 +706,28 @@ object Ranges:
     val reported = s.error(code, span, message, hint)
     reported.copy(unproved = reported.unproved + reported.errors - s.errors)
 
-  /** The seam where a call meets what its caller knows (a refinement of `E107`, an entry of an effect summary table,
-    * [[instance]]): `args`, the caller's expressions, as terms over its bindings, and `claim` of them, an obligation
-    * whose variables and premises join the caller's, proved at `site` from the conditions, refinements and elements
-    * in scope, under the package's budget and recorded like a range goal of `label`. The result, the terms and the
-    * obligation given to the prover; `Left` with the reason where an argument or the claim is outside the fragment.
-    */
-  def callerKnows(s: TyperState, site: Span, args: List[Tree], label: String)(
-      claim: List[Term] => Either[String, Obligation]
-  )(using Context): Either[String, (Result, List[Term], Obligation)] =
-    known(s, Seam(site, args, label)) { values =>
-      val terms = Prover.all(values.map {
-        case Invariants.Value.Num(t) => Right(t)
-        case _                       => Left(unread)
-      })
-      terms.flatMap(ts => claim(ts).map(_ -> ts))
-    }.map((r, ob, terms) => (r, terms, ob))
-
-  /** [[callerKnows]] for the arguments of constructor call `t` (`spec/properties.md` Rule P3.2.a), recorded as `E111`:
-    * each an integer term, a `bool` formula, the size of an array, or unknown.
+  /** Where constructor call `t` meets what its caller knows (`spec/properties.md` Rule P3.2.a): its arguments read as
+    * values, each an integer term, a `bool` formula, the size of an array, or unknown, and `claim` of them, an
+    * obligation whose variables and premises join the caller's, proved there from the conditions, refinements and
+    * elements in scope, under the package's budget and recorded as `E111`. The result, the obligation given to the
+    * prover and what `claim` gave beside its obligation; `Left` where the claim is outside the fragment. Where an
+    * argument is an array, the sizes of what `tabulate` and `set` build are known if each such call is one of the
+    * built-in array.
     */
   def siteKnows[A](s: TyperState, t: Trees.StaticCall)(
       claim: List[Invariants.Value] => Either[String, (Obligation, A)]
-  )(using Context): Either[String, (Result, Obligation, A)] =
-    known(s, Seam(t.span, t.args.getOrElse(Nil), "E111"))(claim)
-
-  /** Where a call meets what its caller knows: the site, the caller's expressions, and the label of the goal. */
-  final private case class Seam(site: Span, args: List[Tree], label: String)
-
-  /** [[callerKnows]] over `seam`'s arguments read as values: the result, the obligation given to the prover and what
-    * `claim` gave beside its obligation, `Left` where the claim is outside. Where an argument is an array, the sizes of
-    * what `tabulate` and `set` build are known if each such call is one of the built-in array.
-    */
-  private def known[A](s: TyperState, seam: Seam)(
-      claim: List[Invariants.Value] => Either[String, (Obligation, A)]
   )(using ctx: Context): Either[String, (Result, Obligation, A)] =
+    val args = t.args.getOrElse(Nil)
     def asked(arrays: Boolean) =
-      val g = RangeGoal(s, ctx, None, seam.site, arrays = arrays)
-      val found = claim(seam.args.map(g.value(_, ctx.local))).map { (claimed, a) =>
+      val g = RangeGoal(s, ctx, None, t.span, arrays = arrays)
+      val found = claim(args.map(g.value(_, ctx.local))).map { (claimed, a) =>
         val goal = g.adopted(claimed)
         g.assumeFacts()
-        val (r, ob) = g.decide(goal, seam.label)
+        val (r, ob) = g.decide(goal, "E111")
         (r, ob, a)
       }
       Option.when(g.reliedOn.forall(s.typeOf(_).exists(isArray(s, _))))(found)
-    val arrays = seam.args.exists(s.typeOf(_).exists(isArray(s, _)))
+    val arrays = args.exists(s.typeOf(_).exists(isArray(s, _)))
     Option.when(arrays)(asked(true)).flatten.orElse(asked(false)).get
 
   /** `id`, a `fn` or a parameter, named at `span`: one with a refined parameter is named only as the function of a call,
@@ -764,28 +766,15 @@ object Ranges:
   def paramVars(s: TyperState, fn: SymbolId): Map[SymbolId, String] =
     RangeGoal(s, Context(Map.empty, Map.empty, fn), None, Span.NoSpan).paramVars(valueParams(s, fn))
 
-  /** Entry `e`, which removes `effect`, of the callee's table at `call`, its variables renamed apart and its integer
-    * parameters equal to their arguments, through [[callerKnows]]: `None` where the caller proves it, else the entry
-    * left over the caller's variables (with the parameters free, where an argument is not a term).
+  /** Entry `e`, which removes `effect`, of the callee's table at `call` ([[RangeGoal.taken]]): `None` where the caller
+    * proves it, else the entry left over the caller's variables (with a parameter free, where its argument is not a
+    * term).
     */
   def instance(s: TyperState, call: EffectTables.Call, e: Obligation, effect: String)(using
       ctx: Context
   ): Option[Obligation] =
-    val r = (n: String) => s"$n~c"
-    val renamed = Obligation(
-      e.vars.map((n, vt) => r(n) -> vt),
-      e.hypotheses.map(Obligation.renamed(_, r)),
-      Obligation.renamed(e.goal, r)
-    )
-    val declared = e.vars.map(_._1).toSet
-    val (ps, as) = call.args.flatMap((q, a, _) => call.table.params.get(q).filter(declared).map(_ -> a)).unzip
-    callerKnows(s, call.at, as, effect) { terms =>
-      val eqs = ps.zip(terms).map((p, v) => Formula.Cmp(CmpOp.Eq, Term.Var(r(p)), v))
-      Right(renamed.copy(hypotheses = eqs ++ renamed.hypotheses))
-    } match
-      case Right((Result.Proved(_), _, _)) => None
-      case Right((_, _, ob))               => Some(ob)
-      case Left(_)                         => Some(renamed)
+    val g = RangeGoal(s, ctx, None, call.at)
+    g.left(g.taken(call, e)._1, effect)
 
   private def summaryOf(s: TyperState, id: SymbolId, e: Elem): Option[Summary] =
     RangeGoal(s, e.at, None, e.head.span).summary(e, valueParams(s, id))

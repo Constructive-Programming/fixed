@@ -7,7 +7,6 @@ import fixed.typer.RangeGoal.{maxBranches, maxBranchings, reading, zeroC}
 import fixed.typer.Ranges.{
   bounded,
   bounds,
-  callee,
   closed,
   conjuncts,
   dataType,
@@ -126,9 +125,10 @@ final private[typer] class RangeGoal(
   /** The refinements of the result of call `a`, established in its callee; none in a prop body, where nothing
     * establishes those of the callee's parameters.
     */
-  private def result(a: Trees.Apply, scope: Map[String, SymbolId]): Option[Met] =
-    callee(s, a)(using ctx.copy(local = scope)).filter(id => !ctx.erased && s.symbols.refinementsOf(id).nonEmpty)
-      .map(id => Met(s.symbols.refinementsOf(id), valueParams(s, id).zip(a.args).map((p, x) => (p, x, scope))))
+  private def result(a: Tree, scope: Map[String, SymbolId]): Option[Met] =
+    Ranges.run(s, a)(using ctx.copy(local = scope))
+      .filter((id, _) => !ctx.erased && s.symbols.refinementsOf(id).nonEmpty)
+      .map((id, args) => Met(s.symbols.refinementsOf(id), args))
 
   /** What `m` claims of the value `self`: its refinements, their arguments those of the call, or the parameters. A name
     * with no type is a parameter of the body that satisfies a member ([[Ranges.implementing]]).
@@ -278,7 +278,6 @@ final private[typer] class RangeGoal(
           )
           r
         }
-      case a: Trees.Apply if sure                                                    => called(a, scope)
       case _: Trees.IfExpr | _: Trees.MatchExpr | _: Trees.Block if sure && branches => branched(t, scope)
       case m @ Trees.MethodCall(a, op @ ("wrappingAdd" | "wrappingSub" | "wrappingMul"), Some(List(b)), _)
           if sure && branches && member(m, "Numeric", op) =>
@@ -305,7 +304,8 @@ final private[typer] class RangeGoal(
       case Trees.MethodCall(Trees.Ident(p, _), m @ ("max" | "min"), None, _)
           if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
         bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
-      case _ => intType(t).map(rangeOnly(t, scope, _))
+      case _: Trees.Apply | _: Trees.MemberCall if sure => called(t, scope)
+      case _                                            => intType(t).map(rangeOnly(t, scope, _))
 
   /** The bounds that the conditions known at this site state of the float `u` in `scope`, a binding or a field read
     * ([[FloatBound]]). An element's own bindings, which are renamed, have none.
@@ -462,13 +462,12 @@ final private[typer] class RangeGoal(
         rely(s.steady(c.span))
         size(init, m, scope, vt)
       }
-    case c: Trees.Apply if arrays =>
-      tableAt(c, scope).flatMap((tb, args) =>
+    case _: Trees.Apply | _: Trees.MemberCall if arrays && tableAt(t, scope).exists(_._1.sizes.toMap.contains(m)) =>
+      tableAt(t, scope).flatMap((tb, args) =>
         tb.sizes.toMap.get(m).map { z =>
-          relied += c
-          if sides.contains(m) then lawless += c
-          val r = adopt(z.vars, tb.params, terms(args))
-          val read = sized(z.vars, args, r)
+          relied += t
+          if sides.contains(m) then lawless += t
+          val (r, read) = applied(tb, z.vars, args)
           hyps ++= z.hyps.map(Obligation.renamed(_, r))
           val value = Obligation.renamed(z.value, r)
           read.collectFirst { case (_, v, of) if value == Term.Var(v) => of }.getOrElse(value)
@@ -556,25 +555,26 @@ final private[typer] class RangeGoal(
     assumeFacts()
     proves(goal, reading) && onCalls.isEmpty
 
-  /** What the callee's variables `vs`, which `r` renames, read of a parameter, its fields (those only an invariant
-    * names too), its size and its sides, equals the same of its argument in `args`: each by its name after the
-    * parameter's, renamed, with the argument's.
+  /** The variables `vs` of the callee whose table is `table` as this goal's ([[adopt]]). What they read of a parameter,
+    * its fields (those only an invariant names too), its size and its sides, equals the same of its argument in `args`:
+    * each by its name after the parameter's, renamed, with the argument's.
     */
-  private def sized(
+  private def applied(
+      table: EffectTable,
       vs: List[(String, VarType)],
-      args: List[(SymbolId, Tree, Map[String, SymbolId])],
-      r: String => String
-  ): List[(String, String, Term)] =
+      args: List[Argument]
+  ): (String => String, List[(String, String, Term)]) =
+    val r = adopt(vs, table.params, terms(args))
     val read =
       for
         (q, a, scope) <- args
         parameter = s"${spelled(s, q)}."
         (v, vt) <- vs if v.startsWith(parameter)
         m = v.stripPrefix(parameter)
-        z <- part(a, dataType(s, s.symbols(q).info), m, scope, vt)
+        z <- part(a, table.data.get(q), m, scope, vt)
       yield (m, r(v), z)
     hyps ++= read.map((_, v, z) => Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
-    read
+    (r, read)
 
   /** What the prover finds of `0 <= i` and `i + last < n` for each position `i` with `n` the size or side of `a` it goes
     * with; it is not asked where nothing known bounds one of these from below.
@@ -620,19 +620,21 @@ final private[typer] class RangeGoal(
       hyps ++= List(Formula.Cmp(CmpOp.Lt, v, c), Formula.Cmp(CmpOp.Le, c, Term.Const(VarType.I64.hi)))
   }
 
-  /** Entry `e` for a read of the table of `call`'s callee, its variables renamed apart, its integer parameters equal
-    * to their arguments and what it reads of the others to the same of theirs ([[sized]]); the prover is not asked
-    * where nothing here bounds the size it reads.
+  /** Entry `e` of the table of `call`'s callee as a goal here, its variables renamed apart, its integer parameters equal
+    * to their arguments and what it reads of the others to the same of theirs, which it gives too ([[applied]]).
     */
-  def readAt(call: EffectTables.Call, e: Obligation): ReadGoal =
-    val vs = e.vars.collect { case (n, vt: VarType) => n -> vt }
-    val r = adopt(vs, call.table.params, terms(call.args))
+  def taken(call: EffectTables.Call, e: Obligation): (Formula, List[(String, String, Term)]) =
+    val (r, read) = applied(call.table, e.vars.collect { case (n, vt: VarType) => n -> vt }, call.args)
     hyps ++= e.hypotheses.map(Obligation.renamed(_, r))
     assumeFacts()
+    (Obligation.renamed(e.goal, r), read)
+
+  /** What the prover finds of entry `e` for a read at `call`; it is not asked where nothing here bounds the size read. */
+  def readAt(call: EffectTables.Call, e: Obligation): ReadGoal =
+    val (goal, sizes) = taken(call, e)
     positions()
-    val goal = Obligation.renamed(e.goal, r)
     val read = Obligation.names(goal)
-    val open = sized(vs, call.args, r).exists { (m, v, z) =>
+    val open = sizes.exists { (m, v, z) =>
       val others = hyps.filterNot(_ == Formula.Cmp(CmpOp.Eq, Term.Var(v), z)).toList
       (sizeOf :: sides).contains(m) && read(v) && !spoken(Term.Var(v), others) && !spoken(z, others)
     }
@@ -652,7 +654,7 @@ final private[typer] class RangeGoal(
   /** Call `a`'s term: its callee's result ([[returned]]) or a value of its type; in a prop body one term for every
     * call [[callName]] names alike, the callee's variables renamed apart once.
     */
-  private def called(a: Trees.Apply, scope: Map[String, SymbolId]): Option[Term] =
+  private def called(a: Tree, scope: Map[String, SymbolId]): Option[Term] =
     def made = returned(a, scope).orElse(intType(a).map(rangeOnly(a, scope, _))).map { v =>
       result(a, scope).foreach(stated(_, Invariants.Value.Num(v)))
       v
@@ -921,25 +923,24 @@ final private[typer] class RangeGoal(
   /** The result of call `t` of a `fn` by name, outside a cycle, whose table states it ([[EffectTables.returned]]):
     * its term, the callee's variables renamed apart and its parameters equal to the arguments.
     */
-  private def returned(t: Trees.Apply, scope: Map[String, SymbolId]): Option[Term] =
+  private def returned(t: Tree, scope: Map[String, SymbolId]): Option[Term] =
     tableAt(t, scope).flatMap((tb, args) =>
       tb.returned.map { rt =>
-        val r = adopt(rt.vars, tb.params, terms(args))
+        val (r, _) = applied(tb, rt.vars, args)
         hyps ++= rt.hyps.map(Obligation.renamed(_, r))
         Obligation.renamed(rt.value, r)
       }
     )
 
-  /** The table of the `fn` call `t` names, outside a cycle, and its parameters with their arguments; none in a prop
-    * body for a `fn` with a refined parameter, which its table takes as true and nothing establishes there.
+  /** The table of what call `t` runs ([[Ranges.run]]), outside a cycle, and its parameters with their arguments; none in
+    * a prop body for a `fn` with a refined parameter, which its table takes as true and nothing establishes there.
     */
-  private def tableAt(t: Trees.Apply, scope: Map[String, SymbolId]) =
+  private def tableAt(t: Tree, scope: Map[String, SymbolId]) =
     for
-      id <- callee(s, t)(using ctx.copy(local = scope)).filterNot(s.known.reaches(_, ctx.owner))
-      if !ctx.erased || valueParams(s, id).forall(s.symbols.refinementsOf(_).isEmpty)
+      (id, args) <- Ranges.run(s, t)(using ctx.copy(local = scope)) if !s.known.reaches(id, ctx.caller)
+      if !ctx.erased || args.forall((p, _, _) => s.symbols.refinementsOf(p).isEmpty)
       tb <- s.known.tables.get(id).orElse(s.tables.get(id))
-      params = valueParams(s, id) if params.size == t.args.size
-    yield tb -> params.zip(t.args).map((p, a) => (p, a, scope))
+    yield tb -> args
 
   /** The term of `body`, a `fn`'s body in this goal's scope, where it is one integer expression after `let`
     * bindings, or an `if` or a `match` of them ([[branched]]): with the variables and premises true where the body

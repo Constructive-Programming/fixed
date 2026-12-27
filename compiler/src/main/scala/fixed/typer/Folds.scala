@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Steady, SymbolId}
+import fixed.core.{Context, Steady, SymKind, SymbolId, Type}
 
 /** The size of what a `fold` passes from step to step (`spec/effects.md` Rule E3.6.e.9): where each step returns a value
   * of the size of the one it got, every one, and the result, has the size of the value the `fold` starts from. This holds of
@@ -27,6 +27,35 @@ object Folds:
         (init, (l, x)) <- step(s.symbols.preludeName(c), s.symbols(m).name, t)
       yield (l, x, Steady(init, ctx.local, relied))
     ctx.copy(folding = found)
+
+  /** The context of the arguments of call `t` of a derived `fold` or `para` on a value of type `of`: each lambda for a
+    * variant takes the fields of a value of that variant, whose invariants its body knows as a case of a `match` does
+    * (`spec/effects.md` Rule E3.6.d, item 2). A parameter for what a recursive field was folded to is no field.
+    */
+  def taking(s: TyperState, origin: Resolution, of: Type, t: Trees.MethodCall)(using
+      ctx: Context
+  ): (TyperState, Context) = origin match
+    case Resolution.DerivedFold(data, para) =>
+      val (table, value) = s.symbols.enter("self", ctx.owner, SymKind.Local, of, t.span)
+      val variants = s.symbols.variantsOf(data).toList
+      val cases = variants.zip(t.args.toList.flatten).map { (v, step) =>
+        val within = if variants.sizeIs == 1 then "" else s"/${v.name}"
+        val paths = s.symbols.fieldsOf(v.id).toList.flatMap { f =>
+          val path = Some(s"$within.${f.name}")
+          if Members.foldedSelf(s.symbols, data, f.info, Type.UnitType) == f.info then List(path)
+          else if para then List(path, None)
+          else List(None)
+        }
+        (step, value, paths)
+      }
+      (s.copy(symbols = table), ctx.copy(cases = cases))
+    case _ => (s, ctx)
+
+  /** The parameters of lambda `t` that are fields of the value a derived `fold` takes apart, each as its path. */
+  def fields(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Map[SymbolId, (SymbolId, String)] =
+    ctx.cases.filter(_._1 eq t).flatMap((_, value, paths) =>
+      t.params.zip(paths).flatMap((p, path) => inner.local.get(p.name).zip(path.map(value -> _)))
+    ).toMap
 
   /** What lambda `t` passes on, if it is the step of such a `fold`, with its value of `inner`'s scope. */
   def accumulator(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Option[(SymbolId, Steady)] =

@@ -130,7 +130,7 @@ Q satisfies Sh:
     fn area = self.k % 50
 
 fn run(s: Q) -> u64 = s.area() + 1
-=> E080 (gap 7)
+=> yes
 
 ## row elements of a list the function builds
 @code

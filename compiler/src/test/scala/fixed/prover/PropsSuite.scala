@@ -136,7 +136,7 @@ class PropsSuite extends munit.FunSuite:
 
   test("Rule P4.2: a call written twice is one term in a premise and an operation, its callee's result term too"):
     val code = (p: String) =>
-      s"fn g(d: E) -> u8 = d.k\nfn h(d: E) -> u8 = d.k\ndata E:\n    E(k: u8, j: i8)\n    $p\nfn main() -> () = ()\n"
+      s"fn g(d: E) -> u8 = d.k\nfn h(d: E) -> u8 = if d.j < 0: d.k else: 99\ndata E:\n    E(k: u8, j: i8)\n    $p\nfn main() -> () = ()\n"
     val same = compileCode(code("prop c02: forall (d: E) -> g(d) < 10 implies g(d) + 240 > 0"))
     assertEquals(same.diagnostics, Nil)
     assertEquals(same.props.map(_.status), List(PropStatus.Proved))
@@ -144,7 +144,7 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(
       spanned(other, "h(d) + 240").map(e => (e._1, e._2)),
       List("h(d) + 240" -> DiagCode.E103),
-      "two functions with one body are two terms: the prover need not see that they are equal"
+      "another function is another term"
     )
     val otherArg = code("prop c04: forall (d: E, e: E) -> g(d) < 10 implies g(e) + 240 > 0")
     assertEquals(spanned(otherArg, "g(e) + 240").map(e => (e._1, e._2)), List("g(e) + 240" -> DiagCode.E103))

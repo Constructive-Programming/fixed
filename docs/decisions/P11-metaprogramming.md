@@ -26,7 +26,7 @@ These follow from decisions that hold already.
 
 | Level | What | State |
 |---|---|---|
-| 0 | Props on the members that the compiler generates | to be proposed first |
+| 0 | Props on the members that the compiler generates | decided on 2026-12-27; parts A and B1 are built |
 | 1 | Values computed at compile time | constants are built; functions that may not end are not |
 | 2 | Derivations that a user writes, which a type asks for | after 0 and 1 |
 | – | Syntax macros | open, not before the three levels |
@@ -38,7 +38,15 @@ It is to close two gaps:
 - **Gap 28.** The entries of a member are not read at its call, so `if 0 < i: x.step(i, n)` performs `DivideByZero`, and a `fn` with the same body does not.
 - **Gap 29.** The callback of the derived `fold` of a record does not know the invariant of the record. The Lean model says that it may rely on it (`Derived.fold_knows`).
 
-**Proposed:** gap 30 (`k == Key.Key(i)` does not say `k.i == i`) is looked at here too, since a prop on the derived `==` would say it.
+**Decided** (2026-12-27), to be built in this order:
+
+| Part | What | State |
+|---|---|---|
+| A | A call of a member whose body is known takes the table of that body, as a call of a `fn` does (`spec/effects.md` Rule E3.6.e.4) | built; a read in the member keeps its test (gap 28) |
+| B1 | The callback of the derived `fold` and `para` knows the invariants of the value, as a case of a `match` does (Rule E3.6.d, item 2) | built |
+| C | What a capability states of its members may be used at a call, also through a bound: the refinement of a result and a prop. A satisfaction that does not establish a refined result is an error. One whose prop is not proved is a warning, and then the prop is not used through a bound | to be built |
+| D | The derived `==` states its prop: `a == b` says that each field is equal by the `==` of its type, which is not to say identical for a float (`0.0 == -0.0`). The report of the props shows it, marked as derived (gap 30) | to be built, after C |
+| B2 | The parameters of a function type may have names, `f: (k: u64, i: u64 is over(k)) -> R`, so that a refinement of one may name another | to be built, as a feature of its own |
 
 ## 5. Level 1: values computed at compile time
 

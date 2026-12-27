@@ -91,6 +91,14 @@ its effect summary table. At a call the prover tries them with what the
 caller knows, so with `fn triple(n: u64) -> u64 with Overflow = n * 3`,
 `triple(5)` and `if n < 1000: triple(n) else: 0` perform nothing and
 need no `with Overflow`; `triple(n)` does. The callee keeps its checks.
+The same holds for a call of a member, `One.One.step(i, n)`, where the
+type is known and the program holds the one body that runs. Through a
+bound, `x: is Step`, any body may run, so its effects stay.
+
+A lambda given to the derived `fold` knows the invariants of the value
+it takes the fields of, as a case of a `match` does: with
+`prop ok: forall (w: Self) -> 0 < w.i`, `w.fold((i, k) -> k / i)` divides
+without `DivideByZero`.
 `fixed compile <file> --explain-effects` prints each function's table on
 the standard output, and the diagnostics on the standard error.
 

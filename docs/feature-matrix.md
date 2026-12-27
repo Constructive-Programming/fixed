@@ -127,7 +127,7 @@ pattern, and the refined parameter of a lambda.
 | refined argument | yes | yes | yes |
 | refined result, then `+ 1` | yes | · | **gap** |
 | a count up to a bound ends | yes | **gap** (`T027`) | · |
-| law of the program's own capability, `area() < 100` | **gap** | **gap** | · |
+| law of the program's own capability, `area() < 100` | yes, by the member's body | **gap** | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
 | callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)` | · | · | **gap** 20; yes with `k: u64` |
 
@@ -327,10 +327,10 @@ Fixed has no macros, but much of what runs, and most of what is proved, no one w
 | generated, with a computed argument | `T005` 27 | `T005` 27 | `T005` 27 |
 | an invariant with an `of` value | **gap** 26 | **gap** 26 | **gap** 26 |
 | inherited, with its own condition | yes | yes | yes |
-| inherited, the condition at the call | **gap** 28 | **gap** 28 | **gap** 28 |
+| inherited, the condition at the call | yes | yes | test, **gap** 28 |
 | refined in the capability's requirement | yes | yes | yes |
 | derived: a field read | yes | yes | yes |
-| derived: the callback of `fold` | **gap** 29 | **gap** 29 | **gap** 29 |
+| derived: the callback of `fold` or `para` | yes | yes | yes |
 | derived: `==` | **gap** 30 | **gap** 30 | **gap** 30 |
 | the compiler's clone of a function that takes a callback | yes | yes | yes |
 
@@ -382,8 +382,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 21 | A remainder in a refinement, `n % 8 == 0`, is not matched with the same condition | lost proofs | 2 |
 | 25 | A generator that returns what another generator returns, `fn again(a) -> cap of u64 = fits(a)`: accepted, and it states nothing | lost proofs | 10 |
 | 26 | An `of` value, `data Low of (lo: u64 = 1, …)`: an invariant that names it cannot be shown, `w.lo` is not found (Rule 7.3.b), and an interface leaves it out | lost proofs, refused | 10, 12 |
-| 28 | The entries of a member are not read at its call, so `if 0 < i: x.step(i, n)` performs `DivideByZero`; for a `fn` it does not | lost proofs | 10 |
-| 29 | The callback of the derived `fold` of a record does not know its invariant, and no report lists a read there that keeps its test | lost proofs | 10 |
+| 28 | A read in the body of a member keeps its test where the call proves it; a `fn` has a version without it | lost proofs | 10 |
 | 30 | `k == Key.Key(i)` does not say `k.i == i` | lost proofs | 10 |
 
 **C. Recursions whose end is not seen.** They need `Diverge`, and with it they get no lanes.
@@ -434,7 +433,7 @@ Suggestions:
 | data that holds a function of itself × totality | `Divergence.no_self_data` | gap 1: where such data exists, not every function returns, whatever the rows say |
 | removed checks × lanes | `Facts.lanes_same`, `lanes_wrong`, `lanes_after` | a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more |
 | early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. An `if` between two calls ends the fork today (gap 5), so a lane does not rely on one; whoever closes gap 5 has to keep that |
-| derived `fold` × prover | `Derived.fold_knows` | gap 29: the function given to it may rely on the invariant |
+| derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |
 | derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
 | `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
 | associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |

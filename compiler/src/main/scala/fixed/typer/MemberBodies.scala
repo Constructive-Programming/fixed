@@ -1,0 +1,81 @@
+package fixed.typer
+
+import fixed.ast.{Tree, Trees}
+import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
+import fixed.util.Span
+
+/** The bodies of the program's members as `fn`s that a call may know (`spec/effects.md` Rule E3.6.e.4): each body that a
+  * satisfaction writes, and each default body of a capability, has a symbol whose parameters are the member's, `self`
+  * first. `symbolOf`: by the span of the body's declaration; `runs`: the one body of the program that a member, by its
+  * identity, runs on a type.
+  */
+final case class MemberBodies(symbolOf: Map[Span, SymbolId], runs: Map[(Type, SymbolId), SymbolId]):
+
+  /** The body that `member` runs on a value of type `t`; none for a type known by its bounds, for a member the compiler
+    * gives, and where two bodies or another package's may run.
+    */
+  def of(s: TyperState, t: Type, member: SymbolId): Option[SymbolId] =
+    val self = s.unifier.resolve(t) match
+      case Type.TypeRef(d, _) => Type.TypeRef(d, Nil)
+      case other              => other
+    runs.get(self -> s.members.identity(member))
+
+object MemberBodies:
+  val empty: MemberBodies = MemberBodies(Map.empty, Map.empty)
+
+  /** `symbols` with a symbol for each body among the program's `items`, before a round types them. */
+  def enter(symbols: SymbolTable, items: List[Tree]): (SymbolTable, MemberBodies) =
+    val members = MemberTables(symbols)
+    val satisfactions =
+      for
+        case d: Trees.SatisfiesDecl <- items
+        case r: Trees.CapRef <- List(d.capRef)
+        cap <- symbols.scope.get(r.name).flatMap(symbols.capability)
+      yield (d, cap)
+    val written =
+      for
+        (d, cap) <- satisfactions
+        fn <- bodies(d.mappings)
+        case List(e) <- List(members.definedBy(cap, kindOf(fn), fn.name))
+      yield (d.typeName, e.member, fn)
+    val defaults =
+      for
+        case c: Trees.CapDecl <- items
+        cap <- symbols.scope.get(c.name).toList
+        fn <- bodies(c.body)
+        m <- symbols.membersOf(cap).find(m => m.kind == kindOf(fn) && m.name == fn.name)
+      yield (c.name, m, fn)
+    val (table, symbolOf) = (written ++ defaults).foldLeft((symbols, Map.empty[Span, SymbolId])) {
+      case ((t, known), (owner, member, fn)) =>
+        val (t1, id) = t.enter(s"$owner.${fn.name}", SymbolId.Root, SymKind.Method, member.info, fn.span)
+        val self = if kindOf(fn) == SymKind.Method then List("self" -> fn.span) else Nil
+        val t2 = (self ++ fn.params.map(p => p.name -> p.span)).foldLeft(t1) { case (ti, (name, at)) =>
+          ti.enter(name, id, SymKind.ValueParam, Type.NeverType, at)._1
+        }
+        (t2, known.updated(fn.span, id))
+    }
+    val mine = written.map((name, m, fn) => (Merges.named(symbols, name), members.identity(m.id)) -> symbolOf(fn.span))
+    val byDefault = defaults.map((_, m, fn) => m.id -> symbolOf(fn.span)).toMap
+    val inherited =
+      for
+        (d, cap) <- satisfactions
+        case (m, Some(from)) <- MemberTables.givenBodies(symbols, members)(cap, d)
+      yield (Merges.named(symbols, d.typeName), m.id) -> byDefault.get(from.id)
+    val runs = (mine.map((k, b) => k -> Some(b)) ++ inherited).groupMap(_._1)(_._2).collect {
+      case (key, bs) if own(symbols, key) && bs.distinct.sizeIs == 1 => key -> bs.head
+    }
+    (table, MemberBodies(symbolOf, runs.collect { case (key, Some(b)) => key -> b }))
+
+  /** Whether no body but the program's own may run: the type or the capability that declares the member is its own. */
+  private def own(symbols: SymbolTable, key: (Type, SymbolId)): Boolean =
+    def here(id: SymbolId) = symbols(id).owner == SymbolId.Root && symbols.ownerPackage(id).isEmpty
+    here(symbols(key._2).owner) || (key._1 match
+      case Type.TypeRef(d, _) => here(d)
+      case _                  => false)
+
+  private def bodies(items: List[Tree]): List[Trees.FnLike] =
+    items.collect { case fn: Trees.FnLike if fn.body.isDefined => fn }
+
+  private def kindOf(fn: Trees.FnLike): SymKind = fn match
+    case _: Trees.StaticMethod => SymKind.StaticMethod
+    case _                     => SymKind.Method
