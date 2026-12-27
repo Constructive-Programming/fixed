@@ -301,5 +301,28 @@ such as a JSON tree or an expression tree. A `data` type gets a
 derived `fold`; use `match` where the shape of a value matters.
 [Working with JSON](working-with-json.md) shows both in one program.
 
+### A wrapper costs nothing
+
+Give a number a type of its own where a mix-up would be an error:
+
+```fixed
+data Meters:
+    Meters(n: f64)
+
+data Feet:
+    Feet(n: f64)
+
+fn toFeet(m: Meters) -> Feet = Feet.Feet(m.n * 3.28084)
+```
+
+`Meters` and `Feet` are different types: passing one for the other does
+not compile, and each can satisfy its own capabilities. In memory both are
+the `f64` they hold. Structure alone decides how a value is laid out, not
+the names in it, so a type that wraps one field takes the room of that
+field and no more, in a list, in another record and in generic code too.
+Two records with the same fields in the same order have one layout as
+well. The [model](../proofs.md) proves this for a wrapper of any type;
+[Rule CM3.9](../compilation_model.md) has the details.
+
 > Source: [`examples/02_collections.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/02_collections.fixed),
 > [`examples/01_basics.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/01_basics.fixed)

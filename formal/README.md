@@ -80,6 +80,7 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Layout.lean`: how many words a value takes (`spec/compilation_model.md` Rules CM3.8 and CM3.9). `size_small`:
   every type has a size, of one to eight words, given those of its parameters. `size_subst`: code compiled once for all
   types computes the size that code for one type has as a constant. `endless`: why data that contains itself is a cell.
+  `wrapper_free`: data with one variant of one field has the size of the field, its spare patterns too.
   `count_fits`: a size has
   room for the type's cardinality beside the patterns it calls spare. `read_full`, `read_empty`, `locate_number`: with the
   small variants numbered in those patterns, a value says its variant without a tag, and what is left serves the next sum

@@ -53,12 +53,13 @@ library, that proves properties of small models of Fixed.
   first in that order is the one reported. A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
 
-- **Values of several words.** Decided and not built, but for the function that
-  computes a size; the compiler and the runtimes are tested against the model's.
+- **Values of several words.** The compiler and the runtimes compute the size of a
+  type as the model does, and are tested against it.
   Every type has a size, also in code that is compiled once for all types: it
   computes the size from what it is told about its type parameters, and finds
   the same number as code that knows the type. A value of up to eight words
-  then needs no memory of its own. The size follows the form of the type, as
+  then needs no memory of its own. A type that wraps one field has the size of
+  that field, so [a wrapper costs nothing](cookbook/capabilities-not-data.md). The size follows the form of the type, as
   the number of its values does: `Maybe of A` is `A` and a tag, and needs no tag
   where `A` has fewer values than its bits can tell apart. The counts stay exact
   when such a value is shared, dropped or stored, and code that passes the

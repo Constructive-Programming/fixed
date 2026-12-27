@@ -522,6 +522,10 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Layout.size_subst
 
+/-- info: 'Fixed.Layout.wrapper_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.wrapper_free
+
 /-- info: 'Fixed.Layout.size_small' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Layout.size_small

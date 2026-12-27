@@ -104,6 +104,7 @@ The instructions of all 209 test programs that build were then compared, with fl
 
 ## Not settled
 
+- **A conversion between types of one structure.** They have one layout (Rule CM3.9), so changing one into the other is no work for one value, as the compiler shows today: some moves between registers. For a container it is a loop: `xs.map((m) -> Feet.Feet(m.n))` rebuilds each cell of a list for the same words. A conversion that the compiler checks for equal structure could give the whole list as it is, as `coerce` of Haskell does. Haskell needed roles for it: a container may depend on what its element *satisfies*, as an ordered tree does on `<`, and then the conversion must be refused. Whether Fixed gets one is the owner's decision. Copies that specialisation makes for two such types could be one as well, but that saves little: of 1,406 copies in the benchmarks and some test programs 108 were alike, 3 % of the lines of IR.
 - **Where a field of a variant goes.** The first place that fits, in the order of declaration, is simple and is the same in generic code. Another order of the variants can give fewer words.
 - **Two large variants that leave a pattern in the same place** could do without a tag word. Not planned until a program shows the need.
 - **A type of more than eight words with a small variant** is a reference to a cell of its large variant, and a mark for the others. So a `Maybe` of a large record adds nothing to it.

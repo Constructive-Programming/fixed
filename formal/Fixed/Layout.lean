@@ -230,6 +230,37 @@ theorem reference_small : reference.Small := by simp [Size.Small, Size.count, Si
 theorem less_small {s : Size} (h : s.Small) (n : Nat) : (s.less n).Small := by
   cases s <;> exact h
 
+/-- A size that a type can have: an immediate has a width of its own, and data in words is no cell. -/
+def Size.Formed : Size → Prop
+  | .packed b _ => fit b = b
+  | .words m _ => m.length ≤ most
+
+theorem product_one {s : Size} (h : s.Formed) : product [s] = s := by
+  cases s with
+  | packed b p =>
+    have le : b ≤ 8 := by
+      have := h; simp only [Size.Formed, fit] at this; (repeat' split at this) <;> omega
+    have e : fit b = b := h
+    simp [product, bytes, le, e, spareIn, better, Spare.shift, Size.spare]
+  | words m p =>
+    have le : m.length ≤ most := h
+    simp [product, product.flat, bytes, joined, Size.map, le, spareIn, better, Spare.shift, Size.spare]
+
+/-- **A wrapper is free**: data with one variant of one field has the size of the field. -/
+theorem wrapper_free {s : Size} (h : s.Formed) : sum [[s]] = s := by
+  have p := product_one h
+  cases f : few [s] with
+  | none => simp [sum, f, small, p]; cases s <;> simp [Size.less, Spare.less]
+  | some n =>
+    simp only [few, p] at f
+    split at f <;> simp_all
+    obtain ⟨a, b⟩ := f
+    subst b
+    rename_i used free
+    rw [show free = 256 - used by omega] at p ⊢
+    have le : used ≤ 256 := by omega
+    simp [sum, few, p, small, le]
+
 theorem joined_pos : ∀ {ss : List Size}, (∀ s ∈ ss, s.Small) → ss ≠ [] → 1 ≤ (joined ss).length
   | s :: ss, h, _ => by
     have := (h s (by simp)).1
