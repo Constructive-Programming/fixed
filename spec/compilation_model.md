@@ -277,7 +277,7 @@ Proved for a model of the rule: `size` gives a size for every type, of one to ei
 4. A tag word and the variants over one another, if that is at most eight words. Two variants are never there at once, so they use the same words. Each field goes to the first place where its references lie on words that are references in the variants before it, and its other words on others. So one map serves all variants, and a field's words stay together (`place_ok`). A word that is a reference and that the variant does not use holds a mark.
 5. One word, a reference to a cell. So is a type of more than 256 variants that neither 1 nor 2 fits.
 
-A type that contains itself is a cell, since its size would be greater than itself (`endless`). The limit of eight words is a guess, to be measured (OQ-CM19).
+A type that contains itself is a cell, since its size would be greater than itself (`endless`). The limit of eight words is 512 bits (64 bytes) on every target: a word is the 64-bit slot of Rule CM3.3, also where a pointer has 32 bits, so a type has one layout on all of them. The number is a guess, to be measured (OQ-CM19).
 
 ```fixed
 type Image = Grid of f64                        // the prelude's Raster: two u64 and an array, 3 words, the third counted
