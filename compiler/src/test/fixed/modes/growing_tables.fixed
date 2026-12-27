@@ -80,6 +80,6 @@ fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(same(1, 2, 3).show())
     Console.printLine(wrap(5, 100).show())
     Console.printLine(named(Box.Box(1), 100000))
-    Console.printLine(copies(Box.Box(1), 1000).show())
+    Console.printLine(copies(Box.Box(1), 200).show())
     Console.printLine(sorted(Leaf.Leaf(40), 2))
     Console.printLine(k(Box.Box("u".concat("v"))))

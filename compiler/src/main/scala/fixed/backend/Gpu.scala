@@ -133,7 +133,7 @@ object Gpu:
   /** `ir` with each `alloca` in the device's address space for the stack, 5, and its address read as a plain pointer. */
   private def onStack(ir: String): String =
     ir.replaceAll(
-      "(?m)^  (%\\w+) = alloca (.*)$",
+      "(?m)^  (%[\\w.]+) = alloca (.*)$",
       "  $1.stack = alloca $2, addrspace(5)\n  $1 = addrspacecast ptr addrspace(5) $1.stack to ptr"
     )
 
