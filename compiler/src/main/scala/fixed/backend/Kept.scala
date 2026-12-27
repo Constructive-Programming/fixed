@@ -64,13 +64,18 @@ object Kept:
       * caller, a last use would free the value in a second walk.
       */
     val rebuilt = pays -- read
-    val lendable = lendableIn(eligible.map(f => plain(f.name)))
+    val lendable = lendableIn(eligible.map(f => plain(f.name)), _ => true)
+
+    /** Those that a call of the function itself leaves uncounted all the way down: the function reads them, and so does
+      * whatever it passes them or a part of them to. No copy is needed to lend one.
+      */
+    val settled = lendableIn(eligible.map(f => plain(f.name)), read)
 
     /** The parameters that every call of a function lends it, which its lanes would share: those it only passes on. */
     val always = eligible.map { f =>
       val again = Regions.calls(f.body).filter(_._2 == f.name).map(_._3)
       val forks = Forks.standing(f).filter(i => again.forall(_(i) == f.params(i)))
-      f.name -> (Lanes.standing(f) ++ forks).filter(i => (lendable -- read)((f.name, i)))
+      f.name -> (Lanes.standing(f) ++ forks).filter(i => (lendable -- settled)((f.name, i)))
     }.toMap.withDefaultValue(Set.empty)
 
     /** The code of `v`, its calls that keep an argument going to copies, and the copies it calls. A copy's call of its
@@ -83,7 +88,7 @@ object Kept:
       val loops = Consume.tailCalls(f.body, f.name).map((x, _) => x -> (f.name, Consume.inLoop(own, v._2)))
       val shares = Forks.lane(f.name) || Lanes.loop(f).isDefined
       val worth = if v._2.isEmpty then rebuilt else pays
-      val lends = if v._2.nonEmpty then lendable else if shares then lendable -- read else Set.empty
+      val lends = if v._2.nonEmpty then lendable else if shares then lendable -- settled else Set.empty
       val kept = held(own, source).groupMap((x, g, _) => (x, g))((_, g, i) => (g, i))
       val to = Regions.calls(f.body).map { (x, g, _) =>
         val (at, rest) = kept.getOrElse((x, g), Nil).partition(worth)
@@ -129,9 +134,9 @@ object Kept:
 
   /** The parameters whose value a version that borrows them leaves as it is: it reads them and their parts, and passes
     * them only to such parameters and to functions of the runtime that borrow them (Rule PR8.2.b). One that is stored,
-    * returned, or given to code that is not known would be duplicated there.
+    * returned, or given to code that is not known would be duplicated there. The greatest such set `among` those given.
     */
-  private def lendableIn(fns: List[Fn]): Set[Param] =
+  private def lendableIn(fns: List[Fn], among: Param => Boolean): Set[Param] =
     val passed = fns.flatMap { f =>
       val lets = Core.lets(f.body)
       val ends = (f.body :: lets.flatMap((_, rhs) => Core.branches(rhs))).flatMap(FipHeap.tails)
@@ -149,7 +154,7 @@ object Kept:
         Option.when(!kept && to.forall((a, _) => Core.countedVar(a).isDefined))((f.name, i) -> to.map(_._2))
       }
     }.toMap
-    Core.fix(passed.keySet)(s => s.filter(passed(_).forall(s)))
+    Core.fix(passed.keySet.filter(among))(s => s.filter(passed(_).forall(s)))
 
   /** The parameters that a copy saves counts on: those walked by a recursion, which passes itself a part of the value on
     * the part's last use, and those passed on whole or in part, on the last use, to one.

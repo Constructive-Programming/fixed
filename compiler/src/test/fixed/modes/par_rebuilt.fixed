@@ -1,6 +1,7 @@
 // What lanes share, given to functions that take it apart to build one like it (`spec/memory_management.md` Rule
-// PR8.2.a): by a lane of a `par`, by each step of an array, by the calls a function makes of itself, and by a loop whose
-// first round reads the shared value and whose others own theirs. The caller goes on using it, so nothing may change it.
+// PR8.2.a): by a lane of a `par`, by each step of an array, by the calls a function makes of itself, by a loop whose
+// first round reads the shared value and whose others own theirs, and by a function that only reads a tree and gives a
+// part of it away. The caller goes on using it, so nothing may change it.
 use std.io.Console
 
 type Line = RandomAccess of (u64, u64) + Updating of (u64, u64)
@@ -11,6 +12,10 @@ data Pose:
 data Tree:
     Leaf
     Node(left: Tree, v: u64, right: Tree)
+
+data Poses:
+    One(pose: Pose)
+    Two(left: Poses, right: Poses)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 
@@ -39,6 +44,12 @@ fn weigh(t: Tree, p: Pose) -> u64 =
             let b = weigh(r, p)
             mix(mix(a, b), read(moved(p, v), 2))
 
+// Reads the tree it recurses on, and gives a part of it to a function that takes the part apart.
+fn each(ps: Poses, d: u64) -> u64 =
+    match ps:
+        Poses.One(p) => read(moved(p, d), 3)
+        Poses.Two(l, r) => par mix(each(l, d), each(r, d))
+
 fn total(a: Line) -> u64 with OutOfBounds = upto(a.size()).fold(0, (s, i) -> mix(s, a.at(i)))
 
 fn main() -> () with Console + OutOfBounds =
@@ -46,4 +57,7 @@ fn main() -> () with Console + OutOfBounds =
     Console.printLine(both(p).show())
     Console.printLine(total(line(p, 500)).show())
     Console.printLine(weigh(full(9), p).show())
+    let ps = Poses.Two(Poses.Two(Poses.One(p), Poses.One(moved(p, 7))), Poses.One(p))
+    Console.printLine(each(ps, 1).show())
+    Console.printLine(each(ps, 2).show())
     Console.printLine(p.x.show().concat(p.name))

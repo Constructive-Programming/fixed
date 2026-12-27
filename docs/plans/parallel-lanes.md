@@ -321,6 +321,11 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   from a function whose calls of itself fork. The copies are those the compiler already made for a value that its caller
   keeps; new is only for whom. Still refused: a callee that copies the value or keeps a counted part of it (Rule MM17.3), and a
   function that takes apart the tree it recurses on while it forks.
+- **Done. A tree that is only read, with leaves that are taken apart** (found by `bench/imaging/mri_sense`, 2026-12-27).
+  `gathered(coils)` reads a tree of coils in a `par` and gives the wave in each leaf to a function that would reuse its
+  cell. `gathered` borrows the tree in any case, so it got no copy, and the count of the wave changed in a lane: `E113`.
+  Now a parameter that is only read has a copy for lanes too, unless everything it reaches only reads it
+  (`Kept.settled`).
 - **Results that keep a lent value.** A `par` has this for whole values (Rule MM17.1.a). `parMap((x) -> (x, label))` with a heap string `label` needs one more
   reference to it per element, which decision 4 refuses. Rule MM17.3 is the candidate: each lane logs its
   changes to lent counts, and the parent applies them at the join. The parent holds the value all the

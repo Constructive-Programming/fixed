@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.62
+**Status:** Draft v0.5.63
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.62.** Rule PR8.2.a: a parameter that a function only reads, but whose part it gives to a function that owns it, is lent through a copy too, so that a `par` over a tree may take the values in its leaves apart. It was `E113`.
 
 **Changes from v0.5.61.** New Rule MM17.1.a: a lane of a `par` may pass a value made outside it on into its result. The parent makes the references before the fork, so the lane changes no count. Rule MM17.3 stays open for the results that this does not cover.
 
@@ -837,7 +839,7 @@ A `read` parameter of a function called directly (not `main`, the code of a clos
 - a copy does not change what other functions borrow: where it passes on a value it borrows to a function without a copy that owns it, it duplicates it, as `F` did;
 - a call of a copy to itself in tail position stays in the copy, a jump (Rule PR7.3.a). A parameter that such a call gives an owned value is not borrowed;
 - a copy borrows at most two parameters for these reasons, the first two of `F` that can have one, a walked one before one that is only read;
-- lanes may change no count of a value they share (Rule MM17.1), so what shares one lends it wherever that spares every count, also where it saves no work. A parameter can be lent so if `F` stores, returns and captures neither it nor a counted part of it, and gives them only to parameters that can be lent so and to functions of the runtime that borrow them (Rule PR8.2.b). The copy builds a new cell where `F` would reuse that of the parameter. Such a parameter is lent by a lane of a `par` (`spec/quantities.md` Rule Q5.13.e.1), by a loop that fills an array, and by every copy, since a lane may have called it. It is lent to such a loop, and to a function whose calls of itself are sides of a fork, by every caller, for each parameter that the function hands on to itself unchanged: it holds the value until it ends, so it could never reuse it. There is no limit on the number of these parameters;
+- lanes may change no count of a value they share (Rule MM17.1), so what shares one lends it wherever that spares every count, also where it saves no work. A parameter can be lent so if `F` stores, returns and captures neither it nor a counted part of it, and gives them only to parameters that can be lent so and to functions of the runtime that borrow them (Rule PR8.2.b). The copy builds a new cell where `F` would reuse that of the parameter. This holds for a parameter that `F` only reads (Rule PR8.2) as well, unless `F` itself changes no count of it: unless every function that gets it or a part of it, from `F` on, only reads it. Such a parameter is lent by a lane of a `par` (`spec/quantities.md` Rule Q5.13.e.1), by a loop that fills an array, and by every copy, since a lane may have called it. It is lent to such a loop, and to a function whose calls of itself are sides of a fork, by every caller, for each parameter that the function hands on to itself unchanged: it holds the value until it ends, so it could never reuse it. There is no limit on the number of these parameters;
 - where a copy calls its function in tail position with a value of its own for a parameter it borrows (`again(moved(p, d), rest)`), the call goes to the version that owns that parameter: the first round borrows the shared value, the others own theirs;
 - no function that a `fip fn` reaches has a copy or calls one, and no function that calls a `fip fn` has one: a value it moves into the `fip fn` would be a duplicate in the copy (Rule MM18.3). So where a `fip fn` reaches `F` itself, and not an exclusive clone of it, no caller of `F` has the copy.
 
