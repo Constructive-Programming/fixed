@@ -11,7 +11,7 @@ Three suites, all reproducible from the repository:
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Imaging kernels](#imaging-kernels)**: eleven programs over numeric
+2. **[Imaging kernels](#imaging-kernels)**: twelve programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
@@ -149,7 +149,7 @@ their instructions (`bintrees` −1%).
 
 ## Imaging kernels
 
-Eleven programs over the packed array of numbers, each with a C version
+Twelve programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
@@ -168,6 +168,10 @@ Eleven programs over the packed array of numbers, each with a C version
   beside CT. A search is given the cost, mutual information, as a closure
   and asks for six of them at a time in one `par`. The result is how far
   a corner is from its true place, 0.38 pixels.
+- `mri_sense`: a 256 × 256 image from an MRI scan with eight coils that
+  has a quarter of the samples, by conjugate gradients (CG-SENSE). Each of
+  ten rounds takes a two-dimensional Fourier transform and its inverse
+  for each coil. The coils are a tree, and a `par` runs its halves.
 - `beer_lambert`: 4,194,304 raw `u16` detector counts from standard
   input to line integrals.
 - `lodopab_fbp`: one measured CT slice of
@@ -210,6 +214,13 @@ The C versions do so by `int64_t`, one instruction on x86-64, where a
 `u64` takes about five. Where the prover shows that a `u64` is below
 2^63, as a position in a `tabulate` is, Fixed uses the signed
 instruction too; elsewhere it tests the sign first.
+
+`mri_sense` came a day later and is not in the table: it takes 9.2 times
+the cycles of C. Its loops carry a cell of two images, take it apart and
+build it again for each number, which also keeps LLVM from using vector
+instructions. A loop that carries the two images themselves is planned
+(D9 in
+[the plan for numeric arrays](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/phase-5.1-numeric-arrays.md)).
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result

@@ -65,6 +65,13 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     val pixels = results("registration", "64\n".getBytes, shared = 3)
     assert(pixels.forall(_ < 1), pixels)
 
+  /** One round leaves an error of 0.13. The failed reuse tests are of `Raster` and `Wave` cells, as many at any size: a
+    * butterfly that copied an image would add one, and there are 160 to a transform.
+    */
+  test("mri_sense: conjugate gradients over eight coils and their Fourier transforms undo a fourfold undersampling"):
+    val errors = results("mri_sense", "32\n".getBytes, shared = 451)
+    assert(errors.forall(_ < 0.003), errors)
+
   test("phantom_fbp: the reconstruction is near the phantom"):
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)
