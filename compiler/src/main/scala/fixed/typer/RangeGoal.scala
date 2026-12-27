@@ -118,20 +118,15 @@ final private[typer] class RangeGoal(
     */
   private def returnedTo(id: SymbolId): Option[Met] =
     letOf(id).flatMap {
-      case (a: Trees.Apply, scope) => result(a, scope)
-      case _                       => None
+      case (a @ (_: Trees.Apply | _: Trees.MethodCall), scope) => result(a, scope)
+      case _                                                   => None
     }
 
-  /** The refinements of the result of call `a`, established in its callee; none in a prop body, where nothing
-    * establishes those of the callee's parameters.
-    */
   private def result(a: Tree, scope: Map[String, SymbolId]): Option[Met] =
-    Ranges.run(s, a)(using ctx.copy(local = scope))
-      .filter((id, _) => !ctx.erased && s.symbols.refinementsOf(id).nonEmpty)
-      .map((id, args) => Met(s.symbols.refinementsOf(id), args))
+    MemberFacts.promised(s, a)(using ctx.copy(local = scope))
 
   /** What `m` claims of the value `self`: its refinements, their arguments those of the call, or the parameters. A name
-    * with no type is a parameter of the body that satisfies a member ([[Ranges.implementing]]).
+    * with no type is a parameter of the body that satisfies a member ([[MemberFacts.implementing]]).
     */
   def claim(m: Met, self: Invariants.Value): Either[String, List[Formula]] =
     def argument(p: SymbolId) =
@@ -200,8 +195,8 @@ final private[typer] class RangeGoal(
       case (_, Some(ty)) =>
         val v = held(path(t, scope).getOrElse(s"#${opaque.next()}"), ty)
         t match
-          case a: Trees.Apply => result(a, scope).foreach(stated(_, v))
-          case _              => ()
+          case _: Trees.Apply | _: Trees.MethodCall => result(t, scope).foreach(stated(_, v))
+          case _                                    => ()
         v
       case _ => value(t, scope)
 
@@ -655,11 +650,26 @@ final private[typer] class RangeGoal(
     * call [[callName]] names alike, the callee's variables renamed apart once.
     */
   private def called(a: Tree, scope: Map[String, SymbolId]): Option[Term] =
-    def made = returned(a, scope).orElse(intType(a).map(rangeOnly(a, scope, _))).map { v =>
-      result(a, scope).foreach(stated(_, Invariants.Value.Num(v)))
-      v
-    }
+    def made = members.valued(a)(argument(_, scope))(
+      returned(a, scope).orElse(intType(a).map(rangeOnly(a, scope, _))).map { v =>
+        result(a, scope).foreach(stated(_, Invariants.Value.Num(v)))
+        v
+      }
+    )
     callName(a, scope).fold(made)(k => calls.get(k).orElse(made.map(v => calls.getOrElseUpdate(k, v))))
+
+  private val members = MemberCalls(s, ctx)
+
+  /** `a` as an argument of a call of a member with laws: an integer, a value with a name, or one that is like no other. */
+  private def argument(a: Tree, scope: Map[String, SymbolId]): Term =
+    intType(a).flatMap(_ => term(a, scope))
+      .getOrElse(Term.Var(path(a, scope).getOrElse(s"#${opaque.next()}")))
+
+  /** Whether the prover shows the condition `t` of a prop body, where this goal's context holds. */
+  def holds(t: Tree): Boolean = formula(t, ctx.local, true, true).exists { f =>
+    assumeFacts()
+    proves(f, "prop")
+  }
 
   /** An integer of type `vt` known by its type's range only: one variable wherever it is written where it is a
     * field read or, in a prop body, a call with named arguments ([[callName]]), else a fresh one.
@@ -768,7 +778,7 @@ final private[typer] class RangeGoal(
 
   /** The value `receiver` and those it is made of by `set`, all of one type and of one size where that is the built-in
     * array. What is taken of them needs no check that it is ([[onCalls]]): the goal is a refinement of the type's own
-    * member, whose body in a program's type takes no premise from it ([[Ranges.implementing]]).
+    * member, whose body in a program's type takes no premise from it ([[MemberFacts.implementing]]).
     */
   private lazy val receivers: List[(Tree, Map[String, SymbolId])] = receiver.toList.flatMap(made(_, ctx.local))
 
@@ -865,8 +875,18 @@ final private[typer] class RangeGoal(
             case refuted: Result.Refuted if plain == ob => refuted
             case _ if products                          => linear
             case open                                   => open
-      (if proved(result) then result else lawful(ob, asked).getOrElse(result), ob)
+      (if proved(result) then result else lawful(ob, asked).orElse(byMembers(goal, asked)).getOrElse(result), ob)
     }
+
+  /** The proof of `goal` with what the laws of the members it reads say of their values ([[MemberLaws]]). */
+  private def byMembers(goal: Formula, asked: Obligation => Result): Option[Result] =
+    val (made, stated) = members.instances(vars.contains)
+    val before = hyps.size
+    vars ++= made
+    hyps ++= stated
+    val ob = entry(goal).filter(_ => stated.nonEmpty)
+    hyps.takeInPlace(before)
+    ob.map(o => asked(Products.linear(o))).filter(proved)
 
   /** The proof of `ob`, which nothing else proves, with the instances of the props at the top level that it matches
     * (`spec/properties.md` Rule P7.2.c): of all of them, else of each alone, so that a prop takes no proof from
@@ -888,25 +908,8 @@ final private[typer] class RangeGoal(
       case (Result.Proved(_), _) => None
       case (_, ob)               => Some(ob))
 
-  /** The obligation of `goal` over the premises that share a variable with it, transitively; none if `goal` has no
-    * variable.
-    */
-  def entry(goal: Formula): Option[Obligation] =
-    val all = hyps.toVector
-    val names = all.map(Obligation.names)
-    val mentions = names.indices.flatMap(i => names(i).map(_ -> i)).groupMap(_._1)(_._2)
-
-    /** The premises in the order they are reached, those reached together in their own order. */
-    @scala.annotation.tailrec
-    def close(seen: Set[String], kept: Vector[Int], had: Set[Int], last: Set[String]): (Set[String], Vector[Int]) =
-      val linked = last.flatMap(mentions.getOrElse(_, Nil)).filterNot(had).toVector.sorted
-      val found = linked.flatMap(names).toSet -- seen
-      if linked.isEmpty then (seen, kept) else close(seen ++ found, kept ++ linked, had ++ linked, found)
-    val goalNames = Obligation.names(goal)
-    Option.when(goalNames.nonEmpty) {
-      val (used, premises) = close(goalNames, Vector.empty, Set.empty, goalNames)
-      Obligation(vars.toList.filter((n, _) => used(n)), premises.map(all).toList, goal)
-    }
+  /** The obligation of `goal` over this goal's premises that it depends on ([[Obligation.linked]]). */
+  def entry(goal: Formula): Option[Obligation] = Obligation.linked(vars.toList, hyps.toVector, goal)
 
   /** The entry of a site reached under this goal's premises: their negation, none without a premise. */
   def unreachable(): Option[Obligation] =

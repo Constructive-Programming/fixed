@@ -14,10 +14,7 @@ object Imports:
     /** The members the package gives a body, each with its declaration here. */
     def members(tables: MemberTables): List[(Denotation, Trees.FnLike)] =
       decl.mappings.collect { case f: Trees.FnLike => f }.flatMap { f =>
-        val kind = f match
-          case _: Trees.StaticMethod => SymKind.StaticMethod
-          case _                     => SymKind.Method
-        tables.definedBy(cap, kind, f.name).take(1).map(_.member -> f)
+        tables.definedBy(cap, MemberTables.kindOf(f), f.name).take(1).map(_.member -> f)
       }
 
   def satisfactions(symbols: SymbolTable, modules: Map[String, List[Tree]]): List[Satisfied] =

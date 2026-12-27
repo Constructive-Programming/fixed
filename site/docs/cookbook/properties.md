@@ -167,6 +167,29 @@ cap NonEmpty extends Sequencing + Sized:
     prop nonEmpty: size > 0
 ```
 
+A prop about the members removes checks where they are called. The
+compiler shows it for each satisfaction, from the bodies that run there:
+
+```fixed
+data One:
+    One
+
+cap Mk:
+    fn mk(i: u64) -> u64
+    prop big: forall (x: Self, i: u64) -> 0 < x.mk(i)
+
+One satisfies Mk:
+    fn mk(i: u64) -> u64 = if i < 5: 5 else: i
+
+fn share(x: is Mk, i: u64, n: u64) -> u64 = n / x.mk(i)
+```
+
+`share` declares no `DivideByZero`. A satisfaction with a body that may
+return 0 gets `warning[W116]`: the prop is then open, and only calls on
+the types that uphold it use it. To make that an error, refine the
+result: `fn mk(i: u64) -> u64 is positive()`
+([`properties.md` Rule P3.1.a](../properties.md)).
+
 `forall` quantifies over values, and `suchThat` restricts them:
 
 ```fixed
@@ -562,8 +585,9 @@ is accepted as `left(v, x)` is.
 `bench/imaging/walnut_fdk.fixed` reconstructs a volume of three sides
 this way, without a check in the loops that do it.
 
-A method of a capability may refine its parameters too, by an earlier
-parameter or by `self`, the receiver. The prelude's `Updating` does so
+A method of a capability may refine its parameters and its result too,
+by an earlier parameter or by `self`, the receiver. Each satisfaction
+proves the result, and each call may use it. The prelude's `Updating` does so
 with the generator `within`, whose values are the positions of `c`:
 
 ```fixed

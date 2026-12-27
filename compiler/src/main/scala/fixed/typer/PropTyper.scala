@@ -211,13 +211,23 @@ object PropTyper:
     d.capRef match
       case Trees.CapRef(name, _, _) =>
         capNamed(s, name) { cap =>
-          val data = s.symbols.dataNamed(d.typeName)
-          val params = data.fold(Nil)(s.symbols.typeParamsOf)
-          val self = data.fold(Type.PrimType(d.typeName))(id => Type.TypeRef(id, params.map(Type.TypeRef(_, Nil))))
-          val (s1, inner) = ambient(s, inScope(s, cap, params), Ambient(self, Nil, List(cap), d.span))
+          val (self, s1, inner) = satisfying(s, cap, d.typeName, Nil, d.span)
           Props.declaredIn(d.mappings).foldLeft(s1)((si, p) => satisfactionProp(si, p, cap, self)(using inner))
         }
       case _ => s
+
+  /** The type `typeName` as it satisfies `cap`, and the scope of props of it, with the parameters `values`. */
+  private def satisfying(s: TyperState, cap: SymbolId, typeName: String, values: List[(String, Type)], at: Span) =
+    val data = s.symbols.dataNamed(typeName)
+    val params = data.fold(Nil)(s.symbols.typeParamsOf)
+    val self = data.fold(Type.PrimType(typeName))(id => Type.TypeRef(id, params.map(Type.TypeRef(_, Nil))))
+    val (s1, inner) = ambient(s, inScope(s, cap, params), Ambient(self, values, List(cap), at))
+    (self, s1, inner)
+
+  /** The prop `p` of the capability `cap`, typed of the type `typeName` that satisfies it ([[MemberLaws]]). */
+  private[typer] def upheld(s: TyperState, p: Trees.PropDecl, cap: SymbolId, typeName: String): TyperState =
+    val (_, s1, inner) = satisfying(s, cap, typeName, valueParams(s, cap), p.span)
+    typedProp(s1, p, Proto.Wildcard)(using inner)._1
 
   /** A prop of a satisfaction of `cap` by `self`; the short form of an equivalence typed as its written-out form
     * (`spec/type_system.md` Rule 6.2.h), which the type table records for later phases.
@@ -365,7 +375,7 @@ object PropTyper:
     s.members.names(cap, Some(SymKind.Method)).toList.sorted
 
   /** The capabilities `self` is bounded by, directly or through its type's. */
-  private def capsOf(s: TyperState, self: Type): List[SymbolId] =
+  private[typer] def capsOf(s: TyperState, self: Type): List[SymbolId] =
     val bounds = s.unifier.resolve(self) match
       case Type.IsBound(bs)                                               => Members.expandAliases(s.symbols, bs)
       case Type.CapRef(c, _, _)                                           => List(Type.CapRef(c, Nil))

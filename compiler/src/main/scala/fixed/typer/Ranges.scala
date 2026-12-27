@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Argument, Context, EffectBound, EffectRow, Elem, Met, SymKind, SymbolId, SymbolicTerm, Type, render}
+import fixed.core.{Argument, Context, EffectBound, EffectRow, Elem, Met, SymKind, SymbolId, Type, render}
 import fixed.prover.{CmpOp, Formula, Obligation, Prover, Result, Term, VarType}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
@@ -266,7 +266,7 @@ object Ranges:
 
   /** Each parameter of the `fn` call `t` names with its argument. */
   private def arguments(s: TyperState, t: Trees.Apply)(using ctx: Context): List[Argument] =
-    callee(s, t).toList.flatMap(valueParams(s, _)).zip(t.args).map((p, a) => (p, a, ctx.local))
+    passed(callee(s, t).toList.flatMap(valueParams(s, _)), t.args)
 
   /** The context of lambda `t`'s body: its last parameter is an element if [[elementArg]] says so. */
   def lambda(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Context =
@@ -468,13 +468,17 @@ object Ranges:
   def ident(s: TyperState, t: Trees.Ident)(using ctx: Context): TyperState =
     has(s, t, ctx.local.get(t.name).filter(s.symbols(_).kind == SymKind.Local).flatMap(s.types.boundOf))
 
+  /** `params` with the arguments `args` of a call here. */
+  private[typer] def passed(params: List[SymbolId], args: List[Tree])(using ctx: Context): List[Argument] =
+    params.zip(args).map((p, a) => (p, a, ctx.local))
+
   /** The `fn` that call `t` names or the body of a member that it runs ([[MemberBodies]]), and each of its parameters
     * with its argument. In a prop body, no member with a refined parameter, which its body takes as true.
     */
   private[typer] def run(s: TyperState, t: Tree)(using ctx: Context): Option[(SymbolId, List[Argument])] =
     def member(on: Option[Type], args: List[Tree]) =
       s.types.resolution(t).collect { case Resolution.CapMember(_, m) => m }
-        .filterNot(m => ctx.erased && valueParams(s, m).exists(s.symbols.refinementsOf(_).nonEmpty))
+        .filterNot(m => ctx.erased && valueParams(s, s.members.identity(m)).exists(s.symbols.refinementsOf(_).nonEmpty))
         .flatMap(m => on.flatMap(s.bodies.of(s, _, m))).map(_ -> args)
     val found = t match
       case a: Trees.Apply      => callee(s, a).map(_ -> a.args)
@@ -483,7 +487,7 @@ object Ranges:
       case _                   => None
     found.map((id, args) => (id, valueParams(s, id), args)).collect {
       case (id, params, args) if params.sizeCompare(args) == 0 =>
-        id -> params.zip(args).map((p, a) => (p, a, ctx.local))
+        id -> passed(params, args)
     }
 
   /** The scope of the member's body `id`, whose parameters and `self` have the types `locals` gives. */
@@ -539,50 +543,6 @@ object Ranges:
     if ctx.erased then s
     else met.foldLeft(s) { case (si, (rs, ty, a)) => establish(si, Met(rs, args), ty, a) }
 
-  /** Call `t` of capability member `member` establishes the refinements of the member's parameters on its arguments, as
-    * [[established]] does for a `fn`: `self` in one is the receiver, each of whose `at` that ran before, or in an
-    * argument, had its position in range for a refinement that names it ([[RangeGoal]]). In a prop body too, since the built-in
-    * `set` tests nothing; but not in the prelude's laws, whose index type is a parameter, and which never run.
-    */
-  def met(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
-    val params = valueParams(s, member)
-    params.filter(s.symbols.refinementsOf(_).nonEmpty) match
-      case Nil                            => s
-      case _ if s.inPrelude && ctx.erased => s
-      case p :: _ if t.args.isEmpty       =>
-        usedAsValue(s, s"parameter ${s.symbols(p).name}", s.symbols.refinementsOf(p), member, t.span)
-      case refined =>
-        val args = selfArgument(s, member, t.receiver, ctx) ++
-          params.zip(t.args.toList.flatten).map((p, a) => (p, a, ctx.local))
-        val known = t.args.toList.flatten.foldLeft(after(t.receiver, ctx))((c, a) => after(a, c))
-        val asked = args.filter((p, _, _) => refined.contains(p)).flatMap((p, a, _) =>
-          val (own, others) = s.symbols.refinementsOf(p).partition(ofSelf(s, _).nonEmpty)
-          List((p, a, own, Some(t.receiver)), (p, a, others, None))
-        )
-        asked.foldLeft(s) { case (si, (p, a, rs, receiver)) =>
-          establish(si, Met(rs, args), si.typeOf(a).getOrElse(si.symbols(p).info), a, receiver)(using known)
-        }
-
-  /** The `self` that a refinement of `member`'s parameters names, as `receiver`. */
-  private def selfArgument(s: TyperState, member: SymbolId, receiver: Tree, ctx: Context): List[Argument] =
-    valueParams(s, member).flatMap(s.symbols.refinementsOf).flatMap(ofSelf(s, _)).distinct
-      .map((_, receiver, ctx.local))
-
-  /** The `self` that `r` names. */
-  private def ofSelf(s: TyperState, r: Type.RefinementType): Option[SymbolId] =
-    r.valueArgs.collectFirst { case SymbolicTerm.BoundVar(p) if s.symbols(p).kind == SymKind.Local => p }
-
-  /** The context of the body `fn` of capability member `member`: its parameters meet the member's refinements, but
-    * those that name `self`, which a call may prove from an `at` that a program's own type need not stop ([[met]]).
-    */
-  def implementing(s: TyperState, member: SymbolId, fn: Trees.FnLike, inner: Context): Context =
-    val params = valueParams(s, member).zip(fn.params.map(p => Trees.Ident(p.name, p.span)))
-    val args = selfArgument(s, member, Trees.Ident("self", fn.span), inner) ++ params.map((p, a) => (p, a, inner.local))
-    inner.copy(met = inner.met ++ params.flatMap((p, a) =>
-      val rs = s.symbols.refinementsOf(p).filter(r => ofSelf(s, r).isEmpty || OwnSizes.stops(s, inner))
-      inner.local.get(a.name).filter(_ => rs.nonEmpty).map(_ -> Met(rs, args))
-    ))
-
   /** The context of what runs after `t`: each read `a.at(i)` that `t` certainly ran has passed. */
   def after(t: Tree, ctx: Context): Context =
     ctx.copy(facts = reads(t).map(_ -> ctx.local) ++ ctx.facts)
@@ -618,20 +578,22 @@ object Ranges:
     * `E107`.
     */
   def returns(s: TyperState, id: SymbolId, body: Tree)(using ctx: Context): TyperState =
-    val met = Met(s.symbols.refinementsOf(id), Nil)
     s.symbols(id).info match
-      case Type.ArrowType(_, ret, _) =>
-        tails(body).filterNot(s.typeOf(_).contains(Type.NeverType)).foldLeft(s)((si, e) =>
-          establish(si, met, ret, e)(using si.contextOf(e).getOrElse(ctx))
-        )
-      case _ => s
+      case Type.ArrowType(_, ret, _) => returning(s, Met(s.symbols.refinementsOf(id), Nil), ret, body)
+      case _                         => s
+
+  /** Each value of type `ret` that `body` returns has the refinements of `met`. */
+  private[typer] def returning(s: TyperState, met: Met, ret: Type, body: Tree)(using ctx: Context): TyperState =
+    tails(body).filterNot(s.typeOf(_).contains(Type.NeverType)).foldLeft(s)((si, e) =>
+      establish(si, met, ret, e)(using si.contextOf(e).getOrElse(ctx))
+    )
 
   /** `arg`, of type `ty`, has the refinements of `m`, or is `E107`. Where nothing else proves them, the proof may take
     * what one of a read may ([[read]]): the size of what the built-in array's `tabulate` builds and the positions it
     * passes among it. The types of those calls may not be known yet, so they are checked when the unit's are
     * ([[checkArrays]]).
     */
-  private def establish(s: TyperState, m: Met, ty: Type, arg: Tree, receiver: Option[Tree] = None)(using
+  private[typer] def establish(s: TyperState, m: Met, ty: Type, arg: Tree, receiver: Option[Tree] = None)(using
       ctx: Context
   ): TyperState =
     val on = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")} on ${s.symbols.render(ty)}"
@@ -740,7 +702,7 @@ object Ranges:
       val inputs = s.symbols.inputsOf(id).zipWithIndex.map((rs, i) => s"parameter ${i + 1}" -> rs)
       (own ++ inputs).find(_._2.nonEmpty).fold(s)((parameter, rs) => usedAsValue(s, parameter, rs, id, span))
 
-  private def usedAsValue(
+  private[typer] def usedAsValue(
       s: TyperState,
       parameter: String,
       refinements: List[Type.RefinementType],

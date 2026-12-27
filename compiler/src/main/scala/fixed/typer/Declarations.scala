@@ -553,11 +553,13 @@ object Declarations:
 
   /** Item 6 of the owner's decision of 2026-11-26 (`spec/type_system.md` Rule 6.2.c): a member of
     * `cap` that declares a parent's name with the same parameter types and another signature can
-    * never be told apart from it by arguments, `W069` at the member.
+    * never be told apart from it by arguments, `W069` at the member. One that restates a member adds no refinement
+    * (`E107`): a call through the parent would not establish that of a parameter, nor the parent's bodies the result's.
     */
   private def restating(s: TyperState, cap: SymbolId): TyperState =
     MemberTables.methods(s.symbols, cap).foldLeft(s) {
-      (si, m) =>
+      (s0, m) =>
+        val si = MemberFacts.restated(s0, m)
         MemberTables.indistinguishable(si.symbols, m) match
           case Nil     => si
           case parents =>

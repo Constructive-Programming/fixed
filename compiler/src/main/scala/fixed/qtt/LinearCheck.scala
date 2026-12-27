@@ -519,12 +519,6 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
       case Some(id) if symbols(id).kind == SymKind.Data => Some("D:" + id.toInt)
       case _ => Option.when(Satisfaction.primitives(typeName))("P:" + typeName)
 
-  private def memberKind(fn: Trees.FnLike): SymKind =
-    fn match
-      case _: Trees.InstanceMethod => SymKind.Method
-      case _: Trees.StaticMethod   => SymKind.StaticMethod
-      case _                       => SymKind.Method
-
   private def mergeBodies[K](entries: List[(K, MethodBody)]): Map[K, MethodBody] =
     entries.groupMapReduce(_._1)(_._2)((a, b) => if a.prelude && !b.prelude then b else a)
 
@@ -540,7 +534,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
         ).toList
         cap <- symbols.scopeFor(prelude).get(capName).flatMap(symbols.capability).toList
         fn <- mappings.collect { case f: Trees.FnLike if f.body.isDefined => f }
-        entry <- typing.members.definedBy(cap, memberKind(fn), fn.name).take(1)
+        entry <- typing.members.definedBy(cap, fixed.typer.MemberTables.kindOf(fn), fn.name).take(1)
         typeK <- declTypeKey(d.typeName, prelude).toList
       yield (typeK, unit.identity(entry.member.id)) -> MethodBody(fn, prelude, default = false)
     mergeBodies(entries)
@@ -552,7 +546,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
         case d: Trees.CapDecl <- items
         cap <- symbols.scopeFor(prelude).get(d.name).filter(symbols(_).kind == SymKind.Cap).toList
         fn <- d.body.collect { case f: Trees.FnLike if f.body.isDefined => f }
-        m <- symbols.membersOf(cap).find(m => m.name == fn.name && m.kind == memberKind(fn)).toList
+        m <- fixed.typer.MemberTables.defined(symbols, cap, fn).toList
       yield unit.identity(m.id) -> MethodBody(fn, prelude, default = true)
     mergeBodies(entries)
 

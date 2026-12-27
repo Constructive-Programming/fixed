@@ -2,21 +2,23 @@ package fixed.prover
 
 import fixed.CompilationUnit
 import fixed.ast.Trees
-import fixed.core.{Type, TypeF}
+import fixed.core.{Type, TypeF, render}
 import fixed.typer.Members
 
 /** A prop at the top level as a premise of any goal (`spec/properties.md` Rule P7.2.c): true of all integers its
   * `binders` admit. It has infinitely many instances, so the compiler gives the prover those that `patterns` finds in
-  * the goal ([[Laws]]).
+  * the goal ([[Laws]]). `others`: the binders of a type the prover does not read, in a prop that a capability states of its
+  * members, whose patterns are its calls of them.
   */
-final case class Law(name: String, binders: List[(String, IntSort)], body: Formula):
-  private val names = binders.map(_._1).toSet
+final case class Law(name: String, binders: List[(String, IntSort)], body: Formula, others: Set[String] = Set.empty):
+  private val names = binders.map(_._1).toSet ++ others
 
   /** The operations of the body that together name every binder, those of its conclusion first; none where they do not,
     * so that the law has no instance.
     */
   val patterns: List[Term] =
-    val (kept, named) = Laws.operations(Laws.sides(body)).foldLeft((List.empty[Term], Set.empty[String])) {
+    val read = Laws.operations(Laws.sides(body)).filter(t => others.isEmpty || Laws.isCall(t))
+    val (kept, named) = read.foldLeft((List.empty[Term], Set.empty[String])) {
       case ((ps, had), t) =>
         val here = Obligation.names(t)
         if here.subsetOf(had) then (ps, had) else (t :: ps, had ++ here)
@@ -80,6 +82,33 @@ object Laws:
       PropBody.lowered(unit, p.body, Ambient(self, None)).toOption
         .map(b => Law(p.name, b.vars.collect { case (n, t: IntSort) => n -> t }, b.value))
     )
+
+  /** The prop `p` of a capability, typed in `unit` with `self` as its `Self`, as a law of the members it calls, each
+    * named `Self.Cap.member`.
+    */
+  def ofMembers(unit: CompilationUnit, p: Trees.PropDecl, self: Type): Option[Law] =
+    PropBody.lowered(unit, p.body, Ambient(Some(self), None)).toOption.map { b =>
+      val integers = b.vars.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
+      val own = unit.symbols.render(self) + "."
+      val body = renamed(b.value, f => if f.startsWith(own) then s"Self.${f.drop(own.length)}" else f)
+      Law(p.name, integers, body, b.vars.map(_._1).toSet -- integers.map(_._1))
+    }.filter(l => l.others.nonEmpty && calls(l.body).nonEmpty)
+
+  /** The calls in `f`, each before those in its arguments. */
+  def calls(f: Formula): List[Term.App] = operations(Products.terms(f)).collect { case a: Term.App => a }
+
+  private[prover] def isCall(t: Term): Boolean = t match
+    case _: Term.App => true
+    case _           => false
+
+  /** `f` with the functions its calls name renamed by `name`. */
+  def renamed(f: Formula, name: String => String): Formula =
+    def in(t: Term): Term = Products.mapped(t) {
+      case Term.App(g, as, r) => Term.App(name(g), as.map(in), r)
+      case Term.Div(l, r)     => Term.Div(in(l), in(r))
+      case Term.Mod(l, r)     => Term.Mod(in(l), in(r))
+    }
+    Products.replaced(f, in)
 
   private def of(name: String, vars: List[(String, Sort)], body: Formula): Option[Law] =
     val binders = vars.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
@@ -198,10 +227,11 @@ object Laws:
     case Formula.Implies(l, r) => sides(r) ++ sides(l)
     case other                 => Products.terms(other)
 
-  /** The sums, products, quotients and remainders among `ts` and their parts, each before its parts. */
+  /** The sums, products, quotients, remainders and calls among `ts` and their parts, each before its parts. */
   private[prover] def operations(ts: List[Term]): List[Term] = ts.flatMap {
     case t @ Term.Div(l, r) => t :: operations(List(l, r))
     case t @ Term.Mod(l, r) => t :: operations(List(l, r))
+    case t: Term.App        => t :: operations(t.args)
     case t                  =>
       val parts = if summands(t).size > 1 then summands(t).map(_._2) else factors(t)
       if parts.size > 1 then t :: operations(parts) else Nil
@@ -248,6 +278,8 @@ object Laws:
       Obligation.operands(p).zip(Obligation.operands(t)).toList.flatMap { case ((p1, p2), (t1, t2)) =>
         matched(p1, t1, b).flatMap(matched(p2, t2, _))
       }
+    case (Term.App(f, ps, _), Term.App(g, ts, _)) if f == g && ps.sizeCompare(ts) == 0 =>
+      ps.zip(ts).foldLeft(List(b)) { case (found, (q, u)) => found.flatMap(matched(q, u, _)) }
     case _ => if p == t then List(b) else Nil
 
   /** The summands `ps` against `ts`: each is one summand, but a last variable takes all that are left, or 0:
@@ -284,6 +316,7 @@ object Laws:
     case Term.Var(n) if at.contains(n) => at(n)
     case Term.Div(l, r)                => Term.Div(substituted(l, at), substituted(r, at))
     case Term.Mod(l, r)                => Term.Mod(substituted(l, at), substituted(r, at))
+    case Term.App(f, as, range)        => Term.App(f, as.map(substituted(_, at)), range)
   }
 
   private[prover] def substituted(f: Formula, at: Binding): Formula = Products.replaced(f, substituted(_, at))

@@ -20,14 +20,16 @@ final case class Summary(
 
 /** What a round of typing learnt about builders ([[TyperPhase.typeBodies]]): the summary of each builder a body calls,
   * each call of a `fn` by name, caller first, the effect summary table of each `fn`, and each `fold` whose steps keep
-  * the size of what they pass on, with the calls that rests on ([[Folds]]), and the size each data type gives itself ([[OwnSizes]]). The next round reads them.
+  * the size of what they pass on, with the calls that rests on ([[Folds]]), the size each data type gives itself ([[OwnSizes]]),
+  * and the props of the program's capabilities with the types that uphold them ([[MemberLaws]]). The next round reads them.
   */
 final case class BuilderFacts(
     summaries: Map[SymbolId, Summary],
     calls: Set[(SymbolId, SymbolId)],
     tables: Map[SymbolId, EffectTable],
     steady: Map[Span, List[Tree]] = Map.empty,
-    ownSizes: OwnSizes.Table = Map.empty
+    ownSizes: OwnSizes.Table = Map.empty,
+    laws: List[MemberLaw] = Nil
 ):
   private lazy val callees = calls.groupMap(_._1)(_._2)
 

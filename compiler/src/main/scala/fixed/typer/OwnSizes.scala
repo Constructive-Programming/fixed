@@ -28,7 +28,7 @@ object OwnSizes:
       .flatten.toSet
 
   /** Whether no `at` of the type of `inner`'s `self` returns past its end, so that its bodies may take what a call proves
-    * from one ([[Ranges.implementing]]): the prelude's do not, nor does the default `at` of a type that keeps
+    * from one ([[MemberFacts.implementing]]): the prelude's do not, nor does the default `at` of a type that keeps
     * `Updating`'s law `ended`; and a type without positions has none.
     */
   def stops(s: TyperState, inner: Context): Boolean = s.inPrelude ||
@@ -84,10 +84,7 @@ object OwnSizes:
         cap <- Merges.capOf(s, d).toList
         f <- written(d)
         body <- f.body.toList
-        kind = f match
-          case _: Trees.StaticMethod => SymKind.StaticMethod
-          case _                     => SymKind.Method
-        case e :: Nil <- List(s.members.definedBy(cap, kind, f.name))
+        case e :: Nil <- List(s.members.definedBy(cap, MemberTables.kindOf(f), f.name))
       yield (s.symbols.preludeName(s.symbols(e.member.id).owner), f.name) -> (f, body)
     found.toMap
 

@@ -279,8 +279,7 @@ object Namer:
     val (c1, params) = mapAccum(c0, fn.params)((ci, p) =>
       refinedParam(ci, p, refinable).getOrElse(valueParam(ci, p, anonymousBounds))
     )
-    val result = refinable && c1.table(c.owner).kind == SymKind.Fn
-    val written = fn.returnType.map(t => refinedType(c1, t).filter(_ => result).getOrElse(t -> Nil))
+    val written = fn.returnType.map(t => refinedType(c1, t).filter(_ => refinable).getOrElse(t -> Nil))
     val (c2, ret) = written.fold((c1, Type.UnitType)) { (base, calls) =>
       val (ci, rs) = refinements(c1, calls)
       typeOf(if rs.isEmpty then ci else ci.copy(table = ci.table.refined(c.owner, rs)), base)
@@ -449,7 +448,8 @@ object Namer:
   /** Enter a method, operation or nested `fn` and type its signature in its own frame. */
   private def member(c: Ctx, fn: Trees.FnLike, kind: SymKind): (Ctx, SymbolId) =
     val (c1, id) = c.enter(fn.name, kind, Type.UnitType, fn.span)
-    val refined = kind == SymKind.Method && fn.params.exists(p => Trees.subtrees(p.typeAnn).exists(refines))
+    val refined = kind == SymKind.Method &&
+      (fn.params.map(_.typeAnn) ++ fn.returnType).exists(Trees.subtrees(_).exists(refines))
     val (c2, info) = c1.nested(id) { ci =>
       val (cj, self) = if refined then ci.enter("self", SymKind.Local, Type.SelfType(None), fn.span) else (ci, id)
       fnSignature(if refined then cj.bind("self", self) else ci, fn, anonymousBounds = true, refinable = refined)
@@ -687,14 +687,14 @@ object Namer:
     val prim = bounds.collectFirst { case Type.PrimType(n) if integer(n) => n }
     bounds.collectFirst { case r: Type.RefinementType => r }.zip(prim).fold(c)((r, n) => notEstablished(c, r, n, span))
 
-  /** `E107` for refinement `r` of the type `on`: only the parameters of a top-level `fn` and of a capability's method,
-    * those of a `fn`'s function types and its result have a refinement proved where a value meets it
+  /** `E107` for refinement `r` of the type `on`: only the parameters and the result of a top-level `fn` and of a capability's
+    * method, and the parameters of a `fn`'s function types have a refinement proved where a value meets it
     * ([[refinedParam]]); elsewhere it would be taken on trust.
     */
   private def notEstablished(c: Ctx, r: Type.RefinementType, on: String, span: Span): Ctx =
     val msg = s"refinement ${c.table.render(r)} on $on is not proved here: the compiler establishes a refinement " +
       "by generator calls only on a parameter of a top-level fn or of a capability's method, without a default, on a " +
-      "parameter of a top-level fn's function type, and on its result, so far"
+      "parameter of a top-level fn's function type, and on the result of either, so far"
     c.error(DiagCode.E107, span, msg)
 
   /** A refinement-call argument as a symbolic term. */

@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.35
+**Status:** Draft v0.4.36
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
-**Last revised:** 2026-12-26
+**Last revised:** 2026-12-27
+
+**Changes from v0.4.35.** Rule P3.1.a (new; owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, level 0): a prop of a capability about its members is shown for each satisfaction from the bodies that run there, is a fact of the calls of those members, and is `W116` where a satisfaction leaves it open. Rule P7.8.c follows.
 
 **Changes from v0.4.34.** Rule P4.2: a conversion between integer types (`spec/stdlib.md` Rule S4.9.l) is in the fragment, as the integer it converts.
 
@@ -157,6 +159,27 @@ Implicit bindings inside the body:
 - `Self` — the satisfying type (any `T` with `T satisfies Sorted`).
 - `Part` — the cap's first non-phantom type parameter (per type_system.md §5.3).
 - Cap members declared above the prop — the prop body may call them.
+
+**Rule P3.1.a (A prop about the members of a capability, at a call).** *(Owner's decision of 2026-12-27.)*
+
+```fixed
+cap Mk:
+    fn mk(i: u64) -> u64
+
+    prop big: forall (x: Self, i: u64) -> 0 < x.mk(i)
+
+One satisfies Mk:
+    fn mk(i: u64) -> u64 = if i < 5: 5 else: i
+
+fn share(x: is Mk, i: u64, n: u64) -> u64 = n / x.mk(i)
+```
+
+The prover alone says nothing of `big`: for it, `mk` is a function it does not know. So the compiler also tries the prop for each satisfaction of the program, with `Self` as its type, and a call of a member there has the value that the body it runs returns (`spec/effects.md` Rule E3.6.e.4).
+
+- **Status.** The prop is `proved` where every satisfaction upholds it, and there is one. A satisfaction that does not is `warning[W116]`, at the satisfaction, and the prop stays open. It is not an error: the program says more than the compiler can show. `assume prop` in the capability trusts the prop for every type.
+- **Use.** A range goal that reads a call of a member takes the instances of the props that name the call: `share` performs nothing. On a value of a known type, a prop counts where that type upholds it, whatever the others do. On a value known only by a bound, it counts where every satisfaction of the program upholds it and the capability is not `pub`, since another package could satisfy it with other bodies. As at the top level (Rule P7.2.c), nothing is named where the prop is used.
+- **No circle.** What a body of the member may run takes nothing from the prop, by the names that the bodies mention: the proof for a satisfaction would else rest on itself. *(Author's choice.)*
+- **Limits, as built.** The binders are of `Self`, of integer types, or of types that the prop only passes on or asks the size of. A prop that reads a field, compares two values with `==`, or calls another function is no fact of a call.
 
 ### 3.2 Data members (Rule P3.2)
 
@@ -574,6 +597,8 @@ An `assumed` prop is admitted because it is an explicit, visible act of trust: t
 - In the **package compile**: `proved` from this compile's static prover (including compile-time finite enumeration, Rule P7.3), `assumed` for the props its own source writes with `assume`, and the statuses recorded in the interfaces of dependencies. Never results from `fixed falsify`, `fixed test`, `fixed bench`, or a profile; the compiled code would otherwise depend on whether they had run. (A recorded counterexample of Rule P7.1.b makes the compile fail; it changes no compiled code.)
 - **Premises across a satisfaction.** A prop of a capability holds for a value with the status of the value's satisfaction, which can differ per satisfaction. Where the satisfaction is not known at the decision (a value of a type parameter or of a choice point in baseline code), a facts-lane decision must not rest on that capability's props, because the code must be correct for every satisfaction, including ones added later. It may in a clone for a known type, and in a clone built at link (`spec/compilation_model.md` Rule CM8.7), using the status the chosen satisfaction's package recorded.
 
+One case more, for the range goals of `spec/effects.md` Rule E3.6.e *(owner's decision of 2026-12-27)*: where a capability is not `pub`, its satisfactions are those of the program, so a prop that each of them upholds is a fact in baseline code too, on a value known by a bound (Rule P3.1.a).
+
 ### 7.9 Measurement and PGO (Rule P7.9)
 
 Measurement is decoupled from property verification (`docs/decisions/P8-pbt-repositioning.md`). Two dedicated mechanisms populate the target **profile file** (`spec/compilation_model.md` Rule CM8.6):
@@ -793,7 +818,7 @@ fn parsePort(s: String) -> N is PortRange(1024, 49151) with Fail of String =
 - **OQ-P5 — `result` in non-postcondition contexts.** Moot in v0.2.1 — fn-body postconditions themselves are deferred (§3.3). When postconditions are re-enabled, the question of `result` in `cap`-method postconditions resurfaces and OQ-P5 will be revisited.
 - **OQ-P7 — Generators for types whose constructors are not public.** Rule P8.1 derives a generator for a `data` type from its fields. An importer sees the variants of a `pub data` type (`spec/compilation_model.md` Rule CM6.7). Declarations are private by default (P6, D13), and a private `data` type crosses a package edge only as a choice-point value of a public capability; its package must export a generator for it, or an importer's falsifier cannot search props over it.
 - **OQ-P8 — Explicit and implicit `assumed` (closed).** `assumed` arises only from `assume` in the source. A prop that no verifier decided (an asymptotic cost bound the checker could not decide, a prop the falsifier searched in vain) is open and steers nothing (Rules P7.1, P7.7). The word `assume` is provisional (`spec/syntax_grammar.ebnf`, `PropDecl`).
-- **OQ-P9 — Facts on capability props in baseline code.** Rule P7.8.c forbids, in baseline code, a facts-lane decision resting on a capability's prop whose satisfaction is unknown there. The alternative is to record the props such decisions rest on in the summaries (`spec/compilation_model.md` Rule CM8.3) and have the link step make a satisfaction whose status for one of them is open not viable at that choice point; for a named type parameter the caller would check its type argument. It would keep the optimisations in baseline code at the price of a link-time and call-site check.
+- **OQ-P9 — Facts on capability props in baseline code.** Rule P7.8.c forbids, in baseline code, a facts-lane decision resting on a capability's prop whose satisfaction is unknown there, but for a capability that is not `pub` (Rule P3.1.a). The alternative is to record the props such decisions rest on in the summaries (`spec/compilation_model.md` Rule CM8.3) and have the link step make a satisfaction whose status for one of them is open not viable at that choice point; for a named type parameter the caller would check its type argument. It would keep the optimisations in baseline code at the price of a link-time and call-site check.
 - **OQ-P10 — The falsifier and overflow (closed 2026-11-27).** Arithmetic in a prop has its operand type's meaning, and every operation of a prop that compiles is shown in range (Rule P4.2), so the falsifier's machine evaluation of a prop body neither overflows nor divides by zero, and agrees with the prover's reading.
 - **OQ-P6 — Temporal / safety properties.** Properties about traces of operations (e.g., "every `acquire` is eventually followed by `release`") are out of scope for v0.4.3. Linear effects (`spec/effects.md` §3.5) guarantee control flow per invocation and impose no resource lifecycle obligation. Revisit when language matures.
 

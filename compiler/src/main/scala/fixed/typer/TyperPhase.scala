@@ -64,7 +64,8 @@ object TyperPhase extends Phase:
     val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
     val publicFnSpans = fns.filter(d => symbols.isPublic(d.id)).map(_.span).toSet
     val effects = fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum
-    val bound = (fns.size + bodies.symbolOf.size + 2) * (effects + 2) + 1
+    val stated = itemsOf(tree).collect { case d: Trees.CapDecl => fixed.prover.Props.declaredIn(d.body).size }.sum
+    val bound = (fns.size + bodies.symbolOf.size + 2) * (effects + 2) + 1 + 2 * stated
     @scala.annotation.tailrec
     def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts, floats: Set[Span]): TyperState =
       assert(round <= bound, s"typing did not settle within $bound rounds")
@@ -78,8 +79,12 @@ object TyperPhase extends Phase:
           resourceUnit,
           source
         )
-      val learnt = Ranges.facts(typed)
-      val clean = !typed.consulted.exists(_.cyclic(learnt)) && typed.consulted.forall(_.tableHeld(learnt))
+      val found = Ranges.facts(typed)
+      val learnt = found.copy(laws =
+        source.filter(_ => stated > 0).toList.flatMap(MemberLaws.of(typed.copy(known = found), _, itemsOf(tree)))
+      )
+      val clean = known.laws.forall(learnt.laws.contains) && !typed.consulted.exists(_.cyclic(learnt)) &&
+        typed.consulted.forall(_.tableHeld(learnt))
       val more =
         if clean then typed.unused.reverse.filterNot((at, _) => publicFnSpans(at)).groupMap(_._1)(_._2)
         else Map.empty
@@ -87,7 +92,8 @@ object TyperPhase extends Phase:
         typed.diags.exists(d => d.isError && !Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)(d.code))
       val solved = Ranges.floats(typed)
       val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
-      val held = typed.steady.keySet == known.steady.keySet && learnt.ownSizes == known.ownSizes
+      val held = typed.steady.keySet == known.steady.keySet && learnt.ownSizes == known.ownSizes &&
+        learnt.laws == known.laws
       if (clean && more.isEmpty && solved == floats && settled && held) || untyped
       then finished(typed, removed, goals)
       else

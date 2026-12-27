@@ -127,6 +127,14 @@ object MemberTables:
   private[typer] def entries(symbols: SymbolTable, cap: SymbolId): List[MemberEntry] =
     reached(symbols, cap, None, BitSet.empty).flatMap((c, w) => methods(symbols, c).map(MemberEntry(c, w, _)))
 
+  /** The member of `cap` itself that the body `fn` defines; a `Self.fn` body defines a static one. */
+  private[fixed] def defined(symbols: SymbolTable, cap: SymbolId, fn: Trees.FnLike): Option[Denotation] =
+    symbols.membersOf(cap).find(m => m.kind == kindOf(fn) && m.name == fn.name)
+
+  private[fixed] def kindOf(fn: Trees.FnLike): SymKind = fn match
+    case _: Trees.StaticMethod => SymKind.StaticMethod
+    case _                     => SymKind.Method
+
   /** The instance and static methods `cap` declares itself. */
   private[typer] def methods(symbols: SymbolTable, cap: SymbolId): Iterator[Denotation] =
     symbols.membersOf(cap).filter(m => m.kind == SymKind.Method || m.kind == SymKind.StaticMethod)

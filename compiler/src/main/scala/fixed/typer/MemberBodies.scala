@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.*
 import fixed.util.Span
 
 /** The bodies of the program's members as `fn`s that a call may know (`spec/effects.md` Rule E3.6.e.4): each body that a
@@ -36,19 +36,19 @@ object MemberBodies:
       for
         (d, cap) <- satisfactions
         fn <- bodies(d.mappings)
-        case List(e) <- List(members.definedBy(cap, kindOf(fn), fn.name))
+        case List(e) <- List(members.definedBy(cap, MemberTables.kindOf(fn), fn.name))
       yield (d.typeName, e.member, fn)
     val defaults =
       for
         case c: Trees.CapDecl <- items
         cap <- symbols.scope.get(c.name).toList
         fn <- bodies(c.body)
-        m <- symbols.membersOf(cap).find(m => m.kind == kindOf(fn) && m.name == fn.name)
+        m <- MemberTables.defined(symbols, cap, fn)
       yield (c.name, m, fn)
     val (table, symbolOf) = (written ++ defaults).foldLeft((symbols, Map.empty[Span, SymbolId])) {
       case ((t, known), (owner, member, fn)) =>
         val (t1, id) = t.enter(s"$owner.${fn.name}", SymbolId.Root, SymKind.Method, member.info, fn.span)
-        val self = if kindOf(fn) == SymKind.Method then List("self" -> fn.span) else Nil
+        val self = if MemberTables.kindOf(fn) == SymKind.Method then List("self" -> fn.span) else Nil
         val t2 = (self ++ fn.params.map(p => p.name -> p.span)).foldLeft(t1) { case (ti, (name, at)) =>
           ti.enter(name, id, SymKind.ValueParam, Type.NeverType, at)._1
         }
@@ -69,13 +69,10 @@ object MemberBodies:
   /** Whether no body but the program's own may run: the type or the capability that declares the member is its own. */
   private def own(symbols: SymbolTable, key: (Type, SymbolId)): Boolean =
     def here(id: SymbolId) = symbols(id).owner == SymbolId.Root && symbols.ownerPackage(id).isEmpty
-    here(symbols(key._2).owner) || (key._1 match
+    here(symbols(key._2).owner) ||
+    (key._1 match
       case Type.TypeRef(d, _) => here(d)
       case _                  => false)
 
   private def bodies(items: List[Tree]): List[Trees.FnLike] =
     items.collect { case fn: Trees.FnLike if fn.body.isDefined => fn }
-
-  private def kindOf(fn: Trees.FnLike): SymKind = fn match
-    case _: Trees.StaticMethod => SymKind.StaticMethod
-    case _                     => SymKind.Method

@@ -33,7 +33,7 @@ object Products:
     }
 
   /** `t` with the outermost parts that `f` is defined on replaced. */
-  private[prover] def mapped(t: Term)(f: PartialFunction[Term, Term]): Term = f.applyOrElse(
+  private[fixed] def mapped(t: Term)(f: PartialFunction[Term, Term]): Term = f.applyOrElse(
     t,
     {
       case Term.Add(l, r) => Term.Add(mapped(l)(f), mapped(r)(f))
@@ -192,7 +192,7 @@ object Products:
     else Some(for (m, j) <- a; (n, k) <- b yield (m ++ n).sorted -> j * k)
 
   /** `f` with each operand `t` of its comparisons, outside a premise's binders, as `term(t)`. */
-  private[prover] def replaced(f: Formula, term: Term => Term): Formula =
+  private[fixed] def replaced(f: Formula, term: Term => Term): Formula =
     f match
       case Formula.Cmp(op, l, r) => Formula.Cmp(op, term(l), term(r))
       case Formula.Not(g)        => Formula.Not(replaced(g, term))
@@ -217,7 +217,7 @@ object Products:
   private def variable(t: Term): Boolean = Obligation.constant(t).isEmpty
 
   /** The operands of the comparisons in `f`, outside a premise's binders. */
-  private[prover] def terms(f: Formula): List[Term] = f match
+  private[fixed] def terms(f: Formula): List[Term] = f match
     case Formula.Cmp(_, l, r) => List(l, r)
     case Formula.Not(g)       => terms(g)
     case other                => Obligation.operands(other).fold(Nil)((l, r) => terms(l) ++ terms(r))

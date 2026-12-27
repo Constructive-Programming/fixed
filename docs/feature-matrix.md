@@ -127,7 +127,7 @@ pattern, and the refined parameter of a lambda.
 | refined argument | yes | yes | yes |
 | refined result, then `+ 1` | yes | · | **gap** |
 | a count up to a bound ends | yes | **gap** (`T027`) | · |
-| law of the program's own capability, `area() < 100` | yes, by the member's body | **gap** | · |
+| law of the program's own capability, `area() < 100` | yes, by the member's body | yes, where every satisfaction upholds it | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
 | callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)` | · | · | **gap** 20; yes with `k: u64` |
 
@@ -292,7 +292,7 @@ than the "few thousand" calls of a plain recursion.
 | No shared writes (disentanglement: MPL) | · | plain counts, no atomics | yes | yes |
 | Witness tables (Swift) | hides facts | seq behind a table | is the form | yes |
 | Refinements (Liquid Haskell) | is the form | yes | yes | `E107` |
-| Classes with laws (Haskell) | **gap** 7 | `Monoid` not built | is the form | · |
+| Classes with laws (Haskell) | is a form | `Monoid` not built | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
 | Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes |
 | Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
@@ -317,7 +317,7 @@ no lifetime is ever written. That is the largest difference in use: when a borro
 
 Fixed has no macros, but much of what runs, and most of what is proved, no one wrote as such (what is decided about it:
 `docs/decisions/P11-metaprogramming.md`). *Derived* is `fold`, `map`, `==`;
-*inherited* a default body of a capability; *generated* a refinement that a function returns; *computed* an `of` value.
+*inherited* a default body of a capability; *promised* what a capability states of its members; *generated* a refinement that a function returns; *computed* an `of` value.
 
 | The fact, or the operation, is | `n / i` | `i - 1` | `a.at(i)` |
 |---|---|---|---|
@@ -328,6 +328,9 @@ Fixed has no macros, but much of what runs, and most of what is proved, no one w
 | an invariant with an `of` value | **gap** 26 | **gap** 26 | **gap** 26 |
 | inherited, with its own condition | yes | yes | yes |
 | inherited, the condition at the call | yes | yes | test, **gap** 28 |
+| promised: the refined result of a requirement, through a bound | yes | yes | yes |
+| promised: a prop of the capability, which each satisfaction upholds | yes | yes | yes |
+| the same, which one satisfaction leaves open (`W116`) | `E080` | `E080` | test |
 | refined in the capability's requirement | yes | yes | yes |
 | derived: a field read | yes | yes | yes |
 | derived: the callback of `fold` or `para` | yes | yes | yes |
@@ -375,7 +378,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 6 | A generic function: conditions in its body prove nothing, and its entries are not read at the type of the call | lost proofs | 2, 3 |
-| 7 | Laws of a program's own capability remove no check | lost proofs | 3 |
 | 9 | Facts do not reach a nested function, a lambda bound by `let`, or the code after an early abort | lost proofs | 2 |
 | 12 | Elements of an array that the function fills carry no facts; those of a `List` do | lost proofs | 3 |
 | 20 | A lambda whose parameter gets its type from a literal, `once(5, (k) -> …)`, is judged before that type is known | lost proofs | 3 |

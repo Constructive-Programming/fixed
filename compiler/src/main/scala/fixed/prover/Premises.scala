@@ -15,7 +15,7 @@ import fixed.util.{DiagCode, Diagnostic, Severity}
   * (`Formula.All`): its finite and opaque binders are quantified, its data binders instantiated at the data values the
   * goal names (`Prover`).
   */
-private[prover] object Premises:
+private[fixed] object Premises:
 
   /** A declaration that holds props: its qualified name, its props, what `Self` is in them, the capabilities that bound
     * it (their closure), and the capability or data type it declares. A satisfaction's laws ([[discharges]]) are typed
@@ -45,13 +45,19 @@ private[prover] object Premises:
     def selfOf(data: SymbolId) = Members.declaredSelf(symbols, data)
     def capsOf(t: Type) = symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _, _) => c }.flatMap(closure)
     def capNamed(name: String) = symbols.scope.get(name).flatMap(symbols.capability)
+    val laws = unit.typing.toList.flatMap(_.known.laws)
     Props.homes(unit.items).flatMap { (owner, name, written) =>
       val props = written.filterNot(isLawRef)
       owner match
         case d: Trees.DataDecl =>
           symbols.dataNamed(d.name).map(id => Home(name, props, Some(selfOf(id)), capsOf(selfOf(id)), Some(id)))
         case c: Trees.CapDecl =>
-          capNamed(c.name).map(cap => Home(name, props, Some(capSelf(unit, cap)), closure(cap), Some(cap)))
+          val shown = props.filter(p =>
+            !p.assumed && laws.exists(l => l.prop == p.span && l.everywhere && l.shown.nonEmpty)
+          ).map(_.name).toSet
+          capNamed(c.name).map(cap =>
+            Home(name, props, Some(capSelf(unit, cap)), closure(cap), Some(cap), shown = shown)
+          )
         case s: Trees.SatisfiesDecl =>
           val self = symbols.dataNamed(s.typeName).map(selfOf).getOrElse(Type.PrimType(s.typeName))
           val cap = s.capRef match
@@ -262,7 +268,7 @@ private[prover] object Premises:
     )
 
   /** `Self` in a capability's props: its bound at its own parameters, as the typer types them. */
-  private[prover] def capSelf(unit: CompilationUnit, cap: SymbolId): Type =
+  private[fixed] def capSelf(unit: CompilationUnit, cap: SymbolId): Type =
     Type.IsBound(List(Type.CapRef(cap, unit.symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))))
 
   /** Whether `t` satisfies `cap`. */

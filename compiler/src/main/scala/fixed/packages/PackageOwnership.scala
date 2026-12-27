@@ -59,7 +59,8 @@ private[packages] object PackageOwnership:
 
   /** `E107` for each refinement of a parameter of an exported function or of a member of an exported capability: its
     * interface has the type without it, so a caller in another package would not establish what the body takes as true
-    * (`spec/effects.md` Rule E3.6.e). A refinement of a result is only not known there.
+    * (`spec/effects.md` Rule E3.6.e). A refinement of a function's result is only not known there; that of a member's is one
+    * that a satisfaction in another package would not establish, and that a bound in this one takes as true.
     */
   def checkRefinedParameters(unit: CompilationUnit): List[Diagnostic] =
     def named(name: String) = unit.symbols.scope.get(name).toList
@@ -70,12 +71,13 @@ private[packages] object PackageOwnership:
     }
     for
       (id, span) <- exported
-      p <- unit.symbols.membersOf(id).toList
-      r <- unit.symbols.refinementsOf(p.id).headOption
+      own = Option.when(unit.symbols(id).kind != SymKind.Fn)((id, "the result", "a body"))
+      (p, on, other) <- unit.symbols.membersOf(id).map(p => (p.id, s"parameter ${p.name}", "a caller")).toList ++ own
+      r <- unit.symbols.refinementsOf(p).headOption
     yield
       val message =
-        s"refinement ${unit.symbols.render(r)} on parameter ${p.name} of ${unit.symbols(id).name} is not in the " +
-          "interface of its package: a caller in another package would not establish it"
+        s"refinement ${unit.symbols.render(r)} on $on of ${unit.symbols(id).name} is not in the " +
+          s"interface of its package: $other in another package would not establish it"
       val hint = "test the value in the body of a `pub fn`, and call a private `fn` with the refinement"
       Diagnostic(Severity.Error, DiagCode.E107, span, message, Some(hint))
 

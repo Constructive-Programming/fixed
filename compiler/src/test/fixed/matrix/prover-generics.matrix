@@ -106,7 +106,7 @@ cap Sh:
     prop small: forall (s: Self) -> s.area() < 100
 
 fn run(s: S is Sh) -> u64 = s.area() + 1
-=> E080 (gap 7)
+=> yes
 
 ## row assumed law of a bound, in generic code
 @code
@@ -115,7 +115,7 @@ cap Sh:
     assume prop small: forall (s: Self) -> s.area() < 100
 
 fn run(s: S is Sh) -> u64 = s.area() + 1
-=> E080 (gap 7)
+=> yes
 
 ## row law of a member, at a known type
 @code

@@ -551,8 +551,11 @@ class OwnershipInterfaceSuite extends munit.FunSuite:
       assert(build("plain", "u64").isRight)
       val cap =
         "fn low() -> cap of u64 =\n    prop low: Self < 10\npub cap Slots:\n    fn put(n: u64 is low()) -> Self\n"
-      val out = PackageCompiler.compile(pkg(root, "member", cap), root.resolve("out-member"), emitLlvm = false)
-      assertEquals(codes(out), List(DiagCode.E107))
+      for (name, code) <-
+          List("member" -> cap, "result" -> cap.replace("n: u64 is low()) -> Self", "n: u64) -> u64 is low()"))
+      do
+        val out = PackageCompiler.compile(pkg(root, name, code), root.resolve(s"out-$name"), emitLlvm = false)
+        assertEquals(codes(out), List(DiagCode.E107), name)
     }
 
   test("the producer reports suppressed payloads its interface cannot carry"):

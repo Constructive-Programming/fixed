@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.typer.{Imports, Members, Merges, Stdlib, TyperPhase}
+import fixed.typer.{Imports, MemberTables, Members, Merges, Stdlib, TyperPhase}
 import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
@@ -88,7 +88,7 @@ private[backend] trait Satisfied extends Generated:
       cap <- visible.get(capName).flatMap(symbols.capability).toList
       capArgs = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as, _) => as }
       case fn: Trees.FnLike <- methods if fn.body.isDefined
-      entry <- typing.members.definedBy(cap, kindOf(fn), fn.name).take(1)
+      entry <- typing.members.definedBy(cap, MemberTables.kindOf(fn), fn.name).take(1)
     yield (self, unit.identity(entry.member.id)) ->
       Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).groupMapReduce(_._1)(_._2)(preferred)
     (defaultBodies.toList ++ importedBodies ++ written.toList).groupMapReduce(_._1)(_._2)(preferred)
@@ -112,7 +112,7 @@ private[backend] trait Satisfied extends Generated:
       case d: Trees.CapDecl <- items
       fn <- d.body.collect { case f: Trees.FnLike if f.body.isDefined => f }
       cap <- symbols.scopeFor(prelude).get(d.name).toList if symbols(cap).kind == SymKind.Cap
-      m <- symbols.membersOf(cap).find(m => m.kind == kindOf(fn) && m.name == fn.name)
+      m <- MemberTables.defined(symbols, cap, fn)
     yield m.id -> (fn, prelude)).toMap
 
   /** For each program's satisfaction, and those of the packed array, the default of each member its capability reaches, at the arguments that
@@ -137,11 +137,6 @@ private[backend] trait Satisfied extends Generated:
     yield (self, unit.identity(m.id)) ->
       Body(m.id, c, w.fold(args)(_.map(_.substituted(outer))), fn, prelude, default = true))
       .groupMapReduce(_._1)(_._2)(preferred)
-
-  /** A `Self.fn` body defines a static member. */
-  private def kindOf(fn: Trees.FnLike): SymKind = fn match
-    case _: Trees.StaticMethod => SymKind.StaticMethod
-    case _                     => SymKind.Method
 
   /** Of two bodies for one member and type: a program's over the prelude's, a written one over a program capability's
     * default, then the one [[satisfactionBodies]] says.

@@ -314,6 +314,25 @@ object Obligation:
     case Formula.Iff(l, r)     => Some((l, r))
     case _                     => None
 
+  /** The obligation of `goal` over the premises that share a variable with it, transitively; none if `goal` has no
+    * variable.
+    */
+  def linked(vars: List[(String, Sort)], all: Vector[Formula], goal: Formula): Option[Obligation] =
+    val named = all.map(names)
+    val mentions = named.indices.flatMap(i => named(i).map(_ -> i)).groupMap(_._1)(_._2)
+
+    /** The premises in the order they are reached, those reached together in their own order. */
+    @scala.annotation.tailrec
+    def close(seen: Set[String], kept: Vector[Int], had: Set[Int], last: Set[String]): (Set[String], Vector[Int]) =
+      val linked = last.flatMap(mentions.getOrElse(_, Nil)).filterNot(had).toVector.sorted
+      val found = linked.flatMap(named).toSet -- seen
+      if linked.isEmpty then (seen, kept) else close(seen ++ found, kept ++ linked, had ++ linked, found)
+    val goalNames = names(goal)
+    Option.when(goalNames.nonEmpty) {
+      val (used, premises) = close(goalNames, Vector.empty, Set.empty, goalNames)
+      Obligation(vars.filter((n, _) => used(n)), premises.map(all).toList, goal)
+    }
+
   /** Every variable name `ob` mentions in its hypotheses and goal. */
   def mentioned(ob: Obligation): Set[String] = (ob.goal :: ob.hypotheses).flatMap(names).toSet
 

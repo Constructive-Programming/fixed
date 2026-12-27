@@ -2,7 +2,7 @@ package fixed.prover
 
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
-import fixed.core.Phase
+import fixed.core.{Phase, render}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** The status of a prop (`spec/properties.md` Rule P7.7): `Proved`; `Assumed`, written with `assume` and neither
@@ -82,7 +82,8 @@ object Props extends Phase:
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
     unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
-      merged(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++ Premises.primitive(unit) ++
+      merged(unit, verdicts) ++ unshown(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++
+      Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit))
 
   /** The props at the top level that a goal of the unit may rest on (Rule P7.2.c): those `proved` and `assumed`, as
@@ -152,6 +153,19 @@ object Props extends Phase:
       case p :: rest                               => clean(byName.getOrElse(p, Nil) ++ rest, seen + p)
     clean(byName.getOrElse(name, Nil), Set(name))
 
+  /** `W116` at each satisfaction that leaves a prop of its capability open (`spec/properties.md` Rule P3.1.a). */
+  private def unshown(unit: CompilationUnit, verdicts: List[PropVerdict]): List[Diagnostic] =
+    for
+      l <- unit.typing.toList.flatMap(_.known.laws)
+      v <- verdicts.find(v => v.span == l.prop && v.status == PropStatus.Open).toList
+      case (at, t, false) <- l.shown
+    yield
+      val self = unit.symbols.render(t)
+      val message = s"prop ${v.name} is open for $self: the prover does not show it of the bodies that $self gives"
+      val hint =
+        s"a call on a value known only by a bound does not use ${v.name}; `assume prop` in the capability trusts it"
+      Diagnostic(Severity.Warning, DiagCode.W116, at, message, Some(hint))
+
   /** The merges and bodies whose equivalence a prop states that is neither `proved` nor `assumed`
     * (`spec/type_system.md` Rules 6.2.c, 6.2.g): read after the prover, so that no merge rests on a status not known.
     */
@@ -176,7 +190,8 @@ object Props extends Phase:
       shown: Boolean
   ):
     /** The result of the prop's first attempt: a law of a size that the typer showed of the satisfaction's bodies is
-      * `proved` (`fixed.typer.OwnSizes`); a data invariant that is not written with `assume` and that the prover
+      * `proved` (`fixed.typer.OwnSizes`), and so is a prop of a capability that it showed of every satisfaction's
+      * (`fixed.typer.MemberLaws`); a data invariant that is not written with `assume` and that the prover
       * neither proves nor refutes alone is `proved` at its sites, every one of which the typer proved, or the package
       * would not compile (Rule P3.2; `fixed.typer.Invariants`).
       */

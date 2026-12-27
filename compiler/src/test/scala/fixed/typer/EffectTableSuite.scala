@@ -275,7 +275,11 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val make = "Self.fn make(i: u64) -> u64 with DivideByZero"
     assertEquals(diags(member(make, "9 / i", "fn u(i: u64) -> u64 = if 0 < i: One.make(i) else: 0")), Nil)
     val low = "fn low(i: u64) -> u64"
-    assertEquals(diags(member(low, "if i < 5: 5 else: i", "fn u(i: u64) -> u64 = 9 / One.One.low(i)")), Nil, "its result")
+    assertEquals(
+      diags(member(low, "if i < 5: 5 else: i", "fn u(i: u64) -> u64 = 9 / One.One.low(i)")),
+      Nil,
+      "its result"
+    )
     val byDefault = s"data One:\n    One\n\ncap Step:\n    $step = n / i\n\nOne satisfies Step\n\n"
     assertEquals(diags(byDefault + use("0 < i")), Nil, "a default body")
     val bound = "fn u(x: is Step, i: u64, n: u64) -> u64 = if 0 < i: x.step(i, n) else: 0"

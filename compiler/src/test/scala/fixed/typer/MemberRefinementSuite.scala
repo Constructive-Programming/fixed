@@ -190,10 +190,41 @@ class MemberRefinementSuite extends munit.FunSuite:
     refused(s"$poking$body$call    let _v = x.at(i)\n    if x.size() == a.size(): x.poke(a, i) else: a" ->
       List(E107 -> "i"))
 
-  test("a refinement is proved only at a call, and only on a method's parameter"):
+  test("a refinement is proved only at a call, and only on a method's parameter and result"):
     refused(
       "fn f(a: Own) -> (u64, u64) -> Own = a.set" -> List(E107 -> "a.set"),
-      "cap Low:\n    fn low -> u64 is below(3)" -> List(E107 -> "u64 is below(3)"),
       "cap Low:\n    Self.fn low(n: u64 is below(3)) -> Self" -> List(E107 -> "u64 is below(3))"),
       "cap Low:\n    fn low(f: (u64 is below(3)) -> u64) -> Self" -> List(E107 -> "u64 is below(3))")
+    )
+
+  private val promise = "cap Mk:\n    fn mk(n: u64) -> u64 is over(n)\n\n"
+
+  /** `Pair` with this body of `mk`, whose parameter has a name of its own. */
+  private def made(body: String, cap: String = promise) =
+    s"fn over(k: u64) -> cap of u64 =\n    prop above: k < Self\n\n$cap" +
+      s"Pair satisfies Mk:\n    fn mk(m: u64) -> u64 = $body\n\n"
+
+  test("a refined result of a method is proved in each body, and stated at each call"):
+    val sure = "if m > 99: m.wrappingAdd(1) else: m + 1"
+    val whole = "if m < 99: m + 1 else: unreachable(\"no more\")"
+    accepted(
+      s"${made(whole)}fn f(p: Pair, n: u64) -> u64 = p.mk(n) - n",
+      s"${made(whole)}fn f(p: is Mk, n: u64) -> u64 = p.mk(n) - n",
+      s"${made(whole)}fn f(p: is Mk, n: u64) -> u64 =\n    let u = Mk.mk(p, n)\n    9 / u",
+      made("", s"${promise.stripTrailing} = $whole\n\n".replace("(m", "(n").replace(" m", " n"))
+        .replace("Mk:\n    fn mk(m: u64) -> u64 = ", "Mk")
+    )
+    refused(
+      made(sure) -> List(E107 -> "m.wrappingAdd(1)"),
+      made("m") -> List(E107 -> "m"),
+      made(whole, s"${promise.stripTrailing} = n\n\n") -> List(E107 -> "n")
+    )
+
+  test("a member that restates another's adds no refinement, which a call through the parent would not meet"):
+    val up = "cap Up:\n    fn mk(n: u64) -> u64\n\ncap Mk extends Up:\n    "
+    val body = "Pair satisfies Mk:\n    fn mk(n: u64) -> u64 = 1"
+    accepted(s"${up}fn mk(n: u64) -> u64\n\n$body")
+    refused(
+      s"${up}fn mk(n: u64 is below(3)) -> u64\n\n$body" -> List(E107 -> "fn mk(n: u64 is below(3)) -> u64"),
+      s"${up}fn mk(n: u64) -> u64 is below(3)\n\n$body" -> List(E107 -> "fn mk(n: u64) -> u64 is below(3)")
     )
