@@ -1,6 +1,6 @@
 # P11 — Metaprogramming: code and props that no one wrote as such
 
-**Status:** Direction decided, 2026-12-26. Level 0 is built, and constants (`spec/type_system.md` Rule 5.13), by a separate decision of the same day. For level 1 (§5) and for derivations in the language (§7) there are proposals of 2026-12-27, not yet agreed. Each level needs a proposal of its own, agreed with the owner, before it is built.
+**Status:** Direction decided, 2026-12-26. Level 0 is built, and constants (`spec/type_system.md` Rule 5.13), by a separate decision of the same day. Derivations in the language (§7) and level 1 (§5) are agreed on 2026-12-27 and not built.
 **Decided by the owner (2026-12-26 and 27):** the order of the levels (§3); a compile-time function may run forever, and a limit on steps with a flag stops it (§5); a type asks for a derivation, except `==`, `compare`, `show` and `map`, which stay automatic (§6); derivations should move into the language where they can (§7); syntax macros are not ruled out (§8); data that holds a function of itself does not perform `Diverge` for now, and the proof that a function ends is to be exposed as an attribute (§9).
 **Affects (when adopted):** `spec/type_system.md` (Rule 5.13, §7.4, OQ-T5), `spec/properties.md`, `spec/compilation_model.md` (Rule CM5.9, §7.1), `spec/stdlib.md`, `spec/syntax_grammar.ebnf`. The cuts it answers to are 10 to 12 of `docs/feature-matrix.md`.
 
@@ -27,8 +27,8 @@ These follow from decisions that hold already.
 | Level | What | State |
 |---|---|---|
 | 0 | Props on the members that the compiler generates | built |
-| 1 | Values computed at compile time | constants are built; functions that may not end are proposed (§5) |
-| 2 | Derivations that a user writes, which a type asks for | proposed with §7, which needs the same mechanism |
+| 1 | Values computed at compile time | constants are built; the rest is decided (§5), after level 2 |
+| 2 | Derivations that a user writes, which a type asks for | decided with §7, which has the same mechanism; built first |
 | – | Syntax macros | open, not before the three levels |
 
 ## 4. Level 0: props on generated members
@@ -58,7 +58,7 @@ It is to close two gaps:
 
 Rule 5.13 is narrower and stays as it is until this level is agreed: a constant has no effect, so its body may not perform `Diverge`, and the limit of 5,000,000 steps has no flag. A constant over the limit is computed at each use, with the warning `W115`. That fallback is safe only because a constant is proved to end.
 
-**Proposed** (2026-12-27). No new syntax: the constant stays the only place that asks for a value at compile time, and it is admitted for more bodies.
+**Decided** (2026-12-27): items 1 to 6 below, item 6 at the owner's request. No new syntax: the constant stays the only place that asks for a value at compile time, and it is admitted for more bodies.
 
 1. **What the body may perform.** `Diverge`, and the effects by which arithmetic and reads abort: `Overflow`, `DivideByZero`, `OutOfBounds`. The compiler runs the body, so it sees whether one happens. The constant itself still has an empty row: a use of it performs nothing. Everything else stays `E080`.
 
@@ -71,13 +71,13 @@ Rule 5.13 is narrower and stays as it is until this level is agreed: a constant 
 3. **Where.** The package that declares such a constant computes it, used or not, so an importer never meets the error.
 4. **The flag.** `--constant-steps=<n>`, for both kinds of constant, 5,000,000 if not given. As with `--prover-steps`, a program that needs more than the default does not build without the flag. A step is counted on Core before versions are made, so no other flag changes the count; another version of the compiler may.
 5. **Arrays.** The evaluation has none, and tables are what the benchmarks would use. This part needs no decision but has to be built.
-6. **Not in this level:** a computed value as the argument of a refinement (`T005` today: `x: u64 is low(calc)`, where `calc` calls a function). The evaluation runs in the backend, after the types are checked. To have the value earlier, the functions that a constant calls would be checked and lowered first. It is worth a proposal of its own once a program needs it.
+6. **A computed constant is a literal constant.** Every constant of an integer type or `bool` that the compiler computes is its literal at each use, as `64 * 64` is today (Rule 5.13, item 6). So the prover knows its number, and it may be the argument of a refinement: `x: u64 is low(calc)`, `T005` today. The value is needed before the types are checked, so the compiler works in stages: it compiles the file without the declarations that depend on the constant, runs the constant, puts the literal in, and compiles the whole. A constant that depends on a declaration that needs its value is an error, as is one that is needed as an argument and cannot be computed. The interface of a package has the literal, so changing the value changes the interface. The cost is one more run of the front end for each level of dependency, in files that have such a constant. This is a design from reading the code; there is no prototype.
 
 ## 6. Level 2: derivations that a user writes
 
 **Decided:** a type asks for a derivation. It does not get one because its structure would allow it. The exceptions are `==`, `compare`, `show` and `map`: every type that can have them has them, as today.
 
-**Proposed:** the request is written on the satisfaction, `T satisfies C by structure`. The syntax and the form of a derivation itself are open (OQ-P11.1).
+**Decided** (2026-12-27): the request is a satisfaction without a body, `T satisfies C`. The derivation is the default body that `C` gives its member (§7).
 
 `clone` works this way already: a type asks for it with `T satisfies Clone`.
 
@@ -102,24 +102,26 @@ What follows:
 - **Two things a written `==` lacks.** A written `==` of a generic type needs the bound in the declaration (`data B of (A is Eq)`), where the derived one asks for it at the use. And its laws are proved for each type: they are for the record, and not for a type that holds another type of the program, which has to `assume` them. The derived one holds them by construction.
 - **Little code leaves the compiler:** about 100 lines, of the 861. The gain is that a user can read, and write, a derivation.
 
-**Proposed:** a derivation is a satisfaction for a structure instead of a type. It gives the step for a field, the end, and the answer for two different variants:
+**Decided** (2026-12-27): a derivation is a default body of a capability that uses a new member of every data type, beside `fold` and `para`. There is no new declaration.
 
 ```fixed
-structure satisfies Eq:
-    fn field(a: F is Eq, b: F, rest: () -> bool) -> bool = if a == b: rest() else: false
-    fn end -> bool = true
-    fn differ(a: u64, b: u64) -> bool = false      // the positions of two different variants
+cap Eq:
+    fn eq(other: Self) -> bool =
+        fn field(a: F is Eq, b: F, rest: () -> bool) -> bool = if a == b: rest() else: false
+        self.foldFieldsWith(other, field, () -> true, (_, _) -> false)
 ```
 
-1. The compiler makes the member of a type from it when the type is used at it: a `match` whose case for each variant is `field(a1, b1, () -> field(a2, b2, () -> end))`. This replaces `derivedEq` and stays in the backend, which has the loop over variants already.
-2. The bound in `field` says what every field needs. So a generic type has the member where its arguments satisfy the bound, and the check that a recursion ends has the edges it has now.
-3. `==`, `compare` and `show` have such a derivation in the prelude and apply to every type. One that a user writes applies to a type that asks for it, `T satisfies C by structure` (§6). `field` of a derivation of one value takes also the name and position of the field.
-4. **Laws.** The laws of `==` hold for every type if the step keeps them: reflexive, symmetric and transitive for `rest`, given that the `==` of the field is. That is shown once for a derivation. The prover cannot do it yet: it does not look into a call of the step, and has no lambda. Until then the prelude's are held by construction, as now, with a proof in Lean; a type that asks for a user's derivation proves its laws or assumes them, as for a member it writes.
-5. What level 0 states of the derived `==` (Rule P3.2.b) stays as it is.
-6. `fold`, `unfold`, `para` and `map` stay in the compiler: they define what a structure is, and their loops are most of `Generated.scala`. A form that makes values, for `clone` of a deep copy, a decoder or `map`, is a later question.
-7. A derivation moves only if the programs lose nothing: bounded stack, the first difference ends `==`, the code size, the benchmarks and the counts of `--stats`.
+1. `foldFieldsWith(other, field, end, differ)` takes two values of one type apart. For one variant it is `field(a1, b1, () -> field(a2, b2, () -> end()))`; for two, `differ` of their positions. `foldFields` takes one value apart, and its step gets the name of the field too. How `show` gets the name of the variant is open.
+2. The compiler makes the member of a type from it when the type is used at it. This replaces `derivedEq` and stays in the backend, which has the loop over variants already.
+3. The bound in `field` says what every field needs. A type with a field that lacks it is an error at the satisfaction. A generic type has the member where its arguments satisfy the bound, and the check that a recursion ends has the edges it has now.
+4. `==`, `compare` and `show` stay automatic (§6). The body that a satisfaction writes may use the two members as well. Only the author of a capability can write its default.
+5. **The laws are shown once, for the step.** The capability states them as props, with an unknown truth value `r` for `rest()`: `field(a, a, true)`; `field(a, b, r)` equals `field(b, a, r)`; and `field(a, b, r) && field(b, c, s)` implies `field(a, c, t)` where `r && s` implies `t`. With the like for `end` and `differ`, induction over the fields gives the laws for every type. Shown for each type, a wrong step is an error at a type whose author did not write it, and a type that holds another type of the program is not proved at all.
+   The prover cannot do this yet: such props are open today. It has to look into the body of the step and take `rest()` as an unknown. Until then a proof in Lean covers the prelude's derivations, and a type that asks for a user's derivation proves its laws itself.
+6. What level 0 states of the derived `==` (Rule P3.2.b) stays as it is.
+7. `fold`, `unfold`, `para` and `map` stay in the compiler: they define what a structure is, and their loops are most of `Generated.scala`. A form that makes values, for a decoder or `map`, is a later question.
+8. A derivation moves only if the programs lose nothing: bounded stack, the first difference ends `==`, the code size, the benchmarks and the counts of `--stats`.
 
-This is the mechanism of level 2, with the prelude as its first user. It needs nothing of level 1, so the two can be built in either order.
+This is the mechanism of level 2, with the prelude as its first user. It needs nothing of level 1, and is built before it.
 
 ## 8. Syntax macros
 
@@ -135,12 +137,13 @@ Gap 1: data that holds a function of itself lets an endless computation into a l
 
 ## 10. Questions
 
-- **OQ-P11.1 — The form of a derivation.** How Fixed code speaks of the variants and fields of a type it does not know, and how the request is written. §7 proposes the step, the end and the answer for different variants. Open in it: the word `structure`, and whether the laws are shown for the step or for each type.
+- ~~**OQ-P11.1 — The form of a derivation.**~~ A default body with `foldFields` or `foldFieldsWith` (§7; owner, 2026-12-27).
 - ~~**OQ-P11.2 — `map`.** Whether a type asks for it.~~ No, it stays automatic (owner, 2026-12-27).
 - **OQ-P11.3 — The attribute for an ending function.** Its name and place, whether it is inferred or written, whether it crosses a package border, and what it says of data that holds a function of itself.
-- **OQ-P11.4 — The limit.** What happens when a function that may not end reaches it, the name of the flag, and whether constants use the same one. §5 proposes an error, `--constant-steps`, and yes.
+- ~~**OQ-P11.4 — The limit.**~~ An error, `--constant-steps`, for both kinds of constant (§5; owner, 2026-12-27).
 
 ## 11. Next
 
-1. The owner's answer to §5 and §7, which may be built in either order.
-2. A proposal for the attribute of §9.
+1. Derivations (§7), `==` first.
+2. Level 1 (§5).
+3. A proposal for the attribute of §9.
