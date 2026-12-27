@@ -47,6 +47,8 @@ M satisfies Integral:
     assume prop remainsAbove
     assume prop remainsPositive
     assume prop remainsNegative
+    assume prop wrapAddZero
+    assume prop wrapMulOne
 
 fn place(y: N is Integral, h: N, z: N) -> N with Overflow = if y < h: z * h + y else: y - h + 1
 

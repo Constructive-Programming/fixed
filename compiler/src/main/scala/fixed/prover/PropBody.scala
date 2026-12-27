@@ -32,7 +32,7 @@ private[prover] object PropBody:
   final private[prover] case class Local(t: IntSort, num: Term)
 
   /** The binders, the `let` bindings and the `match` binders of a data or opaque value in scope, with the unit whose
-    * types are read and what `Self` stands for.
+    * types are read and what `Self` stands for. `reading`: the members whose bodies are being read ([[PropValues]]).
     */
   final private[prover] case class Env(
       binders: List[(String, Sort)],
@@ -41,7 +41,8 @@ private[prover] object PropBody:
       values: Map[String, (Sort, Term)],
       unit: CompilationUnit,
       ambient: Ambient,
-      bodies: Boolean = false
+      bodies: Boolean = false,
+      reading: Set[(Type, SymbolId)] = Set.empty
   ):
     /** `this` with `names` bound by `f`, hiding any other binding of those names. */
     def hiding(names: Set[String])(f: Env => Env): Env =
@@ -426,7 +427,11 @@ private[prover] object PropBody:
       abstractSort(a, env).orElse(abstractSort(b, env)) match
         case Some(sort) =>
           val (o, x, y) = canonical(comparison(op), a, b)
-          predicate(s"${sort.spelling}.$o", x, y, env).map(f =>
+          val by = (l: Term, r: Term) =>
+            env.unit.typeOf(a).filter(_ => o == CmpOp.Eq).fold(holds(operator(sort, o), List(l, r)))(t =>
+              PropMatch.equal(env.unit, env.ambient.resolve(t), sort, l, r)
+            )
+          PropValues.related(x, y, env)(by).map(f =>
             if comparison(op) == CmpOp.Neq then Formula.Not(f) else f
           )
         case None =>
@@ -435,7 +440,7 @@ private[prover] object PropBody:
               for x <- num(a, typ, env); y <- num(b, typ, env) yield Formula.Cmp(comparison(op), x, y)
             case None =>
               if Call.unapply(a).isDefined || Call.unapply(b).isDefined then
-                rawPair(a, b, env)(Formula.Cmp(comparison(op), _, _))
+                PropValues.related(a, b, env)(Formula.Cmp(comparison(op), _, _))
               else Left("a comparison of literals alone")
     }
 
@@ -448,14 +453,6 @@ private[prover] object PropBody:
     case CmpOp.Gt  => (CmpOp.Lt, b, a)
     case CmpOp.Ge  => (CmpOp.Le, b, a)
     case _         => (op, a, b)
-
-  /** `a` and `b` compared by the uninterpreted predicate `name`. */
-  private def predicate(name: String, a: Tree, b: Tree, env: Env): Either[String, Formula] =
-    rawPair(a, b, env)((x, y) => Formula.Cmp(CmpOp.Eq, Term.App(name, List(x, y)), Term.Const(1)))
-
-  /** `a` and `b` as uninterpreted terms, related by `f`. */
-  private def rawPair(a: Tree, b: Tree, env: Env)(f: (Term, Term) => Formula): Either[String, Formula] =
-    for x <- raw(a, env); y <- raw(b, env) yield f(x, y)
 
   /** An `if`: its condition and both branches, typed by `branch`, joined by `f`. */
   private def ifElse[A](i: Trees.IfExpr, env: Env)(branch: Tree => Either[String, A])(f: (Formula, A, A) => A)
@@ -493,17 +490,17 @@ private[prover] object PropBody:
   private def uninterpreted(e: Tree, env: Env): Either[String, Term] = e match
     case call: Trees.StaticCall if env.bodies =>
       env.unit.qualified(call).fold(Left(outside(call)))(application(_, env, Some(bodyName(call))))
-    case call: Trees.StaticCall => env.unit.qualified(call).fold(PropMatch.construct(call, env))(uninterpreted(_, env))
+    case call: Trees.StaticCall => env.unit.qualified(call).fold(PropValues.one(call, env))(uninterpreted(_, env))
     case call: Trees.MethodCall => PropMatch.field(call, env).getOrElse(application(call, env))
     case _                      => application(e, env)
 
   /** `f(args)` or `x.method(args)` as an application of an uninterpreted function; a member is named after its
     * receiver's sort, so that the members of two types never share a function. A call whose result is a data value is
-    * outside the fragment: an uninterpreted function has an integer result, not one of the data type's values.
+    * read by its body ([[PropValues]]): an uninterpreted function has an integer result, not one of the data type's values.
     */
   private def application(e: Tree, env: Env, named: Option[String] = None): Either[String, Term] =
     env.sortOfTree(e) match
-      case Some(Sort.Data(d)) => Left(s"a call that returns a value of $d is outside the fragment")
+      case Some(_: Sort.Data) => PropValues.one(e, env)
       case _                  =>
         e match
           case Trees.Apply(Callee(fn), args, _) =>
@@ -535,13 +532,17 @@ private[prover] object PropBody:
     }.getOrElse(written)
 
   /** The range of the integer type a call's callee declares it returns (owner's decision of 2026-11-26): a top-level
-    * `fn`, or a capability's member; none for a type parameter, an opaque or data type, `bool`, or another callee.
+    * `fn`, or a capability's member, `Self` read as the type it is called at; none for a type parameter, an opaque or data type, `bool`, or another callee.
     * A refined result type has its base type's range only. The declared type must be the type the typer gave the call,
     * so that a name the call does not reach (a parameter or a member that hides the top-level `fn`) lends no range.
     */
   private def declaredRange(e: Tree, env: Env): Option[VarType] =
-    declared(e, env).collect { case ArrowType(_, PrimType(name), _) => name }
-      .flatMap(VarType.integer).filter(t => env.sortOfTree(e).contains(t))
+    val found = env.sortOfTree(e).collect { case t: VarType if t != VarType.Bool => t }
+    declared(e, env).flatMap {
+      case ArrowType(_, PrimType(name), _)   => VarType.integer(name).filter(found.contains)
+      case ArrowType(_, _: Type.SelfType, _) => found
+      case _                                 => None
+    }
 
   /** The declared type of a call's callee: a top-level `fn` of the program, or a capability's member. */
   private def declared(e: Tree, env: Env): Option[Type] =

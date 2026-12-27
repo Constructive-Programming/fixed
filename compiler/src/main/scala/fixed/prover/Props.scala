@@ -136,7 +136,8 @@ object Props extends Phase:
       s"the prover does not show that `${v.name}` holds$why",
       Some(
         (if cap == "Integral" then "the operators of a data type are outside the prover's fragment: "
-         else if cap == "Monoid" then "the value that `combine` returns is outside the prover's fragment: "
+         else if cap == "Monoid" then
+           "bring the bodies of `zero` and `combine` into the prover's fragment (they do not call themselves), or "
          else if Set("Updating", "Grid")(cap) then
            "write the bodies over an `Updating` or `Grid` field, or with the sizes the prover reads, or "
          else
@@ -216,12 +217,14 @@ object Props extends Phase:
       val ob = plain.copy(hypotheses = hypotheses, data = data, definitions = definitions)
       Laws.applied(taken.flatMap(_.matched), ob).fold(ob)(_._1)
 
-    /** With those of `laws` that have an instance here as candidates. */
-    def matching(laws: List[Law]): Lowered =
+    /** With those of `props` and of the laws of the integers' members that have an instance here as candidates. */
+    def matching(props: List[Law]): Lowered =
+      val held = Laws.ofIntegers(plain)
+      val laws = props ++ held
       val named = Laws.applied(laws, plain).fold(Nil)(_._2)
       copy(premises =
         premises ++ laws.filter(l => named.contains(l.name)).map(l =>
-          Premises.Premise(l.name, Formula.All(l.binders, l.body), Nil, matched = Some(l))
+          Premises.Premise(l.name, Formula.All(l.binders, l.body), Nil, law = held.contains(l), matched = Some(l))
         )
       )
 

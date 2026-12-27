@@ -279,9 +279,6 @@ data Sum:
 Sum satisfies Monoid:
     Self.fn zero = Sum.Sum(0)
     fn combine(other: Sum) = Sum.Sum(self.n.wrappingAdd(other.n))
-    assume prop associates
-    assume prop zeroLeft
-    assume prop zeroRight
 ```
 
 Now `r.fold(0, (n, x) -> n + x)`, `foldRight`, `find` and `foldMap` go
@@ -293,10 +290,13 @@ joins text, since `String` is a monoid, and
 says what it does at the limit of `u64`; this one wraps.
 
 A monoid owes three laws: grouping does not matter, and `zero` changes
-nothing on either side. The prover cannot read the value that `combine`
-returns yet, so each law is `error[E112]` until the satisfaction says
-`assume prop`. Check those laws yourself: with `wrappingSub` in place of
-`wrappingAdd` two of them are false.
+nothing on either side. The compiler reads the bodies of `zero` and
+`combine` and proves the laws, as it does here. A law that is false is
+`error[E102]` with values that break it: a `combine` that takes the mean
+of two numbers gets one. A law it cannot decide is `error[E112]` until the
+satisfaction says `assume prop`. That is so for a `combine` that calls
+itself, and for one over `wrappingSub`, whose laws are in fact false: an
+assumed law is your word, so check it first.
 
 ## Functions that work for any type, as values
 

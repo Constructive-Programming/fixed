@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.38
+**Status:** Draft v0.3.39
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.38.** Rule S4.9.k (owner's request of 2026-12-27): six laws of `wrappingAdd` and `wrappingMul`. Rule S4.18.b: the prover reads `zero` and `combine`, so it proves the laws of a monoid or refutes them.
 
 **Changes from v0.3.37.** §4.18 (owner's decisions of 2026-12-27): `cap Monoid` is built, and `Folding` gets `foldMap`, with a default body. `find` has one too. `parFold` is now `parFoldMap`. `String` and `Order` satisfy `Monoid`. Rule S4.18.b: a type owes the laws of `Monoid` (`E112` until assumed).
 
@@ -754,12 +756,19 @@ pub cap Integral extends Numeric + Ord:
     prop remainsAbove: forall (a: Self, b: Self) -> b < 0 implies b < a % b && a % b + b < 0
     prop remainsPositive: forall (a: Self, b: Self) -> b != 0 && 0 <= a implies 0 <= a % b
     prop remainsNegative: forall (a: Self, b: Self) -> b != 0 && a <= 0 implies a % b <= 0
+    prop wrapAddCommutes: forall (a: Self, b: Self) -> a.wrappingAdd(b) == b.wrappingAdd(a)
+    prop wrapAddAssociates: forall (a: Self, b: Self, c: Self) -> a.wrappingAdd(b).wrappingAdd(c) == a.wrappingAdd(b.wrappingAdd(c))
+    prop wrapAddZero: forall (a: Self) -> a.wrappingAdd(0) == a
+    prop wrapMulCommutes: forall (a: Self, b: Self) -> a.wrappingMul(b) == b.wrappingMul(a)
+    prop wrapMulAssociates: forall (a: Self, b: Self, c: Self) -> a.wrappingMul(b).wrappingMul(c) == a.wrappingMul(b.wrappingMul(c))
+    prop wrapMulOne: forall (a: Self) -> a.wrappingMul(1) == a
 ```
 
 - A law speaks of an operation where it has a value (`spec/properties.md` Rule P4.2.a). `a + b` that overflows has none, so the laws hold of `u8` as of `i64`.
 - The integer types satisfy `Integral`, compiler-provided, and hold the laws by construction, as they hold those of the order (Rule S4.8.a). `f32` and `f64` do not: `f64 satisfies Integral` is `T010`, since they have no `Ord`.
 - A program's data type that satisfies it, or a capability that extends it, discharges each law as Rule S4.8.a says. The operators of a data type are outside the prover's fragment, so each is `E112` until the satisfaction writes `assume prop <law>` for it (`modes/integral`).
-- The last five are the laws of division (owner's decision of 2026-12-23). `/` truncates toward zero, so the remainder is nearer zero than the divisor and has the sign of the dividend. They determine `a / b` and `a % b` wherever `b` is not zero, and say nothing where it is.
+- Five are the laws of division (owner's decision of 2026-12-23). `/` truncates toward zero, so the remainder is nearer zero than the divisor and has the sign of the dividend. They determine `a / b` and `a % b` wherever `b` is not zero, and say nothing where it is.
+- The six whose names start with `wrap` are the laws of the members that wrap (owner's request of 2026-12-27). Wrapping arithmetic is total, so they hold of every value. The prover uses them at an integer type, where a prop calls these members.
 - What a literal other than 0 and 1 stands for is no law.
 
 **Rule S4.9.k.1 (Products, for the prover).** The prover decides sums by itself and knows of a product only what a prop says. The prelude has four props at the top level (`spec/properties.md` Rule P4.3.b) that say it:
@@ -1251,7 +1260,7 @@ cap Folding:
 - A type that does not write `find` gets the one above. It calls `pred` on the parts in order, up to the first that `pred` accepts, and on none after it. A list also stops there.
 - A type of a program that satisfies `Folding` need not write `fold` and `foldRight` (`spec/type_system.md` Rule 7.4.l).
 
-**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. A `combine` that returns a data value is outside the prover's fragment, so each law is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`. The laws are equations of values by `==`. An assumed law is the program's word: a `combine` over `wrappingSub` breaks all but `zeroRight`, and the compiler does not find it.
+**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; a `combine` that calls itself, as the append of a list does, is such a case, since it needs induction, and so is one over `wrappingSub`, of which no law speaks.
 
 **`cap Parallel`** is *specified, not built* (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
 

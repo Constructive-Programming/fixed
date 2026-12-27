@@ -290,6 +290,13 @@ cap Integral extends Numeric + Ord:
     prop remainsAbove: forall (a: Self, b: Self) -> b < 0 implies b < a % b && a % b + b < 0
     prop remainsPositive: forall (a: Self, b: Self) -> b != 0 && 0 <= a implies 0 <= a % b
     prop remainsNegative: forall (a: Self, b: Self) -> b != 0 && a <= 0 implies a % b <= 0
+    // Sums and products that wrap are those of a ring too, at every width.
+    prop wrapAddCommutes: forall (a: Self, b: Self) -> a.wrappingAdd(b) == b.wrappingAdd(a)
+    prop wrapAddAssociates: forall (a: Self, b: Self, c: Self) -> a.wrappingAdd(b).wrappingAdd(c) == a.wrappingAdd(b.wrappingAdd(c))
+    prop wrapAddZero: forall (a: Self) -> a.wrappingAdd(0) == a
+    prop wrapMulCommutes: forall (a: Self, b: Self) -> a.wrappingMul(b) == b.wrappingMul(a)
+    prop wrapMulAssociates: forall (a: Self, b: Self, c: Self) -> a.wrappingMul(b).wrappingMul(c) == a.wrappingMul(b.wrappingMul(c))
+    prop wrapMulOne: forall (a: Self) -> a.wrappingMul(1) == a
 
 // What follows from these laws of a product, for the prover (spec/stdlib.md Rule S4.9.k.1): it decides sums by
 // itself, and takes the instances of these props that a goal's products match. Each is proved from the laws alone.

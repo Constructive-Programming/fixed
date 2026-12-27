@@ -63,10 +63,10 @@ import dev.constructive.eo.optics.Plated
   * A premise is instantiated at the goal's ground terms ([[premise]]).
   */
 object Prover:
-  /** The library's version and this translation's (`+18`; raise it when the translation or what a status means
+  /** The library's version and this translation's (the number after `+`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+20"
+  val version: String = "princess-2026-05-20+21"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -272,7 +272,8 @@ object Prover:
       ob: Obligation,
       tr: Translation
   ): Either[String, IFormula] =
-    instances(binders, ob, tr).flatMap { combos =>
+    val defines = ob.definitions.contains(Formula.All(binders, body))
+    instances(binders, if defines then built(ob) else ground(ob), ob, tr).flatMap { combos =>
       all(combos.take(maxInstances).map(combo => formula(body, tr.copy(env = tr.env ++ combo))))
         .map(_.foldLeft[IFormula](IBoolLit(true))(_ & _))
     }
@@ -285,22 +286,29 @@ object Prover:
     */
   private def instances(
       binders: List[(String, Sort)],
+      terms: List[Term],
       ob: Obligation,
       tr: Translation
   ): Either[String, List[Map[String, ITerm]]] =
     binders.foldLeft[Either[String, List[Map[String, ITerm]]]](Right(List(Map.empty))) { case (acc, (n, sort)) =>
       acc.flatMap { combos =>
-        all(groundTerms(ob, sort).map(v => term(v, tr).map(n -> _))).map { bindings =>
-          for combo <- combos; (k, v) <- bindings yield combo.updated(k, v)
+        all(terms.filter(sortOf(ob, _).contains(sort)).take(maxTerms).map(v => term(v, tr).map(n -> _))).map {
+          bindings =>
+            for combo <- combos; (k, v) <- bindings yield combo.updated(k, v)
         }
       }
     }
 
-  /** The ground terms of `sort` in the goal and the hypotheses that are not premises, in order of appearance, at most
-    * eight, so that a premise's instances stay few.
+  /** The most terms a binder of a premise stands for, the first in order of appearance. */
+  private val maxTerms = 8
+
+  /** The [[ground]] terms, then every other data value that a constructor builds: a definition gives its function a
+    * value at each, whether the constructor's arguments fit or not, and says nothing of any other function.
     */
-  private def groundTerms(ob: Obligation, sort: Sort): List[Term] =
-    ground(ob).filter(sortOf(ob, _).contains(sort)).take(8)
+  private def built(ob: Obligation): List[Term] =
+    (ground(ob) ++ (ob.goal :: ob.hypotheses.filterNot(isPremise)).flatMap(formulaTerms).collect {
+      case c: Term.Ctor => c
+    }).distinct
 
   /** The values the goal and the hypotheses that are not premises name: the variables, the fields read from a value,
     * and a constructor applied to values that fit its fields. A constructor applied to an integer that is not known to fit its
@@ -325,8 +333,9 @@ object Prover:
 
   /** Whether `a` is a value of the field sort `f`: a constant in its range, or a value whose sort lies within it. */
   private def fits(ob: Obligation, a: Term, f: Sort): Boolean = (a, f) match
-    case (Term.Const(k), ft: VarType) => ft.contains(k)
-    case (_, ft: VarType)             =>
+    case (Term.Const(k), ft: VarType)         => ft.contains(k)
+    case (Term.App(_, _, range), ft: VarType) => range.exists(ft.holds)
+    case (_, ft: VarType)                     =>
       isValue(ob, a) && sortOf(ob, a).exists { case vt: VarType => ft.lo <= vt.lo && vt.hi <= ft.hi; case _ => false }
     case _ => isValue(ob, a) && sortOf(ob, a).contains(f)
 
@@ -570,9 +579,9 @@ object Prover:
     def ctorName(i: Int, v: String) = s"c${tag}_${i}_${sanitised(v)}"
     def fieldName(i: Int, v: String, f: String) = s"f${tag}_${i}_${sanitised(v)}_${sanitised(f)}"
     def argSort(s: Sort): Either[String, ADT.CtorArgSort] = s match
-      case _: VarType   => Right(ADT.OtherSort(PrincessSort.Integer))
-      case Sort.Data(n) => index.get(n).toRight(s"data type $n is not declared").map(ADT.ADTSort(_))
-      case other        => Left(s"a field of type ${other.spelling} is outside the fragment")
+      case _: (VarType | Sort.Opaque) => Right(ADT.OtherSort(PrincessSort.Integer))
+      case Sort.Data(n)               => index.get(n).toRight(s"data type $n is not declared").map(ADT.ADTSort(_))
+      case other                      => Left(s"a field of type ${other.spelling} is outside the fragment")
     val signatures = rows.map { (_, i, v) =>
       all(v.fields.map((f, s) => argSort(s).map(fieldName(i, v.name, f) -> _)))
         .map(ctorName(i, v.name) -> ADT.CtorSignature(_, ADT.ADTSort(i)))

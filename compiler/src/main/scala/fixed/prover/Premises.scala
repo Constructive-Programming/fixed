@@ -121,6 +121,13 @@ private[fixed] object Premises:
         shown = props.map(_.name).filter(n => s.shown(d.span -> s"$tag.$n")).toSet
       )
 
+  /** Whether the laws `h` are those of a tag, which may rest on those of `==` and the order. */
+  private def ofTag(unit: CompilationUnit, h: Home): Boolean = h.typed.exists {
+    case Type.IsBound(bs) =>
+      bs.exists { case Type.CapRef(c, _, _) => tags.contains(unit.symbols(c).name); case _ => false }
+    case _ => false
+  }
+
   /** Whether `d` satisfies a capability that reaches `Eq` or `StrictPartialOrd` (`Ord`, a program's capability that
     * extends one).
     */
@@ -522,6 +529,10 @@ private[fixed] object Premises:
       val defines = Option.when(concrete(unit, t))(PropBody.operator(sort, CmpOp.Eq))
       Premise(s"Substitutive[${sort.spelling}]", Formula.All(List("a" -> sort, "b" -> sort), body), Nil, true, defines)
 
+  /** Whether `==` on the data type `t` is identity. */
+  private[prover] def identical(unit: CompilationUnit, t: Type): Boolean =
+    concrete(unit, t) && substitutive(unit, t).nonEmpty
+
   /** The definitions a law of a declared order of `self` reads its operators by (`spec/stdlib.md` Rule S4.8.a): the
     * bodies of its `eq`, `lt` and `le` ([[definitions]]), and its derived `==` as identity ([[substitutive]]).
     */
@@ -556,12 +567,12 @@ private[fixed] object Premises:
   val runtimeReason = "trusted: the runtime's compare and == (fixed_rt.c), checked by modes/decimal_laws"
 
   /** Whether `t` is a data type, not a type parameter or a bound. */
-  private def concrete(unit: CompilationUnit, t: Type): Boolean = t match
+  private[prover] def concrete(unit: CompilationUnit, t: Type): Boolean = t match
     case Type.TypeRef(id, _) => PropData.isData(unit, id)
     case _                   => false
 
   /** A sort of values compared by a predicate: not an integer or `bool`. */
-  private def opaque(sort: Sort): Boolean = sort match
+  private[prover] def opaque(sort: Sort): Boolean = sort match
     case _: IntSort => false
     case _          => true
 
@@ -609,7 +620,9 @@ private[fixed] object Premises:
       p: Trees.PropDecl,
       all: List[Home]
   ): List[Premise] =
-    val bound = if own.law then Nil else laws(unit, own, p) ++ substitution(unit, own, p) ++ equalities(unit, own, p)
+    val bound =
+      if own.law then if ofTag(unit, own) then laws(unit, own, p) else Nil
+      else laws(unit, own, p) ++ substitution(unit, own, p) ++ equalities(unit, own, p)
     if !useful(unit, p) then bound
     else
       val named = (own.self.toList ++ binderTypes(unit, p)).flatMap(PropData.dataTypesOf(unit, _)).toSet

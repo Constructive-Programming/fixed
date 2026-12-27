@@ -303,7 +303,7 @@ class ProverSuite extends munit.FunSuite:
     assertEquals(prove(Obligation(vars, List(closed), goal)).productPrefix, "Open")
     assertEquals(prove(Obligation(vars, List(ranged), goal)), Result.Open("undeclared variable d0", 0))
 
-  test("a data type without a variant, or with a field outside the fragment, leaves the obligation open"):
+  test("a data type without a variant leaves the obligation open; a field of an opaque type does not"):
     assertEquals(
       prove(Obligation(Nil, Nil, Formula.Lit(true), List(DataSort("Empty", Nil)))),
       Result.Open("data type Empty has no variants", 0)
@@ -311,7 +311,7 @@ class ProverSuite extends munit.FunSuite:
     val odd = DataSort("Odd", List(DataVariant("Only", List("f" -> Sort.Opaque("Self")))))
     assertEquals(
       prove(Obligation(List("x" -> Sort.Opaque("Self")), Nil, Formula.Lit(true), List(odd))),
-      Result.Open("a field of type Self is outside the fragment", 0)
+      Result.Proved(1)
     )
     assertEquals(
       Prover.enumerate(

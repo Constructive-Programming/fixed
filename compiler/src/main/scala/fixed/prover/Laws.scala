@@ -75,11 +75,11 @@ object Laws:
       lowered.flatMap(b => of(p.name, b.vars, b.value)).map(p -> _)
     }
 
-  /** The props of the capability `d`, typed in `unit`, as laws at its `Self`. */
-  def ofCap(unit: CompilationUnit, d: Trees.CapDecl): List[Law] =
+  /** The props of the capability `d`, typed in `unit`, as laws at its `Self`, or at the type `at`. */
+  def ofCap(unit: CompilationUnit, d: Trees.CapDecl, at: Option[Type] = None): List[Law] =
     val self = unit.symbols.prelude.get(d.name).map(Premises.capSelf(unit, _))
     Props.declaredIn(d.body).flatMap(p =>
-      PropBody.lowered(unit, p.body, Ambient(self, None)).toOption
+      PropBody.lowered(unit, p.body, Ambient(self, at)).toOption
         .map(b => Law(p.name, b.vars.collect { case (n, t: IntSort) => n -> t }, b.value))
     )
 
@@ -93,6 +93,13 @@ object Laws:
       val body = renamed(b.value, f => if f.startsWith(own) then s"Self.${f.drop(own.length)}" else f)
       Law(p.name, integers, body, b.vars.map(_._1).toSet -- integers.map(_._1))
     }.filter(l => l.others.nonEmpty && calls(l.body).nonEmpty)
+
+  /** The laws that the prelude's `Integral` states of its members (`spec/stdlib.md` Rule S4.9.k), at each integer type
+    * whose members `ob` calls.
+    */
+  def ofIntegers(ob: Obligation): List[Law] =
+    val called = (ob.goal :: ob.hypotheses).flatMap(calls).map(_.fn.takeWhile(_ != '.')).distinct
+    called.filter(VarType.integer(_).nonEmpty).flatMap(fixed.typer.TyperPhase.memberLaws)
 
   /** The calls in `f`, each before those in its arguments. */
   def calls(f: Formula): List[Term.App] = operations(Products.terms(f)).collect { case a: Term.App => a }
@@ -232,6 +239,8 @@ object Laws:
     case t @ Term.Div(l, r) => t :: operations(List(l, r))
     case t @ Term.Mod(l, r) => t :: operations(List(l, r))
     case t: Term.App        => t :: operations(t.args)
+    case t: Term.Ctor       => operations(t.args)
+    case t: Term.Field      => operations(List(t.arg))
     case t                  =>
       val parts = if summands(t).size > 1 then summands(t).map(_._2) else factors(t)
       if parts.size > 1 then t :: operations(parts) else Nil

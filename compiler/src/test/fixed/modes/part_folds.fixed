@@ -31,9 +31,6 @@ data Sum:
 Sum satisfies Monoid:
     Self.fn zero = Sum.Sum(0)
     fn combine(other: Sum) = Sum.Sum(self.n.wrappingAdd(other.n))
-    assume prop associates
-    assume prop zeroLeft
-    assume prop zeroRight
 fn d(a: u64, b: u64) -> u64 = a.wrappingMul(10).wrappingAdd(b)
 fn big(n: u64) -> bool with Console =
     Console.printLine("at ".concat(n.show()))

@@ -255,6 +255,16 @@ object TyperPhase extends Phase:
   /** The laws of `Integral` themselves (Rule S4.9.k). */
   lazy val integralLaws: List[fixed.prover.Law] = integral.flatMap(fixed.prover.Laws.ofCap(integralUnit, _))
 
+  /** Those that speak of a member, at the integer type `name`, whose `==` is identity. */
+  def memberLaws(name: String): List[fixed.prover.Law] = memberLawsAt.getOrElse(name, Nil)
+
+  private lazy val memberLawsAt: Map[String, List[fixed.prover.Law]] =
+    fixed.prover.VarType.values.toList.map(_.spelling).map { name =>
+      val laws = integral.flatMap(fixed.prover.Laws.ofCap(integralUnit, _, Some(Type.PrimType(name))))
+      name ->
+        laws.filter(l => fixed.prover.Laws.calls(l.body).nonEmpty).map(l => l.copy(name = s"Integral.${l.name}[$name]"))
+    }.toMap
+
   private def integral: List[Trees.CapDecl] = preludeLaws.filter(_.name == "Integral")
 
   /** The prelude's props at the top level and those of `Integral`, typed: no goal of them asks the prover. */

@@ -1,5 +1,6 @@
 package fixed.prover
 
+import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Denotation, SymbolId, Type, render}
 import fixed.prover.PropBody.{Env, Local, outside}
@@ -14,15 +15,9 @@ import fixed.typer.Resolution
 private[prover] object PropMatch:
 
   /** `T.V(args)`: a value of the data type the typer gave the call (the typer checked the number of fields). */
-  def construct(call: Trees.StaticCall, env: Env): Either[String, Term] =
+  def construct(call: Trees.StaticCall, args: List[Term], env: Env): Either[String, Term] =
     dataType(call, env).toRight(outside(call)).flatMap { (t, id) =>
-      findVariant(id, call.method, env).flatMap { v =>
-        Prover.all(call.args.getOrElse(Nil).map(PropBody.raw(_, env))).map(Term.Ctor(
-          env.unit.symbols.render(t),
-          v.name,
-          _
-        ))
-      }
+      findVariant(id, call.method, env).map(v => Term.Ctor(env.unit.symbols.render(t), v.name, args))
     }
 
   /** `x.f`, when the typer resolved it to a field of a data value. */
@@ -31,9 +26,38 @@ private[prover] object PropMatch:
       case (Some(Resolution.Field(variant, index)), Some((t, _))) if call.args.forall(_.isEmpty) =>
         env.unit.symbols.fieldsOf(variant).toList.lift(index).map { f =>
           val name = env.unit.symbols.render(t)
-          PropBody.raw(call.receiver, env).map(Term.Field(name, env.unit.symbols(variant).name, f.name, _))
+          PropValues.over(call.receiver, env)(selected(name, env.unit.symbols(variant).name, f.name, index, _))
         }
       case _ => None
+
+  /** Field `field`, at `index`, of `t` as the variant `variant`: what a constructor of it was given. */
+  private def selected(data: String, variant: String, field: String, index: Int, t: Term): Term = t match
+    case Term.Ctor(_, `variant`, args) if args.isDefinedAt(index) => args(index)
+    case _                                                        => Term.Field(data, variant, field, t)
+
+  private def tested(data: String, variant: String, t: Term): Formula = t match
+    case Term.Ctor(_, v, _) => Formula.Lit(v == variant)
+    case _                  => Formula.Test(data, variant, t)
+
+  /** `l == r` at `t`, of the sort `sort`: where the compiler derives it and one side is a constructor, that the other is
+    * the same variant with equal fields (`spec/stdlib.md` §4.7); else the predicate of the type's `==`.
+    */
+  def equal(unit: CompilationUnit, t: Type, sort: Sort, l: Term, r: Term): Formula = (t, l, r) match
+    case (Type.TypeRef(id, _), Term.Ctor(name, v, xs), _) if derived(unit, t) =>
+      val declared = unit.symbols.variantsOf(id).filter(_.name == v).flatMap(w => unit.symbols.fieldsOf(w.id))
+      declared.toList.zip(xs).zipWithIndex.map { case ((f, x), i) =>
+        field(unit, PropData.fieldType(unit, t, f.info), x, selected(name, v, f.name, i, r))
+      }.foldLeft(tested(name, v, r))(Formula.And(_, _))
+    case (_, _, _: Term.Ctor) if derived(unit, t) => equal(unit, t, sort, r, l)
+    case _                                        => PropBody.equal(sort, List(l, r))
+
+  /** `l == r` of a field of type `t`, whose laws no premise states: identity where `==` is that. */
+  private def field(unit: CompilationUnit, t: Type, l: Term, r: Term): Formula = PropData.sortOf(unit, t) match
+    case Right(sort) if !Premises.identical(unit, t) && Premises.opaque(sort) => equal(unit, t, sort, l, r)
+    case _                                                                    => Formula.Cmp(CmpOp.Eq, l, r)
+
+  private def derived(unit: CompilationUnit, t: Type): Boolean =
+    Premises.concrete(unit, t) && !unit.typing.exists(fixed.typer.PropTyper.declaresEq(_, t))
 
   /** A `match` at `bool`, each case's body read by `body`: the first case whose test holds gives the value. */
   def cond(m: Trees.MatchExpr, env: Env)(
@@ -52,6 +76,10 @@ private[prover] object PropMatch:
     lowered(m, env)((c, inner) => PropBody.num(c.body, t, inner)).map { cases =>
       cases.init.foldRight(cases.last.body)((lc, acc) => Term.Ite(lc.test, lc.body, acc))
     }
+
+  /** A `match` at a data type: the values of each case under its test. */
+  def values(m: Trees.MatchExpr, env: Env): Either[String, List[(Formula, PropValues.Cases)]] =
+    lowered(m, env)((c, inner) => PropValues.cases(c.body, inner)).map(_.map(c => c.test -> c.body))
 
   /** One case, lowered: its full test (the pattern's and the guard's) and its body. */
   final private case class Lowered[A](test: Formula, body: A)
@@ -97,7 +125,7 @@ private[prover] object PropMatch:
     case other => Left(outside(other))
 
   /** `env` with the binder `n` for `term`, a value of type `t`. */
-  private def bind(n: String, t: Type, term: Term, env: Env): Either[String, Env] =
+  def bind(n: String, t: Type, term: Term, env: Env): Either[String, Env] =
     PropData.sortOf(env.unit, t).map {
       case VarType.Bool =>
         env.hiding(Set(n))(e => e.copy(conds = e.conds.updated(n, Formula.Cmp(CmpOp.Eq, term, Term.Const(1)))))
@@ -113,14 +141,14 @@ private[prover] object PropMatch:
         findVariant(id, variant, env).flatMap { v =>
           val declared = env.unit.symbols.fieldsOf(v.id).toList
           val name = env.unit.symbols.render(t)
-          fields.zip(declared).foldLeft[Either[String, (Formula, Env)]](Right((
-            Formula.Test(name, variant, term),
+          fields.zip(declared).zipWithIndex.foldLeft[Either[String, (Formula, Env)]](Right((
+            tested(name, variant, term),
             env
           ))) {
-            case (acc, (p, f)) =>
+            case (acc, ((p, f), i)) =>
               acc.flatMap { (test, inner) =>
                 val ft = PropData.fieldType(env.unit, t, f.info)
-                pattern(p, ft, Term.Field(name, variant, f.name, term), inner).map((pt, next) =>
+                pattern(p, ft, selected(name, variant, f.name, i, term), inner).map((pt, next) =>
                   (Formula.And(test, pt), next)
                 )
               }

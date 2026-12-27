@@ -25,13 +25,15 @@ class IntegralSuite extends munit.FunSuite:
     val props = s"prop rowFits: $head && 0 <= h implies z * h + y < d * h\nprop bare: $head implies z * h + y < d * h\n"
     assertEquals(statuses(props), Map("rowFits" -> PropStatus.Proved, "bare" -> PropStatus.Open))
 
-  test("the prover proves every law of the prelude's `Integral` of a capability that extends it"):
+  test("the prover proves each law of the prelude's `Integral` on the operators of a capability that extends it"):
     val laws = Props.declaredIn(fixed.typer.TyperPhase.preludeLaws.find(_.name == "Integral").get.body).map(_.name)
     val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString
     val written = laws.map(l => text.linesIterator.find(_.trim.startsWith(s"prop $l:")).get.replace(s"$l:", s"${l}2:"))
     val found = statuses(s"cap Ring extends Integral:\n${written.mkString("\n")}\n")
-    assertEquals(found, laws.map(l => s"Ring.${l}2" -> PropStatus.Proved).toMap)
-    assertEquals(laws.size, 17)
+    val (members, arithmetic) = laws.partition(_.startsWith("wrap"))
+    val expected = arithmetic.map(_ -> PropStatus.Proved) ++ members.map(_ -> PropStatus.Open)
+    assertEquals(found, expected.map((l, s) => s"Ring.${l}2" -> s).toMap)
+    assertEquals((arithmetic.size, members.size), (17, 6))
 
   test("each prelude prop on products follows from `scales`, the ring and the order, without the others"):
     val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.linesIterator
@@ -91,7 +93,8 @@ class IntegralSuite extends munit.FunSuite:
     val mode = java.nio.file.Files.readString(java.nio.file.Path.of("compiler/src/test/fixed/modes/integral.fixed"))
     val assumed = compileCode(mode)
     assertEquals(assumed.diagnostics, Nil)
-    assertEquals(assumed.props.count(_.status == PropStatus.Assumed), 17)
+    assertEquals(assumed.props.count(_.status == PropStatus.Assumed), 19)
+    assertEquals(assumed.props.count(_.name.startsWith("M.Integral.wrap")), 6)
     val bare = compileCode(mode.linesIterator.filterNot(_.contains("assume prop scales")).mkString("", "\n", "\n"))
     assertEquals(bare.diagnostics.map(_.code), List(DiagCode.E112))
 
