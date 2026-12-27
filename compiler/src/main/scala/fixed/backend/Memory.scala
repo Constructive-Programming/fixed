@@ -152,12 +152,13 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
     private def right(x: Atom.Var, rhs: Rhs, ex: Set[Escape], last: Boolean): Map[String, Set[Escape]] =
       val where = spans(x.name)
       rhs match
-        case Rhs.Move(a)                      => flows(List(a), ex)
-        case Rhs.Field(o, _, _)               => flows(List(o), ex)
-        case Accessors.Held(as)               => flows(as, ex)
-        case FlatValues.Joined(ws)            => flows(ws, ex)
-        case FlatValues.Word(all, _)          => flows(List(all), ex)
-        case Rhs.Con(_, fs)                   => flows(fs, ex + Escape.Field(x.name))
+        case Rhs.Move(a)                                               => flows(List(a), ex)
+        case Rhs.Field(o, _, _)                                        => flows(List(o), ex)
+        case Rhs.Call(Accessors.openGet | Accessors.fit, a :: _, true) => flows(List(a), ex)
+        case Rhs.Call(Accessors.build, _ :: _ :: fs, true)             => flows(fs, ex)
+        case FlatValues.Joined(ws)                                     => flows(ws, ex)
+        case FlatValues.Word(all, _)                                   => flows(List(all), ex)
+        case Rhs.Con(_, fs)                                            => flows(fs, ex + Escape.Field(x.name))
         case Rhs.Reuse(cell, _, fs, _)        => merge(flows(List(cell), ex), flows(fs, ex + Escape.Field(x.name)))
         case Rhs.Closure(code, cs, exclusive) =>
           val keeps = List(code, exclusive).filter(_.nonEmpty).exists(param(_, 0) == ParamEscape.Unbounded)

@@ -5,8 +5,8 @@
    C11 and C++ alike. The runtime that includes it defines before it: int64_t, uint64_t, intptr_t, bool; DEVICE, the
    storage of a global that changes (each thread's own on the host), and GLOBAL, that of one the program names (empty on
    the host); fx_header, fx_reuse,
-   fx_reuse_excl, fx_alloc; fx_imm_keep, fx_imm_copy, fx_ref_dup, fx_ref_drop, fx_ref_copy; fx_many_dup, fx_many_drop, fx_many_copy,
-   which stop the program; and room, memory that is kept until exit.
+   fx_reuse_excl, fx_alloc; fx_die, which stops the program; fx_imm_keep, fx_imm_copy, fx_ref_dup, fx_ref_drop,
+   fx_ref_copy; and room, memory that is kept until exit.
    The device includes this file inside `extern "C"`, which makes its fx_ functions its exports.
 
    A witness describes how to handle a value of a type the code cannot see. Fields are only ever appended, so emitted
@@ -47,6 +47,14 @@ GLOBAL const fx_witness fx_w_bool = {IMMEDIATE(1, 2)};
 GLOBAL const fx_witness fx_w_char = {IMMEDIATE(4, 1)};
 #undef IMMEDIATE
 GLOBAL const fx_witness fx_w_ref = {1, fx_ref_dup, fx_ref_drop, fx_ref_copy, 8, 0, {0, 1, 1, 0, 0, 256}};
+
+/* Several words are counted by code that has their witness. */
+void fx_many_dup(int64_t v) {
+    (void)v;
+    fx_die("internal error: a value of several words counted as one", 103);
+}
+void fx_many_drop(int64_t v) { fx_many_dup(v); }
+int64_t fx_many_copy(int64_t v) { return fx_many_dup(v), v; }
 
 /* ---- the size of data (Rule CM3.9) ---- */
 

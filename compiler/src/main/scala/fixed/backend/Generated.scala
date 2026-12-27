@@ -385,10 +385,7 @@ private[backend] trait Generated:
   private def placeholder(t: CType): K => Expr =
     t match
       case CType.Boxed | _: CType.Flat => bound(Rhs.Call(FlatValues.hole, Nil, runtime = true), t)
-      case CType.Float(_)              => _(Atom.FloatC(0, t))
-      case CType.Bool                  => _(Atom.BoolC(false))
-      case CType.Unit                  => _(Atom.UnitC)
-      case _                           => _(Atom.IntC(0, t))
+      case _                           => _(Core.zero(t))
 
   /** Variant `tag` of type `t` built node first (`spec/memory_management.md` §7.1, decision 15):
     * each field is a value kept (`Left`) or a builder (`Right`); the cell is allocated with a hole

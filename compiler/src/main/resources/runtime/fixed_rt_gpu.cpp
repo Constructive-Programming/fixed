@@ -458,13 +458,6 @@ extern "C" i64 fx_ref_copy(i64 v) {
     return 0;
 }
 
-extern "C" void fx_many_dup(i64 v) {
-    (void)v;
-    fx_die("internal error: a value of several words counted as one", 103);
-}
-extern "C" void fx_many_drop(i64 v) { fx_many_dup(v); }
-extern "C" i64 fx_many_copy(i64 v) { return fx_many_dup(v), v; }
-
 static void *room(i64 bytes) { return fx_heap + fx_arena((usize)bytes); }
 
 extern "C" {

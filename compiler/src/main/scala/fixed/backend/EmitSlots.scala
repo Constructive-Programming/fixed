@@ -152,7 +152,7 @@ private[backend] trait EmitSlots extends EmitWords:
 
   /** Define `x` from `slot`, what code gave that wrote words, if they are several, to `place`. */
   protected def received(x: Var, slot: String, place: Option[String]): Unit =
-    narrow(x, place.filter(_ => EmitWords.several(x.ctype)).getOrElse(slot))
+    narrow(x, place.filter(_ => x.ctype.words.sizeIs > 1).getOrElse(slot))
 
   /** Whether `fn` has storage for its result as its last argument: where nobody knows how many words that is, and as code
     * that is called without being known, whose caller may not know it.
@@ -271,17 +271,22 @@ private[backend] trait EmitSlots extends EmitWords:
   protected def instanceOf(x: Var, as: List[Atom]): Unit =
     declared(Accessors.instance) = s"declare ptr @${Accessors.instance}(i64, i64, ptr, i64)"
     val sig = as.tail
-    val to = reserved(sig.size)
-    sig.zipWithIndex.foreach { (a, i) =>
-      val v = slotted(operand(a), a.tpe, ids.next().toString)
-      val at = s"%sig.${ids.next()}"
-      line(s"  $at = getelementptr inbounds i64, ptr $to, i64 $i")
-      line(s"  store $v, ptr $at")
-    }
+    val to = listed(sig)
     val place = sig.map { case Var(n, _) => n; case a => a.toString }.hashCode & 63
     line(
       s"  %${x.name} = call ptr @${Accessors.instance}(i64 $place, i64 ${operand(as.head)}, ptr $to, i64 ${sig.size})"
     )
+
+  /** The address of storage that holds `as`, each in a slot. */
+  private def listed(as: List[Atom]): String =
+    val to = reserved(as.size)
+    as.zipWithIndex.foreach { (a, i) =>
+      val v = slotted(operand(a), a.tpe, ids.next().toString)
+      val at = s"%list.${ids.next()}"
+      line(s"  $at = getelementptr inbounds i64, ptr $to, i64 $i")
+      line(s"  store $v, ptr $at")
+    }
+    to
 
   /** [[accessor]] where values are flat ([[Accessors.placed]]). */
   private def flatAccessor(x: Var, c: Rhs.Call): Unit =
@@ -295,13 +300,7 @@ private[backend] trait EmitSlots extends EmitWords:
       case (Accessors.fit, List(v, w, most)) =>
         line(s"  $s = call i64 @fx_fit(${bits(v)}, ptr ${operand(w)}, ${bits(most)})")
       case (Accessors.build, w :: tag :: fields) =>
-        val from = if fields.isEmpty then "null" else reserved(fields.size)
-        fields.zipWithIndex.foreach { (f, i) =>
-          val v = bits(f)
-          val at = s"%dn.${ids.next()}"
-          line(s"  $at = getelementptr inbounds i64, ptr $from, i64 $i")
-          line(s"  store $v, ptr $at")
-        }
+        val from = if fields.isEmpty then "null" else listed(fields)
         val to = reserved(Size.most)
         line(s"  $s = call i64 @fx_data_new(ptr ${operand(w)}, ${bits(tag)}, ptr $from, ptr $to)")
       case _ => sys.error(s"internal: a call of ${c.fn} that is no accessor of flat values")
@@ -340,7 +339,7 @@ private[backend] trait EmitSlots extends EmitWords:
     * type given with it.
     */
   protected def witnessRecord(name: String, printer: Option[(String, CType)]): (String, Option[String]) =
-    val size = name.split("flat:", 2).lift(1).map(_.split('.').toList.map(BigInt(_)))
+    val size = name.split(FlatValues.witness, 2).lift(1).map(_.split('.').toList.map(BigInt(_)))
     val symbol = if name.contains(':') then s"@\"fx_w_$name\"" else s"@fx_w_$name"
     if size.isEmpty && printer.isEmpty then symbol -> None
     else

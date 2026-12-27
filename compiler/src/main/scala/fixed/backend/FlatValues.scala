@@ -1,6 +1,6 @@
 package fixed.backend
 
-import scala.collection.mutable.{HashMap, LinkedHashSet}
+import scala.collection.mutable.{HashMap, HashSet, LinkedHashSet}
 
 import fixed.backend.Atom.{UnitC, Var}
 import fixed.backend.Expr.{Drop, Dup, Let, Ret}
@@ -21,13 +21,13 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
 
   private val byName = fns.map(f => f.name -> f).toMap
   private val entries = Core.indirectEntries(fns)
-  private val problems = LinkedHashSet.empty[(String, Diagnostic)]
+  private val problems = LinkedHashSet.empty[Diagnostic]
 
   /** The cell and the place of each hole bound so far. */
   private val holes = HashMap.empty[String, (Atom, Int, Past)]
 
   /** The flat variables that hold nothing until a hole is filled ([[hole]]). */
-  private val vacant = HashMap.empty[String, Unit]
+  private val vacant = HashSet.empty[String]
   private val emitting = scala.util.DynamicVariable("")
 
   /** What each variable is now: the words of a flat one, or the one value that took the place of another. */
@@ -47,13 +47,12 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
   /** The functions, on words. */
   def run(): Either[List[Diagnostic], List[Fn]] =
     val out = fns.map(f => emitting.withValue(f.name)(function(f)))
-    val found = problems.toList.map(_._2).distinct
-    Either.cond(found.isEmpty, out, found)
+    Either.cond(problems.isEmpty, out, problems.toList)
 
   private def refuse(what: String): Unit =
     val at = lower.spans.getOrElse(emitting.value, Span.NoSpan)
-    val why = s"$what where one word is expected is not supported yet";
-    problems += emitting.value -> Diagnostic(Severity.Error, DiagCode.B005, at, why)
+    val why = s"$what where one word is expected is not supported yet"
+    problems += Diagnostic(Severity.Error, DiagCode.B005, at, why)
 
   private def function(f: Fn): Fn =
     val together = entries(f.name)
@@ -237,10 +236,11 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
       case (Rhs.Con(tag, fs), CType.Boxed) => stored(fs, env)(ws => Let(x, Rhs.Con(tag, ws), k(env)))
       case (Rhs.Closure(code, cs, own), _) => stored(cs, env)(ws => Let(x, Rhs.Closure(code, ws, own), k(env)))
       case (Rhs.Call(`hole`, _, true), t: CType.Flat) =>
-        vacant(x.name) = ()
+        vacant += x.name
         val vs = split(x, t)
-        vs.filter(_.ctype.counted).foldRight(is(vs.map(v => if v.ctype.counted then v else nothing(v.ctype))))((v, b) =>
-          Let(v, rhs, b)
+        vs.filter(_.ctype.counted).foldRight(is(vs.map(v => if v.ctype.counted then v else Core.zero(v.ctype))))(
+          (v, b) =>
+            Let(v, rhs, b)
         )
       case (Rhs.Field(o, slot, _), t) if o.tpe.flat =>
         val (tag, i) = Layout.inVariant(slot)
@@ -340,14 +340,6 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
           case (t: CType.Flat, _: CType.Slot)                       => next(as(a, t, env))
           case _ if entry => gathered(as(a, p, env), p, "words")(w => next(List(w)))
           case _          => next(as(a, p, env))
-
-  /** What a word of type `t` holds where nothing is yet. */
-  private def nothing(t: CType): Atom =
-    t match
-      case CType.Float(_) => Atom.FloatC(0, t)
-      case CType.Bool     => Atom.BoolC(false)
-      case CType.Unit     => UnitC
-      case _              => Atom.IntC(0, t)
 
 object FlatValues:
 

@@ -293,16 +293,6 @@ private[backend] object Accessors:
   /** The calls the emitter writes with their arguments in slots and, where the result needs one, a place for its words. */
   val placed: Set[String] = Set(openGet, build, fit)
 
-  /** What the result of a call on values of unknown size may be a part of, or hold: the value read ([[openGet]]), the
-    * fields built ([[build]]), the value given a cell of its own ([[fit]]).
-    */
-  object Held:
-    def unapply(rhs: Rhs): Option[List[Atom]] =
-      rhs match
-        case Rhs.Call(`openGet` | `fit`, a :: _, true) => Some(List(a))
-        case Rhs.Call(`build`, _ :: _ :: fields, true) => Some(fields)
-        case _                                         => None
-
   /** A field read: of a cell (`Rhs.Field`), or of an open instance ([[openGet]]), with its object and slot. */
   object Read:
     def unapply(rhs: Rhs): Option[(Atom, Int)] =
@@ -310,9 +300,6 @@ private[backend] object Accessors:
         case Rhs.Field(o, slot, _)                                           => Some((o, slot))
         case Rhs.Call(`openGet`, List(o, _, _, _, Atom.IntC(slot, _)), true) => Some((o, slot.toInt))
         case _                                                               => None
-
-  /** Whether `f` builds a value whose layout its witness decides, or reads a field of one. */
-  def whole(f: String): Boolean = f == build || f == openGet || f == immPut
 
   /** The runtime functions behind the accessors: pure, so `Memory` treats calls of them as it does arithmetic. */
   val runtime: Set[String] = Set("fx_w_size", "fx_max", "fx_w_fit", immPut, openGet, fits)

@@ -44,11 +44,7 @@ final private[backend] class Variants(fresh: (String, CType) => Var):
 
   /** What a word of type `t` holds where no field uses it. */
   private def unused(t: CType)(k: Atom => Expr): Expr =
-    t match
-      case CType.Float(_) => k(Atom.FloatC(0, t))
-      case CType.Bool     => k(Atom.BoolC(false))
-      case CType.Unit     => k(UnitC)
-      case _              => number(Atom.IntC(0, byteT), t, 0)(k)
+    if t.counted then number(Atom.IntC(0, byteT), t, 0)(k) else k(Core.zero(t))
 
   /** The words of variant `tag` of a `t`, whose fields have the words `fields`. */
   def built(t: CType.Flat, tag: Int, fields: List[List[Atom]])(k: List[Atom] => Expr): Expr =

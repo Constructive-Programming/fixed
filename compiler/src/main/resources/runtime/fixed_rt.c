@@ -811,14 +811,6 @@ int64_t fx_ref_copy(int64_t v) {
     return 0;
 }
 
-/* Several words are counted by code that has their witness. */
-void fx_many_dup(int64_t v) {
-    (void)v;
-    fx_die("internal error: a value of several words counted as one", 103);
-}
-void fx_many_drop(int64_t v) { fx_many_dup(v); }
-int64_t fx_many_copy(int64_t v) { return fx_many_dup(v), v; }
-
 static void *room(int64_t bytes) {
     void *p = malloc((size_t)bytes);
     if (!p) fx_die("out of memory", 102);

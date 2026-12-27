@@ -468,17 +468,12 @@ private[backend] object Forks:
     private def places(all: List[Side]): List[Int] =
       all.scanLeft(0)((n, s) =>
         n +
-          (s.x.ctype match
-            case CType.Words(ts)          => ts.size
-            case t if sizing(t).isDefined => Size.most
-            case _                        => 1)
+          (if sizing(s.x.ctype).isDefined then Size.most else s.x.ctype.words.size)
       )
 
     /** The IR that frees the result of side `i`, of type `t`, in `out` from word `first` on, and leaves null there. */
     private def freed(t: CType, i: Int, first: Int, vars: List[Var]): String =
-      val parts = t match
-        case CType.Words(ts) => ts
-        case _               => List(t)
+      val parts = t.words
       val all = parts.map(EmitLLVM.llType).mkString("{ ", ", ", " }")
       s"  %of$i = getelementptr inbounds i64, ptr %out, i64 $first\n" + parts.zipWithIndex.map { (w, k) =>
         val (at, was) = (s"%q$i.$k", s"%v$i.$k")

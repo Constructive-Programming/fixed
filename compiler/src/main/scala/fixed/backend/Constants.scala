@@ -56,14 +56,9 @@ object Constants:
     words match
       case List(rhs) => Let(x, rhs, Ret(x))
       case _         =>
-        val parts = types(f.ret).zipWithIndex.map((t, i) => Atom.Var(s"${x.name}.$i", t): Atom.Var)
+        val parts = f.ret.words.zipWithIndex.map((t, i) => Atom.Var(s"${x.name}.$i", t): Atom.Var)
         val all = Let(x, Rhs.Call(FlatValues.join, parts, runtime = true), Ret(x))
         parts.zip(words).foldRight(all: Expr)((p, b) => Let(p._1, p._2, b))
-
-  private def types(t: CType): List[CType] =
-    t match
-      case CType.Words(ts) => ts
-      case _               => List(t)
 
   /** The constants `unit` declares, each with its position. */
   def declared(unit: CompilationUnit): Map[String, Span] =
@@ -107,7 +102,7 @@ object Constants:
     /** The words of the value of constant `f`, each as what a variable is bound to. */
     def constant(f: Fn): List[Rhs] =
       run(f.body, Map.empty) match
-        case Words(all) => all.zip(types(f.ret)).map(constant(_, _))
+        case Words(all) => all.zip(f.ret.words).map(constant(_, _))
         case v          => List(constant(v, f.ret))
 
     private def constant(v: Value, of: CType): Rhs =

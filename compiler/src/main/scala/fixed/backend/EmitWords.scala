@@ -148,8 +148,3 @@ private[backend] object EmitWords:
 
   /** The address of mark `n` ([[Variants.mark]]). */
   def markAt(n: Int): String = s"getelementptr (i8, ptr @fx_marks, i64 ${16 * n})"
-
-  def several(t: CType): Boolean =
-    t match
-      case _: CType.Words => true
-      case _              => false

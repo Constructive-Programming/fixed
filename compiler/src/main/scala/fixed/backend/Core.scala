@@ -35,9 +35,10 @@ enum CType:
   /** Several words that travel together ([[FlatValues.join]]). Not counted: who takes a counted word out owns it. */
   case Words(types: List[CType])
 
-  /** The words of a value of this type: its own type, but for a [[Flat]] one. */
+  /** The words of a value of this type: its own type, but for a [[Flat]] one and [[Words]]. */
   def words: List[CType] = this match
     case Flat(_, _, _, laid) => laid
+    case Words(types)        => types
     case other               => List(other)
 
   def flat: Boolean = this match
@@ -255,6 +256,14 @@ final case class Fn(name: String, params: List[Atom.Var], ret: CType, body: Expr
 final case class Version(of: String, conditional: Boolean)
 
 object Core:
+
+  /** The zero of type `t`. */
+  def zero(t: CType): Atom =
+    t match
+      case CType.Float(_) => Atom.FloatC(0, t)
+      case CType.Bool     => Atom.BoolC(false)
+      case CType.Unit     => Atom.UnitC
+      case _              => Atom.IntC(0, t)
 
   /** `f` applied to `a` until nothing changes. */
   @annotation.tailrec

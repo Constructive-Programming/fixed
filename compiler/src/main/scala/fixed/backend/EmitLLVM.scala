@@ -58,7 +58,7 @@ final class EmitLLVM(
 
   /** The code of each closure built, and its exclusive entry. */
   private val closures = mutable.LinkedHashMap.empty[String, String]
-  protected val signatures: mutable.Map[String, Fn] = mutable.Map.empty[String, Fn]
+  private val signatures: mutable.Map[String, Fn] = mutable.Map.empty[String, Fn]
 
   /** The function being emitted. */
   private val emitting = scala.util.DynamicVariable("")
