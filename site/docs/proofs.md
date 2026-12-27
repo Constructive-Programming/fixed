@@ -53,7 +53,8 @@ library, that proves properties of small models of Fixed.
   first in that order is the one reported. A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
 
-- **Values of several words.** Decided and not built; the model came first.
+- **Values of several words.** Decided and not built, but for the function that
+  computes a size; the compiler and the runtimes are tested against the model's.
   Every type has a size, also in code that is compiled once for all types: it
   computes the size from what it is told about its type parameters, and finds
   the same number as code that knows the type. A value of up to eight words

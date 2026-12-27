@@ -1,6 +1,6 @@
 package fixed.backend
 
-/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_decimal.h`): which of its arguments
+/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_decimal.h`, `fixed_rt_size.h`): which of its arguments
   * it takes over (`owns`), and whether it builds a fresh heap value (`fresh`: a string, a table). It borrows every other
   * argument (`spec/memory_management.md` Rule PR8.2.b), as a compiled function borrows what it only reads: it neither
   * keeps nor releases it, and the caller releases it after its last use. One it owns has a reason: the result may be that
@@ -124,6 +124,7 @@ object RuntimeCalls:
         "fx_f64_to_u64",
         "fx_f32_to_u64",
         "fx_w_fit",
+        "fx_w_data",
         Accessors.openGet,
         "fx_aborting",
         "fx_abort_arith",

@@ -86,6 +86,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   (`full_avoids`, `empty_avoids`). `place_ok`: variants that lie over one another agree on which words are references.
   `stored_fits`: a cell with at most 32 fields stays within its reference map for any type arguments. `read_field`: a field
   is found from the sizes alone. `jump_ok`: a generic loop may pass its variables on in any order through a second storage.
+  `Layouts.lean`, beside the proofs, prints a list of types with their sizes, which the compiler and both runtimes are
+  tested against (below, "Replay").
 - `Address.lean`: values passed by the address of their words, as generic code has to (Rule CM3.9, not built). A small
   language of first-order functions with records, field reads, tests, calls, tail calls and jumps runs once with values and
   once with addresses. `address_ok`: the two agree, and a call changes nothing of its caller's storage but the place of the
@@ -245,6 +247,11 @@ for a checked build, a plain one, one under AddressSanitizer, and the device run
 (`fixed_rt_gpu.cpp`) compiled for the host. It takes about 15 seconds and needs clang;
 CI runs it after the proofs.
 
+The same script does this for the sizes of types: `Layouts.lean` prints 703 types with the
+size that `Layout.lean` gives each, and `conformance/layouts.c` computes them with both
+runtimes. The list is `compiler/src/test/fixed/layouts.txt`, which the compiler's own function
+(`Size.scala`) is tested with. The script fails if the file is not what the model prints.
+
 ```sh
 formal/conformance/run.sh
 ```
@@ -253,7 +260,7 @@ A change to a heap function of either runtime needs the same change in
 `Memory/Runtime/Model.lean`; the replay fails until both agree.
 
 Not covered: that the code generator emits only legal programs (for what `Rc.scala`
-places, see the next section); strings, closures, tables and witnesses; bare frame
+places, see the next section); strings, closures and tables; bare frame
 cells; the release of payloads. For lanes: the allocator of each lane, loads from what a lane
 borrows (only that those cells do not change), scalar elements, the pool that runs them. `Parallel.lean`
 takes an element for a function of its index; that the heap calls of a lane compute one is not stated.

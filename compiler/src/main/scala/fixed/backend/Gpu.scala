@@ -47,7 +47,7 @@ object Gpu:
       .flatMap(definition.findFirstMatchIn(_).map(_.group(1)))
       .toSet
 
-  /** What the device runtime defines for the program, the decimals it includes among it. */
+  /** What the device runtime defines for the program, the files it includes among it. */
   lazy val runtime: Set[String] = exports(Backend.runtimeText("fixed_rt_gpu.cpp"))
 
   /** Why `ir` cannot run on the device: an `f64` `sin`, `cos`, `exp` or `log`, which the backend

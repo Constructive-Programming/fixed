@@ -30,9 +30,10 @@ typedef signed long i64;
 typedef unsigned long u64;
 typedef unsigned long usize;
 
-/* The standard names fixed_rt_decimal.h, shared with the host, writes. */
+/* The standard names that the files shared with the host write. */
 typedef i64 int64_t;
 typedef u64 uint64_t;
+typedef i64 intptr_t;
 typedef i32 int32_t;
 typedef u8 uint8_t;
 #define INT64_MAX ((i64)(~(u64)0 >> 1))
@@ -58,6 +59,7 @@ typedef struct fx_string {
 #define MIN_WORDS 3
 #define HEAP_BYTES (64u * 1024u * 1024u)
 #define DEVICE __attribute__((device))
+#define GLOBAL extern DEVICE /* a constant is internal in C++ unless it says otherwise */
 
 static DEVICE u8 fx_heap[HEAP_BYTES] __attribute__((aligned(16)));
 static DEVICE usize heap_used;
@@ -438,16 +440,7 @@ extern "C" void fx_frame_reset(fx_area *a, char *mark) {
     a->limit = a->chunk->limit;
 }
 
-/* ---- value witnesses (Rules CM4.1, MM7.3): `{i64, ptr, ptr, ptr, i64}` as on the host ---- */
-
-typedef struct fx_witness {
-    i64 kind;
-    void (*dup)(i64);
-    void (*drop)(i64);
-    i64 (*copy)(i64);
-    i64 width;
-    void (*diag)(i64);
-} fx_witness;
+/* ---- value witnesses and sizes (Rules CM3.9, CM4.1, MM7.3): fixed_rt_size.h, shared with the host ---- */
 
 static void imm_keep(i64 v) { (void)v; }
 static i64 imm_copy(i64 v) { return v; }
@@ -459,37 +452,26 @@ extern "C" i64 fx_ref_copy(i64 v) {
     return 0;
 }
 
-extern "C" DEVICE const fx_witness fx_w_imm1 = {0, imm_keep, imm_keep, imm_copy, 1, 0};
-extern "C" DEVICE const fx_witness fx_w_imm2 = {0, imm_keep, imm_keep, imm_copy, 2, 0};
-extern "C" DEVICE const fx_witness fx_w_imm4 = {0, imm_keep, imm_keep, imm_copy, 4, 0};
-extern "C" DEVICE const fx_witness fx_w_imm8 = {0, imm_keep, imm_keep, imm_copy, 8, 0};
-extern "C" DEVICE const fx_witness fx_w_ref = {1, fx_ref_dup, fx_ref_drop, fx_ref_copy, 8, 0};
+static void many_dup(i64 v) {
+    (void)v;
+    fx_die("internal error: a value of several words counted as one", 103);
+}
+static void many_drop(i64 v) { many_dup(v); }
+static i64 many_copy(i64 v) { return many_dup(v), v; }
 
-/* ---- width witnesses and accessors (Rules CM3.5, CM3.7) ---- */
+struct witness_list;
+static struct witness_list *witness_new(void);
 
-extern "C" i64 fx_w_size(const fx_witness *w) { return w->kind ? 9 : w->width; }
+extern "C" {
+#include "fixed_rt_size.h"
+}
 
-extern "C" i64 fx_max(i64 a, i64 b) { return a > b ? a : b; }
+static witness_list *witness_new(void) { return (witness_list *)(fx_heap + fx_arena(sizeof(witness_list))); }
+
 extern "C" double fx_u64_to_f64(u64 n) { return (double)n; }
 extern "C" float fx_u64_to_f32(u64 n) { return (float)n; }
 extern "C" u64 fx_f64_to_u64(double x) { return (u64)x; }
 extern "C" u64 fx_f32_to_u64(float x) { return (u64)x; }
-
-extern "C" const fx_witness *fx_w_fit(i64 size) {
-    return size <= 1 ? &fx_w_imm1 : size <= 2 ? &fx_w_imm2 : size <= 4 ? &fx_w_imm4 : size <= 8 ? &fx_w_imm8 : &fx_w_ref;
-}
-
-static u64 width_mask(i64 width) { return width >= 8 ? ~(u64)0 : ((u64)1 << (8 * width)) - 1; }
-
-extern "C" void *fx_reuse_open(i64 v, const fx_witness *w) { return w->kind ? fx_reuse((fx_header *)(usize)v) : 0; }
-
-extern "C" void *fx_reuse_excl_open(i64 v, const fx_witness *w) {
-    return w->kind ? fx_reuse_excl((fx_header *)(usize)v) : 0;
-}
-
-extern "C" i64 fx_imm_put(i64 bits, i64 v, i64 at, i64 width) {
-    return (i64)((u64)bits | (((u64)v & width_mask(width)) << (8 * at)));
-}
 
 /* ---- diagnostic channel (spec/diagnostics.md): the device runtime has no standard error; the
    diagnostic sinks are accepted but write nothing on amdgcn (reported as a gap in the plan). ---- */

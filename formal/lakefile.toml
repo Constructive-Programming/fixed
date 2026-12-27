@@ -15,6 +15,11 @@ backward.match.sparseCases = false
 name = "conformance"
 root = "Conformance"
 
+# Types with their sizes, for the compiler and the C runtime to compute again (`conformance/run.sh`).
+[[lean_exe]]
+name = "layouts"
+root = "Layouts"
+
 # Checks the counted code the compiler's tests export (README, "Counted code").
 [[lean_exe]]
 name = "counting"

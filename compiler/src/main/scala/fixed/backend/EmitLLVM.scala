@@ -886,7 +886,8 @@ final class EmitLLVM(
             val arg = if EmitLLVM.llType(param) == "ptr" then "%p" else "%slot"
             statics(s"w.$name") =
               s"@fx_w_$name = private unnamed_addr constant ${EmitLLVM.witnessRecord} " +
-                s"{ i64 1, ptr @fx_ref_dup, ptr @fx_ref_drop, ptr @fx_ref_copy, i64 8, ptr @$wrap }\n" +
+                s"{ i64 1, ptr @fx_ref_dup, ptr @fx_ref_drop, ptr @fx_ref_copy, i64 8, ptr @$wrap, " +
+                "[6 x i64] [i64 0, i64 1, i64 1, i64 0, i64 0, i64 256] }\n" +
                 s"define internal void @$wrap(i64 %slot) {\n" +
                 "  %p = inttoptr i64 %slot to ptr\n" +
                 s"  %r = call ${EmitLLVM.llType(CType.Unit)} ${EmitLLVM.user(printer)}(${EmitLLVM.llType(param)} $arg)\n" +
@@ -924,10 +925,10 @@ object EmitLLVM:
     */
   private val types =
     "%fx.codes = type { ptr, ptr }\n" +
-      "%fx.witness = type { i64, ptr, ptr, ptr, i64, ptr }\n"
+      "%fx.witness = type { i64, ptr, ptr, ptr, i64, ptr, [6 x i64] }\n"
 
   /** The runtime's value witness record `fx_witness`: `kind`, then the `dup`, `drop` and `copy`
-    * code pointers, which are pointer-width, and `width`.
+    * code pointers, which are pointer-width, `width`, the printer, and the numbers of [[Size]] (`fixed_rt_size.h`).
     */
   private val witnessRecord = "%fx.witness"
   private val (witnessDup, witnessDrop) = (1, 2)

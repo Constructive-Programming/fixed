@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.32
+**Status:** Draft v0.3.33
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.32.** Rules CM3.8 and CM4.1: the size of a type is computed by one function, built in the compiler and in the runtimes; a witness has the size, and the record of a size that only a run finds is kept until the program ends. Rule CM3.9: what a call in tail position between functions costs for a value of several words.
 
 **Changes from v0.3.31.** Rule CM4.3 (owner's decision of 2026-12-27, `docs/decisions/P12-effect-rows.md`): a function value captures no evidence and takes none. It reads the current handlers (`spec/effects.md` Rule E7.8).
 
@@ -231,7 +233,7 @@ Accessors are public symbols only for a `pub data` type. The package that declar
 
 ### 3.8 Every value has a known size (Rule CM3.8)
 
-*(Owner's decision of 2026-12-27. Not built.)* Wherever code handles a value, it knows how many words the value has and which of them are counted references. Where the knowledge comes from depends on the type:
+*(Owner's decision of 2026-12-27. The function that computes a size is built, in the compiler and in the runtime; the code emitted does not use it yet.)* Wherever code handles a value, it knows how many words the value has and which of them are counted references. Where the knowledge comes from depends on the type:
 
 | Type | Its size is |
 |---|---|
@@ -244,9 +246,9 @@ Accessors are public symbols only for a `pub data` type. The package that declar
 
 - There is no other case. Code that would handle a value whose size none of these gives is a defect of the compiler and stops the compilation. The compiler never guesses a size and never takes a pointer in place of a missing one.
 - The size of a type is a function of the sizes of its arguments and of nothing else, so code compiled once for all types and code compiled for one type find the same number (Rule CM3.4).
-- To compute a size needs no memory and no code for the type: it is a count, a map of at most eight bits, a width and the spare patterns of Rule CM3.9 (a place and two numbers).
+- To compute a size needs no code for the type: it is a count, a map of at most eight bits, a width and the spare patterns of Rule CM3.9 (a place and two numbers).
 
-Proved for a model of the rule: `size` gives a size for every type, of one to eight words (`size_small`), and gives the same for generic and for known code (`size_subst`), both in `formal/Fixed/Layout.lean`.
+Proved for a model of the rule: `size` gives a size for every type, of one to eight words (`size_small`), and gives the same for generic and for known code (`size_subst`), both in `formal/Fixed/Layout.lean`. The compiler (`Size.scala`) and both runtimes (`fixed_rt_size.h`) are tested to give the model's size for each type of one list.
 
 ### 3.9 Flat values (Rule CM3.9)
 
@@ -348,7 +350,7 @@ witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, ki
 - `kind` answers whether a slot of this type holds an immediate or a reference (Rule CM3.4). A `ref` witness always meets a cell with a descriptor: a record that is no immediate is a cell in all code until Rule CM3.9 is built.
 - `width` is the rest width of Rule CM3.6. Baseline code reads it to lay out an open instance (Rule CM3.7); as built it is the record's fifth field, after `kind` and the code of `dup`, `drop` and `copy`.
 
-*(Rule CM3.9 adds, not built: a witness also says how many words the type has and which of them are counted references. `dup`, `drop` and `copy` of a value of several words apply those of `ref` to each counted word. Such a witness for a type built from parameters is computed where it is needed, from the witnesses of its arguments, without memory from the heap.)*
+*(Rule CM3.9 adds: a witness also has the size of the type, which is how many words it has, which of them are counted references, and its spare patterns. The records have these numbers and the runtime computes them for a type built from parameters (`fx_w_data`); no emitted code uses them yet. Code that has the witness applies `dup` and `drop` to each counted word, not through the record's code pointers, which get the slot alone. A computed record is kept until the program ends, one for each size, because a closure or a table that captures it may outlive the call that computed it. A program has as many of them as it has sizes that only a run finds.)*
 
 **The family is fixed.** An immediate needs no `dup`, `drop` or `copy`, so the value witness of every instance of every type is one of:
 
@@ -357,7 +359,7 @@ witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, ki
 | `imm1`, `imm2`, `imm4`, `imm8` | an immediate of width 1, 2, 4, 8 | no-op | return the bits | false | 1, 2, 4, 8 | immediate |
 | `ref` | a reference | Rule MM7.3 | Rule MM7.3 | Rule MM7.3 | size of the value; 8 | reference |
 
-The immediate witnesses are the same for every lifetime class. Code that duplicates or drops a slot through its witness first tests the witness's `kind` and makes no call for an immediate (owner's choice of 2026-11-25): an immediate's `dup` and `drop` do nothing, and a test on a field of constant data costs less than a call through a pointer that the optimiser can no longer remove once several immediate witnesses reach one function. The operations of `ref` depend on the class of the value, as in the table of Rule MM7.3, so `ref` stands for one static witness per lifetime class. Generic code picks a member of this family, for a parameterised instance by applying Rule CM3.5 to the argument witnesses; it never builds a value witness at run time.
+The immediate witnesses are the same for every lifetime class. Code that duplicates or drops a slot through its witness first tests the witness's `kind` and makes no call for an immediate (owner's choice of 2026-11-25): an immediate's `dup` and `drop` do nothing, and a test on a field of constant data costs less than a call through a pointer that the optimiser can no longer remove once several immediate witnesses reach one function. The operations of `ref` depend on the class of the value, as in the table of Rule MM7.3, so `ref` stands for one static witness per lifetime class. Generic code picks a member of this family, for a parameterised instance by applying Rule CM3.5 to the argument witnesses; it never builds a value witness at run time. *(With Rule CM3.9 the family is one witness for each size, and the runtime makes the record of a size that no static one has.)*
 
 A value witness is passed:
 

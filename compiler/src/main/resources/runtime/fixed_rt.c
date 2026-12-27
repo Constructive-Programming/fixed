@@ -771,27 +771,8 @@ static void area_free(const fx_area *a) {
     chunks_free(first);
 }
 
-/* ---- value witnesses (spec/compilation_model.md Rule CM4.1, spec/memory_management.md Rule MM7.3) ----
-
-   A value witness record describes how to handle a 64-bit slot of a type the code cannot see.
-   Fields are only ever appended, so emitted code reads each by its position, never by a byte
-   offset: `kind` (1 when the slot holds a counted reference, so that it is the slot's
-   reference-map bit), then the code pointers `dup`, `drop` and `copy`, which are pointer-width,
-   and `width` (the rest width of Rule CM3.6: 1, 2, 4 or 8 bytes). Emitted code names the record as
-   the type `{i64, ptr, ptr, ptr, i64}`, which the target lays out as C lays out this struct, so
-   the record has the same shape on every target. `reuse_test`, `evacuate` and `size` have no
-   consumer before region lowering and are not here yet. Every reference is on the heap, so the
-   family is fixed (Rule CM4.1): `imm1`, `imm2`, `imm4` and `imm8` for an immediate of that width,
-   and `ref` for a heap reference. Code never builds a witness: it picks one (`fx_w_fit`). */
-
-typedef struct fx_witness {
-    int64_t kind;
-    void (*dup)(int64_t);
-    void (*drop)(int64_t);
-    int64_t (*copy)(int64_t);
-    int64_t width;
-    void (*diag)(int64_t); /* diagnostic printer of a concrete cell type (spec/diagnostics.md DG3.6) */
-} fx_witness;
+/* ---- value witnesses and sizes (spec/compilation_model.md Rules CM3.9, CM4.1, spec/memory_management.md
+   Rule MM7.3): fixed_rt_size.h, which the device runtime includes too ---- */
 
 /* An immediate's `dup` and `drop`: emitted code tests `kind` first and does not call it; were it
    called, the counter would show it. */
@@ -819,25 +800,26 @@ int64_t fx_ref_copy(int64_t v) {
     return 0;
 }
 
-const fx_witness fx_w_imm1 = {0, imm_keep, imm_keep, imm_copy, 1, NULL};
-const fx_witness fx_w_imm2 = {0, imm_keep, imm_keep, imm_copy, 2, NULL};
-const fx_witness fx_w_imm4 = {0, imm_keep, imm_keep, imm_copy, 4, NULL};
-const fx_witness fx_w_imm8 = {0, imm_keep, imm_keep, imm_copy, 8, NULL};
-const fx_witness fx_w_ref = {1, fx_ref_dup, fx_ref_drop, fx_ref_copy, 8, NULL};
+/* Several words are counted by code that has their witness. */
+static void many_dup(int64_t v) {
+    (void)v;
+    fx_die("internal error: a value of several words counted as one", 103);
+}
+static void many_drop(int64_t v) { many_dup(v); }
+static int64_t many_copy(int64_t v) { return many_dup(v), v; }
 
-/* ---- width witnesses and accessors (spec/compilation_model.md Rules CM3.5, CM3.7) ----
+struct witness_list;
+static struct witness_list *witness_new(void);
 
-   Baseline code that holds an instance of a parameterised type whose layout its arguments decide
-   (`Maybe of A`) computes the instance's witness from the witnesses of its fields' types, and
-   reads and builds it through these. All are small and pure, and inlined where the runtime is
-   linked as bitcode. Sizes and offsets are in bytes. A field read (`fx_open_get`) is emitted inline
-   by the compiler, which knows where a cell's payload starts. */
+#define DEVICE
+#define GLOBAL
+#include "fixed_rt_size.h"
 
-/* The bytes a value of `w`'s type takes inside an immediate: its width, or 9 for a reference, which
-   no immediate holds, so that any sum that includes one exceeds 8. */
-int64_t fx_w_size(const fx_witness *w) { return w->kind ? 9 : w->width; }
-
-int64_t fx_max(int64_t a, int64_t b) { return a > b ? a : b; }
+static witness_list *witness_new(void) {
+    witness_list *l = malloc(sizeof *l);
+    if (!l) fx_die("out of memory", 102);
+    return l;
+}
 
 /* `u64` to a float, to the nearest, and a float in range to `u64`, truncated (spec/stdlib.md Rule S4.9.j). x86-64
    without AVX-512 converts only signed integers in one instruction, and about five replace it for `u64`: a value below
@@ -859,30 +841,6 @@ double fx_u64_to_f64(uint64_t n) { FROM_U64(double, n); }
 float fx_u64_to_f32(uint64_t n) { FROM_U64(float, n); }
 uint64_t fx_f64_to_u64(double x) { TO_U64(x); }
 uint64_t fx_f32_to_u64(float x) { TO_U64(x); }
-
-/* The witness of an instance of `size` bytes (tag included, Rule CM3.5): the immediate of the
-   least width that holds it, or `ref` above 8 bytes. A type with no field has size 0 and width 1. */
-const fx_witness *fx_w_fit(int64_t size) {
-    return size <= 1 ? &fx_w_imm1 : size <= 2 ? &fx_w_imm2 : size <= 4 ? &fx_w_imm4 : size <= 8 ? &fx_w_imm8 : &fx_w_ref;
-}
-
-static uint64_t width_mask(int64_t width) { return width >= 8 ? ~(uint64_t)0 : ((uint64_t)1 << (8 * width)) - 1; }
-
-/* The reuse token of the slot `v` of a value whose layout its witness `w` decides
-   (spec/compilation_model.md Rule CM3.7): taken only where `w` says the slot holds a cell; an
-   immediate has no cell, so its token is null and the constructor allocates (an immediate needs
-   no drop either). */
-
-void *fx_reuse_open(int64_t v, const fx_witness *w) { return w->kind ? fx_reuse((fx_header *)(intptr_t)v) : NULL; }
-
-void *fx_reuse_excl_open(int64_t v, const fx_witness *w) {
-    return w->kind ? fx_reuse_excl((fx_header *)(intptr_t)v) : NULL;
-}
-
-/* `bits` with the slot `v` stored at byte `at`, narrowed to `width` bytes (Rule CM3.6). */
-int64_t fx_imm_put(int64_t bits, int64_t v, int64_t at, int64_t width) {
-    return (int64_t)((uint64_t)bits | (((uint64_t)v & width_mask(width)) << (8 * at)));
-}
 
 /* ---- capability tables built at run time (spec/compilation_model.md Rule CM4.2) ---- */
 
@@ -1741,7 +1699,6 @@ bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
 
 /* ---- decimals (cap Decimal on data BigDecimal, spec/stdlib.md §4.15): fixed_rt_decimal.h, which
    the device runtime shares, and its hooks over libc ---- */
-#define DEVICE
 #include "fixed_rt_decimal.h"
 
 static void bd_reserve(bigdec *x, int64_t n) {

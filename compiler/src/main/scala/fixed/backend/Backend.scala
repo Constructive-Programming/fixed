@@ -491,8 +491,8 @@ object Backend:
           .map(Some(_))
       case None => Right(None)
 
-  /** The decimals both runtimes include (`#include "fixed_rt_decimal.h"`), written beside either. */
-  private val decimals = "fixed_rt_decimal.h"
+  /** The files both runtimes include, written beside either. */
+  private val shared = List("fixed_rt_size.h", "fixed_rt_decimal.h")
 
   /** Write the runtime source `name` and the file it includes into `dir`, so that the directory
     * rebuilds it by hand; the path of the source. A build that reads them while another writes them
@@ -500,7 +500,7 @@ object Backend:
     * alone, and another is written beside it and moved into place in one step.
     */
   private[fixed] def writeRuntime(dir: Path, name: String): Path =
-    List(name, decimals).foreach { n =>
+    (name :: shared).foreach { n =>
       val (target, bytes) = (dir.resolve(n), resource(n))
       if !(Files.isRegularFile(target) && java.util.Arrays.equals(Files.readAllBytes(target), bytes)) then
         val fresh = dir.resolve(s"$n.${ProcessHandle.current().pid()}.${Thread.currentThread().threadId()}.part")
@@ -513,8 +513,9 @@ object Backend:
     dir.resolve(name)
 
   /** The text of the runtime source `name` and of the file it includes, as [[Gpu.exports]] reads it. */
-  private[backend] def runtimeText(name: String): String =
-    List(name, decimals).map(n => String(resource(n), "UTF-8")).mkString("\n")
+  private[backend] def runtimeText(name: String): String = (name :: shared).map(n =>
+    String(resource(n), "UTF-8")
+  ).mkString("\n")
 
   /** The bytes of `runtime/<name>`, a runtime source shipped with the compiler. */
   private[backend] def resource(name: String): Array[Byte] =

@@ -1,6 +1,6 @@
 # Flat values
 
-**Status: started 2026-12-27.** The rule is in the spec and the Lean model is written (step 1). Nothing is built in the compiler.
+**Status: started 2026-12-27.** The rule is in the spec and the Lean model is written (step 1). Of step 2, the function that computes a size is built (part 2a). The compiler emits no flat value yet.
 
 **Spec:** `spec/compilation_model.md` Rules CM3.8 (every value has a known size) and CM3.9 (flat values); `spec/memory_management.md` Rules MM3.1, MM7.3, PR3.1 and PR6.2. **Decision:** `docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed". **Model:** `formal/Fixed/Layout.lean`, `formal/Fixed/Address.lean`, `formal/Fixed/Memory/Runtime/Flat.lean`.
 
@@ -33,7 +33,10 @@ Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user
 ## Steps
 
 1. **Rule and model.** Done 2026-12-27.
-2. **Layout and generic code.** Witnesses with a number of words, a map and the spare patterns; the marks; one function that computes a type's size, used for known types and, on witnesses, in generic code; the words of a field in cells, closures, records and variants; storage for values of more than one word in generic code; calls through closures and tables. Tested with `--no-specialise`, where all code is generic. The change is behind a flag until step 3 is measured.
+2. **Layout and generic code.** Witnesses with a number of words, a map and the spare patterns; the marks; one function that computes a type's size, used for known types and, on witnesses, in generic code; the words of a field in cells, closures, records and variants; storage for values of more than one word in generic code; calls through closures and tables. Tested with `--no-specialise`, where all code is generic. The change is behind a flag until step 3 is measured. Its parts:
+   - **2a. The size of a type.** Done 2026-12-27: `Size.scala` for known types and `runtime/fixed_rt_size.h` for witnesses. `formal/Layouts.lean` prints 703 types with their sizes from the model, and the compiler's tests and both runtimes compute them again. A witness has its size.
+   - **2b. Known types.** A pass gives each word of a known flat value a variable, so that the later passes see only what they know today. A function gives back several words. It comes before generic code because generic code meets known types wherever a program starts.
+   - **2c. Generic code.** Storage, copies and positions by witness; then closures and tables.
 3. **Known types.** One variable for each word: arguments, results, loop variables. This is where the MRI kernel should reach about 2150. Every benchmark is measured before this is the default.
 4. **One test for an array that a loop writes**, before the loop. Then arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`).
 
