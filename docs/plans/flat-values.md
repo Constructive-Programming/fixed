@@ -1,6 +1,6 @@
 # Flat values
 
-**Status: started 2026-12-27.** The rule is in the spec and the Lean model is written (step 1). Of step 2, the function that computes a size is built (part 2a), and records at known types are their words behind `--flat-values` (part 2b, first half). The default is unchanged.
+**Status: steps 1 to 3 done 2026-12-27.** Every value has the size its type has, in code for one type, in generic code and across packages. This is the default (owner's decision of 2026-12-27); `--no-flat-values` turns it off for measurement. Open: step 4, and the TODO below.
 
 **Spec:** `spec/compilation_model.md` Rules CM3.8 (every value has a known size) and CM3.9 (flat values); `spec/memory_management.md` Rules MM3.1, MM7.3, PR3.1 and PR6.2. **Decision:** `docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed". **Model:** `formal/Fixed/Layout.lean`, `formal/Fixed/Address.lean`, `formal/Fixed/Memory/Runtime/Flat.lean`.
 
@@ -33,47 +33,74 @@ Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user
 ## Steps
 
 1. **Rule and model.** Done 2026-12-27.
-2. **Layout and generic code.** Witnesses with a number of words, a map and the spare patterns; the marks; one function that computes a type's size, used for known types and, on witnesses, in generic code; the words of a field in cells, closures, records and variants; storage for values of more than one word in generic code; calls through closures and tables. Tested with `--no-specialise`, where all code is generic. The change is behind a flag until step 3 is measured. Its parts:
-   - **2a. The size of a type.** Done 2026-12-27: `Size.scala` for known types and `runtime/fixed_rt_size.h` for witnesses. `formal/Layouts.lean` prints 703 types with their sizes from the model, and the compiler's tests and both runtimes compute them again. A witness has its size.
-   - **2b. Known types.** A pass gives each word of a known flat value a variable, so that the later passes see only what they know today. A function gives back several words. It comes before generic code because generic code meets known types wherever a program starts.
-     - **Data types with one variant.** Done 2026-12-27, with `--flat-values`: `FlatValues.scala` (the pass), `EmitWords.scala` (the IR of words that travel together). See "What building the records showed".
-     - **Data types with several variants.** Next: the tag in the spare patterns, the marks, a tag word.
-   - **2c. Generic code.** Storage, copies and positions by witness; then closures and tables.
-3. **Known types.** One variable for each word: arguments, results, loop variables. This is where the MRI kernel should reach about 2150. Every benchmark is measured before this is the default.
+2. **Layout and generic code.** Witnesses with a number of words, a map and the spare patterns; the marks; one function that computes a type's size, used for known types and, on witnesses, in generic code; the words of a field in cells, closures, records and variants; storage for values of more than one word in generic code; calls through closures and tables. Tested with `--no-specialise`, where all code is generic. Its parts:
+   - **2a. The size of a type.** Done: `Size.scala` for known types and `runtime/fixed_rt_size.h` for witnesses. `formal/Layouts.lean` prints 703 types with their sizes from the model, and the compiler's tests and both runtimes compute them again.
+   - **2b. Known types.** Done: a pass (`FlatValues.scala`) gives each word of a known flat value a variable, so that the later passes see only what they know. `Variants.scala` writes and reads which variant a value is, and `EmitWords.scala` has the IR of words that travel together.
+   - **2c. Generic code.** Done: a value of unknown size is a slot or the address of its words (`EmitSlots.scala`), an instance of a data type at a type parameter is built and read by the runtime from its witness (`fx_w_data`, `fx_data_*`), closures and tables get the place for their result, and packages pass such values to each other.
+3. **Known types.** Done and measured, below: one variable for each word, for arguments, results and loop variables.
 4. **One test for an array that a loop writes**, before the loop. Then arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`).
 
 Apart from these, and small: `Grid.tabulate` by rows and columns, with no division for each element.
 
-## What building the records showed
+## Measured
 
-Measured 2026-12-27 on `bench/imaging/mri_sense.fixed`, one thread, million user cycles, the same result in all:
+2026-12-27, all 31 programs of `bench/runtime` and `bench/imaging`, one thread, million user cycles, the least of two to five runs. The machine had other work, so a difference of 3 % says nothing. Results, and what each program frees, are right in all. The programs that are not in the table differ by 3 % or less.
 
-| `n` | Cells (default) | `--flat-values` |
-|---|---:|---:|
-| 128 | 1655 | 631 |
-| 256 | 6226 | 2618 |
+| Program | Cells (`--no-flat-values`) | Flat (default) | | Instructions |
+|---|---:|---:|---:|---:|
+| `mri_sense` | 6355 | 2621 | −59 % | −47 % |
+| `phantom_cone` | 1162 | 1126 | −3 % | −8 % |
+| `strings` | 290 | 281 | −3 % | −1 % |
+| `registration` | 555 | 555 | 0 % | −9 % |
+| `lodopab_fbp` | 3000 | 2998 | 0 % | +2 % |
+| `acc_loop` | 30.7 | 30.4 | −1 % | −23 % |
+| `median_filter` | 501 | 530 | +6 % | 0 % |
 
-The estimate by hand was 2150 for `n` = 256; what is left of the difference is not explained yet, and is for step 3.
+- `median_filter` runs the same number of instructions, branches and wrong guesses. Its inner loop is the same but for the registers and for where it lies in memory, so the 6 % are not from the values.
+- `mri_sense` builds 369 million cells in place where it built 830 million: those of its grids, which are step 4.
+- `walnut_fdk` builds 11 cells on the heap in place of 10,821, `acc_loop` none in place of 2 million rebuilt.
+- `mri_sense` with `n` = 128: 631 in place of 1655.
 
-Of the 219 programs of the corpus and of `bench/runtime`, 203 print the same with the flag and free all they build. The other 16 use a record in code that does not know its type, and are `B005` until part 2c. With `--no-specialise` as well, 161 print the same and 58 are `B005`; part 2c is done when none is.
+**The limit** (OQ-CM19, closed). With four words `mri_sense` takes 3411, 30 % more than with eight, since its record has six; with sixteen it takes 2618. No other program differs by more than 2 %. So eight stays.
 
-- **A record can be of unknown size where every type argument is a plain number.** The pass refused a record given for a type parameter. That was not enough: a generic function on a list of `(T, u64)` took each pair for a cell, while its caller, which knew that `T` is `f64`, had stored two words. The program read garbage or crashed. A closure that is generic in its own type has the same border. Now code that lays out such a value is refused where it runs (`Immediates.sized`).
+**Generic code**, `--no-specialise`, which is what a package runs for a type it does not know:
+
+| Program | Cells | Flat | | Instructions |
+|---|---:|---:|---:|---:|
+| `mri_sense` | 8868 | 2431 | −73 % | −73 % |
+| `registration` | 561 | 554 | −1 % | −8 % |
+| `tree_twice` | 260 | 273 | +5 % | +18 % |
+| `bintrees` | 49.8 | 55.1 | +11 % | +42 % |
+| `scratch_tree` | 50.0 | 58.5 | +17 % | +42 % |
+| `generic_sum` | 105 | 167 | +59 % | +69 % |
+| `pairs` | 29.2 | 49.0 | +68 % | +84 % |
+
+The others differ by less than 6 %. Such code tests for each value of unknown size whether it is one word, and gives each call a place for its result. `pairs` also asks for the witness of a `Maybe of A` in each call. Specialised code, the default, pays none of this. It is the price of a known size in code that is compiled once, and what is left to win is to test a type once for a whole loop.
+
+The first measurement of this table had `filter_grid` at 35 times its cycles. Two causes, both mended: the type `Raster of A` was held as one of unknown size, though it is two numbers and an array whatever `A` is, and the runtime looked for a witness in a table at each call. So a benchmark of generic code belongs to every change of layout.
+
+## What building it showed
+
+- **A record can be of unknown size where every type argument is a plain number.** The pass refused a record given for a type parameter. That was not enough: a generic function on a list of `(T, u64)` took each pair for a cell, while its caller, which knew that `T` is `f64`, had stored two words. The program read garbage or crashed. A closure that is generic in its own type has the same border. Such code now reads the witness.
 - **The analyses had to learn that words travel together.** Ownership, escapes, frames and lanes follow counted variables. The words of a result are one variable that is not counted, so what flowed through it was lost, and two fields that were one list were each updated in place. `CType.refs` says what a reference may flow through, and those analyses ask that.
 - **A proof can order two calls.** `g(p.i)` may rely on a call whose result is another field of `p`. The record's cell showed that order to the pass that forks calls. Removing the cell removes it, as removing cells that are only read did before, so the same notes and marks keep it (`Relied.scala`).
 - **A side of a fork gives back several words.** The runtime no longer has to know which results are references: the compiled code puts each result in its place and frees it where nobody takes it.
 - **A string on its own is lent as a record was.** A loop that only reads its first value and owns those of its later rounds made a lane change a count (`E113`). This was so without the flag too, for a parameter that is a string, and is mended for both (`spec/memory_management.md` Rule PR8.2.a).
+- **Whether a field is in its cell must not depend on the fields before it.** The first rule filled a cell from left to right, so generic code would have needed the sizes of all fields to find the form of one. Now a cell of `n` fields has min(8, 32/n) words for each at most (`stored_alone` and `stored_fits`, `formal/Fixed/Layout.lean`).
+- **Fields after one of unknown size have no fixed place.** Whatever named a slot by a number had to learn it: the reference map, holes, and the fields that a `match` moves out of a cell. The last was found by a test of counts, 2,997 where there had been none: such fields were counted once more and released again.
+- **What generic code builds goes where the instance goes.** The runtime builds such an instance, so the escape analysis saw a call that keeps nothing. A cell could have been put on a frame that its record outlives (`modes/flat_escapes`).
+- **A result of unknown size is written where the caller says**, and a function that hands on another's result has to pass that place on. Its own witness may be the wrong one: an adapter between packages does not know the callee's type.
+- **More than two values that a call protects are nested pairs**, as a tuple has two elements. One of more was cut to two by the layout.
 
 ## TODO
 
-- [ ] **Bounds written as literals lower the count that layout reads.** `data Age: Age(years: u8 is below(151))` has 151 values, so its byte has 105 patterns to spare and `Maybe of Age` is one byte. The bound is read from the field's declaration alone, never from a verdict of the prover, which can change with a time limit. Only a range from 0 with a literal end counts at first, since the spare patterns have to be the numbers after it. After step 3. Until then layout ignores refinements (`spec/reports.md` Rule RP4.3).
+- [ ] **Bounds written as literals lower the count that layout reads.** `data Age: Age(years: u8 is below(151))` has 151 values, so its byte has 105 patterns to spare and `Maybe of Age` is one byte. The bound is read from the field's declaration alone, never from a verdict of the prover, which can change with a time limit. Only a range from 0 with a literal end counts at first, since the spare patterns have to be the numbers after it. Until then layout ignores refinements (`spec/reports.md` Rule RP4.3).
 
 ## Not settled
 
-- **The limit of eight words** (OQ-CM19) is a guess.
 - **Where a field of a variant goes.** The first place that fits, in the order of declaration, is simple and is the same in generic code. Another order of the variants can give fewer words.
 - **Two large variants that leave a pattern in the same place** could do without a tag word. Not planned until a program shows the need.
 - **A type of more than eight words with a small variant** is a reference to a cell of its large variant, and a mark for the others. So a `Maybe` of a large record adds nothing to it.
 - **An abort's payload** of several words goes into a cell for the way to its handler.
-- **`inspect` in generic code** of a record whose type is built from parameters: its computed witness has no printer. Printing its words as numbers is the least that works.
 - **A record with many references that is shared often** costs one count for each. If a benchmark shows it, the limit could count references more than other words.
-- **A record type that is private to its package**, whose size an importer does not need today because it holds a pointer (Rule CM6.7, "any change to a private declaration"). Such a value crosses the border only as a choice point, so its size comes from the choice point's witness at link. To be tested with two packages.
+- **A record type that is private to its package**, whose size an importer does not need today because it holds a pointer (Rule CM6.7, "any change to a private declaration"). Such a value crosses the border only as a choice point, so its size comes from the choice point's witness at link.

@@ -9,12 +9,19 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * arrives anywhere. All cells built by one `let` count as one, and so do all calls of one function. What is given to the
   * runtime, but for its functions on strings, or to an entry of a capability table, may come back from any of them: a
   * handler's payload, for one.
+  *
+  * The words of a flat value (Rule CM3.9) are joined into one, and lie in a cell one after another. Code that knows the
+  * type reads one of them, and code that does not the value as a whole, so both find what the other put there: from a field
+  * of unknown size on, a cell's parts are [[Reaching.anywhere]] in it.
   */
 final private[backend] class Reaching(fns: List[Fn]):
-  import Reaching.{Cell, Place}
+  import Reaching.{Cell, Place, anywhere, words}
 
   private val byName = fns.map(f => f.name -> f).toMap
   private val held = HashMap.empty[Place, Set[Cell]]
+
+  /** Where each cell has parts. */
+  private val slots = HashMap.empty[Cell, Set[Int]]
   private val run = LinkedHashSet.from(List("main").filter(byName.contains))
   private val called = HashMap.empty[(String, String), Set[String]]
   settle()
@@ -43,7 +50,22 @@ final private[backend] class Reaching(fns: List[Fn]):
 
   private def at(p: Place): Set[Cell] = held.getOrElse(p, Set.empty)
 
-  private def put(p: Place, cells: Set[Cell]): Unit = if cells.nonEmpty then held(p) = at(p) ++ cells
+  private def put(p: Place, cells: Set[Cell]): Unit =
+    if cells.nonEmpty then
+      held(p) = at(p) ++ cells
+      p match
+        case Place.Part(c, slot) => slots(c) = slots.getOrElse(c, Set.empty) + slot
+        case _                   => ()
+
+  /** What `c` holds, wherever. */
+  private def parts(c: Cell): Set[Cell] = slots.getOrElse(c, Set.empty).flatMap(i => at(Place.Part(c, i)))
+
+  /** `cells`, and the words of those that are joined ones. */
+  private def loose(cells: Set[Cell]): Set[Cell] =
+    Core.fix(cells)(all => all ++ all.filter(_.code == words).flatMap(parts))
+
+  /** What code that knows the type of part `slot` of `c` finds there. */
+  private def part(c: Cell, slot: Int): Set[Cell] = at(Place.Part(c, slot)) ++ loose(at(Place.Part(c, anywhere)))
 
   /** What a call of `f` returns; `main` runs it. */
   private def result(f: Fn): Set[Cell] =
@@ -70,7 +92,8 @@ final private[backend] class Reaching(fns: List[Fn]):
   private def made(f: String, x: Atom.Var, rhs: Rhs): Set[Cell] =
     def cell(code: String, fields: List[Atom]): Set[Cell] =
       val c = Cell(f, x.name, code)
-      fields.zipWithIndex.foreach((a, i) => put(Place.Part(c, i), of(f, a)))
+      val known = if code == words && x.ctype.slot then 0 else fields.takeWhile(!_.tpe.slot).size
+      fields.zipWithIndex.foreach((a, i) => put(Place.Part(c, if i < known then i else anywhere), of(f, a)))
       Set(c)
     def outside(as: List[Atom]): Set[Cell] =
       as.foreach(a => put(Place.Outside, of(f, a)))
@@ -81,26 +104,33 @@ final private[backend] class Reaching(fns: List[Fn]):
       case Rhs.Con(_, as)                                 => cell("", as)
       case Rhs.Reuse(_, _, as, _)                         => cell("", as)
       case Rhs.Closure(code, as, _)                       => cell(code, as)
-      case Accessors.Read(o, slot)                        => of(f, o).flatMap(c => at(Place.Part(c, slot)))
-      case Rhs.Call(g, as, false)                         => call(f, g, as).getOrElse(outside(as))
-      case Rhs.Catch(g, as)                               => call(f, g, as).getOrElse(outside(as))
-      case FlatValues.Joined(as)                          => cell("", as)
-      case FlatValues.Word(o, i)                          => of(f, o).flatMap(c => at(Place.Part(c, i)))
-      case Rhs.Call(g, _, true) if Reaching.plain(g)      => Set.empty
-      case Rhs.Call(_, as, true)                          => outside(as)
-      case Rhs.CallTable(_, _, as, _)                     => outside(as)
-      case Rhs.CallClosure(c, as, _)                      =>
+      case Rhs.Field(o, slot, past)                       =>
+        of(f, o).flatMap(c => if x.ctype.slot || past.witnesses.nonEmpty then parts(c) else part(c, slot))
+      case Accessors.Read(o, _)                => loose(of(f, o) ++ of(f, o).flatMap(parts))
+      case Rhs.Call(Accessors.build, as, true) => cell(words, as)
+      case Rhs.Call(Accessors.fit, as, true)   => of(f, as.head) ++ cell(words, as.take(1))
+      case Rhs.Call(g, as, false)              => call(f, g, as).getOrElse(outside(as))
+      case Rhs.Catch(g, as)                    => call(f, g, as).getOrElse(outside(as))
+      case FlatValues.Joined(as)               => cell(words, as)
+      case FlatValues.Word(o, i)               => of(f, o).flatMap(c => if c.code == words then part(c, i) else Set(c))
+      case Rhs.Call(g, _, true) if Reaching.plain(g) => Set.empty
+      case Rhs.Call(_, as, true)                     => outside(as)
+      case Rhs.CallTable(_, _, as, _)                => outside(as)
+      case Rhs.CallClosure(c, as, _)                 =>
         of(f, c).filter(o => byName.get(o.code).exists(Dispatch.takes(_, as.map(_.tpe), x.ctype))).flatMap { o =>
           called((f, x.name)) = called.getOrElse((f, x.name), Set.empty) + o.code
           byName(o.code).params.headOption.foreach(self => put(Place.Local(o.code, self.name), Set(o)))
           call(f, o.code, Atom.UnitC :: as).getOrElse(Set.empty)
         }
-      case Rhs.Hole(c, slot) =>
+      case Rhs.Hole(c, slot, past) =>
         val hole = Cell(f, x.name, "")
-        of(f, c).foreach(o => put(Place.Part(o, slot), at(Place.Part(hole, 0))))
+        of(f, c).foreach { o =>
+          put(Place.Part(o, if past.witnesses.isEmpty then slot else anywhere), at(Place.Part(hole, 0)))
+          put(Place.Part(o, anywhere), at(Place.Part(hole, anywhere)))
+        }
         Set(hole)
       case Rhs.Fill(h, v) =>
-        of(f, h).foreach(hole => put(Place.Part(hole, 0), of(f, v)))
+        of(f, h).foreach(hole => put(Place.Part(hole, if v.tpe.slot then anywhere else 0), of(f, v)))
         Set.empty
       case _: Rhs.Prim | _: Rhs.If | _: Rhs.Switch | _: Rhs.Panic | _: Rhs.Field | _: Rhs.Static => Set.empty
 
@@ -112,6 +142,12 @@ final private[backend] class Reaching(fns: List[Fn]):
     }
 
 private[backend] object Reaching:
+
+  /** The code of a cell that stands for the joined words of a value. */
+  private val words = "words"
+
+  /** The slot of a part that nobody knows the place of. */
+  private val anywhere = -1
 
   /** The cells that the `let` of `x` in `fn` builds: closures of code `code`, or, if it is empty, data; or the hole there. */
   final case class Cell(fn: String, x: String, code: String)

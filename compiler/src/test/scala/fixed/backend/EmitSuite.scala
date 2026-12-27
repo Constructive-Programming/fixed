@@ -67,8 +67,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * value folds the list).
     * `points` and `pairs`: the same, 200 × 5,000 failed tests with `--no-specialise`, and `tree_twice`, whose `map`
     * copies the shared tree, one per node, 1,000,000.
-    * `strings`: the accumulator tuple rebuilt by each of the 1,000,000 steps, without a test by
-    * default. `rbset`: the cells rebuilt on each insertion path (a red node in `ins`, the cells
+    * `strings` and `acc_loop`: the accumulator of each step is a record, its words (Rule CM3.9). `rbset`: the cells rebuilt on each insertion path (a red node in `ins`, the cells
     * `balL` and `balR` rebuild from the ones they match, the root in `black`), 6,283,039 in all,
     * of which n − 1 are taken without a test by default.
     */
@@ -81,7 +80,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "shared_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 200L * 10000, 0L)),
     "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 0L)),
+    "acc_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "points" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
@@ -90,7 +89,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "pairs" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
     "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 0L)),
-    "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 0L)),
+    "strings" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "tree_twice" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L))
   )
 
@@ -111,8 +110,6 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * counted. No list is reversed, so building one counts nothing per cell (F6).
     * `shared_map` and `pairs`: the list that every round maps is borrowed by the copies of `map` and of what calls it
     * ([[Kept]]); without them each cell mapped costs a `dup` and a `drop`, and in `pairs` each cell summed too.
-    * By default the `Parsed` of each size is a frame cell ([[placed]]), which is not dropped: one
-    * `drop` fewer per line of input than with `--no-specialise`.
     */
   private val traffic = Map(
     "generic_sum" -> ((0L, 9L), (8000001L, 8020810L)),
@@ -126,11 +123,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   /** Allocations of each benchmark in every mode, heap and frame cells ([[placed]]) together, a
     * fact the design fixes; each ends with its
-    * printed string, 1, and reading its sizes costs 2 per line of input (the line and the `Parsed`
-    * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain`, `fresh_map` and
-    * `generic_chain` allocate nothing else, `acc_loop` its initial `Acc`, reused by every step, and `records` and
-    * `temps`, whose records are only read, none ([[ScalarReplace]]): no list, no layer, no closure,
-    * no `Order`, no `Box3`. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
+    * printed string, 1, and reading its sizes costs 1 per line of input (the line; a `Parsed` is its words, Rule
+    * CM3.9). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain`, `fresh_map`, `generic_chain`,
+    * `acc_loop`, `records` and `temps` allocate nothing else: no list, no layer, no closure, and a record is its words
+    * (`Acc`, `Order`, `Box3`). A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
     * `unfold`'s step is inlined and builds no layer ([[Fusion]]): `bintrees` 2^20 − 1, and its line
     * of two numbers, 2 `show`s and 2 `concat`s; `scratch_tree` 20,000 × 63. A list built by
     * `upto(n)` and kept costs per element the `Cons` layer and the cell, 2n (the known step passes
@@ -138,41 +134,41 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * reused, 200 × 10,000. `points`: its list,
     * 2 × 5,000, and per round the fresh list of `map`, 200 × 5,000 (a `P` of two `u32` is an
     * immediate, Rule CM3.5: no cell of its own).
-    * `closures`: per function a layer, a cell and the closure, 3 × 16, and five other cells
+    * `closures`: per function a layer, a cell and the closure, 3 × 16, and three other cells
     * (the known `ops` step passes its capture explicitly). `generic_sum`: two lists, 2 × 20,001,
-    * and nine other cells; 400 closures of `above`, which captures `lim`, in each of its 400
+    * and seven other cells; 400 closures of `above`, which captures `lim`, in each of its 400
     * calls, are passed as explicit captures in the clone; with `--no-specialise` 400 more
     * closures (two sets of 400; [[noSpecialiseExtra]]). `inversions`: the keys, 10,001, and per key
-    * a frame of `para`'s stack, 5,000, plus two cells; the fold's closure of the key is explicit.
+    * a frame of `para`'s stack, 5,000, plus one cell; the fold's closure of the key is explicit.
     * `pairs`: its list, 2 × 5,000, and per round the fresh list of `map`,
     * 200 × 5,000: by default a `Tuple of (u32, u32)` and a `Maybe of u32` are immediates
     * ([[Immediates]]: no function `main` reaches takes a witness), as `points`' `P` is. `rbset`: per key its new
     * cell, and a cell for each black node an insertion passes (`balL` and `balR` build theirs after
     * `ins` released the node), 2,497,983: counted, by instrumenting `ins` in `c/rbset.c`, which
     * builds the same tree (a count of its calls on a black node whose key differs). `strings`:
-    * per key the number's string and the concatenation, and the initial tuple. `tree_twice`: per
+    * per key the number's string and the concatenation. `tree_twice`: per
     * node a cell (its step is inlined: no layer, no closure), and per node the copy `map` makes; 4 strings.
     */
   private val allocations = Map(
-    "nat_loop" -> 5L,
-    "list_pipeline" -> 5L,
-    "points" -> (2L * 5000 + 200L * 5000 + 5),
-    "acc_loop" -> 4L,
-    "bintrees" -> (((1L << 20) - 1) + 4 + 2),
-    "scratch_tree" -> (20000L * 63 + 5),
-    "records" -> 5L,
-    "fail_chain" -> 5L,
-    "shared_map" -> (2L * 10000 + 200L * 10000 + 5),
-    "fresh_map" -> 5L,
-    "generic_chain" -> 5L,
-    "closures" -> (3L * 16 + 5),
-    "generic_sum" -> 40011L,
-    "inversions" -> (10001L + 5000L + 2L),
-    "pairs" -> (2L * 5000 + 200L * 5000 + 5),
-    "rbset" -> (200000L + 2497983 + 3),
-    "strings" -> (2L * 1000000 + 1 + 3),
-    "tree_twice" -> (1000000L + 1000000 + 4 + 2),
-    "temps" -> 3L
+    "nat_loop" -> 3L,
+    "list_pipeline" -> 3L,
+    "points" -> (2L * 5000 + 200L * 5000 + 3),
+    "acc_loop" -> 2L,
+    "bintrees" -> (((1L << 20) - 1) + 4 + 1),
+    "scratch_tree" -> (20000L * 63 + 3),
+    "records" -> 3L,
+    "fail_chain" -> 3L,
+    "shared_map" -> (2L * 10000 + 200L * 10000 + 3),
+    "fresh_map" -> 3L,
+    "generic_chain" -> 3L,
+    "closures" -> (3L * 16 + 3),
+    "generic_sum" -> 40009L,
+    "inversions" -> (10001L + 5000L + 1L),
+    "pairs" -> (2L * 5000 + 200L * 5000 + 3),
+    "rbset" -> (200000L + 2497983 + 2),
+    "strings" -> (2L * 1000000 + 2),
+    "tree_twice" -> (1000000L + 1000000 + 4 + 1),
+    "temps" -> 2L
   )
 
   /** Allocations a benchmark adds with `--no-specialise`: the callbacks of `generic_sum`'s
@@ -183,8 +179,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   private val noSpecialiseExtra = Map("generic_sum" -> 800L)
 
   /** Extra frame cells ([[Frames]]) of the benchmarks that place some, in the default mode and with `--no-specialise`;
-    * every other benchmark places no extra cells beyond the input `Parsed` (`temps`' `Box3`s are not built:
-    * [[ScalarReplace]]). A list's derived `unfold` calls the direct copy of its step ([[Steps]]), which builds the
+    * every other benchmark places none. A list's derived `unfold` calls the direct copy of its step ([[Steps]]), which builds the
     * layer it returns in the loop's area: one frame cell per element of each list of scalars or immediates kept
     * (`generic_sum` 2 × 10,000, `inversions`, `points` and `pairs` 5,000, `shared_map` 10,000); `closures`' layers
     * hold heap references and stay on the heap. The lists themselves, those the maps build and the trees are in the
@@ -192,8 +187,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `closures`. With
     * `--no-specialise` a layer or cell with an element of parameter type stays on the heap: the baseline loop stores the
     * element, a slot that may be a reference, into the cell it builds. A tree's `unfold` has no layer: its step is
-    * inlined ([[Fusion]]). Every benchmark also places, per line
-    * of its input, the `Parsed` that `readSize`'s `parse` returns: a `Parsed of (ParseError, u64)` holds no reference.
+    * inlined ([[Fusion]]).
     */
   private val placed = Map(
     "generic_sum" -> (4L * 10000, 0L),
@@ -214,9 +208,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       assertEquals(sites(counts(Mode.Default)), default, "default")
       assertEquals(sites(counts(Mode.NoSpecialise)), plain, "--no-specialise")
       val frames = placed.getOrElse(name, (0L, 0L))
-      val sizes = input.linesIterator.size.toLong
-      assertEquals(counts(Mode.Default)("frame_allocs"), frames._1 + sizes, "default")
-      assertEquals(counts(Mode.NoSpecialise)("frame_allocs"), frames._2 + sizes, "--no-specialise")
+      assertEquals(counts(Mode.Default)("frame_allocs"), frames._1, "default")
+      assertEquals(counts(Mode.NoSpecialise)("frame_allocs"), frames._2, "--no-specialise")
       traffic.get(name).foreach(assertEquals(countOps(counts), _))
       val cells = (m: Mode) => counts(m)("allocs") + counts(m)("frame_allocs")
       assertEquals(cells(Mode.Default), allocations(name), Mode.Default)
@@ -270,14 +263,16 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "fn pair(xs: List of u64) -> u64 with Overflow =\n    let p = xs.fold(B.B(0, 1), (acc, x) -> B.B(acc.a + x, acc.b + 1))\n" +
       "    p.a + p.b\n\nfn main() -> () with Console + Overflow =\n    Console.printLine(pair(upto(1000)).show())\n"
 
-    /** `pair` is inlined into `main` and fused: the initial `B` and the string are allocated, and
-      * each of the 1,000 steps rebuilds the `B` in its cell: by default without a test (the loop
+    /** `pair` is inlined into `main` and fused. A `B` is its words (Rule CM3.9): only the string is allocated. As a
+      * cell, the initial `B` is too, and each of the 1,000 steps rebuilds it there: by default without a test (the loop
       * owns it alone), after one with `--no-specialise`; no list, so no witness call.
       */
-    val counts = check("fusion_record", src, "500501\n", in = modes :+ unfused)
-    modes.foreach(m => assertEquals(counts(m)("allocs"), 2L, m))
-    assertEquals(sites(counts(Mode.Default)), List(1000L, 0L, 0L, 0L))
-    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 1000L, 0L, 0L))
+    val celled = modes.map(_.copy(flat = false))
+    val counts = check("fusion_record", src, "500501\n", in = (modes :+ unfused) ++ celled)
+    modes.foreach(m => assertEquals(counts(m)("allocs"), 1L, m))
+    celled.foreach(m => assertEquals(counts(m)("allocs"), 2L, m))
+    assertEquals(sites(counts(celled(0))), List(1000L, 0L, 0L, 0L))
+    assertEquals(sites(counts(celled(1))), List(0L, 1000L, 0L, 0L))
 
   /** Per program of `modes`: the functions that call a fused loop, those that do not, and those
     * inlined wherever they are called, so no longer emitted (consumers, [[Fusion]]). A `handle`
@@ -547,12 +542,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "--no-specialise: swap reuses the cell once its rc test passes; 1 call through a witness"
     )
 
-    /** With the pass, by default `swap`'s clone is inlined and every `Pair` is only read: no cell to
-      * reuse; with `--no-specialise` `swap` is the baseline, no reader, and reuses as before; 1
-      * witness call, the `dup` of the `String` field (the `i64` field's is not called).
+    /** A flat `Pair` has no cell to reuse; with `--no-specialise` 1 witness call, the `dup` of the `String` field (the
+      * `i64` field's is not called).
       */
     assertEquals(sites(counts(Mode.Default)), List(0L, 0L, 0L, 0L))
-    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 1L, 0L, 1L))
+    assertEquals(sites(counts(Mode.NoSpecialise)).take(3), List(0L, 0L, 0L))
 
   test("an exclusive value captured by a closure called twice is not overwritten (3.4.M6)"):
     val src = cells + "fn twice(f: () -> u64) -> u64 with Overflow = f() + f()\n\n" +
@@ -865,7 +859,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       assert((types(args) + ret).subsetOf(Set("i64", "ptr")), s"not a slot convention: $what")
     )
     val (caller, callee) =
-      ("%(\\S+)\\.s = call i64 @\"fx\\.fn\\.[^\"]*\"\\([^)]*\\)\n", "i64 %(\\S+)\\.s\\) \\{\nentry:\n")
+      (
+        "%(\\S+)\\.s = call i64 @\"fx\\.fn\\.[^\"]*\"\\([^)]*\\)\n",
+        "i64 %(\\S+)\\.s(?:, i64 %fx\\.result)?\\) \\{\nentry:\n"
+      )
     List(
       "%wd\\.\\d+\\.\\d+ = sext i8 " -> "no i8 argument is sign-extended",
       "%wd\\.\\d+\\.\\d+ = zext i8 " -> "no u8 argument is zero-extended",

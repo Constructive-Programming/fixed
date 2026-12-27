@@ -139,7 +139,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     aborts("table_handled", handled, "0\n100\n", overflow("x + x"), plain = true)
 
     /** Through the tables the position is an argument, never a global; only entries of members whose
-      * row has an arithmetic effect take it, last.
+      * row has an arithmetic effect take it, last but for the place of a result of unknown size.
       */
     modes.foreach(m => assert(!"store [^,]+, ptr @".r.findFirstIn(ir("table_two", twice, m)).isDefined, m))
     val code = ir("table_two", twice, Mode.NoSpecialise)
@@ -147,7 +147,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     val params = (m: String) =>
       code.linesIterator.find(l => l.startsWith("define") && l.contains(s"@\"fx_u_u8.$m\"(")).map(_.takeWhile(_ != ')'))
     List("fromI64", "add", "sub", "div", "rem", "negate", "wrappingDiv", "wrappingRem", "saturatingDiv").foreach(m =>
-      assert(params(m).exists(_.endsWith("i64 %at.s")), s"$m: ${params(m)}")
+      assert(params(m).exists(_.stripSuffix(", i64 %fx.result").endsWith("i64 %at.s")), s"$m: ${params(m)}")
     )
     List("wrappingAdd", "saturatingMul").foreach(m => assert(params(m).exists(!_.contains("%at")), m))
 
@@ -299,8 +299,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
   /** The two ways a `map` function with arithmetic gets an empty row and fuses (Rule 7.4.b.1,
     * condition 4; owner's decision of 2026-11-23): the prover proves its range, or the function
     * handles the effect itself (`arithmeticOrNone`) or uses a member without it (`wrappingMul`).
-    * Fusion leaves the printed string and one `Just` per handled element (in a frame by default,
-    * on the heap with `--no-specialise`). Both modes specialize the handler callback. Unfused, the
+    * Fusion leaves the printed string alone: the `Maybe` of a handled element is its words (Rule CM3.9). Both modes specialize the handler callback. Unfused, the
     * list costs one `Cons` layer and cell per element. The specialized step needs no closure and
     * by default the layer is a frame cell ([[Steps]]), so only the cell is on the heap.
     * `run`'s `n` has no bound, so `x * 3` is not proved, though each `x` is below `n`.
@@ -309,8 +308,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     val n = 1000L
     val variants = List(
       "x % 1000 * 3" -> Map(Mode.Default -> 1L, Mode.NoSpecialise -> 1L),
-      "arithmeticOrNone(() -> x * 3).fold((v) -> v, () -> 0)" ->
-        Map(Mode.Default -> 1L, Mode.NoSpecialise -> (n + 1)),
+      "arithmeticOrNone(() -> x * 3).fold((v) -> v, () -> 0)" -> Map(Mode.Default -> 1L, Mode.NoSpecialise -> 1L),
       "x.wrappingMul(3)" -> Map(Mode.Default -> 1L, Mode.NoSpecialise -> 1L),
       "x * 3" -> Map(Mode.Default -> (n + 1), Mode.NoSpecialise -> (2 * n + 1))
     )
@@ -321,8 +319,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
           s"fn run(n: u64) -> u64 with Overflow = upto(n).map((x) -> $f).fold(0, (a, x) -> a + x)\n\n" +
           s"fn main() -> () with Console + Overflow =\n    Console.printLine(run($n).show())\n"
         val counts = check(s"map_row_$i", src, "1498500\n")
-        val layers =
-          (m: Mode) => if (f == "x * 3" || f.startsWith("arithmeticOrNone")) && m == Mode.Default then n else 0L
+        val layers = (m: Mode) => if f == "x * 3" && m == Mode.Default then n else 0L
         modes.foreach(m =>
           assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (allocs(m), layers(m)), s"$m: $f")
         )

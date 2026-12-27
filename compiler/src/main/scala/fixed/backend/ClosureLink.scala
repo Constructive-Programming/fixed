@@ -20,6 +20,10 @@ object ClosureLink:
   private[backend] def call(kinds: String, own: Boolean): String =
     s"@\"fx.fn.${if own then "own" else "code"}.$kinds\""
 
+  /** What a call passes for arguments of types `args`: where values are `flat`, also storage for the result's words. */
+  private[backend] def passed(args: List[CType], flat: Boolean): List[CType] =
+    if flat then args :+ CType.Slot("") else args
+
   /** The kinds of arguments and a result: `_` for a slot, whose type the witness of one side knows. */
   private[backend] def kinds(args: List[CType], ret: CType): String =
     def kind(t: CType): String = t match
@@ -33,11 +37,14 @@ object ClosureLink:
 
   private val prefix = "; fx.closure "
 
+  /** The line of a module whose values are flat: such code and other code pass a record in different ways. */
+  private[backend] val flat = "; fx.flat\n"
+
   /** What a module says of closure `id`, a function of `fn`'s kinds that a diagnostic prints as `shown`: the line the link
     * reads, and the names it calls the code by.
     */
-  private[backend] def line(id: String, fn: Fn, exclusive: String, shown: String): String =
-    val args = fn.params.drop(1).map(_.ctype) ++ EmitWords.place(fn.ret)
+  private[backend] def line(id: String, fn: Fn, exclusive: String, flat: Boolean, shown: String): String =
+    val args = passed(fn.params.drop(1).map(_.ctype), flat)
     val types = ("ptr" :: args.map(_ => "i64")).mkString(", ")
     val entries = List(false -> fn.name, true -> exclusive).map((own, f) =>
       s"${code(id, own)} = alias i64 ($types), ptr ${EmitLLVM.user(f)}\n"
@@ -56,6 +63,8 @@ object ClosureLink:
     val tags = closures.map(_.id).zipWithIndex.toMap
     if irs.exists(_.contains("%fx.code = type")) then
       Left("a package was compiled by an older compiler, whose closures hold code pointers: compile it again")
+    else if irs.map(_.contains(flat)).distinct.sizeIs > 1 then
+      Left("some packages were compiled with `--no-flat-values` and some without: compile all of them alike")
     else if closures.sizeIs >= 0x10000 then Left(s"the application has ${closures.size} closures; a tag has 16 bits")
     else
       val shown = irs.exists(_.contains("@fx_diag_closure("))

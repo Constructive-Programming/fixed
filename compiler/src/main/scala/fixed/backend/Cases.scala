@@ -218,7 +218,7 @@ private[backend] trait Cases extends Tables:
         val wilds = types.indices.toList.map(j =>
           Trees.WildcardPat(known(subs.flatten.flatMap(_.lift(j).map(_.span))).orElse(known(at)).getOrElse(Span.NoSpan))
         )
-        val fields = if width == 0 then Nil else fieldPats(wilds, types, s.tpe, Span.NoSpan)
+        val fields = if width == 0 then Nil else fieldPats(wilds, types, s.tpe, v, Span.NoSpan)
         val names = symbols.variantsOf(data).find(_.name == v).toList.flatMap(d => symbols.fieldsOf(d.id).map(_.name))
         val pending = fields.zip(names.padTo(fields.size, "f")).map((f, n) => Occ.Pending(s, f, n))
         apply(specialised, occs.patch(i, pending, 1))
@@ -333,7 +333,7 @@ private[backend] trait Cases extends Tables:
   /** `body` given the field of `obj` that `f` meets, loaded into a fresh variable. */
   private[backend] def loadField(obj: Atom, f: FieldPat)(body: Scrutinee => Expr): Expr =
     val x = typed(fresh("f", ctype(f.tpe, f.pat.span)), f.tpe, f.pat.span)
-    Expr.Let(x, Rhs.Field(obj, f.slot), body(Scrutinee(x, f.tpe)))
+    Expr.Let(x, Layout.read(obj, f.at), body(Scrutinee(x, f.tpe)))
 
 private[backend] object Cases:
 

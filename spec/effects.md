@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.51
+**Status:** Draft v0.3.52
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.51.** Section 7: flat values are built (`spec/compilation_model.md` Rule CM3.9).
 
 **Changes from v0.3.50.** Owner's decision of 2026-12-27 (`docs/decisions/P12-effect-rows.md`, which replaces P6 D14): a row of effects is an ordinary part of a type. New Rules E8.5 (the unnamed row variable), E8.6 (rows are compared wherever function types are) and E8.7 (a function that is not at hand and may perform one effect for two handlers). Rule E5.5.a follows from them. Rule E7.8 says how handlers reach a function value; before, the value captured their evidence. Rule E5.5.b (confinement) is removed: no function value depends on a handler that its type does not tell of. Rules E4.3 and E4.4, §8.3 and §10.1 follow. Before, a function in a list, or one that takes a function, could be called in another way than its type said, and ended the program with a segmentation fault.
 
@@ -779,7 +781,7 @@ Each operation of each effect is compiled to an indirect call through a per-hand
 
 - A function pointer to the clause body.
 - The handler installation's **marker** (Rule E7.8). The handler frame, which holds the continuation root, is found through it. Every entry has this one layout, whether a function takes it as a hidden parameter or a function value looks it up (Rule E7.8).
-- Nothing about the types of arguments and results: they are passed as 64-bit slots, an immediate in the slot and anything wider behind a pointer (`spec/compilation_model.md` Rule CM3.3), so an entry needs no boxing information. Under Rule CM3.9 of that document (not built) a record of several words is passed as its words or, by code that does not know its type, by their address, and the witness says how many there are.
+- Nothing about the types of arguments and results: they are passed as 64-bit slots, an immediate in the slot and anything wider behind a pointer (`spec/compilation_model.md` Rule CM3.3), so an entry needs no boxing information. By Rule CM3.9 of that document a value of several words is passed to an entry by the address of its words, and the entry gets the address where the words of its result go; the witness says how many there are.
 
 ### 7.2 Operation dispatch (Rule E7.2)
 

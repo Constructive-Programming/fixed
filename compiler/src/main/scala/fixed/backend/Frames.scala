@@ -186,7 +186,7 @@ object Frames:
 
     /** The cell of this function that `h` is a hole of; none where a caller gave `h`. */
     def cell(h: String): Option[String] =
-      defs.get(h).collect { case Rhs.Hole(c: Atom.Var, _) => c.name }
+      defs.get(h).collect { case Rhs.Hole(c: Atom.Var, _, _) => c.name }
 
     val uses: List[(String, Use)] = Frames.uses(fn.body, None).map {
       case (v, Use.In(x)) => v -> Use.In(cell(x).getOrElse(x))
@@ -241,7 +241,7 @@ object Frames:
             defs.get(z).collect {
               case Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _) | _: Rhs.Static | Rhs.Call("fx_hole", _, true) => found
               case _: Rhs.Con | Rhs.Call(_, _, false)                                                      => found + z
-              case Rhs.Field(o, _) if Core.countedVar(o).isDefined                                         => found
+              case Rhs.Field(o, _, _) if Core.countedVar(o).isDefined                                      => found
               case _: Rhs.Hole                                                                             => found
               case _: Rhs.Move | _: Rhs.If | _: Rhs.Switch | Rhs.Call(Accessors.openGet, _, true)          => found
             }
@@ -314,7 +314,7 @@ object Frames:
         lazy val read = if x.ctype.counted then Use.Into(x.name) else Use.Read
         val here = rhs match
           case Rhs.Move(a)                                             => all(List(a), Use.Into(x.name))
-          case Rhs.Field(o, _)                                         => all(List(o), read)
+          case Rhs.Field(o, _, _)                                      => all(List(o), read)
           case Rhs.Call(Accessors.openGet, o :: _, true)               => all(List(o), read)
           case FlatValues.Word(o, _)                                   => all(List(o), read)
           case Rhs.Call(f, as, true) if DiagnosticRuntime.isRuntime(f) => all(as, Use.Shown)
@@ -324,7 +324,7 @@ object Frames:
           case Rhs.Switch(s, cases)     => all(List(s), Use.Read) ++ cases.flatMap(c => branch(c._2))
           case Rhs.If(_, t, f)          => branch(t) ++ branch(f)
           case Rhs.Con(_, fs)           => all(fs, Use.In(x.name))
-          case Rhs.Hole(c, _)           => all(List(c), Use.Into(x.name))
+          case Rhs.Hole(c, _, _)        => all(List(c), Use.Into(x.name))
           case Rhs.Fill(h: Atom.Var, v) => all(List(h), Use.Read) ++ all(List(v), Use.In(h.name))
           case Rhs.Call(f, as, false)   => args(f, as)
           case Rhs.Catch(f, as)         => args(f, as)
@@ -480,8 +480,8 @@ object Frames:
         case Rhs.Catch(g, _)                       => List(g)
         case _: Rhs.CallClosure | _: Rhs.CallTable => unknown
 
-        case Rhs.Call(g, _, true) if g.contains("::") => unknown
-        case _                                        => Nil
+        case Rhs.Call(g, _, true) if Exports.imported(g) => unknown
+        case _                                           => Nil
     val callers = facts.toList.flatMap((f, fs) => fs.ends.flatMap((_, rhs, _) => targets(rhs)).distinct.map(_ -> f))
       .groupMap(_._1)(_._2)
 

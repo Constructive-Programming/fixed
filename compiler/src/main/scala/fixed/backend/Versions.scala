@@ -371,14 +371,16 @@ final class Versions(
       case Rhs.Catch(f, as) if byName.contains(f)       => call(f, as, at)(Rhs.Catch(_, _))
       case Rhs.Call("fx_abort_payload" | "fx_suppressed_payload" | "fx_obligation_take", _, true) => (rhs, Own.shared)
       case Rhs.Call(Methods.cloneCell, _, true)                                                   => (rhs, Own.shared)
-      case Rhs.Call(Accessors.openGet, _, true)                                                   => (rhs, Own.shared)
+
+      /** One word may be the field itself. */
+      case Rhs.Call(f, _, true) if Accessors.placed(f) => (rhs, Own.shared)
 
       /** Another package's function: its result may be a part of an argument, or have another reference. */
-      case Rhs.Call(f, _, true) if f.contains("::") => (rhs, Own.shared)
-      case FlatValues.Joined(ws)                    => (rhs, joined(ws, at))
-      case FlatValues.Word(all, i)                  => (rhs, at.own(all).word(i))
-      case Rhs.Call(_, _, true) | _: Rhs.Prim       => (rhs, Own.all)
-      case Rhs.Con(tag, fs)                         =>
+      case Rhs.Call(f, _, true) if Exports.imported(f) => (rhs, Own.shared)
+      case FlatValues.Joined(ws)                       => (rhs, joined(ws, at))
+      case FlatValues.Word(all, i)                     => (rhs, at.own(all).word(i))
+      case Rhs.Call(_, _, true) | _: Rhs.Prim          => (rhs, Own.all)
+      case Rhs.Con(tag, fs)                            =>
         val made = construct(x, fs, at)
         table.reuses.getOrElse(current.value, Map.empty).get(x.name) match
           case Some(v) =>
@@ -387,7 +389,7 @@ final class Versions(
             log.value.sites += s"reuse $unconditional"
             (Rhs.Reuse(cell, tag, fs, unconditional), made)
           case None => (rhs, made)
-      case Rhs.Field(o, slot) =>
+      case Rhs.Field(o, slot, _) =>
         val parent = at.own(o)
         val of = Core.refsVar(o).flatMap(v => ctx.keys.get(v.name))
         val key = (of.getOrElse("?"), slot)
@@ -485,7 +487,7 @@ final class Versions(
     holeMaps.getOrElseUpdate(
       f,
       byName.get(f).toList.flatMap(g => Core.lets(g.body)).collect {
-        case (h, Rhs.Hole(c: Atom.Var, slot)) => h.name -> (c, slot)
+        case (h, Rhs.Hole(c: Atom.Var, slot, _)) => h.name -> (c, slot)
       }.toMap
     )
 

@@ -34,18 +34,19 @@ private[packages] object CoreCodec:
     yield Fn(name, ps, ret, body, ver)
 
   private def encodeCType(t: CType): Value = t match
-    case CType.Int(bits, signed)        => tagged("int", "bits" -> Value.Num(bits), "signed" -> Value.Bool(signed))
-    case CType.Float(bits)              => tagged("float", "bits" -> Value.Num(bits))
-    case CType.Bool                     => tagged("bool")
-    case CType.Unit                     => tagged("unit")
-    case CType.Boxed                    => tagged("boxed")
-    case CType.Slot(w)                  => tagged("slot", "witness" -> Value.Str(w))
-    case CType.Witness                  => tagged("witness")
-    case CType.Table                    => tagged("table")
-    case CType.Position                 => tagged("position")
-    case CType.Imm(w, tag)              => tagged("imm", "width" -> Value.Num(w), "tagged" -> Value.Bool(tag))
-    case CType.Hole                     => tagged("hole")
-    case CType.Flat(_) | CType.Words(_) => sys.error("internal: a package has no flat values yet")
+    case CType.Int(bits, signed) => tagged("int", "bits" -> Value.Num(bits), "signed" -> Value.Bool(signed))
+    case CType.Float(bits)       => tagged("float", "bits" -> Value.Num(bits))
+    case CType.Bool              => tagged("bool")
+    case CType.Unit              => tagged("unit")
+    case CType.Boxed             => tagged("boxed")
+    case CType.Slot(w)           => tagged("slot", "witness" -> Value.Str(w))
+    case CType.Witness           => tagged("witness")
+    case CType.Table             => tagged("table")
+    case CType.Position          => tagged("position")
+    case CType.Imm(w, tag)       => tagged("imm", "width" -> Value.Num(w), "tagged" -> Value.Bool(tag))
+    case CType.Hole              => tagged("hole")
+    case CType.Words(ts)         => tagged("words", "types" -> Value.Arr(ts.map(encodeCType)))
+    case _: CType.Flat           => sys.error("internal: a flat value is its words here")
 
   private def decodeCType(v: Value): Option[CType] =
     asObj(v).flatMap { fs =>
@@ -61,6 +62,7 @@ private[packages] object CoreCodec:
         case "position" => Some(CType.Position)
         case "imm"      => for w <- num(fs, "width"); t <- bool(fs, "tagged") yield CType.Imm(w.toInt, t)
         case "hole"     => Some(CType.Hole)
+        case "words"    => listField(fs, "types")(decodeCType).map(CType.Words(_))
         case _          => None
       }
     }
@@ -179,6 +181,7 @@ private[packages] object CoreCodec:
       tagged("cell", "tag" -> Value.Num(tag), "fields" -> Value.Arr(fs.map(encodeStatic)))
     case Static.Bits(slot) => tagged("bits", "slot" -> Value.Str(slot.toString))
     case Static.Text(s)    => tagged("str", "value" -> Value.Str(s))
+    case Static.Mark(n)    => tagged("mark", "number" -> Value.Num(n))
 
   private def decodeStatic(v: Value): Option[Static] =
     asObj(v).flatMap { fs =>
@@ -188,6 +191,7 @@ private[packages] object CoreCodec:
           yield Static.Cell(tag.toInt, fields)
         case "bits" => str(fs, "slot").flatMap(_.toLongOption).map(Static.Bits(_))
         case "str"  => str(fs, "value").map(Static.Text(_))
+        case "mark" => num(fs, "number").map(n => Static.Mark(n.toInt))
         case _      => None
       }
     }
@@ -198,7 +202,8 @@ private[packages] object CoreCodec:
     case Rhs.Call(fn, as, rt) => tagged("call", "fn" -> Value.Str(fn), "args" -> atoms(as), "runtime" -> Value.Bool(rt))
     case Rhs.If(c, t, e)      => tagged("if", "cond" -> encodeAtom(c), "then" -> encodeExpr(t), "else" -> encodeExpr(e))
     case Rhs.Con(tag, fs)     => tagged("con", "tag" -> Value.Num(tag), "fields" -> atoms(fs))
-    case Rhs.Field(o, slot)   => tagged("field", "obj" -> encodeAtom(o), "slot" -> Value.Num(slot))
+    case Rhs.Field(o, slot, past) =>
+      tagged("field", "obj" -> encodeAtom(o), "slot" -> Value.Num(slot), "past" -> atoms(past.witnesses))
     case Rhs.Switch(s, cases) => tagged(
         "switch",
         "scrutinee" -> encodeAtom(s),
@@ -217,10 +222,11 @@ private[packages] object CoreCodec:
         "fields" -> atoms(fs),
         "unconditional" -> Value.Bool(u)
       )
-    case Rhs.Hole(c, slot) => tagged("hole", "cell" -> encodeAtom(c), "slot" -> Value.Num(slot))
-    case Rhs.Fill(h, v)    => tagged("fill", "hole" -> encodeAtom(h), "value" -> encodeAtom(v))
-    case Rhs.Static(cell)  => tagged("static", "cell" -> encodeStatic(cell))
-    case Rhs.Panic(m, d)   => tagged("panic", "message" -> Value.Str(m), "discharged" -> Value.Bool(d))
+    case Rhs.Hole(c, slot, past) =>
+      tagged("hole", "cell" -> encodeAtom(c), "slot" -> Value.Num(slot), "past" -> atoms(past.witnesses))
+    case Rhs.Fill(h, v)   => tagged("fill", "hole" -> encodeAtom(h), "value" -> encodeAtom(v))
+    case Rhs.Static(cell) => tagged("static", "cell" -> encodeStatic(cell))
+    case Rhs.Panic(m, d)  => tagged("panic", "message" -> Value.Str(m), "discharged" -> Value.Bool(d))
 
   private def encodeIndirect(
       kind: String,
@@ -236,6 +242,10 @@ private[packages] object CoreCodec:
     for t <- fs.get(targetKey).flatMap(decodeAtom); as <- decodeAtoms(fs, "args"); x <- bool(fs, "exclusive")
     yield (t, as, x)
 
+  private def decodePlace(fs: Map[String, Value], targetKey: String): Option[(Atom, Int, Past)] =
+    for t <- fs.get(targetKey).flatMap(decodeAtom); slot <- num(fs, "slot"); ws <- decodeAtoms(fs, "past")
+    yield (t, slot.toInt, Past(ws, Size.most))
+
   private def decodeRhs(v: Value): Option[Rhs] =
     asObj(v).flatMap { fs =>
       str(fs, "kind").flatMap {
@@ -249,9 +259,8 @@ private[packages] object CoreCodec:
             c <- fs.get("cond").flatMap(decodeAtom); t <- fs.get("then").flatMap(decodeExpr);
             e <- fs.get("else").flatMap(decodeExpr)
           yield Rhs.If(c, t, e)
-        case "con"   => for tag <- num(fs, "tag"); fds <- decodeAtoms(fs, "fields") yield Rhs.Con(tag.toInt, fds)
-        case "field" =>
-          for o <- fs.get("obj").flatMap(decodeAtom); slot <- num(fs, "slot") yield Rhs.Field(o, slot.toInt)
+        case "con"    => for tag <- num(fs, "tag"); fds <- decodeAtoms(fs, "fields") yield Rhs.Con(tag.toInt, fds)
+        case "field"  => decodePlace(fs, "obj").map(Rhs.Field(_, _, _))
         case "switch" =>
           for
             s <- fs.get("scrutinee").flatMap(decodeAtom)
@@ -271,8 +280,7 @@ private[packages] object CoreCodec:
             c <- fs.get("cell").flatMap(decodeAtom); t <- num(fs, "tag"); fds <- decodeAtoms(fs, "fields");
             u <- bool(fs, "unconditional")
           yield Rhs.Reuse(c, t.toInt, fds, u)
-        case "hole" =>
-          for c <- fs.get("cell").flatMap(decodeAtom); slot <- num(fs, "slot") yield Rhs.Hole(c, slot.toInt)
+        case "hole" => decodePlace(fs, "cell").map(Rhs.Hole(_, _, _))
         case "fill" =>
           for h <- fs.get("hole").flatMap(decodeAtom); vl <- fs.get("value").flatMap(decodeAtom) yield Rhs.Fill(h, vl)
         case "static" => fs.get("cell").flatMap(decodeStatic).collect { case c: Static.Cell => Rhs.Static(c) }

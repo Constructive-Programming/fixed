@@ -45,7 +45,8 @@ final case class Analysed(
     closures: Dispatch.Closures = Dispatch.Closures(),
     pkg: String = "",
     unevaluated: Map[String, String] = Map.empty,
-    needs: Map[String, List[(Int, Int)]] = Map.empty
+    needs: Map[String, List[(Int, Int)]] = Map.empty,
+    flat: Boolean = false
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -65,8 +66,8 @@ final case class Analysed(
   * `--no-fusion` builds the structure between an `unfold` and its `fold` ([[Fusion]]), against the
   * rule, to measure what fusion removes; with `scalar` off (`--no-scalar`, for measurement, and tests of the passes it would bypass)
   * every cell that is only read is still built ([[ScalarReplace]]); `--no-parallel` builds a program that never forks
-  * ([[Lanes]]), with the same results; with `flat` (`--flat-values`), a record is the words of its fields ([[FlatValues]],
-  * `docs/plans/flat-values.md`), which is not finished. With `internal` off (the
+  * ([[Lanes]]), with the same results; with `flat` off (`--no-flat-values`, for measurement), a
+  * record or a variant is a cell and not the words of its fields ([[FlatValues]]). With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -80,7 +81,7 @@ final case class Mode(
     scalar: Boolean = true,
     parallel: Boolean = true,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
-    flat: Boolean = false
+    flat: Boolean = true
 ):
 
   /** This mode for a build for `target`: a GPU runs one lane (`spec/memory_management.md` Rule MM16.4). */
@@ -110,11 +111,13 @@ object Backend:
     linkages(unit, mode).map((warnings, ir) => warnings -> ir(mode.internal))
 
   /** [[build]] with the LLVM IR for either linkage of the program's functions ([[Mode.internal]], not read here): the
-    * tests build both from one analysis.
+    * tests build both from one analysis. `verdict`: the mode whose analysis the `fip` check judges, another one in
+    * tests of what it says of cells.
     */
   private[backend] def linkages(
       unit: CompilationUnit,
-      mode: Mode
+      mode: Mode,
+      verdict: Mode = Mode.Default
   ): Either[List[Diagnostic], (List[Diagnostic], Boolean => String)] =
     Deep.run {
       val declared = FipCheck.declared(unit)
@@ -130,16 +133,16 @@ object Backend:
           checking = declared.nonEmpty,
           selections = m.selections,
           owning = owning,
-          flat = m.flat && unit.packageName.isEmpty
+          flat = m.flat
         )
       of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
-        val other = mode.copy(frames = true, internal = true, parallel = true, selections = Map.empty, flat = false) !=
-          Mode.Default
+        val other =
+          mode.copy(frames = true, internal = true, parallel = true, selections = Map.empty) != verdict
         val asks = a.fips.nonEmpty || a.fns.exists(f => Forks.lane(f.name))
         val judged =
           if roots.nonEmpty || (asks && other) then
-            judge(of(Mode.Default.copy(selections = mode.selections), _), roots).map(Some(_))
+            judge(of(verdict.copy(selections = mode.selections), _), roots).map(Some(_))
           else Right(None)
         judged.flatMap { j =>
           val warnings = FipCheck.unchecked(declared, j.getOrElse(a)) ++ Constants.warnings(unit, a)
@@ -220,7 +223,8 @@ object Backend:
                   a.failureKeys,
                   lanes,
                   forks.offers,
-                  a.pkg
+                  a.pkg,
+                  a.flat
                 ).program(forks.counted))
               )
             case problems => Left(problems)
@@ -272,17 +276,17 @@ object Backend:
       roots: List[String] = Nil,
       checking: Boolean = false,
       owning: Boolean = true,
-      flat: Boolean = false
+      flat: Boolean = true
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     for
       s <- Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat)
-      words <- if flat then FlatValues(s.fns, s.lower) else Right(s.fns)
+      lower = s.lower
+      words <- if flat then FlatValues(s.fns, lower) else Right(s.fns)
     yield
-      val lower = s.lower
-      val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet)
-      val copied = Steps(evaluated, lower.fips.contains, steps, Some(lower)).map(Retests(_))
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
+      val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet)
+      val copied = Steps(evaluated, lower.fips.contains, steps, Some(lower)).map(Retests(_))
       val closures = Dispatch.closures(copied, versionRoots)
       val called =
         if unit.packageName.nonEmpty then copied
@@ -343,7 +347,8 @@ object Backend:
         closures,
         unit.packageName.getOrElse(""),
         unevaluated,
-        lower.exportedNeeds
+        lower.exportedNeeds,
+        flat
       )
   }
 

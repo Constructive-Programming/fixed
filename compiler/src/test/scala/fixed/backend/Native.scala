@@ -68,7 +68,7 @@ object Native:
   def counters(err: String): Map[String, Long] =
     "\"(\\w+)\":(\\d+)".r.findAllMatchIn(err).map(m => m.group(1) -> m.group(2).toLong).toMap
 
-  private val definition = "(?s)(?:internal )?(\\S+) (@\"[^\"]*\")(.*)".r
+  private val definition = "(?s)(?:internal )?(\\{[^}]*\\}|\\S+) (@\"[^\"]*\")(.*)".r
 
   /** The functions `ir` defines, whatever their linkage: by quoted name (`@"fx_u_main"`), the
     * result type and the text from the parameters' `(` to the next definition. A name defined twice

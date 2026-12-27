@@ -84,8 +84,8 @@ final class Lower(
   /** A value a pattern meets: `value`, of typer type `tpe`. */
   final private[backend] case class Scrutinee(value: Atom, tpe: Type)
 
-  /** Pattern `pat` met by the field of type `tpe` at `slot` of a value ([[Layout.fieldsOf]]). */
-  final private[backend] case class FieldPat(pat: Tree, tpe: Type, slot: Int)
+  /** Pattern `pat` met by the field of type `tpe` `at` a place of a value ([[Layout.fieldsOf]]). */
+  final private[backend] case class FieldPat(pat: Tree, tpe: Type, at: Layout.Place)
 
   private[backend] val ids = Iterator.from(1)
   private[backend] val problems = mutable.ArrayBuffer.empty[Diagnostic]
@@ -260,7 +260,7 @@ final class Lower(
       fns.values.foreach(refMapLimit)
       if scalar then scalarReplace()
       val all = functions
-      if problems.isEmpty then Right(all) else Left(problems.toList)
+      if problems.isEmpty then Right(all) else Left(problems.toList.distinct)
 
   /** Extra root `r` of the `fip` check, after `main`; what it adds meets the reference-map limit inside its [[attempt]],
     * so that a construct lowering refuses skips `r` and refuses nothing else.
@@ -343,7 +343,7 @@ final class Lower(
     val (built, instead, entries) = (baselines.toSet, instances.keySet.toSet, calledEntries.toMap)
     val (asked, cloned, recursing) = (requests.size, typeClones.keySet.toSet, recursed.toSet)
     val (marked, nestedMarked) = (fips.keySet.toSet, nestedFips.keySet.toSet)
-    val (forgetPrinters, handled) = (printersMark(), unsized.toSet)
+    val forgetPrinters = printersMark()
     val result = body
     if problems.size == count then Right(result)
     else
@@ -356,7 +356,6 @@ final class Lower(
       calledEntries.clear()
       calledEntries ++= entries
       requests.dropRightInPlace(requests.size - asked)
-      unsized.filterInPlace(handled)
       typeClones.filterInPlace((c, _) => cloned(c))
       recursed.filterInPlace(recursing)
       fips.filterInPlace((f, _) => marked(f))
@@ -626,7 +625,7 @@ final class Lower(
       case w: Trees.WildcardPat     => if drops then droppedPart(w, a, t, holding(sc, held))(k(sc)) else k(sc)
       case Trees.TuplePat(elems, _) =>
         /** `(A, B)` or `Tuple of (A, B)`; the typer has checked the arity. */
-        fields(a, fieldPats(elems, dataOf(t).fold(Nil)(_._2), t, pat.span), sc, joined, held, drops)(k)
+        fields(a, fieldPats(elems, dataOf(t).fold(Nil)(_._2), t, "", pat.span), sc, joined, held, drops)(k)
       case p: Trees.StructDestructurePat =>
         positional(p, t) match
           case v: Trees.DataVariantPat => bindPattern(v, s, sc, joined, held, drops)(k)
@@ -635,7 +634,7 @@ final class Lower(
         val p = dataOf(t).fold(q)((data, _) => retargeted(q, data))
         val bound =
           (types: List[Type]) =>
-            fields(a, fieldPats(p.fields.getOrElse(Nil), types, t, pat.span), sc, joined, held, drops)(k)
+            fields(a, fieldPats(p.fields.getOrElse(Nil), types, t, p.variant, pat.span), sc, joined, held, drops)(k)
         dataOf(t).filter((data, _) => symbols.variantsOf(data).exists(_.name == p.variant)) match
           case Some((data, dargs)) if symbols.variantsOf(data).size == 1 =>
             bound(fieldTypes(data, dargs, symbols.variantsOf(data).next().id))
@@ -654,10 +653,19 @@ final class Lower(
     val x = fresh("never", t)
     Expr.Let(x, Rhs.Switch(Atom.UnitC, Nil), Expr.Ret(x))
 
-  /** Each of `pats` with the type and slot of the field of a `t` it meets, the fields of types `types`. */
-  private[backend] def fieldPats(pats: List[Tree], types: List[Type], t: Type, span: Span): List[FieldPat] =
-    val slots = Layout.fieldsOf(ctype(t, span), types.map(ctype(_, span)))
-    pats.zip(types).zip(slots).map { case ((p, ft), slot) => FieldPat(p, ft, slot) }
+  /** Each of `pats` with the type and slot of the field it meets of a `t` that is a `variant` with fields of types
+    * `types`; a tuple's variant has no name.
+    */
+  private[backend] def fieldPats(
+      pats: List[Tree],
+      types: List[Type],
+      t: Type,
+      variant: String,
+      span: Span
+  ): List[FieldPat] =
+    val tag = dataOf(t).fold(0)((d, _) => symbols.variantsOf(d).indexWhere(_.name == variant).max(0))
+    val slots = Layout.fieldsOf(ctype(t, span), types.map(ctype(_, span)), tag, flat)
+    pats.zip(types).zip(slots).map { case ((p, ft), at) => FieldPat(p, ft, at) }
 
   /** Load the fields `pats` bind from `obj`. `held`: the owners still owned besides the pending ones, which a part
     * dropped here protects ([[droppedValue]]). Where a wildcard drops an owned part, every field bound or dropped is
@@ -775,6 +783,10 @@ final class Lower(
     val sigma = symbols.typeParamsOf(data).zip(args).toMap
     symbols.fieldsOf(variant).map(f => concrete(f.info, sigma)).toList
 
+  /** The field types of each variant of `data` for the arguments `args`. */
+  private[backend] def variantTypes(data: SymbolId, args: List[Type]): List[List[Type]] =
+    symbols.variantsOf(data).toList.map(v => fieldTypes(data, args, v.id))
+
   /** Evaluate `ts` left to right, owned values among them cleaned if a later one aborts ([[protectedArgs]]). */
   private[backend] def all(ts: List[Tree], sc: Scope)(k: List[Atom] => Expr): Expr = protectedArgs(ts, sc)(k)
 
@@ -794,24 +806,35 @@ final class Lower(
     * when every variant that has the slot agrees on it.
     */
   def slotType(t: Type, slot: Int): Option[Type] =
-    dataOf(t).flatMap { (data, args) =>
-      val candidates =
-        symbols.variantsOf(data).toList.flatMap(v =>
-          fieldTypes(data, args, v.id).flatMap(wordTypes).lift(slot)
-        ).distinct
-      candidates match
-        case List(only) => Some(only)
-        case _          => None
-    }
+    if flat && openData(t).isDefined then
+      val (tag, i) = Layout.inVariant(slot)
+      dataOf(t).flatMap((d, args) =>
+        symbols.variantsOf(d).toList.lift(tag).flatMap(v => fieldTypes(d, args, v.id).lift(i))
+      )
+    else
+      dataOf(t).flatMap { (data, args) =>
+        val candidates =
+          symbols.variantsOf(data).toList.flatMap(v =>
+            cellTypes(fieldTypes(data, args, v.id)).lift(slot).flatten
+          ).distinct
+        candidates match
+          case List(only) => Some(only)
+          case _          => None
+      }
+
+  /** The type of each slot of a cell with `fields`, but of one whose word is not all of one type. */
+  private def cellTypes(fields: List[Type]): List[Option[Type]] =
+    fields.map(wordTypes).flatMap(ws => if ws.sizeIs <= Layout.most(fields.size) then ws else List(None))
 
   /** The number of payload slots of variant `tag` of a value of type `t`; none for an immediate or a flat value,
     * which has no cell to reuse. An open instance has them where its witness says it is a cell; its
-    * reuse token is taken only there ([[Rc]]).
+    * reuse token is taken only there ([[Rc]]), and nowhere where values are flat.
     */
   def cellSize(t: Type, tag: Int): Option[Int] =
-    dataOf(t).filter(_ => immediate(t).isEmpty && flatOf(t).isEmpty).flatMap((data, args) =>
-      symbols.variantsOf(data).toList.lift(tag).map(v => fieldTypes(data, args, v.id).flatMap(wordTypes).size)
-    )
+    dataOf(t).filter(_ => immediate(t).isEmpty && flatOf(t).isEmpty && !(flat && openData(t).isDefined))
+      .flatMap((data, args) =>
+        symbols.variantsOf(data).toList.lift(tag).map(v => cellTypes(fieldTypes(data, args, v.id)).size)
+      )
 
   private[backend] def fresh(base: String, t: CType): Var = Var(s"$base.${ids.next()}", t)
 
@@ -852,7 +875,6 @@ final class Lower(
       /** Pointer or immediate: Rule CM3.5 as [[Immediates]] applies it to the data type. */
       case _ if isByteBuffer(t) || dataOf(t).isDefined =>
         arrayFields(t, span)
-        sized(t)
         immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).orElse(flatOf(t))
           .getOrElse(CType.Boxed)
       case _ if isTypeParam(t)                                        => CType.Slot(witnessVar(t).name)
@@ -860,7 +882,7 @@ final class Lower(
       case _ if isSuppressedEntry(t)                                  => CType.Boxed
       case Type.CapRef(c, _, _) if represent.constructor(c).isDefined => CType.Boxed
       case _                                                          =>
-        problems += problem(DiagCode.B005, span, s"values of type ${symbols.render(t)} are not supported yet")
+        problems += problem(DiagCode.B005, span, s"values of type ${symbols.render(t)} are not supported yet");
         CType.Unit)
 
   /** Report `what` as a problem of the code being lowered (`B005`). */

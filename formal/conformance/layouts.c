@@ -32,29 +32,27 @@ static void check(const char *what, int64_t want, int64_t got) {
 
 enum { FIELDS = 1024 };
 static int64_t places[FIELDS], placed;
+static fx_witness built[FIELDS];
+static int64_t n_built;
 
 static const fx_witness *type(void) {
     const fx_witness *leaf[] = {&fx_w_unit, &fx_w_bool, &fx_w_imm1, &fx_w_imm2, &fx_w_imm4, &fx_w_char, &fx_w_imm8, &fx_w_ref};
     int64_t code = num();
     if (code < 8) return leaf[code];
-    fx_sum s = {0, 0, 0, {0, 0, 0, 0, 0, 0}, 0, 0, 1};
-    fx_sum again = s;
-    int64_t at[FIELDS], n_at = 0;
+    fx_sum s = {0, 0, 0, 0, {0, 0, 0, 0, 0, 0}, 0, 0, 1};
+    int64_t at[FIELDS] = {0}, n_at = 0, number, form;
     for (int64_t variants = num(); variants > 0; variants--) {
         const fx_witness *fs[FIELDS];
         int64_t n = num();
         for (int64_t i = 0; i < n; i++) fs[i] = type();
-        sum_variant(&s, fs, n);
-        for (int64_t i = 0, o = 1; i < n && again.words <= MOST_WORDS; i++) {
-            o = at[n_at++] = lay_field(&again, o, &fs[i]->size);
-            o += fs[i]->size.count;
-        }
+        sum_variant(&s, fs, n, &number, at + n_at);
+        n_at += n;
     }
     memcpy(places, at, sizeof at);
     placed = n_at;
-    fx_size size = sum_size(&s);
-    const fx_witness *w = witness_of(&size);
-    check("the witness of an equal size", (intptr_t)w, (intptr_t)witness_of(&size));
+    fx_witness *w = &built[n_built++];
+    *w = fx_w_ref;
+    w->size = sum_size(&s, &form);
     return w;
 }
 
@@ -67,6 +65,7 @@ int8_t fx_u_main(void) {
         in = line;
         line_no++;
         placed = 0;
+        n_built = 0;
         const fx_size *s = &type()->size;
         check("the bytes of an immediate", num(), s->bytes);
         check("the number of words", num(), s->count);

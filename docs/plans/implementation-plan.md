@@ -536,7 +536,7 @@ Flags named in the specs:
 | `--prover-steps=N` | the checker, `compile`, `ship` | The static prover's budget per prop and per range goal (`spec/properties.md` Rule P7.1.a) follows the order CLI, manifest, lock, default | built (item 30) |
 | `--max-step-inline-size=N`, `--no-step-copies` | `compile`, `ship` | Bound, or turn off, the optional general copies for known closures (mandatory derived fold/unfold/unfoldN specialisations ignore them) | built (Phase 4.2, item 37; mandatory specialisations in `backend/Steps.scala`) |
 
-The compiler also takes flags the specs do not name: `--budget <n>`, which sets the clone budget of Rule CM5.3 instead of the reference value, for measurement; `--flat-values`, which makes a record the words of its fields and is not finished (`docs/plans/flat-values.md`); `--no-ownership-clones`, which builds no ownership clones but those a `fip` body needs, and no copy for a value its callers keep; `--no-frames`, which keeps every cell on the heap, `--no-fusion`, which turns off the fusion of Rule 7.4.b.1, and `--no-scalar`, which builds every cell that is only read (`ScalarReplace`), all for measurement; `--no-parallel`, which builds a program that never forks (`spec/quantities.md` Rule Q5.13.d); and `--stats` on `ship`, which builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). A release build is requested by the command `fixed release`; there is no `--release` flag (P6, fourth round).
+The compiler also takes flags the specs do not name: `--budget <n>`, which sets the clone budget of Rule CM5.3 instead of the reference value, for measurement; `--no-flat-values`, which keeps data of more than 64 bits in cells (`docs/plans/flat-values.md`); `--no-ownership-clones`, which builds no ownership clones but those a `fip` body needs, and no copy for a value its callers keep; `--no-frames`, which keeps every cell on the heap, `--no-fusion`, which turns off the fusion of Rule 7.4.b.1, and `--no-scalar`, which builds every cell that is only read (`ScalarReplace`), all for measurement; `--no-parallel`, which builds a program that never forks (`spec/quantities.md` Rule Q5.13.d); and `--stats` on `ship`, which builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). A release build is requested by the command `fixed release`; there is no `--release` flag (P6, fourth round).
 
 The `+` operator composes commands. Each stage is incremental — if source hasn't changed since the last run, that stage is skipped. `fixed test + ship` (or `fixed falsify + compile` during prop authoring) is the standard development loop.
 
@@ -1187,14 +1187,15 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   included), `Memory/Runtime/Local.lean` and `Lanes.lean` (lanes that only borrow keep every count
   exact in any interleaving, and none touches what another writes) and `Fixed/Concurrent.lean` (a
   program without `race` has one result).
-- **Flat values (2026-12-27)**, modelled before they are built (`docs/plans/flat-values.md`):
+- **Flat values (2026-12-27)**, modelled before they were built, and the default since the same day (`docs/plans/flat-values.md`):
   `Fixed/Layout.lean` (every type has a size of one to eight words, the same in generic and known
   code; it follows the type's sum of products as its cardinality does, and a sum's tag goes into
   patterns that the count leaves unused), `Memory/Runtime/Flat.lean` (counts of values of several words, and the cells they are in) and
-  `Address.lean` (a call that passes the address of such a value is the call that passes the value).
+  `Address.lean` (a call that passes the address of such a value is the call that passes the value). The replay compares
+  the sizes with both runtimes.
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
-  closure); values never built are in no model, and of immediates and witnesses only the sizes are. Each gap with its rule:
+  closure); values never built are in no model, and of immediates and witnesses only the sizes are, and the heap machine runs no value of several words. Each gap with its rule:
   `formal/Memory.md`, "What the models do not cover in the compiler as built".
 - **How it is checked.** `cd formal && lake build`: proofs, examples, and `Fixed/Audit.lean`,
   which pins the axioms of the main results and fails on an admitted proof or a new axiom. CI job

@@ -75,8 +75,8 @@ private[backend] trait Nested:
       if checking then (code :: Option.when(calledByName(code))(Steps.direct(code)).toList).foreach(fips(_) = level)
     }
     val env = self.getOrElse(fresh("env", CType.Boxed))
-    val slots = Layout.slots(captures.map(_.ctype))
-    val loaded = captures.zip(slots).foldRight(lowered)((cs, acc) => Expr.Let(cs._1, Rhs.Field(env, cs._2), acc))
+    val slots = Layout.placed(captures.map(_.ctype), flat)
+    val loaded = captures.zip(slots).foldRight(lowered)((cs, acc) => Expr.Let(cs._1, Layout.read(env, cs._2), acc))
     fns(code) = Fn(code, env :: params, ret, loaded)
     if calledByName(code) then fns(Steps.direct(code)) = Fn(Steps.direct(code), env :: params, ret, loaded)
     val x = fresh("closure", CType.Boxed)
@@ -90,7 +90,7 @@ private[backend] trait Nested:
     val bound = params ++ Core.lets(body).map(_._1)
 
     /** Witnesses first: captures load in order, and copying a slot needs its witness loaded. */
-    outside(body.freeVars ++ bound.flatMap(Core.witnessOf) -- params, bound.toSet).toList.sortBy(v =>
+    outside(body.freeVars ++ bound.flatMap(Core.witnessOf) -- bound, bound.toSet).toList.sortBy(v =>
       (v.ctype != CType.Witness, v.name)
     )
 

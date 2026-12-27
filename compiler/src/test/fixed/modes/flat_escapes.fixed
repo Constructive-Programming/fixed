@@ -1,0 +1,46 @@
+// What generic code puts into a record of unknown size leaves it with the record
+// (Rules CM3.9, MM7.1): `exchange` returns its arguments inside its result, so the cell that
+// `made` gives it is not on `made`'s frame. The same through a field that is too large for its
+// place in a cell, and is behind a reference there.
+use std.io.Console
+
+data Two of (A, B):
+    Two(first: A, second: B)
+
+data Chain of A:
+    End
+    Link(head: A, rest: Chain of A)
+
+data Wide:
+    Wide(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, text: Chain of u64)
+
+data Many of A:
+    Many(a: A, b: A, c: A, d: A, e: A, f: A)
+
+fn exchange(a: A, b: B) -> Two of (B, A) = Two.Two(b, a)
+
+fn six(a: A) -> Many of A = Many.Many(a, a, a, a, a, a)
+
+fn chain(a: A) -> Chain of A = Chain.Link(a, Chain.End)
+
+fn made(n: u64) -> Two of (u64, Chain of u64) = exchange(Chain.Link(n, Chain.End), n)
+
+fn wide(n: u64) -> Wide = Wide.Wide(n, n, n, n, n, n, Chain.Link(n, Chain.End))
+
+fn many(n: u64) -> Many of Wide = six(wide(n))
+
+fn linked(n: u64) -> Chain of Wide = chain(wide(n))
+
+fn total(xs: Chain of u64) -> u64 =
+    match xs:
+        Chain.End => 0
+        Chain.Link(x, rest) => x.wrappingAdd(total(rest))
+
+fn main() -> () with Console =
+    let (one, two) = (made(3), made(4))
+    Console.printLine(total(one.second).wrappingAdd(total(two.second)).show())
+    let (m, l) = (many(5), linked(6))
+    Console.printLine(total(m.c.text).wrappingAdd(m.f.a).show())
+    match l:
+        Chain.End => Console.printLine("none")
+        Chain.Link(w, _) => Console.printLine(total(w.text).wrappingAdd(w.e).show())

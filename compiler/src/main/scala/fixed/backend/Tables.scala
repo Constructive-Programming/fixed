@@ -341,8 +341,10 @@ private[backend] trait Tables extends Satisfied:
       Option(fields.indexWhere(_._1 == member)).filter(_ >= 0).map { i =>
         instance(name) {
           val self: Atom.Var = Atom.Var("self", CType.Boxed)
-          val r: Atom.Var = Atom.Var("r", ctype(fields(i)._2, Span.NoSpan))
-          Fn(name, List(table, self), r.ctype, Expr.Let(r, Rhs.Field(self, i), Expr.Ret(r)))
+          val types = fields.map((_, t) => ctype(t, Span.NoSpan))
+          val r: Atom.Var = Atom.Var("r", types(i))
+          val read = Layout.read(self, Layout.placed(types, flat)(i))
+          Fn(name, List(table, self), r.ctype, Expr.Let(r, read, Expr.Ret(r)))
         }
       }
 

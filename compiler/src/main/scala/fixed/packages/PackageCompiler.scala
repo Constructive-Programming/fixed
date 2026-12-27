@@ -133,7 +133,8 @@ object PackageCompiler:
         fusion = mode.fusion,
         scalar = mode.scalar,
         steps = mode.steps,
-        roots = roots
+        roots = roots,
+        flat = mode.flat
       ) match
         case Left(ds) => Left(PackageError.CompilationFailed(ds, Main.exitCode(ds)))
         case Right(a) =>

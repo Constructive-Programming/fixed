@@ -90,8 +90,9 @@ private[backend] trait Diagnostics:
   private def typeWitnessName(t: Type, c: CType): String =
     typeWitnessNames.getOrElseUpdate(
       t, {
-        val name = s"diag${typeWitnessNames.size + 1}"
-        typeWitnessPrinters(name) = (printerFor(t), c)
+        val size = if flat then sizeName(t).stripPrefix("ref") else ""
+        val name = s"diag${typeWitnessNames.size + 1}$size"
+        typeWitnessPrinters(name) = (printerFor(t), FlatValues.result(c))
         name
       }
     )
@@ -229,7 +230,7 @@ private[backend] trait Diagnostics:
 
   private def printProduct(ctor: String, fields: List[(String, Type)], v: Var, rest: Expr): Expr =
     val types = fields.map((_, t) => ctype(t, Span.NoSpan))
-    val slots = Layout.slots(types)
+    val slots = Layout.placed(types, flat)
     val parts = fields.zip(slots).map { case ((name, ft), slot) =>
       val fv = typed(fresh("f", ctype(ft, Span.NoSpan)), ft, Span.NoSpan)
       (name, ft, slot, fv)
@@ -237,7 +238,7 @@ private[backend] trait Diagnostics:
     val fieldsText = parts.zipWithIndex.foldRight(textThen(")", rest)) { case (((name, ft, slot, fv), idx), acc) =>
       val sep = if idx == 0 then "" else ", "
       val prefix = sep + s"$name: "
-      Expr.Let(fv, Rhs.Field(v, slot), textThen(prefix, printAtom(ft, fv, acc)))
+      Expr.Let(fv, Layout.read(v, slot), textThen(prefix, printAtom(ft, fv, acc)))
     }
     textThen(ctor, textThen("(", fieldsText))
 
@@ -328,12 +329,12 @@ private[backend] trait Diagnostics:
       case f :: tail =>
         val slot = fieldSlot(f.container, f.index, Span.NoSpan)
         val x = typed(fresh("f", ctype(f.fieldType, Span.NoSpan)), f.fieldType, Span.NoSpan)
-        Expr.Let(x, Rhs.Field(atom, slot), pathTail(x, f.fieldType, tail, rest))
+        Expr.Let(x, Layout.read(atom, slot), pathTail(x, f.fieldType, tail, rest))
 
-  private def fieldSlot(container: Type, index: Int, span: Span): Int =
+  private def fieldSlot(container: Type, index: Int, span: Span): Layout.Place =
     dataOf(container) match
       case Some((data, args)) =>
         val variant = symbols.variantsOf(data).next()
         val ts = fieldTypes(data, args, variant.id).map(ctype(_, span))
-        Layout.fieldsOf(ctype(container, span), ts).lift(index).getOrElse(0)
-      case None => index
+        Layout.fieldsOf(ctype(container, span), ts, 0, flat).lift(index).getOrElse((0, Past.none))
+      case None => (index, Past.none)

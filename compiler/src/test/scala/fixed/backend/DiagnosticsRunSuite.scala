@@ -155,8 +155,11 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |    let n = walk(v, 0, 2) + first(v) + walk(w, 0, 2) + first(w)
         |    if n == 15: () else: unreachable
         |""".stripMargin
-    assert(ir("diag_frame", src, Mode.Default).contains("@fx_frame_alloc(ptr @fx_frame_a"), "`w` is not on the frame")
-    exercisedModes.foreach { mode =>
+    assert(
+      ir("diag_frame", src, Mode.Default.copy(flat = false)).contains("@fx_frame_alloc(ptr @fx_frame_a"),
+      "`w` is not on the frame"
+    )
+    (exercisedModes ++ exercisedModes.map(_.copy(flat = false))).foreach { mode =>
       val (code, _, err) = run("diag_frame", src, "", mode)
       assertEquals(code, 0, s"$mode: $err")
       assertEquals(diagnostics(err), List.fill(3)("V1(3, 4)") ++ List.fill(3)("V1(8, 9)"), s"$mode")

@@ -30,24 +30,40 @@ object Constants:
   def apply(fns: List[Fn], constants: Set[String]): (List[Fn], Map[String, String]) =
     val byName = fns.map(f => f.name -> f).toMap
     val (refused, known) = fns.filter(f => constants(f.name)).partitionMap { f =>
-      val found = boundary[Either[String, Rhs]](Right(Evaluation(byName).constant(f)))
-      found.fold(why => Left(f.name -> why), rhs => Right(f.name -> rhs))
+      val found = boundary[Either[String, List[Rhs]]](Right(Evaluation(byName).constant(f)))
+      found.fold(why => Left(f.name -> why), words => Right(f.name -> words))
     }
     val values = known.toMap
     if values.isEmpty then (fns, refused.toMap)
     else
       val replaced = fns.map { f =>
         values.get(f.name) match
-          case Some(rhs) =>
-            val x: Atom.Var = Atom.Var(s"${f.name}.value", f.ret)
-            f.copy(body = Let(x, rhs, Ret(x)))
-          case None =>
+          case Some(words) => f.copy(body = body(f, words))
+          case None        =>
             f.copy(body = Core.mapLets(f.body) {
-              case (_, Rhs.Call(g, Nil, false)) if values.contains(g) => values(g)
-              case (_, rhs)                                           => rhs
+              case (_, call @ Rhs.Call(g, Nil, false)) =>
+                values.get(g) match
+                  case Some(List(rhs)) => rhs
+                  case _               => call
+              case (_, rhs) => rhs
             })
       }
       (replaced, refused.toMap)
+
+  /** The code of constant `f`, whose value has these `words`. */
+  private def body(f: Fn, words: List[Rhs]): Expr =
+    val x: Atom.Var = Atom.Var(s"${f.name}.value", f.ret)
+    words match
+      case List(rhs) => Let(x, rhs, Ret(x))
+      case _         =>
+        val parts = types(f.ret).zipWithIndex.map((t, i) => Atom.Var(s"${x.name}.$i", t): Atom.Var)
+        val all = Let(x, Rhs.Call(FlatValues.join, parts, runtime = true), Ret(x))
+        parts.zip(words).foldRight(all: Expr)((p, b) => Let(p._1, p._2, b))
+
+  private def types(t: CType): List[CType] =
+    t match
+      case CType.Words(ts) => ts
+      case _               => List(t)
 
   /** The constants `unit` declares, each with its position. */
   def declared(unit: CompilationUnit): Map[String, Span] =
@@ -75,8 +91,11 @@ object Constants:
     case Table(entries: List[(String, String)], captures: List[Value])
     case Witness
 
+    /** A small variant's number in the place of a reference ([[Variants.mark]]). */
+    case Mark(number: Int)
+
   /** The run of one constant's code. */
-  final private class Evaluation(byName: Map[String, Fn])(using Label[Either[String, Rhs]]):
+  final private class Evaluation(byName: Map[String, Fn])(using Label[Either[String, List[Rhs]]]):
     import Value.*
 
     private type Env = Map[String, Value]
@@ -85,9 +104,14 @@ object Constants:
 
     private def refuse(why: String): Nothing = break(Left(why))
 
-    /** The value of constant `f`, as what a variable is bound to. */
-    def constant(f: Fn): Rhs =
-      (run(f.body, Map.empty), f.ret) match
+    /** The words of the value of constant `f`, each as what a variable is bound to. */
+    def constant(f: Fn): List[Rhs] =
+      run(f.body, Map.empty) match
+        case Words(all) => all.zip(types(f.ret)).map(constant(_, _))
+        case v          => List(constant(v, f.ret))
+
+    private def constant(v: Value, of: CType): Rhs =
+      (v, of) match
         case (Whole(v), CType.Bool)        => Rhs.Move(Atom.BoolC(v == 1))
         case (_: Whole, CType.Unit)        => Rhs.Move(Atom.UnitC)
         case (Whole(v), t)                 => Rhs.Move(Atom.IntC(v, t))
@@ -101,8 +125,8 @@ object Constants:
           stored(c) match
             case cell: Static.Cell => Rhs.Static(cell)
             case _                 => refuse("it is no cell")
-        case (_: Words, _)                     => refuse("it is several words")
-        case (_: Hole | _: Table | Witness, _) => refuse("its value is no value of the program")
+        case (Mark(n), _)                                 => Rhs.Call(Variants.mark, List(byte(n)), runtime = true)
+        case (_: Hole | _: Table | _: Words | Witness, _) => refuse("its value is no value of the program")
 
     /** Whether a [[Atom.FloatC]] can hold `d`. */
     private def decimal(d: Double): Boolean =
@@ -115,6 +139,7 @@ object Constants:
           Static.Cell(tag, fields.toList.map(stored))
         case _: Cell => refuse("it holds a function")
         case Text(s) => Static.Text(s)
+        case Mark(n) => Static.Mark(n)
         case other   => Static.Bits(bits(other).toLong)
 
     /** The bits of `v` in a slot (Rule CM3.3), from 0 to 2^64 - 1. */
@@ -203,7 +228,7 @@ object Constants:
             case self @ Table(entries, _) => call(entries(entry)._1, self :: as.map(value(_, env)))
             case _                        => refuse("it calls through what is no table")
         case Rhs.Call("fx_hole", _, true) => Whole(0)
-        case Rhs.Hole(c, slot)            =>
+        case Rhs.Hole(c, slot, _)         =>
           value(c, env) match
             case cell: Cell => Hole(cell, slot)
             case _          => refuse("it fills what is no cell")
@@ -218,12 +243,23 @@ object Constants:
           value(of, env) match
             case Words(all) => all(i)
             case _          => refuse("it reads a word of what has none")
+        case Rhs.Call(Variants.mark, List(n), true)         => Mark(bits(value(n, env)).toInt)
+        case Rhs.Call(Variants.markNumber, List(w), true)   => Whole(marked(w, env).getOrElse(0))
+        case Rhs.Call(Variants.isMark, List(w, from), true) =>
+          truth(marked(w, env).exists(_ >= bits(value(from, env)).toInt))
         case Rhs.Call(f, _, true) =>
           val by = RuntimeCalls.table.get(f).map(_.by).filter(_.nonEmpty)
           refuse(s"it calls ${by.getOrElse(s"the runtime's `$f`")}")
         case _: Rhs.Catch                                => refuse("it handles an effect")
         case _: Rhs.Panic                                => refuse("it ends in a panic")
         case _: Rhs.Reuse | _: Rhs.Static | _: Rhs.Field => refuse("internal: it is evaluated after versions")
+
+    private def marked(w: Atom, env: Env): Option[Int] =
+      value(w, env) match
+        case Mark(n) => Some(n)
+        case _       => None
+
+    private def byte(n: Int): Atom = Atom.IntC(n, CType.Int(8, signed = false))
 
     private def packed(tag: Int, fields: List[(Value, CType)], tagged: Boolean): Value =
       val at = Layout.offsets(fields.map(_._2), tagged)

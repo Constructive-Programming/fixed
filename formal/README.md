@@ -77,18 +77,19 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Measure.lean`: the measures of `spec/type_system.md` Rule 7.4.h. `remove`: a measure that rises at no call takes away the calls at which it
   falls, and if the others end, all do. `fill_ends`, `kids_end`: two recursions the compiler refuses that do end.
 - `Packages.lean`: `export_needs_witness`, `at_instance` and `all_released`: what an interface must carry about witnesses and releases.
-- `Layout.lean`: how many words a value takes (`spec/compilation_model.md` Rules CM3.8 and CM3.9, not built). `size_small`:
+- `Layout.lean`: how many words a value takes (`spec/compilation_model.md` Rules CM3.8 and CM3.9). `size_small`:
   every type has a size, of one to eight words, given those of its parameters. `size_subst`: code compiled once for all
   types computes the size that code for one type has as a constant. `endless`: why data that contains itself is a cell.
   `count_fits`: a size has
   room for the type's cardinality beside the patterns it calls spare. `read_full`, `read_empty`, `locate_number`: with the
   small variants numbered in those patterns, a value says its variant without a tag, and what is left serves the next sum
   (`full_avoids`, `empty_avoids`). `place_ok`: variants that lie over one another agree on which words are references.
-  `stored_fits`: a cell with at most 32 fields stays within its reference map for any type arguments. `read_field`: a field
+  `stored_fits`: a cell with at most 32 fields stays within its reference map for any type arguments. `stored_alone`:
+  whether a field is in its cell follows from its own size and the number of fields. `read_field`: a field
   is found from the sizes alone. `jump_ok`: a generic loop may pass its variables on in any order through a second storage.
   `Layouts.lean`, beside the proofs, prints a list of types with their sizes, which the compiler and both runtimes are
   tested against (below, "Replay").
-- `Address.lean`: values passed by the address of their words, as generic code has to (Rule CM3.9, not built). A small
+- `Address.lean`: values passed by the address of their words, as generic code has to (Rule CM3.9). A small
   language of first-order functions with records, field reads, tests, calls, tail calls and jumps runs once with values and
   once with addresses. `address_ok`: the two agree, and a call changes nothing of its caller's storage but the place of the
   result. It needs that place not to be an argument's (`over_argument_wrong`), and a jump to copy through a second storage.
@@ -217,7 +218,7 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that
   aborted did not use. In the model the lane leaves a hole and the parent fills it at the join; the code writes at once.
-- `Flat.lean`: values of several words (`spec/compilation_model.md` Rule CM3.9, not built), which own the references among
+- `Flat.lean`: values of several words (`spec/compilation_model.md` Rule CM3.9), which own the references among
   their words and have no count. `share_ok`, `unshare_ok`: a `dup` and a `drop` of one keep every count exact. `cell_map`:
   the map of a cell that holds such values follows from their sizes, so a drop of it needs no type. `mark_ok`,
   `written_map`: a value has its type's map whichever variant it is, and an unused word holds a static cell, so a `dup` or
@@ -313,6 +314,9 @@ no space in it: `CountedCore.scala` writes `_` for each.
   `s` a slot, `h` the address of a hole, `o` none of these. An *atom* is a variable, `+` or
   `-` for a known condition, `"` for a string literal, or `_` for what else holds no reference.
   The address of a hole is a parameter or an argument only after the cell with the hole.
+  The mark of a flat value (Rule CM3.9) is written as a string literal: both are static. Words that travel together are
+  one variable of class `o`. What a join takes over and what a word taken out of it gives are followed; that each word
+  is taken once is not.
 - *Place:* **0** the heap, **1** the function's own frame, **2** its destination, which only an
   `fd` has. A cell without fields is static, whatever its place.
 - *Expression:* `R a` a result, of the function or of a branch; `D x e` a `dup`, then `e`; `X x e` a `drop`; `L x r e` binds

@@ -3,9 +3,10 @@
    whichever of them it builds.
 
    C11 and C++ alike. The runtime that includes it defines before it: int64_t, uint64_t, intptr_t, bool; DEVICE, the
-   storage of a global, and GLOBAL, that of one the program names (both empty on the host); fx_header, fx_reuse,
-   fx_reuse_excl; imm_keep, imm_copy, fx_ref_dup, fx_ref_drop, fx_ref_copy; many_dup, many_drop, many_copy, which stop
-   the program; and witness_new, room for a record that is kept until exit.
+   storage of a global that changes (each thread's own on the host), and GLOBAL, that of one the program names (empty on
+   the host); fx_header, fx_reuse,
+   fx_reuse_excl, fx_alloc; fx_imm_keep, fx_imm_copy, fx_ref_dup, fx_ref_drop, fx_ref_copy; fx_many_dup, fx_many_drop, fx_many_copy,
+   which stop the program; and room, memory that is kept until exit.
    The device includes this file inside `extern "C"`, which makes its fx_ functions its exports.
 
    A witness describes how to handle a value of a type the code cannot see. Fields are only ever appended, so emitted
@@ -35,7 +36,7 @@ typedef struct fx_witness {
 } fx_witness;
 
 #define IMMEDIATE(bytes, first) \
-    0, imm_keep, imm_keep, imm_copy, bytes, 0, { bytes, 1, 0, (bytes) - 1, first, 256 - (first) }
+    0, fx_imm_keep, fx_imm_keep, fx_imm_copy, bytes, 0, { bytes, 1, 0, (bytes) - 1, first, 256 - (first) }
 GLOBAL const fx_witness fx_w_imm1 = {IMMEDIATE(1, 256)};
 GLOBAL const fx_witness fx_w_imm2 = {IMMEDIATE(2, 256)};
 GLOBAL const fx_witness fx_w_imm4 = {IMMEDIATE(4, 256)};
@@ -82,13 +83,30 @@ static fx_size product_size(const fx_witness *const *fs, int64_t n) {
     return s;
 }
 
+/* The marks: static cells whose addresses no other reference has. Mark `n` in the place of a reference is number `n` of
+   the spare patterns; compiled code computes its address, and counting one does nothing. */
+#define MARK {-1, 0, 0, 0}
+#define MARK4 MARK, MARK, MARK, MARK
+#define MARK16 MARK4, MARK4, MARK4, MARK4
+#define MARK64 MARK16, MARK16, MARK16, MARK16
+GLOBAL const fx_header fx_marks[256] = {MARK64, MARK64, MARK64, MARK64};
+#undef MARK64
+#undef MARK16
+#undef MARK4
+#undef MARK
+
 /* A sum while its variants are read, one after the other. */
 typedef struct fx_sum {
     int64_t variants, small, large; /* variants, values of the small ones, and variants that are not small */
-    fx_size one;                    /* the size of the last large variant */
+    int64_t which;                  /* the last variant that is not small */
+    fx_size one;                    /* its size */
     int64_t bytes;                  /* of the largest variant if every field so far is an immediate, else more than 8 */
     int64_t laid, words;            /* the words after a tag word, all variants over one another: their map and number */
 } fx_sum;
+
+/* How a value says which variant it is: by a number, a number or the fields of the one large variant, a tag byte or a tag
+   word before the fields; or it is a cell. */
+enum { NUMBERS, AMONG, TAG_BYTE, TAG_WORD, CELL };
 
 /* The first word from `o` on where `f` lies over words of its own kinds, or at the end; its words are then laid. */
 static int64_t lay_field(fx_sum *s, int64_t o, const fx_size *f) {
@@ -101,39 +119,50 @@ static int64_t lay_field(fx_sum *s, int64_t o, const fx_size *f) {
     return o;
 }
 
-static void sum_variant(fx_sum *s, const fx_witness *const *fs, int64_t n) {
+/* One more variant, of the `n` fields `fs`: `number` gets the number of values of the small variants before it, and
+   `at` the word of each field in the form TAG_WORD. */
+static void sum_variant(fx_sum *s, const fx_witness *const *fs, int64_t n, int64_t *number, int64_t *at) {
     fx_size p = product_size(fs, n);
     int64_t bytes = 0;
-    s->variants++;
+    *number = s->small;
     if (n == 0) s->small++;
     else if (p.bytes == 1 && p.at == 0 && p.first + p.free == 256) s->small += p.first;
     else {
         s->large++;
+        s->which = s->variants;
         s->one = p;
     }
+    s->variants++;
     if (n > MOST_WORDS) s->bytes = s->words = MOST_WORDS + 1;
     for (int64_t i = 0, o = 1; i < n && s->words <= MOST_WORDS; i++) {
         const fx_size *f = &fs[i]->size;
         bytes += f->bytes ? f->bytes : 9;
-        o = lay_field(s, o, f) + f->count;
+        at[i] = lay_field(s, o, f);
+        o = at[i] + f->count;
     }
     if (s->bytes < bytes) s->bytes = bytes;
 }
 
-static fx_size sum_size(const fx_sum *s) {
+static fx_size sum_size(const fx_sum *s, int64_t *form) {
     fx_size r = {1, 1, 0, 0, s->small, 256 - s->small};
+    *form = NUMBERS;
     if (s->large == 0 && s->small <= 256) return r;
+    *form = AMONG;
     if (s->large == 1 && s->small <= s->one.free) {
         r = s->one;
         r.first += s->small;
         r.free -= s->small;
         return r;
     }
+    *form = CELL;
     if (s->variants > 256) return fx_w_ref.size;
     r.first = s->variants;
     r.free = 256 - s->variants;
-    if (1 + s->bytes <= 8) r.bytes = fit_bytes(1 + s->bytes);
-    else if (s->words <= MOST_WORDS) {
+    if (1 + s->bytes <= 8) {
+        *form = TAG_BYTE;
+        r.bytes = fit_bytes(1 + s->bytes);
+    } else if (s->words <= MOST_WORDS) {
+        *form = TAG_WORD;
         r.bytes = 0;
         r.count = s->words;
         r.map = s->laid;
@@ -141,58 +170,287 @@ static fx_size sum_size(const fx_sum *s) {
     return r;
 }
 
-/* The witness of a size: one record for each, kept until exit, since a closure or a table that captures it may outlive
-   the call that computed it. Equal sizes give the same record, so `fx_table` finds the table of a type again.
-   ponytail: 64 lists; a program has as many records as it has sizes that only a run finds. */
-typedef struct witness_list {
+/* ---- values in slots (Rule CM3.3) ----
+
+   Code that does not know a type has a value of it in 64 bits: the value itself if its witness says one word, else the
+   address of its words, each in a slot, in the frame of the code that made it. Such an address is never kept: a cell gets
+   the words (`fx_slot_store`), and what is read out of a cell, or returned, is copied to storage of the code that asks
+   (`to`, room for MOST_WORDS). Address 0 is what an aborted call returned: words that are all 0. */
+
+int64_t fx_slot_load(const int64_t *from, const fx_witness *w, int64_t *to) {
+    int64_t n = w->size.count;
+    if (n == 1) return *from;
+    for (int64_t i = 0; i < n; i++) to[i] = from[i];
+    return (int64_t)(intptr_t)to;
+}
+
+void fx_slot_store(int64_t *at, int64_t v, const fx_witness *w) {
+    int64_t n = w->size.count;
+    const int64_t *from = (const int64_t *)(intptr_t)v;
+    if (n == 1) *at = v;
+    else
+        for (int64_t i = 0; i < n; i++) at[i] = from ? from[i] : 0;
+}
+
+int64_t fx_slot_copy(int64_t v, const fx_witness *w, int64_t *to) {
+    if (w->size.count == 1) return v;
+    fx_slot_store(to, v, w);
+    return (int64_t)(intptr_t)to;
+}
+
+/* One more, or one less, of each reference among the words of `v`, a value of a type that has some (`kind`). */
+void fx_slot_dup(int64_t v, const fx_witness *w) {
+    const int64_t *from = (const int64_t *)(intptr_t)v;
+    if (w->size.count == 1) fx_ref_dup(v);
+    else if (from)
+        for (int64_t i = 0; i < w->size.count; i++)
+            if (w->size.map >> i & 1) fx_ref_dup(from[i]);
+}
+
+void fx_slot_drop(int64_t v, const fx_witness *w) {
+    const int64_t *from = (const int64_t *)(intptr_t)v;
+    if (w->size.count == 1) fx_ref_drop(v);
+    else if (from)
+        for (int64_t i = 0; i < w->size.count; i++)
+            if (w->size.map >> i & 1) fx_ref_drop(from[i]);
+}
+
+/* A value where there is room for `most` words only: itself, or a reference to a cell of its words. Its witness there; the
+   value put there, and got from there. */
+const fx_witness *fx_w_fitted(const fx_witness *w, int64_t most) { return w->size.count <= most ? w : &fx_w_ref; }
+
+int64_t fx_fit(int64_t v, const fx_witness *w, int64_t most) {
+    if (w->size.count <= most) return v;
+    fx_header *h = (fx_header *)fx_alloc(0, (uint32_t)w->size.map, 8 * w->size.count);
+    fx_slot_store((int64_t *)(h + 1), v, w);
+    return (int64_t)(intptr_t)h;
+}
+
+int64_t fx_unfit(int64_t v, const fx_witness *w, int64_t most, int64_t *to) {
+    return w->size.count <= most ? v : fx_slot_load((const int64_t *)((const fx_header *)(intptr_t)v + 1), w, to);
+}
+
+/* ---- data whose arguments only a run knows ----
+
+   The witness of an instance, with the form of its values: one record for each number of variants and witnesses of their
+   fields, kept until exit, since a closure or a table that captures it may outlive the call that computed it. So
+   `fx_table` finds the table of a type again. A thread has records of its own.
+   ponytail: 64 lists; a program has as many records as it has instances that only a run finds. */
+typedef struct fx_field {
+    const fx_witness *w;
+    int64_t at; /* the field's first byte among the words, or its slot in the cell */
+} fx_field;
+
+typedef struct fx_variant {
+    int64_t n, number; /* its fields, and the first number of its values */
+    fx_field *parts;
+    fx_header empty; /* the value of the variant without fields, where values are cells */
+} fx_variant;
+
+typedef struct fx_shape {
     fx_witness w;
-    struct witness_list *next;
-} witness_list;
-static DEVICE witness_list *witnesses[64];
+    struct fx_shape *next;
+    int64_t form, large, at, first; /* the variant that is not small; where the numbers go, and the first of them */
+    int64_t variants, len;
+    int64_t *sig;
+    fx_variant *each;
+} fx_shape;
 
-static bool same_size(const fx_size *a, const fx_size *b) {
-    return a->bytes == b->bytes && a->count == b->count && a->map == b->map && a->at == b->at && a->first == b->first &&
-           a->free == b->free;
+static DEVICE fx_shape *shapes[64];
+static DEVICE const fx_shape *recent[64]; /* the last one that each place in the program asked for */
+
+/* The witness of data with `variants` variants, at arguments known only at run time: `sig` has for each variant the number
+   of its fields and the witness of each field's type, `len` numbers in all. */
+static uint64_t shape_hash(int64_t variants, const int64_t *sig, int64_t len) {
+    uint64_t h = (uint64_t)variants;
+    for (int64_t i = 0; i < len; i++) h = h * 31 + ((uint64_t)sig[i] >> 4 ^ (uint64_t)sig[i]);
+    return h ^ h >> 8 ^ h >> 16;
 }
 
-static const fx_witness *witness_of(const fx_size *s) {
-    if (same_size(s, &fx_w_ref.size)) return &fx_w_ref;
-    uint64_t h = (uint64_t)(s->bytes + 16 * s->count + 256 * s->map + 65536 * s->at) * 31 + (uint64_t)s->first;
-    witness_list **list = &witnesses[(h ^ h >> 8 ^ h >> 16) % 64];
-    for (witness_list *l = *list; l; l = l->next)
-        if (same_size(&l->w.size, s)) return &l->w;
-    witness_list *l = witness_new();
-    l->w = !s->map ? fx_w_imm8 : fx_w_ref;
-    if (s->count > 1) {
-        l->w.dup = many_dup;
-        l->w.drop = many_drop;
-        l->w.copy = many_copy;
+static inline bool shape_is(const fx_shape *s, int64_t variants, const int64_t *sig, int64_t len) {
+    if (s->variants != variants || s->len != len) return false;
+    for (int64_t i = 0; i < len; i++)
+        if (s->sig[i] != sig[i]) return false;
+    return true;
+}
+
+/* The most words of a field that is in the cell itself, for a cell of `n` fields: more are behind a reference, so that the
+   references of a cell are in its first 32 slots. */
+static int64_t cell_most(int64_t n) { return n <= 32 / MOST_WORDS ? MOST_WORDS : n <= 32 ? 32 / n : 1; }
+
+/* Where the fields of a variant are: `words`, those of the form TAG_WORD. */
+static void place_parts(const fx_shape *s, fx_variant *v, const int64_t *words, bool packed) {
+    int64_t at = s->form == TAG_BYTE ? 1 : 0, most = cell_most(v->n);
+    for (int64_t i = 0; i < v->n; i++) {
+        const fx_size *f = &v->parts[i].w->size;
+        v->parts[i].at = s->form == TAG_WORD ? 8 * words[i] : at;
+        at += s->form == CELL ? (f->count <= most ? f->count : 1) : packed ? f->bytes : 8 * f->count;
     }
-    l->w.width = s->bytes ? s->bytes : 8;
-    l->w.size = *s;
-    l->next = *list;
-    *list = l;
-    return &l->w;
 }
 
-/* The witness of data with `variants` variants, at arguments known only at run time. For each variant follows its number
-   of fields (`int64_t`), and for each field the witness of its type. */
-const fx_witness *fx_w_data(int64_t variants, ...) {
-    fx_sum s = {0, 0, 0, {0, 0, 0, 0, 0, 0}, 0, 0, 1};
-    va_list ap;
-    va_start(ap, variants);
-    for (int64_t v = 0; v < variants; v++) {
+static fx_shape *shape_new(int64_t variants, const int64_t *sig, int64_t len) {
+    int64_t parts = len - variants;
+    fx_shape *s = (fx_shape *)room((int64_t)(sizeof(fx_shape) + (uint64_t)variants * sizeof(fx_variant) +
+                                             (uint64_t)parts * (sizeof(fx_field) + sizeof(int64_t)) +
+                                             (uint64_t)len * sizeof(int64_t)));
+    fx_field *part;
+    int64_t *words;
+    fx_sum sum = {0, 0, 0, 0, {0, 0, 0, 0, 0, 0}, 0, 0, 1};
+    s->variants = variants;
+    s->len = len;
+    s->each = (fx_variant *)(s + 1);
+    part = (fx_field *)(s->each + variants);
+    words = (int64_t *)(part + parts);
+    s->sig = words + parts;
+    for (int64_t i = 0; i < len; i++) s->sig[i] = sig[i];
+    for (int64_t v = 0, from = 0; v < variants; v++) {
+        fx_variant *e = &s->each[v];
         const fx_witness *fs[MOST_WORDS + 1];
-        int64_t n = va_arg(ap, int64_t);
-        for (int64_t i = 0; i < n; i++) {
-            const fx_witness *w = va_arg(ap, const fx_witness *);
+        int64_t at[MOST_WORDS + 1] = {0};
+        e->n = *sig++;
+        e->parts = part + from;
+        e->empty.rc = -1;
+        e->empty.tag = (uint16_t)v;
+        e->empty.words = 0;
+        e->empty.refs = 0;
+        for (int64_t i = 0; i < e->n; i++) {
+            const fx_witness *w = (const fx_witness *)(intptr_t)*sig++;
+            e->parts[i].w = w;
             if (i <= MOST_WORDS) fs[i] = w;
         }
-        sum_variant(&s, fs, n);
+        sum_variant(&sum, fs, e->n, &e->number, at);
+        for (int64_t i = 0; i < e->n && i < MOST_WORDS; i++) words[from + i] = at[i];
+        from += e->n;
     }
-    va_end(ap);
-    fx_size size = sum_size(&s);
-    return witness_of(&size);
+    fx_size size = sum_size(&sum, &s->form);
+    s->large = s->form == AMONG ? sum.which : -1;
+    s->at = s->form == AMONG ? sum.one.at : 0;
+    s->first = s->form == AMONG ? sum.one.first : 0;
+    if (s->form == AMONG) { /* of more words than data has: a reference, to a cell */
+        const fx_variant *e = &s->each[s->large];
+        int64_t n = 0;
+        for (int64_t i = 0; i < e->n; i++) n += e->parts[i].w->size.count;
+        if (n > MOST_WORDS) s->form = CELL;
+    }
+    for (int64_t v = 0; v < variants; v++)
+        place_parts(s, &s->each[v], words + (s->each[v].parts - part), size.bytes != 0);
+    s->w = !size.map ? fx_w_imm8 : fx_w_ref;
+    if (size.count > 1) {
+        s->w.dup = fx_many_dup;
+        s->w.drop = fx_many_drop;
+        s->w.copy = fx_many_copy;
+    }
+    s->w.width = size.bytes ? size.bytes : 8;
+    s->w.size = size;
+    return s;
+}
+
+__attribute__((noinline)) static const fx_witness *shape_find(int64_t place, int64_t variants, const int64_t *sig,
+                                                              int64_t len) {
+    fx_shape **list = &shapes[shape_hash(variants, sig, len) % 64], *s;
+    for (s = *list; s && !shape_is(s, variants, sig, len); s = s->next) {}
+    if (!s) {
+        s = shape_new(variants, sig, len);
+        s->next = *list;
+        *list = s;
+    }
+    recent[place] = s;
+    return &s->w;
+}
+
+/* Inlined, where `len` is a constant, so that a place that asks for the same instance again pays a few comparisons. */
+__attribute__((always_inline)) const fx_witness *fx_w_data(int64_t place, int64_t variants, const int64_t *sig,
+                                                           int64_t len) {
+    const fx_shape *s = recent[place];
+    return s && shape_is(s, variants, sig, len) ? &s->w : shape_find(place, variants, sig, len);
+}
+
+/* An instance's witness is the first member of its shape. */
+static const fx_shape *shape_of(const fx_witness *w) { return (const fx_shape *)w; }
+
+static uint64_t width_mask(int64_t width) { return width >= 8 ? ~(uint64_t)0 : ((uint64_t)1 << (8 * width)) - 1; }
+
+/* The address of mark `n`. */
+static int64_t mark_at(int64_t n) { return (int64_t)(intptr_t)&fx_marks[n]; }
+
+/* The number in the word `v`, where numbers go: of a mark, or from 256 on if a reference is there. */
+static uint64_t number_in(const fx_shape *s, const int64_t *words) {
+    int64_t v = words[s->at / 8];
+    if (s->w.size.map >> (s->at / 8) & 1) return ((uint64_t)v - (uint64_t)mark_at(0)) / sizeof(fx_header);
+    return (uint64_t)v >> 8 * (s->at % 8) & 255;
+}
+
+static bool small_in(const fx_shape *s, int64_t tag) { return s->form == NUMBERS || (s->form == AMONG && tag != s->large); }
+
+static int64_t cell_new(const fx_shape *s, int64_t tag, const int64_t *fields) {
+    const fx_variant *v = &s->each[tag];
+    int64_t most = cell_most(v->n), slots = 0;
+    uint32_t refs = 0;
+    if (v->n == 0) return (int64_t)(intptr_t)&v->empty;
+    for (int64_t i = 0; i < v->n; i++) {
+        const fx_size *f = &fx_w_fitted(v->parts[i].w, most)->size;
+        slots = v->parts[i].at + f->count;
+        if (f->map) refs |= (uint32_t)f->map << v->parts[i].at;
+    }
+    fx_header *h = (fx_header *)fx_alloc((uint32_t)tag, refs, 8 * slots);
+    for (int64_t i = 0; i < v->n; i++) {
+        const fx_witness *w = v->parts[i].w;
+        fx_slot_store((int64_t *)(h + 1) + v->parts[i].at, fx_fit(fields[i], w, most), fx_w_fitted(w, most));
+    }
+    return (int64_t)(intptr_t)h;
+}
+
+/* The value of variant `tag` of an instance with witness `w`, of the fields in the slots `fields`, which it takes over. */
+int64_t fx_data_new(const fx_witness *w, int64_t tag, const int64_t *fields, int64_t *to) {
+    const fx_shape *s = shape_of(w);
+    const fx_variant *v = &s->each[tag];
+    int64_t one, n = w->size.count, *words = n == 1 ? &one : to;
+    if (s->form == CELL) return cell_new(s, tag, fields);
+    for (int64_t i = 0; i < n; i++) words[i] = w->size.map >> i & 1 ? mark_at(0) : 0;
+    if (small_in(s, tag)) {
+        int64_t k = s->first + v->number + (v->n ? fields[0] & 255 : 0);
+        words[s->at / 8] = w->size.map >> (s->at / 8) & 1 ? mark_at(k) : (int64_t)((uint64_t)k << 8 * (s->at % 8));
+    } else {
+        if (s->form != AMONG) words[0] = tag;
+        for (int64_t i = 0; i < v->n; i++) {
+            const fx_witness *f = v->parts[i].w;
+            int64_t at = v->parts[i].at;
+            if (f->size.bytes)
+                words[at / 8] |= (int64_t)(((uint64_t)fields[i] & width_mask(f->size.bytes)) << 8 * (at % 8));
+            else fx_slot_store(words + at / 8, fields[i], f);
+        }
+    }
+    return n == 1 ? one : (int64_t)(intptr_t)to;
+}
+
+/* Field `i` of the value `v`, which is of variant `tag`: borrowed, as a field of a cell is. */
+int64_t fx_data_get(int64_t v, const fx_witness *w, int64_t tag, int64_t i, int64_t *to) {
+    const fx_shape *s = shape_of(w);
+    const fx_field *p = &s->each[tag].parts[i];
+    const int64_t *words = w->size.count == 1 ? &v : (const int64_t *)(intptr_t)v;
+    if (s->form == CELL) {
+        int64_t most = cell_most(s->each[tag].n);
+        const int64_t *at = (const int64_t *)((const fx_header *)(intptr_t)v + 1) + p->at;
+        return p->w->size.count <= most ? fx_slot_load(at, p->w, to) : fx_unfit(*at, p->w, most, to);
+    }
+    if (small_in(s, tag)) return (int64_t)(number_in(s, words) - (uint64_t)(s->first + s->each[tag].number)) & 255;
+    if (p->w->size.bytes) return (int64_t)((uint64_t)words[p->at / 8] >> 8 * (p->at % 8) & width_mask(p->w->size.bytes));
+    return fx_slot_load(words + p->at / 8, p->w, to);
+}
+
+/* The variant of the value `v`. */
+int32_t fx_data_tag(int64_t v, const fx_witness *w) {
+    const fx_shape *s = shape_of(w);
+    const int64_t *words = w->size.count == 1 ? &v : (const int64_t *)(intptr_t)v;
+    int64_t last = 0;
+    uint64_t n;
+    if (s->form == CELL) return ((const fx_header *)(intptr_t)v)->tag;
+    if (s->form == TAG_BYTE || s->form == TAG_WORD) return (int32_t)(words[0] & 255);
+    n = number_in(s, words) - (uint64_t)s->first;
+    if (s->form == AMONG && n >= 256 - (uint64_t)s->first) return (int32_t)s->large;
+    for (int64_t t = 0; t < s->variants; t++)
+        if (t != s->large && (uint64_t)s->each[t].number <= n) last = t;
+    return (int32_t)last;
 }
 
 /* ---- width witnesses and accessors (Rules CM3.5, CM3.7) ----
@@ -215,8 +473,6 @@ int64_t fx_max(int64_t a, int64_t b) { return a > b ? a : b; }
 const fx_witness *fx_w_fit(int64_t size) {
     return size <= 1 ? &fx_w_imm1 : size <= 2 ? &fx_w_imm2 : size <= 4 ? &fx_w_imm4 : size <= 8 ? &fx_w_imm8 : &fx_w_ref;
 }
-
-static uint64_t width_mask(int64_t width) { return width >= 8 ? ~(uint64_t)0 : ((uint64_t)1 << (8 * width)) - 1; }
 
 /* The reuse token of the slot `v` of a value whose layout its witness `w` decides
    (spec/compilation_model.md Rule CM3.7): taken only where `w` says the slot holds a cell; an

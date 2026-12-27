@@ -26,6 +26,23 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   */
 object Rc:
 
+  /** The ends of a cell whose fields the code took over: the cell, a mask of the slots of those ([[places]]). */
+  val moving: Set[String] = Set("fx_drop_moved", "fx_reuse_moved", "fx_reuse_excl_moved")
+
+  /** What follows the cell in a call of [[moving]]: the mask of the slots known here, then for each field that lies past
+    * others of unknown size its slot, counting one for each of those, and their witnesses.
+    */
+  def places(moved: List[Atom]): (BigInt, List[(Int, List[Atom])]) =
+    def go(as: List[Atom]): List[(Int, List[Atom])] =
+      as match
+        case Atom.IntC(slot, _) :: rest =>
+          val (ws, more) = rest.span(_.tpe == CType.Witness)
+          (slot.toInt, ws) :: go(more)
+        case _ => Nil
+    go(moved) match
+      case (still, _) :: placed => (BigInt(still) & 0xffffffffL, placed)
+      case Nil                  => (BigInt(0), Nil)
+
   /** `fn` reference-counted. With `built`, as the code generator receives it: the drops of a `handle` subject's result
     * where the subject aborted are left out ([[caught]]); without, as [[Specialise]] weighs a baseline version.
     */
@@ -91,11 +108,13 @@ object Rc:
     val cells = reused(e).map(_.name)
     val lets = Core.lets(e).filter((x, _) => x.ctype == CType.Boxed && !cells(x.name))
     val constants = lets.foldLeft(Set.empty[String]) {
-      case (known, (x, _: Rhs.Static))                         => known + x.name
-      case (known, (x, Rhs.Field(o: Var, _))) if known(o.name) => known + x.name
-      case (known, _)                                          => known
+      case (known, (x, _: Rhs.Static))                            => known + x.name
+      case (known, (x, Rhs.Field(o: Var, _, _))) if known(o.name) => known + x.name
+      case (known, _)                                             => known
     }
-    constants ++ lets.collect { case (x, Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _)) => x.name }
+    constants ++ lets.collect { case (x, Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _) | Rhs.Call(Variants.mark, _, true)) =>
+      x.name
+    }
 
   /** Whether `v` is a reuse token [[tokens]] made: the memory of a cell whose children are gone. */
   private[backend] def token(v: Var): Boolean = v.name.contains(".tok")
@@ -223,16 +242,20 @@ object Rc:
     * and the others are released with the cell; where it is shared, each masked child is duplicated
     * and the cell released, as before (nothing to do for a static or a frame cell). A `drop` of a cell a `Switch`
     * took apart (`apart`) is `fx_drop_moved` with what it moved, possibly nothing, so that the cell
-    * is freed, not counted. References only: a slot's `dup` goes through its witness.
+    * is freed, not counted. References only: a slot's `dup` goes through its witness. A field that lies past others of
+    * unknown size has its bit at run time only: its slot and their witnesses follow the mask ([[Rc.places]]).
     */
-  private def moved(e: Expr, apart: Set[Var], read: Map[Var, Map[Int, Var]]): Expr =
+  private def moved(e: Expr, apart: Set[Var], read: Map[Var, Map[Int, List[Atom]]]): Expr =
     def ended(x: Var, end: Var, take: String, rest: Expr) =
-      val mask = Atom.IntC(read.getOrElse(x, Map.empty).keys.map(BigInt(1) << _).sum, CType.Int(32, false))
-      Let(end, Rhs.Call(take, List(x, mask), runtime = true), moved(rest, apart, read - x))
+      val (still, placed) = read.getOrElse(x, Map.empty).toList.sortBy(_._1).partition(_._2.isEmpty)
+      val number = (n: BigInt) => Atom.IntC(n, CType.Int(32, false))
+      val mask = number(still.map(BigInt(1) << _._1).sum) :: placed.flatMap((slot, ws) => number(slot) :: ws)
+      Let(end, Rhs.Call(take, x :: mask, runtime = true), moved(rest, apart, read - x))
     e match
-      case Let(f, rhs @ Rhs.Field(x: Var, slot), Dup(g, body))
-          if g == f && reference(f) && reference(x) && !read.get(x).exists(_.contains(slot)) && endsFirst(body, x, f) =>
-        Let(f, rhs, moved(body, apart, read.updated(x, read.getOrElse(x, Map.empty).updated(slot, f))))
+      case Let(f, rhs @ Rhs.Field(x: Var, slot, past), Dup(g, body))
+          if g == f && reference(f) && reference(x) &&
+            !read.get(x).exists(_.contains(slot)) && endsFirst(body, x, f) =>
+        Let(f, rhs, moved(body, apart, read.updated(x, read.getOrElse(x, Map.empty).updated(slot, past.witnesses))))
       case Drop(x, rest) if reference(x) && (apart(x) || read.contains(x)) =>
         ended(x, Var(s"${x.name}.free", CType.Unit), "fx_drop_moved", rest)
       case Let(tok, Rhs.Call(take @ ("fx_reuse_excl" | "fx_reuse"), List(x: Var), true), rest) if read.contains(x) =>
@@ -376,26 +399,26 @@ object Rc:
     /** Counted variables `rhs` consumes, with multiplicity. A branch consumes what its branches use. */
     private def consumed(rhs: Rhs): List[Var] =
       rhs match
-        case Rhs.Move(a)                      => counted(List(a))
-        case Rhs.Prim(_, as)                  => counted(as)
-        case Rhs.Call(f, as, runtime)         => args(f, as, runtime)._1
-        case Rhs.Con(_, fs)                   => counted(fs)
-        case Rhs.Closure(_, cs, _)            => counted(cs)
-        case Rhs.CallClosure(c, as, _)        => counted(c :: as)
-        case Rhs.CallTable(_, _, as, _)       => counted(as)
-        case Rhs.Catch(f, as)                 => args(f, as, runtime = false)._1
-        case Rhs.Reuse(_, _, fs, _)           => counted(fs)
-        case Rhs.Field(_, _) | Rhs.Hole(_, _) => Nil
-        case Rhs.Fill(_, v)                   => counted(List(v))
-        case Rhs.If(c, t, f)                  => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
-        case Rhs.Switch(s, cases)             => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
-        case _: Rhs.Static | _: Rhs.Panic     => Nil
+        case Rhs.Move(a)                            => counted(List(a))
+        case Rhs.Prim(_, as)                        => counted(as)
+        case Rhs.Call(f, as, runtime)               => args(f, as, runtime)._1
+        case Rhs.Con(_, fs)                         => counted(fs)
+        case Rhs.Closure(_, cs, _)                  => counted(cs)
+        case Rhs.CallClosure(c, as, _)              => counted(c :: as)
+        case Rhs.CallTable(_, _, as, _)             => counted(as)
+        case Rhs.Catch(f, as)                       => args(f, as, runtime = false)._1
+        case Rhs.Reuse(_, _, fs, _)                 => counted(fs)
+        case Rhs.Field(_, _, _) | Rhs.Hole(_, _, _) => Nil
+        case Rhs.Fill(_, v)                         => counted(List(v))
+        case Rhs.If(c, t, f)                        => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
+        case Rhs.Switch(s, cases)         => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
+        case _: Rhs.Static | _: Rhs.Panic => Nil
 
     /** Counted variables `rhs` only borrows. */
     private def reads(rhs: Rhs): Set[Var] =
       rhs match
-        case Rhs.Field(o, _)          => tracked(o).toSet
-        case Rhs.Hole(c, _)           => tracked(c).toSet
+        case Rhs.Field(o, _, _)       => tracked(o).toSet
+        case Rhs.Hole(c, _, _)        => tracked(c).toSet
         case Rhs.Call(f, as, runtime) => args(f, as, runtime)._2.toSet
         case Rhs.Catch(f, as)         => args(f, as, runtime = false)._2.toSet
         case _                        => Set.empty

@@ -220,9 +220,9 @@ private[backend] trait CleanupPlacement:
         val v = symbols.variantsOf(d).next().id
         val fts = fieldTypes(d, args, v)
         val i = symbols.fieldsOf(v).indexWhere(_.name == f)
-        val slots = Layout.fieldsOf(ctype(t, at), fts.map(ctype(_, at)))
+        val slots = Layout.fieldsOf(ctype(t, at), fts.map(ctype(_, at)), 0, flat)
         val x = typed(fresh(f, ctype(fts(i), at)), fts(i), at)
-        Expr.Let(x, Rhs.Field(a, slots(i)), load(x, fts(i), rest, at)(k))
+        Expr.Let(x, Layout.read(a, slots(i)), load(x, fts(i), rest, at)(k))
       case _ => k(a)
 
   /** The parts the pending owners `ps` still own at offset `at` ([[remaining]]), loaded, in acquisition order. */
@@ -384,6 +384,34 @@ private[backend] trait CleanupPlacement:
             case m: Trees.MethodCall => !selectsField(m)
             case _                   => false)
 
+  /** One type for several values: a pair of the first and the others, as a tuple has two parts. */
+  private def paired(types: List[Type]): Type = types.reduceRight((t, rest) => Type.TupleType(List(t, rest)))
+
+  /** The values `as`, of `types`, as one of type [[paired]]. */
+  private def packed(as: List[Atom], types: List[Type], at: Span)(k: K): Expr =
+    as match
+      case a :: (more @ (_ :: _)) =>
+        packed(more, types.tail, at) { rest =>
+          val t = paired(types)
+          val tup = typed(fresh("args", ctype(t, at)), t, at)
+          Expr.Let(tup, Rhs.Con(0, List(a, rest)), k(tup))
+        }
+      case _ => k(as.head)
+
+  /** The values of `types` that `r` holds ([[packed]]). */
+  private def unpacked(r: Atom, types: List[Type], at: Span)(k: List[Atom] => Expr): Expr =
+    types match
+      case t :: (more @ (_ :: _)) =>
+        val parts = List(t, paired(more))
+        val List(x, rest) = parts.map(p => typed(fresh("arg", ctype(p, at)), p, at)): @unchecked
+        val slots = Layout.fieldsOf(ctype(paired(types), at), parts.map(ctype(_, at)), 0, flat)
+        Expr.Let(
+          x,
+          Layout.read(r, slots.head),
+          Expr.Let(rest, Layout.read(r, slots(1)), unpacked(rest, more, at)(as => k(x :: as)))
+        )
+      case _ => k(List(r))
+
   /** Evaluate `ts` (call arguments, elements) left to right. Once an owned value ([[ownedArgument]]) is held, the rest
     * are evaluated as their own function under `Catch`: an abort there cleans the held values, last first, and goes on
     * aborting. The receiver takes them only when all are evaluated, so an abort inside the callee cleans nothing here.
@@ -403,28 +431,8 @@ private[backend] trait CleanupPlacement:
         case _ if held.nonEmpty =>
           val at = ts.head.span
           val types = ts.map(typeOf(_, sc))
-          val tt = types match
-            case List(one) => one
-            case _         => Type.TupleType(types)
-          val rt = ctype(tt, at)
-          caught(rt)(ret =>
-            go(ts, Nil) {
-              case List(a) => ret(a)
-              case as      =>
-                val tup = typed(fresh("args", rt), tt, at)
-                Expr.Let(tup, Rhs.Con(0, as), ret(tup))
-            }
-          ) { r =>
-            val unpacked = types match
-              case List(_) => k(List(r))
-              case _       =>
-                val slots = Layout.fieldsOf(rt, types.map(ctype(_, at)))
-                types.zip(slots).foldRight((as: List[Atom]) => k(as)) { case ((ft, slot), next) =>
-                  (as: List[Atom]) =>
-                    val x = typed(fresh("arg", ctype(ft, at)), ft, at)
-                    Expr.Let(x, Rhs.Field(r, slot), next(as :+ x))
-                }(Nil)
-            cleanedOnAbort(_(held), sc, at)(unpacked)
+          caught(ctype(paired(types), at))(ret => go(ts, Nil)(as => packed(as, types, at)(ret))) { r =>
+            cleanedOnAbort(_(held), sc, at)(unpacked(r, types, at)(k))
           }
         case t :: more =>
           expr(t, sc)(a =>

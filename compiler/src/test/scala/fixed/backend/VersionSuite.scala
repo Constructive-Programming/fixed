@@ -18,7 +18,10 @@ class VersionSuite extends munit.FunSuite:
     Native.compiled("<unit>", src)
 
   private def analyse(unit: CompilationUnit, budget: Int, ownership: Boolean): Analysed =
-    Backend.analyse(unit, budget, ownership, scalar = false).fold(ds => fail(s"lowering failed: $ds"), identity)
+    Backend.analyse(unit, budget, ownership, scalar = false).fold(
+      ds => fail(s"lowering failed: $ds"),
+      identity
+    )
 
   private def core(code: String, body: String): List[Fn] = analyse(code, body).fns
 
@@ -134,7 +137,7 @@ class VersionSuite extends munit.FunSuite:
     val a = Backend.analyse(unit, 2 * size, fusion = false).fold(ds => fail(s"$ds"), identity)
     assertEquals(
       a.candidates(map).map(c => c.key.replaceAll("lambda\\.\\d+", "lambda") -> c.reason),
-      List("Order,Order" -> "", "Order,Order @1:lambda 0:List of Order#0,List of Order#1,cell" -> "unused")
+      List("Order,Order" -> "", "Order,Order @1:lambda 0:List of Order#4,cell" -> "unused")
     )
     val names = a.fns.map(_.name).toSet
     assert(a.fns.forall(f => Core.callees(f.body).forall(g => names(g) || !g.contains("#"))), names)
@@ -177,7 +180,11 @@ class VersionSuite extends munit.FunSuite:
     )
 
   test("a package's closure has its shared code as primary entry; an exclusive entry is a built clone"):
-    def core(code: String, body: String) = analyse(Native.packaged(program(code, body)), Versions.budget, true).fns
+    def core(code: String, body: String) =
+      Backend.analyse(Native.packaged(program(code, body)), scalar = false, flat = false).fold(
+        ds => fail(s"$ds"),
+        _.fns
+      )
     val code =
       "use std.io.Console\n\ndata Callback:\n    Wrap(f: u64 -> u64 with Overflow)\n\nfn apply(c: Callback, x: u64) -> u64 with Overflow =\n    let f = c.f\n    f(x)\n\n"
     val fns = core(code, "apply(Callback.Wrap((x) -> x + 1), 2)")

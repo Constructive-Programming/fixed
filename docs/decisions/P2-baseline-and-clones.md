@@ -2,7 +2,7 @@
 
 **Status:** Decided 2026-11-20 (design debate with the project owner). Specified in `spec/compilation_model.md` §3–§5.
 **Superseded in part by P6** (`docs/decisions/P6-resolution-round-2026-11-20.md`): ownership clones ranked by score are replaced by P6 D15 (requested only where a run-time `rc == 1` test cannot stand in); the lexical weight of decision 5 is replaced by P6 D15 (the weight of the requesting function's own call sites, carried along call edges).
-**Decision 2 reversed by the owner (2026-12-27):** a value has the size its type has, in generic code too (§"Decision 2 reversed" below). Specified in `spec/compilation_model.md` Rules CM3.8 and CM3.9; not built yet (`docs/plans/flat-values.md`).
+**Decision 2 reversed by the owner (2026-12-27):** a value has the size its type has, in generic code too (§"Decision 2 reversed" below). Specified in `spec/compilation_model.md` Rules CM3.8 and CM3.9; built, and the default, since the same day (`docs/plans/flat-values.md`).
 **Affects:** `spec/compilation_model.md` (new), `spec/memory_management.md` §7.3, §7.4, §8.1, §20.3, `spec/quantities.md` §4, §9.3, `spec/type_system.md` §6.5, §7.4, `spec/effects.md` §7.
 
 ## Problem
@@ -31,7 +31,7 @@ The backend monomorphised every function from `main` during lowering, and treate
 
 **Owner's decision.** Values have the size of their type wherever code handles them, and generic code takes that size from the type's witness, as Neut's generic code takes `copy` and `discard` from it. A value of unknown size must be impossible.
 
-**What showed it.** The MRI kernel (`bench/imaging/mri_sense.fixed`) takes 9.2 times C's time. Its inner loop carries a record of two images. The compiler had proved that the record has one owner, never leaves the loop and never changes its size, and still had to keep it in memory, since a record over 64 bits is a cell in all code. With the record's fields as plain values in the two inner loops, and nothing else changed, the kernel runs in 2150 million cycles in place of 6220 (`docs/plans/flat-values.md`).
+**What showed it.** The MRI kernel (`bench/imaging/mri_sense.fixed`) takes 9.2 times C's time. Its inner loop carries a record of two images. The compiler had proved that the record has one owner, never leaves the loop and never changes its size, and still had to keep it in memory, since a record over 64 bits is a cell in all code. With the record's fields as plain values in the two inner loops, and nothing else changed, the kernel runs in 2150 million cycles in place of 6220 (`docs/plans/flat-values.md`). As built, with the rule in all code, it takes 2621.
 
 **The reasons of 2026-11-20, looked at again.**
 
@@ -47,4 +47,4 @@ The backend monomorphised every function from `main` during lowering, and treate
 
 ## Reference values (provisional)
 
-`B = 512` Core bindings; weight base `W = 8`; at most 8 words for a value that is not a cell, and 256 marks (Rule CM3.9). Chosen before measurement (OQ-CM3).
+`B = 512` Core bindings; weight base `W = 8`; at most 8 words for a value that is not a cell, and 256 marks (Rule CM3.9). Chosen before measurement (OQ-CM3). The eight words are measured since: four cost the MRI kernel 30 % more cycles, sixteen gain nothing (`docs/plans/flat-values.md`).

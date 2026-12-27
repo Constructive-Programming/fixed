@@ -37,13 +37,17 @@ object Gpu:
   /** The names a runtime source defines for the program: the first `fx_` name followed by `(`, `=`
     * or `;` on each line at column 0 that is not `static`, `typedef` or `extern`, after `extern "C" `
     * is taken off the lines that start with it (the device runtime marks its exports so). A
-    * function declaration (a line with `(` that ends in `);`) defines nothing.
+    * function declaration (a line with `(` that ends in `);`) defines nothing, and a weak definition stands
+    * for the program's own.
     */
   def exports(source: String): Set[String] =
-    val definition = """^[A-Za-z_].*?\b(fx_\w+)\s*[(=;]""".r
+    val definition = """^[A-Za-z_].*?\b(fx_\w+)\s*[(=;\[]""".r
     source.linesIterator
       .map(_.stripPrefix("extern \"C\" "))
-      .filterNot(l => List("static", "typedef", "extern").exists(l.startsWith) || l.contains("(") && l.endsWith(");"))
+      .filterNot(l =>
+        List("static", "typedef", "extern", "__attribute__((weak))").exists(l.startsWith) ||
+          l.contains("(") && l.endsWith(");")
+      )
       .flatMap(definition.findFirstMatchIn(_).map(_.group(1)))
       .toSet
 

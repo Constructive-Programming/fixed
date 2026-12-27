@@ -26,8 +26,9 @@ private[backend] trait Relied:
       */
     def apply(rhs: Rhs): Set[Var] =
       rhs match
-        case Rhs.Field(o, slot) if plain.contains(o) => of(Layout.at(plain(o), slot).toList.flatMap(Core.vars))
-        case _                                       =>
+        case Rhs.Field(o: Var, slot, _) if plain.contains(o) =>
+          of(Layout.of(o, plain(o), slot).toList.flatMap(Core.vars))
+        case _ =>
           val inner = Core.branches(rhs)
           of(Core.atoms(rhs).flatMap(Core.vars) ++ inner.flatMap(_.freeVars)) ++
             inner.flatMap(Core.lets).collect { case (x, r) if source(r) => x }

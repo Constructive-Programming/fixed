@@ -526,6 +526,10 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Layout.size_small
 
+/-- info: 'Fixed.Layout.stored_alone' depends on axioms: [propext, Classical.choice] -/
+#guard_msgs in
+#print axioms Fixed.Layout.stored_alone
+
 /-- info: 'Fixed.Layout.stored_fits' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Layout.stored_fits

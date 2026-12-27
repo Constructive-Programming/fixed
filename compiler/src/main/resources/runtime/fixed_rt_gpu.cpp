@@ -279,6 +279,12 @@ extern "C" void *fx_alloc_at(void *token, u32 tag, u32 refs, i64 payload) {
     return h;
 }
 
+/* The same for a cell whose size only a run knows: that of the token may be too small, and is then left unused. */
+extern "C" void *fx_alloc_fit(void *token, u32 tag, u32 refs, i64 payload) {
+    fx_header *h = (fx_header *)token;
+    return fx_alloc_at(h && 8 * (i64)h->words < (i64)sizeof(fx_header) + payload ? 0 : h, tag, refs, payload);
+}
+
 extern "C" void fx_dup(fx_header *h) {
     if (h && h->rc > 0) h->rc++;
 }
@@ -442,8 +448,8 @@ extern "C" void fx_frame_reset(fx_area *a, char *mark) {
 
 /* ---- value witnesses and sizes (Rules CM3.9, CM4.1, MM7.3): fixed_rt_size.h, shared with the host ---- */
 
-static void imm_keep(i64 v) { (void)v; }
-static i64 imm_copy(i64 v) { return v; }
+extern "C" void fx_imm_keep(i64 v) { (void)v; }
+extern "C" i64 fx_imm_copy(i64 v) { return v; }
 extern "C" void fx_ref_dup(i64 v) { fx_dup((fx_header *)(usize)v); }
 extern "C" void fx_ref_drop(i64 v) { fx_drop((fx_header *)(usize)v); }
 extern "C" i64 fx_ref_copy(i64 v) {
@@ -452,21 +458,18 @@ extern "C" i64 fx_ref_copy(i64 v) {
     return 0;
 }
 
-static void many_dup(i64 v) {
+extern "C" void fx_many_dup(i64 v) {
     (void)v;
     fx_die("internal error: a value of several words counted as one", 103);
 }
-static void many_drop(i64 v) { many_dup(v); }
-static i64 many_copy(i64 v) { return many_dup(v), v; }
+extern "C" void fx_many_drop(i64 v) { fx_many_dup(v); }
+extern "C" i64 fx_many_copy(i64 v) { return fx_many_dup(v), v; }
 
-struct witness_list;
-static struct witness_list *witness_new(void);
+static void *room(i64 bytes) { return fx_heap + fx_arena((usize)bytes); }
 
 extern "C" {
 #include "fixed_rt_size.h"
 }
-
-static witness_list *witness_new(void) { return (witness_list *)(fx_heap + fx_arena(sizeof(witness_list))); }
 
 extern "C" double fx_u64_to_f64(u64 n) { return (double)n; }
 extern "C" float fx_u64_to_f32(u64 n) { return (float)n; }

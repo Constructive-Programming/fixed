@@ -138,8 +138,10 @@ private[backend] trait Handlers:
       val (payload, u) = (as.headOption.getOrElse(Atom.StrC("")), fresh("abort", CType.Unit))
       val id = instanceId(effect, operationArgs(s, effect, sc))
 
+      val source = args.headOption.map(typeOf(_, sc))
+
       /** A payload whose type has a release must reach a clause that runs it, never a free (Rule Q7.6.b). */
-      val owned = args.headOption.map(typeOf(_, sc)).exists(t => closedType(t) && needsCleanup(t))
+      val owned = source.exists(t => closedType(t) && needsCleanup(t))
       def abort(p: Atom, w: Atom) =
         Expr.Let(
           u,
@@ -147,9 +149,22 @@ private[backend] trait Handlers:
           k(Atom.UnitC)
         )
       val witness = payload match
-        case v: Atom.Var if v.tpe.slot => Core.witnessOf(v).get
+        case v: Atom.Var if v.tpe.slot                              => Core.witnessOf(v).get
+        case _ if payload.tpe.flat && payload.tpe.words.sizeIs == 1 => witnessAtom(source.get)
         case _ => Atom.StaticWitness(if payload.tpe.boxed || payload.tpe.flat then "ref" else "imm8")
       if payload.tpe.boxed then abort(payload, witness)
+      else if flat && payload.tpe.slot then
+        val fits = fresh("w.fit", CType.Witness)
+        val (there, bits) = (fresh("fitted", CType.Slot(fits.name)), fresh("payload", CType.Boxed))
+        Expr.Let(
+          fits,
+          Rhs.Call(Accessors.fits, List(witness, one), runtime = true),
+          Expr.Let(
+            there,
+            Rhs.Call(Accessors.fit, List(payload, witness, one), runtime = true),
+            Expr.Let(bits, Rhs.Move(there), abort(bits, fits))
+          )
+        )
       else if payload.tpe.immediate || payload.tpe.slot || payload.tpe.flat ||
         payload.tpe == CType.Int(64, signed = false)
       then
@@ -229,6 +244,15 @@ private[backend] trait Handlers:
                 case _: Trees.WildcardPat if dropsPart(p, pt, cs) => droppedValue(v, pt, cs, p.span)(body(cs))
                 case _                                            => bindPattern(p, Scrutinee(v, pt), cs)(body)
               if ct.boxed then bind(payload)
+              else if flat && ct.slot then
+                val w = witnessAtom(pt)
+                val fits = fresh("w.fit", CType.Witness)
+                val (there, x) = (fresh("fitted", CType.Slot(fits.name)), fresh("caught", ct))
+                Expr.Let(
+                  fits,
+                  Rhs.Call(Accessors.fits, List(w, one), runtime = true),
+                  Expr.Let(there, Rhs.Move(payload), Expr.Let(x, Accessors.unfit(there, w, 1), bind(x)))
+                )
               else
                 val x = fresh("caught", ct)
                 Expr.Let(x, Rhs.Move(payload), bind(x))
@@ -288,6 +312,9 @@ private[backend] trait Handlers:
       )
       clauseObligations.put(c, base)
       Expr.Let(base, Rhs.Call("fx_abort_obligations", Nil, runtime = true), rest)
+
+  /** The words of an abort payload. */
+  private val one = Atom.IntC(1, CType.Int(64, signed = true))
 
   /** The name in a clause's scope of its snapshot of suppressed failures: no source name can be it. */
   private val snapshotName = "$suppressed"

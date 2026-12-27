@@ -1,8 +1,7 @@
 package fixed.backend
 
-/** Core: the backend's IR (`docs/plans/phase-4.0-backend-slice.md` §4.2). First order, in A-normal
-  * form: every intermediate value is a named [[Atom.Var]]; a value of parameter type is a
-  * [[CType.Slot]] handled through a witness parameter. Later passes are Core to Core.
+/** Core: the backend's IR (`docs/plans/phase-4.0-backend-slice.md` §4.2). First order, in A-normal form: every value has a
+  * name ([[Atom.Var]]); one of parameter type is a [[CType.Slot]] with a witness. Later passes are Core to Core.
   */
 enum CType:
   case Int(bits: scala.Int, signed: Boolean)
@@ -19,9 +18,8 @@ enum CType:
   /** Pointers to a value witness record, a capability table, a position (Rule CM4.6): static, never counted. */
   case Witness, Table, Position
 
-  /** An immediate data value (`spec/compilation_model.md` Rule CM3.5, `Immediates`): no cell, its
-    * bits in an `i64`, zero above its `width` bytes. With `tagged`, the variant tag is the low byte
-    * and the fields follow it; without, the fields start at bit 0. Each field takes its rest width
+  /** An immediate data value (`spec/compilation_model.md` Rule CM3.5, `Immediates`): no cell, its bits in an `i64`, zero
+    * above its `width` bytes. The fields follow the tag, the low byte, if `tagged`, each at its rest width
     * ([[Layout.width]]), in declaration order, with no padding ([[Layout.offsets]]).
     */
   case Imm(width: scala.Int, tagged: Boolean)
@@ -29,16 +27,18 @@ enum CType:
   /** The address of a hole ([[Rhs.Hole]]); not counted: the builder owns the cell. */
   case Hole
 
-  /** A record held as the words of its fields (Rule CM3.9), until [[FlatValues]] gives each word a variable. */
-  case Flat(fields: List[CType])
+  /** Data held as words of types `laid` (Rule CM3.9), until [[FlatValues]] gives each a variable: `form` says how its
+    * `variants`, by their fields, share them, and `spare` where the numbers of the small ones go.
+    */
+  case Flat(form: Form, spare: Spare, variants: List[List[CType]], laid: List[CType])
 
   /** Several words that travel together ([[FlatValues.join]]). Not counted: who takes a counted word out owns it. */
   case Words(types: List[CType])
 
   /** The words of a value of this type: its own type, but for a [[Flat]] one. */
   def words: List[CType] = this match
-    case Flat(fields) => fields.flatMap(_.words)
-    case other        => List(other)
+    case Flat(_, _, _, laid) => laid
+    case other               => List(other)
 
   def flat: Boolean = this match
     case _: Flat => true
@@ -79,9 +79,8 @@ enum Atom:
   /** Table `key`: per entry its shared and exclusive code (or `""`); stored exclusive first (Rule CM4.2). */
   case StaticTable(key: String, entries: List[(String, String)])
 
-  /** A table built at run time (`fx_table`): the entries of `layout`, then `captures`, the
-    * witnesses and tables of the type's arguments, which the entries read as payload slots from
-    * [[Layout.captured]] on. Equal contents give the same table.
+  /** A table built at run time (`fx_table`): the entries of `layout`, then `captures`, the witnesses and tables of the
+    * type's arguments, which the entries read from slot [[Layout.captured]] on. Equal contents give the same table.
     */
   case DynTable(layout: StaticTable, captures: List[Atom])
 
@@ -107,20 +106,21 @@ extension (rhs: Rhs)
 
   /** `rhs` with `f` applied to its own operands ([[Core.atoms]]), not to those of its branches. */
   def mapAtoms(f: Atom => Atom): Rhs =
+    def over(p: Past): Past = if p.witnesses.isEmpty then p else p.copy(witnesses = p.witnesses.map(f))
     rhs match
       case Rhs.Move(a)                     => Rhs.Move(f(a))
       case Rhs.Prim(op, as)                => Rhs.Prim(op, as.map(f))
       case Rhs.Call(g, as, rt)             => Rhs.Call(g, as.map(f), rt)
       case Rhs.If(c, t, e)                 => Rhs.If(f(c), t, e)
       case Rhs.Con(tag, fs)                => Rhs.Con(tag, fs.map(f))
-      case Rhs.Field(o, slot)              => Rhs.Field(f(o), slot)
+      case Rhs.Field(o, slot, past)        => Rhs.Field(f(o), slot, over(past))
       case Rhs.Switch(s, cases)            => Rhs.Switch(f(s), cases)
       case Rhs.Closure(c, cs, x)           => Rhs.Closure(c, cs.map(f), x)
       case Rhs.CallClosure(c, as, x)       => Rhs.CallClosure(f(c), as.map(f), x)
       case Rhs.CallTable(t, entry, as, x)  => Rhs.CallTable(f(t), entry, as.map(f), x)
       case Rhs.Catch(g, as)                => Rhs.Catch(g, as.map(f))
       case Rhs.Reuse(c, tag, fs, u)        => Rhs.Reuse(f(c), tag, fs.map(f), u)
-      case Rhs.Hole(c, slot)               => Rhs.Hole(f(c), slot)
+      case Rhs.Hole(c, slot, past)         => Rhs.Hole(f(c), slot, over(past))
       case Rhs.Fill(h, v)                  => Rhs.Fill(f(h), f(v))
       case fixed: (Rhs.Static | Rhs.Panic) => fixed
 
@@ -159,6 +159,15 @@ object PrimOp:
       case B.Ge         => Ge
       case B.And | B.Or => Eq
 
+/** The fields of a cell that a slot lies past, where code does not know their words (Rule CM3.9): a slot counts one for
+  * each, and `witnesses` say how many they take. A field of more words than `most` is behind a reference
+  * ([[Layout.most]]). Where values are not flat, and after a field of known type, there are none.
+  */
+final case class Past(witnesses: List[Atom], most: Int)
+
+object Past:
+  val none: Past = Past(Nil, Size.most)
+
 /** The right-hand side of a `Let`. Calls consume their counted arguments. */
 enum Rhs:
 
@@ -170,9 +179,8 @@ enum Rhs:
   case Call(fn: String, args: List[Atom], runtime: Boolean)
   case If(cond: Atom, thenBranch: Expr, elseBranch: Expr)
 
-  /** A data value (or tuple): variant `tag` with `fields` in declaration order. A cell with no
-    * fields is a static object; a value of a [[CType.Imm]] variable is its bits, no cell. Consumes
-    * the fields.
+  /** A data value: variant `tag` with `fields`, consumed. A cell with no fields is a static object; a value of a
+    * [[CType.Imm]] variable is its bits, no cell.
     */
   case Con(tag: Int, fields: List[Atom])
 
@@ -181,18 +189,17 @@ enum Rhs:
 
   /** Read payload slot `slot` of `obj` (see [[Layout]]), or, where `obj` is an immediate, the field
     * at bit offset `slot` ([[Layout.fieldsOf]]). Borrows: `obj` is not consumed, and a counted result
-    * is dup'ed by reference counting.
+    * is dup'ed by reference counting. The slot lies `past` fields of unknown size.
     */
-  case Field(obj: Atom, slot: Int)
+  case Field(obj: Atom, slot: Int, past: Past = Past.none)
 
   /** Branch on `scrutinee`'s tag: a cell's header tag, an immediate's low byte (Rule CM3.5), or
     * variant 0 for an immediate with one variant. The last case is also the default.
     */
   case Switch(scrutinee: Atom, cases: List[(Int, Expr)])
 
-  /** A closure of code function `code`, whose first parameter is the closure itself. A closure
-    * with no captures is a static object. Consumes the captures. `code` is the shared entry, the
-    * primary one; `exclusive`, if not empty, the exclusive one (`spec/memory_management.md` Rule PR5.6).
+  /** A closure of code function `code`, whose first parameter is the closure itself; a static object if it has no captures.
+    * Consumes them. `code` is the shared entry; `exclusive`, if any, the exclusive one (Rule PR5.6).
     */
   case Closure(code: String, captures: List[Atom], exclusive: String = "")
 
@@ -207,14 +214,13 @@ enum Rhs:
   /** Call a `handle` subject function: like `Call`, but not followed by an abort test (`Aborts`). */
   case Catch(fn: String, args: List[Atom])
 
-  /** `Con(tag, fields)` built in the memory of the dead cell `cell` (`spec/memory_management.md`
-    * §11): unconditionally where the cell is exclusively owned, else after a runtime `rc == 1`
-    * test, allocating fresh when it fails. Consumes the cell and the fields.
+  /** `Con(tag, fields)` built in the memory of the dead cell `cell` (`spec/memory_management.md` §11): with no test where
+    * it is exclusively owned, else after a test that `rc == 1`, or in a fresh cell. Consumes the cell and the fields.
     */
   case Reuse(cell: Atom, tag: Int, fields: List[Atom], unconditional: Boolean)
 
-  /** The address of slot `slot` of `cell`, a field not yet written (§7.1 of memory management); borrows `cell`. */
-  case Hole(cell: Atom, slot: Int)
+  /** The address of slot `slot` of `cell` (as in `Field`), not yet written (Rule §7.1); borrows `cell`. */
+  case Hole(cell: Atom, slot: Int, past: Past = Past.none)
 
   /** Write `value` into `hole`, once, before anything reads it; consumes the value. */
   case Fill(hole: Atom, value: Atom)
@@ -286,6 +292,15 @@ object Core:
       case v: Atom.Var if v.ctype.refs => Some(v)
       case _                           => None
 
+  /** The value of `e`. */
+  @annotation.tailrec
+  def result(e: Expr): Atom =
+    e match
+      case Expr.Ret(a)       => a
+      case Expr.Let(_, _, b) => result(b)
+      case Expr.Dup(_, b)    => result(b)
+      case Expr.Drop(_, b)   => result(b)
+
   /** Whether every value `e` returns is a slot, of the same witness, exactly where `rt`, or the
     * variable a branch binds, is one; a unit stands for the value of dead code after an abort.
     */
@@ -320,14 +335,14 @@ object Core:
       case Rhs.Call(_, as, _)           => as
       case Rhs.If(c, _, _)              => List(c)
       case Rhs.Con(_, fs)               => fs
-      case Rhs.Field(o, _)              => List(o)
+      case Rhs.Field(o, _, past)        => o :: past.witnesses
       case Rhs.Switch(x, _)             => List(x)
       case Rhs.Closure(_, cs, _)        => cs
       case Rhs.CallClosure(c, as, _)    => c :: as
       case Rhs.CallTable(t, _, as, _)   => t :: as
       case Rhs.Catch(_, as)             => as
       case Rhs.Reuse(c, _, fs, _)       => c :: fs
-      case Rhs.Hole(c, _)               => List(c)
+      case Rhs.Hole(c, _, past)         => c :: past.witnesses
       case Rhs.Fill(h, v)               => List(h, v)
       case _: Rhs.Static | _: Rhs.Panic => Nil
 
@@ -399,15 +414,35 @@ object Layout:
   /** The width of the header's reference map: only slots below it can hold a reference. */
   val refMapBits: Int = 32
 
-  /** The first slot of each field, in declaration order, one slot for each word. */
-  def slots(fields: List[CType]): List[Int] = fields.scanLeft(0)(_ + _.words.size).init
+  /** The most words of a field that are in a cell of `n` fields: more are in a cell of their own, behind a reference
+    * (Rule CM3.9), so that no reference is past the reference map, whatever the fields are.
+    */
+  def most(n: Int): Int = if n > refMapBits then 1 else Size.most.min(refMapBits / n.max(1))
+
+  /** The words that `field` has in a cell with room for `most`. */
+  def within(field: CType, most: Int): List[CType] =
+    if field.words.sizeIs <= most then field.words else List(CType.Boxed)
+
+  /** The first slot of each field of a cell, in declaration order, one slot for each word, a value of unknown size
+    * counting one ([[Past]]).
+    */
+  def slots(fields: List[CType]): List[Int] =
+    fields.scanLeft(0)(_ + within(_, most(fields.size)).size).init
+
+  /** [[slots]], each with the fields of unknown size before it, which are where values are `flat`. */
+  def placed(fields: List[CType], flat: Boolean): List[Place] =
+    val sizes = fields.scanLeft(List.empty[Atom]) {
+      case (ws, CType.Slot(w)) if flat => ws :+ Atom.Var(w, CType.Witness)
+      case (ws, _)                     => ws
+    }.init
+    slots(fields).zip(sizes.map(Past(_, most(fields.size))))
 
   def at(fields: List[Atom], slot: Int): Option[Atom] =
     slots(fields.map(_.tpe)).zip(fields).collectFirst { case (`slot`, a) => a }
 
   /** The slots of `fields` that may hold counted references. */
   def refSlotsOf(fields: List[CType]): List[Int] =
-    fields.flatMap(_.words).zipWithIndex.collect { case (t, s) if t.counted => s }
+    fields.flatMap(within(_, most(fields.size))).zipWithIndex.collect { case (t, s) if t.counted => s }
 
   /** The rest width in bytes of a value of Core type `t` inside an immediate (`spec/compilation_model.md`
     * Rule CM3.6): a scalar's size (`bool` and `()` one byte), an immediate's width; none for a reference.
@@ -418,6 +453,7 @@ object Layout:
       case CType.Float(bits)       => Some(bits / 8)
       case CType.Bool | CType.Unit => Some(1)
       case CType.Imm(w, _)         => Some(w)
+      case t: CType.Flat           => Option.when(t.laid.sizeIs == 1)(t.laid.head).flatMap(width)
       case _                       => None
 
   /** The bit offset of each field, of Core types `fields`, inside an immediate: from bit 8 after a
@@ -429,13 +465,29 @@ object Layout:
       at + 8 * width(t).getOrElse(0)
     }.init
 
-  /** Where each field, of Core types `fields`, of a value of Core type `obj` is, as `Rhs.Field`
-    * reads it: its bit offset if `obj` is an immediate ([[offsets]]), else its payload slot ([[slots]]).
+  /** Where a field is: its slot, and the fields of unknown size before it. */
+  type Place = (Int, Past)
+
+  def read(obj: Atom, at: Place): Rhs = Rhs.Field(obj, at._1, at._2)
+
+  /** Where each field, of Core types `fields`, of a value of Core type `obj` and variant `tag` is, as `Rhs.Field`
+    * reads it: its bit offset if `obj` is an immediate ([[offsets]]), its number and the variant's if it is flat
+    * ([[inVariant]]), as is, where values are `flat`, the slot of an instance whose arguments the code does not know, else
+    * its payload slot ([[placed]]).
     */
-  def fieldsOf(obj: CType, fields: List[CType]): List[Int] =
+  def fieldsOf(obj: CType, fields: List[CType], tag: Int, flat: Boolean): List[Place] =
     obj match
-      case CType.Imm(_, tagged) => offsets(fields, tagged)
-      case _                    => slots(fields)
+      case CType.Imm(_, tagged)          => offsets(fields, tagged).map(_ -> Past.none)
+      case _: CType.Slot if !flat        => slots(fields).map(_ -> Past.none)
+      case _: CType.Flat | _: CType.Slot => fields.indices.map(i => (i + (tag << 16), Past.none)).toList
+      case _                             => placed(fields, flat)
+
+  /** The variant and the field that `slot` of a flat value names. */
+  def inVariant(slot: Int): (Int, Int) = (slot >> 16, slot & 0xffff)
+
+  /** The field of `x = Con(_, fields)` that `slot` of `x` names. */
+  def of(x: Atom.Var, fields: List[Atom], slot: Int): Option[Atom] =
+    if x.ctype.flat || x.ctype.slot then fields.lift(inVariant(slot)._2) else at(fields, slot)
 
   /** The reference map's static bits (a slot's comes from its witness); overflow is `Lower`'s `B005`. */
   def refs(fields: List[CType]): Int =

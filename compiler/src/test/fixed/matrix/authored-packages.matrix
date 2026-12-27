@@ -173,3 +173,42 @@ fn main() -> () with Console = Console.printLine(table.fold(area, (a, s) -> a.wr
 @out
 272
 => yes | yes
+
+## row records: passed, returned, in generic code, in a list, to and from closures
+@lib
+pub data Wave:
+    Wave(re: f64, im: f64)
+pub data Shape:
+    Dot
+    Line(length: f64)
+    Box(width: f64, name: String)
+pub data Kept of A:
+    Kept(first: A, tag: u64, second: A)
+pub fn plus(a: Wave, b: Wave) -> Wave = Wave.Wave(a.re + b.re, a.im + b.im)
+pub fn keep(x: A, y: A) -> Kept of A = Kept.Kept(x, 7, y)
+pub fn second(k: Kept of A) -> A = k.second
+pub fn mapped(xs: List of A, f: A -> B) -> List of B = xs.map(f)
+pub fn found(xs: List of A, p: A -> bool) -> Maybe of A = xs.fold(Maybe.Nothing, (m, x) -> if p(x): Maybe.Just(x) else: m)
+pub fn grow(s: Shape, by: f64) -> Shape =
+    match s:
+        Shape.Dot => Shape.Line(by)
+        Shape.Line(l) => Shape.Box(l + by, "box".concat("!"))
+        Shape.Box(w, n) => Shape.Box(w + by, n.concat("+"))
+@app
+use std.io.Console
+use lib.{Kept, Shape, Wave, found, grow, keep, mapped, plus, second}
+fn shown(s: Shape) -> String =
+    match s:
+        Shape.Dot => "dot"
+        Shape.Line(l) => l.show()
+        Shape.Box(w, n) => n.concat(w.show())
+fn main() -> () with Console =
+    let a = Wave.Wave(1.0, 2.0)
+    let b = Wave.Wave(0.5, 0.25)
+    let sum = mapped([a, second(keep(a, b))], (w) -> plus(w, w)).fold(Wave.Wave(0.0, 0.0), plus)
+    let small = found([a, b], (w) -> w.re < 1.0).fold((w) -> w.im, () -> 0.0)
+    let shape = second(keep(Shape.Dot, grow(grow(Shape.Dot, small), 1.0)))
+    Console.printLine(sum.im.show().concat(" ").concat(shown(shape)).concat(keep(a, b).tag.show()))
+@out
+4.5 box!1.257
+=> yes | yes

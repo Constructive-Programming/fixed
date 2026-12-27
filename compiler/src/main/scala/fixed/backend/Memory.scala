@@ -129,7 +129,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
     private val lets = Core.lets(fn.body)
     private val built = lets.collect { case (x, _: Rhs.Con | _: Rhs.Reuse) => x.name }.toSet
     private val cells =
-      lets.collect { case (h, Rhs.Hole(c: Atom.Var, _)) if built(c.name) => h -> c.name }.toMap[Atom, String]
+      lets.collect { case (h, Rhs.Hole(c: Atom.Var, _, _)) if built(c.name) => h -> c.name }.toMap[Atom, String]
 
     /** The escapes of every variable `e` uses; a `Ret` flows to `target`, and `tail` says whether
       * `e`'s result is `fn`'s. Bound variables keep their entries, so the result also gives each
@@ -152,12 +152,12 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
     private def right(x: Atom.Var, rhs: Rhs, ex: Set[Escape], last: Boolean): Map[String, Set[Escape]] =
       val where = spans(x.name)
       rhs match
-        case Rhs.Move(a)                               => flows(List(a), ex)
-        case Rhs.Field(o, _)                           => flows(List(o), ex)
-        case Rhs.Call(Accessors.openGet, o :: _, true) => flows(List(o), ex)
-        case FlatValues.Joined(ws)                     => flows(ws, ex)
-        case FlatValues.Word(all, _)                   => flows(List(all), ex)
-        case Rhs.Con(_, fs)                            => flows(fs, ex + Escape.Field(x.name))
+        case Rhs.Move(a)                      => flows(List(a), ex)
+        case Rhs.Field(o, _, _)               => flows(List(o), ex)
+        case Accessors.Held(as)               => flows(as, ex)
+        case FlatValues.Joined(ws)            => flows(ws, ex)
+        case FlatValues.Word(all, _)          => flows(List(all), ex)
+        case Rhs.Con(_, fs)                   => flows(fs, ex + Escape.Field(x.name))
         case Rhs.Reuse(cell, _, fs, _)        => merge(flows(List(cell), ex), flows(fs, ex + Escape.Field(x.name)))
         case Rhs.Closure(code, cs, exclusive) =>
           val keeps = List(code, exclusive).filter(_.nonEmpty).exists(param(_, 0) == ParamEscape.Unbounded)

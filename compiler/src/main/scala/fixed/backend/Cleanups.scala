@@ -283,8 +283,8 @@ private[backend] trait Cleanups:
       case None     =>
         problems += problem(DiagCode.B002, at, missing)
         rest
-    def release(f: String, ws: List[Atom], runtime: Boolean) =
-      releaseEvidence(t, sc, at, building)(ev => call(Rhs.Call(f, ws ++ ev :+ a, runtime = runtime)))
+    def release(f: String, ws: List[Atom]) =
+      releaseEvidence(t, sc, at, building)(ev => call(Rhs.Call(f, ws ++ ev :+ a, runtime = false)))
     lazy val external = importedRelease(t)
     a match
       case v: Var if obligationPlans.contains(v.name) => releaseObligations(v, sc, at)(rest)
@@ -299,15 +299,26 @@ private[backend] trait Cleanups:
         byEvidence(s"no evidence is available to release ${symbols.render(t)}")
       case _ if external.isDefined =>
         val (name, own, args) = external.get
-        release(name, hiddenAt(bodyHidden(own), own, args), runtime = true)
+        val open = dataOf(t).exists((d, _) => flat && openData(Type.TypeRef(d, own)).isDefined)
+        val passed = (v: Atom) =>
+          releaseEvidence(t, sc, at, building)(ev =>
+            call(Rhs.Call(name, hiddenAt(bodyHidden(own), own, args) ++ ev :+ v, runtime = true))
+          )
+
+        /** The package knows no argument of the type, so it takes a value in a slot. */
+        if open && !a.tpe.slot then
+          val w = fresh("w", CType.Witness)
+          val s = fresh("slot", CType.Slot(w.name))
+          Expr.Let(w, Rhs.Move(witnessAtom(t)), Expr.Let(s, Rhs.Move(a), passed(s)))
+        else passed(a)
       case _ if released(t) =>
         (dataOf(t), releaseMember) match
           case (Some((d, dargs)), Some(rel)) =>
             val (f, ws) = member(d, dargs, None, releaseAbortsAtParam(d))(dataBody(rel)(d, _, _))
-            release(f, ws, runtime = false)
+            release(f, ws)
           case (_, Some(rel)) =>
             directBody(t, rel, Nil, Type.UnitType) match
-              case Some((f, ws)) => release(f, ws, runtime = false)
+              case Some((f, ws)) => release(f, ws)
               case None          => unsupportedThen(at, s"the cleanup of ${symbols.render(t)}", rest)
           case _ => rest
       case _ => structural(t, sc, at, building)(c => call(Rhs.CallClosure(c, List(a))))

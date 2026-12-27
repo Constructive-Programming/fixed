@@ -30,6 +30,14 @@ enum Size:
 
   def count: Int = map.size
 
+  /** The name of a static witness with these numbers ([[FlatValues.witness]]). */
+  def name: String =
+    val bytes = this match
+      case Packed(b, _) => b
+      case _: Words     => 0
+    val bits = map.zipWithIndex.collect { case (true, i) => 1 << i }.sum
+    List(bytes, count, bits, spare.at, spare.first, spare.free).mkString(FlatValues.witness, ".", "")
+
   private def less(n: Int): Size = this match
     case Packed(b, s) => Packed(b, s.less(n))
     case Words(m, s)  => Words(m, s.less(n))

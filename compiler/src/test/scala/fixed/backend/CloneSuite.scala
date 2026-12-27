@@ -12,6 +12,9 @@ class CloneSuite extends munit.FunSuite, EmitHarness:
 
   private val source = Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "clone_heap.fixed"))
 
+  /** The build modes in which a record is a cell. */
+  private val celled = modes.map(_.copy(flat = false))
+
   /** Heap cells built, fresh or by reuse. */
   private def heapCells(counts: Map[String, Long]): Long =
     counts("allocs") + counts("reuse_excl") + counts("reuse_test_pass")
@@ -19,18 +22,21 @@ class CloneSuite extends munit.FunSuite, EmitHarness:
   /** One string, the ten cells the ten `clone`s make, and `written`'s receiver, whose cell the body
     * reuses for its result; with every cell built, also the `H`s of `field` and `wrapped`, which hold
     * a cloned value. Not one frame cell: without the rule, scalar replacement removes the cells only
-    * read and frame placement takes the others.
+    * read and frame placement takes the others. A flat value has no cell, so its `clone` copies its
+    * words (Rule CM3.9): only the string is left.
     */
   test("every clone makes a heap cell and none is on a frame (Rule MM5.5.a)"):
-    val counts = check("clone_heap", source, "65\n", in = modes ++ cellModes)
-    modes.foreach(m => assertEquals(heapCells(counts(m)), 12L, m))
+    val counts = check("clone_heap", source, "65\n", in = modes ++ celled ++ cellModes)
+    modes.foreach(m => assertEquals(heapCells(counts(m)), 1L, m))
+    celled.foreach(m => assertEquals(heapCells(counts(m)), 12L, m))
     cellModes.foreach(m => assertEquals(heapCells(counts(m)), 14L, m))
     counts.foreach((m, c) => assertEquals(c("frame_allocs"), 0L, m))
 
   /** `local` builds its receiver; `param` takes it, so the caller's `P.P(1, 3)` in `main` is cloned too. */
   test("the receiver of a clone has class Heap, for the reason that it is cloned (Rule MM5.5.a)"):
-    val a = Backend.analyse(Native.compiled("clone_heap.fixed", source), Mode.Default.budget, scalar = false)
-      .fold(ds => fail(s"$ds"), identity)
+    val a =
+      Backend.analyse(Native.compiled("clone_heap.fixed", source), Mode.Default.budget, scalar = false, flat = false)
+        .fold(ds => fail(s"$ds"), identity)
     val local = a.memory.allocations("local")
     assertEquals(local.map(_.cls), List(LifetimeClass.Heap))
     assert(local.head.reasons.exists(_.startsWith("cloned, at ")), local)

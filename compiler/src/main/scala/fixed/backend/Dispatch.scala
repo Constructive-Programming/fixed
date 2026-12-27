@@ -81,7 +81,7 @@ private[backend] object Dispatch:
                 as.zipWithIndex.flatMap((a, i) =>
                   used(a).filter(u => captured.getOrElseUpdate((c, i), u.code) != u.code)
                 )
-              case Rhs.Field(o: Var, slot) =>
+              case Rhs.Field(o: Var, slot, _) =>
                 if env(o) then captured.get((holds(o), slot)).foreach(holds += x -> _)
                 Nil
               case Rhs.Call(g, c :: as, false) if used(c).exists(_.code == Steps.origin(g)) => as.flatMap(used(_))

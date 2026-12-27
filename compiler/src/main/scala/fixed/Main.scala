@@ -78,7 +78,7 @@ object Main:
           "--no-scalar",
           "--no-step-copies",
           "--no-parallel",
-          "--flat-values"
+          "--no-flat-values"
         )(a)
       )
     val sizeFlag = "--max-step-inline-size="
@@ -97,7 +97,7 @@ object Main:
         fusion = !flags.contains("--no-fusion"),
         scalar = !flags.contains("--no-scalar"),
         parallel = !flags.contains("--no-parallel"),
-        flat = flags.contains("--flat-values"),
+        flat = !flags.contains("--no-flat-values"),
         steps = steps
       ),
       rest
@@ -299,7 +299,8 @@ object Main:
         mode.ownership,
         mode.fusion,
         mode.scalar,
-        mode.steps
+        mode.steps,
+        flat = mode.flat
       )
     ) match
       case Some(Right(a)) =>

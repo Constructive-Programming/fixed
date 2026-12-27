@@ -102,7 +102,7 @@ object FipHeap:
   def returned(e: Expr): Set[String] =
     val lets = Core.lets(e)
     val defs = lets.map((x, rhs) => x.name -> rhs).toMap
-    val holes = lets.collect { case (h, Rhs.Hole(c: Atom.Var, _)) => h.name -> c.name }.toMap
+    val holes = lets.collect { case (h, Rhs.Hole(c: Atom.Var, _, _)) => h.name -> c.name }.toMap
     val fills = lets.collect { case (_, Rhs.Fill(h: Atom.Var, v: Atom.Var)) => (holes.get(h.name), v.name) }
     def names(as: List[Atom]) = as.collect { case v: Atom.Var => v.name }
     Core.fix(names(tails(e)).toSet) { r =>

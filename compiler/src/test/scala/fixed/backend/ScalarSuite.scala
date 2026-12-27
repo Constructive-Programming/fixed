@@ -2,7 +2,9 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-/** Rule MM3.4 ([[ScalarReplace]]) on `scalar_gone` and `scalar_kept` of `modes`: cells, inlining. */
+/** Rule MM3.4 ([[ScalarReplace]]) on `scalar_gone` and `scalar_kept` of `modes`: cells, inlining. With a record a cell,
+  * but where noted: a flat value has none ([[FlatValues]]).
+  */
 class ScalarSuite extends munit.FunSuite, EmitHarness:
 
   private def source(name: String, ext: String): String =
@@ -15,6 +17,7 @@ class ScalarSuite extends munit.FunSuite, EmitHarness:
     * `Two`s disappear by default. With
     * `--no-specialise` the `Two` passed to the baseline `fstOf` stays.
     */
+  private val celled = modes.map(_.copy(flat = false))
   private val built = Map("scalar_gone" -> (4L, 4L), "scalar_kept" -> (13L + 19, 13L + 19 + 1))
 
   /** Cells with the pass off: `scalar_kept` its two `Two`s more; `scalar_gone` 8 records a step
@@ -22,18 +25,22 @@ class ScalarSuite extends munit.FunSuite, EmitHarness:
     */
   private val without = Map("scalar_gone" -> (4L + 1000 * 8 + 2 + 100), "scalar_kept" -> (13L + 19 + 2))
 
+  /** Cells where records are flat: the strings, and the lists of `scalar_kept`. */
+  private val flat = Map("scalar_gone" -> 4L, "scalar_kept" -> 17L)
+
   built.foreach { case (name, (default, plain)) =>
     test(s"$name: the records only read are not built, the others are (Rule MM3.4)"):
-      val counts = check(name, source(name, "fixed"), source(name, "expected"), in = modes ++ cellModes)
-      assertEquals(cells(counts(Mode.Default)), default, "default")
-      assertEquals(cells(counts(Mode.NoSpecialise)), plain, "--no-specialise")
+      val counts = check(name, source(name, "fixed"), source(name, "expected"), in = modes ++ celled ++ cellModes)
+      assertEquals(cells(counts(celled(0))), default, "default")
+      assertEquals(cells(counts(celled(1))), plain, "--no-specialise")
+      modes.foreach(m => assertEquals(cells(counts(m)), flat(name), m))
       cellModes.foreach(m => assertEquals(cells(counts(m)), without(name), m))
   }
 
   /** `pair` keeps `viaReader`'s record, `viaResult`'s is passed on, `local` takes and returns none. */
   test("a reader is inlined only where that removes a cell (Rule MM3.4)"):
     val calls = (name: String, in: String, f: String) =>
-      val defs = Native.definitions(ir(name, source(name, "fixed"), Mode.Default))
+      val defs = Native.definitions(ir(name, source(name, "fixed"), celled(0)))
       val bodies = defs.collect { case (n, (_, b)) if n.startsWith(s"@\"fx_u_$in") => b }
       assert(bodies.nonEmpty, s"no function $in in $name")
       bodies.exists(s"""call \\S+ @"fx_u_$f[!#"]""".r.findFirstIn(_).nonEmpty)

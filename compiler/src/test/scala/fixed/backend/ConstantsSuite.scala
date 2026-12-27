@@ -15,13 +15,13 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
     val counts = check("constant_table", src, "1.5\n")
     modes.foreach(m => assertEquals(List("allocs", "dups", "drops").map(counts(m)), List(1L, 0L, 1L), m))
     val text = ir("constant_table", src, Mode.Default)
-    assertEquals("(?m)^@static\\.\\d+ = private unnamed_addr constant ".r.findAllIn(text).size, 5)
+    assertEquals("(?m)^@static\\.\\d+ = private unnamed_addr constant ".r.findAllIn(text).size, 3)
 
   test("equal cells of two constants are one"):
     val src = head + "let a: List of P = [P.P(1.0, 1), P.P(1.0, 1)]\nlet b: List of P = [P.P(1.0, 1)]\n" +
       "fn main() -> () with Console =\n    Console.printLine(a.length().show())\n    Console.printLine(b.length().show())\n"
     val text = ir("constant_shared", src, Mode.Default)
-    assertEquals("(?m)^@static\\.\\d+ = ".r.findAllIn(text).size, 4)
+    assertEquals("(?m)^@static\\.\\d+ = ".r.findAllIn(text).size, 3)
 
   test("a constant that the compiler cannot compute is W115 with the reason, and only where the program uses it"):
     def warnings(constants: String, use: String) =

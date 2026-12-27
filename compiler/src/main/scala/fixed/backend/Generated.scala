@@ -185,15 +185,16 @@ private[backend] trait Generated:
 
       /** The arguments at the next `seed`, one of the limit taken. */
       def next(seed: Atom): List[Atom] = ws ++ rem ++ List(seed, step) ++ end
+      val recurse = recursive(data, t => Part(seed, t, v => bound(Rhs.Call(name, next(v), runtime = false), rt)))
       def layered(atEnd: => Expr, out: CType)(branches: => List[(Int, Expr)]): Expr =
         val body = (_: Unit) => Expr.Let(layer, Rhs.CallClosure(step, List(s)), switch(layer, branches, out))
         limit.zip(rem).fold(body(()))((lim, r) => depthGuard(lim, r, atEnd, body(()), out))
 
       /** A branch per variant, the recursive fields of each a seed, and one for each other layer ([[Unfolding]]). */
       def cases(skip: Var => Expr, done: Var => Expr)(body: Branch): List[(Int, Expr)] =
-        val variants = perVariant(data, args, layer, span, Some(seedType))(body)
+        val variants = perVariant(data, args, layer, span, Some(seedType), recurse)(body)
         variants ++ Option.when(how.skips)(skipped(data, layer, seedType, skip)) ++
-          Option.when(how.stops)(doneTag(data) -> only(layer, typed(fresh("old", rt), self, span), done))
+          Option.when(how.stops)(only(doneTag(data), layer, typed(fresh("old", rt), self, span), done))
       val params = ws ++ limit ++ List(s, step) ++ end
       if linear(data) then
         val loopName = generatedName(data, args, s"${member}Loop", at)
@@ -208,7 +209,6 @@ private[backend] trait Generated:
           )
         }
       else
-        val recurse = recursive(data, t => Part(seed, t, v => bound(Rhs.Call(name, next(v), runtime = false), rt)))
         val again = (x: Var) => result(Rhs.Call(name, next(x), runtime = false), rt)
         val body = layered(end.fold(Expr.Ret(Atom.UnitC))(Expr.Ret(_)), rt)(
           cases(again, Expr.Ret(_))(rebuilt(data, recurse, self, span))
@@ -218,11 +218,11 @@ private[backend] trait Generated:
 
   /** The branch of `layer` that is the next seed, handed to `on`. */
   protected def skipped(data: SymbolId, layer: Var, seed: CType, on: Var => Expr): (Int, Expr) =
-    skipTag(data) -> only(layer, fresh("next", seed), on)
+    only(skipTag(data), layer, fresh("next", seed), on)
 
-  /** The one field of `layer`, as `x`, handed to `on`. */
-  private def only(layer: Var, x: Var, on: Var => Expr): Expr =
-    Expr.Let(x, Rhs.Field(layer, Layout.fieldsOf(layer.ctype, List(x.ctype)).head), on(x))
+  /** The branch of `layer` at `tag`, whose one field is handed to `on` as `x`. */
+  private def only(tag: Int, layer: Var, x: Var, on: Var => Expr): (Int, Expr) =
+    tag -> Expr.Let(x, Layout.read(layer, Layout.fieldsOf(layer.ctype, List(x.ctype), tag, flat).head), on(x))
 
   /** The tags of the layers that are no variant of `data`: the next seed, and the finished value. */
   protected def skipTag(data: SymbolId): Int = symbols.variantsOf(data).size
@@ -367,7 +367,7 @@ private[backend] trait Generated:
           val h = fresh("hole", CType.Hole)
           Expr.Let(
             h,
-            Rhs.Hole(cell, Layout.slots(as.map(_.tpe))(rec)),
+            hole(cell, Layout.placed(as.map(_.tpe), flat)(rec)),
             filled(loop.next(loaded(rec)._2, Into(head, h)))
           )
       )
@@ -377,21 +377,18 @@ private[backend] trait Generated:
   protected def recursiveField(data: SymbolId, tag: Int): Int =
     symbols.fieldsOf(symbols.variantsOf(data).toList(tag).id).indexWhere(_.info == declaredSelf(data))
 
-  /** What a hole holds until it is filled ([[Rhs.Hole]]): `fx_hole()` for a reference, a zero of
-    * Core type `t` for any other field.
+  private def hole(cell: Atom, at: Layout.Place): Rhs = Rhs.Hole(cell, at._1, at._2)
+
+  /** What a hole holds until it is filled ([[Rhs.Hole]]): `fx_hole()` for a reference, and for each of a flat value's
+    * words that is one ([[FlatValues]]); a zero of Core type `t` for any other field.
     */
   private def placeholder(t: CType): K => Expr =
     t match
-      case CType.Boxed   => bound(Rhs.Call("fx_hole", Nil, runtime = true), CType.Boxed)
-      case t: CType.Flat =>
-        k =>
-          t.fields.foldRight((ws: List[Atom]) => bound(Rhs.Con(0, ws), t)(k))((f, r) =>
-            ws => placeholder(f)(w => r(ws :+ w))
-          )(Nil)
-      case CType.Float(_) => _(Atom.FloatC(0, t))
-      case CType.Bool     => _(Atom.BoolC(false))
-      case CType.Unit     => _(Atom.UnitC)
-      case _              => _(Atom.IntC(0, t))
+      case CType.Boxed | _: CType.Flat => bound(Rhs.Call(FlatValues.hole, Nil, runtime = true), t)
+      case CType.Float(_)              => _(Atom.FloatC(0, t))
+      case CType.Bool                  => _(Atom.BoolC(false))
+      case CType.Unit                  => _(Atom.UnitC)
+      case _                           => _(Atom.IntC(0, t))
 
   /** Variant `tag` of type `t` built node first (`spec/memory_management.md` §7.1, decision 15):
     * each field is a value kept (`Left`) or a builder (`Right`); the cell is allocated with a hole
@@ -402,9 +399,9 @@ private[backend] trait Generated:
     val (data, args) = dataOf(t).getOrElse(sys.error(s"node first of a type that is not data: $t"))
     val types = fieldTypes(data, args, symbols.variantsOf(data).toList(tag).id).map(ctype(_, Span.NoSpan))
     val node = typed(fresh("r", CType.Boxed), t, Span.NoSpan)
-    val fills = fields.zip(Layout.slots(types)).foldRight(Expr.Ret(node): Expr) {
-      case ((Right(build), i), rest) =>
-        build(a => bound(Rhs.Hole(node, i), CType.Hole)(h => Expr.Let(fresh("u", CType.Unit), Rhs.Fill(h, a), rest)))
+    val fills = fields.zip(Layout.placed(types, flat)).foldRight(Expr.Ret(node): Expr) {
+      case ((Right(build), at), rest) =>
+        build(a => bound(hole(node, at), CType.Hole)(h => Expr.Let(fresh("u", CType.Unit), Rhs.Fill(h, a), rest)))
       case (_, rest) => rest
     }
     def allocate(rest: List[(Either[Atom, K => Expr], CType)], done: List[Atom]): Expr =
@@ -531,10 +528,10 @@ private[backend] trait Generated:
   /** A part of a field that a generated member rebuilds: its type before and after, and how to
     * rebuild a value of it.
     */
-  final private case class Part(in: Type, out: Type, build: Atom => K => Expr)
+  final protected case class Part(in: Type, out: Type, build: Atom => K => Expr)
 
   /** The part a generated member rebuilds at a declared type, given that type and its instantiation, if any. */
-  private type Leaf = (Type, Type) => Option[Part]
+  protected type Leaf = (Type, Type) => Option[Part]
 
   /** The [[Leaf]] that rebuilds nothing. */
   private val noLeaf: Leaf = (_, _) => None
@@ -682,11 +679,11 @@ private[backend] trait Generated:
     else if isTypeParam(t) then witnessVar(t)
     else if openData(t).isDefined then instanceWitness(t)
     else
-      flatOf(
-        t
-      ).map(_ => Atom.StaticWitness(FlatValues.witness + symbols.render(t))).orElse(diagnosticWitness(t)).getOrElse {
+      diagnosticWitness(t).getOrElse {
         val c = ctype(t, Span.NoSpan)
-        Atom.StaticWitness(if c.counted then "ref" else s"imm${Layout.width(c).getOrElse(8)}")
+        Atom.StaticWitness(
+          if flat then sizeName(t) else if c.counted then "ref" else s"imm${Layout.width(c).getOrElse(8)}"
+        )
       }
 
   /** The hidden witness parameters of a generated member at `types`: one per type parameter they
@@ -711,10 +708,12 @@ private[backend] trait Generated:
       case Type.TypeRef(p, _) => symbols(p).kind == fixed.core.SymKind.TypeParam
       case _                  => t == Generated.R || implicitBounds.contains(t)
 
-  /** A row variable stands for no type, so it has no hidden parameter. */
+  /** A row variable stands for no type, so it has no hidden parameter; an effect, or several, is what stands for one. */
   protected def isRow(p: Type): Boolean = p match
-    case Type.TypeRef(id, Nil) => isTypeParam(p) && TypeOps.rowVariable(symbols, id)
-    case _                     => false
+    case Type.TypeRef(id, Nil) if isTypeParam(p) => TypeOps.rowVariable(symbols, id)
+    case Type.TypeRef(id, _)                     => symbols(id).kind == fixed.core.SymKind.Effect
+    case Type.TupleType(entries)                 => entries.exists(isRow)
+    case _                                       => false
 
   /** Generated member `gen(args, r)` of `data`, with the hidden arguments to call it with. Its
     * baseline version is built once, at `data`'s own parameters and [[Generated.R]], and takes the
@@ -825,18 +824,28 @@ private[backend] trait Generated:
   protected type Branch = (Int, List[(Type, Var)]) => Expr
 
   /** One `Switch` branch per variant of `data`: `obj`'s fields loaded, then `body(tag, fields)`.
-    * Inside an unfold layer, recursive fields hold a seed of type `seed`.
+    * Inside an unfold layer, recursive fields hold a seed, of type `seed`, and a field that `leaf` rebuilds in part
+    * (`Pair of (u64, Self)`) has what that part takes.
     */
-  protected def perVariant(data: SymbolId, args: List[Type], obj: Var, span: Span, seed: Option[CType] = None)(
+  protected def perVariant(
+      data: SymbolId,
+      args: List[Type],
+      obj: Var,
+      span: Span,
+      seed: Option[CType] = None,
+      leaf: Leaf = noLeaf
+  )(
       body: Branch
   ): List[(Int, Expr)] =
     val self = selfType(data, args)
     symbols.variantsOf(data).toList.zipWithIndex.map { (v, tag) =>
       val types = fieldTypes(data, args, v.id)
-      val cts = types.map(t => seed.filter(_ => t == self).getOrElse(ctype(t, span)))
+      val cts = types.zip(symbols.fieldsOf(v.id)).map((t, f) =>
+        seed.filter(_ => t == self).getOrElse(ctype(part(f.info, t, leaf, span).fold(t)(_.in), span))
+      )
       val vars = cts.map(fresh("f", _))
-      val loads = vars.zip(Layout.fieldsOf(obj.ctype, cts))
-      (tag, loads.foldRight(body(tag, types.zip(vars)))((l, acc) => Expr.Let(l._1, Rhs.Field(obj, l._2), acc)))
+      val loads = vars.zip(Layout.fieldsOf(obj.ctype, cts, tag, flat))
+      (tag, loads.foldRight(body(tag, types.zip(vars)))((l, acc) => Expr.Let(l._1, Layout.read(obj, l._2), acc)))
     }
 
   protected def switch(obj: Var, branches: List[(Int, Expr)], rt: CType): Expr =

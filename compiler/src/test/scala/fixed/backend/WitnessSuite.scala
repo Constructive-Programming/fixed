@@ -122,7 +122,7 @@ class WitnessSuite extends munit.FunSuite:
   test("a cell whose reference map comes from the witness at run time is freed whole"):
     val (_, counts, ir) = run("pair", pairs(wr))
     leakFree(counts)
-    assert(ir.contains("shl i32 %kind."), ir)
+    assert(ir.contains("shl i64 %kind."), ir)
     assertEquals(counts("dups"), 1L, counts)
 
   test("the same cell built with the immediate witness for a reference leaks it: the witness decides"):

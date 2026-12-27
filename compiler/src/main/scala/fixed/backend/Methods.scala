@@ -53,8 +53,15 @@ private[backend] trait Methods:
       case Some(Resolution.Field(variant, index)) =>
         dataOf(recvType) match
           case Some((data, dargs)) =>
-            val at = Layout.fieldsOf(ctype(recvType, m.span), fieldTypes(data, dargs, variant).map(ctype(_, m.span)))
-            expr(m.receiver, sc)(r => bind(Rhs.Field(r, at(index)), m, sc)(k))
+            val types = fieldTypes(data, dargs, variant).map(ctype(_, m.span))
+            val at =
+              Layout.fieldsOf(
+                ctype(recvType, m.span),
+                types,
+                symbols.variantsOf(data).indexWhere(_.id == variant),
+                flat
+              )
+            expr(m.receiver, sc)(r => bind(Layout.read(r, at(index)), m, sc)(k))
           case None => unsupported(m.span, s"field `${m.method}` of ${symbols.render(recvType)}", k)
       case Some(Resolution.DerivedFold(_, para)) =>
         generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(derivedFold(_, _, _, m.span, para))(k)
@@ -263,19 +270,22 @@ private[backend] trait Methods:
     )
 
   private def fieldRead(recvType: Type, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
-    expr(m.receiver, sc)(r => bind(Rhs.Field(r, productField(recvType, m.method).get), m, sc)(k))
+    expr(m.receiver, sc)(r => bind(Layout.read(r, productField(recvType, m.method).get), m, sc)(k))
 
-  /** The slot of field `name` of an auto-flat-struct or single-variant data value. */
-  private def productField(t: Type, name: String): Option[Int] =
+  /** Where field `name` is of an auto-flat-struct or single-variant data value. */
+  private def productField(t: Type, name: String): Option[Layout.Place] =
     t match
-      case Type.CapRef(_, _, _) => productFields(t).map(_._2.indexWhere(_._1 == name)).filter(_ >= 0)
-      case _                    =>
+      case Type.CapRef(_, _, _) =>
+        productFields(t).flatMap((_, fs) =>
+          fs.map(_._1).zip(Layout.placed(fs.map((_, f) => ctype(represent(f), Span.NoSpan)), flat)).toMap.get(name)
+        )
+      case _ =>
         dataOf(t).flatMap { (data, args) =>
           symbols.variantsOf(data).toList match
             case List(v) =>
               val names = symbols.fieldsOf(v.id).map(_.name).toList
               val types = fieldTypes(data, args, v.id)
-              val at = Layout.fieldsOf(ctype(t, Span.NoSpan), types.map(ctype(_, Span.NoSpan)))
+              val at = Layout.fieldsOf(ctype(t, Span.NoSpan), types.map(ctype(_, Span.NoSpan)), 0, flat)
               Option(names.indexOf(name)).filter(_ >= 0).map(at)
             case _ => None
         }

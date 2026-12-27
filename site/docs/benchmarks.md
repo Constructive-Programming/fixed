@@ -215,16 +215,16 @@ The C versions do so by `int64_t`, one instruction on x86-64, where a
 2^63, as a position in a `tabulate` is, Fixed uses the signed
 instruction too; elsewhere it tests the sign first.
 
-`mri_sense` came a day later and is not in the table: it takes 9.2 times
-the cycles of C. Its loops carry a cell of two images, take it apart and
-build it again for each number, which also keeps LLVM from using vector
-instructions. Records that are their fields, with no cell, are planned: with them in its two
-inner loops the kernel takes 3.2 times the cycles of C
-([the plan for flat values](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/flat-values.md)).
-A first part of it is built, and off by default: with `--flat-values`
-the kernel takes 2.4 times fewer cycles (2618 million against 6226
-million on one thread). A program that uses a record in generic code
-is still refused with the flag.
+`mri_sense` came a day later and is not in the table: it takes 3.9 times
+the cycles of C. Its loops carry a record of two images. That record was
+a cell, which each round took apart and built again, and the kernel took
+9.2 times the cycles of C. Since 2026-12-27 a record of up to eight
+words is its fields, in registers, and has no cell, and so is a
+`Maybe` or a `Result` of that size, in generic code too. Of the other
+programs most did not change; none runs more than 3 % more instructions
+([the plan for flat values](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/flat-values.md)
+has the numbers). What is left is the test, for each element that a
+loop writes, whether the array has another holder.
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result

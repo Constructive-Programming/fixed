@@ -185,12 +185,12 @@ object Steps:
               case Rhs.If(c, _, _)                => safeOne(c)
               case Rhs.Switch(s, _)               => safeOne(s)
               case Rhs.Con(_, fs)                 => safe(fs)
-              case Rhs.Field(o, _)                => safeOne(o)
+              case Rhs.Field(o, _, _)             => safeOne(o)
               case Rhs.CallTable(t, _, as, _)     => safe(t :: as)
               case Rhs.Catch(fn, as) if hasFn(fn) => flowArgs(fn, as)
               case Rhs.Catch(_, as)               => safe(as)
               case Rhs.Reuse(c, _, fs, _)         => safe(c :: fs)
-              case Rhs.Hole(c, _)                 => safeOne(c)
+              case Rhs.Hole(c, _, _)              => safeOne(c)
               case Rhs.Fill(h, v)                 => safe(List(h, v))
               case _: Rhs.Static | _: Rhs.Panic   => Some(Set.empty)
             val branches = Core.branches(rhs).foldLeft(Option(Set.empty[(String, Int)])) { (acc, br) =>
@@ -269,7 +269,7 @@ object Steps:
       fn.params.headOption.flatMap { env =>
         def go(e: Expr, i: Int, acc: List[Var]): (List[Var], Expr) =
           e match
-            case Expr.Let(x, Rhs.Field(o: Var, slot), b) if o == env && slot == i =>
+            case Expr.Let(x, Rhs.Field(o: Var, slot, _), b) if o == env && slot == i =>
               go(b, i + 1, acc :+ x)
             case other => (acc, other)
         val (caps, rest) = go(fn.body, 0, Nil)

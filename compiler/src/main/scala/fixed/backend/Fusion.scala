@@ -146,7 +146,6 @@ private[backend] trait Fusion:
       val live = Core.reach(roots.toSet + "main", fns)
       val moved = requests.toList.flatMap(r => (into(r.owner) + r.owner).toList.map(o => r.copy(owner = o)))
       requests.clear()
-      unsized ++= unsized.toList.flatMap((o, t) => into(o).map(_ -> t))
       requests ++= moved.filter(r =>
         live(r.owner) && fns.get(r.owner).exists(f =>
           Core.callees(f.body).exists(g => g == r.of || typeClones.get(g).contains((r.of, r.key)))
@@ -558,8 +557,8 @@ private[backend] trait Fusion:
     def go(e: Expr, left: Int, got: List[Var]): Option[(List[Var], Expr)] =
       e match
         case _ if left == 0 => Option.when(!e.freeVars.contains(code.params.head))((got.reverse, e))
-        case Expr.Let(c, Rhs.Field(env, _), b) if env == code.params.head => go(b, left - 1, c :: got)
-        case _                                                            => None
+        case Expr.Let(c, Rhs.Field(env, _, _), b) if env == code.params.head => go(b, left - 1, c :: got)
+        case _                                                               => None
     code.params.headOption.flatMap(_ => go(code.body, n, Nil))
 
   /** Whether the producer `p`, its builder's inlined lets, its step or a `map` function may

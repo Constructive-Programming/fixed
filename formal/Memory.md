@@ -62,8 +62,8 @@ keeps them.
 cells that hold heap references, borrowed or on a drop list
 (Rule MM4.2; `Heap/` proves drop lists for tickets); counted regions (Rule MM5.4).
 
-**Decided and modelled, not built.** Values of several words (`spec/compilation_model.md` Rules CM3.8 and CM3.9):
-`Fixed/Layout.lean` has the sizes (this part is built, and compared with the model by
+**Modelled and built, with a gap.** Values of several words (`spec/compilation_model.md` Rules CM3.8 and CM3.9):
+`Fixed/Layout.lean` has the sizes (compared with the compiler and the runtimes by
 `conformance/run.sh`), `Runtime/Flat.lean` the counts and the cells that hold such values. The machine of
 `Runtime/` does not run them: its values are single words. `Fixed/Address.lean` proves a call that passes a value by the
 address of its words equal to one that passes the value, without a heap and so without counts.

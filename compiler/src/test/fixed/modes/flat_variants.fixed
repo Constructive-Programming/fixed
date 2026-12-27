@@ -1,0 +1,106 @@
+use std.io.Console
+
+data Wave:
+    Wave(re: f64, im: f64)
+
+data Shape:
+    Dot
+    Line(length: f64)
+    Box(width: f64, name: String)
+    Named(name: String, on: bool)
+    Many(first: Wave, second: Wave)
+
+data Light:
+    Off
+    On(bright: bool)
+    Broken
+
+data Tag:
+    Tag(name: String, count: u64)
+
+data Found:
+    Missing
+    Flagged(sure: bool)
+    Here(at: Tag)
+
+data Letter:
+    Blank
+    Letter(char: char)
+
+data Nested:
+    Nested(inner: Maybe of (Maybe of String), light: Light)
+
+fn shapeText(s: Shape) -> String =
+    match s:
+        Shape.Dot => "dot"
+        Shape.Line(l) => "line ".concat(l.show())
+        Shape.Box(w, n) => n.concat(" ").concat(w.show())
+        Shape.Named(n, on) => n.concat(if on: " on" else: " off")
+        Shape.Many(a, b) => a.re.show().concat(" ").concat(b.im.show())
+
+fn lightText(l: Light) -> String =
+    match l:
+        Light.Off => "off"
+        Light.On(b) => if b: "bright" else: "dim"
+        Light.Broken => "broken"
+
+fn foundText(f: Found) -> String =
+    match f:
+        Found.Missing => "missing"
+        Found.Flagged(b) => if b: "sure" else: "unsure"
+        Found.Here(t) => t.name.concat(" ").concat(t.count.show())
+
+fn letterText(l: Letter) -> String =
+    match l:
+        Letter.Blank => "blank"
+        Letter.Letter(c) => c.show()
+
+fn nestedText(n: Nested) -> String =
+    let inner = match n.inner:
+        Maybe.Nothing => "nothing"
+        Maybe.Just(Maybe.Nothing) => "just nothing"
+        Maybe.Just(Maybe.Just(s)) => s
+    inner.concat(" ").concat(lightText(n.light))
+
+fn turned(s: Shape) -> Shape =
+    match s:
+        Shape.Dot => Shape.Line(1.5)
+        Shape.Line(l) => Shape.Box(l, "wide")
+        Shape.Box(w, n) => Shape.Named(n, w > 1.0)
+        Shape.Named(_, _) => Shape.Many(Wave.Wave(1.5, 2.5), Wave.Wave(3.5, 4.5))
+        Shape.Many(_, _) => Shape.Dot
+
+fn spun(s: Shape, n: u64) -> Shape =
+    if n == 0: s else: spun(turned(s), n - 1)
+
+fn half(n: u64) -> Maybe of u64 =
+    if n % 2 == 0: Maybe.Just(n / 2) else: Maybe.Nothing
+
+fn kept(xs: List of Found) -> List of Found =
+    xs.map((f) -> match f:
+        Found.Missing => Found.Flagged(true)
+        Found.Flagged(b) => Found.Here(Tag.Tag("tag", if b: 1 else: 0))
+        Found.Here(_) => Found.Missing)
+
+fn main() -> () with Console =
+    Console.printLine(shapeText(spun(Shape.Dot, 0)))
+    Console.printLine(shapeText(spun(Shape.Dot, 1)))
+    Console.printLine(shapeText(spun(Shape.Dot, 2)))
+    Console.printLine(shapeText(spun(Shape.Dot, 3)))
+    Console.printLine(shapeText(spun(Shape.Dot, 4)))
+    Console.printLine(shapeText(spun(Shape.Dot, 5)))
+    [Light.Off, Light.On(true), Light.On(false), Light.Broken].fold((), (_, l) -> Console.printLine(lightText(l)))
+    let found = [Found.Missing, Found.Flagged(true), Found.Flagged(false), Found.Here(Tag.Tag("here", 7))]
+    found.fold((), (_, f) -> Console.printLine(foundText(f)))
+    kept(found).fold((), (_, f) -> Console.printLine(foundText(f)))
+    Console.printLine(letterText(Letter.Blank))
+    Console.printLine(letterText(Letter.Letter('x')))
+    Console.printLine(nestedText(Nested.Nested(Maybe.Nothing, Light.On(true))))
+    Console.printLine(nestedText(Nested.Nested(Maybe.Just(Maybe.Nothing), Light.Off)))
+    Console.printLine(nestedText(Nested.Nested(Maybe.Just(Maybe.Just("deep")), Light.Broken)))
+    match half(14):
+        Maybe.Just(n) => Console.printLine(n.show())
+        Maybe.Nothing => Console.printLine("odd")
+    match half(7):
+        Maybe.Just(n) => Console.printLine(n.show())
+        Maybe.Nothing => Console.printLine("odd")

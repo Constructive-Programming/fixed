@@ -273,8 +273,8 @@ final class Demands(
       case Rhs.Closure(_, cs, _)      => uses(cs, Need.own)
       case Rhs.CallClosure(c, as, _)  => uses(c :: as, Need.own)
       case Rhs.CallTable(t, _, as, _) => join(uses(List(t), Need.read), uses(as, Need.own))
-      case Rhs.Field(_, _)            => Map.empty
-      case Rhs.Hole(c, _)             => uses(List(c), Need.read)
+      case Rhs.Field(_, _, _)         => Map.empty
+      case Rhs.Hole(c, _, _)          => uses(List(c), Need.read)
       case Rhs.Fill(h, v)             => join(uses(List(h), Need.read), uses(List(v), Need.own))
       case Rhs.If(c, t, f)            => join(uses(List(c), Need.read), join(walk(t, ctx, fn), walk(f, ctx, fn)))
       case Rhs.Switch(s, cases)       =>

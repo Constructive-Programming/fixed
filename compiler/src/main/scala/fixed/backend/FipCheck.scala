@@ -211,7 +211,7 @@ object FipCheck:
     )
       .distinct
 
-  private val ends = Set("fx_drop_moved", "fx_reuse_moved", "fx_reuse_excl_moved", "fx_reuse", "fx_reuse_excl")
+  private val ends = Rc.moving ++ Set("fx_reuse", "fx_reuse_excl")
 
   /** The count operations of function `g`, which `fip fn` `fip` reaches. */
   final private case class Counted(a: Analysed, fip: String, g: String, statics: Map[String, Set[String]] = Map.empty):
@@ -229,8 +229,8 @@ object FipCheck:
     private def holds(env: Atom.Var): Boolean =
       a.fns.find(_.name == fip).exists(f =>
         Core.lets(f.body).exists {
-          case (_, Rhs.Field(`env`, _)) => true
-          case _                        => false
+          case (_, Rhs.Field(`env`, _, _)) => true
+          case _                           => false
         }
       )
 
@@ -252,9 +252,10 @@ object FipCheck:
         case Expr.Drop(_, b)                                                         => ops(b, tags, read)
         case Expr.Ret(_)                                                             => Nil
         case Expr.Let(_, Rhs.Call(end, (x: Atom.Var) :: rest, true), b) if ends(end) =>
-          val moved = rest.collectFirst { case Atom.IntC(m, _) => m.toInt }.getOrElse(0)
+          val (still, placed) = Rc.places(rest)
+          val moved = (slot: Int) => still.testBit(slot) || placed.exists(_._1 == slot)
           val known = a.fields(x.name, tags.get(x.name)).left.map(why => fault(s"$why for the cell `${x.name}`"))
-          val dropped = known.merge.filter((slot, _) => (moved & 1 << slot) == 0)
+          val dropped = known.merge.filter((slot, _) => !moved(slot))
 
           /** Also where it takes each capture out: who calls it by name may hold its closure more than once. */
           val what =
@@ -272,7 +273,7 @@ object FipCheck:
         case Expr.Let(_, Rhs.Switch(s: Atom.Var, cases), b) =>
           cases.filterNot((_, c) => Aborts.stops(c)).flatMap((tag, c) => ops(c, tags.updated(s.name, tag), read)) ++
             ops(b, tags, read)
-        case Expr.Let(f, Rhs.Field(x: Atom.Var, slot), b) =>
+        case Expr.Let(f, Rhs.Field(x: Atom.Var, slot, _), b) =>
           ops(b, tags, if Core.operands(b).contains(f) then read else read.updated(f, (x, slot)))
         case Expr.Let(_, rhs, b) => Core.branches(rhs).filterNot(Aborts.stops).flatMap(ops(_, tags, read)) ++
             ops(b, tags, read)
@@ -330,15 +331,17 @@ object FipCheck:
     /** `v` in a message: its name where the program wrote it, and what it is. */
     private def name(v: Atom.Var): String =
       val base = v.name.takeWhile(_ != '.')
-      val shown = a.described(v.name).fold(s"`$base`")(d => if compilerMade(base) then d else s"`$base`, $d")
+      val shown = a.described(v.name).fold(s"`$base`")(d =>
+        if compilerMade(base) || d.contains(s" of `$base`, ") then d else s"`$base`, $d"
+      )
       if captured(v) then s"$shown, captured from its enclosing function" else shown
 
     /** Whether `v` is a capture `g`, the code of a nested `fip fn`, loads from its closure. */
     private def captured(v: Atom.Var): Boolean =
       a.fns.find(_.name == code).exists(f =>
         Core.lets(f.body).exists {
-          case (x, Rhs.Field(e, _)) => x == v && receives(a, g, e)
-          case _                    => false
+          case (x, Rhs.Field(e, _, _)) => x == v && receives(a, g, e)
+          case _                       => false
         }
       )
 

@@ -170,14 +170,14 @@ private[backend] object Panics:
 
     private def evaluate(rhs: Rhs, env: Map[String, Val]): Res =
       rhs match
-        case Rhs.Move(a)                    => Res(false, eval(a, env), true)
-        case Rhs.Prim(op, as)               => Res(false, primValue(op, as, env), true)
-        case Rhs.Con(tag, fs)               => Res(false, constructed(tag, fs, env), true)
-        case Rhs.Reuse(_, tag, fs, _)       => Res(false, constructed(tag, fs, env), true)
-        case Rhs.Field(obj, slot)           => Res(false, fieldValue(eval(obj, env), slot), true)
-        case Rhs.Hole(_, _) | _: Rhs.Static => Res(false, UnknownVal, true)
-        case Rhs.Fill(_, _)                 => Res(false, UnknownVal, true)
-        case Rhs.Closure(code, captures, _) =>
+        case Rhs.Move(a)                       => Res(false, eval(a, env), true)
+        case Rhs.Prim(op, as)                  => Res(false, primValue(op, as, env), true)
+        case Rhs.Con(tag, fs)                  => Res(false, constructed(tag, fs, env), true)
+        case Rhs.Reuse(_, tag, fs, _)          => Res(false, constructed(tag, fs, env), true)
+        case Rhs.Field(obj, slot, _)           => Res(false, fieldValue(eval(obj, env), slot), true)
+        case Rhs.Hole(_, _, _) | _: Rhs.Static => Res(false, UnknownVal, true)
+        case Rhs.Fill(_, _)                    => Res(false, UnknownVal, true)
+        case Rhs.Closure(code, captures, _)    =>
           Res(false, FnVal(code, captures.map(eval(_, env))), true)
         case Rhs.If(c, t, f) =>
           eval(c, env) match

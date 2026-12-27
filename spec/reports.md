@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.35
+**Status:** Draft v0.2.36
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-27
+
+**Changes from v0.2.35.** Rule RP4.3: that use of the count is built.
 
 **Changes from v0.2.34.** Rule RP5.5: `E085` is a borrowed resource or payload that a closure keeps too long (`spec/quantities.md` Rules Q7.6.b and Q7.6). A closure that outlives a handler is no error any more, since its type names the effect (`spec/effects.md` Rule E5.5.a). Rule RP4.1: a function type without a `with` clause in a parameter counts as before, without the row variable that it now has.
 
@@ -302,10 +304,10 @@ Counting inhabitants is one service with several users inside the compiler:
 
 - exhaustiveness of `match` and of handler clauses (`spec/pattern_matching.md` §6);
 - compile-time finite enumeration: when the product of a prop's binder cardinalities is finite and within the static prover's cutoff, the prover evaluates every combination statically (`spec/properties.md` Rule P7.3); a count with a nonzero infinite tier is never enumerable;
-- layout (owner's decision of 2026-12-27, not built): a type with fewer values than its bits can tell apart leaves patterns that a sum around it uses in place of a tag (`spec/compilation_model.md` Rule CM3.9). `Maybe of A` has `1 + |A|` values, and is as large as `A` if `A` leaves one pattern;
+- layout (owner's decision of 2026-12-27): a type with fewer values than its bits can tell apart leaves patterns that a sum around it uses in place of a tag (`spec/compilation_model.md` Rule CM3.9). `Maybe of A` has `1 + |A|` values, and is as large as `A` if `A` leaves one pattern;
 - the report below.
 
-Layout reads the finite part of the count, of a primitive type and of a sum or product of such types. It does not depend on the prover, whose verdict can change with a time limit: a refinement lowers the count of the report and does not change a layout. (To do, `docs/plans/flat-values.md`: a bound written as a literal in a field's declaration, which needs no prover.) A type that is a cell keeps its link-unique tag (`spec/memory_management.md` Rule PR3.1). Until the rule is built, a type with more than one variant has a tag of one byte when it is an immediate (Rule CM3.5), and no tag is shared with a field.
+Layout reads the finite part of the count, of a primitive type and of a sum or product of such types. It does not depend on the prover, whose verdict can change with a time limit: a refinement lowers the count of the report and does not change a layout. (To do, `docs/plans/flat-values.md`: a bound written as a literal in a field's declaration, which needs no prover.) A type that is a cell keeps its link-unique tag (`spec/memory_management.md` Rule PR3.1).
 
 ### 4.4 The report (Rule RP4.4)
 

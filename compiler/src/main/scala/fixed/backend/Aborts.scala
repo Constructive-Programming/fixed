@@ -14,7 +14,7 @@ object Aborts:
     * before a cleanup is pending again ([[Cleanups.rejoin]]).
     */
   def records(f: String): Boolean =
-    f.contains("::") || f == "fx_abort" || f == "fx_abort_owned" || f == Cleanups.rejoin || f == "fx_abort_arith" ||
+    Exports.imported(f) || f == "fx_abort" || f == "fx_abort_owned" || f == Cleanups.rejoin || f == "fx_abort_arith" ||
       f == "fx_abort_decode" || f == "fx_str_from_utf8" || f == "fx_read_line" || Arrays.aborts(f)
 
   /** Whether `e` ends by an abort of its own, after which nothing runs: a branch that does leaves the function. */

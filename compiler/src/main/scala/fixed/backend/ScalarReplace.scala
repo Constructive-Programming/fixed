@@ -146,9 +146,9 @@ private[backend] trait ScalarReplace:
     def go(e: Expr, sub: Map[Var, Atom]): Expr =
       val at = (a: Atom) => substituted(a, sub)
       e match
-        case Expr.Let(x, _, b) if gone.contains(x)               => go(b, sub)
-        case Expr.Let(y, Rhs.Field(o, s), b) if gone.contains(o) =>
-          val a = Layout.at(gone(o).fields, s).fold(Atom.UnitC)(at)
+        case Expr.Let(x, _, b) if gone.contains(x)                       => go(b, sub)
+        case Expr.Let(y, Rhs.Field(o: Var, s, _), b) if gone.contains(o) =>
+          val a = Layout.of(o, gone(o).fields, s).fold(Atom.UnitC)(at)
           if a.tpe == y.ctype then go(b, sub + (y -> a)) else Expr.Let(y, Rhs.Move(a), go(b, sub))
         case Expr.Let(z, Rhs.Switch(o, cases), b) if gone.contains(o) =>
           go(splice(chosen(gone(o).tag, cases), z, b), sub)

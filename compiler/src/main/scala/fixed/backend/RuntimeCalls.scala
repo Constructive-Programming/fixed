@@ -32,7 +32,7 @@ object RuntimeCalls:
       "fx_bytes_len",
       "fx_bytes_is_empty",
       "fx_bytes_head"
-    ) ++ Accessors.runtime
+    ) ++ Accessors.runtime ++ Variants.operations
 
   private def builds(what: String, by: String = "", owns: Set[Int] = Set.empty) = Call(fresh = true, owns, what, by)
   private def reads(by: String = "") = Call(fresh = false, Set.empty, "", by)
@@ -58,6 +58,7 @@ object RuntimeCalls:
         "fx_table" -> builds("capability table"),
         "fx_alloc" -> builds("cell"),
         "fx_alloc_at" -> builds("cell"),
+        "fx_alloc_fit" -> builds("cell"),
         "fx_dest_alloc" -> builds("cell"),
         "fx_str_concat" -> builds("string", "`concat`"),
         "fx_str_trim" -> builds("string", "`trim`", Set(0)),
@@ -105,6 +106,11 @@ object RuntimeCalls:
       ).map(_ -> takes(0)) ++
       List("fx_ev_put" -> takes(2)) ++
       Map(FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""), FlatValues.word -> reads()) ++
+      Variants.operations.map(_ -> reads()) ++
+      Map(
+        Accessors.build -> builds("value", owns = (2 to 1024).toSet),
+        Accessors.fit -> builds("cell", owns = Set(0))
+      ) ++
       List("fx_fill", "fx_abort", "fx_abort_owned", Accessors.immPut).map(_ -> takes(1)) ++
       List(
         "fx_hole",
@@ -125,8 +131,22 @@ object RuntimeCalls:
         "fx_f64_to_u64",
         "fx_f32_to_u64",
         "fx_w_fit",
-        "fx_w_data",
+        Accessors.instance,
+        Accessors.fits,
         Accessors.openGet,
+        "fx_slot_load",
+        "fx_slot_store",
+        "fx_slot_copy",
+        "fx_slot_dup",
+        "fx_slot_drop",
+        "fx_unfit",
+        "fx_data_get",
+        "fx_data_tag",
+        "fx_imm_keep",
+        "fx_imm_copy",
+        "fx_many_dup",
+        "fx_many_drop",
+        "fx_many_copy",
         "fx_aborting",
         "fx_abort_arith",
         "fx_abort_decode",
@@ -166,7 +186,6 @@ object RuntimeCalls:
         "fx_diag_raw",
         "fx_diag_witness",
         "fx_diag_closure",
-        "fx_diag_fn_count",
         "fx_parse_ok",
         "fx_parse_out_of_range",
         "fx_dec_push",

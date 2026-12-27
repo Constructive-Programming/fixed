@@ -1,0 +1,54 @@
+// Values whose size only a witness says (Rules CM3.8, CM3.9), in the places the other programs leave out:
+// what the two sides of a fork give back, a function kept in a record that generic code
+// takes apart, a record of more than eight words, and one variant of such a size.
+use std.io.Console
+
+data Wave:
+    Wave(re: u64, im: u64, name: String)
+
+data Nine:
+    Nine(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, name: String)
+
+data Task of (A, B):
+    Task(seed: A, run: A -> B)
+
+fn slow(n: u64, s: u64) -> u64 = if n == 0: s else: slow(n - 1, (s % 1000003).wrappingMul(7).wrappingAdd(n))
+
+// Both halves on lanes of their own; what a half gives back has the size its witness says.
+fn joined(depth: u64, leaf: u64 -> A, f: (A, A) -> A, at: u64) -> A =
+    if depth == 0: leaf(at) else:
+        let i = at.wrappingAdd(at)
+        let (a, b) = par (joined(depth - 1, leaf, f, i), joined(depth - 1, leaf, f, i.wrappingAdd(1)))
+        f(a, b)
+
+fn done(t: Task of (A, B)) -> B =
+    match t:
+        Task.Task(s, f) => f(s)
+
+fn again(t: Task of (A, A), n: u64) -> A =
+    if n == 0: t.seed else: again(Task.Task(done(t), t.run), n - 1)
+
+fn orElse(x: Maybe of A, y: A) -> A =
+    match x:
+        Maybe.Just(v) => v
+        Maybe.Nothing => y
+
+fn wave(n: u64) -> Wave = Wave.Wave(slow(2000, n), n, if n % 2 == 0: "even" else: "odd".concat(""))
+
+fn over(a: Wave, b: Wave) -> Wave = Wave.Wave(a.re.wrappingAdd(b.re), a.im.wrappingAdd(b.im), b.name)
+
+fn nine(n: u64) -> Nine = Nine.Nine(n, n, n, n, n, n, n, slow(2000, n), n.show())
+
+fn most(a: Nine, b: Nine) -> Nine = if a.h < b.h: b else: Nine.Nine(b.a, a.b, a.c, a.d, a.e, a.f, a.g, a.h, a.name)
+
+fn shown(w: Wave) -> String = w.re.show().concat(" ").concat(w.im.show()).concat(" ").concat(w.name)
+
+fn main() -> () with Console =
+    Console.printLine(shown(joined(10, wave, over, 1)))
+    let n = joined(10, nine, most, 1)
+    Console.printLine(n.a.show().concat(" ").concat(n.h.show()).concat(" ").concat(n.name))
+    Console.printLine(joined(6, (i) -> Maybe.Just(wave(i)), (_, b) -> b, 1).fold(shown, () -> "none"))
+    Console.printLine(shown(again(Task.Task(wave(3), (w) -> over(w, w)), 5)))
+    Console.printLine(orElse(Maybe.Just(nine(4)), nine(5)).name)
+    Console.printLine(orElse(Maybe.Nothing, nine(5)).name)
+    Console.printLine(done(Task.Task(nine(6), (x) -> wave(x.a))).im.show())

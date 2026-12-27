@@ -18,18 +18,15 @@ private[backend] trait EmitWords:
   /** The parameter with the address of the storage for the result. */
   protected val resultAt = "%fx.result"
 
-  private def reserved(n: Int): String =
+  protected def reserved(n: Int): String =
     val p = s"%fx.words.${ids.next()}"
     places += s"  $p = alloca [$n x i64]\n"
     p
 
-  private def address(place: String): String =
+  protected def address(place: String): String =
     val at = s"%wa.${ids.next()}"
     line(s"  $at = ptrtoint ptr $place to i64")
     at
-
-  /** The address of storage for the result of a call, if it is of type `t`, several words. */
-  protected def wordsPlace(t: CType): Option[String] = EmitWords.place(t).map(ws => address(reserved(ws.types.size)))
 
   /** `x`, the words `ws` together. */
   protected def joinWords(x: Var, ws: List[Atom]): Unit =
@@ -48,18 +45,36 @@ private[backend] trait EmitWords:
   protected def takeWord(x: Var, of: Atom, i: Int): Unit =
     line(s"  %${x.name} = extractvalue ${EmitLLVM.llType(of.tpe)} ${zeroIfUnit(operand(of), of.tpe)}, $i")
 
+  /** `x = f(as)`, one of [[Variants.operations]] on marks, whose cells are 16 bytes each. */
+  protected def marking(x: Var, f: String, as: List[Atom]): Unit =
+    val v = s"%${x.name}"
+    (f, as) match
+      case (Variants.mark, List(Atom.IntC(n, _))) => aliases(x.name) = EmitWords.markAt(n.toInt)
+      case (Variants.mark, List(n))               =>
+        line(s"  $v.w = zext i8 ${operand(n)} to i64")
+        line(s"  $v = getelementptr inbounds { i64, i16, i16, i32 }, ptr @fx_marks, i64 $v.w")
+      case _ =>
+        line(s"  $v.p = ptrtoint ptr ${operand(as.head)} to i64")
+        line(s"  $v.o = sub i64 $v.p, ptrtoint (ptr @fx_marks to i64)")
+        line(s"  $v.n = lshr i64 $v.o, 4")
+        as.drop(1) match
+          case List(Atom.IntC(from, _)) =>
+            line(s"  $v.d = sub i64 $v.n, $from")
+            line(s"  $v = icmp ult i64 $v.d, ${256 - from}")
+          case _ => line(s"  $v = trunc i64 $v.n to i8")
+
   /** The address of storage that holds `v`, words of types `ts`. */
   protected def stored(v: String, ts: List[CType]): String =
     val place = reserved(ts.size)
     write(v, ts, place)
     address(place)
 
-  /** Write the result `v`, words of types `ts`, where the caller asked for it: the slot returned. */
+  /** Write the result `v`, words of types `ts`, where the caller asked for it: their address. */
   protected def giveWords(v: String, ts: List[CType]): String =
     val to = s"%wr.${ids.next()}"
     line(s"  $to = inttoptr i64 $resultAt to ptr")
     write(v, ts, to)
-    "i64 0"
+    s"i64 $resultAt"
 
   private def write(v: String, ts: List[CType], place: String): Unit =
     val all = EmitLLVM.llType(CType.Words(ts))
@@ -131,8 +146,10 @@ private[backend] trait EmitWords:
 
 private[backend] object EmitWords:
 
-  /** The type of the storage a result of type `t` needs: `t`, where that is several words. */
-  def place(t: CType): Option[CType.Words] =
+  /** The address of mark `n` ([[Variants.mark]]). */
+  def markAt(n: Int): String = s"getelementptr (i8, ptr @fx_marks, i64 ${16 * n})"
+
+  def several(t: CType): Boolean =
     t match
-      case ws: CType.Words => Some(ws)
-      case _               => None
+      case _: CType.Words => true
+      case _              => false

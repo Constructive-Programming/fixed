@@ -532,10 +532,10 @@ private[backend] trait Satisfied extends Generated:
         val someTag = capVariant(optCap, "some", ot).getOrElse(0)
         val noneTag = capVariant(optCap, "none", ot).getOrElse(1)
         val someSlot = symbols.variantsOf(data).toList.lift(someTag).flatMap { v =>
-          Layout.fieldsOf(ctype(ot, span), fieldTypes(data, args, v.id).map(ctype(_, span))).headOption
-        }.getOrElse(0)
+          Layout.fieldsOf(ctype(ot, span), fieldTypes(data, args, v.id).map(ctype(_, span)), someTag, flat).headOption
+        }.getOrElse((0, Past.none))
         val b = typed(fresh("byte", ctype(u8Type, span)), u8Type, span)
-        val some = Expr.Let(b, Rhs.Field(opt, someSlot), onSome(b))
+        val some = Expr.Let(b, Layout.read(opt, someSlot), onSome(b))
         val res = fresh("optres", out)
         Expr.Let(res, Rhs.Switch(opt, List(someTag -> some, noneTag -> onNone)), Expr.Ret(res))
       case None =>

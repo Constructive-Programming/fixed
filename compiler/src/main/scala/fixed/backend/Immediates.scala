@@ -39,7 +39,8 @@ private[backend] trait Immediates:
     * array type lowered, a `cell` with its fields' offsets ([[Arrays]]).
     */
   def immediates: List[(String, String, String)] =
-    (classified.toList.map { case ((d, args), (imm, why)) =>
+    val rows = classified.toList.map { case ((d, args), of) => (d, if args.forall(known) then args else Nil) -> of }
+    (rows.distinctBy(_._1).map { case ((d, args), (imm, why)) =>
       val open = args.isEmpty && parameterised(d) &&
         least(d, symbols.typeParamsOf(d).toList.map(Type.TypeRef(_, Nil))).exists(_ <= 8)
       val layout = imm.fold(if open then "witness" else "cell")(i => s"imm${i.width}")
@@ -52,9 +53,21 @@ private[backend] trait Immediates:
       case _: Type.Layer => None
       case _             =>
         dataOf(t).flatMap { (d, args) =>
-          val at = if parameterised(d) && known(t) then args.map(tuplesNamed) else Nil
-          classify(d, at)._1
+          val at = if parameterised(d) && (known(t) || flat && sizedHere(t)) then args.map(tuplesNamed) else Nil
+          classify(d, at)._1.filter(_ => !flat || !sizedHere(t) || whole(t))
         }
+
+  /** Whether `t`, an immediate, is its fields' bits after its tag, if it has one, also where values are flat: its variants
+    * are not numbered with the values of a field (Rule CM3.9).
+    */
+  private def whole(t: Type): Boolean =
+    measured(t).zip(dataOf(t)).exists { case ((_, form), (d, _)) =>
+      val variants = symbols.variantsOf(d).toList
+      form match
+        case Form.TagByte    => true
+        case Form.Numbers(_) => variants.sizeIs == 1 || variants.forall(v => symbols.fieldsOf(v.id).isEmpty)
+        case _               => variants.sizeIs == 1
+    }
 
   /** The field each variable a `match`'s decision tree loads holds: its name in the source, and the cell's variable. */
   private[backend] val fieldOf = mutable.HashMap.empty[String, (String, Atom)]
@@ -108,7 +121,7 @@ private[backend] trait Immediates:
     def counted(types: List[Type], names: List[String]) =
       val cts = types.map(ctype(_, Span.NoSpan))
       Layout.slots(cts).zip(cts).zip(names).flatMap { case ((slot, c), name) =>
-        c.words.zipWithIndex.collect { case (w, i) if w.counted => (slot + i) -> name }
+        Layout.within(c, Layout.most(cts.size)).zipWithIndex.collect { case (w, i) if w.counted => (slot + i) -> name }
       }
     if immediate(t).isDefined || flatOf(t).isDefined || isByteBuffer(t) || !ctype(t, Span.NoSpan).counted then
       Right(Nil)
@@ -136,7 +149,7 @@ private[backend] trait Immediates:
   private def closureFields(v: String): Option[List[(Int, String)]] =
     fns.values.find(f => f.name.startsWith("lambda.") && f.params.headOption.exists(_.name == v)).map { f =>
       Core.lets(f.body).collect {
-        case (x, Rhs.Field(Atom.Var(`v`, _), slot)) if x.ctype.counted => slot -> x.name.takeWhile(_ != '.')
+        case (x, Rhs.Field(Atom.Var(`v`, _), slot, _)) if x.ctype.counted => slot -> x.name.takeWhile(_ != '.')
       }
     }
 
@@ -144,55 +157,145 @@ private[backend] trait Immediates:
   protected def cellData(t: Type): Option[(SymbolId, List[Type])] =
     dataOf(t).filter(_ => immediate(t).isEmpty && openData(t).isEmpty && flatOf(t).isEmpty)
 
+  private val sizes = mutable.HashMap.empty[(SymbolId, List[Type]), (Size, Form)]
   private val flats = mutable.HashMap.empty[(SymbolId, List[Type]), Option[CType.Flat]]
 
-  /** `t` as the words of its fields, where the build has flat values (`Mode.flat`) and `t` is a known data type with one
-    * variant that does not contain itself, is no immediate and has at most [[Size.most]] words (Rule CM3.9).
+  /** The words of a value of type `t`, where they are known (Rule CM3.8). */
+  private def sizeOf(t: Type): Size =
+    Scalars.scalar(t) match
+      case Some(_) if t == Type.PrimType("char") => Size.primitive(4, 0x110000)
+      case Some(CType.Bool)                      => Size.primitive(1, 2)
+      case Some(CType.Unit)                      => Size.primitive(1, 1)
+      case Some(c)                               =>
+        val bytes = Layout.width(c).getOrElse(8)
+        Size.primitive(bytes, BigInt(256).pow(bytes))
+      case None if isTypeParam(t) =>
+        report(s"a field of type `${symbols.render(t)}`, a choice point, is not supported yet")
+        Size.reference
+      case None => measured(t).fold(Size.reference)(_._1)
+
+  /** The size of data type `t` and how its value says which variant it is; none for a value that is a reference whatever
+    * its fields are: data that contains itself, an unfold layer, an array.
     */
-  protected def flatOf(t: Type): Option[CType.Flat] =
+  private def measured(t: Type): Option[(Size, Form)] =
     t match
-      case _: Type.Layer           => None
-      case _ if !flat || !known(t) => None
-      case _                       =>
-        dataOf(t).flatMap { (d, args) =>
-          flats.getOrElseUpdate(
+      case _: Type.Layer                                     => None
+      case _ if arrayElement(t).isDefined || isByteBuffer(t) => None
+      case _                                                 =>
+        dataOf(t).filterNot((d, _) => recursive(d)).map { (d, args) =>
+          sizes.getOrElseUpdate(
             (d, args.map(tuplesNamed)),
-            symbols.variantsOf(d).toList match
-              case List(v) if !recursive(d) && immediate(t).isEmpty =>
-                val fields = fieldTypes(d, args, v.id)
-                if fields.exists(unlaid) then None
-                else Some(new CType.Flat(fields.map(ctype(_, Span.NoSpan)))).filter(_.words.sizeIs <= Size.most)
-              case _ => None
+            Size.sum(variantTypes(d, args).map(_.map(sizeOf)))
           )
         }
 
-  /** Each function that handles a value whose words its type parameters decide ([[flatOf]] at some of them), with its type:
-    * the code takes it for a cell, and other code need not (`docs/plans/flat-values.md`, 2c).
+  /** Whether the words of `t` are known: its type parameters, if it has some, are only in values that are references
+    * whatever their type is (`Raster of A`, two numbers and an array).
     */
-  private[backend] val unsized = mutable.LinkedHashSet.empty[(String, Type)]
+  private def sizedHere(t: Type): Boolean =
+    known(t) ||
+      !isTypeParam(t) &&
+      (t match
+        case _: (Type.IsBound | Type.CapRef) => false
+        case _ if arrayElement(t).isDefined  => true
+        case Type.Layer(_, _, _)             => true
+        case _                               =>
+          dataOf(t).forall((d, args) => recursive(d) || variantTypes(d, args).forall(_.forall(sizedHere))))
 
-  /** Notes in [[unsized]] that `t` is laid out in the function being lowered. */
-  protected def sized(t: Type): Unit =
-    if flat && !known(t) && immediate(t).isEmpty &&
-      dataOf(t).exists((d, _) => symbols.variantsOf(d).size == 1 && !recursive(d))
-    then
-      unsized += owner.value -> t
+  /** `t` as its words, where the build has flat values (`Mode.flat`) and `t` is a data type of known size that is neither
+    * an immediate of [[immediate]] nor a cell (Rule CM3.9).
+    */
+  protected def flatOf(t: Type): Option[CType.Flat] =
+    if !flat || !sizedHere(t) || immediate(t).isDefined then None
+    else
+      for
+        (size, form) <- measured(t)
+        (d, args) <- dataOf(t)
+        words <- flats.getOrElseUpdate((d, args.map(tuplesNamed)), laid(d, args, size, form))
+      yield words
 
-  /** The type of each word of a value of type `t`: `t`, or its fields' where it is flat. */
-  private[backend] def wordTypes(t: Type): List[Type] =
-    dataOf(t).filter(_ => flatOf(t).isDefined).fold(List(t))((d, args) =>
-      fieldTypes(d, args, symbols.variantsOf(d).next().id).flatMap(wordTypes)
-    )
+  private def laid(d: SymbolId, args: List[Type], size: Size, form: Form): Option[CType.Flat] =
+    val types = variantTypes(d, args)
+    val variants = types.map(_.map(ctype(_, Span.NoSpan)))
+    val raw = (c: CType) => if c.counted then CType.Boxed else CType.Imm(Layout.width(c).getOrElse(8), tagged = false)
+
+    /** The words of variant `large`, with room for a number at `spare` where other variants have one. */
+    def among(large: Int, spare: Spare): List[CType] =
+      val words = size match
+        case Size.Packed(bytes, _) => List(CType.Imm(bytes, tagged = false))
+        case _: Size.Words         => variants(large).flatMap(_.words)
+      if variants.sizeIs == 1 then words else words.zipWithIndex.map((w, i) => if i == spare.at / 8 then raw(w) else w)
+    form match
+      case Form.Numbers(_) =>
+        Some(CType.Flat(form, Spare(0, 0, 256), variants, List(CType.Imm(1, tagged = false))))
+      case Form.Among(large, _) if types(large).map(sizeOf(_).count).sum > Size.most => None
+      case Form.Among(large, _)                                                      =>
+        val spare = Size.product(types(large).map(sizeOf)).spare
+        Some(CType.Flat(form, spare, variants, among(large, spare)))
+      case Form.TagWord(places) =>
+        val words = (1 until size.count).toList.map { w =>
+          val there = variants.zip(places).flatMap((fs, at) =>
+            fs.zip(at).flatMap((f, from) => f.words.lift(w - from).filter(_ => w >= from))
+          ).distinct
+          if there.sizeIs == 1 then there.head else if size.map(w) then CType.Boxed else CType.Imm(8, tagged = false)
+        }
+        Some(CType.Flat(form, size.spare, variants, CType.Imm(1, tagged = true) :: words))
+      case Form.TagByte | Form.Cell => None
+
+  /** The name of the static witness of `t`, whose size is known: the runtime's of a primitive type or of a reference, else
+    * the numbers of its size, in the order of the runtime's record.
+    */
+  protected def sizeName(t: Type): String =
+    val size = sizeOf(t)
+    val primitive = List(Type.UnitType -> "unit", Type.PrimType("bool") -> "bool", Type.PrimType("char") -> "char")
+    size match
+      case Size.reference                     => "ref"
+      case Size.Packed(bytes, Spare(_, _, 0)) => s"imm$bytes"
+      case _                                  =>
+        primitive.collectFirst { case (p, name) if sizeOf(p) == size => name }.getOrElse(size.name)
+
+  /** The type of each word of a value of type `t`, where one type has the word in each variant that uses it. */
+  private[backend] def wordTypes(t: Type): List[Option[Type]] =
+    flatOf(t).zip(dataOf(t)).fold(List(Some(t))) { case (f, (d, args)) =>
+      val fields = variantTypes(d, args)
+      f.form match
+        case Form.Among(large, _) if f.laid.size == fields(large).flatMap(wordTypes).size =>
+          fields(large).flatMap(wordTypes)
+        case Form.TagWord(places) =>
+          f.laid.indices.toList.map { w =>
+            fields.zip(places).flatMap((fs, at) =>
+              fs.zip(at).flatMap((t, from) => wordTypes(t).lift(w - from).filter(_ => w >= from))
+            ).distinct match
+              case List(one) => one
+              case _         => None
+          }
+        case _ => f.laid.map(_ => None)
+    }
+
+  /** The field of a value of type `t` that each of its words holds, by path (`p.x`), where one variant has them all. */
+  private[backend] def wordFields(t: Type): List[Option[String]] =
+    flatOf(t).zip(dataOf(t)).fold(List(None)) { case (f, (d, args)) =>
+      f.form match
+        case Form.Among(large, _) =>
+          val v = symbols.variantsOf(d).toList(large).id
+          val named = symbols.fieldsOf(v).toList.zip(fieldTypes(d, args, v)).flatMap((field, ft) =>
+            wordFields(ft).map(in => Some(field.name + in.fold("")("." + _)))
+          )
+          if named.sizeIs == f.laid.size then named else f.laid.map(_ => None)
+        case _ => f.laid.map(_ => None)
+    }
 
   /** `t` as a parameterised data type with its arguments, every tuple spelled as `Tuple`, if an
-    * argument mentions a type parameter and some arguments there would make `t` an immediate: its
+    * argument mentions a type parameter and some arguments there would make `t` something else than a cell: its
     * layout is then decided at run time by the witnesses of its fields' types ([[Accessors]]).
     */
   protected def openData(t: Type): Option[(SymbolId, List[Type])] =
     t match
       case _: Type.Layer => None
       case _ if known(t) => None
-      case _             =>
+      case _ if flat     =>
+        dataOf(t).filter(_ => !sizedHere(t)).map((d, args) => (d, args.map(tuplesNamed)))
+      case _ =>
         dataOf(t).map((d, args) => (d, args.map(tuplesNamed))).filter((d, args) =>
           parameterised(d) && least(d, args).exists(_ <= 8)
         )

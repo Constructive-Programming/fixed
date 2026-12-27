@@ -19,6 +19,16 @@ class FipSuite extends munit.FunSuite:
 
   private def unit(src: String): CompilationUnit = Native.compiled("<unit>", src)
 
+  /** [[Backend.build]] with every record a cell, and the check on those: these tests are about the cells. What it says
+    * of flat values: [[FlatValuesSuite]].
+    */
+  private def checked(u: CompilationUnit, mode: Mode) =
+    Backend.linkages(u, mode.copy(flat = false), Mode.Default.copy(flat = false)).map((ws, ir) =>
+      ws -> ir(mode.internal)
+    )
+
+  private def compiled(u: CompilationUnit, mode: Mode = Mode.Default) = checked(u, mode).map(_._2)
+
   /** The `fip` violations of `code` whose `main` prints `body`, as their rule items. */
   private def violations(
       code: String,
@@ -27,7 +37,7 @@ class FipSuite extends munit.FunSuite:
       as: CompilationUnit => CompilationUnit = identity
   ): List[String] =
     val u = unit(code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n")
-    Backend.compile(as(u)) match
+    compiled(as(u)) match
       case Right(_) => Nil
       case Left(ds) =>
         assert(ds.forall(_.code == DiagCode.E110), ds)
@@ -57,7 +67,7 @@ class FipSuite extends munit.FunSuite:
     val src = "use std.io.Console\n\nfip fn upto(n: u64) -> List of u64 =\n" +
       "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn main() -> () with Console =\n    Console.printLine(upto(3).length().show())\n"
-    val messages = Backend.compile(unit(src)).left.toOption.toList.flatten.map(_.message)
+    val messages = compiled(unit(src)).left.toOption.toList.flatten.map(_.message)
     val filled = messages.filter(_.contains("a hole of a caller's cell"))
     assert(filled.nonEmpty && filled.forall(_.contains("heap allocation (Rule MM18.1(1))")), messages)
 
@@ -71,7 +81,7 @@ class FipSuite extends munit.FunSuite:
     */
   test("fip violations name constructors and types, not compiler variables"):
     val messages = (src: String, mode: Mode) =>
-      Backend.compile(unit(src), mode).left.toOption.toList.flatten.map(_.message)
+      compiled(unit(src), mode).left.toOption.toList.flatten.map(_.message)
     val mk = list + "fip(strict) fn mk(x: u64) -> P = P.P(x, x)\n\nfn get(p: P) -> u64 = p.a\n\n" +
       "fn main() -> () with Console =\n    Console.printLine(get(mk(1)).show())\n"
     assert(messages(mk, Mode.Default).exists(_.contains("the constructor `P.P` in `mk` reuses no consumed cell")))
@@ -101,7 +111,7 @@ class FipSuite extends munit.FunSuite:
     val main = "fn main() -> () with Console =\n    match turn(Two.T(\"a\".concat(\"b\"), \"c\"), true):\n" +
       "        Two.T(s, t) => Console.printLine(s.concat(t))\n"
     val whys = (fn: String) =>
-      Backend.compile(unit(two + fn + main)).left.toOption.toList.flatten.map(_.message.replaceAll(".*: ", "")).distinct
+      compiled(unit(two + fn + main)).left.toOption.toList.flatten.map(_.message.replaceAll(".*: ", "")).distinct
     assertEquals(whys(plain), List("`turn` duplicates or drops a value of type `A`"))
     assertEquals(whys(guarded), whys(plain))
 
@@ -224,7 +234,7 @@ class FipSuite extends munit.FunSuite:
   /** The messages of the `E110`s of `code`, whose `main` prints `body`, after the rule. */
   private def counted(code: String, body: String, mode: Mode = Mode.Default): List[String] =
     val u = unit(code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n")
-    Backend.compile(u, mode).left.toOption.toList.flatten.map(_.message.replaceAll(".*MM18\\.1\\(2\\)\\): ", ""))
+    compiled(u, mode).left.toOption.toList.flatten.map(_.message.replaceAll(".*MM18\\.1\\(2\\)\\): ", ""))
 
   private val q = "data Q:\n    Q(a: L, b: L)\n\n"
 
@@ -505,14 +515,14 @@ class FipSuite extends munit.FunSuite:
 
   test("every function the runtime exports is classified for the fip check (RuntimeCalls)"):
     val data =
-      Set("fx_frame_a", "fx_frame_b", "fx_forked") ++
+      Set("fx_frame_a", "fx_frame_b", "fx_forked", "fx_marks") ++
         List("imm1", "imm2", "imm4", "imm8", "ref", "unit", "bool", "char").map("fx_w_" + _)
     val exported = Gpu.exports(Backend.runtimeText("fixed_rt.c")) -- data
     assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
     assertEquals(
       RuntimeCalls.table.keySet -- exported,
-      Set(Accessors.openGet, FlatValues.join, FlatValues.word),
-      "only the accessor and the words of a value are emitted inline"
+      Set(Accessors.openGet, FlatValues.join, FlatValues.word) ++ Variants.operations,
+      "only the accessor, the words of a value and its mark are emitted inline"
     )
 
   /** The coordinator's queue, item 67: a `handle` inside a `fip fn`. */
@@ -589,7 +599,7 @@ class FipSuite extends munit.FunSuite:
   /** The build of `code` with a `main` that prints `body`: its diagnostics, as code and message, or its IR. */
   private def built(code: String, body: String = "\"x\"", mode: Mode = Mode.Default) =
     val u = unit(code + s"fn main() -> () with Console + Overflow =\n    Console.printLine($body)\n")
-    Backend.build(u, mode) match
+    checked(u, mode) match
       case Left(ds)        => (ds.map(d => (d.code, d.message)), "")
       case Right((ws, ir)) => (ws.map(d => (d.code, d.message)), ir)
 
@@ -661,7 +671,7 @@ class FipSuite extends munit.FunSuite:
     val whole = unit(s"${Native.listData}${once}fn main() -> () with Console + Overflow = Console.printLine($main)\n")
     List(whole, Native.packaged(whole)).foreach(u =>
       assertEquals(
-        Backend.compile(u).left.toOption.toList.flatten.map(_.message),
+        compiled(u).left.toOption.toList.flatten.map(_.message),
         List("fip contract of `once` violated: reference-count operation (Rule MM18.1(2)): `once` drops its closure, " +
           "which holds what it captures"),
         "`outer` may call it again"
@@ -691,11 +701,11 @@ class FipSuite extends munit.FunSuite:
     val swap = "fn main() -> () with Console + Overflow =\n    fip fn swap(p: Q) -> Q =\n        match p:\n" +
       "            Q.Q(a, b) => Q.Q(b, a)\n    let p = Q.Q(L.C(1, L.E), L.E)\n    let r = swap(p)\n" +
       "    Console.printLine((first(p.a) * 10 + first(r.a)).show())\n"
-    val ir = (src: String) => Backend.compile(unit(list + q + src)).fold(ds => fail(s"$ds"), identity)
+    val ir = (src: String) => compiled(unit(list + q + src)).fold(ds => fail(s"$ds"), identity)
     val direct = (src: String) => ir(src).split("\ndefine ").filter(_.takeWhile(_ != '(').contains("@direct\""))
     assertEquals(direct(swap.replace("fip fn", "fn")).map(_.contains("fx_dup")).toList, List(true), "it borrows `p`")
     assertEquals(
-      Backend.compile(unit(list + q + swap)).left.toOption.toList.flatten.map(_.message.takeWhile(_ != ':')),
+      compiled(unit(list + q + swap)).left.toOption.toList.flatten.map(_.message.takeWhile(_ != ':')),
       List("fip contract of `swap` violated"),
       "`main` keeps `p`: refused at the call (Rule MM18.3)"
     )
@@ -731,7 +741,7 @@ class FipSuite extends munit.FunSuite:
     val thrown = intercept[RuntimeException](FipCheck.counts(a, fns))
     assertEquals(thrown.getMessage, "internal: fip check: no type recorded for the cell `x.1` that `f` ends")
     val moves = Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "fip_moves.fixed"))
-    assert(Backend.compile(unit(moves)).isRight, "every fip fn of fip_moves passes")
+    assert(compiled(unit(moves)).isRight, "every fip fn of fip_moves passes")
 
   /** The cells of a nested function that is not `fip` have a recorded type too: before, the check stopped the build
     * with its internal error ("no type recorded for the cell `ys` that `lambda.N` ends") for any `fip fn` with a
@@ -744,7 +754,7 @@ class FipSuite extends munit.FunSuite:
       "            L.E => L.E\n            L.C(h, t) => L.C(h + 1, go(t))\n    go(xs)\n\n" +
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.E => 0\n        L.C(h, _) => h\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(first(g(L.C(1, L.E))).show())\n"
-    val refused = (u: CompilationUnit) => Backend.compile(u).left.toOption.toList.flatten.map(_.message)
+    val refused = (u: CompilationUnit) => compiled(u).left.toOption.toList.flatten.map(_.message)
     assertEquals(
       refused(unit(nrec)),
       Nil,
@@ -805,7 +815,7 @@ class FipSuite extends munit.FunSuite:
       list + bx + nested.stripPrefix("fip ") +
         s"fn main() -> () with Console + Overflow =\n    Console.printLine(($call).show())\n"
     )
-    val ir = Backend.compile(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
+    val ir = compiled(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
     val (_, body) = Native.definitions(ir)("@\"fx_u_inside\"")
     assert(!body.contains("fx_unreachable"), "the decision tree has no excluded arm (item 66)")
     assert(!"fx_drop_moved\\(ptr %b\\.[0-9]+, i32 0\\)".r.findFirstIn(body).isDefined, body)
@@ -843,7 +853,7 @@ class FipSuite extends munit.FunSuite:
       list + types + good.stripPrefix("fip ") +
         s"fn main() -> () with Console + Overflow =\n    Console.printLine(($call).show())\n"
     )
-    val ir = Backend.compile(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
+    val ir = compiled(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
     val (_, body) = Native.definitions(ir)("@\"fx_u_inside\"")
     assert(!body.contains("fx_dup"), body)
     assert(!body.contains("fx_unreachable"), body)
@@ -858,7 +868,7 @@ class FipSuite extends munit.FunSuite:
       "        Bx.Bx(Inner.A(_), l) => Q2.Q2(l, l)\n        Bx.Bx(Inner.B(_), l) => Q2.Q2(l, L.E)\n\n" +
       "fip fn freed(b: Bx) -> L =\n    match b:\n        Bx.Bx(Inner.A(_), l) => l\n        Bx.Bx(Inner.B(_), l) => l\n\n"
     val src = types + bodies + "fn main() -> () = ()\n"
-    val ds = Backend.compile(unit(src)).left.toOption.toList.flatten
+    val ds = compiled(unit(src)).left.toOption.toList.flatten
     val at = ds.map(d =>
       (fixed.util.SourceFile.fromString("t", src).lineColumn(d.span.start), d.message.replaceAll(".*: `", "`"))
     )
@@ -883,11 +893,15 @@ class FipSuite extends munit.FunSuite:
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))
-    val analysed = Backend.analyse(u).fold(ds => fail(s"$ds"), identity)
-    analysed.candidates.foreach((f, cs) => assertEquals(cs.map(_.key).distinct, cs.map(_.key), f))
+    val List(analysed, cells) =
+      List(true, false).map(flat => Backend.analyse(u, flat = flat).fold(ds => fail(s"$ds"), identity)): @unchecked
+    List(
+      analysed,
+      cells
+    ).foreach(_.candidates.foreach((f, cs) => assertEquals(cs.map(_.key).distinct, cs.map(_.key), f)))
     assert(
-      analysed.candidates.values.flatten.exists(c => c.key.startsWith("@direct ") || c.key.startsWith("@explicit ")),
-      analysed.candidates
+      cells.candidates.values.flatten.exists(c => c.key.startsWith("@direct ") || c.key.startsWith("@explicit ")),
+      cells.candidates
     )
     val report = MemoryReport.json(u, analysed) + "\n"
     if sys.env.contains("FIXED_REGEN") then

@@ -58,16 +58,18 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
   /** `modes/param_imm_reuse`: the baseline `swap` reuses its argument's cell after an `rc == 1`
     * test at `(String, u64)`, 4 times, and takes no token at `(u8, u8)`, an immediate (where it
     * would, the checked build stops and valgrind reports a read at the immediate's bits); by
-    * default the clones rebuild nothing in place.
+    * default the clones rebuild nothing in place. That is with records as cells: a flat pair has no
+    * cell to reuse.
     */
   test("an open instance's cell is reused where its witness says cell, and no token is taken from an immediate"):
+    val celled = (modes :+ Mode(budget = 2)).map(_.copy(flat = false))
     val counts = check(
       "param_imm_reuse",
       read("param_imm_reuse", "fixed"),
       read("param_imm_reuse", "expected"),
-      in = modes :+ Mode(budget = 2)
+      in = modes ++ celled
     )
     val sites = (m: Mode) => List("allocs", "reuse_excl", "reuse_test_pass", "reuse_test_fail").map(counts(m)(_))
-    assertEquals(sites(Mode.Default), List(15L, 0L, 0L, 0L))
-    assertEquals(sites(Mode.NoSpecialise), List(16L, 0L, 4L, 0L))
-    assertEquals(sites(Mode(budget = 2)), List(16L, 0L, 4L, 0L))
+    modes.foreach(m => assertEquals(sites(m), List(14L, 0L, 0L, 0L), m))
+    assertEquals(sites(celled(0)), List(15L, 0L, 0L, 0L))
+    celled.tail.foreach(m => assertEquals(sites(m), List(16L, 0L, 4L, 0L), m))

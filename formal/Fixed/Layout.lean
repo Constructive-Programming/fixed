@@ -1,5 +1,5 @@
 /- How many words a value takes, and which of them are counted references (`spec/compilation_model.md` Rules CM3.8 and
-   CM3.9). Modelled before it is built.
+   CM3.9).
 
    A `Size` is what a witness says of a type. `size` gives one for every type, from the sizes of the type parameters in
    scope: it is a total function and `Ty n` can name no other parameter, so a value of unknown size cannot be written
@@ -719,46 +719,85 @@ end
 /-- The words of a cell that its reference map describes (Rule PR3.1). -/
 def described : Nat := 32
 
-/-- How a cell with `left` described words stores fields of these sizes: each in place, but behind a pointer where the
-    fields after it would not have a word each. -/
-def stored : Nat → List Size → List Size
-  | _, [] => []
-  | left, s :: ss =>
-    if s.count + ss.length ≤ left then s :: stored (left - s.count) ss else reference :: stored (left - 1) ss
+/-- The most words of a field that are in a cell of `n` fields: all that data has, or an equal part of the described
+    words where that is less. -/
+def room (n : Nat) : Nat := if n ≤ described then min most (described / n) else 1
+
+/-- A field of size `s` in a cell with room for `r` words of it: in place, or behind a pointer to a cell of its own. -/
+def kept (r : Nat) (s : Size) : Size := if s.count ≤ r then s else reference
+
+/-- How a cell stores fields of these sizes. -/
+def stored (ss : List Size) : List Size := ss.map (kept (room ss.length))
+
+theorem room_pos {n : Nat} (h : 0 < n) : 1 ≤ room n := by
+  unfold room
+  split
+  · have : 1 ≤ described / n := (Nat.one_le_div_iff h).2 ‹_›
+    simp only [most]
+    omega
+  · omega
+
+theorem kept_count {r : Nat} (h : 1 ≤ r) (s : Size) : (kept r s).count ≤ r := by
+  unfold kept
+  split
+  · assumption
+  · exact h
+
+/-- **Whether a field is in place follows from its own size and the number of fields.** Generic code that does not know
+    the other fields' types decides it as code that does. -/
+theorem stored_alone (ss : List Size) (k : Nat) : (stored ss)[k]? = ss[k]?.map (kept (room ss.length)) := by
+  simp [stored]
+
+theorem joined_le {r : Nat} : ∀ {ss : List Size}, (∀ s ∈ ss, s.count ≤ r) → (joined ss).length ≤ ss.length * r
+  | [], _ => by simp [joined]
+  | s :: ss, h => by
+    have := joined_le (ss := ss) fun t ht => h t (by simp [ht])
+    have := h s (by simp)
+    rw [joined_cons, List.length_cons, Nat.succ_mul]
+    omega
 
 /-- **No cell passes its map**, whatever its type arguments are, if it has no more fields than the map has words. The
     number of fields is in the declaration, so generic code cannot meet a cell that does not fit. -/
-theorem stored_fits : ∀ {left : Nat} {ss : List Size}, ss.length ≤ left → (joined (stored left ss)).length ≤ left
-  | _, [], _ => by simp [stored, joined]
-  | left, s :: ss, h => by
-    simp only [List.length_cons] at h
-    unfold stored
-    split
-    · have := stored_fits (left := left - s.count) (ss := ss) (by omega)
-      rw [joined_cons]
-      omega
-    · have := stored_fits (left := left - 1) (ss := ss) (by omega)
-      rw [joined_cons]
-      have : reference.count = 1 := rfl
-      omega
+theorem stored_fits {ss : List Size} (h : ss.length ≤ described) : (joined (stored ss)).length ≤ described := by
+  by_cases empty : ss = []
+  · subst empty; simp [stored, joined]
+  have pos : 0 < ss.length := List.length_pos_iff.2 empty
+  have each : ∀ s ∈ stored ss, s.count ≤ room ss.length := by
+    intro s hs
+    obtain ⟨t, _, rfl⟩ := List.mem_map.1 hs
+    exact kept_count (room_pos pos) t
+  have len : (stored ss).length = ss.length := by simp [stored]
+  have := joined_le each
+  have small : room ss.length ≤ described / ss.length := by
+    unfold room
+    rw [ite_eq_left h]
+    omega
+  have := Nat.mul_le_mul_left ss.length small
+  have := Nat.mul_div_le described ss.length
+  rw [len] at *
+  omega
 
-/-- Where all fields fit, all are in place. -/
-theorem stored_in_place : ∀ {left : Nat} {ss : List Size}, (∀ s ∈ ss, s.Small) → (joined ss).length ≤ left →
-    stored left ss = ss
-  | _, [], _, _ => rfl
-  | left, s :: ss, small, h => by
-    have rest : ss.length ≤ (joined ss).length := by
-      clear h
-      induction ss with
-      | nil => simp
-      | cons t ts ih =>
-        have := ih fun u hu => small u (by simp at hu ⊢; rcases hu with rfl | hu <;> simp [*])
-        have := (small t (by simp)).1
-        rw [joined_cons, List.length_cons]
-        omega
-    rw [joined_cons] at h
-    unfold stored
-    rw [ite_eq_left (by omega), stored_in_place (fun t ht => small t (by simp [ht])) (by omega)]
+/-- Where a cell has few fields, all are in place: up to four of them with eight words each. -/
+theorem stored_in_place {ss : List Size} (small : ∀ s ∈ ss, s.Small) (few : ss.length ≤ described / most) :
+    stored ss = ss := by
+  have full : ss ≠ [] → room ss.length = most := by
+    intro h
+    have pos : 0 < ss.length := List.length_pos_iff.2 h
+    have : most ≤ described / ss.length := by
+      rw [Nat.le_div_iff_mul_le pos]
+      simp only [most, described] at *
+      omega
+    unfold room
+    rw [ite_eq_left (by simp only [most, described] at *; omega)]
+    omega
+  unfold stored
+  conv => rhs; rw [← List.map_id ss]
+  apply List.map_congr_left
+  intro s hs
+  have := (small s hs).2
+  unfold kept
+  rw [full (List.ne_nil_of_mem hs), ite_eq_left (by simpa [most] using this)]
+  rfl
 
 /-- The word at which field `k` starts. -/
 def start (ss : List Size) (k : Nat) : Nat := (joined (ss.take k)).length
@@ -885,7 +924,9 @@ example : (size (two u64 string) outcome).map = [false, false, true] ∧
     (size (two wave string) outcome).map = [false, false, false, true, false, false, true] ∧
     (place (overlaid [sizes (two wave string) (fields [.param 0])]) 1 [reference]).2 = [3] := by decide
 
-/-- Six `Wave`s in one cell, as a closure may hold: the first five in place, the last behind a pointer. -/
-example : (stored described (List.replicate 6 (size closed wave))).map Size.count = [6, 6, 6, 6, 6, 1] := by decide
+/-- Five `Wave`s in one cell, as a closure may hold, are in place. Of six, which have room for five words each, every one
+    is behind a pointer. -/
+example : (stored (List.replicate 5 (size closed wave))).map Size.count = [6, 6, 6, 6, 6] ∧
+    (stored (List.replicate 6 (size closed wave))).map Size.count = [1, 1, 1, 1, 1, 1] := by decide
 
 end Fixed.Layout

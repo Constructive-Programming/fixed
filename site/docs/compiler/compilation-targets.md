@@ -53,8 +53,8 @@ What it gains depends on the program, so measure it. The
   (`spec/memory_management.md` Rule PR5.6.a). In a package the tag
   is a symbol, `fx.tag.<closure>`, and a call goes to `fx.fn.<kinds>`; `fixed link` gives the tags
   numbers and writes these functions (`spec/compilation_model.md` Rule CM8.8.a). A capability table is an array of `ptr` pairs. A value witness is the record
-  `{i64, ptr, ptr, ptr, i64}` (`kind`, `dup`, `drop`, `copy`, `width`), which the runtime's C
-  struct matches on every target.
+  `{i64, ptr, ptr, ptr, i64, ptr, [6 x i64]}` (`kind`, `dup`, `drop`, `copy`, `width`, the printer
+  and the numbers of the size), which the runtime's C struct matches on every target.
 - Emitted code reaches a table entry or a witness field by its index, never by a byte offset, so
   the target's layout of `ptr` decides where each is. Byte offsets appear only in a cell's header
   and 8-byte slot grid, which are the same on every target.
@@ -68,8 +68,8 @@ What it gains depends on the program, so measure it. The
   target intrinsics, vector types or address spaces in the program's IR.
 
 The slot design costs four unused bytes in every reference field on a 32-bit target, accepted in
-`docs/decisions/P2-baseline-and-clones.md`. A value of one to eight slots, for a record that is no cell, is
-decided and not built (`spec/compilation_model.md` Rule CM3.9).
+`docs/decisions/P2-baseline-and-clones.md`. A record or a variant of up to eight slots
+is its slots and no cell, with the same words on every target (`spec/compilation_model.md` Rule CM3.9).
 
 ## Native
 

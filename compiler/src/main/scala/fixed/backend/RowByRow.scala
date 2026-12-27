@@ -40,8 +40,8 @@ private[backend] trait RowByRow extends Tables:
         drops: Boolean = true
     ): (K => Expr, (CType, Scope => Expr) => Expr) =
       positional(p, t) match
-        case Trees.DataVariantPat(_, _, pats, _) =>
-          val fs = fieldPats(pats.getOrElse(Nil), variant, t, c.span)
+        case Trees.DataVariantPat(_, v, pats, _) =>
+          val fs = fieldPats(pats.getOrElse(Nil), variant, t, v, c.span)
           (
             allOf(fs.map(field(s.value, _, sc))),
             (j, bound) =>
@@ -136,7 +136,7 @@ private[backend] trait RowByRow extends Tables:
     p match
       case Trees.LiteralPat(l, _) => testLiteral(l, s, sc)(k)
       case Trees.TuplePat(ps, _)  =>
-        allOf(fieldPats(ps, dataOf(t).fold(Nil)(_._2), t, p.span).map(field(a, _, sc)))(k)
+        allOf(fieldPats(ps, dataOf(t).fold(Nil)(_._2), t, "", p.span).map(field(a, _, sc)))(k)
       case v: Trees.DataVariantPat       => variantOf(v, s, sc)(k)
       case v: Trees.StructDestructurePat =>
         positional(v, t) match
@@ -152,7 +152,7 @@ private[backend] trait RowByRow extends Tables:
         unsupported(p.span, represented(s.tpe), k)
       case Some((data, dargs)) =>
         val branches = byVariant(data, dargs) { (v, types) =>
-          val parts = fieldPats(p.fields.getOrElse(Nil), types, s.tpe, p.span)
+          val parts = fieldPats(p.fields.getOrElse(Nil), types, s.tpe, v, p.span)
           if v == p.variant then allOf(parts.map(field(s.value, _, sc)))(Expr.Ret(_)) else Expr.Ret(Atom.BoolC(false))
         }
         val r = fresh("is", CType.Bool)

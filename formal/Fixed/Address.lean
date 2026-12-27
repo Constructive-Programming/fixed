@@ -1,6 +1,6 @@
 import Fixed.Layout
 
-/- Values passed by the address of their words (`spec/compilation_model.md` Rule CM3.9). Modelled before it is built.
+/- Values passed by the address of their words (`spec/compilation_model.md` Rule CM3.9).
 
    Generic code cannot hold a value of several words in variables of its own, as it does not know how many. It holds the
    address of storage with the words. Here a small language of first-order functions has two meanings: `run`, in which a

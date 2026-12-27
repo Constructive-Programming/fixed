@@ -10,6 +10,9 @@ enum Static:
   case Bits(slot: Long)
   case Text(value: String)
 
+  /** A small variant's number in the place of a reference ([[Variants.mark]]). */
+  case Mark(number: Int)
+
 /** The globals of the constants' cells ([[Rhs.Static]], `spec/memory_management.md` Rule PR3.2.b), one for equal ones;
   * `text` is the global of a string.
   */
@@ -28,6 +31,7 @@ final private[backend] class StaticCells(text: String => String):
       case Static.Bits(slot) => (false, s"i64 $slot")
       case Static.Text(s)    => (true, pointer(text(s)))
       case c: Static.Cell    => (true, pointer(apply(c)))
+      case Static.Mark(n)    => (true, pointer(EmitWords.markAt(n)))
     }
     val refs = fields.map(_._1).zipWithIndex.collect { case (true, slot) => 1L << slot }.sum
     require(refs <= 0xffffffffL && cell.tag < 0x10000, "a constant's cell does not fit its header")

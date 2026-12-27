@@ -439,6 +439,17 @@ void *fx_alloc_at(void *token, uint32_t tag, uint32_t refs, int64_t payload) {
     return h;
 }
 
+/* The same for a cell whose size only a run knows: that of the token may be too small. */
+void *fx_alloc_fit(void *token, uint32_t tag, uint32_t refs, int64_t payload) {
+    fx_header *h = token;
+    if (h && 8 * (int64_t)h->words < (int64_t)sizeof(fx_header) + payload) {
+        block_free(h);
+        STAT(count.free++);
+        h = NULL;
+    }
+    return fx_alloc_at(h, tag, refs, payload);
+}
+
 void fx_dup(fx_header *h) {
     if (!h) return; /* the zero result of an aborted call */
     check_filled(h);
@@ -776,11 +787,11 @@ static void area_free(const fx_area *a) {
 
 /* An immediate's `dup` and `drop`: emitted code tests `kind` first and does not call it; were it
    called, the counter would show it. */
-static void imm_keep(int64_t v) {
+void fx_imm_keep(int64_t v) {
     (void)v;
     STAT(count.wop++);
 }
-static int64_t imm_copy(int64_t v) { return v; }
+int64_t fx_imm_copy(int64_t v) { return v; }
 void fx_ref_dup(int64_t v) {
     STAT(count.wop++);
     fx_dup((fx_header *)(intptr_t)v);
@@ -801,25 +812,22 @@ int64_t fx_ref_copy(int64_t v) {
 }
 
 /* Several words are counted by code that has their witness. */
-static void many_dup(int64_t v) {
+void fx_many_dup(int64_t v) {
     (void)v;
     fx_die("internal error: a value of several words counted as one", 103);
 }
-static void many_drop(int64_t v) { many_dup(v); }
-static int64_t many_copy(int64_t v) { return many_dup(v), v; }
+void fx_many_drop(int64_t v) { fx_many_dup(v); }
+int64_t fx_many_copy(int64_t v) { return fx_many_dup(v), v; }
 
-struct witness_list;
-static struct witness_list *witness_new(void);
+static void *room(int64_t bytes) {
+    void *p = malloc((size_t)bytes);
+    if (!p) fx_die("out of memory", 102);
+    return p;
+}
 
-#define DEVICE
+#define DEVICE LANE
 #define GLOBAL
 #include "fixed_rt_size.h"
-
-static witness_list *witness_new(void) {
-    witness_list *l = malloc(sizeof *l);
-    if (!l) fx_die("out of memory", 102);
-    return l;
-}
 
 /* `u64` to a float, to the nearest, and a float in range to `u64`, truncated (spec/stdlib.md Rule S4.9.j). x86-64
    without AVX-512 converts only signed integers in one instruction, and about five replace it for `u64`: a value below
@@ -1895,8 +1903,9 @@ void fx_diag_raw(int64_t v) {
 }
 
 void fx_diag_witness(int64_t v, const fx_witness *w) {
-    if (!w || w->kind == 0 || !w->diag) fx_diag_raw(v);
-    else w->diag(v);
+    if (w && w->diag) w->diag(v);
+    else if (w && w->size.count > 1) diag_write("<value>", 7);
+    else fx_diag_raw(v);
 }
 
 /* What a closure of a package is printed as, by its tag. The link of the packages overrides both (`ClosureLink`); a program

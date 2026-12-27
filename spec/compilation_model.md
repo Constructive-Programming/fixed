@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.34
+**Status:** Draft v0.3.35
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.34.** Rules CM3.8 and CM3.9 are built, for data with any number of variants, in generic code and across packages, and are the default: a value has the size its type has, and `--no-flat-values` turns that off for measurement. Rule CM3.9: a field is in its cell if it has at most min(8, 32/n) words, for a cell of n fields. The earlier rule read the fields from left to right, so that a field's form depended on the types of those before it. Rule CM4.1: a witness has the size of its type and a printer. OQ-CM19 is closed: the limit of eight words is measured.
 
 **Changes from v0.3.33.** Rule CM3.9, as built behind a flag (`--flat-values`) for data types with one variant: where the words of a value travel together, and what the compiler refuses until generic code is built.
 
@@ -126,7 +128,7 @@ Code that no root reaches is not compiled. A package with `main` and nothing mar
 
 ### 3.3 The travel form (Rule CM3.3)
 
-*(To be replaced in part by Rule CM3.9, not built: a value may then travel in up to eight slots.)*
+*(A value of a data type may travel in up to eight slots, or as the address of them: Rule CM3.9. This rule is about each of those slots, and about every value of one word.)*
 
 A **slot** is 64 bits wide on every target. A value **travels** in one slot: in a register, as an argument or result, and as an argument or result of a closure call or of a call through a capability table. The slot is the value's **travel form**.
 
@@ -183,7 +185,7 @@ data Pair of (A, B): Pair(first: A, second: B)  // Pair of (u8, u16): size 3, im
 
 For a parameterised type, the rule is a pure function of the witnesses of its arguments: a field of parameter type is a reference when the argument's witness is `ref`, and otherwise has the argument's `width`. Code that knows the type but not its arguments computes the layout from the witnesses it already receives (Rule CM3.7). A field whose type is a choice point (Rule CM8.1) has the width of the chosen type, known at link.
 
-Data that is not an immediate, does not contain itself and has at most eight words is covered by Rule CM3.9 (built in part, behind a flag). By default it is a cell. That rule also takes the tag byte away from an immediate that has a pattern to spare: `Maybe of bool` is then one byte and not two.
+Data that is not an immediate, does not contain itself and has at most eight words is covered by Rule CM3.9. That rule also takes the tag byte away from an immediate that has a pattern to spare: `Maybe of bool` is then one byte and not two.
 
 Equality of two immediates of one type is not equality of their bits unless the type's `Eq` says so; the zero high bits only make the bits canonical.
 
@@ -220,7 +222,7 @@ A package constructs and reads a data type through **accessors**, per-type entry
 
 A call through an accessor in baseline code costs one direct call per construction or field read; this is accepted as a cost of development builds. A clone inlines the accessor. A type whose layout is statically known (every field's type known, or the type statically a cell) has no accessors, and code uses its fields directly.
 
-**How baseline code holds an open instance (built 2026-11-25).** An **open instance** is an instance of a parameterised type whose arguments mention a type parameter of the code that holds it (`Maybe of A`, `Tuple of (u8, B)`, `Maybe of Tuple of (A, B)`), and that some arguments would make an immediate: no field is always a reference, the type is not recursive, and the tag plus the largest variant, counting a byte for each field whose width an argument decides, fits 8 bytes. Any other instance is statically an immediate or statically a cell, and code uses it as Rule CM3.5 and Rule CM3.3 say.
+**How baseline code holds an open instance (built 2026-11-25).** *(This is the form without flat values. With them, the default, an instance of any size is held so, a slot or the address of its words, and its witness and its fields come from the runtime: Rule CM3.9, "As built".)* An **open instance** is an instance of a parameterised type whose arguments mention a type parameter of the code that holds it (`Maybe of A`, `Tuple of (u8, B)`, `Maybe of Tuple of (A, B)`), and that some arguments would make an immediate: no field is always a reference, the type is not recursive, and the tag plus the largest variant, counting a byte for each field whose width an argument decides, fits 8 bytes. Any other instance is statically an immediate or statically a cell, and code uses it as Rule CM3.5 and Rule CM3.3 say.
 
 - **Its witness.** The instance's value witness (Rule CM4.1) is computed, not passed: on entry to a function that uses it, as soon as the witnesses it depends on are bound (the function's hidden parameters, or a closure's captures, or a table's arguments once loaded). It is Rule CM3.5 applied to the witnesses of the fields' types: each field takes `size(w)` bytes, the width of `w` if `w` is an immediate's and 9 if it is `ref` (so that any sum with a reference exceeds 8); the instance's size is its tag plus the largest variant's sum; the witness is the member of the family that fits that size, `ref` above 8 bytes. A field whose type is known contributes its width as a constant, and one whose type is itself an open instance contributes that instance's computed witness. So the witness depends only on the arguments' witnesses, and a clone, which knows the arguments, and a baseline version, which reads their witnesses, find the same layout (Rule CM3.4). Code that only passes the instance on (as an argument of type `T` to another generic function) passes this witness.
 - **Its travel form** is a slot (Rule CM3.3), handled through that witness as a value of a type parameter is: `dup` and `drop` call it, a cell built with such a field takes the field's reference-map bit from its `kind` (Rule CM3.4).
@@ -235,7 +237,7 @@ Accessors are public symbols only for a `pub data` type. The package that declar
 
 ### 3.8 Every value has a known size (Rule CM3.8)
 
-*(Owner's decision of 2026-12-27. The function that computes a size is built, in the compiler and in the runtime; the code emitted does not use it yet.)* Wherever code handles a value, it knows how many words the value has and which of them are counted references. Where the knowledge comes from depends on the type:
+*(Owner's decision of 2026-12-27.)* Wherever code handles a value, it knows how many words the value has and which of them are counted references. Where the knowledge comes from depends on the type:
 
 | Type | Its size is |
 |---|---|
@@ -247,6 +249,7 @@ Accessors are public symbols only for a `pub data` type. The package that declar
 | A phantom parameter | not needed: there is no value of it |
 
 - There is no other case. Code that would handle a value whose size none of these gives is a defect of the compiler and stops the compilation. The compiler never guesses a size and never takes a pointer in place of a missing one.
+- A type parameter that is only in values which are references whatever it stands for decides nothing: `Raster of A`, two numbers and an array of `A`, has three words in all code, and its size is a constant there.
 - The size of a type is a function of the sizes of its arguments and of nothing else, so code compiled once for all types and code compiled for one type find the same number (Rule CM3.4).
 - To compute a size needs no code for the type: it is a count, a map of at most eight bits, a width and the spare patterns of Rule CM3.9 (a place and two numbers).
 
@@ -254,7 +257,7 @@ Proved for a model of the rule: `size` gives a size for every type, of one to ei
 
 ### 3.9 Flat values (Rule CM3.9)
 
-*(Owner's decisions of 2026-12-27. Built in part, and only with `--flat-values`: see "As built" below. `docs/plans/flat-values.md` has the steps.)* A value of a data type that does not contain itself and takes at most eight words is its fields, and its tag if it needs one. It has no cell, no header and no count, in any code.
+*(Owner's decisions of 2026-12-27. `docs/plans/flat-values.md` has the steps and what they showed.)* A value of a data type that does not contain itself and takes at most eight words is its fields, and its tag if it needs one. It has no cell, no header and no count, in any code.
 
 **The size follows the form of the type.** A data type is a sum of products. Its cardinality is computed over that form (`spec/reports.md` Rule RP4.1), and so is its size:
 
@@ -285,7 +288,7 @@ Proved for a model of the rule: `size` gives a size for every type, of one to ei
 4. A tag word and the variants over one another, if that is at most eight words. Two variants are never there at once, so they use the same words. Each field goes to the first place where its references lie on words that are references in the variants before it, and its other words on others. So one map serves all variants, and a field's words stay together (`place_ok`). A word that is a reference and that the variant does not use holds a mark.
 5. One word, a reference to a cell. So is a type of more than 256 variants that neither 1 nor 2 fits.
 
-A type that contains itself is a cell, since its size would be greater than itself (`endless`). The limit of eight words is 512 bits (64 bytes) on every target: a word is the 64-bit slot of Rule CM3.3, also where a pointer has 32 bits, so a type has one layout on all of them. The number is a guess, to be measured (OQ-CM19).
+A type that contains itself is a cell, since its size would be greater than itself (`endless`). The limit of eight words is 512 bits (64 bytes) on every target: a word is the 64-bit slot of Rule CM3.3, also where a pointer has 32 bits, so a type has one layout on all of them. The number is measured: with four words the MRI kernel takes 30 % more cycles, and sixteen words make no program of the benchmarks faster (`docs/plans/flat-values.md`).
 
 ```fixed
 type Image = Grid of f64                        // the prelude's Raster: two u64 and an array, 3 words, the third counted
@@ -305,7 +308,7 @@ data Pair of (A, B): Pair(first: A, second: B)  // Pair of (Wave, u64): 7 words
 
 **One layout everywhere.** Such a value has the same words in a variable, in another record, in a cell (a list's node, a variant with fields) and in a closure's captures. Moving it between code that knows its type and code that does not converts nothing. A cell's payload is the words of its fields, one after the other, and its reference map has a bit for each word (`spec/memory_management.md` Rule PR3.1).
 
-- **A cell's map has 32 bits.** A field is stored in place unless the fields after it would then not have a word each within the 32; such a field is stored as a reference to a cell of its own. The rule reads the sizes from left to right, so generic code finds the same positions. A cell with at most 32 fields never passes its map, whatever its type arguments are (`stored_fits`), and `B005` depends on the number of fields only.
+- **A cell's map has 32 bits.** In a cell of `n` fields, a field is in place if it has at most min(8, 32/n) words, and else it is a reference to a cell of its own. So up to four fields are always in place, and one of six words is in place among up to five. Whether a field is in place follows from its own size and from `n` (`stored_alone`), so generic code decides it for each field alone. A cell with at most 32 fields never passes its map, whatever its type arguments are (`stored_fits`), and `B005` depends on the number of fields only. The fields of a closure are its captures.
 - **A field's position** is the number of words before it. It is a constant up to the first field whose size a parameter decides, and a sum after that.
 
 **A `match`** reads the variant from the tag, or from the spare patterns: the value there is one of the marked numbers, whose place in the order says the variant and its field (`locate_number`), or it is the large variant (`read_full`). A type with one variant is not tested.
@@ -328,13 +331,15 @@ Calls through a closure or a capability table follow the same rule (Rules CM4.2 
 
 **An abort's payload** of more than one word is put in a cell for the way to its handler (author's choice, 2026-12-27; open to measurement).
 
-**As built.** With `--flat-values`, `compile` and `ship` of a program in one file treat a data type with one variant by this rule, where the code knows the type. The flag is for measurement, and it goes when the rule is the default. Without it, and in packages, such a value is a cell.
+**As built.** The rule is the default, in programs and in packages. `--no-flat-values` turns it off, for measurement: data of more than 64 bits is then a cell, as Rules CM3.3 to CM3.7 say without this one. Packages compiled with the flag and packages compiled without it pass a record in different ways, so the link refuses to join them.
 
-- Between functions that call each other directly, each word of an argument is an argument, and the words of a result are returned together, in registers where the target has enough.
-- A closure's code and an entry of a table get an argument of several words as the address of storage with one word in each slot. For a result of several words they get, last, the address of the storage to write.
-- Taking a word out of a value moves it, and joining words takes them over. What the compiler knows of who owns a value, where it goes and which lane may touch it is known for each word.
+- Between functions that call each other directly and know the type, each word of an argument is an argument, and the words of a result are returned together, in registers where the target has enough.
+- A value of unknown size is in one slot: the value itself if its witness says one word, else the address of its words, in storage of the code that made it. Address 0 stands for words that are all 0, which is what an aborted call leaves. Reading such a value out of a cell copies its words.
+- A function whose result has an unknown size, a closure's code and an entry of a table get, last, the address of the storage for the result. A function that only hands on what it calls passes the address it got.
+- What the runtime does by the witness: it copies, shares and drops the words of a slot, and builds, reads and takes apart an instance whose arguments only a run knows (`fx_slot_*`, `fx_data_*`, `fixed_rt_size.h`). Its witness, with the place of each field, is computed once for each set of arguments and kept until the program ends (`fx_w_data`); each place in the program compares its arguments with those it had last before it looks further.
+- Taking a word out of a value moves it, and joining words takes them over. What the compiler knows of who owns a value, where it goes and which lane may touch it is known for each word. What generic code puts into an instance goes wherever the instance goes.
 - A call that a proof keeps after an earlier one stays after it, also where no word of the record is left that showed the order (`spec/quantities.md` Rule Q5.13.a).
-- Data types with several variants are cells or immediates as without the flag. A record in code that does not know its type is `B005`: no size is guessed (Rule CM3.8). So is a value of a data type with one variant whose arguments mention a type parameter of that code, such as `(T, u64)`: at some types it is words.
+- An array holds elements of one word. An array of records is `B005` until the last step of `docs/plans/flat-values.md`.
 
 **An ABI change.** The size of a `pub data` type depends on its fields, as its layout does today (Rule CM6.7).
 
@@ -357,10 +362,10 @@ witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, ki
 `drop`, `dup`, `reuse_test`, `evacuate` and `size` are as in Rule MM7.3. Three operations are added there for this document:
 
 - `copy` returns an exclusively owned copy of the value in `dest`; `evacuate` cannot serve, because it is the identity when the value already lives where `dest` is. For a cell it takes the size and field kinds from the link-time type table (Rule CM8.8). No `fip fn` uses it: it has no shared entry (Rule CM5.5).
-- `kind` answers whether a slot of this type holds an immediate or a reference (Rule CM3.4). A `ref` witness always meets a cell with a descriptor: a record that is no immediate is a cell in all code until Rule CM3.9 is built.
+- `kind` answers whether a slot of this type holds an immediate or a reference (Rule CM3.4). A `ref` witness always meets a cell with a descriptor. A value of several words has a witness of its own, whose `kind` says whether one of the words is a reference (Rule CM3.9).
 - `width` is the rest width of Rule CM3.6. Baseline code reads it to lay out an open instance (Rule CM3.7); as built it is the record's fifth field, after `kind` and the code of `dup`, `drop` and `copy`.
 
-*(Rule CM3.9 adds: a witness also has the size of the type, which is how many words it has, which of them are counted references, and its spare patterns. The records have these numbers and the runtime computes them for a type built from parameters (`fx_w_data`); no emitted code uses them yet. Code that has the witness applies `dup` and `drop` to each counted word, not through the record's code pointers, which get the slot alone. A computed record is kept until the program ends, one for each size, because a closure or a table that captures it may outlive the call that computed it. A program has as many of them as it has sizes that only a run finds.)*
+*(Rule CM3.9 adds: a witness also has the size of the type, which is how many words it has, which of them are counted references, and its spare patterns. The records have these numbers, after a pointer to the printer of `spec/diagnostics.md` Rule DG3.6, and the runtime computes them for a type built from parameters (`fx_w_data`). Code that has the witness applies `dup` and `drop` to each counted word, not through the record's code pointers, which get the slot alone. A computed record is kept until the program ends, one for each type that a run finds, because a closure or a table that captures it may outlive the call that computed it.)*
 
 **The family is fixed.** An immediate needs no `dup`, `drop` or `copy`, so the value witness of every instance of every type is one of:
 
@@ -369,7 +374,7 @@ witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, ki
 | `imm1`, `imm2`, `imm4`, `imm8` | an immediate of width 1, 2, 4, 8 | no-op | return the bits | false | 1, 2, 4, 8 | immediate |
 | `ref` | a reference | Rule MM7.3 | Rule MM7.3 | Rule MM7.3 | size of the value; 8 | reference |
 
-The immediate witnesses are the same for every lifetime class. Code that duplicates or drops a slot through its witness first tests the witness's `kind` and makes no call for an immediate (owner's choice of 2026-11-25): an immediate's `dup` and `drop` do nothing, and a test on a field of constant data costs less than a call through a pointer that the optimiser can no longer remove once several immediate witnesses reach one function. The operations of `ref` depend on the class of the value, as in the table of Rule MM7.3, so `ref` stands for one static witness per lifetime class. Generic code picks a member of this family, for a parameterised instance by applying Rule CM3.5 to the argument witnesses; it never builds a value witness at run time. *(With Rule CM3.9 the family is one witness for each size, and the runtime makes the record of a size that no static one has.)*
+The immediate witnesses are the same for every lifetime class. Code that duplicates or drops a slot through its witness first tests the witness's `kind` and makes no call for an immediate (owner's choice of 2026-11-25): an immediate's `dup` and `drop` do nothing, and a test on a field of constant data costs less than a call through a pointer that the optimiser can no longer remove once several immediate witnesses reach one function. The operations of `ref` depend on the class of the value, as in the table of Rule MM7.3, so `ref` stands for one static witness per lifetime class. Generic code picks a member of this family, for a parameterised instance by applying Rule CM3.5 to the argument witnesses; it never builds a value witness at run time. *(With Rule CM3.9 the family is one witness for each size, and the runtime makes the record of a type that only a run finds.)*
 
 A value witness is passed:
 
@@ -936,7 +941,7 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 - ~~**OQ-CM4 — Type variables of `data` fields.**~~ Closed in v0.3 by P6 D3: such a variable, and an anonymous bound in a field, is a choice point with one choice for all values of the type, so no cell stores its witness (Rule CM8.1).
 - ~~**OQ-CM5 — Orphan satisfactions.**~~ Closed in v0.3 by P6 D12: a package may declare a satisfaction for a type and a capability it does not declare, and several satisfactions of one pair are resolved by `using` (Rule CM6.6).
 - **OQ-CM6 — Clones across packages and the budget.** Two importers each charge their own budget for the same clone, and the linker merges the result (Rule CM6.5). Rule CM8.7 counts link-time clones over the link unit; whether clones built by importers at package compile should be deduplicated in the same count is open.
-- ~~**OQ-CM7 — Wider immediates.**~~ Closed by the owner's decision of 2026-12-27: such a value is its words, in baseline code too, and it may hold references (Rule CM3.9, not built). `i128` and `u128` are out of the language until this is built and measured (owner's decision, fourth round of P6; `spec/stdlib.md` §4.9).
+- ~~**OQ-CM7 — Wider immediates.**~~ Closed by the owner's decision of 2026-12-27: such a value is its words, in baseline code too, and it may hold references (Rule CM3.9). `i128` and `u128` are out of the language until they are decided again (owner's decision, fourth round of P6; `spec/stdlib.md` §4.9).
 - ~~**OQ-CM8 — Borrowing and exclusivity through a table.**~~ Closed in v0.3 by P6 D9: the convention is derived from the requirement's signature, so table calls borrow `read` parameters, and the exclusive pointer covers only `own` parameters of type `Self` (Rule CM4.6).
 - **OQ-CM9 — Evidence across packages.** Rule CM4.3 fixes the order of an evidence vector by the canonical order of the effect row. Row variables, and the library entry points of `spec/effects.md` Rule E5.4, need the same treatment.
 - ~~**OQ-CM10 — The weight is lexical.**~~ Closed in v0.3 by P6 D15: the static weight carries the heat of a function's own call sites along call edges, and measured request counts replace it where they exist (Rule CM5.4).
@@ -948,7 +953,7 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 - **OQ-CM16 — The measurement behind ownership clones.** Rule CM5.1 requests ownership clones only where a run-time test cannot stand in, because the test measured as fast as unconditional reuse. The owner suspected a compiler fault behind that measurement. Measured again (`docs/baselines/runtime-2026-11-23-debts.md` §1): no fault; the test costs exactly 4 instructions and about 2 to 3 cycles per reuse in the shipped build (up to about 4% of a benchmark's run time), and at most about 2 cycles with the runtime's fast paths inlined.
 - **OQ-CM17 — Unexplained cost.** About 4% on the `list_pipeline` and `records` benchmarks against `main` was unexplained. Measured again (`docs/baselines/runtime-2026-11-23-debts.md` §2): at `d646b53` it does not reproduce (8% and 6% fewer cycles than `5a0eedd`); the cost centres are named there with numbers. `fx_drop` no longer recurses on any child (`spec/memory_management.md` Rule PR7.3). Three of the named cost centres are removed (`docs/baselines/runtime-2026-11-23-runtime.md`): `malloc` and `free` by free lists per cell size (`list_pipeline` −36% instructions, −27% cycles; `records` −46%, −43%), the calls into the runtime by linking it into the program before optimisation (a further −39% and −38%; −32% and −44%), and the counters by a build switch (`fixed ship --stats`); in all, against `l1` with counters, `list_pipeline` −62% instructions and −55% cycles, `records` −64% and −68%.
 - **OQ-CM18 — Freezing the table convention.** Rule CM4.6 is provisional until a benchmark with capability-bounded parameters measures it against passing every argument under `own`.
-- **OQ-CM19 — The limit of Rule CM3.9.** Eight words for a record that is not a cell is a guess. A higher limit copies more words where a record is stored or passed in memory, a lower one leaves more records in cells. To be measured when the rule is built.
+- ~~**OQ-CM19 — The limit of Rule CM3.9.**~~ Closed 2026-12-27 by measurement: four, eight and sixteen words over all benchmarks. Four costs the MRI kernel 30 % more cycles, sixteen gains nothing (`docs/plans/flat-values.md`).
 
 ## 10. Cross-references
 

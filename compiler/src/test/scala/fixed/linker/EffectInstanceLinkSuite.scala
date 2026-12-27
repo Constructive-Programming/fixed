@@ -337,3 +337,7 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
 
   test("the linker refuses a package whose closures hold code pointers"):
     assert(ClosureLink(List("", "%fx.code = type { ptr, [0 x i64] }\n")).isLeft)
+
+  test("Rule CM3.9: packages with flat values and packages without are not linked"):
+    assert(ClosureLink(List("; fx.flat\n", "")).left.exists(_.contains("--no-flat-values")))
+    assert(ClosureLink(List("; fx.flat\n", "; fx.flat\n")).isRight)

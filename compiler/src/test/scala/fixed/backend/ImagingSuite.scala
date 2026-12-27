@@ -9,10 +9,10 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
 
   override val munitTimeout = scala.concurrent.duration.Duration(120, "s")
 
-  /** The result of `bench/imaging/<name>` on `stdin`, and the C twin's. `shared`: the `Raster` or `Volume` cells one
-    * built next asks to reuse while another reader still holds them. Any other failed reuse test is an array copied.
+  /** The result of `bench/imaging/<name>` on `stdin`, and the C twin's. A failed reuse test is an array copied: a `Raster` or a
+    * `Volume` is its words (Rule CM3.9), so none has a cell to ask for.
     */
-  private def results(name: String, stdin: Array[Byte], shared: Long = 0): List[Double] =
+  private def results(name: String, stdin: Array[Byte]): List[Double] =
     Files.createDirectories(dir)
     val twin = dir.resolve(s"$name-c").toAbsolutePath
     val cc = List("clang", "-O2", "-std=c11", "-o", twin.toString, s"bench/imaging/c/$name.c", "-lm")
@@ -27,7 +27,7 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
       val counts = Native.counters(String(err, "UTF-8"))
       assertEquals(code, 0, s"$mode: ${String(err, "UTF-8")}")
       assertEquals(counts.get("allocs"), counts.get("frees"), s"$mode: leak")
-      assertEquals(counts.get("reuse_test_fail"), Some(shared), s"$mode: an array was copied")
+      assertEquals(counts.get("reuse_test_fail"), Some(0L), s"$mode: an array was copied")
       val got = String(out, "UTF-8").trim.toDouble
       assert((got - expected).abs <= 1e-9 * expected.abs, s"$mode: $got, C $expected")
       got
@@ -55,30 +55,30 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
 
   /** The failed reuse tests are of `Raster` cells, two in a round; the program calls no `set`. */
   test("sirt: ten rounds through both projections come near the phantom"):
-    val errors = results("sirt", "32\n".getBytes, shared = 21)
+    val errors = results("sirt", "32\n".getBytes)
     assert(errors.forall(_ < 0.16), errors)
 
   /** Without the search a corner is about 9 pixels off. The failed reuse tests are of `Raster` cells; a histogram that
     * was copied would add one for a pixel.
     */
   test("registration: six costs in a `par`, given as a closure, find the pose of the other image"):
-    val pixels = results("registration", "64\n".getBytes, shared = 3)
+    val pixels = results("registration", "64\n".getBytes)
     assert(pixels.forall(_ < 1), pixels)
 
   /** One round leaves an error of 0.13. The failed reuse tests are of `Raster` and `Wave` cells, as many at any size: a
     * butterfly that copied an image would add one, and there are 160 to a transform.
     */
   test("mri_sense: conjugate gradients over eight coils and their Fourier transforms undo a fourfold undersampling"):
-    val errors = results("mri_sense", "32\n".getBytes, shared = 451)
+    val errors = results("mri_sense", "32\n".getBytes)
     assert(errors.forall(_ < 0.003), errors)
 
   test("phantom_fbp: the reconstruction is near the phantom"):
-    val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
+    val errors = results("phantom_fbp", "64\n".getBytes)
     assert(errors.forall(_ < 0.1), errors)
 
   /** The two failed reuse tests are of `Volume` cells; the program calls no `set`, the one member that copies an array. */
   test("phantom_cone: the reconstruction of the volume is near the phantom"):
-    val errors = results("phantom_cone", "24\n".getBytes, shared = 2)
+    val errors = results("phantom_cone", "24\n".getBytes)
     assert(errors.forall(_ < 0.12), errors)
 
   test("ship --cpu=native: the reconstruction is the same to the last bit"):
@@ -155,5 +155,5 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     for z <- 0 until 100; y <- 0 until 100; x <- 0 until 100 do
       val d = plus(List(cell(x), cell(y), cell(z)), ball, -1)
       bytes.putFloat(if dot(d, d) <= r * r then 1f else 0f)
-    val decibels = results("walnut_fdk", bytes.array, shared = 3002)
+    val decibels = results("walnut_fdk", bytes.array)
     assert(decibels.forall(_ > 20), decibels)

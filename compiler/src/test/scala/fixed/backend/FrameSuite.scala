@@ -186,7 +186,10 @@ class FrameSuite extends munit.FunSuite:
   /** Output, runtime counters and LLVM IR of the test program `name` built in `mode`, checked or not. */
   private def ran(name: String, mode: Mode, checks: Boolean, dir: String = "compiler/src/test/fixed/modes") =
     val ir =
-      Backend.compile(unit(Path.of(dir, s"$name.fixed")), mode.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
+      Backend.compile(
+        unit(Path.of(dir, s"$name.fixed")),
+        mode.copy(scalar = false, flat = false)
+      ).fold(ds => fail(s"$ds"), identity)
     val input = Path.of(dir, s"$name.input")
     val (code, out, err) = run(s"$name-$mode", ir, checks, if Files.exists(input) then Files.readString(input) else "")
     assertEquals(code, 0, err)
@@ -230,7 +233,8 @@ class FrameSuite extends munit.FunSuite:
     val a = Backend.analyse(
       unit(modes.resolve(s"$name.fixed")),
       mode.budget,
-      scalar = false
+      scalar = false,
+      flat = false
     )
       .fold(ds => fail(s"$ds"), identity)
     Frames(Consume(a)._1, a.memory)
@@ -477,7 +481,8 @@ class FrameSuite extends munit.FunSuite:
     val (mode, rest) = fixed.Main.modeOf(List("ship", "--no-frames", "x.fixed"))
     assertEquals((mode.frames, rest), (false, List("ship", "x.fixed")))
     val temps = unit(Path.of("bench", "runtime", "temps.fixed"))
-    val ir = (m: Mode) => Backend.compile(temps, m.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
+    val ir =
+      (m: Mode) => Backend.compile(temps, m.copy(scalar = false, flat = false)).fold(ds => fail(s"$ds"), identity)
     assert(ir(Mode.Default).contains("call ptr @fx_dest_alloc"))
     val off = ir(Mode.Default.copy(frames = false))
     assert("call \\S+ @fx_(dest_alloc|frame_)".r.findFirstIn(off).isEmpty, off)
@@ -486,13 +491,14 @@ class FrameSuite extends munit.FunSuite:
     "the memory report gives where the code places each allocation, and the calls that build their result in the frame"
   ):
     val more = unit(modes.resolve("frame_more.fixed"))
-    val a = Backend.analyse(more, scalar = false).fold(ds => fail(s"$ds"), identity)
+    val a = Backend.analyse(more, scalar = false, flat = false).fold(ds => fail(s"$ds"), identity)
     val report = MemoryReport.text(more, a).replaceAll("![0-9,]+", "")
     assert(report.contains("placed: Frame(local)"), report)
     assert(report.contains("placed: Dest(result): the area the caller gives, or the heap"), report)
     assert(report.contains("call: make\n"), report)
     val bare = unit(modes.resolve("frame_bare.fixed"))
-    val bareReport = MemoryReport.text(bare, Backend.analyse(bare, scalar = false).fold(ds => fail(s"$ds"), identity))
-      .replaceAll("![0-9,]+", "")
+    val bareReport =
+      MemoryReport.text(bare, Backend.analyse(bare, scalar = false, flat = false).fold(ds => fail(s"$ds"), identity))
+        .replaceAll("![0-9,]+", "")
     assert(bareReport.contains("placed: Frame(local), no count word"), bareReport)
     assert(!MemoryReport.text(more, a, frames = false).contains("placed: Frame("))

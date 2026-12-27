@@ -44,14 +44,14 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "        List.Cons(d, t) => again(moved(q, d), t)\n\n"
     def program(lane: String) = walk + s"fn two(q: Q) -> u64 = par $lane.wrappingAdd(read(moved(q, 2), 3))\n\n" +
       "fn main() -> () with Console = Console.printLine(two(Q.Q(1, 2)).show())\n"
-    for budget <- List(0, Versions.budget) do
+    for budget <- List(0, Versions.budget); flat <- List(true, false) do
       def lanes(lane: String) =
-        val a = Backend.analyse(Native.compiled("<unit>", program(lane)), budget = budget)
+        val a = Backend.analyse(Native.compiled("<unit>", program(lane)), budget = budget, flat = flat)
           .fold(ds => fail(s"lowering failed: $ds"), identity)
         Forks.refusals(Lending(a, frames = true, Backend.rc)).size
       assertEquals(lanes("read(moved(q, 1), 3)"), 0)
       assertEquals(lanes("again(q, [1, 2, 3])"), 0, "the first round reads `q`, the others own what they get")
-      assertEquals(lanes("read(kept(q, 1), 3)"), 1)
+      assertEquals(lanes("read(kept(q, 1), 3)"), if flat then 0 else 1, "a flat `q` is its words: no count changes")
 
   test("Rule Q5.13.a: a step that may diverge, writes, or counts a shared value stays sequential, with the reason"):
     val spin = "fn spin(n: u64) -> u64 with Diverge = if n == 7000: spin(n) else: n\n\n"
@@ -60,7 +60,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     List(
       refused("spin(i)", spin, "Diverge") -> "may diverge",
       refused("say(i)", say, "Console") -> "`printLine`, which is not for lanes",
-      refused("len(L.C(q, L.E))", keep) -> "changes the count of",
+      refused("len(L.C(q, xs))", keep) -> "changes the count of",
       refused("i", n = "1") -> "one element at most"
     ).foreach((why, reason) => assert(why.exists(_.contains(reason)), s"$reason: $why"))
 
@@ -102,7 +102,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "fn f(t: T, p: P) -> u64 =\n    match t:\n        T.E => p.y\n" +
       "        T.N(l, v, r) => f(l, p).wrappingAdd(f(r, p)).wrappingAdd(moved(p, v).x)\n\n" +
       "fn main() -> () with Console = Console.printLine(f(make(4), P.P(1, 2)).show())\n"
-    val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
+    val a =
+      Backend.analyse(Native.compiled("<unit>", src), flat = false).fold(ds => fail(s"lowering failed: $ds"), identity)
     val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.filter(_.loop.startsWith("f#"))
     assertEquals(sites.map(_.refused).toList.distinct, List(None))
 

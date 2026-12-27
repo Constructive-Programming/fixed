@@ -254,11 +254,14 @@ class PackageCompilationSuite extends munit.FunSuite:
           |        L.C(h, t) => h + total(t)
           |        L.E => 0
           |"""
+
+      /** With a record a cell: these are about where a result's cell is. */
+      val cells = fixed.backend.Mode.Default.copy(flat = false)
       def built(pkg: String, source: String, deps: Map[String, String] = Map.empty): String =
         val _ = writeFile(dir.resolve(s"$pkg/src/p.fixed"), (source + lists).stripMargin)
         val mf = writeFile(dir.resolve(s"$pkg/fixed.json"), manifestJson(pkg, List("src/p.fixed"), deps = deps))
         val out = dir.resolve(s"out-$pkg")
-        assertEquals(PackageCompiler.compile(mf, out).map(_.warnings), Right(Nil))
+        assertEquals(PackageCompiler.compile(mf, out, mode = cells).map(_.warnings), Right(Nil))
         Files.readString(out.resolve(PackageCodec.LlvmFile))
       val lib = built(
         "lib",

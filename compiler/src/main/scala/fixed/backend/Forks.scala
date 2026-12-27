@@ -36,10 +36,12 @@ private[backend] object Forks:
   private def par(f: String): String = f.take(f.indexOf('.', "par.".length))
 
   /** The IR of `dup` or `drop` (`op`) of a value that only its witness says the type of. */
-  private def slot(op: String): String =
+  private def slot(op: String, flat: Boolean): String =
     s"define internal void @\"fx::slot:$op\"(ptr %w, i64 %v) alwaysinline {\n  %k = load i64, ptr %w\n" +
       "  %r = icmp ne i64 %k, 0\n  br i1 %r, label %ref, label %end\nref:\n" +
-      s"  call void @fx_ref_$op(i64 %v)\n  br label %end\nend:\n  ret void\n}\n"
+      s"  call void ${
+          if flat then s"@fx_slot_$op(i64 %v, ptr %w)" else s"@fx_ref_$op(i64 %v)"
+        }\n  br label %end\nend:\n  ret void\n}\n"
 
   /** Whether `f` is the read of a side's result, whose first argument is the fork's. */
   def reads(f: String): Boolean = f.startsWith("fx::side:")
@@ -316,6 +318,9 @@ private[backend] object Forks:
         case Expr.Drop(x, b) => Expr.Drop(x, go(b, as))
         case Expr.Ret(_)     => e
 
+    /** The witness of a result whose number of words only it says. */
+    private def sizing(t: CType): Option[Var] = Core.witnessOf(Var("", t)).filter(_ => p.a.flat)
+
     /** Where the result of `s` goes, as the IR has it: an area of `f`, or none for the heap. */
     private def place(s: Side): Option[String] =
       p.placed.area(f.name, s.x.name).map {
@@ -348,7 +353,7 @@ private[backend] object Forks:
       val instead = all.lazyZip(areaOf).toList.zipWithIndex.map { case ((s, a), i) =>
         val side = s"fx::side:$at:$i"
         offers(side) = read(side, i, places(all)(i), s, a)
-        s.x.name -> Rhs.Call(side, got :: s.call.args ++ areas(List(a)), runtime = true)
+        s.x.name -> Rhs.Call(side, got :: s.call.args ++ areas(List(a)) ++ sizing(s.x.ctype), runtime = true)
       }.toMap
       Let(
         got,
@@ -395,7 +400,7 @@ private[backend] object Forks:
       def counted(i: Int, op: String) = shares(i).flatMap { (v, k) =>
         val (value, w) = (s"%a${vars.indexOf(v)}", Core.witnessOf(v))
         val line = w.fold(s"  call void @fx_$op(ptr $value)\n") { w =>
-          offers(s"fx::slot:$op") = Forks.slot(op)
+          offers(s"fx::slot:$op") = Forks.slot(op, p.a.flat)
           s"  call void @\"fx::slot:$op\"(ptr %a${vars.indexOf(w)}, i64 $value)\n"
         }
         List.fill(k)(line)
@@ -414,9 +419,17 @@ private[backend] object Forks:
       }.mkString
       val first = places(all)
       val cases = runs.zipWithIndex.map { case ((r, a), i) =>
-        val (ret, passed) = (EmitLLVM.llType(r.ret), (params ++ a.map(_ => "ptr %dest")).mkString(", "))
+        val ret = EmitLLVM.llType(r.ret)
+        val wide = sizing(r.ret).map(w => s"%a${vars.indexOf(w)}")
+        val passed = (params ++ wide.map(_ => s"i64 %words$i") ++ a.map(_ => "ptr %dest")).mkString(", ")
+        val room = wide.fold("")(_ =>
+          s"  %room$i = alloca [${Size.most} x i64]\n  %words$i = ptrtoint ptr %room$i to i64\n"
+        )
+        val put = wide.fold(s"store $ret %r$i, ptr %to$i")(w =>
+          s"call void @fx_slot_store(ptr %to$i, i64 %r$i, ptr $w)"
+        )
         val to = s"%to$i = getelementptr inbounds i64, ptr %out, i64 ${first(i)}"
-        s"side$i:\n  $to\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($passed)\n  store $ret %r$i, ptr %to$i\n${noted(i)}" +
+        s"side$i:\n$room  $to\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($passed)\n  $put\n${noted(i)}" +
           s"  ret void\nfree$i:\n${freed(r.ret, i, first(i), vars)}  ret void\n"
       }
       val sides = runs.indices.flatMap(i => List(s"i64 $i, label %side$i", s"i64 ${-1 - i}, label %free$i")).tail
@@ -456,8 +469,9 @@ private[backend] object Forks:
       all.scanLeft(0)((n, s) =>
         n +
           (s.x.ctype match
-            case CType.Words(ts) => ts.size
-            case _               => 1)
+            case CType.Words(ts)          => ts.size
+            case t if sizing(t).isDefined => Size.most
+            case _                        => 1)
       )
 
     /** The IR that frees the result of side `i`, of type `t`, in `out` from word `first` on, and leaves null there. */
@@ -471,8 +485,13 @@ private[backend] object Forks:
         val taken =
           s"  $at = getelementptr inbounds $all, ptr %of$i, i32 0, i32 $k\n  $was = load ${EmitLLVM.llType(w)}, ptr $at\n"
         (w, Core.witnessOf(Var("", w))) match
+          case (_, Some(kind)) if p.a.flat =>
+            val of = s"%a${vars.indexOf(kind)}"
+            offers("fx::slot:drop") = Forks.slot("drop", p.a.flat)
+            s"  $at.r = alloca [${Size.most} x i64]\n  $was = call i64 @fx_slot_load(ptr %of$i, ptr $of, ptr $at.r)\n" +
+              s"  call void @\"fx::slot:drop\"(ptr $of, i64 $was)\n  call void @fx_slot_store(ptr %of$i, i64 0, ptr $of)\n"
           case (_, Some(kind)) =>
-            offers("fx::slot:drop") = Forks.slot("drop")
+            offers("fx::slot:drop") = Forks.slot("drop", flat = false)
             s"$taken  call void @\"fx::slot:drop\"(ptr %a${vars.indexOf(kind)}, i64 $was)\n  store i64 0, ptr $at\n"
           case (CType.Boxed, _) => s"$taken  call void @fx_drop(ptr $was)\n  store ptr null, ptr $at\n"
           case _                => ""
@@ -484,13 +503,19 @@ private[backend] object Forks:
     private def read(side: String, i: Int, first: Int, s: Side, place: Option[String]): String =
       val (g, ret) = (s.call.fn, EmitLLVM.llType(s.x.ctype))
       val own = s.call.args.zipWithIndex.map((a, j) => s"${EmitLLVM.llType(a.tpe)} %a$j")
-      val params = "i64 %got" :: own ++ areas(List(place)).map(a => s"ptr %${a.name}")
-      val args = own ++ Option.when(p.placed.takes(g))(s"ptr ${place.getOrElse("null")}")
+      val params = "i64 %got" :: own ++ areas(List(place)).map(a => s"ptr %${a.name}") ++
+        sizing(s.x.ctype).toList.flatMap(_ => List("ptr %w", "i64 %to"))
+      val wide = sizing(s.x.ctype)
+      val args = own ++ wide.map(_ => "i64 %to") ++ Option.when(p.placed.takes(g))(s"ptr ${place.getOrElse("null")}")
+      val load = wide.fold(s"load $ret, ptr %p")(_ =>
+        "call i64 @fx_slot_load(ptr %p, ptr %w, ptr %room)"
+      )
+      val room = wide.fold("")(_ => "  %room = inttoptr i64 %to to ptr\n")
 
       /** A runtime call of type unit gives nothing ([[EmitLLVM]]). */
       val (gives, back) =
         if s.x.ctype == CType.Unit then ("void", (_: String) => "void") else (ret, (v: String) => s"$ret $v")
       s"define internal $gives @\"$side\"(${params.mkString(", ")}) alwaysinline {\n" +
         s"  %ran = icmp ugt i64 %got, $i\n  br i1 %ran, label %read, label %call\nread:\n" +
-        s"  %p = getelementptr inbounds [${most * Size.most} x i64], ptr @fx_forked, i64 0, i64 $first\n  %v = load $ret, ptr %p\n" +
+        s"  %p = getelementptr inbounds [${most * Size.most} x i64], ptr @fx_forked, i64 0, i64 $first\n$room  %v = $load\n" +
         s"  ret ${back("%v")}\ncall:\n  %r = call $ret ${EmitLLVM.user(g)}(${args.mkString(", ")})\n  ret ${back("%r")}\n}\n"

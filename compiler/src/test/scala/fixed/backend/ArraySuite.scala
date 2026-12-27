@@ -133,7 +133,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     val counts = check("grid_share", src, "6.0\n6.0\n7.0\n")
     counts.foreach { (m, c) =>
       assertEquals(c("allocs"), c("frees"), m)
-      assertEquals(c("reuse_test_fail"), 2L, s"$m: the shared raster's cell and its array, once each")
+      assertEquals(c("reuse_test_fail"), 1L, s"$m: the shared raster's array, once; the raster is its words")
     }
 
   test("an array too large for the address space is out of memory, not a short cell"):

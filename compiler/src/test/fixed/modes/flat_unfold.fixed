@@ -1,0 +1,39 @@
+// An `unfold` whose layers have flat fields, with a seed inside one of them, and an `unfold` of a type that is flat
+// itself (spec/compilation_model.md Rule CM3.9; spec/type_system.md Rule 7.4.b).
+use std.io.Console
+
+data Both of (A, B):
+    Both(a: A, b: B)
+
+data Rose:
+    Leaf(n: u64)
+    Node(a: Both of (u64, Rose), b: Maybe of Rose)
+
+data Twin of A:
+    One(n: A)
+    Two(a: A, b: A)
+
+fn total(r: Rose) -> u64 = match r:
+    Rose.Leaf(n) => n
+    Rose.Node(p, m) => match p:
+        Both.Both(k, x) => match m:
+            Maybe.Just(y) => k.wrappingAdd(total(x)).wrappingAdd(total(y))
+            Maybe.Nothing => k.wrappingAdd(total(x))
+
+fn grow(n: u64) -> Rose =
+    Rose.unfold(n, (k, build) ->
+        if k == 0: Rose.Leaf(1)
+        else: if k % 3 == 0: build(k - 1)
+        else: Rose.Node(Both.Both(k, build(k - 1)), if k % 2 == 0: Maybe.Just(build(k / 2)) else: Maybe.Nothing))
+
+fn twin(n: u64) -> Twin of u64 =
+    Twin.unfold(n, (k, build) -> if k == 0: Twin.One(3) else: if k == 5: Twin.Two(k, k) else: build(k - 1))
+
+fn show(t: Twin of u64) -> u64 = match t:
+    Twin.One(n) => n
+    Twin.Two(a, b) => a.wrappingAdd(b)
+
+fn main() -> () with Console =
+    Console.printLine(total(grow(17)).show())
+    Console.printLine(show(twin(3)).show())
+    Console.printLine(show(twin(9)).show())

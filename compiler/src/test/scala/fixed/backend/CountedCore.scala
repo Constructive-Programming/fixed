@@ -98,34 +98,36 @@ object CountedCore:
 
     private def right(x: Var, rhs: Rhs, place: String => String): String =
       rhs match
-        case Rhs.Move(a)            => s"m ${atom(a)}"
-        case _: Rhs.Static          => "m \""
-        case Rhs.Prim(op, as)       => s"p ${bit(arithmetic && Aborts.checks(op))} ${atoms(as)}"
-        case Rhs.Call(f, as, false) =>
+        case Rhs.Move(a)                      => s"m ${atom(a)}"
+        case _: Rhs.Static                    => "m \""
+        case Rhs.Call(Variants.mark, _, true) => "m \""
+        case Rhs.Prim(op, as)                 => s"p ${bit(arithmetic && Aborts.checks(op))} ${atoms(as)}"
+        case Rhs.Call(f, as, false)           =>
           val to = place(x.name)
           s"${if to == "0" then "c" else s"d $to"} ${word(f)} ${atoms(as)}"
         case Rhs.Catch(f, as)      => s"t ${word(f)} ${atoms(as)}"
         case Rhs.Call(f, as, true) =>
-          s"r ${word(f)} ${bit(Aborts.records(f))} ${lent(f, as)} ${mask(as)} ${atoms(as)}"
+          s"r ${word(f)} ${bit(Aborts.records(f))} ${lent(f, as)} ${mask(f, as)} ${atoms(as)}"
         case Rhs.If(c, t, e)                     => s"i ${atom(c)}\n${expr(t, place)}\n${expr(e, place)}"
         case Rhs.Con(_, as) if x.ctype.immediate => s"p 0 ${atoms(as)}"
         case Rhs.Con(_, as)                      => s"k ${place(x.name)} ${atoms(as)}"
-        case Rhs.Field(o, slot)                  => s"g ${atom(o)} $slot"
+        case Rhs.Field(o, slot, _)               => s"g ${atom(o)} $slot"
         case Rhs.Switch(s, cases)                => s"s ${atom(s)} ${list(cases.map((_, c) => "\n" + expr(c, place)))}"
         case Rhs.Closure(c, as, only)            =>
           s"l ${list(List(c, only).filter(_.nonEmpty).map(word))} ${place(x.name)} ${atoms(as)}"
         case Rhs.CallClosure(c, as, _)  => s"v ${atoms(c :: as)}"
         case Rhs.CallTable(_, _, as, _) => s"v ${atoms(as)}"
         case Rhs.Reuse(c, _, as, _)     => s"u ${atom(c)} ${atoms(as)}"
-        case Rhs.Hole(c, slot)          => s"h ${atom(c)} $slot"
+        case Rhs.Hole(c, slot, _)       => s"h ${atom(c)} $slot"
         case Rhs.Fill(h, a)             => s"f ${atom(h)} ${atom(a)}"
         case _: Rhs.Panic               => "P"
 
     /** The mask of the arguments that runtime function `f` only borrows. */
     private def lent(f: String, as: List[Atom]): Int = as.indices.filter(RuntimeCalls.lent(f)).map(1 << _).sum
 
-    /** The mask of moved fields a call that ends a cell taken apart names, else 0. */
-    private def mask(as: List[Atom]): BigInt =
-      as match
-        case List(_: Var, Atom.IntC(m, CType.Int(32, false))) => m
-        case _                                                => BigInt(0)
+    /** The mask of moved fields a call that ends a cell taken apart names, else 0: each by its slot in [[Rhs.Field]]. */
+    private def mask(f: String, as: List[Atom]): BigInt =
+      if !Rc.moving(f) then BigInt(0)
+      else
+        val (still, placed) = Rc.places(as.drop(1))
+        placed.foldLeft(still) { case (m, (slot, _)) => m.setBit(slot) }

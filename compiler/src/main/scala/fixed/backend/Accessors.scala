@@ -21,6 +21,9 @@ import fixed.core.{SymbolId, Type, render}
   * cell built as before ([[construct]]). A field read becomes `fx_open_get`, which reads either
   * ([[read]]). A `match` reads the tag from whichever the witness says (`EmitLLVM`). The accessors
   * are runtime functions inlined where the runtime is linked as bitcode, not entry points per type.
+  *
+  * Where values are flat (Rule CM3.9) each such value is a slot whose witness knows the form of the type too
+  * (`fx_w_data`), and the runtime builds it (`fx_data_new`) and reads its fields and tag by that form.
   */
 private[backend] trait Accessors:
   this: Lower =>
@@ -92,8 +95,8 @@ private[backend] trait Accessors:
             case _      => tags
         Let(x, Rhs.Switch(s, cases.map((t, c) => (t, expand(c, inBranch(t))))), expand(b, tags))
       case Let(x, rhs: Rhs.If, b) => Let(x, rhs.mapBranches(expand(_, tags)), expand(b, tags))
-      case Let(x, c: Rhs.Con, b) if openOf(x.ctype).isDefined               => construct(x, c)(expand(b, tags))
-      case Let(y, f @ Rhs.Field(o: Var, _), b) if openOf(o.ctype).isDefined =>
+      case Let(x, c: Rhs.Con, b) if openOf(x.ctype).isDefined                  => construct(x, c)(expand(b, tags))
+      case Let(y, f @ Rhs.Field(o: Var, _, _), b) if openOf(o.ctype).isDefined =>
         read(y, f, tags.get(o.name))(expand(b, tags))
       case Let(x, rhs, b)  => Let(x, rhs, expand(b, tags))
       case Expr.Dup(x, b)  => Expr.Dup(x, expand(b, tags))
@@ -102,7 +105,7 @@ private[backend] trait Accessors:
 
   /** Data type `d` at `args`: its variants' field types, and whether it has a tag byte. */
   private case class Instance(d: SymbolId, args: List[Type]):
-    val variants: List[List[Type]] = symbols.variantsOf(d).toList.map(v => fieldTypes(d, args, v.id))
+    val variants: List[List[Type]] = variantTypes(d, args)
     val tagged: Boolean = variants.sizeIs > 1
 
   /** The lets of an expression being built, in order, and the fresh variables they bind. */
@@ -137,6 +140,12 @@ private[backend] trait Accessors:
     val (d, args) = openNamed(w.name)
     val inst = Instance(d, args)
     val code = Code()
+    if flat then
+      val fields = inst.variants.flatMap(fs => int(fs.size) :: fs.map(witnessAtom))
+      Let(w, Rhs.Call(Accessors.instance, int(inst.variants.size) :: fields, runtime = true), Ret(w))
+    else closed(w, inst, code)
+
+  private def closed(w: Var, inst: Instance, code: Code): Expr =
     val sizes = inst.variants.map(fs => code.offset(inst, fs))
     val size = sizes.reduce((a, b) => code.runtime("most", i64, "fx_max", a, b))
     code.lets += w -> Rhs.Call("fx_w_fit", List(size), runtime = true)
@@ -148,6 +157,11 @@ private[backend] trait Accessors:
     */
   private def construct(x: Var, c: Rhs.Con)(rest: Expr): Expr =
     val (Some((w, inst)), Rhs.Con(tag, fs)) = (openOf(x.ctype), c): @unchecked
+    if flat then Let(x, Rhs.Call(Accessors.build, w :: int(tag) :: fs, runtime = true), rest)
+    else fitted(x, c, w, inst)(rest)
+
+  private def fitted(x: Var, c: Rhs.Con, w: Var, inst: Instance)(rest: Expr): Expr =
+    val Rhs.Con(tag, fs) = c
     val test = Code()
     val small =
       test.let("small", CType.Bool, Rhs.Prim(PrimOp.Le, List(test.runtime("sz", i64, "fx_w_size", w), int(8))))
@@ -169,16 +183,20 @@ private[backend] trait Accessors:
     * `Switch` branch says so, else one whose fields up to `slot` have the types of every other's.
     */
   private def read(y: Var, f: Rhs.Field, known: Option[Int])(rest: Expr): Expr =
-    val Rhs.Field(o, slot) = f
+    val Rhs.Field(o, slot, _) = f
     val Some((w, inst)) = openOf(o.tpe): @unchecked
-    val having = inst.variants.filter(_.sizeIs > slot)
-    val variant = known.map(inst.variants).getOrElse(having.headOption.getOrElse(Nil))
-    if known.isEmpty && having.map(_.take(slot + 1)).distinct.sizeIs > 1 then
-      report(s"a field read of ${symbols(inst.d).name} whose variant is not known")
-    val code = Code()
-    val at = code.offset(inst, variant.take(slot))
-    val sz = variant.lift(slot).fold(int(8))(code.size)
-    code.in(Let(y, Rhs.Call(Accessors.openGet, List(o, w, at, sz, int(slot)), runtime = true), rest))
+    if flat then
+      val (tag, i) = Layout.inVariant(slot)
+      Let(y, Rhs.Call(Accessors.openGet, List(o, w, int(tag), int(i), int(slot)), runtime = true), rest)
+    else
+      val having = inst.variants.filter(_.sizeIs > slot)
+      val variant = known.map(inst.variants).getOrElse(having.headOption.getOrElse(Nil))
+      if known.isEmpty && having.map(_.take(slot + 1)).distinct.sizeIs > 1 then
+        report(s"a field read of ${symbols(inst.d).name} whose variant is not known")
+      val code = Code()
+      val at = code.offset(inst, variant.take(slot))
+      val sz = variant.lift(slot).fold(int(8))(code.size)
+      code.in(Let(y, Rhs.Call(Accessors.openGet, List(o, w, at, sz, int(slot)), runtime = true), rest))
 
   /** `body` with the witness of each open instance it uses, and of those they are computed from,
     * bound as soon as what each is computed from is: on entry, or after the lets that load a
@@ -256,13 +274,42 @@ private[backend] object Accessors:
   val immPut = "fx_imm_put"
   val openGet = "fx_open_get"
 
+  /** Where values are flat: the witness of an instance, from the number of its variants and, for each, the number of its
+    * fields and their witnesses; and `fx_data_new(w, tag, fields...)`, which builds a value. A field is then read by
+    * `fx_open_get(obj, w, tag, i, slot)`.
+    */
+  val instance = "fx_w_data"
+  val build = "fx_data_new"
+
+  /** A value of unknown size where a cell, or an abort payload, has room for `most` words only: `fits` gives its witness
+    * there from its own, `fit(v, w, most)` puts it there, in a cell of its own if it has more, and [[unfit]] reads it, as
+    * `fx_open_get` reads a field: `obj` keeps it.
+    */
+  val fits = "fx_w_fitted"
+  val fit = "fx_fit"
+  def unfit(obj: Atom, w: Atom, most: Int): Rhs =
+    Rhs.Call(openGet, List(obj, w) ++ List(-1, most, 0).map(Atom.IntC(_, CType.Int(64, signed = true))), runtime = true)
+
+  /** The calls the emitter writes with their arguments in slots and, where the result needs one, a place for its words. */
+  val placed: Set[String] = Set(openGet, build, fit)
+
+  /** What the result of a call on values of unknown size may be a part of, or hold: the value read ([[openGet]]), the
+    * fields built ([[build]]), the value given a cell of its own ([[fit]]).
+    */
+  object Held:
+    def unapply(rhs: Rhs): Option[List[Atom]] =
+      rhs match
+        case Rhs.Call(`openGet` | `fit`, a :: _, true) => Some(List(a))
+        case Rhs.Call(`build`, _ :: _ :: fields, true) => Some(fields)
+        case _                                         => None
+
   /** A field read: of a cell (`Rhs.Field`), or of an open instance ([[openGet]]), with its object and slot. */
   object Read:
     def unapply(rhs: Rhs): Option[(Atom, Int)] =
       rhs match
-        case Rhs.Field(o, slot)                                              => Some((o, slot))
+        case Rhs.Field(o, slot, _)                                           => Some((o, slot))
         case Rhs.Call(`openGet`, List(o, _, _, _, Atom.IntC(slot, _)), true) => Some((o, slot.toInt))
         case _                                                               => None
 
   /** The runtime functions behind the accessors: pure, so `Memory` treats calls of them as it does arithmetic. */
-  val runtime: Set[String] = Set("fx_w_size", "fx_max", "fx_w_fit", immPut, openGet)
+  val runtime: Set[String] = Set("fx_w_size", "fx_max", "fx_w_fit", immPut, openGet, fits)
