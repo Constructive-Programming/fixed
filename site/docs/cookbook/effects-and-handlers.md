@@ -304,6 +304,55 @@ nested handler's clause gets its own list, and the outer list is not
 changed. Inspect a resource directly in its receiving clause. A projection through a generic helper that cannot establish the origin of the entry gives `E085`.
 Rule Q7.6.b permits a borrow during the receiving clause. The borrow cannot escape, be released or be rethrown. If cleanup can keep producing fresh resource payloads, Rule 7.4.h.1 requires a termination proof or `Diverge`.
 
+## Functions that take functions
+
+The effects of a function are a part of its type, wherever the type
+stands. A function type in a *parameter* may leave the `with` clause out.
+Then the function takes any callback, and performs what the callback
+performs ([`effects.md`](../effects.md) Rule E8.5):
+
+```fixed
+use std.io.Console
+
+effect Ask:
+    fn ask() -> u64
+
+// `g` may have any effect. A call of `twice` performs it.
+fn twice(g: (u64) -> u64) -> u64 = g(g(3))
+
+// A stored or returned function has its effects in its type.
+data Task:
+    Task(run: () -> u64 with Ask)
+
+fn later(n: u64) -> Task = Task.Task(() -> n.wrappingAdd(Ask.ask()))
+
+fn start(t: Task) -> u64 with Ask =
+    match t:
+        Task.Task(run) => run()
+
+fn main() -> () with Console =
+    Console.printLine(twice((n) -> n.wrappingAdd(1)).show())
+    let a = handle twice((n) -> n.wrappingAdd(Ask.ask())):
+        Ask.ask() => resume(10)
+    Console.printLine(a.show())
+    let b = handle start(later(5)):
+        Ask.ask() => resume(20)
+    Console.printLine(b.show())
+```
+
+It prints `5`, `23` and `25`. `later` performs nothing: it makes a
+function. The handler is the one around the call that runs it.
+
+- A function with fewer effects fits where more are allowed, in a list or
+  another data type too. The reverse is an error (`E080` or `T002`).
+- In a field and in a result a function type without `with` has no
+  effects. So a parameter without `with` cannot be stored: give its row a
+  name, `fn keep(f: () -> u64 with Ask) -> Task`, or a variable,
+  `fn compose(f: A -> B with E, g: B -> C with E) -> (A -> C with E)`.
+- A handler serves the effects that the types inside it name. If a
+  function handles `Ask` and calls a parameter `g: () -> u64`, an `Ask` of
+  `g` goes to the handler of its caller.
+
 ## Concurrency as effects
 
 **Specified, not built.** There is no built-in scheduler and no

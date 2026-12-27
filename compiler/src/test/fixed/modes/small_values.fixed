@@ -113,7 +113,7 @@ fn droppedByte(b: u8) -> u8 =
         Fail.fail(_) => 2
         return(_) => 0
 
-fn adder(p: Pair32) -> (u32 -> u32) with Overflow = (n) -> p.x + p.y + n
+fn adder(p: Pair32) -> (u32 -> u32 with Overflow) = (n) -> p.x + p.y + n
 
 fn classify(p: Pair32) -> u32 with Overflow =
     match p:

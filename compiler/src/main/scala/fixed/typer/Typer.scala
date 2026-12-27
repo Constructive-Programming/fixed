@@ -43,7 +43,7 @@ object Typer:
       case Trees.Block(stmts, _)     => typedBlock(s, stmts, pt)
       case t: Trees.LetExpr          => (typedLet(s, t)._1, Type.UnitType)
       case _: Trees.Error            => (s, Type.NeverType)
-      case Trees.ListExpr(elems, _)  => typedList(s, elems)
+      case Trees.ListExpr(elems, _)  => typedList(s, elems, pt)
       case t: Trees.IfExpr           => typedIf(s, t, pt)
       case Trees.DoExpr(stmts, _)    => typedBlock(s, stmts, pt)
       case t: Trees.MatchExpr        => Patterns.typedMatch(s, t, pt)
@@ -80,19 +80,24 @@ object Typer:
 
   /** Reconcile an inferred type with the prototype; a function value's row meets the expected one. */
   private def check(s: TyperState, span: Span, t: Type, pt: Proto, tree: Tree): TyperState =
-    t.function match
-      case Type.ArrowType(_, _, fx) => s.types.recordCallback(tree, pt.expected.map(s.unifier.resolve))
-      case _                        => ()
-    pt.expected.fold(s) { e =>
-      val met = s.unifier.resolve(e)
-      Effects.meet(unify(s, span, e, t), span, met, t, tree)
+    val expected = pt.expected.map(s.unifier.resolve)
+    val own = Option(t.function).collect { case f: Type.ArrowType => f.fx }
+    own.foreach(_ => s.types.recordCallback(tree, expected))
+    expected.filter(_ != t).fold(s) { e =>
+      val (s1, offered) = Rows.open(s, t, offered = true, span)
+      val (s2, wide) = Rows.open(s1, e, offered = false, span)
+      (own, wide.writtenFunction) match
+        case (Some(fx), Type.ArrowType(_, _, bound)) =>
+          Effects.meet(unify(s2, span, Rows.rowless(wide), Rows.rowless(offered)), span, bound, fx)
+        case _ => unify(s2, span, wide, offered)
     }
 
   private[typer] def unify(s: TyperState, span: Span, expected: Type, actual: Type): TyperState =
     solve(
       s,
       span,
-      s.unifying.unify(expected, actual, Members.isNumeric(s, _))
+      s.unifying.unify(expected, actual, Members.isNumeric(s, _)),
+      Rows.hint(s, List(expected, actual))
     )(mismatch(s, expected, actual))
 
   /** `expected X, got Y`. Where both print the same (two anonymous bounds `is Show`), each
@@ -133,13 +138,17 @@ object Typer:
   /** Adopt the unifier from `result`, moving the obligations it recorded to the state with `span`,
     * or report `T002` with `message`.
     */
-  private def solve(s: TyperState, span: Span, result: Either[?, Unifier])(message: => String): TyperState =
+  private def solve(s: TyperState, span: Span, result: Either[?, Unifier], hint: => Option[String] = None)(
+      message: => String
+  ): TyperState =
     result.fold(
-      _ => s.error(DiagCode.T002, span, message),
-      u =>
-        if u.obligations.isEmpty then s.copy(unifier = u)
+      _ => s.error(DiagCode.T002, span, message, hint),
+      full =>
+        val compared = Effects.pairs(s, full.rowPairs, span)
+        val u = if full.rowPairs.isEmpty then full else full.copy(rowPairs = Nil)
+        if u.obligations.isEmpty then compared.copy(unifier = u)
         else
-          val pending = s.copy(
+          val pending = compared.copy(
             unifier = u.copy(obligations = Nil),
             obligations = u.obligations.map((v, b) => (v, b, span)) ++ s.obligations
           )
@@ -265,16 +274,18 @@ object Typer:
       case (other, None)                                        => (s, other)
       case (Type.ArrowType(lhs, rhs, fx), Some(as))             =>
         val params = Members.params(lhs)
-        val s1 = Effects.perform(s, fx, span).copy(unjoined = s.unjoined ++ Effects.unjoined(s, params))
+        val s1 = Effects.performWith(s, fx, params.zip(as), span)
         if params.size != as.size then
           (s1.error(DiagCode.T006, span, s"expected ${params.size} argument(s), got ${as.size}"), rhs)
         else (params.zip(as).foldLeft(s1) { case (si, (p, a)) => typedExpr(si, a, Proto.ExpectedType(p))._1 }, rhs)
       case (Type.NeverType, _) => (s, Type.NeverType)
       case (other, _)          => (s.error(DiagCode.T007, span, s"${show(s, other)} is not a function"), Type.NeverType)
 
-  /** `[a, b, ...]`: a `List` of the elements' common type. */
-  private def typedList(s: TyperState, elems: List[Tree])(using ctx: Context): (TyperState, Type) =
-    val (s0, elem) = s.fresh
+  /** `[a, b, ...]`: a `List` of the elements' common type, or of the one that is expected. */
+  private def typedList(s: TyperState, elems: List[Tree], pt: Proto)(using ctx: Context): (TyperState, Type) =
+    val (s0, elem) = pt.expected.map(s.unifier.resolve) match
+      case Some(Type.TypeRef(l, List(e))) if s.symbols.prelude.get("List").contains(l) => (s, e)
+      case _                                                                           => s.fresh
     val s1 = elems.foldLeft(s0)((si, e) => typedExpr(si, e, Proto.ExpectedType(elem))._1)
     (s1, Type.TypeRef(s1.symbols.prelude("List"), List(elem)))
 
@@ -659,6 +670,7 @@ object Typer:
     else if several.nonEmpty then
       val (winner, (s2, ty)) = choose(s, several, t.span) { c =>
         val (si, member) = c()
+        si.types.recordMethod(t, member)
         applyArgs(si, member, t.args, t.span)
       }
 
@@ -713,6 +725,7 @@ object Typer:
   ): (TyperState, Type) =
     found match
       case Some((s1, member)) =>
+        s1.types.recordMethod(t, member)
         val (s2, ty) = applyArgs(s1, member, t.args, t.span)
         val s3 =
           if s1.symbols(owner).kind == SymKind.Effect then
@@ -848,14 +861,7 @@ object Typer:
     * clause bodies' rows (Rule E6.6).
     */
   private def typedHandle(s: TyperState, h: Trees.HandleExpr, pt: Proto)(using ctx: Context): (TyperState, Type) =
-    val effects = h.operationClauses.flatMap(c => ctx.lookup(c.effect).filter(s.symbols(_).kind == SymKind.Effect))
-    val scope = HandlerScope(h, effects)
-    val scoped = s.copy(
-      handlerScopes = scope :: s.handlerScopes,
-      handlerEffects = (h, effects) :: s.handlerEffects
-    )
-    val (scopedDone, subject, raw) = Effects.isolated(scoped)(typedExpr(_, h.subject, Proto.Wildcard))
-    val s1 = scopedDone.copy(handlerScopes = scopedDone.handlerScopes.drop(1))
+    val (s1, subject, raw) = Effects.isolated(s)(typedExpr(_, h.subject, Proto.Wildcard))
 
     /** ponytail: row variables solved after the subject (by a later callback) bypass this handler. */
     val performed = raw.flatMap((e, span) => Effects.expand(s1, List(e)).map(_ -> span))
@@ -865,9 +871,7 @@ object Typer:
       case (_, Proto.Wildcard)                    => s1.fresh
     val s3 = h.returnClause.fold(s2) { rc =>
       val (si, ci) = Patterns.bindIrrefutable(s2, rc.param, subject, "a `return` clause")
-      val returned = si.copy(handlerScopes = scope :: si.handlerScopes)
-      val (sir, _) = typedExpr(returned, rc.body, Proto.ExpectedType(result))(using ci)
-      sir.copy(handlerScopes = sir.handlerScopes.drop(1))
+      typedExpr(si, rc.body, Proto.ExpectedType(result))(using ci)._1
     }
     val (typed, handled) = mapAccum(s3, h.operationClauses)(typedClause(_, _, result, performed))
     val names = handled.flatten
@@ -962,7 +966,8 @@ object Typer:
         case (si, None)    => (si, None)
         case (si, Some(t)) =>
           val (table, ty, diags) = Namer.translate(si.symbols, ctx.frames, ctx.owner, t)
-          (si.copy(symbols = table).report(diags), Some(ty))
+          val (sj, rowed) = Rows.inferred(si.copy(symbols = table).report(diags), ty)
+          (sj, Some(rowed))
       }
 
   private def zonk(s: TyperState, t: Type): List[Type] = s.unifier.zonk(t) match

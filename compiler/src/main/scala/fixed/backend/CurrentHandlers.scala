@@ -2,10 +2,10 @@ package fixed.backend
 
 import fixed.backend.Expr.Let
 
-/** The current handlers after an abort (`spec/effects.md` §3.5): it skips the `fx_ev_leave` of the calls it ends. */
+/** The current handlers after an abort (`spec/effects.md` Rule E7.8): it skips the `fx_ev_leave` of the calls it ends. */
 private[backend] object CurrentHandlers:
 
-  private def runtime(f: String, args: List[Atom]): Rhs = Rhs.Call(f, args, runtime = true)
+  def runtime(f: String, args: List[Atom]): Rhs = Rhs.Call(f, args, runtime = true)
 
   /** `fns` with the current handlers of before each `Catch` restored after it, if any function sets them. */
   def restored(fns: List[Fn]): List[Fn] =

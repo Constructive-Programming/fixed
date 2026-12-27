@@ -692,7 +692,9 @@ object Patterns:
   /** Type a nested `fn` declaration met in a block: signature via the Namer, then its body. */
   def nestedFn(s: TyperState, fn: Trees.FnDecl)(using ctx: Context): (TyperState, Context) =
     val (named, id, diags) = Namer.nestedFn(s.symbols, ctx.frames, ctx.owner, fn)
-    val table = TyperPhase.without(s.removed)(named, named(id))
+    val names = fn.body.toList.flatMap(Trees.subtrees).collect { case Trees.Ident(n, _) => n }.flatMap(ctx.lookup)
+    val rowed = Rows.enclosing(s, named, id, names)
+    val table = TyperPhase.without(s.removed)(rowed, rowed(id))
     val s1 = s.copy(symbols = table, types = s.types.resolved(fn, Resolution.NestedFn(id))).report(diags)
     val inner = ctx.bind(fn.name, id)
     (Typer.typedFnBody(s1, id, fn)(using inner.copy(receiving = None)), inner)

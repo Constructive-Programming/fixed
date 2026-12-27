@@ -91,7 +91,7 @@ object EffectTables:
       body: Tree,
       declared: EffectRow = EffectRow.empty
   )(using Context): TyperState =
-    val performed = row.flatMap((e, at) => Effects.expand(s, List(e)).map(_.sym -> at)).distinct
+    val performed = Effects.performed(s, row).map((e, at) => e.sym -> at).distinct
     val effects = arithmetic.flatMap(s.symbols.prelude.get).filter(e => performed.exists(_._1 == e))
     val silent = if performed.exists((e, _) => s.symbols(e).kind == SymKind.TypeParam) then Nil
     else

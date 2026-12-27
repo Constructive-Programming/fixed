@@ -200,7 +200,7 @@ class LinearRunSuite extends munit.FunSuite, EmitHarness:
         |""".stripMargin
     check("linear_param_effect", src, "11\n", in = allModes)
 
-  test("an existing function value passed to an unannotated callback captures handler evidence"):
+  test("an existing function value passed to a parameter without `with` finds its handler"):
     val src = header + ask +
       """fn produce() -> u64 with Ask = Ask.ask(4)
         |fn apply(f: () -> u64) -> u64 = f()

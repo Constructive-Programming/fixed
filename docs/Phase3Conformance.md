@@ -46,8 +46,8 @@ item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
   (`T019`).
 - **Effect rows** (M7): every body's performed effects are declared by its `with` clause (`E080`,
   Rule E5.2; an unused declared effect is a `W081` warning); `handle` removes the effects its clauses name and
-  covers all their operations (`E093`); `main` performs only runtime effects (`T016`). Callbacks
-  follow Rule E5.5.a (ambient pass-through).
+  covers all their operations (`E093`); `main` performs only runtime effects (`T016`). The row of a
+  callback is compared with the type it meets, also inside other types (Rules E5.5.a, E8.5 to E8.7).
 
 ## Not enforced (gaps)
 

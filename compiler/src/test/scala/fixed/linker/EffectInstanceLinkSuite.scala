@@ -300,13 +300,13 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
         """pub data B:
           |    B(a: u64, b: u64, c: u64)
           |pub data S:
-          |    S(run: u64 -> u64)
-          |pub fn adder(n: u64) -> (u64 -> u64) with Overflow = inspect((x) -> x + n)
+          |    S(run: u64 -> u64 with Overflow)
+          |pub fn adder(n: u64) -> (u64 -> u64 with Overflow) = inspect((x) -> x + n)
           |pub fn twice(f: u64 -> u64, x: u64) -> u64 = f(f(x))
           |pub fn half(f: f64 -> f64, x: f64) -> f64 = f(x)
           |pub fn joined(f: String -> String, s: String) -> String = f(f(s))
           |pub fn turned(f: B -> B, k: u64) -> B with Overflow = f(f(B.B(k, k + 1, k + 2)))
-          |pub fn applied(s: S, x: u64) -> u64 =
+          |pub fn applied(s: S, x: u64) -> u64 with Overflow =
           |    match s:
           |        S.S(f) => f(x)
           |pub fn many(f: u64 -> u64, n: u64, x: u64) -> u64 with Diverge + Overflow =
@@ -318,7 +318,7 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
         "app",
         """use std.io.Console
           |use lib.{B, S, adder, applied, half, joined, many, turned, twice}
-          |fn compose(f: u64 -> u64, g: u64 -> u64) -> (u64 -> u64) = (x) -> g(f(x))
+          |fn compose(f: u64 -> u64 with E, g: u64 -> u64 with E) -> (u64 -> u64 with E) = (x) -> g(f(x))
           |fn main() -> () with Console + Overflow + Diverge =
           |    let name = "n".concat("!")
           |    Console.printLine(twice(inspect((x) -> x * 7), 2).show())

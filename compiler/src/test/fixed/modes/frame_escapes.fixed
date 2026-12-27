@@ -34,7 +34,7 @@ fn viaField(i: u64) -> Holder with Overflow =
     Holder.Holder(a, b)
 
 // Leaves captured by a closure that the caller runs later.
-fn viaClosure(i: u64) -> (u64 -> u64) with Overflow =
+fn viaClosure(i: u64) -> (u64 -> u64 with Overflow) with Overflow =
     let kept = make(i)
     (n) -> sum(kept) + n
 

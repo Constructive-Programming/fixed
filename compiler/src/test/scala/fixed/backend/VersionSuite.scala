@@ -179,7 +179,7 @@ class VersionSuite extends munit.FunSuite:
   test("a package's closure has its shared code as primary entry; an exclusive entry is a built clone"):
     def core(code: String, body: String) = analyse(Native.packaged(program(code, body)), Versions.budget, true).fns
     val code =
-      "use std.io.Console\n\ndata Callback:\n    Wrap(f: u64 -> u64)\n\nfn apply(c: Callback, x: u64) -> u64 =\n    let f = c.f\n    f(x)\n\n"
+      "use std.io.Console\n\ndata Callback:\n    Wrap(f: u64 -> u64 with Overflow)\n\nfn apply(c: Callback, x: u64) -> u64 with Overflow =\n    let f = c.f\n    f(x)\n\n"
     val fns = core(code, "apply(Callback.Wrap((x) -> x + 1), 2)")
     val closures = fns.flatMap(f => closuresIn(f.body))
     assert(closures.nonEmpty)

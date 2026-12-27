@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.50
+**Status:** Draft v0.3.51
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.50.** Owner's decision of 2026-12-27 (`docs/decisions/P12-effect-rows.md`, which replaces P6 D14): a row of effects is an ordinary part of a type. New Rules E8.5 (the unnamed row variable), E8.6 (rows are compared wherever function types are) and E8.7 (a function that is not at hand and may perform one effect for two handlers). Rule E5.5.a follows from them. Rule E7.8 says how handlers reach a function value; before, the value captured their evidence. Rule E5.5.b (confinement) is removed: no function value depends on a handler that its type does not tell of. Rules E4.3 and E4.4, §8.3 and §10.1 follow. Before, a function in a list, or one that takes a function, could be called in another way than its type said, and ended the program with a segmentation fault.
 
 **Changes from v0.3.49.** Rule E3.6.d, item 4: the `unfold` of `spec/type_system.md` Rule 7.4.b.
 
@@ -223,7 +225,7 @@ Use instantiated rows and verified summaries at calls. An unknown callback or op
 
 **Rule E3.5.c (Inference and scope).** Infer the same property for ordinary clauses wherever the evidence permits, including known handler installations and specialized callbacks. Failure to infer it leaves an ordinary clause general and carries no diagnostic. The inferred fact applies only to the implementation and evidence checked. A caller that cannot see the handler may rely on a declared linear effect across package boundaries (Rule CM7.1). An inferred fact never strengthens an ordinary effect's public contract. Handler classification alone (Rule MM14.1) is insufficient.
 
-Verified invocations use direct-style lowering (Rule PR9.2). They retain the effect's observable ordering, handler selection and evidence confinement. Linearity grants no permission to erase, duplicate, reorder, fuse or parallelize an effectful operation. Resource ownership and clause invocation counts are independent (Rule Q7.4).
+Verified invocations use direct-style lowering (Rule PR9.2). They retain the effect's observable ordering and handler selection. Linearity grants no permission to erase, duplicate, reorder, fuse or parallelize an effectful operation. Resource ownership and clause invocation counts are independent (Rule Q7.4).
 
 ### 3.6 Arithmetic effects (Rule E3.6)
 
@@ -397,7 +399,7 @@ fn between(a: RandomAccess of (f64, u64), u: f64) -> f64 with Overflow + OutOfBo
 **Rule E3.6.g (Derived members, satisfactions and prop bodies).**
 
 - **Derived and generated members** (`spec/type_system.md` §7.4: `fold`, `unfold`, `map`, `show`, `eq`, `compare`, `length`, `clone`) perform no arithmetic effect of their own. They compute nothing on the program's integers, and the count `length` keeps cannot leave `u64`, because every cell occupies at least 8 bytes of a 64-bit address space *(author's choice)*. The requirement `Sequencing.length` declares `Overflow` (Rule E3.6.e.1); a `List`'s generated `length` performs nothing, as a stand-in until Rule E3.6.e.1 exists (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4).
-- **A callback that overflows** (`xs.fold(0, (acc, x) -> acc + x)`) performs the effect with the evidence it captured where it was passed (Rules E5.5.a, E7.8). The effect joins the row of the function that passes it; the derived member stays pure, and the abort passes through it to the handler.
+- **A callback that overflows** (`xs.fold(0, (acc, x) -> acc + x)`) performs the effect in the row variable of the derived member (Rules E5.5.a, E8.5). So the effect joins the row of the function that passes the callback, and the abort passes through the member to the handler.
 - **A satisfaction's body** that performs an arithmetic effect its requirement does not declare (a `show` that computes digits with `/`) is `E080`. It handles the effect inside, or uses the members of Rule E3.6.i.
 - **Prop bodies** (owner's decisions of 2026-11-26, evening, and 2026-11-27, `docs/decisions/P6-resolution-round-2026-11-20.md`, "Prop arithmetic" and "Division in a prop"; they revise point 8 of 2026-11-25). A prop body has quantity 0 and never runs in the compiled program (`spec/properties.md` Rule P4.2, `spec/quantities.md` Rule Q5.5). An integer operation in it is written as anywhere else, has its operand type's meaning and performs nothing; instead each one must be shown free of `Overflow` and `DivideByZero` by Rules E3.6.b and E3.6.d, its range goals decided and recorded as a body's are (Rule E3.6.e), with the conditions under which the prop body evaluates it among the premises (the left side of an `implies`, a `suchThat`, the left operand of `&&` and `||`). One that is not so shown is `error[E103]` at the operation (`spec/reports.md` Rule RP5.5, class `10`), and a constant one that does not fit is `T025` (item 1 of Rule E3.6.d). Typing the body performs no arithmetic effect and gives no entry of an effect summary table. A call in it takes its callee's table (Rule E3.6.e.4), and a builder's elements (Rule E3.6.d, item 4), and enters the rounds (Rule E3.6.e) as a call in a body does, and a call of a member of `Numeric` that stands for an operator has the operator's range goals; an arithmetic effect the call keeps is `E103` at the call, since nothing in a prop may abort (owner's decision of 2026-11-30, item 6), and any other effect is `E100`.
 
@@ -468,11 +470,11 @@ This identity must survive separate compilation, linking and suppression. For ex
 
 ### 4.3 The empty row
 
-The empty row `with `(written by omitting the `with` clause entirely) is the identity for `+`. A function with no `with` clause is **pure** — it cannot call any effect operation directly.
+The empty row `with `(written by omitting the `with` clause entirely) is the identity for `+`. A function with no `with` clause is **pure** — it cannot call any effect operation directly. A function *type* written without the clause is pure too, except in a parameter, where the omitted row is the caller's to choose (Rule E8.5).
 
 ### 4.4 Effect-row subtyping (Rule E4.4)
 
-`E_1 ≤ E_2` (E_1 is a sub-row of E_2) iff `E_1 ⊆ E_2` as sets of effect bounds. A function expected to perform `with E_2` may be supplied a function with `with E_1` if `E_1 ≤ E_2` — the caller "promises more than is delivered," which is safe.
+`E_1 ≤ E_2` (E_1 is a sub-row of E_2) iff `E_1 ⊆ E_2` as sets of effect bounds. A function expected to perform `with E_2` may be supplied a function with `with E_1` if `E_1 ≤ E_2` — the caller "promises more than is delivered," which is safe. The rule applies wherever two function types meet, inside other types too (Rule E8.6).
 
 Combined with §3.3: `with !` (a row containing `!` alone, conceptually) is a sub-row of every other row, since `!` indicates the function does not return.
 
@@ -631,81 +633,35 @@ Other top-level entry points (test mains, library entry points) may declare diff
 
 A lambda's body has its own inferred effect row. The lambda's *type* is `(args) -> T with R_lambda`. When the lambda is *invoked*, its row is added to the invoking function's inferred row at that call site (per Rule E5.1).
 
-This means a lambda passed as a callback can carry effects. Either the receiving function's parameter type names them, with a concrete row or a row variable (§8), and the receiving function declares them; or the parameter type names none, and the passing body accounts for them (Rule E5.5.a).
+This means a lambda passed as a callback can carry effects. Whether the parameter it is passed to allows them, and who accounts for them, is in the type of that parameter (Rule E5.5.a).
 
-**Rule E5.5.a (Ambient pass-through).** A function-typed value with row `R_v` that meets an expected type behaves in one of two ways:
+**Rule E5.5.a (A function value meets a type).** A function value with row `R_v` meets an expected function type with row `R_e`:
 
-- **The expected type is a function type with a `with` clause `R_e`.** The value's row must be a sub-row of it (`R_v ≤ R_e`, Rule E4.4). `R_v` does not join the enclosing body's row: whoever invokes the value through that type handles or declares `R_e`.
-- **Otherwise** (for example a parameter `f: A -> B`, or a type variable). `R_v` joins the enclosing body's row at that point, as if the value were invoked there.
+- **The value's row must fit:** `R_v ≤ R_e` (Rule E4.4). Passing the value performs nothing by itself. Whoever calls it through the expected type performs `R_e`.
+- **A row variable in `R_e` takes the rest.** The effects of `R_v` that `R_e` does not name join the solution of its row variable (Rule E8.1.a). The row of the called function names that variable, so the call performs them: they join the row of the body that passes the value.
 
-Invoking a value adds the row in its type. A parameter declared `f: A -> B` therefore contributes nothing inside the callee, and the callee's caller has already accounted for the callback's effects. This is how the stdlib's higher-order members, written without row variables, accept effectful callbacks:
+A parameter `f: A -> B`, written without a `with` clause, has such a variable, which has no name (Rule E8.5). This is how the higher-order members of the standard library accept callbacks with effects, and how a function without row variables in its text is polymorphic over effects:
 
 ```fixed
 fn inner(input: String) -> u64 with Fail of String =
-    parseU64(input).fold((v) -> v, (e) -> Fail.fail(e))   // Fail joins inner's row here
+    parseU64(input).fold((v) -> v, (e) -> Fail.fail(e))   // the call of fold performs Fail
 ```
 
-The rule reads an unannotated function type in a parameter as sharing the enclosing body's effects. It gives the effect polymorphism of §8 without a written row variable.
+An expected type that is not a function type, such as a type variable, takes the function type as it is, with its row: `Maybe.Just(() -> Ask.ask())` is a `Maybe of (() -> u64 with Ask)`.
 
-At run time the effects of `R_v` that the expected type does not mention are performed with evidence that the value captured at the point where it met the expected type (Rule E7.8), not with evidence passed by whoever invokes it. The effects are charged where they are handled. A value that went through an unannotated function type must therefore not outlive the handlers whose evidence it captured: that is Rule E5.5.b. A callback that is meant to be stored and invoked later, under a handler of the invoker's choosing, is written with the row in its type (`List of (() -> () with Async)`) or with a row variable (§8); then the first case above applies, it captures nothing, and the invoker supplies the evidence.
-
-**Rule E5.5.b (Confinement).** A closure that captured the evidence of a handler (Rule E7.8) must not outlive that handler's installation. A use that could let it do so is `error[E085]: closure outlives the handler of <E>`, with a help line that suggests writing the row in the type where the closure is stored.
-
-- **The check is an escape check.** The dynamic extent of a handler installation is treated as a region (`spec/memory_management.md` Rule MM4.1, §14.1), and the closure as a value allocated in it. The existing escape analysis (`spec/memory_management.md` §20.1) decides whether the closure, or a value that contains it, flows out of the `handle` expression: through the `handle`'s result, into a continuation that escapes it, or into the argument of an operation whose handler is installed outside it. Any of these is `E085`.
-- **Across a package edge it needs no body.** Every callee whose parameter has an unannotated function type is pure for that parameter's effects, and every Fixed function is total. Such a parameter can outlive the call only through the callee's result or through the argument of an effect operation the callee performs. The callee's signature shows both: whether a value of the parameter's type can become part of the result (the containment test of `spec/compilation_model.md` Rule CM4.6), and which operations the callee's row allows. A call to a function of another package, or through a capability table, is checked from its signature alone; the escape set recorded in the interface (`spec/memory_management.md` Rule MM20.2) may only make the check more precise.
-- **The reason.** Evidence refers to a handler installation. If a closure could outlive it, invoking the closure would perform an operation with no handler, which the type system promised could not happen.
-
-Examples. `Log` is handled inside each function shown.
+A row never leaves a type. A function that is kept, returned or stored after the handler of its effect has ended still has the effect in its type, so it cannot be called without another handler:
 
 ```fixed
-effect Log:
-    fn write(msg: String) -> ()
+fn make() -> (() -> u64 with Ask) = () -> Ask.ask()
 
-fn logLen(s: String) -> u64 with Log =
-    Log.write(s)
-    s.length()
-
-fn logId(s: String) -> String with Log =
-    Log.write(s)
-    s
+fn main() -> () with Console =
+    let g = make()                       // performs nothing
+    let r = handle g():                  // `g()` performs `Ask`, which is handled here
+        Ask.ask() => resume(42)
+    Console.printLine(r.show())
 ```
 
-```fixed
-// Safe by type. `List of B` cannot contain a value of type `A -> B`,
-// so `f` dies with the call.
-fn map(xs: List of A, f: A -> B) -> List of B
-
-fn ok(xs: List of String) -> List of u64 with Console =
-    handle map(xs, (s) -> logLen(s)):
-        Log.write(m) => resume(Console.printLine(m))
-```
-
-```fixed
-// The result may contain `f` and `g`. The closure `compose` returns is
-// placed in the same handler region as its arguments, and the caller's
-// escape analysis continues on it.
-fn compose(f: A -> B, g: B -> C) -> (A -> C) = (x) -> g(f(x))
-
-fn alsoOk(xs: List of String) -> List of u64 with Console =
-    handle (do:
-        let h = compose((s) -> logId(s), (s) -> s.length())
-        map(xs, h)):                     // `h` is used inside the handler only
-        Log.write(m) => resume(Console.printLine(m))
-```
-
-```fixed
-// Rejected: the closure leaves the handler inside the returned list.
-fn later(f: () -> ()) -> List of (() -> ()) = List.Cons(f, List.Nil)
-
-fn bad() -> List of (() -> ()) with Console =
-    handle later(() -> Log.write("late")):
-        Log.write(m) => resume(Console.printLine(m))
-// error[E085]: closure outlives the handler of `Log`
-//   = help: write the row in the stored type: `List of (() -> () with Log)`,
-//           and give `later` the parameter type `() -> () with Log`
-```
-
-With the help applied, the closure captures nothing, the list's type says that invoking its elements performs `Log`, and whoever invokes them handles or declares `Log`.
+*(Rule E5.5.b, the confinement of a closure to its handler, is removed with v0.3.51.)*
 
 ## 6. Handler semantics
 
@@ -811,7 +767,7 @@ All of these must be the same type (or unifiable).
 - Each operation-clause body's evaluation row — effects performed by clause bodies running in the outer scope.
 - The explicit `return` clause body's evaluation row, or the empty row if there is no `return` clause. Omitting the clause behaves as the identity `return(v) => v`, which performs no effect.
 
-SUBJECT's value type is not a source. Returning a function with an explicit latent row does not invoke it: the latent row stays in the function's type and is not added to the handle's evaluation row; invoking the returned value adds its type's row at the call site (Rule E5.5). Rules E5.5.a and E5.5.b continue to govern ambient pass-through, when a function value's row joins an enclosing body, and confinement of captured handler evidence. Operation-clause and return-clause bodies evaluate in the outer scope, so their own effects join the handle's evaluation row rather than being intercepted by its clauses; nested handlers follow the same rule recursively.
+SUBJECT's value type is not a source. Returning a function with an explicit latent row does not invoke it: the latent row stays in the function's type and is not added to the handle's evaluation row; invoking the returned value adds its type's row at the call site (Rule E5.5). Operation-clause and return-clause bodies evaluate in the outer scope, so their own effects join the handle's evaluation row rather than being intercepted by its clauses; nested handlers follow the same rule recursively.
 
 ## 7. Evidence-passing compilation
 
@@ -822,14 +778,14 @@ Fixed compiles handlers via the **evidence-passing** strategy of Leijen 2017 / X
 Each operation of each effect is compiled to an indirect call through a per-handler **evidence vector**. The evidence vector contains, for each operation:
 
 - A function pointer to the clause body.
-- The handler installation's **marker** (Rule E7.8). The handler frame, which holds the continuation root, is found through it. Every entry has this one layout, whether it is passed as a hidden parameter or captured by a closure.
+- The handler installation's **marker** (Rule E7.8). The handler frame, which holds the continuation root, is found through it. Every entry has this one layout, whether a function takes it as a hidden parameter or a function value looks it up (Rule E7.8).
 - Nothing about the types of arguments and results: they are passed as 64-bit slots, an immediate in the slot and anything wider behind a pointer (`spec/compilation_model.md` Rule CM3.3), so an entry needs no boxing information. Under Rule CM3.9 of that document (not built) a record of several words is passed as its words or, by code that does not know its type, by their address, and the witness says how many there are.
 
 ### 7.2 Operation dispatch (Rule E7.2)
 
 A call `E.op(args)` compiles to:
 
-1. Look up the current evidence for `E` from the caller's evidence-vector argument or, inside a closure body for an effect its type does not mention, from the evidence the closure captured (Rule E7.8).
+1. Look up the current evidence for `E` from the caller's evidence-vector argument or, inside the body of a function value, from the current handlers (Rule E7.8).
 2. Indirectly call the operation's pointer with `args` and the entry's marker; the clause reaches its handler frame through the marker.
 3. Receive a result value (for non-abortive ops) or transfer control (for abortive ops).
 
@@ -864,7 +820,7 @@ This is the common case in I/O handlers and is the primary performance optimizat
 
 ### 7.6 Evidence threading
 
-Every function whose row is not empty receives its evidence as a hidden parameter (`spec/compilation_model.md` Rule CM4.3), and a function parametric over an effect row (§8) receives the evidence for the row variable the same way. This is the function's baseline version: it performs an operation by a lookup and an indirect call. A parameter with an unannotated function type adds no evidence parameter; a callback passed to it carries its own (Rule E7.8).
+A function that is called by name receives the evidence of its row as hidden parameters (`spec/compilation_model.md` Rule CM4.3). This is the function's baseline version: it performs an operation by a lookup and an indirect call. A row variable, named or not, adds no parameter: the effects it stands for are performed by function values, which find their handlers by Rule E7.8.
 
 Where a call site knows the handler, the specialiser may build a clone of the callee for that handler, in which the lookup and the indirect call become a direct call or inline code. A known handler is one component of a clone key, charged to the same budget and chosen by the same score as any other (`spec/compilation_model.md` Rules CM5.1, CM5.3, CM5.4). With `--no-specialise` no such clone is built.
 
@@ -874,26 +830,27 @@ Where a call site knows the handler, the specialiser may build a clone of the ca
 - **Evidence is not a witness.** Both are hidden parameters that hold code pointers. Evidence is dynamically scoped: each `handle` installs an entry and may shadow an outer one (Rule E6.5), and an entry refers to a handler frame. A witness is static and the same throughout a link unit.
 - **Order.** The entries of an evidence vector for a signature follow the canonical order of its effect row, so that a caller and a callee in different packages agree. How row variables and the library entry points of Rule E5.4 are laid out is open (`spec/compilation_model.md` OQ-CM9).
 - **Cost.** The cost of performing an operation is that of the clause, which the performer cannot see; in a cost bound it is a symbolic term until a `handle` supplies the clause (`spec/cost.md` Rule CT5.3).
-- **Captured evidence** is ordered the same way, by the canonical order of the captured effects, and travels in the closure's environment, not as a hidden parameter (Rule E7.8).
 
-### 7.8 Evidence captured by closures (Rule E7.8)
+### 7.8 Handlers of a function value (Rule E7.8)
 
-A function-typed value receives, at each invocation, the evidence for the row written in the type through which it is invoked (§7.6). The effects of its body that this type does not mention are those that Rule E5.5.a let join the enclosing body's row. For them:
+A function value is called in one way whatever its row. Where its type has fewer effects than the type it meets, or a row variable in place of them, it is the same value: it is not wrapped, and it keeps no handler. It finds the handlers of its effects when it is called.
 
-1. **Capture.** The closure captures the evidence of those effects at the point where it is given the type that does not mention them. For a lambda written in place, as an argument or in a field, that point is where it is created. A value that already exists and reaches an unannotated function type later is wrapped there in a new closure that captures the evidence and calls the value with it; the wrapper is created at that point. The wrapper is an ordinary closure with captures and costs what one costs: one construction where it is created (`spec/cost.md` Rule CT3.2) and one more step, a closure call, at each invocation (Rule CT3.1). Its lifetime class and its `fip` status are those of any closure with captures (`spec/memory_management.md` §5, Rule PR5.6, §18): for example, in a `fip fn` a wrapper placed in `Heap` or a `Region` violates Rule MM18.1(1). *(Author's ruling, minor 14 of the consistency review.)*
-2. **Pure higher-order functions take no evidence.** A function whose parameter is `f: A -> B` is compiled as if `f` were pure: it receives no hidden evidence for `f`, and invoking `f` passes none. It cannot intercept an effect its type does not mention, because it has no handle on the evidence `f` carries.
-3. **Markers, not addresses.** Captured evidence names the handler installation by its **marker**, an identity assigned when the `handle` is installed, and not by a stack address. The closure finds the handler frame through the marker when it performs an operation. A continuation captured by an outer handler may be resumed on other fiber stacks (`spec/memory_management.md` §14.3), with the inner handler's frame at a new address; the marker still reaches the right one.
-4. **Confinement.** The handler named by the marker is installed whenever the closure can run, because the closure does not outlive it (Rule E5.5.b).
+**The current handlers.** Each thread has one register that refers to a chain of entries. An entry has the effect instance, the operation, the clause and a reference to the next entry.
 
-The reason for capture over passing: a pure higher-order function in a library does not have to change, gain a hidden parameter or gain a row variable for its callers to pass effectful callbacks, and the code it was compiled to stays correct.
+1. **Who sets it.** A call sets the register where the row of what it calls has an operation that resumes, and what it calls is a function value, or a function or member with a row variable that stands for the effect. The effects of a `Cleanup of X` that the variable stands for (Rule E8.4.b) are among them. It puts an entry for each such operation before the chain, and restores the register when the call returns. An abort skips the restoration, and the handler that ends the abort makes it. Every other call leaves the register alone, and so do the generated members (`fold`, `map` and their kin): a callback finds what the caller of `fold` set.
+2. **Who reads it.** A function value whose own row has an operation that resumes looks its entries up when it starts, by effect instance and operation, and holds the clauses for the rest of its body. A function value without such an effect does not read the register.
+3. **A handler never serves an effect of a row variable by accident.** `fn f(g: () -> u64) -> u64` that handles `Ask` around `g()` does not handle the `Ask` of its caller's `g`, which its type does not name. To call `g`, or to pass it on, `f` sets the register to the chain it had when it started, without its own entry. Where a row names `Ask` and has a row variable besides (`with Ask + E`), the value finds its `Ask` in the first entries, and the handlers of `E` are the chain after them.
+4. **Life of an entry.** An entry lives until the call it was made for returns. It needs no reference count and is not on the heap.
 
-**Relation to dispatch and clones.** Rule E7.2 dispatches through the captured entry exactly as through a passed one; the entry has the same layout. Where the function that creates the closure knows the handler (it is itself a clone keyed on that handler, §7.6), the closure's code may be compiled for that handler and call the clause directly; the captured marker is then still needed for continuation capture and for `resume`. A closure that captured evidence and is passed through a capability table is subject to the same confinement check as any other argument: the requirement's signature is all the check needs (Rule E5.5.b).
+A function value whose own row is a row variable, given where the expected row names a resumable effect besides (`both(f)` with `fn both(g: (u64) -> u64 with Log + E)`, and `f` a parameter of the enclosing function), cannot tell which entry of `Log` is its own. The compiler gives a closure that sets the register for it. That is the one case in which a value is wrapped; it is possible only where the value itself is at hand, and Rule E8.7 refuses the rest.
 
-**Relation to Rule E7.7.** An operation called from a closure body passes its arguments under `own`, as from any other performer. Captured evidence is not a witness: it is chosen at run time, by the handler installed where the closure was given its type, and a witness never is.
+**Aborts.** An abortive operation needs no entry: the failure passes from call to call, with its instance, to a handler. *(State of the implementation: it is taken by the nearest installed handler of its instance, also where item 3 asks for an outer one. A function that handles `Fail of String` and calls a parameter that performs the caller's `Fail of String` handles that failure too.)*
 
-**Lanes.** A closure carries one bit that is set when it holds captured evidence. Inside a function that receives the closure through an unannotated type, the row of that type is empty (Rule E5.5.a), so the bit is the only sign that calling it performs an effect. A fork site tests the bit before it forks and stays sequential when it is set (`spec/quantities.md` Rule Q5.13.a). Captured evidence never crosses into a parallel lane. An abort that a lane's own row declares does not cross either: the join raises it (`spec/quantities.md` Rule Q5.13.c).
+**Lanes.** The register belongs to one thread, and a lane starts with none. A lane has only effects that abort (`spec/quantities.md` Rule Q5.13.a.1), so nothing in it reads the register. Where the row of a lane has a row variable, the functions that reach the lane decide, once they are known; one that performs an operation that resumes is `E113`.
 
-**Alternative considered.** Koka binds effects dynamically: every higher-order function and every closure call is row-polymorphic and passes the current evidence vector as a hidden argument, so a closure performs its effects with the handlers in force where it runs. Closures stay fully first-class: one can be stored and invoked later under any handler. The price is a hidden argument on every higher-order function and closure call and a row variable in every such signature, with `mask` to keep a callee from intercepting what its type does not mention. Fixed keeps higher-order functions written without rows (Rule E5.5.a) and pays with Rule E5.5.b instead: a closure that relies on ambient effects is confined to its handler, and one that must outlive it says so with a row in its type (P6 D14).
+**Cost.** A program whose function values have no operation that resumes is compiled as if the register did not exist. *(Measured when it was built: the machine code of each of the 31 programs in `bench/` is the same, byte by byte.)*
+
+**Alternatives considered.** Koka passes the evidence vector as a hidden argument of each call of a function value. That is one argument more on each call in each generated member and each call from the runtime. Until v0.3.50 a function value captured the evidence of the effects that the type it met did not name (P6 D14). Two types that the typer took as equal were then called in two ways, and a closure had to stay inside its handler (Rule E5.5.b).
 
 ## 8. Effect polymorphism
 
@@ -923,14 +880,14 @@ Calls to this function may supply a callback whose row is a sub-row of `Console 
 
 ### 8.3 Higher-order effect composition
 
-Generic combinators like `map`, `filter` and `fold` accept effectful callbacks without row variables, through Rule E5.5.a and captured evidence (Rule E7.8), as long as the callback does not outlive its handler (Rule E5.5.b). A row variable is needed where the combinator's own type must say that it performs the callback's effects, for example because it stores the callback or because its caller must handle the effects.
+Generic combinators like `map`, `filter` and `fold` accept callbacks with effects without a row variable in their text (Rule E8.5). A variable needs a name where the program speaks of it: in the type of a result or of a stored function (`fn compose(f: A -> B with E, g: B -> C with E) -> (A -> C with E)`), or where one parameter's effects are told from another's.
 
 ```fixed
 fn each<E>(list: is List of A, f: A -> () with E) -> () with E =
     list.fold((), (_, x) -> f(x))
 ```
 
-`each` itself performs no direct effects but inherits whatever the caller's `f` does.
+`each` itself performs no direct effects but inherits whatever the caller's `f` does. `fn each(list: is List of A, f: A -> ()) -> ()` is the same function.
 
 ### 8.4 Rows as `of` arguments and `Cleanup of T` (Rule E8.4)
 
@@ -943,6 +900,43 @@ For example, `T is Resource of (Console + E)` accepts `Resource of Console` with
 **Rule E8.4.b (`Cleanup of T`).** The prelude's `effect Cleanup of T` has no operations. A row entry `Cleanup of X` stands for the effects of cleaning up a value of type `X`. Performed with `X` known, it is the structural cleanup row of `X`: for a type satisfying `Resource of E`, the entries of `E` (its `release` accounts for its fields); for a data type or tuple without such a satisfaction, the cleanup rows of its fields, with the data type's parameters substituted; for a type parameter `T`, `Cleanup of T`; for anything else, nothing. Recursion is followed to a fixpoint over the data types involved, each summarized once over its own parameters, so nested, recursive, swapped (`S(a: A, rest: S of (B, A))`) and growing (`G(next: G of (Box of A))`) shapes lose no effect: `Box of Box of Handle` is `Handle`'s row. A row that does not settle, which only a release row whose effect arguments grow with the recursion gives, stays `Cleanup of X` as written, declared only by a written `Cleanup of X`. Those effects are then checked like any other (`E080`). A `Cleanup of T` for a type parameter that the body's row does not name is not `E080` in the typer: ownership analysis infers it (`docs/plans/resource-ownership.md`, "Generic code and abstraction"). A written `Cleanup of T` is a requirement on callers and is never `W081`.
 
 A function type that owns a type parameter `T` (`spec/type_system.md` Rule 5.1.4) performs `Cleanup of T`, written or not: a value of the type may be called with a resource, and its body is not known there. A call performs it at the type the call picks, so `f(handle)` performs the row of the handle's `release` and `f(1)` nothing. The function that makes such a value performs nothing by it.
+
+### 8.5 The unnamed row variable (Rule E8.5)
+
+**A function type without a `with` clause in a parameter has an unnamed row variable, which the row of the function includes.** `fn twice(g: (u64) -> u64) -> u64` is `fn twice(g: (u64) -> u64 with E) -> u64 with E`, as `x: is Show` in a parameter is an unnamed type parameter (`spec/type_system.md` Rule 5.1.1).
+
+1. **One for each function.** Every such function type in the parameters of one `fn` or one member has the same variable, inside other types too: `fn all(gs: List of (() -> u64), h: () -> u64)` performs what any of them performs.
+2. **What takes such a function performs its effects.** In `fn plain(step: ((u64) -> u64) -> u64) -> u64` both function types have the variable.
+3. **A field, a result and an operation have no caller that could give the row.** There a function type without `with` has no effects: `data Task: Task(run: () -> ())` holds a function that performs nothing, and a function with `Overflow` given for it is `E080`. The row is written where one is meant: `Task(run: () -> () with Async)`. So it is for each function type inside a field's type. A function that is the *result* and takes a function (`-> ((u64) -> u64) -> u64`) has the variable of the enclosing function in both.
+4. **It has no name.** The body cannot write it, so a parameter `f: A -> B` can be called and passed on, and cannot be returned, stored in a field or given for a type whose row is written: the row of `f` is not known to fit. The diagnostic (`E080`, or `T002` inside another type) has the help line "a function type without `with` in a parameter may perform any effect of the function it is given: write its row". No clause says that a parameter must be a function *without* effects (OQ-E13).
+5. **A function that makes a capability** (`-> cap`, `spec/type_system.md` §6.3) runs only when the program is compiled, so no caller gives a row: its plain parameters have no effects.
+6. **A type written where no caller gives the row**, on a `let` or on a parameter of a lambda, has a row that its use decides, as its other open parts have.
+
+### 8.6 Rows inside other types (Rule E8.6)
+
+Two function types that are compared have their rows compared, wherever they stand: `List of (() -> u64 with Ask)` is not `List of (() -> u64)`. A type with fewer effects fits where more are allowed, by the direction in which the function is used:
+
+- **Given.** A function that is a result, a field, or an argument of a data type that only gives its values (`List of _`, `Maybe of _`): fewer effects fit where more are allowed.
+- **Taken.** A function that is a parameter of the function: the reverse. A function that accepts a callback with `Ask` can be used where one that accepts a pure callback is expected.
+- **Both.** An argument of a data type that both gives and takes it (`data Cell of A: Cell(get: () -> A, set: (A) -> ())`), and an argument of a capability: the rows must be equal.
+
+A data type's direction for each of its parameters is found from its fields. A value that is given for a capability with a function type as argument (`plain()` for `T is Slot of (() -> u64 with Ask)`) takes the row of the argument in its own type, so what comes back as `T` has it too. A row that does not fit is `T002` where the types differ and `E080` where one known effect is not allowed.
+
+A list literal that is expected to be a `List of T` has each element checked against `T`, so its functions meet the type one by one, as arguments do.
+
+### 8.7 One effect for two handlers (Rule E8.7)
+
+A function inside another type, whose row is a row variable of the enclosing function, cannot be given where a row that names a resumable effect besides is expected: `T002`, "a function in this type performs what a row variable stands for, which may be another `Ask` than the one expected here".
+
+```fixed
+fn all(gs: List of (() -> u64), g: () -> u64) -> u64 = gs.fold(g(), (a, f) -> a.wrappingAdd(f()))
+
+fn f(gs: List of (() -> u64)) -> u64 =
+    handle all(gs, () -> Ask.ask()):         // ERROR T002
+        Ask.ask() => resume(1)
+```
+
+The functions in `gs` may perform the `Ask` of the caller of `f`, and the second argument performs the `Ask` that `f` handles. In a call of a function of the list nothing tells which one is meant. A function that is at hand itself is told apart by Rule E7.8, so `all([g], () -> Ask.ask())` with a parameter `g: () -> u64` is accepted. The other way out is to say that the two are one: `gs: List of (() -> u64 with Ask)`. An effect that aborts causes no such error, since it has no entry.
 
 ## 9. Open questions
 
@@ -960,6 +954,7 @@ A function type that owns a type parameter `T` (`spec/type_system.md` Rule 5.1.4
 - **OQ-E11 — Removing effects by proof, in general.** The owner's direction (fourth round of P6): the compiler removes more effects as the system improves, in the end also a resumable effect such as `Console` that a body declares and does not use. The start is narrow: arithmetic effects by proof (Rule E3.6.e.1), a refined second function for the others (Rule E3.6.e.2), and the removal of a declared effect that the body cannot perform, with the warning `W081` (Rule E3.6.e.3). Open: removal of any other effect by proof at a call, a condition on an effect stated in the callee's signature ("performs `Decode` only if …"), which ties to dependent types (`spec/type_system.md` OQ-T3), and how a removal shows in the interface. Answered by the owner's effect summary table (decided 2026-11-24, see `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 9): a table per function of the conditions under which each effect site cannot be reached or cannot fail, checked by the prover at a call, recorded in the interface for a `pub` function. Built for the arithmetic effects within one compilation unit (Rule E3.6.e.4); the interface waits for packages. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 32.
 - **OQ-E10 — Handler clauses for one effect at two `of` arguments.** Settled by the owner (fourth round of P6): the type written on a clause parameter picks the instance (Rule E6.1.a).
 - **OQ-E12 — A name for an instance of an effect.** Settled by the owner (fourth round of P6): an alias of exactly one effect may name a clause's effect (Rule E4.5.c.1). A new effect made from an old one, distinct in rows, was not adopted; a program that needs one declares its own effect.
+- **OQ-E13 — A parameter without effects.** Rule E8.5 leaves no way to say that a callback must be pure, so a plain parameter cannot be stored in a plain field, and an API cannot ask for a pure function in its type. An explicit empty row would say it. To be discussed with the owner; no syntax is proposed.
 - **OQ-E4 — Higher-rank effect polymorphism (deferred).** A function whose argument is itself effect-polymorphic (`fn higher(g: forall E. (A -> B with E) -> ...)`) is not in v0.4.4. Defer until benchmark code reveals the need.
 
 **Closed (decided not to add):**
@@ -987,7 +982,7 @@ fn compute(input: String) -> is Result of (String, u64) with Overflow =
 Inference walk:
 
 - `parseU64`'s callback `(e) -> Fail.fail(e)` — the lambda's body calls abortive op `Fail.fail`, so its row is `Fail of String`.
-- `inner`'s body passes these lambdas to `fold`, whose parameters have unannotated function types. By Rule E5.5.a the lambdas' row joins `inner`'s row where they are passed, and by Rule E7.8 each lambda captures `inner`'s evidence for `Fail` there; `fold` itself stays pure. So the lambdas give `inner`'s `R_inferred` the effect `Fail of String`. The lambdas do not outlive the call of `fold` (its result type cannot hold them), so Rule E5.5.b holds.
+- `inner`'s body passes these lambdas to `fold`, whose parameters have function types without `with`. By Rule E8.5 these have a row variable, which is `Fail of String` at this call, and the call of `fold` performs it. So the lambdas give `inner`'s `R_inferred` the effect `Fail of String`.
 - `n * 2` performs `Overflow` (§3.6): `n` is any `u64`, and nothing proves the product in range (Rule E3.6.d). So `inner`'s `R_inferred = Fail of String + Overflow`, which its declared row matches.
 - `compute`'s body wraps `inner(input)` in a `handle` whose clauses cover `Fail` (abortive — `Result.err(e)`) and `return` (transforms to `Result.ok(v)`). After subtraction, the row outside is `Overflow`. `compute` declares `with Overflow`, which matches; it could instead handle it (with `arithmeticOrError`, or a clause). ✓
 - The `handle` block's result type joins:
@@ -1021,9 +1016,9 @@ fn sequence(list: is List of (M is Monad of A)) -> M of (is List of A) =
 | `spec/syntax_grammar.ebnf` | All effect-related syntax |
 | `spec/type_system.md` | Effect declarations as type-level constructs (§9 forwards here); `!` typing (§5.6) |
 | `spec/stdlib.md` | §4.9: the rows of `Numeric`'s requirements and the members without effects; §4.13: `Overflow`, `DivideByZero`, `Arithmetic`, the handlers and `widen` (Rule E3.6) |
-| `spec/compilation_model.md` | Evidence as a hidden parameter (Rule CM4.3), including evidence captured by closures (Rule E7.8); a known handler as a clone key component (Rule CM5.1); the convention of Rule E7.7 |
+| `spec/compilation_model.md` | Evidence as a hidden parameter (Rule CM4.3), and the handlers of a function value (Rule E7.8); a known handler as a clone key component (Rule CM5.1); the convention of Rule E7.7 |
 | `spec/quantities.md` | Rule Q5.11 (`resume` quantity 1); OQ-Q1 ↔ OQ-E1; Rule Q9.2 fixes the order in which argument effects are performed (left to right); fork sites need lane rows (Rule Q5.13.a.1), which `Concurrent` (Rule E4.7) is never in |
-| `spec/memory_management.md` | §14: handler kinds, abort resets, fiber stacks for capturing handlers, continuation memory; Rule MM4.1 and §20.1 for the confinement check of Rule E5.5.b |
+| `spec/memory_management.md` | §14: handler kinds, abort resets, fiber stacks for capturing handlers, continuation memory |
 | `spec/diagnostics.md` | `inspect` and `trace`, which are not effects (Rule E4.6) |
 | `spec/properties.md` | Effects in `prop` bodies are forbidden, except the arithmetic effects (Rule E3.6.g); removing an arithmetic effect is a facts-lane decision (Rules E3.6.e, P7.8.a). Prop bodies are quantity 0 and excluded from the compiled artifact (`spec/quantities.md` Rule Q5.5) |
 | `spec/pattern_matching.md` | Handler clauses reuse pattern syntax; coverage is Rule M6.4 |

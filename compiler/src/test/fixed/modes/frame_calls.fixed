@@ -15,7 +15,7 @@ data L:
     C(h: Box3, t: L)
 
 data K:
-    K(f: u64 -> u64, n: u64)
+    K(f: u64 -> u64 with Diverge + Overflow, n: u64)
 
 data T:
     Leaf(v: u64)

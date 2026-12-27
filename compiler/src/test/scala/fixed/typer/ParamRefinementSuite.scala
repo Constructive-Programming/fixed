@@ -70,7 +70,7 @@ class ParamRefinementSuite extends munit.FunSuite, EmitHarness:
     )
     refused(
       "fn g(m: u64, f: u64 is below(m) -> u64) -> u64 = f(m)" -> List(E107 -> "m"),
-      "fn g(m: u64, f: u64 is below(m) -> u64) -> (u64) -> u64 = f" -> List(E107 -> "f"),
+      "fn g(m: u64, f: u64 is below(m) -> u64 with E) -> (u64) -> u64 with E = f" -> List(E107 -> "f"),
       "fn g(m: u64) -> u64 = first(m, (_i, k) -> m - k)" -> List(E080 -> "(_i, k) -> m - k"),
       "fn g(m: u64, l: u64) -> u64 = first(m, (i, _k) -> l - i)" -> List(E080 -> "(i, _k) -> l - i")
     )

@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.29
+**Status:** Draft v0.6.30
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-27
+
+**Changes from v0.6.29.** Rule Q5.13.a.1 (owner's decision of 2026-12-27, `docs/decisions/P12-effect-rows.md`): the row of a function type says what a call performs, also for a parameter written without `with`, so a fork site tests no bit of a closure.
 
 **Changes from v0.6.28.** Rule Q5.13, site 2, and §10.1 follow the `unfold` of `spec/type_system.md` Rule 7.4.b. No rule changes.
 
@@ -382,7 +384,8 @@ Sites 1, 2 and 4 need no props. Each lane computes exactly the sub-result that s
 
 **Rule Q5.13.a.1 (lane row).** A **lane row** has only effects whose operations are all abortive (`spec/effects.md` Rule E3.3), such as `Overflow`, `DivideByZero`, `OutOfBounds` and `Fail of E`, with their handlers outside the fork. An effect the lane handles itself is not in the row. These never enter a lane: `Diverge`, since a lane that does not end would hide the abort of a lower one; an effect with an operation that returns, such as `Console`; `Cleanup` and any row with a resource obligation (Rule Q7.6); `Concurrent` (`spec/effects.md` Rule E4.7). Site 3 asks for empty rows still (OQ-Q6).
 
-An effect row is a typing fact (`spec/effects.md` §5), not a prop, so "pure" needs no verification status. A callback that reaches a `fold` through an unannotated function type (`spec/effects.md` Rule E5.5.a) has an empty row in that type and may still carry captured evidence (Rule E7.8), so the type cannot tell whether calling it is pure. A closure therefore carries one bit, set when it holds captured evidence. A fork site whose lanes would call a function-typed parameter tests the bit before it forks and runs sequentially when the bit is set; in a clone where the callback is known the test is decided at compile time. The bit is not built: a loop that calls a function not known at compile time stays sequential. Captured evidence never crosses into a lane.
+An effect row is a typing fact (`spec/effects.md` §5), not a prop, so "pure" needs no verification status. The row of a function type is all that a call through it performs: a parameter written without `with` has a row variable (`spec/effects.md` Rule E8.5), not an empty row. A row variable in the row of a lane is judged where the functions that it stands for are known, in the clones of the function: one that performs an operation that resumes is `E113`. A loop that calls a function not known at compile time stays sequential. A lane starts without current handlers (`spec/effects.md` Rule E7.8).
+
 
 **Rule Q5.13.b (quantities across lanes).** Every lane runs, so a free binding's contribution is the **sum** (`+`, §3.1) of its usages over the lanes, as for sequencing (Rule Q5.10):
 

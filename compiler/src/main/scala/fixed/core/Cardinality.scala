@@ -141,7 +141,7 @@ object Cardinality:
       case Type.UnitType            => Some(Count.One)
       case Type.NeverType           => Some(Count.Zero)
       case Type.TupleType(elems)    => product(elems.map(ofType(symbols, _)))
-      case Type.ArrowType(l, r, fx) => arrowCount(symbols, l, r, fx)
+      case Type.ArrowType(l, r, fx) => arrowCount(symbols, l, r, EffectRow(symbols.writtenRow(fx)))
       case Type.TypeRef(sym, args)  => refCount(symbols, sym, args)
       case _                        => None
 
@@ -168,7 +168,7 @@ object Cardinality:
   private def sum(counts: List[Option[Count]]): Option[Count] = foldCounts(counts, Count.Zero)(_ + _)
 
   /** `(|rhs| + outcomes(R))^|lhs|`, times one `ε₀` factor when the row has a resuming operation
-    * (`Rule RP4.1`). An open row is symbolic.
+    * (`Rule RP4.1`). An open row is symbolic, but for the unnamed variable of a type written without a row.
     */
   private def arrowCount(symbols: SymbolTable, lhs: Type, rhs: Type, fx: EffectRow): Option[Count] =
     if fx.effects.exists(e => symbols(e.sym).kind != SymKind.Effect) then None

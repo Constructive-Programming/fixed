@@ -33,7 +33,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 ## 2. Dependencies
 
 - `spec/type_system.md` — §5.6 (`!` and `unreachable`), Rule 8.4 (satisfactions and `using`).
-- `spec/effects.md` — rows, Rule E5.5.b, Rule E7.8.
+- `spec/effects.md` — rows, Rules E5.5.a, E7.8 and E8.5.
 - `spec/properties.md` — Rule P8.4 (the failure report of a prop), Rule P7.8 (the facts lane).
 - `spec/compilation_model.md` — Rule CM3.5 (immediates), Rule CM8.1 (choice points), Rule CM8.8 (link-unique tags and the type table).
 - `spec/memory_management.md` — Rule PR3.1 (the cell descriptor).

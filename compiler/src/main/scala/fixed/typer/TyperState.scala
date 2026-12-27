@@ -8,16 +8,7 @@ import fixed.core.{Context, EffectBound, EffectRow, SymKind, SymbolId, SymbolTab
 import fixed.prover.Obligation
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 
-/** A handler installation whose evidence a closure can capture (Rule E7.8). */
-final case class HandlerScope(handle: Trees.HandleExpr, effects: List[SymbolId])
-
-/** A value that met a type not naming some effect of its row, capturing that handler's evidence. */
-final case class CaptureEvent(value: Tree, effect: EffectBound, handler: Trees.HandleExpr, expected: Type, span: Span)
-
-/** A capture of the enclosing definition's own evidence: no handler in scope names the effect. */
-final case class AmbientCapture(value: Tree, effect: EffectBound, expected: Type, span: Span)
-
-/** An effect operation call the typer resolved, with the operation's type at the call (Rule E5.5.b). */
+/** An effect operation call the typer resolved, with the operation's type at the call. */
 final case class OperationCall(call: Trees.StaticCall, effect: SymbolId, signature: Type)
 
 /** `picked` restricts a clause to its exact effect instance. `receives` requests a snapshot for Fail.suppressed(). */
@@ -40,8 +31,7 @@ final case class ClauseInfo(
   * `folded`: each constant operation with its value; `assumed`: each operation or literal decided before its type was
   * known, and whether it divides ([[Ranges]]); `propOps`: such operations of prop bodies. `unused`: each effect a `fn`
   * at a span declares and its body cannot perform; `removed`: those the compiler removed from the rows of the `fn`s at
-  * those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]). `metRows`: the row variables a callback met
-  * and left empty; `unjoined`: those no callback can extend (`Effects.unjoined`). `goals`: the unit's range goals,
+  * those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]). `goals`: the unit's range goals,
   * decided once across rounds; `known`: what the previous round learnt about builders, and the summaries of builders
   * this round typed before a call needed them; `calls`: each call of a `fn` by name this round, caller first;
   * `consulted`: each call that may take a premise, with the summary and the effect summary table it took
@@ -79,8 +69,6 @@ final case class TyperState(
     propOps: List[(Tree, Boolean)] = Nil,
     unused: List[(Span, EffectBound)] = Nil,
     removed: Map[Span, List[EffectBound]] = Map.empty,
-    metRows: Set[Int] = Set.empty,
-    unjoined: Set[Int] = Set.empty,
     goals: RangeGoals = RangeGoals(),
     known: BuilderFacts = BuilderFacts.empty,
     calls: Set[(SymbolId, SymbolId)] = Set.empty,
@@ -96,11 +84,8 @@ final case class TyperState(
     mergesUsed: Set[Span] = Set.empty,
     declaredEq: Set[Type] = Set.empty,
     invariants: Map[SymbolId, List[Trees.PropDecl]] = Map.empty,
-    handlerScopes: List[HandlerScope] = Nil,
-    handlerEffects: List[(Trees.HandleExpr, List[SymbolId])] = Nil,
-    captures: List[CaptureEvent] = Nil,
     operations: List[OperationCall] = Nil,
-    ambientCaptures: List[AmbientCapture] = Nil,
+    widened: List[Widened] = Nil,
     propSelf: Option[Type] = None,
     laws: List[fixed.prover.Law] = Nil,
     steady: Map[Span, List[Tree]] = Map.empty,
@@ -129,7 +114,9 @@ final case class TyperState(
   def unifying: Unifier =
     unifier.copy(
       paramBounds = p => rigidBounds.getOrElse(p.toInt, Members.boundsOf(symbols, p)),
-      ancestors = Members.ancestors(symbols, _)
+      ancestors = Members.ancestors(symbols, _),
+      rowVars = symbols(_).kind == SymKind.TypeParam,
+      inferredEffects = Resources.cleanupEffect(symbols).contains
     )
 
   /** Unify `expected` with `actual` without reporting: the extended state, if they unify and every
@@ -200,7 +187,12 @@ final case class TyperState(
     val wellFormed = symbols.written.reverse.foldLeft(Ranges.settle(this)) { case (si, (t, span)) =>
       Declarations.block(Satisfaction.checkWritten(si, t, span), t)
     }
-    val rows = wellFormed.rowChecks.reverse.foldLeft(Effects.lanes(wellFormed))(Effects.discharge)
+    val compared = obligations.reverse.foldLeft(wellFormed) { case (si, (value, bound, span)) =>
+      val met = Satisfaction.adoptRows(si, value, bound)
+      Effects.pairs(met.copy(unifier = met.unifier.copy(rowPairs = Nil)), met.unifier.rowPairs, span)
+    }
+    val settled = Rows.mixed(Effects.settled(compared))
+    val rows = settled.rowChecks.reverse.foldLeft(Effects.lanes(settled))(Effects.discharge)
     val adopted = obligations.reverse.foldLeft(rows) { case (si, (value, bound, _)) =>
       Satisfaction.adopt(si, value, bound)
     }

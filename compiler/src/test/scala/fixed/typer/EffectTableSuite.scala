@@ -292,7 +292,11 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
   test("a member's body that calls back, or that is one of two, gives a call nothing"):
     val ap = "fn ap(i: u64, f: u64 -> u64 with E) -> u64 with DivideByZero + E"
     val use = "fn u(i: u64) -> u64 = One.One.ap(i, (x) -> 8 / x)"
-    assertEquals(diags(member(ap, "f(i)", use)), List(undeclared("DivideByZero", "u")))
+    assertEquals(
+      diags(member(ap, "f(i)", use)),
+      List.fill(2)(undeclared("DivideByZero", "u")),
+      "the member's own, and its argument's"
+    )
     val two = "data One:\n    One\n\ncap Conv of T:\n    fn conv(i: u64, t: T) -> u64 with DivideByZero\n\n" +
       "One satisfies Conv of u8:\n    fn conv(i: u64, t: u8) -> u64 with DivideByZero = 8 / i\n\n" +
       "One satisfies Conv of bool:\n    fn conv(i: u64, t: bool) -> u64 with DivideByZero = 0\n\n"

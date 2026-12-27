@@ -210,7 +210,7 @@ For a value seen only through a capability bound, `size(x)` is abstract: the con
 
 The cost of calling a parameter `f` is not known where the member is declared. A bound mentions it symbolically: `steps(f)` and `constructs(f)` are the cost of **one** call of `f`. The member's own contract then says how many calls it makes (`size(self) * steps(f)`).
 
-Cost terms are not like effect rows. A row is an idempotent set and is charged where a callback is passed (`spec/effects.md` Rule E5.5.a). Cost is additive and scales with the number of calls, so it stays a term in the bound until a call site supplies the callback and its cost.
+Cost terms are not like effect rows. A row is an idempotent set and is charged at the call that a callback is passed to (`spec/effects.md` Rule E5.5.a). Cost is additive and scales with the number of calls, so it stays a term in the bound until a call site supplies the callback and its cost.
 
 ### 5.3 Cost of an effect operation (Rule CT5.3)
 

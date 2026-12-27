@@ -140,7 +140,7 @@ A private function needs no floor entry, and its baseline version is dropped whe
 
 ### D14. Effectful callbacks capture their evidence
 
-*(To be replaced by `docs/decisions/P12-effect-rows.md`, owner's decision of 2026-12-27. It holds until that is built.)*
+*(Replaced by `docs/decisions/P12-effect-rows.md`, owner's decision of 2026-12-27, built the same day. With it M15's captured entries and item J's bit below are gone.)*
 
 A closure captures the evidence of the effects its body performs where it is created. A pure higher-order function is compiled as today and takes no hidden evidence; it cannot intercept an effect its type does not mention. (Koka's row-polymorphic, dynamically bound alternative was considered: it keeps closures fully first-class, at the price of a hidden argument on every higher-order function and closure call, and of row variables in every such signature.)
 

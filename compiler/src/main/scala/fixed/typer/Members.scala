@@ -498,7 +498,9 @@ object Members:
     */
   private def derivedFold(s: TyperState, data: SymbolId, args: List[Type], para: Boolean): (TyperState, Type) =
     val (s0, r) = s.fresh
-    val (s1, cases) = mapAccum(s0, s.symbols.variantsOf(data).toList) { (si, v) =>
+    val (sr, entry) = Rows.fresh(s0)
+    val row = EffectRow(List(entry))
+    val (s1, cases) = mapAccum(sr, s.symbols.variantsOf(data).toList) { (si, v) =>
       val declared = s.symbols.fieldsOf(v.id).toList.flatMap { f =>
         val folded = foldedSelf(s.symbols, data, f.info, r)
         if para && folded != f.info then List(f.info, folded) else List(folded)
@@ -507,9 +509,9 @@ object Members:
 
       /** One instantiation, so the original and folded types of a field share their fresh variables. */
       val (si1, fields) = instantiate(si, Type.TupleType(declared), sub)
-      (si1, Type.ArrowType(fields, r, EffectRow.empty))
+      (si1, Type.ArrowType(fields, r, row))
     }
-    (s1, Type.ArrowType(Type.TupleType(cases), r, EffectRow.empty))
+    (s1, Type.ArrowType(Type.TupleType(cases), r, row))
 
   /** The static member `name` of the data type, effect, type parameter or capability `owner`,
     * instantiated: the first of [[staticCandidates]] where it is a capability's member. `layer`
@@ -611,10 +613,12 @@ object Members:
       layer: Option[Type.Layer]
   ): (TyperState, Type) =
     val (withParams, params) = freshArgs(s, data)
-    val (done, own) = withParams.fresh
+    val (withOwn, own) = withParams.fresh
+    val (done, entry) = Rows.fresh(withOwn)
+    val row = EffectRow(List(entry))
     val target = Type.TypeRef(data, params)
     val u64 = Type.PrimType("u64")
-    def arrow(args: List[Type], result: Type) = Type.ArrowType(Type.TupleType(args), result, EffectRow.empty)
+    def arrow(args: List[Type], result: Type) = Type.ArrowType(Type.TupleType(args), result, row)
     val seed = layer.fold(own)(_.seed)
     val made = Type.Layer(data, params, seed)
     val whole = arrow(List(seed, arrow(List(seed), target)), target)
@@ -622,8 +626,8 @@ object Members:
     val signature = (name, Unfolding.layered(name)) match
       case ("unfold", _)             => arrow(List(seed, whole), target)
       case ("unfoldN", _)            => arrow(List(u64, seed, target, whole), target)
-      case (Unfolding.skip, _)       => arrow(List(seed), made)
-      case (Unfolding.done, _)       => arrow(List(target), made)
+      case (Unfolding.skip, _)       => Rows.rowless(arrow(List(seed), made))
+      case (Unfolding.done, _)       => Rows.rowless(arrow(List(target), made))
       case (_, Some(l)) if l.bounded => arrow(List(u64, seed, step, target), target)
       case _                         => arrow(List(seed, step), target)
     (done, signature)

@@ -683,12 +683,16 @@ private[backend] trait Generated:
     */
   protected def hidden(types: List[Type]): List[Var] = types.flatMap(typeParamsIn).distinct.map(witnessVar)
 
-  /** The type parameters `t` mentions, in order of first occurrence, [[Generated.R]] included. */
+  /** The type parameters `t` mentions, in order of first occurrence, [[Generated.R]] included. The variable of a
+    * function's row is not one: code does the same with a function value whatever its row.
+    */
   protected def typeParamsIn(t: Type): List[Type] =
     t match
-      case Type.Generic(ps, _, fn) => typeParamsIn(fn).filterNot(ps.map(Type.TypeRef(_, Nil)).contains)
-      case _ if isTypeParam(t)     => List(t)
-      case _                       => t.children.flatMap(typeParamsIn).distinct
+      case Type.Generic(ps, _, fn)  => typeParamsIn(fn).filterNot(ps.map(Type.TypeRef(_, Nil)).contains)
+      case _ if isTypeParam(t)      => List(t)
+      case Type.ArrowType(l, r, fx) =>
+        (l :: r :: fx.effects.filterNot(isRowVariable).flatMap(_.args)).flatMap(typeParamsIn).distinct
+      case _ => t.children.flatMap(typeParamsIn).distinct
 
   /** Whether `t` is a type parameter: a declared one, [[Generated.R]] or an implicit one. */
   protected def isTypeParam(t: Type): Boolean =

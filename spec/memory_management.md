@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.65
+**Status:** Draft v0.5.66
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.65.** §13 and §14.1 (owner's decision of 2026-12-27, `docs/decisions/P12-effect-rows.md`): a closure captures no handler's evidence, so the extent of a handler is no region that a closure could leave.
 
 **Changes from v0.5.64.** The derived `unfold` of `spec/type_system.md` Rule 7.4.b: a step may skip a level or end in a finished value inside the loop of a list, and §19 lists each `unfold` that takes one call for each level.
 
@@ -150,7 +152,7 @@ It does **not** specify:
 - `spec/quantities.md` v0.6 — demands and exclusive ownership (§4.1), Rule Q6.1 (erasure soundness), Rule Q7.2 (FBIP), Rule Q9.3 (shared and exclusive versions), Rule Q5.13 (parallel composition, §17).
 - `spec/compilation_model.md` — the baseline version, the travel and rest forms and immediates (Rules CM3.3, CM3.5, CM3.6), witnesses, clones, the package ABI and the application link (§8, Rule CM8.8 for the type table). §7 and §20.2 of this document are its memory side.
 - `spec/cost.md` v0.1 — cost contracts, of which `fip` is the zero case (§18).
-- `spec/effects.md` v0.3 — §6 handler semantics, §7 evidence passing, Rule E3.5 (linear effects), Rule E7.8 (evidence captured by closures).
+- `spec/effects.md` v0.3 — §6 handler semantics, §7 evidence passing, Rule E3.5 (linear effects), Rule E7.8 (handlers of a function value).
 - `spec/pattern_matching.md` v0.2 — §8 match compilation.
 - `spec/properties.md` — Rule P7.7 (statuses) and Rule P7.8 (the facts lane: only `proved` and `assumed` props inform reuse and bounds-check elision).
 - `spec/diagnostics.md` — `inspect` and `trace` read the type table of Rule PR3.1.
@@ -654,7 +656,7 @@ An exclusively owned capture stays exclusive only if the closure is called at mo
 
 **Two entry points.** The body of a closure whose parameter is `exclusive` may be compiled twice: for exclusive input, and for shared input. Where the compiler knows every closure (a program, Rule PR5.6.a), the calls follow the rules for functions. A package does not know the closures its callers make, so at a call of one whose identity is unknown (a function-typed parameter, a closure taken from a data structure) it chooses statically from what it holds. It may ask for the exclusive entries only when it exclusively owns every argument in every part, because it cannot see which parameters the closure's body reuses; otherwise it asks for the shared ones. There is no runtime test. For each choice the link writes a dispatch function of its own (`spec/compilation_model.md` Rule CM8.8.a), which goes to the entry of that kind of the closure it finds. The **shared** entry is the primary one; the exclusive entry is the same function unless an exclusive version of the body was built (`spec/compilation_model.md` Rule CM5.3). A closure holds no code pointer, so the choice costs nothing in its cell.
 
-Every entry of a capability table also carries two pointers (Rule CM4.2); what each assumes is Rule CM4.6. A closure created in a baseline version captures the witnesses its body uses, and the evidence of the effects its type does not mention (`spec/effects.md` Rule E7.8).
+Every entry of a capability table also carries two pointers (Rule CM4.2); what each assumes is Rule CM4.6. A closure created in a baseline version captures the witnesses its body uses. It captures no evidence (`spec/effects.md` Rule E7.8).
 
 **Rule PR5.6.a (A closure is data where every closure is known).** An executable has a fixed set of closures. In it a closure is a cell of its captures, like a value of a data type with one variant for each closure body, and calling one is a `match`:
 
@@ -886,8 +888,6 @@ At each `handle` install site, the compiler classifies the handler from the shap
 A clause that stores the continuation in a value that outlives the `handle` is rejected by Rule Q5.11.a (`E072`) unless the compiler establishes at most one invocation, so an accepted program's capturing handler is local. The escaping kind remains the classification of the clause's shape, and the treatment it names is what a later multi-shot relaxation would need.
 
 The kind is local to the install site. Effect-polymorphic code that performs the operation does not need to know it.
-
-The dynamic extent of a handler installation is also a region in the sense of Rule MM4.1, for one purpose: a closure that captured the handler's evidence must not outlive it (`spec/effects.md` Rules E5.5.b, E7.8). The check uses the escape sets of §20.1; it allocates nothing in that region.
 
 ### 14.2 Abortive operations (Rule MM14.2)
 
@@ -1164,7 +1164,7 @@ The work is split over two core builds and the falsifier build (P8 as the owner 
 | Static prover (`spec/properties.md` Rule P7.1), on the typed tree | `proved` props other than cost props, finite enumeration included (`spec/properties.md` Rule P7.3); the rest stay open |
 | Quantity inference (`spec/quantities.md` §4), on the typed tree | Occurrence quantities; `E072` (`resume`), `E083` (linear resumption contract), `W021` |
 | Lowering to Core, carrying source spans; match desugaring (`spec/pattern_matching.md` §8) | Polymorphic ANF with decision trees: one baseline version per function, witnesses explicit, every allocation and generated member visible |
-| Demand and memory inference, M10, on Core | Demands, ownership, escape sets, lifetime classes, signature facts (§20), for each baseline version; `E071` (`fip` parameter, `spec/quantities.md` Rule Q7.1), `E110` (Rule MM18.4), `E085` (confinement, `spec/effects.md` Rule E5.5.b) |
+| Demand and memory inference, M10, on Core | Demands, ownership, escape sets, lifetime classes, signature facts (§20), for each baseline version; `E071` (`fip` parameter, `spec/quantities.md` Rule Q7.1), `E110` (Rule MM18.4) |
 | Cost checker (`spec/cost.md`), on Core | Statuses of cost props |
 | Representation selection, M11 (`spec/type_system.md` §6.5), for choice points whose values do not leave the package | Representations at origination sites and their witnesses, `Inline` demotions, N, copy-out sites, fingerprints. Decided on the facts of baseline versions; never repeated for a clone |
 | Code generation | Baseline code, interface tier, body tier, summaries (`spec/compilation_model.md` §6, §8) |

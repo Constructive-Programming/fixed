@@ -266,7 +266,7 @@ class PackageCompilationSuite extends munit.FunSuite:
           |    P(a: u64, b: u64)
           |
           |pub data G:
-          |    G(f: u64 -> u64)
+          |    G(f: u64 -> u64 with Diverge + Overflow)
           |
           |pub fn mk(x: u64) -> P = P.P(x, x)
           |
@@ -274,7 +274,7 @@ class PackageCompilationSuite extends munit.FunSuite:
           |    let p = mk(x)
           |    p.a + p.b
           |
-          |pub fn back(g: G, n: u64) -> u64 =
+          |pub fn back(g: G, n: u64) -> u64 with Diverge + Overflow =
           |    match g:
           |        G.G(f) => f(n)
           |

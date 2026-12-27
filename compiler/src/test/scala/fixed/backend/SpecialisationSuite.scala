@@ -155,10 +155,10 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
 
   test("an escaping wrapper lambda stays a closure and dispatches dynamically"):
     val src = header +
-      "fn wrap(g: (u64, u64) -> u64) -> (u64, u64) -> u64 with Overflow =\n" +
+      "fn wrap(g: (u64, u64) -> u64 with Overflow) -> ((u64, u64) -> u64 with Overflow) =\n" +
       "    (l, r) -> g(l, r) + 1\n\n" +
       "fn add(l: u64, r: u64) -> u64 with Overflow = l + r\n\n" +
-      "fn callAll(fs: List of ((u64, u64) -> u64)) -> u64 with Overflow =\n" +
+      "fn callAll(fs: List of ((u64, u64) -> u64 with Overflow)) -> u64 with Overflow =\n" +
       "    fs.fold(0, (a, f) -> a + f(2, 3))\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    let fs = List.Cons(wrap(add), List.Nil)\n" +

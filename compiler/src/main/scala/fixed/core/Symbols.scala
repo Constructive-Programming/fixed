@@ -90,6 +90,18 @@ final case class SymbolTable(
       id
     )
 
+  /** Enter the unnamed row variable of `owner` (`spec/effects.md` Rule E8.5): the effects of the functions its
+    * parameters hold. It is a type variable in a row and no type parameter of `owner`: no value depends on it.
+    */
+  def enterRow(owner: SymbolId, span: Span): (SymbolTable, SymbolId) =
+    val (table, id) = enter(SymbolTable.unnamedRow, owner, SymKind.TypeParam, Type.IsBound(Nil), span)
+    (table.copy(typeParams = typeParams), id)
+
+  def isUnnamedRow(id: SymbolId): Boolean = apply(id).name == SymbolTable.unnamedRow
+
+  /** The entries of `row` but for an unnamed row variable. */
+  def writtenRow(row: EffectRow): List[EffectBound] = row.effects.filterNot(e => isUnnamedRow(e.sym))
+
   /** The type parameters `ps` of `from` given to `to`, in order. */
   def moved(ps: List[SymbolId], from: SymbolId, to: SymbolId): SymbolTable =
     val left = typeParamsOf(from).filterNot(ps.contains)
@@ -253,6 +265,9 @@ object SymbolTable:
     */
   val firstId: Int = 2
 
+  /** The name of a row variable that nobody wrote, as `effect ...` in a message goes on. */
+  val unnamedRow: String = "of the functions it is given"
+
   /** The names of the prelude's built-in data types ([[SymbolTable#builtinData]]). */
   val builtinDataNames: List[String] = List("String", "Array")
 
@@ -298,7 +313,17 @@ extension (table: SymbolTable)
       case Type.UnitType            => "()"
       case Type.NeverType           => "!"
       case Type.ArrowType(l, r, fx) =>
-        val row = if fx.effects.isEmpty then "" else fx.effects.map(effect).mkString(" with ", " + ", "")
+
+        /** What an unnamed row variable stands for is not written; the variable itself is not either. */
+        def shown(e: EffectBound): List[String] = e match
+          case EffectBound(v, List(at)) if table(v).kind == SymKind.TypeParam && table.isUnnamedRow(v) =>
+            at match
+              case Type.TypeVar(_) | Type.UnitType               => Nil
+              case Type.TypeRef(id, _) if table.isUnnamedRow(id) => Nil
+              case Type.TupleType(items)                         => items.flatMap(i => shown(EffectBound(v, List(i))))
+              case other                                         => List(render(other))
+          case _ => List(effect(e))
+        val row = Some(fx.effects.flatMap(shown).distinct).filter(_.nonEmpty).fold("")(_.mkString(" with ", " + ", ""))
         val lhs = l match
           case Type.TupleType(List(p: (Type.ArrowType | Type.TupleType))) => s"(${render(p)})"
           case Type.TupleType(List(p))                                    => render(p)

@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.ast.Trees
 import fixed.core.{Context, Proto, SymKind, SymbolId, Type, render}
 import fixed.prover.Props
-import fixed.util.{DiagCode, Span}
+import fixed.util.{DiagCode, Span, mapAccum}
 
 /** Typing of `prop` declarations and their bodies (`spec/properties.md` §3–§6): the `forall`
   * quantifier, the `implies` connective, and the props of a `cap`, a `data`, a `satisfies` block
@@ -312,7 +312,8 @@ object PropTyper:
     * whose row keeps one of those (Rule P4.2): nothing in a prop may abort.
     */
   private def noEffects(s: TyperState, body: fixed.ast.Tree, row: List[(fixed.core.EffectBound, Span)]): TyperState =
-    val (arithmetic, other) = row.partition((e, _) => arithmeticEffects.contains(s.symbols.preludeName(e.sym)))
+    val (arithmetic, other) =
+      Effects.performed(s, row).partition((e, _) => arithmeticEffects.contains(s.symbols.preludeName(e.sym)))
     val s1 = other.foldLeft(s) { case (si, (effect, span)) =>
       si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
     }
@@ -401,4 +402,4 @@ object PropTyper:
   /** The binders' written types, in which a name written twice is one type variable, as in a signature. */
   private def binderTypes(s: TyperState, binders: List[Trees.FnParam])(using ctx: Context): (TyperState, List[Type]) =
     val (table, types, diags) = Namer.translateAll(s.symbols, ctx.frames, ctx.owner, binders.map(_.typeAnn))
-    (s.copy(symbols = table).report(diags), types)
+    mapAccum(s.copy(symbols = table).report(diags), types)(Rows.inferred)

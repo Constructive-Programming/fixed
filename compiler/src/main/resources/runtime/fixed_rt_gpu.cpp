@@ -676,6 +676,57 @@ extern "C" void fx_abort_resume(void) {
 
 extern "C" void fx_abort_rejoin(void) {}
 
+/* The current handlers, as in fixed_rt.c, with room for 4096 operations of handlers around running calls. */
+struct fx_evidence {
+    i64 effect, op;
+    fx_header *clause;
+    i64 next, rest;
+};
+static DEVICE fx_evidence evidence[4096];
+static DEVICE i64 evidence_len, evidence_now;
+
+extern "C" i64 fx_ev_now(void) { return evidence_now; }
+
+extern "C" i64 fx_ev_depth(void) { return evidence_len << 32 | evidence_now; }
+
+extern "C" i64 fx_ev_enter(i64 rest) {
+    i64 saved = fx_ev_depth();
+    evidence_now = rest;
+    return saved;
+}
+
+extern "C" void fx_ev_put(i64 effect, i64 op, fx_header *clause, i64 rest) {
+    if (evidence_len == 4096) fx_die("handlers nested too deeply", 102);
+    evidence[evidence_len] = {effect, op, clause, evidence_now, rest};
+    evidence_now = ++evidence_len;
+}
+
+extern "C" void fx_ev_leave(i64 saved) {
+    while (evidence_len > saved >> 32) fx_drop(evidence[--evidence_len].clause);
+    evidence_now = saved & 0xffffffff;
+}
+
+static fx_evidence *evidence_of(i64 effect, i64 op) {
+    for (i64 i = evidence_now; i; i = evidence[i - 1].next) {
+        fx_evidence *e = &evidence[i - 1];
+        bool tagged = (uint64_t)e->effect >> 32 && (uint64_t)effect >> 32;
+        if (e->op == op && (tagged ? e->effect == effect : (e->effect & 0xffffffff) == (effect & 0xffffffff))) return e;
+    }
+    fx_die("internal error: a function value performs an effect that no handler around its call handles", 103);
+    return 0;
+}
+
+extern "C" fx_header *fx_ev_get(i64 effect, i64 op) {
+    fx_header *clause = evidence_of(effect, op)->clause;
+    fx_dup(clause);
+    return clause;
+}
+
+extern "C" i64 fx_ev_rest(i64 known, i64 effect, i64 op) {
+    i64 rest = evidence_of(effect, op)->rest;
+    return rest < known ? rest : known;
+}
+
 static DEVICE fx_failure caught[FX_NESTED];
 static DEVICE i64 caught_len;
 

@@ -23,7 +23,7 @@ data T:
     S(n: u64, rest: T)
 
 data F:
-    F(f: u64 -> u64, n: u64)
+    F(f: u64 -> u64 with Overflow, n: u64)
 
 fn sum(b: Box3) -> u64 with Overflow = b.a + b.b + b.c
 

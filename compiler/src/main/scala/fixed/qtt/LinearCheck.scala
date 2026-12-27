@@ -79,7 +79,8 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     declaredLinear.contains(key._1) || ctx.evidence.contains(key)
 
   private def rowIssues(fx: EffectRow, at: Span, ctx: Ctx): List[Issue] =
-    fx.effects.flatMap { e =>
+    /** The functions that an unnamed row variable speaks of are arguments, looked at where they are given. */
+    symbols.writtenRow(fx).flatMap { e =>
       val name = effectName(e)
       if symbols(e.sym).kind == SymKind.TypeParam then
         List(Issue(at, s"has an unresolved general effect `$name`"))

@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.39
+**Status:** Draft v0.5.40
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.39.** Rule 5.1.1 (owner's decision of 2026-12-27, `docs/decisions/P12-effect-rows.md`): the effects of a function are an ordinary part of its type. A function type without `with` in a parameter has an unnamed row variable, as an anonymous bound there is an unnamed type parameter.
 
 **Changes from v0.5.38.** Rules 7.4.b, 7.4.i and 7.4.i.1 (owner's decision of 2026-12-27): the step of an `unfold` takes a second parameter, `build`, and calls it where the part made from another seed stands. Before, it returned a value of the type with seeds in place of its children. `unfoldN` takes `end` before the step. A step may skip a level, return a finished value, look at what `build` returns, or be a parameter. Rules 7.4.b.1 to 7.4.b.3 say which steps each guarantee is for.
 
@@ -322,7 +324,7 @@ fn evenDoubled(numbers: C is Filtering of (N is Numeric) + Functor of N) -> C
 
 An abstract type is bound at one of three times.
 
-1. **Per use: a type parameter.** A named bound (`x: T is C`, `-> R is C`), an `of` parameter (`data D of T`), and an anonymous bound in a parameter position (`c: is Folding`). The user of the declaration picks the type: the caller of a function, or the writer of `D of u8`. The witness is a hidden parameter (`spec/compilation_model.md` Rule CM4.3). An anonymous bound inside a function type, and one on a parameter of a lambda, is a type parameter too; Rule 5.1.4 says who picks the type.
+1. **Per use: a type parameter.** A named bound (`x: T is C`, `-> R is C`), an `of` parameter (`data D of T`), and an anonymous bound in a parameter position (`c: is Folding`). The user of the declaration picks the type: the caller of a function, or the writer of `D of u8`. The witness is a hidden parameter (`spec/compilation_model.md` Rule CM4.3). An anonymous bound inside a function type, and one on a parameter of a lambda, is a type parameter too; Rule 5.1.4 says who picks the type. The omitted `with` clause of a function type in a parameter is an unnamed row variable in the same way (`spec/effects.md` Rule E8.5).
 2. **Per link unit: a choice point** (Rule CM8.1). An anonymous bound in a result position (`-> is C`) or in a field (`xs: is Sequencing of Json`). A type variable local to a `data` variant field (Rule 4.1.a). An abstract constructor call whose type is not a type parameter of the enclosing function (`Optional.some(42)` where `is Optional of u64` is expected, §8.5); a list literal whose type no concrete expected type or ascription fixes is one (Rule 5.10). There is one choice for the whole program. It is made at application link from summaries (Rule CM8.4) and bound by the linker (Rule CM8.2).
 3. **Per package: a choice point whose values never leave the package.** This is decided when the package is compiled (§6.5). It is an optimisation of item 2 and is not visible in the language: the program means the same thing either way.
 

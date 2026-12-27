@@ -23,8 +23,8 @@ private[typer] object Ascriptions:
       unknown match
         case Some((name, span)) => alone(s.error(DiagCode.T001, span, s"not found: type $name"), t)
         case None               =>
-          val (table, ty, diags) = Namer.translate(s.symbols, ctx.frames, ctx.owner, t.tpe)
-          val s1 = s.copy(symbols = table).report(diags)
+          val (table, written, diags) = Namer.translate(s.symbols, ctx.frames, ctx.owner, t.tpe)
+          val (s1, ty) = Rows.inferred(s.copy(symbols = table).report(diags), written)
           if capabilities(s1, ty) then bound(s1) else (Typer.typedExpr(s1, t.expr, Proto.ExpectedType(ty))._1, ty)
 
   /** Whether `t` holds a capability, a bound or an alias of capabilities anywhere in it. */

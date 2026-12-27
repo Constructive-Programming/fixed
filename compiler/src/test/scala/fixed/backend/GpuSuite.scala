@@ -255,6 +255,29 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     assertEquals(run(ship(code, dir.resolve("gpu_oom"), gpu = false), "")._1, 0, "the host build first ends")
     assertEquals(run(ship(code, dir.resolve("gpu_oom.gpu"), gpu = true), ""), (102, "", "fixed: out of memory\n"))
 
+  test("function values read the current handlers on amdgcn as natively (Rule E7.8)"):
+    needDevice()
+    val src = SourceFile.fromString(
+      "gpu_handlers.fixed",
+      """use std.io.Console
+        |
+        |effect Ask:
+        |    fn ask() -> u64
+        |
+        |fn shadowed(g: (u64) -> u64) -> u64 =
+        |    handle g(1).wrappingAdd(Ask.ask()):
+        |        Ask.ask() => resume(100)
+        |
+        |fn all(gs: List of (u64 -> u64 with Ask)) -> u64 with Ask = gs.fold(0, (a, g) -> a.wrappingAdd(shadowed(g)))
+        |
+        |fn main() -> () with Console =
+        |    let r = handle all([(n) -> n, (n) -> n.wrappingAdd(Ask.ask())]):
+        |        Ask.ask() => resume(42)
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    )
+    assertEquals(sameAsNative(src, Mode.NoSpecialise)._2, "244\n")
+
   test("a non-tail sum over 2,000 list cells runs on amdgcn as natively; one too deep for the stack says so"):
     needDevice()
     val src = SourceFile.fromString(

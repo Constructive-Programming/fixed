@@ -52,7 +52,7 @@ last section maps those citations back to the pages here.
   follow.
 - [Effect Handlers in Scope](https://doi.org/10.1145/2633357.2633358) —
   Nicolas Wu, Tom Schrijvers and Ralf Hinze, Haskell 2014. Scoped handlers and
-  handler extent; the confinement rule for captured evidence.
+  handler extent.
 
 ## Quantities, linearity and erasure
 

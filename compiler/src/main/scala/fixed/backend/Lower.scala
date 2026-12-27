@@ -419,7 +419,14 @@ final class Lower(
     Fn(name, sig.hidden ++ vars, rt, lowered)
 
   private[backend] def expr(t: Tree, sc: Scope)(k: K): Expr =
-    untilMoved(t, sc)((s, k1) => rawExpr(t, s)(a => wrapCapture(t, a, s, k1)))(k)
+    untilMoved(t, sc)((s, k1) =>
+      rawExpr(t, s)(a =>
+        t match
+          /** Adapted where its value was made, which met the same type. */
+          case _: (Trees.Block | Trees.IfExpr | Trees.MatchExpr) => k1(a)
+          case _                                                 => adapted(t, a, s)(k1)
+      )
+    )(k)
 
   private def rawExpr(t: Tree, sc: Scope)(k: K): Expr =
     writtenOut(t).fold(written(t, sc)(k))(expr(_, sc)(k))
@@ -533,7 +540,7 @@ final class Lower(
                   val row = callRow(arrowOfType(typeOf(fn, sc)).fx, t, sc)
                   withCleanupEvidence(row, sc, t.span) { scc =>
                     val evs = evidenceArgs(cleanupRow(row), scc, t.span)
-                    callThenClean(Rhs.CallClosure(c, evs ++ as), t, args, as, sc, row)(k)
+                    callThenClean(Rhs.CallClosure(c, evs ++ as), t, args, as, sc, rowOf(fn))(k)
                   }
                 }
               )
@@ -713,11 +720,10 @@ final class Lower(
   private def lambda(l: Trees.LambdaExpr, sc: Scope)(k: K): Expr =
     val of = typeOf(l, sc)
     val own = ownHidden(of)
-    val (paramTypes, ret, pure, fx) = of.function match
-      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable), fx)
-      case _                          => (Nil, Type.UnitType, false, fixed.core.EffectRow.empty)
-    val captured = capturedEffects(l)
-    val entry = Entry(fx, sc, captured)
+    val (paramTypes, ret, pure) = of.function match
+      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable))
+      case _                          => (Nil, Type.UnitType, false)
+    val entry = Entry(expanded(rowOf(l), sc), sc)
     val (params, inner0) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
     params.zip(paramTypes).foreach((p, t) => typed(p, t, l.span))
     val inner = entry.scope(inner0).copy(pending = Nil)
@@ -729,20 +735,13 @@ final class Lower(
       diag = Some(s"lambda @ ${diagLocation(l.span)}")
     )(k)
 
-  /** A row variable of a call (`E` in `arithmeticOrNone`'s `with E`) that a callback met and left
-    * empty, and that nothing else could extend: no effect.
-    */
+  /** A row variable that stands for no effect: solved to none, or left to what no value ever had. */
   private[backend] def emptyRowVariable(e: fixed.core.EffectBound): Boolean =
-    val empty = (t: Type) =>
-      (t, unit.typing) match
-        case (Type.TypeVar(id), Some(s)) =>
-          !s.unjoined.exists(u => s.unifier.resolve(Type.TypeVar(u)) == t) &&
-          s.metRows.exists(m => s.unifier.resolve(Type.TypeVar(m)) == t)
-        case _ => false
-    symbols(e.sym).kind == SymKind.TypeParam && e.args.nonEmpty && e.args.forall {
-      case Type.TupleType(items) => items.forall(empty)
-      case other                 => empty(other)
-    }
+    def empty(t: Type): Boolean = unit.typing.fold(t)(_.unifier.resolve(t)) match
+      case Type.TypeVar(_) | Type.UnitType => true
+      case Type.TupleType(items)           => items.forall(empty)
+      case _                               => false
+    symbols(e.sym).kind == SymKind.TypeParam && e.args.forall(empty)
 
   /** Fresh variables for parameters `named`, and `sc` with them bound. */
   private[backend] def withParams(named: List[(String, CType)], sc: Scope): (List[Var], Scope) =

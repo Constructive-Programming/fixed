@@ -9,7 +9,7 @@ enum Severity:
   * that the arguments do not decide; `E068`, two bodies for one restated member not shown equivalent; `E069`, a merge item or an equivalence that
   * cannot hold; `E108`, a type passed to a merging bound without a proof of the equivalence; `E072`; `E083`, a declared linear effect's
   * contract not met; `E080`, an undeclared effect; `E085`,
-  * a closure that captured a handler's evidence escaping the handler; `E100`,
+  * a closure that keeps a borrowed resource or payload past its owner; `E100`,
   * an effect performed in a prop body or a prop outside a prop's home; `E103`, an integer operation of a prop body not
   * proved free of `Overflow` or `DivideByZero`; `E102`, a prop the static prover refutes; `E106`, an
   * assumed or open prop under `--require-proved`; `E107`, an integer refinement not proved where it is established;

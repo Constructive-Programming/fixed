@@ -35,7 +35,7 @@ class DispatchSuite extends munit.FunSuite:
 
   test("a call branches between the closures of its number and kinds of arguments"):
     val other = "fn apply(f: (u64, u64) -> u64, x: u64) -> u64 = f(x, x)\n" +
-      "fn some(b: bool) -> ((u64, u64) -> u64) with Overflow = if b: (x, y) -> x % (y + 1) else: (x, y) -> y\n"
+      "fn some(b: bool) -> ((u64, u64) -> u64 with Overflow) = if b: (x, y) -> x % (y + 1) else: (x, y) -> y\n"
     assertEquals(branches(analysed(run + other, s"$two % (apply(some(true), 2) + 1)")).distinct.map(_.size), List(2, 2))
 
   test("a nested function called by its name only, and a closure in code nothing reaches, are in no branch"):

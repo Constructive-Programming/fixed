@@ -27,6 +27,17 @@ object Effects:
   def perform(s: TyperState, fx: EffectRow, span: Span): TyperState =
     if fx.effects.isEmpty then s else s.copy(row = fx.effects.map(_ -> span) ++ s.row)
 
+  /** [[perform]] by a call at `span` that gives each parameter type its argument: what a row variable stands for is
+    * performed at the argument, where only one speaks of it.
+    */
+  def performWith(s: TyperState, fx: EffectRow, passed: List[(Type, Tree)], span: Span): TyperState =
+    fx.effects.reverse.foldLeft(s) { (si, e) =>
+      val at = passed.filter((p, _) => isRowVar(s, e) && e.args.exists(p.contains)) match
+        case List((_, argument)) => argument.span
+        case _                   => span
+      perform(si, EffectRow(List(e)), at)
+    }
+
   /** Run `body` with an empty row; the result, its row, and `s`'s row restored. */
   def isolated[A](s: TyperState)(body: TyperState => (TyperState, A)): (TyperState, A, List[(EffectBound, Span)]) =
     val (s1, a) = body(if s.row.isEmpty then s else s.copy(row = Nil))
@@ -36,38 +47,23 @@ object Effects:
   def rowOf(performed: List[(EffectBound, Span)]): EffectRow =
     if performed.isEmpty then EffectRow.empty else EffectRow(performed.map(_._1).distinct)
 
-  /** A value of function type `actual` meets `expected` (Rule E5.5.a, plan §3.2). An expected
-    * function type with a `with` clause bounds the value's row; anything else lets the row pass
-    * through to the enclosing body, which must declare or handle it. Where it passes through an
-    * effect an enclosing `handle` handles, the value captures that handler's evidence (Rule E7.8).
-    */
-  def meet(s: TyperState, span: Span, met: Type, actual: Type, value: Tree): TyperState =
-    actual.writtenFunction match
-      case Type.ArrowType(_, _, fx) if fx.effects.nonEmpty =>
-        s.unifier.resolve(met).writtenFunction match
-          case Type.ArrowType(_, _, bound) if bound.effects.nonEmpty =>
-            absorb(
-              s,
-              fx,
-              bound
-            ).checkRow(RowCheck(fx.effects.map(_ -> span), bound, "the expected function type", span, false, false))
-          case _ => capture(perform(s, fx, span), fx, met, value, span)
-      case _ => s
+  /** Rule E5.5.a: a function value of row `fx` meets a function type of row `bound`, which must allow its effects. */
+  def meet(s: TyperState, span: Span, bound: EffectRow, fx: EffectRow): TyperState =
+    if fx.effects.isEmpty then s
+    else absorb(s, fx, bound).checkRow(allowed(fx, bound, span))
 
-  /** Rule E7.8: each effect of `fx` whose innermost enclosing handler is in scope is evidence the
-    * value captures. The type it met, `expected`, is kept for the `E085` hint.
-    */
-  private def capture(s: TyperState, fx: EffectRow, expected: Type, value: Tree, span: Span): TyperState =
-    val effects = expand(s, fx.effects)
-    val (handled, ambient) = effects.partition(e => s.handlerScopes.exists(_.effects.contains(e.sym)))
-    val events = handled.flatMap { e =>
-      s.handlerScopes.collectFirst {
-        case HandlerScope(h, effects) if effects.contains(e.sym) => CaptureEvent(value, e, h, expected, span)
-      }
-    }
-    val own = if s.inPrelude then Nil else ambient.map(e => AmbientCapture(value, e, expected, span))
-    if events.isEmpty && own.isEmpty then s
-    else s.copy(captures = events ++ s.captures, ambientCaptures = own ++ s.ambientCaptures)
+  private def allowed(fx: EffectRow, bound: EffectRow, span: Span): RowCheck =
+    RowCheck(fx.effects.map(_ -> span), bound, "the expected function type", span, false, false)
+
+  /** The rows that unification compared before all of their variables were known, each to allow the other's effects. */
+  def pairs(s: TyperState, rows: List[(EffectRow, EffectRow)], span: Span): TyperState =
+    rows.foldLeft(s) { case (si, (x, y)) => si.checkRow(allowed(x, y, span)).checkRow(allowed(y, x, span)) }
+
+  /** The row variables that [[absorb]] extends, extended until no value has an effect that its type can still take. */
+  @annotation.tailrec
+  def settled(s: TyperState): TyperState =
+    val next = s.rowChecks.foldLeft(s)((si, c) => absorb(si, EffectRow(c.performed.map(_._1)), c.declared))
+    if next.unifier eq s.unifier then s else settled(next)
 
   /** A row variable (§8.1): an entry whose symbol is a type variable, its argument the variable
     * itself (rigid inside its own signature's body) or the unification variable instantiating it.
@@ -100,22 +96,6 @@ object Effects:
       case Type.TypeRef(sym, _)                                             => EffectBound(sym, List(t))
       case other                                                            => EffectBound(rowVar, List(other))
 
-  /** The variables of the row variables in `params` that a callback cannot extend (Rule E8.2 joins
-    * only the row of a parameter of function type, not one inside another type): an empty row there
-    * is not known to stay empty.
-    */
-  def unjoined(s: TyperState, params: List[Type]): Set[Int] =
-    def vars(t: Type): Set[Int] = s.unifier.resolve(t).function match
-      case Type.ArrowType(l, r, fx) =>
-        vars(l) ++ vars(r) ++ fx.effects.filter(isRowVar(s, _)).flatMap(e => e.args.map(s.unifier.resolve)).collect {
-          case Type.TypeVar(id) => id
-        }
-      case other => other.children.toSet.flatMap(vars)
-    params.toSet.map(_.function).flatMap {
-      case Type.ArrowType(l, r, _) => vars(l) ++ vars(r)
-      case other                   => vars(other)
-    }
-
   /** A lane of a `par`: `typed` as without the `par`, its row noted to be checked at the end ([[lanes]]). */
   def lane(s: TyperState)(typed: TyperState => (TyperState, Type)): (TyperState, Type) =
     val (s1, t, row) = isolated(s)(typed)
@@ -123,10 +103,12 @@ object Effects:
 
   /** Rule Q5.13.a.1: the row of each lane of a `par` has only effects whose operations all abort (`E113`). */
   def lanes(s: TyperState): TyperState =
-    /** Also of an effect that is not known, which is reported where it is named. */
+    /** Also of an effect that is not known, which is reported where it is named, and of a row variable: the functions
+      * that reach the lane are judged where they are all known (Rule Q5.13.e.1).
+      */
     def aborts(e: EffectBound) =
       val operations = s.symbols.membersOf(e.sym).filter(_.kind == SymKind.Operation).toList
-      !Set(SymKind.Effect, SymKind.TypeParam)(s.symbols(e.sym).kind) ||
+      s.symbols(e.sym).kind != SymKind.Effect ||
       operations.nonEmpty && operations.forall(op => Members.abortive(s.symbols, e.sym, op.name))
     s.lanes.reverse.flatten.foldLeft(s) { case (all, (e, span)) =>
       known(s, e).filterNot(aborts).foldLeft(all)((si, e1) =>
@@ -143,9 +125,13 @@ object Effects:
   private def known(s: TyperState, e: EffectBound): List[EffectBound] =
     expand(s, List(e)).flatMap(cleanup(s, _)).filter(e1 => openTail(s, List(e1)).isEmpty)
 
+  /** What `row` is known to perform now: [[expand]]ed, without the variables that are not solved. */
+  def performed(s: TyperState, row: List[(EffectBound, Span)]): List[(EffectBound, Span)] =
+    row.flatMap((e, at) => expand(s, List(e)).filter(e1 => openTail(s, List(e1)).isEmpty).map(_ -> at)).distinct
+
   /** The unsolved unification variable ending `row`, if it is open. */
   private def openTail(s: TyperState, row: List[EffectBound]): Option[Type.TypeVar] =
-    row.collectFirst { case e if isRowVar(s, e) => s.unifier.resolve(e.args.head) }.collect { case v: Type.TypeVar =>
+    row.iterator.filter(isRowVar(s, _)).map(e => s.unifier.resolve(e.args.head)).collectFirst { case v: Type.TypeVar =>
       v
     }
 
@@ -156,7 +142,7 @@ object Effects:
     val open = expand(s, bound.effects)
     openTail(s, open).fold(s) { tail =>
       val extra = expand(s, fx.effects).filterNot(e => open.exists(_.sym == e.sym) || openTail(s, List(e)).isDefined)
-      if extra.isEmpty then s.copy(metRows = s.metRows + tail.id)
+      if extra.isEmpty then s
       else
         val (s1, rest) = s.fresh
         val items = extra.map(asType(s, _)) :+ rest
@@ -168,17 +154,19 @@ object Effects:
     */
   def discharge(s: TyperState, c: RowCheck): TyperState =
     val declared = expand(s, c.declared.effects)
+    val allowed = (declared ++ declared.flatMap(cleanup(s, _))).distinct
     val performed =
       c.performed.flatMap((e, span) => known(s, e).map(_ -> span))
     val checked = performed.reverse.foldLeft(s) { case (si, (e, span)) =>
       ambiguous(si, declared, e, span).getOrElse {
-        declared.iterator.flatMap(d => if d.sym == e.sym then unifyArgs(si, d, e) else None).nextOption().getOrElse {
+        allowed.iterator.flatMap(d => if d.sym == e.sym then unifyArgs(si, d, e) else None).nextOption().getOrElse {
 
           /** A `Cleanup of T` left undeclared is inferred after typing (`fixed.qtt.Ownership`); a `Cleanup of X` of a
             * concrete `X` left unexpanded ([[Resources.cleanupRow]] gave up) is checked like any other effect.
             */
           if Resources.isCleanup(si.symbols, e) && abstractCleanup(si, e) then si
-          else si.error(DiagCode.E080, span, s"effect ${show(si, e)} is not declared by ${c.owner}")
+          else
+            si.error(DiagCode.E080, span, s"effect ${show(si, e)} is not declared by ${c.owner}", Rows.hint(si, e.args))
         }
       }
     }
@@ -186,7 +174,9 @@ object Effects:
     /** A declared `Cleanup of T` is a requirement on callers, not an effect the body performs. */
     val unused =
       if c.unused then
-        declared.filterNot(d => Resources.isCleanup(s.symbols, d) || performed.exists(_._1.sym == d.sym))
+        declared.filterNot(d =>
+          Resources.isCleanup(s.symbols, d) || s.symbols.isUnnamedRow(d.sym) || performed.exists(_._1.sym == d.sym)
+        )
       else Nil
     val warned = unused.foldLeft(checked) { (si, d) =>
       val recorded = if isRowVar(si, d) || c.runtime then si else si.copy(unused = (c.span, d) :: si.unused)

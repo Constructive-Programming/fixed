@@ -1,9 +1,9 @@
 # P12 — A row of effects is an ordinary part of a type
 
-**Status:** Direction decided by the owner on 2026-12-27: §2, and that it replaces P6 D14. Sections 3 to 5 are the
-author's design. Nothing is built; the prototype of §3 is measured first.
-**Affects (when built):** `spec/effects.md` (Rules E4.4, E5.5.a, E5.5.b, E7.8, §8), `spec/type_system.md` §5.1,
-`spec/compilation_model.md` Rule CM4.3, `spec/quantities.md` Rule Q5.13.a, `spec/diagnostics.md` (`E085`).
+**Status:** Built on 2026-12-27. The owner decided the direction, §2, and that it replaces P6 D14. Sections 3 to 5 are the
+author's design.
+**Specified in:** `spec/effects.md` Rules E4.4, E5.5.a, E7.8 and E8.5 to E8.7 (E5.5.b is removed), `spec/type_system.md`
+Rule 5.1.1, `spec/compilation_model.md` Rule CM4.3, `spec/quantities.md` Rule Q5.13.a.1, `spec/reports.md` (`E085`).
 
 ## 1. Problem
 
@@ -36,7 +36,7 @@ already; the compiler treated it as a case of its own. Consequences:
 
 It replaces P6 D14, by which a function captures its evidence so that functions that take functions pass none.
 
-## 3. Proposed: how evidence reaches a function value
+## 3. How evidence reaches a function value
 
 A hidden argument on each call would change every generated member and every call from the runtime. Instead each thread
 has one register, the **current evidence**: a chain of entries (effect instance and operation, clause, next entry).
@@ -55,23 +55,35 @@ parameter `g` of row `E` sets the register to the evidence of `E`, which is what
 without the entry of its own handler. Entries that one call sets form a group. The evidence of the row variable in a
 function value of row `Ask + E` is the chain after the group in which `Ask` was found.
 
-*Open:* a function value whose row is a row variable only, passed where the row names an effect besides (`Log + E`),
-cannot tell that the entry of `Log` is not for it, where the row variable stands for `Log` as well. It is wrapped, or
-refused.
+A function value whose own row is only a row variable, passed where the row names an effect besides (`Log + E`), cannot
+tell that the entry of `Log` is not for it, where the row variable stands for `Log` as well. Where the value is at hand it
+gets a closure that sets the register for it. Inside another type there is no value to give one to, and the call is refused
+(Rule E8.7).
 
-**Lanes.** A function takes the bit of a closure with captured evidence as the sign that a call may resume a handler.
-The sign becomes a current evidence that is not empty.
+**Lanes.** A lane starts without current handlers. A row variable may stand in the row of a lane. The backend judges it
+where the functions are known: one that performs an operation that resumes calls `fx_ev_get`, which no lane may (`E113`).
 
-## 4. Proposed: steps
+## 4. Built
 
-1. Prototype of §3, and the benchmarks. Expected: the same machine code for all of them, since none has such an effect
-   in a function value. If that fails, the design is discussed again.
-2. The unnamed row variable, and rows in the comparison of types. Each program of §1 becomes a test, and so does a
-   handler inside a function whose parameter performs the same effect.
-3. Captures, wrappers and `E085` are removed, with their rules in the specification.
+1. The register: `fixed_rt.c` and `fixed_rt_gpu.cpp` (`fx_ev_*`), `backend/LowerEvidence.scala`, and
+   `backend/CurrentHandlers.scala`, which restores it after an abort.
+2. The unnamed row variable and the comparison of rows: `typer/Rows.scala`, `Effects.meet` and `Unifier.unifyRows`. One
+   function has one such variable.
+3. Captures, wrappers, `typer/Confinement.scala` and its use of `E085` are removed. `E085` stays for a closure that keeps a
+   borrowed resource (`spec/quantities.md` Rule Q7.6).
+
+**Measured.** The 31 programs of `bench/` compile to the same bytes as before. None has an effect that resumes in a function
+value. `bench/runtime/closures.fixed` had to write `with Overflow` in the type of its list.
+
+**What a program has to write now.** A function that is stored or returned has its effects in its type:
+`-> (A -> C with E)` for `compose`, `Task(run: () -> () with Async)` for a field. A parameter without `with` cannot be
+stored or returned; it needs a row with a name. Each program of §1 is a test (`FunctionRowSuite`, `FunctionRowRunSuite`).
 
 ## 5. Open
 
-- Whether a data type may take a row variable (`spec/effects.md` OQ-E8). It becomes easier, since no value changes its
-  form, and is not part of this work.
-- How a message names an unnamed row variable.
+- **A parameter without effects.** No clause says it, since an omitted `with` in a parameter now means "any" (`spec/effects.md`
+  OQ-E13). An explicit empty row would say it.
+- **A row variable of a data type** (`spec/effects.md` OQ-E8). It is easier now, since no value changes its form.
+- **An abort that belongs to an outer handler.** A function that handles `Fail of String` and calls a parameter that performs
+  the caller's `Fail of String` handles that failure too. It did so before. Aborts have no entry, so the register does not
+  help (`spec/effects.md` Rule E7.8, "Aborts").

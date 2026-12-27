@@ -459,7 +459,8 @@ object Declarations:
       case _                           => Map.empty
     val trees = params :+ fn.returnType.getOrElse(Trees.UnitType(fn.span))
     val (table, types, diags) = Namer.translateAll(s.symbols, List(own, s.symbols.scope), SymbolId.Root, trees)
-    val written = Type.ArrowType(Type.TupleType(types.init), types.last, EffectRow.empty)
+    val (s0, Type.TupleType(rowed)) = Rows.inferred(s, Type.TupleType(types)): @unchecked
+    val written = Type.ArrowType(Type.TupleType(rowed.init), rowed.last, EffectRow.empty)
     val introduced = (s.symbols.nextId until table.nextId).map(SymbolId(_)).filter(id =>
       table(id).kind == SymKind.TypeParam && table(id).owner == SymbolId.Root
     ).toList
@@ -467,7 +468,7 @@ object Declarations:
 
     /** One instantiation, so that the written types, their variables and the applied types share fresh variables. */
     val (s1, Type.TupleType(List(at, Type.TupleType(vars), Type.TupleType(wrote)))) = Members.instantiate(
-      s.copy(symbols = table.copy(written = s.symbols.written)).report(diags),
+      s0.copy(symbols = table.copy(written = s.symbols.written)).report(diags),
       Type.TupleType(List(
         written,
         Type.TupleType(introduced.map(Type.TypeRef(_, Nil))),

@@ -81,9 +81,10 @@ private[typer] object Lambdas:
       )
       val ((s1, c1), types) = mapAccum((s.copy(symbols = t0), ctx), t.params) { case ((si, ci), p) =>
         p.typeAnn.fold(((si, ci), None)) { ann =>
-          val (table, ty, diags) = Namer.translate(si.symbols, ci.frames, holder, ann, open = true)
+          val (table, written, diags) = Namer.translate(si.symbols, ci.frames, holder, ann, open = true)
           val news = table.typeParamsOf(holder).map(table(_))
-          ((si.copy(symbols = table).report(diags), news.foldLeft(ci)((c, d) => c.bind(d.name, d.id))), Some(ty))
+          val (sj, ty) = Rows.inferred(si.copy(symbols = table).report(diags), written)
+          ((sj, news.foldLeft(ci)((c, d) => c.bind(d.name, d.id))), Some(ty))
         }
       }
       val (table, scoped) = Generics.scoped(s1.symbols, holder, types.flatten)

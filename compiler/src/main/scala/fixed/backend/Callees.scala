@@ -129,7 +129,7 @@ private[backend] trait Callees:
         val argTypes = Members.params(lhs)
         val code = s"fnvalue.${ids.next()}"
         withCallee(name, t, argTypes, retType, t, sc, atCall = false)(k) { (callee, ws) =>
-          val entry = Entry(fx, sc)
+          val entry = Entry(expanded(rowOf(t), sc), sc)
           val innerSc = entry.scope(sc)
           val params = argTypes.map(at => typed(fresh("arg", ctype(at, t.span)), at, t.span))
           val rt = ctype(retType, t.span)

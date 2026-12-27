@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.BitSet
 
 import fixed.ast.Trees
-import fixed.core.{Denotation, SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.{Denotation, EffectRow, SymKind, SymbolId, SymbolTable, Type}
 
 /** A member reached from a root capability: its declaring `cap`, the arguments `cap` had in the
   * `extends` clause that reached it, in terms of the root's type parameters (`None` at the root:
@@ -198,10 +198,14 @@ object MemberTables:
     * `m`'s own type parameters by placeholders numbered in order of first occurrence.
     */
   private def shape(symbols: SymbolTable, m: Denotation, at: Map[SymbolId, Type])(t: Type): Type =
-    val own = symbols.typeParamsOf(m.id)
+    val named = symbols.typeParamsOf(m.id)
+    def own(id: SymbolId) = named.contains(id) || symbols.isUnnamedRow(id)
     val order = scala.collection.mutable.LinkedHashMap.empty[SymbolId, Type]
     def go(u: Type): Type = u match
-      case Type.TypeRef(id, Nil) if own.contains(id) => order.getOrElseUpdate(id, Type.TypeVar(-1 - order.size))
-      case Type.TypeRef(id, Nil) if at.contains(id)  => at(id)
-      case other                                     => other.mapChildren(go)
+      case Type.TypeRef(id, Nil) if own(id)         => order.getOrElseUpdate(id, Type.TypeVar(-1 - order.size))
+      case Type.TypeRef(id, Nil) if at.contains(id) => at(id)
+      case Type.ArrowType(l, r, fx)                 =>
+        val row = fx.effects.map(e => if own(e.sym) then e.copy(sym = symbols.prelude(Rows.key)) else e)
+        Type.ArrowType(l, r, EffectRow(row)).mapChildren(go)
+      case other => other.mapChildren(go)
     go(t)

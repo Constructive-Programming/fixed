@@ -2,9 +2,9 @@
 use std.io.Console
 
 fn add(a: u64, b: u64) -> u64 with Overflow = a + b
-fn through(fs: List of (u64 -> u64), n: u64) -> u64 = fs.fold(n, (v, f) -> f(v))
-fn both(fs: List of (u64 -> u64), n: u64) -> u64 with Overflow = par add(through(fs, n), through(fs, n + 1))
-fn made(s: String, k: u64) -> List of (u64 -> u64) =
+fn through(fs: List of (u64 -> u64 with Overflow), n: u64) -> u64 with Overflow = fs.fold(n, (v, f) -> f(v))
+fn both(fs: List of (u64 -> u64 with Overflow), n: u64) -> u64 with Overflow = par add(through(fs, n), through(fs, n + 1))
+fn made(s: String, k: u64) -> List of (u64 -> u64 with Overflow) =
     List.unfold(0, (i, build) ->
         if i >= k: List.Nil
         else: List.Cons(if i % 2 == 0: (v) -> v % (i + 900) else: (v) -> if s == "abc": v / (i + 1) else: v, build(i + 1)))

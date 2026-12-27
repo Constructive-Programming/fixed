@@ -90,7 +90,9 @@ object Namer:
       * last, so that the stdlib's symbols keep their numbers.
       */
     val (suppressed, suppressedId) = typed.enter("SuppressedFailure", SymKind.Data, Type.UnitType, Span.NoSpan)
-    suppressed.bind("SuppressedFailure", suppressedId)
+    val stdlib = suppressed.bind("SuppressedFailure", suppressedId)
+    val (rows, rowId) = stdlib.table.enterRow(SymbolId.Prelude, Span.NoSpan)
+    stdlib.copy(table = rows).bind(Rows.key, rowId)
 
   /** Translate a type annotation met inside a body (a lambda parameter's), or the types a
     * `satisfies` body writes (`Declarations.conform`), in `frames`; type variables it introduces
@@ -294,6 +296,10 @@ object Namer:
     }
     if id == SymbolId.Root then c1 else c1.copy(table = c1.table.refine(id, info))
 
+  /** Whether `fn` makes a capability: nothing calls it when the program runs. */
+  private def generates(fn: Trees.FnLike): Boolean =
+    fn.returnType.exists { case _: Trees.CapType => true; case _ => false }
+
   /** A top-level `fn`'s signature, whose parameters and result may be refined; a cap-generating one's `prop` bodies are
     * recorded (`spec/type_system.md` §6.3).
     */
@@ -323,12 +329,19 @@ object Namer:
         val (ci, l) = anonymous(c2, lhs, fn.span)
         (ci, Type.ArrowType(l, r, fx))
       case _ => (c2, ret)
-    val (table, types) = Generics.scoped(c3.table, c.owner, params :+ result)
+    val rowed =
+      if !anonymousBounds || c.table(c.owner).kind == SymKind.Operation || generates(fn) then None
+      else Rows.unnamed(c3.table, c.owner, params, result, fn.span)
+    val (rows, wide) = rowed.fold((c3.table, params :+ result))((t, ts, _) => (t, ts))
+    val (table, types) = Generics.scoped(rows, c.owner, wide)
     val ids = table.membersOf(c.owner).filter(_.kind == SymKind.ValueParam).map(_.id).toList
     val typed = ids.zip(types).foldLeft(table) { case (t, (id, ty)) =>
       if t(id).info == ty then t else t.refine(id, ty)
     }
-    arrow(c3.copy(table = typed), Type.TupleType(types.init), types.last, fn.withClause)
+    arrow(c3.copy(table = typed), Type.TupleType(types.init), types.last, fn.withClause) match
+      case (ci, Type.ArrowType(l, r, fx)) =>
+        (ci, Type.ArrowType(l, r, EffectRow(fx.effects ++ rowed.map(_._3))))
+      case other => other
 
   /** Each anonymous bound `is C` in a parameter type of a `fn` (top-level or nested), a capability
     * method, a static method or an effect operation becomes a type parameter of its own, named as

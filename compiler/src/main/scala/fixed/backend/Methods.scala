@@ -20,7 +20,7 @@ private[backend] trait Methods:
           if !sc.env.contains(p) && !globals.contains(p) && fixed.typer.Satisfaction.primitives(p) =>
         primStatic(p, m, sc)(k)
       case (_, None) if productField(recvType, m.method).isDefined => fieldRead(recvType, m, sc)(k)
-      case _ => resolved(m, recvType, sc)(heapClone(m, recvType, sc)(k))
+      case _ => memberCall(m, sc)(resolved(m, recvType, _))(heapClone(m, recvType, sc)(k))
 
   /** `k`, behind `fx_clone` where `m` is a `clone` of a data cell, derived or written, at a type the
     * code knows: its result is a heap cell (`spec/memory_management.md` Rule MM5.5.a). The call is a
@@ -430,7 +430,7 @@ private[backend] trait Methods:
     * qualified call of an instance member (`Stack.push(x, v)`), as the member call it stands for.
     */
   private[backend] def static(s: Trees.StaticCall, sc: Scope)(k: K): Expr =
-    unit.qualified(s).fold(unqualified(s, sc)(k))(method(_, sc)(k))
+    unit.qualified(s).fold(memberCall(s, sc)(unqualified(s, _))(k))(method(_, sc)(k))
 
   /** [[static]], where `s` is not a qualified call of an instance member. */
   private def unqualified(s: Trees.StaticCall, sc: Scope)(k: K): Expr =

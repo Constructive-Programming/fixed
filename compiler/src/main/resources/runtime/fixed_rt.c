@@ -1109,7 +1109,7 @@ void fx_abort_resume(void) {
 
 void fx_abort_rejoin(void) {}
 
-/* The current handlers (`spec/effects.md` Rule E3.5): the evidence a function value reads for the operations its row
+/* The current handlers (`spec/effects.md` Rule E7.8): the evidence a function value reads for the operations its row
    names, whoever calls it. An entry holds one operation's clause closure; `next` is the entry looked at after it, and
    `rest` what was current when its call was entered, which is what the row variable beside the named effects stands
    for. A call that gives a function value other handlers than the current ones is between `fx_ev_enter` and

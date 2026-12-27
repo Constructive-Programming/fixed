@@ -115,8 +115,8 @@ object Satisfaction:
   def adopt(s: TyperState, value: Type, bound: Type): TyperState =
     adoptMatching(s, value, bound, rowsOnly = false)
 
-  /** Resolve row arguments before a surrounding handler computes its residual effects. Keep the obligation for
-    * ordinary discharge and diagnostics after inference.
+  /** Resolve row arguments, and the rows of function types in arguments, before a surrounding handler computes its
+    * residual effects. Keep the obligation for ordinary discharge and diagnostics after inference.
     */
   def adoptRows(s: TyperState, value: Type, bound: Type): TyperState =
     adoptMatching(s, value, bound, true)
@@ -124,7 +124,8 @@ object Satisfaction:
   private def adoptMatching(s: TyperState, value: Type, bound: Type, rowsOnly: Boolean): TyperState =
     entries(s, bound).foldLeft(s) {
       case (si, Type.CapRef(c, args, _))
-          if !rowsOnly || (args.nonEmpty && Resources.rowParams(si.symbols, c).nonEmpty) =>
+          if !rowsOnly || args.nonEmpty && Resources.rowParams(si.symbols, c).nonEmpty ||
+            args.exists(Rows.within(si, _)) =>
         holds(si, value, c, args).getOrElse(si)
       case (si, _) => si
     }

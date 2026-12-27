@@ -72,12 +72,12 @@ final class TypeTable private (
   def instanceOf(tree: Tree): Option[List[Type]] = Option(instances.get(tree))
 
   /** The selected method's arrow retains the instantiated row, unlike the call's result type. */
-  private val methodSignatures = java.util.IdentityHashMap[Trees.MethodCall, Type]()
+  private val methodSignatures = java.util.IdentityHashMap[Trees.MemberCall, Type]()
 
-  def recordMethod(call: Trees.MethodCall, signature: Type): Unit =
+  def recordMethod(call: Trees.MemberCall, signature: Type): Unit =
     val _ = methodSignatures.put(call, signature)
 
-  def methodSignature(call: Trees.MethodCall): Option[Type] = Option(methodSignatures.get(call))
+  def methodSignature(call: Trees.MemberCall): Option[Type] = Option(methodSignatures.get(call))
 
   /** The calls of the prelude's `Updating.tabulate`. */
   private val tabulates = java.util.IdentityHashMap[Tree, Unit]()

@@ -96,7 +96,7 @@ private[packages] object PackageAnalysis:
               val tStr = paramTypes.lift(i).fold(renderTree(p.typeAnn))(symbols.render)
               ParamSpec(p.name, tStr, p.default.isDefined, p.binding.isConsume)
             }
-            val fxStrs = fx.effects.map(e => renderEffectBound(symbols, e))
+            val fxStrs = symbols.writtenRow(fx).map(e => renderEffectBound(symbols, e))
             val named = idOpt.toList.flatMap(symbols.typeParamsOf).filterNot(symbols(_).name.startsWith("is "))
             val bound = bounded(symbols, named, specs.map(_.tpe) :+ symbols.render(rhs))
             (specs.lazyZip(bound).map((s, t) => s.copy(tpe = t)), bound.last, fxStrs)

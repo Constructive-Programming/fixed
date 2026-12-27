@@ -817,13 +817,13 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * closure returning an `f32` aborts, so its code widens the zero the abort path returns.
     */
   private val closures = header +
-    "data Fns:\n    Fns(neg: i8 -> i8, big: u8 -> u8, half: f32 -> f32, flip: bool -> bool, " +
+    "data Fns:\n    Fns(neg: i8 -> i8 with Overflow, big: u8 -> u8 with Overflow, half: f32 -> f32, flip: bool -> bool, " +
     "same: char -> char, unit: () -> (), wide: f64 -> f64, mix: (i8, u8, f32, bool, char, ()) -> String)\n\n" +
     "fn make(k: i8) -> Fns with Overflow =\n    let c = 'q'\n" +
     "    Fns.Fns((x) -> x - k, (x) -> x + 100, (x) -> x * 0.5, (b) -> !b, (x) -> c, () -> (), (x) -> x * 2.0,\n" +
     "        (a, b, f, t, ch, u) -> a.show().concat(\" \").concat(b.show()).concat(\" \").concat(f.show())\n" +
     "            .concat(\" \").concat(t.show()).concat(\" \").concat(ch.show()))\n\n" +
-    "fn callAll(fs: Fns) -> String =\n    match fs:\n        Fns.Fns(neg, big, half, flip, same, unit, wide, mix) =>\n" +
+    "fn callAll(fs: Fns) -> String with Overflow =\n    match fs:\n        Fns.Fns(neg, big, half, flip, same, unit, wide, mix) =>\n" +
     "            let twice = (x: i8) -> neg(neg(x))\n            unit()\n" +
     "            mix(twice(-100), big(100), half(-3.0), flip(false), same('a'), ()).concat(\" \").concat(wide(1.25).show())\n\n" +
     "fn check(n: u64) -> f32 with Fail of String =\n    if n > 2:\n        Fail.fail(\"big\")\n    else:\n        1.5\n\n" +

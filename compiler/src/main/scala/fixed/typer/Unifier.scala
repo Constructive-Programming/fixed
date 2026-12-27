@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.{BitSet, IntMap}
 
 import dev.constructive.eo.generics.lens
-import fixed.core.{SymbolId, Type, TypeF}
+import fixed.core.{EffectBound, EffectRow, SymbolId, Type, TypeF}
 
 /** A persistent substitution over [[Type.TypeVar]]s. `bindings` is indexed by variable id (ids are
   * dense); an unbound variable's slot holds the variable itself. A variable may be required to be
@@ -29,7 +29,10 @@ final case class Unifier(
     paramBounds: SymbolId => List[Type] = _ => Nil,
     diverging: BitSet = BitSet.empty,
     choices: BitSet = BitSet.empty,
-    ancestors: Type => List[Type] = _ => Nil
+    ancestors: Type => List[Type] = _ => Nil,
+    rowVars: SymbolId => Boolean = _ => false,
+    inferredEffects: SymbolId => Boolean = _ => false,
+    rowPairs: List[(EffectRow, EffectRow)] = Nil
 ):
 
   def fresh(numeric: Boolean, default: Option[Type]): (Unifier, Type) =
@@ -121,13 +124,13 @@ final case class Unifier(
       /** A bound that is numeric is `Self` of a prop, which a literal takes as it takes a type parameter. */
       case (bound @ Capabilities(_), Type.TypeVar(y)) if constrained(y) && !numeric(bound) =>
         Right(oblige(Type.TypeVar(y), bound))
-      case (Type.TypeVar(x), t)                                   => bind(x, t, numeric)
-      case (t, Type.TypeVar(y))                                   => bind(y, t, numeric)
-      case (bound @ Capabilities(xs), value @ Capabilities(ys))   => oblige(value, bound).unifyShared(xs, ys, numeric)
-      case (bound: Type.IsBound, value)                           => Right(oblige(value, bound))
-      case (expected, value: Type.IsBound)                        => Right(oblige(expected, value))
-      case (Type.ArrowType(l1, r1, _), Type.ArrowType(l2, r2, _)) =>
-        unify(l1, l2, numeric).flatMap(_.unify(r1, r2, numeric))
+      case (Type.TypeVar(x), t)                                     => bind(x, t, numeric)
+      case (t, Type.TypeVar(y))                                     => bind(y, t, numeric)
+      case (bound @ Capabilities(xs), value @ Capabilities(ys))     => oblige(value, bound).unifyShared(xs, ys, numeric)
+      case (bound: Type.IsBound, value)                             => Right(oblige(value, bound))
+      case (expected, value: Type.IsBound)                          => Right(oblige(expected, value))
+      case (Type.ArrowType(l1, r1, e1), Type.ArrowType(l2, r2, e2)) =>
+        unify(l1, l2, numeric).flatMap(_.unify(r1, r2, numeric)).flatMap(_.unifyRows(e1, e2, numeric))
       case (Type.Generic(ps, bs, f), Type.Generic(qs, cs, g)) if ps.sizeIs == qs.size =>
         val by = qs.zip(ps).toMap
         if bs.map(_.map(zonk)) == cs.map(_.map(c => zonk(c).renamed(by))) then unify(f, g.renamed(by), numeric)
@@ -149,6 +152,56 @@ final case class Unifier(
         unifyAll(xs :+ s1, ys :+ s2, numeric)
       case (x, y) if x == y => Right(this)
       case _                => Left(())
+
+  /** Rule E8.6: two rows are equal as sets. The entries that only one has go to the last free variable of the other. A
+    * row with several variables says less than what each stands for in the end, so the pair is looked at again when
+    * everything is solved (`rowPairs`). An effect that is inferred after typing (`Cleanup`) is not compared.
+    */
+  private def unifyRows(x: EffectRow, y: EffectRow, numeric: Type => Boolean): Solved =
+    if x == y then Right(this)
+    else
+      val ((xs, xv), (ys, yv)) = (entries(x), entries(y))
+      val (met, onlyX, left) = xs.foldLeft((this, List.empty[EffectBound], ys)) { case ((u, only, rest), e) =>
+        rest.filter(_.sym == e.sym).sortBy(_ != e).iterator
+          .flatMap(o => u.unifyAll(e.args, o.args, numeric).toOption.map(_ -> o)).nextOption()
+          .fold((u, e :: only, rest)) { (u1, o) => (u1, only, rest.filterNot(_ == o)) }
+      }
+      val (onlyY, vars) = (left, xv.lastOption -> yv.lastOption)
+      val noted = if xv.sizeIs > 1 || yv.sizeIs > 1 then met.copy(rowPairs = (x, y) :: met.rowPairs) else met
+      def give(u: Unifier, v: Int, es: List[EffectBound], tail: List[Type]): Solved =
+        val row = es.map(u.asType) ++ tail match
+          case List(one) => one
+          case many      => Type.TupleType(many)
+        if u.occurs(v, row) then Left(()) else Right(u.copy(bindings = u.bindings.updated(v, row)))
+      vars match
+        case (Some(a), Some(b)) if a == b && onlyX.isEmpty && onlyY.isEmpty => Right(noted)
+        case (Some(a), Some(b))                                             =>
+          val (u, rest) = noted.fresh(numeric = false, default = None)
+          if a == b then give(u, a, onlyX ++ onlyY, List(rest))
+          else give(u, a, onlyY, List(rest)).flatMap(give(_, b, onlyX, List(rest)))
+        case (Some(a), None) if onlyX.isEmpty => give(noted, a, onlyY, Nil)
+        case (None, Some(b)) if onlyY.isEmpty => give(noted, b, onlyX, Nil)
+        case _                                => Either.cond(onlyX.isEmpty && onlyY.isEmpty, noted, ())
+
+  /** The effects and rigid row variables of `row`, and its variables that are not solved. */
+  private def entries(row: EffectRow): (List[EffectBound], List[Int]) =
+    def of(e: EffectBound): List[Either[Int, EffectBound]] =
+      if !rowVars(e.sym) then List(Right(e))
+      else
+        resolve(e.args.head) match
+          case Type.TypeVar(id)                       => List(Left(id))
+          case Type.TupleType(items)                  => items.flatMap(i => of(EffectBound(e.sym, List(i))))
+          case Type.UnitType                          => Nil
+          case t @ Type.TypeRef(id, _) if rowVars(id) => List(Right(EffectBound(id, List(t))))
+          case Type.TypeRef(id, args)                 => List(Right(EffectBound(id, args)))
+          case other                                  => List(Right(EffectBound(e.sym, List(other))))
+    val all = row.effects.filterNot(e => inferredEffects(e.sym)).flatMap(of)
+    (
+      all.collect { case Right(e) if !inferredEffects(e.sym) => e }.distinct,
+      all.collect { case Left(id) => id }.distinct
+    )
+
+  private def asType(e: EffectBound): Type = if rowVars(e.sym) then e.args.head else Type.TypeRef(e.sym, e.args)
 
   /** A variable that already carries a bound, or is a numeric literal, keeps its own constraints
     * when it meets an expected bound: binding it to the bound would forget them. It gets an

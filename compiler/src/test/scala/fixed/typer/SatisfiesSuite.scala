@@ -181,7 +181,7 @@ class SatisfiesSuite extends munit.FunSuite, TyperTestSupport:
       p + "fn f(x: List of List of P) -> List of List of P = x.clone()\n" -> inP,
       p + "fn f(x: (P, u64)) -> (P, u64) = x.clone()\n" -> inP,
       p + "data Box of A:\n    Box(v: A)\nBox satisfies Clone\nfn f(x: Box of P) -> Box of P = x.clone()\n" -> inP,
-      "fn f(g: u64 -> u64) -> u64 -> u64 = g.clone()\n" -> None
+      "fn f(g: u64 -> u64 with E) -> (u64 -> u64 with E) = g.clone()\n" -> None
     ).foreach((c, h) => assertEquals(typedUnit(c).diags.map(d => (d.code, d.suggestion)), List((DiagCode.T010, h)), c))
     assertEquals(
       typedUnit(p + "data Q:\n    Q(p: P)\nQ satisfies Clone\n").diags.map(_.message),
