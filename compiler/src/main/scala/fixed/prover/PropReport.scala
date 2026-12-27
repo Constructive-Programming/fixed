@@ -1,6 +1,7 @@
 package fixed.prover
 
 import fixed.CompilationUnit
+import fixed.typer.DataEquality
 import fixed.util.{Diagnostic, Json, SourceFile, Span}
 
 /** JSON property verdict report (`spec/properties.md` Rule P7.7.b).
@@ -45,6 +46,7 @@ object PropReport:
       "require_proved" -> Json.bool(unit.requireProved),
       "counts" -> (if available then counts(orderedProps) else Json.Null),
       "props" -> (if available then Json.arr(orderedProps.map(propEntry(unit.source, _))) else Json.Null),
+      "derived" -> (if available then Json.arr(derived(unit)) else Json.Null),
       "errors" -> Json.arr(orderedErrors.map(errorEntry(unit.source, _)))
     )
 
@@ -63,6 +65,19 @@ object PropReport:
       case _                                   => Nil
     val counterexample = v.counterexample.filter(_.nonEmpty).map(cx => "counterexample" -> Json.str(cx)).toList
     Json.objList(base ++ deps ++ reason ++ counterexample)
+
+  /** What the derived `==` of each data type of the program states (`spec/properties.md` Rule P3.2.b), a variant at a time:
+    * nothing is to be proved, so the counts leave it out.
+    */
+  private def derived(unit: CompilationUnit): List[Json.Value] =
+    unit.typing.toList.flatMap(DataEquality.stated(_, unit.items)).map((d, variant, fields) =>
+      Json.obj(
+        "name" -> Json.str(s"${d.name}.=="),
+        "location" -> Json.location(unit.source, d.span),
+        "variant" -> Json.str(variant),
+        "states" -> Json.str(s"a == b implies ${fields.map(f => s"a.$f == b.$f").mkString(" && ")}")
+      )
+    )
 
   private def errorEntry(source: SourceFile, d: Diagnostic): Json.Value =
     Json.obj(

@@ -334,7 +334,8 @@ Fixed has no macros, but much of what runs, and most of what is proved, no one w
 | refined in the capability's requirement | yes | yes | yes |
 | derived: a field read | yes | yes | yes |
 | derived: the callback of `fold` or `para` | yes | yes | yes |
-| derived: `==` | **gap** 30 | **gap** 30 | **gap** 30 |
+| derived: `==` | yes | yes | yes |
+| by hand: `==`, with a prop that says it | yes | yes | yes |
 | the compiler's clone of a function that takes a callback | yes | yes | yes |
 
 One level of generation works. What is lost is what goes through two: a generator of a generator, a value of a type in an
@@ -385,7 +386,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 25 | A generator that returns what another generator returns, `fn again(a) -> cap of u64 = fits(a)`: accepted, and it states nothing | lost proofs | 10 |
 | 26 | An `of` value, `data Low of (lo: u64 = 1, …)`: an invariant that names it cannot be shown, `w.lo` is not found (Rule 7.3.b), and an interface leaves it out | lost proofs, refused | 10, 12 |
 | 28 | A read in the body of a member keeps its test where the call proves it; a `fn` has a version without it | lost proofs | 10 |
-| 30 | `k == Key.Key(i)` does not say `k.i == i` | lost proofs | 10 |
 
 **C. Recursions whose end is not seen.** They need `Diverge`, and with it they get no lanes.
 

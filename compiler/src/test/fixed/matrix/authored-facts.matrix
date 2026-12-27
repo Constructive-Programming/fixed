@@ -220,7 +220,25 @@ fn run(i: u64, k: Key, n: u64, a: Array of u64) -> u64 with OutOfBounds =
         let i = j
         $op
     else: 0
-=> E080 (gap 30) | E080 (gap 30) | test (gap 30)
+=> yes | yes | yes
+
+## row by hand: `==` of data, with a prop
+@code
+data Key:
+    Key(i: u64, tag: u64)
+
+Key satisfies Eq:
+    fn eq(other: Self) -> bool = self.i == other.i
+
+prop same: forall (a: Key, b: Key) -> a == b implies a.i == b.i
+
+fn run(i: u64, k: Key, n: u64, a: Array of u64) -> u64 with OutOfBounds =
+    let j = k.i
+    if $when && k == Key.Key(i, 0):
+        let i = j
+        $op
+    else: 0
+=> yes | yes | yes
 
 ## row the compiler's: a clone for a known callback
 @code

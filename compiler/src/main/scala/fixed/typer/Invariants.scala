@@ -231,13 +231,15 @@ object Invariants:
 
   /** The data value whose variable is `prefix`, of type `t`, of its one variant or the one `suffix` names ([[facts]]): a
     * variable for each field of an integer type or `bool` and for the size of each that is the built-in array, any other
-    * field unknown; with those variables and their types.
+    * field unknown, but one of a data type of one variant whose `==` is derived, `inner` levels deep; with those
+    * variables and their types.
     */
   def value(
       s: TyperState,
       t: Type,
       prefix: String,
-      suffix: String = "."
+      suffix: String = ".",
+      inner: Int = 0
   ): Option[(List[(String, VarType)], Value.Data)] =
     s.unifier.zonk(t) match
       case Type.TypeRef(data, args) =>
@@ -245,12 +247,19 @@ object Invariants:
         val within = if variants.size == 1 then "" else suffix.takeWhile(_ != '.')
         variants.find(v => variants.size == 1 || within == s"/${v.name}").map { v =>
           val sigma = s.symbols.typeParamsOf(data).zip(args).toMap
-          val typed = s.symbols.fieldsOf(v.id).toList.map(f =>
-            f.name -> variable(s, s.unifier.zonk(f.info.substituted(sigma)), s"$prefix$within.${f.name}")
-          )
+          val typed = s.symbols.fieldsOf(v.id).toList.map { f =>
+            val (of, name) = (s.unifier.zonk(f.info.substituted(sigma)), s"$prefix$within.${f.name}")
+            def nested = Option.when(inner > 0 && DataEquality.variants(s, of).nonEmpty)(value(
+              s,
+              of,
+              name,
+              inner = inner - 1
+            )).flatten
+            f.name -> variable(s, of, name).map((n, vt, x) => (List(n -> vt), x)).orElse(nested)
+          }
           (
-            typed.flatMap(_._2).map((n, vt, _) => n -> vt),
-            Value.Data(v.name, typed.map((f, nv) => f -> nv.fold(Value.Unknown)(_._3)))
+            typed.flatMap(_._2.toList.flatMap(_._1)),
+            Value.Data(v.name, typed.map((f, x) => f -> x.fold(Value.Unknown)(_._2)))
           )
         }
       case _ => None

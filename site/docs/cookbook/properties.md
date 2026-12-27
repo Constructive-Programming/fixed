@@ -99,6 +99,16 @@ A lambda given to the derived `fold` knows the invariants of the value
 it takes the fields of, as a case of a `match` does: with
 `prop ok: forall (w: Self) -> 0 < w.i`, `w.fold((i, k) -> k / i)` divides
 without `DivideByZero`.
+
+An equality says what the fields are. The `==` that the compiler derives
+for a data type states that each field is equal, so with
+`data Key: Key(i: u64)` the branch `if 0 < i && k == Key.Key(i): n / k.i`
+divides without `DivideByZero`. An `eq` that you write may leave out a
+field, so you say what may be used:
+`prop same: forall (a: Key, b: Key) -> a == b implies a.i == b.i`. The
+JSON report of the props lists what the derived ones state, under
+`derived`.
+
 `fixed compile <file> --explain-effects` prints each function's table on
 the standard output, and the diagnostics on the standard error.
 

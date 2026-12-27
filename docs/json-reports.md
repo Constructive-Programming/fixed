@@ -34,6 +34,14 @@ Single-file (`compile -o`, `ship`, single-file check) and multi-file (`fixed <fi
           "dependencies": ["Pa.p", "Pb.p"]
         }
       ],
+      "derived": [
+        {
+          "name": "Key.==",
+          "location": { "file": "path/to/file.fixed", "line": 1, "column": 1 },
+          "variant": "Key",
+          "states": "a == b implies a.i == b.i"
+        }
+      ],
       "errors": []
     }
   ]
@@ -43,12 +51,13 @@ Single-file (`compile -o`, `ship`, single-file check) and multi-file (`fixed <fi
 Key invariants:
 - **Aggregate `counts`**: sums `proved`, `assumed`, `open`, `failed` (in fixed `PropStatus.values` order) across all files where `available` is `true`.
 - **Unavailable vs. zero props**:
-  - A file whose prover phase ran with zero props emits `"available": true`, `"counts": {"proved":0,"assumed":0,"open":0,"failed":0}`, `"props": []`.
-  - A file stopped in an earlier phase (parse/name/type/effect/pattern error before `Props`) emits `"available": false`, `"counts": null`, `"props": null`, and its error diagnostics in `"errors"`.
+  - A file whose prover phase ran with zero props emits `"available": true`, `"counts": {"proved":0,"assumed":0,"open":0,"failed":0}`, `"props": []`, and its `"derived"` entries.
+  - A file stopped in an earlier phase (parse/name/type/effect/pattern error before `Props`) emits `"available": false`, `"counts": null`, `"props": null`, `"derived": null`, and its error diagnostics in `"errors"`.
 - **Per-prop optional fields**:
   - `"dependencies"`: sorted, deduplicated premise names — emitted **only when present** (`v.premises.nonEmpty`).
   - `"reason"`: emitted only for `Result.Open(reason, _)` when non-empty.
   - `"counterexample"`: emitted only when `v.counterexample` is non-empty (`failed` props).
+- **`derived`**: what the derived `==` of each data type of the file states (`spec/properties.md` Rule P3.2.b), one entry for each variant with fields, in the order of the source. It holds by construction: it has no status, and `counts` leaves it out.
 - **`--require-proved` & errors**: `require_proved` records `unit.requireProved`; `errors` lists error diagnostics deterministically with `{code, class, location, message}` (including `E102` class `11` and `E106` class `20`), while preserving `counts` and `props`.
 - **Deterministic ordering**: `files` preserves CLI argument order; `props` sorts by `(location.file, span.start, span.end, name)`; `dependencies` sorts lexicographically; `errors` sorts by `(location, code, class, message)`.
 

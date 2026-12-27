@@ -92,12 +92,17 @@ object Props extends Phase:
     */
   def laws(unit: CompilationUnit): List[Law] =
     val declared = Laws.declared(unit)
-    if declared.isEmpty then Nil
+    val proved = counted(unit, declared.map(_._1).toSet)
+    declared.map(_._2).filter(l => proved(l.name))
+
+  /** The names of the props at the top level that are `proved` or `assumed`, where `of` are some of them. */
+  def counted(unit: CompilationUnit, of: Set[Trees.PropDecl]): Set[String] =
+    if of.isEmpty then Set.empty
     else
-      val homes = Premises.homes(unit).filter(h => h.name.isEmpty && h.props.exists(p => declared.exists(_._1 eq p)))
-      val props = pending(unit, homes, declared)
+      val homes = Premises.homes(unit).filter(h => h.name.isEmpty && h.props.exists(of))
+      val props = pending(unit, homes, Laws.declared(unit))
       val statuses = weaken(props, rounds(unit, props, props.map(first(unit, None, lockKeys(props), _))))
-      declared.map(_._2).filter(l => statuses.get(l.name).exists(_.counts))
+      statuses.filter(_._2.counts).keySet
 
   /** The props of `homes` with their obligations, which take instances of `laws`. */
   private def pending(

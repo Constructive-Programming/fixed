@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.36
+**Status:** Draft v0.4.37
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-27
+
+**Changes from v0.4.36.** Rule P3.2.b (new; the same decision): what the derived `==` of a data type states of the fields of two equal values, and what a prop of the program states of one it writes. The report of the props lists the former, marked as derived.
 
 **Changes from v0.4.35.** Rule P3.1.a (new; owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, level 0): a prop of a capability about its members is shown for each satisfaction from the bodies that run there, is a fact of the calls of those members, and is `W116` where a satisfaction leaves it open. Rule P7.8.c follows.
 
@@ -219,6 +221,17 @@ Each invariant is then a fact of every value of the type: a premise of the props
 A prelude data type's invariant is a fact of the range goals of a program (`spec/effects.md` Rule E3.6.d) but not a premise of a program's props: Rule P7.2's candidates are the props of the program's own declarations (owner's decision of 2026-12-01: left as it is).
 
 A struct literal (`Pos { k: 0 }`) is not typed yet (`T005`) and builds nothing; Fixed has no record update or copy form. The layers of a derived `unfold` are constructor calls (site 1); a field of the data type itself holds the seed there, so the reading takes it as unknown. Values that the compiler or the runtime builds of the prelude's types (a derived `clone`, the runtime's `BigDecimal` from `parse` and the conversions) are trusted: they uphold the invariants of the prelude's types by construction, and no site checks them. Those it builds of a program's type go through the program's mappings (sites 2 and 3). The reading of an invariant *(author's choice)*: integer literals, `+`, `-`, `*`, `/`, `%`, unary `-`, comparisons, `&&`, `||`, `!`, `implies`, `if`, `suchThat`, a field read of the value, and a `match` on the value or on a field, whose patterns are variants with binder, wildcard or literal fields, binders, wildcards or literals, with guards; a further `forall` binder of an integer type or `bool`. Anything else (a call, an `of` value parameter such as `b.lo`, a field of a data type) is outside, and every site of such an invariant is `E111` unless it is written with `assume`.
+
+**Rule P3.2.b (What `==` states of two values).** *(Owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, level 0.)*
+
+- **Derived.** The `==` that the compiler derives for a data type (`spec/type_system.md` §7.4) comes with its prop: `a == b` implies that `a` and `b` are of one variant and that each field of `a` is equal to the same field of `b`, by the `==` of the field's type. It holds by construction, so nothing proves it, and the program does not write it.
+- **Written.** An `eq` that the program writes comes with none, since it may leave out a field. The program states what it wants used, as a prop at the top level: `prop same: forall (a: Key, b: Key) -> a == b implies a.i == b.i`, proved from the body of `eq` or written with `assume`.
+
+Both are facts of the range goals (`spec/effects.md` Rule E3.6.d, item 2) where a condition that is known to hold is the equality: `k == j`, `k.eq(j)`, `!(k != j)`, alone or under `&&`. So `if 0 < i && k == Key.Key(i): n / k.i` does not perform `DivideByZero`. They are not used where the equality is only one side of an `||`, or for the converse: that the fields are equal does not show `k == j`.
+
+As built *(author's choice)*: a side of the equality is a constructor call, a binding or a field read on one; of the derived `==` the fields of integer types and `bool`, the size of an array and the fields of a field of a one-variant type whose `==` is derived too, three levels deep; of a written `==` a prop of exactly the form above, over a data type of one variant and without type parameters, whose right side the reading of Rule P3.2.a takes. A body that the `eq` itself may run does not use the prop, whose proof rests on that body. A `f32` or `f64` has no `==`, so a data type with such a field derives none.
+
+The JSON report of the props lists what each derived `==` states under `derived`, apart from the props and their counts (`docs/json-reports.md`).
 
 ### 3.3 Function-result postconditions — **deferred (was Rule P3.3)**
 

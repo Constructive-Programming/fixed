@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.core.{SymKind, SymbolId, SymbolTable, SymbolicTerm, Type}
+import fixed.core.{Met, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type}
 import fixed.prover.{CmpOp, Formula, Obligation, Prover, Term, VarType}
 import fixed.typer.Invariants.Value
 
@@ -59,3 +59,15 @@ object Refinements:
   private def binding(n: String): String =
     val base = n.replaceAll("[#~][0-9]+", "")
     if base.isEmpty || base.startsWith(".") then s"_$base" else base
+
+  /** What a refinement of `m` that names `p` may read of it: its size or its sides, where the parameter of the
+    * generator has a bound with one; else nothing.
+    */
+  def measuredAs(s: TyperState, m: Met, p: SymbolId): List[String] =
+    m.refinements.flatMap(r => Ranges.valueParams(s, r.generator).zip(r.valueArgs)).collectFirst {
+      case (q, SymbolicTerm.BoundVar(`p`)) =>
+        val t = s.symbols(q).info
+        if Ranges.reaches(s, t, "Grid") then Ranges.sides
+        else if Ranges.reaches(s, t, "Sized") then List(Ranges.sizeOf)
+        else Nil
+    }.getOrElse(Nil)

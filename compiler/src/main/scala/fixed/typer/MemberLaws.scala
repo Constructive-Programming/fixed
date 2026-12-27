@@ -69,7 +69,7 @@ object MemberLaws:
   /** For the name of each function and member the program writes, the names that its bodies mention; an operator may run
     * any member of an order.
     */
-  private def mentions(items: List[Tree]): Map[String, Set[String]] =
+  private[typer] def mentions(items: List[Tree]): Map[String, Set[String]] =
     items.flatMap(Trees.subtrees).collect { case f: Trees.FnLike =>
       f.name -> f.body.toList.flatMap(Trees.subtrees).flatMap {
         case Trees.Ident(n, _)   => List(n)
@@ -80,7 +80,7 @@ object MemberLaws:
     }.groupMapReduce(_._1)(_._2)(_ ++ _)
 
   @annotation.tailrec
-  private def reached(runs: Map[String, Set[String]], from: Set[String]): Set[String] =
+  private[typer] def reached(runs: Map[String, Set[String]], from: Set[String]): Set[String] =
     val more = from ++ from.flatMap(runs.getOrElse(_, Set.empty))
     if more == from then from else reached(runs, more)
 

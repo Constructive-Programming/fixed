@@ -122,6 +122,32 @@ class PropReportSuite extends munit.FunSuite:
       Value.Arr(List(Value.Str("Pa.p"), Value.Str("Pb.p")))
     )
 
+  test("PropReport lists what each derived `==` states, a variant at a time, outside the counts"):
+    val code =
+      """|data Two:
+         |    One(i: u64, on: bool)
+         |    None
+         |data Real:
+         |    Real(x: f64)
+         |data Box of A:
+         |    Box(inner: A)
+         |data Own:
+         |    Own(i: u64)
+         |Own satisfies Eq:
+         |    fn eq(other: Self) -> bool = self.i == other.i
+         |fn main() -> () = ()
+         |""".stripMargin
+    val file = fieldsOf(itemsOf(fieldsOf(parseJson(PropReport.json(compileNamed("eq.fixed", code))))("files")).head)
+    val derived = itemsOf(file("derived")).map(fieldsOf).map(d => List("name", "variant", "states").map(d))
+    assertEquals(
+      derived,
+      List(
+        List("Two.==", "One", "a == b implies a.i == b.i && a.on == b.on"),
+        List("Box.==", "Box", "a == b implies a.inner == b.inner")
+      ).map(_.map(Value.Str(_)))
+    )
+    assertEquals(itemsOf(file("props")).map(fieldsOf(_)("name")).filter(_ == Value.Str("Two.==")), Nil)
+
   test("PropReport records --require-proved flag and E106 class-20 errors while keeping verdicts"):
     val code =
       """|cap C:

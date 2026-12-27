@@ -19,8 +19,7 @@ import fixed.typer.Ranges.{
   sizeOf,
   sizeType,
   spelled,
-  tails,
-  valueParams
+  tails
 }
 import fixed.util.Span
 
@@ -118,7 +117,7 @@ final private[typer] class RangeGoal(
     */
   private def returnedTo(id: SymbolId): Option[Met] =
     letOf(id).flatMap {
-      case (a @ (_: Trees.Apply | _: Trees.MethodCall), scope) => result(a, scope)
+      case (a @ (_: Trees.Apply | _: Trees.MemberCall), scope) => result(a, scope)
       case _                                                   => None
     }
 
@@ -131,7 +130,7 @@ final private[typer] class RangeGoal(
   def claim(m: Met, self: Invariants.Value): Either[String, List[Formula]] =
     def argument(p: SymbolId) =
       val (a, scope) = m.args.find(_._1 == p).fold(named(p))((_, a, scope) => (a, scope))
-      (measuredAs(m, p), a) match
+      (Refinements.measuredAs(s, m, p), a) match
         case (List(`sizeOf`), _) =>
           val vt = sizeType(s, s.symbols(p).info).getOrElse(indexType(m))
           Invariants.Value.Sized(size(a, sizeOf, scope, vt).getOrElse(fresh(vt)))
@@ -145,16 +144,6 @@ final private[typer] class RangeGoal(
   private def named(id: SymbolId): (Tree, Map[String, SymbolId]) =
     val n = s.symbols(id).name
     Trees.Ident(n, Span.NoSpan) -> Map(n -> id)
-
-  /** What a refinement of `m` that names `p` may read of it: its size or its sides, where the parameter of the
-    * generator has a bound with one; else nothing.
-    */
-  private def measuredAs(m: Met, p: SymbolId): List[String] =
-    m.refinements.flatMap(r => valueParams(s, r.generator).zip(r.valueArgs)).collectFirst {
-      case (q, SymbolicTerm.BoundVar(`p`)) =>
-        val t = s.symbols(q).info
-        if Ranges.reaches(s, t, "Grid") then sides else if Ranges.reaches(s, t, "Sized") then List(sizeOf) else Nil
-    }.getOrElse(Nil)
 
   /** The type of the size of the receiver of the member call that met `m`: that of the refined index. */
   private def indexType(m: Met): VarType =
@@ -189,16 +178,35 @@ final private[typer] class RangeGoal(
   def operand(t: Tree, scope: Map[String, SymbolId]): Invariants.Value =
     val data = s.typeOf(t).filter(Invariants.value(s, _, "").isDefined)
     (t, data) match
-      case (c: Trees.StaticCall, Some(ty)) =>
+      case (c: Trees.StaticCall, Some(ty)) if DataEquality.builds(s, ty, c.method) =>
         val fields = Invariants.value(s, ty, "").toList.flatMap(_._2.fields.map(_._1))
         Invariants.Value.Data(c.method, fields.zip(c.args.toList.flatten.map(operand(_, scope))))
       case (_, Some(ty)) =>
         val v = held(path(t, scope).getOrElse(s"#${opaque.next()}"), ty)
         t match
-          case _: Trees.Apply | _: Trees.MethodCall => result(t, scope).foreach(stated(_, v))
+          case _: Trees.Apply | _: Trees.MemberCall => result(t, scope).foreach(stated(_, v))
           case _                                    => ()
         v
       case _ => value(t, scope)
+
+  /** The value `t` of the data type `ty`, if it is of `variant`: that of a constructor or a value with a name, with the
+    * fields of its fields whose `==` is derived.
+    */
+  private def whole(t: Tree, ty: Type, variant: Denotation, scope: Map[String, SymbolId]): Option[Invariants.Value] =
+    def field(a: Tree) = s.typeOf(a).fold(Invariants.Value.Unknown)(of =>
+      DataEquality.variants(s, of) match
+        case List(only) => whole(a, of, only, scope).getOrElse(Invariants.Value.Unknown)
+        case _          => value(a, scope)
+    )
+    Trees.bare(t) match
+      case c: Trees.StaticCall if DataEquality.builds(s, ty, c.method) =>
+        val fields = s.symbols.fieldsOf(variant.id).map(_.name).toList.zip(c.args.toList.flatten.map(field))
+        Option.when(c.method == variant.name)(Invariants.Value.Data(c.method, fields))
+      case _ =>
+        path(t, scope).flatMap(Invariants.value(s, ty, _, s"/${variant.name}.", inner = 3)).map { (vs, v) =>
+          vars ++= vs
+          v
+        }
 
   private def fresh(vt: VarType): Term = Term.Var(freshName(vt))
 
@@ -680,26 +688,10 @@ final private[typer] class RangeGoal(
       Term.Var(name)
     }
 
-  /** In a prop body, a call by name, or of a capability's member, whose arguments are bindings, field reads, integer
-    * literals or such calls: the same value wherever it is written at one type, since no effect but an arithmetic one,
-    * which aborts, reaches a prop body (`spec/properties.md` Rule P4.2) *(author's choice)*.
-    */
   private def callName(t: Tree, scope: Map[String, SymbolId]): Option[String] =
-    def arg(a: Tree): Option[String] = a match
-      case Props.IntLiteral(v) => Some(v.toString)
-      case _                   => path(a, scope).orElse(callName(a, scope))
-    def args(as: List[Tree]): Option[String] =
-      val named = as.map(arg)
-      Option.when(named.forall(_.isDefined))(named.flatten.mkString("(", ",", ")"))
-    val callee = if !ctx.erased then None
-    else
-      t match
-        case Trees.Apply(Trees.Ident(f, _), as, _) => scope.get(f).orElse(ctx.global.get(f)).map(name).zip(args(as))
-        case m @ Trees.MethodCall(recv, _, as, _)  =>
-          val member = s.types.resolution(m).collect { case Resolution.CapMember(_, id) => name(id) }
-          member.zip(arg(recv)).map((n, r) => s"$r.$n").zip(args(as.getOrElse(Nil)))
-        case _ => None
-    callee.zip(s.typeOf(t)).map { case ((f, a), ty) => s"$f$a:${s.symbols.render(ty)}" }
+    if ctx.erased then
+      Ranges.callName(s, t, n => scope.get(n).orElse(ctx.global.get(n)).map(name), name, path(_, scope))
+    else None
 
   /** A field read on a binding, `p.x` or `p.a.b`: the same value wherever it is written. */
   private def path(t: Tree, scope: Map[String, SymbolId]): Option[String] = t match
@@ -756,6 +748,11 @@ final private[typer] class RangeGoal(
   private def known(c: Tree, scope: Map[String, SymbolId]): Unit =
     conjuncts(c).foreach { t =>
       formula(t, scope, true, true).foreach(hyps += _)
+      for (a, b) <- DataEquality.operands(s, t); ty <- s.typeOf(a) do
+        for v <- DataEquality.variants(s, ty); (x, y) <- whole(a, ty, v, scope).zip(whole(b, ty, v, scope)) do
+          hyps ++= DataEquality.same(x, y)
+        for e <- DataEquality.written(s, ctx, ty) if accepted(e.prop) do
+          hyps ++= Invariants.read(e.says, Map(e.a -> operand(a, scope), e.b -> operand(b, scope))).toOption
       if receiver.nonEmpty then Ranges.reads(t).foreach(ran(_, scope))
     }
 

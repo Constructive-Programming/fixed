@@ -10,7 +10,7 @@ Sections say what is **decided** and what is **proposed**. Only the first binds.
 
 Fixed has no macros, but much of what runs, and most of what is proved, no one wrote as such: `fold`, `map`, `==` and `show` of a data type, default bodies of capabilities, refinements that a function returns, clones. Metaprogramming here means both this generated code and code that a user writes to be run, or to generate code, at compile time.
 
-Two things are wrong today. The prover knows less about generated code than about the same code written by hand (gaps 28, 29 and 30 of the matrix). And how a member is derived is known only to the compiler: `backend/Generated.scala` has more than 800 lines for it, a user can neither read, change nor extend them in Fixed, and no prop speaks of them.
+Two things were wrong when this was written. The prover knew less about generated code than about the same code written by hand (gaps 28, 29 and 30 of the matrix; level 0 closes them but for a read in a member's body). And how a member is derived is known only to the compiler: `backend/Generated.scala` has more than 800 lines for it, a user can neither read, change nor extend them in Fixed, and no prop speaks of them.
 
 ## 2. Principles
 
@@ -45,7 +45,7 @@ It is to close two gaps:
 | A | A call of a member whose body is known takes the table of that body, as a call of a `fn` does (`spec/effects.md` Rule E3.6.e.4) | built; a read in the member keeps its test (gap 28) |
 | B1 | The callback of the derived `fold` and `para` knows the invariants of the value, as a case of a `match` does (Rule E3.6.d, item 2) | built |
 | C | What a capability states of its members may be used at a call, also through a bound: the refinement of a result and a prop. A satisfaction that does not establish a refined result is an error. One whose prop is not proved is a warning, and then the prop is not used through a bound | built, `spec/effects.md` Rule E3.6.e and `spec/properties.md` Rule P3.1.a |
-| D | The derived `==` states its prop: `a == b` says that each field is equal by the `==` of its type, which is not to say identical for a float (`0.0 == -0.0`). The report of the props shows it, marked as derived (gap 30) | to be built, after C |
+| D | The derived `==` states its prop: `a == b` says that each field is equal by the `==` of its type. The report of the props shows it, marked as derived. An `==` written by hand states what the program's own prop says of it (gap 30) | built, `spec/properties.md` Rule P3.2.b |
 | B2 | The parameters of a function type may have names, `f: (k: u64, i: u64 is over(k)) -> R`, so that a refinement of one may name another | to be built, as a feature of its own |
 
 ## 5. Level 1: values computed at compile time

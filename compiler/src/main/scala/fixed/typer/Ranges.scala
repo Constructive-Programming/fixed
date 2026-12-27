@@ -574,6 +574,32 @@ object Ranges:
     case Trees.StaticCall(_, _, as, _)                                      => as.toList.flatten.flatMap(reads)
     case _                                                                  => Nil
 
+  /** In a prop body, a call by name, or of a capability's member, whose arguments are bindings, field reads, integer
+    * literals or such calls: the same value wherever it is written at one type, since no effect but an arithmetic one,
+    * which aborts, reaches a prop body (`spec/properties.md` Rule P4.2) *(author's choice)*. `called` names a `fn`,
+    * `member` a member and `path` a binding or a field read.
+    */
+  private[typer] def callName(
+      s: TyperState,
+      t: Tree,
+      called: String => Option[String],
+      member: SymbolId => String,
+      path: Tree => Option[String]
+  ): Option[String] =
+    def arg(a: Tree): Option[String] = a match
+      case fixed.prover.Props.IntLiteral(v) => Some(v.toString)
+      case _                                => path(a).orElse(callName(s, a, called, member, path))
+    def args(as: List[Tree]): Option[String] =
+      val named = as.map(arg)
+      Option.when(named.forall(_.isDefined))(named.flatten.mkString("(", ",", ")"))
+    val callee = t match
+      case Trees.Apply(Trees.Ident(f, _), as, _) => called(f).zip(args(as))
+      case m @ Trees.MethodCall(recv, _, as, _)  =>
+        val of = s.types.resolution(m).collect { case Resolution.CapMember(_, id) => member(id) }
+        of.zip(arg(recv)).map((n, r) => s"$r.$n").zip(args(as.getOrElse(Nil)))
+      case _ => None
+    callee.zip(s.typeOf(t)).map { case ((f, a), ty) => s"$f$a:${s.symbols.render(ty)}" }
+
   /** The body `body` of `fn` `id` establishes the refinements of its result on each value it returns, or that value is
     * `E107`.
     */
