@@ -350,12 +350,23 @@ private[backend] trait CleanupPlacement:
   /** `rhs` bound as call `at`'s result, then its borrowed temporary arguments cleaned, then `k`. The callee never
     * owns them, so they are cleaned also when it aborts ([[scoped]]).
     */
-  private[backend] def callThenClean(rhs: Rhs, at: Tree, args: List[Tree], as: List[Atom], sc: Scope)(k: K): Expr =
+  private[backend] def callThenClean(
+      rhs: Rhs,
+      at: Tree,
+      args: List[Tree],
+      as: List[Atom],
+      sc: Scope,
+      row: fixed.core.EffectRow
+  )(k: K): Expr =
+    val value = rhs match
+      case _: Rhs.CallClosure => true
+      case _                  => false
+    val call = underHandlers(row, sc, at.span, value)(bind(rhs, at, sc))
     val temps = borrowedTemporaries(args, as, sc)
-    if temps.isEmpty then bind(rhs, at, sc)(k)
+    if temps.isEmpty then call(k)
     else
       val tt = typeOf(at, sc)
-      scoped(temps, ctype(tt, at.span), sc, at.span, Some(tt))(ret => bind(rhs, at, sc)(ret))(k)
+      scoped(temps, ctype(tt, at.span), sc, at.span, Some(tt))(call)(k)
 
   /** Whether `t`, a call argument or an element just evaluated, yields a value nobody else cleans until its receiver
     * (callee, tuple, list) takes it: one whose obligation the analysis transfers there (a fresh owner, a moved binder

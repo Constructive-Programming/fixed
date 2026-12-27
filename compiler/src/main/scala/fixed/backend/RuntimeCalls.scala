@@ -81,6 +81,7 @@ object RuntimeCalls:
         "fx_array_len" -> reads(),
         "fx_array_u16le" -> reads(),
         "fx_array_f32le" -> reads(),
+        "fx_ev_get" -> builds("handler clause"),
         "fx_array_get_u16le" -> reads(),
         "fx_array_get_f32le" -> reads()
       ) ++
@@ -102,6 +103,7 @@ object RuntimeCalls:
         "fx_clone",
         "fx_panic_message"
       ).map(_ -> takes(0)) ++
+      List("fx_ev_put" -> takes(2)) ++
       List("fx_fill", "fx_abort", "fx_abort_owned", Accessors.immPut).map(_ -> takes(1)) ++
       List(
         "fx_hole",
@@ -131,6 +133,11 @@ object RuntimeCalls:
         "fx_abort_suspend",
         "fx_abort_resume",
         "fx_abort_rejoin",
+        "fx_ev_now",
+        "fx_ev_depth",
+        "fx_ev_enter",
+        "fx_ev_leave",
+        "fx_ev_rest",
         "fx_abort_caught_depth",
         "fx_abort_caught_end",
         "fx_abort_suppressed_count",

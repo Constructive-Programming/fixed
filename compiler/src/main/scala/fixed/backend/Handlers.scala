@@ -62,7 +62,7 @@ private[backend] trait Handlers:
     * its effect, a tagged one its own instance only, and it ends the program (status 104) on an untagged failure of
     * its effect rather than guess the instance.
     */
-  private def instanceId(effect: SymbolId, args: List[Type]): Atom =
+  private[backend] def instanceId(effect: SymbolId, args: List[Type]): Atom =
     instanceTag(effect, args).fold(effectId(effect)) { tag =>
       failureId((BigInt(tag) << 32) | BigInt(effectCode(effect)), symbols.render(Type.TypeRef(effect, args)))
     }

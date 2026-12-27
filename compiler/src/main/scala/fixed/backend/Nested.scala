@@ -33,8 +33,13 @@ private[backend] trait Nested:
   private[backend] def selfCall(sc: Scope, closure: Var)(t: Trees.Apply | Trees.Pipe, k: K): Expr =
     val code = Steps.direct(selfCode(closure.name))
     calledByName += selfCode(closure.name)
-    val evs = evidenceArgs(selfRows.getOrElse(closure.name, fixed.core.EffectRow.empty), sc, t.span)
-    all(callParts(t)._2, sc)(as => bind(Rhs.Call(code, closure :: evs ++ as, runtime = false), t, sc)(k))
+    val row = selfRows.getOrElse(closure.name, fixed.core.EffectRow.empty)
+    val evs = evidenceArgs(cleanupRow(row), sc, t.span)
+    all(callParts(t)._2, sc)(as =>
+      underHandlers(row, sc, t.span, value = true)(
+        bind(Rhs.Call(code, closure :: evs ++ as, runtime = false), t, sc)
+      )(k)
+    )
 
   /** A closure over `body`: a code function taking the closure first, then `params`. Its captures
     * ([[captures]]) are loaded from the closure on entry. With `pure`, its code is in `pureCode`; with `fip`, the
@@ -111,14 +116,14 @@ private[backend] trait Nested:
           case _                       => Type.UnitType
         val hidden = symbols.typeParamsOf(d.id).flatMap(p => hiddenOf(Type.TypeRef(p, Nil)))
         val fx = inferredRow(effectRow(d.info), d.id)
-        val evidence = evidenceSlots(fx, sc).map(slot => slot.key -> evidenceVar(slot))
+        val entry = Entry(fx, sc)
         val env = fresh("env", CType.Boxed)
 
         /** `f`'s name, bound to closure `c` in `in`; in its own body `c` is the closure the code receives. */
         def named(c: Var, in: Scope) =
           val bound = in.bind(f.name, c)
           if hidden.isEmpty then bound else bound.copy(generic = bound.generic.updated(c, d.id))
-        val baseInner = named(env, sc).copy(evidence = (sc.evidence -- evidence.map(_._1)) ++ evidence, pending = Nil)
+        val baseInner = entry.scope(named(env, sc)).copy(pending = Nil)
         val (params, inner) =
           withParams(ps.map(p => p.name -> ctype(concrete(p.info, sc.sigma, sc.bounds), f.span)), baseInner)
         params.zip(ps).zip(f.params).foreach { case ((v, p), q) =>
@@ -128,11 +133,11 @@ private[backend] trait Nested:
         selfRows(env.name) = fx
         if diverges(fx) then diverging += env.name
         closure(
-          hidden ++ evidence.map(_._2) ++ params,
-          f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)),
+          hidden ++ entry.hidden ++ params,
+          entry.read(f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner))),
           ctype(ret, f.span),
           self = Some(env),
-          fip = f.fip.filter(_ => hidden.isEmpty && evidence.isEmpty).map(_ -> (f.name, f.span)),
+          fip = f.fip.filter(_ => hidden.isEmpty && entry.isEmpty).map(_ -> (f.name, f.span)),
           name = Some(f.name),
           diag = Some(s"${f.name} @ ${diagLocation(f.span)}")
         )(c => k(named(c, sc)))
@@ -148,4 +153,4 @@ private[backend] trait Nested:
       case Left(why) => unsupported(t.span, s"a call of nested fn `${symbols(id).name}` ($why)", k)
       case Right(ws) =>
         val own = GenericCallee(inferredRow(effectRow(symbols(id).info), id), sc, sigma)
-        callEvidenceWith(ref, args, t, sc, Some(own))(k)(as => Rhs.CallClosure(c, ws ++ as))
+        callEvidenceWith(ref, args, t, sc, Some(own), value = true)(k)(as => Rhs.CallClosure(c, ws ++ as))

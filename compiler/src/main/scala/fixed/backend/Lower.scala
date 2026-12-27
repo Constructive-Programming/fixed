@@ -50,7 +50,8 @@ final class Lower(
       generic: Map[Var, SymbolId] = Map.empty,
       evidence: Map[String, Var] = Map.empty,
       pending: List[Cleanups.Pending] = Nil,
-      atCall: Option[Cleanups.AtCall] = None
+      atCall: Option[Cleanups.AtCall] = None,
+      rest: Option[Var] = None
   ):
     def bind(name: String, v: Var): Scope = copy(env = env.updated(name, v))
 
@@ -529,8 +530,10 @@ final class Lower(
             unit.typing.flatMap(_.types.openingOf(fn)).fold(
               expr(fn, sc)(c =>
                 all(args, sc) { as =>
-                  withCleanupEvidence(callRow(arrowOfType(typeOf(fn, sc)).fx, t, sc), sc, t.span) { scc =>
-                    callThenClean(Rhs.CallClosure(c, callEvidence(fn, scc, t) ++ as), t, args, as, sc)(k)
+                  val row = callRow(arrowOfType(typeOf(fn, sc)).fx, t, sc)
+                  withCleanupEvidence(row, sc, t.span) { scc =>
+                    val evs = evidenceArgs(cleanupRow(row), scc, t.span)
+                    callThenClean(Rhs.CallClosure(c, evs ++ as), t, args, as, sc, row)(k)
                   }
                 }
               )
@@ -546,7 +549,9 @@ final class Lower(
       case Left(why) => unsupported(t.span, s"a call of a generic function ($why)", k)
       case Right(ws) =>
         val callee = GenericCallee(effectRow(zonked(generic)), sc, generic.params.zip(at).toMap)
-        expr(fn, sc)(c => callEvidenceWith(fn, args, t, sc, Some(callee))(k)(as => Rhs.CallClosure(c, ws ++ as)))
+        expr(fn, sc)(c =>
+          callEvidenceWith(fn, args, t, sc, Some(callee), value = true)(k)(as => Rhs.CallClosure(c, ws ++ as))
+        )
 
   /** The function and the arguments of call `t`; a pipe passes its left side first. */
   private[backend] def callParts(t: Trees.Apply | Trees.Pipe): (Tree, List[Tree]) =
@@ -712,14 +717,13 @@ final class Lower(
       case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable), fx)
       case _                          => (Nil, Type.UnitType, false, fixed.core.EffectRow.empty)
     val captured = capturedEffects(l)
-    val evidence = evidenceSlots(fx, sc)
-    val hidden = evidence.filterNot(slot => captured.contains(slot.effect)).map(slot => slot.key -> evidenceVar(slot))
+    val entry = Entry(fx, sc, captured)
     val (params, inner0) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
     params.zip(paramTypes).foreach((p, t) => typed(p, t, l.span))
-    val inner = inner0.copy(evidence = (sc.evidence -- hidden.map(_._1)) ++ hidden, pending = Nil)
+    val inner = entry.scope(inner0).copy(pending = Nil)
     closure(
-      own ++ hidden.map(_._2) ++ params,
-      tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span)),
+      own ++ entry.hidden ++ params,
+      entry.read(tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span))),
       ctype(ret, l.span),
       pure,
       diag = Some(s"lambda @ ${diagLocation(l.span)}")

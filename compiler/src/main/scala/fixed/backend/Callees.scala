@@ -129,8 +129,8 @@ private[backend] trait Callees:
         val argTypes = Members.params(lhs)
         val code = s"fnvalue.${ids.next()}"
         withCallee(name, t, argTypes, retType, t, sc, atCall = false)(k) { (callee, ws) =>
-          val evidence = evidenceSlots(fx, sc).map(slot => slot.key -> evidenceVar(slot))
-          val innerSc = sc.copy(evidence = (sc.evidence -- evidence.map(_._1)) ++ evidence)
+          val entry = Entry(fx, sc)
+          val innerSc = entry.scope(sc)
           val params = argTypes.map(at => typed(fresh("arg", ctype(at, t.span)), at, t.span))
           val rt = ctype(retType, t.span)
           val r = typed(fresh("r", rt), retType, t.span)
@@ -145,7 +145,9 @@ private[backend] trait Callees:
           val generic = genericCallee(callee, t, sc)
           val body = withCleanupEvidence(calleeRow, innerSc, t.span) { csc =>
             val evs = generic.fold(evidenceArgs(calleeRow, csc, t.span))(genericEvidenceArgs(_, csc, t.span))
-            Expr.Let(r, Rhs.Call(callee, ws ++ evs ++ params, runtime = false), Expr.Ret(r))
+            underHandlers(calleeRow, csc, t.span, value = false)(k1 =>
+              Expr.Let(r, Rhs.Call(callee, ws ++ evs ++ params, runtime = false), k1(r))
+            )(Expr.Ret(_))
           }
           val disp = decls.get(name).map(_._1).map { id =>
             val at = unit.items.collectFirst { case f: Trees.FnDecl if f.name == symbols(id).name => f.span }
@@ -153,8 +155,8 @@ private[backend] trait Callees:
             symbols(id).name + loc
           }.getOrElse(name)
           closure(
-            evidence.map(_._2) ++ params,
-            body,
+            entry.hidden ++ params,
+            entry.read(body),
             rt,
             fx.effects.forall(emptyRowVariable),
             codeName = Some(code),

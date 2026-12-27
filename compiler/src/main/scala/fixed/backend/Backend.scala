@@ -243,7 +243,9 @@ object Backend:
   /** Reference-counted code of `placed`, borrowing as `borrowed` says. */
   private[backend] def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames): List[Fn] =
     val lent = (f: String) => borrowed.getOrElse(placed.origin(f), Set.empty)
-    Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
+    Aborts(CurrentHandlers.restored(placed.fns), a.arithmetic.isDefined).map(f =>
+      Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty))
+    )
 
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the
     * type axis ([[Specialise]]), copies of loops for the closures they call ([[Steps]]), then shared

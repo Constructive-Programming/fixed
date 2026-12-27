@@ -93,7 +93,8 @@ private[backend] trait LowerEvidence:
         val fx = effectRow(typeOf(t, sc).writtenFunction)
 
         /** A captured `Cleanup of X` of a concrete X has no handler: synthesize its closure here. */
-        withCleanupEvidence(fx, sc, t.span)(scc => wrapWith(t, a, evidenceArgs(fx, scc, t.span), sc, k))
+        if evidenceSlots(fx, sc).isEmpty then k(a)
+        else withCleanupEvidence(fx, sc, t.span)(scc => wrapWith(t, a, fx, scc, k))
 
   /** Closure `a` of function `t` for a caller that passes the evidence of the row `t` was expected with. `t` may take
     * less (it performs fewer effects, or `captured` ones by the handler around it), or the `Cleanup of T` of a `T`
@@ -112,8 +113,8 @@ private[backend] trait LowerEvidence:
       case Some(Type.ArrowType(_, _, expected)) if expected.effects.nonEmpty =>
         val own = ownHidden(of)
         val actual = arrowOfType(of)
-        val slots = evidenceSlots(expected, sc)
-        val taken = evidenceSlots(actual.fx, sc).filterNot(slot => captured.contains(slot.effect))
+        val slots = evidenceSlots(cleanupRow(expected), sc)
+        val taken = evidenceSlots(cleanupRow(actual.fx), sc).filterNot(slot => captured.contains(slot.effect))
         if slots.map(_.key) == taken.map(_.key) then k(a)
         else
           val hidden = slots.map(slot => slot.key -> evidenceVar(slot))
@@ -129,29 +130,30 @@ private[backend] trait LowerEvidence:
           closure(own ++ hidden.map(_._2) ++ params, body, rt, pure = false)(k)
       case _ => k(a)
 
-  private def wrapWith(t: Tree, a: Atom, evs: List[Atom], sc: Scope, k: K): Expr =
-    if evs.isEmpty then k(a)
-    else
-      val expected = capturedExpected(t).orElse(unit.typeOf(t)).map(typeAt(_, sc))
-      val own = expected.toList.flatMap(ownHidden)
-      val cleaned =
-        expected.toList.flatMap(e => evidenceSlots(effectRow(e), sc).filter(_ => own.nonEmpty)).map(evidenceVar)
-      expected.map(_.function) match
-        case Some(Type.ArrowType(lhs, ret, _)) =>
-          val argTypes = Members.params(lhs)
-          val params = argTypes.zipWithIndex.map { (ty, i) =>
-            typed(fresh(s"arg$i", ctype(ty, t.span)), ty, t.span)
-          }
-          val r = typed(fresh("r", ctype(ret, t.span)), ret, t.span)
-          val body = Expr.Let(r, Rhs.CallClosure(a, own ++ evs ++ cleaned ++ params), Expr.Ret(r))
-          closure(
-            own ++ cleaned ++ params,
-            body,
-            ctype(ret, t.span),
-            pure = false,
-            diag = Some(s"wrapper @ ${diagLocation(t.span)}")
-          )(k)
-        case _ => k(a)
+  private def wrapWith(t: Tree, a: Atom, fx: EffectRow, sc: Scope, k: K): Expr =
+    val evs = evidenceArgs(cleanupRow(fx), sc, t.span)
+    val expected = capturedExpected(t).orElse(unit.typeOf(t)).map(typeAt(_, sc))
+    val own = expected.toList.flatMap(ownHidden)
+    val cleaned =
+      expected.toList.flatMap(e => evidenceSlots(effectRow(e), sc).filter(_ => own.nonEmpty)).map(evidenceVar)
+    expected.map(_.function) match
+      case Some(Type.ArrowType(lhs, ret, _)) =>
+        val argTypes = Members.params(lhs)
+        val params = argTypes.zipWithIndex.map { (ty, i) =>
+          typed(fresh(s"arg$i", ctype(ty, t.span)), ty, t.span)
+        }
+        val r = typed(fresh("r", ctype(ret, t.span)), ret, t.span)
+        val body = underHandlers(fx, sc, t.span, value = true)(k1 =>
+          Expr.Let(r, Rhs.CallClosure(a, own ++ evs ++ cleaned ++ params), k1(r))
+        )(Expr.Ret(_))
+        closure(
+          own ++ cleaned ++ params,
+          body,
+          ctype(ret, t.span),
+          pure = false,
+          diag = Some(s"wrapper @ ${diagLocation(t.span)}")
+        )(k)
+      case _ => k(a)
 
   /** Effect row of a function type, empty when it is not an arrow. */
   private[backend] def effectRow(t: Type): EffectRow = t.function match
@@ -162,9 +164,91 @@ private[backend] trait LowerEvidence:
   private[backend] def concreteTypes(ts: List[Type], sc: Scope): List[Type] =
     ts.map(t => typeAt(unit.typing.fold(t)(_.unifier.zonk(t)), sc))
 
-  /** The evidence arguments for a call through `ref` at `sc`. */
-  private[backend] def callEvidence(ref: Tree, sc: Scope, at: Tree): List[Atom] =
-    evidenceArgs(callRow(arrowOfType(typeOf(ref, sc)).fx, at, sc), sc, at.span)
+  /** The `Cleanup` entries of `row`: the evidence a function value takes as hidden arguments. */
+  private[backend] def cleanupRow(row: EffectRow): EffectRow =
+    EffectRow(row.effects.filter(e => isCleanupEffect(e.sym)))
+
+  private def isRowVariable(e: fixed.core.EffectBound): Boolean = symbols(e.sym).kind == SymKind.TypeParam
+
+  /** The effects the row variables of `row` stand for here, and whether a variable of the enclosing function is left. */
+  private def solution(row: EffectRow, sc: Scope): (EffectRow, Boolean) =
+    def parts(t: Type): (List[fixed.core.EffectBound], Boolean) =
+      concrete(unit.typing.fold(t)(_.unifier.zonk(t)), sc.sigma, sc.bounds) match
+        case Type.TupleType(items) =>
+          val each = items.map(parts)
+          (each.flatMap(_._1), each.exists(_._2))
+        case Type.TypeRef(sym, args) if symbols(sym).kind == SymKind.Effect =>
+          (List(fixed.core.EffectBound(sym, args)), false)
+        case Type.TypeRef(sym, _) if symbols(sym).kind == SymKind.TypeParam => (Nil, true)
+        case _                                                              => (Nil, false)
+    val all = row.effects.filter(isRowVariable).flatMap(_.args.headOption).map(parts)
+    (EffectRow(all.flatMap(_._1)), all.exists(_._2))
+
+  /** The operations of `row` that a function value looks up in the current handlers (`fx_ev_get`). */
+  private def handlerSlots(row: EffectRow, sc: Scope): List[EvidenceSlot] =
+    evidenceSlots(row, sc).filterNot(slot => isCleanupEffect(slot.effect))
+
+  private def slotId(slot: EvidenceSlot): List[Atom] =
+    val op = evidenceOperations(slot.effect).indexOf(slot.op)
+    List(instanceId(slot.effect, slot.args), Atom.IntC(BigInt(op), CType.Int(64, signed = true)))
+
+  private val handlers = CType.Int(64, signed = true)
+
+  private def runtime(f: String, args: List[Atom]): Rhs = Rhs.Call(f, args, runtime = true)
+
+  /** `call`, of a callee of row `row` at the call's types, with the current handlers set to those the callee looks
+    * up: those of the effects its row variables stand for, which the function values it calls perform, and, for a
+    * function `value`, those its row names. They are left as they are where that changes nothing.
+    */
+  private[backend] def underHandlers(row: EffectRow, sc: Scope, at: Span, value: Boolean)(call: K => Expr)(k: K): Expr =
+    val (solved, open) = solution(row, sc)
+    val groups = List(handlerSlots(solved, sc), if value then handlerSlots(row, sc) else Nil).filter(_.nonEmpty)
+    if groups.isEmpty && (!open || sc.rest.isEmpty) then call(k)
+    else
+      val saved = fresh("handlers", handlers)
+      def put(slots: List[EvidenceSlot], rest: Atom.Var, body: Expr): Expr =
+        slots.foldRight(body) { (slot, next) =>
+          val clause = evidenceAt(slot, slot.key, sc, at)
+          Expr.Let(fresh("put", CType.Unit), runtime("fx_ev_put", slotId(slot) ++ List(clause, rest)), next)
+        }
+      val bracketed = groups.foldRight(
+        call(r => Expr.Let(fresh("left", CType.Unit), runtime("fx_ev_leave", List(saved)), k(r)))
+      ) { (slots, body) =>
+        val rest = fresh("rest", handlers)
+        Expr.Let(rest, runtime("fx_ev_now", Nil), put(slots, rest, body))
+      }
+      def enter(from: Atom) = Expr.Let(saved, runtime("fx_ev_enter", List(from)), bracketed)
+      sc.rest match
+        case Some(v) => enter(v)
+        case None    =>
+          val now = fresh("now", handlers)
+          Expr.Let(now, runtime("fx_ev_now", Nil), enter(now))
+
+  /** What a function value of row `fx` reads on entry: its `Cleanup` evidence comes as hidden parameters, and the
+    * clause of each other operation, but of the `captured` effects, from the current handlers.
+    */
+  final private[backend] class Entry(fx: EffectRow, sc: Scope, captured: Set[SymbolId] = Set.empty):
+    private val slots =
+      evidenceSlots(fx, sc).filterNot(slot => captured.contains(slot.effect)).map(slot => slot -> evidenceVar(slot))
+    private val (cleanups, looked) = slots.partition((slot, _) => isCleanupEffect(slot.effect))
+    private val rest = Option.when(looked.nonEmpty && fx.effects.exists(isRowVariable))(fresh("rest", handlers))
+    val hidden: List[Atom.Var] = cleanups.map(_._2)
+    def isEmpty: Boolean = slots.isEmpty
+
+    def scope(in: Scope): Scope =
+      val held = slots.map((slot, v) => slot.key -> v)
+      in.copy(evidence = (in.evidence -- held.map(_._1)) ++ held, rest = rest)
+
+    def read(body: Expr): Expr =
+      val after = rest.fold(body) { v =>
+        val now = fresh("now", handlers)
+        val steps = looked.map(_._1).zip(List.fill(looked.size - 1)(fresh("rest", handlers)) :+ v)
+        val (chain, _) = steps.foldLeft(((e: Expr) => e, now)) { case ((build, known), (slot, next)) =>
+          ((e: Expr) => build(Expr.Let(next, runtime("fx_ev_rest", known :: slotId(slot)), e)), next)
+        }
+        Expr.Let(now, runtime("fx_ev_now", Nil), chain(body))
+      }
+      looked.foldRight(after) { case ((slot, v), next) => Expr.Let(v, runtime("fx_ev_get", slotId(slot)), next) }
 
   /** Lower a call whose evidence comes from `ref`, prepending it to the call arguments. A call of a generic version
     * (`generic`, [[GenericCallee]]) passes the evidence of that version's own slots ([[genericEvidenceArgs]]).
@@ -174,12 +258,16 @@ private[backend] trait LowerEvidence:
       args: List[Tree],
       at: Tree,
       sc: Scope,
-      generic: Option[GenericCallee] = None
+      generic: Option[GenericCallee] = None,
+      value: Boolean = false
   )(k: K)(make: List[Atom] => Rhs): Expr =
     val row = generic.fold(callRow(arrowOfType(typeOf(ref, sc)).fx, at, sc))(_.instantiated)
     withCleanupEvidence(row, sc, at.span) { scc =>
-      val evs = generic.fold(callEvidence(ref, scc, at))(genericEvidenceArgs(_, scc, at.span))
-      all(args, sc)(as => callThenClean(make(evs ++ as), at, args, as, sc)(k))
+      val taken = if value then cleanupRow else identity[EffectRow]
+      val evs = generic.fold(evidenceArgs(taken(row), scc, at.span))(g =>
+        genericEvidenceArgs(g.copy(row = taken(g.row)), scc, at.span)
+      )
+      all(args, sc)(as => callThenClean(make(evs ++ as), at, args, as, sc, row)(k))
     }
 
   /** A callee lowered once for all its instantiations (a baseline version, a generic nested fn): its own `row`,
