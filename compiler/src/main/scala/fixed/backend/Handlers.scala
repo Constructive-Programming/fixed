@@ -148,9 +148,11 @@ private[backend] trait Handlers:
         )
       val witness = payload match
         case v: Atom.Var if v.tpe.slot => Core.witnessOf(v).get
-        case _                         => Atom.StaticWitness(if payload.tpe.boxed then "ref" else "imm8")
+        case _ => Atom.StaticWitness(if payload.tpe.boxed || payload.tpe.flat then "ref" else "imm8")
       if payload.tpe.boxed then abort(payload, witness)
-      else if payload.tpe.immediate || payload.tpe.slot || payload.tpe == CType.Int(64, signed = false) then
+      else if payload.tpe.immediate || payload.tpe.slot || payload.tpe.flat ||
+        payload.tpe == CType.Int(64, signed = false)
+      then
         val bits = fresh("payload", CType.Boxed)
         Expr.Let(bits, Rhs.Move(payload), abort(bits, witness))
       else unsupported(s.span, "an abortive operation with a scalar payload", k)

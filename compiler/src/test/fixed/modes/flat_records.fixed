@@ -1,0 +1,54 @@
+// Records of several words wherever a value goes (spec/compilation_model.md Rule CM3.9): arguments and results, loops,
+// branches, closures, other records, the cells of a list, the payload of an effect and a lane of a `par`. Two fields may
+// be the same list, which nothing may then change in place.
+use std.io.Console
+
+data P:
+    P(a: u64, b: u64, s: String)
+
+data Q:
+    Q(l: P, m: u64)
+
+data Lists:
+    Lists(xs: List of u64, ys: List of u64)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingMul(31).wrappingAdd(x))
+fn shown(p: P) -> String = p.s.concat(" ").concat(p.a.show()).concat(" ").concat(p.b.show())
+
+fn made(n: u64) -> P = P.P(n, n.wrappingMul(2), "p".concat(n.show()))
+
+fn turned(p: P, n: u64) -> P = if n == 0: p else: turned(P.P(p.b, p.a.wrappingAdd(1), p.s), n - 1)
+
+fn either(p: P, q: P, n: u64) -> P =
+    let r = if n % 2 == 0: p else: P.P(q.a, n, q.s)
+    P.P(r.b, r.a, r.s.concat("!"))
+
+fn raised(xs: List of u64) -> List of u64 = xs.map((x) -> x.wrappingAdd(1))
+
+fn twice(l: Lists) -> Lists = Lists.Lists(raised(l.xs), raised(l.ys))
+
+fn same(xs: List of u64) -> Lists = Lists.Lists(xs, xs)
+
+fn small(p: P) -> u64 with Fail of P = if p.a > 5: Fail.fail(p) else: p.a
+
+fn tried(p: P) -> String =
+    handle small(p):
+        Fail.fail(q) => "refused ".concat(shown(q))
+        return(n) => n.show()
+
+fn some(n: u64) -> List of P = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(made(i), i + 1))
+
+fn main() -> () with Console =
+    let p = turned(made(3), 1000)
+    Console.printLine(shown(p))
+    Console.printLine(shown(either(p, made(8), 4)).concat(shown(either(p, made(8), 5))))
+    let f = (x: Q) -> Q.Q(P.P(x.m, x.l.a, x.l.s), x.l.b)
+    let r = f(f(Q.Q(p, 7)))
+    Console.printLine(shown(r.l).concat(" ").concat(r.m.show()))
+    Console.printLine(some(4).fold("", (t, x) -> t.concat(shown(x)).concat(";")))
+    let l = twice(same(upto(5)))
+    Console.printLine(total(l.xs).show().concat(" ").concat(total(l.ys).show()))
+    let both = par Q.Q(turned(made(9), 501), total(upto(50)))
+    Console.printLine(shown(both.l).concat(" ").concat(both.m.show()))
+    Console.printLine(tried(made(4)).concat(" ").concat(tried(made(6))))

@@ -205,7 +205,9 @@ private[backend] object Forks:
           r match
             case c: Rhs.Call if !c.runtime && belongs(c.fn) && early && fits(c, x) =>
               Side(needed(steps, c.args), c, x) :: follow(b, late + x.name, steps)
-            case _: Rhs.Prim | _: Rhs.Move | Accessors.Read(_, _) if early => follow(b, late, (x, r) :: steps)
+            case _: Rhs.Prim | _: Rhs.Move | Accessors.Read(_, _) | FlatValues.Word(_, _) if early =>
+              follow(b, late, (x, r) :: steps)
+            case FlatValues.Word(_, _) | FlatValues.Joined(_) => follow(b, late + x.name, steps)
             case _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Con | _: Rhs.Hole | _: Rhs.Fill | _: Rhs.Closure =>
               follow(b, late + x.name, steps)
             case _: Rhs.Prim if !checks(r) => follow(b, late + x.name, steps)
@@ -265,7 +267,7 @@ private[backend] object Forks:
         forked.flatMap(_._2.offers).toMap.updated(
           "fx_fork",
           "declare i64 @fx_fork(ptr, ptr, i64, i32, ptr, ptr)\n" +
-            s"@fx_forked = external ${Lanes.threadLocal}global [$most x i64]\n"
+            s"@fx_forked = external ${Lanes.threadLocal}global [${most * Size.most} x i64]\n"
         )
       )
 
@@ -329,7 +331,7 @@ private[backend] object Forks:
       val open = terms.open
       val (n, at) = (offers.size, s"${f.name}:${offers.size}")
       val got: Var = Var(s"fx.got.$n", CType.Int(64, true))
-      val places = all.map(place)
+      val areaOf = all.map(place)
       val bodies = all.lazyZip(terms.gifts).map(run)
       val shares = all.lazyZip(terms.gifts).toList.map((s, gifts) =>
         gifts.toList.sorted.flatMap((i, k) => Core.countedVar(s.call.args(i)).map(_ -> k))
@@ -338,19 +340,19 @@ private[backend] object Forks:
       val vars = (bodies.flatMap(_.freeVars) ++ open ++ held).distinct.sortBy(_.name)
       val runs = all.zip(bodies).zipWithIndex.map { case ((s, b), i) => Fn(s"${f.name}#side$n.$i", vars, s.x.ctype, b) }
       sides ++= runs
-      runs.lazyZip(all).lazyZip(places).foreach { (r, s, a) =>
+      runs.lazyZip(all).lazyZip(areaOf).foreach { (r, s, a) =>
         a.foreach(_ => built += r.name -> Map(s.x.name -> Frames.Area.Dest))
         if whole(s.call.fn) then total += r.name
       }
-      offers(s"fx::sides:$at") = offer(at, vars, runs.zip(places), all, open, shares)
-      val instead = all.lazyZip(places).toList.zipWithIndex.map { case ((s, a), i) =>
+      offers(s"fx::sides:$at") = offer(at, vars, runs.zip(areaOf), all, open, shares)
+      val instead = all.lazyZip(areaOf).toList.zipWithIndex.map { case ((s, a), i) =>
         val side = s"fx::side:$at:$i"
-        offers(side) = read(side, i, s, a)
+        offers(side) = read(side, i, places(all)(i), s, a)
         s.x.name -> Rhs.Call(side, got :: s.call.args ++ areas(List(a)), runtime = true)
       }.toMap
       Let(
         got,
-        Rhs.Call(s"fx::sides:$at", vars ++ areas(places), runtime = true),
+        Rhs.Call(s"fx::sides:$at", vars ++ areas(areaOf), runtime = true),
         Let(all.head.x, instead(all.head.x.name), go(rest, as ++ instead))
       )
 
@@ -410,28 +412,25 @@ private[backend] object Forks:
       def fields(f: (String, Int) => String) = types.zipWithIndex.map { (t, i) =>
         s"  %p$i = getelementptr inbounds $env, ptr %env, i32 0, i32 $i\n${f(t, i)}\n"
       }.mkString
+      val first = places(all)
       val cases = runs.zipWithIndex.map { case ((r, a), i) =>
         val (ret, passed) = (EmitLLVM.llType(r.ret), (params ++ a.map(_ => "ptr %dest")).mkString(", "))
-        s"side$i:\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($passed)\n  store $ret %r$i, ptr %to\n${noted(i)}  ret void\n"
+        val to = s"%to$i = getelementptr inbounds i64, ptr %out, i64 ${first(i)}"
+        s"side$i:\n  $to\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($passed)\n  store $ret %r$i, ptr %to$i\n${noted(i)}" +
+          s"  ret void\nfree$i:\n${freed(r.ret, i, first(i), vars)}  ret void\n"
       }
+      val sides = runs.indices.flatMap(i => List(s"i64 $i, label %side$i", s"i64 ${-1 - i}, label %free$i")).tail
       def kind(w: Var) = s"%k${vars.indexOf(w)}"
-      val results = runs.map((r, _) => Core.witnessOf(Var("", r.ret)))
       val tested = open.toList.sortBy(_.name)
-      val kinds = (tested ++ results.flatten).distinct.map(w =>
+      val kinds = tested.map(w =>
         s"  ${kind(w)} = load i64, ptr %a${vars.indexOf(w)}\n"
       ).mkString
       val tests = tested.zipWithIndex.map { (w, i) =>
         s"  %ref$i = icmp ne i64 ${kind(w)}, 0\n  br i1 %ref$i, label %alone, label %may$i\nmay$i:\n"
       }.mkString
-      val boxed = runs.zipWithIndex.collect { case ((r, _), i) if r.ret.boxed => 1 << i }.sum
       val untested = all.exists(s => whole(s.call.fn))
       val ends = flat && all.head.call.fn != f.name
-      val known = s"${boxed + (if untested then 0 else 256) + (if ends then 512 else 0)}"
-      val (flags, last) = results.zipWithIndex.collect { case (Some(w), i) => (w, i) }.foldLeft(("", known)) {
-        case ((lines, sum), (w, i)) =>
-          val more = s"  %c$i = trunc i64 ${kind(w)} to i32\n  %b$i = shl i32 %c$i, $i\n  %f$i = or i32 %b$i, $sum\n"
-          (lines + more, s"%f$i")
-      }
+      val flags = (if untested then 0 else 1) + (if ends then 2 else 0) + (first.last << 8)
       val array = s"[${runs.size} x ptr]"
       val dests = runs.map(_._2)
       val placed = dests.zipWithIndex.map((a, i) =>
@@ -441,19 +440,48 @@ private[backend] object Forks:
         if dests.flatten.isEmpty then ("", "null") else (s"  %dests = alloca $array\n${placed.mkString}", "%dests")
       s"@\"fx::site:$at\" = internal global [6 x i64] zeroinitializer\n" +
         s"define internal void @\"fx::run:$at\"(ptr %env, i64 %i, ptr %out, ptr %dest) {\n" +
-        fields((t, i) => s"  %a$i = load $t, ptr %p$i") + "  %to = getelementptr inbounds i64, ptr %out, i64 %i\n" +
-        s"  switch i64 %i, label %side0 [ ${runs.indices.tail.map(i => s"i64 $i, label %side$i").mkString(" ")} ]\n" +
+        fields((t, i) => s"  %a$i = load $t, ptr %p$i") +
+        s"  switch i64 %i, label %side0 [ ${sides.mkString(" ")} ]\n" +
         s"${cases.mkString}}\ndefine internal i64 @\"fx::sides:$at\"(" +
         s"${(params ++ areas(dests).map(a => s"ptr %${a.name}")).mkString(", ")}) alwaysinline {\n  %env = alloca $env\n" +
-        kinds + tests + flags + put + dups +
+        kinds + tests + put + dups +
         fields((t, i) => s"  store $t %a$i, ptr %p$i") +
-        s"  %got = call i64 @fx_fork(ptr @\"fx::run:$at\", ptr %env, i64 ${runs.size}, i32 $last, " +
+        s"  %got = call i64 @fx_fork(ptr @\"fx::run:$at\", ptr %env, i64 ${runs.size}, i32 $flags, " +
         s"ptr @\"fx::site:$at\", ptr $dest)\n${undone}  ret i64 %got\n${
             if tested.isEmpty then "" else "alone:\n  ret i64 0\n"
           }}\n"
 
-    /** The IR of `side`, the result of `s`, side `i`: the runtime's if it ran it, else that of the call, made now. */
-    private def read(side: String, i: Int, s: Side, place: Option[String]): String =
+    /** The place of the first word of each side's result, and how many words all have. */
+    private def places(all: List[Side]): List[Int] =
+      all.scanLeft(0)((n, s) =>
+        n +
+          (s.x.ctype match
+            case CType.Words(ts) => ts.size
+            case _               => 1)
+      )
+
+    /** The IR that frees the result of side `i`, of type `t`, in `out` from word `first` on, and leaves null there. */
+    private def freed(t: CType, i: Int, first: Int, vars: List[Var]): String =
+      val parts = t match
+        case CType.Words(ts) => ts
+        case _               => List(t)
+      val all = parts.map(EmitLLVM.llType).mkString("{ ", ", ", " }")
+      s"  %of$i = getelementptr inbounds i64, ptr %out, i64 $first\n" + parts.zipWithIndex.map { (w, k) =>
+        val (at, was) = (s"%q$i.$k", s"%v$i.$k")
+        val taken =
+          s"  $at = getelementptr inbounds $all, ptr %of$i, i32 0, i32 $k\n  $was = load ${EmitLLVM.llType(w)}, ptr $at\n"
+        (w, Core.witnessOf(Var("", w))) match
+          case (_, Some(kind)) =>
+            offers("fx::slot:drop") = Forks.slot("drop")
+            s"$taken  call void @\"fx::slot:drop\"(ptr %a${vars.indexOf(kind)}, i64 $was)\n  store i64 0, ptr $at\n"
+          case (CType.Boxed, _) => s"$taken  call void @fx_drop(ptr $was)\n  store ptr null, ptr $at\n"
+          case _                => ""
+      }.mkString
+
+    /** The IR of `side`, the result of `s`, side `i`: the runtime's if it ran it, from word `first` of the results on, else
+      * that of the call, made now.
+      */
+    private def read(side: String, i: Int, first: Int, s: Side, place: Option[String]): String =
       val (g, ret) = (s.call.fn, EmitLLVM.llType(s.x.ctype))
       val own = s.call.args.zipWithIndex.map((a, j) => s"${EmitLLVM.llType(a.tpe)} %a$j")
       val params = "i64 %got" :: own ++ areas(List(place)).map(a => s"ptr %${a.name}")
@@ -464,5 +492,5 @@ private[backend] object Forks:
         if s.x.ctype == CType.Unit then ("void", (_: String) => "void") else (ret, (v: String) => s"$ret $v")
       s"define internal $gives @\"$side\"(${params.mkString(", ")}) alwaysinline {\n" +
         s"  %ran = icmp ugt i64 %got, $i\n  br i1 %ran, label %read, label %call\nread:\n" +
-        s"  %p = getelementptr inbounds [$most x i64], ptr @fx_forked, i64 0, i64 $i\n  %v = load $ret, ptr %p\n" +
+        s"  %p = getelementptr inbounds [${most * Size.most} x i64], ptr @fx_forked, i64 0, i64 $first\n  %v = load $ret, ptr %p\n" +
         s"  ret ${back("%v")}\ncall:\n  %r = call $ret ${EmitLLVM.user(g)}(${args.mkString(", ")})\n  ret ${back("%r")}\n}\n"

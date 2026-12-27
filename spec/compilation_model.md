@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.33
+**Status:** Draft v0.3.34
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.33.** Rule CM3.9, as built behind a flag (`--flat-values`) for data types with one variant: where the words of a value travel together, and what the compiler refuses until generic code is built.
 
 **Changes from v0.3.32.** Rules CM3.8 and CM4.1: the size of a type is computed by one function, built in the compiler and in the runtimes; a witness has the size, and the record of a size that only a run finds is kept until the program ends. Rule CM3.9: what a call in tail position between functions costs for a value of several words.
 
@@ -181,7 +183,7 @@ data Pair of (A, B): Pair(first: A, second: B)  // Pair of (u8, u16): size 3, im
 
 For a parameterised type, the rule is a pure function of the witnesses of its arguments: a field of parameter type is a reference when the argument's witness is `ref`, and otherwise has the argument's `width`. Code that knows the type but not its arguments computes the layout from the witnesses it already receives (Rule CM3.7). A field whose type is a choice point (Rule CM8.1) has the width of the chosen type, known at link.
 
-Data that is not an immediate, does not contain itself and has at most eight words is covered by Rule CM3.9 (not built). Until that is built it is a cell. That rule also takes the tag byte away from an immediate that has a pattern to spare: `Maybe of bool` is then one byte and not two.
+Data that is not an immediate, does not contain itself and has at most eight words is covered by Rule CM3.9 (built in part, behind a flag). By default it is a cell. That rule also takes the tag byte away from an immediate that has a pattern to spare: `Maybe of bool` is then one byte and not two.
 
 Equality of two immediates of one type is not equality of their bits unless the type's `Eq` says so; the zero high bits only make the bits canonical.
 
@@ -252,7 +254,7 @@ Proved for a model of the rule: `size` gives a size for every type, of one to ei
 
 ### 3.9 Flat values (Rule CM3.9)
 
-*(Owner's decisions of 2026-12-27. Not built: `docs/plans/flat-values.md` has the steps.)* A value of a data type that does not contain itself and takes at most eight words is its fields, and its tag if it needs one. It has no cell, no header and no count, in any code.
+*(Owner's decisions of 2026-12-27. Built in part, and only with `--flat-values`: see "As built" below. `docs/plans/flat-values.md` has the steps.)* A value of a data type that does not contain itself and takes at most eight words is its fields, and its tag if it needs one. It has no cell, no header and no count, in any code.
 
 **The size follows the form of the type.** A data type is a sum of products. Its cardinality is computed over that form (`spec/reports.md` Rule RP4.1), and so is its size:
 
@@ -325,6 +327,14 @@ Calls through a closure or a capability table follow the same rule (Rules CM4.2 
 **Reuse.** There is no cell to reuse for a flat value, and a program that updates a record in a loop writes no memory for it. A cell is reused for another with the same number of words. Where a parameter decides the number, the code compares the two at run time, once (`spec/memory_management.md` Rule PR6.2).
 
 **An abort's payload** of more than one word is put in a cell for the way to its handler (author's choice, 2026-12-27; open to measurement).
+
+**As built.** With `--flat-values`, `compile` and `ship` of a program in one file treat a data type with one variant by this rule, where the code knows the type. The flag is for measurement, and it goes when the rule is the default. Without it, and in packages, such a value is a cell.
+
+- Between functions that call each other directly, each word of an argument is an argument, and the words of a result are returned together, in registers where the target has enough.
+- A closure's code and an entry of a table get an argument of several words as the address of storage with one word in each slot. For a result of several words they get, last, the address of the storage to write.
+- Taking a word out of a value moves it, and joining words takes them over. What the compiler knows of who owns a value, where it goes and which lane may touch it is known for each word.
+- A call that a proof keeps after an earlier one stays after it, also where no word of the record is left that showed the order (`spec/quantities.md` Rule Q5.13.a).
+- Data types with several variants are cells or immediates as without the flag. A record in code that does not know its type is `B005`: no size is guessed (Rule CM3.8).
 
 **An ABI change.** The size of a `pub data` type depends on its fields, as its layout does today (Rule CM6.7).
 

@@ -27,7 +27,8 @@ object CliParser:
     "--no-fusion",
     "--no-scalar",
     "--no-step-copies",
-    "--no-parallel"
+    "--no-parallel",
+    "--flat-values"
   )
 
   private val equalsShipFlags: Set[String] =
@@ -54,6 +55,7 @@ object CliParser:
       noScalar: Boolean = false,
       noStepCopies: Boolean = false,
       noParallel: Boolean = false,
+      flatValues: Boolean = false,
       maxStepInlineSize: Option[Int] = None,
       budget: Option[Int] = None,
       proverSteps: Option[Long] = None,
@@ -77,6 +79,7 @@ object CliParser:
         fusion = !noFusion,
         scalar = !noScalar,
         parallel = !noParallel,
+        flat = flatValues,
         steps = steps,
         internal = !ship.stats
       )
@@ -358,6 +361,7 @@ object CliParser:
       case "--no-scalar"                                => Right(flags.copy(noScalar = true))
       case "--no-step-copies"                           => Right(flags.copy(noStepCopies = true))
       case "--no-parallel"                              => Right(flags.copy(noParallel = true))
+      case "--flat-values"                              => Right(flags.copy(flatValues = true))
       case "--explain-memory"                           => Right(flags.copy(explainMemory = true))
       case "--explain-effects"                          => Right(flags.copy(explainEffects = true))
       case "--explain-cardinality"                      => Right(flags.copy(explainCardinality = true))

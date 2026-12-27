@@ -26,9 +26,10 @@ private[backend] trait Operators:
           else all(List(b.lhs, b.rhs), sc)(lr => k2(lr.head, lr(1)))
         operands { (l, r) =>
           (op, l.tpe) match
-            case (_, _: CType.Slot)                                        => slotOp(b, List(l, r), sc)(k)
-            case (Add | Sub | Mul | Div | Mod, CType.Boxed | _: CType.Imm) => slotOp(b, List(l, r), sc)(k)
-            case (Eq | Neq, CType.Boxed | _: CType.Imm)                    =>
+            case (_, _: CType.Slot) => slotOp(b, List(l, r), sc)(k)
+            case (Add | Sub | Mul | Div | Mod, CType.Boxed | _: CType.Imm | _: CType.Flat) =>
+              slotOp(b, List(l, r), sc)(k)
+            case (Eq | Neq, CType.Boxed | _: CType.Imm | _: CType.Flat) =>
               val (v, t) = (fresh("eq", CType.Bool), typeOf(b.lhs, sc))
               def result = if op == Eq then k(v) else bind(Rhs.Prim(PrimOp.Not, List(v)), b, sc)(k)
               equality(t, l, r).fold(unsupported(b.span, s"`${op.symbol}` on ${symbols.render(t)}", k))(
@@ -36,11 +37,12 @@ private[backend] trait Operators:
               )
             case (Lt | Le | Gt | Ge, CType.Boxed) if isByteBuffer(typeOf(b.lhs, sc)) =>
               stringOrder(l, r)(c => bind(Rhs.Prim(PrimOp.of(op), List(c, zeroOrder)), b, sc)(k))
-            case (Lt | Le | Gt | Ge, CType.Boxed | _: CType.Imm) =>
+            case (Lt | Le | Gt | Ge, CType.Boxed | _: CType.Imm | _: CType.Flat) =>
               ordered(typeOf(b.lhs, sc), op, l, r)
                 .fold(unsupported(b.span, s"`${op.symbol}` on boxed values", k))(bind(_, b, sc)(k))
-            case (_, CType.Boxed | _: CType.Imm) => unsupported(b.span, s"`${op.symbol}` on data values", k)
-            case _                               =>
+            case (_, CType.Boxed | _: CType.Imm | _: CType.Flat) =>
+              unsupported(b.span, s"`${op.symbol}` on data values", k)
+            case _ =>
               ownOp(b, List(l, r), sc)(k).getOrElse(
                 bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r), sc), List(l, r)), b, sc)(k)
               )
@@ -98,8 +100,8 @@ private[backend] trait Operators:
   private[backend] def intLit(v: BigInt, l: Trees.IntLit, sc: Scope)(k: K): Expr =
     val t = typeOf(l, sc)
     ctype(t, l.span) match
-      case f: CType.Float                             => k(Atom.FloatC(BigDecimal(v), f))
-      case _: CType.Slot | CType.Boxed | _: CType.Imm =>
+      case f: CType.Float                                             => k(Atom.FloatC(BigDecimal(v), f))
+      case _: CType.Slot | CType.Boxed | _: CType.Imm | _: CType.Flat =>
         val n = Atom.IntC(v, CType.Int(64, signed = true))
         tableCall(TableCall(t, symbols.prelude("Numeric"), "fromI64", List(n)), l, sc)(k)
 

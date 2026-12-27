@@ -136,6 +136,8 @@ private[backend] object Lanes:
       "fx_reuse_open",
       "fx_reuse_excl_open",
       "fx_unreachable",
+      FlatValues.join,
+      FlatValues.word,
       "fx_abort",
       "fx_abort_arith",
       "fx_abort_decode",
@@ -165,7 +167,7 @@ private[backend] object Lanes:
       * it is.
       */
     final private case class Scope(shared: Set[String], witnesses: Map[String, Atom], givers: Map[String, Int]):
-      def outside(a: Atom): Option[Atom.Var] = Core.countedVar(a).filter(v => shared(v.name))
+      def outside(a: Atom): Option[Atom.Var] = Core.refsVar(a).filter(v => shared(v.name))
       def held(as: Atom*): Option[String] = as.flatMap(outside).flatMap(counts(_, witnesses)).headOption
       def giver(x: Atom.Var): Option[Int] = givers.get(x.name).filterNot(_ => immediate(x, witnesses))
 
@@ -201,7 +203,7 @@ private[backend] object Lanes:
     private def judged(f: Fn, own: Option[Int], passed: Option[List[Atom]], giving: Boolean): Verdict =
       seen.clear()
       open.clear()
-      val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.counted).toSet
+      val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.refs).toSet
       val from = passed.fold((f.params ++ bound(f.body)).map(w => w -> w))(f.params.zip(_))
       val witnesses = from.collect { case (w, a) if w.ctype == CType.Witness => w.name -> a }.toMap
       val taken = (shared -- p.lent(f.name)).toList.sorted.map(f.params(_))
@@ -289,7 +291,7 @@ private[backend] object Lanes:
           for
             after <- right(rhs, in, at)
             end <- joined(Core.branches(rhs), in, after)
-            _ <- Either.cond(!end.gives || x.ctype.counted, (), uneven)
+            _ <- Either.cond(!end.gives || x.ctype.refs, (), uneven)
             rest <- bound(x, Some(rhs).filterNot(_ => after.gives), b, end)
           yield rest
 
@@ -310,11 +312,12 @@ private[backend] object Lanes:
     /** `in` after `x` is bound to `rhs`: it is made outside if it is a part of such a value, or holds one (`gives`). */
     private def binding(x: Atom.Var, rhs: Option[Rhs], gives: Boolean, in: Scope): Scope =
       val source = rhs.collect {
-        case Rhs.Move(a)          => a
-        case Accessors.Read(o, _) => o
+        case Rhs.Move(a)           => a
+        case Accessors.Read(o, _)  => o
+        case FlatValues.Word(o, _) => o
       }.flatMap(in.outside)
       val as = rhs.collect { case Rhs.Move(a: Atom.Var) => in.givers.get(a.name) }.flatten
-      if !x.ctype.counted || (source.isEmpty && !gives) then in
+      if !x.ctype.refs || (source.isEmpty && !gives) then in
       else in.copy(shared = in.shared + x.name, givers = in.givers ++ as.map(x.name -> _))
 
     /** `at` after the values `as` are handed over: one made outside only if the lane was given a reference to it. */
@@ -336,6 +339,7 @@ private[backend] object Lanes:
           case Rhs.Move(a: Atom.Var) if at.has(a)                                              => moved(List(a), in, at)
           case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Prim => Right(at)
           case _: Rhs.If | _: Rhs.Switch                                                       => Right(at)
+          case FlatValues.Joined(ws)                                                           => moved(ws, in, at)
           case Rhs.Call(g, as, false)                                                          => call(g, as, in, at)
           case Rhs.Catch(g, as)                                                                => call(g, as, in, at)
           case Rhs.Call(g, _, true) if !inLane(g)                                              =>

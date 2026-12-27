@@ -122,10 +122,11 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assertEquals(sites.filter(_.loop == "size").map(_.open), List(None))
     val counted = sites.filter(_.loop != "size").flatMap(_.open)
     assert(counted.nonEmpty && counted.forall(_.contains("a value of type `A`")), counted)
-    val sides =
-      ir("lanes_generic", src, Mode.NoSpecialise).split("\ndefine ").filter(_.contains("@\"fx::sides:T of A.fold"))
-        .filter(_.contains("call i64 @fx_fork("))
-    assert(sides.nonEmpty && sides.forall(s => s.contains("label %alone") && s.contains("i32 %f")), sides.toList)
+    val parts = ir("lanes_generic", src, Mode.NoSpecialise).split("\ndefine ")
+    val sides = parts.filter(_.contains("@\"fx::sides:T of A.fold")).filter(_.contains("call i64 @fx_fork("))
+    assert(sides.nonEmpty && sides.forall(_.contains("label %alone")), sides.toList)
+    val runs = parts.filter(_.contains("void @\"fx::run:T of A.fold"))
+    assert(runs.nonEmpty && runs.forall(_.contains("call void @\"fx::slot:drop\"(ptr %a")), "a result no one takes")
 
   test("Rule MM17.1: a tree built in its reader's frame is built in lanes, each side told its area"):
     val src = tree + "fn sum(t: T) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))\n\n" +
@@ -234,8 +235,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(upto(9).fold(1, (s, i) -> par total(upto(i)).wrappingAdd(total(upto(s % 9)))).show())\n" +
       "    Console.printLine(walk(1, upto(5)).show())\n"
     val flags = ir("par_flat", src, Mode.Default).linesIterator.filter(_.contains("call i64 @fx_fork(")).toList
-      .map(_.replaceFirst(".* i64 2, i32 ([0-9]+),.*", "$1").toInt)
-    assertEquals(flags.sorted, List(0, 512))
+      .map(_.replaceFirst(".* i64 2, i32 ([0-9]+),.*", "$1").toInt & 2)
+    assertEquals(flags.sorted, List(0, 2))
     assert(!ir("par_flat", src, Mode.Default.copy(parallel = false)).contains("call i64 @fx_fork("))
 
   test("Rule Q5.13.d: `--explain-memory` lists the lanes of a `par`"):

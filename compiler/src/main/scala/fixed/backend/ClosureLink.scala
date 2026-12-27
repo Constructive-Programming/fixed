@@ -27,6 +27,7 @@ object ClosureLink:
       case CType.Float(bits)        => s"f$bits"
       case CType.Slot(_)            => "_"
       case CType.Imm(width, tagged) => s"m$width${if tagged then "t" else ""}"
+      case CType.Words(ts)          => ts.map(kind).mkString("w", ":", "")
       case other                    => other.toString.toLowerCase
     (args :+ ret).map(kind).mkString(".")
 
@@ -36,7 +37,7 @@ object ClosureLink:
     * reads, and the names it calls the code by.
     */
   private[backend] def line(id: String, fn: Fn, exclusive: String, shown: String): String =
-    val args = fn.params.drop(1).map(_.ctype)
+    val args = fn.params.drop(1).map(_.ctype) ++ EmitWords.place(fn.ret)
     val types = ("ptr" :: args.map(_ => "i64")).mkString(", ")
     val entries = List(false -> fn.name, true -> exclusive).map((own, f) =>
       s"${code(id, own)} = alias i64 ($types), ptr ${EmitLLVM.user(f)}\n"

@@ -104,6 +104,7 @@ object RuntimeCalls:
         "fx_panic_message"
       ).map(_ -> takes(0)) ++
       List("fx_ev_put" -> takes(2)) ++
+      Map(FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""), FlatValues.word -> reads()) ++
       List("fx_fill", "fx_abort", "fx_abort_owned", Accessors.immPut).map(_ -> takes(1)) ++
       List(
         "fx_hole",

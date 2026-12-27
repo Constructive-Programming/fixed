@@ -509,7 +509,11 @@ class FipSuite extends munit.FunSuite:
         List("imm1", "imm2", "imm4", "imm8", "ref", "unit", "bool", "char").map("fx_w_" + _)
     val exported = Gpu.exports(Backend.runtimeText("fixed_rt.c")) -- data
     assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
-    assertEquals(RuntimeCalls.table.keySet -- exported, Set(Accessors.openGet), "only the accessor is emitted inline")
+    assertEquals(
+      RuntimeCalls.table.keySet -- exported,
+      Set(Accessors.openGet, FlatValues.join, FlatValues.word),
+      "only the accessor and the words of a value are emitted inline"
+    )
 
   /** The coordinator's queue, item 67: a `handle` inside a `fip fn`. */
   test("a handle in a fip fn drops nothing of a subject that aborted; a clause's own drops are E110, named"):

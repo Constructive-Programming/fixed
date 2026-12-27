@@ -121,7 +121,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
     Core.merge(a, b)(_ ++ _)
 
   private def flows(as: List[Atom], es: Set[Escape]): Map[String, Set[Escape]] =
-    as.flatMap(Core.countedVar).map(v => v.name -> es).toMap
+    as.flatMap(Core.refsVar).map(v => v.name -> es).toMap
 
   /** The escapes in function `fn`, found by one backward walk over its body. */
   final private class Escapes(fn: Fn):
@@ -155,6 +155,8 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
         case Rhs.Move(a)                               => flows(List(a), ex)
         case Rhs.Field(o, _)                           => flows(List(o), ex)
         case Rhs.Call(Accessors.openGet, o :: _, true) => flows(List(o), ex)
+        case FlatValues.Joined(ws)                     => flows(ws, ex)
+        case FlatValues.Word(all, _)                   => flows(List(all), ex)
         case Rhs.Con(_, fs)                            => flows(fs, ex + Escape.Field(x.name))
         case Rhs.Reuse(cell, _, fs, _)        => merge(flows(List(cell), ex), flows(fs, ex + Escape.Field(x.name)))
         case Rhs.Closure(code, cs, exclusive) =>
@@ -199,7 +201,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
         case ParamEscape.Unbounded  =>
           Set[Escape](Escape.Unbounded(s"kept by `$who` beyond the call, at ${where.start}"))
       as.zipWithIndex.collect {
-        case (v: Atom.Var, i) if v.ctype.counted =>
+        case (v: Atom.Var, i) if v.ctype.refs =>
           if !carried(f, i) then Map(v.name -> by(param(f, i), f))
           else
             val step = as.drop(i + 1).flatMap(Core.countedVar).flatMap(s => closures.get(s.name)).headOption

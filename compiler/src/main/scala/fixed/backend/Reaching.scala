@@ -84,6 +84,8 @@ final private[backend] class Reaching(fns: List[Fn]):
       case Accessors.Read(o, slot)                        => of(f, o).flatMap(c => at(Place.Part(c, slot)))
       case Rhs.Call(g, as, false)                         => call(f, g, as).getOrElse(outside(as))
       case Rhs.Catch(g, as)                               => call(f, g, as).getOrElse(outside(as))
+      case FlatValues.Joined(as)                          => cell("", as)
+      case FlatValues.Word(o, i)                          => of(f, o).flatMap(c => at(Place.Part(c, i)))
       case Rhs.Call(g, _, true) if Reaching.plain(g)      => Set.empty
       case Rhs.Call(_, as, true)                          => outside(as)
       case Rhs.CallTable(_, _, as, _)                     => outside(as)

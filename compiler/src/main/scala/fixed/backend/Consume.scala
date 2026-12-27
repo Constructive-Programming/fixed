@@ -98,7 +98,7 @@ object Consume:
     Rc.lentFields(f.body, lent.map(f.params(_)))
 
   /** The calls in tail position of functions that lead back to their caller by such calls: jumps, one round of a loop. */
-  final private class Jumps(fns: List[Fn]) extends (Borrowed => Borrowed):
+  final private[backend] class Jumps(fns: List[Fn]) extends (Borrowed => Borrowed):
     private val tails = fns.map(f => f.name -> atEnd(f.body)).toMap
     private val back = fns.map(f => f.name -> tails(f.name).map(_._2).toSet).toMap
     private val round = fns.flatMap(f => tails(f.name).collect { case (_, g, as) if leads(g, f.name) => (f, g, as) })

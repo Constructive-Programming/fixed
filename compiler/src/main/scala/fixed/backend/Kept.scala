@@ -64,12 +64,20 @@ object Kept:
       * caller, a last use would free the value in a second walk.
       */
     val rebuilt = pays -- read
-    val lendable = lendableIn(eligible.map(f => plain(f.name)), _ => true)
+    val owns = eligible.map(f => plain(f.name))
+    val lendable = lendableIn(owns, _ => true)
 
     /** Those that a call of the function itself leaves uncounted all the way down: the function reads them, and so does
-      * whatever it passes them or a part of them to. No copy is needed to lend one.
+      * whatever it passes them or a part of them to, and no round of a loop gives it a value of its own for one. No copy
+      * is needed to lend one.
       */
-    val settled = lendableIn(eligible.map(f => plain(f.name)), read)
+    val rounds = Consume.Jumps(owns)
+    val jumps = (among: Set[Param]) =>
+      val lent = among.groupMap(_._1)(_._2)
+      rounds(owns.map(f => f.name -> lent.getOrElse(f.name, Set.empty)).toMap).toList.flatMap((f, at) =>
+        at.map(f -> _)
+      ).toSet
+    val settled = Core.fix(read)(among => lendableIn(owns, jumps(among)))
 
     /** The parameters that every call of a function lends it, which its lanes would share: those it only passes on. */
     val always = eligible.map { f =>

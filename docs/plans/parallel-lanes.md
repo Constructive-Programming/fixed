@@ -106,7 +106,7 @@ Order of work:
 3. **Done.** Lowering makes each lane a function of its own, `par.<offset>.<n>`; `Forks.scala` finds the lanes of a `par` as it
    finds the calls a function makes of itself, and `Lanes.Check` judges them. Its reasons are errors (`E113`), once the
    clones exist: a lane of generic code is judged for the types it is called with.
-4. **Done.** Runtime: `fx_fork` gets a flag "is a counted reference" and a destination for each side.
+4. **Done.** Runtime: `fx_fork` gets a destination for each side. The compiled code places and frees the results (since 2026-12-27, when a result can have several words; before, a flag said which results are counted references).
 
 What building it showed:
 

@@ -133,7 +133,7 @@ private[backend] trait ScalarReplace:
     go(e)
 
   /** `e`'s spine followed by `k`, with `r` bound to what `e` returns. */
-  private def splice(e: Expr, r: Var, k: Expr): Expr =
+  private[backend] def splice(e: Expr, r: Var, k: Expr): Expr =
     e match
       case Expr.Let(x, rhs, b)             => Expr.Let(x, rhs, splice(b, r, k))
       case Expr.Ret(a) if a.tpe == r.ctype => rename(k, Map(r -> a))
@@ -148,7 +148,7 @@ private[backend] trait ScalarReplace:
       e match
         case Expr.Let(x, _, b) if gone.contains(x)               => go(b, sub)
         case Expr.Let(y, Rhs.Field(o, s), b) if gone.contains(o) =>
-          val a = at(gone(o).fields(s))
+          val a = Layout.at(gone(o).fields, s).fold(Atom.UnitC)(at)
           if a.tpe == y.ctype then go(b, sub + (y -> a)) else Expr.Let(y, Rhs.Move(a), go(b, sub))
         case Expr.Let(z, Rhs.Switch(o, cases), b) if gone.contains(o) =>
           go(splice(chosen(gone(o).tag, cases), z, b), sub)

@@ -160,8 +160,9 @@ final class Demands(
     val (path, key) = rhs match
       case Accessors.Read(o: Atom.Var, slot) =>
         (ctx.path(o.name).below(slot), ctx.keys.get(o.name).flatMap(slotKey(_, slot)))
-      case Rhs.Move(v: Atom.Var) => (ctx.path(v.name), ctx.keys.get(v.name))
-      case _                     => (Path(x.name, Nil), typeKey(x.name))
+      case Rhs.Move(v: Atom.Var)             => (ctx.path(v.name), ctx.keys.get(v.name))
+      case FlatValues.Word(all: Atom.Var, i) => (ctx.path(all.name).below(i), typeKey(x.name))
+      case _                                 => (Path(x.name, Nil), typeKey(x.name))
 
     /** A counted `If` or `Switch` result may be any value its branches use, or a part of one. A keep
       * inside a branch reaches past it only through such a result: a heap cell it builds that is not
@@ -169,13 +170,13 @@ final class Demands(
       * return, and a `Fill` ([[Generated]]) is only in a branch whose result is `Boxed` (`BranchKeepSuite`).
       */
     val used = Core.branches(rhs).flatMap(names)
-    val aliased = if x.ctype.counted then used else Nil
+    val aliased = if x.ctype.refs then used else Nil
     val keeps = (owned(rhs) ++ aliased).filter(v => live.exists(l => ctx.path(l).overlaps(ctx.path(v)))).map(ctx.path)
 
     /** An `If` or `Switch` hands its branches what they use; what is dead after it dies inside them (`Rc`). */
     val inBranches =
       if Core.branches(rhs).isEmpty then Nil
-      else (Core.atoms(rhs).flatMap(Core.countedVar).map(_.name) ++ used).filterNot(live)
+      else (Core.atoms(rhs).flatMap(Core.refsVar).map(_.name) ++ used).filterNot(live)
     ctx.copy(
       paths = ctx.paths.updated(x.name, path),
       keys = key.fold(ctx.keys)(k => ctx.keys.updated(x.name, k)),
@@ -185,7 +186,7 @@ final class Demands(
 
   /** Counted variables a right-hand side keeps (stores, or passes to a parameter that keeps it). */
   private def owned(rhs: Rhs): List[String] =
-    def vars(as: List[Atom]) = as.flatMap(Core.countedVar).map(_.name)
+    def vars(as: List[Atom]) = as.flatMap(Core.refsVar).map(_.name)
     rhs match
       case Rhs.Con(_, fs)             => vars(fs)
       case Rhs.Fill(_, v)             => vars(List(v))
@@ -200,7 +201,7 @@ final class Demands(
   /** The counted arguments of a call of `f` whose parameters keep them, or a part of them ([[keeps]]). */
   private def keptBy(f: String, as: List[Atom]): List[String] =
     as.zipWithIndex.collect {
-      case (v: Atom.Var, i) if v.ctype.counted && keeps(sig(f, i)) => v.name
+      case (v: Atom.Var, i) if v.ctype.refs && keeps(sig(f, i)) => v.name
     }
 
   /** Whether a parameter of need `n` keeps (a part of) its argument: `tl(xs)` returns a part of `xs`
@@ -229,7 +230,7 @@ final class Demands(
         * an immediate variable a candidate (`cellSize` has none for its type).
         */
       case Rhs.Con(_, fields) if fields.nonEmpty && x.ctype.boxed =>
-        val inFields = fields.flatMap(Core.countedVar).map(v => ctx.path(v.name))
+        val inFields = fields.flatMap(Core.refsVar).map(v => ctx.path(v.name))
         val products = ctx.keys.collect { case (v, k) if cellSize(k, 1).isEmpty && cellSize(k, 0).isDefined => v -> 0 }
         (products ++ ctx.tags).toList.sortBy(_._1).collectFirst {
           case (v, tag)
@@ -261,7 +262,8 @@ final class Demands(
           case _            => xNeed.shared
         val part = Need(Demand.Read, n.parts.updated((key, slot), n.root join n.part((key, slot))))
         join(uses(Core.atoms(rhs), Need.read), Map(o.name -> part))
-      case Rhs.Call(f, as, true) =>
+      case FlatValues.Word(o: Atom.Var, _) => Map(o.name -> Need.own)
+      case Rhs.Call(f, as, true)           =>
         RuntimeCalls.args(f, as) match
           case (lent, owned) => join(uses(lent, Need.read), uses(owned, Need.own))
       case Rhs.Call(f, as, false)     => call(f, as, ctx)
@@ -276,7 +278,7 @@ final class Demands(
       case Rhs.Fill(h, v)             => join(uses(List(h), Need.read), uses(List(v), Need.own))
       case Rhs.If(c, t, f)            => join(uses(List(c), Need.read), join(walk(t, ctx, fn), walk(f, ctx, fn)))
       case Rhs.Switch(s, cases)       =>
-        val tagged = (tag: Int) => Core.countedVar(s).fold(ctx)(v => ctx.copy(tags = ctx.tags.updated(v.name, tag)))
+        val tagged = (tag: Int) => Core.refsVar(s).fold(ctx)(v => ctx.copy(tags = ctx.tags.updated(v.name, tag)))
         cases.foldLeft(uses(List(s), Need.read))((acc, c) => join(acc, walk(c._2, tagged(c._1), fn)))
       case _: Rhs.Static | _: Rhs.Panic => Map.empty
 
@@ -284,11 +286,11 @@ final class Demands(
     * version's need where it is not exclusive at this call (`ctx.after` is what is live after it).
     */
   private def call(f: String, as: List[Atom], ctx: Ctx): Map[String, Need] =
-    val args = as.flatMap(Core.countedVar).map(_.name)
+    val args = as.flatMap(Core.refsVar).map(_.name)
     as.zipWithIndex.collect {
       case (v: Atom.Var, i) =>
         val n = sig(f, i)
-        Map(v.name -> (if !v.ctype.counted || exclusive(v.name, args, ctx.after, ctx) then n else n.shared))
+        Map(v.name -> (if !v.ctype.refs || exclusive(v.name, args, ctx.after, ctx) then n else n.shared))
       case (t: Atom.DynTable, _) => uses(List(t), Need.read)
     }.foldLeft(Map.empty[String, Need])(join)
 

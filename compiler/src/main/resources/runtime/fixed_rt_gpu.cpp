@@ -418,7 +418,7 @@ extern "C" void *fx_lanes(void *, i64 from, i64 to, void *(*run)(const void *, i
 }
 
 /* Independent calls: the program runs them itself, one after another. */
-typedef i64 fx_results[8];
+typedef i64 fx_results[64];
 extern "C" DEVICE fx_results fx_forked;
 extern "C" i64 fx_fork(void (*)(const void *, i64, i64 *, void *), const void *, i64, i32, void *, void *) { return 0; }
 

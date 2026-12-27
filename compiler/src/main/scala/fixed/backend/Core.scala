@@ -29,6 +29,21 @@ enum CType:
   /** The address of a hole ([[Rhs.Hole]]); not counted: the builder owns the cell. */
   case Hole
 
+  /** A record held as the words of its fields (Rule CM3.9), until [[FlatValues]] gives each word a variable. */
+  case Flat(fields: List[CType])
+
+  /** Several words that travel together ([[FlatValues.join]]). Not counted: who takes a counted word out owns it. */
+  case Words(types: List[CType])
+
+  /** The words of a value of this type: its own type, but for a [[Flat]] one. */
+  def words: List[CType] = this match
+    case Flat(fields) => fields.flatMap(_.words)
+    case other        => List(other)
+
+  def flat: Boolean = this match
+    case _: Flat => true
+    case _       => false
+
   def boxed: Boolean = this == CType.Boxed
 
   def slot: Boolean = this match
@@ -41,8 +56,13 @@ enum CType:
 
   /** May hold a counted reference: what reference counting and the analyses track. */
   def counted: Boolean = this match
-    case CType.Boxed | _: CType.Slot => true
-    case _                           => false
+    case CType.Boxed | _: CType.Slot | _: CType.Flat => true
+    case _                                           => false
+
+  /** Counted, or several words with a counted one: what a reference may flow through. */
+  def refs: Boolean = this match
+    case Words(types) => types.exists(_.counted)
+    case _            => counted
 
 /** An operand: a variable or a constant. A string constant is a static object (never counted). */
 enum Atom:
@@ -258,10 +278,13 @@ object Core:
     else b.foldLeft(a) { case (m, (k, v)) => m.updated(k, m.get(k).fold(v)(f(_, v))) }
 
   /** The counted variable `a` is, if any: the only atoms reference counting tracks. */
-  def countedVar(a: Atom): Option[Atom.Var] =
+  def countedVar(a: Atom): Option[Atom.Var] = refsVar(a).filter(_.ctype.counted)
+
+  /** The variable `a` is, if a reference may flow through it ([[CType.refs]]). */
+  def refsVar(a: Atom): Option[Atom.Var] =
     a match
-      case v: Atom.Var if v.ctype.counted => Some(v)
-      case _                              => None
+      case v: Atom.Var if v.ctype.refs => Some(v)
+      case _                           => None
 
   /** Whether every value `e` returns is a slot, of the same witness, exactly where `rt`, or the
     * variable a branch binds, is one; a unit stands for the value of dead code after an abort.
@@ -376,12 +399,15 @@ object Layout:
   /** The width of the header's reference map: only slots below it can hold a reference. */
   val refMapBits: Int = 32
 
-  /** The slot of each field: declaration order. */
-  def slots(fields: List[CType]): List[Int] = fields.indices.toList
+  /** The first slot of each field, in declaration order, one slot for each word. */
+  def slots(fields: List[CType]): List[Int] = fields.scanLeft(0)(_ + _.words.size).init
 
-  /** The slots among `slots(fields)` that may hold counted references. */
+  def at(fields: List[Atom], slot: Int): Option[Atom] =
+    slots(fields.map(_.tpe)).zip(fields).collectFirst { case (`slot`, a) => a }
+
+  /** The slots of `fields` that may hold counted references. */
   def refSlotsOf(fields: List[CType]): List[Int] =
-    slots(fields).zip(fields).collect { case (s, t) if t.counted => s }
+    fields.flatMap(_.words).zipWithIndex.collect { case (t, s) if t.counted => s }
 
   /** The rest width in bytes of a value of Core type `t` inside an immediate (`spec/compilation_model.md`
     * Rule CM3.6): a scalar's size (`bool` and `()` one byte), an immediate's width; none for a reference.

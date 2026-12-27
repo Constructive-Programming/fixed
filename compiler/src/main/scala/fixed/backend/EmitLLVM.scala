@@ -42,10 +42,10 @@ final class EmitLLVM(
     lanes: Map[String, Lanes.Loop] = Map.empty,
     offers: Map[String, String] = Map.empty,
     pkg: String = ""
-):
+) extends EmitWords:
   private val out = new StringBuilder
-  private val ids = Iterator.from(1)
-  private val aliases = mutable.Map.empty[String, String]
+  private[backend] val ids = Iterator.from(1)
+  private[backend] val aliases = mutable.Map.empty[String, String]
 
   /** The `fx_hole()` results left out of the function being emitted ([[unmarked]]). */
   private val unset = mutable.Set.empty[String]
@@ -100,7 +100,9 @@ final class EmitLLVM(
     aliases.clear()
     unset.clear()
     jumps.clear()
+    places.clear()
     line("entry:")
+    val placesAt = out.length
     if scope.value.isDefined then
       if placed.takes(fn.name) then line("  %fx.own = call ptr @fx_frame_own(ptr %fx.dest)")
       line(s"  %fx.mark = load ptr, ptr $own")
@@ -115,12 +117,14 @@ final class EmitLLVM(
     val params = fn.params.zipWithIndex.map { (p, i) =>
       val alone = if i == 0 && LoopHints.fresh(fn) then " noalias" else ""
       if inSlot(p) then s"i64 %${p.name}.s" else s"${EmitLLVM.llType(p.ctype)}$alone %${p.name}$renamed"
-    } ++ Option.when(placed.takes(fn.name))("ptr %fx.dest")
+    } ++ Option.when(slots)(EmitWords.place(fn.ret)).flatten.map(_ => s"i64 $resultAt") ++
+      Option.when(placed.takes(fn.name))("ptr %fx.dest")
     val phis = fn.params.zipWithIndex.map { (p, i) =>
       val from = jumps.map((l, as) => s"[ ${as(i)}, %${l.name} ]").mkString(", ")
       s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ %${p.name}.in, %entry ], $from\n"
     }
     if jumps.nonEmpty then out.insert(loopAt, phis.mkString)
+    out.insert(placesAt, places.mkString)
     val name = EmitLLVM.user(fn.name)
     val types = fn.params.map(p => if inSlot(p) then "i64" else EmitLLVM.llType(p.ctype))
     val exported = exports.get(fn.name).fold("")(Exports.entry(_, name, types, retType, placed.takes(fn.name)))
@@ -131,7 +135,11 @@ final class EmitLLVM(
     reset()
     val ret = zeroIfUnit(result, fn.ret)
     val slot = entries(fn.name)
-    line(s"  ret ${if slot then slotted(ret, fn.ret, s"ret.${ids.next()}") else s"${EmitLLVM.llType(fn.ret)} $ret"}")
+    line(s"  ret ${(slot, fn.ret) match
+        case (true, CType.Words(ts)) => giveWords(ret, ts)
+        case (true, t)               => slotted(ret, t, s"ret.${ids.next()}")
+        case _                       => s"${EmitLLVM.llType(fn.ret)} $ret"
+      }")
 
   /** Emit `e`, starting in block `label`; its result operand and the block it ends in, none where it
     * ends in a jump back to `loop` or has returned. `tail`: the function, if `e`'s result is its result.
@@ -198,6 +206,8 @@ final class EmitLLVM(
       case Rhs.Move(a)                                              => move(x, a); Some(label)
       case Rhs.Prim(op, args)                                       => Some(prim(x, op, args, label))
       case c @ Rhs.Call(f, _, true) if EmitLLVM.slotted.contains(f) => Some(accessor(x, c, label))
+      case FlatValues.Joined(ws)                                    => joinWords(x, ws); Some(label)
+      case FlatValues.Word(of, i)                                   => takeWord(x, of, i); Some(label)
       case c: Rhs.Call                                              => call(x, c); Some(label)
       case Rhs.Catch(f, args) => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
       case Rhs.If(c, t, f)    =>
@@ -296,8 +306,9 @@ final class EmitLLVM(
       /** The link writes the function called (Rule CM8.8.a). */
       case Rhs.CallClosure(c, args, exclusive) =>
         require(header(c) == 16, "a closure in a cell with no count: its tag is not where the link reads it")
-        val f = ClosureLink.call(ClosureLink.kinds(args.map(_.tpe), x.ctype), exclusive)
-        declared(f) = s"declare i64 $f(${("ptr" :: args.map(_ => "i64")).mkString(", ")})"
+        val kinds = args.map(_.tpe) ++ EmitWords.place(x.ctype)
+        val f = ClosureLink.call(ClosureLink.kinds(kinds, x.ctype), exclusive)
+        declared(f) = s"declare i64 $f(${("ptr" :: kinds.map(_ => "i64")).mkString(", ")})"
         callIndirect(x, f, c, args)
         Some(label)
 
@@ -315,10 +326,12 @@ final class EmitLLVM(
     */
   private def callIndirect(x: Var, code: String, self: Atom, args: List[Atom]): Unit =
     val n = ids.next()
-    val argList = (s"ptr ${operand(self)}" :: args.zipWithIndex.map((a, i) => slotted(operand(a), a.tpe, s"$n.$i")))
-      .mkString(", ")
+    val place = wordsPlace(x.ctype)
+    val argList =
+      (s"ptr ${operand(self)}" :: args.zipWithIndex.map((a, i) => slotted(operand(a), a.tpe, s"$n.$i")) ++
+        place.map(p => s"i64 $p")).mkString(", ")
     line(s"  %${x.name}.s = call i64 $code($argList)")
-    narrow(x, s"%${x.name}.s")
+    narrow(x, place.getOrElse(s"%${x.name}.s"))
 
   private def closureId(code: String): String = s"$pkg::$code"
 
@@ -339,15 +352,8 @@ final class EmitLLVM(
         narrow(x, slotted(operand(a), CType.Boxed, s"mv.${ids.next()}").stripPrefix("i64 "))
       case _ => aliases(x.name) = operand(a)
 
-  /** `v` of type `t` as an `i64` operand in slot form: a pointer as its address, else [[widen]]. */
-  private def slotted(v: String, t: CType, n: String): String =
-    if pointer(t) then
-      line(s"  %wd.$n = ptrtoint ptr $v to i64")
-      s"i64 %wd.$n"
-    else widen(v, t, n)
-
   /** Whether a value of type `t` is a pointer in a slot: a reference, a witness, a table or a position. */
-  private def pointer(t: CType): Boolean =
+  private[backend] def pointer(t: CType): Boolean =
     t match
       case CType.Boxed | CType.Witness | CType.Table | CType.Position => true
       case _                                                          => false
@@ -515,29 +521,6 @@ final class EmitLLVM(
       line(s"  call void @fx_fill(ptr ${operand(hole)}, ptr ${operand(v)})")
     else line(s"  store ${slotted(operand(v), v.tpe, ids.next().toString)}, ptr ${operand(hole)}")
 
-  /** The value `v` of type `t` in its canonical slot form (Rule CM3.3), as a typed operand: a
-    * narrower integer sign- or zero-extended, `bool` 0 or 1, a float its bits (`f32` zero-extended),
-    * `()` 0. `n` makes the names of the instructions it emits unique.
-    */
-  private def widen(v: String, t: CType, n: String): String =
-    val ty = EmitLLVM.llType(t)
-    t match
-      case CType.Int(64, _) | _: CType.Slot | _: CType.Imm => s"i64 $v"
-      case CType.Unit                                      => "i64 0"
-      case CType.Float(64)                                 =>
-        line(s"  %wd.$n = bitcast double $v to i64")
-        s"i64 %wd.$n"
-      case CType.Float(_) =>
-        line(s"  %wb.$n = bitcast float $v to i32")
-        line(s"  %wd.$n = zext i32 %wb.$n to i64")
-        s"i64 %wd.$n"
-      case t =>
-        val ext = t match
-          case CType.Int(_, true) => "sext"
-          case _                  => "zext"
-        line(s"  %wd.$n = $ext $ty $v to i64")
-        s"i64 %wd.$n"
-
   /** Load `x` from the slot at `%x.p` (Rule CM3.3): a pointer as `ptr`, which reads the slot's low
     * bytes, the address itself on a little-endian target, so the truncation costs no instruction (as
     * `load i64` and `inttoptr` it cost `generic_sum` 8% of its instructions); any other type as its
@@ -548,18 +531,6 @@ final class EmitLLVM(
     else
       line(s"  %${x.name}.s = load i64, ptr %${x.name}.p")
       narrow(x, s"%${x.name}.s")
-
-  /** Define `x` from `slot`, an `i64` in canonical slot form (Rule CM3.3), narrowed to `x`'s type. */
-  private def narrow(x: Var, slot: String): Unit =
-    val v = s"%${x.name}"
-    x.ctype match
-      case CType.Int(64, _) | _: CType.Slot | _: CType.Imm            => aliases(x.name) = slot
-      case CType.Boxed | CType.Witness | CType.Table | CType.Position => line(s"  $v = inttoptr i64 $slot to ptr")
-      case CType.Float(64)                                            => line(s"  $v = bitcast i64 $slot to double")
-      case CType.Float(_)                                             =>
-        line(s"  $v.b = trunc i64 $slot to i32")
-        line(s"  $v = bitcast i32 $v.b to float")
-      case t => line(s"  $v = trunc i64 $slot to ${EmitLLVM.llType(t)}")
 
   private def call(x: Var, c: Rhs.Call): Unit =
     val Rhs.Call(f, args, runtime) = c
@@ -830,13 +801,14 @@ final class EmitLLVM(
   /** A unit operand used at another type is dead code after an abort or a call of a `-> !`
     * function (`value` returns every unit result as `0`): a zero of that type.
     */
-  private def zeroIfUnit(v: String, t: CType): String =
+  private[backend] def zeroIfUnit(v: String, t: CType): String =
     if v != "0" then v
     else
       t match
         case CType.Boxed | CType.Witness | CType.Table | CType.Position | CType.Hole => "null"
         case CType.Float(_)                                                          => "0.0"
         case CType.Bool                                                              => "false"
+        case _: CType.Words                                                          => "zeroinitializer"
         case _                                                                       => v
 
   /** `a` as an argument of type `t`, with its type: a unit where `t` is not one is dead code after
@@ -858,7 +830,7 @@ final class EmitLLVM(
   private lazy val runtimeParams: Map[String, List[CType]] =
     (for
       fn <- signatures.values.toList
-      case (_, Rhs.Call(f, as, true)) <- Core.lets(fn.body)
+      case (_, Rhs.Call(f, as, true)) <- Core.lets(fn.body) if f != FlatValues.join
     yield f -> as.map(_.tpe)).groupMapReduce(_._1)(_._2) { (a, b) =>
       require(a.size == b.size, "a runtime function called with different numbers of arguments")
       a.zip(b).map((x, y) => if x == CType.Unit then y else x)
@@ -869,7 +841,7 @@ final class EmitLLVM(
     diagNames.get(fn)
       .orElse(diagNames.collectFirst { case (k, v) if "[#@".exists(c => fn.startsWith(s"$k$c")) => v })
 
-  private def operand(a: Atom): String =
+  private[backend] def operand(a: Atom): String =
     a match
       case Var(name, _)                     => aliases.getOrElse(name, s"%$name")
       case Atom.IntC(v, CType.Int(bits, _)) => EmitLLVM.twosComplement(v, bits).toString
@@ -911,7 +883,7 @@ final class EmitLLVM(
         line(s"  %dt.$n = call ptr (ptr, i64, i64, ...) @fx_table($args)")
         s"%dt.$n"
 
-  private def line(s: String): Unit =
+  private[backend] def line(s: String): Unit =
     val _ = out.append(s).append('\n')
 
 object EmitLLVM:
@@ -979,6 +951,8 @@ object EmitLLVM:
       case CType.Unit                                                              => "i8"
       case CType.Slot(_) | _: CType.Imm                                            => "i64"
       case CType.Boxed | CType.Witness | CType.Table | CType.Position | CType.Hole => "ptr"
+      case CType.Words(ts) => ts.map(llType).mkString("{ ", ", ", " }")
+      case CType.Flat(_)   => sys.error("internal: a flat value is its words here")
 
   /** `v` as the signed decimal LLVM expects for an `i<bits>` constant (wrapping, slice §7.6). */
   private def twosComplement(v: BigInt, bits: Int): BigInt =

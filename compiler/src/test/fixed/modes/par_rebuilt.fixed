@@ -50,6 +50,14 @@ fn each(ps: Poses, d: u64) -> u64 =
         Poses.One(p) => read(moved(p, d), 3)
         Poses.Two(l, r) => par mix(each(l, d), each(r, d))
 
+// The first round only reads the shared string; each other one owns its own.
+fn weight(s: String, n: u64) -> u64 = upto(n).fold(if s == "n5": 1 else: 2, (t, i) -> mix(t, i))
+fn round(s: String, ds: List of u64, t: u64) -> u64 =
+    match ds:
+        List.Nil => t
+        List.Cons(d, rest) => round(d.show(), rest, mix(t, weight(s, d)))
+fn strings(s: String) -> u64 = par mix(weight(s, 50), round(s, upto(50), 0))
+
 fn total(a: Line) -> u64 with OutOfBounds = upto(a.size()).fold(0, (s, i) -> mix(s, a.at(i)))
 
 fn main() -> () with Console + OutOfBounds =
@@ -60,4 +68,5 @@ fn main() -> () with Console + OutOfBounds =
     let ps = Poses.Two(Poses.Two(Poses.One(p), Poses.One(moved(p, 7))), Poses.One(p))
     Console.printLine(each(ps, 1).show())
     Console.printLine(each(ps, 2).show())
+    Console.printLine(strings(p.name).show())
     Console.printLine(p.x.show().concat(p.name))

@@ -2183,7 +2183,8 @@ void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *e
 /* ---- a fork of independent calls ----
 
    `fx_fork` runs the `n` sides of a call site that would run them one after another: `run(env, i, out, dest)` runs side `i`
-   and puts its result in `out[i]`. It returns 0 if it ran none, and the caller then runs them itself, or else how many it ran:
+   and puts the words of its result in its own place in `out`; `run(env, -1 - i, out, NULL)` frees that result, and leaves
+   null there. It returns 0 if it ran none, and the caller then runs them itself, or else how many it ran:
    `n`, or up to and with the first that failed, whose failure is pending. The results are in `fx_forked`; cells of
    side `i` for the area `dest[i]` are in it, wherever they were built. The compiler calls it only where each side is what `fx_lanes` asks of a loop's steps, and none uses the result of another (`Forks`).
 
@@ -2202,8 +2203,8 @@ void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *e
    FX_CHECK_FREE (test builds): the first calls of each site fork at once, whatever they cost, and wait for takers. */
 
 #define MAX_SIDES 8
-enum { TESTED = 256, FLAT = 512 }; /* of the flags; bit `i`, below them: the result of side `i` is a counted reference */
-typedef int64_t fx_results[MAX_SIDES];
+enum { TESTED = 1, FLAT = 2, WORDS = 8 }; /* of the flags; from bit `WORDS` on, how many words the results have */
+typedef int64_t fx_results[8 * MAX_SIDES];
 LANE fx_results fx_forked;
 
 #ifdef FX_CHECK_FREE
@@ -2291,16 +2292,15 @@ static void fork_work(fx_job *unused) {
     forks.on = false;
 }
 
-/* Take back the tasks of this thread from `base` on, or wait until they have ended; free their results, which are counted
-   references where `flags` say so. */
-static void forks_settle(int base, int32_t flags) {
+/* Take back the tasks of this thread from `base` on, or wait until they have ended; free their results. */
+static void forks_settle(int base) {
     int top = forks.mine->top;
     for (int k = base; k < top; k++) {
         fx_task *t = &forks.mine->task[k];
         if (atomic_load(&t->state) == FREE || task_take(t, FREE)) continue;
         int state;
         for (int tries = 0; (state = atomic_load(&t->state)) < DONE;) lane_pause(&tries);
-        if (state == DONE && flags >> t->i & 1) fx_drop((fx_header *)(intptr_t)t->out[t->i]);
+        if (state == DONE) t->run(t->env, -1 - t->i, t->out, NULL);
         if (state == DONE) area_free(&t->area);
         atomic_store(&t->state, FREE);
     }
@@ -2308,7 +2308,7 @@ static void forks_settle(int base, int32_t flags) {
 }
 
 static void forks_leave(void) {
-    if (forks.on) forks_settle(forks.base, 0);
+    if (forks.on) forks_settle(forks.base);
 }
 
 static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flags, fx_area *const *dest) {
@@ -2318,11 +2318,12 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
     if (flags & TESTED)
         for (const fx_split *s = forks.in; s; s = s->outer)
             if (atomic_load_explicit(&s->stopped, memory_order_relaxed)) {
-                fx_forked[0] = 0;
+                memset(fx_forked, 0, sizeof fx_forked);
                 fx_abort(INT64_MIN, NULL, NULL); /* no handler has this effect */
                 return 1;
             }
-    int64_t out[MAX_SIDES], i;
+    fx_results out;
+    int64_t i;
     fx_split here = {forks.in, false};
     forks.in = &here;
     forks.depth++;
@@ -2357,16 +2358,16 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
     }
     if (aborting) {
         atomic_store(&here.stopped, true);
-        forks_settle(base, flags);
+        forks_settle(base);
         /* The caller drops the first result, as it does where the call after it fails. The others it sees only as far as it
            does not test for a failure: as null. */
         for (int64_t k = 1; k < i - 1; k++)
-            if (flags >> k & 1) fx_drop((fx_header *)(intptr_t)out[k]), out[k] = 0;
+            run(env, -1 - k, out, NULL);
     }
     atomic_store_explicit(&d->top, base, memory_order_relaxed);
     forks.depth--;
     forks.in = here.outer;
-    memcpy(fx_forked, out, (size_t)i * sizeof *out);
+    memcpy(fx_forked, out, (size_t)(flags >> WORDS) * sizeof *out);
     return i;
 }
 
@@ -2418,7 +2419,7 @@ fork_root(fx_sides run, const void *env, int64_t n, int32_t flags, fx_calls *sit
     return done;
 }
 
-/* `flags`: which results are counted references, TESTED if the caller tests for a failure after each side, and FLAT. `dest`:
+/* `flags`: TESTED if the caller tests for a failure after each side, FLAT, and how many words the results have. `dest`:
    for each side the area its result goes to, null for the heap; null if all are. */
 int64_t fx_fork(fx_sides run, const void *env, int64_t n, int32_t flags, fx_calls *site, fx_area *const *dest) {
     if (forks.on) return fork_sides(run, env, n, flags, dest);
@@ -2430,7 +2431,7 @@ int64_t fx_fork(fx_sides run, const void *env, int64_t n, int32_t flags, fx_call
     return fork_root(run, env, n, flags, site, dest);
 }
 #else
-typedef int64_t fx_results[8];
+typedef int64_t fx_results[64];
 fx_results fx_forked;
 int64_t fx_fork(
     void (*run)(const void *, int64_t, int64_t *, fx_area *), const void *env, int64_t n, int32_t flags, void *site,

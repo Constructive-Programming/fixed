@@ -107,8 +107,11 @@ private[backend] trait Immediates:
   private def cellFields(t: Type, tag: Option[Int]): Either[String, List[(Int, String)]] =
     def counted(types: List[Type], names: List[String]) =
       val cts = types.map(ctype(_, Span.NoSpan))
-      Layout.slots(cts).zip(cts).zip(names).collect { case ((slot, c), name) if c.counted => slot -> name }
-    if immediate(t).isDefined || isByteBuffer(t) || !ctype(t, Span.NoSpan).counted then Right(Nil)
+      Layout.slots(cts).zip(cts).zip(names).flatMap { case ((slot, c), name) =>
+        c.words.zipWithIndex.collect { case (w, i) if w.counted => (slot + i) -> name }
+      }
+    if immediate(t).isDefined || flatOf(t).isDefined || isByteBuffer(t) || !ctype(t, Span.NoSpan).counted then
+      Right(Nil)
     else
       (dataOf(t), productFields(t)) match
         case (Some((data, args)), _) =>
@@ -139,7 +142,35 @@ private[backend] trait Immediates:
 
   /** `t` as a data type with its arguments if its values are cells: not an immediate, nor an open instance. */
   protected def cellData(t: Type): Option[(SymbolId, List[Type])] =
-    dataOf(t).filter(_ => immediate(t).isEmpty && openData(t).isEmpty)
+    dataOf(t).filter(_ => immediate(t).isEmpty && openData(t).isEmpty && flatOf(t).isEmpty)
+
+  private val flats = mutable.HashMap.empty[(SymbolId, List[Type]), Option[CType.Flat]]
+
+  /** `t` as the words of its fields, where the build has flat values (`Mode.flat`) and `t` is a known data type with one
+    * variant that does not contain itself, is no immediate and has at most [[Size.most]] words (Rule CM3.9).
+    */
+  protected def flatOf(t: Type): Option[CType.Flat] =
+    t match
+      case _: Type.Layer           => None
+      case _ if !flat || !known(t) => None
+      case _                       =>
+        dataOf(t).flatMap { (d, args) =>
+          flats.getOrElseUpdate(
+            (d, args.map(tuplesNamed)),
+            symbols.variantsOf(d).toList match
+              case List(v) if !recursive(d) && immediate(t).isEmpty =>
+                val fields = fieldTypes(d, args, v.id)
+                if fields.exists(unlaid) then None
+                else Some(new CType.Flat(fields.map(ctype(_, Span.NoSpan)))).filter(_.words.sizeIs <= Size.most)
+              case _ => None
+          )
+        }
+
+  /** The type of each word of a value of type `t`: `t`, or its fields' where it is flat. */
+  private[backend] def wordTypes(t: Type): List[Type] =
+    dataOf(t).filter(_ => flatOf(t).isDefined).fold(List(t))((d, args) =>
+      fieldTypes(d, args, symbols.variantsOf(d).next().id).flatMap(wordTypes)
+    )
 
   /** `t` as a parameterised data type with its arguments, every tuple spelled as `Tuple`, if an
     * argument mentions a type parameter and some arguments there would make `t` an immediate: its

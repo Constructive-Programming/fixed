@@ -65,7 +65,8 @@ final case class Analysed(
   * `--no-fusion` builds the structure between an `unfold` and its `fold` ([[Fusion]]), against the
   * rule, to measure what fusion removes; with `scalar` off (`--no-scalar`, for measurement, and tests of the passes it would bypass)
   * every cell that is only read is still built ([[ScalarReplace]]); `--no-parallel` builds a program that never forks
-  * ([[Lanes]]), with the same results. With `internal` off (the
+  * ([[Lanes]]), with the same results; with `flat` (`--flat-values`), a record is the words of its fields ([[FlatValues]],
+  * `docs/plans/flat-values.md`), which is not finished. With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -78,7 +79,8 @@ final case class Mode(
     internal: Boolean = true,
     scalar: Boolean = true,
     parallel: Boolean = true,
-    selections: Map[List[SymbolId], SymbolId] = Map.empty
+    selections: Map[List[SymbolId], SymbolId] = Map.empty,
+    flat: Boolean = false
 ):
 
   /** This mode for a build for `target`: a GPU runs one lane (`spec/memory_management.md` Rule MM16.4). */
@@ -127,11 +129,13 @@ object Backend:
           roots = roots,
           checking = declared.nonEmpty,
           selections = m.selections,
-          owning = owning
+          owning = owning,
+          flat = m.flat && unit.packageName.isEmpty
         )
       of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
-        val other = mode.copy(frames = true, internal = true, parallel = true, selections = Map.empty) != Mode.Default
+        val other = mode.copy(frames = true, internal = true, parallel = true, selections = Map.empty, flat = false) !=
+          Mode.Default
         val asks = a.fips.nonEmpty || a.fns.exists(f => Forks.lane(f.name))
         val judged =
           if roots.nonEmpty || (asks && other) then
@@ -267,18 +271,23 @@ object Backend:
       selections: Map[List[SymbolId], SymbolId] = Map.empty,
       roots: List[String] = Nil,
       checking: Boolean = false,
-      owning: Boolean = true
+      owning: Boolean = true,
+      flat: Boolean = false
   ): Either[List[Diagnostic], Analysed] = Deep.run {
-    Specialise(unit, budget, fusion, scalar, roots, checking, selections).map { s =>
+    for
+      s <- Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat)
+      words <- if flat then FlatValues(s.fns, s.lower) else Right(s.fns)
+    yield
       val lower = s.lower
-      val (evaluated, unevaluated) = Constants(s.fns, Constants.declared(unit).keySet)
+      val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet)
       val copied = Steps(evaluated, lower.fips.contains, steps, Some(lower)).map(Retests(_))
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
       val closures = Dispatch.closures(copied, versionRoots)
-      val fns =
+      val called =
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
+      val fns = if flat then FlatValues.spread(called) else called
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a
         * wider row, and its parts have one name.
@@ -288,8 +297,10 @@ object Backend:
       val typeClones = lower.typeClones.toMap
       val known = (k: String) => byKey.get(k).exists(lower.known)
       val owns = (f: String) => owning && lower.fips.contains(f)
+      lazy val before = s.fns.map(f => f.name -> Core.lets(f.body).size).toMap
+      val sizes = (f: String) => before.getOrElse(f, 0)
       val versions =
-        Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots)
+        Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots, sizes)
       val versioned = versions.run()
       val present = versioned.map(f => Steps.origin(f.name)).toSet
       val cloneNamed = typeClones.toList.groupMap(_._2)(_._1)
@@ -334,7 +345,6 @@ object Backend:
         unevaluated,
         lower.exportedNeeds
       )
-    }
   }
 
   /** `t` with no effect row on its function types. */

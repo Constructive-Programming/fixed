@@ -365,7 +365,11 @@ private[backend] trait Generated:
         if rec < 0 then filled(Expr.Ret(head))
         else
           val h = fresh("hole", CType.Hole)
-          Expr.Let(h, Rhs.Hole(cell, rec), filled(loop.next(loaded(rec)._2, Into(head, h))))
+          Expr.Let(
+            h,
+            Rhs.Hole(cell, Layout.slots(as.map(_.tpe))(rec)),
+            filled(loop.next(loaded(rec)._2, Into(head, h)))
+          )
       )
     }
 
@@ -378,7 +382,12 @@ private[backend] trait Generated:
     */
   private def placeholder(t: CType): K => Expr =
     t match
-      case CType.Boxed    => bound(Rhs.Call("fx_hole", Nil, runtime = true), CType.Boxed)
+      case CType.Boxed   => bound(Rhs.Call("fx_hole", Nil, runtime = true), CType.Boxed)
+      case t: CType.Flat =>
+        k =>
+          t.fields.foldRight((ws: List[Atom]) => bound(Rhs.Con(0, ws), t)(k))((f, r) =>
+            ws => placeholder(f)(w => r(ws :+ w))
+          )(Nil)
       case CType.Float(_) => _(Atom.FloatC(0, t))
       case CType.Bool     => _(Atom.BoolC(false))
       case CType.Unit     => _(Atom.UnitC)
@@ -393,7 +402,7 @@ private[backend] trait Generated:
     val (data, args) = dataOf(t).getOrElse(sys.error(s"node first of a type that is not data: $t"))
     val types = fieldTypes(data, args, symbols.variantsOf(data).toList(tag).id).map(ctype(_, Span.NoSpan))
     val node = typed(fresh("r", CType.Boxed), t, Span.NoSpan)
-    val fills = fields.zipWithIndex.foldRight(Expr.Ret(node): Expr) {
+    val fills = fields.zip(Layout.slots(types)).foldRight(Expr.Ret(node): Expr) {
       case ((Right(build), i), rest) =>
         build(a => bound(Rhs.Hole(node, i), CType.Hole)(h => Expr.Let(fresh("u", CType.Unit), Rhs.Fill(h, a), rest)))
       case (_, rest) => rest
@@ -673,7 +682,9 @@ private[backend] trait Generated:
     else if isTypeParam(t) then witnessVar(t)
     else if openData(t).isDefined then instanceWitness(t)
     else
-      diagnosticWitness(t).getOrElse {
+      flatOf(
+        t
+      ).map(_ => Atom.StaticWitness(FlatValues.witness + symbols.render(t))).orElse(diagnosticWitness(t)).getOrElse {
         val c = ctype(t, Span.NoSpan)
         Atom.StaticWitness(if c.counted then "ref" else s"imm${Layout.width(c).getOrElse(8)}")
       }

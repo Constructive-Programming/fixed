@@ -293,10 +293,10 @@ object Frames:
           go(next ++ rest, seen ++ next)
     go(roots.toList, roots)
 
-  private def vars(as: List[Atom]): List[String] = as.flatMap(Core.countedVar).map(_.name)
+  private def vars(as: List[Atom]): List[String] = as.flatMap(Core.refsVar).map(_.name)
 
   private def followed(as: List[Atom]): List[String] =
-    as.collect { case v: Atom.Var if v.ctype.counted || v.ctype == CType.Hole => v.name }
+    as.collect { case v: Atom.Var if v.ctype.refs || v.ctype == CType.Hole => v.name }
 
   /** The uses in `e` of counted variables and of the addresses of holes; `into` is the variable a `Ret` flows into, if a
     * branch's.
@@ -316,6 +316,7 @@ object Frames:
           case Rhs.Move(a)                                             => all(List(a), Use.Into(x.name))
           case Rhs.Field(o, _)                                         => all(List(o), read)
           case Rhs.Call(Accessors.openGet, o :: _, true)               => all(List(o), read)
+          case FlatValues.Word(o, _)                                   => all(List(o), read)
           case Rhs.Call(f, as, true) if DiagnosticRuntime.isRuntime(f) => all(as, Use.Shown)
           case Rhs.Call(f, as, true)                                   =>
             val (lent, owned) = RuntimeCalls.args(f, as)
@@ -416,7 +417,7 @@ object Frames:
         fs.fn.params.zipWithIndex.collect {
           case (p, i)
               if !keeps((fs.fn.name, i)) &&
-                (p.ctype == CType.Hole || p.ctype.counted &&
+                (p.ctype == CType.Hole || p.ctype.refs &&
                   !fs.harmless(fs.group(Set(p.name)), (g, j) => facts.contains(g) && !keeps((g, j)))(_ == Use.Shown)) =>
             (fs.fn.name, i)
         }

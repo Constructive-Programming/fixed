@@ -71,6 +71,7 @@ object Constants:
     /** A cell, a closure of code `code` or a table's captures; its fields are written once, some after it is built. */
     case Cell(tag: Int, fields: Array[Value], code: String = "")
     case Hole(cell: Cell, slot: Int)
+    case Words(all: List[Value])
     case Table(entries: List[(String, String)], captures: List[Value])
     case Witness
 
@@ -100,6 +101,7 @@ object Constants:
           stored(c) match
             case cell: Static.Cell => Rhs.Static(cell)
             case _                 => refuse("it is no cell")
+        case (_: Words, _)                     => refuse("it is several words")
         case (_: Hole | _: Table | Witness, _) => refuse("its value is no value of the program")
 
     /** Whether a [[Atom.FloatC]] can hold `d`. */
@@ -211,6 +213,11 @@ object Constants:
               cell.fields(slot) = value(v, env)
               Whole(0)
             case _ => refuse("it fills what is no field")
+        case FlatValues.Joined(ws)  => Words(ws.map(value(_, env)))
+        case FlatValues.Word(of, i) =>
+          value(of, env) match
+            case Words(all) => all(i)
+            case _          => refuse("it reads a word of what has none")
         case Rhs.Call(f, _, true) =>
           val by = RuntimeCalls.table.get(f).map(_.by).filter(_.nonEmpty)
           refuse(s"it calls ${by.getOrElse(s"the runtime's `$f`")}")

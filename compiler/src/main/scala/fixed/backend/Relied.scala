@@ -7,7 +7,7 @@ import fixed.core.Type
 
 /** What a call relies on that its arguments do not show (`spec/quantities.md` Rule Q5.13.a). The proof of an argument may
   * use what an earlier call states of its result, and then the source of the argument reads that result, directly or in a
-  * data value whose invariant it proves. [[ScalarReplace]] removes such a read: of `let x = f(i)`, `let p = P.P(i, x)`,
+  * data value whose invariant it proves. [[ScalarReplace]] and [[FlatValues]] remove such a read: of `let x = f(i)`, `let p = P.P(i, x)`,
   * `g(p.i)` it leaves `g(i)`, and nothing tells [[Forks]] that `g` may not start before `f` has returned. So a note before
   * each call names the results it reads ([[noted]]), and once the pass is done a mark stays before a call that no longer
   * reads them all ([[marked]]).
@@ -26,7 +26,7 @@ private[backend] trait Relied:
       */
     def apply(rhs: Rhs): Set[Var] =
       rhs match
-        case Rhs.Field(o, slot) if plain.contains(o) => of(plain(o).lift(slot).toList.flatMap(Core.vars))
+        case Rhs.Field(o, slot) if plain.contains(o) => of(Layout.at(plain(o), slot).toList.flatMap(Core.vars))
         case _                                       =>
           val inner = Core.branches(rhs)
           of(Core.atoms(rhs).flatMap(Core.vars) ++ inner.flatMap(_.freeVars)) ++
@@ -34,8 +34,8 @@ private[backend] trait Relied:
 
     private def after(x: Var, rhs: Rhs): Reads =
       val cell = rhs match
-        case Rhs.Con(_, fs) if (x.ctype.boxed || isOpen(x.ctype)) && plainly(x) => Some(x -> fs)
-        case _                                                                  => None
+        case Rhs.Con(_, fs) if (x.ctype.boxed || x.ctype.flat || isOpen(x.ctype)) && plainly(x) => Some(x -> fs)
+        case _                                                                                  => None
       Reads(from.updated(x, apply(rhs) ++ Option.when(source(rhs))(x)), plain ++ cell, source)
 
     /** `x` bound to `rhs` before `b`, with `go` applied to the branches and to `b`. */
@@ -55,7 +55,7 @@ private[backend] trait Relied:
     }
 
   /** `e` with a note before each call; not for those of `readers`, which may go. */
-  protected def noted(e: Expr, readers: Map[String, Fn]): Expr =
+  private[backend] def noted(e: Expr, readers: Map[String, Fn]): Expr =
     def source(rhs: Rhs) =
       calls(rhs) &&
         (rhs match
@@ -71,7 +71,7 @@ private[backend] trait Relied:
     go(e, Reads(Map.empty, Map.empty, source))
 
   /** `e` with a mark for each note whose call no longer reads all that it names, and without the others. */
-  protected def marked(e: Expr): Expr =
+  private[backend] def marked(e: Expr): Expr =
     def go(e: Expr, reads: Reads): Expr =
       e match
         case Let(x, Rhs.Call(After, was, true), b) =>
@@ -87,6 +87,12 @@ private[backend] object Relied:
 
   /** The name of a note and a mark, which no name of a program is. */
   private val After = "fx#after"
+
+  /** The results that the note `rhs` names. */
+  def note(rhs: Rhs): Option[List[Atom]] =
+    rhs match
+      case Rhs.Call(After, read, true) => Some(read)
+      case _                           => None
 
   /** Whether the call after `x` relies on an earlier one that it does not read. */
   def mark(x: Var): Boolean = x.name.startsWith(After)

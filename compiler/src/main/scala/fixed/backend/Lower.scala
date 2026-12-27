@@ -36,7 +36,8 @@ final class Lower(
     scalar: Boolean = true,
     private[backend] val roots: List[String] = Nil,
     private[backend] val checking: Boolean = false,
-    selections: Map[List[SymbolId], SymbolId] = Map.empty
+    selections: Map[List[SymbolId], SymbolId] = Map.empty,
+    protected val flat: Boolean = false
 ) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators,
       ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions:
   private[backend] type Env = Map[String, Var]
@@ -788,24 +789,27 @@ final class Lower(
     spans(x.name) = span
     x
 
-  /** The type of slot `slot` of a value of type `t` (fields in declaration order, `Layout.slots`),
+  /** The type of slot `slot` of a value of type `t` (the words of its fields in declaration order, `Layout.slots`),
     * when every variant that has the slot agrees on it.
     */
   def slotType(t: Type, slot: Int): Option[Type] =
     dataOf(t).flatMap { (data, args) =>
-      val candidates = symbols.variantsOf(data).toList.flatMap(v => fieldTypes(data, args, v.id).lift(slot)).distinct
+      val candidates =
+        symbols.variantsOf(data).toList.flatMap(v =>
+          fieldTypes(data, args, v.id).flatMap(wordTypes).lift(slot)
+        ).distinct
       candidates match
         case List(only) => Some(only)
         case _          => None
     }
 
-  /** The number of payload slots of variant `tag` of a value of type `t`; none for an immediate,
+  /** The number of payload slots of variant `tag` of a value of type `t`; none for an immediate or a flat value,
     * which has no cell to reuse. An open instance has them where its witness says it is a cell; its
     * reuse token is taken only there ([[Rc]]).
     */
   def cellSize(t: Type, tag: Int): Option[Int] =
-    dataOf(t).filter(_ => immediate(t).isEmpty).flatMap((data, args) =>
-      symbols.variantsOf(data).toList.lift(tag).map(v => fieldTypes(data, args, v.id).size)
+    dataOf(t).filter(_ => immediate(t).isEmpty && flatOf(t).isEmpty).flatMap((data, args) =>
+      symbols.variantsOf(data).toList.lift(tag).map(v => fieldTypes(data, args, v.id).flatMap(wordTypes).size)
     )
 
   private[backend] def fresh(base: String, t: CType): Var = Var(s"$base.${ids.next()}", t)
@@ -847,7 +851,8 @@ final class Lower(
       /** Pointer or immediate: Rule CM3.5 as [[Immediates]] applies it to the data type. */
       case _ if isByteBuffer(t) || dataOf(t).isDefined =>
         arrayFields(t, span)
-        immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).getOrElse(CType.Boxed)
+        immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).orElse(flatOf(t))
+          .getOrElse(CType.Boxed)
       case _ if isTypeParam(t)                                        => CType.Slot(witnessVar(t).name)
       case _: (Type.ArrowType | Type.Generic)                         => CType.Boxed
       case _ if isSuppressedEntry(t)                                  => CType.Boxed

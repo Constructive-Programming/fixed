@@ -77,7 +77,8 @@ object Main:
           "--no-fusion",
           "--no-scalar",
           "--no-step-copies",
-          "--no-parallel"
+          "--no-parallel",
+          "--flat-values"
         )(a)
       )
     val sizeFlag = "--max-step-inline-size="
@@ -96,6 +97,7 @@ object Main:
         fusion = !flags.contains("--no-fusion"),
         scalar = !flags.contains("--no-scalar"),
         parallel = !flags.contains("--no-parallel"),
+        flat = flags.contains("--flat-values"),
         steps = steps
       ),
       rest

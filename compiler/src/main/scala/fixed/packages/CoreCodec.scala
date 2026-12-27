@@ -34,17 +34,18 @@ private[packages] object CoreCodec:
     yield Fn(name, ps, ret, body, ver)
 
   private def encodeCType(t: CType): Value = t match
-    case CType.Int(bits, signed) => tagged("int", "bits" -> Value.Num(bits), "signed" -> Value.Bool(signed))
-    case CType.Float(bits)       => tagged("float", "bits" -> Value.Num(bits))
-    case CType.Bool              => tagged("bool")
-    case CType.Unit              => tagged("unit")
-    case CType.Boxed             => tagged("boxed")
-    case CType.Slot(w)           => tagged("slot", "witness" -> Value.Str(w))
-    case CType.Witness           => tagged("witness")
-    case CType.Table             => tagged("table")
-    case CType.Position          => tagged("position")
-    case CType.Imm(w, tag)       => tagged("imm", "width" -> Value.Num(w), "tagged" -> Value.Bool(tag))
-    case CType.Hole              => tagged("hole")
+    case CType.Int(bits, signed)        => tagged("int", "bits" -> Value.Num(bits), "signed" -> Value.Bool(signed))
+    case CType.Float(bits)              => tagged("float", "bits" -> Value.Num(bits))
+    case CType.Bool                     => tagged("bool")
+    case CType.Unit                     => tagged("unit")
+    case CType.Boxed                    => tagged("boxed")
+    case CType.Slot(w)                  => tagged("slot", "witness" -> Value.Str(w))
+    case CType.Witness                  => tagged("witness")
+    case CType.Table                    => tagged("table")
+    case CType.Position                 => tagged("position")
+    case CType.Imm(w, tag)              => tagged("imm", "width" -> Value.Num(w), "tagged" -> Value.Bool(tag))
+    case CType.Hole                     => tagged("hole")
+    case CType.Flat(_) | CType.Words(_) => sys.error("internal: a package has no flat values yet")
 
   private def decodeCType(v: Value): Option[CType] =
     asObj(v).flatMap { fs =>

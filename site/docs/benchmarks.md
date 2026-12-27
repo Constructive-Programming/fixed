@@ -221,6 +221,10 @@ build it again for each number, which also keeps LLVM from using vector
 instructions. Records that are their fields, with no cell, are planned: with them in its two
 inner loops the kernel takes 3.2 times the cycles of C
 ([the plan for flat values](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/flat-values.md)).
+A first part of it is built, and off by default: with `--flat-values`
+the kernel takes 2.4 times fewer cycles (2618 million against 6226
+million on one thread). A program that uses a record in generic code
+is still refused with the flag.
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result

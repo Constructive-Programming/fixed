@@ -25,7 +25,18 @@ final case class Own(root: Boolean, listed: Set[Need.Part], rest: Boolean):
 
   def without(k: Need.Part): Own = if rest then copy(listed = listed + k) else copy(listed = listed - k)
 
+  /** Of word `i` of several that this is the ownership of. */
+  def word(i: Int): Own =
+    if root && part((FlatValues.join, i)) then copy(listed = listed.filterNot(_._1 == FlatValues.join)) else Own.shared
+
 object Own:
+
+  /** Of several words: each word is a part, and what is exclusive below it is so below every other exclusive one. */
+  def words(each: List[Own]): Own =
+    val below = each.filter(_.root).reduceOption(_ meet _).getOrElse(all)
+    val (own, not) = each.zipWithIndex.map((o, i) => o -> (FlatValues.join, i)).partition(_._1.root)
+    below.copy(listed = below.listed ++ (if below.rest then not else own).map(_._2))
+
   val all: Own = Own(root = true, Set.empty, rest = true)
   val shared: Own = Own(root = false, Set.empty, rest = false)
 
@@ -73,6 +84,7 @@ final case class Candidate(key: String, removed: Int, weight: Long, reason: Stri
   *   a copy for known closures ([[Steps]]) belongs to the family of what it copies
   * @param spent per function, what its clones of the type axis are charged
   * @param known whether a type key names a type without type parameters ([[construct]])
+  * @param absent the size of a baseline that is not among `fns` ([[FlatValues]]), in Core `let`s
   * @param ownership whether clones of the ownership axis are chosen (`--no-ownership-clones`); the
   *   mandatory ones a `fip` body forces are built either way
   */
@@ -86,7 +98,8 @@ final class Versions(
     spent: Map[String, Int] = Map.empty,
     known: String => Boolean = _ => false,
     ownership: Boolean = true,
-    roots: List[String] = Nil
+    roots: List[String] = Nil,
+    absent: String => Int = _ => 0
 ):
   private type Mask = List[Set[Option[Need.Part]]]
   private type Key = (String, Mask)
@@ -196,7 +209,7 @@ final class Versions(
     if chosen.nonEmpty then rounds()
 
   private def choose(f: String): List[Key] =
-    val size = Core.lets(byName(f).body).size
+    val size = byName.get(f).fold(absent(f))(g => Core.lets(g.body).size)
     val open = weights.filter((k, _) => family(k._1) == f && !clones(k) && !unused(k))
     val already = clones.count(c => family(c._1) == f && !forced(c)) * size + spent.getOrElse(f, 0)
     val (chosen, why) =
@@ -315,7 +328,7 @@ final class Versions(
       */
     def own(a: Atom): Own =
       a match
-        case v: Atom.Var if v.ctype.counted =>
+        case v: Atom.Var if v.ctype.refs =>
           val p = ctx.path(v.name)
           if live.exists(l => l != v.name && ctx.path(l).covers(p)) || ctx.kept.exists(_.covers(p)) then Own.shared
           else owns.getOrElse(v.name, Own.shared)
@@ -327,7 +340,7 @@ final class Versions(
     e match
       case Ret(a) =>
         /** A branch result overlapping a value live after the join (or a keep) is a second reference to it. */
-        val alias = Core.countedVar(a).exists(v => !d.exclusive(v.name, List(v.name), ctx.after, ctx))
+        val alias = Core.refsVar(a).exists(v => !d.exclusive(v.name, List(v.name), ctx.after, ctx))
         (e, if alias then Own.shared else At(ctx.after, ctx, owns).own(a))
       case Let(x, rhs, body) =>
         val live = (d.names(body) - x.name) ++ ctx.after
@@ -362,6 +375,8 @@ final class Versions(
 
       /** Another package's function: its result may be a part of an argument, or have another reference. */
       case Rhs.Call(f, _, true) if f.contains("::") => (rhs, Own.shared)
+      case FlatValues.Joined(ws)                    => (rhs, joined(ws, at))
+      case FlatValues.Word(all, i)                  => (rhs, at.own(all).word(i))
       case Rhs.Call(_, _, true) | _: Rhs.Prim       => (rhs, Own.all)
       case Rhs.Con(tag, fs)                         =>
         val made = construct(x, fs, at)
@@ -374,9 +389,9 @@ final class Versions(
           case None => (rhs, made)
       case Rhs.Field(o, slot) =>
         val parent = at.own(o)
-        val of = Core.countedVar(o).flatMap(v => ctx.keys.get(v.name))
+        val of = Core.refsVar(o).flatMap(v => ctx.keys.get(v.name))
         val key = (of.getOrElse("?"), slot)
-        Core.countedVar(o).filter(v => parted.value.contains(v.name)).foreach(v => fieldsOf(x.name) = (v.name, key))
+        Core.refsVar(o).filter(v => parted.value.contains(v.name)).foreach(v => fieldsOf(x.name) = (v.name, key))
 
         /** An exception is listed under the type its maker saw. Where `o`'s type is not known here (the layer an
           * `unfold`'s step returns) or names a type parameter, each one of this slot may be of this part.
@@ -401,7 +416,7 @@ final class Versions(
         (Rhs.If(c, t2, f2), o1 meet o2)
       case Rhs.Switch(s, cases) =>
         val walked = cases.map { (tag, c) =>
-          val tags = Core.countedVar(s).fold(ctx.tags)(v => ctx.tags.updated(v.name, tag))
+          val tags = Core.refsVar(s).fold(ctx.tags)(v => ctx.tags.updated(v.name, tag))
           (tag, walk(c, ctx.copy(after = live, tags = tags), owns))
         }
         (Rhs.Switch(s, walked.map((t, w) => (t, w._1))), walked.map(_._2._2).reduceOption(_ meet _).getOrElse(Own.all))
@@ -411,10 +426,10 @@ final class Versions(
     * exclusively owns every counted argument in every part (Rules PR5.6, CM4.6).
     */
   private def indirect(as: List[Atom], at: At): Boolean =
-    val args = as.flatMap(Core.countedVar).map(_.name)
+    val args = as.flatMap(Core.refsVar).map(_.name)
     args.nonEmpty && as.forall {
-      case v: Atom.Var if v.ctype.counted => at.exclusive(v.name, args) && at.own(v).whole
-      case _                              => true
+      case v: Atom.Var if v.ctype.refs => at.exclusive(v.name, args) && at.own(v).whole
+      case _                           => true
     }
 
   /** A constructor result: a fresh cell. A counted field `v` at part `(key, slot)` that is exclusive
@@ -430,12 +445,18 @@ final class Versions(
     */
   private def construct(x: Atom.Var, fs: List[Atom], at: At): Own =
     val key = d.typeKey(x.name).filter(known)
-    val fields = fs.flatMap(Core.countedVar).map(_.name)
+    val fields = fs.flatMap(Core.refsVar).map(_.name)
     fs.zip(Layout.slots(fs.map(_.tpe))).foldLeft(Own.all) {
-      case (acc, (v: Atom.Var, slot)) if v.ctype.counted =>
+      case (acc, (v: Atom.Var, slot)) if v.ctype.refs =>
         stored(acc, if at.exclusive(v.name, fields) then at.own(v) else Own.shared, key.map((_, slot)))
       case (acc, _) => acc
     }
+
+  /** Several words joined: each is exclusive under the test of [[construct]], and is a part of its own ([[Own.word]]). */
+  private def joined(ws: List[Atom], at: At): Own =
+    val names = ws.flatMap(Core.refsVar).map(_.name)
+    val each = ws.map(w => if Core.refsVar(w).forall(v => at.exclusive(v.name, names)) then at.own(w) else Own.shared)
+    Own.words(each)
 
   /** `acc`, a cell's ownership, with a field of ownership `o` stored at `part` (none if the cell's
     * key is unknown): see [[construct]].
@@ -449,7 +470,7 @@ final class Versions(
     */
   private def filled(rhs: Rhs, at: At): Map[String, Own] =
     rhs match
-      case Rhs.Fill(h: Atom.Var, v: Atom.Var) if v.ctype.counted =>
+      case Rhs.Fill(h: Atom.Var, v: Atom.Var) if v.ctype.refs =>
         holes(current.value).get(h.name).fold(at.owns) { (cell, slot) =>
           val o = if at.exclusive(v.name, List(v.name)) then at.own(v) else Own.shared
           val part = d.typeKey(cell.name).filter(known).map((_, slot))
@@ -473,11 +494,11 @@ final class Versions(
     */
   private def call(f: String, as: List[Atom], at: At)(make: (String, List[Atom]) => Rhs): (Rhs, Own) =
     val want = full(f)
-    val args = as.flatMap(Core.countedVar).map(_.name)
+    val args = as.flatMap(Core.refsVar).map(_.name)
     val mask = as.zipWithIndex.map { (a, i) =>
       val w = want.lift(i).getOrElse(Set.empty)
       a match
-        case v: Atom.Var if v.ctype.counted && w.nonEmpty =>
+        case v: Atom.Var if v.ctype.refs && w.nonEmpty =>
           val o = at.own(v)
           if fip(f) && at.exclusive(v.name, args) && givenPart(v).nonEmpty then
             givenPart(v).fold(Set.empty[Option[Need.Part]])(o => w.filter(_.forall(o.part)))
@@ -494,7 +515,10 @@ final class Versions(
         mask.zip(want)
       ).collect { case (v: Atom.Var, (m, w)) if m != w => v.name }.foreach(log.value.unowned += _)
     val r = results.getOrElse(if fip(f) then f else target(f, mask), Own.all)
-    (make(target(f, mask), as), if r.listed.forall(k => known(k._1)) then r else Own(r.root, Set.empty, rest = false))
+    (
+      make(target(f, mask), as),
+      if r.listed.forall(k => k._1 == FlatValues.join || known(k._1)) then r else Own(r.root, Set.empty, rest = false)
+    )
 
 object Versions:
 
@@ -551,7 +575,7 @@ object Versions:
     def from(f: String, k: Int, seen: Set[String]): Map[String, Int] =
       val lets = all.collect { case (`f`, l) => l }
       val steps = lets.collect {
-        case (_, Rhs.Call(g, as, false)) if loops.exists(g.contains) => as.flatMap(Core.countedVar).map(_.name)
+        case (_, Rhs.Call(g, as, false)) if loops.exists(g.contains) => as.flatMap(Core.refsVar).map(_.name)
       }.flatten.toSet
       lets.collect {
         case (x, Rhs.Closure(code, _, _)) if !seen(code) =>
