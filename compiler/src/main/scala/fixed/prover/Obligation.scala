@@ -147,7 +147,8 @@ final case class DataVariant(name: String, fields: List[(String, Sort)])
   * the shape of every data sort the obligation mentions, by spelling; a premise (`Formula.All`) is a hypothesis.
   * `free`: every value of its data sorts is one a program can build (no invariant restricts one), so a counterexample
   * of data values may be confirmed (`Witness`); `definitions`: the hypotheses that define a function by the program's
-  * own body (`T.Le`), which that confirmation evaluates; a law of the same shape (`nonStrict`) is none.
+  * own body (`T.Le`), which that confirmation evaluates; a law of the same shape (`nonStrict`) is none. `instances`: the hypotheses that
+  * are instances of premises, which it leaves out as it does the premises.
   */
 final case class Obligation(
     vars: List[(String, Sort)],
@@ -155,7 +156,8 @@ final case class Obligation(
     goal: Formula,
     data: List[DataSort] = Nil,
     free: Boolean = false,
-    definitions: List[Formula] = Nil
+    definitions: List[Formula] = Nil,
+    instances: List[Formula] = Nil
 ):
 
   /** The variant `v` of the data sort `d`, by its shape. */
@@ -201,31 +203,15 @@ object Obligation:
     hypotheses.forall(h => evalFormula(h, values).contains(true))
 
   /** `t` with every variable `n` renamed `r(n)`; an uninterpreted function keeps its name. */
-  def renamed(t: Term, r: String => String): Term = t match
-    case Term.Var(n)            => Term.Var(r(n))
-    case Term.Const(_)          => t
-    case Term.Add(a, b)         => Term.Add(renamed(a, r), renamed(b, r))
-    case Term.Sub(a, b)         => Term.Sub(renamed(a, r), renamed(b, r))
-    case Term.Mul(a, b)         => Term.Mul(renamed(a, r), renamed(b, r))
-    case Term.Div(a, b)         => Term.Div(renamed(a, r), renamed(b, r))
-    case Term.Mod(a, b)         => Term.Mod(renamed(a, r), renamed(b, r))
-    case Term.Ite(c, a, b)      => Term.Ite(renamed(c, r), renamed(a, r), renamed(b, r))
-    case a: Term.App            => a.copy(args = a.args.map(renamed(_, r)))
-    case Term.Ctor(d, v, as)    => Term.Ctor(d, v, as.map(renamed(_, r)))
-    case Term.Field(d, v, f, a) => Term.Field(d, v, f, renamed(a, r))
+  def renamed(t: Term, r: String => String): Term = Products.mapped(t) {
+    case Term.Var(n)       => Term.Var(r(n))
+    case Term.Ite(c, a, b) => Term.Ite(renamed(c, r), renamed(a, r), renamed(b, r))
+  }
 
   def renamed(f: Formula, r: String => String): Formula = f match
-    case Formula.Lit(_)        => f
-    case Formula.BoolVar(n)    => Formula.BoolVar(r(n))
-    case Formula.Cmp(op, a, b) => Formula.Cmp(op, renamed(a, r), renamed(b, r))
-    case Formula.Not(g)        => Formula.Not(renamed(g, r))
-    case Formula.And(a, b)     => Formula.And(renamed(a, r), renamed(b, r))
-    case Formula.Or(a, b)      => Formula.Or(renamed(a, r), renamed(b, r))
-    case Formula.Implies(a, b) => Formula.Implies(renamed(a, r), renamed(b, r))
-    case Formula.Iff(a, b)     => Formula.Iff(renamed(a, r), renamed(b, r))
     case Formula.All(bs, body) =>
       Formula.All(bs, renamed(body, n => if bs.exists(_._1 == n) then n else r(n)))
-    case Formula.Test(d, v, a) => Formula.Test(d, v, renamed(a, r))
+    case _ => Products.replaced(f, renamed(_, r), n => Formula.BoolVar(r(n)))
 
   /** `t` as text, each variable `n` as `name(n)`. */
   def show(t: Term, name: String => String): String = t match

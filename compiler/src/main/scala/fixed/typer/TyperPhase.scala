@@ -103,10 +103,10 @@ object TyperPhase extends Phase:
         )
       val found = Ranges.facts(typed)
       val ended = typed.copy(known = found)
+      val unit = source.map(_.copy(prover = asked(ended)))
       val learnt = found.copy(
-        laws = source.filter(_ => stated > 0).toList.flatMap(MemberLaws.of(ended, _, itemsOf(tree))),
-        equalities =
-          source.toList.flatMap(u => DataEquality.written(ended, u.copy(prover = asked(ended)), itemsOf(tree)))
+        laws = unit.filter(_ => stated > 0).toList.flatMap(MemberLaws.of(ended, _, itemsOf(tree))),
+        equalities = unit.toList.flatMap(DataEquality.written(ended, _, itemsOf(tree)))
       )
       val clean = known.laws.forall(learnt.laws.contains) && known.equalities.forall(learnt.equalities.contains) &&
         !typed.consulted.exists(_.cyclic(learnt)) &&

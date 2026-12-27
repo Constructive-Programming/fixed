@@ -33,15 +33,23 @@ object Products:
     }
 
   /** `t` with the outermost parts that `f` is defined on replaced. */
-  private[fixed] def mapped(t: Term)(f: PartialFunction[Term, Term]): Term = f.applyOrElse(
-    t,
-    {
-      case Term.Add(l, r) => Term.Add(mapped(l)(f), mapped(r)(f))
-      case Term.Sub(l, r) => Term.Sub(mapped(l)(f), mapped(r)(f))
-      case Term.Mul(l, r) => Term.Mul(mapped(l)(f), mapped(r)(f))
-      case other          => other
-    }
-  )
+  private[fixed] def mapped(t: Term)(f: PartialFunction[Term, Term]): Term =
+    def in(u: Term) = mapped(u)(f)
+    f.applyOrElse(
+      t,
+      {
+        case Term.Add(l, r)         => Term.Add(in(l), in(r))
+        case Term.Sub(l, r)         => Term.Sub(in(l), in(r))
+        case Term.Mul(l, r)         => Term.Mul(in(l), in(r))
+        case Term.Div(l, r)         => Term.Div(in(l), in(r))
+        case Term.Mod(l, r)         => Term.Mod(in(l), in(r))
+        case Term.Ite(c, a, b)      => Term.Ite(replaced(c, in), in(a), in(b))
+        case a: Term.App            => a.copy(args = a.args.map(in))
+        case Term.Ctor(d, v, as)    => Term.Ctor(d, v, as.map(in))
+        case Term.Field(d, v, n, a) => Term.Field(d, v, n, in(a))
+        case other                  => other
+      }
+    )
 
   /** Whether `ob` multiplies two terms that both have variables, or divides by one that has. */
   def in(ob: Obligation): Boolean = (ob.goal :: ob.hypotheses).exists(f => terms(f).exists(multiplies))
@@ -191,15 +199,20 @@ object Products:
     else if b.size > 1 then multiplied(b, a)
     else Some(for (m, j) <- a; (n, k) <- b yield (m ++ n).sorted -> j * k)
 
-  /** `f` with each operand `t` of its comparisons, outside a premise's binders, as `term(t)`. */
-  private[fixed] def replaced(f: Formula, term: Term => Term): Formula =
+  /** `f` with each operand `t` of its comparisons and tests, outside a premise's binders, as `term(t)`, and each `bool`
+    * variable `n` as `bool(n)`.
+    */
+  private[fixed] def replaced(f: Formula, term: Term => Term, bool: String => Formula = Formula.BoolVar(_)): Formula =
+    def in(g: Formula) = replaced(g, term, bool)
     f match
+      case Formula.BoolVar(n)    => bool(n)
       case Formula.Cmp(op, l, r) => Formula.Cmp(op, term(l), term(r))
-      case Formula.Not(g)        => Formula.Not(replaced(g, term))
-      case Formula.And(l, r)     => Formula.And(replaced(l, term), replaced(r, term))
-      case Formula.Or(l, r)      => Formula.Or(replaced(l, term), replaced(r, term))
-      case Formula.Implies(l, r) => Formula.Implies(replaced(l, term), replaced(r, term))
-      case Formula.Iff(l, r)     => Formula.Iff(replaced(l, term), replaced(r, term))
+      case Formula.Test(d, v, t) => Formula.Test(d, v, term(t))
+      case Formula.Not(g)        => Formula.Not(in(g))
+      case Formula.And(l, r)     => Formula.And(in(l), in(r))
+      case Formula.Or(l, r)      => Formula.Or(in(l), in(r))
+      case Formula.Implies(l, r) => Formula.Implies(in(l), in(r))
+      case Formula.Iff(l, r)     => Formula.Iff(in(l), in(r))
       case other                 => other
 
   private def sum(p: Poly): Term =

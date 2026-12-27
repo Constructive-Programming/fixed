@@ -179,10 +179,15 @@ class PropsLockSuite extends munit.FunSuite:
     val file = dir("falsified").resolve("a.fixed")
     val lock = file.resolveSibling("props.lock")
 
-    /** `keep` is false at 7, which the prover cannot see: it knows no body. */
-    def run(body: String, prop: String = "assume prop same: forall (n: u64) -> keep(n) == n"): CompilationUnit =
-      val rest = "prop next: forall (n: u64) -> keep(n) <= n"
-      val _ = Files.writeString(file, s"fn keep(n: u64) -> u64 =\n    $body\n\ncap Checked:\n    $prop\n    $rest\n")
+    /** The `keep` of a type may be wrong at 7, which the prover cannot see: no body is in the file. */
+    def run(body: String, prop: String = "assume prop same: forall (s: Self, n: u64) -> s.keep(n) == n")
+        : CompilationUnit =
+      val rest = "prop next: forall (s: Self, n: u64) -> s.keep(n) <= n"
+      val keep = "fn keep(n: u64) -> u64"
+      val _ = Files.writeString(
+        file,
+        s"fn other(n: u64) -> u64 =\n    $body\n\ncap Checked:\n    $keep\n    $prop\n    $rest\n"
+      )
       PropsLock.record(Compiler.compile(CompilationUnit(SourceFile.fromPath(file.toString))))
     def statuses(unit: CompilationUnit) = unit.props.map(_.status)
     val wrong = "if n == 7: 0\n    else: n"
@@ -230,7 +235,7 @@ class PropsLockSuite extends munit.FunSuite:
     val _ = Files.writeString(lock, good)
 
     /** The prop is gone, and its record with it. */
-    val _ = run("n", "assume prop other: forall (n: u64) -> keep(n) >= n")
+    val _ = run("n", "assume prop other: forall (s: Self, n: u64) -> s.keep(n) >= n")
     assert(!kept, Files.readString(lock))
 
   test("a unit with a failed prop records the range goals of its props, the same on every compile"):

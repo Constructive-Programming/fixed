@@ -312,15 +312,15 @@ class LawsSuite extends munit.FunSuite:
       Set("reflexive", "symmetric", "transitive").map(l => statuses(mod)(s"Mod.Eq.$l")),
       Set(PropStatus.Proved)
     )
-    val opaque = "fn same(a: Op, b: Op) -> bool = true\n" + eq("Op", "same(self, other)")
+    val near = "cap Near:\n    fn near(other: Self) -> bool\ndata Op of (A is Near):\n    Op(a: A)\n"
+    val opaque = s"${near}Op satisfies Eq:\n    fn eq(other: Self) = self.a.near(other.a)\n"
     assertEquals(errors(opaque).map(_._1), List.fill(3)(DiagCode.E112))
     val hint = compileCode(opaque + "fn main() -> () = ()\n").diagnostics.head.suggestion
     assert(hint.exists(_.endsWith("write `assume prop reflexive` in the satisfaction")), hint)
     val assumed = opaque + "    assume prop reflexive\n    assume prop symmetric\n    assume prop transitive\n"
     assertEquals(errors(assumed), Nil, "in a block of Eq alone, the short names are not ambiguous")
-    val both = "fn same(a: Op, b: Op) -> bool = true\n" +
-      "data Op:\n    Op(n: u8)\nOp satisfies Eq:\n    fn eq(other: Op) = same(self, other)\n" +
-      "Op satisfies PartialOrd:\n    fn lt(other: Op) = false\n    fn le(other: Op) = true\n    assume prop transitive\n"
+    val both = opaque +
+      "Op satisfies PartialOrd:\n    fn lt(other: Self) = false\n    fn le(other: Self) = true\n    assume prop transitive\n"
     assertEquals(
       errors(both).map(_._1).filter(_ != DiagCode.E112),
       List(DiagCode.E067),
@@ -332,23 +332,23 @@ class LawsSuite extends munit.FunSuite:
 
   test("the laws of a declared eq are premises with their status; a refuted one is none"):
     val mod = "data Mod:\n    Mod(n: u8)\nMod satisfies Eq:\n    fn eq(other: Mod) = self.n % 10 == other.n % 10\n"
-    val use = "fn h(m: Mod) -> u8 = 0\ncap U:\n    fn u -> Mod\n" +
+    val use = "fn h(m: Mod) -> u8 = m.n\ncap U:\n    fn u -> Mod\n" +
       "    prop sym: forall (a: Mod, b: Mod) -> a == b implies b == a\n" +
       "    prop wrong: forall (a: Mod, b: Mod) -> a == b implies h(a) == h(b)\n"
-    val v = verdicts(mod + use)
-    assertEquals(v("U.sym")._1, PropStatus.Proved)
-    assertEquals(v("U.wrong")._1, PropStatus.Open, "a declared eq gives no substitution")
-    val opaque = "fn same(a: Op, b: Op) -> bool = true\ndata Op:\n    Op(n: u8)\nOp satisfies Eq:\n" +
-      "    fn eq(other: Op) = same(self, other)\n    assume prop reflexive\n    assume prop symmetric\n" +
-      "    assume prop transitive\ncap V:\n    fn v -> Op\n    prop t: forall (a: Op, b: Op, c: Op) -> a == b && c == b implies a == c\n"
+    val v = statuses(mod + use)
+    assertEquals(v("U.sym"), PropStatus.Proved)
+    assertEquals(v("U.wrong"), PropStatus.Failed, "a declared eq gives no substitution")
+    val opaque = "cap Near:\n    fn near(other: Self) -> bool\ndata Op of (A is Near):\n    Op(a: A)\nOp satisfies Eq:\n" +
+      "    fn eq(other: Self) = self.a.near(other.a)\n    assume prop reflexive\n    assume prop symmetric\n" +
+      "    assume prop transitive\ncap V of (N is Near):\n    fn v -> Op of N\n    prop t: forall (a: Op of N, b: Op of N, c: Op of N) -> a == b && c == b implies a == c\n"
     val (st, used) = verdicts(opaque)("V.t")
     assertEquals(st, PropStatus.Assumed)
     assertEquals(used.toSet, Set("Op.Eq.symmetric", "Op.Eq.transitive"), "rests on the assumed laws")
     val odd =
-      "fn f(x: Odd) -> u8 = 0\ndata Odd:\n    Odd(n: u8)\nOdd satisfies Eq:\n    fn eq(other: Odd) = self.n < other.n\n" +
+      "fn f(x: Odd) -> u8 = x.n\ndata Odd:\n    Odd(n: u8)\nOdd satisfies Eq:\n    fn eq(other: Odd) = self.n < other.n\n" +
         "cap W:\n    fn w -> Odd\n    prop s: forall (a: Odd, b: Odd) -> a == b implies b == a || f(a) == 0\n"
     val s = compileCode(odd + "fn main() -> () = ()\n").props.find(_.name == "W.s").get
-    assertEquals((s.status, s.premises), (PropStatus.Open, Nil), "the refuted symmetry proves nothing")
+    assertEquals((s.status, s.premises), (PropStatus.Failed, Nil), "the refuted symmetry proves nothing")
 
   test("lt, le and compare written in one Ord block are read as the code runs them"):
     val rev = "data Rev:\n    Rev(n: u8)\nRev satisfies Eq:\n    fn eq(other: Rev) -> bool = self.n == other.n\n" +

@@ -200,6 +200,15 @@ The prover reads the body of a member that returns a data value (`spec/propertie
 - **What stays open:** what Rule S4.18.b lists, and addition modulo a number needs `%` within `%`, which spends the budget.
 - **No status changed** in the examples and both sets of benchmarks.
 
+### Bodies of functions (2026-12-28)
+
+The prover reads the bodies of the functions of the file and of members that return an integer or a `bool` as definitions, and a call that takes a function in place (`spec/properties.md` Rule P4.2.b). It is the first step of the plan for `==` (`P11-metaprogramming.md`, §7).
+
+- **Definitions, not text put in place.** A call stays a call, so a function that calls itself has a definition too, and equal calls stay equal where a body is not needed.
+- **Substitution goes everywhere.** The instances of a law did not replace the names inside the condition of an `if`. No law had an `if` before; a definition has, and a false prop was `proved` until this was repaired. One walk of the parts of a term now serves every rewriting.
+- **A definition may not serve a goal of its own function.** It says that the function returns, and the goal is what shows that. A range goal takes a prop at the top level only where it names no call and has a proof without definitions. A prop about members serves no goal in what those members run.
+- **No status changed** in the examples and both sets of benchmarks.
+
 ## What was tried (2026-12-23)
 
 - `rowFits` over `u64` with the overflow condition, in a `data` body, is accepted and stays open after 625 steps: proofs of props do not use the product rules.

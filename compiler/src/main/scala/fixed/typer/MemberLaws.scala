@@ -38,18 +38,23 @@ object MemberLaws:
         for
           case t: Trees.SatisfiesDecl <- items
           c <- Merges.capOf(s, t).toList if s.members.closure(c).contains(cap.toInt)
-        yield (t.span, Merges.named(s.symbols, t.typeName), p.assumed || upholds(s, p, cap, t.typeName))
+        yield (t.span, Merges.named(s.symbols, t.typeName), p.assumed || upholds(s, unit, p, cap, t.typeName))
       val everywhere = p.assumed || shown.forall(_._3) && !d.isPublic
       MemberLaw(cap, p.span, law, shown, law.fold(Set.empty)(l => reached(runs, members(l))), everywhere)
 
-  /** The names of the members that `l` calls. */
-  private def members(l: Law): Set[String] = Laws.calls(l.body).map(_.fn.split('.').last).toSet
+  /** The names of the functions and members that `l` calls. */
+  private def members(l: Law): Set[String] =
+    Laws.calls(l.body).map(_.fn.takeWhile(_ != '[').split('.').last).toSet
 
-  /** Whether the prover shows prop `p` of `cap` for the type `typeName`. */
-  private def upholds(s: TyperState, p: Trees.PropDecl, cap: SymbolId, typeName: String): Boolean =
+  /** Whether the prover shows prop `p` of `cap` for the type `typeName`: as a range goal, else as a prop over the bodies
+    * that the type gives.
+    */
+  private def upholds(s: TyperState, unit: CompilationUnit, p: Trees.PropDecl, cap: SymbolId, typeName: String)
+      : Boolean =
     val own = p.copy(body = copied(p.body))
     val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, typeName)
-    typed.errors == 0 && holds(typed, own.body)
+    typed.errors == 0 &&
+    (holds(typed, own.body) || Props.shows(unit.copy(typing = Some(typed)), own, Merges.named(s.symbols, typeName)))
 
   private def holds(s: TyperState, t: Tree): Boolean = t match
     case f: Trees.ForallExpr                         => holds(s, f.body)
@@ -145,7 +150,5 @@ final private[typer] class MemberCalls(s: TyperState, ctx: Context):
       case a: Term.App =>
         val named = size(a).orElse(others.get(unranged(a)).map(_._1)).map(Term.Var(_))
         read.get(unranged(a)).map(_._1).orElse(named).getOrElse(a)
-      case Term.Div(l, r) => Term.Div(value(l), value(r))
-      case Term.Mod(l, r) => Term.Mod(value(l), value(r))
     }
     (others.values.toList, found.map(Products.replaced(_, value)).filter(Laws.calls(_).isEmpty))

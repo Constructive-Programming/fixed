@@ -1,7 +1,7 @@
 package fixed.prover
 
 import fixed.CompilationUnit
-import fixed.ast.Trees
+import fixed.ast.*
 import fixed.core.{Denotation, SymKind, SymbolId, Type}
 import fixed.typer.{MemberTables, Members, Merges, PropTyper, TyperState}
 import fixed.util.{DiagCode, Diagnostic, Severity}
@@ -591,12 +591,18 @@ private[fixed] object Premises:
     val premise =
       for
         body <- PropBody.lowered(unit, tree, ambient, free = self.map("self" -> _).toList)
-        shapes <- PropData.shapes(unit, tree, ambient)
-        formula = Formula.All(body.vars, body.value)
-        data = shapes.values.toList.sortBy(_.name)
-        _ <- Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
-      yield Premise(name, formula, data)
+        premise <- stated(unit, name, tree, ambient, Formula.All(body.vars, body.value))
+      yield premise
     premise.toOption
+
+  /** The premise `name` that `formula` is, read of `tree`, where the prover can translate it. */
+  private[prover] def stated(unit: CompilationUnit, name: String, tree: Tree, ambient: Ambient, formula: Formula)
+      : Either[String, Premise] =
+    for
+      shapes <- PropData.shapes(unit, tree, ambient)
+      data = shapes.values.toList.sortBy(_.name)
+      _ <- Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
+    yield Premise(name, formula, data)
 
   /** The sort of `self` where `q` is an invariant of the data type `h` declares, written with `self` (`prop pos:
     * self.k > 0`): it holds of every value of the type, as `forall (d: Self) -> d.k > 0` does (Rule P3.2), so `self`

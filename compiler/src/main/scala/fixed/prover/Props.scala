@@ -2,7 +2,7 @@ package fixed.prover
 
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Phase, render}
+import fixed.core.{Phase, Type, render}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** The status of a prop (`spec/properties.md` Rule P7.7): `Proved`; `Assumed`, written with `assume` and neither
@@ -95,12 +95,15 @@ object Props extends Phase:
     val proved = counted(unit, declared.map(_._1).toSet)
     declared.map(_._2).filter(l => proved(l.name))
 
-  /** The names of the props at the top level that are `proved` or `assumed`, where `of` are some of them. */
+  /** The names of the props at the top level that are `proved` or `assumed`, where `of` are some of them, and each has a
+    * proof that rests on no definition of a function ([[PropCalls.definitions]]): that the function returns may be what
+    * a goal with the prop shows.
+    */
   def counted(unit: CompilationUnit, of: Set[Trees.PropDecl]): Set[String] =
     if of.isEmpty then Set.empty
     else
       val homes = Premises.homes(unit).filter(h => h.name.isEmpty && h.props.exists(of))
-      val props = pending(unit, homes, Laws.declared(unit))
+      val props = pending(unit, homes, Laws.declared(unit), bodies = false)
       val statuses = weaken(props, rounds(unit, props, props.map(first(unit, None, lockKeys(props), _))))
       statuses.filter(_._2.counts).keySet
 
@@ -108,14 +111,15 @@ object Props extends Phase:
   private def pending(
       unit: CompilationUnit,
       homes: List[Premises.Home],
-      laws: List[(Trees.PropDecl, Law)]
+      laws: List[(Trees.PropDecl, Law)],
+      bodies: Boolean = true
   ): List[Pending] =
     homes.flatMap { h =>
       val data = h.declares.exists(PropData.isData(unit, _))
       h.props.map { p =>
         val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
         val before = if h.name.isEmpty then laws.takeWhile(_._1.span.start < p.span.start) else laws
-        val ob = h.runtime.fold(obligation(unit, h, p, homes).map(_.matching(before.map(_._2))))(Left(_))
+        val ob = h.runtime.fold(obligation(unit, h, p, homes, bodies).map(_.matching(before.map(_._2))))(Left(_))
         Pending(qualified(h.name, p), p, ob, h.law && h.requireDischarge, invariant, h.shown(p.name))
       }
     }
@@ -215,7 +219,18 @@ object Props extends Phase:
       val definitions = plain.definitions ++ taken.filter(_.defines.nonEmpty).map(_.formula)
       val hypotheses = plain.hypotheses ++ taken.filter(_.matched.isEmpty).map(_.formula)
       val ob = plain.copy(hypotheses = hypotheses, data = data, definitions = definitions)
-      Laws.applied(taken.flatMap(_.matched), ob).fold(ob)(_._1)
+      val (defining, laws) = taken.partition(_.defines.nonEmpty)
+      val unfolded = (1 to depth).foldLeft(ob)((o, _) => instanced(defining, o))
+      instanced(laws, unfolded)
+
+    private def instanced(premises: List[Premises.Premise], ob: Obligation): Obligation =
+      Laws.applied(premises.flatMap(_.matched), ob).fold(ob) { (o, _) =>
+        val found = o.hypotheses.distinct.diff(ob.hypotheses)
+        ob.copy(hypotheses = ob.hypotheses ++ found, instances = ob.instances ++ found)
+      }
+
+    /** ponytail: how often the bodies of the calls that bodies bring in are looked for, two calls deep each time. */
+    private def depth: Int = 2
 
     /** With those of `props` and of the laws of the integers' members that have an instance here as candidates. */
     def matching(props: List[Law]): Lowered =
@@ -358,7 +373,15 @@ object Props extends Phase:
     val laws = props.flatMap(_.ob.toOption.toList.flatMap(_.premises)).filter(_.law).map(_.name -> PropStatus.Proved)
     Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)), laws.toMap)
 
-  /** The obligation of `p`, declared in `own`, and its candidate premises; `Left` with the reason outside the
+  /** Whether the prover shows `p`, typed in `unit` with `self` as its `Self`, by the bodies its calls run. */
+  private[fixed] def shows(unit: CompilationUnit, p: Trees.PropDecl, self: Type): Boolean =
+    obligation(unit, Premises.Home(p.name, List(p), Some(self), Nil, None), p, Nil).map(_.matching(Nil)).exists { l =>
+      prove(unit, l.withPremises(l.premises.filter(_.law).map(_.name).toSet), unit.proverSteps) match
+        case _: Result.Proved => true
+        case _                => false
+    }
+
+  /** The obligation of `p`, declared in `own`, and its candidate premises, the `bodies` of its calls among them; `Left` with the reason outside the
     * fragment. Its data values are `free` ([[Obligation]]) where no data type it or a candidate names has an invariant
     * (an invariant's own obligation names its type).
     */
@@ -366,7 +389,8 @@ object Props extends Phase:
       unit: CompilationUnit,
       own: Premises.Home,
       p: Trees.PropDecl,
-      homes: List[Premises.Home]
+      homes: List[Premises.Home],
+      bodies: Boolean = true
   ): Either[String, Lowered] =
     val ambient = Ambient(own.typedSelf, own.self)
     val tree = body(unit, p)
@@ -379,7 +403,9 @@ object Props extends Phase:
       lowered <- PropBody.lowered(unit, tree, ambient, equivalence)
       shapes <- PropData.shapes(unit, tree, ambient)
       data = (shapes.values.toList ++ defs.flatMap(_._2)).distinctBy(_.name).sortBy(_.name)
-      premises = Premises.of(unit, own, p, homes)
+      calls = bodies && Prover.formulaTerms(lowered.value).exists(Laws.isCall)
+      premises = Premises.of(unit, own, p, homes) ++
+        (if calls then PropCalls.definitions(unit, tree, ambient) else Nil)
     yield Lowered(
       Obligation(
         lowered.vars,

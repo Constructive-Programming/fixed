@@ -172,8 +172,11 @@ class InvariantsSuite extends munit.FunSuite:
   test("a prop of a data body that names no value of the type is an ordinary prop, checked at no site"):
     val code = "fn g(x: u8) -> u8 = x\ndata O:\n    O(k: u8)\n    prop plain: forall (x: u8) -> g(x) > 0\n" +
       "fn mk() -> O = O.O(0)\n"
-    assertEquals(errors(code), Nil)
-    assertEquals(statuses(code)("O.plain"), PropStatus.Open)
+    assertEquals(
+      compileCode(code).diagnostics.filter(_.isError).map(_.message),
+      List("prop failed: O.plain; counterexample: x = 0"),
+      "false, and no site is charged with it"
+    )
 
   /** The effects `code` leaves undeclared (`E080`), each as its message; no other error is expected. */
   private def undeclared(code: String): List[String] =

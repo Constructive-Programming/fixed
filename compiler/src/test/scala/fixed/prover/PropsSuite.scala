@@ -630,28 +630,28 @@ class PropsSuite extends munit.FunSuite:
       "a data type's `==` is an uninterpreted predicate; D's derived one is identity (stdlib.md §4.7.a)"
     )
     assertEquals(st("DP.dataEqTaut"), PropStatus.Proved, "a comparison of data values is in the fragment")
-    assertEquals(vs("LP.called").result, Result.Open("a call that returns a value of L is outside the fragment", 0))
+    assertEquals(st("LP.called"), PropStatus.Proved, "a call of a function is what its body gives")
 
   test("Rule P4.2: arithmetic over call results with no typed binder is in the fragment"):
     val code =
-      """fn g(d: E) -> u8 = 0
-        |fn p(d: E) -> bool = true
-        |fn size(d: E) -> u64 = 1
-        |data E:
+      """data E:
         |    E(k: u8)
         |cap EP:
-        |    prop plusZero: forall (d: E) -> g(d) + 0 == g(d)
-        |    prop plusOne: forall (d: E) -> g(d) + 1 == g(d)
-        |    prop mulDiv: forall (d: E) -> g(d) * 2 / 2 == g(d)
-        |    prop minusSelf: forall (d: E) -> g(d) - g(d) == 0
-        |    prop noWrap: forall (d: E) -> g(d) + 1 > g(d)
+        |    fn g -> u8
+        |    fn p -> bool
+        |    fn size -> u64
+        |    prop plusZero: forall (d: Self) -> d.g + 0 == d.g
+        |    prop plusOne: forall (d: Self) -> d.g < 255 implies d.g + 1 == d.g
+        |    prop mulDiv: forall (d: Self) -> d.g < 128 implies d.g * 2 / 2 == d.g
+        |    prop minusSelf: forall (d: Self) -> d.g - d.g == 0
+        |    prop noWrap: forall (d: Self) -> d.g < 255 implies d.g + 1 > d.g
         |    prop field: forall (d: E) -> d.k + 0 == d.k
         |    prop ctorField: forall (x: u8) -> E.E(x).k + 0 == x
         |    prop fieldRange: forall (d: E, z: u8) -> d.k < 100 && z < 100 implies d.k + z >= z
-        |    prop boolCall: forall (d: E) -> p(d) == p(d)
-        |    assume prop bigSize: forall (d: E) -> size(d) > 100
-        |    prop usesBig: forall (d: E) -> size(d) > 50
-        |    prop usesBigArith: forall (d: E) -> size(d) / 2 >= 50
+        |    prop boolCall: forall (d: Self) -> d.p == d.p
+        |    assume prop bigSize: forall (d: Self) -> d.size > 100
+        |    prop usesBig: forall (d: Self) -> d.size > 50
+        |    prop usesBigArith: forall (d: Self) -> d.size / 2 >= 50
         |""".stripMargin
     val vs = verdictsOf(code)
     val st = statusOf(vs)
@@ -675,42 +675,40 @@ class PropsSuite extends munit.FunSuite:
     )
     assertEquals(vs("EP.bigSize").premises, Nil, "never from `usesBigArith`, which rests on it")
     val pair = verdictsOf(
-      """fn size(d: E) -> u64 = 1
-        |data E:
-        |    E(k: u8)
-        |cap EP:
-        |    assume prop sa: forall (d: E) -> size(d) > 200
-        |    assume prop sb: forall (d: E) -> size(d) > 199 + 1
+      """cap EP:
+        |    fn size -> u64
+        |    assume prop sa: forall (d: Self) -> d.size > 200
+        |    assume prop sb: forall (d: Self) -> d.size > 199 + 1
         |""".stripMargin
     )
     assertEquals((pair("EP.sa").premises, pair("EP.sb").premises), (List("EP.sb"), Nil), "never from each other")
 
   test("Rule P4.2: a call's result has the range of the integer type its callee declares, wherever the call stands"):
     val code =
-      """fn g(d: E) -> u8 = 0
-        |fn h(d: E) -> i8 = 0
-        |fn k(d: E) -> u16 = 10
-        |fn m(d: E) -> u16 = 0
-        |cap Sized:
+      """cap Sized:
         |    fn small -> u8
         |    prop member: forall (s: Self) -> s.small <= 255
         |    prop memberWrong: forall (s: Self) -> s.small < 255
         |data E:
         |    E(k: u8)
         |cap EP:
-        |    prop top: forall (d: E) -> g(d) <= 255
-        |    prop below: forall (d: E) -> g(d) < 255
-        |    prop nonNegative: forall (d: E) -> g(d) >= 0
-        |    prop signed: forall (d: E) -> h(d) >= 0
-        |    prop signedRange: forall (d: E) -> h(d) >= -128 && h(d) <= 127
-        |    prop sum: forall (d: E) -> g(d) / 2 + g(d) / 2 <= 254
-        |    prop sumWrong: forall (d: E) -> g(d) / 2 + g(d) / 2 <= 253
-        |    prop inLet: forall (d: E) ->
-        |        let y = g(d)
+        |    fn g -> u8
+        |    fn h -> i8
+        |    fn k -> u16
+        |    fn m -> u16
+        |    prop top: forall (d: Self) -> d.g <= 255
+        |    prop below: forall (d: Self) -> d.g < 255
+        |    prop nonNegative: forall (d: Self) -> d.g >= 0
+        |    prop signed: forall (d: Self) -> d.h >= 0
+        |    prop signedRange: forall (d: Self) -> d.h >= -128 && d.h <= 127
+        |    prop sum: forall (d: Self) -> d.g / 2 + d.g / 2 <= 254
+        |    prop sumWrong: forall (d: Self) -> d.g / 2 + d.g / 2 <= 253
+        |    prop inLet: forall (d: Self) ->
+        |        let y = d.g
         |        y <= 255
-        |    prop inArgument: forall (d: E) -> E.E(g(d)).k <= 255
-        |    assume prop link: forall (d: E) -> k(d) == m(d) + 10
-        |    prop viaLink: forall (d: E) -> k(d) >= 10
+        |    prop inArgument: forall (d: Self) -> E.E(d.g).k <= 255
+        |    assume prop link: forall (d: Self) -> d.k > d.m
+        |    prop viaLink: forall (d: Self) -> d.k > 0
         |""".stripMargin
     val vs = verdictsOf(code)
     val st = statusOf(vs)
@@ -723,6 +721,23 @@ class PropsSuite extends munit.FunSuite:
       (st("EP.viaLink"), vs("EP.viaLink").premises),
       (PropStatus.Assumed, List("EP.link")),
       "the range of `m(d)`, named only in the premise's instance"
+    )
+    val declared = verdictsOf(
+      """data L:
+        |    N
+        |    C(t: L)
+        |fn last(l: L) -> u8 = match l:
+        |    L.N => 0
+        |    L.C(t) => last(t)
+        |cap LP:
+        |    prop top: forall (l: L) -> last(l) <= 255
+        |    prop below: forall (l: L) -> last(l) < 255
+        |""".stripMargin
+    )
+    assertEquals(
+      (declared("LP.top").status, declared("LP.below").status),
+      (PropStatus.Proved, PropStatus.Open),
+      "a function's range needs no induction, a tighter bound does"
     )
     val hidden =
       """fn f(d: E) -> u8 = 0
@@ -750,18 +765,16 @@ class PropsSuite extends munit.FunSuite:
 
   test("Rules P7.2, P7.7: a proof from an assumed false premise is assumed; props never rest on each other"):
     val code =
-      """fn g(d: E) -> u8 = 0
-        |fn size(d: E) -> u64 = 1
-        |data E:
-        |    E(k: u8)
-        |cap EP:
-        |    assume prop bigSize: forall (d: E) -> size(d) > 100
-        |    prop usesBig: forall (d: E) -> size(d) > 50
-        |    prop c1: forall (d: E) -> g(d) == 7
-        |    prop c2: forall (d: E) -> g(d) == 7
-        |    prop rng: forall (d: E, x: u8) -> x <= 255 || g(d) == 1
-        |    prop fromRng: forall (d: E) -> g(d) == 1
-        |    prop selfProof: forall (d: E) -> g(d) == g(d)
+      """cap EP:
+        |    fn g -> u8
+        |    fn size -> u64
+        |    assume prop bigSize: forall (d: Self) -> d.size > 100
+        |    prop usesBig: forall (d: Self) -> d.size > 50
+        |    prop c1: forall (d: Self) -> d.g == 7
+        |    prop c2: forall (d: Self) -> d.g == 7
+        |    prop rng: forall (d: Self, x: u8) -> x <= 255 || d.g == 1
+        |    prop fromRng: forall (d: Self) -> d.g == 1
+        |    prop selfProof: forall (d: Self) -> d.g == d.g
         |""".stripMargin
     val vs = verdictsOf(code)
     val st = statusOf(vs)
@@ -847,25 +860,24 @@ class PropsSuite extends munit.FunSuite:
         |            R.R(y) => y <= 255
         |""".stripMargin
     val vs = verdictsOf(code)
-    List("EP.xFalse", "EP.boxBad").foreach(n => assertEquals(vs(n).status, PropStatus.Failed, n -> vs(n)))
-    assertEquals(vs("DP.boolBad").status, PropStatus.Open, "a call without a definition has no value")
+    List("EP.xFalse", "EP.boxBad", "DP.boolBad").foreach(n =>
+      assertEquals(vs(n).status, PropStatus.Failed, n -> vs(n))
+    )
     List("EP.dTrue", "DP.cover", "DP.lemma", "RP.ctorGood").foreach(n =>
       assertEquals(vs(n).status, PropStatus.Proved, n)
     )
 
   test("Rule P7.7: an assume and a prop proved from each other are both assumed; an open premise is never offered"):
     val code =
-      """fn g(d: E) -> u8 = 0
-        |fn size(d: E) -> u64 = 1
-        |data E:
-        |    E(k: u8)
-        |cap EP:
-        |    assume prop a: forall (d: E) -> g(d) == 7
-        |    prop b: forall (d: E) -> g(d) == 7
-        |    prop o: forall (d: E) -> size(d) > 5
-        |    prop fromOpen: forall (d: E) -> size(d) > 4
-        |    assume prop lem: forall (p: bool) -> p implies size(E.E(0)) == 1
-        |    prop useLem: forall (a: bool) -> a implies size(E.E(0)) == 1
+      """cap EP:
+        |    fn g -> u8
+        |    fn size -> u64
+        |    assume prop a: forall (d: Self) -> d.g == 7
+        |    prop b: forall (d: Self) -> d.g == 7
+        |    prop o: forall (d: Self) -> d.size > 5
+        |    prop fromOpen: forall (d: Self) -> d.size > 4
+        |    assume prop lem: forall (s: Self, p: bool) -> p implies s.size == 1
+        |    prop useLem: forall (s: Self, a: bool) -> a implies s.size == 1
         |""".stripMargin
     val vs = verdictsOf(code)
     assertEquals((vs("EP.a").status, vs("EP.b").status), (PropStatus.Assumed, PropStatus.Assumed))
@@ -875,25 +887,23 @@ class PropsSuite extends munit.FunSuite:
 
   test("Rule P7.2: a status rests on the premises the proof used, a minimal set found in source order"):
     val code =
-      """fn h(d: E) -> u64 = 0
-        |fn lemma(d: E) -> u64 = 0
-        |fn lemma2(d: E) -> u64 = 0
-        |fn alt(d: E) -> u64 = 0
-        |fn v(d: E) -> u64 = 0
-        |fn w(d: E) -> u64 = 0
-        |fn size(d: E) -> u64 = 1
-        |data E:
-        |    E(k: u8)
-        |cap EP:
-        |    assume prop big: forall (d: E) -> size(d) > 100
-        |    prop small: forall (d: E) -> lemma(d) + 1 > lemma(d)
-        |    assume prop alt: forall (d: E) -> alt(d) > 3
-        |    prop small2: forall (d: E) -> lemma2(d) + 1 > lemma2(d)
-        |    prop fromSmall: forall (d: E) -> h(d) == h(d)
-        |    prop fromBig: forall (d: E) -> size(d) > 50
-        |    prop fromBoth: forall (d: E) -> size(d) + h(d) > 50 + h(d)
-        |    prop fromEither: forall (d: E) -> w(d) == w(d)
-        |    prop fromLater: forall (d: E) -> v(d) == v(d)
+      """cap EP:
+        |    fn h -> u64
+        |    fn lemma -> u64
+        |    fn lemma2 -> u64
+        |    fn alt -> u64
+        |    fn v -> u64
+        |    fn w -> u64
+        |    fn size -> u64
+        |    assume prop big: forall (d: Self) -> d.size > 100
+        |    prop small: forall (d: Self) -> d.lemma >= 0
+        |    assume prop alt: forall (d: Self) -> d.alt > 3
+        |    prop small2: forall (d: Self) -> d.lemma2 >= 0
+        |    prop fromSmall: forall (d: Self) -> d.h == d.h
+        |    prop fromBig: forall (d: Self) -> d.size > 50
+        |    prop fromBoth: forall (d: Self) -> d.size > 50 && d.h >= 0
+        |    prop fromEither: forall (d: Self) -> d.w == d.w
+        |    prop fromLater: forall (d: Self) -> d.v == d.v
         |fn main() -> () = ()
         |""".stripMargin
 
@@ -903,9 +913,9 @@ class PropsSuite extends munit.FunSuite:
       */
     def needsSmall(ob: Obligation, budget: Long): Result =
       val lemmas = Map("h" -> List("lemma"), "w" -> List("lemma", "alt"), "v" -> List("lemma", "lemma2"))
-      val needed = lemmas.collectFirst { case (g, ls) if ob.goal.toString.contains(s"App($g,") => ls }
+      val needed = lemmas.collectFirst { case (g, ls) if ob.goal.toString.contains(s"EP.$g,") => ls }
       val hyps = ob.hypotheses.map(_.toString)
-      if needed.exists(ls => !hyps.exists(h => ls.exists(l => h.contains(s"App($l,")))) then Result.Open("stub", 1)
+      if needed.exists(ls => !hyps.exists(h => ls.exists(l => h.contains(s"EP.$l,")))) then Result.Open("stub", 1)
       else Prover.prove(ob, budget)
     def verdicts() =
       val unit = fixed.Compiler.compile(

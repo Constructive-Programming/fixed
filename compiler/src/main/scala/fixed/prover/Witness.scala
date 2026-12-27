@@ -46,7 +46,7 @@ private[prover] object Witness:
     val defs = definitions(ob.definitions)
     val conditions = ob.hypotheses.filter {
       case _: Formula.All => false
-      case _              => true
+      case f              => !ob.instances.contains(f)
     }
     domains(ob).flatMap { doms =>
       val total = doms.foldLeft(BigInt(1))(_ * _._2.size)

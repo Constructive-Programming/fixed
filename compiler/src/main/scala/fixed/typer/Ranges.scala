@@ -787,7 +787,7 @@ object Ranges:
   /** The variable of binding `id` in a goal and in a table. */
   private[typer] def spelled(s: TyperState, id: SymbolId): String = s"${s.symbols(id).name}#${id.toInt}"
 
-  private[typer] def valueParams(s: TyperState, fn: SymbolId): List[SymbolId] =
+  private[fixed] def valueParams(s: TyperState, fn: SymbolId): List[SymbolId] =
     s.symbols.membersOf(fn).filter(_.kind == SymKind.ValueParam).map(_.id).toList
 
   private[typer] def bounded(n: String): Option[VarType] = VarType.integer(n)

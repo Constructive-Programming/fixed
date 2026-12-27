@@ -11,10 +11,13 @@ What is built: the compiler types every prop body and sends a prop
 to the static prover when its body is integer and `bool` arithmetic
 over `forall` binders of the integer types, `bool`, `Self` and `data`
 types: `+`, `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`,
-`suchThat`, constructors, fields, `match`, and calls the prover does
-not look into, with arithmetic over them: `g(d) + 0 == g(d)` is
-proved, and so is `g(d) <= 255` for `fn g(d: E) -> u8`, since a
-call's result has the range of its declared integer type. The other props of the declaration, of the capabilities
+`suchThat`, constructors, fields, `match`, and calls, with arithmetic
+over them. The prover reads the body of a function of the file, and of
+a member that one satisfaction of the file writes for the type: with
+`fn top(a: u64, b: u64) -> u64 = if a < b: b else: a`, the prop
+`forall (a: u64, b: u64) -> a <= top(a, b)` is proved. A call whose
+body it cannot read still has the range of its declared integer type
+([`properties.md` Rule P4.2.b](../properties.md)). The other props of the declaration, of the capabilities
 it extends and of the data types it names are its premises, once they
 are `proved` or `assumed`; a proof keeps only the premises it needs (as far as its budget
 allows),

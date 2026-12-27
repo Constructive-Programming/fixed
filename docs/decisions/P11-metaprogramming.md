@@ -116,7 +116,7 @@ cap Eq:
 3. The bound in `field` says what every field needs. The step is a generic function that is a value (`spec/type_system.md` Rule 5.1.4, built before `==` moves; owner, 2026-12-27), so it can also be a lambda with the bound in its annotation, `(a: is Eq, b, rest: () -> bool) -> …`. A type with a field that lacks it is an error at the satisfaction. A generic type has the member where its arguments satisfy the bound, and the check that a recursion ends has the edges it has now.
 4. `==`, `compare` and `show` stay automatic (§6). The body that a satisfaction writes may use the two members as well. Only the author of a capability can write its default.
 5. **The laws are shown once, for the step.** The capability states them as props, with an unknown truth value `r` for `rest()`: `field(a, a, true)`; `field(a, b, r)` equals `field(b, a, r)`; and `field(a, b, r) && field(b, c, s)` implies `field(a, c, t)` where `r && s` implies `t`. With the like for `end` and `differ`, induction over the fields gives the laws for every type. Shown for each type, a wrong step is an error at a type whose author did not write it, and a type that holds another type of the program is not proved at all.
-   The prover cannot do this yet: such props are open today. It has to look into the body of the step and take `rest()` as an unknown. Until then a proof in Lean covers the prelude's derivations, and a type that asks for a user's derivation proves its laws itself.
+   The prover shows such props since 2026-12-28 (`spec/properties.md` Rule P4.2.b): it reads the body of a named step and takes `rest()` as an unknown. The induction over the fields is the part it has not. A proof in Lean covers the prelude's derivations, and a type that asks for a user's derivation proves its laws itself.
 6. What level 0 states of the derived `==` (Rule P3.2.b) stays as it is.
 7. `fold`, `unfold`, `para` and `map` stay in the compiler: they define what a structure is, and their loops are most of `Generated.scala`. A form that makes values, for a decoder or `map`, is a later question.
    `Folding` is asked for (owner, 2026-12-27): `Tree satisfies Folding` without a body. It needs no syntax of its own. The front end writes `fold` and `foldRight` for the type (`typer/PartFolds.scala`, `spec/type_system.md` Rule 7.4.l). They are no default bodies in the prelude, since the step of `foldFields` gets every field and cannot ask whether one is a part. `find` and `foldMap` are default bodies.
@@ -145,6 +145,6 @@ Gap 1: data that holds a function of itself lets an endless computation into a l
 
 ## 11. Next
 
-1. Derivations (§7), `==` first.
+1. Derivations (§7), `==` first: the laws of its step as props of the prelude, with the induction in Lean; then its body in the prelude (owner, 2026-12-28).
 2. Level 1 (§5).
 3. A proposal for the attribute of §9.

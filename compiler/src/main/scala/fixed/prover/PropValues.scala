@@ -1,9 +1,7 @@
 package fixed.prover
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{SymbolId, Type}
 import fixed.prover.PropBody.{Env, outside}
-import fixed.typer.{MemberTables, Members, Merges, Resolution, TyperState}
 
 /** A data value in a prop body that an `if`, a `match`, a constructor or a member of the program gives
   * (`spec/properties.md` Rule P4.2.b): the values it may be, each with the test under which it is that one, in order.
@@ -19,16 +17,16 @@ private[prover] object PropValues:
 
   /** The values of `e`, whose type is a data type. */
   def cases(e: Tree, env: Env): Either[String, Cases] = (Trees.bare(e) match
-    case Trees.Block(List(only), _) => cases(only, env)
-    case i: Trees.IfExpr            =>
+    case Trees.Block(ss, _) => PropBody.scoped(ss, env).flatMap(cases(_, _))
+    case i: Trees.IfExpr    =>
       for
         c <- PropBody.cond(i.cond, env)
         x <- cases(i.thenBranch, env)
         y <- cases(i.elseBranch, env)
       yield under(c, x) ++ y
     case m: Trees.MatchExpr  => PropMatch.values(m, env).map(cs => cs.init.flatMap(under) ++ cs.last._2)
-    case c: Trees.MemberCall => read(c, env).getOrElse(called(c, env))
-    case a: Trees.Apply      => Left(returned(a, env))
+    case c: Trees.MemberCall => read(c, env, called(c, env))
+    case a: Trees.Apply      => read(a, env, Left(returned(a, env)))
     case Props.IntLiteral(_) => Left("a literal of a data type is outside the fragment")
     case other               => PropBody.raw(other, env).map(single)
   ).map(possible).filterOrElse(_.sizeIs <= most, "a value of too many cases")
@@ -74,7 +72,7 @@ private[prover] object PropValues:
     case Formula.And(l, r) => conjoined(settled(l), settled(r))
     case other             => other
 
-  private def chosen[A](cs: List[(Formula, A)])(f: (Formula, A, A) => A): A =
+  def chosen[A](cs: List[(Formula, A)])(f: (Formula, A, A) => A): A =
     cs.init.foldRight(cs.last._2) { case ((c, x), y) => f(c, x, y) }
 
   private def returned(e: Tree, env: Env): String =
@@ -91,7 +89,7 @@ private[prover] object PropValues:
     case _                   => Left(returned(e, env))
 
   /** The values of `args` together. */
-  private def arguments(args: List[Tree], env: Env): Either[String, List[(Formula, List[Term])]] =
+  def arguments(args: List[Tree], env: Env): Either[String, List[(Formula, List[Term])]] =
     args.foldRight[Either[String, List[(Formula, List[Term])]]](Right(List(always -> Nil))) { (arg, acc) =>
       for
         rest <- acc
@@ -112,57 +110,6 @@ private[prover] object PropValues:
     case Some(_: Sort.Data) => cases(e, env)
     case _                  => PropBody.raw(e, env).map(single)
 
-  /** The values of the call `e` by the body that a satisfaction of the unit writes for its member on that very type: what
-    * a call evaluates to, since a prop calls only members without effects (`E103`). None where no one body is known; a
-    * body that reaches itself is outside the fragment.
-    */
-  private def read(e: Trees.MemberCall, env: Env): Option[Either[String, Cases]] =
-    val call = e match
-      case c: Trees.StaticCall => env.unit.qualified(c).getOrElse(c)
-      case m                   => m
-    val (receiver, on) = call match
-      case m: Trees.MethodCall => List(m.receiver) -> env.unit.typeOf(m.receiver).map(env.ambient.resolve)
-      case c: Trees.StaticCall if c.qualifier == "Self" => Nil -> env.ambient.to
-      case c: Trees.StaticCall                          =>
-        Nil -> env.unit.symbols.dataNamed(c.qualifier).map(Members.declaredSelf(env.unit.symbols, _))
-    for
-      s <- env.unit.typing
-      case Resolution.CapMember(_, m) <- env.unit.resolutionOf(call)
-      member = env.unit.identity(m)
-      self <- on
-      f <- body(s, env, self, member)
-      code <- f.body
-    yield
-      val passed = receiver ++ call.args.getOrElse(Nil)
-      val names = receiver.map(_ => "self") ++ f.params.map(_.name)
-      val params = names.zip(passed.map(env.unit.typeOf(_).map(env.ambient.resolve)))
-      for
-        _ <- Either.cond(!env.reading(self -> member), (), s"`${f.name}` calls itself")
-        _ <- Either.cond(passed.size == names.size, (), outside(call))
-        xs <- arguments(passed, env)
-        inner = Env(env.unit, Ambient(None, Some(self)), reading = env.reading + (self -> member))
-        read <- Prover.all(xs.map { (g, ts) =>
-          params.zip(ts).foldLeft[Either[String, Env]](Right(inner)) { case (acc, ((n, t), x)) =>
-            acc.flatMap(in => t.toRight(outside(call)).flatMap(PropMatch.bind(n, _, x, in)))
-          }.flatMap(cases(code, _)).map(g -> _)
-        })
-      yield read.init.flatMap(under) ++ read.last._2
-
-  /** The body for `member` where it is the only one that the satisfactions of `self` in the unit give it, written or by
-    * default. A member is found by identity: a capability may rename it (`spec/type_system.md` Rule 6.2.f) and have
-    * another one of its first name.
-    */
-  private def body(s: TyperState, env: Env, self: Type, member: SymbolId): Option[Trees.FnLike] =
-    val symbols = env.unit.symbols
-    val bodies =
-      for
-        case d: Trees.SatisfiesDecl <- env.unit.items
-        if symbols.dataNamed(d.typeName).map(Members.declaredSelf(symbols, _)).contains(self)
-        cap <- Merges.capOf(s, d).toList
-        (m, default) <- MemberTables.givenBodies(symbols, s.members)(cap, d) if m.id == member
-      yield d.mappings.collectFirst {
-        case f: Trees.FnLike
-            if default.isEmpty && f.body.isDefined && s.members.definedBy(cap, m.kind, f.name)
-              .exists(e => s.members.identity(e.member.id) == member) => f
-      }
-    if bodies.sizeIs == 1 then bodies.head else None
+  /** The values of the call `e` by the body it runs, `other` where no one is known. */
+  private def read(e: Tree, env: Env, other: => Either[String, Cases]): Either[String, Cases] =
+    PropCalls.inlined(e, env, other)(cases)((c, x, y) => under(c, x) ++ y)

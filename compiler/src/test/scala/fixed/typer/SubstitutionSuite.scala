@@ -1,8 +1,8 @@
 package fixed.typer
 
-import fixed.compileCode
-import fixed.prover.PropStatus
-import fixed.util.DiagCode
+import fixed.prover.{PropStatus, Unread}
+import fixed.util.{DiagCode, SourceFile}
+import fixed.{CompilationUnit, Compiler, compileCode}
 
 /** `Substitutive` (`spec/stdlib.md` §4.7.a, Rule S4.7.b): derived where `Eq` is, declared with the props of its
   * readers, and a premise of the prover where it holds by derivation or a bound has it.
@@ -162,13 +162,20 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       assertEquals(v(p), (PropStatus.Proved, List("Substitutive[N]")), p)
     )
 
-  private def statuses(code: String) =
-    compileCode(code + "fn main() -> () = ()\n").props.map(v => v.name -> (v.status, v.premises)).toMap
+  private def statuses(code: String) = verdicts(compileCode(code + "fn main() -> () = ()\n"))
+
+  private def verdicts(unit: CompilationUnit) = unit.props.map(v => v.name -> (v.status, v.premises)).toMap
+
+  /** `statuses` where no body is given to the prover. */
+  private def unread(code: String) = verdicts(unreadUnit(code + "fn main() -> () = ()\n"))
+
+  private def unreadUnit(code: String) =
+    Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", code), prover = Unread.prove))
 
   private val generic =
-    "fn h(x: N is Eq) -> u8 = 1\ndata Pt:\n    Pt(x: u8, y: u8)\n" +
-      "cap S of (N is Substitutive):\n    fn s -> N\n    prop sub: forall (a: N, b: N) -> a == b implies h(a) == h(b)\n" +
-      "cap E of (N is Eq):\n    fn e -> N\n    prop sub: forall (a: N, b: N) -> a == b implies h(a) == h(b)\n" +
+    "cap Hash:\n    fn hash -> u8\ndata Pt:\n    Pt(x: u8, y: u8)\n" +
+      "cap S of (N is Substitutive + Hash):\n    fn s -> N\n    prop sub: forall (a: N, b: N) -> a == b implies a.hash == b.hash\n" +
+      "cap E of (N is Eq + Hash):\n    fn e -> N\n    prop sub: forall (a: N, b: N) -> a == b implies a.hash == b.hash\n" +
       "cap D:\n    fn d -> Pt\n    prop pt: forall (a: Pt, b: Pt) -> a == b implies a.x == b.x\n"
 
   test("the prover takes `a == b` as identity at a bound or a derived Substitutive"):
@@ -221,7 +228,7 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(proved("Uses.same")._1, PropStatus.Proved)
     assertEquals(proved("Uses.raw")._1, PropStatus.Open, "Angle(0, false) == Angle(360, false)")
     val opaque = "match self:\n        Angle.Angle(d, c) => turn(Angle.Angle(d, c)) == turn(other)"
-    val assumed = statuses(angle(opaque, "assume prop"))
+    val assumed = unread(angle(opaque, "assume prop"))
     assertEquals(assumed("Uses.same"), (PropStatus.Assumed, List("Angle.Substitutive.turn")))
     assertEquals(assumed("Uses.raw")._1, PropStatus.Open)
 
@@ -315,8 +322,8 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "Mod satisfies Substitutive\nMod satisfies Show:\n    fn show() -> String = \"m\"\n"
 
   /** The `E109` messages of the whole program `code`, which writes its own `main`; it has no other error. */
-  private def e109(code: String): List[String] =
-    val errors = compileCode(code).diagnostics.filter(_.isError)
+  private def e109(code: String, compile: String => CompilationUnit = compileCode(_)): List[String] =
+    val errors = compile(code).diagnostics.filter(_.isError)
     assertEquals(errors.map(_.code).filterNot(_ == DiagCode.E109), Nil, code)
     errors.map(_.message)
 
@@ -342,8 +349,9 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
   test("item 6, by read sites: a reader's other T value, and a prop proved only through the premise, do not count"):
     val other = mod4 + "fn mk(x: u8) -> Mod = Mod.Mod(x)\nfn r(p: Mod) -> u8 = p.n % 4 + mk(p.n % 4).n % 4\n" +
       "cap K:\n    fn k -> Mod\n    prop r: forall (a: Mod, b: Mod) -> a == b implies r(a) == r(b)\nfn main() -> u8 = 0\n"
+    assertEquals(e109(other), List(loose("r")), "the prop of r is proved from the bodies of r and mk")
     assertEquals(
-      e109(other),
+      e109(other, unreadUnit),
       List(
         loose("r"),
         "Mod is not Substitutive: r reads the structure of Mod without a proved or assumed prop of its substitution"
@@ -355,14 +363,14 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "    prop sub: forall (a: Self, b: Self) -> a == b implies a.key() == b.key()\nMod satisfies X:\n" +
       "    fn key = self.n\n    prop keyed: forall (a: Mod, b: Mod) -> a == b implies a.key() == b.key()\n" +
       "fn main() -> u8 = 0\n"
-    val proved = compileCode(viaPremise).props.find(_.name == "Mod.X.keyed").map(v => (v.status, v.premises))
+    val proved = unreadUnit(viaPremise).props.find(_.name == "Mod.X.keyed").map(v => (v.status, v.premises))
     assertEquals(
       proved,
       Some((fixed.prover.PropStatus.Proved, List("X.sub"))),
       "X.sub rests on Substitutive of its Self"
     )
     assertEquals(
-      e109(viaPremise),
+      e109(viaPremise, unreadUnit),
       List(
         "Mod is not Substitutive: key reads the structure of Mod without a proved or assumed prop of its substitution"
       ),
@@ -422,7 +430,7 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "fn main() -> u8 = 0\n"
     assertEquals(e109(member), Nil, "a member reading self with its assumed prop")
     assertEquals(
-      e109(member.replace("    assume prop r", "    prop q: forall (a: Mod) -> a == a\n    prop r0")),
+      e109(member.replace("    assume prop r: forall (a: Mod, b: Mod) -> a == b implies a.r() == b.r()\n", "")),
       List(
         "Mod is not Substitutive: r reads the structure of Mod without a proved or assumed prop of its substitution"
       ),
@@ -506,8 +514,8 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "    assume prop fq: forall (a: Mod, b: Mod) -> a == b implies f(a, Mod.Mod(0)) == f(b, Mod.Mod(0))\n" +
       "fn main() -> u8 = 0\n"
     assertEquals(e109(other), List(unprovedBy("f")))
-    val swapped = mod4 + "fn f(q: Mod) -> u8 = q.n\ncap K:\n    fn k() -> Mod\n" +
-      "    assume prop fq: forall (a: Mod, b: Mod) -> a == b implies f(b) == f(a)\nfn main() -> u8 = 0\n"
+    val swapped = mod4 + "fn f(q: Mod) -> u8 = q.n % 4\ncap K:\n    fn k() -> Mod\n" +
+      "    prop fq: forall (a: Mod, b: Mod) -> a == b implies f(b) == f(a)\nfn main() -> u8 = 0\n"
     assertEquals(e109(swapped), List(unprovedBy("f")), "the binders swapped: not the prop's shape")
 
   test("a derived accessor or show is a reader though another capability's member of its name has a body"):

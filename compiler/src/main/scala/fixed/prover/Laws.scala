@@ -112,8 +112,6 @@ object Laws:
   def renamed(f: Formula, name: String => String): Formula =
     def in(t: Term): Term = Products.mapped(t) {
       case Term.App(g, as, r) => Term.App(name(g), as.map(in), r)
-      case Term.Div(l, r)     => Term.Div(in(l), in(r))
-      case Term.Mod(l, r)     => Term.Mod(in(l), in(r))
     }
     Products.replaced(f, in)
 
@@ -241,6 +239,7 @@ object Laws:
     case t: Term.App        => t :: operations(t.args)
     case t: Term.Ctor       => operations(t.args)
     case t: Term.Field      => operations(List(t.arg))
+    case Term.Ite(c, a, b)  => operations(Products.terms(c) ++ List(a, b))
     case t                  =>
       val parts = if summands(t).size > 1 then summands(t).map(_._2) else factors(t)
       if parts.size > 1 then t :: operations(parts) else Nil
@@ -323,9 +322,16 @@ object Laws:
 
   private[prover] def substituted(t: Term, at: Binding): Term = Products.mapped(t) {
     case Term.Var(n) if at.contains(n) => at(n)
-    case Term.Div(l, r)                => Term.Div(substituted(l, at), substituted(r, at))
-    case Term.Mod(l, r)                => Term.Mod(substituted(l, at), substituted(r, at))
-    case Term.App(f, as, range)        => Term.App(f, as.map(substituted(_, at)), range)
+    case Term.Ite(c, l, r)             => Term.Ite(substituted(c, at), substituted(l, at), substituted(r, at))
   }
 
-  private[prover] def substituted(f: Formula, at: Binding): Formula = Products.replaced(f, substituted(_, at))
+  /** `f` with the variables that `at` names as its terms; a `bool` is one that is 1. */
+  private[prover] def substituted(f: Formula, at: Binding): Formula = Products.replaced(
+    f,
+    substituted(_, at),
+    n =>
+      at.get(n) match
+        case None              => Formula.BoolVar(n)
+        case Some(Term.Var(m)) => Formula.BoolVar(m)
+        case Some(t)           => Formula.Cmp(CmpOp.Eq, t, Term.Const(1))
+  )

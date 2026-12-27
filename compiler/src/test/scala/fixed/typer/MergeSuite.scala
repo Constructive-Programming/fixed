@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.compileCode
-import fixed.prover.{PropStatus, Prover, Result}
+import fixed.prover.{PropStatus, Prover, Result, Unread}
 import fixed.util.DiagCode
 
 /** The merge item, step 2 of the resolution and the equivalence of two bodies (`spec/type_system.md` Rules 6.2.b,
@@ -24,6 +24,11 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
 
   private def errors(code: String) = compileCode(code).diagnostics.filter(_.isError).map(d => (d.code, d.span.start))
 
+  /** `code` compiled with the equivalence left to its `assume`. */
+  private def unread(code: String) = fixed.Compiler.compile(
+    fixed.CompilationUnit(fixed.util.SourceFile.fromString("<unit>", code), prover = Unread.prove)
+  )
+
   private def statuses(code: String) = compileCode(code).props.map(v => v.name -> v.status)
 
   test("a merge item with a proved equivalence compiles; the short form is proved from the two bodies"):
@@ -44,12 +49,14 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
 
   test("an assumed equivalence compiles and counts as assumed"):
     val code = ring("self.n", "helper(self)", "assume prop size == Sized.size") + merging
-    assertEquals(errors(code), Nil)
-    assertEquals(statuses(code), List("Ring.Buffer.size==Sized.size" -> PropStatus.Assumed))
+    val unit = unread(code)
+    assertEquals(unit.diagnostics.filter(_.isError), Nil)
+    assertEquals(unit.props.map(v => v.name -> v.status), List("Ring.Buffer.size==Sized.size" -> PropStatus.Assumed))
+    assertEquals(statuses(code), List("Ring.Buffer.size==Sized.size" -> PropStatus.Failed), "`m` is not `n`")
 
   test("an open equivalence, or none, rejects the type at the call with E108 naming the missing proof"):
     val open = ring("self.n", "helper(self)", "prop size == Sized.size") + merging
-    val unit = compileCode(open)
+    val unit = unread(open)
     assertEquals(unit.diagnostics.filter(_.isError).map(_.code), List(DiagCode.E108))
     val e = unit.diagnostics.find(_.code == DiagCode.E108).get
     assertEquals(e.span.start, open.indexOf("Ring.Ring(7"))
