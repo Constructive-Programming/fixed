@@ -195,9 +195,9 @@ Four props of the prelude, `signed`, `squares`, `ordered` and `nonNegative`, rep
 
 The prover reads the body of a member that returns a data value (`spec/properties.md` Rule P4.2.b), so the laws of `Monoid` are proved or refuted instead of assumed (`spec/stdlib.md` Rule S4.18.b). `Integral` has six laws more, those of `wrappingAdd` and `wrappingMul`: a sum in a `combine`, which has no effects, uses these members.
 
-- **The laws are in the prelude, not in Scala.** The prover knows nothing of a wrapping member except what these props say. `wrappingSub` has no law, so what depends on it stays open.
+- **The laws are in the prelude, not in Scala.** The prover knows nothing of a wrapping member except what these props say.
 - **Each `if` or `match` in a `combine` multiplies the cases** of `(a.combine(b)).combine(c) == a.combine(b.combine(c))`. The limit is 256 for one value or comparison. Reading the derived `==` field by field where both sides are constructors keeps the monoids of the tests well within the budget.
-- **What stays open:** a `combine` that calls itself, as the append of a list does, needs induction; addition modulo a number needs `%` within `%`, which spends the budget.
+- **What stays open:** what Rule S4.18.b lists, and addition modulo a number needs `%` within `%`, which spends the budget.
 - **No status changed** in the examples and both sets of benchmarks.
 
 ## What was tried (2026-12-23)

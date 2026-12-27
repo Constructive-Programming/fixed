@@ -99,7 +99,7 @@ object Laws:
     */
   def ofIntegers(ob: Obligation): List[Law] =
     val called = (ob.goal :: ob.hypotheses).flatMap(calls).map(_.fn.takeWhile(_ != '.')).distinct
-    called.filter(VarType.integer(_).nonEmpty).flatMap(fixed.typer.TyperPhase.memberLaws)
+    called.flatMap(fixed.typer.TyperPhase.memberLaws.getOrElse(_, Nil))
 
   /** The calls in `f`, each before those in its arguments. */
   def calls(f: Formula): List[Term.App] = operations(Products.terms(f)).collect { case a: Term.App => a }

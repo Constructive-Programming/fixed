@@ -255,10 +255,8 @@ object TyperPhase extends Phase:
   /** The laws of `Integral` themselves (Rule S4.9.k). */
   lazy val integralLaws: List[fixed.prover.Law] = integral.flatMap(fixed.prover.Laws.ofCap(integralUnit, _))
 
-  /** Those that speak of a member, at the integer type `name`, whose `==` is identity. */
-  def memberLaws(name: String): List[fixed.prover.Law] = memberLawsAt.getOrElse(name, Nil)
-
-  private lazy val memberLawsAt: Map[String, List[fixed.prover.Law]] =
+  /** Those that speak of a member, by the name of each integer type, whose `==` is identity. */
+  lazy val memberLaws: Map[String, List[fixed.prover.Law]] =
     fixed.prover.VarType.values.toList.map(_.spelling).map { name =>
       val laws = integral.flatMap(fixed.prover.Laws.ofCap(integralUnit, _, Some(Type.PrimType(name))))
       name ->

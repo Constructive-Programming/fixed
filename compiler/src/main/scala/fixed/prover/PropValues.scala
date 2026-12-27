@@ -120,19 +120,16 @@ private[prover] object PropValues:
     val call = e match
       case c: Trees.StaticCall => env.unit.qualified(c).getOrElse(c)
       case m                   => m
-    val receiver = call match
-      case m: Trees.MethodCall => List(m.receiver)
-      case _                   => Nil
+    val (receiver, on) = call match
+      case m: Trees.MethodCall => List(m.receiver) -> env.unit.typeOf(m.receiver).map(env.ambient.resolve)
+      case c: Trees.StaticCall if c.qualifier == "Self" => Nil -> env.ambient.to
+      case c: Trees.StaticCall                          =>
+        Nil -> env.unit.symbols.dataNamed(c.qualifier).map(Members.declaredSelf(env.unit.symbols, _))
     for
       s <- env.unit.typing
       case Resolution.CapMember(_, m) <- env.unit.resolutionOf(call)
       member = env.unit.identity(m)
-      self <- (receiver, call) match
-        case (r :: _, _)                                       => env.unit.typeOf(r).map(env.ambient.resolve)
-        case (_, c: Trees.StaticCall) if c.qualifier == "Self" => env.ambient.to
-        case (_, c: Trees.StaticCall)                          =>
-          env.unit.symbols.dataNamed(c.qualifier).map(Members.declaredSelf(env.unit.symbols, _))
-        case _ => None
+      self <- on
       f <- body(s, env, self, member)
       code <- f.body
     yield
@@ -143,15 +140,7 @@ private[prover] object PropValues:
         _ <- Either.cond(!env.reading(self -> member), (), s"`${f.name}` calls itself")
         _ <- Either.cond(passed.size == names.size, (), outside(call))
         xs <- arguments(passed, env)
-        inner = Env(
-          Nil,
-          Map.empty,
-          Map.empty,
-          Map.empty,
-          env.unit,
-          Ambient(None, Some(self)),
-          reading = env.reading + (self -> member)
-        )
+        inner = Env(env.unit, Ambient(None, Some(self)), reading = env.reading + (self -> member))
         read <- Prover.all(xs.map { (g, ts) =>
           params.zip(ts).foldLeft[Either[String, Env]](Right(inner)) { case (acc, ((n, t), x)) =>
             acc.flatMap(in => t.toRight(outside(call)).flatMap(PropMatch.bind(n, _, x, in)))
@@ -159,7 +148,10 @@ private[prover] object PropValues:
         })
       yield read.init.flatMap(under) ++ read.last._2
 
-  /** The one body that the satisfactions of `self` in the unit write for `member`. */
+  /** The body for `member` where it is the only one that the satisfactions of `self` in the unit give it, written or by
+    * default. A member is found by identity: a capability may rename it (`spec/type_system.md` Rule 6.2.f) and have
+    * another one of its first name.
+    */
   private def body(s: TyperState, env: Env, self: Type, member: SymbolId): Option[Trees.FnLike] =
     val symbols = env.unit.symbols
     val bodies =
@@ -167,7 +159,10 @@ private[prover] object PropValues:
         case d: Trees.SatisfiesDecl <- env.unit.items
         if symbols.dataNamed(d.typeName).map(Members.declaredSelf(symbols, _)).contains(self)
         cap <- Merges.capOf(s, d).toList
-        case (m, None) <- MemberTables.givenBodies(symbols, s.members)(cap, d) if m.id == member
-        case f: Trees.FnLike <- d.mappings if f.body.isDefined && f.name == m.name
-      yield f
-    Option.when(bodies.sizeIs == 1)(bodies.head)
+        (m, default) <- MemberTables.givenBodies(symbols, s.members)(cap, d) if m.id == member
+      yield d.mappings.collectFirst {
+        case f: Trees.FnLike
+            if default.isEmpty && f.body.isDefined && s.members.definedBy(cap, m.kind, f.name)
+              .exists(e => s.members.identity(e.member.id) == member) => f
+      }
+    if bodies.sizeIs == 1 then bodies.head else None

@@ -19,7 +19,7 @@ private[fixed] object Premises:
 
   /** A declaration that holds props: its qualified name, its props, what `Self` is in them, the capabilities that bound
     * it (their closure), and the capability or data type it declares. A satisfaction's laws ([[discharges]]) are typed
-    * with `Self` their capability's (`typed`).
+    * with `Self` their capability's (`typed`); those of a tag (`tag`) may rest on the laws of `==` and the order.
     */
   final case class Home(
       name: String,
@@ -30,7 +30,8 @@ private[fixed] object Premises:
       typed: Option[Type] = None,
       runtime: Option[String] = None,
       requireDischarge: Boolean = true,
-      shown: Set[String] = Set.empty
+      shown: Set[String] = Set.empty,
+      tag: Boolean = false
   ):
     /** What `Self` is in its props' typed trees. */
     def typedSelf: Option[Type] = typed.orElse(self)
@@ -118,15 +119,9 @@ private[fixed] object Premises:
         None,
         Some(capSelf(unit, cap)),
         requireDischarge = required,
-        shown = props.map(_.name).filter(n => s.shown(d.span -> s"$tag.$n")).toSet
+        shown = props.map(_.name).filter(n => s.shown(d.span -> s"$tag.$n")).toSet,
+        tag = true
       )
-
-  /** Whether the laws `h` are those of a tag, which may rest on those of `==` and the order. */
-  private def ofTag(unit: CompilationUnit, h: Home): Boolean = h.typed.exists {
-    case Type.IsBound(bs) =>
-      bs.exists { case Type.CapRef(c, _, _) => tags.contains(unit.symbols(c).name); case _ => false }
-    case _ => false
-  }
 
   /** Whether `d` satisfies a capability that reaches `Eq` or `StrictPartialOrd` (`Ord`, a program's capability that
     * extends one).
@@ -621,7 +616,7 @@ private[fixed] object Premises:
       all: List[Home]
   ): List[Premise] =
     val bound =
-      if own.law then if ofTag(unit, own) then laws(unit, own, p) else Nil
+      if own.law then if own.tag then laws(unit, own, p) else Nil
       else laws(unit, own, p) ++ substitution(unit, own, p) ++ equalities(unit, own, p)
     if !useful(unit, p) then bound
     else

@@ -35,12 +35,12 @@ private[prover] object PropBody:
     * types are read and what `Self` stands for. `reading`: the members whose bodies are being read ([[PropValues]]).
     */
   final private[prover] case class Env(
-      binders: List[(String, Sort)],
-      conds: Map[String, Formula],
-      nums: Map[String, Local],
-      values: Map[String, (Sort, Term)],
       unit: CompilationUnit,
       ambient: Ambient,
+      binders: List[(String, Sort)] = Nil,
+      conds: Map[String, Formula] = Map.empty,
+      nums: Map[String, Local] = Map.empty,
+      values: Map[String, (Sort, Term)] = Map.empty,
       bodies: Boolean = false,
       reading: Set[(Type, SymbolId)] = Set.empty
   ):
@@ -62,7 +62,7 @@ private[prover] object PropBody:
       bodies: Boolean = false,
       free: List[(String, Sort)] = Nil
   ): Either[String, Prop] =
-    prop(body, Env(free, Map.empty, Map.empty, Map.empty, unit, ambient, bodies))
+    prop(body, Env(unit, ambient, free, bodies = bodies))
 
   /** The function of the body that `C.m(…)` names in the prop of an equivalence (`spec/type_system.md` Rule 6.2.h):
     * apart from the member's own function, since a type may give one member two bodies (Rule 6.2.c), and the prop
@@ -81,7 +81,7 @@ private[prover] object PropBody:
   ): List[(Formula, List[DataSort])] =
     body match
       case Trees.ForallExpr(binders, None, Trees.BinOp(_, l: Trees.StaticCall, r: Trees.StaticCall, _), _) =>
-        val env = binders.foldLeft(Env(Nil, Map.empty, Map.empty, Map.empty, unit, ambient, true)) { (e, b) =>
+        val env = binders.foldLeft(Env(unit, ambient, bodies = true)) { (e, b) =>
           binder(b, e).fold(_ => e, bound => binding(e, List(bound)))
         }
         List(l, r).flatMap(call => bodyOf(call).flatMap(f => definition(call, f, env).toOption))
@@ -157,7 +157,7 @@ private[prover] object PropBody:
   ): Either[String, Formula] =
     val f = b.f
     val names = "self" :: f.params.map(_.name)
-    val env = Env(names.map(_ -> sort), Map.empty, Map.empty, Map.empty, unit, b.ambient)
+    val env = Env(unit, b.ambient, names.map(_ -> sort))
     for
       code <- f.body.toRight("no body")
       _ <- Either.cond(names.size == 2, (), s"an ${f.name} of other parameters")

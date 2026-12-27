@@ -58,6 +58,13 @@ class MonoidSuite extends munit.FunSuite:
     assertEquals(laws("W", monoid("W", "N\n    C(h: u8, t: W)", "W.N", rows)), List(open, open, open))
     assertEquals(laws("Sum", sum.replace("wrappingAdd", "wrappingSub")), List(open, open, open))
 
+  test("a body is that of the member itself, whatever name a capability gives it"):
+    val both = "cap Both extends {Monoid combine -> plus}:\n    fn combine(o: Self) -> Self\n"
+    val code = both + sum.replace("Monoid", "Both").replace("combine", "plus").replace("Add", "Sub") +
+      "    fn combine(o: Sum) = Sum.Sum(self.n.wrappingAdd(o.n))\n"
+    assertEquals(laws("Sum", code), List(open, open, open))
+    assertEquals(laws("Sum", code.replace("Sub", "Add")), List(proved, proved, proved))
+
   test("a declared `==` is the one the laws speak of"):
     val eq = "M satisfies Eq:\n    fn eq(o: M) = self.n == o.n\n"
     val code = monoid("M", "M(n: u8, note: u8)", "M.M(0, 7)", "if self.n < o.n: o else: self")
@@ -66,6 +73,6 @@ class MonoidSuite extends munit.FunSuite:
 
   test("the prelude's `Order` is a monoid by its body"):
     val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.linesIterator.toList
-    val body = text.dropWhile(_ != "Order satisfies Monoid:").drop(1).takeWhile(l => !l.contains("assume"))
+    val body = text.dropWhile(_ != "Order satisfies Monoid:").drop(1).takeWhile(_.startsWith(" "))
     val own = "data O:\n    Less\n    Equal\n    Greater\nO satisfies Monoid:\n" + body.mkString("", "\n", "\n")
     assertEquals(laws("O", own.replace("Order", "O")), List(proved, proved, proved))

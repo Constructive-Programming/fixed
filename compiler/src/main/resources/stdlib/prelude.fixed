@@ -785,9 +785,6 @@ Order satisfies Monoid:
     fn combine(other: Order) = match self:
         Order.Equal => other
         _ => self
-    assume prop associates
-    assume prop zeroLeft
-    assume prop zeroRight
 
 singular cap AffineResource
 singular cap Resource of E extends AffineResource:
