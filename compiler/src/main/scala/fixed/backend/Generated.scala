@@ -2,6 +2,7 @@ package fixed.backend
 
 import fixed.backend.Atom.Var
 import fixed.core.{SymbolId, Type, render}
+import fixed.typer.Unfolding
 import fixed.util.Span
 
 /** Members the compiler derives or generates as Core functions: Rule 7.4.a `fold` (through functors
@@ -146,85 +147,86 @@ private[backend] trait Generated:
       Fn(down, ws ++ (x :: cbs) :+ rev, rt, switch(x, branches, rt))
     }
 
-  /** Rule 7.4.b: `D.unfold(seed, step)`. The step returns one layer whose recursive fields hold
-    * seeds, also inside the last argument of a data type (`List of S` for `List of Self`); each is unfolded in turn.
-    * The layer is a separate allocation; at a site [[Fusion]] fuses, neither the layers nor the result are built,
-    * and at a tree's `unfold` whose step it inlines, no layer is ([[Fusion.alone]]).
+  /** Rule 7.4.b: `D.unfold(seed, step)`, whose step returns one layer with a seed in each recursive field, also inside
+    * the last argument of a data type (`List of S` for `List of Self`); each is unfolded in turn. With a limit (Rule
+    * 7.4.i.1), its parameters are `limit, seed, step, end`: at `limit == 0` it returns `end` without a call of `step`,
+    * and each layer takes one of the limit. The layer is a separate allocation; at a site [[Fusion]] fuses, neither the
+    * layers nor the result are built, and at a tree's `unfold` whose step it inlines, no layer is ([[Fusion.alone]]).
     */
-  protected def derivedUnfold(data: SymbolId, args: List[Type], seed: Type, span: Span): String =
-    val seedType = ctype(seed, span)
+  protected def derivedUnfold(
+      data: SymbolId,
+      args: List[Type],
+      seed: Type,
+      how: Unfolding.Layered,
+      span: Span
+  ): String =
+    val (seedType, u64) = (ctype(seed, span), CType.Int(64, signed = false))
+    val self = Type.TypeRef(data, args)
+    val rt = ctype(self, span)
 
     /** By type, as `map` is by its new element: its witnesses (`hidden`) follow from the type, not the representation. */
-    val at = shown(seed)
-    val name = generatedName(data, args, "unfold", at)
+    val at = shown(seed) + (if how.skips then ", skip" else "") + (if how.stops then ", done" else "")
+    val member = if how.bounded then "unfoldN" else "unfold"
+    val name = generatedName(data, args, member, at)
     val ws = hidden(args :+ seed)
-    val known = markDerived(name, Fusion.Kind.Unfold, data, args.forall(typeParamsIn(_).isEmpty))
+    val known = args.forall(typeParamsIn(_).isEmpty)
+    derivedKinds(name) = (
+      if how.stops then Fusion.Kind.UnfoldDone else if how.bounded then Fusion.Kind.UnfoldN else Fusion.Kind.Unfold,
+      data
+    )
+    if how.skips then skipping += name
+    if known then mandatoryDerived += name
     instance(name) {
-      val s = fresh("seed", seedType)
-      val step = fresh("step", CType.Boxed)
+      val limit = Option.when(how.bounded)(fresh("limit", u64))
+      val (s, step) = (fresh("seed", seedType), fresh("step", CType.Boxed))
+      val end = Option.when(how.bounded)(typed(fresh("end", rt), self, span))
+      val rem = Option.when(how.bounded)(fresh("rem", u64))
       val layer = fresh("layer", CType.Boxed)
-      val recurse = unfoldRecurse(data, seed, name, CType.Boxed, v => ws ++ List(v, step))
 
-      /** One branch per variant of the layer `step` returns, whose recursive fields hold seeds. */
-      def layerBranches(body: (Int, List[(Type, Var)]) => Expr) =
-        perVariant(data, args, layer, span, Some(seedType))(body)
+      /** The arguments at the next `seed`, one of the limit taken. */
+      def next(seed: Atom): List[Atom] = ws ++ rem ++ List(seed, step) ++ end
+      def layered(atEnd: => Expr, out: CType)(branches: => List[(Int, Expr)]): Expr =
+        val body = (_: Unit) => Expr.Let(layer, Rhs.CallClosure(step, List(s)), switch(layer, branches, out))
+        limit.zip(rem).fold(body(()))((lim, r) => depthGuard(lim, r, atEnd, body(()), out))
+
+      /** A branch per variant, the recursive fields of each a seed, and one for each other layer ([[Unfolding]]). */
+      def cases(skip: Var => Expr, done: Var => Expr)(body: Branch): List[(Int, Expr)] =
+        val variants = perVariant(data, args, layer, span, Some(seedType))(body)
+        variants ++ Option.when(how.skips)(skipped(data, layer, seedType, skip)) ++
+          Option.when(how.stops)(doneTag(data) -> only(layer, typed(fresh("old", rt), self, span), done))
+      val params = ws ++ limit ++ List(s, step) ++ end
       if linear(data) then
-        val loopName = generatedName(data, args, "unfoldLoop", at)
+        val loopName = generatedName(data, args, s"${member}Loop", at)
         if known then mandatoryDerived += loopName
-        val building = Building(data, args, noLeaf, span, Loop(loopName, ws ++ List(s, step)))
+        val loop = Loop(loopName, params, rem)
+        val building = Building(data, args, noLeaf, span, loop)
         inOrderMember(name, building) { into =>
-          Expr.Let(
-            layer,
-            Rhs.CallClosure(step, List(s)),
-            switch(layer, layerBranches((tag, loaded) => inOrder(building, tag, loaded, into)), CType.Boxed)
+          val again = (x: Var) =>
+            into.fold(result(Rhs.Call(name, next(x), runtime = false), CType.Boxed))(loop.next(x, _))
+          layered(end.fold(Expr.Ret(Atom.UnitC))(fillEnd(into, _)), CType.Boxed)(
+            cases(again, fillEnd(into, _))((tag, loaded) => inOrder(building, tag, loaded, into))
           )
         }
       else
-        val branches = layerBranches(rebuilt(data, recurse, Type.TypeRef(data, args), span))
-        val rt = ctype(Type.TypeRef(data, args), span)
-        Fn(name, ws ++ List(s, step), rt, Expr.Let(layer, Rhs.CallClosure(step, List(s)), switch(layer, branches, rt)))
-    }
-
-  /** Record a generated member's kind and, for a statically known data type, its mandatory callback
-    * specialisation; returns whether the data type is known.
-    */
-  private def markDerived(name: String, kind: Fusion.Kind, data: SymbolId, known: Boolean): Boolean =
-    derivedKinds(name) = (kind, data)
-    if known then mandatoryDerived += name
-    known
-
-  /** Rule 7.4.i.1: `D.unfoldN(limit, seed, step, end)`. Like `unfold`, but at `limit == 0` it
-    * returns `end` without calling `step`; each recursive level decrements `limit` by 1.
-    */
-  protected def derivedUnfoldN(data: SymbolId, args: List[Type], seed: Type, span: Span): String =
-    val (seedType, u64) = (ctype(seed, span), CType.Int(64, signed = false))
-    val (at, rt) = (shown(seed), ctype(Type.TypeRef(data, args), span))
-    val name = generatedName(data, args, "unfoldN", at)
-    val ws = hidden(args :+ seed)
-    val known = markDerived(name, Fusion.Kind.UnfoldN, data, args.forall(typeParamsIn(_).isEmpty))
-    instance(name) {
-      val (lim, s, step) = (fresh("limit", u64), fresh("seed", seedType), fresh("step", CType.Boxed))
-      val endVal = typed(fresh("end", rt), Type.TypeRef(data, args), span)
-      val (rem, layer) = (fresh("rem", u64), fresh("layer", CType.Boxed))
-      def stepWith(atZero: Expr, body: => Expr, out: CType): Expr =
-        depthGuard(lim, rem, atZero, Expr.Let(layer, Rhs.CallClosure(step, List(s)), body), out)
-      if linear(data) then
-        val loopName = generatedName(data, args, "unfoldNLoop", at)
-        if known then mandatoryDerived += loopName
-        val loop = Loop(loopName, ws ++ List(lim, s, step, endVal), Some(rem))
-        val building = Building(data, args, noLeaf, span, loop)
-        inOrderMember(name, building) { into =>
-          val atZero = fillEnd(into, endVal)
-          val branches = perVariant(data, args, layer, span, Some(seedType))(inOrder(building, _, _, into))
-          stepWith(atZero, switch(layer, branches, CType.Boxed), CType.Boxed)
-        }
-      else
-        val recurse = unfoldRecurse(data, seed, name, rt, v => ws ++ List(rem, v, step, endVal))
-        val branches = perVariant(data, args, layer, span, Some(seedType))(
-          rebuilt(data, recurse, Type.TypeRef(data, args), span)
+        val recurse = recursive(data, t => Part(seed, t, v => bound(Rhs.Call(name, next(v), runtime = false), rt)))
+        val again = (x: Var) => result(Rhs.Call(name, next(x), runtime = false), rt)
+        val body = layered(end.fold(Expr.Ret(Atom.UnitC))(Expr.Ret(_)), rt)(
+          cases(again, Expr.Ret(_))(rebuilt(data, recurse, self, span))
         )
-        Fn(name, ws ++ List(lim, s, step, endVal), rt, stepWith(Expr.Ret(endVal), switch(layer, branches, rt), rt))
+        Fn(name, params, rt, body)
     }
+
+  /** The branch of `layer` that is the next seed, handed to `on`. */
+  protected def skipped(data: SymbolId, layer: Var, seed: CType, on: Var => Expr): (Int, Expr) =
+    skipTag(data) -> only(layer, fresh("next", seed), on)
+
+  /** The one field of `layer`, as `x`, handed to `on`. */
+  private def only(layer: Var, x: Var, on: Var => Expr): Expr =
+    Expr.Let(x, Rhs.Field(layer, Layout.fieldsOf(layer.ctype, List(x.ctype)).head), on(x))
+
+  /** The tags of the layers that are no variant of `data`: the next seed, and the finished value. */
+  protected def skipTag(data: SymbolId): Int = symbols.variantsOf(data).size
+  protected def doneTag(data: SymbolId): Int = skipTag(data) + 1
 
   /** Branch on `lim == 0`: return `atZero`, otherwise bind `rem = lim - 1` and run `stepBody`. */
   protected def depthGuard(lim: Var, rem: Var, atZero: => Expr, stepBody: => Expr, out: CType): Expr =
@@ -232,9 +234,6 @@ private[backend] trait Generated:
     val zero = fresh("done", CType.Bool)
     val run = Expr.Let(rem, Rhs.Prim(PrimOp.Exact(PrimOp.Sub), List(lim, Atom.IntC(1, u64))), stepBody)
     Expr.Let(zero, Rhs.Prim(PrimOp.Eq, List(lim, Atom.IntC(0, u64))), result(Rhs.If(zero, atZero, run), out))
-
-  private def unfoldRecurse(data: SymbolId, seed: Type, name: String, rt: CType, argsOf: Atom => List[Atom]): Leaf =
-    recursive(data, t => Part(seed, t, v => bound(Rhs.Call(name, argsOf(v), runtime = false), rt)))
 
   /** Rule 7.4.c: `x.map(f)` over the rightmost type parameter. Elements and recursive fields are
     * mapped, also inside the last argument of a data type (`List of A`, `List of Self`).
@@ -807,11 +806,14 @@ private[backend] trait Generated:
   /** `t` as a generated member's name shows it. */
   protected def shown(t: Type): String = if t == Generated.R then "R" else symbols.render(t)
 
+  /** What a variant's branch does, from its tag and its loaded fields. */
+  protected type Branch = (Int, List[(Type, Var)]) => Expr
+
   /** One `Switch` branch per variant of `data`: `obj`'s fields loaded, then `body(tag, fields)`.
     * Inside an unfold layer, recursive fields hold a seed of type `seed`.
     */
   protected def perVariant(data: SymbolId, args: List[Type], obj: Var, span: Span, seed: Option[CType] = None)(
-      body: (Int, List[(Type, Var)]) => Expr
+      body: Branch
   ): List[(Int, Expr)] =
     val self = selfType(data, args)
     symbols.variantsOf(data).toList.zipWithIndex.map { (v, tag) =>

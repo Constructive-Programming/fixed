@@ -4,7 +4,7 @@ use std.io.Console
 
 data Person(name: String, age: u64)
 
-fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn times(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn name(n: u64) -> String = "n".concat(n.show())
 

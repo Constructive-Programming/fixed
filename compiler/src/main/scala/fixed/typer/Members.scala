@@ -526,9 +526,8 @@ object Members:
         s.symbols.variantsOf(owner).find(_.name == name) match
           case Some(v) => Some(construct(s, owner, v.id, layer))
           case None if name == "fromUtf8" && s.symbols.prelude.get("String").contains(owner) => Some(stringFromUtf8(s))
-          case None if name == "unfold"  => Some(derivedUnfold(s, owner))
-          case None if name == "unfoldN" => Some(derivedUnfold(s, owner, bounded = true))
-          case None                      => staticCandidates(s, owner, name).headOption.map(_())
+          case None if unfolding(name) => Some(derivedUnfold(s, owner, name, layer))
+          case None                    => staticCandidates(s, owner, name).headOption.map(_())
       case _ => staticCandidates(s, owner, name).headOption.map(_())
 
   /** The capability members `name` answers to as a static member of `owner`: through a data type's
@@ -538,7 +537,7 @@ object Members:
   def staticCandidates(s: TyperState, owner: SymbolId, name: String): List[Candidate] =
     s.symbols(owner).kind match
       case SymKind.Data
-          if !s.symbols.variantsOf(owner).exists(_.name == name) && name != "unfold" && name != "unfoldN" =>
+          if !s.symbols.variantsOf(owner).exists(_.name == name) && !unfolding(name) =>
         val (s1, args) = freshArgs(s, owner)
         val self = Type.TypeRef(owner, args)
         capMember(s1, s1.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod)
@@ -597,16 +596,37 @@ object Members:
     val decode = EffectRow(List(EffectBound(s.symbols.prelude("Decode"), Nil)))
     (s1, Type.ArrowType(Type.TupleType(List(bytes)), string, decode))
 
-  /** `unfold(seed: S, step: S -> layer of D over S) -> D`, or with `bounded` (Rule 7.4.i.1)
-    * `unfoldN(limit: u64, seed: S, step: S -> layer of D over S, end: D) -> D`.
+  /** Whether data type member `name` is a derived `unfold` or a part of its layered form ([[Unfolding]]). */
+  private def unfolding(name: String): Boolean =
+    name == "unfold" || name == "unfoldN" || name.startsWith("$")
+
+  /** `unfold(seed: S, step: (S, S -> D) -> D) -> D` and `unfoldN(limit: u64, seed: S, end: D, step: (S, S -> D) -> D) -> D`
+    * (Rule 7.4.b), of a call that [[Unfolding]] left to be reported; of its layered form, whose step is
+    * `S -> layer of D over S`, `end` last; and the two `layer`s that are no variant, `$skip(seed)` and `$done(value)`.
     */
-  private def derivedUnfold(s: TyperState, data: SymbolId, bounded: Boolean = false): (TyperState, Type) =
+  private def derivedUnfold(
+      s: TyperState,
+      data: SymbolId,
+      name: String,
+      layer: Option[Type.Layer]
+  ): (TyperState, Type) =
     val (withParams, params) = freshArgs(s, data)
-    val (done, seed) = withParams.fresh
+    val (done, own) = withParams.fresh
     val target = Type.TypeRef(data, params)
-    val step = Type.ArrowType(Type.TupleType(List(seed)), Type.Layer(data, params, seed), EffectRow.empty)
-    val args = if bounded then List(Type.PrimType("u64"), seed, step, target) else List(seed, step)
-    (done, Type.ArrowType(Type.TupleType(args), target, EffectRow.empty))
+    val u64 = Type.PrimType("u64")
+    def arrow(args: List[Type], result: Type) = Type.ArrowType(Type.TupleType(args), result, EffectRow.empty)
+    val seed = layer.fold(own)(_.seed)
+    val made = Type.Layer(data, params, seed)
+    val whole = arrow(List(seed, arrow(List(seed), target)), target)
+    val step = arrow(List(seed), made)
+    val signature = (name, Unfolding.layered(name)) match
+      case ("unfold", _)             => arrow(List(seed, whole), target)
+      case ("unfoldN", _)            => arrow(List(u64, seed, target, whole), target)
+      case (Unfolding.skip, _)       => arrow(List(seed), made)
+      case (Unfolding.done, _)       => arrow(List(target), made)
+      case (_, Some(l)) if l.bounded => arrow(List(u64, seed, step, target), target)
+      case _                         => arrow(List(seed, step), target)
+    (done, signature)
 
   /** An effect operation's signature, instantiated. Its row also names the effect itself, with the
     * fresh `of` arguments, so calling the operation performs the effect (`spec/effects.md` §3.2).

@@ -13,14 +13,27 @@ object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     unit.tree.fold(unit)(written => typed(unit, FieldFolds(ConstantUses(written, unit.externalModules))))
 
-  private def typed(source: CompilationUnit, tree: Tree): CompilationUnit =
+  /** `written` typed with each `unfold` in the form that `choices` leaves it ([[Unfolding]]), and again where its types
+    * show that one needs another.
+    */
+  @scala.annotation.tailrec
+  private def typed(
+      source: CompilationUnit,
+      written: Tree,
+      choices: Unfolding.Choices = Unfolding.Choices()
+  ): CompilationUnit =
+    val (named, namerDiags) = Namer.index(written, source.externalModules)
+    val tree = Unfolding(written, named, choices)
+    val symbols = if tree eq written then named else Namer.index(tree, source.externalModules)._1
     val unit = source.copy(tree = Some(tree))
-    val (symbols, namerDiags) = Namer.index(tree, unit.externalModules)
     val recorded = PropsLock.recordedGoals(unit)
     val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.source))
-    val typed = rounds(tree, symbols, goals, preludeFacts, Some(unit))
-    val recursion = if typed.errors == 0 then Totality.check(tree, typed) else Nil
-    unit.copy(typing = Some(typed), goals = goals.decided).report(namerDiags ++ typed.diags ++ recursion)
+    val state = rounds(tree, symbols, goals, preludeFacts, Some(unit), choices.rows)
+    val needed = Unfolding.revised(choices, tree, state)
+    if needed != choices then typed(source, written, needed)
+    else
+      val recursion = if state.errors == 0 then Totality.check(tree, state) else Nil
+      unit.copy(typing = Some(state), goals = goals.decided).report(namerDiags ++ state.diags ++ recursion)
 
   /** Type every top-level `fn` body and check the declarations, the program's in its scope and the
     * prelude's in the prelude's; returns the finished state of the last round (`spec/effects.md`
@@ -57,7 +70,8 @@ object TyperPhase extends Phase:
       named: SymbolTable,
       goals: RangeGoals,
       start: BuilderFacts,
-      source: Option[CompilationUnit] = None
+      source: Option[CompilationUnit] = None,
+      stepRows: Map[Span, EffectRow] = Map.empty
   ): TyperState =
     val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
@@ -76,7 +90,14 @@ object TyperPhase extends Phase:
         typeOnce(
           tree,
           TyperState(table)
-            .copy(removed = removed, known = known, goals = goals, lateFloats = floats, bodies = bodies),
+            .copy(
+              removed = removed,
+              known = known,
+              goals = goals,
+              lateFloats = floats,
+              bodies = bodies,
+              stepRows = stepRows
+            ),
           resourceUnit,
           source
         )

@@ -126,9 +126,9 @@ fn participant(name: String, maxMessages: u64) -> ()
     with Console + Decode + Channel of (is Message) + Async =
     Console.printLine(name.concat(" joined the chat"))
 
-    Nat.unfold(maxMessages, (k) ->
+    Nat.unfold(maxMessages, (k, build) ->
         if k == 0: Nat.Zero
-        else: Nat.Succ(k - 1)
+        else: Nat.Succ(build(k - 1))
     ).fold(
         () -> false,                                  // not yet quit
         (terminated) ->
@@ -149,9 +149,9 @@ fn participant(name: String, maxMessages: u64) -> ()
 
 fn listener(maxMessages: u64) -> ()
     with Console + Channel of (is Message) + Async =
-    Nat.unfold(maxMessages, (k) ->
+    Nat.unfold(maxMessages, (k, build) ->
         if k == 0: Nat.Zero
-        else: Nat.Succ(k - 1)
+        else: Nat.Succ(build(k - 1))
     ).fold(
         () -> (),
         (_) ->
@@ -196,9 +196,9 @@ fn runScheduler(task: () -> () with Async + E, maxSteps: u64) -> () with E =
             Async.yieldNow() => resume(())
     )
 
-    Nat.unfold(maxSteps, (k) ->
+    Nat.unfold(maxSteps, (k, build) ->
         if k == 0: Nat.Zero
-        else: Nat.Succ(k - 1)
+        else: Nat.Succ(build(k - 1))
     ).fold(
         () -> initialQueue,
         (queue) ->
@@ -222,9 +222,9 @@ fn runScheduler(task: () -> () with Async + E, maxSteps: u64) -> () with E =
 // runWithChannel: same shape — bound the dispatcher with maxSteps.
 // State is (buffer, current task). Each step intercepts one Channel op.
 fn runWithChannel(task: () -> () with Channel of A + E, maxSteps: u64) -> () with E =
-    Nat.unfold(maxSteps, (k) ->
+    Nat.unfold(maxSteps, (k, build) ->
         if k == 0: Nat.Zero
-        else: Nat.Succ(k - 1)
+        else: Nat.Succ(build(k - 1))
     ).fold(
         () -> (List.Nil, task),                       // (buffer, current)
         (acc) ->

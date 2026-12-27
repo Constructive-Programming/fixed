@@ -1,0 +1,85 @@
+// What a step does with `build` (spec/type_system.md Rule 7.4.b): gives it to a constructor, returns it alone (the
+// element is skipped), leaves it out (the value is finished), looks at its result, passes it on, or handles an effect
+// around it.
+use std.io.Console
+
+data Tree of A:
+    Node(left: Tree of A, value: A, right: Tree of A)
+    Leaf
+
+data Rose of A:
+    Rose(value: A, kids: List of Rose of A)
+
+fn odds(n: u64) -> List of u64 =
+    List.unfold(n, (k, build) -> if k == 0: [] else: if k % 2 == 0: build(k - 1) else: List.Cons(k, build(k - 1)))
+
+fn onto(n: u64, old: List of u64) -> List of u64 =
+    List.unfold(n, (k, build) -> if k == 0: old else: if k % 3 == 0: build(k - 1) else: List.Cons(k, build(k - 1)))
+
+fn leftmost(n: u64) -> Tree of u64 =
+    Tree.unfold(n, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), k, Tree.Leaf))
+
+fn sparse(n: u64) -> Tree of u64 =
+    Tree.unfold(n, (k, build) ->
+        if k == 0: Tree.Leaf else: if k % 2 == 0: build(k - 1) else: Tree.Node(build(k - 1), k, build(k / 2)))
+
+fn stopped(n: u64, t: Tree of u64) -> Tree of u64 =
+    Tree.unfold(n, (k, build) -> if k == 0: t else: Tree.Node(build(k - 1), k, build(k / 2)))
+
+fn runs(n: u64) -> List of u64 with Overflow =
+    List.unfold(n, (k, build) ->
+        if k == 0: []
+        else:
+            let rest = build(k - 1)
+            match rest:
+                List.Cons(h, _) => if h + 1 == k && k % 4 == 0: rest else: List.Cons(k, rest)
+                List.Nil => List.Cons(k, rest))
+
+fn smaller(build: (u64) -> List of u64, k: u64) -> List of u64 = if k == 0: [] else: build(k - 1)
+
+fn passed(n: u64) -> List of u64 with Diverge =
+    List.unfold(n, (k, build) -> List.Cons(k, smaller(build, k)))
+
+fn hylo(s: S, step: (S, (S) -> Tree of A with Diverge) -> Tree of A with Diverge, leaf: R, node: (R, A, R) -> R) -> R with Diverge =
+    Tree.unfold(s, step).fold(node, () -> leaf)
+
+fn roses(n: u64) -> Rose of u64 =
+    Rose.unfold(n, (k, build) -> if k == 0: Rose.Rose(0, []) else: Rose.Rose(k, [k - 1].map(build)))
+
+fn count(r: Rose of u64) -> u64 with Overflow = r.fold((v, ks) -> ks.fold(v, (n, k) -> n + k))
+
+fn say(k: u64) -> u64 with Console =
+    Console.printLine("value ".concat(k.show()))
+    k
+
+fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, b) -> a + b)
+
+fn main() -> () with Console + Diverge + Overflow =
+    Console.printLine(odds(9).show())
+    Console.printLine(odds(9).fold(0, (a, b) -> a + b).show())
+    Console.printLine(onto(5, [100]).show())
+    Console.printLine(leftmost(3).show())
+    Console.printLine(sparse(5).show())
+    Console.printLine(stopped(3, Tree.Node(Tree.Leaf, 50, Tree.Leaf)).show())
+    Console.printLine(runs(9).show())
+    Console.printLine(passed(3).show())
+    Console.printLine(hylo(4 is u64, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), k, build(k - 1)), 0 is u64, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)).show())
+    Console.printLine(count(roses(4)).show())
+    Console.printLine(List.unfoldN(5, 0 is u64, [7], (k, build) -> if k % 2 == 0: build(k + 1) else: List.Cons(k, build(k + 1))).show())
+    Console.printLine(List.unfoldN(3, 0 is u64, [], (k, build) -> if build(k + 1).fold(true, (_, _) -> false): [k] else: build(k + 1)).show())
+    // The fields of a node run in order, as the arguments of any call.
+    Console.printLine(Tree.unfold(2 is u64, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), say(k), build(k - 1))).show())
+    // A step may handle what the rest of the value performs.
+    let handled = handle List.unfold(3 is u64, (k, build) ->
+        if k == 0: Fail.fail("zero")
+        else:
+            let rest = handle build(k - 1):
+                Fail.fail(e) => [e.concat("!")]
+                return(v) => v
+            List.Cons(k.show(), rest)):
+        Fail.fail(e) => [e]
+        return(v) => v
+    Console.printLine(handled.show())
+    // A list is built in bounded stack also where the step skips, or ends in a value made before.
+    Console.printLine(sum(onto(1000000, [7])).show())
+    Console.printLine(sum(List.unfoldN(1000000, 1000000 is u64, [7], (k, build) -> if k == 0: [] else: if k % 2 == 0: build(k - 1) else: List.Cons(k, build(k - 1)))).show())

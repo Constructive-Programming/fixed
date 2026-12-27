@@ -89,7 +89,7 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
         "fn up(x: S of B) -> S of B with Overflow =\n    match x:\n        S.E => S.E\n" +
         "        S.S(r, v) => S.S(up(r), B.B(v.c, v.a, v.b + v.a))\n\n" +
         "fn rep(b: B, n: u64) -> S of B with Diverge + Overflow =\n" +
-        "    S.unfold(0, (i) -> if i >= n: S.E else: S.S(i + 1, b))\n\n" +
+        "    S.unfold(0, (i, build) -> if i >= n: S.E else: S.S(build(i + 1), b))\n\n" +
         "fn run(n: u64) -> u64 with Diverge + Overflow = sum(up(rep(mkB(n, 1), n)))\n",
       "184\n"
     )

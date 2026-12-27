@@ -65,7 +65,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     ).foreach((why, reason) => assert(why.exists(_.contains(reason)), s"$reason: $why"))
 
   private val tree = header + "data T:\n    E\n    N(l: T, v: u64, r: T)\n\n" +
-    "fn make(d: u64) -> T = T.unfold(d, (k) -> if k == 0: T.E else: T.N(k - 1, k, k - 1))\n\n"
+    "fn make(d: u64) -> T = T.unfold(d, (k, build) -> if k == 0: T.E else: T.N(build(k - 1), k, build(k - 1)))\n\n"
 
   /** Why the function `f` of the tree `t` and the number `n`, whose case for a node is `node`, runs its calls of itself
     * one after another: `None` if lanes may run them, nothing if it has no calls to run so.
@@ -144,11 +144,11 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
 
   /** `slow(i)`, slow enough that the plain build shares out the steps that call it too. */
   private val slow = types + "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
     "fn slow(i: u64) -> u64 = upto(20000).fold(i, (s, x) -> s.wrappingMul(31).wrappingAdd(x))\n\n"
 
   private val asking = header + "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
     "fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))\n\n" +
     "fn name(n: u64) -> String = \"n\".concat(n.show())\n\n" +
     "fn tail(xs: List of u64) -> List of u64 =\n    match xs:\n        List.Nil => List.Nil\n" +
@@ -257,7 +257,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
 
   test("a panic in a side is the program's: that of the first side in order, status 101"):
     val src = slow + "data T:\n    E\n    N(l: T, v: u64, r: T)\n\n" +
-      "fn make(n: u64) -> T with Overflow = T.unfold(0, (i) -> if i >= n: T.E else: T.N(2 * i + 1, i, 2 * i + 2))\n\n" +
+      "fn make(n: u64) -> T with Overflow = T.unfold(0, (i, build) -> if i >= n: T.E else: T.N(build(2 * i + 1), i, build(2 * i + 2)))\n\n" +
       "fn f(t: T) -> u64 with Overflow + DivideByZero =\n    match t:\n        T.E => 1\n        T.N(l, v, r) =>\n" +
       "            let a = f(l)\n            let b = f(r)\n            let s = slow(v).wrappingAdd(a).wrappingAdd(b)\n" +
       "            if v == 40: 5 / (v - 40) else: if v > 40: 40 - v else: s\n\n" +

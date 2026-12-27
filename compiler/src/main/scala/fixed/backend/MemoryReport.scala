@@ -147,10 +147,22 @@ object MemoryReport:
     val handlers = unit.tree.toList.flatMap(Trees.subtrees).collect { case h: Trees.HandleExpr =>
       unit.quantities.flatMap(_.handler(h)).map(k => Value.Obj(List("at" -> at(h.span), "kind" -> Value.Str(kind(k)))))
     }.flatten
+    val unfolds = unit.tree.toList.flatMap(Trees.subtrees).collect {
+      case Trees.Ascribed(_, b: Trees.Built, called) =>
+        Value.Obj(
+          List("at" -> at(called), "form" -> Value.Str("one call for each level"), "because" -> at(b.span)) :+
+            "reason" -> Value.Str(b.why)
+        )
+    }
     val data = a.immediates.map { (name, layout, why) =>
       Value.Obj(List("type" -> Value.Str(name), "layout" -> Value.Str(layout), "why" -> Value.Str(why)))
     }
-    Value.Obj(List("functions" -> Value.Arr(fns), "handlers" -> Value.Arr(handlers), "data" -> Value.Arr(data)))
+    Value.Obj(List(
+      "functions" -> Value.Arr(fns),
+      "handlers" -> Value.Arr(handlers),
+      "unfolds" -> Value.Arr(unfolds),
+      "data" -> Value.Arr(data)
+    ))
 
   /** Rule CM5.8: the baseline size, the clones built and the candidates not built. A version has
     * as many `let`s as the baseline it was walked from, so `f`'s own body gives the size. A body

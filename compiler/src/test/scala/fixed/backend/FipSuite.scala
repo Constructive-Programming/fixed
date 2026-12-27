@@ -55,7 +55,7 @@ class FipSuite extends munit.FunSuite:
 
   test("a cell filled into a hole of a caller's cell is a heap allocation"):
     val src = "use std.io.Console\n\nfip fn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn main() -> () with Console =\n    Console.printLine(upto(3).length().show())\n"
     val messages = Backend.compile(unit(src)).left.toOption.toList.flatten.map(_.message)
     val filled = messages.filter(_.contains("a hole of a caller's cell"))

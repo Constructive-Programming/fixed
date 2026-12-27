@@ -4,7 +4,7 @@ import scala.collection.immutable.IntMap
 
 import dev.constructive.eo.generics.lens
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.{Context, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type}
 import fixed.prover.Obligation
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 
@@ -54,7 +54,8 @@ final case class ClauseInfo(
   * where it is not ([[Ranges.checkArrays]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]).
   * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the
   * laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may
-  * know as it knows a `fn`.
+  * know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once
+  * found it ([[Unfolding.Choices]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -106,7 +107,8 @@ final case class TyperState(
     ownAt: Set[SymbolId] = Set.empty,
     ownSizes: OwnSizes.Table = Map.empty,
     shown: Set[(Span, String)] = Set.empty,
-    bodies: MemberBodies = MemberBodies.empty
+    bodies: MemberBodies = MemberBodies.empty,
+    stepRows: Map[Span, EffectRow] = Map.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

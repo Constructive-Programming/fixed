@@ -31,8 +31,8 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
     modes.foreach(m => assertEquals(cells(all(m)) - cells(only(m)), 18L, m))
 
   test("a fused unfold allocates no list; a list used twice or kept is built (Rule 7.4.b.1)"):
-    val upto = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n"
+    val upto = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n"
     val src = header + upto + "fn main() -> () with Console + Overflow =\n    let xs = upto(1000)\n" +
       "    Console.printLine((xs.fold(0, (a, x) -> a + x) + xs.fold(0, (a, _) -> a + 1)).show())\n" +
       "    let ys = upto(1000)\n    let s = ys.fold(0, (a, x) -> a + x)\n" +
@@ -55,6 +55,39 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
       assert(loops.nonEmpty && loops.forall(_.contains(".in, %entry ]")), s"$m: a fused loop that does not jump back")
     }
 
+  test("a step that skips is fused as one that does not; the report says why another is left (Rule 7.4.b.1)"):
+    val odd = "(k, build) -> if k == 0: [] else: if k % 2 == 0: build(k - 1) else: List.Cons(k, build(k - 1))"
+    val src = header +
+      "data Tree:\n    Leaf\n    Node(l: Tree, r: Tree)\n\n" +
+      "fn give(b: (u64) -> List of u64, k: u64) -> List of u64 = b(k)\n\n" +
+      s"fn skips(n: u64) -> u64 = List.unfold(n, $odd).fold(0, (a, x) -> a.wrappingAdd(x))\n\n" +
+      s"fn limited(n: u64) -> u64 = List.unfoldN(n, 99 is u64, [], $odd).fold(0, (a, x) -> a.wrappingAdd(x))\n\n" +
+      "fn nats(n: u64) -> u64 =\n    Nat.unfold(n, (k, build) -> if k == 0: Nat.Zero else: if k % 3 == 0: build(k - 1) " +
+      "else: Nat.Succ(build(k - 1))).fold(() -> 0, (a) -> a.wrappingAdd(1))\n\n" +
+      "fn trees(n: u64) -> u64 =\n    Tree.unfold(n, (k, build) -> if k == 0: Tree.Leaf else: if k % 2 == 0: build(k - 1) " +
+      "else: Tree.Node(build(k - 1), build(k - 1))).fold(() -> 1, (l, r) -> l.wrappingAdd(r))\n\n" +
+      "fn ends(n: u64) -> u64 =\n    List.unfold(n, (k, build) -> if k == 0: [9] else: List.Cons(k, build(k - 1)))" +
+      ".fold(0, (a, x) -> a.wrappingAdd(x))\n\n" +
+      "fn passes(n: u64) -> u64 with Diverge =\n    List.unfold(n, (k, build) -> if k == 0: [] else: give(build, k - 1))" +
+      ".fold(0, (a, x) -> a.wrappingAdd(x))\n\n" +
+      "fn main() -> () with Console + Diverge =\n" +
+      List("skips(99)", "limited(10)", "nats(9)", "trees(5)", "ends(3)", "passes(3)")
+        .map(c => s"    Console.printLine($c.show())\n").mkString
+    val _ = check("fusion_skips", src, "2500\n475\n6\n8\n15\n0\n", in = modes :+ unfused)
+    modes.foreach { m =>
+      val fns = ir("fusion_skips", src, m).split("\ndefine ").map(f => f.takeWhile(_ != '(') -> f).toMap
+      List("skips", "limited", "nats", "trees").foreach(f =>
+        assert(fns.exists((n, b) => n.endsWith(s"@\"fx_u_$f\"") && b.contains("@\"fx_u_fused.")), s"$m: $f")
+      )
+    }
+    val unit = fixed.compileCode(src)
+    val report = MemoryReport.text(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+    List(
+      "reason: a branch of the step returns a finished value without `build`",
+      "reason: its `unfold` is a call for each level and no loop (`unfolds` says why)",
+      "reason: `build` is passed to `give`"
+    ).foreach(r => assert(report.contains(r), report))
+
   test(
     "Rules 7.4.i & 7.4.i.1: unproved unfold is not fused; unfoldN bounds depth, skips step at 0, and fuses when pure"
   ):
@@ -62,21 +95,21 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
       "data Tree:\n    Leaf\n    Node(l: Tree, r: Tree)\n\n" +
       "fn treeCount(t: Tree) -> u64 with Overflow = t.fold(() -> 1, (l, r) -> l + r)\n\n" +
       "fn listBuilt(n: u64) -> u64 with Overflow =\n" +
-      "    let xs = List.unfoldN(n, 0, (i) -> List.Cons(i, i), List.Nil)\n" +
+      "    let xs = List.unfoldN(n, 0, List.Nil, (i, build) -> List.Cons(i, build(i)))\n" +
       "    xs.fold(0, (a, x) -> a + x) + xs.length()\n\n" +
       "fn listFused(n: u64) -> u64 with Overflow =\n" +
-      "    List.unfoldN(n, 1, (i) -> List.Cons(i, i), List.Nil).fold(0, (a, x) -> a + x)\n\n" +
+      "    List.unfoldN(n, 1, List.Nil, (i, build) -> List.Cons(i, build(i))).fold(0, (a, x) -> a + x)\n\n" +
       "fn zeroNoStep() -> u64 with Console =\n" +
-      "    let xs = List.unfoldN(0, 0, (i) ->\n" +
+      "    let xs = List.unfoldN(0, 0, List.Nil, (i, build) ->\n" +
       "        Console.printLine(\"SHOULD_NOT_RUN\")\n" +
-      "        List.Cons(i, i)\n" +
-      "    , List.Nil)\n" +
+      "        List.Cons(i, build(i))\n" +
+      "    )\n" +
       "    xs.fold(42, (a, _) -> a)\n\n" +
       "fn treeBounded(d: u64) -> u64 with Overflow =\n" +
-      "    let t = Tree.unfoldN(d, 0, (i) -> Tree.Node(i, i), Tree.Leaf)\n" +
+      "    let t = Tree.unfoldN(d, 0, Tree.Leaf, (i, build) -> Tree.Node(build(i), build(i)))\n" +
       "    treeCount(t)\n\n" +
       "fn unprovedNotFused(n: u64) -> u64 with Overflow + Diverge =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i.wrappingAdd(1))).fold(0, (a, x) -> a + x)\n\n" +
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i.wrappingAdd(1)))).fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow + Diverge =\n" +
       "    Console.printLine(listBuilt(4).show())\n" +
       "    Console.printLine(listFused(5).show())\n" +
@@ -97,17 +130,17 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
     val src = header +
       "data Tree:\n    Leaf\n    Node(l: Tree, r: Tree)\n\n" +
       "fn listNonEmpty(n: u64) -> () with Console =\n" +
-      "    let xs = List.unfoldN(n, 1, (i) -> List.Cons(i, i), List.Cons(9, List.Nil))\n" +
+      "    let xs = List.unfoldN(n, 1, List.Cons(9, List.Nil), (i, build) -> List.Cons(i, build(i)))\n" +
       "    xs.fold((), (_, x) -> Console.printLine(x.show()))\n\n" +
       "fn listMapped(n: u64) -> u64 with Overflow =\n" +
-      "    List.unfoldN(n, 1, (i) -> List.Cons(i, i), List.Cons(9, List.Cons(10, List.Nil)))\n" +
+      "    List.unfoldN(n, 1, List.Cons(9, List.Cons(10, List.Nil)), (i, build) -> List.Cons(i, build(i)))\n" +
       "        .map((x) -> x.wrappingMul(2))\n" +
       "        .fold(0, (a, x) -> a + x)\n\n" +
       "fn natNonEmpty(n: u64) -> u64 with Overflow =\n" +
-      "    Nat.unfoldN(n, 0, (i) -> Nat.Succ(i), Nat.Succ(Nat.Succ(Nat.Zero)))\n" +
+      "    Nat.unfoldN(n, 0, Nat.Succ(Nat.Succ(Nat.Zero)), (i, build) -> Nat.Succ(build(i)))\n" +
       "        .fold(() -> 1, (a) -> a + 10)\n\n" +
       "fn treeNonEmpty(d: u64) -> u64 with Overflow =\n" +
-      "    Tree.unfoldN(d, 0, (i) -> Tree.Node(i, i), Tree.Node(Tree.Leaf, Tree.Leaf))\n" +
+      "    Tree.unfoldN(d, 0, Tree.Node(Tree.Leaf, Tree.Leaf), (i, build) -> Tree.Node(build(i), build(i)))\n" +
       "        .fold(() -> 1, (l, r) -> l + r)\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    listNonEmpty(2)\n" +
@@ -131,13 +164,13 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
   test("a panic after one item prevents fusion: a printing fold prints nothing, fused or not"):
     val src = header +
       "fn boom(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) ->\n" +
+      "    List.unfold(0, (i, build) ->\n" +
       "        if i >= 2:\n" +
       "            unreachable\n" +
       "        else if i >= n:\n" +
       "            List.Nil\n" +
       "        else:\n" +
-      "            List.Cons(i, i + 1)\n" +
+      "            List.Cons(i, build(i + 1))\n" +
       "    )\n\n" +
       "fn main() -> () with Console =\n" +
       "    boom(5).fold((), (_, x) -> Console.printLine(x.show()))\n"
@@ -164,11 +197,11 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
       "fn between(min: N is Ord, max: N) -> cap of N =\n" +
       "    assume prop inRange: min <= Self && Self <= max\n\n" +
       "fn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) ->\n" +
+      "    List.unfold(0, (i, build) ->\n" +
       "        if i >= n:\n" +
       "            List.Nil\n" +
       "        else:\n" +
-      "            List.Cons(i, i + 1)\n" +
+      "            List.Cons(i, build(i + 1))\n" +
       "    )\n\n" +
       "fn mapped(xs: List of u64) -> List of u64 = xs.map((x) -> x).map((x) -> x)\n\n" +
       "fn cleanRef(xs: List of u64, n: u64 is between(1, 10)) -> List of u64 =\n" +
@@ -192,18 +225,18 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
   test("unfoldN, map chains, builders, known callbacks and transitive calls with panics are not fused"):
     val src = header +
       "fn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) ->\n" +
-      "        if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "    List.unfold(0, (i, build) ->\n" +
+      "        if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn build(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) ->\n" +
+      "    List.unfold(0, (i, build) ->\n" +
       "        if i >= 2: unreachable\n" +
       "        else if i >= n: List.Nil\n" +
-      "        else: List.Cons(i, i + 1))\n\n" +
+      "        else: List.Cons(i, build(i + 1)))\n\n" +
       "fn check(x: u64) -> u64 = if x == 1: unreachable else: x\n\n" +
       "fn via(xs: List of u64, f: u64 -> u64) -> List of u64 = xs.map(f)\n\n" +
       "fn boomBuilder(n: u64) -> u64 with Overflow = build(n).fold(0, (a, x) -> a + x)\n" +
       "fn boomUnfoldN(n: u64) -> u64 with Overflow =\n" +
-      "    List.unfoldN(n, 1, (i) -> if i == 2: unreachable else: List.Cons(i, i + 1), List.Nil)\n" +
+      "    List.unfoldN(n, 1, List.Nil, (i, build) -> if i == 2: unreachable else: List.Cons(i, build(i + 1)))\n" +
       "        .fold(0, (a, x) -> a + x)\n" +
       "fn boomMaps(n: u64) -> u64 with Overflow =\n" +
       "    upto(n).map((x) -> x).map((x) -> if x == 1: unreachable else: x).fold(0, (a, x) -> a + x)\n" +
@@ -237,8 +270,8 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
       "fn between(min: N is Ord, max: N) -> cap of N =\n" +
       "    prop inRange: min <= Self && Self <= max\n\n" +
       "fn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) ->\n" +
-      "        if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "    List.unfold(0, (i, build) ->\n" +
+      "        if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn openRef(xs: List of u64, n: u64 is between(1, 10)) -> List of u64 =\n" +
       "    xs.map((x) -> if n == 0: unreachable else: x)\n\n" +
       "fn unrelated(xs: List of u64, n: u64, _pos: Pos) -> List of u64 =\n" +
@@ -268,7 +301,7 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
       "        List.Cons(_, t) => walk(t, (x) -> f(x))\n" +
       "fn main() -> () with Console =\n" +
       "    let xs = List.Cons(1, List.Nil)\n" +
-      "    List.unfoldN(2, 0, (i) -> List.Cons(walk(xs, (x) -> x), i), List.Nil)" +
+      "    List.unfoldN(2, 0, List.Nil, (i, build) -> List.Cons(walk(xs, (x) -> x), build(i)))" +
       ".fold((), (_, x) -> Console.printLine(x.show()))\n"
     val _ = check("grow_walk_captures", src, "0\n0\n", in = List(Mode.Default, unfused))
 

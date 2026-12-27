@@ -7,11 +7,11 @@ data Tree:
     Leaf
     Node(left: Tree, v: u64, right: Tree)
 
-fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn times(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))
 
-fn full(d: u64) -> Tree = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+fn full(d: u64) -> Tree = Tree.unfold(d, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), k, build(k - 1)))
 
 fn mix(a: u64, b: u64) -> u64 = a.wrappingMul(31).wrappingAdd(b)
 

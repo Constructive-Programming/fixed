@@ -8,7 +8,7 @@ data Tr:
     Lf
     Nd(l: Tr, v: u64, r: Tr)
 
-fn grow(n: u64) -> Tr = Tr.unfold(n, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))
+fn grow(n: u64) -> Tr = Tr.unfold(n, (k: u64, build) -> if k == 0: Tr.Lf else: Tr.Nd(build(k - 1), k, build(k - 1)))
 
 fn total(t: Tr) -> u64 = t.fold(() -> 0, (l, v, r) -> v.wrappingAdd(l).wrappingAdd(r))
 
@@ -61,7 +61,7 @@ fn work(k: u64) -> Tr = if k == 0: Tr.Lf else: Tr.Nd(work(k - 1), k, work(k - 1)
 
 ## row unfold, derived
 @code
-@expr Tr.unfold(total(t) % 8, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))
+@expr Tr.unfold(total(t) % 8, (k: u64, build) -> if k == 0: Tr.Lf else: Tr.Nd(build(k - 1), k, build(k - 1)))
 @shown total(r).show()
 => 1/0/0/0/0 | 1/0/0/0/0
 
@@ -117,7 +117,7 @@ fn work(xs: L of u64) -> L of u64 =
     match xs:
         L.E => L.E
         L.C(h, r) => L.C(h.wrappingMul(3), work(r))
-@expr work(L.unfold(total(t) % 7, (i) -> if i >= 1000: L.E else: L.C(i, i + 1)))
+@expr work(L.unfold(total(t) % 7, (i, build) -> if i >= 1000: L.E else: L.C(i, build(i + 1))))
 @shown r.fold(() -> 0, (h, a) -> h.wrappingAdd(a)).show()
 => 996/995/995/995/0 | 1991/0/0/1990/0
 
@@ -126,6 +126,6 @@ fn work(xs: L of u64) -> L of u64 =
 data L of A:
     E
     C(h: A, t: L of A)
-@expr L.unfold(total(t) % 7, (i) -> if i >= 1000: L.E else: L.C(i, i + 1)).map((h) -> h.wrappingMul(3))
+@expr L.unfold(total(t) % 7, (i, build) -> if i >= 1000: L.E else: L.C(i, build(i + 1))).map((h) -> h.wrappingMul(3))
 @shown r.fold(() -> 0, (h, a) -> h.wrappingAdd(a)).show()
 => 996/995/0/1990/0 (gap 32) | 1991/0/0/1990/0

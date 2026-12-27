@@ -17,16 +17,17 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
 
   /** The errors and warnings of `code` other than the typer's gap on prop bodies (`T005`). */
   private def diags(code: String, goals: RangeGoals = RangeGoals()): List[Diagnostic] =
-    val tree = parsed(SourceFile.fromString("<unit>", code))
-    val (table, namer) = Namer.index(tree)
-    (namer ++ TyperPhase.typeBodies(tree, table, goals).diags).filter(_.code != DiagCode.T005)
+    val written = parsed(SourceFile.fromString("<unit>", code))
+    val (named, namer) = Namer.index(written)
+    val tree = Unfolding(written, named)
+    (namer ++ TyperPhase.typeBodies(tree, Namer.index(tree)._1, goals).diags).filter(_.code != DiagCode.T005)
 
   private def refinementErrors(code: String, goals: RangeGoals = RangeGoals()) =
     diags(code, goals).filter(_.code == DiagCode.E107).map(d => (code.substring(d.span.start, d.span.end), d.message))
 
   private val notProved = "refinement between(0, 1000) on u64 is not proved here"
   private val upto =
-    "fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n"
+    "fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n"
 
   test("`u64 is between(0, 9) + positive()` parses as a bound of the integer type and its refinement calls"):
     parsed(SourceFile.fromString("<unit>", "fn f(n: u64 is between(0, 9) + positive()) -> u64 = n\n")) match

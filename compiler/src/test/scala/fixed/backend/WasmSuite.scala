@@ -145,7 +145,7 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
       "deep_sum.fixed",
       """use std.io.Console
         |
-        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
         |
         |fn sum(xs: List of u64) -> u64 with Overflow =
         |    match xs:
@@ -172,9 +172,9 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
       "slot_upper.fixed",
       """use std.io.Console
         |
-        |fn highs(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(18446744073709551615 - i, i + 1))
+        |fn highs(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(18446744073709551615 - i, build(i + 1)))
         |
-        |fn names(n: u64) -> List of String = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i.show(), i + 1))
+        |fn names(n: u64) -> List of String = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i.show(), build(i + 1)))
         |
         |fn main() -> () with Console + Overflow =
         |    let xs = highs(1000)

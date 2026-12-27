@@ -4,7 +4,8 @@ import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
 import fixed.typer.{
-  ClauseInfo, Members, OperationCall, Ranges, Resolution, Satisfaction, Stdlib, TyperPhase, TyperState
+  ClauseInfo, Members, OperationCall, Ranges, Resolution, Satisfaction, Stdlib, TyperPhase, TyperState,
+  Unfolding
 }
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
@@ -781,14 +782,14 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     val staticOwner = symbols.scopeFor(ctx.prelude).get(s.qualifier)
     val isData = staticOwner.exists(symbols(_).kind == SymKind.Data)
     val unfoldIssues =
-      if isData && (s.method == "unfold" || s.method == "unfoldN") then
-        val cb = if s.method == "unfold" then args.lift(1) else args.lift(2)
+      Unfolding.layered(s.method).fold(Nil) { layered =>
+        val cb = args.lift(layered.step)
         val diverge =
           if unit.resolutionOf(s).contains(Resolution.UnprovedUnfold) then
             List(Issue(s.span, "may diverge (`unfold` termination not established)"))
           else Nil
         diverge ++ cb.toList.flatMap(safeCallbackArg(_, ctx))
-      else Nil
+      }
     val impossible = !pathExcluded(s) && isImpossibleConstructor(s, staticOwner, ctx)
     val panicIssues =
       if impossible then List(Issue(s.span, "may panic (impossible constructor)")) else Nil

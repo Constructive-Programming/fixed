@@ -78,7 +78,7 @@ fn run(t: Tr) -> Tr =
     match t:
         Tr.Lf => Tr.Lf
         Tr.Nd(l, v, r) => Tr.Nd(run(l), v, run(r))
-@call run(Tr.unfold(5, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
+@call run(Tr.unfold(5, (k: u64, build) -> if k == 0: Tr.Lf else: Tr.Nd(build(k - 1), k, build(k - 1)))).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
 => in order (gap 17)
 
 ## row a read allowed by the first
@@ -199,6 +199,6 @@ fn run(k: u64, i: u64) -> u64 =
 => silent (gap 18)
 
 ## row a fold that sums
-@code fn run(n: u64) -> u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1)).fold(0, (s, x) -> s.wrappingAdd(x))
+@code fn run(n: u64) -> u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1))).fold(0, (s, x) -> s.wrappingAdd(x))
 @call run(6)
 => silent (gap 18)

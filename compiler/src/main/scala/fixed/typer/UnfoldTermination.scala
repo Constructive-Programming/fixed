@@ -77,6 +77,7 @@ object UnfoldTermination:
     case StrictSub
     case SeedField(path: List[Int])
     case Alias(expr: Tree, env: Map[String, LocalInfo])
+    case Build
     case Other
 
   /** Analyze `body` of `(seedParam) -> body` for `data.unfold`. */
@@ -87,11 +88,70 @@ object UnfoldTermination:
       seedTy: Option[Type],
       body: Tree
   ): Boolean =
-    val sites = collectSites(body, WalkCtx(s, data, Nil, Map(seedParam -> LocalInfo.SeedField(Nil))))
+    ends(s, seedTy, collectSites(body, WalkCtx(s, data, Nil, Map(seedParam -> LocalInfo.SeedField(Nil)))))
+
+  private def ends(s: TyperState, seedTy: Option[Type], sites: Option[List[RecSite]]): Boolean =
     sites match
       case None        => false
       case Some(Nil)   => true
       case Some(found) => structural(found) || counter(s, seedTy, found)
+
+  /** Whether a plain `unfold` ([[Unfolding]]) of `seedArg` is proved to terminate: every use of `build` in `step` is a
+    * call, wherever it stands, and the seeds of all of them shrink as those of a layered step do.
+    */
+  def plain(s: TyperState, seedArg: Tree, step: Tree): Boolean =
+    step match
+      case Trees.IfExpr(_, a, b, _)                     => plain(s, seedArg, a) && plain(s, seedArg, b)
+      case Trees.LambdaExpr(List(seed, build), body, _) =>
+        val at = Map(seed.name -> LocalInfo.SeedField(Nil), build.name -> LocalInfo.Build)
+        val seedTy = s.typeOf(seed).orElse(s.typeOf(seedArg))
+        ends(s, seedTy, seeds(body, WalkCtx(s, SymbolId(-1), Nil, at)))
+      case _ => false
+
+  /** The seed of each call of `build` in `t`; `None` where `build` is used otherwise. */
+  private def seeds(t: Tree, w: WalkCtx): Option[List[RecSite]] =
+    def builds(f: Tree) = f match
+      case Trees.Ident(n, _) => w.locals.get(n).contains(LocalInfo.Build)
+      case _                 => false
+    def hiding(names: Iterable[String]) = w.withLocals(w.locals ++ names.map(_ -> LocalInfo.Other))
+    def next(seed: Tree) = seeds(seed, w).map(RecSite(seed, w.conds, w.locals) :: _)
+    def every(ts: List[Tree], in: WalkCtx) = all(ts.map(seeds(_, in)))
+    t match
+      case f if builds(f)                          => None
+      case Trees.Apply(f, List(e), _) if builds(f) => next(e)
+      case Trees.Pipe(e, f, _) if builds(f)        => next(e)
+      case i: Trees.IfExpr                         => all(List(seeds(i.cond, w), bothBranches(i, w)(seeds)))
+      case Trees.MatchExpr(on, cases, _)           =>
+        val info = infoOf(on, w.locals)
+        all(seeds(on, w) :: cases.map { c =>
+          val in = w.withLocals(bindPattern(w.s, c.pattern, info, w.locals))
+          all(List(every(c.guard.toList, in), seeds(c.body, c.guard.fold(in)(in.withCond))))
+        })
+      case Trees.Block(stmts, _)    => inOrder(stmts, w)
+      case Trees.DoExpr(stmts, _)   => inOrder(stmts, w)
+      case l: Trees.LambdaExpr      => every(List(l.body), hiding(l.params.map(_.name)))
+      case f: Trees.FnLike          => every(f.body.toList, hiding(f.params.map(_.name)))
+      case o: Trees.OperationClause => every(Trees.children(o), hiding(o.params.flatMap(Patterns.binders)))
+      case r: Trees.ReturnClause    => every(Trees.children(r), hiding(Patterns.binders(r.param)))
+      case other                    => every(Trees.children(other), w)
+
+  /** The seeds in statements in order, each `let` known to those after it. */
+  private def inOrder(stmts: List[Tree], w: WalkCtx): Option[List[RecSite]] =
+    val (_, found) = stmts.foldLeft((w, List.empty[Option[List[RecSite]]])) { case ((in, before), stmt) =>
+      (after(stmt, in), seeds(stmt, in) :: before)
+    }
+    all(found.reverse)
+
+  /** `w` for the statements after `stmt`: what it binds is known. */
+  private def after(stmt: Tree, w: WalkCtx): WalkCtx =
+    w.withLocals(stmt match
+      case l: Trees.LetExpr => bindPattern(w.s, l.pattern, infoOf(l.init, w.locals), w.locals)
+      case b: Trees.DoBind  => bindPattern(w.s, b.pattern, LocalInfo.Other, w.locals)
+      case f: Trees.FnDecl  => w.locals.updated(f.name, LocalInfo.Other)
+      case _                => w.locals)
+
+  private def all(found: List[Option[List[RecSite]]]): Option[List[RecSite]] =
+    Option.when(found.forall(_.isDefined))(found.flatten.flatten)
 
   /** Collect every recursive-seed expression returned by `t` in layer position. Returns `None` if an
     * opaque/unanalysable expression could produce arbitrary recursive seeds.
@@ -112,6 +172,8 @@ object UnfoldTermination:
             bodySites <- collectSites(c.body, w1)
           yield acc ++ bodySites
         }
+      case Trees.StaticCall(_, Unfolding.skip, Some(List(seed)), _)   => Some(List(RecSite(seed, w.conds, w.locals)))
+      case Trees.StaticCall(_, Unfolding.done, _, _)                  => Some(Nil)
       case sc: Trees.StaticCall if isDataConstructor(w.s, sc, w.data) =>
         w.s.symbols.variantsOf(w.data).find(_.name == sc.method) match
           case Some(v) =>
@@ -150,16 +212,9 @@ object UnfoldTermination:
 
   private def collectBlock(stmts: List[Tree], w: WalkCtx): Option[List[RecSite]] =
     stmts match
-      case Nil                        => Some(Nil)
-      case List(last)                 => collectSites(last, w)
-      case (l: Trees.LetExpr) :: rest =>
-        val initInfo = infoOf(l.init, w.locals)
-        collectBlock(rest, w.withLocals(bindPattern(w.s, l.pattern, initInfo, w.locals)))
-      case (f: Trees.FnDecl) :: rest =>
-        collectBlock(rest, w.withLocals(w.locals.updated(f.name, LocalInfo.Other)))
-      case (b: Trees.DoBind) :: rest =>
-        collectBlock(rest, w.withLocals(bindPattern(w.s, b.pattern, LocalInfo.Other, w.locals)))
-      case _ :: rest => collectBlock(rest, w)
+      case Nil          => Some(Nil)
+      case List(last)   => collectSites(last, w)
+      case stmt :: rest => collectBlock(rest, after(stmt, w))
 
   /** Extract recursive seed expressions from `arg` matching declared field type `ft` of `w.data`. */
   private def extractRecSeeds(ft: Type, arg: Tree, w: WalkCtx): Option[List[RecSite]] =

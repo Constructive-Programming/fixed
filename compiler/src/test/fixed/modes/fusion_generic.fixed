@@ -8,11 +8,11 @@
 use std.io.Console
 
 fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i) ->
+    List.unfold(0, (i, build) ->
         if i >= n:
             List.Nil
         else:
-            List.Cons(i, i + 1)
+            List.Cons(i, build(i + 1))
     )
 
 // A generic consumer and transformers.
@@ -36,7 +36,7 @@ fn twice(xs: List of u64) -> List of u64 = bumped(bumped(xs))
 // that the inner one's let reads: the outer let comes first.
 fn span(a: u64, n: u64) -> List of u64 =
     let lo = a % 5
-    List.unfold(lo, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+    List.unfold(lo, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn later(n: u64, k: u64) -> List of u64 =
     let r = k % 3 + 1

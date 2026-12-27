@@ -12,9 +12,9 @@ data Three:
     End(v: u64)
     Fork(a: Three, b: Three, c: Three)
 
-fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn times(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn full(d: u64) -> Tree = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+fn full(d: u64) -> Tree = Tree.unfold(d, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), k, build(k - 1)))
 
 fn sum(t: Tree) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
 
@@ -27,7 +27,7 @@ fn again(n: u64, d: u64) -> u64 =
         s.wrappingAdd(sum(t)).wrappingAdd(count(t)))
 
 fn three(d: u64) -> Three =
-    Three.unfold(d, (k) -> if k == 0: Three.End(1) else: Three.Fork(k - 1, k - 1, k - 1))
+    Three.unfold(d, (k, build) -> if k == 0: Three.End(1) else: Three.Fork(build(k - 1), build(k - 1), build(k - 1)))
 
 fn ends(t: Three) -> u64 = t.fold((v) -> v, (a, b, c) -> a.wrappingAdd(b).wrappingAdd(c))
 
@@ -35,13 +35,13 @@ fn most(t: Three) -> u64 = t.fold((v) -> v, (a, b, _) -> if a > b: a else: b)
 
 // A tree of its own for each node, read there: the side's own frame beside the one of the result.
 fn nested(d: u64) -> Tree =
-    Tree.unfold(d, (k) ->
+    Tree.unfold(d, (k, build) ->
         let small = full(k % 4)
-        if k == 0: Tree.Leaf else: Tree.Node(k - 1, sum(small).wrappingAdd(count(small)), k - 1))
+        if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), sum(small).wrappingAdd(count(small)), build(k - 1)))
 
 // `100 - v` fails in the nodes where `v` is above 100: the left side fails while the right one has built its part.
 fn less(d: u64, top: u64) -> Tree with Overflow =
-    Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, top - k, k - 1))
+    Tree.unfold(d, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), top - k, build(k - 1)))
 
 fn both(d: u64, top: u64) -> u64 with Overflow =
     let t = less(d, top)
@@ -52,7 +52,7 @@ fn tried(d: u64, top: u64) -> u64 =
         Overflow.overflow() => 7
 
 fn halves(n: u64, m: u64) -> Tree with Overflow + Diverge =
-    Tree.unfold(1, (i) -> if i >= n: Tree.Leaf else: Tree.Node(2 * i, m - i, 2 * i + 1))
+    Tree.unfold(1, (i, build) -> if i >= n: Tree.Leaf else: Tree.Node(build(2 * i), m - i, build(2 * i + 1)))
 
 fn halved(n: u64, m: u64) -> u64 with Overflow + Diverge =
     let t = halves(n, m)
@@ -67,7 +67,7 @@ data Of of A:
     None
     Pair(left: Of of A, v: A, right: Of of A)
 
-fn numbers(d: u64) -> Of of u64 = Of.unfold(d, (k) -> if k == 0: Of.None else: Of.Pair(k - 1, k, k - 1))
+fn numbers(d: u64) -> Of of u64 = Of.unfold(d, (k, build) -> if k == 0: Of.None else: Of.Pair(build(k - 1), k, build(k - 1)))
 
 fn added(t: Of of u64) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
 

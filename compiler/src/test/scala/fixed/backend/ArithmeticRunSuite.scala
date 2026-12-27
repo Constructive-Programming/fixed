@@ -162,8 +162,8 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     modes.foreach(m => assert(ir("arith_reached", src, m).contains("call void @fx_abort_arith"), m))
 
   test("a fused loop's fold function aborts with its position; the loop is fused"):
-    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
+    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(upto(4).fold(1, (a, x) -> a * 4294967296 + x).show())\n"
     aborts("fused_fold", src, "", overflow("a * 4294967296"), plain = true)
@@ -220,16 +220,16 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     }
 
   test("Rule 7.4.b.1, condition 4: a step proved in range is fused, one that may overflow is not"):
-    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
-      "fn doubling(n: u64) -> List of u64 with Overflow + Diverge =\n    List.unfold(1, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i * 2)\n    )\n\n" +
+    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
+      "fn doubling(n: u64) -> List of u64 with Overflow + Diverge =\n    List.unfold(1, (i, build) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, build(i * 2))\n    )\n\n" +
       "fn proved(n: u64) -> u64 with Overflow = upto(n).fold(0, (a, x) -> a + x)\n\n" +
       "fn unproved(n: u64) -> u64 with Overflow + Diverge = doubling(n).fold(0, (a, x) -> a + x)\n\n" +
       "fn halves(n: u64, k: u64) -> List of u64 with DivideByZero =\n    let m = n / k\n" +
-      "    List.unfold(0, (i) -> if i >= m: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "    List.unfold(0, (i, build) -> if i >= m: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn quarters(n: u64) -> List of u64 =\n    let m = n / 4\n" +
-      "    List.unfold(0, (i) -> if i >= m: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "    List.unfold(0, (i, build) -> if i >= m: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn checkedLet(n: u64) -> u64 with Arithmetic = halves(n, 4).fold(0, (a, x) -> a + x)\n\n" +
       "fn provedLet(n: u64) -> u64 with Overflow = quarters(n).fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Arithmetic + Diverge =\n    Console.printLine(proved(10).show())\n" +
@@ -317,7 +317,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     variants.zipWithIndex.foreach { case ((f, allocs), i) =>
       test(s"a map function or step fuses only for proved, handled or wrapping arithmetic: $f"):
         val src = header + "fn upto(n: u64) -> List of u64 =\n" +
-          "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+          "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
           s"fn run(n: u64) -> u64 with Overflow = upto(n).map((x) -> $f).fold(0, (a, x) -> a + x)\n\n" +
           s"fn main() -> () with Console + Overflow =\n    Console.printLine(run($n).show())\n"
         val counts = check(s"map_row_$i", src, "1498500\n")
@@ -331,8 +331,8 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
           * frame by default ([[Frames]]), where the cells of the `map` above are reused in place, on the heap.
           */
         val step = f.replace("x", "i")
-        val stepped = header + "fn count(n: u64) -> u64 with Overflow =\n    List.unfold(0, (i) -> " +
-          s"if i >= n: List.Nil else: List.Cons($step, i + 1)).fold(0, (a, x) -> a + x)\n\n" +
+        val stepped = header + "fn count(n: u64) -> u64 with Overflow =\n    List.unfold(0, (i, build) -> " +
+          s"if i >= n: List.Nil else: List.Cons($step, build(i + 1))).fold(0, (a, x) -> a + x)\n\n" +
           s"fn main() -> () with Console + Overflow =\n    Console.printLine(count($n).show())\n"
         val stepCounts = check(s"step_row_$i", stepped, "1498500\n")
         modes.foreach(m =>
@@ -354,7 +354,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     */
   test("an element's range from its builder proves a map function in range, which then fuses"):
     val upto = header + "fn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n"
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n"
     val guarded = upto + "fn run(n: u64) -> u64 with Overflow =\n" +
       "    if n > u64.max / 3:\n        Overflow.overflow()\n    else:\n" +
       "        upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(0, (a, x) -> a + x)\n\n" +
@@ -385,7 +385,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     */
   test("a row variable no callback can extend does not make a map function pure"):
     val src = header + "data Box of F:\n    Box(f: F)\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn callBox(b: Box of (() -> u64 with E)) -> u64 with E =\n    match b:\n        Box.Box(f) => f()\n\n" +
       "fn say(i: u64) -> u64 with Console =\n    Console.printLine(\"map \".concat(i.show()))\n    i\n\n" +
       "fn tell(acc: u64, x: u64) -> u64 with Console + Overflow =\n    Console.printLine(\"fold \".concat(x.show()))\n" +

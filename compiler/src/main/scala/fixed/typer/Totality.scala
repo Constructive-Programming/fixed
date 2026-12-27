@@ -149,7 +149,7 @@ object Totality:
     def declare(items: List[Tree], prelude: Boolean): Unit =
       val visible = symbols.scopeFor(prelude)
       items.foreach {
-        case f: Trees.FnDecl if f.body.isDefined =>
+        case f: Trees.FnDecl if f.body.isDefined && !Unfolding.plain(f.name) =>
           visible.get(f.name).filter(symbols(_).kind == SymKind.Fn).foreach { id =>
             codes += Code(Node.Fn(id), f.name, f, prelude, None)
             topLevel += id

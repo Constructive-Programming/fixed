@@ -178,9 +178,9 @@ fn binarySearch(
     sorted: C is ArrayLike of (A is Ord),
     target: A,
 ) -> R is Optional of u64 + Empty with Overflow + Diverge =
-    Nat.unfold(sorted.size, (k) ->
+    Nat.unfold(sorted.size, (k, build) ->
         if k == 0: Nat.Zero
-        else: Nat.Succ(k - 1)
+        else: Nat.Succ(build(k - 1))
     ).fold(
         () -> Search.Search(R.empty, 0, sorted.size),
         (acc) ->
@@ -216,9 +216,9 @@ fn take(collection: C is ArrayLike, n: u64) -> C =
 // Anamorphism on List: unfold the index counter into a List of u64,
 // then fold-right into the target representation R.
 fn range(start: u64, end: u64) -> R is Sequencing + Folding + Empty + Show =
-    List.unfold(start, (i) ->
+    List.unfold(start, (i, build) ->
         if i >= end: List.Nil
-        else: List.Cons(i, i + 1)
+        else: List.Cons(i, build(i + 1))
     ).foldRight(R.empty, (x, acc) -> R.cons(x, acc))
 
 // --- Using data types: pattern matching on concrete variants ---

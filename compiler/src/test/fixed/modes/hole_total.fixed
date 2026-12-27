@@ -17,9 +17,9 @@ fn check(i: u64, bad: u64) -> u64 with Fail of String =
     else:
         i
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn heap(n: u64) -> Tree of u64 with Overflow = Tree.unfold(0, (i) -> if i >= n: Tree.Tip else: Tree.Bin(2 * i + 1, i, 2 * i + 2))
+fn heap(n: u64) -> Tree of u64 with Overflow = Tree.unfold(0, (i, build) -> if i >= n: Tree.Tip else: Tree.Bin(build(2 * i + 1), i, build(2 * i + 2)))
 
 fn count(xs: List of bool) -> u64 with Overflow = xs.fold(0, (a, b) -> if b: a + 1 else: a)
 

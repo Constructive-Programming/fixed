@@ -242,7 +242,7 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       "gpu_oom.fixed",
       """use std.io.Console
         |
-        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
         |
         |fn main() -> () with Console + Overflow =
         |    let xs = upto(4000000)
@@ -261,7 +261,7 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       "gpu_deep_sum.fixed",
       """use std.io.Console
         |
-        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
         |
         |fn sum(xs: List of u64) -> u64 with Overflow =
         |    match xs:

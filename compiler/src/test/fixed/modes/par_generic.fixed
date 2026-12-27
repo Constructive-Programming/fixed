@@ -9,9 +9,9 @@ data Tree of A:
 data Two of (A, B):
     Two(a: A, b: B)
 
-fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn times(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn full(d: u64) -> Tree of u64 = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+fn full(d: u64) -> Tree of u64 = Tree.unfold(d, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), k, build(k - 1)))
 
 // Lanes of two types, known only where it is called.
 fn two(xs: List of A, f: A -> u64, n: u64) -> Two of (List of A, u64) =

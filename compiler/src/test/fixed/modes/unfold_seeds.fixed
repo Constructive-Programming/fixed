@@ -6,11 +6,11 @@ data Box of A:
     Box(n: u64, v: A)
 
 fn fromString(s: String) -> List of u64 with Diverge =
-    List.unfold(s, (t) -> if t == "": List.Nil else: List.Cons(1, ""))
+    List.unfold(s, (t, build) -> if t == "": List.Nil else: List.Cons(1, build("")))
 
 fn fromBox(x: T, n: u64) -> List of u64 =
-    List.unfold(Box.Box(n, x), (b) -> match b:
-        Box.Box(k, y) => if k == 0: List.Nil else: List.Cons(k, Box.Box(k - 1, y))
+    List.unfold(Box.Box(n, x), (b, build) -> match b:
+        Box.Box(k, y) => if k == 0: List.Nil else: List.Cons(k, build(Box.Box(k - 1, y)))
     )
 
 fn main() -> () with Console + Diverge =

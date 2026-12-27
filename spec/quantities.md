@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.28
+**Status:** Draft v0.6.29
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-27
+
+**Changes from v0.6.28.** Rule Q5.13, site 2, and §10.1 follow the `unfold` of `spec/type_system.md` Rule 7.4.b. No rule changes.
 
 **Changes from v0.6.27.** Rule Q5.13.e.1(4): a lane of a `par` may pass a counted value made outside it on whole into its result (`spec/memory_management.md` Rule MM17.1.a). Programs that were `E113` for it compile.
 
@@ -363,7 +365,7 @@ The compiler finds the places for parallelism; a program that wants a promise as
 **Rule Q5.13.a (fork sites).** A parallel composition may be introduced only at one of these sites:
 
 1. **Tree fold.** An auto-derived `fold` (`spec/type_system.md` Rule 7.4.a) at a variant with two or more recursive fields. The sub-folds of those fields are the lanes. Required: every function argument of the `fold` has a lane row (Rule Q5.13.a.1).
-2. **Tree unfold.** An auto-derived `unfold` (Rule 7.4.b) whose step returns a variant with two or more recursive seeds. The sub-unfolds of those seeds are the lanes. Required: the step has a lane row.
+2. **Tree unfold.** An auto-derived `unfold` (Rule 7.4.b) whose step returns a constructor with two or more children `build(…)`, and is of one of the first three forms in the table of that rule. Those calls of `build` are the lanes. Required: the step has a lane row.
 3. **Sequence fold over a proved associative operation.** A `fold(init, step)` over a value with one recursive position, where `step` has the form `(acc, x) -> op(acc, g(x))` with `op: (R, R) -> R`, all effect rows are empty, and props with status `proved` or `assumed` (`spec/properties.md` Rule P7.7) state that `op` is associative and that `init` is its identity. Where `op` is a member of a capability called on a value whose satisfaction is not known at the site (a value of a type parameter or of a choice point, in baseline code), its props do not count (`spec/properties.md` Rule P7.8.c): such a fold forks at site 3 only where the satisfaction is known: in code at a concrete type, in a clone for a known type, or in a clone built at link, with the status that the chosen satisfaction's package recorded. *(Author's ruling, minor 7 of the consistency review.)* The sequence is split into contiguous runs. Each run is a lane, and the lane results are combined with `op` in sequence order.
 4. **Tabulate.** `Updating.tabulate(n, f)` at the built-in array, and what is built from it (`Grid.tabulate` at `Raster`). The elements are the units of work: a lane takes runs of positions and writes each `f(i)` into its own slot. Required: `f` has a lane row.
 
@@ -590,11 +592,11 @@ An argument meets an `exclusive` demand only if no other argument or capture of 
 
 ```fixed
 fn fibIter(n: N is Numeric) -> N with Overflow + Diverge =
-    Nat.unfold(n, (k: N) ->
+    Nat.unfold(n, (k: N, build) ->
         if k == 0:
             Nat.Zero
         else:
-            Nat.Succ(k - 1)                 // k used in the condition and here
+            Nat.Succ(build(k - 1))          // k used in the condition and here
     ).fold(
         () -> (0, 1),
         (acc) ->
@@ -610,11 +612,12 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 Quantity walk for the parameters of the two lambdas under Rule Q5.9 (branching uses join):
 
 - `k` in then-branch: 0; in else-branch: 1 (used in `k - 1`). The condition `k == 0` uses `k` once, outside the branches. Total: `1 + (0 ⊔ 1) = 1 + 1 = ω`.
+- `build`: called once in one branch. Total: `0 ⊔ 1 = 1`.
 - `acc`: used once, by the `let` pattern. Total: 1.
 - `a`: used once (in `a + b`). Total: 1.
 - `b`: used twice (as the first component and in `a + b`). Total: `1 + 1 = ω`.
 
-So the step of the `unfold` has `(k: ω)` and the step of the `fold` has `(acc: 1)`, with `a: 1` and `b: ω` inside it. Under Rule Q9.1 the sum `a + b` is computed once, although `b` is also used beside it.
+So the step of the `unfold` has `(k: ω, build: 1)` and the step of the `fold` has `(acc: 1)`, with `a: 1` and `b: ω` inside it. Under Rule Q9.1 the sum `a + b` is computed once, although `b` is also used beside it.
 
 In a clone for a scalar `N` the values are unboxed scalars, so their demands are `read` (`k`, compared and subtracted) and `own` (`a`, `b`, placed in the new pair), and the code is the same for every non-zero demand.
 

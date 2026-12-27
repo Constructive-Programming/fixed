@@ -196,7 +196,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
   ):
     val src = header +
       "fn byteAt(b: Bytes, i: u64) -> u8 with Overflow =\n" +
-      "    Nat.unfold(i, (k: u64) -> if k == 0: Nat.Zero else: Nat.Succ(k - 1))\n" +
+      "    Nat.unfold(i, (k: u64, build) -> if k == 0: Nat.Zero else: Nat.Succ(build(k - 1)))\n" +
       "        .fold(() -> b, (cur) -> cur.tail()).head().fold((v) -> v, () -> 0)\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    let raw = Console.readBytes()\n" +

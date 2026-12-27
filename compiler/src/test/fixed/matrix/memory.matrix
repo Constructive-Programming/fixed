@@ -12,9 +12,9 @@ data Tr of A:
     Lf
     Nd(l: Tr of A, v: A, r: Tr of A)
 
-fn times(n: u64) -> L of u64 = L.unfold(0, (i) -> if i >= n: L.E else: L.C(i, i + 1))
+fn times(n: u64) -> L of u64 = L.unfold(0, (i, build) -> if i >= n: L.E else: L.C(i, build(i + 1)))
 
-fn grow(n: u64) -> Tr of u64 = Tr.unfold(n, (k) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))
+fn grow(n: u64) -> Tr of u64 = Tr.unfold(n, (k, build) -> if k == 0: Tr.Lf else: Tr.Nd(build(k - 1), k, build(k - 1)))
 
 fn caught(x: u64) -> u64 =
     handle (if x > 99999999: Fail.fail(x) else: x):

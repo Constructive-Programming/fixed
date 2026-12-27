@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.38
+**Status:** Draft v0.5.39
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.38.** Rules 7.4.b, 7.4.i and 7.4.i.1 (owner's decision of 2026-12-27): the step of an `unfold` takes a second parameter, `build`, and calls it where the part made from another seed stands. Before, it returned a value of the type with seeds in place of its children. `unfoldN` takes `end` before the step. A step may skip a level, return a finished value, look at what `build` returns, or be a parameter. Rules 7.4.b.1 to 7.4.b.3 say which steps each guarantee is for.
 
 **Changes from v0.5.37.** New Rule 5.1.4 (owner's decision of 2026-12-27): a function type owns the type parameters that only its own parameters speak of, and each call of a value of that type chooses them. A lambda with a bound on a parameter is generic, as a `fn` is. OQ-T8 is new.
 
@@ -1249,19 +1251,53 @@ data Expr:
 
 Auto-derived `fold` is the canonical eliminator and the destructuring path for any `is`-bounded view of the data. `match` works directly on `data` values too (per `spec/pattern_matching.md`); `fold` is what the typer emits for capability-bounded views.
 
-**Rule 7.4.b (Unfolding).** A recursive `data` declaration (any variant has at least one field of type `Self`, transitively) gets an auto-derived `unfold<S>` method (anamorphism). Given a seed `s: S` and a step function returning one variant of `Self` with seeds in recursive positions, `unfold` builds the structure:
+**Rule 7.4.b (Unfolding).** A recursive `data` declaration `T` (any variant has at least one field of type `Self`, transitively) gets an auto-derived static member `unfold` (anamorphism), which builds a value of `T` from a seed:
 
 ```fixed
-fn unfold<S>(seed: S, step: S -> Self) -> Self
+fn unfold(seed: S, step: (S, (S) -> Self with E) -> Self with E) -> Self with E
 ```
 
-The compiler iterates `step` until no recursive seeds remain. The combination of `fold` (Rule 7.4.a) and `unfold` enables hylomorphism (`unfold` then `fold`).
+`T.unfold(s, step)` is `step(s, build)`, where `build(s2)` is `T.unfold(s2, step)`. That is the whole meaning (owner's decision of 2026-12-27):
+
+```fixed
+fn countdown(n: u64) -> List of u64 =
+    List.unfold(n, (k, build) -> if k == 0: List.Nil else: List.Cons(k, build(k - 1)))
+```
+
+1. The constructors in a step are ordinary constructors, and no variant is special. A branch ends the structure where it does not call `build`.
+2. `build` is an ordinary function. A step may call it any number of times, look at what it returns, pass it to another function, or return `build(s2)` alone, which **skips** a level: `if k % 2 == 0: build(k - 1) else: List.Cons(k, build(k - 1))`. `build` is the name in this rule and in diagnostics; the program names the parameter as it likes.
+3. A child may be **finished**, a value that `build` did not make: `Tree.Node(build(k - 1), k, Tree.Leaf)`. So may the whole result, which ends the structure in an existing value: `if k == 0: old else: List.Cons(k, build(k - 1))`.
+4. The step is any function: a lambda, a named function, or a parameter. A function that unfolds with a step it receives has `Diverge` in the rows of `step` and `build` (Rule 7.4.i):
+
+```fixed
+fn hylo(s: S, step: (S, (S) -> Tree of A with Diverge) -> Tree of A with Diverge, leaf: R, node: (R, A, R) -> R) -> R with Diverge =
+    Tree.unfold(s, step).fold(node, () -> leaf)
+```
+
+5. Effects are performed in the order in which the step performs them: arguments run from left to right, as in any call, and those of `build(s2)` where it stands. *Exception (author's choice):* the arithmetic effects and `Diverge` may be met in another order, since the compiler may run the other fields of a constructor before its children.
+
+The guarantees depend on the form of the step. The form is read at the call, in a lambda (or an `if` between lambdas) whose `build` has no type annotation:
+
+| Step | `Diverge` (Rule 7.4.i) | Native stack for linear data (Rule 7.4.b.3) | Fusion (Rule 7.4.b.1) |
+|---|---|---|---|
+| Every child of a returned constructor is `build(…)` | none if the seed runs out | bounded | guaranteed |
+| The same, and branches that return `build(…)` alone | none if the seed runs out | bounded | guaranteed |
+| The same, and branches that return a finished value | none if the seed runs out | bounded | not promised |
+| A finished child beside a `build(…)`, a result of `build` that is looked at | none if every seed is in view and runs out | one frame per level | not promised |
+| An effect other than the arithmetic ones and `Diverge` in the step, and a call in a field after a `build(…)` | none if every seed is in view and runs out | one frame per level | not promised |
+| `build` passed to another function; a step that is not a lambda at the call | `Diverge` | one frame per level | not promised |
+
+A constructor of a branch may hold its children inside another type, as in `Rose.Rose(k, seeds.map(build))` or a list literal of `build(…)`. In the fifth row the call must run after the child is built (item 5), so no loop can build the children last; a step that binds the value with `let` before the constructor is of the first form. The memory report lists each call that has one frame per level, with the reason (`spec/memory_management.md` §19). It is not a warning.
+
+A step with one parameter, and an `unfoldN` with `end` after the step, are `error[T006]`, which shows the form to write. `T.unfold` followed by `fold` is a hylomorphism.
+
+State of the implementation: `typer/Unfolding.scala` chooses the form before the bodies are typed. The first three rows of the table become a step that returns one layer, whose children are seeds, and a derived loop; the others become calls of a prelude function that is this rule as written.
 
 **Rule 7.4.b.1 (Guaranteed fusion).** Recursion between functions is admitted only when structural, on an integer proved to fall, or under `Diverge` (Rule 7.4.h), so a loop in a Fixed program is usually a `fold`, and a counted loop is an `unfold` followed by a `fold`. The compiler therefore **must** remove the intermediate structure, with no allocation for it, when all of these hold:
 
 1. The result of an `unfold`, of a conversion the compiler derives from one, such as `toNat`, or of a call of a function declared in the same package that does not reach itself and whose body is `let`s without effects followed by such an expression (a **builder**, as `fn upto(n) = List.unfold(…)`), is consumed by exactly one `fold`, either directly or as the argument of a call of a **consumer**: a function declared in the same package that does not reach itself and whose body, after `let`s without effects, consumes that parameter by such a `fold` and uses it nowhere else. Derived `map`s of a list may stand between the two, at the call, in the consumer, or as the body of a function between them (a **transformer**, `fn doubled(xs) = xs.map(…)`, whose body may itself be a chain of transformers, `fn twice(xs) = doubled(doubled(xs))`). Builders, consumers and transformers may be generic. (The builder clause and the `map`s: owner's decision, 2026-11-23; consumers and transformers, generic ones included: owner's decision, 2026-11-24, item 18.)
 2. That result is used once (quantity 1, `spec/quantities.md` §5): nothing else observes it. Exclusive ownership is not required, because the structure is never built.
-3. Both calls resolve to auto-derived `fold` / `unfold` / `unfoldN` (Rules 7.4.a, 7.4.b, 7.4.i.1) of a data type that is statically known at the call site. The left fold that the prelude's `Folding` gives a list (`xs.fold(init, (acc, x) -> …)`, `spec/stdlib.md` §4.7) counts as auto-derived here (owner's decision, 2026-11-23), as does the catamorphism of Rule 7.4.a.
+3. Both calls resolve to auto-derived `fold` / `unfold` / `unfoldN` (Rules 7.4.a, 7.4.b, 7.4.i.1) of a data type that is statically known at the call site, and the step of the `unfold` is of the first or the second form in the table of Rule 7.4.b: each branch returns a constructor whose children are all `build(…)`, or `build(…)` alone. The left fold that the prelude's `Folding` gives a list (`xs.fold(init, (acc, x) -> …)`, `spec/stdlib.md` §4.7) counts as auto-derived here (owner's decision, 2026-11-23), as does the catamorphism of Rule 7.4.a.
 
 4. The producer and every intermediate transformation are **total, have empty observable effect rows, and cannot reach a language panic** before the fold interleaves them with the consumer. This is an internal analysis, independent of public effect rows; no public `Panic` effect is added. Specifically:
    - **Termination.** The traversal of an `unfold` must have its termination established (Rule 7.4.i), an `unfoldN` is bounded by its limit (Rule 7.4.i.1), and a builder or transformer is a non-recursive function (condition 1). An `unfold` whose termination is not established has traversal-induced `Diverge` in its row and is not fused. Unknown callbacks are not assumed total.
@@ -1280,9 +1316,9 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase status, 
 
 These two guarantees are **mandatory specialisations** (`spec/compilation_model.md` Rule CM5.5). They are part of code generation, not of profile-guided optimisation: they are not charged to the clone budget and hold in every build mode, including `--no-specialise`. In a baseline version whose data type is a type parameter, the data type is not statically known and neither guarantee applies; in a clone of it for a known type both apply again. The same holds for a call of a generic builder, consumer or transformer in a baseline version whose type arguments mention the version's own type parameters (Rule 7.4.b.1).
 
-**Rule 7.4.b.3 (Native stack of derived members).** The derived `fold` (Rule 7.4.a), `para` (Rule 7.4.g), `unfold` (Rule 7.4.b) and `map` (Rule 7.4.c) of **linear data** run in bounded native stack, whatever the length of the value. Data is linear when it has a variant without fields and a variant with a field of type `Self`, each variant's field of type `Self` is its last field, and no other field mentions the data type: `List` and `Nat` are linear. The result is the one the recursive definition gives; the method is the implementation's. `unfold` and `map` build the cells in order in a loop. `fold` combines from the last cell (Rule 7.4.a); the form adopted reverses the spine and then folds from the end in a loop. The reversal is in place only where the spine is exclusively owned; a shared spine is reversed into a copy, which is not `fip` (Rule MM18.1), since `fold` only borrows `self` (`spec/compilation_model.md` Rule CM4.6). `para` also runs in a loop, and keeps every original sub-value alive for its callbacks on a stack of frames: one allocation per cell, and no reuse in place.
+**Rule 7.4.b.3 (Native stack of derived members).** The derived `fold` (Rule 7.4.a), `para` (Rule 7.4.g), `unfold` (Rule 7.4.b, with a step of the first three forms in its table) and `map` (Rule 7.4.c) of **linear data** run in bounded native stack, whatever the length of the value. Data is linear when it has a variant without fields and a variant with a field of type `Self`, each variant's field of type `Self` is its last field, and no other field mentions the data type: `List` and `Nat` are linear. The result is the one the recursive definition gives; the method is the implementation's. `unfold` and `map` build the cells in order in a loop. `fold` combines from the last cell (Rule 7.4.a); the form adopted reverses the spine and then folds from the end in a loop. The reversal is in place only where the spine is exclusively owned; a shared spine is reversed into a copy, which is not `fip` (Rule MM18.1), since `fold` only borrows `self` (`spec/compilation_model.md` Rule CM4.6). `para` also runs in a loop, and keeps every original sub-value alive for its callbacks on a stack of frames: one allocation per cell, and no reuse in place.
 
-The derived members of other recursive data (trees, rose trees, snoc lists; a mutually recursive group derives none, Rule 7.5.a) take one native frame per level of the value. Bounded native stack for them is not specified yet (`spec/memory_management.md` OQ-PR5).
+The derived members of other recursive data (trees, rose trees, snoc lists; a mutually recursive group derives none, Rule 7.5.a) take one native frame per level of the value; a level that a step skips takes none. Bounded native stack for them is not specified yet (`spec/memory_management.md` OQ-PR5).
 
 The loop form of `fold` is adopted by the owner (P6, fourth round, decision 3).
 
@@ -1440,22 +1476,22 @@ Use the same termination criterion as for explicit calls. Traversing a strict st
 
 When termination of a reachable cycle cannot be established, require `Diverge` under Rule 7.4.h (`T027` for undeclared recursion). A release declares it in the effect row of its `Resource` satisfaction. Propagate this effect through cleanup requirements and check callers under Rule E5.2. Unknown dispatch must retain possible cleanup edges. A compiler analysis limit cannot establish termination. The check applies before specialization, including when no handler inspects suppressed failures.
 
-**Rule 7.4.i (Termination of `unfold`).** A derived `unfold` produces a finite value only if its step reaches a variant without a seed. An `unfold` whose termination is established adds no traversal-induced `Diverge` to its row; any effects performed by `step` itself (including `Diverge`) still pass through per `spec/effects.md` Rule E5.5.a. An `unfold` whose termination is not established performs `Diverge` (in addition to `step`'s own effects), like a recursive function under Rule 7.4.h. Termination is established by a shape the static check proves or by a prop about the step that is `proved` or `assumed` (a facts-lane decision, `spec/properties.md` Rule P7.8.a); an open or failed prop does not remove the effect. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 24.
+**Rule 7.4.i (Termination of `unfold`).** A derived `unfold` produces a finite value only if every chain of `build` calls ends. An `unfold` whose termination is established adds no traversal-induced `Diverge` to its row; any effects performed by `step` itself (including `Diverge`) still pass through per `spec/effects.md` Rule E5.5.a. An `unfold` whose termination is not established performs `Diverge` (in addition to `step`'s own effects), like a recursive function under Rule 7.4.h; the rows of `step` and of `build` then include it too, since a call of `build` may not end. The check reads the **recursive seeds**: the arguments of the calls of `build` in the step, wherever they stand. Where `build` is passed to another function, or the step is not a lambda at the call, they are not in view, and termination is not established. Termination is established by a shape the static check proves or by a prop about the step that is `proved` or `assumed` (a facts-lane decision, `spec/properties.md` Rule P7.8.a); an open or failed prop does not remove the effect. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 24.
 
 The program states no measure (owner's decision, fourth round of P6: shapes now, an explicit measure later). The static check establishes termination, with the status `proved`, for the steps of these shapes, and for no other:
 
-1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i) -> if i >= hi: Nil else: Cons(i, i + 1)` or `(k) -> if k == 0: Zero else: Succ(k - 1)`.
-2. **A structure.** Every new recursive seed is a strict sub-value of the seed, in the sense of Rule 7.4.h: a step that matches the seed `xs` and returns `Nil` for `Nil` and `Cons(f(h), t)` for `Cons(h, t)`.
+1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))` or `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`.
+2. **A structure.** Every new recursive seed is a strict sub-value of the seed, in the sense of Rule 7.4.h: a step that matches the seed `xs` and returns `Nil` for `Nil` and `Cons(f(h), build(t))` for `Cons(h, t)`.
 
 A step of another shape leaves traversal-induced `Diverge` in the row; the program declares it, uses `unfoldN` below, or assumes a prop (`assume prop`, `spec/properties.md`). A way to state a measure in the program is open (OQ-T4).
 
 **Rule 7.4.i.1 (`unfoldN`).** Beside `unfold`, a recursive data type gets the derived member
 
 ```fixed
-fn unfoldN<S>(limit: u64, seed: S, step: S -> Self, end: Self) -> Self
+fn unfoldN(limit: u64, seed: S, end: Self, step: (S, (S) -> Self with E) -> Self with E) -> Self with E
 ```
 
-It builds as `unfold` does, down to depth `limit`: a seed that would be unfolded at depth `limit` is replaced by `end`, without invoking `step` (in particular, at `limit == 0`, `step` is not called and `end` is returned directly). The traversal itself performs a bounded number of step invocations regardless of what layers `step` returns, so `unfoldN` adds no traversal-induced `Diverge` and needs no termination proof. However, bounding the number of calls to `step` does not bound the work inside `step`: every effect performed by `step` — including `Diverge` if `step` itself may diverge — still propagates per `spec/effects.md` Rule E5.5.a. `List.unfoldN(n, 0, (i) -> Cons(i, i + 1), Nil)` is the list of the first `n` numbers. Fusion with a `fold` (Rule 7.4.b.1) applies to it as to `unfold`, subject to the same empty-row and panic-free requirements on `step` and any `map` transformations, with termination guaranteed by the limit. (Owner's decision, fourth round of P6. *Author's choices: the parameter `end`, and that `limit` bounds depth, not the number of steps.*) State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 24.
+It builds as `unfold` does, down to depth `limit`: `build` gives `end` at depth `limit`, without invoking `step`. A level that the step skips counts (in particular, at `limit == 0`, `step` is not called and `end` is returned directly). The traversal is bounded whatever seeds the step gives to `build`, so `unfoldN` adds no traversal-induced `Diverge` and needs no termination proof. However, bounding the number of calls to `step` does not bound the work inside `step`: every effect performed by `step` — including `Diverge` if `step` itself may diverge — still propagates per `spec/effects.md` Rule E5.5.a. `List.unfoldN(n, 0, Nil, (i, build) -> Cons(i, build(i + 1)))` is the list of the first `n` numbers. Fusion with a `fold` (Rule 7.4.b.1) applies to it as to `unfold`, subject to the same empty-row and panic-free requirements on `step` and any `map` transformations, with termination guaranteed by the limit. (Owner's decision, fourth round of P6. *Author's choices: the parameter `end`, and that `limit` bounds depth, not the number of steps.* `end` stands before the step by the owner's decision of 2026-12-27.) State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 24.
 
 A default body of a capability that calls its own member through the table (`cap Sz: fn sz() -> u64 = self.sz()`) is Rule 7.4.j. Not seen by the check, and accepted: a data type that holds a function of itself (`data Rec: R(f: Rec -> u64)`) admits non-termination that no cycle of named functions shows, with no `Diverge`. Owner: "Allow for now. Let's see if this becomes a problem later, not now" (OQ-T5). (Owner's decisions, fourth round of P6: first "enforce", then structural recursion and `Diverge` admitted.) State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 24.
 

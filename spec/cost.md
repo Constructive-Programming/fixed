@@ -224,7 +224,7 @@ The compiler infers `steps`, `constructs` and `releases` for every function from
 
 - a sequence adds; a branch takes the maximum over its arms;
 - a direct call adds the callee's inferred cost; a call through a capability table, and a call on a value of a choice point that the package does not bind itself (`spec/compilation_model.md` Rules CM8.1, CM8.2), add the requirement's **declared** contract, or the unknown cost `?` if it has none; a call of a function-typed parameter adds the symbolic term of §5.2;
-- a derived `fold` over `x` with step `s` costs `size(x) · (cost(s) + k)` for a constant `k`; a derived `unfold` costs the same in the size of its result;
+- a derived `fold` over `x` with step `s` costs `size(x) · (cost(s) + k)` for a constant `k`; a derived `unfold` costs the same in the number of calls of its step, which is the size of its result where no step skips a level;
 - a constructor application adds one construction; one that the reuse analysis pairs with a cell of an `exclusive` part (`spec/memory_management.md` §11) also adds one release.
 
 Functions cannot call themselves, so the only source of a size factor is a `fold` or an `unfold`. The inference is therefore syntax-directed: it solves no recurrences.

@@ -26,7 +26,7 @@ fn taken(s: Slot of A, other: A) -> A = match s:
     Slot.Full(a) => a
     Slot.Empty => other
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 // From a list that one function fills in a loop and another maps.
 fn mapped(n: u64) -> List of (u64 -> u64) = upto(n).map((i) -> if i % 2 == 0: (x) -> x % (i + 11) else: (x) -> x % (i + 21))

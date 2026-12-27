@@ -36,7 +36,7 @@ fn total(xs: L) -> u64 with Overflow =
         L.C(h, t) => sum(h) + total(t)
         L.E => 0
 
-fn noise(n: u64) -> u64 with Overflow = total(L.unfold(n, (s) -> if s == 0: L.E else: L.C(make(s), s - 1)))
+fn noise(n: u64) -> u64 with Overflow = total(L.unfold(n, (s, build) -> if s == 0: L.E else: L.C(make(s), build(s - 1))))
 
 // A join of a local cell and a heap cell, only read.
 fn mixed(i: u64, flag: bool) -> u64 with Overflow =

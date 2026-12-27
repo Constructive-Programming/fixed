@@ -31,12 +31,12 @@ fn total(k: K) -> u64 with Diverge + Overflow =
                 Tuple.Tuple(inner, n) => total(inner) + n * 1000 + total(y) * 10000
     )
 
-fn build(n: u64) -> K = K.unfold(n, (i) -> if i == 0: K.Leaf else: K.Last(Pair.P(i, i - 1)))
+fn build(n: u64) -> K = K.unfold(n, (i, next) -> if i == 0: K.Leaf else: K.Last(Pair.P(i, next(i - 1))))
 
 fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(total(K.Last(Pair.P(3, K.First(Pair.P(K.Last(Pair.P(4, K.Leaf)), 10))))).show())
     Console.printLine(total(K.Later((x) -> K.Last(Pair.P(x, K.Leaf)))).show())
     Console.printLine(total(build(4)).show())
     Console.printLine(total(K.First(Pair.P(build(2), 7))).show())
-    Console.printLine(total(K.unfold(1, (i) -> K.First(Pair.P(build(i), 9)))).show())
+    Console.printLine(total(K.unfold(1, (i, _) -> K.First(Pair.P(build(i), 9)))).show())
     Console.printLine(total(K.Wrapped(Q.Q(Tuple.Tuple(build(1), 2), build(2)))).show())

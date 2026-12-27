@@ -39,7 +39,7 @@ object Typer:
           case None    => (s2, Type.TupleType(ts))
       case t: Trees.BinOp            => typedBinOp(s, t, pt)
       case t: Trees.UnaryOp          => typedUnaryOp(s, t, pt)
-      case t: Trees.Apply            => typedApply(s, t)
+      case t: Trees.Apply            => typedApply(s, t, pt)
       case Trees.Block(stmts, _)     => typedBlock(s, stmts, pt)
       case t: Trees.LetExpr          => (typedLet(s, t)._1, Type.UnitType)
       case _: Trees.Error            => (s, Type.NeverType)
@@ -54,6 +54,7 @@ object Typer:
         (s1, Type.NeverType)
       case Trees.Pipe(lhs, rhs, span)                     => typedPipe(s, lhs, rhs, span)
       case Trees.Ascribed(e, _: Trees.Lane, _)            => Effects.lane(s)(typedExpr(_, e, pt))
+      case Trees.Ascribed(e, b: Trees.Built, _)           => typedUnfolded(s, e, b)
       case t: Trees.Ascribed                              => Ascriptions.typed(s, t)
       case t: Trees.LambdaExpr                            => Lambdas.typed(s, t, pt)
       case t: Trees.MethodCall                            => typedMethodCall(s, t, pt = pt)
@@ -224,18 +225,34 @@ object Typer:
           s.error(DiagCode.T002, other.span, "the message of `trace` must be a string literal")
         case _ => s
 
-  private def typedApply(s: TyperState, t: Trees.Apply)(using ctx: Context): (TyperState, Type) =
+  private def typedApply(s: TyperState, t: Trees.Apply, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val named = t.fn match
       case n: (Trees.Ident | Trees.LambdaExpr) => Some(n.span)
       case _                                   => None
     val sink = sinkName(s, t.fn)
     val (s1, fnType) = typedExpr(s, t.fn, Proto.Wildcard)(using ctx.copy(callee = named))
-    val (s0, called) = Generics.called(s1, t.fn, fnType)
+    val (sf, called) = Generics.called(s1, t.fn, fnType)
+
+    /** The step of a plain `unfold` calls members of what `build` returns, so the result comes before the arguments. */
+    val s0 = (t.fn, called, pt.expected) match
+      case (Trees.Ident(n, _), Type.ArrowType(_, r, fx), Some(e)) if Unfolding.plain(n) =>
+        s.stepRows.get(t.span).foldLeft(unify(sf, t.span, e, r))(Effects.absorb(_, _, fx))
+      case _ => sf
     val (s2, ty) = applyArgs(s0, called, Some(t.args), t.span)(using Ranges.passing(s0, t))
     val s3 = t.args match
       case List(a) => checkTrace(s2, s1.errors, sink, a)
       case _       => s2
     (Ranges.established(Ranges.builderCall(s3, t), t), ty)
+
+  /** A plain `unfold` ([[Unfolding]]) of the data type `b` names. */
+  private def typedUnfolded(s: TyperState, e: Tree, b: Trees.Built)(using ctx: Context): (TyperState, Type) =
+    val (s1, of) = (ctx.self.filter(_ => b.of == "Self"), ctx.lookup(b.of)) match
+      case (Some(self), _)  => (s, self)
+      case (None, Some(id)) =>
+        val (si, args) = Members.freshArgs(s, id)
+        (si, Type.TypeRef(id, args))
+      case (None, None) => (s, Type.NeverType)
+    (typedExpr(s1, e, Proto.ExpectedType(of))._1, of)
 
   /** Apply a function type to `args`; `None` is a member selected without `(...)`, which reads a
     * zero-parameter member.
@@ -684,7 +701,11 @@ object Typer:
           (s4a, expected)
         case _ => (s4, ty)
       (Ranges.built(s5, owner, t), resultType)
-    else staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))
+    else
+      Unfolding.refused(t).filter(_ => s.symbols(owner).kind == SymKind.Data)
+        .fold(staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))) {
+          (at, what, how) => (s.error(DiagCode.T006, at, what, Some(how)), Type.NeverType)
+        }
 
   /** `T.m(args)` with `m` found (or not) as `found`. */
   private def staticMember(s: TyperState, t: Trees.StaticCall, owner: SymbolId, found: Option[(TyperState, Type)])(
@@ -696,9 +717,8 @@ object Typer:
         val s3 =
           if s1.symbols(owner).kind == SymKind.Effect then
             s2.copy(operations = OperationCall(t, owner, member) :: s2.operations)
-          else if s1.symbols(owner).kind == SymKind.Data && t.method == "unfold" &&
-            !s1.symbols.variantsOf(owner).exists(_.name == "unfold") && s2.errors == s1.errors
-          then UnfoldTermination.check(s2, owner, t)
+          else if Unfolding.layered(t.method).exists(!_.bounded) && s2.errors == s1.errors then
+            UnfoldTermination.check(s2, owner, t)
           else s2
         (Ranges.built(s3, owner, t), ty)
 

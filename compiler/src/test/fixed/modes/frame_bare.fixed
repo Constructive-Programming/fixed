@@ -70,5 +70,5 @@ fn main() -> () with Console + Overflow =
     Console.printLine(viaClone(7).show())
     Console.printLine((guarded(2) * 1000000 + guarded(50)).show())
     Console.printLine(viaSlot(9).show())
-    let steps = List.unfold(0, (k) -> if k >= 1000: List.Nil else: List.Cons(k, k + 1))
+    let steps = List.unfold(0, (k, build) -> if k >= 1000: List.Nil else: List.Cons(k, build(k + 1)))
     Console.printLine(steps.fold(0, (acc, k) -> acc + viaClone(k) + tree(k)).show())

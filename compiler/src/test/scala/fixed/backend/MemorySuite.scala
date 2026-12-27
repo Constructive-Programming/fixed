@@ -69,8 +69,8 @@ class MemorySuite extends munit.FunSuite:
 
   test("a carried accumulator: garbage-free when the step keeps it, long-lived when it drops it"):
     val code = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
-      "            List.Cons(i, i + 1)\n    )\n\n" +
+      "    List.unfold(0, (i, build) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
+      "            List.Cons(i, build(i + 1))\n    )\n\n" +
       "fn grow(xs: List of u64) -> u64 =\n    xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, acc)).length()\n\n" +
       "fn churn(xs: List of u64) -> u64 = xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, List.Nil)).length()\n\n"
 
@@ -86,8 +86,8 @@ class MemorySuite extends munit.FunSuite:
 
   test("a fold or an unfold of a tree is a tree, whose sides `Forks` judges; a sequence fold is not"):
     val code = "use std.io.Console\n\ndata Tree:\n    Leaf\n    Node(left: Tree, right: Tree)\n\n" +
-      "fn make(d: u64) -> Tree =\n    Tree.unfold(d, (k) ->\n        if k == 0:\n            Tree.Leaf\n" +
-      "        else:\n            Tree.Node(k - 1, k - 1)\n    )\n\n" +
+      "fn make(d: u64) -> Tree =\n    Tree.unfold(d, (k, build) ->\n        if k == 0:\n            Tree.Leaf\n" +
+      "        else:\n            Tree.Node(build(k - 1), build(k - 1))\n    )\n\n" +
       "fn count(t: Tree) -> u64 = t.fold(() -> 1, (l, r) -> l.wrappingAdd(r).wrappingAdd(1))\n\n" +
       "fn checked(t: Tree) -> u64 with Overflow = t.fold(() -> 1, (l, r) -> l + r + 1)\n\n" +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n"
@@ -385,7 +385,7 @@ class MemorySuite extends munit.FunSuite:
   test("a cell filled into a hole of a caller's cell is Dest of that hole"):
     val code = "use std.io.Console\n\n" + boxes +
       "fn list(n: u64) -> List of Box3 =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(Box3.Box3(i, i, i), i + 1))\n\n"
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(Box3.Box3(i, i, i), build(i + 1)))\n\n"
     val a = analysed(code, "list(3).length()", "Console")
     val cells = a.memory.allocations.filter(_._1.contains("List of Box3.unfoldLoop")).values.flatten.toList
     assert(cells.nonEmpty, a.memory.allocations.keys)

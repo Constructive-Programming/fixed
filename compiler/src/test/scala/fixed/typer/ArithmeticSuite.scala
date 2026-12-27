@@ -158,8 +158,8 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(checks("fn f(x: u8) -> u8 = if x == 0: -x else: x\n", "-x"), (false, false))
 
   test("Rule E3.6.d: premises from if branches, match literals, binders and guards, and fields read twice"):
-    val loop = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n"
+    val loop = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n"
     assertEquals(diags(loop), Nil)
     assertEquals(diags("fn f(n: u64) -> u64 = match n:\n    0 => 0\n    m => m - 1\n"), Nil)
     assertEquals(diags("fn f(n: u64) -> u64 = match n:\n    m if m > 9 => m - 10\n    _ => 0\n"), Nil)
@@ -183,8 +183,8 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(checks(ran, "x + 1", last = true), (false, false))
 
   test("an unsolved literal's operation is removed only where it holds at every integer type"):
-    val small = "fn f() -> List of u8 =\n    List.unfold(0, (i) ->\n        if i >= 2:\n            List.Nil\n" +
-      "        else:\n            List.Cons(i, i + 1)\n    )\n"
+    val small = "fn f() -> List of u8 =\n    List.unfold(0, (i, build) ->\n        if i >= 2:\n            List.Nil\n" +
+      "        else:\n            List.Cons(i, build(i + 1))\n    )\n"
     assertEquals(diags(small), Nil)
     val big = small.replace("i >= 2", "i >= 255")
     assertEquals(diags(big).map(_._1), List(DiagCode.E080), "at i8, i < 255 leaves i + 1 = 128")
@@ -217,7 +217,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     )
 
   private val upto = "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n"
+    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n"
 
   test("Rule S4.16.e: the size of a binding is one value of its index type"):
     val f = (op: String) =>
@@ -237,19 +237,20 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(checks(unbounded, "x * 3"), (true, false), "x < n, with n unbounded")
     assertEquals(checks(unbounded.replace("x * 3", "x + 1"), "x + 1"), (false, false), "x < n gives x + 1 <= n")
     val direct = "fn h(n: u8) -> u8 with Overflow =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1)).map((x) -> x + 1).fold(0, (a, x) -> a)\n"
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1))).map((x) -> x + 1).fold(0, (a, x) -> a)\n"
     assertEquals(checks(direct, "x + 1"), (false, false), "an unfold in view")
     val shared = direct.replace("(x) -> x + 1", "(x) -> n - x")
     assertEquals(checks(shared, "n - x"), (false, false), "the n around the map is the step's n")
-    val diverging = guarded.replace("List.Cons(i, i + 1)", "if i > 5000: unreachable else: List.Cons(i, i + 1)")
+    val diverging =
+      guarded.replace("List.Cons(i, build(i + 1))", "if i > 5000: unreachable else: List.Cons(i, build(i + 1))")
     assertEquals(diags(diverging), Nil)
     assertEquals(checks(diverging, "x * 3"), (false, false), "a step's result of type ! builds nothing")
-    val blocked = guarded.replace("(i) -> if i >= n", "(i) ->\n        let j = i\n        if j >= n")
-      .replace("List.Cons(i, i + 1)", "List.Cons(j, j + 1)")
+    val blocked = guarded.replace("(i, build) -> if i >= n", "(i, build) ->\n        let j = i\n        if j >= n")
+      .replace("List.Cons(i, build(i + 1))", "List.Cons(j, build(j + 1))")
     assertEquals(checks(blocked, "x * 3"), (false, false), "a step whose body is a block")
     val matched = guarded.replace(
-      "(i) -> if i >= n: List.Nil else: List.Cons(i, i + 1)",
-      "(i) ->\n        match i:\n            m if m < n => List.Cons(m, m + 1)\n            _ => List.Nil"
+      "(i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1))",
+      "(i, build) ->\n        match i:\n            m if m < n => List.Cons(m, build(m + 1))\n            _ => List.Nil"
     )
     assertEquals(checks(matched, "x * 3"), (false, false), "a step that is a match: its arm's guard holds")
     val evens = upto + "fn evens(n: u64) -> List of u64 with Overflow = upto(n).map((x) -> x * 2)\n" +
@@ -264,8 +265,8 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(checks(two, "x - y"), (true, false), "two elements of one builder are not one value")
     val branches =
       upto.replace(
-        "List.Cons(i, i + 1)",
-        "if i < 5: List.Cons(i, i + 1) else: List.Cons(18446744073709551615, i + 1)"
+        "List.Cons(i, build(i + 1))",
+        "if i < 5: List.Cons(i, build(i + 1)) else: List.Cons(18446744073709551615, build(i + 1))"
       ) +
         "fn b(n: u64) -> u64 with Overflow = if n < 1000: upto(n).map((x) -> x * 3).fold(0, (a, x) -> a) else: 0\n"
     assertEquals(checks(branches, "x * 3"), (true, false), "a step that builds in two places gives nothing")
@@ -295,7 +296,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     val self = "fn s(n: u64) -> List of u64 with Overflow = s(n).map((y) -> y + 1)\n"
     assertEquals(checks(self + top.replace("b3(m)", "s(m)"), "z * 3"), (true, false), "a builder that calls itself")
     val f = "fn f(n: u64) -> List of u64 with Overflow + Diverge =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + g(i)))\n"
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + g(i))))\n"
     val g = "fn g(m: u64) -> u64 with Overflow + Diverge = f(m).fold(0, (a, x) -> x + 1)\n"
     assertEquals(diags(f + g), Nil, "a premise taken in a cycle before the cycle is seen removes nothing")
     assertEquals(diags(g + f), Nil)

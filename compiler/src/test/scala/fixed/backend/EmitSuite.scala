@@ -266,7 +266,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
     val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn pair(xs: List of u64) -> u64 with Overflow =\n    let p = xs.fold(B.B(0, 1), (acc, x) -> B.B(acc.a + x, acc.b + 1))\n" +
       "    p.a + p.b\n\nfn main() -> () with Console + Overflow =\n    Console.printLine(pair(upto(1000)).show())\n"
 
@@ -435,7 +435,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
          |    (b, a)
          |
          |fn upto(n: u64) -> List of u64 =
-         |    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+         |    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
          |
          |fn main() -> () with Console =
          |    let s = Shape.Named("box", Shape.Rect(2.0, 3.5))
@@ -614,8 +614,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     }
 
   test("map over a fresh list reuses its cells after an `rc == 1` test, in every mode (F6)"):
-    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
+    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(sum(upto(4).map((x) -> x % 8 * 2)).show())\n"
@@ -653,8 +653,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * clone. One native frame per cell would overflow the stack.
     */
   test("the derived clone of a list of 1,000,000 cells shares it: no allocation, no frame per cell"):
-    def src(clone: String) = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n" +
-      "        if i >= n:\n            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
+    def src(clone: String) = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n" +
+      "        if i >= n:\n            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
       s"fn again(x: T is Clone) -> T = x$clone\n\nfn main() -> () with Console =\n    let xs = upto(1000000)\n" +
       s"    let ys = xs$clone\n    let zs = again(xs)\n" +
       "    Console.printLine(ys.length().show().concat(\" \").concat(zs.length().show()).concat(\" \").concat(xs.length().show()))\n"

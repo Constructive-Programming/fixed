@@ -14,11 +14,11 @@ fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold(
 
 // The numbers from `a` up to `b`, without `b`.
 fn range(a: u64, b: u64) -> List of u64 =
-    List.unfold(a, (i) ->
+    List.unfold(a, (i, build) ->
         if i >= b:
             List.Nil
         else:
-            List.Cons(i, i + 1)
+            List.Cons(i, build(i + 1))
     )
 
 // The coordinate `x + d - 2`, held inside 0 .. n - 1.

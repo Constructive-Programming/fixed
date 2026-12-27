@@ -22,11 +22,11 @@ data Tree:
     Node(left: Tree, right: Tree)
 
 fn make(depth: u64) -> Tree =
-    Tree.unfold(depth, (d) ->
+    Tree.unfold(depth, (d, build) ->
         if d == 0:
             Tree.Leaf
         else:
-            Tree.Node(d - 1, d - 1)
+            Tree.Node(build(d - 1), build(d - 1))
     )
 
 fn count(t: Tree) -> u64 with Overflow =

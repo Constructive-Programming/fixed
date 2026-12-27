@@ -35,11 +35,11 @@ fn greet(name: String) -> () with Console =
 fn fibIter(n: N is Numeric + Eq) -> N with Overflow + Diverge =
     // Build a Nat of depth n (anamorphism), then fold it with a (prev, curr)
     // accumulator. After n steps, the .first projection holds fib(n).
-    Nat.unfold(n, (k: N) ->
+    Nat.unfold(n, (k: N, build) ->
         if k == 0:
             Nat.Zero
         else:
-            Nat.Succ(k - 1)
+            Nat.Succ(build(k - 1))
     ).fold(
         () -> (0, 1),                       // Zero: pair (a, b) = (0, 1)
         (acc) ->                             // Succ: receive folded sub-result
@@ -52,11 +52,11 @@ fn fibIter(n: N is Numeric + Eq) -> N with Overflow + Diverge =
 fn printFibs(count: u64) -> () with Console + Overflow + Diverge =
     // To print in 0..count-1 order, build the index list with List.unfold,
     // then fold it left: each step is one print at one index.
-    List.unfold(0, (i) ->
+    List.unfold(0, (i, build) ->
         if i >= count:
             List.Nil
         else:
-            List.Cons(i, i + 1)
+            List.Cons(i, build(i + 1))
     ).fold(
         (),
         (_, i) ->

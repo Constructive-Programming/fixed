@@ -18,15 +18,15 @@ fn size(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, r) -> l + r + 1)
 
 fn height(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, r) -> (if l > r: l else: r) + 1)
 
-fn make(d: u64) -> Tree = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k - 1))
+fn make(d: u64) -> Tree = Tree.unfold(d, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), build(k - 1)))
 
 fn loud(d: u64) -> Tree with Console =
-    Tree.unfold(d, (k) ->
+    Tree.unfold(d, (k, build) ->
         Console.printLine("step ".concat(k.show()))
         if k == 0:
             Tree.Leaf
         else:
-            Tree.Node(k - 1, k - 1)
+            Tree.Node(build(k - 1), build(k - 1))
     )
 
 fn sum(t: T of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
@@ -35,7 +35,7 @@ fn count(t: T of u64) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + 1 
 
 // Nodes 0 … n − 1 in heap order, each holding its index plus `base`.
 fn heap(n: u64, base: u64) -> T of u64 with Overflow =
-    T.unfold(0, (i) -> if i >= n: T.Tip else: T.Bin(2 * i + 1, i + base, 2 * i + 2))
+    T.unfold(0, (i, build) -> if i >= n: T.Tip else: T.Bin(build(2 * i + 1), i + base, build(2 * i + 2)))
 
 fn check(i: u64, bad: u64) -> u64 with Fail of String =
     if i == bad:
@@ -43,14 +43,20 @@ fn check(i: u64, bad: u64) -> u64 with Fail of String =
     else:
         i
 
-// The step fails at node `bad`, if there is one: the result is the handler's, and nothing leaks.
+// The step fails at node `bad`, if there is one, before it builds the subtrees (as an argument after `build(…)`, `check`
+// would run after the left one, and the step would have no layer): the result is the handler's, and nothing leaks.
 fn guarded(n: u64, bad: u64) -> u64 with Overflow =
     handle checked(n, bad):
         Fail.fail(_) => 999
         return(v) => v
 
 fn checked(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
-    let t = T.unfold(0, (i) -> if i >= n: T.Tip else: T.Bin(2 * i + 1, check(i, bad), 2 * i + 2))
+    let t = T.unfold(0, (i, build) ->
+        if i >= n:
+            T.Tip
+        else:
+            let value = check(i, bad)
+            T.Bin(build(2 * i + 1), value, build(2 * i + 2)))
     sum(t) * 1000 + count(t)
 
 fn main() -> () with Console + Overflow =

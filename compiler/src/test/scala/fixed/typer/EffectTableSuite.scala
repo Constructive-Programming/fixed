@@ -15,7 +15,7 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
   private val triple = "fn triple(n: u64) -> u64 with Overflow = n * 3\n"
 
   private val upto = "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n"
+    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n"
 
   test("a range goal over the parameters, proved at the call, removes the effect from the call's row"):
     val callers = "fn fifteen() -> u64 = triple(5)\nfn small(n: u64) -> u64 = if n < 1000: triple(n) else: 0\n"

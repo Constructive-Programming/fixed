@@ -5,7 +5,7 @@ use std.io.Console
 type Raw = RandomAccess of (u8, u64) + Updating of (u8, u64) + LittleEndian
 type Wide = RandomAccess of (u16, u64) + Updating of (u16, u64) + LittleEndian
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn pairs(raw: Raw) -> f64 with OutOfBounds =
     upto(raw.size() / 2).fold(0.0, (s, i) -> s + raw.u16Le(i * 2).toF64())

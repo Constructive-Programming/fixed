@@ -411,7 +411,7 @@ ab
 ## row par
 @lib
 pub fn add(a: u64, b: u64) -> u64 = a.wrappingAdd(b)
-fn t(n: u64) -> u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1)).fold(0, (s, x) -> s.wrappingAdd(x))
+fn t(n: u64) -> u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1))).fold(0, (s, x) -> s.wrappingAdd(x))
 pub fn f(n: u64) -> u64 = par add(t(n), t(n.wrappingAdd(1)))
 @app
 use std.io.Console
@@ -553,7 +553,7 @@ fn main() -> () with Console = Console.printLine(f(Span.Span(1, 4)).show())
 
 ## row result the compiler chooses
 @lib
-pub fn f(n: u64) -> is Folding of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+pub fn f(n: u64) -> is Folding of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 @app
 use std.io.Console
 use lib.f

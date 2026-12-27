@@ -28,7 +28,7 @@ fn total(xs: L) -> u64 with Overflow =
         L.C(h, t) => weigh(h) + total(t)
         L.E => 0
 
-fn noise(n: u64) -> u64 with Overflow = total(L.unfold(n, (k) -> if k == 0: L.E else: L.C(mkBig(7, k), k - 1)))
+fn noise(n: u64) -> u64 with Overflow = total(L.unfold(n, (k, build) -> if k == 0: L.E else: L.C(mkBig(7, k), build(k - 1))))
 
 fn main() -> () with Console + Overflow =
     let s = extract(10, 5)

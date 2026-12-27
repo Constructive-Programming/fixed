@@ -55,11 +55,11 @@ fn caught(xs: L) -> Box3 with Overflow =
 
 // Leaves into a list built step by step: every element outlives the step that made it.
 fn collect(n: u64) -> L with Overflow =
-    L.unfold(n, (s) ->
+    L.unfold(n, (s, build) ->
         if s == 0:
             L.E
         else:
-            L.C(make(s), s - 1)
+            L.C(make(s), build(s - 1))
     )
 
 fn total(xs: L) -> u64 with Overflow =

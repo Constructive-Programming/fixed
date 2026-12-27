@@ -65,7 +65,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   test("Console.writeByte writes every byte as it is, in order with printLine"):
     val src = header +
-      "fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n" +
+      "fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n" +
       "fn main() -> () with Console + Overflow + OutOfBounds =\n    Console.printLine(\"<\")\n" +
       "    let raw = Console.readAll()\n" +
       "    upto(raw.size()).fold((), (_, i) -> Console.writeByte(raw.at(i)))\n    Console.printLine(\">\")\n"
@@ -178,7 +178,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   test("a loop whose step ends in a second read, or a write, at an index already read keeps no frame for a step"):
     val src = header + "type Own = RandomAccess of (u64, u64) + Updating of (u64, u64)\n\n" +
-      "fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
       "fn bumped(a: Own, by: Own) -> Own with OutOfBounds =\n    upto(1000000).fold(a, (a, i) ->\n" +
       "        let l = by.at(i)\n        let c = a.at(l)\n        a.set(l, c.wrappingAdd(1)))\n\n" +
       "fn last(a: Own) -> u64 with OutOfBounds =\n    upto(1000000).fold(0, (s, i) ->\n" +

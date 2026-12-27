@@ -12,7 +12,7 @@ data L:
     E
     C(h: u64, t: L)
 
-fn upto(n: u64) -> Chain of u64 = Chain.unfold(0, (i) -> if i >= n: Chain.End else: Chain.Link(i, i + 1))
+fn upto(n: u64) -> Chain of u64 = Chain.unfold(0, (i, build) -> if i >= n: Chain.End else: Chain.Link(i, build(i + 1)))
 
 fn build(n: u64) -> L = L.C(n, L.C(n, L.E))
 

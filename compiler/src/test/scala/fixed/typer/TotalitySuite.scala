@@ -446,7 +446,8 @@ class TotalitySuite extends munit.FunSuite:
     val List(d) = rejected(src): @unchecked
     assertEquals(d.span.start, at(src, "upto(i + 1"))
     assert(first(d).contains("with `unfold`"), d)
-    accepted(list + "fn upto(i: u64, n: u64) -> L = L.unfold(i, (k) -> if k >= n: L.E else: L.C(k, k + 1))\n")
+    accepted(list +
+      "fn upto(i: u64, n: u64) -> L = L.unfold(i, (k, build) -> if k >= n: L.E else: L.C(k, build(k + 1)))\n")
 
   test("a nested fn, a lambda, a value use, a satisfies body and a default body are all edges"):
     val nested = "fn f(n: u64) -> u64 =\n    fn go(i: u64) -> u64 = if i == 0: 0 else: go(i)\n    go(n)\n"
@@ -821,53 +822,56 @@ class TotalitySuite extends munit.FunSuite:
     assert(own.exists(d => d.code == DiagCode.T027 && d.message.contains("`Boxed.tabulate` calls itself")), own)
 
   test("Rule 7.4.i: an unproved derived unfold requires Diverge, while counter and structural shapes do not"):
-    val forever = "fn forever() -> List of u64 = List.unfold(0, (i) -> List.Cons(i, i))\n"
+    val forever = "fn forever() -> List of u64 = List.unfold(0, (i, build) -> List.Cons(i, build(i)))\n"
     val err = compileCode(forever).diagnostics.filter(_.isError)
     assertEquals(err.map(_.code), List(DiagCode.E080), err)
     assert(err.head.message.contains("Diverge"), err)
-    accepted("fn forever() -> List of u64 with Diverge = List.unfold(0, (i) -> List.Cons(i, i))\n")
+    accepted("fn forever() -> List of u64 with Diverge = List.unfold(0, (i, build) -> List.Cons(i, build(i)))\n")
 
     val wrap =
-      "fn badWrap(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i.wrappingAdd(1)))\n"
+      "fn badWrap(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i.wrappingAdd(1))))\n"
     assertEquals(compileCode(wrap).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
-    val noGuard = "fn unguarded() -> List of u64 with Overflow = List.unfold(0, (i) -> List.Cons(i, i + 1))\n"
+    val noGuard =
+      "fn unguarded() -> List of u64 with Overflow = List.unfold(0, (i, build) -> List.Cons(i, build(i + 1)))\n"
     assertEquals(compileCode(noGuard).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
     val wrongDir =
-      "fn wrongDir(n: u64) -> List of u64 with Overflow = List.unfold(n, (i) -> if i == 0: List.Nil else: List.Cons(i, i + 1))\n"
+      "fn wrongDir(n: u64) -> List of u64 with Overflow = List.unfold(n, (i, build) -> if i == 0: List.Nil else: List.Cons(i, build(i + 1)))\n"
     assertEquals(compileCode(wrongDir).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
     val tree = "data Tree:\n    Leaf\n    Node(l: Tree, r: Tree)\n\n"
     val oneBadSeed =
-      tree + "fn halfBad(n: u64) -> Tree = Tree.unfold(n, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k))\n"
+      tree +
+        "fn halfBad(n: u64) -> Tree = Tree.unfold(n, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), build(k)))\n"
     assertEquals(compileCode(oneBadSeed).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
     accepted(
-      tree + "fn goodTree(n: u64) -> Tree = Tree.unfold(n, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k - 1))\n"
+      tree +
+        "fn goodTree(n: u64) -> Tree = Tree.unfold(n, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), build(k - 1)))\n"
     )
     accepted(
       "data Pair:\n    P(k: u64, v: u64)\n\n" +
         "fn fromPair(n: u64) -> List of u64 =\n" +
-        "    List.unfold(Pair.P(n, 0), (p) -> match p:\n" +
-        "        Pair.P(k, v) => if k == 0: List.Nil else: List.Cons(v, Pair.P(k - 1, v))\n" +
+        "    List.unfold(Pair.P(n, 0), (p, build) -> match p:\n" +
+        "        Pair.P(k, v) => if k == 0: List.Nil else: List.Cons(v, build(Pair.P(k - 1, v)))\n" +
         "    )\n"
     )
     accepted(
       "fn fromTuple(n: u64) -> List of u64 =\n" +
-        "    List.unfold((n, 0), (p) ->\n" +
+        "    List.unfold((n, 0), (p, build) ->\n" +
         "        let (k, v) = p\n" +
-        "        if k == 0: List.Nil else: List.Cons(v, (k - 1, v))\n" +
+        "        if k == 0: List.Nil else: List.Cons(v, build((k - 1, v)))\n" +
         "    )\n"
     )
     accepted(
       "fn copyList(xs: List of u64) -> List of u64 =\n" +
-        "    List.unfold(xs, (s) -> match s:\n" +
+        "    List.unfold(xs, (s, build) -> match s:\n" +
         "        List.Nil => List.Nil\n" +
-        "        List.Cons(h, t) => List.Cons(h, t)\n" +
+        "        List.Cons(h, t) => List.Cons(h, build(t))\n" +
         "    )\n"
     )
     val nonStrict =
       "fn loopList(xs: List of u64) -> List of u64 =\n" +
-        "    List.unfold(xs, (s) -> match s:\n" +
+        "    List.unfold(xs, (s, build) -> match s:\n" +
         "        List.Nil => List.Nil\n" +
-        "        List.Cons(h, _) => List.Cons(h, s)\n" +
+        "        List.Cons(h, _) => List.Cons(h, build(s))\n" +
         "    )\n"
     assertEquals(compileCode(nonStrict).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
 
@@ -878,21 +882,21 @@ class TotalitySuite extends munit.FunSuite:
     val log = "effect Log:\n    fn write(n: u64) -> ()\n\n"
     val provedWithDiv = spin +
       "fn f(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(spin(i), i + 1))\n"
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(spin(i), build(i + 1)))\n"
     assertEquals(compileCode(provedWithDiv).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
     accepted(provedWithDiv.replace("-> List of u64 =", "-> List of u64 with Diverge ="))
     accepted(
-      "fn nats(n: u64) -> List of u64 with Overflow = List.unfoldN(n, 0, (i) -> List.Cons(i, i + 1), List.Nil)\n"
+      "fn nats(n: u64) -> List of u64 with Overflow = List.unfoldN(n, 0, List.Nil, (i, build) -> List.Cons(i, build(i + 1)))\n"
     )
-    accepted("fn consts(n: u64) -> List of u64 = List.unfoldN(n, 0, (i) -> List.Cons(i, i), List.Nil)\n")
+    accepted("fn consts(n: u64) -> List of u64 = List.unfoldN(n, 0, List.Nil, (i, build) -> List.Cons(i, build(i)))\n")
     val boundedDiv = spin +
-      "fn g(n: u64) -> List of u64 = List.unfoldN(n, 0, (i) -> List.Cons(spin(i), i), List.Nil)\n"
+      "fn g(n: u64) -> List of u64 = List.unfoldN(n, 0, List.Nil, (i, build) -> List.Cons(spin(i), build(i)))\n"
     val boundedDivErr = compileCode(boundedDiv).diagnostics.filter(_.isError)
     assertEquals(boundedDivErr.map(_.code), List(DiagCode.E080), boundedDivErr)
     assert(boundedDivErr.head.message.contains("Diverge"), boundedDivErr)
     accepted(boundedDiv.replace("-> List of u64 =", "-> List of u64 with Diverge ="))
     val boundedLog = log +
-      "fn h(n: u64) -> List of u64 = List.unfoldN(n, 0, (i) ->\n    Log.write(i)\n    List.Cons(i, i)\n, List.Nil)\n"
+      "fn h(n: u64) -> List of u64 = List.unfoldN(n, 0, List.Nil, (i, build) ->\n    Log.write(i)\n    List.Cons(i, build(i))\n)\n"
     val boundedLogErr = compileCode(boundedLog).diagnostics.filter(_.isError)
     assertEquals(boundedLogErr.map(_.code), List(DiagCode.E080), boundedLogErr)
     assert(boundedLogErr.head.message.contains("Log"), boundedLogErr)
@@ -901,12 +905,12 @@ class TotalitySuite extends munit.FunSuite:
   test("Rule 7.4.i: shadowing aliases and conditions preserve defining lexical environments"):
     val shadow =
       "fn bad(n: u64) -> List of u64 with Overflow =\n" +
-        "    List.unfold(n, (k) ->\n" +
+        "    List.unfold(n, (k, build) ->\n" +
         "        let base = k\n" +
         "        let k = n\n" +
         "        let next = k - 1\n" +
         "        let k = base\n" +
-        "        if k == 0: List.Nil else: List.Cons(k, next)\n" +
+        "        if k == 0: List.Nil else: List.Cons(k, build(next))\n" +
         "    )\n"
     val err = compileCode(shadow).diagnostics.filter(_.isError)
     assertEquals(err.map(_.code), List(DiagCode.E080), err)
@@ -915,14 +919,14 @@ class TotalitySuite extends munit.FunSuite:
 
     val shadowCond =
       "fn badCond(n: u64) -> List of u64 with Overflow =\n" +
-        "    List.unfold(n, (k) ->\n" +
+        "    List.unfold(n, (k, build) ->\n" +
         "        let orig = k\n" +
         "        let k = n\n" +
         "        if k == 0:\n" +
         "            List.Nil\n" +
         "        else:\n" +
         "            let k = orig\n" +
-        "            List.Cons(k, k - 1)\n" +
+        "            List.Cons(k, build(k - 1))\n" +
         "    )\n"
     val condErr = compileCode(shadowCond).diagnostics.filter(_.isError)
     assertEquals(condErr.map(_.code), List(DiagCode.E080), condErr)
@@ -931,19 +935,19 @@ class TotalitySuite extends munit.FunSuite:
   test("Rule 7.4.i: single-variant recursive, mutually recursive, and polymorphic-recursive seeds terminate analysis"):
     val direct =
       "data Loop:\n    More(n: u64, next: Loop)\n\n" +
-        "fn bad(x: Loop) -> List of u64 with Diverge = List.unfold(x, (i) -> List.Cons(0, i))\n"
+        "fn bad(x: Loop) -> List of u64 with Diverge = List.unfold(x, (i, build) -> List.Cons(0, build(i)))\n"
     accepted(direct)
     val directNoDiv = direct.replace("with Diverge ", "")
     assertEquals(compileCode(directNoDiv).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
 
     val mutual =
       "data A:\n    A(b: B)\n\ndata B:\n    B(a: A)\n\n" +
-        "fn badM(x: A) -> List of u64 with Diverge = List.unfold(x, (i) -> List.Cons(0, i))\n"
+        "fn badM(x: A) -> List of u64 with Diverge = List.unfold(x, (i, build) -> List.Cons(0, build(i)))\n"
     accepted(mutual)
 
     val polyRec =
       "data Nest of T:\n    Nest(v: T, more: Nest of Tuple of (T, T))\n\n" +
-        "fn badP(x: Nest of u64) -> List of u64 with Diverge = List.unfold(x, (i) -> List.Cons(0, i))\n"
+        "fn badP(x: Nest of u64) -> List of u64 with Diverge = List.unfold(x, (i, build) -> List.Cons(0, build(i)))\n"
     accepted(polyRec)
 
   test("Rule 7.4.h: growing polymorphic recursion does not make unrelated bound bodies call each other"):

@@ -430,8 +430,20 @@ cap Concat:
 
 // String helpers the examples use; Phase 5 decides where they live. They have bodies, so the
 // backend slice can compile them (docs/plans/phase-4.0-backend-slice.md §4.4).
+// `T.unfold(seed, step)` and `T.unfoldN(limit, seed, end, step)` of a step that does more with `build` than give a
+// constructor its children (spec/type_system.md Rule 7.4.b): the compiler calls these. A name with `$` is the
+// compiler's own, and `repeatStr` uses the form that a loop builds, whose step gives the seeds of the children.
+fn $unfolded(seed: S, step: (S, (S) -> R with E) -> R with E) -> R with E =
+    step(seed, (next) -> $unfolded(next, step))
+
+fn $unfoldedForever(seed: S, step: (S, (S) -> R with E + Diverge) -> R with E + Diverge) -> R with E + Diverge =
+    step(seed, (next) -> $unfoldedForever(next, step))
+
+fn $unfoldedN(limit: u64, seed: S, end: R, step: (S, (S) -> R with E) -> R with E) -> R with E =
+    if limit == 0: end else: step(seed, (next) -> $unfoldedN(limit - 1, next, end, step))
+
 fn repeatStr(s: String, times: u64) -> String =
-    Nat.unfold(times, (k: u64) ->
+    Nat.$unfold(times, (k: u64) ->
         if k == 0:
             Nat.Zero
         else:

@@ -53,7 +53,7 @@ fn main() -> () with Console = Console.printLine(even($depth).show())
 
 ## row derived fold of a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 
 fn main() -> () with Console = Console.printLine(upto($depth).fold(0, (s, x) -> s.wrappingAdd(x)).show())
@@ -61,7 +61,7 @@ fn main() -> () with Console = Console.printLine(upto($depth).fold(0, (s, x) -> 
 
 ## row map of a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn bump(xs: List of u64) -> List of u64 = xs.map((x) -> x.wrappingAdd(1))
 
@@ -70,7 +70,7 @@ fn main() -> () with Console = Console.printLine(bump(upto($depth)).fold(0, (s, 
 
 ## row recursion over a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn sum(xs: List of u64) -> u64 =
     match xs:
@@ -82,7 +82,7 @@ fn main() -> () with Console = Console.printLine(sum(upto($depth)).show())
 
 ## row recursion that rebuilds a list
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn inc(xs: List of u64) -> List of u64 =
     match xs:
@@ -99,7 +99,7 @@ fn first(xs: List of String) -> u64 =
         List.Nil => 0
         List.Cons(h, _) => if h == "0": 1 else: 2
 
-fn strs(n: u64) -> List of String = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i.show(), i + 1))
+fn strs(n: u64) -> List of String = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i.show(), build(i + 1)))
 
 fn main() -> () with Console = Console.printLine(first(strs($depth)).show())
 => yes | yes | yes | yes | yes | yes | yes
@@ -110,7 +110,7 @@ data Tr:
     Lf
     Nd(l: Tr, v: u64)
 
-fn grow(n: u64) -> Tr = Tr.unfold(n, (k) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k))
+fn grow(n: u64) -> Tr = Tr.unfold(n, (k, build) -> if k == 0: Tr.Lf else: Tr.Nd(build(k - 1), k))
 
 fn main() -> () with Console = Console.printLine(grow($depth).fold(() -> 0, (l, v) -> l.wrappingAdd(v)).show())
 => yes | yes | yes | yes | yes | yes | yes
@@ -150,7 +150,7 @@ fn main() -> () with Console = Console.printLine(chain($depth, (x) -> x).show())
 
 ## row equality of lists
 @code
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 
 fn main() -> () with Console = Console.printLine((upto($depth) == upto($depth)).show())

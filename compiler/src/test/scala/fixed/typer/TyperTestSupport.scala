@@ -15,12 +15,13 @@ trait TyperTestSupport:
     assert(!result.hasErrors, result.diagnostics)
     result.tree
 
-  /** Parse and index `code`, which must have no parse or namer error. */
+  /** Parse and index `code`, which must have no parse or namer error, each `unfold` in the form it is typed in. */
   protected def indexed(code: String): (Tree, SymbolTable) =
-    val tree = parsed(SourceFile.fromString("<unit>", code))
-    val (table, namerDiags) = Namer.index(tree)
+    val written = parsed(SourceFile.fromString("<unit>", code))
+    val (named, namerDiags) = Namer.index(written)
     assertEquals(namerDiags, Nil)
-    (tree, table)
+    val tree = Unfolding(written, named)
+    (tree, Namer.index(tree)._1)
 
   /** Index and body-type a whole unit, as `TyperPhase` does, without `W060`: many of these programs declare names the
     * prelude declares (`cap Sized`, `cap Show`), which is not what they test; `PreludeScopeSuite` tests `W060`.

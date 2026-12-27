@@ -32,13 +32,13 @@ fn lpara(l: L of u64) -> u64 with Overflow =
 
 fn gcount(xs: List of A) -> u64 with Overflow = xs.para((_, _, acc) -> acc + 1, () -> 0)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn gmap(xs: List of A, f: A -> B) -> List of B = xs.map(f)
 
 fn size(xs: is Sequencing of A) -> u64 with Overflow = xs.length()
 
-fn gupto(x: A, n: u64) -> List of A = List.unfold(n, (i) -> if i == 0: List.Nil else: List.Cons(x, i - 1))
+fn gupto(x: A, n: u64) -> List of A = List.unfold(n, (i, build) -> if i == 0: List.Nil else: List.Cons(x, build(i - 1)))
 
 fn main() -> () with Console + Overflow =
     let xs = upto(2000000)
@@ -49,10 +49,10 @@ fn main() -> () with Console + Overflow =
     Console.printLine(xs.fold(0, (a, x) -> a + x).show())
     Console.printLine(gupto("ab", 2000000).fold(0, (a, s) -> a + 1).show())
     Console.printLine(gcount(gupto("ab", 2000000)).show())
-    let n = N.unfold(3, (i: u64) -> if i == 0: N.End(7) else: N.More(i, i - 1))
+    let n = N.unfold(3, (i: u64, build) -> if i == 0: N.End(7) else: N.More(i, build(i - 1)))
     Console.printLine(nsum(n).show())
     Console.printLine(nsum(n.map((x) -> x + 1)).show())
-    let l = L.unfold(4, (i: u64) -> if i == 0: L.Nil else: if i % 2 == 0: L.Two(i, 1, i - 1) else: L.One(i, i - 1))
+    let l = L.unfold(4, (i: u64, build) -> if i == 0: L.Nil else: if i % 2 == 0: L.Two(i, 1, build(i - 1)) else: L.One(i, build(i - 1)))
     Console.printLine(lsum(l).show())
     Console.printLine(lsum(l.map((x) -> x * 2)).show())
     Console.printLine(npara(n).show().concat(" ").concat(lpara(l).show()))

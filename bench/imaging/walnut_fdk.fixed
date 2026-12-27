@@ -82,11 +82,11 @@ fn readVolume(raw: Bytes, start: u64, width: u64, height: u64, depth: u64)
     volume(width, height, depth, (x, y, z) -> raw.f32Le((start + (z * height + y) * width + x) * 4).toF64())
 
 fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i) ->
+    List.unfold(0, (i, build) ->
         if i >= n:
             List.Nil
         else:
-            List.Cons(i, i + 1)
+            List.Cons(i, build(i + 1))
     )
 
 // A point or a direction, in millimetres.

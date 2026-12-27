@@ -8,7 +8,7 @@ data T of A:
     Bin(left: T of A, value: A, right: T of A)
 
 fn grow(d: u64, x: A) -> T of A with Diverge =
-    T.unfold(d, (k) -> if k == 0: T.Tip else: T.Bin(k - 1, x, if k > 4: 4 else: k - 1))
+    T.unfold(d, (k, build) -> if k == 0: T.Tip else: T.Bin(build(k - 1), x, build(if k > 4: 4 else: k - 1)))
 
 fn weight(t: T of A, one: u8) -> u8 with Overflow = t.fold(() -> one, (l, _, r) -> l + r)
 
@@ -30,7 +30,7 @@ fn count(t: T of A, x: A) -> u64 =
             let b = count(r, x)
             a.wrappingAdd(b)
 
-fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn times(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn main() -> () with Console + Overflow + Diverge =
     let few = grow(5, 3)

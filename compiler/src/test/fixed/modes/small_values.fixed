@@ -143,11 +143,11 @@ fn same(a: T is Eq, b: T) -> bool = a == b
 fn bump(p: Pair32) -> Pair32 with Overflow = Pair32.Pair32(p.x + 1, p.y + 1)
 
 fn pairs(n: u32) -> List of Pair32 =
-    List.unfold(0, (i) ->
+    List.unfold(0, (i, build) ->
         if i >= n:
             List.Nil
         else:
-            List.Cons(Pair32.Pair32(i, 4294967295), i + 1)
+            List.Cons(Pair32.Pair32(i, 4294967295), build(i + 1))
     )
 
 fn size(c: Choice) -> u8 with Overflow =
@@ -211,7 +211,7 @@ fn main() -> () with Console + Overflow =
     Console.printLine(lowest(full).show())
     Console.printLine((full > Full.Other).show())
     Console.printLine(same(full, Full.Seven(4294967295, 65535, 254)).show())
-    Console.printLine(Pair32.unfold(7, (s) -> Pair32.Pair32(s, s + 1)).show())
+    Console.printLine(Pair32.unfold(7, (s, build) -> Pair32.Pair32(s, s + 1)).show())
     Console.printLine(caughtSigned(-5).show())
     Console.printLine(caughtSigned(5).show())
     Console.printLine((caughtChoice(Choice.Two(40, 2)) + caughtChoice(Choice.One(7))).show())

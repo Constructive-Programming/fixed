@@ -82,20 +82,39 @@ is `-4.5`.
 
 ## Unfold (anamorphism)
 
-The dual: build a structure top-down from a seed. The step function
-returns one *layer*, with new seeds where the recursive children go:
+The dual: build a structure top-down from a seed. The step takes the
+seed and `build`, and calls `build` with another seed where the part
+made from that seed goes. A branch that does not call `build` ends the
+structure:
 
 ```fixed
 fn toNat(n: u64) -> Nat =
     Nat.unfold(
         n,
-        (remaining) ->
+        (remaining, build) ->
             if remaining == 0:
                 Nat.Zero
             else:
-                Nat.Succ(remaining - 1)
+                Nat.Succ(build(remaining - 1))
     )
 ```
+
+`build` is an ordinary function, so a step may do more with it. It
+skips an element by returning `build(…)` alone, and ends in a value that
+already exists by returning that value:
+
+```fixed
+fn oddsOnto(n: u64, old: List of u64) -> List of u64 =
+    List.unfold(n, (k, build) ->
+        if k == 0: old
+        else: if k % 2 == 0: build(k - 1)
+        else: List.Cons(k, build(k - 1)))
+```
+
+`oddsOnto(5, [100])` is `[5, 3, 1, 100]`. An `unfold` ends if the
+compiler sees each seed run out, as `k - 1` does here; otherwise it
+performs `Diverge`. `unfoldN(limit, seed, end, step)` needs no such
+proof: `build` gives `end` at depth `limit`.
 
 Unfold followed by fold is a **hylomorphism**. Factorial as a
 hylomorphism:
@@ -108,11 +127,11 @@ data ListF of A:
 fn factorial(n: u64) -> u64 with Overflow =
     let sequence = ListF.unfold(
         n,
-        (remaining) ->
+        (remaining, build) ->
             if remaining == 0:
                 ListF.Nil
             else:
-                ListF.Cons(remaining, remaining - 1)
+                ListF.Cons(remaining, build(remaining - 1))
     )
     sequence.fold(
         () -> 1,
@@ -134,7 +153,9 @@ measurement):
   arithmetic in the step performs `Overflow` and blocks fusion unless
   the static prover removes the effect, and an `unfold` whose
   termination is not established performs `Diverge` and is not fused.
-  `unfoldN(limit, seed, step, end)` bounds the unfolding depth without
+  A step that returns `build(…)` alone is fused too; one that returns a
+  finished value, or looks at what `build` returns, is not.
+  `unfoldN(limit, seed, end, step)` bounds the unfolding depth without
   adding `Diverge` of its own (while preserving any effects `step`
   performs). A right fold of a list, `para`, and effectful steps are
   not fused.
@@ -147,7 +168,13 @@ measurement):
   `unfused` in `fixed compile <file> --explain-memory`.
 - Derived `fold`, `para`, `unfold` and `map` of lists and `Nat` run in
   bounded native stack ([`type_system.md`](../type_system.md)
-  Rule 7.4.b.3). Trees still take one native frame per level.
+  Rule 7.4.b.3), with a step that gives `build(…)` as the last field,
+  returns it alone, or returns a finished value. Trees still take one
+  native frame per level, and so does an `unfold` whose step does
+  anything else with `build`; `--explain-memory` lists those under
+  `unfolds`, with the reason. In a step with effects, bind a value that
+  a call computes with `let` before the constructor: as an argument
+  after `build(…)` it has to run after that child is built.
 - An unfused `unfold` of a tree whose step is a closure built in view
   has its step inlined, so it builds each node directly, with no layer
   cell in between.

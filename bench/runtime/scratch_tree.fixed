@@ -20,11 +20,11 @@ data Tree:
     Node(left: Tree, right: Tree)
 
 fn make(depth: u64) -> Tree =
-    Tree.unfold(depth, (d) ->
+    Tree.unfold(depth, (d, build) ->
         if d == 0:
             Tree.Leaf
         else:
-            Tree.Node(d - 1, d - 1)
+            Tree.Node(build(d - 1), build(d - 1))
     )
 
 fn count(t: Tree) -> u64 with Overflow =
@@ -37,11 +37,11 @@ fn height(t: Tree) -> u64 with Overflow =
 fn weigh(t: Tree) -> u64 with Overflow = count(t) + height(t)
 
 fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i) ->
+    List.unfold(0, (i, build) ->
         if i >= n:
             List.Nil
         else:
-            List.Cons(i, i + 1)
+            List.Cons(i, build(i + 1))
     )
 
 fn main() -> () with Console + Decode + Overflow =

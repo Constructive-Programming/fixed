@@ -32,7 +32,7 @@ fn voxel(v: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
     let row = z * v.height + y
     v.cells.at(row * v.width + x)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn inside(p: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
     if x < p.width && y < p.height && z < p.depth: voxel(p, x, y, z) else: 0.0

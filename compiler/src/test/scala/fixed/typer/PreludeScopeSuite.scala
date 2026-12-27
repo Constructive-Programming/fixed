@@ -19,7 +19,8 @@ class PreludeScopeSuite extends munit.FunSuite, TyperTestSupport:
       case c: Trees.CapDecl    => c.name
       case e: Trees.EffectDecl => e.name
     }
-    val functions = Stdlib.prelude.collect { case f: Trees.FnDecl => s"fn ${f.name}() -> u64 = 1\n" }
+    val functions =
+      Stdlib.prelude.collect { case f: Trees.FnDecl if !f.name.startsWith("$") => s"fn ${f.name}() -> u64 = 1\n" }
     val program = names.map(n => s"data $n:\n    Own$n(n: u64)\n").mkString + functions.mkString +
       "fn main() -> u64 = [1, 2].fold(0, (a, x) -> x)\n"
     val (_, table, s) = typed(program)

@@ -21,7 +21,7 @@ data Box:
 data Wide:
     Wide(items: L, a: u64, b: u64)
 
-fn upto(n: u64) -> L = L.unfold(n, (i) -> if i == 0: L.E else: L.C(i, i - 1))
+fn upto(n: u64) -> L = L.unfold(n, (i, build) -> if i == 0: L.E else: L.C(i, build(i - 1)))
 
 fn inc(xs: L, by: u64) -> L with Overflow =
     match xs:

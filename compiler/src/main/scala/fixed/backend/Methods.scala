@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.*
-import fixed.typer.{Members, Resolution}
+import fixed.typer.{Members, Resolution, Unfolding}
 import fixed.util.Span
 
 /** Calls with a receiver or a qualifier. `x.m(…)` ([[method]]) is a static member of an integer
@@ -470,14 +470,18 @@ private[backend] trait Methods:
         expr(h, sc)(hv => expr(t, sc)(tv => bytesCons(hv, tv, tailType, s.span)(k)))
       case _ =>
         owner.filter(symbols(_).kind == SymKind.Data).map(d => d -> s.method).orElse(resolved) match
-          case Some((data, m @ ("unfold" | "unfoldN"))) if !hasVariant(data, m) =>
-            val bounded = m == "unfoldN"
-            val seed = args.lift(if bounded then 1 else 0).fold(Type.UnitType)(typeOf(_, sc))
+          case Some((_, Unfolding.skip | Unfolding.done)) if args.exists(typeOf(_, sc) == Type.NeverType) =>
+            expr(args.head, sc)(k)
+          case Some((data, Unfolding.skip))                      => construct(skipTag(data), s, sc)(k)
+          case Some((data, Unfolding.done))                      => construct(doneTag(data), s, sc)(k)
+          case Some((data, m)) if Unfolding.layered(m).isDefined =>
+            val how = Unfolding.layered(m).getOrElse(sys.error(s"no unfold `$m`"))
+            val seed = args.lift(how.step - 1).fold(Type.UnitType)(typeOf(_, sc))
             all(args, sc) { as =>
               val (f, ws) = member(data, dataOf(typeOf(s, sc)).fold(Nil)(_._2), Some(seed))((dargs, sd) =>
-                if bounded then derivedUnfoldN(data, dargs, sd, s.span) else derivedUnfold(data, dargs, sd, s.span)
+                derivedUnfold(data, dargs, sd, how, s.span)
               )
-              val unproved = !bounded && unit.resolutionOf(s).contains(Resolution.UnprovedUnfold)
+              val unproved = !how.bounded && unit.resolutionOf(s).contains(Resolution.UnprovedUnfold)
               if unproved then diverging += f
               bind(Rhs.Call(f, ws ++ as, runtime = false), s, sc) { v =>
                 if unproved then

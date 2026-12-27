@@ -171,14 +171,14 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(s.diags, Nil)
     assertEquals(codes(typedUnit("fn f(n: u64) -> String = n.nope()\n")), List(DiagCode.T001))
 
-  test("M4: derived unfold steps build layers; derived fold takes one function per variant"):
+  test("M4: a derived unfold's step builds each part with `build`; derived fold takes one function per variant"):
     val s = typedUnit(
-      "fn depth(n: u64) -> u64 with Overflow =\n    Nat.unfold(n, (k) ->\n        if k == 0: Nat.Zero\n        else: Nat.Succ(k - 1)\n    ).fold(() -> 0, (d) -> d + 1)\n"
+      "fn depth(n: u64) -> u64 with Overflow =\n    Nat.unfold(n, (k, build) ->\n        if k == 0: Nat.Zero\n        else: Nat.Succ(build(k - 1))\n    ).fold(() -> 0, (d) -> d + 1)\n"
     )
     assertEquals(s.diags, Nil)
     val bad =
       typedUnit(
-        "fn bad(n: u64) -> u64 with Overflow =\n    Nat.unfold(n, (k) -> Nat.Succ(\"x\")).fold(() -> 0, (d) -> d + 1)\n"
+        "fn bad(n: u64) -> u64 with Overflow =\n    Nat.unfold(n, (k, build) -> Nat.Succ(build(\"x\"))).fold(() -> 0, (d) -> d + 1)\n"
       )
     assertEquals(codes(bad), List(DiagCode.T002))
 

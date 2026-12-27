@@ -14,7 +14,7 @@ fn inner(t: Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l +
 fn sum(t: Tree of Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + inner(v) + r)
 
 fn spine(n: u64) -> Tree of Tree of u64 =
-    Tree.unfold(n, (i) -> if i == 0: Tree.Leaf else: Tree.Node(i - 1, leaf1(i), i - 1))
+    Tree.unfold(n, (i, build) -> if i == 0: Tree.Leaf else: Tree.Node(build(i - 1), leaf1(i), build(i - 1)))
 
 fn main() -> () with Console + Overflow =
     let t = Tree.Node(Tree.Leaf, leaf1(2), Tree.Node(Tree.Leaf, leaf1(3), Tree.Leaf))

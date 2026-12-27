@@ -29,17 +29,17 @@ fn count(t: T of A) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + 1 + 
 fn joined(t: T of String) -> String = t.fold(() -> "", (l, v, r) -> l.concat(v).concat(r))
 
 fn grow(d: u64, x: (A is Numeric)) -> T of A with Overflow =
-    T.unfold(d, (k) -> if k == 0: T.Tip else: T.Bin(k - 1, x.add(x), k - 1))
+    T.unfold(d, (k, build) -> if k == 0: T.Tip else: T.Bin(build(k - 1), x.add(x), build(k - 1)))
 
 fn total(t: T of (A is Numeric)) -> A with Overflow = t.fold(() -> A.fromI64(0), (l, v, r) -> l.add(v).add(r))
 
 fn strs(d: u64, s: String) -> T of String =
-    T.unfold(Box.Box(d, s), (b) -> match b:
-        Box.Box(k, y) => if k == 0: T.Tip else: T.Bin(Box.Box(k - 1, y), y.concat("!"), Box.Box(k - 1, y))
+    T.unfold(Box.Box(d, s), (b, build) -> match b:
+        Box.Box(k, y) => if k == 0: T.Tip else: T.Bin(build(Box.Box(k - 1, y)), y.concat("!"), build(Box.Box(k - 1, y)))
     )
 
 fn doubled(n: u64, base: u8) -> u64 with Overflow =
-    let t = T.unfold(0, (i) -> if i >= n: T.Tip else: T.Bin(2 * i + 1, base + base, 2 * i + 2))
+    let t = T.unfold(0, (i, build) -> if i >= n: T.Tip else: T.Bin(build(2 * i + 1), base + base, build(2 * i + 2)))
     count(t) + count(t)
 
 fn safe(n: u64, base: u8) -> u64 =
@@ -47,22 +47,22 @@ fn safe(n: u64, base: u8) -> u64 =
         Overflow.overflow() => 999
 
 fn twice(d: u64, wide: bool) -> u64 with Overflow =
-    let a = Tree.unfold(d, if wide: (k) -> (if k == 0: Tree.Leaf else: Tree.Node(k - 1, k - 1)) else: (k) -> (if k == 0: Tree.Leaf else: Tree.Node(0, k - 1)))
+    let a = Tree.unfold(d, if wide: (k, build) -> (if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), build(k - 1))) else: (k, build) -> (if k == 0: Tree.Leaf else: Tree.Node(build(0), build(k - 1))))
     size(a) + height(a) + size(a)
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn inloop(n: u64) -> u64 with Overflow =
     upto(n).fold(0, (acc, i) ->
-        let t = Tree.unfold(i, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k - 1))
+        let t = Tree.unfold(i, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), build(k - 1)))
         acc + size(t) + height(t))
 
 fn nested(d: u64) -> u64 with Overflow =
-    let t = T.unfold(d, (k) -> if k == 0: T.Tip else: T.Bin(k - 1, Tree.unfold(k, (j) -> if j == 0: Tree.Leaf else: Tree.Node(j - 1, j - 1)), k - 1))
+    let t = T.unfold(d, (k, build) -> if k == 0: T.Tip else: T.Bin(build(k - 1), Tree.unfold(k, (j, build) -> if j == 0: Tree.Leaf else: Tree.Node(build(j - 1), build(j - 1))), build(k - 1)))
     t.fold(() -> 0, (l, v, r) -> l + size(v) + r) + count(t)
 
 fn snocs(n: u64) -> u64 with Overflow =
-    let s = Snoc.unfold(n, (k) -> if k == 0: Snoc.Empty else: Snoc.Snoc(k - 1, k))
+    let s = Snoc.unfold(n, (k, build) -> if k == 0: Snoc.Empty else: Snoc.Snoc(build(k - 1), k))
     s.fold(() -> 0, (i, x) -> i + x) + s.fold(() -> 0, (i, _) -> i + 1)
 
 fn main() -> () with Console + Overflow =

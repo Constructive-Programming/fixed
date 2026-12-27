@@ -58,8 +58,8 @@ class DemandSuite extends munit.FunSuite:
 
   test("derived map: exclusive on the cell and the recursive slot, own on the element"):
     val code = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
-      "    List.unfold(0, (i) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
-      "            List.Cons(i, i + 1)\n    )\n\n"
+      "    List.unfold(0, (i, build) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
+      "            List.Cons(i, build(i + 1))\n    )\n\n"
     val src = code +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(sum(upto(3).map((x) -> x + 1)).show())\n"

@@ -399,6 +399,11 @@ object Trees:
     */
   final case class Lane(of: Span, span: Span) extends Tree
 
+  /** In the place of an ascription's type: the expression is an `unfold` of data type `of`, written out as a call that
+    * calls itself, since `why`, at `span` (`fixed.typer.Unfolding`).
+    */
+  final case class Built(of: String, why: String, span: Span) extends Tree
+
   final case class Pipe(lhs: Tree, rhs: Tree, span: Span) extends Tree
 
   final case class Ident(name: String, span: Span) extends Tree

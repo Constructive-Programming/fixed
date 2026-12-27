@@ -189,8 +189,8 @@ object TotalityReport:
               val name = symbols(d).name
               (
                 unfold,
-                s"`${c.fn.name}` builds a `$name` from a seed: write it with `unfold`, whose step returns one " +
-                  s"layer with the next seed in each recursive field: `$name.unfold(seed, (s) -> …)`"
+                s"`${c.fn.name}` builds a `$name` from a seed: write it with `unfold`, whose step calls " +
+                  s"`build` where the part made from the next seed goes: `$name.unfold(seed, (s, build) -> …)`"
               )
             case None =>
               val where = c.node match

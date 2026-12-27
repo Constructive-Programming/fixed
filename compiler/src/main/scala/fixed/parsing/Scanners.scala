@@ -269,6 +269,7 @@ object Scanner:
       case '}'                                               => closeBracket(state, TokenKind.RBrace, '{', reporter)
       case '_' if !isIdentStart(peekChar(source, start + 1)) => single(state, TokenKind.Underscore)
       case ch if isIdentStart(ch)                            => scanIdent(state, source)
+      case '$' if source.library                             => scanIdent(state, source)
       case ch if ch.isDigit                                  => scanNumber(state, source)
       case '"'                                               => scanQuoted(state, source, Quote.Str, reporter)
       case '\''                                              => scanQuoted(state, source, Quote.Chr, reporter)
@@ -410,9 +411,10 @@ object Scanner:
       )
       closed.copy(indentStack = state.indentStack.drop(inner))
 
+  /** An identifier; in the standard library also one that starts with `$`, which no program can write. */
   private def scanIdent(state: ScannerState, source: SourceFile): (ScannerState, Token) =
     val start = state.pos
-    val end = skipWhile(source.content, start, source.length)(isIdentPart)
+    val end = skipWhile(source.content, start + 1, source.length)(isIdentPart)
     val sp = Span(start, end)
     val tok = Tokens.keywordAt(source.content, start, end) match
       case Some(kind) => Token(sp, kind)

@@ -139,7 +139,7 @@ class MemberRefinementSuite extends munit.FunSuite:
     )
 
   private val upto = "fn upto(n: u64) -> List of u64 =\n" +
-    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n"
+    "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n"
 
   test("Rule E3.6.e.9: what a `fold` passes on keeps the size it starts with, where every step keeps it"):
     accepted(

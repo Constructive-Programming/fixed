@@ -179,17 +179,18 @@ fn fromList(items: List of (A is Ord)) -> Tree of A =
 // Anamorphism (unfold): build a recursive structure from a seed
 // =========================================================================
 //
-// The dual of fold. unfold takes a seed and a step function that returns
-// one "layer" of the data type, with seeds in place of recursive children.
+// The dual of fold. unfold takes a seed and a step function. The step gets
+// the seed and `build`, and calls `build(next)` where the part made from the
+// next seed goes. A branch that does not call `build` ends the structure.
 
 fn toNat(n: u64) -> Nat =
     Nat.unfold(
         n,
-        (remaining) ->
+        (remaining, build) ->
             if remaining == 0:
                 Nat.Zero
             else:
-                Nat.Succ(remaining - 1)
+                Nat.Succ(build(remaining - 1))
     )
 
 fn toU64(n: Nat) -> u64 with Overflow =
@@ -214,13 +215,13 @@ fn natMul(a: Nat, b: Nat) -> Nat =
 fn balancedSum(start: u64, end: u64) -> Expr with Overflow =
     Expr.unfold(
         (start, end),
-        (pair) ->
+        (pair, build) ->
             let (lo, hi) = pair
             if lo == hi:
                 Expr.Lit(lo.toF64())
             else:
                 let mid = lo + (hi - lo) / 2
-                Expr.Add((lo, mid), (mid + 1, hi))
+                Expr.Add(build((lo, mid)), build((mid + 1, hi)))
     )
 
 // =========================================================================
@@ -233,11 +234,11 @@ fn balancedSum(start: u64, end: u64) -> Expr with Overflow =
 fn factorial(n: u64) -> u64 with Overflow =
     let sequence = ListF.unfold(
         n,
-        (remaining) ->
+        (remaining, build) ->
             if remaining == 0:
                 ListF.Nil
             else:
-                ListF.Cons(remaining, remaining - 1)
+                ListF.Cons(remaining, build(remaining - 1))
     )
     sequence.fold(
         () -> 1,

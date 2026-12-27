@@ -248,9 +248,9 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
     val src = header +
       "data Chain:\n    End\n    Link(v: u64, next: Chain)\n\n" +
       "fn build(n: u64) -> Chain with Overflow =\n" +
-      "    Chain.unfold(0, (i) -> if i >= n: Chain.End else: Chain.Link(i, i + 1))\n\n" +
+      "    Chain.unfold(0, (i, build) -> if i >= n: Chain.End else: Chain.Link(i, build(i + 1)))\n\n" +
       "fn bound(n: u64) -> Chain with Overflow =\n" +
-      "    Chain.unfoldN(n, 0, (i) -> Chain.Link(i, i + 1), Chain.End)\n\n" +
+      "    Chain.unfoldN(n, 0, Chain.End, (i, build) -> Chain.Link(i, build(i + 1)))\n\n" +
       "fn total(xs: Chain) -> u64 with Overflow =\n    xs.fold(() -> 0, (v, acc) -> v + acc)\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(total(build(100000)).show())\n" +
@@ -266,7 +266,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
     val src = header + tree +
       "fn leafCount(t: Tree) -> u64 with Overflow = t.fold(() -> 1, (l, r) -> l + r)\n\n" +
       "fn build(n: u64) -> Tree with Overflow =\n" +
-      "    Tree.unfoldN(3, 0, (i) -> Tree.Node(i + n, i + n), Tree.Leaf)\n\n" +
+      "    Tree.unfoldN(3, 0, Tree.Leaf, (i, build) -> Tree.Node(build(i + n), build(i + n)))\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(leafCount(build(2)).show())\n"
     val _ = check("tree_unfold_n", src, "8\n", in = mandatoryModes)

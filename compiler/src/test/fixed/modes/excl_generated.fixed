@@ -30,11 +30,11 @@ fn main() -> () with Console + Overflow =
     let yss = [7, 8].map((x) -> s)
     Console.printLine(firsts(swaps(yss)).show())
     Console.printLine(first(s).show())
-    let zss = List.unfold(0, (i) ->
+    let zss = List.unfold(0, (i, build) ->
         if i >= 2:
             List.Nil
         else:
-            List.Cons(s, i + 1)
+            List.Cons(s, build(i + 1))
     )
     Console.printLine(firsts(swaps(zss)).show())
     Console.printLine(first(s).show())

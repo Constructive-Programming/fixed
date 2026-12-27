@@ -5,7 +5,7 @@ import scala.collection.mutable
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.{MessageValue, Phase, SymKind, SymbolId}
-import fixed.typer.{Members, Patterns, Resolution, Stdlib}
+import fixed.typer.{Members, Patterns, Resolution, Stdlib, Unfolding}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** The kind of each `handle`, keyed by tree identity (`docs/plans/phase-3.4-qtt.md` 3.4.M1), for the
@@ -560,18 +560,14 @@ final private class Quantities(unit: CompilationUnit):
   private def staticCall(s: Trees.StaticCall, env: Env): Usage =
     val raw = s.args.getOrElse(Nil)
     val owner = scope.get(s.qualifier)
-    val isData = owner.exists(symbols(_).kind == SymKind.Data)
     val construct =
       owner.exists(o => symbols.membersOf(o).exists(v => v.kind == SymKind.Variant && v.name == s.method)) ||
         unit.typing.exists(_.constructors.exists(_._1 eq s))
-    val isUnfoldN = isData && s.method == "unfoldN" && !construct
-    val once = if construct then raw.size else if isData && s.method == "unfold" then 1 else 0
+    val once =
+      if construct || s.method == Unfolding.skip || s.method == Unfolding.done then raw.size
+      else Unfolding.layered(s.method).fold(0)(_.step)
     Usage.sum(raw.zipWithIndex.map { (a, i) =>
-      val q =
-        if i < once then One
-        else if isUnfoldN && (i == 0 || i == 1) then One
-        else Many
-      arg(a, q, env)
+      arg(a, if i < once then One else Many, env)
     })
 
   /** The binders a pattern introduces; an or-pattern's are its left side's, where one is not split

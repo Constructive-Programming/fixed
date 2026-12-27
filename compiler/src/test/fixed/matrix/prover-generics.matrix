@@ -135,7 +135,7 @@ fn run(s: Q) -> u64 = s.area() + 1
 ## row elements of a list the function builds
 @code
 fn run(n: u64) -> u64 =
-    let xs = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i % 5, i + 1))
+    let xs = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i % 5, build(i + 1)))
     xs.fold(0, (s, x) -> s.wrappingAdd(x + 1))
 => yes
 

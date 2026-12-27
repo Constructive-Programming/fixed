@@ -447,15 +447,24 @@ object Ranges:
       case _ if byName => EffectTables.enter(s, t.span, owner, RangeGoal(s, ctx, None, t.span).unreachable().toList)
       case _ if !s.symbols.prelude.get("List").contains(owner) => s
       case ("Cons", Some(List(h, _)))                          => s.copy(types = s.types.withLayer(t, Elem(h, ctx)))
-      case ("unfold", Some(List(_, step: Trees.LambdaExpr)))   => unfoldElements(s, t, step)
-      case ("unfoldN", Some(List(_, _, step: Trees.LambdaExpr, Trees.StaticCall(_, "Nil", None | Some(Nil), _)))) =>
-        unfoldElements(s, t, step)
+      case (m, Some(args)) if Unfolding.layered(m).isDefined   =>
+        args.drop(if Unfolding.layered(m).exists(_.bounded) then 2 else 1) match
+          case (step: Trees.LambdaExpr) :: end if end.forall(empty) => unfoldElements(s, t, step)
+          case _                                                    => s
       case _ => s
 
+  /** The empty list, by its constructor or as `[]`. */
+  private def empty(t: Tree): Boolean =
+    t match
+      case Trees.StaticCall(_, "Nil", None | Some(Nil), _) | Trees.ListExpr(Nil, _) => true
+      case _                                                                        => false
+
   private def unfoldElements(s: TyperState, t: Tree, step: Trees.LambdaExpr): TyperState =
+    def never(r: Tree) = s.typeOf(r).contains(Type.NeverType)
     val made = tails(step.body).filterNot {
-      case Trees.StaticCall(_, "Nil", None | Some(Nil), _) => true
-      case r                                               => s.typeOf(r).contains(Type.NeverType)
+      case Trees.StaticCall(_, Unfolding.skip, _, _)             => true
+      case Trees.StaticCall(_, Unfolding.done, Some(List(r)), _) => never(r)
+      case r                                                     => empty(r) || never(r)
     }
     has(s, t, made match { case List(r) => s.types.layerOf(r); case _ => None })
 

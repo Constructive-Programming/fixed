@@ -1,7 +1,7 @@
 // Rule PR5.6.a: a closure is a cell of its captures, and a call of one a branch on which closure it is.
 use std.io.Console
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 // A machine whose next state is a closure in a cell, made each round: each call of one is a jump.
 data Next:

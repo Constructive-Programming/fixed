@@ -106,11 +106,11 @@ class StructuralCleanupRunSuite extends munit.FunSuite, EmitHarness:
   test("a long list whose every release fails: all attempted, first failure caught, suppressed ones released"):
     val src = prelude +
       """fn handles(from: u64, to: u64) -> List of Handle =
-        |    List.unfold(from, (i) ->
+        |    List.unfold(from, (i, build) ->
         |        if i >= to:
         |            List.Nil
         |        else:
-        |            List.Cons(h(i), i + 1)
+        |            List.Cons(h(i), build(i + 1))
         |    )
         |
         |fn main() -> () with Console =

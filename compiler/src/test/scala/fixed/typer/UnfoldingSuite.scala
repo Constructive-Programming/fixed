@@ -1,0 +1,57 @@
+package fixed.typer
+
+import fixed.compileCode
+import fixed.util.DiagCode
+import munit.FunSuite
+
+/** What the typer says of an `unfold` whose step does more with `build` than give it to a constructor
+  * (`spec/type_system.md` Rules 7.4.b, 7.4.i); what such steps compute is in `modes/unfold_build`.
+  */
+class UnfoldingSuite extends FunSuite:
+  import TotalitySuite.accepted
+
+  private def errors(source: String): List[(DiagCode, String)] =
+    compileCode(source).diagnostics.filter(_.isError).map(d => d.code -> d.message)
+
+  test("a step of one parameter, and `end` after the step, are refused with the form to write"):
+    val old = "fn f(n: u64) -> List of u64 = List.unfold(n, (k) -> if k == 0: List.Nil else: List.Cons(k, k - 1))\n"
+    assertEquals(
+      errors(old),
+      List(DiagCode.T006 -> "the step of `List.unfold` takes two parameters, the seed and `build`")
+    )
+    val last =
+      "fn f(n: u64) -> List of u64 = List.unfoldN(n, 0 is u64, (k, build) -> List.Cons(1, build(k)), List.Nil)\n"
+    assertEquals(errors(last), List(DiagCode.T006 -> "`List.unfoldN` takes `end` before the step"))
+
+  test("`build` that is called on a smaller seed adds no `Diverge`, wherever the call stands"):
+    val of =
+      (body: String) => s"fn f(n: u64) -> List of u64 =\n    List.unfold(n, (k, build) -> if k == 0: [] else: $body)\n"
+    val shrinking = List(
+      "build(k - 1)",
+      "build(k - 1).map((x) -> x)",
+      "if build(k - 1).fold(true, (_, _) -> false): [k] else: build(k / 2)",
+      "[k, k].fold([], (xs, x) -> List.Cons(x, build(k - 1)))"
+    )
+    shrinking.foreach(b => accepted(of(b)))
+    val rest = List("build(k)", "List.Cons(k, build(k).map((x) -> x))", "[k - 1].fold([], (_, x) -> build(x))")
+    rest.foreach(b => assertEquals(errors(of(b)).map(_._1), List(DiagCode.E080), b))
+
+  test("`build` passed on, or a step that is not in view, performs `Diverge`, in the rows of both"):
+    val header = "fn give(b: (u64) -> List of u64, k: u64) -> List of u64 = b(k)\n\n"
+    val passed = (row: String) =>
+      header +
+        s"fn f(n: u64) -> List of u64$row =\n    List.unfold(n, (k, build) -> if k == 0: [] else: give(build, k - 1))\n"
+    assertEquals(errors(passed("")).map(_._1), List(DiagCode.E080))
+    accepted(passed(" with Diverge"))
+    val named = "fn f(s: S, step: (S, (S) -> List of A with Diverge) -> List of A with Diverge) -> List of A"
+    accepted(s"$named with Diverge = List.unfold(s, step)\n")
+    assertEquals(errors(s"$named = List.unfold(s, step)\n").map(_._1), List(DiagCode.E080))
+
+  test("what a branch returns has the type, and what `build` takes is the seed"):
+    val of =
+      (body: String) => s"fn f(n: u64) -> List of u64 = List.unfold(n, (k, build) -> if k == 0: [] else: $body)\n"
+    List("List.Cons(k, build(\"a\"))", "List.Cons(k, build(k - 1).length())", "k", "List.Cons(\"a\", build(k - 1))")
+      .foreach(b => assertEquals(errors(of(b)).map(_._1).distinct, List(DiagCode.T002), b))
+
+  test("no program can write the names the compiler gives the forms"):
+    assert(errors("fn f(n: u64) -> Nat = Nat.$unfold(n, (k) -> Nat.Zero)\n").nonEmpty)

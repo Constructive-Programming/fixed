@@ -15,7 +15,7 @@ Liar satisfies Updating of (u64, u64):
     assume prop built
     assume prop ended
 
-fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 fn total(a: Image) -> u64 with Overflow + OutOfBounds = upto(a.size()).fold(0, (s, i) -> s + a.at(i))
 

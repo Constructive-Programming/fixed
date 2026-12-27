@@ -152,7 +152,7 @@ object Effects:
   /** Rule E8.2: a callback's effects that an open expected row does not name extend its row
     * variable, so the receiving function's own `with E` performs them.
     */
-  private def absorb(s: TyperState, fx: EffectRow, bound: EffectRow): TyperState =
+  def absorb(s: TyperState, fx: EffectRow, bound: EffectRow): TyperState =
     val open = expand(s, bound.effects)
     openTail(s, open).fold(s) { tail =>
       val extra = expand(s, fx.effects).filterNot(e => open.exists(_.sym == e.sym) || openTail(s, List(e)).isDefined)

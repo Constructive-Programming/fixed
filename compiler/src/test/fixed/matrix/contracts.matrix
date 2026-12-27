@@ -21,7 +21,7 @@ fip fn inc(t: Tr) -> Tr =
             let b = inc(r)
             Tr.Nd(a, v.wrappingAdd(1), b)
 
-fn main() -> () with Console = Console.printLine(inc(Tr.unfold(5, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))).fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)).show())
+fn main() -> () with Console = Console.printLine(inc(Tr.unfold(5, (k: u64, build) -> if k == 0: Tr.Lf else: Tr.Nd(build(k - 1), k, build(k - 1)))).fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)).show())
 @out 88
 => yes
 
@@ -36,7 +36,7 @@ fip fn inc(t: Tr) -> Tr =
         Tr.Lf => Tr.Lf
         Tr.Nd(l, v, r) => par Tr.Nd(inc(l), v, inc(r))
 
-fn main() -> () with Console = Console.printLine(inc(Tr.unfold(5, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))).fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)).show())
+fn main() -> () with Console = Console.printLine(inc(Tr.unfold(5, (k: u64, build) -> if k == 0: Tr.Lf else: Tr.Nd(build(k - 1), k, build(k - 1)))).fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)).show())
 @out 57
 => E110 E113 (gap 14)
 

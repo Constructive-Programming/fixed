@@ -8,19 +8,19 @@ data B:
     B(a: u64, b: u64)
 
 fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i) ->
+    List.unfold(0, (i, build) ->
         if i >= n:
             List.Nil
         else:
-            List.Cons(i, i + 1)
+            List.Cons(i, build(i + 1))
     )
 
 fn boxes(n: u64) -> List of B with Overflow =
-    List.unfold(0, (i) ->
+    List.unfold(0, (i, build) ->
         if i >= n:
             List.Nil
         else:
-            List.Cons(B.B(i, i * i), i + 1)
+            List.Cons(B.B(i, i * i), build(i + 1))
     )
 
 // One site, used once: the plain case.

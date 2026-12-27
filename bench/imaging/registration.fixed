@@ -17,11 +17,11 @@ type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i) ->
+    List.unfold(0, (i, build) ->
         if i >= n:
             List.Nil
         else:
-            List.Cons(i, i + 1)
+            List.Cons(i, build(i + 1))
     )
 
 // An ellipse of the phantom: its value, half axes, centre, and the cosine and sine of its angle.

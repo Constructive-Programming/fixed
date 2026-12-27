@@ -25,7 +25,7 @@ fn total(xs: L) -> u64 with Overflow =
         L.C(h, t) => sum(h) + total(t)
         L.E => 0
 
-fn noise(n: u64) -> u64 with Overflow = total(L.unfold(n, (s) -> if s == 0: L.E else: L.C(make(s), s - 1)))
+fn noise(n: u64) -> u64 with Overflow = total(L.unfold(n, (s, build) -> if s == 0: L.E else: L.C(make(s), build(s - 1))))
 
 // Kept by a fold reached through a capability table (a call through the table in the baseline version).
 fn viaTable(xs: is Folding of u64, b: Box3) -> Box3 = xs.fold(b, (acc, x) -> acc)

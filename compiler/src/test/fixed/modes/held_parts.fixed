@@ -12,10 +12,10 @@ data Tree:
     Leaf
     Node(left: Tree, name: String, right: Tree)
 
-fn words(n: u64) -> Words = Words.unfold(n, (i) -> if i == 0: Words.Done else: Words.Word("w".concat(i.show()), i - 1))
+fn words(n: u64) -> Words = Words.unfold(n, (i, build) -> if i == 0: Words.Done else: Words.Word("w".concat(i.show()), build(i - 1)))
 
 fn tree(n: u64) -> Tree =
-    Tree.unfold(n, (i) -> if i == 0: Tree.Leaf else: Tree.Node(i / 2, "t".concat(i.show()), i / 3))
+    Tree.unfold(n, (i, build) -> if i == 0: Tree.Leaf else: Tree.Node(build(i / 2), "t".concat(i.show()), build(i / 3)))
 
 fn size(ws: Words) -> u64 with Overflow = ws.fold(() -> 0, (_, n) -> n + 1)
 

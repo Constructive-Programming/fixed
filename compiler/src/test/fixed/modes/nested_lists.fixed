@@ -10,7 +10,7 @@ fn len2(xss: List of List of u64) -> u64 = xss.length()
 fn inner(xss: List of List of u64) -> List of u64 with Overflow = xss.map((xs) -> xs.fold(0, (m, x) -> m + x))
 
 fn nested(n: u64) -> List of List of u64 =
-    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons([i, i], i + 1))
+    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons([i, i], build(i + 1)))
 
 fn good(xs: List of String) -> u64 with Overflow = lens([xs, xs])
 

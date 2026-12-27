@@ -584,7 +584,7 @@ class PropsLockSuite extends munit.FunSuite:
     val file = dir("main").resolve("a.fixed")
     val code = "use std.io.Console\nfn say(x: u64) -> u64 with Console =\n    Console.printLine(x.show())\n    x\n" +
       "fn total(n: u64) -> u64 =\n    upto(n).map((x) -> say(x + 1)).fold(0, (a, x) -> a.wrappingAdd(x))\n" +
-      "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n" +
+      "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n" +
       "fn main() -> () = ()\n"
     def run(args: String*): (Int, String) =
       val out = java.io.ByteArrayOutputStream()

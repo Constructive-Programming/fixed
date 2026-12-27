@@ -5,6 +5,7 @@ import scala.collection.mutable
 import fixed.backend.Atom.Var
 import fixed.backend.Fusion.Kind
 import fixed.core.{SymbolId, Type}
+import fixed.typer.Unfolding
 import fixed.util.Span
 
 /** Guaranteed fusion (`spec/type_system.md` Rule 7.4.b.1) as a pass over the lowered Core, before
@@ -49,6 +50,9 @@ private[backend] trait Fusion:
     * (Rule 7.4.b.2, Rule CM5.5): `fold`, `unfold`, `unfoldN` and their generated loops.
     */
   private[backend] val mandatoryDerived = mutable.Set.empty[String]
+
+  /** The derived unfolds whose step may return `build(seed)` itself: the next seed in the layer's place. */
+  private[backend] val skipping = mutable.Set.empty[String]
 
   /** The code of each lambda whose effect row is empty. */
   private[backend] val pureCode = mutable.Set.empty[String]
@@ -105,7 +109,8 @@ private[backend] trait Fusion:
       maps: List[(Atom, Var)],
       dropped: Set[String],
       prefix: List[(Var, Rhs)],
-      bound: Option[(Atom, Atom)] = None
+      bound: Option[(Atom, Atom)] = None,
+      skips: Boolean = false
   )
 
   final private case class Site(
@@ -122,7 +127,8 @@ private[backend] trait Fusion:
       bound: Option[(Atom, Atom)],
       emptyEndTag: Option[Int],
       dropped: Set[String],
-      prefix: List[(Var, Rhs)]
+      prefix: List[(Var, Rhs)],
+      skips: Boolean
   ):
     def rt: CType = fold.ctype
     def bounds: List[Bound] = step :: stages ++ consumer
@@ -195,10 +201,18 @@ private[backend] trait Fusion:
         "a step or `map` function may reach a language panic before the fold interleaves it"
       case (Some(c), _) if baselines(c.name) =>
         s"`${c.name}` is a baseline version: its type arguments are not known here"
+      case (_, None) if made(xs, view).exists(Unfolding.plainCall) =>
+        "its `unfold` is a call for each level and no loop (`unfolds` says why)"
+      case (_, None) if made(xs, view).flatMap(derivedKinds.get).exists(_._1 == Kind.UnfoldDone) =>
+        "a branch of the step returns a finished value without `build`"
       case (_, None) =>
         "its producer is not an `unfold`, a builder or a transformer that fusion inlines, or a structure on the way is used again (condition 2)"
       case (Some(c), _) => s"`${c.name}` is not a consumer fusion inlines"
       case (None, _)    => "no fused form is built for this shape"
+
+  /** The function whose call `xs` is bound to. */
+  private def made(xs: Var, view: View): Option[String] =
+    view.defs.get(xs.name).collect { case Rhs.Call(g, _, false) => g }
 
   /** The data type of a derived fold on the spine of `e` (not in a branch), if there is one. */
   private def folded(e: Expr): Option[SymbolId] =
@@ -259,11 +273,11 @@ private[backend] trait Fusion:
     val tree = rhs match
       case Rhs.Call(g, as, false) =>
         derivedKinds.get(g).collect {
-          case (Kind.Unfold, d) if declaredFields(d).exists(_.count(_ == declaredSelf(d)) >= 2) => (d, as)
+          case (Kind.Unfold, d) if declaredFields(d).exists(_.count(_ == declaredSelf(d)) >= 2) => (d, as, skipping(g))
         }
       case _ => None
-    tree.flatMap { (data, as) =>
-      val p = Producer(as(as.size - 2), as.last, r, Nil, Set.empty, Nil)
+    tree.flatMap { (data, as, skips) =>
+      val p = Producer(as(as.size - 2), as.last, r, Nil, Set.empty, Nil, skips = skips)
       assemble(FoldCall(r, Kind.Unfold, data, Nil), p, view).filter(_.step.code.isDefined)
     }
 
@@ -374,7 +388,8 @@ private[backend] trait Fusion:
         p.bound,
         emptyEnd.map(_._2),
         p.dropped ++ dead.filter(n => view.uses.get(n).contains(1) && !p.prefix.exists((_, q) => reads(q, n))),
-        p.prefix.filterNot((x, _) => dead.contains(x.name))
+        p.prefix.filterNot((x, _) => dead.contains(x.name)),
+        p.skips
       )
     }
 
@@ -406,12 +421,12 @@ private[backend] trait Fusion:
       derivedKinds.get(g) match
         case Some((Kind.Unfold, `data`)) =>
           as.takeRight(2) match
-            case List(seed, step) => Some(Producer(seed, step, xs, Nil, Set(xs.name), Nil))
+            case List(seed, step) => Some(Producer(seed, step, xs, Nil, Set(xs.name), Nil, skips = skipping(g)))
             case _                => None
         case Some((Kind.UnfoldN, `data`)) =>
           as.takeRight(4) match
             case List(lim, seed, step, end) =>
-              Some(Producer(seed, step, xs, Nil, Set(xs.name), Nil, Some((lim, end))))
+              Some(Producer(seed, step, xs, Nil, Set(xs.name), Nil, Some((lim, end)), skipping(g)))
             case _ => None
         case Some((Kind.Map, `data`)) =>
           as.takeRight(2) match
@@ -469,7 +484,7 @@ private[backend] trait Fusion:
     */
   private def producing(g: String, seen: Set[String]): Boolean =
     derivedKinds.get(g) match
-      case Some((k, _)) => k == Kind.Unfold || k == Kind.UnfoldN || k == Kind.Map
+      case Some((k, _)) => Set(Kind.Unfold, Kind.UnfoldN, Kind.UnfoldDone, Kind.Map)(k)
       case None         =>
         !seen(g) && fns.get(g).exists(b =>
           calls(b.body, counts(b.body)).exists((cs, _, y) =>
@@ -638,6 +653,10 @@ private[backend] trait Fusion:
           )
           val init = (endXs -> (endV: Atom)) :: extra
           (List((endFn, endPs, switch(endXs, branches, s.rt))), () => again(endFn, endPs)(init.toMap))
+
+    /** One layer of the step in the loop with parameters `ps`, which a skipped level only gives the next seed. */
+    def turn(ps: List[(Var, Atom)], rem: Option[Var])(on: (Int, List[Atom]) => Expr): Expr =
+      layer(s, seed, x => again(name, ps)(nextMap(rem, seed -> x)))(on)
     val parts = s.kind match
       case Kind.FoldLeft =>
         val ps = boundParams ++ ((seed -> s.seed) :: (acc -> s.init) :: caps)
@@ -653,7 +672,7 @@ private[backend] trait Fusion:
           stepFold(tag, fs, endAcc, (nextXs, v) => again(ef, eps)(Map(ex -> nextXs, endAcc -> v)))
         )
         val body = guarded(onZero())(rem =>
-          layer(s, seed)((tag, fs) =>
+          turn(ps, rem)((tag, fs) =>
             stepFold(tag, fs, acc, (nextS, v) => again(name, ps)(nextMap(rem, seed -> nextS, acc -> v)))
           )
         )
@@ -675,7 +694,7 @@ private[backend] trait Fusion:
           stepDown(tag, fs, endN, (nextXs, k) => again(ef, eps)(Map(ex -> nextXs, endN -> k)))
         )
         val down = guarded(onZero())(rem =>
-          layer(s, seed)((tag, fs) =>
+          turn(downs, rem)((tag, fs) =>
             stepDown(tag, fs, n, (nextS, k) => again(name, downs)(nextMap(rem, seed -> nextS, n -> k)))
           )
         )
@@ -706,7 +725,7 @@ private[backend] trait Fusion:
           foldBranch(tag, fs, a => bound(callNext(ef, eps, Map(ex -> a)), s.rt))
         )
         val stepCase = (rem: Option[Var]) =>
-          layer(s, seed)((tag, fs) =>
+          turn(ps, rem)((tag, fs) =>
             foldBranch(tag, fs, a => bound(callNext(name, ps, nextMap(rem, seed -> a)), s.rt))
           )
         (name, ps, guarded(onZero())(stepCase)) :: endParts
@@ -718,19 +737,18 @@ private[backend] trait Fusion:
     }
 
   /** One layer of `s`'s step from `seed`, its variant and fields handed to `on`: the fields of the
-    * constructor an inlined step returns, else those loaded from the layer it returns.
+    * constructor an inlined step returns, else those loaded from the layer it returns; or the next seed, to `skip`.
     */
-  private def layer(s: Site, seed: Var)(on: (Int, List[Atom]) => Expr): Expr =
+  private def layer(s: Site, seed: Var, skip: Atom => Expr)(on: (Int, List[Atom]) => Expr): Expr =
     apply(s.step, List(seed), s.rt) {
-      case Expr.Let(_, Rhs.Con(tag, fs), _) => on(tag, fs)
-      case t                                =>
+      case Expr.Let(_, Rhs.Con(tag, List(x)), _) if tag == skipTag(s.data) => skip(x)
+      case Expr.Let(_, Rhs.Con(tag, fs), _)                                => on(tag, fs)
+      case t                                                               =>
         value(t) {
           case v: Var =>
-            switch(
-              v,
-              perVariant(s.data, s.args, v, Span.NoSpan, Some(s.seedC))((tag, ls) => on(tag, ls.map(_._2))),
-              s.rt
-            )
+            val variants =
+              perVariant(s.data, s.args, v, Span.NoSpan, Some(s.seedC))((tag, ls) => on(tag, ls.map(_._2)))
+            switch(v, variants ++ Option.when(s.skips)(skipped(s.data, v, s.seedC, skip)), s.rt)
           case _ => t
         }
     }
@@ -816,4 +834,4 @@ object Fusion:
 
   /** The derived members fusion recognises. */
   enum Kind:
-    case Unfold, UnfoldN, Map, FoldLeft, Fold
+    case Unfold, UnfoldN, UnfoldDone, Map, FoldLeft, Fold
