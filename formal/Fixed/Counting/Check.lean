@@ -425,6 +425,15 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
         let pending := match s.pending, k with | .no, k => k | _, .yes => .yes | _, _ => .maybe []
         return some { s with pending, kept := ks, tests := [] }
       | [] => throw "an abort resumed that was not suspended"
+    -- A word of a call's result, which an abort made a zero as it made the result: taken before the test for one too.
+    | "fx_word", .var y _ :: _ => do
+      match s.pending with
+      | .maybe zs =>
+        unless zs.contains y do enter s s!"{f} makes a value"
+        return some { give s x c with pending := .maybe (x :: zs) }
+      | _ =>
+        enter s s!"{f} makes a value"
+        return some (give s x c)
     | "fx_drop_moved", .var y _ :: _ => do
       let s ← take names s y "is taken apart"
       some <$> movedOut names s y mask

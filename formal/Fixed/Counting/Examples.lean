@@ -42,6 +42,12 @@ def caller (last : String) :=
 #guard problems 2 (made ++ "fn caller 0 L bv c made 0 L by k 0 1 bv R by") =
   some ["caller: a cell is made while an abort may be pending"]
 
+/-- Words of `from'` taken before the test: those of the call's result are zeros where it aborted. -/
+def worded (from' : String) :=
+  s!"fn f 1 oz 0 L ov c made 0 L bw r fx_word 0 0 0 2 {from'} _ L ot r fx_aborting 0 0 0 0 L ou i ot R _ X bw R _ R _"
+#guard problems 2 (made ++ worded "ov") = some []
+#guard problems 2 (made ++ worded "oz") = some ["f: fx_word makes a value while an abort may be pending"]
+
 /-- A cell `bx` with a hole, whose address is `hx`. -/
 def holed := "L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 "
 

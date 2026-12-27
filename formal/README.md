@@ -382,7 +382,8 @@ on a frame, and needs no `drop`. The checker accepts
   test, a frame cell is left alone and the new one is made on the heap;
 - *an abort:* after a call that may have aborted before it filled a hole, the cell is not read
   or handed on before a test says that no abort is pending. A handler tests at once whether
-  it caught one.
+  it caught one. The words of a call's result may be taken before the test: an aborted call
+  returns zeros.
 
 ### How the checker is tested
 
