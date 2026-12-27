@@ -140,6 +140,8 @@ A private function needs no floor entry, and its baseline version is dropped whe
 
 ### D14. Effectful callbacks capture their evidence
 
+*(To be replaced by `docs/decisions/P12-effect-rows.md`, owner's decision of 2026-12-27. It holds until that is built.)*
+
 A closure captures the evidence of the effects its body performs where it is created. A pure higher-order function is compiled as today and takes no hidden evidence; it cannot intercept an effect its type does not mention. (Koka's row-polymorphic, dynamically bound alternative was considered: it keeps closures fully first-class, at the price of a hidden argument on every higher-order function and closure call, and of row variables in every such signature.)
 
 - **Confinement.** A closure that captured evidence must not outlive that handler. Violations are compile errors, with the hint to write the row in the stored type. The check treats the handler's extent as a region (Rule MM4.1) and uses the existing escape analysis; across a package edge it needs no body, because a parameter of a pure, total function can outlive the call only through the result or through the argument of an effect operation.
