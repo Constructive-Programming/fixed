@@ -4,7 +4,7 @@
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-27
 
-**Changes from v0.3.47.** Section 7: an entry passes a flat record as `spec/compilation_model.md` Rule CM3.9 says (not built).
+**Changes from v0.3.47.** Section 7: an entry passes a flat value as `spec/compilation_model.md` Rule CM3.9 says (not built).
 
 **Changes from v0.3.46.** The same decision. Rule E3.6.e: a refinement on a parameter of a function type may name an earlier parameter of that type.
 

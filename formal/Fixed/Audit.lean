@@ -560,3 +560,43 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.refill_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.refill_ok
+
+/-- info: 'Fixed.Layout.place_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.place_ok
+
+/-- info: 'Fixed.Layout.read_full' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.read_full
+
+/-- info: 'Fixed.Layout.read_empty' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Layout.read_empty
+
+/-- info: 'Fixed.Layout.locate_number' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.locate_number
+
+/-- info: 'Fixed.Layout.full_avoids' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.full_avoids
+
+/-- info: 'Fixed.Layout.empty_avoids' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.empty_avoids
+
+/-- info: 'Fixed.Layout.count_fits' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.count_fits
+
+/-- info: 'Fixed.Memory.Runtime.mark_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.mark_ok
+
+/-- info: 'Fixed.Memory.Runtime.written_map' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.written_map
+
+/-- info: 'Fixed.Memory.Runtime.written_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.written_read

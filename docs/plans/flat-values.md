@@ -1,12 +1,12 @@
-# Flat records
+# Flat values
 
 **Status: started 2026-12-27.** The rule is in the spec and the Lean model is written (step 1). Nothing is built in the compiler.
 
-**Spec:** `spec/compilation_model.md` Rules CM3.8 (every value has a known size) and CM3.9 (flat records); `spec/memory_management.md` Rules MM3.1, MM7.3, PR3.1 and PR6.2. **Decision:** `docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed". **Model:** `formal/Fixed/Layout.lean`, `formal/Fixed/Memory/Runtime/Flat.lean`.
+**Spec:** `spec/compilation_model.md` Rules CM3.8 (every value has a known size) and CM3.9 (flat values); `spec/memory_management.md` Rules MM3.1, MM7.3, PR3.1 and PR6.2. **Decision:** `docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed". **Model:** `formal/Fixed/Layout.lean`, `formal/Fixed/Memory/Runtime/Flat.lean`.
 
 ## Why
 
-The compiled code cannot hold a record of more than 64 bits as plain values. Such a record is a cell, also where the compiler has proved that it has one owner, does not leave its loop and keeps its size. LLVM sees a pointer to memory and nothing of those proofs.
+The compiled code cannot hold a record of more than 64 bits as plain values. Such a record is a cell, and so is every `Maybe` or `Result` of more than 64 bits, also where the compiler has proved that it has one owner, does not leave its loop and keeps its size. LLVM sees a pointer to memory and nothing of those proofs.
 
 Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user cycles. C takes 677. Each row is the program with its LLVM IR edited by hand; the result is the same in all.
 
@@ -27,13 +27,13 @@ Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user
 ## Rejected
 
 - **A record is a value inside a function and a cell in closures, lists and generic code.** This was the first proposal. It needs a copy at each such border, and generic code can handle a record as its words because the witness says how many there are (owner, 2026-12-27).
-- **Keep the cell and write only the fields that changed.** It gives 2830 at best, and flat records make it pointless for records. It may return for data that contains itself, whose cells stay.
+- **Keep the cell and write only the fields that changed.** It gives 2830 at best, and flat values make it pointless for records. It may return for data that contains itself, whose cells stay.
 - **Only the accumulator of a loop** (D9 of `phase-5.1-numeric-arrays.md`). The same work for one place.
 
 ## Steps
 
 1. **Rule and model.** Done 2026-12-27.
-2. **Layout and generic code.** Witnesses with a number of words and a map; one function that computes a type's size, used for known types and, on witnesses, in generic code; the words of a field in cells, closures and records; storage for values of more than one word in generic code; calls through closures and tables. Tested with `--no-specialise`, where all code is generic. The change is behind a flag until step 3 is measured.
+2. **Layout and generic code.** Witnesses with a number of words, a map and the spare patterns; the marks; one function that computes a type's size, used for known types and, on witnesses, in generic code; the words of a field in cells, closures, records and variants; storage for values of more than one word in generic code; calls through closures and tables. Tested with `--no-specialise`, where all code is generic. The change is behind a flag until step 3 is measured.
 3. **Known types.** One variable for each word: arguments, results, loop variables. This is where the MRI kernel should reach about 2150. Every benchmark is measured before this is the default.
 4. **One test for an array that a loop writes**, before the loop. Then arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`).
 
@@ -42,7 +42,10 @@ Apart from these, and small: `Grid.tabulate` by rows and columns, with no divisi
 ## Not settled
 
 - **The limit of eight words** (OQ-CM19) is a guess.
-- **Types with several variants** (`Maybe of Wave`) stay cells unless they are immediates. The same method would give them a tag word and the words of the largest variant, but then a word's kind depends on the variant, and one map does not say it.
+- **Refined fields.** `data Age: Age(years: u8 is below(151))` has 151 values, so its byte has 105 patterns to spare. The layout must not depend on what the prover can show in a given time, so a first version ignores refinements. A bound written with literals could be read from the declaration alone.
+- **Where a field of a variant goes.** The first place that fits, in the order of declaration, is simple and is the same in generic code. Another order of the variants can give fewer words.
+- **Two large variants that leave a pattern in the same place** could do without a tag word. Not planned until a program shows the need.
+- **A type of more than eight words with a small variant** is a reference to a cell of its large variant, and a mark for the others. So a `Maybe` of a large record adds nothing to it.
 - **An abort's payload** of several words goes into a cell for the way to its handler.
 - **`inspect` in generic code** of a record whose type is built from parameters: its computed witness has no printer. Printing its words as numbers is the least that works.
 - **A record with many references that is shared often** costs one count for each. If a benchmark shows it, the limit could count references more than other words.

@@ -56,8 +56,10 @@ library, that proves properties of small models of Fixed.
 - **Values of several words.** Decided and not built; the model came first.
   Every type has a size, also in code that is compiled once for all types: it
   computes the size from what it is told about its type parameters, and finds
-  the same number as code that knows the type. A record of up to eight words
-  can then be its fields and need no memory of its own. The counts stay exact
+  the same number as code that knows the type. A value of up to eight words
+  then needs no memory of its own. The size follows the form of the type, as
+  the number of its values does: `Maybe of A` is `A` and a tag, and needs no tag
+  where `A` has fewer values than its bits can tell apart. The counts stay exact
   when such a value is shared, dropped or stored.
 
 - **How features meet.** A check may go where its condition is known, and after a

@@ -1,8 +1,10 @@
 # Fixed Pattern Matching
 
-**Status:** Draft v0.3.10
+**Status:** Draft v0.3.11
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
-**Last revised:** 2026-12-17
+**Last revised:** 2026-12-27
+
+**Changes from v0.3.10.** §8.4: where the variant of a flat value is (`spec/compilation_model.md` Rule CM3.9, not built).
 
 **Changes from v0.3.9.** Rule M7.1: reachability tests the intersection of the case's own pattern with the space left uncovered by earlier unconditional cases, not whether the whole remaining space is empty; an earlier guarded case removes coverage only where its guard is provably always true. Implementation: `Patterns.reachable`, the usefulness check of the same pattern matrix as §6.
 
@@ -439,7 +441,7 @@ The compiler's `MatchDesugar` pass (per `docs/plans/implementation-plan.md` Phas
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4, match desugarer row.
 
-Dispatch reads the variant from the value's representation. A cell's tag is unique in the link unit, so a `match` on a cell subtracts the type's base, a link-time constant, before it switches (`spec/compilation_model.md` Rule CM8.8, `spec/memory_management.md` Rule PR3.1). An immediate has no cell: its tag is the low byte of the slot, and a single-variant type has no tag (`spec/compilation_model.md` Rule CM3.5). In generic code, where an instance of a parameterised type may be an immediate or a cell depending on its argument witnesses, the `match` reads the variant through the type's accessor `T.variant(x, witnesses)` (`spec/compilation_model.md` Rule CM3.7): the low byte of the slot if the instance's witness is an immediate's, else the cell's tag.
+Dispatch reads the variant from the value's representation. A cell's tag is unique in the link unit, so a `match` on a cell subtracts the type's base, a link-time constant, before it switches (`spec/compilation_model.md` Rule CM8.8, `spec/memory_management.md` Rule PR3.1). An immediate has no cell: its tag is the low byte of the slot, and a single-variant type has no tag (`spec/compilation_model.md` Rule CM3.5). In generic code, where an instance of a parameterised type may be an immediate or a cell depending on its argument witnesses, the `match` reads the variant through the type's accessor `T.variant(x, witnesses)` (`spec/compilation_model.md` Rule CM3.7): the low byte of the slot if the instance's witness is an immediate's, else the cell's tag. With flat values (Rule CM3.9 there, not built) the variant is in the tag, or in a pattern that the type leaves unused.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 6 and 8.
 

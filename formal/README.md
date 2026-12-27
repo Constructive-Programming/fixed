@@ -80,6 +80,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Layout.lean`: how many words a value takes (`spec/compilation_model.md` Rules CM3.8 and CM3.9, not built). `size_small`:
   every type has a size, of one to eight words, given those of its parameters. `size_subst`: code compiled once for all
   types computes the size that code for one type has as a constant. `endless`: why data that contains itself is a cell.
+  `count_fits`: a size has
+  room for the type's cardinality beside the patterns it calls spare. `read_full`, `read_empty`, `locate_number`: with the
+  small variants numbered in those patterns, a value says its variant without a tag, and what is left serves the next sum
+  (`full_avoids`, `empty_avoids`). `place_ok`: variants that lie over one another agree on which words are references.
   `stored_fits`: a cell with at most 32 fields stays within its reference map for any type arguments. `read_field`: a field
   is found from the sizes alone. `jump_ok`: a generic loop may pass its variables on in any order through a second storage.
 - `Examples.lean`: accepted and rejected terms, a beta step, substitution under
@@ -209,7 +213,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   aborted did not use. In the model the lane leaves a hole and the parent fills it at the join; the code writes at once.
 - `Flat.lean`: values of several words (`spec/compilation_model.md` Rule CM3.9, not built), which own the references among
   their words and have no count. `share_ok`, `unshare_ok`: a `dup` and a `drop` of one keep every count exact. `cell_map`:
-  the map of a cell that holds such values follows from their sizes, so a drop of it needs no type. `build_ok`: a new cell
+  the map of a cell that holds such values follows from their sizes, so a drop of it needs no type. `mark_ok`,
+  `written_map`: a value has its type's map whichever variant it is, and an unused word holds a static cell, so a `dup` or
+  a `drop` need not know the variant. `build_ok`: a new cell
   takes over their references. `refill_ok`: a dead cell with as many words can be filled with others. The sizes are those of
   `Fixed/Layout.lean`, below.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,

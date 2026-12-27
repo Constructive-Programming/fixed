@@ -4,7 +4,7 @@
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
 
-**Changes from v0.3.29.** New Rules CM3.8 and CM3.9 (owner's decision of 2026-12-27, which reverses item 2 of P2): every value has a known size, and a record of up to eight words is its fields and no cell, in generic code too. Not built: until it is, Rules CM3.3 to CM3.7 and CM4.1 describe the compiler. Closes OQ-CM7.
+**Changes from v0.3.29.** New Rules CM3.8 and CM3.9 (owner's decision of 2026-12-27, which reverses item 2 of P2): every value has a known size, and data of up to eight words that does not contain itself is no cell, in generic code too. A size follows the form of the type: a product adds, and a sum takes its largest variant and a tag, which it writes into patterns that the type's cardinality shows to be unused. Not built: until it is, Rules CM3.3 to CM3.7 and CM4.1 describe the compiler. Closes OQ-CM7.
 
 **Changes from v0.3.28.** Rules CM6.3 and CM7.1, as built: the interface lists the entries of its tables that a public function may call, and a type is refused at an import only if it lacks one of those. An array has its own members in the table that it gives a function of another package.
 
@@ -175,7 +175,7 @@ data Pair of (A, B): Pair(first: A, second: B)  // Pair of (u8, u16): size 3, im
 
 For a parameterised type, the rule is a pure function of the witnesses of its arguments: a field of parameter type is a reference when the argument's witness is `ref`, and otherwise has the argument's `width`. Code that knows the type but not its arguments computes the layout from the witnesses it already receives (Rule CM3.7). A field whose type is a choice point (Rule CM8.1) has the width of the chosen type, known at link.
 
-A record that is not an immediate and has at most eight words is covered by Rule CM3.9 (not built). Until that is built it is a cell.
+Data that is not an immediate, does not contain itself and has at most eight words is covered by Rule CM3.9 (not built). Until that is built it is a cell. That rule also takes the tag byte away from an immediate that has a pattern to spare: `Maybe of bool` is then one byte and not two.
 
 Equality of two immediates of one type is not equality of their bits unless the type's `Eq` says so; the zero high bits only make the bits canonical.
 
@@ -199,7 +199,7 @@ As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseli
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
 
-By Rule CM3.9 an element of several words takes them all, one after the other; an array of such elements is the last step of `docs/plans/flat-records.md`.
+By Rule CM3.9 an element of several words takes them all, one after the other; an array of such elements is the last step of `docs/plans/flat-values.md`.
 
 **Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type, so a value needs no conversion when it passes between code that knows its type and code that does not.
 
@@ -233,28 +233,51 @@ Accessors are public symbols only for a `pub data` type. The package that declar
 |---|---|
 | Known where the code is compiled (`u64`, `Wave`) | a constant |
 | A type parameter (`A`) | read from the witness that the code receives for it (Rule CM4.3) |
-| Built from type parameters (`Pair of (A, B)`, `Maybe of A`) | computed from their witnesses: counts are added and maps are joined |
+| Built from type parameters (`Pair of (A, B)`, `Maybe of A`) | computed from their witnesses: a product adds, a sum takes the largest and a tag (Rule CM3.9) |
 | A choice point (`-> is C`, a field `N is Numeric`) | read through the symbol of the choice point's witness, a constant once the application is linked (Rule CM8.2) |
 | Data that contains itself, at the place where it does | one word, a reference |
 | A phantom parameter | not needed: there is no value of it |
 
 - There is no other case. Code that would handle a value whose size none of these gives is a defect of the compiler and stops the compilation. The compiler never guesses a size and never takes a pointer in place of a missing one.
 - The size of a type is a function of the sizes of its arguments and of nothing else, so code compiled once for all types and code compiled for one type find the same number (Rule CM3.4).
-- To compute a size needs no memory and no code for the type: it is a count, a map of at most eight bits and a width.
+- To compute a size needs no memory and no code for the type: it is a count, a map of at most eight bits, a width and the spare patterns of Rule CM3.9 (a place and two numbers).
 
 Proved for a model of the rule: `size` gives a size for every type, of one to eight words (`size_small`), and gives the same for generic and for known code (`size_subst`), both in `formal/Fixed/Layout.lean`.
 
-### 3.9 Flat records (Rule CM3.9)
+### 3.9 Flat values (Rule CM3.9)
 
-*(Owner's decision of 2026-12-27. Not built: `docs/plans/flat-records.md` has the steps.)* A value of a data type with one variant that does not contain itself is its fields, one after the other. It has no cell, no header and no count, in any code.
+*(Owner's decisions of 2026-12-27. Not built: `docs/plans/flat-values.md` has the steps.)* A value of a data type that does not contain itself and takes at most eight words is its fields, and its tag if it needs one. It has no cell, no header and no count, in any code.
 
-**Size.** The rule applies to the first of these that fits:
+**The size follows the form of the type.** A data type is a sum of products. Its cardinality is computed over that form (`spec/reports.md` Rule RP4.1), and so is its size:
 
-1. An instance that is an immediate (Rule CM3.5) is one word, as before.
-2. A type with one variant, not recursive, whose fields have at most **eight words** together, is those words, in the order of declaration. Each field takes the words of its own type, and an immediate field takes one. The fields may be references.
-3. Any other instance is one word, a reference to a cell: a type that contains itself, a type with several variants that is no immediate, and a record of more than eight words. A larger record is then a cell in all code.
+| | Cardinality | Size |
+|---|---|---|
+| Product (the fields of a variant) | multiplies | adds |
+| Sum (the variants) | adds | the largest variant, and a tag |
+| `Maybe of A` | 1 + \|A\| | the size of `A`, and a tag unless `A` has a pattern to spare |
 
-The limit of eight is a guess, to be measured (OQ-CM19). A type that contains itself must be a cell, since its size would be greater than itself (`endless`).
+**Spare patterns.** The two meet where a type has fewer values than its bits can tell apart. A `bool` has 2 values in a byte, so 254 patterns are left. The size of a type therefore says also which patterns no value of it has: a place, the first of them and how many. A sum numbers the values of its small variants there and needs no tag.
+
+- A primitive type leaves what its count leaves in its highest byte: `bool` 254, `char` 255, the integers and floats none.
+- A **reference** leaves 256: the addresses of the **marks**, static cells of the runtime that stand for nothing else. A `dup` or `drop` of a mark does nothing, as for any static cell (`spec/memory_management.md` Rule PR3.2.a), so code that shares or drops the value needs no test for them.
+- A product leaves the patterns of the field that leaves most. A sum leaves those that it did not use, so `Maybe of Maybe of bool` is one byte too.
+- Every size has room for the type's cardinality beside its spare patterns (`count_fits`). A type with a parameter has the count and the spare patterns as functions of its argument's, and generic code reads the latter from the witness.
+
+**Size of a product.** The first of these that fits:
+
+1. An immediate, if no field has a reference or several words and their widths together are at most 8 bytes (Rule CM3.5).
+2. The words of the fields, in the order of declaration, if they are at most **eight**. An immediate field takes one word.
+3. One word, a reference to a cell with the fields.
+
+**Size of a sum.** A variant is **small** if its values are the numbers from 0 on in one byte: a variant without fields has one value, one with a `bool` field two. The first of these that fits:
+
+1. If all variants are small and have at most 256 values together, one byte that numbers them all. `Order` has 3 values.
+2. If all but one are small, the size of that one, if it has as many spare patterns as the others have values.
+3. A tag byte and the largest variant, if that is an immediate.
+4. A tag word and the variants over one another, if that is at most eight words. Two variants are never there at once, so they use the same words. Each field goes to the first place where its references lie on words that are references in the variants before it, and its other words on others. So one map serves all variants, and a field's words stay together (`place_ok`). A word that is a reference and that the variant does not use holds a mark.
+5. One word, a reference to a cell. So is a type of more than 256 variants that neither 1 nor 2 fits.
+
+A type that contains itself is a cell, since its size would be greater than itself (`endless`). The limit of eight words is a guess, to be measured (OQ-CM19).
 
 ```fixed
 type Image = Grid of f64                        // the prelude's Raster: two u64 and an array, 3 words, the third counted
@@ -263,10 +286,21 @@ data Pair of (A, B): Pair(first: A, second: B)  // Pair of (Wave, u64): 7 words
                                                 // Pair of (Wave, Wave): 12 words, so a cell of 12 words
 ```
 
+| Instance | Size | Why |
+|---|---|---|
+| `Maybe of Wave` | 6 words | `Nothing` is a mark in the third word |
+| `Maybe of String` | 1 word | `Nothing` is a mark |
+| `Maybe of u64` | 2 words | a `u64` has no spare pattern, so there is a tag |
+| `Maybe of bool`, `Maybe of char` | 1 byte, 4 bytes | the count leaves room |
+| `Parsed of String` | 1 word | its error has 2 values, two marks |
+| `Outcome of (Wave, String)`: `Good(Wave)` or `Bad(String)` | 7 words | a tag; the string lies on the first array of the `Wave` |
+
 **One layout everywhere.** Such a value has the same words in a variable, in another record, in a cell (a list's node, a variant with fields) and in a closure's captures. Moving it between code that knows its type and code that does not converts nothing. A cell's payload is the words of its fields, one after the other, and its reference map has a bit for each word (`spec/memory_management.md` Rule PR3.1).
 
 - **A cell's map has 32 bits.** A field is stored in place unless the fields after it would then not have a word each within the 32; such a field is stored as a reference to a cell of its own. The rule reads the sizes from left to right, so generic code finds the same positions. A cell with at most 32 fields never passes its map, whatever its type arguments are (`stored_fits`), and `B005` depends on the number of fields only.
 - **A field's position** is the number of words before it. It is a constant up to the first field whose size a parameter decides, and a sum after that.
+
+**A `match`** reads the variant from the tag, or from the spare patterns: the value there is one of the marked numbers, whose place in the order says the variant and its field (`locate_number`), or it is the large variant (`read_full`). A type with one variant is not tested.
 
 **Code that knows the type** holds each word in a variable of its own. Arguments, results and the variables of a loop are then registers.
 
@@ -281,7 +315,7 @@ Calls through a closure or a capability table follow the same rule (Rules CM4.2 
 
 **Counts.** The value has none of its own. To share it counts each reference among its words once more, and to drop it drops each of them. So a record with several references costs more to share than one cell would. A record that is only read is borrowed and costs nothing.
 
-**Reuse.** There is no cell to reuse for a flat record, and a program that updates one in a loop writes no memory for it. A cell is reused for another with the same number of words. Where a parameter decides the number, the code compares the two at run time, once (`spec/memory_management.md` Rule PR6.2).
+**Reuse.** There is no cell to reuse for a flat value, and a program that updates a record in a loop writes no memory for it. A cell is reused for another with the same number of words. Where a parameter decides the number, the code compares the two at run time, once (`spec/memory_management.md` Rule PR6.2).
 
 **An abort's payload** of more than one word is put in a cell for the way to its handler (author's choice, 2026-12-27; open to measurement).
 
@@ -289,7 +323,7 @@ Calls through a closure or a capability table follow the same rule (Rules CM4.2 
 
 The reason for the rule is cost. A record in a loop, or in the accumulator of a fold, was a cell that each round took apart and built again, although the compiler had proved that it has one owner and one size (`docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed").
 
-Proved for models of the rule: a field read finds the field (`read_field`), the map of a cell follows from the sizes alone (`cell_map`), every count stays exact when such a value is shared, dropped or stored (`share_ok`, `unshare_ok`, `build_ok`), and a dead cell of the same number of words can be refilled (`refill_ok`), in `formal/Fixed/Layout.lean` and `formal/Fixed/Memory/Runtime/Flat.lean`.
+Proved for models of the rule: a field read finds the field (`read_field`), the map of a cell follows from the sizes alone (`cell_map`), every count stays exact when such a value is shared, dropped or stored (`share_ok`, `unshare_ok`, `build_ok`), every variant has the type's one map (`written_map`), and a dead cell of the same number of words can be refilled (`refill_ok`), in `formal/Fixed/Layout.lean` and `formal/Fixed/Memory/Runtime/Flat.lean`.
 
 ## 4. Witnesses
 
