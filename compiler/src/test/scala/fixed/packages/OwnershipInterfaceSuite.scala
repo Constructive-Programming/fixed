@@ -320,59 +320,63 @@ class OwnershipInterfaceSuite extends munit.FunSuite:
       |pub fn proj(e: SuppressedFailure) -> Maybe of T = e.payload()
       |""".stripMargin
 
-  test("suppressed payloads and generic projections cross package boundaries (Rule E3.3.a, CM4.3)"):
-    withTempDir("fixed-own-hidden") { root =>
-      val libOut = root.resolve("out-lib")
-      val res = PackageCompiler.compile(pkg(root, "res.hidden", Hidden), libOut, emitLlvm = false)
-      val written = res.fold(e => fail(e.message), _.artifact.interface)
+  /** The satisfaction of the payload's type may be private: its importers release it all the same. */
+  for (visible, lib) <- List("public" -> Hidden, "private" -> Hidden.replace("pub H satisfies", "H satisfies")) do
+    test(
+      s"suppressed payloads and generic projections cross package boundaries, a $visible release (Rule E3.3.a, CM4.3)"
+    ):
+      withTempDir("fixed-own-hidden") { root =>
+        val libOut = root.resolve("out-lib")
+        val res = PackageCompiler.compile(pkg(root, "res.hidden", lib), libOut, emitLlvm = false)
+        val written = res.fold(e => fail(e.message), _.artifact.interface)
 
-      /** Round trip: the exact instance and its payload type, with type arguments, survive serialization. */
-      val iface = PackageCodec.readInterface(libOut).fold(e => fail(e.message), identity)
-      assertEquals(PackageCodec.interfaceJson(iface), PackageCodec.interfaceJson(written))
-      val boxed = List(SuppressedPayload(
-        failOf(ref("res.hidden", "Box", ref("res.hidden", "H"))),
-        ref("res.hidden", "Box", ref("res.hidden", "H"))
-      ))
-      for n <- List("work", "inner") do assertEquals(fnContract(iface, n).suppresses, boxed, n)
-      for n <- List("total", "proj") do assertEquals(fnContract(iface, n).suppresses, Nil, n)
-      assertEquals(fnContract(iface, "proj").projects, List("T"))
-      assertEquals(fnContract(iface, "inner").projects, Nil)
+        /** Round trip: the exact instance and its payload type, with type arguments, survive serialization. */
+        val iface = PackageCodec.readInterface(libOut).fold(e => fail(e.message), identity)
+        assertEquals(PackageCodec.interfaceJson(iface), PackageCodec.interfaceJson(written))
+        val boxed = List(SuppressedPayload(
+          failOf(ref("res.hidden", "Box", ref("res.hidden", "H"))),
+          ref("res.hidden", "Box", ref("res.hidden", "H"))
+        ))
+        for n <- List("work", "inner") do assertEquals(fnContract(iface, n).suppresses, boxed, n)
+        for n <- List("total", "proj") do assertEquals(fnContract(iface, n).suppresses, Nil, n)
+        assertEquals(fnContract(iface, "proj").projects, List("T"))
+        assertEquals(fnContract(iface, "inner").projects, Nil)
 
-      /** Not a primary effect: the row a caller can catch is unchanged. */
-      assertEquals(iface.exports.fns.find(_.name == "inner").get.effects, List("Fail of String", "Fail of Code"))
+        /** Not a primary effect: the row a caller can catch is unchanged. */
+        assertEquals(iface.exports.fns.find(_.name == "inner").get.effects, List("Fail of String", "Fail of Code"))
 
-      val deps = Map("res.hidden" -> "../out-lib")
-      def app(name: String, body: String) =
-        val src = "use res.hidden.{Code, H, Box, inner, total, proj}\n" + body
-        PackageCompiler.compile(pkg(root, name, src, deps), root.resolve(s"out-$name"), emitLlvm = false)
-      val top =
-        "pub fn top() -> () =\n  handle inner():\n    Fail.fail(s: String) => ()\n    Fail.fail(c: Code) => ()\n"
+        val deps = Map("res.hidden" -> "../out-lib")
+        def app(name: String, body: String) =
+          val src = "use res.hidden.{Code, H, Box, inner, total, proj}\n" + body
+          PackageCompiler.compile(pkg(root, name, src, deps), root.resolve(s"out-$name"), emitLlvm = false)
+        val top =
+          "pub fn top() -> () =\n  handle inner():\n    Fail.fail(s: String) => ()\n    Fail.fail(c: Code) => ()\n"
 
-      /** Each receiving clause releases the hidden `Box of H`, whose release performs `Fail of Code`. */
-      assertEquals(codes(app("hidden", top)), List(DiagCode.E080, DiagCode.E080))
-      val declared = app("declared", top.replace("-> () =", "-> () with Fail of Code ="))
-      assert(declared.isRight, s"receiver declaring the hidden release effect failed: $declared")
+        /** Each receiving clause releases the hidden `Box of H`, whose release performs `Fail of Code`. */
+        assertEquals(codes(app("hidden", top)), List(DiagCode.E080, DiagCode.E080))
+        val declared = app("declared", top.replace("-> () =", "-> () with Fail of Code ="))
+        assert(declared.isRight, s"receiver declaring the hidden release effect failed: $declared")
 
-      /** The hidden instance is still not a primary failure of `inner`: no clause can catch it. */
-      val catching = app(
-        "catching",
-        "pub fn top() -> () with Fail of String + Fail of Code =\n  handle inner():\n    Fail.fail(h: Box of H) => ()\n"
-      )
-      assert(codes(catching).nonEmpty, s"a clause caught the suppressed instance as primary: $catching")
+        /** The hidden instance is still not a primary failure of `inner`: no clause can catch it. */
+        val catching = app(
+          "catching",
+          "pub fn top() -> () with Fail of String + Fail of Code =\n  handle inner():\n    Fail.fail(h: Box of H) => ()\n"
+        )
+        assert(codes(catching).nonEmpty, s"a clause caught the suppressed instance as primary: $catching")
 
-      /** Unrelated control: `total` catches everything, so nothing suppressed leaves it. */
-      val unrelated = app("unrelated", "pub fn top() -> () =\n  handle total():\n    Fail.fail(c: Code) => ()\n")
-      assert(unrelated.isRight, s"a call that suppresses nothing needed a release: $unrelated")
+        /** Unrelated control: `total` catches everything, so nothing suppressed leaves it. */
+        val unrelated = app("unrelated", "pub fn top() -> () =\n  handle total():\n    Fail.fail(c: Code) => ()\n")
+        assert(unrelated.isRight, s"a call that suppresses nothing needed a release: $unrelated")
 
-      def projecting(at: String) =
-        "pub fn top() -> () with Fail of Code =\n  handle inner():\n    Fail.fail(s: String) =>\n" +
-          "      match Fail.suppressed():\n        Cons(e, _) =>\n" +
-          s"          match (proj(e) is Maybe of $at):\n            Just(_) => ()\n            Nothing => ()\n" +
-          "        Nil => ()\n    Fail.fail(c: Code) => ()\n"
-      assertEquals(codes(app("projowner", projecting("Box of H"))), List(DiagCode.E085))
-      val plain = app("projplain", projecting("u64"))
-      assert(plain.isRight, s"an imported projection at a plain type failed: $plain")
-    }
+        def projecting(at: String) =
+          "pub fn top() -> () with Fail of Code =\n  handle inner():\n    Fail.fail(s: String) =>\n" +
+            "      match Fail.suppressed():\n        Cons(e, _) =>\n" +
+            s"          match (proj(e) is Maybe of $at):\n            Just(_) => ()\n            Nothing => ()\n" +
+            "        Nil => ()\n    Fail.fail(c: Code) => ()\n"
+        assertEquals(codes(app("projowner", projecting("Box of H"))), List(DiagCode.E085))
+        val plain = app("projplain", projecting("u64"))
+        assert(plain.isRight, s"an imported projection at a plain type failed: $plain")
+      }
 
   private def ref(module: String, name: String, args: PortableType*): PortableType.Ref =
     PortableType.Ref(module, name, args.toList)
@@ -560,16 +564,6 @@ class OwnershipInterfaceSuite extends munit.FunSuite:
       val privateH = List("pub data H:", "pub H satisfies", "pub data R:", "pub R satisfies", "pub fn work")
         .foldLeft(Hidden)((src, p) => src.replace(p, p.stripPrefix("pub ")))
       assertEquals(codes(build("privtype", privateH)).distinct, List(DiagCode.E085))
-      val hiddenSat = Hidden.replace("pub H satisfies", "H satisfies")
-      val r = build("privsat", hiddenSat)
-      assertEquals(codes(r).distinct, List(DiagCode.E085))
-      r match
-        case Left(PackageError.CompilationFailed(ds, _)) =>
-          assert(
-            ds.exists(_.message.contains("`Resource` satisfaction of `H` is not public")),
-            ds.map(_.message).mkString("\n")
-          )
-        case other => fail(s"hidden release satisfaction accepted: $other")
 
       /** A private type that nothing exported can leave suppressed is fine. */
       val local = privateH.replace("pub fn inner", "fn inner")

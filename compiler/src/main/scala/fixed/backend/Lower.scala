@@ -217,6 +217,11 @@ final class Lower(
   /** The entries of its tables each type parameter's code calls, directly or by passing the table on. */
   private[backend] val calledEntries = mutable.Map.empty[Type, Set[String]].withDefaultValue(Set.empty)
 
+  /** The entries that the code of an imported function does not call of the tables of each of its type parameters: a type
+    * without that member has a null entry there.
+    */
+  private[backend] val uncalledEntries = mutable.Map.empty[Type, Set[String]]
+
   /** The call sites that request a clone (Rule CM5.4), in the order lowered; and each clone built,
     * with the baseline version it specialises and its key.
     */
@@ -261,11 +266,8 @@ final class Lower(
   private def root(r: String): Unit =
     if r.startsWith(Cleanups.releasePrefix) then releaseRoot(r)
     else if r.startsWith(fixed.typer.Imports.memberPrefix) then memberRoot(r)
-    else if exported(r) && polymorphic(decls(r)._1) then
-      val id = decls(r)._1
-      val (declared, ret) = TypeOps.signature(symbols(id).info)
-      baselineOf(r, symbols.typeParamsOf(id), declared, ret)
-        .foreach(_.left.foreach(why => report(s"`$r` has no baseline version ($why)")))
+    else if exported(r) && TypeOps.polymorphic(symbols, decls(r)._1) then
+      val _ = baselineRoot(r)
     else
       val before = fns.keySet.toSet
       attempt {
@@ -277,14 +279,31 @@ final class Lower(
         /** Code that needs the witnesses of its type parameters (a generic result's layout, Rule CM3.7) takes them:
           * the root is its baseline version (Rules CM3.1, CM3.2), under its own name.
           */
-        val id = decls(r)._1
-        val (declared, ret) = TypeOps.signature(symbols(id).info)
-        baselineOf(r, symbols.typeParamsOf(id), declared, ret) match
-          case Some(Right(_)) => ()
-          case Some(Left(no)) => report(s"`$r` has no baseline version ($no)")
-          case None           => report(why)
+        if !baselineRoot(r) then report(why)
       }
       fns.keys.filterNot(before).toList.foreach(n => refMapLimit(fns(n)))
+
+  /** Build the baseline version of root `r`, or report why it has none; false if `r` is monomorphic. */
+  private def baselineRoot(r: String): Boolean =
+    val id = decls(r)._1
+    val (declared, ret) = TypeOps.signature(symbols(id).info)
+    val version = baselineOf(r, symbols.typeParamsOf(id), declared, ret)
+    version.foreach(_.left.foreach(no => report(s"`$r` has no baseline version ($no)")))
+    version.isDefined
+
+  /** For each function the package exports with type parameters, the entries its code may call of each table it is passed,
+    * with the place of that table among its parameters ([[TableUse]]).
+    */
+  private[backend] def exportedNeeds: Map[String, List[(Int, Int)]] =
+    def known(at: TableUse.At) =
+      unit.externalNeeds.get(at.fn.replace("::", ".")).map(_.filter(_._1 == at.param).map(_._2).toSet)
+    tried.toMap.collect {
+      case (f, Right(params)) if exported(f) =>
+        f -> params.flatMap((_, p) => hiddenMembers(p)).zipWithIndex.flatMap { (members, i) =>
+          val called = if members.isEmpty then Some(Set.empty[Int]) else TableUse.entries((f, i), fns, known)
+          called.fold(members.indices.toList)(_.toList.sorted).map(i -> _)
+        }
+    }
 
   /** A cell of `f` with a reference in a slot its header's reference map cannot mark is `B005`. */
   private def refMapLimit(f: Fn): Unit =

@@ -434,7 +434,8 @@ object PackageCodec:
       "costContracts" -> strArr(f.costContracts),
       "contentHash" -> Value.Str(f.contentHash),
       "ownership" -> f.ownership.fold[Value](Value.Null)(encodeOwnership),
-      "constant" -> f.constant.fold[Value](Value.Null)(Value.Str(_))
+      "constant" -> f.constant.fold[Value](Value.Null)(Value.Str(_)),
+      "needs" -> strArr(f.needs.map((i, m) => s"$i.$m"))
     )
 
   private def decodeDeclHeader(v: Value): Option[(Map[String, Value], String, List[String], String)] =
@@ -448,7 +449,10 @@ object PackageCodec:
       fx <- strListField(fs, "effects"); fip <- str(fs, "fip"); floor <- fs.get("floor").flatMap(decodeVersion)
       vers <- listField(fs, "versions")(decodeVersion); card <- str(fs, "cardinality");
       costs <- strListField(fs, "costContracts"); own <- optOwnership(fs)
-    yield ExportedFn(name, sym, tps, ps, ret, fx, fip, floor, vers, card, costs, ch, own, str(fs, "constant"))
+      needs <- strListField(fs, "needs").map(_.flatMap {
+        case s"$i.$e" => i.toIntOption.zip(e.toIntOption); case _ => None
+      })
+    yield ExportedFn(name, sym, tps, ps, ret, fx, fip, floor, vers, card, costs, ch, own, str(fs, "constant"), needs)
 
   private def encodePropExpr(e: TypedPropExpr): Value = e match
     case TypedPropExpr.IntLit(v, t)       => tagged("int", "value" -> Value.Str(v), "tpe" -> Value.Str(t))

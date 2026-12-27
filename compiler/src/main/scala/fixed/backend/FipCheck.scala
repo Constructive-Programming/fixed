@@ -35,8 +35,7 @@ object FipCheck:
   /** The `fip fn`s `unit` declares, at top level or nested, in source order. */
   def declared(unit: CompilationUnit): List[Declared] =
     val symbols = unit.symbols
-    def generic(id: SymbolId) =
-      symbols.typeParamsOf(id).nonEmpty || TypeOps.signature(symbols(id).info)._1.exists(TypeOps.anonymous)
+    val generic = TypeOps.polymorphic(symbols, _)
     Stdlib.functions(unit.tree, symbols).toList.flatMap { (id, d) =>
       val outer = symbols(id).name
       val nested = d.body.toList.flatMap(Trees.subtrees).collect {

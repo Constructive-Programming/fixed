@@ -22,7 +22,11 @@ final case class CompilationUnit(
     /** The package being compiled, if it is one: it qualifies its own names where modules compiled apart must agree
       * on them (`fixed.backend.InstanceIds`).
       */
-    packageName: Option[String] = None
+    packageName: Option[String] = None,
+    /** For function `f` of dependency package `p`, as `p.f`: the entries its code may call of the capability tables it
+      * is passed, each with the place of the table among its parameters.
+      */
+    externalNeeds: Map[String, List[(Int, Int)]] = Map.empty
 ):
   def hasErrors: Boolean = diagnostics.exists(_.isError)
 

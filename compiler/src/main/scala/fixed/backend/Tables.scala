@@ -56,11 +56,19 @@ private[backend] trait Tables extends Satisfied:
     val name = symbols(cap).name
     Option.when(known)(ctype(t, Span.NoSpan)) match
       case Some(c) =>
-        val (missing, entries) = Tables.members(symbols, cap).partitionMap(m => entry(t, c, cap, m).toRight(m))
-        missing.headOption match
+        val members = Tables.members(symbols, cap)
+        val built = members.map(entry(t, c, cap, _))
+        val missing = members.zip(built).collect { case (m, None) => m }
+        missing.find(m => !foreign.value.exists(_(m))) match
           case Some(m) => Left(s"`${symbols.render(t)}` does not define `$name.$m`")
-          case None    => Right(Atom.StaticTable(s"${symbols.render(t)}:$name", entries.map((_, ""))))
+          case None    => Right(Atom.StaticTable(s"${symbols.render(t)}:$name", built.map(e => (e.getOrElse(""), ""))))
       case None => Left(s"no table of `$name` at `${symbols.render(t)}`")
+
+  /** Whether the table being built is for a function of another package, and the members it may then lack, whose entries
+    * are null ([[Callees.checkEntries]]). Only such a table has an array's own members ([[Arrays.arrayFunction]]): a
+    * function of the program is compiled at the array type instead, where a read or a write is in its place.
+    */
+  private[backend] val foreign = scala.util.DynamicVariable(Option.empty[Set[String]])
 
   /** The number of entries and the captured hidden variables of the run-time table being built. */
   private val capturing = scala.util.DynamicVariable((0, List.empty[Atom.Var]))
@@ -139,7 +147,12 @@ private[backend] trait Tables extends Satisfied:
   /** The hidden parameters of type parameter `p`: its witness, then a table per capability of its
     * bound set (Rule CM4.3).
     */
-  private[backend] def hiddenOf(p: Type): List[Atom.Var] = witnessVar(p) :: boundCaps(p).map(tableOf(p, _))
+  private[backend] def hiddenOf(p: Type): List[Atom.Var] =
+    if isRow(p) then Nil else witnessVar(p) :: boundCaps(p).map(tableOf(p, _))
+
+  /** The members of the table that each of [[hiddenOf]] is, in order: none for the witness. */
+  private[backend] def hiddenMembers(p: Type): List[List[String]] =
+    hiddenOf(p).zip(Nil :: boundCaps(p).map(Tables.members(symbols, _))).map(_._2)
 
   /** The hidden parameters of a `satisfies` body at `types`: the witness and the tables of the
     * declared bounds (not those [[assumed]] adds) of each type parameter they mention.
@@ -149,7 +162,11 @@ private[backend] trait Tables extends Satisfied:
 
   /** Each hidden parameter of type parameter `p` with its argument at type `a`, built when asked for. */
   private def hiddenFor(p: Type, a: Type): List[(Atom.Var, () => Either[String, Atom])] =
-    (witnessVar(p) -> (() => Right(witnessAtom(a)))) :: boundCaps(p).map(c => tableOf(p, c) -> (() => tableAtom(a, c)))
+    if isRow(p) then Nil
+    else
+      (witnessVar(p) -> (() => Right(witnessAtom(a)))) :: boundCaps(p).map(c =>
+        tableOf(p, c) -> (() => foreign.withValue(uncalledEntries.get(p))(tableAtom(a, c)))
+      )
 
   /** The arguments for hidden parameters `params` of a function built at `own`, called at `args`. */
   private[backend] def hiddenAt(params: List[Atom.Var], own: List[Type], args: List[Type]): List[Atom] =
@@ -189,14 +206,18 @@ private[backend] trait Tables extends Satisfied:
     */
   private def entry(t: Type, c: CType, cap: SymbolId, member: String): Option[String] =
     val preludeMember = declared(cap, member).forall(d => symbols.preludeName(d.owner).nonEmpty)
-    val built = (dataOf(t), productFields(t)) match
+    val array = arrayElement(t).filter(_ => preludeMember && foreign.value.isDefined).flatMap { e =>
+      val own = ownParams(symbols.prelude("Array"))
+      arrayFunction(own, member).map(adapter(entryName(t, cap, member), _, List(e), own))
+    }
+    val built = array.orElse((dataOf(t), productFields(t)) match
       case (Some(of), _)             => dataEntry(t, of, cap, member)
       case (_, Some((ctor, fields))) => productEntry(ctor, fields, member, entryName(t, cap, member))
       case _ if preludeMember        =>
         bodyEntry(t, cap, member, fromPrelude = false)
           .orElse(primitive(if isBytesType(t) then "Bytes" else symbols.render(t), c, member))
           .orElse(bodyEntry(t, cap, member, fromPrelude = true))
-      case _ => bodyEntry(t, cap, member, fromPrelude = false)
+      case _ => bodyEntry(t, cap, member, fromPrelude = false))
     built.map(e => if positioned(cap, member) then withPosition(e) else e)
       .orElse(Option.when(preludeMember && Tables.unbuilt(member))(""))
 

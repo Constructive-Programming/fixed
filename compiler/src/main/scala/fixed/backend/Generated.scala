@@ -667,9 +667,11 @@ private[backend] trait Generated:
     * immediate: `t`'s Core type. A scalar and an immediate data value ([[CType.Imm]]) are not
     * counted and get `imm1` to `imm8` by their width, whose `dup` and `drop` do nothing and whose
     * reference-map bit is 0, so baseline code copies the slot's 64 bits; a cell gets `ref`.
+    * No value has a row variable for its type: a member built at one is given any witness.
     */
   protected def witnessAtom(t: Type): Atom =
-    if isTypeParam(t) then witnessVar(t)
+    if isRow(t) then Atom.StaticWitness("imm8")
+    else if isTypeParam(t) then witnessVar(t)
     else if openData(t).isDefined then instanceWitness(t)
     else
       diagnosticWitness(t).getOrElse {
@@ -691,6 +693,11 @@ private[backend] trait Generated:
     t match
       case Type.TypeRef(p, _) => symbols(p).kind == fixed.core.SymKind.TypeParam
       case _                  => t == Generated.R || implicitBounds.contains(t)
+
+  /** A row variable stands for no type, so it has no hidden parameter. */
+  protected def isRow(p: Type): Boolean = p match
+    case Type.TypeRef(id, Nil) => isTypeParam(p) && TypeOps.rowVariable(symbols, id)
+    case _                     => false
 
   /** Generated member `gen(args, r)` of `data`, with the hidden arguments to call it with. Its
     * baseline version is built once, at `data`'s own parameters and [[Generated.R]], and takes the
@@ -837,9 +844,9 @@ private[backend] trait Generated:
     symbols.variantsOf(data).iterator.flatMap(v => symbols.fieldsOf(v.id).map(_.info).zip(fieldTypes(data, args, v.id)))
       .collectFirst { case (d, t) if d == declaredSelf(data) => t }.getOrElse(Type.TypeRef(data, args))
 
-  /** Every variant has no fields, or one recursive field and one element field. */
+  /** Every variant has no fields, or one recursive field and one element field; the packed array has no variants. */
   protected def listShaped(data: SymbolId): Boolean =
-    symbols.variantsOf(data).forall { v =>
+    symbols.variantsOf(data).nonEmpty && symbols.variantsOf(data).forall { v =>
       val fs = symbols.fieldsOf(v.id).toList
       fs.isEmpty || (fs.size == 2 && fs.count(_.info == declaredSelf(data)) == 1)
     }

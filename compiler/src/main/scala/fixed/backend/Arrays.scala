@@ -78,7 +78,7 @@ private[backend] trait Arrays:
 
   private val i64 = CType.Int(64, signed = true)
 
-  /** `m`, a member of `RandomAccess` or `Updating` on an array of type `t`, if `name` is one. */
+  /** `m`, a member of `RandomAccess` or `Updating` on an array of type `t`, if `name` is one, or `Sequencing`'s `length`. */
   protected def arrayMember(m: Trees.MethodCall, t: Type, name: String, sc: Scope)(k: K): Option[Expr] =
     lazy val at = Atom.StrC(position(m.span))
     def runtime(f: String, as: List[Atom]) = bind(Rhs.Call(f, as, runtime = true), m, sc)(k)
@@ -88,7 +88,7 @@ private[backend] trait Arrays:
       def indexed(i: fixed.ast.Tree)(use: (Atom, Atom) => Expr) =
         Some(expr(m.receiver, sc)(r => expr(i, sc)(use(r, _))))
       (name, args) match
-        case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
+        case ("size" | "length", Nil)          => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
         case ("at", List(i)) if inRange(m, sc) => indexed(i)((r, iv) => element("get", List(r, iv)))
         case ("set", List(i, v))               =>
           indexed(i)((r, iv) => expr(v, sc)(vv => arrayPut(r, iv, vv, access)(k)))
@@ -119,30 +119,60 @@ private[backend] trait Arrays:
     val optional = capOf(m).orElse(symbols.prelude.get("Optional"))
     (optional.flatMap(capVariant(_, "some", result)), optional.flatMap(capVariant(_, "none", result))) match
       case (Some(some), Some(none)) =>
-        val rt = ctype(result, m.span)
         val elem = arrayElement(typeOf(m.receiver, sc)).fold(CType.Unit)(ctype(_, m.span))
-        val (len, in, v, yes, no) =
-          (fresh("len", i.tpe), fresh("in", CType.Bool), fresh("elem", elem), fresh("some", rt), fresh("none", rt))
-        Expr.Let(
-          len,
-          Rhs.Call("fx_array_len", List(r), runtime = true),
-          Expr.Let(
-            in,
-            Rhs.Prim(PrimOp.Lt, List(i, len)),
-            bind(
-              Rhs.If(
-                in,
-                access.call("get", List(r, i))(got =>
-                  Expr.Let(v, got, Expr.Let(yes, Rhs.Con(some, List(v)), Expr.Ret(yes)))
-                ),
-                Expr.Let(no, Rhs.Con(none, Nil), Expr.Ret(no))
-              ),
-              m,
-              sc
-            )(k)
-          )
-        )
+        tested(r, i, access, elem, (some, none), ctype(result, m.span))(bind(_, m, sc)(k))
       case _ => unsupported(m.span, s"`get` on ${symbols.render(typeOf(m.receiver, sc))} with this result", k)
+
+  /** The element of `r` at `i`, of Core type `elem`, in variant `some` of a value of type `rt` where `i` is below the
+    * size, else that value's variant `none`.
+    */
+  private def tested(r: Atom, i: Atom, access: Access, elem: CType, tags: (Int, Int), rt: CType)(k: Rhs => Expr): Expr =
+    val (len, in, v, yes, no) =
+      (fresh("len", i.tpe), fresh("in", CType.Bool), fresh("elem", elem), fresh("some", rt), fresh("none", rt))
+    val found = access.call("get", List(r, i))(got =>
+      Expr.Let(v, got, Expr.Let(yes, Rhs.Con(tags._1, List(v)), Expr.Ret(yes)))
+    )
+    val test = k(Rhs.If(in, found, Expr.Let(no, Rhs.Con(tags._2, Nil), Expr.Ret(no))))
+    Expr.Let(
+      len,
+      Rhs.Call("fx_array_len", List(r), runtime = true),
+      Expr.Let(in, Rhs.Prim(PrimOp.Lt, List(i, len)), test)
+    )
+
+  /** The function for the table entry of `member` on an array, built at `Array`'s own type parameter `own`, if the
+    * compiler provides that member. `set` tests nothing: the code that calls it proved the index in range. `get` gives the
+    * prelude's `Maybe`, like `find`'s entry.
+    */
+  protected def arrayFunction(own: List[Type], member: String): Option[String] =
+    val t = Type.TypeRef(symbols.prelude("Array"), own)
+    val elem = ctype(own.head, Span.NoSpan)
+    val u64 = CType.Int(64, signed = false)
+    val (self, i, v) = (fresh("self", CType.Boxed), fresh("i", u64), fresh("v", elem))
+    def built(params: List[Atom.Var], rt: CType)(body: Expr) =
+      val name = s"${symbols.render(t)}.$member"
+      Some(instance(name)(Fn(name, hidden(own) ++ params, rt, body)))
+    def returned(rt: CType)(rhs: Rhs): Expr =
+      val r = fresh("r", rt)
+      Expr.Let(r, rhs, Expr.Ret(r))
+    arrayAccess(t, Span.NoSpan).flatMap { access =>
+      member match
+        case "size" | "length" =>
+          built(List(self), u64)(returned(u64)(Rhs.Call("fx_array_len", List(self), runtime = true)))
+        case "set" => built(List(self, i, v), CType.Boxed)(arrayPut(self, i, v, access)(Expr.Ret(_)))
+        case "get" =>
+          val (maybe, optional) = (Type.TypeRef(symbols.prelude("Maybe"), own), symbols.prelude("Optional"))
+          val rt = ctype(maybe, Span.NoSpan)
+          capVariant(optional, "some", maybe).zip(capVariant(optional, "none", maybe)).flatMap(tags =>
+            built(List(self, i), rt)(tested(self, i, access, elem, tags, rt)(returned(rt)))
+          )
+        case "tabulate" =>
+          val f = fresh("f", CType.Boxed)
+          val (name, witness) = tabulate(t, access, Span.NoSpan)
+          built(List(i, f), CType.Boxed)(
+            result(Rhs.Call(name, List(i, f) ++ witness, runtime = false), CType.Boxed)
+          )
+        case _ => None
+    }
 
   /** `Updating.tabulate(n, f)` at array type `t`: a fresh array of `n` elements, then a loop (a self call in tail
     * position, a jump) that stores `f(i)` at each `i` in place.
@@ -151,34 +181,39 @@ private[backend] trait Arrays:
     arrayAccess(t, s.span) match
       case None         => unsupported(s.span, s"`${s.qualifier}.${s.method}` at ${symbols.render(t)}", k)
       case Some(access) =>
-        val elem = arrayElement(t).fold(CType.Unit)(ctype(_, s.span))
-        val u64 = CType.Int(64, signed = false)
-        val witness = access.width.left.toOption.toList
-        val array = if witness.isEmpty then symbols.render(t) else "Array of _"
-        val name = s"$array${Arrays.tabulate}"
-        val loop = s"$array${Arrays.loop}"
-        instance(loop) {
-          val (a, i, n, f) = (fresh("a", CType.Boxed), fresh("i", u64), fresh("n", u64), fresh("f", CType.Boxed))
-          val (done, v, put, next) =
-            (fresh("done", CType.Bool), fresh("v", elem), fresh("put", CType.Unit), fresh("i", u64))
-          val again = Expr.Let(
-            next,
-            Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(i, Atom.IntC(1, u64))),
-            result(Rhs.Call(loop, List(a, next, n, f) ++ witness, runtime = false), CType.Boxed)
-          )
-          val step =
-            Expr.Let(v, Rhs.CallClosure(f, List(i)), access.call("put", List(a, i, v))(Expr.Let(put, _, again)))
-          val body =
-            Expr.Let(done, Rhs.Prim(PrimOp.Ge, List(i, n)), result(Rhs.If(done, Expr.Ret(a), step), CType.Boxed))
-          Fn(loop, List(a, i, n, f) ++ witness, CType.Boxed, body)
-        }
-        instance(name) {
-          val (n, f, a) = (fresh("n", u64), fresh("f", CType.Boxed), fresh("a", CType.Boxed))
-          val fill = result(Rhs.Call(loop, List(a, Atom.IntC(0, u64), n, f) ++ witness, runtime = false), CType.Boxed)
-          val body = access.sized(w => Expr.Let(a, Rhs.Call("fx_array_new", List(n, w), runtime = true), fill))
-          Fn(name, List(n, f) ++ witness, CType.Boxed, body)
-        }
+        val (name, witness) = tabulate(t, access, s.span)
         all(s.args.getOrElse(Nil), sc)(as => bind(Rhs.Call(name, as ++ witness, runtime = false), s, sc)(k))
+
+  /** The function that [[arrayTabulate]] calls, and the element's witness, which it takes last, if it needs one. */
+  private def tabulate(t: Type, access: Access, span: Span): (String, List[Atom.Var]) =
+    val elem = arrayElement(t).fold(CType.Unit)(ctype(_, span))
+    val u64 = CType.Int(64, signed = false)
+    val witness = access.width.left.toOption.toList
+    val array = if witness.isEmpty then symbols.render(t) else "Array of _"
+    val name = s"$array${Arrays.tabulate}"
+    val loop = s"$array${Arrays.loop}"
+    instance(loop) {
+      val (a, i, n, f) = (fresh("a", CType.Boxed), fresh("i", u64), fresh("n", u64), fresh("f", CType.Boxed))
+      val (done, v, put, next) =
+        (fresh("done", CType.Bool), fresh("v", elem), fresh("put", CType.Unit), fresh("i", u64))
+      val again = Expr.Let(
+        next,
+        Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(i, Atom.IntC(1, u64))),
+        result(Rhs.Call(loop, List(a, next, n, f) ++ witness, runtime = false), CType.Boxed)
+      )
+      val step =
+        Expr.Let(v, Rhs.CallClosure(f, List(i)), access.call("put", List(a, i, v))(Expr.Let(put, _, again)))
+      val body =
+        Expr.Let(done, Rhs.Prim(PrimOp.Ge, List(i, n)), result(Rhs.If(done, Expr.Ret(a), step), CType.Boxed))
+      Fn(loop, List(a, i, n, f) ++ witness, CType.Boxed, body)
+    }
+    instance(name) {
+      val (n, f, a) = (fresh("n", u64), fresh("f", CType.Boxed), fresh("a", CType.Boxed))
+      val fill = result(Rhs.Call(loop, List(a, Atom.IntC(0, u64), n, f) ++ witness, runtime = false), CType.Boxed)
+      val body = access.sized(w => Expr.Let(a, Rhs.Call("fx_array_new", List(n, w), runtime = true), fill))
+      Fn(name, List(n, f) ++ witness, CType.Boxed, body)
+    }
+    (name, witness)
 
   /** The failure id of `OutOfBounds`. */
   private def outOfBounds: Atom = effectId(symbols.prelude("OutOfBounds"))

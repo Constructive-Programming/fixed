@@ -882,3 +882,96 @@ fn main() -> () with Console + Diverge = Console.printLine(f(8).show())
 @out
 0
 => yes | yes
+
+## row suppressed failure with a private release
+@lib
+use std.io.Console
+pub data H:
+    H(n: u64)
+H satisfies Resource of Console:
+    fn release = Console.printLine("H")
+pub data Box of T:
+    Box(v: T)
+pub data R:
+    R(n: u64)
+pub R satisfies Resource of (Fail of Box of H):
+    fn release = Fail.fail(Box.Box(H.H(self.n)))
+pub fn work() -> () with Fail of Box of H + Fail of String =
+    let _r = R.R(2)
+    Fail.fail("primary")
+pub fn inner() -> () with Fail of String + Console =
+    handle work():
+        Fail.fail(_h: Box of H) => ()
+@app
+use std.io.Console
+use lib.inner
+fn main() -> () with Console =
+    handle inner():
+        Fail.fail(s: String) => Console.printLine(s)
+    Console.printLine("end")
+@out
+primary
+H
+end
+=> yes | yes
+
+## row array, a capability with a member arrays lack
+@lib
+pub fn f(xs: C is Sequencing of u64) -> u64 with Overflow = xs.length()
+pub fn g(xs: C is Sequencing of u64) -> u64 with Overflow = f(xs) + 1
+@app
+use std.io.Console
+use lib.{f, g}
+fn a() -> Array of u64 = Updating.tabulate(3, (k) -> k)
+fn h(xs: C is Sequencing of u64) -> u64 with Overflow = f(xs) + g(xs)
+fn main() -> () with Console + Overflow = Console.printLine((f(a()) + h(a())).show())
+@out
+10
+=> yes | yes
+
+## row array, a member arrays lack
+@lib
+pub fn f(xs: C is Sequencing of u64) -> C = C.cons(1, xs)
+@app
+use std.io.Console
+use lib.{f}
+fn a() -> Array of u64 = Updating.tabulate(3, (k) -> k)
+fn main() -> () with Console = Console.printLine(f(a()).size().show())
+@out
+4
+=> B005 | B005
+
+## row array, read and written through its capabilities
+@lib
+pub type Own = RandomAccess of (u64, u64) + Updating of (u64, u64)
+pub fn bump(xs: C is Own, i: u64) -> C with OutOfBounds = [i, i].fold(xs, (xs, i) ->
+    let v = xs.at(i)
+    if i < xs.size(): xs.set(i, v.wrappingAdd(5)) else: xs)
+pub fn first(xs: C is RandomAccess of (A, u64), d: A) -> A = xs.get(0).fold((v) -> v, () -> d)
+pub fn same(xs: C is Updating of (A, u64), d: A) -> C = C.tabulate(xs.size(), (_i) -> d)
+@app
+use std.io.Console
+use lib.{bump, first, same}
+fn a() -> Array of u64 = Updating.tabulate(3, (k) -> k)
+fn main() -> () with Console + OutOfBounds =
+    Console.printLine(bump(a(), 2).at(2).show())
+    Console.printLine(first(a(), 9).show())
+    Console.printLine(same(a(), 4).at(2).show())
+@out
+12
+0
+4
+=> yes | yes
+
+## row result the compiler chooses, from an argument
+@lib
+pub fn f(xs: is RandomAccess of (u64, u64) + Updating of (u64, u64)) -> (is RandomAccess of (u64, u64) + Updating of (u64, u64)) =
+    if 1 < xs.size(): xs.set(1, 7) else: xs
+@app
+use std.io.Console
+use lib.{f}
+fn a() -> Array of u64 = Updating.tabulate(3, (k) -> k)
+fn main() -> () with Console = Console.printLine(f(a()).size().show())
+@out
+3
+=> B005 (gap 22) | yes

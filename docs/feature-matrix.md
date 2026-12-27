@@ -212,6 +212,9 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | generic function that needs no witness, `fn f(x: A) -> A = x` | yes |
 | generic function that needs its witness: `show`, a list, an array, a member, a callback; as a value; with a `par` | yes; the `par` runs in order for a value that is counted (gap 17) |
 | the same, its bound missing at the call | `T010` |
+| the same at a type that lacks a member of the bound (`cons`, for an array) | yes if the function never calls it, else `B005` |
+| array read, written and built by `RandomAccess` and `Updating` in the library | yes |
+| failure suppressed in the library, its payload with a private `Resource` | yes, released once |
 | effect of the library, handled by the application | yes |
 | effect row `E` with a `Fail of String` through it | yes |
 | resource, its satisfaction `pub` or private; generic too | yes, released once; a copy is `E072` |
@@ -222,7 +225,7 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | `pub data` | yes |
 | `pub data` with an invariant | **gap**: "invalid package artifact" |
 | closure in a lane, member in a lane | `E113` |
-| result chosen by the compiler, `-> is Folding of u64` | `B005`, in one program too |
+| result chosen by the compiler, `-> is Folding of u64` | `B005`, in one program too; if it is an argument given back, `B005` in the library (gap 22) |
 
 Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
 should be. The border was the axis with most holes. The test

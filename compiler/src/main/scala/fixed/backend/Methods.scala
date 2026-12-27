@@ -73,7 +73,9 @@ private[backend] trait Methods:
             expr(m.receiver, sc)(r =>
               expr(i, sc)(iv => named(r)(rv => named(iv)(at => bodyInPlace(m, recvType, member, List(rv, at), sc)(k))))
             )
-          case (c, name, _) if arrayElement(recvType).isDefined && Arrays.positional(c) =>
+          case (c, name, _)
+              if arrayElement(recvType).isDefined &&
+                (Arrays.positional(c) || (name == "length" && !isBytesType(recvType))) =>
             arrayMember(m, recvType, name, sc)(k)
               .getOrElse(noMember(m, s"$c.$name", recvType, k))
           case ("Text", trim @ ("trim" | "trimAscii"), Nil) =>
@@ -503,8 +505,12 @@ private[backend] trait Methods:
                 construct(0, s, sc)(k)
               case Some(effect) if effect.kind == SymKind.Effect => operation(s, effect.id, sc)(k)
 
-              /** `Updating.tabulate(…)` at a bound whose representation is the built-in array: a generated loop. */
-              case Some(cap) if cap.kind == SymKind.Cap && arrayElement(result).isDefined && s.method == "tabulate" =>
+              /** `Updating.tabulate(…)` at a bound whose representation is the built-in array, or `C.tabulate(…)` where
+                * type parameter `C` is one: a generated loop.
+                */
+              case by
+                  if by.forall(o => o.kind == SymKind.Cap || o.kind == SymKind.TypeParam) &&
+                    arrayElement(result).isDefined && s.method == "tabulate" =>
                 arrayTabulate(s, result, sc)(k)
 
               /** `Updating.tabulate(…)` at a bound whose representation is a data type: that type's body. */

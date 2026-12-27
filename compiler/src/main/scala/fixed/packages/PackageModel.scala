@@ -107,7 +107,8 @@ final case class ExportedFn(
     costContracts: List[String],
     contentHash: String,
     ownership: Option[OwnershipContract] = None,
-    constant: Option[String] = None
+    constant: Option[String] = None,
+    needs: List[(Int, Int)] = Nil
 )
 
 final case class ExportedVariant(name: String, fields: List[ParamSpec])

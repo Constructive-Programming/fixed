@@ -44,7 +44,8 @@ final case class Analysed(
     failureKeys: Map[BigInt, String] = Map.empty,
     closures: Dispatch.Closures = Dispatch.Closures(),
     pkg: String = "",
-    unevaluated: Map[String, String] = Map.empty
+    unevaluated: Map[String, String] = Map.empty,
+    needs: Map[String, List[(Int, Int)]] = Map.empty
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -328,7 +329,8 @@ object Backend:
         lower.failureKeys.toMap,
         closures,
         unit.packageName.getOrElse(""),
-        unevaluated
+        unevaluated,
+        lower.exportedNeeds
       )
     }
   }

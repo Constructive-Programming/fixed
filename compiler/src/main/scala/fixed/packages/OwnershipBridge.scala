@@ -33,17 +33,6 @@ private[packages] object OwnershipBridge:
       case e: Trees.EffectDecl if e.isPublic => e.name
     }.toSet
 
-    /** A public type whose release satisfaction is private: the interface would show the type without its obligation. */
-    val obligations = List("Resource", "AffineResource").flatMap(symbols.prelude.get)
-    def hiddenRelease(name: String): Boolean = unit.items.exists {
-      case sat: Trees.SatisfiesDecl if !sat.isPublic && sat.typeName == name =>
-        PackageOwnership.capName(sat).flatMap(symbols.scope.get).flatMap(symbols.capability).exists { c =>
-          obligations.contains(c) ||
-          fixed.typer.MemberTables.reached(symbols, c, None, scala.collection.immutable.BitSet.empty)
-            .exists((r, _) => obligations.contains(r))
-        }
-      case _ => false
-    }
     def module(id: SymbolId): Either[String, String] =
       val name = symbols(id).name
       symbols.ownerPackage(id).map(Right(_))
@@ -52,10 +41,6 @@ private[packages] object OwnershipBridge:
         .getOrElse(
           if !symbols.scope.get(name).contains(id) || !ownPublic(name) then
             Left(s"`$name` is not public in `$pkg`, so a dependent package cannot release it")
-          else if hiddenRelease(name) then
-            Left(
-              s"the `Resource` satisfaction of `$name` is not public in `$pkg`, so a dependent package cannot release it"
-            )
           else Right(pkg)
         )
     def ref(id: SymbolId, args: List[Type]): Either[String, PortableType.Ref] =

@@ -196,6 +196,13 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(boundsOrNone(() -> pick(b, 9)).fold((n) -> n, () -> 0).show())\n"
     check("bytes_tested", src, "99\n99\n0\n", "abcd"): Unit
 
+  test("the `length` of an array is its size, by its type or by a bound"):
+    val src = header + "fn own(n: u64) -> Array of u64 = Updating.tabulate(n, (k) -> k)\n\n" +
+      "fn len(xs: is Sequencing of u64) -> u64 with Overflow = xs.length()\n\n" +
+      "fn main() -> () with Console + Overflow =\n    let a = own(3)\n" +
+      "    Console.printLine((a.length() + len(a)).show())\n"
+    check("array_length", src, "6\n"): Unit
+
   test("a branch in which nothing can abort is followed by no abort test"):
     val src = header + "fn inside(x: u64, y: u64) -> u64 with OutOfBounds =\n" +
       "    if x < 3 && y < 4: x else: OutOfBounds.outOfBounds()\n\n" +

@@ -48,7 +48,8 @@ object PackageCompiler:
         requireProved = requireProved,
         noPropCache = noPropCache,
         prover = prover,
-        externalModules = extModules
+        externalModules = extModules,
+        externalNeeds = deps.flatMap(d => d.exports.fns.map(f => s"${d.name}.${f.name}" -> f.needs)).toMap
       )
 
       /** Run phases after ParserPhase (sources are already parsed and merged). */

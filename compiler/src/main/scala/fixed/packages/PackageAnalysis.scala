@@ -120,10 +120,11 @@ private[packages] object PackageAnalysis:
               fipStr
             )
           }
+        val needs = analysed.flatMap(_.needs.get(f.name)).getOrElse(Nil)
         val card = idOpt.flatMap(id => Cardinality.ofType(symbols, symbols(id).info)).fold("symbolic")(_.render)
         val constant = Option.when(f.isConstant)(ConstantUses.written(f).getOrElse(""))
         val raw = s"fn:$symName:${tps.mkString(",")}:${paramSpecs.mkString(",")}:$retType:${effects.mkString("+")}:" +
-          s"$fipStr:$ownership${constant.fold("")(":" + _)}"
+          s"$fipStr:$ownership:$needs${constant.fold("")(":" + _)}"
         ExportedFn(
           f.name,
           symName,
@@ -138,7 +139,8 @@ private[packages] object PackageAnalysis:
           Nil,
           ArtifactJson.sha256(raw),
           ownership,
-          constant
+          constant,
+          needs
         )
     }
 
@@ -202,7 +204,11 @@ private[packages] object PackageAnalysis:
 
     val aliases = unit.items.collect {
       case a: Trees.TypeAlias if a.isPublic =>
-        val rhs = symbols.scope.get(a.name).fold(renderTree(a.rhs))(id => symbols.render(symbols(id).info))
+
+        /** A bound is written without its `is`, as an alias declares it. */
+        val rhs = symbols.scope.get(a.name).fold(renderTree(a.rhs))(id =>
+          symbols.render(symbols(id).info).stripPrefix("is ")
+        )
         ExportedTypeAlias(a.name, rhs, ArtifactJson.sha256(s"type:$pkg::${a.name}=$rhs"))
     }
 

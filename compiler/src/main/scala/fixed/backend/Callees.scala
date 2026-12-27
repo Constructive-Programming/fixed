@@ -276,7 +276,7 @@ private[backend] trait Callees:
       for
         (p, t) <- pairs if !isTypeParam(t)
         cap <- boundCaps(p)
-        table <- layoutOf(t, cap).toList
+        table <- foreign.withValue(uncalledEntries.get(p))(layoutOf(t, cap)).toList
         (m, e) <- Tables.members(symbols, cap).zip(table.entries) if e._1.isEmpty && calledEntries(p)(m)
       yield s"`${symbols.render(t)}` has no `${symbols(cap).name}.$m` the backend builds"
     missing.headOption.toLeft(())
@@ -359,15 +359,14 @@ private[backend] trait Callees:
 
       /** Those of anonymous bounds, named as written, stay in their order. */
       val byName = (p: SymbolId) => Some(symbols(p).name).filterNot(_.startsWith("is ")).getOrElse("")
-      val rows = rowVariables(symbols(decls(name)._1).info)
-      val ordered = (if crosses then params.sortBy(byName) else params).filterNot(rows)
+      val ordered = (if crosses then params.sortBy(byName) else params).filterNot(TypeOps.rowVariable(symbols, _))
       val all = ordered.map(p => Type.TypeRef(p, Nil)).map(p => p -> p) ++ implicits
       val hidden = all.flatMap((_, p) => hiddenOf(p))
       val before = fns.keySet.toSet
       building(name) = all
       val built = attempt {
         val _ = instance(name)(function(decls(name), Scope(Map.empty, Map.empty, implicits.toMap), name, hidden))
-        if callerChosen then
+        if callerChosen || (crosses && TypeOps.anonymous(ret)) then
           fns.values.filterNot(f => before(f.name)).find(f => !Core.returnsAs(f.body, f.ret)).foreach { f =>
             report(s"`${f.name}` returns a value whose slot form differs from its result's")
           }
@@ -381,21 +380,16 @@ private[backend] trait Callees:
             Core.witnessOf(Atom.Var("result", f.ret))
         )
         if imported then
-          for (_, p) <- all; c <- boundCaps(p) do calledEntries(p) ++= Tables.members(symbols, c)
+          val needs = unit.externalNeeds.getOrElse(name, Nil).toSet
+          for ((p, members), i) <- all.flatMap((_, p) => hiddenMembers(p).map(p -> _)).zipWithIndex do
+            calledEntries(p) ++= members.zipWithIndex.collect { case (m, e) if needs((i, e)) => m }
+          for (_, p) <- all do uncalledEntries(p) = hiddenMembers(p).flatten.toSet -- calledEntries(p)
         val kept = if recursed(name) || crosses then all else all.filter((_, p) => hiddenOf(p).exists(used))
         fns(name) = f.copy(params = kept.flatMap((_, p) => hiddenOf(p)) ++ f.params.drop(hidden.size))
         kept
       }
     def version = if resultImplicit then build(true).orElse(build(false)) else build(false)
-    Option.when(polymorphic(decls(name)._1))(building.get(name).fold(tried.getOrElseUpdate(name, version))(Right(_)))
-
-  /** The symbols in the effect rows of `t`, among them its row variables. */
-  private def rowVariables(t: Type): Set[SymbolId] =
-    val own = t match
-      case Type.ArrowType(_, _, fx) => fx.effects.map(_.sym).toSet
-      case _                        => Set.empty
-    t.children.foldLeft(own)(_ ++ rowVariables(_))
-
-  /** Whether function `id` has a type parameter, declared or implicit ([[baselineOf]]). */
-  private[backend] def polymorphic(id: SymbolId): Boolean =
-    symbols.typeParamsOf(id).nonEmpty || TypeOps.signature(symbols(id).info)._1.exists(TypeOps.anonymous)
+    Option.when(TypeOps.polymorphic(
+      symbols,
+      decls(name)._1
+    ))(building.get(name).fold(tried.getOrElseUpdate(name, version))(Right(_)))
