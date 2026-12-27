@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.69
+**Status:** Draft v0.5.70
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.69.** OQ-PR5: the members of `Folding` that linear data gets run in bounded native stack.
 
 **Changes from v0.5.68.** Flat values are built and are the default (`spec/compilation_model.md` Rule CM3.9). Rule PR3.1: how many words of a field are in the cell. Rule PR6.1.a: where a field moved out of a cell lies after one of unknown size, a run finds its place. Rule MM5.5.a: a `clone` of a flat value builds no cell. Rule PR6.2 says what the comparison of word counts is.
 
@@ -1262,7 +1264,7 @@ In Rule E3.5's `run`, the same `Tick` handler serves both operations. Each `resu
 - **OQ-PR2 — Atomic vs non-atomic counts.** Resolved for structured parallelism by Rule MM17.2. Reopens only if unstructured concurrency is added (§17.4).
 - **OQ-PR3 — Cyclic data.** Fixed data cannot form cycles. Deferred until mutability is in scope (it is not planned).
 - **OQ-PR4 — Borrow leakage through closures.** A borrowed parameter captured by a closure must not outlive the borrow. Rule MM5.2(a) and Rule PR5.6 cover escaping closures; the details belong to the borrow analyzer.
-- **OQ-PR5 — Tail-call guarantees.** Rule PR7.3 requires TCO for drop functions, and `fip(strict)` needs loops for list-shaped folds. Derived `fold`, `unfold` and `map` of linear data run in bounded native stack (`spec/type_system.md` Rule 7.4.b.3). State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 16. For the program's own code the owner decided (fourth round of P6): a self tail call is a jump, and a tail call round a cycle that takes a frame is warned (Rule PR7.3.a). Open: a guarantee for every tail call.
+- **OQ-PR5 — Tail-call guarantees.** Rule PR7.3 requires TCO for drop functions, and `fip(strict)` needs loops for list-shaped folds. Derived `fold`, `unfold` and `map` of linear data run in bounded native stack (`spec/type_system.md` Rule 7.4.b.3), and so do the members of `Folding` that it gets (Rule 7.4.l). State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 16. For the program's own code the owner decided (fourth round of P6): a self tail call is a jump, and a tail call round a cycle that takes a frame is warned (Rule PR7.3.a). Open: a guarantee for every tail call.
 - **OQ-PR6 — Reuse fingerprint algorithm.** Implementation-defined until a second compiler exists.
 - ~~**OQ-MM1 — Grammar for `fip`.**~~ Resolved in v0.4. `fip`, `fip(n)` and `fip(strict)` are in `spec/syntax_grammar.ebnf` v0.4.10 (`FipModifier`), on function declarations, capability method requirements and `satisfies` methods (Rule MM18.5).
 - **OQ-MM2 — Chunk sizes and pools.** First-chunk size, the growth factor and fiber/lane pool policy are implementation-defined until measured.

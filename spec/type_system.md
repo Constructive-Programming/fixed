@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.41
+**Status:** Draft v0.5.42
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.41.** Rule 7.4.l, item 4: the `foldRight` of linear data runs in bounded native stack.
 
 **Changes from v0.5.40.** New Rule 7.4.l (owner's decision of 2026-12-27): a data type that asks for `Folding` gets `fold` and `foldRight`. Before, it was `T010`. Rule 7.4.h, case 1: the parts that a member of a list gives its callback are parts of the list, so a function may recurse on the children of a node that are in a `List`.
 
@@ -1577,7 +1579,7 @@ Tree satisfies Folding              // no syntax of its own: a satisfaction with
 1. **Parts.** A part is a value of the type's last parameter, `A` here. `fold` gives `f` the parts from the first field to the last, and `foldRight` from the last to the first. So for a `Tree` it is the order from left to right.
 2. **Fields.** A field of type `A` is a part. A field of type `T of (…, X)`, where `X` holds `A` and the other arguments do not, holds the parts of each `X` in it: `T` must satisfy `Folding`, which the recursive fields of the type itself do. So `kids: List of (Rose of A)` and `List of (Maybe of A)` are folded through. A field whose type does not name `A` holds none.
 3. **What cannot be folded.** In a tuple, a function, or an argument that is not the last, `A` has no `Folding` to find it. The type then gets neither member, and the satisfaction is `T010`, as it is for a type without a parameter. Where `T` does not satisfy `Folding`, the `T010` names `T`.
-4. **It means the `match`.** The member is checked and compiled as the `match` on `self` that a program could have written: under Rule 7.4.h, and with the stack that this `match` needs. The derived `fold` with a function for each variant (Rule 7.4.a) stays beside it.
+4. **It means the `match`.** The member is checked and gives the results of the `match` on `self` that a program could have written, under Rule 7.4.h. For linear data (Rule 7.4.b.3) both members run in bounded native stack: `fold` calls itself in tail position, and `foldRight` is the derived `fold` with a function for each variant, as that of `List` is. For other data (trees, snoc lists) a member has the stack that this `match` needs, one frame for each level that is not in tail position. The derived `fold` with a function for each variant (Rule 7.4.a) stays beside it.
 5. `find` and `foldMap` come from the default bodies of the capability (`spec/stdlib.md` §4.18).
 
 ### 7.6 GADT-style equality constraints (deferred to v0.3, resolves OQ5)

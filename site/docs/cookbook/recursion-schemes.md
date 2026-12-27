@@ -283,6 +283,9 @@ Sum satisfies Monoid:
 
 Now `r.fold(0, (n, x) -> n + x)`, `foldRight`, `find` and `foldMap` go
 over each element, the fields from first to last and through the list.
+On a type with the shape of a list both `fold` and `foldRight` run in
+bounded stack, however long the value is; on a tree they take a frame for
+each level.
 `foldMap` turns each element into a value of a
 [`Monoid`](../stdlib.md) and combines them: `r.foldMap((x) -> x.show())`
 joins text, since `String` is a monoid, and
