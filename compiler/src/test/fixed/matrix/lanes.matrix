@@ -104,7 +104,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode shared
-=> in order (gap 19) | tested | tested | lanes | tested
+=> in order (gap 19) | tested | tested | lanes | lanes
 
 ## row reads a shared string
 @params k: String
@@ -146,7 +146,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> B005 (gap 8) | in order (gap 17) | in order (gap 17) | lanes | E113 (gap 17)
+=> B005 (gap 8) | in order (gap 17) | in order (gap 17) | lanes | lanes
 
 ## row makes a string
 @params k: u64

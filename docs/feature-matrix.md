@@ -52,7 +52,7 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 |---|---|---|---|---|
 | computes an immediate | yes / seq | yes / test | yes | yes / test |
 | reads a shared string | yes / seq | yes | yes / seq | yes / seq |
-| keeps a shared string | `B005` | seq | yes, if only read there | `E113` |
+| keeps a shared string | `B005` | seq | yes, if only read there | yes |
 | makes a string and returns it | `B005` | yes | yes | yes |
 | calls a closure it was given | yes | yes | yes | yes |
 | calls a member of a capability | yes / seq | yes | yes / seq | yes / seq |
@@ -62,7 +62,8 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 | `Console` | seq | seq | seq | `E113` |
 
 - The abortive rows are the strongest part: every form keeps the first failure in order, and it is the same with one lane and eight.
-- "Keeps a shared string" is the one refusal that comes from the memory model alone (Rule MM17.3).
+- "Keeps a shared string" is the one row where the memory model alone keeps calls in order (Rule MM17.3). A lane of a `par` may pass the
+  string on: the parent makes the reference before the fork (Rule MM17.1.a, 2026-12-27).
 - `tabulate` has no strings to return, as an array holds numbers and `bool` only (`B005`).
 - The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table.
 - **Position of the step.** The second column holds where the step comes after both calls. With an `if`, a `match`, a call
@@ -210,7 +211,7 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | function on known types; `par` in it; `fip`; `Diverge` | yes |
 | closure passed in, closure returned | yes |
 | generic function that needs no witness, `fn f(x: A) -> A = x` | yes |
-| generic function that needs its witness: `show`, a list, an array, a member, a callback; as a value; with a `par` | yes; the `par` runs in order for a value that is counted (gap 17) |
+| generic function that needs its witness: `show`, a list, an array, a member, a callback; as a value; with a `par` | yes |
 | the same, its bound missing at the call | `T010` |
 | the same at a type that lacks a member of the bound (`cons`, for an array) | yes if the function never calls it, else `B005` |
 | array read, written and built by `RandomAccess` and `Updating` in the library | yes |
@@ -308,7 +309,7 @@ no lifetime is ever written. That is the largest difference in use: when a borro
 | Koka's rows and Bend's forks | They fit: the row says what may enter a lane. |
 | Liquid Haskell and Swift | They conflict: a table hides the type that the fact needs. Clones give it back to the backend, and the prover runs before them. |
 | Haskell's laws and Bend's forks | The largest gain not taken: `associates` of `+` is proved for `Integral`, and no loop or `fold` that sums runs in lanes (site 3 of Rule Q5.13.a; gap 18). |
-| Lean's shared counts and Bend's forks | Not taken: atomic counts for marked values would allow "keeps a shared string". |
+| Lean's shared counts and Bend's forks | Not taken: atomic counts for marked values would allow "keeps a shared string" in every form. A `par` allows it without: the parent counts before the fork. |
 | ParLang's closures and Bend's forks | They fit in a program compiled from its source: a `par` is judged by the closures that can reach its calls, and by no other. In a package a lane may not call a closure at all (gap 16). |
 | Agda's totality and Koka's closures | OQ-T5; harmless alone, a hang with lanes. |
 
@@ -398,7 +399,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 5 | A step (`if`, `match`, a call, a closure) between two own calls: no lanes, and no word in the report | silent | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member | refused | 7 |
-| 17 | A lane may not keep a shared value, nor take one apart: a string it returns, a tree it rebuilds | in order, or refused | 1 |
+| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds | in order, or refused | 1 |
 | 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
 | 19 | The shared version of generic code: `tabulate` does not test the witness, and no form looks through a table | in order | 1 |
 | 32 | The derived `map` of a list tests each cell before it reuses it; the same function by hand does not | a test a cell | 11 |
@@ -442,9 +443,10 @@ Suggestions:
 | generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
 | resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |
 | counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |
+| counts × lanes that keep a value | `Runtime.Fork.keep_ok`, `Fork.Ok.unseen` | plain counts are enough where the parent makes the references before the fork |
 | effects × reuse, `race` × `par` | `Runtime.abort_drop_ok`, `Concurrent.quiet_unique` | an abort part-way frees what was built; `Concurrent` may not enter a lane |
 
-Not in any model: `fip` together with lanes and lanes that keep or take apart a shared value (gaps 14 and 17), which need a proof that a lane may
+Not in any model: `fip` together with lanes and lanes that take apart a shared value (gaps 14 and 17), which need a proof that a lane may
 *own* a part of the parent's value; resources in lanes; handlers that resume; loads from what a lane borrows; floats; the depth of the stack;
 WebAssembly and the GPU; wrap-around in the prover's integers. `Concurrent.lean` lets a `par` end by its first abort also where a later side
 never ends, which the runtime does not: it waits.

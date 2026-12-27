@@ -1,0 +1,70 @@
+// Lanes that pass values made outside them on into their results (`spec/memory_management.md` Rule MM17.1.a): the parent
+// makes the references before the fork, and takes back those of a lane that has no result.
+use std.io.Console
+
+data Two of A:
+    Two(a: A, b: A)
+
+data Person(name: String, age: u64)
+
+fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingMul(31).wrappingAdd(x))
+
+fn name(n: u64) -> String = "n".concat(n.show())
+
+fn same(a: A) -> A = a
+
+fn kept(a: A) -> List of A = List.Cons(a, List.Nil)
+
+fn glued(xs: List of String) -> String = xs.fold("", (a, b) -> a.concat(b))
+
+// One reference on each path.
+fn either(a: String, b: String, n: u64) -> Two of String =
+    if n == 0: Two.Two(a, "l".concat(b)) else: Two.Two(a, "r".concat(b))
+
+fn both(p: Two of String) -> String = p.a.concat(p.b)
+
+fn pair(a: A, b: A) -> Two of A = par Two.Two(same(a), same(b))
+
+fn nested(a: A) -> Two of (Two of A) = par Two.Two(Two.Two(a, a), Two.Two(a, same(a)))
+
+fn fails(n: u64) -> List of String with Fail of String =
+    if total(times(n)) == 0: Fail.fail("fails".concat(n.show())) else: List.Nil
+
+fn lists(a: List of String, b: List of String, c: List of String) -> String =
+    glued(a).concat(glued(b)).concat(glued(c))
+
+fn risky(s: String, n: u64, m: u64) -> String with Fail of String =
+    par lists(kept(s), List.Cons(s, fails(n)), fails(m))
+
+fn tried(s: String, n: u64, m: u64) -> String =
+    handle risky(s, n, m):
+        Fail.fail(e) => e
+        return(v) => v
+
+fn main() -> () with Console =
+    let x = name(1)
+    let y = name(2)
+    let xs = times(200)
+    let p = Person.Person(name(3), 7)
+    Console.printLine(both(par Two.Two(same(x), same(y))))
+    Console.printLine(both(par Two.Two(same(x), same(x))))
+    let l = par Two.Two(List.Cons(1, xs), List.Cons(2, xs))
+    Console.printLine(total(l.a).wrappingAdd(total(l.b)).show())
+    let k = par Two.Two(either(x, y, 0), either(y, x, 1))
+    Console.printLine(both(k.a).concat(both(k.b)))
+    let q = p.name
+    Console.printLine(both(par Two.Two(same(q), same(q))))
+    Console.printLine(both(pair(x, y)).concat(pair(3, 4).b.show()))
+    let n = nested(y)
+    Console.printLine(both(n.a).concat(both(n.b)).concat(nested(5).b.a.show()))
+    let d = par Two.Two(Two.Two(x, x), Two.Two(x, x))
+    Console.printLine(both(d.a).concat(both(d.b)))
+    Console.printLine(tried(x, 9, 8))
+    Console.printLine(tried(x, 1, 8))
+    Console.printLine(tried(y, 9, 1))
+    Console.printLine(tried(y, 0, 1))
+    let all = times(300).map((i) -> tried(x, i % 5, i % 7)).fold(0, (s: u64, r) -> s.wrappingMul(31).wrappingAdd(if r == "n1n1": 1 else: 2))
+    Console.printLine(all.show())
+    Console.printLine(x.concat(y).concat(p.name).concat(total(xs).show()))

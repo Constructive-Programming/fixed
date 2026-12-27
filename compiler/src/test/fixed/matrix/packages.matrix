@@ -449,7 +449,7 @@ use lib.{f, Two}
 fn main() -> () with Console = Console.printLine(f("a".concat("b"), "c").b)
 @out
 c
-=> yes | E113 (gap 17)
+=> yes | yes
 
 ## row par, calls a closure
 @lib

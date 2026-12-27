@@ -112,8 +112,9 @@ let report = par Report.Report(count(xs), sum(ys), build(n))
 
 It takes two to eight arguments, not counting names, literals and lambdas. The result is that
 of the call without `par`. Where the arguments cannot be computed in parallel, the program does
-not compile, and the error says why: an argument may read what exists already, but not print, and not keep
-such a value in its result. It may build a new value from the parts: `par f(work(moved(p, 1)),
+not compile, and the error says why: an argument may read what exists already
+and keep it whole in its result, as in `par (List.Cons(1, xs), List.Cons(2, xs))`, but not print, and not keep only a
+part of it, such as the tail of a list. It may build a new value from the parts: `par f(work(moved(p, 1)),
 work(moved(p, 2)))` compiles where `moved` returns a changed copy of `p`.
 Calls shorter than about 100 µs mostly run on one thread.
 

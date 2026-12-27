@@ -169,18 +169,40 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   private val keeping = "fn keep(a: String) -> List of String = List.Cons(a, List.Nil)\n\n" +
     "fn size(a: List of String, b: u64) -> u64 = a.fold(b, (n, _) -> n.wrappingAdd(1))\n\n"
 
-  test("Rule Q5.13.e.1: a lane that keeps or gives away what is made outside it is E113, once, with the reason"):
+  test("Rule Q5.13.e.1: a lane that takes apart or copies what is made outside it is E113, once, with the reason"):
     assertEquals(asked("(par total(xs).wrappingAdd(total(upto(3)))).show()"), Nil)
     assertEquals(asked("(par total(tail(xs)).wrappingAdd(total(xs))).show()").map(_._3), List("total(tail(xs))"))
     List(
       "total(par pick(tail(xs), total(xs))).show()" -> "tail(xs)",
-      "(par size(keep(s), total(xs))).show()" -> "keep(s)",
+      "(par size(twice(s), total(xs))).show()" -> "twice(s)",
+      "(par size(some(s, 3), total(xs))).show()" -> "some(s, 3)",
       "(par (total(xs) == total(List.Cons(1, xs)))).show()" -> "total(List.Cons(1, xs))"
     ).foreach { (body, lane) =>
-      val found = asked(body, "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n" + keeping)
+      val found = asked(body, "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n" + copying + keeping)
       assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, lane)), found)
       assert(found.head._2.contains("changes the count of"), found)
     }
+
+  /** Functions that keep the string they are given twice, or on one of their paths. */
+  private val copying = "fn twice(a: String) -> List of String = List.Cons(a, List.Cons(a, List.Nil))\n\n" +
+    "fn some(a: String, n: u64) -> List of String = if n == 3: List.Nil else: List.Cons(a, List.Nil)\n\n"
+
+  test("Rule MM17.1.a: a lane may pass on what is made outside it, with references that the parent makes"):
+    assertEquals(asked("(par size(keep(s), total(xs))).show()", keeping), Nil)
+    val pair = "fn pick(a: List of u64, b: List of u64) -> u64 = total(a).wrappingAdd(total(b))\n\n"
+    val src = asking + pair + "fn main() -> () with Console =\n    let xs = upto(9)\n" +
+      "    Console.printLine((par pick(List.Cons(1, xs), upto(3))).wrappingAdd(total(xs)).show())\n"
+    val text = ir("par_gives", src, Mode.Default)
+    val at = "define internal i64 @\"fx::sides:main:"
+    val sides = text.split("\n(?=define )").filter(_.startsWith(at)).toList
+    assertEquals(
+      sides.map(s => "call void @fx_(dup|drop)".r.findAllIn(s).toList),
+      List(
+        List("call void @fx_dup", "call void @fx_drop")
+      )
+    )
+    val lane = text.split("\n(?=define )").filter(s => s.takeWhile(_ != '(').contains("#given0"))
+    assertEquals(lane.map(_.contains("@fx_dup")).toList, List(false))
 
   test("Rule Q5.13.e.1: a generic function's lanes are judged as it is called, and not at all if it is not"):
     val two = "fn two(a: A, f: A -> u64) -> u64 = par f(a).wrappingAdd(f(a))\n\n"

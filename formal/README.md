@@ -198,6 +198,10 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   that each consumed a field would both own `t`. `runtime_lend`: a function of the runtime that takes an argument over
   does what one that borrows it does, followed by the caller's drop, so the compiler may choose. `Fork.runtime_ok`,
   `Fork.runtime_no`: a lane may call the second kind on anything, and the first only on what it owns.
+- `Gifts.lean`: references that the parent makes for its lanes (Rule MM17.1.a). `give_ok`: any number of them, before the
+  fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
+  at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that
+  aborted did not use. In the model the lane leaves a hole and the parent fills it at the join; the code writes at once.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.

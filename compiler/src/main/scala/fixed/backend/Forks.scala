@@ -35,6 +35,12 @@ private[backend] object Forks:
   /** The `par` that lane `f` is of. */
   private def par(f: String): String = f.take(f.indexOf('.', "par.".length))
 
+  /** The IR of `dup` or `drop` (`op`) of a value that only its witness says the type of. */
+  private def slot(op: String): String =
+    s"define internal void @\"fx::slot:$op\"(ptr %w, i64 %v) alwaysinline {\n  %k = load i64, ptr %w\n" +
+      "  %r = icmp ne i64 %k, 0\n  br i1 %r, label %ref, label %end\nref:\n" +
+      s"  call void @fx_ref_$op(i64 %v)\n  br label %end\nend:\n  ret void\n}\n"
+
   /** Whether `f` is the read of a side's result, whose first argument is the fork's. */
   def reads(f: String): Boolean = f.startsWith("fx::side:")
 
@@ -73,7 +79,7 @@ private[backend] object Forks:
         found.get(x).fold(
           Lanes.Site(f.name, x, g, Some("something must run between the lanes, such as the release of a resource"))
         ) { s =>
-          val v = check.why(byName(g), None, Some(s.call.args))
+          val v = judged(check, byName(g), s)
           Lanes.Site(f.name, x, g, v.refused, v.open.values.headOption)
         }
       )
@@ -93,11 +99,36 @@ private[backend] object Forks:
           p.a.spans(Steps.origin(Regions.origin(s.loop))),
           s"a lane of `par` cannot run in parallel: $why",
           Some(
-            "a lane may read what is made outside it, but not keep it"
+            "a lane may read what is made outside it, or pass it on whole into its result, but not take it apart to keep a part"
           )
         )
       )
     ).toList.distinct.sortBy(_.span.start)
+
+  /** What lanes may do with `g`, a lane of a `par` that `s` calls. The parent makes the references it gives before the
+    * fork, so `s` has no steps of its own then: its arguments are what the parent has.
+    */
+  private def judged(check: Lanes.Check, g: Fn, s: Side): Lanes.Verdict =
+    if s.steps.isEmpty then check.lane(g, s.call.args) else check.why(g, None, Some(s.call.args))
+
+  /** The name of the version of lane `g` whose parent makes the references `gifts` for it. */
+  private def givenName(g: String, gifts: Map[Int, Int]): String =
+    if gifts.isEmpty then g else s"$g#given${gifts.keys.toList.sorted.mkString(".")}"
+
+  /** `f`, a lane, without the `dup`s of its parameters `gifts`, which its parent does. */
+  private def passing(f: Fn, gifts: Map[Int, Int]): Fn =
+    val names = Core.lets(f.body).foldLeft(gifts.keySet.map(f.params(_).name)) {
+      case (known, (x, Rhs.Move(a: Var))) if known(a.name) => known + x.name
+      case (known, _)                                      => known
+    }
+    def go(e: Expr): Expr =
+      e match
+        case Let(x, r, b)                    => Let(x, r.mapBranches(go), go(b))
+        case Expr.Dup(x, b) if names(x.name) => go(b)
+        case Expr.Dup(x, b)                  => Expr.Dup(x, go(b))
+        case Expr.Drop(x, b)                 => Expr.Drop(x, go(b))
+        case Expr.Ret(_)                     => e
+    f.copy(name = givenName(f.name, gifts), body = go(f.body))
 
   /** The functions with calls of themselves that are sides, and what lanes may do with each. */
   private def verdicts(p: Lending.Prepared): Map[String, Lanes.Verdict] =
@@ -193,12 +224,12 @@ private[backend] object Forks:
     val check = Lanes.Check(p)
     val selves = verdicts(p).filter(_._2.refused.isEmpty).map((f, v) => f -> v.open.keySet)
 
-    /** The witnesses that must be an immediate's for the calls `all` of `f` to run in lanes; none if they may not. */
-    def may(f: Fn, all: List[Side]): Option[Set[Var]] =
-      if all.head.call.fn == f.name then selves.get(f.name)
+    /** On what terms the calls `all` of `f` may run in lanes; none if they may not. */
+    def may(f: Fn, all: List[Side]): Option[Terms] =
+      if all.head.call.fn == f.name then selves.get(f.name).map(Terms(_, all.map(_ => Map.empty)))
       else
-        val each = all.map(s => check.why(byName(s.call.fn), None, Some(s.call.args)))
-        Option.when(each.forall(_.refused.isEmpty))(each.flatMap(_.open.keySet).toSet)
+        val each = all.map(s => judged(check, byName(s.call.fn), s))
+        Option.when(each.forall(_.refused.isEmpty))(Terms(each.flatMap(_.open.keySet).toSet, each.map(_.gifts)))
     val asked = p.counted.filter(f => pars(f, byName).exists(may(f, _).isDefined)).toSet
     val back = asked.map(f => f.name -> loop(f, byName)).toMap
     val second = (selves.keySet ++ back.values.flatten).map(f => f -> s"$f#lanes").toMap
@@ -211,18 +242,25 @@ private[backend] object Forks:
       val others = p.counted.filterNot(f => inPlace(f.name)).map(f =>
         if second.contains(f.name) then f else f.copy(body = Regions.retarget(f.body, to))
       )
-      def copied[A](m: Map[String, A]) = m ++ second.flatMap((f, n) => m.get(f).map(n -> _))
+      val drawn = others ++ forked.flatMap((_, s) => s.fn :: s.sides.toList)
+      val byNow = drawn.map(f => f.name -> f).toMap
+      val passed = forked.flatMap(_._2.passed).distinct.map((g, gifts) => g -> passing(byNow(g), gifts))
+      def copied[A](m: Map[String, A]) =
+        val all = m ++ second.flatMap((f, n) => m.get(f).map(n -> _))
+        all ++ passed.flatMap((g, f) => all.get(g).map(f.name -> _))
       val made = forked.flatMap((f, s) => s.sides.map(_.name -> f.name))
       val placed = p.placed.copy(
-        fns = p.placed.fns ++ p.placed.fns.flatMap(f => second.get(f.name).map(n => f.copy(name = n))),
-        areas = copied(p.placed.areas) ++ forked.flatMap(_._2.built),
+        fns = p.placed.fns ++ p.placed.fns.flatMap(f => second.get(f.name).map(n => f.copy(name = n))) ++
+          passed.map(_._2),
+        areas = copied(p.placed.areas ++ forked.flatMap(_._2.built)),
         frame = copied(p.placed.frame),
         bare = copied(p.placed.bare) ++ made.flatMap((n, f) => p.placed.bare.get(f).map(n -> _))
       )
+      val whole = total ++ second.collect { case (f, n) if total(f) => n } ++ forked.flatMap(_._2.total)
       Built(
         placed,
-        others ++ forked.flatMap((_, s) => s.fn :: s.sides.toList),
-        total ++ second.collect { case (f, n) if total(f) => n } ++ forked.flatMap(_._2.total),
+        drawn ++ passed.map(_._2),
+        whole ++ passed.collect { case (g, f) if whole(g) => f.name },
         second,
         forked.flatMap(_._2.offers).toMap.updated(
           "fx_fork",
@@ -241,11 +279,16 @@ private[backend] object Forks:
     def reached(start: Set[String], next: String => Iterable[String]) = Core.fix(start)(s => s ++ s.flatMap(next))
     reached(lanes, to.getOrElse(_, Nil)) & reached(Set(f.name), from.getOrElse(_, Nil))
 
+  /** On what terms lanes may run the sides of a fork: the witnesses that must be an immediate's, and for each side the
+    * references that the parent makes for it ([[Lanes.Verdict]]).
+    */
+  final private case class Terms(open: Set[Var], gifts: List[Map[Int, Int]])
+
   /** `f` with its forks, under the name `to` gives it: `to` gives the second version of any function that has one. `may`
     * says where lanes may run some calls of `f`, `flat` that no lane of a `par` in it leads back to it.
     */
   final private class Split(f: Fn, to: String => String, p: Lending.Prepared, whole: Set[String], flat: Boolean)(
-      may: List[Side] => Option[Set[Var]],
+      may: List[Side] => Option[Terms],
       byName: Map[String, Fn]
   ):
     /** The functions of the sides, the areas of the calls in them, and which cannot abort. */
@@ -253,6 +296,9 @@ private[backend] object Forks:
     val built = mutable.ListBuffer.empty[(String, Map[String, Frames.Area])]
     val total = mutable.ListBuffer.empty[String]
     val offers = mutable.LinkedHashMap.empty[String, String]
+
+    /** The lanes that sides call in the version whose references the parent makes, and which. */
+    val passed = mutable.ListBuffer.empty[(String, Map[Int, Int])]
 
     val fn: Fn = f.copy(name = to(f.name), body = Regions.retarget(go(f.body, Map.empty), to))
 
@@ -262,7 +308,7 @@ private[backend] object Forks:
         case Let(x, _, b) if as.contains(x.name)                            => Let(x, as(x.name), go(b, as))
         case Let(x, r @ Rhs.Call(g, _, false), b) if g == f.name || lane(g) =>
           val all = Forks.sides(x, r, b, byName)
-          (if all.isEmpty then None else may(all)).fold(Let(x, r, go(b, as)))(open => fork(all, b, as, open))
+          (if all.isEmpty then None else may(all)).fold(Let(x, r, go(b, as)))(terms => fork(all, b, as, terms))
         case Let(x, r, b)    => Let(x, r.mapBranches(go(_, as)), go(b, as))
         case Expr.Dup(x, b)  => Expr.Dup(x, go(b, as))
         case Expr.Drop(x, b) => Expr.Drop(x, go(b, as))
@@ -279,19 +325,24 @@ private[backend] object Forks:
     private def areas(places: List[Option[String]]): List[Var] =
       places.flatten.filter(_.startsWith("%")).distinct.map(a => Var(a.drop(1), CType.Position))
 
-    private def fork(all: List[Side], rest: Expr, as: Map[String, Rhs], open: Set[Var]): Expr =
+    private def fork(all: List[Side], rest: Expr, as: Map[String, Rhs], terms: Terms): Expr =
+      val open = terms.open
       val (n, at) = (offers.size, s"${f.name}:${offers.size}")
       val got: Var = Var(s"fx.got.$n", CType.Int(64, true))
       val places = all.map(place)
-      val bodies = all.map(run)
-      val vars = (bodies.flatMap(_.freeVars) ++ open).distinct.sortBy(_.name)
+      val bodies = all.lazyZip(terms.gifts).map(run)
+      val shares = all.lazyZip(terms.gifts).toList.map((s, gifts) =>
+        gifts.toList.sorted.flatMap((i, k) => Core.countedVar(s.call.args(i)).map(_ -> k))
+      )
+      val held = shares.flatten.flatMap((v, _) => v :: Core.witnessOf(v).toList)
+      val vars = (bodies.flatMap(_.freeVars) ++ open ++ held).distinct.sortBy(_.name)
       val runs = all.zip(bodies).zipWithIndex.map { case ((s, b), i) => Fn(s"${f.name}#side$n.$i", vars, s.x.ctype, b) }
       sides ++= runs
       runs.lazyZip(all).lazyZip(places).foreach { (r, s, a) =>
         a.foreach(_ => built += r.name -> Map(s.x.name -> Frames.Area.Dest))
         if whole(s.call.fn) then total += r.name
       }
-      offers(s"fx::sides:$at") = offer(at, vars, runs.zip(places), all, open)
+      offers(s"fx::sides:$at") = offer(at, vars, runs.zip(places), all, open, shares)
       val instead = all.lazyZip(places).toList.zipWithIndex.map { case ((s, a), i) =>
         val side = s"fx::side:$at:$i"
         offers(side) = read(side, i, s, a)
@@ -304,8 +355,10 @@ private[backend] object Forks:
       )
 
     /** The code of side `s`: a step that fails skips the call. */
-    private def run(s: Side): Expr =
-      val call: Expr = Let(s.x, s.call.copy(fn = to(s.call.fn)), Expr.Ret(s.x))
+    private def run(s: Side, gifts: Map[Int, Int]): Expr =
+      val fn = to(s.call.fn)
+      if gifts.nonEmpty then passed += fn -> gifts
+      val call: Expr = Let(s.x, s.call.copy(fn = givenName(fn, gifts)), Expr.Ret(s.x))
       s.steps.zipWithIndex.foldRight(call) { case (((x, r), n), b) =>
         r match
           case Rhs.Prim(op, _) if p.a.arithmetic.isDefined && Aborts.checks(op) =>
@@ -316,24 +369,50 @@ private[backend] object Forks:
     /** The IR of the call that offers the sides `runs`, each with the place of its result, to the runtime, which gets what
       * they use in a record on this stack and runs side `i` through a function that stores its result: how many ran. What
       * only a witness tells is read from it here: which results are references, and whether a lane would change the count of
-      * one it shares (`open`). `all`: the sides as `f` calls them.
+      * one it shares (`open`). `all`: the sides as `f` calls them. `shares`: the references each side gets, made here
+      * before the fork, and dropped after it where the side has no result: it notes in the record that it has one.
       */
     private def offer(
         at: String,
         vars: List[Var],
         runs: List[(Fn, Option[String])],
         all: List[Side],
-        open: Set[Var]
+        open: Set[Var],
+        shares: List[List[(Var, Int)]]
     ): String =
       val types = vars.map(v => EmitLLVM.llType(v.ctype))
-      val env = types.mkString("{ ", ", ", " }")
+      val notes = Option.when(shares.exists(_.nonEmpty))(s"[${runs.size} x i8]")
+      val env = (types ++ notes).mkString("{ ", ", ", " }")
       val params = types.zipWithIndex.map((t, i) => s"$t %a$i")
+      def note(i: Int) = s"  %n$i = getelementptr inbounds $env, ptr %env, i32 0, i32 ${types.size}, i32 $i\n"
+      def noted(i: Int) =
+        if shares(i).isEmpty then ""
+        else
+          s"${note(i)}  %x$i = call i1 @fx_aborting()\n  %y$i = xor i1 %x$i, true\n  %z$i = zext i1 %y$i to i8\n" +
+            s"  store i8 %z$i, ptr %n$i\n"
+      def counted(i: Int, op: String) = shares(i).flatMap { (v, k) =>
+        val (value, w) = (s"%a${vars.indexOf(v)}", Core.witnessOf(v))
+        val line = w.fold(s"  call void @fx_$op(ptr $value)\n") { w =>
+          offers(s"fx::slot:$op") = Forks.slot(op)
+          s"  call void @\"fx::slot:$op\"(ptr %a${vars.indexOf(w)}, i64 $value)\n"
+        }
+        List.fill(k)(line)
+      }.mkString
+      val gave = runs.indices.filter(shares(_).nonEmpty).toList
+      if gave.nonEmpty then offers(Aborts.test) = s"declare i1 @${Aborts.test}()"
+      val dups = gave.map(counted(_, "dup")).mkString + notes.fold("")(t =>
+        s"  %notes = getelementptr inbounds $env, ptr %env, i32 0, i32 ${types.size}\n  store $t zeroinitializer, ptr %notes\n"
+      )
+      val undone = gave.map(i =>
+        s"${note(i)}  %m$i = load i8, ptr %n$i\n  %u$i = icmp eq i8 %m$i, 0\n  br i1 %u$i, label %back$i, label %kept$i\n" +
+          s"back$i:\n${counted(i, "drop")}  br label %kept$i\nkept$i:\n"
+      ).mkString
       def fields(f: (String, Int) => String) = types.zipWithIndex.map { (t, i) =>
         s"  %p$i = getelementptr inbounds $env, ptr %env, i32 0, i32 $i\n${f(t, i)}\n"
       }.mkString
       val cases = runs.zipWithIndex.map { case ((r, a), i) =>
         val (ret, passed) = (EmitLLVM.llType(r.ret), (params ++ a.map(_ => "ptr %dest")).mkString(", "))
-        s"side$i:\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($passed)\n  store $ret %r$i, ptr %to\n  ret void\n"
+        s"side$i:\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($passed)\n  store $ret %r$i, ptr %to\n${noted(i)}  ret void\n"
       }
       def kind(w: Var) = s"%k${vars.indexOf(w)}"
       val results = runs.map((r, _) => Core.witnessOf(Var("", r.ret)))
@@ -366,10 +445,10 @@ private[backend] object Forks:
         s"  switch i64 %i, label %side0 [ ${runs.indices.tail.map(i => s"i64 $i, label %side$i").mkString(" ")} ]\n" +
         s"${cases.mkString}}\ndefine internal i64 @\"fx::sides:$at\"(" +
         s"${(params ++ areas(dests).map(a => s"ptr %${a.name}")).mkString(", ")}) alwaysinline {\n  %env = alloca $env\n" +
-        kinds + tests + flags + put +
+        kinds + tests + flags + put + dups +
         fields((t, i) => s"  store $t %a$i, ptr %p$i") +
         s"  %got = call i64 @fx_fork(ptr @\"fx::run:$at\", ptr %env, i64 ${runs.size}, i32 $last, " +
-        s"ptr @\"fx::site:$at\", ptr $dest)\n  ret i64 %got\n${
+        s"ptr @\"fx::site:$at\", ptr $dest)\n${undone}  ret i64 %got\n${
             if tested.isEmpty then "" else "alone:\n  ret i64 0\n"
           }}\n"
 

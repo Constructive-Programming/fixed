@@ -10,6 +10,7 @@ import Fixed.Memory.Resource.ErasureExamples
 import Fixed.Memory.Resource.ProgressExamples
 import Fixed.Memory.Runtime.Examples
 import Fixed.Memory.Runtime.Lanes
+import Fixed.Memory.Runtime.Gifts
 import Fixed.Memory.Runtime.Splice
 import Fixed.Parallel
 import Fixed.Concurrent
@@ -361,6 +362,22 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.Fork.runtime_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Fork.runtime_ok
+
+/-- info: 'Fixed.Memory.Runtime.give_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.give_ok
+
+/-- info: 'Fixed.Memory.Runtime.Fork.Ok.unseen' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.Ok.unseen
+
+/-- info: 'Fixed.Memory.Runtime.Fork.keep_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.keep_ok
+
+/-- info: 'Fixed.Memory.Runtime.Fork.take_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.take_back
 
 /-- info: 'Fixed.Memory.Runtime.held_live' does not depend on any axioms -/
 #guard_msgs in

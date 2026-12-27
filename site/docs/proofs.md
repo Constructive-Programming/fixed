@@ -45,7 +45,8 @@ library, that proves properties of small models of Fixed.
   the subtrees of a tree, in parallel, and the arguments of a call after `par`. The model came before the code. A lane
   only borrows what existed before it started, and changes reference counts
   only of cells it made. Then no lane touches what another one writes, whatever
-  the timing, and the counts need no atomic operations. A lane that builds part of
+  the timing, and the counts need no atomic operations. Where an argument of `par` keeps an existing
+  value in its result, the caller counts that reference before the lanes start. A lane that builds part of
   a tree for its caller does so in memory of its own, which is linked to the
   caller's when the lanes end; the caller then frees all of it at once. The result is that of
   the sequential program, and if several parts fail, the failure that comes

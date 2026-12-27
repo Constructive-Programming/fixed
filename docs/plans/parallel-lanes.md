@@ -117,7 +117,9 @@ What building it showed:
 - **What the borrow rule refuses.** Of 18 pairs of lanes as a program might have them, 9 were refused at first. Five only
   read strings: the functions of the runtime took their arguments over, so a lane could not even compare a shared string
   with a literal. Four keep a shared value in their result: a record with a shared name, an insertion into a shared tree,
-  a longer list on a shared tail, a filter that keeps shared strings. Those four are still refused (Rule MM17.3).
+  a longer list on a shared tail, a filter that keeps shared strings. Two of the four
+  now run in lanes: since 2026-12-27 the parent makes the reference that a lane passes on whole before the fork (Rule MM17.1.a), as for the
+  record and the longer list. The other two take the shared tree or list apart and stay refused (Rule MM17.3).
 - **The five had one cause, not five.** Who frees an argument has to follow from what the callee does with it, for every
   callee. The runtime was an exception: a table said for each of its functions "borrows all" or "drops all". Now each has a
   signature, one answer per argument (`spec/memory_management.md` Rule PR8.2.b), and reference counting, demands, frames
@@ -317,9 +319,9 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   with no word but in the report. Now what lanes share is lent to a copy of `moved` that borrows it and builds a new
   cell (`spec/memory_management.md` Rule PR8.2.a, `Kept.lendableIn`): from a lane of a `par`, from the steps of an array and
   from a function whose calls of itself fork. The copies are those the compiler already made for a value that its caller
-  keeps; new is only for whom. Still refused: a callee that keeps the value or a counted part of it (Rule MM17.3), and a
+  keeps; new is only for whom. Still refused: a callee that copies the value or keeps a counted part of it (Rule MM17.3), and a
   function that takes apart the tree it recurses on while it forks.
-- **Results that keep a lent value.** `parMap((x) -> (x, label))` with a heap string `label` needs one more
+- **Results that keep a lent value.** A `par` has this for whole values (Rule MM17.1.a). `parMap((x) -> (x, label))` with a heap string `label` needs one more
   reference to it per element, which decision 4 refuses. Rule MM17.3 is the candidate: each lane logs its
   changes to lent counts, and the parent applies them at the join. The parent holds the value all the
   while, so the log may be late. The hard part is `fx_drop`: a lane that drops its own cell reaches the
