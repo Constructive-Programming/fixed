@@ -1190,7 +1190,8 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
 - **Flat values (2026-12-27)**, modelled before they are built (`docs/plans/flat-values.md`):
   `Fixed/Layout.lean` (every type has a size of one to eight words, the same in generic and known
   code; it follows the type's sum of products as its cardinality does, and a sum's tag goes into
-  patterns that the count leaves unused) and `Memory/Runtime/Flat.lean` (counts of values of several words, and the cells they are in).
+  patterns that the count leaves unused), `Memory/Runtime/Flat.lean` (counts of values of several words, and the cells they are in) and
+  `Address.lean` (a call that passes the address of such a value is the call that passes the value).
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
   closure); values never built are in no model, and of immediates and witnesses only the sizes are. Each gap with its rule:

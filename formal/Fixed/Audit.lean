@@ -13,6 +13,7 @@ import Fixed.Memory.Runtime.Lanes
 import Fixed.Memory.Runtime.Gifts
 import Fixed.Memory.Runtime.Splice
 import Fixed.Layout
+import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Parallel
 import Fixed.Concurrent
@@ -600,3 +601,7 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.written_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.written_read
+
+/-- info: 'Fixed.Address.address_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Address.address_ok

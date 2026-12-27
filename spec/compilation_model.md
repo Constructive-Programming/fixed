@@ -314,6 +314,7 @@ data Pair of (A, B): Pair(first: A, second: B)  // Pair of (Wave, u64): 7 words
 - If it says more, the code holds the address of the value's words. The caller owns that storage and does not write to it while the call runs. A result is written to storage that the caller gives, which is never that of an argument: `x = f(x)` would otherwise overwrite what `f` still reads. No value has more than eight words, so 64 bytes are enough for any, and the size of an activation is a constant.
 - To store the value in a cell or in another record copies its words, as many as the witness says.
 - A loop has one storage for each variable, from the entry of the function on, and fills it again in each round. No address of it outlives the round, since storing a value copies its words. A jump writes the new values to a second storage and then to the variables, since `f(b, a)` written directly would lose one of them (`straight_wrong`, `jump_ok`).
+- A call that passes on the caller's own storage is no jump to other code, as its frame has to stay until the call returns. So a loop of several functions that call each other in tail position with such values has one frame (`spec/memory_management.md` Rule PR8.2).
 
 Calls through a closure or a capability table follow the same rule (Rules CM4.2 and CM8.8.a).
 
@@ -327,7 +328,7 @@ Calls through a closure or a capability table follow the same rule (Rules CM4.2 
 
 The reason for the rule is cost. A record in a loop, or in the accumulator of a fold, was a cell that each round took apart and built again, although the compiler had proved that it has one owner and one size (`docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed").
 
-Proved for models of the rule: a field read finds the field (`read_field`), the map of a cell follows from the sizes alone (`cell_map`), every count stays exact when such a value is shared, dropped or stored (`share_ok`, `unshare_ok`, `build_ok`), every variant has the type's one map (`written_map`), and a dead cell of the same number of words can be refilled (`refill_ok`), in `formal/Fixed/Layout.lean` and `formal/Fixed/Memory/Runtime/Flat.lean`.
+Proved for models of the rule: a field read finds the field (`read_field`), the map of a cell follows from the sizes alone (`cell_map`), every count stays exact when such a value is shared, dropped or stored (`share_ok`, `unshare_ok`, `build_ok`), every variant has the type's one map (`written_map`), and a dead cell of the same number of words can be refilled (`refill_ok`), in `formal/Fixed/Layout.lean` and `formal/Fixed/Memory/Runtime/Flat.lean`; code that holds addresses does what code that holds the values does (`address_ok`, `formal/Fixed/Address.lean`).
 
 ## 4. Witnesses
 

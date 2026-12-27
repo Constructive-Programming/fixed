@@ -86,6 +86,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   (`full_avoids`, `empty_avoids`). `place_ok`: variants that lie over one another agree on which words are references.
   `stored_fits`: a cell with at most 32 fields stays within its reference map for any type arguments. `read_field`: a field
   is found from the sizes alone. `jump_ok`: a generic loop may pass its variables on in any order through a second storage.
+- `Address.lean`: values passed by the address of their words, as generic code has to (Rule CM3.9, not built). A small
+  language of first-order functions with records, field reads, tests, calls, tail calls and jumps runs once with values and
+  once with addresses. `address_ok`: the two agree, and a call changes nothing of its caller's storage but the place of the
+  result. It needs that place not to be an argument's (`over_argument_wrong`), and a jump to copy through a second storage.
 - `Examples.lean`: accepted and rejected terms, a beta step, substitution under
   nested binders, empty elimination, reusable functions, and branch versus
   sequential quantities.

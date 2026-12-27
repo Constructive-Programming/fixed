@@ -60,7 +60,8 @@ library, that proves properties of small models of Fixed.
   then needs no memory of its own. The size follows the form of the type, as
   the number of its values does: `Maybe of A` is `A` and a tag, and needs no tag
   where `A` has fewer values than its bits can tell apart. The counts stay exact
-  when such a value is shared, dropped or stored.
+  when such a value is shared, dropped or stored, and code that passes the
+  address of a value does what code that passes the value does.
 
 - **How features meet.** A check may go where its condition is known, and after a
   call one may rely on what holds where the call returns. A lane may rely only

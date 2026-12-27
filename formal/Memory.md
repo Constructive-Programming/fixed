@@ -64,8 +64,8 @@ cells that hold heap references, borrowed or on a drop list
 
 **Decided and modelled, not built.** Values of several words (`spec/compilation_model.md` Rules CM3.8 and CM3.9):
 `Fixed/Layout.lean` has the sizes, `Runtime/Flat.lean` the counts and the cells that hold such values. The machine of
-`Runtime/` does not run them: its values are single words, and no theorem yet speaks of a call that passes a value by
-the address of its words.
+`Runtime/` does not run them: its values are single words. `Fixed/Address.lean` proves a call that passes a value by the
+address of its words equal to one that passes the value, without a heap and so without counts.
 
 **Modelled and built.** Frame cells with holes (Rule MM7.1, `Runtime/`), and results built in
 a caller's scope: `Machine.lean`
