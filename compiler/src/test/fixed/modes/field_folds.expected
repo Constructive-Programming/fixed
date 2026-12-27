@@ -1,0 +1,13 @@
+true
+false
+true
+false
+true
+false
+Node(left: Leaf, v: 3, right: Node(left: Leaf, v: 4, right: Leaf))
+At(p: P(x: 1, y: 2), k: 4)
+6
+207
+100
+Pxy.
+true

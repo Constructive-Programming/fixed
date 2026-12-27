@@ -207,6 +207,34 @@ fn insert(tree: Tree of (A is Ord), value: A) -> Tree of A =
 `insert(insert(insert(Tree.Empty, 5), 2), 8).show()` is
 `Branch(Leaf(2), 5, Leaf(8))`.
 
+## Derivations over the fields
+
+`fold` has one callback per variant, so it is written for one type. To say
+how a member is made for *any* data type, give the capability a default
+body with `self.foldFields` (one value) or `self.foldFieldsWith` (two)
+([`type_system.md` Rule 7.4.k](../type_system.md)):
+
+```fixed
+cap Print:
+    fn print -> String =
+        fn field(i: u64, name: String, a: F is Print, rest: () -> String) -> String =
+            (if i == 0: "" else: ", ").concat(name).concat(": ").concat(a.print()).concat(rest())
+        self.foldFields(field, () -> "", (name, n, fields) ->
+            if n == 0: name else: name.concat("(").concat(fields()).concat(")"))
+
+u64 satisfies Print:
+    fn print = self.show()
+
+data Point:
+    Point(x: u64, y: u64)
+Point satisfies Print
+```
+
+`Point.Point(1, 2).print()` is `Point(x: 1, y: 2)`. The step gets each
+field and `rest`, the fold of the fields after it. A step that does not
+call `rest` stops there. A field whose type does not satisfy `Print` is
+an error at `Point satisfies Print`.
+
 ## Structural recursion
 
 A function may call itself on a strict part of a parameter, bound by a

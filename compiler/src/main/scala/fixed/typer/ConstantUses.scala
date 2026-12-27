@@ -14,7 +14,7 @@ private[fixed] object ConstantUses:
     tree match
       case Trees.CompilationUnit(items, span) =>
         val own = constants(items)
-        val declared = items.flatMap(declaredName).toSet
+        val declared = items.flatMap(NameUses.declared).toSet
         val imported = items.collect { case Trees.UseDecl(path, selectors, None, _) =>
           val (module, names) = if selectors.nonEmpty then (path, selectors) else (path.init, path.takeRight(1))
           constants(modules.getOrElse(module.mkString("."), Nil)).filter(d => names.contains(d.name))
@@ -39,13 +39,7 @@ private[fixed] object ConstantUses:
   private def constants(items: List[Tree]): List[Trees.FnDecl] =
     items.collect { case d: Trees.FnDecl if d.isConstant => d }
 
-  private def declaredName(t: Tree): Option[String] =
-    t match
-      case f: Trees.FnLike => Some(f.name)
-      case b: Trees.Binder => Some(b.name)
-      case _               => None
-
-  final private class Uses(constants: Map[String, Trees.FnDecl]):
+  final private class Uses(constants: Map[String, Trees.FnDecl]) extends NameUses:
 
     /** The literal each constant is, if it is one. */
     val literals: Map[String, Tree] =
@@ -101,11 +95,11 @@ private[fixed] object ConstantUses:
         case Trees.UnaryOp(op, a, _)   => Trees.UnaryOp(op, copied(a, at), at)
         case other                     => other
 
-    /** `t` where the names `hidden` are bound to something else than the constants. */
-    def in(t: Tree, hidden: Set[String]): Tree =
-      def under(names: Iterable[String]) = Trees.mapChildren(t)(in(_, hidden ++ names))
+    protected def replacement(name: String, at: Span): Option[Tree] =
+      Option.when(constants.contains(name))(use(name, at))
+
+    override def in(t: Tree, hidden: Set[String]): Tree =
       t match
-        case Trees.Ident(n, at) if constants.contains(n) && !hidden(n)                       => use(n, at)
         case Trees.Pipe(x, f @ Trees.Ident(n, _), at) if constants.contains(n) && !hidden(n) =>
           Trees.Apply(in(f, hidden), List(in(x, hidden)), at)
         case Trees.RefinementCall(name, args, at) =>
@@ -117,31 +111,7 @@ private[fixed] object ConstantUses:
             },
             at
           )
-        case Trees.Block(stmts, at)   => Trees.Block(sequence(stmts, hidden), at)
-        case Trees.DoExpr(stmts, at)  => Trees.DoExpr(sequence(stmts, hidden), at)
-        case f: Trees.FnLike          => under(f.params.map(_.name))
-        case l: Trees.LambdaExpr      => under(l.params.map(_.name))
-        case f: Trees.ForallExpr      => under(f.binders.map(_.name))
-        case a: Trees.TypeAlias       => under(a.valueParams.map(_.name))
-        case c: Trees.MatchCase       => under(Patterns.binders(c.pattern))
-        case o: Trees.OperationClause => under(o.params.flatMap(Patterns.binders))
-        case r: Trees.ReturnClause    => under(Patterns.binders(r.param))
-        case c: Trees.CapDecl         => under((c.valueParams ++ c.ofParams ++ c.body).flatMap(declaredName))
-        case d: Trees.DataDecl        => under((d.ofParams ++ d.variants.flatMap(_.fields)).flatMap(declaredName))
-        case e: Trees.EffectDecl      => under(e.members.flatMap(declaredName))
-        case s: Trees.SatisfiesDecl   => under(s.mappings.flatMap(declaredName))
-        case _                        => under(Nil)
-
-    /** Statements in order: each name one binds is hidden in those after it, a nested function's in its body too. */
-    private def sequence(stmts: List[Tree], hidden: Set[String]): List[Tree] =
-      stmts.foldLeft((List.empty[Tree], hidden)) { case ((done, hidden), s) =>
-        val (within, after) = s match
-          case f: Trees.FnDecl        => (hidden + f.name, hidden + f.name)
-          case Trees.LetExpr(p, _, _) => (hidden, hidden ++ Patterns.binders(p))
-          case Trees.DoBind(p, _, _)  => (hidden, hidden ++ Patterns.binders(p))
-          case _                      => (hidden, hidden)
-        (in(s, within) :: done, after)
-      }._1.reverse
+        case _ => super.in(t, hidden)
 
   /** An integer literal, negated or not, by its value. */
   private object Whole:

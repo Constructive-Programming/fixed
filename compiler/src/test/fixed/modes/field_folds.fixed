@@ -1,0 +1,81 @@
+// A default body with `self.foldFields` or `self.foldFieldsWith` is a derivation (Rule 7.4.k): each data
+// type that asks for the capability has it, made of its fields. The step is called field by field, with the
+// fields left as `rest`, which it may not call. The capability may be extended and have arguments, and a
+// parameter of the member (`a` below) is not mixed up with one of the step.
+use std.io.Console
+
+cap Same:
+    fn same(other: Self) -> bool =
+        fn field(a: F is Same, b: F, rest: () -> bool) -> bool = if a.same(b): rest() else: false
+        self.foldFieldsWith(other, field, () -> true, (_, _) -> false)
+
+cap Print:
+    fn print -> String =
+        fn field(i: u64, name: String, a: F is Print, rest: () -> String) -> String =
+            (if i == 0: "" else: ", ").concat(name).concat(": ").concat(a.print()).concat(rest())
+        self.foldFields(field, () -> "", (name, n, fields) ->
+            if n == 0: name else: name.concat("(").concat(fields()).concat(")"))
+
+cap Total:
+    fn total(a: u64) -> u64 =
+        self.foldFields((_, _, x, rest) -> x.total(a).wrappingAdd(rest()), () -> a, (_, _, fields) -> fields())
+
+cap Twice extends Total:
+    fn twice -> u64 = self.total(0).wrappingMul(2)
+
+cap Listed of W:
+    fn listed(wrap: String -> W, join: (W, W) -> W) -> W =
+        self.foldFields((_, name, _, rest) -> join(wrap(name), rest()), () -> wrap("."), (name, _, fields) -> join(wrap(name), fields()))
+
+u64 satisfies Same:
+    fn same(other: u64) = self == other
+u64 satisfies Print:
+    fn print = self.show()
+u64 satisfies Total:
+    fn total(a: u64) = self
+
+data P:
+    P(x: u64, y: u64)
+P satisfies Same
+P satisfies Print
+P satisfies Twice
+P satisfies Listed of String
+
+data Shape:
+    Dot
+    Circle(r: u64)
+    At(p: P, k: u64)
+Shape satisfies Same
+Shape satisfies Print
+Shape satisfies Total
+
+data Tree:
+    Leaf
+    Node(left: Tree, v: u64, right: Tree)
+Tree satisfies Same
+Tree satisfies Print
+
+data Box of (A is Same):
+    Box(a: A, n: u64)
+Box satisfies Same
+
+data Mod:
+    Mod(n: u64)
+Mod satisfies Eq:
+    fn eq(other: Mod) = self.foldFieldsWith(other, (a, b, rest) -> if a % 10 == b % 10: rest() else: false, () -> true, (_, _) -> false)
+
+fn main() -> () with Console =
+    let t = Tree.Node(Tree.Leaf, 3, Tree.Node(Tree.Leaf, 4, Tree.Leaf))
+    Console.printLine(P.P(1, 2).same(P.P(1, 2)).show())
+    Console.printLine(P.P(1, 2).same(P.P(1, 3)).show())
+    Console.printLine(Shape.At(P.P(1, 2), 4).same(Shape.At(P.P(1, 2), 4)).show())
+    Console.printLine(Shape.Circle(1).same(Shape.Dot).show())
+    Console.printLine(t.same(t).show())
+    Console.printLine(Box.Box(P.P(1, 2), 4).same(Box.Box(P.P(1, 2), 5)).show())
+    Console.printLine(t.print())
+    Console.printLine(Shape.At(P.P(1, 2), 4).print())
+    Console.printLine(P.P(1, 2).twice().show())
+    Console.printLine(Shape.At(P.P(1, 2), 4).total(100).show())
+    Console.printLine(Shape.Dot.total(100).show())
+    Console.printLine(P.P(1, 2).listed((s) -> s, (a, b) -> a.concat(b)))
+    Console.printLine((Mod.Mod(12) == Mod.Mod(2)).show())

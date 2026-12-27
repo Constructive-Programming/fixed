@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.36
+**Status:** Draft v0.5.37
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.36.** New Rule 7.4.k (owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, §7): a default body that uses `self.foldFields` or `self.foldFieldsWith` is a derivation, which each data type that asks for the capability gets.
 
 **Changes from v0.5.35.** Rule 5.1.1, item 1: an anonymous bound on a parameter of a lambda is one type that the uses of the lambda decide, and one inside a function type of a parameter is a type parameter. Before, both stayed bounds that any satisfying type fits: `(a: is Eq, b) -> a == b` took `1` and `"x"`, and a call with an integer stopped the compiler.
 
@@ -1477,6 +1479,27 @@ data Node:
 ```
 
 **OQ-T1** (deferred, listed in §11): a *mutual-fold convenience* — generated `(Tree, Node).fold(...)` combinators emitted automatically for SCCs — is a backwards-compatible extension on top of Rule 7.5.a. Revisit if mutually-recursive data types become common in real programs and explicit `satisfies` proves to be friction.
+
+**Rule 7.4.k (Derivations: `foldFields` and `foldFieldsWith`).** A capability says how a member is made of the fields of any data type: with a default body that takes `self` apart by one of two members.
+
+```fixed
+cap Same:
+    fn same(other: Self) -> bool =
+        fn field(a: F is Same, b: F, rest: () -> bool) -> bool = if a.same(b): rest() else: false
+        self.foldFieldsWith(other, field, () -> true, (_, _) -> false)
+
+data P:
+    P(x: u64, y: u64)
+P satisfies Same                    // P asks for the derivation
+```
+
+1. **`self.foldFields(field, end, variant)`** takes one value apart. For a value of variant `V(x: A, y: B)` it is `variant("V", 2, () -> field(0, "x", x, () -> field(1, "y", y, () -> end())))`: the name of the variant, the number of its fields, and a function that folds them.
+2. **`self.foldFieldsWith(other, field, end, differ)`** takes two values of one type apart. For two values of one variant it is `field(x1, x2, () -> field(y1, y2, () -> end()))`, and for two variants `differ(i, j)`, with their positions in the declaration.
+3. **What is left is called by the step.** The last argument of `field` is the fold of the fields after this one. A step that does not call it ends the fold. A recursive field is a field like the others: the step may call the member on it, which is structural recursion (Rule 7.4.h, case 1).
+4. **A type asks for it.** The body belongs to each data type of the program that has a satisfaction of the capability, or of one that extends it, and does not write the member itself. A type without a satisfaction does not have the member. `==`, `compare`, `show` and `map` stay automatic.
+5. **It means the `match`.** The body is the `match` on `self` written out for the type, and is checked, proved and compiled as if the program had written it: its effects are those of the member's row, its recursion is under Rule 7.4.h, and it has no cost of its own. The step is checked at the type of each field, so a field without the capability that the step's bound names is an error, `T010`, reported at the capability in the satisfaction. A generic type needs the bound in its declaration (`data Box of (A is Same)`).
+6. **Laws.** The props of the capability are obligations of each type, as with a body that the type writes. The prover sees through a step that is a lambda without annotations and does not see through a named one.
+7. **Where.** The two members exist only on `self`, in a default body of a capability or in a body that a satisfaction of a data type writes. Elsewhere, and with another number of arguments, the call is `T001`. The default body is checked at each type that asks for it, and not before. Primitive types and the types of the prelude have no such derivation: a satisfaction of one of them writes the member. A package's interface does not carry default bodies, so a type of another package writes it too.
 
 ### 7.6 GADT-style equality constraints (deferred to v0.3, resolves OQ5)
 

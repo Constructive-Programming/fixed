@@ -11,7 +11,7 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   */
 object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
-    unit.tree.fold(unit)(written => typed(unit, ConstantUses(written, unit.externalModules)))
+    unit.tree.fold(unit)(written => typed(unit, FieldFolds(ConstantUses(written, unit.externalModules))))
 
   private def typed(source: CompilationUnit, tree: Tree): CompilationUnit =
     val unit = source.copy(tree = Some(tree))
