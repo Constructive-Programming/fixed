@@ -53,6 +53,13 @@ library, that proves properties of small models of Fixed.
   first in that order is the one reported. A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
 
+- **Values of several words.** Decided and not built; the model came first.
+  Every type has a size, also in code that is compiled once for all types: it
+  computes the size from what it is told about its type parameters, and finds
+  the same number as code that knows the type. A record of up to eight words
+  can then be its fields and need no memory of its own. The counts stay exact
+  when such a value is shared, dropped or stored.
+
 - **How features meet.** A check may go where its condition is known, and after a
   call one may rely on what holds where the call returns. A lane may rely only
   on what held before it started, or on what it tests itself. Every part has to
@@ -85,8 +92,9 @@ is tested: random small programs, most of them with a fault, run on the model
 of the runtime's heap, and no program that breaks a rule there may pass the
 checker. The machine that runs the small core still
 uses an older, simpler heap: counts on every cell, children built before
-their parents, and a cell for every closure. Immediates, values never built,
-witnesses and resuming handlers are in no model.
+their parents, and a cell for every closure. Values never built and
+resuming handlers are in no model, and of immediates and witnesses only the
+sizes are.
 [`formal/Memory.md`](https://github.com/Constructive-Programming/fixed/blob/main/formal/Memory.md)
 lists each gap with its rule of the specification.
 

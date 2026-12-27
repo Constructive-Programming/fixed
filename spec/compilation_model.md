@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.29
+**Status:** Draft v0.3.30
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.29.** New Rules CM3.8 and CM3.9 (owner's decision of 2026-12-27, which reverses item 2 of P2): every value has a known size, and a record of up to eight words is its fields and no cell, in generic code too. Not built: until it is, Rules CM3.3 to CM3.7 and CM4.1 describe the compiler. Closes OQ-CM7.
 
 **Changes from v0.3.28.** Rules CM6.3 and CM7.1, as built: the interface lists the entries of its tables that a public function may call, and a type is refused at an import only if it lacks one of those. An array has its own members in the table that it gives a function of another package.
 
@@ -116,6 +118,8 @@ Code that no root reaches is not compiled. A package with `main` and nothing mar
 
 ### 3.3 The travel form (Rule CM3.3)
 
+*(To be replaced in part by Rule CM3.9, not built: a value may then travel in up to eight slots.)*
+
 A **slot** is 64 bits wide on every target. A value **travels** in one slot: in a register, as an argument or result, and as an argument or result of a closure call or of a call through a capability table. The slot is the value's **travel form**.
 
 - An **immediate** (Rule CM3.5) travels in the slot itself.
@@ -146,7 +150,7 @@ Consequences:
 - A value built by a clone can be passed to a baseline version, and the reverse, with no conversion. The decision to clone one function never forces a decision about its callers or callees.
 - A clone may keep an immediate of known type in a narrower register and widen it when it stores the value in a slot. That is not a layout change.
 - Whether an instance is an immediate, and its rest form, are pure functions of the type and the witnesses of its arguments (Rules CM3.5, CM3.6). A clone, where the arguments are constants, and the baseline, where it reads them from witnesses, apply the same function and therefore agree.
-- `List of u8` built from the declared `data List` is a cell with one slot per element field in every version. A dense layout for a sequence of `u8` is a different representation, a satisfier that selection picks (Rule CM3.6), with its own witness.
+- `List of u8` built from the declared `data List` is a cell with the same words for its element in every version: one slot for a `u8`, and by Rule CM3.9 six for a record of six words. A dense layout for a sequence of `u8` is a different representation, a satisfier that selection picks (Rule CM3.6), with its own witness.
 
 **Reference map.** `drop` on a cell must not depend on which instantiation built it. The descriptor of a cell therefore records which payload slots hold counted references (`spec/memory_management.md` Rule PR3.1). For a slot of parameter type the entry comes from the value witness (`kind`, §4.1) when a baseline version builds the cell, and is a constant in a clone. Cells stay self-describing: `drop` needs no type information.
 
@@ -171,7 +175,7 @@ data Pair of (A, B): Pair(first: A, second: B)  // Pair of (u8, u16): size 3, im
 
 For a parameterised type, the rule is a pure function of the witnesses of its arguments: a field of parameter type is a reference when the argument's witness is `ref`, and otherwise has the argument's `width`. Code that knows the type but not its arguments computes the layout from the witnesses it already receives (Rule CM3.7). A field whose type is a choice point (Rule CM8.1) has the width of the chosen type, known at link.
 
-A value that representation selection makes `Inline` without being an immediate is not covered by this rule: it is copied out to a cell with a descriptor where it meets code that does not know its type (`spec/memory_management.md` Rule MM3.1).
+A record that is not an immediate and has at most eight words is covered by Rule CM3.9 (not built). Until that is built it is a cell.
 
 Equality of two immediates of one type is not equality of their bits unless the type's `Eq` says so; the zero high bits only make the bits canonical.
 
@@ -181,7 +185,7 @@ A signed field is stored as its low bytes and read back by truncation to its typ
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 6.
 
-The rule loses two things, accepted until a program shows they hurt: narrow fields are not packed inside a value that must be a cell (the allocator's rounding absorbs most of it), and nothing wider than 64 bits is an immediate (OQ-CM7).
+The rule loses two things, accepted until a program shows they hurt: narrow fields are not packed inside a value that must be a cell (the allocator's rounding absorbs most of it), and nothing wider than 64 bits is an immediate. Rule CM3.9 takes the second back.
 
 ### 3.6 Rest form and `width` (Rule CM3.6)
 
@@ -194,6 +198,8 @@ The **rest form** of a value is how it is stored inside a flat container or insi
 As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseline code reads and writes an element through `fx_array_get_slot` and `fx_array_put_slot`, which take the width as an argument and load by zero extension; a clone uses the functions of its element type. An array of references is not built (`B005`); the runtime ends the program with status 103 if baseline code ever asks for one.
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
+
+By Rule CM3.9 an element of several words takes them all, one after the other; an array of such elements is the last step of `docs/plans/flat-records.md`.
 
 **Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type, so a value needs no conversion when it passes between code that knows its type and code that does not.
 
@@ -213,11 +219,77 @@ A call through an accessor in baseline code costs one direct call per constructi
 - **Construction** tests the witness. If it is an immediate's, the bits are built at run time: the tag in the low byte if the type has more than one variant, then each field narrowed to its size at its offset, the offset being the tag plus the sizes of the fields before it; else the cell is built as it is at known arguments. The value is the same slot either way.
 - **A field read** takes the size of each field before it from its type's witness, then reads the field at that offset out of the slot, zero-extended (Rule CM3.3), if the instance's witness is an immediate's, else the payload slot of the cell, borrowing the value as a field read of a cell does. Where the type has more than one variant, the read is inside the branch of a `match` on that variant.
 - **A `match`** reads the variant from the low byte if the witness is an immediate's, else from the cell's tag (`spec/pattern_matching.md` §8.4).
-- **Reuse** (`spec/memory_management.md` §11; owner's choice of 2026-11-25). A constructor pairs with a dead value as at known types, by the payload slots its variant has as a cell: an open instance pairs with another of any arguments, or with a value that is statically a cell, when the variants have as many fields. The token of a dead open instance is taken only where its own witness says it is a cell; where it says immediate there is no cell and the token is null. A cell has one payload slot per field (Rule PR3.1), so a token taken from a cell always fits a constructor with as many fields, and no proof about the new value's witness is needed: where the new value is an immediate, its constructor builds the bits and the token is released; where it is a cell and the token is null, the constructor allocates.
+- **Reuse** (`spec/memory_management.md` §11; owner's choice of 2026-11-25). A constructor pairs with a dead value as at known types, by the payload slots its variant has as a cell: an open instance pairs with another of any arguments, or with a value that is statically a cell, when the variants have as many fields. The token of a dead open instance is taken only where its own witness says it is a cell; where it says immediate there is no cell and the token is null. A cell has one payload slot per field (Rule PR3.1), so a token taken from a cell always fits a constructor with as many fields, and no proof about the new value's witness is needed (under Rule CM3.9 the word counts are compared instead): where the new value is an immediate, its constructor builds the bits and the token is released; where it is a cell and the token is null, the constructor allocates.
 
 *(Author's choice, 2026-11-25.)* The accessors are not entry points generated per type: each is one routine of the runtime (`fx_w_size`, `fx_w_fit`, `fx_imm_put`, `fx_open_get`) that takes the sizes and offsets the caller computes from the witnesses, inlined where the runtime is linked into the program as bitcode. This needs only what the type's declaration says (its fields' types, in the interface tier, Rule CM7.1), and Rule CM3.5 is the same for every type, so the code that holds the instance can apply it. Whether a public type's accessors must still be symbols of its package, so that a package compiled against an older interface keeps working when the type's layout rule changes, is open (`docs/plans/implementation-plan.md`, Phase 4.2, item 6).
 
 Accessors are public symbols only for a `pub data` type. The package that declares a private data type reaches its fields itself and may inline the computation of the second kind; it still needs accessors of the first kind for a field whose layout depends on a choice point bound at link (Rule CM6.2).
+
+### 3.8 Every value has a known size (Rule CM3.8)
+
+*(Owner's decision of 2026-12-27. Not built.)* Wherever code handles a value, it knows how many words the value has and which of them are counted references. Where the knowledge comes from depends on the type:
+
+| Type | Its size is |
+|---|---|
+| Known where the code is compiled (`u64`, `Wave`) | a constant |
+| A type parameter (`A`) | read from the witness that the code receives for it (Rule CM4.3) |
+| Built from type parameters (`Pair of (A, B)`, `Maybe of A`) | computed from their witnesses: counts are added and maps are joined |
+| A choice point (`-> is C`, a field `N is Numeric`) | read through the symbol of the choice point's witness, a constant once the application is linked (Rule CM8.2) |
+| Data that contains itself, at the place where it does | one word, a reference |
+| A phantom parameter | not needed: there is no value of it |
+
+- There is no other case. Code that would handle a value whose size none of these gives is a defect of the compiler and stops the compilation. The compiler never guesses a size and never takes a pointer in place of a missing one.
+- The size of a type is a function of the sizes of its arguments and of nothing else, so code compiled once for all types and code compiled for one type find the same number (Rule CM3.4).
+- To compute a size needs no memory and no code for the type: it is a count, a map of at most eight bits and a width.
+
+Proved for a model of the rule: `size` gives a size for every type, of one to eight words (`size_small`), and gives the same for generic and for known code (`size_subst`), both in `formal/Fixed/Layout.lean`.
+
+### 3.9 Flat records (Rule CM3.9)
+
+*(Owner's decision of 2026-12-27. Not built: `docs/plans/flat-records.md` has the steps.)* A value of a data type with one variant that does not contain itself is its fields, one after the other. It has no cell, no header and no count, in any code.
+
+**Size.** The rule applies to the first of these that fits:
+
+1. An instance that is an immediate (Rule CM3.5) is one word, as before.
+2. A type with one variant, not recursive, whose fields have at most **eight words** together, is those words, in the order of declaration. Each field takes the words of its own type, and an immediate field takes one. The fields may be references.
+3. Any other instance is one word, a reference to a cell: a type that contains itself, a type with several variants that is no immediate, and a record of more than eight words. A larger record is then a cell in all code.
+
+The limit of eight is a guess, to be measured (OQ-CM19). A type that contains itself must be a cell, since its size would be greater than itself (`endless`).
+
+```fixed
+type Image = Grid of f64                        // the prelude's Raster: two u64 and an array, 3 words, the third counted
+data Wave: Wave(re: Image, im: Image)           // 6 words, the third and the sixth counted
+data Pair of (A, B): Pair(first: A, second: B)  // Pair of (Wave, u64): 7 words
+                                                // Pair of (Wave, Wave): 12 words, so a cell of 12 words
+```
+
+**One layout everywhere.** Such a value has the same words in a variable, in another record, in a cell (a list's node, a variant with fields) and in a closure's captures. Moving it between code that knows its type and code that does not converts nothing. A cell's payload is the words of its fields, one after the other, and its reference map has a bit for each word (`spec/memory_management.md` Rule PR3.1).
+
+- **A cell's map has 32 bits.** A field is stored in place unless the fields after it would then not have a word each within the 32; such a field is stored as a reference to a cell of its own. The rule reads the sizes from left to right, so generic code finds the same positions. A cell with at most 32 fields never passes its map, whatever its type arguments are (`stored_fits`), and `B005` depends on the number of fields only.
+- **A field's position** is the number of words before it. It is a constant up to the first field whose size a parameter decides, and a sum after that.
+
+**Code that knows the type** holds each word in a variable of its own. Arguments, results and the variables of a loop are then registers.
+
+**Code that does not** treats a value of a parameter's type as follows:
+
+- If the witness says one word, as today: the value is in a slot.
+- If it says more, the code holds the address of the value's words. The caller owns that storage and does not write to it while the call runs. A result is written to storage that the caller gives, which is never that of an argument: `x = f(x)` would otherwise overwrite what `f` still reads. No value has more than eight words, so 64 bytes are enough for any, and the size of an activation is a constant.
+- To store the value in a cell or in another record copies its words, as many as the witness says.
+- A loop has one storage for each variable, from the entry of the function on, and fills it again in each round. No address of it outlives the round, since storing a value copies its words. A jump writes the new values to a second storage and then to the variables, since `f(b, a)` written directly would lose one of them (`straight_wrong`, `jump_ok`).
+
+Calls through a closure or a capability table follow the same rule (Rules CM4.2 and CM8.8.a).
+
+**Counts.** The value has none of its own. To share it counts each reference among its words once more, and to drop it drops each of them. So a record with several references costs more to share than one cell would. A record that is only read is borrowed and costs nothing.
+
+**Reuse.** There is no cell to reuse for a flat record, and a program that updates one in a loop writes no memory for it. A cell is reused for another with the same number of words. Where a parameter decides the number, the code compares the two at run time, once (`spec/memory_management.md` Rule PR6.2).
+
+**An abort's payload** of more than one word is put in a cell for the way to its handler (author's choice, 2026-12-27; open to measurement).
+
+**An ABI change.** The size of a `pub data` type depends on its fields, as its layout does today (Rule CM6.7).
+
+The reason for the rule is cost. A record in a loop, or in the accumulator of a fold, was a cell that each round took apart and built again, although the compiler had proved that it has one owner and one size (`docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed").
+
+Proved for models of the rule: a field read finds the field (`read_field`), the map of a cell follows from the sizes alone (`cell_map`), every count stays exact when such a value is shared, dropped or stored (`share_ok`, `unshare_ok`, `build_ok`), and a dead cell of the same number of words can be refilled (`refill_ok`), in `formal/Fixed/Layout.lean` and `formal/Fixed/Memory/Runtime/Flat.lean`.
 
 ## 4. Witnesses
 
@@ -234,8 +306,10 @@ witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, ki
 `drop`, `dup`, `reuse_test`, `evacuate` and `size` are as in Rule MM7.3. Three operations are added there for this document:
 
 - `copy` returns an exclusively owned copy of the value in `dest`; `evacuate` cannot serve, because it is the identity when the value already lives where `dest` is. For a cell it takes the size and field kinds from the link-time type table (Rule CM8.8). No `fip fn` uses it: it has no shared entry (Rule CM5.5).
-- `kind` answers whether a slot of this type holds an immediate or a reference (Rule CM3.4). A `ref` witness always meets a cell with a descriptor: an `Inline` value that is not an immediate is copied out to a cell before it reaches one (`spec/memory_management.md` Rule MM3.1).
+- `kind` answers whether a slot of this type holds an immediate or a reference (Rule CM3.4). A `ref` witness always meets a cell with a descriptor: a record that is no immediate is a cell in all code until Rule CM3.9 is built.
 - `width` is the rest width of Rule CM3.6. Baseline code reads it to lay out an open instance (Rule CM3.7); as built it is the record's fifth field, after `kind` and the code of `dup`, `drop` and `copy`.
+
+*(Rule CM3.9 adds, not built: a witness also says how many words the type has and which of them are counted references. `dup`, `drop` and `copy` of a value of several words apply those of `ref` to each counted word. Such a witness for a type built from parameters is computed where it is needed, from the witnesses of its arguments, without memory from the heap.)*
 
 **The family is fixed.** An immediate needs no `dup`, `drop` or `copy`, so the value witness of every instance of every type is one of:
 
@@ -808,7 +882,7 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 - ~~**OQ-CM4 — Type variables of `data` fields.**~~ Closed in v0.3 by P6 D3: such a variable, and an anonymous bound in a field, is a choice point with one choice for all values of the type, so no cell stores its witness (Rule CM8.1).
 - ~~**OQ-CM5 — Orphan satisfactions.**~~ Closed in v0.3 by P6 D12: a package may declare a satisfaction for a type and a capability it does not declare, and several satisfactions of one pair are resolved by `using` (Rule CM6.6).
 - **OQ-CM6 — Clones across packages and the budget.** Two importers each charge their own budget for the same clone, and the linker merges the result (Rule CM6.5). Rule CM8.7 counts link-time clones over the link unit; whether clones built by importers at package compile should be deduplicated in the same count is open.
-- **OQ-CM7 — Wider immediates.** Whether a value wider than 64 bits that holds no reference (a 128-bit integer, a small tuple, a data type over 8 bytes) should travel in two slots in baseline code instead of behind a pointer. `i128` and `u128` are out of the language until this is built and measured (owner's decision, fourth round of P6; `spec/stdlib.md` §4.9).
+- ~~**OQ-CM7 — Wider immediates.**~~ Closed by the owner's decision of 2026-12-27: such a value is its words, in baseline code too, and it may hold references (Rule CM3.9, not built). `i128` and `u128` are out of the language until this is built and measured (owner's decision, fourth round of P6; `spec/stdlib.md` §4.9).
 - ~~**OQ-CM8 — Borrowing and exclusivity through a table.**~~ Closed in v0.3 by P6 D9: the convention is derived from the requirement's signature, so table calls borrow `read` parameters, and the exclusive pointer covers only `own` parameters of type `Self` (Rule CM4.6).
 - **OQ-CM9 — Evidence across packages.** Rule CM4.3 fixes the order of an evidence vector by the canonical order of the effect row. Row variables, and the library entry points of `spec/effects.md` Rule E5.4, need the same treatment.
 - ~~**OQ-CM10 — The weight is lexical.**~~ Closed in v0.3 by P6 D15: the static weight carries the heat of a function's own call sites along call edges, and measured request counts replace it where they exist (Rule CM5.4).
@@ -820,6 +894,7 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 - **OQ-CM16 — The measurement behind ownership clones.** Rule CM5.1 requests ownership clones only where a run-time test cannot stand in, because the test measured as fast as unconditional reuse. The owner suspected a compiler fault behind that measurement. Measured again (`docs/baselines/runtime-2026-11-23-debts.md` §1): no fault; the test costs exactly 4 instructions and about 2 to 3 cycles per reuse in the shipped build (up to about 4% of a benchmark's run time), and at most about 2 cycles with the runtime's fast paths inlined.
 - **OQ-CM17 — Unexplained cost.** About 4% on the `list_pipeline` and `records` benchmarks against `main` was unexplained. Measured again (`docs/baselines/runtime-2026-11-23-debts.md` §2): at `d646b53` it does not reproduce (8% and 6% fewer cycles than `5a0eedd`); the cost centres are named there with numbers. `fx_drop` no longer recurses on any child (`spec/memory_management.md` Rule PR7.3). Three of the named cost centres are removed (`docs/baselines/runtime-2026-11-23-runtime.md`): `malloc` and `free` by free lists per cell size (`list_pipeline` −36% instructions, −27% cycles; `records` −46%, −43%), the calls into the runtime by linking it into the program before optimisation (a further −39% and −38%; −32% and −44%), and the counters by a build switch (`fixed ship --stats`); in all, against `l1` with counters, `list_pipeline` −62% instructions and −55% cycles, `records` −64% and −68%.
 - **OQ-CM18 — Freezing the table convention.** Rule CM4.6 is provisional until a benchmark with capability-bounded parameters measures it against passing every argument under `own`.
+- **OQ-CM19 — The limit of Rule CM3.9.** Eight words for a record that is not a cell is a guess. A higher limit copies more words where a record is stored or passed in memory, a lower one leaves more records in cells. To be measured when the rule is built.
 
 ## 10. Cross-references
 

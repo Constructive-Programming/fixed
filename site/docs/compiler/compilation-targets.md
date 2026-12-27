@@ -68,7 +68,8 @@ What it gains depends on the program, so measure it. The
   target intrinsics, vector types or address spaces in the program's IR.
 
 The slot design costs four unused bytes in every reference field on a 32-bit target, accepted in
-`docs/decisions/P2-baseline-and-clones.md`.
+`docs/decisions/P2-baseline-and-clones.md`. A value of one to eight slots, for a record that is no cell, is
+decided and not built (`spec/compilation_model.md` Rule CM3.9).
 
 ## Native
 

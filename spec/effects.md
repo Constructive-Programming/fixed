@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.47
+**Status:** Draft v0.3.48
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.47.** Section 7: an entry passes a flat record as `spec/compilation_model.md` Rule CM3.9 says (not built).
 
 **Changes from v0.3.46.** The same decision. Rule E3.6.e: a refinement on a parameter of a function type may name an earlier parameter of that type.
 
@@ -817,7 +819,7 @@ Each operation of each effect is compiled to an indirect call through a per-hand
 
 - A function pointer to the clause body.
 - The handler installation's **marker** (Rule E7.8). The handler frame, which holds the continuation root, is found through it. Every entry has this one layout, whether it is passed as a hidden parameter or captured by a closure.
-- Nothing about the types of arguments and results: they are passed as 64-bit slots, an immediate in the slot and anything wider behind a pointer (`spec/compilation_model.md` Rule CM3.3), so an entry needs no boxing information.
+- Nothing about the types of arguments and results: they are passed as 64-bit slots, an immediate in the slot and anything wider behind a pointer (`spec/compilation_model.md` Rule CM3.3), so an entry needs no boxing information. Under Rule CM3.9 of that document (not built) a record of several words is passed as its words or, by code that does not know its type, by their address, and the witness says how many there are.
 
 ### 7.2 Operation dispatch (Rule E7.2)
 

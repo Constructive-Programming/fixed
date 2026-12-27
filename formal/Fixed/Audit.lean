@@ -12,6 +12,8 @@ import Fixed.Memory.Runtime.Examples
 import Fixed.Memory.Runtime.Lanes
 import Fixed.Memory.Runtime.Gifts
 import Fixed.Memory.Runtime.Splice
+import Fixed.Layout
+import Fixed.Memory.Runtime.Flat
 import Fixed.Parallel
 import Fixed.Concurrent
 import Fixed.Derived
@@ -514,3 +516,47 @@ import Fixed.Packages
 /-- info: 'Fixed.Derived.map_keeps' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Fixed.Derived.map_keeps
+
+/-- info: 'Fixed.Layout.size_subst' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Layout.size_subst
+
+/-- info: 'Fixed.Layout.size_small' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.size_small
+
+/-- info: 'Fixed.Layout.stored_fits' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.stored_fits
+
+/-- info: 'Fixed.Layout.stored_in_place' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.stored_in_place
+
+/-- info: 'Fixed.Layout.read_field' depends on axioms: [propext, Classical.choice] -/
+#guard_msgs in
+#print axioms Fixed.Layout.read_field
+
+/-- info: 'Fixed.Layout.jump_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Layout.jump_ok
+
+/-- info: 'Fixed.Memory.Runtime.cell_map' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.cell_map
+
+/-- info: 'Fixed.Memory.Runtime.share_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.share_ok
+
+/-- info: 'Fixed.Memory.Runtime.unshare_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.unshare_ok
+
+/-- info: 'Fixed.Memory.Runtime.build_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.build_ok
+
+/-- info: 'Fixed.Memory.Runtime.refill_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.refill_ok

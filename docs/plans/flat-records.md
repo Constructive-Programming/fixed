@@ -1,0 +1,49 @@
+# Flat records
+
+**Status: started 2026-12-27.** The rule is in the spec and the Lean model is written (step 1). Nothing is built in the compiler.
+
+**Spec:** `spec/compilation_model.md` Rules CM3.8 (every value has a known size) and CM3.9 (flat records); `spec/memory_management.md` Rules MM3.1, MM7.3, PR3.1 and PR6.2. **Decision:** `docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed". **Model:** `formal/Fixed/Layout.lean`, `formal/Fixed/Memory/Runtime/Flat.lean`.
+
+## Why
+
+The compiled code cannot hold a record of more than 64 bits as plain values. Such a record is a cell, also where the compiler has proved that it has one owner, does not leave its loop and keeps its size. LLVM sees a pointer to memory and nothing of those proofs.
+
+Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user cycles. C takes 677. Each row is the program with its LLVM IR edited by hand; the result is the same in all.
+
+| Form of the two butterfly loops | Cycles |
+|---|---:|
+| Today | 6220 |
+| `set` keeps the grid's cell | 3900 |
+| and does not write its width and height again | 3430 |
+| and the cell of the two grids is kept too | 2830 |
+| Records as values, no cell | 2150 |
+| and the array is tested once, before the loop, for being held alone | 1740 |
+| and no division for each element (a shift, right for this `n` only) | 1010 |
+
+- To remove the tests of positions as well gains nothing more.
+- Telling LLVM which memory does not overlap gains nothing.
+- The program builds 460 million cells in place in a run. Among the other benchmarks the most is 2 million (`acc_loop`), so most programs will gain less, and some may lose. Step 2 measures them all.
+
+## Rejected
+
+- **A record is a value inside a function and a cell in closures, lists and generic code.** This was the first proposal. It needs a copy at each such border, and generic code can handle a record as its words because the witness says how many there are (owner, 2026-12-27).
+- **Keep the cell and write only the fields that changed.** It gives 2830 at best, and flat records make it pointless for records. It may return for data that contains itself, whose cells stay.
+- **Only the accumulator of a loop** (D9 of `phase-5.1-numeric-arrays.md`). The same work for one place.
+
+## Steps
+
+1. **Rule and model.** Done 2026-12-27.
+2. **Layout and generic code.** Witnesses with a number of words and a map; one function that computes a type's size, used for known types and, on witnesses, in generic code; the words of a field in cells, closures and records; storage for values of more than one word in generic code; calls through closures and tables. Tested with `--no-specialise`, where all code is generic. The change is behind a flag until step 3 is measured.
+3. **Known types.** One variable for each word: arguments, results, loop variables. This is where the MRI kernel should reach about 2150. Every benchmark is measured before this is the default.
+4. **One test for an array that a loop writes**, before the loop. Then arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`).
+
+Apart from these, and small: `Grid.tabulate` by rows and columns, with no division for each element.
+
+## Not settled
+
+- **The limit of eight words** (OQ-CM19) is a guess.
+- **Types with several variants** (`Maybe of Wave`) stay cells unless they are immediates. The same method would give them a tag word and the words of the largest variant, but then a word's kind depends on the variant, and one map does not say it.
+- **An abort's payload** of several words goes into a cell for the way to its handler.
+- **`inspect` in generic code** of a record whose type is built from parameters: its computed witness has no printer. Printing its words as numbers is the least that works.
+- **A record with many references that is shared often** costs one count for each. If a benchmark shows it, the limit could count references more than other words.
+- **A record type that is private to its package**, whose size an importer does not need today because it holds a pointer (Rule CM6.7, "any change to a private declaration"). Such a value crosses the border only as a choice point, so its size comes from the choice point's witness at link. To be tested with two packages.

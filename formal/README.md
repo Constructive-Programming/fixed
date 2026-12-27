@@ -77,6 +77,11 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Measure.lean`: the measures of `spec/type_system.md` Rule 7.4.h. `remove`: a measure that rises at no call takes away the calls at which it
   falls, and if the others end, all do. `fill_ends`, `kids_end`: two recursions the compiler refuses that do end.
 - `Packages.lean`: `export_needs_witness`, `at_instance` and `all_released`: what an interface must carry about witnesses and releases.
+- `Layout.lean`: how many words a value takes (`spec/compilation_model.md` Rules CM3.8 and CM3.9, not built). `size_small`:
+  every type has a size, of one to eight words, given those of its parameters. `size_subst`: code compiled once for all
+  types computes the size that code for one type has as a constant. `endless`: why data that contains itself is a cell.
+  `stored_fits`: a cell with at most 32 fields stays within its reference map for any type arguments. `read_field`: a field
+  is found from the sizes alone. `jump_ok`: a generic loop may pass its variables on in any order through a second storage.
 - `Examples.lean`: accepted and rejected terms, a beta step, substitution under
   nested binders, empty elimination, reusable functions, and branch versus
   sequential quantities.
@@ -202,6 +207,11 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that
   aborted did not use. In the model the lane leaves a hole and the parent fills it at the join; the code writes at once.
+- `Flat.lean`: values of several words (`spec/compilation_model.md` Rule CM3.9, not built), which own the references among
+  their words and have no count. `share_ok`, `unshare_ok`: a `dup` and a `drop` of one keep every count exact. `cell_map`:
+  the map of a cell that holds such values follows from their sizes, so a drop of it needs no type. `build_ok`: a new cell
+  takes over their references. `refill_ok`: a dead cell with as many words can be filled with others. The sizes are those of
+  `Fixed/Layout.lean`, below.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.

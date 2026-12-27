@@ -1,8 +1,10 @@
 # Fixed Diagnostics: `inspect`, `trace` and Printing Values
 
-**Status:** Draft v0.1.6
+**Status:** Draft v0.1.7
 **Specifies:** the diagnostic channel, the two prelude declarations that write to it (`inspect`, `trace`), interpolation of values into a diagnostic message, what a printed value looks like, how build modes treat diagnostics, and where the printer gets the names it prints.
-**Last revised:** 2026-11-25
+**Last revised:** 2026-12-27
+
+**Changes from v0.1.6.** Rule DG3.6: how generic code prints a flat record (`spec/compilation_model.md` Rule CM3.9, not built).
 
 **Changes from v0.1.5.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the test build becomes the falsifier build of `fixed falsify` (Rules DG3.3, DG3.5, OQ-DG3).
 
@@ -116,7 +118,7 @@ In a build that keeps diagnostics, a use in `inspect` or `trace` is an ordinary 
 - **Where the type is known** at the print site, the compiler generates the printer for it, as it generates any derived member.
 - **In generic baseline code** the type is a parameter and the printer reads the value:
   - A cell is self-describing (`spec/memory_management.md` Rule PR3.1). The tag in its descriptor is unique in the link unit and indexes the **type table** of `spec/compilation_model.md` Rule CM8.8, whose row for each kind of cell (data variant, closure, string, flat container, blob) says what the printer reads. For a data variant that is the type name, the variant name and the kind of each field; the printer walks the fields with it and recurses through references.
-  - An immediate has no descriptor, so generic code cannot name it (Rule DG3.4). An `Inline` value that is not an immediate reaches generic code only as a copied-out cell (`spec/memory_management.md` Rule MM3.1).
+  - An immediate has no descriptor, so generic code cannot name it (Rule DG3.4). A flat record (`spec/compilation_model.md` Rule CM3.9, not built) has none either: it is printed by the printer of its witness, which the witness of a known type has. For a type built from parameters the witness is computed and has none; what is printed then is open (`docs/plans/flat-records.md`).
   - A function value is a closure cell; its row gives `name @ file:line`.
   - A value of a choice point is printed with the type the link step chose; the type table entry of its cell gives the name.
 

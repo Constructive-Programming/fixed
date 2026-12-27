@@ -62,6 +62,11 @@ keeps them.
 cells that hold heap references, borrowed or on a drop list
 (Rule MM4.2; `Heap/` proves drop lists for tickets); counted regions (Rule MM5.4).
 
+**Decided and modelled, not built.** Values of several words (`spec/compilation_model.md` Rules CM3.8 and CM3.9):
+`Fixed/Layout.lean` has the sizes, `Runtime/Flat.lean` the counts and the cells that hold such values. The machine of
+`Runtime/` does not run them: its values are single words, and no theorem yet speaks of a call that passes a value by
+the address of its words.
+
 **Modelled and built.** Frame cells with holes (Rule MM7.1, `Runtime/`), and results built in
 a caller's scope: `Machine.lean`
 gives an activation its destinations and `Stacks.lean` proves where the cells may lie: with

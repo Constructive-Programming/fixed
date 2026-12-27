@@ -24,6 +24,8 @@ import Fixed.Memory.Runtime.Examples
 import Fixed.Memory.Runtime.Lanes
 import Fixed.Memory.Runtime.Gifts
 import Fixed.Memory.Runtime.Splice
+import Fixed.Layout
+import Fixed.Memory.Runtime.Flat
 import Fixed.Counting.Examples
 import Fixed.Integration.CompilerExport
 import Fixed.Audit

@@ -1186,9 +1186,12 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   included), `Memory/Runtime/Local.lean` and `Lanes.lean` (lanes that only borrow keep every count
   exact in any interleaving, and none touches what another writes) and `Fixed/Concurrent.lean` (a
   program without `race` has one result).
+- **Flat records (2026-12-27)**, modelled before they are built (`docs/plans/flat-records.md`):
+  `Fixed/Layout.lean` (every type has a size of one to eight words, the same in generic and known
+  code) and `Memory/Runtime/Flat.lean` (counts of values of several words, and the cells they are in).
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
-  closure); immediates, values never built and witnesses are in no model. Each gap with its rule:
+  closure); values never built are in no model, and of immediates and witnesses only the sizes are. Each gap with its rule:
   `formal/Memory.md`, "What the models do not cover in the compiler as built".
 - **How it is checked.** `cd formal && lake build`: proofs, examples, and `Fixed/Audit.lean`,
   which pins the axioms of the main results and fails on an admitted proof or a new axiom. CI job
