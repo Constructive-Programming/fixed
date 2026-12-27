@@ -315,7 +315,8 @@ no lifetime is ever written. That is the largest difference in use: when a borro
 
 ## Cut 10: who wrote the code × obligation × source of the fact
 
-Fixed has no macros, but much of what runs, and most of what is proved, no one wrote as such. *Derived* is `fold`, `map`, `==`;
+Fixed has no macros, but much of what runs, and most of what is proved, no one wrote as such (what is decided about it:
+`docs/decisions/P11-metaprogramming.md`). *Derived* is `fold`, `map`, `==`;
 *inherited* a default body of a capability; *generated* a refinement that a function returns; *computed* an `of` value.
 
 | The fact, or the operation, is | `n / i` | `i - 1` | `a.at(i)` |
@@ -418,7 +419,8 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 Suggestions:
 
 - **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
-  data would perform `Diverge`; the lanes then refuse it by the rule they have. This reopens OQ-T5, so it is the owner's decision.
+  data would perform `Diverge`; the lanes then refuse it by the rule they have. Decided by the
+  owner (2026-12-26): not now; first the proof that a function ends is exposed as an attribute (`docs/decisions/P11-metaprogramming.md`, §9).
 - **6 and 7** make the prover and generics one feature, in place of two that hide from each other. They need no new syntax.
 
 ## What the Lean proofs say of each interaction
