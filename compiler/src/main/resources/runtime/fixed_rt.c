@@ -1347,8 +1347,8 @@ void fx_obligation_orphan(void) {
 /* ---- strings ----
 
    A function of the runtime borrows what it is given: it neither keeps nor frees it, and the caller frees it after its
-   last use. One that takes an argument over has a reason: the result may be that argument (`fx_str_trim`,
-   `fx_str_from_utf8`), or its memory is reused (`fx_array_own`). `RuntimeCalls.scala` lists which. */
+   last use. One that takes an argument over has a reason: the result may be that argument
+   (`fx_str_from_utf8`), or its memory is reused (`fx_array_own`). `RuntimeCalls.scala` lists which. */
 
 static fx_string *str_new(int64_t len) {
     fx_string *s = fx_alloc(0, 0, sizeof(int64_t) + (size_t)len + 1);
@@ -1560,7 +1560,7 @@ void fx_array_put_slot(fx_array *a, int64_t i, uint64_t v, int64_t width) {
     memcpy(a->bytes + i * width, &v, (size_t)width);
 }
 
-/* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) and trim ---- */
+/* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) ---- */
 
 /* How the last fx_parse_int, fx_parse_f64 or fx_parse_f32 ended, read by fx_parse_ok and
    fx_parse_out_of_range right after it (spec/stdlib.md Rule S4.9.e). */
@@ -1636,52 +1636,6 @@ float fx_parse_f32(fx_string *s) {
     float v = valid ? strtof(s->bytes, NULL) : 0;
     parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
     return parse_status == PARSE_OK ? v : 0;
-}
-
-static bool ascii_space(char c) { return c != 0 && strchr(" \t\n\v\f\r", c) != NULL; }
-
-/* The UTF-8 of the code points with the Unicode property White_Space beyond ASCII: U+0085, U+00A0,
-   U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000. */
-static const char *const wide_spaces[] = {
-    "\xC2\x85",     "\xC2\xA0",     "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82", "\xE2\x80\x83",
-    "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87", "\xE2\x80\x88", "\xE2\x80\x89", "\xE2\x80\x8A",
-    "\xE2\x80\xA8", "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F", "\xE3\x80\x80"};
-
-/* The length of the white space code point that `p[0..n)` starts with, or ends with if `back`, or
-   0. The encodings are matched byte for byte, none is a prefix or a suffix of another, and none
-   matches where a byte is not valid UTF-8, so such a byte is no white space and trimming stops. */
-static int64_t edge_space(const char *p, int64_t n, bool back) {
-    if (n > 0 && ascii_space(back ? p[n - 1] : *p)) return 1;
-    for (size_t i = 0; i < sizeof wide_spaces / sizeof *wide_spaces; i++) {
-        int64_t w = (int64_t)strlen(wide_spaces[i]);
-        if (w <= n && memcmp(back ? p + n - w : p, wide_spaces[i], (size_t)w) == 0) return w;
-    }
-    return 0;
-}
-
-/* `s[lo..hi)`: `s` itself where that is all of it, so text with nothing to trim is not copied. */
-static fx_string *str_slice(fx_string *s, int64_t lo, int64_t hi) {
-    if (lo == 0 && hi == s->len) return s;
-    fx_string *t = str_of(s->bytes + lo, hi - lo);
-    fx_drop(&s->h);
-    return t;
-}
-
-/* `s` without its leading and trailing Unicode white space (spec/stdlib.md Rule S3.7.b). */
-fx_string *fx_str_trim(fx_string *s) {
-    int64_t lo = 0, hi = s->len, k;
-    while ((k = edge_space(s->bytes + lo, hi - lo, false)) > 0) lo += k;
-    while ((k = edge_space(s->bytes + lo, hi - lo, true)) > 0) hi -= k;
-    return str_slice(s, lo, hi);
-}
-
-/* `s` without its leading and trailing ASCII white space (space, tab, line feed, vertical tab, form
-   feed, carriage return), a byte scan; the result is valid UTF-8 as `s` is. */
-fx_string *fx_str_trim_ascii(fx_string *s) {
-    int64_t lo = 0, hi = s->len;
-    while (lo < hi && ascii_space(s->bytes[lo])) lo++;
-    while (hi > lo && ascii_space(s->bytes[hi - 1])) hi--;
-    return str_slice(s, lo, hi);
 }
 
 bool fx_parse_ok(void) { return parse_status == PARSE_OK; }

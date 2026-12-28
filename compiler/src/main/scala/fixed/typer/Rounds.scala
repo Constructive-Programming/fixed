@@ -50,9 +50,8 @@ object BuilderFacts:
 
 /** The range goals of one compile (`spec/effects.md` Rule E3.6.e): each decided once, from the results `props.lock`
   * records (`recorded`, by key) or by `prove` within `budget`, and remembered across the rounds of
-  * [[TyperPhase.typeBodies]]. The prelude's goals have the default budget: the budget is the package's, and the
-  * prelude's rows must not depend on it. The goals of the last round are what the lock records; `locked` is the budget
-  * the lock recorded before this compile.
+  * [[TyperPhase.typeBodies]]. The prelude's goals are not among them ([[TyperPhase.prelude]]). The goals of the last
+  * round are what the lock records; `locked` is the budget the lock recorded before this compile.
   */
 final class RangeGoals(
     prove: (Obligation, Long) => Result = Prover.prove,
@@ -60,35 +59,31 @@ final class RangeGoals(
     recorded: Map[String, Result] = Map.empty,
     locked: Option[Long] = None
 ):
-  private val known = mutable.HashMap.from(recorded.view.mapValues(_ -> budget))
+  private val known = mutable.HashMap.from(recorded)
   private val round = mutable.TreeMap.empty[String, Result]
   private val exhausted = mutable.Set.empty[(Span, String)]
 
   /** What the prover finds of the goal `ob` of the operation at `at`, which removes `effect` (or establishes a
-    * refinement, Rule E3.6.e), in the prelude or not; recorded.
+    * refinement, Rule E3.6.e); recorded.
     */
-  def decide(ob: Obligation, at: Span, effect: String, prelude: Boolean): Result =
+  def decide(ob: Obligation, at: Span, effect: String): Result =
     val key = PropsLock.key(ob)
-    val steps = if prelude then Prover.defaultBudget else budget
-    val result = known.get(key).filter(holds(_, steps)).fold {
-      val r = prove(ob, steps)
-      known(key) = r -> steps
+    val result = known.get(key).filter(holds).getOrElse {
+      val r = prove(ob, budget)
+      known(key) = r
       r
-    }(_._1)
+    }
     round(key) = result
     result match
       case Result.Open(Prover.exhausted, _) => exhausted += at -> effect
       case _                                => ()
     result
 
-  /** Whether `found`, a result within a budget, is the one the prover gives within `steps`: a proof, a
-    * refutation or a search that ended open within its steps, an obligation outside the fragment (no step) always, any
-    * other open result within its budget.
-    */
-  private def holds(found: (Result, Long), steps: Long): Boolean = found match
-    case (Result.Proved(n), _)        => n <= steps
-    case (Result.Refuted(_, n, _), _) => n <= steps
-    case (Result.Open(reason, n), b)  => n == 0 || b == steps || (reason == Prover.unchecked && n <= steps)
+  /** Whether `found`, which the lock may record from a larger budget, is what the prover gives within this one. */
+  private def holds(found: Result): Boolean = found match
+    case Result.Proved(n)        => n <= budget
+    case Result.Refuted(_, n, _) => n <= budget
+    case Result.Open(reason, n)  => reason != Prover.unchecked || n <= budget
 
   /** A new round: the goals met so far are not its goals. */
   def start(): Unit =

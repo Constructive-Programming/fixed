@@ -169,6 +169,50 @@ class InvariantsSuite extends munit.FunSuite:
       case other => fail(s"one E111 expected: $other")
     assertEquals(undeclared(out("assume ") + f), Nil, "the premise that would be false without the error: 10 / k")
 
+  test("Rule P3.2.c: a call of a predicate in an invariant is its body, or one answer for each list of arguments"):
+    val bodied = "fn odd(n: i64, big: bool) -> bool = n % 2 != 0 && (big || n < 9)\n" +
+      "data Odd:\n    Odd(n: i64, big: bool)\n    prop odd: forall (d: Self) -> odd(d.n, d.big)\n"
+    val outside =
+      "fn low(ds: List of u8, n: i64) -> bool = ds.fold((d, rest) -> d < 9 && rest, () -> true) && n != 0\n" +
+        "data Low:\n    Low(ds: List of u8, n: i64)\n    prop low: forall (d: Self) -> match d:\n" +
+        "        Low.Low(ds, n) => low(ds, n)\n"
+    val built = (cond: String, made: String) =>
+      outside + s"fn f(xs: List of u8, ys: List of u8, n: i64) -> Low = if $cond: $made else: Low.Low([], 1)\n"
+    assertEquals(
+      errors(bodied + "fn f() -> Odd = Odd.Odd(7, false)\nfn g() -> Odd = Odd.Odd(9, false)\n").map(_._1),
+      List("Odd.Odd(9, false)")
+    )
+    assertEquals(
+      errors(bodied + "fn f(n: i64) -> Odd = if odd(n, true): Odd.Odd(n, true) else: Odd.Odd(1, true)\n"),
+      Nil
+    )
+    val unknown = "Low.Low([], 1)"
+    assertEquals(errors(built("low(xs, n)", "Low.Low(xs, n)")).map(_._1), List(unknown), "a call that no `if` made")
+    List(
+      "low(xs, n)" -> "Low.Low(ys, n)",
+      "low(xs, 2)" -> "Low.Low(xs, n)",
+      "!low(xs, n)" -> "Low.Low(xs, n)"
+    ).foreach {
+      (cond, made) => assertEquals(errors(built(cond, made)).map(_._1).toSet, Set(made, unknown), cond)
+    }
+    val again = outside + "fn f(d: Low) -> Low = match d:\n    Low.Low(ds, n) => Low.Low(ds, n)\n"
+    assertEquals(
+      errors(again),
+      List("Low.Low(ds, n)" ->
+        ("the prover does not show that `Low.low` holds for this value: " +
+          "nothing known here says what the call in it gives")),
+      "the binders of a pattern are other names than the fields of `d`"
+    )
+    val closure = outside + "fn f(low: (List of u8, i64) -> bool, xs: List of u8) -> Maybe of Low =\n" +
+      "    if low(xs, 1): Maybe.Just(Low.Low(xs, 1)) else: Maybe.Nothing\n"
+    assertEquals(errors(closure).map(_._1), List("Low.Low(xs, 1)"), "a parameter with the name of the predicate")
+
+  test("Rule P3.2.c: a predicate that calls itself is read once"):
+    val self = "fn even(n: u64) -> bool = if n < 2: n == 0 else: even(n - 2)\ndata Even:\n    Even(n: u64)\n" +
+      "    prop even: forall (d: Self) -> even(d.n)\nfn f() -> Even = Even.Even(0)\n" +
+      "fn g(n: u64) -> Even = if even(n): Even.Even(n) else: Even.Even(1)\n"
+    assertEquals(errors(self).map(_._1), List("Even.Even(1)"))
+
   test("a prop of a data body that names no value of the type is an ordinary prop, checked at no site"):
     val code = "fn g(x: u8) -> u8 = x\ndata O:\n    O(k: u8)\n    prop plain: forall (x: u8) -> g(x) > 0\n" +
       "fn mk() -> O = O.O(0)\n"

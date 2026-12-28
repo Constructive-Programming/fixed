@@ -1,6 +1,6 @@
 # Moving the runtime into Fixed
 
-**Status: accepted 2026-12-28, step 1 built.** The owner asked for it on that day: the runtime has grown, and more of it has to move out and into Fixed itself. The owner took the order below whole, and decided D1 and D2 at the end.
+**Status: accepted 2026-12-28, steps 1 to 3 built.** The owner asked for it on that day: the runtime has grown, and more of it has to move out and into Fixed itself. The owner took the order below whole, and decided D1 and D2 at the end.
 
 ## What there is
 
@@ -51,8 +51,8 @@ The narrow integers are no obstacle: `toU8` and its like exist (`spec/stdlib.md`
 ## Steps, in the order recommended
 
 1. **Reads and writes of an array as emitted code.** Done 2026-12-28: 25 functions for each target are gone (`EmitArrays.scala`). The first byte of a `Bytes`, its length and the test of a little-endian read went with them. What is left are the two that take a width from a witness. No benchmark changes by more than its noise, `sirt` with 12 % more instructions in 1 % fewer cycles. With it, an array holds any data type that is an immediate, which D2 needs.
-2. **The members that the blockers ask for** (decisions below).
-3. **`trim`, `trimAscii` and the parsing of integers.** Small, and it proves the way: the runtime's versions stay until both give the same result on the texts of the tests, then go.
+2. **The members that the blockers ask for** (decisions below). Done 2026-12-28: `spec/stdlib.md` Rule S3.7.c.
+3. **`trim`, `trimAscii` and the parsing of integers.** Small, and it proves the way: the runtime's versions stay until both give the same result on the texts of the tests, then go. Done 2026-12-28. The runtime's integer parser stays until step 4, since the decimals call it. 10 million calls of `u64.parse` take 3 % fewer cycles than the runtime's. The prelude's new code made a small build take 40 % more processor time, because each round of typing read the whole prelude again. The compiler now types the prelude once for each process (`TyperPhase.prelude`), and such a build takes no longer than before.
 4. **Decimals.** The largest part, 412 lines, and the one whose laws the prover then sees.
 5. **`show` of integers, `bool` and `char`.** This is on the path of all output, so its speed counts most.
 6. **Floats: parse and `show`.** The host uses `strtod` and `printf`, the GPU 240 lines of its own. One version in Fixed has to give the same bits for every input. It is the riskiest and can be left.
@@ -60,7 +60,7 @@ The narrow integers are no obstacle: `toU8` and its like exist (`spec/stdlib.md`
 
 What stays in C is the memory, the lanes, the witnesses and the console: about 3,700 lines with the aborts.
 
-## Decisions for the owner
+## Decisions of the owner
 
-- **D1. The name and type of the bytes of a `String`.** Recommended: `text.bytes() -> Bytes`, which borrows and copies nothing, since both are the same cell in memory.
-- **D2. Text from bytes that are known to be valid.** Recommended: no unchecked function. A refinement `is ascii` on the bytes that `String.fromAscii` takes would be proved where digits are written; until the prover can, the prelude alone may call the runtime's unchecked one.
+- **D1. The name and type of the bytes of a `String`.** Decided 2026-12-28 as recommended: `text.bytes() -> Bytes`, which borrows and copies nothing, since both are the same cell in memory.
+- **D2. Text from bytes that are known to be valid.** Decided 2026-12-28: a public way, by a refinement. `String.fromAscii` takes an `Array of Ascii`, and `Ascii` is a data type whose invariant is that its byte is below 128. The prover shows it where a digit is written. No function takes the caller's word.

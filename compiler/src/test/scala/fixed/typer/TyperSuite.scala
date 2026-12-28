@@ -19,6 +19,10 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val done = s.finish
     (done, tree, done.symbols.render(done.typeOf(tree).get))
 
+  /** The capability constructors `s` resolves outside the prelude's bodies, as the data type and the variant. */
+  private def own(s: TyperState): List[(String, String)] =
+    s.constructors.diff(TyperPhase.prelude.constructors).map((_, d, v) => s.symbols(d).name -> v)
+
   test("M3: 1 + 2 * 3 is i64 at every node"):
     val (s, tree, t) = typed("1 + 2 * 3")
     assertEquals(t, "i64")
@@ -594,12 +598,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(s.diags, Nil)
 
-    /** The prelude's own `satisfies` bodies resolve `Optional.some`/`none` to `Maybe` and `decodeOrError` to `Decoded`. */
     assertEquals(
-      s.constructors
-        .map((_, d, v) => s"${s.symbols(d).name}.$v")
-        .filterNot(Set("Maybe.Just", "Maybe.Nothing", "Decoded.Ok", "Decoded.Err"))
-        .sorted,
+      own(s).map((d, v) => s"$d.$v").sorted,
       List("Order.Equal", "Order.Greater", "Order.Less")
     )
 
@@ -723,10 +723,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(withDefault).diags, Nil)
     val resolved = typedUnit(withDefault + "fn make() -> Simple = Queue.empty\n")
     assertEquals(resolved.diags, Nil)
-    assertEquals(
-      resolved.constructors.collect { case (_, d, v) if !Set("Maybe", "Decoded")(resolved.symbols(d).name) => v },
-      List("Simple")
-    )
+    assertEquals(own(resolved), List("Simple" -> "Simple"))
     val noDefault = cap +
       "data Simple(tasks: List of u64)\nSimple satisfies Queue:\n    Simple as empty\n    fn size = 0\n"
     assertEquals(codes(typedUnit(noDefault)), List(DiagCode.T010))

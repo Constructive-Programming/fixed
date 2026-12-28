@@ -11,7 +11,7 @@ import fixed.core.{Elem, SymbolId, Type}
   * same argument trees the winning attempt then re-records, so no stale entry survives a call.
   */
 final class TypeTable private (
-    entries: java.util.IdentityHashMap[Tree, Type],
+    private val entries: java.util.IdentityHashMap[Tree, Type],
     messages: java.util.IdentityHashMap[Tree, List[fixed.core.MessagePart]],
     resolutions: java.util.IdentityHashMap[Tree, Resolution],
     instances: java.util.IdentityHashMap[Tree, List[Type]],
@@ -22,7 +22,8 @@ final class TypeTable private (
     boundElements: java.util.HashMap[Int, Elem],
     selves: java.util.IdentityHashMap[Tree, Type],
     contexts: java.util.IdentityHashMap[Tree, fixed.core.Context],
-    clauses: java.util.IdentityHashMap[Tree, ClauseInfo]
+    clauses: java.util.IdentityHashMap[Tree, ClauseInfo],
+    before: Option[TypeTable] = None
 ):
   def updated(tree: Tree, t: Type): TypeTable =
     val _ = entries.put(tree, t)
@@ -176,8 +177,35 @@ final class TypeTable private (
 
   def boundOf(id: SymbolId): Option[Elem] = Option(boundElements.get(id.toInt))
 
-  /** Every typed tree, in no particular order. */
-  def trees: List[Tree] = entries.keySet.toArray(Array.empty[Tree]).toList
+  /** A table that holds what this one does, and grows apart from it. */
+  def copied: TypeTable =
+    def of[K, V](m: java.util.IdentityHashMap[K, V]) = java.util.IdentityHashMap[K, V](m)
+    val table = TypeTable(
+      of(entries),
+      of(messages),
+      of(resolutions),
+      of(instances),
+      of(qualifieds),
+      of(expansions),
+      of(elements),
+      of(layers),
+      java.util.HashMap(boundElements),
+      of(selves),
+      of(contexts),
+      of(clauses),
+      Some(this)
+    )
+    table.methodSignatures.putAll(methodSignatures)
+    table.tabulates.putAll(tabulates)
+    table.reads.putAll(reads)
+    table.callee.putAll(callee)
+    table.callbackTypes.putAll(callbackTypes)
+    table.openings.putAll(openings)
+    table
+
+  /** Every tree typed since the table was copied, in no particular order. */
+  def trees: List[Tree] =
+    entries.keySet.toArray(Array.empty[Tree]).toList.filterNot(t => before.exists(_.entries.containsKey(t)))
 
 object TypeTable:
   def empty: TypeTable =

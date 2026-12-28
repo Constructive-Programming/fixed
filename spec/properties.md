@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.40
+**Status:** Draft v0.4.41
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-28
+
+**Changes from v0.4.40.** Rule P3.2.c (new; `docs/plans/runtime-into-fixed.md`, step 4): an invariant may call a predicate, a `fn` of the top level that gives a `bool` and performs nothing. It is read as its body, or, where that is outside the fragment, as one answer for each list of arguments, so an `if` on the same call proves the invariant.
 
 **Changes from v0.4.39.** Rule P4.2.b (owner's decision of 2026-12-28, `docs/decisions/P11-metaprogramming.md`, §7): the prover reads the bodies of the functions of the file, and of members whatever their result, not only of members that return a data value. A function that is passed is read where it is called. Rule P3.1.a: a prop of a capability that no range goal shows is tried as a prop over the bodies of each type. Two `bool` calls are compared as truth values. A prop of a capability is a fact of a bound only where some type satisfies the capability. The prover's version is `+23`.
 
@@ -226,7 +228,26 @@ Each invariant is then a fact of every value of the type: a premise of the props
 
 A prelude data type's invariant is a fact of the range goals of a program (`spec/effects.md` Rule E3.6.d) but not a premise of a program's props: Rule P7.2's candidates are the props of the program's own declarations (owner's decision of 2026-12-01: left as it is).
 
-A struct literal (`Pos { k: 0 }`) is not typed yet (`T005`) and builds nothing; Fixed has no record update or copy form. A constructor in the step of a derived `unfold` is a constructor call (site 1); a field that `build` gives is taken as unknown. Values that the compiler or the runtime builds of the prelude's types (a derived `clone`, the runtime's `BigDecimal` from `parse` and the conversions) are trusted: they uphold the invariants of the prelude's types by construction, and no site checks them. Those it builds of a program's type go through the program's mappings (sites 2 and 3). The reading of an invariant *(author's choice)*: integer literals, `+`, `-`, `*`, `/`, `%`, unary `-`, comparisons, `&&`, `||`, `!`, `implies`, `if`, `suchThat`, a field read of the value, and a `match` on the value or on a field, whose patterns are variants with binder, wildcard or literal fields, binders, wildcards or literals, with guards; a further `forall` binder of an integer type or `bool`. Anything else (a call, an `of` value parameter such as `b.lo`, a field of a data type) is outside, and every site of such an invariant is `E111` unless it is written with `assume`.
+A struct literal (`Pos { k: 0 }`) is not typed yet (`T005`) and builds nothing; Fixed has no record update or copy form. A constructor in the step of a derived `unfold` is a constructor call (site 1); a field that `build` gives is taken as unknown. Values that the compiler or the runtime builds of the prelude's types (a derived `clone`, the runtime's `BigDecimal` from `parse` and the conversions) are trusted: they uphold the invariants of the prelude's types by construction, and no site checks them. Those it builds of a program's type go through the program's mappings (sites 2 and 3). The reading of an invariant *(author's choice)*: integer literals, `+`, `-`, `*`, `/`, `%`, unary `-`, comparisons, `&&`, `||`, `!`, `implies`, `if`, `suchThat`, a field read of the value, and a `match` on the value or on a field, whose patterns are variants with binder, wildcard or literal fields, binders, wildcards or literals, with guards; a further `forall` binder of an integer type or `bool`. A call of a predicate is read by Rule P3.2.c. Anything else (another call, an `of` value parameter such as `b.lo`, a field of a data type) is outside, and every site of such an invariant is `E111` unless it is written with `assume`.
+
+**Rule P3.2.c (A predicate in an invariant).** A **predicate** is a `fn` of the top level whose result is `bool` and whose row is empty *(author's choice)*. Two calls of it with equal arguments give one answer, so an invariant may call it, and so may any condition a range goal reads (`spec/effects.md` Rule E3.6.d):
+
+```fixed
+fn canonical(ds: List of u8, e: i64) -> bool = ds.fold((d, rest) -> d <= 9 && rest, () -> true) && e >= 0
+
+data Large:
+    Large(digits: List of u8, exponent: i64)
+    prop canonical: forall (d: Self) -> match d:
+        Large.Large(ds, e) => canonical(ds, e)
+
+fn large(ds: List of u8, e: i64) -> is Optional of Large =
+    if canonical(ds, e): Optional.some(Large.Large(ds, e)) else: Optional.none
+```
+
+1. Where the body is in the fragment of Rule P3.2.a, the call is that body with the arguments in the place of the parameters. A call in the body is read the same way, and one of a predicate whose body is being read is taken by item 2.
+2. Any other call is a truth value without a meaning, one for each predicate and each list of arguments: two calls are the same value where their arguments are the same terms, or the same binding or field path for an argument of another type. A call with any other argument is outside.
+
+So the test and the invariant need not be proved to agree: they are one expression, and what the prover cannot read it does not have to. Where a site rests on a call of item 2 that no condition states, the result is not *refuted* but *not shown*: ``error[E111]: the prover does not show that `Large.canonical` holds for this value: nothing known here says what the call in it gives``. Not shown either, as built: the fields that a pattern binds, put together again (they are other names than the fields of the value they came from), and an argument that is an array.
 
 **Rule P3.2.b (What `==` states of two values).** *(Owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, level 0.)*
 

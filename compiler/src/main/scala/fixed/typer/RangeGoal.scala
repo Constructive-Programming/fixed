@@ -646,10 +646,10 @@ final private[typer] class RangeGoal(
   /** `t` as what a constructor's field reads of it ([[siteKnows]]). */
   def value(t: Tree, scope: Map[String, SymbolId]): Invariants.Value =
     val bool = s.types.get(t).flatMap(typed).contains(VarType.Bool)
-    if bool then formula(t, scope, true, true).fold(Invariants.Value.Unknown)(Invariants.Value.Bool(_))
-    else if s.typeOf(t).exists(isArray(s, _)) then
-      size(t, sizeOf, scope, VarType.U64).fold(Invariants.Value.Unknown)(Invariants.Value.Sized(_))
-    else term(t, scope).fold(Invariants.Value.Unknown)(Invariants.Value.Num(_))
+    import Invariants.Value.*
+    if bool then formula(t, scope, true, true).fold(Unknown)(Bool(_))
+    else if s.typeOf(t).exists(isArray(s, _)) then size(t, sizeOf, scope, VarType.U64).fold(Unknown)(Sized(_))
+    else term(t, scope).map(Num(_)).orElse(path(t, scope).map(Named(_))).getOrElse(Unknown)
 
   /** The terms of the calls that [[callName]] names, so that each is one term wherever it is written. */
   private val calls = scala.collection.mutable.Map.empty[String, Term]
@@ -735,6 +735,10 @@ final private[typer] class RangeGoal(
           vars(name) = vt
           Formula.BoolVar(name)
         }
+      case Trees.Apply(Trees.Ident(f, _), args, _) if !scope.contains(f) =>
+        val says = Invariants.applied(s, ctx.global, f, args.map(value(_, scope)))
+        vars ++= says.toList.flatMap(Invariants.calls)
+        says
       case _ => None
 
   /** Each conjunct of each condition known to hold that lies in the fragment is a premise, and what the refined
@@ -856,7 +860,7 @@ final private[typer] class RangeGoal(
     * message explains, takes the lemmas alone.
     */
   def decide(goal: Formula, effect: String): (Result, Obligation) =
-    def asked(ob: Obligation) = s.goals.decide(ob, site, effect, s.inPrelude)
+    def asked(ob: Obligation) = s.goals.decide(ob, site, effect)
     entry(goal).fold((closed(goal), Obligation(Nil, Nil, goal))) { ob =>
       val (plain, products) = (Products.without(ob), Products.in(ob))
 

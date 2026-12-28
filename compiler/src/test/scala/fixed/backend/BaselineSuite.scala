@@ -45,29 +45,28 @@ class BaselineSuite extends munit.FunSuite:
     * measured. A fused site ([[Fusion]]) calls none of its `unfold`, `map` and `fold`: `01_basics`
     * reaches `fibIter` and its `Nat` pair, not fused because its step's `k - 1` on `N` performs
     * `Overflow` (`spec/effects.md` Rule E3.6.c; Rule 7.4.b.1, condition 4), and `arithmeticOrNone`, which the
-    * `checked…` entries of its table of `Numeric` call (`spec/stdlib.md` §4.9); `printFibs`' pair is
-    * fused. `04_json` does not reach the `Nat` pair of the prelude's `repeatStr`; `nat_loop` and
+    * `checked…` entries of its table of `Numeric` call (`spec/stdlib.md` §4.9); `printFibs`' pair is fused. `04_json` does not reach the `Nat` pair of the prelude's `repeatStr`; `nat_loop` and
     * `list_pipeline` reach no `Nat` pair. In `records`
     * and `fail_chain` the function folding its parameter is inlined at its call, whose argument is
     * a fresh `unfold`, and fused too, so they reach none of theirs; `bintrees` keeps its tree (two
     * folds read it) and reaches `Tree`'s `fold`; its `unfold`'s step is inlined into a function of
     * its own ([[Fusion]]), so `Tree`'s `unfold` is not reached. Every benchmark reaches `Parsed`'s
-    * `fold`, through which `readSize` reads its sizes. `03_option_result` also reaches the prelude's
-    * `show` of `ParseError`, the error of its `parse`.
+    * `fold`, through which `readSize` reads its sizes, and the two generic helpers of the prelude's integer `parse`.
+    * `03_option_result` also reaches the prelude's `show` of `ParseError`, the error of its `parse`.
     */
   private val programs = List(
     "examples/01_basics" -> 4,
-    "examples/03_option_result" -> 2,
+    "examples/03_option_result" -> 4,
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. A list's `find` is
       * the default of `Folding`, which folds the `Maybe` it has found so far.
       */
     "examples/04_json" -> 11,
     "examples/05_phantom_types" -> 14,
-    "bench/runtime/bintrees" -> 2,
-    "bench/runtime/nat_loop" -> 1,
-    "bench/runtime/list_pipeline" -> 1,
-    "bench/runtime/records" -> 1,
-    "bench/runtime/fail_chain" -> 1
+    "bench/runtime/bintrees" -> 4,
+    "bench/runtime/nat_loop" -> 3,
+    "bench/runtime/list_pipeline" -> 3,
+    "bench/runtime/records" -> 3,
+    "bench/runtime/fail_chain" -> 3
   )
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):

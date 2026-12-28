@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.42
+**Status:** Draft v0.3.43
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.42.** Rule S3.7.c (new; owner's decisions of 2026-12-28, `docs/plans/runtime-into-fixed.md`, D1 and D2): `text.bytes()` reads a string's bytes without a copy, and `String.fromAscii` makes a string of `Ascii` values without a test. `trim`, `trimAscii` and the parsing of integers are written in Fixed in the prelude. No result changes.
 
 **Changes from v0.3.41.** Rule S4.16.c: the built-in array holds `char` and every data type that is an immediate, such as an enumeration or `Maybe of u8`. Before, it was `B005`.
 
@@ -173,6 +175,7 @@ It does **not** specify:
 | `ParseError`  | data | Closed sum (`Invalid` + `OutOfRange`); the error of `parse` (Rule S4.9.e) |
 | `Order`       | data | Closed sum (`Less` + `Equal` + `Greater`); the prelude's satisfier of `Ordering` (§3.6) |
 | `ArithmeticError` | data | Closed sum (`Overflowed` + `DividedByZero`); the error of `arithmeticOrError` (§4.13) |
+| `Ascii`       | data | A character of ASCII, a byte below 128 (Rule S3.7.c) |
 | `BigDecimal`  | data | `SimpleInt` + `Split` + `Large`, one variant per value; the prelude's satisfier of `Decimal` (§4.15) |
 | `Optional`    | cap  | Abstract presence-or-absence; representation chosen per use            |
 | `Result`      | cap  | Abstract success-or-failure; representation chosen per use             |
@@ -194,7 +197,7 @@ It does **not** specify:
 | `ToInteger`   | cap  | An integer in another integer type, its value unchanged, `toU16`, `toI64` (Rule S4.9.l); every integer type satisfies it |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
-| `Text`        | cap  | Members of `String` that are not operators: `trim`, `trimAscii` (§3.7)   |
+| `Text`        | cap  | Members of `String` that are not operators: `bytes`, `fromAscii`, `trim`, `trimAscii` (§3.7) |
 | `Show`        | cap  | `.show -> String` (§4.10)                                                |
 | `Clone`       | cap  | Explicit `.clone()`: an equal value on the heap, for a value the program knows is long-lived (§4.11) |
 | `Decimal`     | cap  | A decimal number of any precision, read and shown as ECMA-404 text; no arithmetic (§4.15) |
@@ -313,6 +316,24 @@ The effect is named `Decode` and has the one operation above; later decoders add
 Where nothing is trimmed, either is `s` itself: no string is allocated *(author's choice)*.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 28.
+
+**Rule S3.7.c (`bytes`, `fromAscii`).** (Owner's decisions of 2026-12-28, `docs/plans/runtime-into-fixed.md`, D1 and D2.) Two more members of `cap Text`:
+
+```fixed
+pub data Ascii:
+    Ascii(code: u8)
+    prop inside: forall (c: Self) -> c.code < 128
+
+pub cap Text:
+    fn bytes -> Bytes
+    Self.fn fromAscii(chars: Array of Ascii) -> Self
+    …
+```
+
+- `s.bytes()` is the UTF-8 of `s` as a `Bytes` (Rule S3.7.a). It copies nothing: a `String` and an `Array of u8` are the same cell in memory, and the result shares it.
+- `String.fromAscii(chars)` is the text of `chars` in order. It performs no `Decode` and tests nothing at run time. An `Ascii` value is below 128 by the invariant of its type, which is proved where the value is built (`spec/properties.md` Rule P3.2.a, `E111` otherwise), and such a byte is its own encoding in UTF-8. So `Ascii.Ascii(48 + n % 10)` needs no test. A value whose range is not known is built in the branch of an `if` that tests it. Where the compiler can write the array in place, `fromAscii` copies nothing either (Rule S4.16.c: an `Ascii` takes one byte).
+
+There is no function that makes a `String` of any bytes without a test. Text beyond ASCII goes through `String.fromUtf8`.
 
 ## 4. Capability declarations (normative shape)
 

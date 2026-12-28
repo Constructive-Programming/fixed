@@ -532,6 +532,7 @@ final class Lower(
           case _         => unsupported(t.span, "`trace` without one message", k)
       case _ =>
         fn match
+          case Trees.Ident("$text" | "$bytes" | "$ascii", _) => all(args, sc)(as => bind(Rhs.Move(as.head), t, sc)(k))
           case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
             nestedCall(sc.env(name), t, sc)(k)
           case Trees.Ident(name, _) if sc.env.get(name).exists(selfCalled) => selfCall(sc, sc.env(name))(t, k)

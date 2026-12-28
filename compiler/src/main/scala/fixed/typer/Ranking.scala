@@ -162,6 +162,9 @@ final private[typer] class Ranking(s: TyperState):
         Formula.And(Formula.Cmp(CmpOp.Ge, now, RangeGoal.zeroC), Formula.Cmp(CmpOp.Lt, next, now))
       )
 
+    /** The state for a call in the prelude's code: no budget of a package decides its goals and no lock records them. */
+    private lazy val ofPrelude: TyperState = s.copy(goals = RangeGoals())
+
     /** Whether the prover shows `goal` of the measure `m` at a call and in it. None of it is known where the call does
       * not pass its arguments, as where the function is a value.
       */
@@ -171,7 +174,7 @@ final private[typer] class Ranking(s: TyperState):
         for
           x <- e.args.headOption if params.get(e.to).exists(_.sizeIs == e.args.size)
           at <- s.contextOf(x)
-          range = RangeGoal(s, at, None, x.span, branches = true)
+          range = RangeGoal(if c.prelude then ofPrelude else s, at, None, x.span, branches = true)
           own = c.params.map(p => Trees.Ident(p, Span.NoSpan))
           now <- term(m(c.node), own, whole(c.node), range)
           next <- term(m(e.to), e.args, at.local, range)

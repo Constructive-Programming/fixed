@@ -120,7 +120,10 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       for
         name <- programs
         mode <- List(Mode.Default, Mode.NoSpecialise)
-        n <- "@(fx_\\w+)".r.findAllMatchIn(ir(SourceFile.fromPath(s"compiler/src/test/fixed/modes/$name.fixed"), mode))
+        n <- "@(fx_\\w+)".r.findAllMatchIn(ir(
+          SourceFile.fromPath(s"compiler/src/test/fixed/modes/$name.fixed"),
+          mode.on(target)
+        ))
         if !n.group(1).startsWith("fx_u_") && !n.group(1).startsWith("fx_t_")
       yield n.group(1)
     assertEquals(emitted.toSet -- host, Set.empty[String], "a runtime name the IR uses that the host does not export")

@@ -215,13 +215,17 @@ class SpecialiseSuite extends munit.FunSuite:
         .filter(n => n.contains("@") && !n.contains("@direct") && !n.contains("@explicit"))
         .map(Steps.origin).distinct.sorted
     val (map, fold) = ("Tree of u64.map[u64]", "Tree of u64.fold[u64]")
-    val parsed = "Parsed of (ParseError, u64).fold[u64]"
+    val (read, parsed) = ("$parsed[u64,u64,Parsed of (ParseError, u64)]", "Parsed of (ParseError, u64).fold[u64]")
     val sizes = Specialise(unit, Versions.budget).fold(ds => fail(s"$ds"), _.fns)
       .filter(f => f.name == map || f.name == fold).map(f => f.name -> Core.lets(f.body).size).toMap
     assertEquals(sizes, Map(map -> 17, fold -> 8))
-    assertEquals(copied(Some(Steps.defaultSize)), List(parsed, fold, map))
-    assertEquals(copied(Some(17)), List(parsed, fold, map))
-    assertEquals(copied(Some(16)), List(parsed, fold), "map, of 17 lets, is optional; derived folds are mandatory")
+    assertEquals(copied(Some(Steps.defaultSize)), List(read, parsed, fold, map))
+    assertEquals(copied(Some(17)), List(read, parsed, fold, map))
+    assertEquals(
+      copied(Some(16)),
+      List(read, parsed, fold),
+      "map, of 17 lets, is optional; derived folds are mandatory"
+    )
     assertEquals(copied(Some(0)), List(parsed, fold))
     assertEquals(copied(None), List(parsed, fold))
 

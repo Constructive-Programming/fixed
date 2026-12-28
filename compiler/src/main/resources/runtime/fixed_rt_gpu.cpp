@@ -1366,55 +1366,6 @@ extern "C" double fx_parse_f64(fx_string *s) { return __builtin_bit_cast(double,
 
 extern "C" float fx_parse_f32(fx_string *s) { return __builtin_bit_cast(float, (u32)parse_float(s, F32)); }
 
-/* ---- trim (spec/stdlib.md Rule S3.7.b) ---- */
-
-static bool ascii_space(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
-
-/* The UTF-8 of the White_Space code points beyond ASCII (U+0085, U+00A0, U+1680, U+2000..U+200A,
-   U+2028, U+2029, U+202F, U+205F, U+3000); the two that start with C2 are two bytes long. */
-static DEVICE const u8 wide_spaces[19][3] = {
-    {0xC2, 0x85, 0},    {0xC2, 0xA0, 0},    {0xE1, 0x9A, 0x80}, {0xE2, 0x80, 0x80}, {0xE2, 0x80, 0x81},
-    {0xE2, 0x80, 0x82}, {0xE2, 0x80, 0x83}, {0xE2, 0x80, 0x84}, {0xE2, 0x80, 0x85}, {0xE2, 0x80, 0x86},
-    {0xE2, 0x80, 0x87}, {0xE2, 0x80, 0x88}, {0xE2, 0x80, 0x89}, {0xE2, 0x80, 0x8A}, {0xE2, 0x80, 0xA8},
-    {0xE2, 0x80, 0xA9}, {0xE2, 0x80, 0xAF}, {0xE2, 0x81, 0x9F}, {0xE3, 0x80, 0x80}};
-
-/* The length of the wide space code point that `t` starts with, or ends with if `back`, or 0. */
-static i64 wide_space(text t, bool back) {
-    for (int i = 0; i < 19; i++) {
-        i64 w = wide_spaces[i][0] == 0xC2 ? 2 : 3;
-        if (w <= t.end - t.p && bytes_eq(back ? t.end - w : t.p, (const char *)wide_spaces[i], w)) return w;
-    }
-    return 0;
-}
-
-/* The length of the white space code point that `t` starts with, or ends with if `back`, or 0. */
-static i64 edge_space(text t, bool back) {
-    if (t.p < t.end && ascii_space(back ? t.end[-1] : *t.p)) return 1;
-    return wide_space(t, back);
-}
-
-/* `s[lo..hi)`: `s` itself where that is all of it. */
-static fx_string *str_slice(fx_string *s, i64 lo, i64 hi) {
-    if (lo == 0 && hi == s->len) return s;
-    fx_string *t = str_of(s->bytes + lo, hi - lo);
-    fx_drop(&s->h);
-    return t;
-}
-
-extern "C" fx_string *fx_str_trim(fx_string *s) {
-    i64 lo = 0, hi = s->len, k;
-    while ((k = edge_space(text{s->bytes + lo, s->bytes + hi}, false)) > 0) lo += k;
-    while ((k = edge_space(text{s->bytes + lo, s->bytes + hi}, true)) > 0) hi -= k;
-    return str_slice(s, lo, hi);
-}
-
-extern "C" fx_string *fx_str_trim_ascii(fx_string *s) {
-    i64 lo = 0, hi = s->len;
-    while (lo < hi && ascii_space(s->bytes[lo])) lo++;
-    while (hi > lo && ascii_space(s->bytes[hi - 1])) hi--;
-    return str_slice(s, lo, hi);
-}
-
 /* ---- scalar formatting ---- */
 
 /* The decimal digits of `v`, after a `-` if `neg`, as a string. */

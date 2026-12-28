@@ -55,8 +55,6 @@ object RuntimeCalls:
         "fx_alloc_fit" -> builds("cell"),
         "fx_dest_alloc" -> builds("cell"),
         "fx_str_concat" -> builds("string", "`concat`"),
-        "fx_str_trim" -> builds("string", "`trim`", Set(0)),
-        "fx_str_trim_ascii" -> builds("string", "`trimAscii`", Set(0)),
         "fx_str_eq" -> reads("`==` on strings"),
         "fx_str_cmp" -> reads("the order of strings"),
         "fx_print_line" -> reads("`printLine`"),

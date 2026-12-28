@@ -45,7 +45,8 @@ final case class ClauseInfo(
   * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the
   * laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may
   * know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once
-  * found it ([[Unfolding.Choices]]).
+  * found it ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call
+  * ([[Invariants]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -84,6 +85,7 @@ final case class TyperState(
     mergesUsed: Set[Span] = Set.empty,
     declaredEq: Set[Type] = Set.empty,
     invariants: Map[SymbolId, List[Trees.PropDecl]] = Map.empty,
+    predicates: Map[SymbolId, Invariants.Predicate] = Map.empty,
     operations: List[OperationCall] = Nil,
     widened: List[Widened] = Nil,
     propSelf: Option[Type] = None,
@@ -95,6 +97,9 @@ final case class TyperState(
     bodies: MemberBodies = MemberBodies.empty,
     stepRows: Map[Span, EffectRow] = Map.empty
 ):
+  /** This state with the table `next`, which extends its own, and a type table of its own. */
+  def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))
+
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 
   /** The errors but the `unproved` refinements (`E107`): a refinement a member's arguments do not prove does not

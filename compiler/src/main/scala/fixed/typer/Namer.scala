@@ -32,6 +32,20 @@ object Namer:
     * declarations are in scope everywhere; a stdlib or dependency module's only through `use`.
     */
   def index(unit: Tree, externalModules: Map[String, List[Tree]] = Map.empty): (SymbolTable, List[Diagnostic]) =
+    index(unit, externalModules, typedStdlib)
+
+  /** The stdlib by itself, before the prelude's bodies are typed. */
+  private[typer] def bare: SymbolTable = index(Trees.CompilationUnit(Nil, Span.NoSpan), Map.empty, stdlib)._1
+
+  /** The stdlib with the symbols that typing the prelude's bodies entered, whose numbers a program's follow. */
+  private lazy val typedStdlib: Ctx =
+    stdlib.copy(table = TyperPhase.prelude.symbols.copy(scope = stdlib.table.scope, prelude = stdlib.table.prelude))
+
+  private def index(
+      unit: Tree,
+      externalModules: Map[String, List[Tree]],
+      stdlib: Ctx
+  ): (SymbolTable, List[Diagnostic]) =
     val items = unit match
       case Trees.CompilationUnit(items, _) => items
       case other                           => List(other)

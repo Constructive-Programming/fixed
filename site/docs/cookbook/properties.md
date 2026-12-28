@@ -494,6 +494,34 @@ a fact wherever a field of a value is
 read: `fn f(d: Pos) -> u8 = 10 / d.k` performs no `DivideByZero`. A `Variant as ctor` mapping is a site
 too: the invariant must hold there for every value of the fields.
 
+An invariant may be a call of a top-level `fn` that gives a `bool` and
+performs nothing ([`properties.md`](../properties.md) Rule P3.2.c). An
+`if` on the same call then proves it, also where the prover cannot read
+the body, as here, where it folds a list:
+
+```fixed
+fn small(ds: List of u8, e: i64) -> bool = ds.fold((d, rest) -> d <= 9 && rest, () -> true) && e >= 0
+
+data Digits:
+    Digits(ds: List of u8, e: i64)
+    prop small: forall (d: Self) -> match d:
+        Digits.Digits(ds, e) => small(ds, e)
+
+fn digitsOf(ds: List of u8, e: i64) -> is Optional of Digits =
+    if small(ds, e): Optional.some(Digits.Digits(ds, e)) else: Optional.none
+```
+
+The prelude's `Ascii` is such a type: a `u8` below 128. So text can be
+made of bytes without a test at run time, and without a function that
+trusts its caller ([`stdlib.md`](../stdlib.md) Rule S3.7.c). The compiler
+proves here that a digit is one:
+
+```fixed
+fn digit(n: u64) -> Ascii = Ascii.Ascii(48 + (n % 10).toU8())
+
+fn digits() -> String = String.fromAscii(Updating.tabulate(10, (i) -> digit(i)))
+```
+
 ## Refined integer parameters
 
 **Built.** A parameter of a top-level function can refine its integer

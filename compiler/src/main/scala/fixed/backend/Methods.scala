@@ -89,9 +89,6 @@ private[backend] trait Methods:
                 (Arrays.positional(c) || (name == "length" && !isBytesType(recvType))) =>
             arrayMember(m, recvType, name, sc)(k)
               .getOrElse(noMember(m, s"$c.$name", recvType, k))
-          case ("Text", trim @ ("trim" | "trimAscii"), Nil) =>
-            val f = if trim == "trim" then "fx_str_trim" else "fx_str_trim_ascii"
-            expr(m.receiver, sc)(r => bind(Rhs.Call(f, List(r), runtime = true), m, sc)(k))
           case ("Concat", "concat", List(arg)) =>
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
