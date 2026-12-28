@@ -63,11 +63,14 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
     */
   test("an open instance's cell is reused where its witness says cell, and no token is taken from an immediate"):
     val celled = (modes :+ Mode(budget = 2)).map(_.copy(flat = false))
-    val counts = check(
-      "param_imm_reuse",
-      read("param_imm_reuse", "fixed"),
-      read("param_imm_reuse", "expected"),
-      in = modes ++ celled
+    val counts = unshown(
+      check(
+        "param_imm_reuse",
+        read("param_imm_reuse", "fixed"),
+        read("param_imm_reuse", "expected"),
+        in = modes ++ celled
+      ),
+      8
     )
     val sites = (m: Mode) => List("allocs", "reuse_excl", "reuse_test_pass", "reuse_test_fail").map(counts(m)(_))
     modes.foreach(m => assertEquals(sites(m), List(14L, 0L, 0L, 0L), m))

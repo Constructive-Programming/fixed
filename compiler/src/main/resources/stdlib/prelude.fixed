@@ -399,11 +399,12 @@ cap Text:
     fn trim -> Self
     fn trimAscii -> Self
 
-// The same cell as another type, by the compiler. `$text` tests nothing: only the prelude can write
+// The same value as another type, by the compiler. `$text` tests nothing: only the prelude can write
 // it, of bytes that are UTF-8.
 fn $text(utf8: Array of u8) -> String
 fn $bytes(text: String) -> Array of u8
 fn $ascii(chars: Array of Ascii) -> String
+fn $code(c: char) -> u32
 
 // The byte of `b` at `i`, or 0 past its end.
 fn $byte(b: Array of u8, i: u64) -> u8 = b.get(i).fold((c) -> c, () -> 0)
@@ -568,10 +569,12 @@ data BigDecimal:
         BigDecimal.Large(n, ds, e) => largeCanonical(n, ds, e)
         _ => true
 
-// The digits of `n` before place `i` of `a`, from the last back.
+// The digits of `n` before place `i` of `a`, from the last back; what is before them stays.
 fn $filled(a: Array of T, i: u64, n: u64, figure: (u8) -> T) -> Array of T =
     if i == 0: a
-    else: if i - 1 < a.size(): $filled(a.set(i - 1, figure((n % 10).toU8())), i - 1, n / 10, figure)
+    else: if i - 1 < a.size():
+        let b = a.set(i - 1, figure((n % 10).toU8()))
+        if n < 10: b else: $filled(b, i - 1, n / 10, figure)
     else: a
 fn $width(n: u64, k: u64) -> u64 = if n < 10: k else: $width(n / 10, k.wrappingAdd(1))
 
@@ -583,6 +586,22 @@ fn $digits(n: u64, figure: (u8) -> T) -> Array of T =
 fn $figure(d: u8) -> Ascii = if d <= 9: Ascii.Ascii(48 + d) else: Ascii.Ascii(48)
 
 fn $magnitude(n: i64) -> u64 = if n >= 0: n.toU64() else: (-1 - n).toU64() + 1
+
+// The text of `n`, after a `-` if `negative`.
+fn $natural(n: u64, negative: bool) -> String =
+    let k = $width(n, if negative: 2 else: 1)
+    $ascii($filled(Updating.tabulate(k, (_i) -> Ascii.Ascii(45)), k, n, $figure))
+fn $integer(n: i64) -> String = $natural($magnitude(n), n < 0)
+
+// The UTF-8 of the code point `c`: in the bytes after the first, six bits each.
+fn $character(c: u32) -> String =
+    let k = if c < 128: 1 else: if c < 2048: 2 else: if c < 65536: 3 else: 4
+    let lead = if k == 1: 0 else: if k == 2: 192 else: if k == 3: 224 else: 240
+    $text(Updating.tabulate(k, (i) ->
+        let after = k.wrappingSub(i)
+        let rest = if after == 1: c else: if after == 2: c / 64 else: if after == 3: c / 4096 else: c / 262144
+        ((if i == 0: rest.wrappingAdd(lead) else: rest % 64 + 128) % 256).toU8()
+    ))
 
 // The integer with the bits of `n`.
 fn $toSigned(n: u64) -> i64 =
@@ -888,19 +907,29 @@ bool satisfies Boolean:
     Self as yes
     Self as no
     fn not = !self
-bool satisfies Show
+bool satisfies Show:
+    fn show = if self: "true" else: "false"
 bool satisfies Eq
-char satisfies Show
+char satisfies Show:
+    fn show = $character($code(self))
 char satisfies Eq
 char satisfies Ord
-i8 satisfies Show
-i16 satisfies Show
-i32 satisfies Show
-i64 satisfies Show
-u8 satisfies Show
-u16 satisfies Show
-u32 satisfies Show
-u64 satisfies Show
+i8 satisfies Show:
+    fn show = $integer(self.toI64())
+i16 satisfies Show:
+    fn show = $integer(self.toI64())
+i32 satisfies Show:
+    fn show = $integer(self.toI64())
+i64 satisfies Show:
+    fn show = $integer(self)
+u8 satisfies Show:
+    fn show = $natural(self.toU64(), false)
+u16 satisfies Show:
+    fn show = $natural(self.toU64(), false)
+u32 satisfies Show:
+    fn show = $natural(self.toU64(), false)
+u64 satisfies Show:
+    fn show = $natural(self, false)
 f32 satisfies Show
 f64 satisfies Show
 // IEEE `<` is irreflexive and transitive, NaN and -0.0 included (spec/stdlib.md Rule S4.9.f): a plain

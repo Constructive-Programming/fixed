@@ -89,6 +89,14 @@ trait EmitHarness:
       mode -> counts
     }.toMap
 
+  /** `counts` without the writes of the `digits` digits that `show` makes in place ([[check]]'s programs print
+    * integers): tested ones in a build with no clones, or a budget too small for one.
+    */
+  protected def unshown(counts: Map[Mode, Map[String, Long]], digits: Int): Map[Mode, Map[String, Long]] =
+    counts.map((m, c) =>
+      m -> c.updatedWith(if m.budget <= 2 then "reuse_test_pass" else "reuse_excl")(_.map(_ - digits))
+    )
+
   /** The programs kept as files in `dir`, each beside its committed result, by name. */
   protected def corpus(dir: Path): List[String] =
     scala.util.Using.resource(Files.list(dir))(_.toArray.toList).map(_.toString)

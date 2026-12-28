@@ -1015,16 +1015,6 @@ extern "C" bool fx_parse_ok(void) { return parse_status == PARSE_OK; }
 
 extern "C" bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
 
-/* The decimal digits of `v` at the end of `buf[0..24)`; returns where they start. */
-static int u64_digits(u64 v, char *buf) {
-    int n = 24;
-    do {
-        buf[--n] = (char)('0' + v % 10);
-        v /= 10;
-    } while (v);
-    return n;
-}
-
 /* ---- an exact decimal, for floats ----
 
    `strtod` and the shortest round-trip `show` of the host need exact arithmetic on decimals; the
@@ -1267,20 +1257,6 @@ extern "C" float fx_parse_f32(fx_string *s) { return __builtin_bit_cast(float, (
 
 /* ---- scalar formatting ---- */
 
-/* The decimal digits of `v`, after a `-` if `neg`, as a string. */
-static fx_string *str_u64(u64 v, bool neg) {
-    char buf[24];
-    int n = u64_digits(v, buf);
-    if (neg) buf[--n] = '-';
-    return str_of(buf + n, 24 - n);
-}
-
-extern "C" fx_string *fx_show_i64(i64 v) { return str_u64(v < 0 ? 0 - (u64)v : (u64)v, v < 0); }
-
-extern "C" fx_string *fx_show_u64(u64 v) { return str_u64(v, false); }
-
-extern "C" fx_string *fx_show_bool(bool v) { return v ? str_of("true", 4) : str_of("false", 5); }
-
 /* The magnitude of the double whose bits are `bits` (sign clear), as an exact decimal. */
 static void dec_of_double(decimal *a, u64 bits) {
     int e = (int)(bits >> 52);
@@ -1354,31 +1330,6 @@ extern "C" fx_string *fx_show_f64(double v) {
     int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
     n += plain ? format_f(&exact, decimals, buf + n) : format_e(&r, prec, buf + n);
     return str_of(buf, n);
-}
-
-extern "C" fx_string *fx_show_char(u32 c) {
-    char b[4];
-    int n;
-    if (c < 0x80) {
-        b[0] = (char)c;
-        n = 1;
-    } else if (c < 0x800) {
-        b[0] = (char)(0xC0 | c >> 6);
-        b[1] = (char)(0x80 | (c & 0x3F));
-        n = 2;
-    } else if (c < 0x10000) {
-        b[0] = (char)(0xE0 | c >> 12);
-        b[1] = (char)(0x80 | (c >> 6 & 0x3F));
-        b[2] = (char)(0x80 | (c & 0x3F));
-        n = 3;
-    } else {
-        b[0] = (char)(0xF0 | c >> 18);
-        b[1] = (char)(0x80 | (c >> 12 & 0x3F));
-        b[2] = (char)(0x80 | (c >> 6 & 0x3F));
-        b[3] = (char)(0x80 | (c & 0x3F));
-        n = 4;
-    }
-    return str_of(b, n);
 }
 
 #pragma clang force_cuda_host_device end

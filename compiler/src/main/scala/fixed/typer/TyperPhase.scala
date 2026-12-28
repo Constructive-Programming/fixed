@@ -62,7 +62,7 @@ object TyperPhase extends Phase:
     * Their goals have the default budget, so that the prelude's rows do not depend on a package's (`spec/effects.md`
     * Rule E3.6.e).
     */
-  private[typer] lazy val prelude: TyperState =
+  private[fixed] lazy val prelude: TyperState =
     val s = rounds(Trees.CompilationUnit(Nil, Span.NoSpan), Namer.bare, RangeGoals(), None)
     s.copy(
       known = Ranges.facts(s),

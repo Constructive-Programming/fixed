@@ -26,7 +26,7 @@ class CloneSuite extends munit.FunSuite, EmitHarness:
     * words (Rule CM3.9): only the string is left.
     */
   test("every clone makes a heap cell and none is on a frame (Rule MM5.5.a)"):
-    val counts = check("clone_heap", source, "65\n", in = modes ++ celled ++ cellModes)
+    val counts = unshown(check("clone_heap", source, "65\n", in = modes ++ celled ++ cellModes), 2)
     modes.foreach(m => assertEquals(heapCells(counts(m)), 1L, m))
     celled.foreach(m => assertEquals(heapCells(counts(m)), 12L, m))
     cellModes.foreach(m => assertEquals(heapCells(counts(m)), 14L, m))

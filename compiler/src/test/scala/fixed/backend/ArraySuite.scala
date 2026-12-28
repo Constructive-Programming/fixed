@@ -16,7 +16,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     val src = ramp + "fn main() -> () with Console + OutOfBounds =\n    let xs = ramp(1000)\n" +
       "    let ys = xs.set(1, 9).set(2, 9).set(3, 9)\n    Console.printLine(ys.at(3).show())\n" +
       "    let zs = ys.set(4, 1)\n    Console.printLine(ys.at(4).show())\n    Console.printLine(zs.at(4).show())\n"
-    val counts = check("array_share", src, "9\n4\n1\n")
+    val counts = unshown(check("array_share", src, "9\n4\n1\n"), 3)
     counts.foreach { (m, c) =>
       assertEquals((c("reuse_excl"), c("reuse_test_pass"), c("reuse_test_fail")), (3L, 0L, 1L), m)
     }
@@ -36,7 +36,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(often(once(same(ramp(10)), 10), 10).at(9).show())\n" +
       "    let kept = ramp(10)\n    Console.printLine(once(kept, 10).at(9).show())\n" +
       "    Console.printLine(kept.at(9).show())\n"
-    val counts = check("array_loops", src, "295244\n16\n9\n")
+    val counts = unshown(check("array_loops", src, "295244\n16\n9\n"), 9)
     val of = (m: Mode) => List("reuse_excl", "reuse_test_pass", "reuse_test_fail").map(counts(m))
     assertEquals(of(Mode.Default), List(119L, 0L, 1L))
     assertEquals(of(Mode.NoSpecialise).sum, 120L, "no clones: tested")

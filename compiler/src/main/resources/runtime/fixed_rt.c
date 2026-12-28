@@ -1617,18 +1617,6 @@ bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
 
 /* ---- scalar formatting ---- */
 
-fx_string *fx_show_i64(int64_t v) {
-    char buf[32];
-    return str_of(buf, snprintf(buf, sizeof buf, "%" PRId64, v));
-}
-
-fx_string *fx_show_u64(uint64_t v) {
-    char buf[32];
-    return str_of(buf, snprintf(buf, sizeof buf, "%" PRIu64, v));
-}
-
-fx_string *fx_show_bool(bool v) { return v ? str_of("true", 4) : str_of("false", 5); }
-
 /* The fewest significant digits, up to 17, with which `%e` reads back as `v`; `buf` is left holding
    that form. */
 static int shortest_e(double v, char *buf, size_t size) {
@@ -1650,31 +1638,6 @@ fx_string *fx_show_f64(double v) {
     if (exp10 < -4 || exp10 > 15) return str_of(buf, (int64_t)strlen(buf));
     int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
     return str_of(buf, snprintf(buf, sizeof buf, "%.*f", decimals, v));
-}
-
-fx_string *fx_show_char(uint32_t c) {
-    char b[4];
-    int n;
-    if (c < 0x80) {
-        b[0] = (char)c;
-        n = 1;
-    } else if (c < 0x800) {
-        b[0] = (char)(0xC0 | c >> 6);
-        b[1] = (char)(0x80 | (c & 0x3F));
-        n = 2;
-    } else if (c < 0x10000) {
-        b[0] = (char)(0xE0 | c >> 12);
-        b[1] = (char)(0x80 | (c >> 6 & 0x3F));
-        b[2] = (char)(0x80 | (c & 0x3F));
-        n = 3;
-    } else {
-        b[0] = (char)(0xF0 | c >> 18);
-        b[1] = (char)(0x80 | (c >> 12 & 0x3F));
-        b[2] = (char)(0x80 | (c >> 6 & 0x3F));
-        b[3] = (char)(0x80 | (c & 0x3F));
-        n = 4;
-    }
-    return str_of(b, n);
 }
 
 /* ---- diagnostic channel (spec/diagnostics.md) ---- */

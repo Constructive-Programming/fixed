@@ -66,7 +66,7 @@ object Prover:
   /** The library's version and this translation's (the number after `+`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+23"
+  val version: String = "princess-2026-05-20+24"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -105,7 +105,8 @@ object Prover:
 
   /** Proves `ob` within `budget` steps. A budget that runs out, an obligation outside the fragment (a product of two
     * variables, a variable not declared or declared twice, a data type without a representable shape) and a failure of
-    * the library are all `Open`, never an exception. A counterexample of data values is searched for first
+    * the library are all `Open`, never an exception. A goal that is a hypothesis takes no step
+    * ([[Obligation.assumed]]). A counterexample of data values is searched for first
     * ([[witness]]). What the solver leaves open over a small finite domain,
     * enumeration decides within the rest of the budget, or leaves open as out of budget, never as outside the
     * fragment, so that `props.lock` does not keep it (Rule P7.3). One call at a time: Princess's simplifier cache is
@@ -114,8 +115,9 @@ object Prover:
   def prove(ob: Obligation, budget: Long): Result = synchronized {
     val safe = budget max 0
     failSafe(prepare(ob, safe)) {
-      case Left(reason) => Result.Open(reason, 0)
-      case Right(g)     =>
+      case Left(reason)                       => Result.Open(reason, 0)
+      case Right(_) if Obligation.assumed(ob) => Result.Proved(0)
+      case Right(g)                           =>
         witness(ob, safe) match
           case Some(refuted: Result.Refuted) => refuted
           case tried                         =>

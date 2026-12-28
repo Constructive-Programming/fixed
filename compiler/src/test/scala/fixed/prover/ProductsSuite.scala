@@ -101,9 +101,8 @@ class ProductsSuite extends munit.FunSuite:
     assert(!proved(of(VarType.U64)(full*)(eq(i, Term.Mul(m, n)))), "the divisor may be zero")
     assert(!proved(of(VarType.U64)((nonzero :: lt(a, n) :: lt(b, m) :: full)*)(lt(at, i))), "the sides swapped")
 
-  test("no goal of the prelude spends the prover's budget: every compile decides them again"):
-    val spent = fixed.util.SourceFile.fromString("t.fixed", "fn main() -> () = ()\n")
-    val goals = fixed.Compiler.compile(fixed.CompilationUnit(spent)).goals
+  test("no goal of the prelude spends the prover's budget: every compiler process decides them again"):
+    val goals = fixed.typer.TyperPhase.prelude.goals.decided
     assert(goals.nonEmpty)
     goals.foreach((k, r) => assert(r.steps < 1000, s"$k: $r"))
 

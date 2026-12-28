@@ -178,6 +178,33 @@ final case class Obligation(
       Obligation.evalFormula(goal, values).contains(false)
 
 object Obligation:
+
+  /** Whether the goal of `ob` is among its hypotheses, by its form, each part of a conjunction for itself: a value
+    * built under a test of its invariant's own predicate asks for no more, however large the predicate.
+    */
+  def assumed(ob: Obligation): Boolean =
+    def parts(f: Formula): List[Formula] = f match
+      case Formula.And(l, r) => parts(l) ++ parts(r)
+      case Formula.Lit(true) => Nil
+      case other             => List(other)
+    parts(folded(ob.goal)).forall(ob.hypotheses.flatMap(h => parts(folded(h))).toSet)
+
+  /** `f` without the literals in it, but where it is one. */
+  private def folded(f: Formula): Formula = f match
+    case Formula.Not(g) =>
+      folded(g) match
+        case Formula.Lit(b) => Formula.Lit(!b)
+        case other          => Formula.Not(other)
+    case Formula.And(l, r) => joined(l, r, unit = true)(Formula.And(_, _))
+    case Formula.Or(l, r)  => joined(l, r, unit = false)(Formula.Or(_, _))
+    case other             => other
+
+  /** `l` and `r` under an operation that a literal `unit` leaves as they are and the other literal decides. */
+  private def joined(l: Formula, r: Formula, unit: Boolean)(op: (Formula, Formula) => Formula): Formula =
+    val sides = List(folded(l), folded(r)).filter(_ != Formula.Lit(unit))
+    if sides.contains(Formula.Lit(!unit)) then Formula.Lit(!unit)
+    else sides.reduceOption(op).getOrElse(Formula.Lit(unit))
+
   /** The value of `t`, when every variable of `t` has a value and every operation is defined; a call and a data
     * value have none.
     */

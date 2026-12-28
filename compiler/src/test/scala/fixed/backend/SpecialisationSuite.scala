@@ -24,10 +24,12 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
   /** What a call of an unknown closure names. */
   private val unknown = "@\"fx.fn."
 
-  /** The definitions of `ir` reachable from `fx_u_main` by direct calls and function references. */
+  /** The definitions of `ir` reachable from `fx_u_main` by direct calls and function references, but for the prelude's
+    * own helpers (`$natural` of a `show`) and what they call.
+    */
   private def calledFromMain(ir: String): Map[String, String] =
     val defs = Native.definitions(ir)
-    val refs = """@"fx_u_[^"]*"""".r
+    val refs = """@"fx_u_[^"$][^"]*"""".r
     def go(queue: List[String], seen: Map[String, String]): Map[String, String] =
       queue match
         case Nil                                 => seen

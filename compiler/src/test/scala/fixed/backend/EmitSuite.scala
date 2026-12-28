@@ -200,10 +200,17 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "tree_twice" -> (2L * 1000000, 0L)
   )
 
+  /** The digits of integers shown, where they are not those printed: `strings` shows each number below 1,000,000, and
+    * `records` a float.
+    */
+  private val digits = Map("strings" -> (5888890 + 5), "records" -> 0)
+
   corpus(runtime).foreach { name =>
     test(s"$runtime/$name prints its expected result"):
       val input = java.nio.file.Files.readString(runtime.resolve(s"$name.input"))
-      val counts = checkFile(runtime, name, input)
+      val shown =
+        digits.getOrElse(name, java.nio.file.Files.readString(runtime.resolve(s"$name.expected")).count(_.isDigit))
+      val counts = unshown(checkFile(runtime, name, input), shown)
       val (default, plain) = reuseSites(name)
       assertEquals(sites(counts(Mode.Default)), default, "default")
       assertEquals(sites(counts(Mode.NoSpecialise)), plain, "--no-specialise")
@@ -268,7 +275,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       * owns it alone), after one with `--no-specialise`; no list, so no witness call.
       */
     val celled = modes.map(_.copy(flat = false))
-    val counts = check("fusion_record", src, "500501\n", in = (modes :+ unfused) ++ celled)
+    val counts = unshown(check("fusion_record", src, "500501\n", in = (modes :+ unfused) ++ celled), 6)
     modes.foreach(m => assertEquals(counts(m)("allocs"), 1L, m))
     celled.foreach(m => assertEquals(counts(m)("allocs"), 2L, m))
     assertEquals(sites(counts(celled(0))), List(1000L, 0L, 0L, 0L))
@@ -476,7 +483,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val src = Native.list +
       "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n    let b = bump(a)\n" +
       "    Console.printLine(first(a).show())\n    Console.printLine(first(b).show())\n"
-    val counts = check("shared_bump", src, "1\n2\n", in = modes ++ cellModes)
+    val counts = unshown(check("shared_bump", src, "1\n2\n", in = modes ++ cellModes), 2)
     cellModes.foreach(m => assertEquals(sites(counts(m)).init, List(0L, 0L, 1L), m))
 
     /** With the pass, `bump` and `first` are inlined into `main` and `a` is only read: no cell to reuse. */
@@ -530,7 +537,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "    let r = Pair.P(\"c\".concat(\"d\"), 8)\n    if \"x\".concat(\"y\") == \"xy\":\n" +
       "        match r:\n            Pair.P(s, n) => Console.printLine(s)\n    else:\n        Console.printLine(\"no\")\n" +
       "    let t = Pair.P(\"e\".concat(\"f\"), 9)\n    match t:\n        Pair.P(s, n) => Console.printLine(s)\n"
-    val counts = check("reuse_after_branch", src, "ab7\ncd\nef\n", in = modes ++ cellModes)
+    val counts = unshown(check("reuse_after_branch", src, "ab7\ncd\nef\n", in = modes ++ cellModes), 1)
     assertEquals(
       sites(counts(cellDefault)),
       List(1L, 0L, 0L, 0L),
@@ -625,11 +632,13 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       * reuses the cells of the fresh list: without a test in its clone (see VersionSuite, records),
       * after a passing test in a build that has no clones.
       */
-    val counts = check("map_reuse", src, "12\n", in = List(kept, keptPlain))
+    val counts = unshown(check("map_reuse", src, "12\n", in = List(kept, keptPlain)), 2)
     assertEquals(sites(counts(kept)).init, List(4L, 0L, 0L))
     assertEquals(sites(counts(keptPlain)).init, List(0L, 4L, 0L))
 
-    /** Ownership clones off (and fusion): the clone of the type axis stays, so no witness call; every reuse tests. */
+    /** Ownership clones off (and fusion): the clone of the type axis stays, so no witness call; every reuse tests, as
+      * the writes of the two digits shown do.
+      */
     val typeOnly = kept.copy(ownership = false)
     val off = ir("map_reuse", src, typeOnly)
     assert(
@@ -638,7 +647,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     )
     val (code, out, err) = run("map_reuse_typeonly", src, "", typeOnly)
     assertEquals((code, out), (0, "12\n"), err)
-    assertEquals(sites(Native.counters(err)), List(0L, 4L, 0L, 0L))
+    assertEquals(sites(Native.counters(err)), List(0L, 4L + 2, 0L, 0L))
 
   /** Every cell is a heap cell, so the derived `clone` returns its receiver with its count raised
     * (`spec/stdlib.md` §4.11): a list of 1,000,000 cells is cloned in one step, directly and, with

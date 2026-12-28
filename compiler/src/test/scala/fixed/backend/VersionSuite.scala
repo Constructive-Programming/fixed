@@ -74,10 +74,8 @@ class VersionSuite extends munit.FunSuite:
     assertEquals(a.fns.map(_.name).count(_.startsWith("three#x[")), 2)
     assert(calls(a.fns, "drive").contains("three"), calls(a.fns, "drive"))
     assert(!a.fns.exists(f => Core.callees(f.body).exists(_.contains(".copy["))), a.fns.map(_.name))
-    a.candidates.foreach { (f, cs) =>
-      val charge = Core.lets(a.fns.find(_.name == f).get.body).size
+    for (f, cs) <- a.candidates; charge <- a.fns.find(_.name == f).map(g => Core.lets(g.body).size) do
       assert(cs.count(_.reason.isEmpty) * charge <= 2 * size, s"$f: $cs")
-    }
 
   test("a request inside a fold step weighs 8 times one outside it"):
     val code = list + "fn two(a: L, b: L) -> u64 with Overflow = first(bump(a)) + first(bump(b))\n\n" +

@@ -226,14 +226,15 @@ private[backend] trait Satisfied extends Generated:
 
   private val comparisons = Map("eq" -> "Eq", "lt" -> "StrictPartialOrd", "le" -> "PartialOrd")
 
-  /** The program's body of the prelude's member `cap.name` on a scalar or `String` `t`, which replaces the compiler's
-    * on every path (owner's decision of 2026-12-01, evening, item 12), with its hidden arguments; a member without
+  /** The body of the prelude's member `cap.name` on a scalar or `String` `t`, with its hidden arguments: the program's,
+    * which replaces the built-in one on every path (owner's decision of 2026-12-01, evening, item 12), else the
+    * prelude's where the compiler has none; a member without
     * type parameters of its own, as `show` and the comparisons are.
     */
   private def ownMember(t: Type, cap: String, name: String) =
     for
       c <- symbols.prelude.get(cap)
-      m <- symbols.membersOf(c).find(_.name == name) if hasBody(t, m.id, fromPrelude = false)
+      m <- symbols.membersOf(c).find(_.name == name) if written(t, m.id)
       r <- directBody(t, m.id, Nil, Type.UnitType)
     yield r
 
@@ -269,20 +270,20 @@ private[backend] trait Satisfied extends Generated:
   protected def derived(t: Type, gen: (SymbolId, List[Type]) => String): Option[(String, List[Atom.Var])] =
     dataOf(t).map((data, args) => gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf))
 
-  /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): by the program's `show` where it replaces the compiler's on a
-    * scalar or `String`, else a scalar by the runtime, `()` as `"()"`, a `String` as it is, a data type by its
+  /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): a scalar by its `show`, the program's or the
+    * prelude's, and a float without one by the runtime, `()` as `"()"`, a `String` as it is, a data type by its
     * `satisfies Show` body or else its derived `show`; anything else is a problem (`B005`).
     */
   private[backend] def showValue(t: Type, v: Atom)(k: K): Expr =
-    val s = fresh("s", CType.Boxed)
+    val s = typed(fresh("s", CType.Boxed), Type.TypeRef(symbols.prelude("String"), Nil), Span.NoSpan)
     def call(f: String, a: Atom) = Expr.Let(s, Rhs.Call(f, List(a), runtime = true), k(s))
     def body(f: String, ws: List[Atom]) = Expr.Let(s, Rhs.Call(f, ws :+ v, runtime = false), k(s))
-    (ownMember(t, "Show", "show"), Scalars.formatter(v.tpe, t == Type.PrimType("char"))) match
-      case (Some((f, ws)), _)                => body(f, ws)
-      case (_, Some((f, to))) if to == v.tpe => call(f, v)
-      case (_, Some((f, to)))                =>
-        val w = fresh("w", to)
-        Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(v)), call(f, w))
+    (ownMember(t, "Show", "show"), v.tpe) match
+      case (Some((f, ws)), _)   => body(f, ws)
+      case (_, CType.Float(64)) => call("fx_show_f64", v)
+      case (_, CType.Float(_))  =>
+        val w = fresh("w", CType.Float(64))
+        Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(v)), call("fx_show_f64", w))
       case _ if v.tpe == CType.Unit => k(Atom.StrC("()"))
       case _ if isStringType(t)     => k(v)
       case _                        =>

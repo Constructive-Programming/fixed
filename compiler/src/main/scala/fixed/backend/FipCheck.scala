@@ -74,6 +74,16 @@ object FipCheck:
     val byName = a.fns.map(f => f.name -> f).toMap
     val reached = Core.reach(Set(fn), byName.view.filterKeys(!Dispatch.calls(_)).toMap)
       .filterNot(g => DiagnosticRuntime.isPrinter(g) || Dispatch.calls(g))
+    judged(a, byName, fn, reached)(violationsIn(a, fn, level, byName, _))
+
+  /** The violations in the functions `reached`, which `fip fn` `fn` reaches. */
+  private def violationsIn(
+      a: Analysed,
+      fn: String,
+      level: Trees.Fip,
+      byName: Map[String, Fn],
+      reached: Set[String]
+  ): List[Diagnostic] =
     val named = (v: String) => a.described(v).getOrElse(s"`$v`")
     val fnName = (f: String) => s"`${a.shown(f)}`"
     def error(item: String, at: Span, why: String) = broken(a, fn, at, s"$item: $why")
@@ -192,10 +202,10 @@ object FipCheck:
     */
   def counts(a: Analysed, fns: List[Fn]): List[Diagnostic] =
     val statics = StaticStrings(fns)
-    eachFip(a, fns) { (fip, byName, reached) =>
-      Counted(a, fip, fip).erased(byName.get(fip)) ++
+    a.fips.keys.toList.sorted.flatMap(fip => Counted(a, fip, fip).erased(fns.find(_.name == fip))) ++
+      eachFip(a, fns)((fip, _, reached) =>
         reached.flatMap(g => Counted(a, fip, g.name, statics).ops(g.body, Map.empty))
-    }
+      )
 
   /** What `check` finds for each `fip fn` of `a`, given the functions `fns` by name and those the `fip fn` reaches. */
   private[backend] def eachFip(a: Analysed, fns: List[Fn])(
@@ -203,13 +213,36 @@ object FipCheck:
   ): List[Diagnostic] =
     val byName = fns.map(f => f.name -> f).toMap
     a.fips.keys.toList.sorted.flatMap(fip =>
-      check(
-        fip,
-        byName,
-        Core.reach(Set(fip), byName).filterNot(DiagnosticRuntime.isPrinter).toList.sorted.flatMap(byName.get)
+      judged(a, byName, fip, Core.reach(Set(fip), byName).filterNot(DiagnosticRuntime.isPrinter))(among =>
+        check(fip, byName, among.toList.sorted.flatMap(byName.get))
       )
-    )
-      .distinct
+    ).distinct
+
+  /** What `check` finds in the functions `reached` of `fip`. What it finds in the prelude's code is one error, at the
+    * program's call of it: that code is not the program's to change, and its names say nothing to it.
+    */
+  private def judged(a: Analysed, byName: Map[String, Fn], fip: String, reached: Set[String])(
+      check: Set[String] => List[Diagnostic]
+  ): List[Diagnostic] =
+    val placed = reached.map(f => f -> byName.get(f).fold(Span.NoSpan)(g => a.spans(Steps.origin(g.instance))))
+      .filter(_._2 != Span.NoSpan)
+    val (library, own) = placed.partition(_._2.file.exists(_.library))
+    val prelude = library.map(_._1) - fip
+    val ours = Core.reach(own.map(_._1) + fip, byName -- prelude) & reached -- prelude
+    val inPrelude =
+      for
+        f <- ours.toList.sorted.flatMap(byName.get)
+        (x, rhs) <- Core.lets(f.body)
+        g <- Core.callees(Expr.Let(x, rhs, Expr.Ret(Atom.UnitC))).filter(prelude)
+        if check((Core.reach(Set(g), byName) & reached) -- ours).nonEmpty
+      yield broken(
+        a,
+        fip,
+        at(a, x, f, fip),
+        s"`${a.shown(f.name)}` calls the prelude's `${g.split(": ").last.takeWhile(_.isLetterOrDigit)}`, which allocates or " +
+          "counts references (Rule MM18.1)"
+      )
+    check(ours) ++ inPrelude
 
   private val ends = Rc.moving ++ Set("fx_reuse", "fx_reuse_excl")
 

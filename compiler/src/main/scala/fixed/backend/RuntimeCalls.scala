@@ -18,11 +18,7 @@ object RuntimeCalls:
   /** The runtime functions with no effect and no shared state; any other, a new one included, is impure. */
   val pure: Set[String] =
     Set(
-      "fx_show_bool",
-      "fx_show_char",
       "fx_show_f64",
-      "fx_show_i64",
-      "fx_show_u64",
       "fx_str_cmp",
       "fx_str_concat",
       "fx_str_eq",
@@ -39,37 +35,36 @@ object RuntimeCalls:
     * frame's, are the code generator's and [[Rc]]'s, which the two halves of the check read where they are made.
     */
   val table: Map[String, Call] =
-    List("fx_show_i64", "fx_show_u64", "fx_show_bool", "fx_show_f64", "fx_show_char")
-      .map(_ -> builds("string", "`show`")).toMap ++
-      Map(
-        "fx_read_line" -> builds("string", "`readLine`"),
-        "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
-        "fx_read_all" -> builds("byte buffer", "`readAll`"),
-        "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
-        "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
-        "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
-        "fx_bytes_tail" -> builds("byte buffer", "`Bytes.tail`"),
-        "fx_table" -> builds("capability table"),
-        "fx_alloc" -> builds("cell"),
-        "fx_alloc_at" -> builds("cell"),
-        "fx_alloc_fit" -> builds("cell"),
-        "fx_dest_alloc" -> builds("cell"),
-        "fx_str_concat" -> builds("string", "`concat`"),
-        "fx_str_eq" -> reads("`==` on strings"),
-        "fx_str_cmp" -> reads("the order of strings"),
-        "fx_print_line" -> reads("`printLine`"),
-        "fx_write_byte" -> reads(),
-        "fx_parse_f64" -> reads("`parse`"),
-        "fx_parse_f32" -> reads("`parse`"),
-        "fx_suppressed_entry" -> builds("suppressed failure", "`Fail.suppressed()`"),
-        "fx_suppressed_effect" -> reads("`effect` of a suppressed failure"),
-        "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
-        "fx_suppressed_payload" -> reads("`payload` of a suppressed failure"),
-        "fx_array_new" -> builds("array", "`tabulate`"),
-        Arrays.Own -> builds("array", "`set`", Set(0)),
-        Arrays.Alone -> builds("array", "`set`", Set(0)),
-        "fx_ev_get" -> builds("handler clause")
-      ) ++
+    Map(
+      "fx_show_f64" -> builds("string", "`show`"),
+      "fx_read_line" -> builds("string", "`readLine`"),
+      "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
+      "fx_read_all" -> builds("byte buffer", "`readAll`"),
+      "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
+      "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
+      "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
+      "fx_bytes_tail" -> builds("byte buffer", "`Bytes.tail`"),
+      "fx_table" -> builds("capability table"),
+      "fx_alloc" -> builds("cell"),
+      "fx_alloc_at" -> builds("cell"),
+      "fx_alloc_fit" -> builds("cell"),
+      "fx_dest_alloc" -> builds("cell"),
+      "fx_str_concat" -> builds("string", "`concat`"),
+      "fx_str_eq" -> reads("`==` on strings"),
+      "fx_str_cmp" -> reads("the order of strings"),
+      "fx_print_line" -> reads("`printLine`"),
+      "fx_write_byte" -> reads(),
+      "fx_parse_f64" -> reads("`parse`"),
+      "fx_parse_f32" -> reads("`parse`"),
+      "fx_suppressed_entry" -> builds("suppressed failure", "`Fail.suppressed()`"),
+      "fx_suppressed_effect" -> reads("`effect` of a suppressed failure"),
+      "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
+      "fx_suppressed_payload" -> reads("`payload` of a suppressed failure"),
+      "fx_array_new" -> builds("array", "`tabulate`"),
+      Arrays.Own -> builds("array", "`set`", Set(0)),
+      Arrays.Alone -> builds("array", "`set`", Set(0)),
+      "fx_ev_get" -> builds("handler clause")
+    ) ++
       Arrays.accesses.map(_ -> reads()) ++
       List(
         "fx_drop_moved",

@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.44
+**Status:** Draft v0.3.45
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.44.** §4.10 (`docs/plans/runtime-into-fixed.md`, step 5): the prelude writes the `show` of the integers, `bool` and `char` in Fixed; only that of the floats is provided by the compiler and the runtime. No result changes.
 
 **Changes from v0.3.43.** §4.15 (`docs/plans/runtime-into-fixed.md`, step 4): the members of `BigDecimal` are written in Fixed in the prelude, and no longer provided by the compiler and the runtime. The digits of a `Large` are an `Array of u8`. A program can build a `Large` where it tests `largeCanonical` first (Rule S4.15.a). No result changes.
 
@@ -866,7 +868,7 @@ pub cap Show:
 
 Convert a value to a human-readable `String`. `Show` is a lawful capability: `show` on a value of a type parameter needs `T is Show` (`spec/type_system.md` Rule 5.1.3). It is not the diagnostic mechanism. `inspect` and `trace` print a value of any type with no bound (`spec/diagnostics.md`). Auto-derived for `data` types whose every field type satisfies `Show` (component-wise concat with constructor name and parens).
 
-All primitive types (`bool`, integer types, `f32`, `f64`, `String`, `char`, `()`) satisfy `Show` via compiler-built-in formatters.
+All primitive types (`bool`, integer types, `f32`, `f64`, `String`, `char`, `()`) satisfy `Show`. The prelude writes the `show` of the integers (decimal digits, after a `-` where the value is below zero), of `bool` (`true`, `false`) and of `char` (the character itself). The compiler and the runtime provide that of the floats.
 
 ### 4.11 `cap Clone`
 

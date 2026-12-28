@@ -311,7 +311,7 @@ class ProverSuite extends munit.FunSuite:
     val odd = DataSort("Odd", List(DataVariant("Only", List("f" -> Sort.Opaque("Self")))))
     assertEquals(
       prove(Obligation(List("x" -> Sort.Opaque("Self")), Nil, Formula.Lit(true), List(odd))),
-      Result.Proved(1)
+      Result.Proved(0)
     )
     assertEquals(
       Prover.enumerate(

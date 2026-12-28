@@ -1,6 +1,6 @@
 # Moving the runtime into Fixed
 
-**Status: accepted 2026-12-28, steps 1 to 4 built.** The owner asked for it on that day: the runtime has grown, and more of it has to move out and into Fixed itself. The owner took the order below whole, and decided D1 and D2 at the end.
+**Status: accepted 2026-12-28, steps 1 to 5 built.** The owner asked for it on that day: the runtime has grown, and more of it has to move out and into Fixed itself. The owner took the order below whole, and decided D1 and D2 at the end.
 
 ## What there is
 
@@ -54,7 +54,7 @@ The narrow integers are no obstacle: `toU8` and its like exist (`spec/stdlib.md`
 2. **The members that the blockers ask for** (decisions below). Done 2026-12-28: `spec/stdlib.md` Rule S3.7.c.
 3. **`trim`, `trimAscii` and the parsing of integers.** Small, and it proves the way: the runtime's versions stay until both give the same result on the texts of the tests, then go. Done 2026-12-28. 10 million calls of `u64.parse` take 3 % fewer cycles than the runtime's. The prelude's new code made a small build take 40 % more processor time, because each round of typing read the whole prelude again. The compiler now types the prelude once for each process (`TyperPhase.prelude`), and such a build takes no longer than before.
 4. **Decimals.** The largest part, 412 lines. Done 2026-12-28: about 170 lines of the prelude, for 412 of C and C++ and 274 of the compiler. A program that reads, shows, converts and compares 60,000 decimals takes half the time. Both versions gave the same text for each of 180,000 generated inputs, 60,000 of them at the limits of `i64`, `u64`, `i32` and the exponent. The invariants of `BigDecimal` are now predicates that the prelude writes and calls (`spec/properties.md` Rule P3.2.c), so no builder is trusted. The laws of its order stay `assumed`: the prover does not read a `compare` that walks an array.
-5. **`show` of integers, `bool` and `char`.** This is on the path of all output, so its speed counts most.
+5. **`show` of integers, `bool` and `char`.** This is on the path of all output, so its speed counts most. Done 2026-12-28: 25 lines of the prelude, for 86 of C and C++. 20 million calls take half the cycles of the runtime's, which went through `snprintf`. Both versions gave the same text for 100,000 random numbers and the powers of ten and their neighbours, at each integer type. Two faults came out: the analysis of demands took a type parameter of the prelude for a program's data type of the same name, and the prover searched for 2,796 steps to find that a predicate follows from itself.
 6. **Floats: parse and `show`.** The host uses `strtod` and `printf`, the GPU 240 lines of its own. One version in Fixed has to give the same bits for every input. It is the riskiest and can be left.
 7. **Aborts.** 631 lines that keep the pending failure and the handlers. Emitted code instead of calls may be both smaller and faster, but that is a design of its own, with the Lean model first (`formal/README.md`).
 

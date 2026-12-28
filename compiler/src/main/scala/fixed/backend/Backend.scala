@@ -6,7 +6,7 @@ import scala.collection.concurrent.TrieMap
 import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.CompilationUnit
-import fixed.core.{EffectRow, SymbolId, Type, render}
+import fixed.core.{EffectRow, SymKind, SymbolId, Type, render}
 import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
 /** Versioned Core and what M10 inferred about it; `fips` are the `fip fn` instances, `candidates`
@@ -207,7 +207,7 @@ object Backend:
           val refused = if j.fns.exists(f => Forks.lane(f.name)) then Forks.refusals(read) else Nil
           (if j.fips.isEmpty then refused
            else
-             FipHeap(read.a, read.placed) ++ FipCheck.counts(read.a, read.counted) ++
+             (FipHeap(read.a, read.placed) ++ FipCheck.counts(read.a, read.counted)).distinct ++
                FipCalls(read) ++ refused
           ) match
             case Nil =>
@@ -294,9 +294,16 @@ object Backend:
       val fns = if flat then FlatValues.spread(called) else called
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a
-        * wider row, and its parts have one name.
+        * wider row, and its parts have one name. A type parameter with a data type's name, as `T` of the prelude's
+        * code beside a program's `data T`, is `'T`: its values do not have the other's cells.
         */
-      val render = (t: Type) => unit.symbols.render(rowless(t))
+      val datas = unit.symbols.denotations.filter(_.kind == SymKind.Data).map(_.name).toSet
+      def key(t: Type): Type = t match
+        case Type.TypeRef(p, _) if unit.symbols(p).kind == SymKind.TypeParam && datas(unit.symbols(p).name) =>
+          Type.PrimType(s"'${unit.symbols.render(t)}")
+        case a: Type.ArrowType => a.copy(fx = EffectRow.empty).mapChildren(key)
+        case other             => other.mapChildren(key)
+      val render = (t: Type) => unit.symbols.render(key(t))
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
       val typeClones = lower.typeClones.toMap
       val known = (k: String) => byKey.get(k).exists(lower.known)
@@ -351,13 +358,6 @@ object Backend:
         flat
       )
   }
-
-  /** `t` with no effect row on its function types. */
-  private def rowless(t: Type): Type =
-    (t match
-      case a: Type.ArrowType => a.copy(fx = EffectRow.empty)
-      case other             => other
-    ).mapChildren(rowless)
 
   /** Hand-built Core with no source types (tests): its versions, demands and memory facts. */
   def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {

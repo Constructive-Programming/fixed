@@ -21,7 +21,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       s"fn main() -> () with Console${if effects.isEmpty then "" else s" + $effects"} =\n" +
       "    Console.printLine(row(20, Q.Q(1, 2), L.C(Q.Q(3, 4), L.E)).size().show())\n"
     val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
-    Lanes.calls(Lending(a, frames = true, Backend.rc)).values.flatten.map(_.refused).toList.distinct match
+    val own = Lanes.calls(Lending(a, frames = true, Backend.rc)).filterNot((f, _) => f.startsWith("$"))
+    own.values.flatten.map(_.refused).toList.distinct match
       case List(why) => why
       case whys      => fail(s"one loop expected: $whys")
 

@@ -487,13 +487,15 @@ class FipSuite extends munit.FunSuite:
     assertEquals(built(fields), Nil, "`both` owns no count of a cell on its caller's frame, so it drops none")
 
   /** The coordinator's queue, item 68: what the runtime builds or drops counts against `fip`. */
-  test("a string the runtime builds is a heap allocation; a string given to `==` or `printLine` is dropped"):
+  test(
+    "a string `show` builds is a heap allocation, said once at the call; a string given to `==` or `printLine` is dropped"
+  ):
     val show = "fip fn g(x: u64) -> bool = x.show() == \"3\"\n\n"
     assertEquals(
       built(Native.listData + show, "if g(3): \"y\" else: \"n\"")._1.map(_._2),
       List(
-        "fip contract of `g` violated: heap allocation (Rule MM18.1(1)): `g` builds a string with `show`",
-        "fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `g` drops a string with `show` " +
+        "fip contract of `g` violated: `g` calls the prelude's `show`, which allocates or counts references (Rule MM18.1)",
+        "fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `g` drops a value of type `String` " +
           "after `==` on strings, its last use"
       )
     )
@@ -509,7 +511,10 @@ class FipSuite extends munit.FunSuite:
     val name = "fip fn name(x: u64) -> String = x.show()\n\n"
     assertEquals(
       built(Native.listData + name, "name(3)")._1.map(_._2),
-      List("fip contract of `name` violated: heap allocation (Rule MM18.1(1)): `name` builds a string with `show`"),
+      List(
+        "fip contract of `name` violated: `name` calls the prelude's `show`, which allocates or counts references " +
+          "(Rule MM18.1)"
+      ),
       "never written into a caller's destination"
     )
 
