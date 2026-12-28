@@ -823,7 +823,9 @@ object Typer:
   )(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
       val known = s.bodies.symbolOf.get(fn.span)
-      val (s1, inner) = known.fold(s.enterLocals(ctx, locals, body.span))(Ranges.within(s, _, locals))
+      val (s1, inner) = known.fold(s.enterLocals(ctx, locals, body.span))(id =>
+        Ranges.within(s.copy(symbols = s.symbols.refine(id, sig)), id, locals)
+      )
       val (s2, row) = typedResult(s1, body, Some(sig.rhs), s1.unifier.resolve(sig.rhs) == Type.NeverType)(using
         MemberFacts.implementing(s1, member, fn, inner)
       )

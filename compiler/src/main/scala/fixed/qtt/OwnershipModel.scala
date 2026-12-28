@@ -242,6 +242,9 @@ final private[qtt] class Types(symbols: SymbolTable):
 
   def mandatory(t: Type): Boolean = shape(t, shapes).release
 
+  /** Whether some data type of the program has a release: only then may a type parameter stand for one. */
+  lazy val anyRelease: Boolean = shapes.values.exists(_.release)
+
   def needs(t: Type): Boolean =
     val s = shape(t, shapes)
     s.release || s.params.nonEmpty

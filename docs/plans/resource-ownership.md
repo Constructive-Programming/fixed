@@ -173,7 +173,16 @@ Selection moves only the selected part. Using the whole owner afterwards, leavin
 
 The compiler follows `extends` when checking ownership and choosing a release body. A type satisfying only `Closeable` inherits the obligations of `Resource of Console` when `Closeable` extends it. Explicit and inherited paths may share a release implementation. Conflicting arguments, competing bodies and attempts to add a singular satisfaction to a foreign type give `E066`, including through a child capability.
 
-Remaining work includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter, capability members other than `release` and resumable operation parameters. The analysis walks no body of such a member: **a resource that the body acquires and keeps is not released there, and nothing reports it**. A call in such a body passes the cleanup evidence that its callee takes (`Cleanups.callRow`; `modes/resource_parse.fixed`).
+The bodies of all members of capabilities are walked since 2026-12-28 (`Walk.member`; `spec/quantities.md` Rule Q7.6.c; `modes/resource_members.fixed`, `modes/resource_members_abort.fixed`). Before, only `release` was: a resource that another member's body acquired was never released, and nothing reported it. The same work closed two more faults. A temporary that a member's call, an operator, a field selection or a `match` borrowed was never released (`CleanupPlacement.withTemporaries`). The elements of a container that a `fold` or a `map` gave to a function were released twice: by the function and with the container.
+
+What the analysis still does not see:
+
+- The bodies of the prelude's members: what they do with an owner is known by name (`Walk.partsTo`). An `Array` of resources is not built (`B005`).
+- A value of type `Self` in a default body, which is one of a type parameter in effect: a resource that satisfies the capability is not released there.
+- A type argument that has an obligation, given to a function whose bound has a member that hands on a part of `self`: the call through the table borrows.
+- A package without a `Resource` of its own, with a member's body that drops a value of a type parameter: a program that gives it a resource for that parameter gets no error.
+
+Remaining work also includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter and resumable operation parameters. A call in a member's body passes the cleanup evidence that its callee takes (`Cleanups.callRow`; `modes/resource_parse.fixed`).
 
 ## State of the implementation (packages)
 

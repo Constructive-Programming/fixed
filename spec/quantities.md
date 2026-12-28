@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.32
+**Status:** Draft v0.6.33
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-28
+
+**Changes from v0.6.32.** Rule Q7.6.c (new; owner's decision of 2026-12-28): the body of every member of a capability has the obligations of a function's. What a call of a member borrows and takes, the place of `consume` in a capability, and the members that hand the parts of their receiver to a function. A resource that such a body acquired was not released before, and nothing reported it.
 
 **Changes from v0.6.31.** Rule Q4.1.b(1): a call's result is judged by what the call gives, so a function that hands back an argument hands back its ownership. Rule Q7.2 covers a write to an array. Rule Q9.3.a: a `Heap` argument requests an exclusive version too, as the compiler has always built it; the rule was provisional and its reason did not hold (`spec/memory_management.md` Rule PR6.3.a).
 
@@ -518,6 +520,17 @@ A matching `payload()` projection of an owned type permits only a borrow. The bo
 On each supported exit, end borrows and run the remaining cleanup plan, including on an abort before the first lookup. Each mandatory obligation gets one terminal attempt. An affine-only payload requires no release of its own. Preserve nested obligations and continue after failures under Rule E3.3.a. Require the cleanup effects at the receiving boundary even for an ignored list (`E080` if missing). A release body may use its satisfaction row to discharge local cleanup obligations.
 
 The current checker conservatively includes potential resource payloads from the subject’s effect row even when suppression cannot occur. It rejects a closure capturing a borrowed projection and a generic projection helper instantiated at a resource type when it cannot establish the originating clause (`E085`).
+
+**Rule Q7.6.c (Members of capabilities).** Rule Q7.6 holds for the body of every member: one that a satisfaction writes, and a default body of a capability. The callers of a member do not see which body runs, so its modes come from the capability and not from the body:
+
+1. A call through a value borrows `self` and every argument whose parameter the capability does not declare `consume`. A name that a `let` or a `match` gives to such a value, or to a part of it, borrows too. A body that hands on a concrete owner it borrowed is `error[E072]`. A body may hand on a part of a generic `self` (`fn get = self.v` on a `Box of T`); a call of it, where the receiver or the argument carries an obligation, is `error[E072]`.
+2. A `consume` parameter of the capability's member, and every parameter of a static member, passes to the body. The body cleans it where it still owns it.
+3. The row of the member, as the capability writes it, has to name the effects of the cleanups in the body, else `error[E080]`.
+4. A member takes no evidence `Cleanup of T` *(author's choice: a table's entries have one calling convention for all bodies)*. In a program with a `Resource`, a body that has to clean up a value of a type parameter is `error[E080]`, unless item 1 already keeps owners from that parameter. A `fn` infers that evidence.
+
+A member that takes a function of an owned part of its receiver hands that part over, as every call of a function value does. `fold`, `foldRight`, `foldMap` and `map` of the prelude hand over each part once, so they take the receiver, and the function given cleans the parts. Where that function has an abortive effect, or where another member of this kind may also keep a part (`filter`), a receiver that carries an obligation is `error[E072]` *(author's choice)*; a `match` does the same work.
+
+A temporary that a member's call, an operator or a `match` only borrows is cleaned after it, as that of a function's call is: `w.peek(H.H(3))`, `H.H(4).n`, `H.H(6) == H.H(7)`.
 
 Moving a field moves just that field. Siblings remain available. Once a field moves, using the whole owner or moving the field again is `error[E072]`. The current compiler also rejects leaving owned parts behind, splitting an owner differently across branches or moving a part needed by the owner's own `release`. A release body may discharge its own fields individually. For a polymorphic owner, an unsafe split makes its originating parameters duplicating, preventing resource instantiations.
 

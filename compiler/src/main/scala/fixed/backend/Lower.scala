@@ -54,7 +54,8 @@ final class Lower(
       pending: List[Cleanups.Pending] = Nil,
       atCall: Option[Cleanups.AtCall] = None,
       rest: Option[Var] = None,
-      fields: Map[String, K => Expr] = Map.empty
+      fields: Map[String, K => Expr] = Map.empty,
+      done: List[(Tree, Atom)] = Nil
   ):
     def bind(name: String, v: Var): Scope = copy(env = env.updated(name, v))
 
@@ -434,7 +435,9 @@ final class Lower(
     )(k)
 
   private def rawExpr(t: Tree, sc: Scope)(k: K): Expr =
-    writtenOut(t).fold(written(t, sc)(k))(expr(_, sc)(k))
+    sc.done.collectFirst { case (d, a) if d eq t => a } match
+      case Some(a) => k(a)
+      case None    => writtenOut(t).fold(withTemporaries(t, sc)(written(t, _)(_))(k))(expr(_, sc)(k))
 
   /** The lambda that the typer writes function `t` out as, where one generic otherwise is needed (Rule 5.1.4). */
   private def writtenOut(t: Tree): Option[Tree] = unit.typing.flatMap(_.types.expanded(t))

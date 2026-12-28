@@ -104,6 +104,45 @@ final private[qtt] class Walk(
     exposures(Set(self.tree))
     finish(Nil)
 
+  /** The body of `member`. A call through a value lends `self` and the arguments, but for those the capability declares
+    * `consume`; a static call hands its arguments over (Rule Q7.6). What the body takes and still owns where it ends is
+    * cleaned there. What it borrows it may not hand on, since its caller cleans it.
+    */
+  def member(member: SymbolId): FnSummary =
+    val declaredTypes = symbols.membersOf(owner).collect {
+      case d if d.kind == SymKind.ValueParam => d.name -> zonk(d.info)
+    }.toMap
+    val static = symbols(member).kind == SymKind.StaticMethod
+    val self = Option.when(!static)(("self", decl: Tree, false)).toList
+    val taken = decl.params.zip(analysis.consumes(member).padTo(decl.params.size, false))
+    val ps = self ++ taken.map((p, c) => (p.name, p: Tree, static || c))
+    val bs = ps.map((name, t, _) => declaredTypes.get(name).filter(types.tracked).map(Binder(t, name, _, depth)))
+    val env = ps.zip(bs).foldLeft(Map.empty: Env) { case (acc, ((name, _, _), b)) =>
+      b.fold(acc + (name -> Bound.Plain))(bind(_, acc))
+    }
+    lent ++= ps.collect { case (_, t, false) => t }
+    decl.body.foreach(body => expr(body, Pos.Escape, env))
+    bs.flatten.foreach(settle(_, decl.span))
+    ps.zip(bs).collect { case ((_, _, true), Some(b)) if live(b.tree) => exitItem(decl, b, decl.span) }
+    val modes = ps.zip(bs).zipWithIndex.map { case (((name, _, owned), b), i) =>
+      val mode =
+        if b.exists(x => dup(x.tree)) then ParamMode.Duplicate
+        else if owned then ParamMode.Dispose else ParamMode.Borrow
+      ParamSummary(i, name, owned, mode)
+    }
+    exposures(lent.toSet)
+
+    /** A value of `T` that comes out of a duplicated parameter carries no obligation: a call with one is refused. */
+    val plain = modes.zip(bs).collect { case (m, Some(b)) if m.mode == ParamMode.Duplicate => b.tpe }
+    cleanupParams.find(p => types.anyRelease && !plain.exists(_.contains(Type.TypeRef(p, Nil)))).foreach { p =>
+      report(
+        DiagCode.E080,
+        decl.span,
+        s"`${decl.name}` cleans up a `${symbols(p).name}`, and a capability's member is given no `Cleanup of ${symbols(p).name}`; return the value, or take it to a `fn`"
+      )
+    }
+    finish(modes)
+
   /** A value in a taking position hands its obligation on (the backend protects it until the receiver has it). */
   private def expr(t: Tree, pos: Pos, env: Env): Unit =
     if pos != Pos.Borrow && typeOf(t).exists(types.tracked) then { val _ = round.transfers.put(t, t) }
@@ -184,13 +223,15 @@ final private[qtt] class Walk(
     val wildcard = Trees.bare(p) match
       case _: Trees.WildcardPat => true
       case _                    => false
-    if owned.isEmpty && wildcard then
+    val lending = lender(init, env)
+    if lending.nonEmpty then lent ++= bs.map(_._1)
+    else if owned.isEmpty && wildcard then
       expr(init, Pos.Move, env)
       typeOf(init).filter(types.tracked).foreach(tp => discard(s, init, "", tp))
     else
       expr(init, if owned.nonEmpty || bs.isEmpty then Pos.Move else Pos.Borrow, env)
       wildcards(p, typeOf(init), s)
-    val from = moveLog.drop(mark).toSet
+    val from = moveLog.drop(mark).toSet ++ lending.map(_.tree)
     bs.foldLeft(env) { case (inner, (b, tp)) =>
       if types.tracked(tp) then
         val x = Binder(b, nameOf(b), tp, depth)
@@ -219,7 +260,21 @@ final private[qtt] class Walk(
       alternatives(m.cases.map { c =>
         (c.body, () => caseBody(c, pos, provenance(c.pattern, m.scrutinee, env).getOrElse(env)))
       })
-    else ownedMatch(m, pos, env)
+    else lender(m.scrutinee, env).fold(ownedMatch(m, pos, env))(lentMatch(m, _, pos, env))
+
+  /** A match on a borrowed owner `from` borrows the parts it names. */
+  private def lentMatch(m: Trees.MatchExpr, from: Binder, pos: Pos, env: Env): Unit =
+    alternatives(m.cases.map { c =>
+      (
+        c.body,
+        () => {
+          val (inner, parts) = bindAll(patternBinders(c.pattern, typeOf(m.scrutinee)), env, Some(Set(from.tree)))
+          lent ++= parts.map(_.tree)
+          caseBody(c, pos, inner)
+          closeScope(c, c.span, parts)
+        }
+      )
+    })
 
   private def ownedMatch(m: Trees.MatchExpr, pos: Pos, env: Env): Unit =
     val st = typeOf(m.scrutinee)
@@ -369,7 +424,7 @@ final private[qtt] class Walk(
       expr(l.body, Pos.Escape, inner)
       closeScope(l, l.span, ps)
     }
-    capturedBorrows.distinct.filter(b => live.getOrElse(b.tree, false) && isParam(b.tree)).foreach { b =>
+    capturedBorrows.distinct.filter(b => live.getOrElse(b.tree, false) && parameter(b.tree)).foreach { b =>
       if concrete(b) || !markDup(b.tree) then
         report(DiagCode.E085, l.span, s"a closure that captures borrowed `${b.name}` escapes its owner")
     }
@@ -384,10 +439,6 @@ final private[qtt] class Walk(
       case ((acc, bs), (p, None)) => (acc + (p.name -> Bound.Plain), bs)
     }
     (inner, bs.reverse)
-
-  private def isParam(t: Tree): Boolean = t match
-    case _: Trees.FnParam => true
-    case _                => false
 
   /** A local function may run any number of times: it borrows outer owners. */
   private def localFn(f: Trees.FnDecl, env: Env): Unit =
@@ -567,10 +618,63 @@ final private[qtt] class Walk(
         case Some((b, path)) => fieldUse(b, path, p, m)
         case None            => expr(m.receiver, p, env)
     else
-      expr(m.receiver, Pos.Borrow, env)
-      m.args.toList.flatten.foreach(expr(_, Pos.Borrow, env))
+      val member = unit.resolutionOf(m).collect { case Resolution.CapMember(_, id) => id }
+      val static = member.exists(symbols(_).kind == SymKind.StaticMethod)
+      val consumes = member.fold(Nil)(analysis.consumes)
+      expr(m.receiver, partsTo(m), env)
+      m.args.toList.flatten.zipWithIndex.foreach((a, i) =>
+        expr(a, if static || consumes.lift(i).contains(true) then Pos.Move else Pos.Borrow, env)
+      )
+      member.foreach(handsOn(m, _))
       temp(m, pos)
     if !selects then abortPoint(arrowAborts(unit.typing.flatMap(_.types.methodSignature(m))), m.span)
+
+  /** How call `m` uses its receiver. A member only borrows it, but for one that takes a function of the receiver's owned
+    * parts: a call of a function hands its arguments over. A `fold` and a `map` hand over each part once, so the
+    * receiver moves. Where the function can abort, the parts it did not get to would be lost. Any other such member may
+    * also keep the parts, as `filter` does.
+    */
+  private def partsTo(m: Trees.MethodCall): Pos =
+    val fs = m.args.toList.flatten.flatMap(typeOf(_)).map(_.function).collect { case f: Type.ArrowType => f }
+    if !typeOf(m.receiver).exists(types.tracked) || !fs.exists(f => Members.params(f.lhs).exists(types.tracked)) then
+      Pos.Borrow
+    else
+      val once = unit.resolutionOf(m).exists {
+        case Resolution.DerivedFold(_, para)   => !para
+        case Resolution.CapMember(cap, member) =>
+          symbols.preludeName(cap).nonEmpty && Set("fold", "foldRight", "foldMap", "map")(symbols(member).name)
+        case _ => false
+      }
+      val why =
+        if !once then Some("keeps or drops the parts that it also hands to a function")
+        else
+          Option.when(fs.exists(f => arrowAborts(Some(f)).nonEmpty))(
+            "loses the parts it has not handed over when the function aborts"
+          )
+      why.filter(_ => typeOf(m.receiver).exists(types.concrete)).foreach { w =>
+        report(
+          DiagCode.E072,
+          m.span,
+          s"`${m.method}` $w, so its receiver cannot hold a value that carries an obligation; use a `match`"
+        )
+      }
+      if why.isEmpty then Pos.Move else Pos.Dup
+
+  /** A member whose body hands on a part of what it borrows, of a type that stands for an owner at call `m`. */
+  private def handsOn(m: Trees.MethodCall, member: SymbolId): Unit =
+    for
+      s <- unit.typing
+      t <- typeOf(m.receiver)
+      body <- s.bodies.of(s, t, member)
+      summary <- round.ofBody(body)
+      (p, a) <- summary.params.zip(m.receiver :: m.args.toList.flatten)
+      if p.mode == ParamMode.Duplicate && typeOf(a).exists(types.concrete)
+    do
+      report(
+        DiagCode.E072,
+        a.span,
+        s"`${m.method}` hands on a part of `${p.name}`, which it only borrows, so it cannot take a value that carries an obligation"
+      )
 
   private def selfBound(env: Env): Boolean = env.get("self").exists {
     case _: Bound.Var => true
@@ -584,7 +688,7 @@ final private[qtt] class Walk(
     val args = s.args.getOrElse(Nil)
     val isEffect = scope.get(s.qualifier).exists(q => symbols(q).kind == SymKind.Effect)
     if isEffect then
-      val consumes = analysis.opConsumes.getOrElse((s.qualifier, s.method), Nil)
+      val consumes = analysis.consumeFlags.getOrElse((s.qualifier, s.method), Nil)
       val abortive = scope.get(s.qualifier).filter(q => Members.abortive(symbols, q, s.method))
       args.zipWithIndex.foreach((a, i) =>
         expr(a, if abortive.isDefined || consumes.lift(i).contains(true) then Pos.Move else Pos.Borrow, env)
