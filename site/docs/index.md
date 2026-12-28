@@ -36,7 +36,11 @@ Representation selection is specified and not built yet.
 
 - **Algebraic effect handlers**: effects are declared, tracked in
   types, and handled with handlers. A function lists its effects in
-  its type; there are no monads and no monad transformers.
+  its type; there are no monads and no monad transformers. Every effect
+  and operation declares a resumption contract — `linear` (exactly one
+  direct tail resume), `affine` (the default: at most one) or
+  `multishot` (any number, at quantity ω) — per operation or uniformly
+  on the effect.
 - **QTT**: Quantitative Type Theory tracks how often each binding is
   used: 0 (erased, type-level only), 1 or ω (many). Erasure is what
   makes dependent types sound with reference counting. In-place update
@@ -63,9 +67,14 @@ Representation selection is specified and not built yet.
   `fip fn` that only reads the value: it has a borrowing copy, so
   `g(l) + g(l)` compiles when `g` only reads `l`
   ([`spec/memory_management.md` §18](memory_management.md)).
-- **Evidence passing**: effects compile to evidence-vector lookups,
-  not full delimited continuations (specified; today only operations
-  that abort are compiled, as direct calls and checked aborts).
+- **Evidence passing**: effects compile to evidence-vector lookups;
+  verified direct tail resumes, including linear operations, lower in
+  direct style, and general or multi-shot resumptions capture lazy
+  yield-bubbling continuations in standard Perceus cells. The effect
+  contracts, quantity and ownership checks (including the multi-shot
+  resource barrier), interface contracts, runtime primitives and Lean
+  models are built; lowering general yielding clauses in the backend is
+  in progress.
 
 Several of these features come from
 [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus

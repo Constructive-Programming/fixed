@@ -26,6 +26,19 @@ library, that proves properties of small models of Fixed.
   that memory keeps it valid, scales captures by the closure's use and
   erases unused pure arguments.
 
+- **Resuming handlers.** A direct delimited-continuation semantics and a
+  yield-bubbling semantics agree on every expression and observation
+  (`bubble_equiv`). A direct tail `resume` runs in place with no yield
+  and no continuation frame (`tail_resume_equiv`). Multi-shot handlers
+  return the expected values and nested tree, and their captured
+  continuation chain is immutable across shots (`multishot_equiv`). An
+  abort in a resumed shot unwinds without building frames and is caught
+  by an inner reinstalled or enclosing handler
+  (`abort_interacts_cleanly`). On one prompt, linear, multishot and
+  abortive operations follow their own contracts, and the optimized
+  mixed machine agrees with the uniform direct and yield-bubbling
+  semantics (`mixed_ops_equiv`).
+
 - **The runtime heap.** A model of the compiler's C runtime, function by
   function: moved fields, static and frame cells, fields filled after their
   cell is built, cells rebuilt in place. Whatever a program does within the
@@ -39,7 +52,21 @@ library, that proves properties of small models of Fixed.
   functions it calls directly, for a cell that is in the result on every path;
   one rebuilt in place is on the heap for now. A
   builder that fails part-way frees what it built. During cleanup
-  every release is attempted once and no failure is lost.
+  every release is attempted once and no failure is lost. A multi-shot
+  continuation is a normal counted cell whose slot 0 is the inner
+  continuation and whose other slots are the live references of the
+  yield point, with a `refs` bitmask. Capturing a frame moves those
+  references into a fresh cell; preparing another shot duplicates only
+  the head cell; resuming a unique shot (`rc == 1`) takes the cell apart
+  zero-copy, resuming a shared shot (`rc > 1`) duplicates the moved
+  children and decrements the head, and dropping an unresumed chain
+  releases it without leak or dangling reference (`capture_ok`,
+  `dup_shot_ok`, `resume_unique_ok`, `resume_shared_ok`,
+  `drop_unresumed_ok`). Exclusive reuse of a value live across a yield
+  is rejected as unsound (`excl_reuse_unsound`), guarded reuse works on
+  both shots (`guarded_reuse_ok`), and a `Frame` cell live across a
+  reset dangles while a promoted `Heap` cell stays valid
+  (`frame_across_yield_unsound`).
 
 - **Parallel lanes.** The compiler computes the elements of a large array, and
   the subtrees of a tree, in parallel, and the arguments of a call after `par`. The model came before the code. A lane
@@ -97,9 +124,11 @@ is tested: random small programs, most of them with a fault, run on the model
 of the runtime's heap, and no program that breaks a rule there may pass the
 checker. The machine that runs the small core still
 uses an older, simpler heap: counts on every cell, children built before
-their parents, and a cell for every closure. Values never built and
-resuming handlers are in no model, and of immediates and witnesses only the
-sizes are.
+their parents, and a cell for every closure. Values never built are in
+no model, and of immediates and witnesses only the sizes are. The
+compiler's lowering of general resuming handlers and the yield-point
+memory barriers of `spec/memory_management.md` Rule PR9.4 are not
+modeled.
 [`formal/Memory.md`](https://github.com/Constructive-Programming/fixed/blob/main/formal/Memory.md)
 lists each gap with its rule of the specification.
 
