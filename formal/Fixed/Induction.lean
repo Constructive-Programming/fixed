@@ -4,7 +4,7 @@
 `spec/properties.md` Rule P7.2.d: the prover shows a goal of every value of one variable with the goal itself, at any
 values of the other variables, as a hypothesis for the smaller values of that one. This file proves the rule for its
 three orders: the parts of a data value, the integers below one down to an end of its type, and those above it up to
-the other end. The compiler gives the prover some instances of the hypothesis only, so what it shows follows from all
+the other end. Several variables are taken in an order: the first falls, or it stays and the rest falls. The compiler gives the prover some instances of the hypothesis only, so what it shows follows from all
 of them.
 
 The values are a model: a data value is a variant with its fields, and finite, as every value of a program is.
@@ -75,5 +75,29 @@ theorem by_below {β : Type} (lo : Int) {goal : Int → β → Prop}
 theorem by_above {β : Type} (hi : Int) {goal : Int → β → Prop}
     (step : ∀ x others, (∀ y, Above hi y x → ∀ others', goal y others') → goal x others) :
     ∀ x others, goal x others := induction (above_ends hi) step
+
+/-- Of two values taken in order, the first falls, or it stays and the second falls. -/
+def InOrder {α β : Type} (first : α → α → Prop) (rest : β → β → Prop) (y x : α × β) : Prop :=
+  first y.1 x.1 ∨ y.1 = x.1 ∧ rest y.2 x.2
+
+theorem in_order_ends {α β : Type} {first : α → α → Prop} {rest : β → β → Prop} (one : WellFounded first)
+    (others : WellFounded rest) : WellFounded (InOrder first rest) :=
+  Subrelation.wf
+    (fun {y x} (h : InOrder first rest y x) => by
+      obtain ⟨a, b⟩ := y
+      obtain ⟨c, d⟩ := x
+      rcases h with h | ⟨h, k⟩
+      · exact Prod.Lex.left _ _ h
+      · simp only at h k
+        subst h
+        exact Prod.Lex.right _ k)
+    (Prod.lex ⟨first, one⟩ ⟨rest, others⟩).wf
+
+/-- The rule for variables in an order: `rest` is the order of those after the first, which may be `InOrder` again, so
+that this is the rule for any number of them. -/
+theorem by_order {α β γ : Type} {first : α → α → Prop} {rest : β → β → Prop} (one : WellFounded first)
+    (others : WellFounded rest) {goal : α × β → γ → Prop}
+    (step : ∀ x more, (∀ y, InOrder first rest y x → ∀ more', goal y more') → goal x more) :
+    ∀ x more, goal x more := induction (in_order_ends one others) step
 
 end Fixed.Induction

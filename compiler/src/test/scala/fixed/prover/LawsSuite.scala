@@ -260,12 +260,10 @@ class LawsSuite extends munit.FunSuite:
       "    prop trans: forall (a: Opq, b: Opq, c: Opq) -> a < b && b < c implies a < c\n" +
       "    prop total: forall (a: Opq, b: Opq) -> a <= b || b <= a\n"
     val v = verdicts(opq + holds)
-    assertEquals(
-      v("Holds.trans"),
-      (PropStatus.Assumed, List("Opq.StrictPartialOrd.transitive")),
-      "rests on an assumed law"
-    )
-    assertEquals(v("Holds.total"), (PropStatus.Assumed, List("Opq.Ord.total")))
+    List("Holds.trans" -> "Opq.StrictPartialOrd.transitive", "Holds.total" -> "Opq.Ord.total").foreach { (name, law) =>
+      val (status, uses) = v(name)
+      assertEquals((status, uses.contains(law)), (PropStatus.Assumed, true), s"$name rests on an assumed law: $uses")
+    }
     val wrong = opq + "prop wrong: forall (a: Opq, b: Opq) -> a <= b\n"
     assertEquals(statuses(wrong)("wrong"), PropStatus.Failed, "a value of the body that calls itself refutes it")
     val undecided = opq.replace("    assume prop transitive\n", "") + holds

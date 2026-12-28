@@ -6,14 +6,22 @@ import fixed.prover.Witness.Definition
   * it (`spec/properties.md` Rule P7.2.d): a field of a constructor, a test of one, a comparison of two, and a call by
   * its body. A call of a function that calls itself is its body only where an argument is a constructor of a recursive
   * type and the body then asks nothing more of its arguments' variants, so that each step takes a value apart.
+  * `inlines`: whether a call of any other function is its body.
   */
-final private[prover] case class Unfolding(defs: Map[(String, Int), Definition], shapes: Obligation):
+final private[prover] case class Unfolding(
+    defs: Map[(String, Int), Definition],
+    shapes: Obligation,
+    inlines: Boolean = true
+):
   import Unfolding.*
 
   private type Name = (String, Int)
 
   private val called: Map[Name, Set[Name]] =
     defs.view.mapValues(_.body.fold(t => callsOf(List(t)), f => callsOf(Products.terms(f))).map(name).toSet).toMap
+
+  /** This without the bodies of functions that do not call themselves: their calls stay, for a lemma that names one. */
+  lazy val calling: Unfolding = copy(inlines = false)
 
   /** The functions that the calls of `from` reach. */
   @annotation.tailrec
@@ -25,6 +33,11 @@ final private[prover] case class Unfolding(defs: Map[(String, Int), Definition],
 
   /** Whether `a` calls a function that calls itself. */
   def recurs(a: Term.App): Boolean = recursive(name(a))
+
+  /** Whether an argument of `a` is a constructor of a recursive type that holds a call, so that what `a` asks of it
+    * may be what no case says.
+    */
+  def waits(a: Term.App): Boolean = a.args.exists(t => built(t) && Laws.operations(List(t)).exists(Laws.isCall))
 
   /** Whether the calls in `f` reach a function that calls itself. */
   def reaches(f: Formula): Boolean = reached(Laws.calls(f).map(name).toSet).exists(recursive)
@@ -48,7 +61,7 @@ final private[prover] case class Unfolding(defs: Map[(String, Int), Definition],
 
   /** The body of `a`'s function, where it may be read in place of the call. */
   private def read(a: Term.App, fuel: Int): Option[Either[Term, Formula]] =
-    if fuel > 0 && (!recurs(a) || a.args.exists(built)) then body(a) else None
+    if fuel > 0 && (if recurs(a) then a.args.exists(built) else inlines) then body(a) else None
 
   private def formula(f: Formula, fuel: Int): Formula = Obligation.folded(Products.rewritten(f) {
     case Formula.Cmp(CmpOp.Eq, a: Term.App, Term.Const(k)) if k == 1 =>

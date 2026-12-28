@@ -202,3 +202,56 @@ class InductionSuite extends munit.FunSuite:
         |prop more: forall (a: u8, b: u8, k: u8) -> k > 0 && a > b implies coarse(a, b, k) == Order.Greater
         |""".stripMargin + opq("coarse(self.n, other.n, 8)")
     )(laws*)()()
+
+  private val sorting =
+    s"""${list}fn low(a: L, n: u64) -> bool = match a:
+       |    L.N => true
+       |    L.C(h, _) => n <= h
+       |fn sorted(a: L) -> bool = match a:
+       |    L.N => true
+       |    L.C(h, t) => low(t, h) && sorted(t)
+       |""".stripMargin
+
+  test("two lists that get shorter in turn, with a lemma of a function that does not call itself"):
+    val code =
+      s"""${sorting}fn merge(a: L, b: L) -> L = match a:
+         |    L.N => b
+         |    L.C(h, t) => match b:
+         |        L.N => a
+         |        L.C(k, u) => if h <= k: L.C(h, merge(t, b)) else: L.C(k, merge(a, u))
+         |fn has(a: L, n: u64) -> bool = match a:
+         |    L.N => false
+         |    L.C(h, t) => h == n || has(t, n)
+         |prop lows: forall (a: L, b: L, n: u64) -> low(a, n) && low(b, n) implies low(merge(a, b), n)
+         |prop order: forall (a: L, b: L) -> sorted(a) && sorted(b) implies sorted(merge(a, b))
+         |prop holds: forall (a: L, b: L, n: u64) -> has(merge(a, b), n) == (has(a, n) || has(b, n))
+         |prop swap: forall (a: L, b: L) -> merge(a, b) == merge(b, a)""".stripMargin
+    are(code)("lows", "order", "holds")("swap")()
+    assert(verdicts(code)("order").premises.contains("lows"))
+
+  test("a sort sorts"):
+    are(
+      s"""${sorting}fn put(a: L, n: u64) -> L = match a:
+         |    L.N => L.C(n, L.N)
+         |    L.C(h, t) => if n <= h: L.C(n, a) else: L.C(h, put(t, n))
+         |fn sort(a: L) -> L = match a:
+         |    L.N => L.N
+         |    L.C(h, t) => put(sort(t), h)
+         |prop lows: forall (a: L, n: u64, m: u64) -> low(a, m) && m <= n implies low(put(a, n), m)
+         |prop puts: forall (a: L, n: u64) -> sorted(a) implies sorted(put(a, n))
+         |prop sorts: forall (a: L) -> sorted(sort(a))""".stripMargin
+    )("lows", "puts", "sorts")()()
+
+  test("integers in an order: one falls, or stays and the next falls, each up or down"):
+    are(
+      """fn scan(x: u8, y: u8, w: u8, h: u8) -> bool =
+        |    if y >= h: y >= h else: if x >= w: scan(0, y + 1, w, h) else: scan(x + 1, y, w, h)
+        |fn cube(x: u8, y: u8, z: u8) -> bool = if z == 0: true else:
+        |    if y == 0: cube(9, 9, z - 1) else: if x == 0: cube(9, y - 1, z) else: cube(x - 1, y, z)
+        |fn meet(lo: u64, hi: u64) -> bool =
+        |    if lo >= hi: true else: if lo % 2 == 0: meet(lo + 1, hi) else: meet(lo, hi - 1)
+        |prop scans: forall (x: u8, y: u8, w: u8, h: u8) -> scan(x, y, w, h)
+        |prop cubes: forall (x: u8, y: u8, z: u8) -> cube(x, y, z)
+        |prop meets: forall (a: u64, b: u64) -> meet(a, b)
+        |prop never: forall (x: u8, y: u8, w: u8, h: u8) -> !scan(x, y, w, h)""".stripMargin
+    )("scans", "cubes", "meets")("never")()

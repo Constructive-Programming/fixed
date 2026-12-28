@@ -422,6 +422,29 @@ prop twice: forall (a: L) -> back(back(a)) == a
 
 `twice` is proved with the help of `over`: without that line it is open.
 
+Several values may get smaller in turn, as when two sorted lists are
+merged. The prover orders them: the first gets smaller, or it stays and
+the next does. With `lows` as a help, `order` is proved:
+
+```fixed
+fn merge(a: L, b: L) -> L = match a:
+    L.N => b
+    L.C(h, t) => match b:
+        L.N => a
+        L.C(k, u) => if h <= k: L.C(h, merge(t, b)) else: L.C(k, merge(a, u))
+
+fn low(a: L, n: u64) -> bool = match a:
+    L.N => true
+    L.C(h, _) => n <= h
+
+fn sorted(a: L) -> bool = match a:
+    L.N => true
+    L.C(h, t) => low(t, h) && sorted(t)
+
+prop lows: forall (a: L, b: L, n: u64) -> low(a, n) && low(b, n) implies low(merge(a, b), n)
+prop order: forall (a: L, b: L) -> sorted(a) && sorted(b) implies sorted(merge(a, b))
+```
+
 Where a proof needs another fact, write that fact as a prop of its own.
 With `evens` in the file, a function that counts down by two can be shown
 equal to `even`; without it, the prop stays open

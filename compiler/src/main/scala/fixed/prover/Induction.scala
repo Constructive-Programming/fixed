@@ -1,9 +1,10 @@
 package fixed.prover
 
 /** The proof of a goal by induction (`spec/properties.md` Rule P7.2.d). A goal with a call of a function that calls
-  * itself is shown of each constructor of its data variables, with the goal itself as a hypothesis for the values of one
-  * variable that are smaller: a part of a data value, or an integer nearer to an end of its type. The other variables
-  * are any in that hypothesis. Both orders end, since data values are finite, so the goal holds of every value.
+  * itself is shown of each constructor of its data variables, with the goal itself as a hypothesis for smaller values:
+  * the first of its variables, in some order, that is not the same is a part of a data value, or an integer nearer to an
+  * end of its type. The variables after that one are any in that hypothesis. Such an order ends, since data values are
+  * finite, so the goal holds of every value.
   *
   * Princess gets no quantifier: the calls are evaluated on the constructors ([[Unfolding]]), and a hypothesis is given
   * at the calls that its patterns find ([[Laws.bindings]]).
@@ -12,14 +13,17 @@ private[prover] object Induction:
   /** ponytail: the most cases of constructors, and the most instances of a hypothesis in one. */
   private val (maxCases, maxInstances) = (64, 24)
 
+  /** ponytail: the most orders of the variables that are tried; three data values have six. */
+  private val maxOrders = 24
+
   /** ponytail: how many records in one another are read as their fields; two types that hold each other have no end. */
   private val nested = 4
 
-  /** The goal by induction on one variable, one obligation for each case, and the functions and the lemmas they use. */
+  /** The goal by induction in one order, one obligation for each case, and the functions and the lemmas they use. */
   final case class Attempt(cases: List[Obligation], lemmas: Set[String])
 
-  /** How the values of a variable are ordered: that a term is smaller than it, where it can be. */
-  private type Smaller = Term => Option[Formula]
+  /** That a term is smaller than the variable `x`, or the same, where it can be. */
+  final private case class Smaller(x: String, falls: Term => Option[Formula], stays: Term => Option[Formula])
 
   /** A case: what each variable is, and the variables in that. */
   final private case class Case(at: Map[String, Term], vars: List[(String, Sort)])
@@ -31,12 +35,11 @@ private[prover] object Induction:
     if !unfolding.reaches(goal) then LazyList(Attempt(List(ob.copy(goal = goal)), Set.empty))
     else
       cases(ob).fold(LazyList.empty) { split =>
-        val known = lemmas.map(l => l.copy(body = unfolding.formula(l.body))).flatMap(l => l :: turned(l).toList)
+        val known = lemmas.flatMap(l => List(l, l.copy(body = unfolding.formula(l.body))).distinct)
+          .flatMap(l => l :: turned(l).toList)
         val all =
-          for
-            (x, sort) <- ob.vars.to(LazyList)
-            smaller <- orders(x, sort)
-          yield split.map(of(ob, goal, unfolding, known, x, smaller, _))
+          orders(ob, moves(ob, goal, unfolding, split)).map(o => split.map(of(ob, goal, unfolding, known, o, _)))
+            .distinct
         val inductive = all.filter(_.exists(_._2))
         (if inductive.isEmpty then all.take(1) else inductive).map(found =>
           Attempt(found.map(_._1._1).filter(_.goal != Formula.Lit(true)), found.flatMap(_._1._2).toSet)
@@ -48,30 +51,55 @@ private[prover] object Induction:
     case Formula.Cmp(CmpOp.Eq, a, b) => Some(l.copy(body = Formula.Cmp(CmpOp.Eq, b, a)))
     case _                           => None
 
-  /** The case `c` of `goal` by induction on `x`, with the lemmas it uses, and whether it has a hypothesis. */
+  /** The goal of `ob` as a hypothesis for any values of the variables that its calls name: as the prop writes it, and as
+    * `goal`, evaluated.
+    */
+  private def hypotheses(ob: Obligation, goal: Formula): List[Law] = List(goal, ob.goal).distinct.map { g =>
+    val named = Laws.calls(g).flatMap(Obligation.names).toSet
+    Laws.over("", ob.vars.filter((n, _) => named(n)), g)
+  }
+
+  /** What the calls of the cases `split` of `goal` have in the place of each variable. */
+  private def moves(ob: Obligation, goal: Formula, unfolding: Unfolding, split: List[Case]): Map[String, List[Term]] =
+    val found =
+      for
+        c <- split
+        calls = read(ob.goal, unfolding, c)._3
+        law <- hypotheses(ob, goal)
+        move <- Laws.bindings(law, calls).flatMap(_.toList) if move._2 != c.at(move._1)
+      yield move
+    found.groupMap(_._1)(_._2)
+
+  /** The goal `prop` in the case `c`, evaluated, the definitions of the calls that it leaves, and the calls of both, also
+    * those of functions that do not call themselves.
+    */
+  private def read(prop: Formula, unfolding: Unfolding, c: Case): (Formula, List[Formula], List[Term.App]) =
+    val stated = Laws.substituted(prop, c.at)
+    val shown = unfolding.formula(stated)
+    val had = Laws.calls(Laws.substituted(unfolding.formula(prop), c.at)).toSet
+    val left = Laws.calls(shown).filter(a => unfolding.waits(a) || had(a))
+    val bodies = left.flatMap(unfolding.defined)
+    val named = unfolding.calling.formula(stated) :: left.flatMap(unfolding.calling.defined)
+    (shown, bodies, (shown :: bodies ++ named).flatMap(Laws.calls).distinct)
+
+  /** The case `c` of `goal` by induction in `order`, with the lemmas it uses, and whether it has a hypothesis. */
   private def of(
       ob: Obligation,
       goal: Formula,
       unfolding: Unfolding,
       lemmas: List[Law],
-      x: String,
-      smaller: Smaller,
+      order: List[Smaller],
       c: Case
   ): ((Obligation, List[String]), Boolean) =
-    val stated = Laws.substituted(goal, c.at)
-    val shown = unfolding.formula(stated)
-    val standing = Laws.calls(shown).filter(Laws.calls(stated).toSet)
-    val bodies = standing.flatMap(unfolding.defined)
-    val calls = (shown :: bodies).flatMap(Laws.calls).distinct
-    val named = Laws.calls(goal).flatMap(Obligation.names).toSet
-    val own = Laws.over("", ob.vars.filter((n, _) => named(n)), goal)
+    val (shown, bodies, calls) = read(ob.goal, unfolding, c)
     def supposed(of: List[Term.App]): List[Formula] =
       val found =
         for
+          own <- hypotheses(ob, goal)
           at <- Laws.bindings(own, of)
-          less <- at.get(x).flatMap(smaller)
+          less <- falls(order, at, c)
         yield unfolding.formula(Formula.Implies(less, Laws.substituted(own.instance(at), c.at)))
-      found.take(maxInstances)
+      found.distinct.take(maxInstances)
     val all = (calls ++ supposed(calls).flatMap(Laws.calls)).distinct
     val instances =
       for
@@ -79,10 +107,10 @@ private[prover] object Induction:
         at <- Laws.bindings(l, all).take(maxInstances)
         f = unfolding.formula(l.instance(at)) if f != Formula.Lit(true)
       yield l.name -> f
-    val hypotheses = supposed((calls ++ instances.flatMap((_, f) => Laws.calls(f))).distinct)
-    val facts = bodies ++ hypotheses ++ instances.map(_._2)
+    val smaller = supposed((calls ++ instances.flatMap((_, f) => Laws.calls(f))).distinct)
+    val facts = bodies ++ smaller ++ instances.map(_._2)
     val one = opened(Obligation(c.vars, facts.filter(_ != Formula.Lit(true)).distinct, shown, ob.data))
-    (one -> instances.map(_._1), hypotheses.nonEmpty)
+    (one -> instances.map(_._1), smaller.nonEmpty)
 
   /** `ob` with a variable for each call that returns a data value: what holds of any value holds of that one. Two calls
     * of a function have the same value where their arguments do.
@@ -97,7 +125,8 @@ private[prover] object Induction:
     val same =
       for
         case List(a, b) <- calls.combinations(2).toList if a.fn == b.fn
-        equal = a.args.zip(b.args).filter(_ != _).map(Formula.Cmp(CmpOp.Eq, _, _))
+        apart = a.args.zip(b.args).filter(_ != _) if !apart.exists((x, y) => holds(x, y) || holds(y, x))
+        equal = apart.map(Formula.Cmp(CmpOp.Eq, _, _))
       yield Formula.Implies(
         equal.reduceOption(Formula.And(_, _)).getOrElse(Formula.Lit(true)),
         Formula.Cmp(CmpOp.Eq, a, b)
@@ -107,6 +136,12 @@ private[prover] object Induction:
       hypotheses = (ob.hypotheses ++ same.take(maxInstances)).map(Products.replaced(_, in)),
       goal = Products.replaced(ob.goal, in)
     )
+
+  /** Whether `y` holds `x` or is read of it, so that the two are not taken to be the same. */
+  private def holds(y: Term, x: Term): Boolean = y match
+    case Term.Ctor(_, _, args)  => args.exists(a => a == x || holds(a, x))
+    case Term.Field(_, _, _, a) => a == x || holds(a, x)
+    case _                      => false
 
   /** `ob` with the fields of each record for the record. */
   private def flattened(ob: Obligation): Obligation =
@@ -131,16 +166,40 @@ private[prover] object Induction:
     val fields = v.fields.map((f, t) => value(ob, field(x, f), t))
     fields.flatMap(_._1) -> Term.Ctor(d, v.name, fields.map(_._2))
 
-  /** The orders on the values of `x`: its parts, or the integers below it and those above. */
-  private def orders(x: String, sort: Sort): List[Smaller] = sort match
-    case _: Sort.Data                    => List(part(x, _))
+  /** That the variables have smaller values in `at` than in the case `c`: the first of `order` falls, or is the same and
+    * the others fall.
+    */
+  private def falls(order: List[Smaller], at: Map[String, Term], c: Case): Option[Formula] = order match
+    case m :: rest =>
+      val (now, had) = (at.getOrElse(m.x, c.at(m.x)), c.at(m.x))
+      val same = if now == had then Some(Formula.Lit(true)) else m.stays(now)
+      (m.falls(now) ++ same.flatMap(s => falls(rest, at, c).map(Formula.And(s, _)))).reduceOption(Formula.Or(_, _))
+    case Nil => None
+
+  /** The orders of the variables of `ob` that are tried, by what the calls have in their place. */
+  private def orders(ob: Obligation, moves: Map[String, List[Term]]): LazyList[List[Smaller]] =
+    val moved = ob.vars.filter((x, _) => moves.contains(x))
+    (if moved.isEmpty then ob.vars else moved).map((x, s) => smaller(x, s, moves.getOrElse(x, Nil))).filter(_.nonEmpty)
+      .permutations.to(LazyList)
+      .flatMap(_.foldRight(LazyList(List.empty[Smaller]))((ms, acc) => ms.to(LazyList).flatMap(m => acc.map(m :: _))))
+      .take(maxOrders)
+
+  /** The orders on the values of `x`, which calls have at `moves`: its parts, or the integers below it or those above,
+    * both where the calls do not all go one way.
+    */
+  private def smaller(x: String, sort: Sort, moves: List[Term]): List[Smaller] = sort match
+    case _: Sort.Data                    => List(Smaller(x, part(x, _), _ => None))
     case t: VarType if t != VarType.Bool =>
       def between(a: Term, b: Term, end: Term, start: Term) =
         Formula.And(Formula.Cmp(CmpOp.Lt, a, b), Formula.Cmp(CmpOp.Le, end, start))
-      List(
-        y => Option.when(y != Term.Var(x))(between(y, Term.Var(x), Term.Const(t.lo), y)),
-        y => Option.when(y != Term.Var(x))(between(Term.Var(x), y, y, Term.Const(t.hi)))
-      )
+      val v = Term.Var(x)
+      def nearer(f: Term => Formula) =
+        Smaller(x, y => Option.when(y != v)(f(y)), y => Some(Formula.Cmp(CmpOp.Eq, y, v)))
+      val below = nearer(y => between(y, v, Term.Const(t.lo), y))
+      val above = nearer(y => between(v, y, y, Term.Const(t.hi)))
+      val up = moves.forall { case Term.Add(`v`, _: Term.Const) => true; case _ => false }
+      val down = moves.forall { case Term.Sub(`v`, _: Term.Const) => true; case _ => false }
+      if up == down then List(below, above) else if up then List(above) else List(below)
     case _ => Nil
 
   /** That `y` is a part of the data value `x`: a field of its constructor, or a part of one. */

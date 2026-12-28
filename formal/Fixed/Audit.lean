@@ -663,3 +663,7 @@ import Fixed.Packages
 /-- info: 'Fixed.Induction.by_above' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Induction.by_above
+
+/-- info: 'Fixed.Induction.by_order' depends on axioms: [Classical.choice] -/
+#guard_msgs in
+#print axioms Fixed.Induction.by_order
