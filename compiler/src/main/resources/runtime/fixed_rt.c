@@ -1195,6 +1195,194 @@ int64_t fx_ev_rest(int64_t known, int64_t effect, int64_t op) {
     return rest < known ? rest : known;
 }
 
+/* A snapshot of the handlers installed after an `fx_ev_enter` (for yield-bubbling, Rule E7.8) is a list of
+   standard heap cells, one per evidence entry: effect, op, clause (a counted reference), the next snapshot
+   cell (a counted reference), and the entry's links packed into one word. The packed word holds rest, next
+   and the saved current handlers, each in SNAP_LINK_BITS bits: 0 is 0 (no handler), the reserved value -1
+   is a link to the handlers current before the call (it resolves to restore_now), and any positive value is
+   an offset inside the snapshot (it resolves to new_base + offset). The snapshot also carries any outer
+   entry, other than that pre-call handler, that its links reach, so a narrowed or escaped continuation
+   restores the exact chain. Its cells have ref bits 2 and 3 (clause and next cell), and a header-only cell
+   for an empty snapshot with a changed current handler has bit 63 set in its packed slot. The host's
+   evidence array can be large, so a snapshot of over two million entries stops the program rather than
+   silently wrapping. */
+#define SNAP_LINK_BITS 21
+#define SNAP_LINK_LIMIT (((int64_t)1 << SNAP_LINK_BITS) - 1) /* also -1 in SNAP_LINK_BITS bits */
+#define SNAP_HEADER_BIT ((int64_t)((uint64_t)1 << 63))
+
+static inline int64_t snap_unlink(int64_t enc, int64_t new_base, int64_t restore_now) {
+    if (enc == 0) return 0;
+    if (enc == SNAP_LINK_LIMIT) return restore_now;
+    return new_base + enc;
+}
+
+static inline void snap_include(int64_t at, int64_t n, int64_t prev_now, int64_t *off, int64_t *queue,
+                                int64_t *tail) {
+    if (at <= 0 || at > n || at == prev_now || off[at]) return;
+    off[at] = 1;
+    queue[(*tail)++] = at;
+}
+
+static inline int64_t snap_map(int64_t at, int64_t prev_now, int64_t n, const int64_t *off) {
+    if (at == 0) return 0;
+    if (at == prev_now) return SNAP_LINK_LIMIT;
+    if (at > 0 && at <= n && off[at]) return off[at];
+    return SNAP_LINK_LIMIT;
+}
+
+fx_header *fx_ev_snapshot(int64_t saved_depth) {
+    int64_t base = saved_depth >> 32;
+    int64_t prev_now = saved_depth & 0xffffffff;
+    if (evidence_len <= base && evidence_now == prev_now) return NULL;
+    int64_t n = evidence_len;
+    int64_t *scratch = malloc((size_t)(n + 1) * 2 * sizeof *scratch);
+    if (!scratch) fx_die("out of memory", 102);
+    int64_t *off = scratch;
+    int64_t *queue = scratch + n + 1;
+    memset(off, 0, (size_t)(n + 1) * sizeof *off);
+    int64_t tail = 0;
+    for (int64_t i = base + 1; i <= n; i++) snap_include(i, n, prev_now, off, queue, &tail);
+    snap_include(evidence_now, n, prev_now, off, queue, &tail);
+    for (int64_t head = 0; head < tail; head++) {
+        fx_evidence *e = &evidence[queue[head] - 1];
+        snap_include(e->next, n, prev_now, off, queue, &tail);
+        snap_include(e->rest, n, prev_now, off, queue, &tail);
+    }
+    int64_t count = 0;
+    for (int64_t i = 1; i <= n; i++)
+        if (off[i]) off[i] = ++count;
+    if (count >= SNAP_LINK_LIMIT) fx_die("handlers nested too deeply", 102);
+    int64_t head = snap_map(evidence_now, prev_now, n, off);
+    if (count == 0) {
+        fx_header *cell = fx_alloc(0, (1u << 2) | (1u << 3), 5 * 8);
+        int64_t *p = (int64_t *)(cell + 1);
+        p[0] = 0;
+        p[1] = 0;
+        p[2] = 0;
+        p[3] = 0;
+        p[4] = SNAP_HEADER_BIT | head;
+        free(scratch);
+        return cell;
+    }
+    fx_header *list = NULL;
+    for (int64_t i = n; i >= 1; i--) {
+        if (!off[i]) continue;
+        fx_evidence *e = &evidence[i - 1];
+        int64_t rest = snap_map(e->rest, prev_now, n, off);
+        int64_t next = snap_map(e->next, prev_now, n, off);
+        fx_header *cell = fx_alloc(0, (1u << 2) | (1u << 3), 5 * 8);
+        int64_t *p = (int64_t *)(cell + 1);
+        p[0] = e->effect;
+        p[1] = e->op;
+        p[2] = slot_of(e->clause);
+        p[3] = slot_of(list);
+        p[4] = rest | (next << SNAP_LINK_BITS) | (head << (2 * SNAP_LINK_BITS));
+        fx_dup(e->clause);
+        list = cell;
+    }
+    free(scratch);
+    return list;
+}
+
+int64_t fx_ev_restore(fx_header *snap) {
+    int64_t saved = fx_ev_depth();
+    if (!snap) return saved;
+    int64_t new_base = evidence_len;
+    int64_t restore_now = evidence_now;
+    int64_t head = 0;
+    bool first = true;
+    for (fx_header *cell = snap; cell; cell = slot_at(cell, 3)) {
+        const int64_t *p = (const int64_t *)(cell + 1);
+        int64_t packed = p[4];
+        if (packed < 0) {
+            head = packed & SNAP_LINK_LIMIT;
+            first = false;
+            break;
+        }
+        int64_t rest = packed & SNAP_LINK_LIMIT;
+        int64_t next = (packed >> SNAP_LINK_BITS) & SNAP_LINK_LIMIT;
+        int64_t head_now = (packed >> (2 * SNAP_LINK_BITS)) & SNAP_LINK_LIMIT;
+        if (first) {
+            head = head_now;
+            first = false;
+        }
+        if (evidence_len == evidence_cap) {
+            evidence_cap = evidence_cap ? 2 * evidence_cap : 16;
+            evidence = realloc(evidence, (size_t)evidence_cap * sizeof *evidence);
+            if (!evidence) fx_die("out of memory", 102);
+        }
+        fx_header *clause = slot_at(cell, 2);
+        fx_dup(clause);
+        evidence[evidence_len++] = (fx_evidence){p[0], p[1], clause, snap_unlink(next, new_base, restore_now),
+                                                 snap_unlink(rest, new_base, restore_now)};
+    }
+    evidence_now = snap_unlink(head, new_base, restore_now);
+    return saved;
+}
+
+/* Yield-bubbling state for multi-shot continuations: one thread-local (or one work item's) yield at a time.
+   A frame being unwound takes the continuation cell chain, wraps it in its own cell (allocating while
+   `yielding` is true, which `fx_alloc` allows), and puts the new head back. The matching handler takes the
+   clause once the chain is gone, which clears the yield. */
+static LANE int64_t prompt_seq;
+static LANE bool yielding;
+static LANE int64_t yield_prompt;
+static LANE fx_header *yield_k;
+static LANE fx_header *yield_clause;
+
+int64_t fx_prompt_next(void) { return ++prompt_seq; }
+
+void fx_yield_start(int64_t prompt, fx_header *clause) {
+#ifdef FX_CHECK_FREE
+    if (aborting) fx_die("internal error: a yield was started while a failure is pending", 103);
+    if (yielding) fx_die("internal error: a yield is already underway", 103);
+    if (prompt == 0) fx_die("internal error: a yield prompt is zero", 103);
+    if (!clause) fx_die("internal error: a yield clause is null", 103);
+    if (yield_k || yield_clause) fx_die("internal error: a yield's previous state was not cleared", 103);
+#endif
+    yielding = true;
+    yield_prompt = prompt;
+    yield_clause = clause;
+    yield_k = NULL;
+}
+
+bool fx_yielding(void) { return yielding; }
+
+bool fx_unwinding(void) { return aborting || yielding; }
+
+fx_header *fx_yield_take(void) {
+#ifdef FX_CHECK_FREE
+    if (!yielding) fx_die("internal error: a yield continuation was taken while not yielding", 103);
+#endif
+    fx_header *k = yield_k;
+    yield_k = NULL;
+    return k;
+}
+
+void fx_yield_put(fx_header *frame) {
+#ifdef FX_CHECK_FREE
+    if (!yielding) fx_die("internal error: a yield continuation was put while not yielding", 103);
+    if (yield_k) fx_die("internal error: a yield continuation was put twice", 103);
+    if (!frame) fx_die("internal error: a yield continuation frame is null", 103);
+#endif
+    yield_k = frame;
+}
+
+bool fx_yield_catch(int64_t prompt) { return yielding && yield_prompt == prompt; }
+
+fx_header *fx_yield_clause(void) {
+#ifdef FX_CHECK_FREE
+    if (!yielding) fx_die("internal error: a yield clause was taken while not yielding", 103);
+    if (yield_k) fx_die("internal error: a yield clause was taken while continuation cells remain", 103);
+    if (!yield_clause) fx_die("internal error: a yield clause is null", 103);
+#endif
+    fx_header *clause = yield_clause;
+    yield_clause = NULL;
+    yield_prompt = 0;
+    yielding = false;
+    return clause;
+}
+
 /* The failures handler clauses caught and are running, innermost last. A `handle` reads the depth on entry
    (`fx_abort_caught_depth`); its catch, and its clause once done with the caught failure (`fx_abort_caught_end`),
    release every caught failure above that depth: those of clauses inside its subject an abort left. */

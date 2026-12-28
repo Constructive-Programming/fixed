@@ -707,6 +707,153 @@ extern "C" i64 fx_ev_rest(i64 known, i64 effect, i64 op) {
     return rest < known ? rest : known;
 }
 
+/* Handler snapshots for yield-bubbling (Rule E7.8), as in fixed_rt.c: a list of heap cells holding
+   effect, op, clause (ref), next snapshot cell (ref), and the packed rest/next/current-handler links,
+   carrying the outer entries the links name and a header-only cell for an empty narrowed snapshot. */
+#define SNAP_LINK_BITS 21
+#define SNAP_LINK_LIMIT (((i64)1 << SNAP_LINK_BITS) - 1)
+#define SNAP_HEADER_BIT ((i64)((u64)1 << 63))
+
+static DEVICE i64 snap_off[4097];
+static DEVICE i64 snap_queue[4097];
+
+static inline i64 snap_unlink(i64 enc, i64 new_base, i64 restore_now) {
+    if (enc == 0) return 0;
+    if (enc == SNAP_LINK_LIMIT) return restore_now;
+    return new_base + enc;
+}
+
+static inline void snap_include(i64 at, i64 n, i64 prev_now, i64 *tail) {
+    if (at <= 0 || at > n || at == prev_now || snap_off[at]) return;
+    snap_off[at] = 1;
+    snap_queue[(*tail)++] = at;
+}
+
+static inline i64 snap_map(i64 at, i64 prev_now, i64 n) {
+    if (at == 0) return 0;
+    if (at == prev_now) return SNAP_LINK_LIMIT;
+    if (at > 0 && at <= n && snap_off[at]) return snap_off[at];
+    return SNAP_LINK_LIMIT;
+}
+
+extern "C" fx_header *fx_ev_snapshot(i64 saved_depth) {
+    i64 base = saved_depth >> 32;
+    i64 prev_now = saved_depth & 0xffffffff;
+    if (evidence_len <= base && evidence_now == prev_now) return 0;
+    i64 n = evidence_len;
+    for (i64 i = 0; i <= n; i++) snap_off[i] = 0;
+    i64 tail = 0;
+    for (i64 i = base + 1; i <= n; i++) snap_include(i, n, prev_now, &tail);
+    snap_include(evidence_now, n, prev_now, &tail);
+    for (i64 qhead = 0; qhead < tail; qhead++) {
+        fx_evidence *e = &evidence[snap_queue[qhead] - 1];
+        snap_include(e->next, n, prev_now, &tail);
+        snap_include(e->rest, n, prev_now, &tail);
+    }
+    i64 count = 0;
+    for (i64 i = 1; i <= n; i++)
+        if (snap_off[i]) snap_off[i] = ++count;
+    if (count >= SNAP_LINK_LIMIT) fx_die("handlers nested too deeply", 102);
+    i64 head = snap_map(evidence_now, prev_now, n);
+    if (count == 0) {
+        fx_header *cell = (fx_header *)fx_alloc(0, (1u << 2) | (1u << 3), 5 * 8);
+        i64 *p = (i64 *)(cell + 1);
+        p[0] = 0;
+        p[1] = 0;
+        p[2] = 0;
+        p[3] = 0;
+        p[4] = SNAP_HEADER_BIT | head;
+        return cell;
+    }
+    fx_header *list = 0;
+    for (i64 i = n; i >= 1; i--) {
+        if (!snap_off[i]) continue;
+        fx_evidence *e = &evidence[i - 1];
+        i64 rest = snap_map(e->rest, prev_now, n);
+        i64 next = snap_map(e->next, prev_now, n);
+        fx_header *cell = (fx_header *)fx_alloc(0, (1u << 2) | (1u << 3), 5 * 8);
+        i64 *p = (i64 *)(cell + 1);
+        p[0] = e->effect;
+        p[1] = e->op;
+        p[2] = (i64)(usize)e->clause;
+        p[3] = (i64)(usize)list;
+        p[4] = rest | (next << SNAP_LINK_BITS) | (head << (2 * SNAP_LINK_BITS));
+        fx_dup(e->clause);
+        list = cell;
+    }
+    return list;
+}
+
+extern "C" i64 fx_ev_restore(fx_header *snap) {
+    i64 saved = fx_ev_depth();
+    if (!snap) return saved;
+    i64 new_base = evidence_len;
+    i64 restore_now = evidence_now;
+    i64 head = 0;
+    bool first = true;
+    for (fx_header *cell = snap; cell; cell = slot_at(cell, 3)) {
+        const i64 *p = (const i64 *)(cell + 1);
+        i64 packed = p[4];
+        if (packed < 0) {
+            head = packed & SNAP_LINK_LIMIT;
+            first = false;
+            break;
+        }
+        i64 rest = packed & SNAP_LINK_LIMIT;
+        i64 next = (packed >> SNAP_LINK_BITS) & SNAP_LINK_LIMIT;
+        i64 head_now = (packed >> (2 * SNAP_LINK_BITS)) & SNAP_LINK_LIMIT;
+        if (first) {
+            head = head_now;
+            first = false;
+        }
+        if (evidence_len == 4096) fx_die("handlers nested too deeply", 102);
+        fx_header *clause = slot_at(cell, 2);
+        fx_dup(clause);
+        evidence[evidence_len++] = {p[0], p[1], clause, snap_unlink(next, new_base, restore_now),
+                                    snap_unlink(rest, new_base, restore_now)};
+    }
+    evidence_now = snap_unlink(head, new_base, restore_now);
+    return saved;
+}
+
+/* Yield-bubbling state for multi-shot continuations, as in fixed_rt.c (one work item). */
+static DEVICE i64 prompt_seq;
+static DEVICE bool yielding;
+static DEVICE i64 yield_prompt;
+static DEVICE fx_header *yield_k;
+static DEVICE fx_header *yield_clause;
+
+extern "C" i64 fx_prompt_next(void) { return ++prompt_seq; }
+
+extern "C" void fx_yield_start(i64 prompt, fx_header *clause) {
+    yielding = true;
+    yield_prompt = prompt;
+    yield_clause = clause;
+    yield_k = 0;
+}
+
+extern "C" bool fx_yielding(void) { return yielding; }
+
+extern "C" bool fx_unwinding(void) { return aborting || yielding; }
+
+extern "C" fx_header *fx_yield_take(void) {
+    fx_header *k = yield_k;
+    yield_k = 0;
+    return k;
+}
+
+extern "C" void fx_yield_put(fx_header *frame) { yield_k = frame; }
+
+extern "C" bool fx_yield_catch(i64 prompt) { return yielding && yield_prompt == prompt; }
+
+extern "C" fx_header *fx_yield_clause(void) {
+    fx_header *clause = yield_clause;
+    yield_clause = 0;
+    yield_prompt = 0;
+    yielding = false;
+    return clause;
+}
+
 static DEVICE fx_failure caught[FX_NESTED];
 static DEVICE i64 caught_len;
 

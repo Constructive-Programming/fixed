@@ -84,6 +84,16 @@ object RuntimeCalls:
         "fx_array_u16le" -> reads(),
         "fx_array_f32le" -> reads(),
         "fx_ev_get" -> builds("handler clause"),
+        "fx_ev_snapshot" -> builds("evidence snapshot"),
+        "fx_ev_restore" -> reads(),
+        "fx_prompt_next" -> reads(),
+        "fx_yield_start" -> takes(1),
+        "fx_yield_put" -> takes(0),
+        "fx_yield_take" -> builds("continuation"),
+        "fx_yield_clause" -> builds("handler clause"),
+        "fx_yielding" -> reads(),
+        "fx_unwinding" -> reads(),
+        "fx_yield_catch" -> reads(),
         "fx_array_get_u16le" -> reads(),
         "fx_array_get_f32le" -> reads()
       ) ++
