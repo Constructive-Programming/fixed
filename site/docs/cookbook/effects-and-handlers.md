@@ -298,7 +298,7 @@ fn report(db: Database, path: String) -> u64 with Console =
             1
         Fail.fail(error: IOError) => 2
 
-fn log(es: List of SuppressedFailure) -> () with Console =
+rec fn log(es: List of SuppressedFailure) -> () with Console =
     match es:
         Cons(e, rest) =>
             match asIO(e):

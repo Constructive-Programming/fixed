@@ -22,7 +22,7 @@ fn last(t: T of A, or: A) -> A = t.fold(() -> or, (_, v, _) -> v)
 fn total(t: T of (A is Numeric)) -> A with Overflow = t.fold(() -> A.fromI64(0), (l, v, r) -> l.add(v).add(r))
 
 // Its own recursion, that hands on a value of the type.
-fn count(t: T of A, x: A) -> u64 =
+rec fn count(t: T of A, x: A) -> u64 =
     match t:
         T.Tip => 1
         T.Bin(l, v, r) =>

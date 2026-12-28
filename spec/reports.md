@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.36
+**Status:** Draft v0.2.37
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-27
+**Last revised:** 2026-12-28
+
+**Changes from v0.2.36.** Rule RP5.5: `T035`, a recursive function without the mark `rec`; `W117`, recursion; `W118`, a `rec` that is not needed; the next free numbers.
 
 **Changes from v0.2.35.** Rule RP4.3: that use of the count is built.
 
@@ -380,7 +382,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `3` | scan error | package compile: scanner | `E001`–`E009` |
 | `4` | parse error | package compile: parser | `P001`–`P099` |
 | `5` | name error | package compile: namer and typer | `T001`, `T003`, `T004`; `E063`, `E067` (a name that several members answer to, and the arguments do not choose between them, `spec/type_system.md` Rule 6.2.b) |
-| `6` | type error | package compile: typer | `T002`, `T006`, `T007`, `T008`, `T010`, `T014`, `T022`, `T023`, `T024`, `T025`, `T027`, `T028`, `T029` (an empty list whose element type nothing fixes, Rule 5.10, or a data type's argument under a bound that nothing fixes, `spec/type_system.md` Rule 5.9.a), `T031`, `T032`, `T033` (an `Ordered` built other than by `ordered()`, `spec/stdlib.md` Rule S4.9.g), `T034` (`Part` in a `Part`-less capability, `spec/type_system.md` Rule 5.3, with a hint that names its type parameters); `E062`, `E065`, `E066`, `E068` (two bodies for one member of a type, whose equivalence is not proved, Rule 6.2.c), `E069` (a merge item or an equivalence that cannot hold, Rules 6.2.g, 6.2.h). `T013` is retired (2026-11-27) with the diamond rule; the number is never reused |
+| `6` | type error | package compile: typer | `T002`, `T006`, `T007`, `T008`, `T010`, `T014`, `T022`, `T023`, `T024`, `T025`, `T027`, `T028`, `T029` (an empty list whose element type nothing fixes, Rule 5.10, or a data type's argument under a bound that nothing fixes, `spec/type_system.md` Rule 5.9.a), `T031`, `T032`, `T033` (an `Ordered` built other than by `ordered()`, `spec/stdlib.md` Rule S4.9.g), `T034` (`Part` in a `Part`-less capability, `spec/type_system.md` Rule 5.3, with a hint that names its type parameters), `T035` (a function that calls itself and is not written `rec fn`, `spec/type_system.md` Rule 7.4.h.2); `E062`, `E065`, `E066`, `E068` (two bodies for one member of a type, whose equivalence is not proved, Rule 6.2.c), `E069` (a merge item or an equivalence that cannot hold, Rules 6.2.g, 6.2.h). `T013` is retired (2026-11-27) with the diamond rule; the number is never reused |
 | `7` | ambiguous satisfaction | package compile: typer (`spec/type_system.md` Rule 8.4.b) | `E061`; `T011` |
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084` (an alias that mixes capabilities and effects, `spec/effects.md` Rule E4.5, not built), `E086` (a handler clause that names an alias of several effects, `spec/effects.md` Rule E4.5.c.1, not built), `E093` (a handler that misses an operation), `E096` (a handler clause or a call that fits several instances of one effect and names no alias, `spec/effects.md` Rules E6.1.a, E6.1.b); `T009`, `T016`, `T019` |
 | `9` | pattern error | package compile: typer | `E090` (a refutable pattern in a `let`, a handler clause, a `return` clause or a do-bind, `spec/pattern_matching.md` Rules M4.3, M10.1), `E091` (a `match` that is not exhaustive), `E095` (or-pattern alternatives that bind different names, `spec/pattern_matching.md` Rule M5.5.a), `E097` (variant patterns of two data types at one place of a value typed by bounds, Rule M6.1), `E098` (a float literal pattern on a plain float, `spec/pattern_matching.md` §3), `E099` (a struct pattern that names a field twice, Rule M3.6.c). `E094` is retired (2026-12-08): a guard that is not `bool` is `T002`, class `6` (Rule M5.6.a); the number is never reused |
@@ -429,6 +431,8 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W114` | a `fip fn` the `fip` check has no code to read, so it is not checked: generic with no instance, refused by lowering for a reason that is not the contract (the reason is given), nested in a function nothing calls, or generic and nested; at its declaration, at build | — | `spec/memory_management.md` Rule MM18.1.a |
 | `W115` | a constant the program uses whose value the compiler could not compute, with the reason; each use computes it; at its declaration, at build | — | `spec/compilation_model.md` Rule CM5.9 |
 | `W116` | a satisfaction for which the prover does not show a prop of its capability: the prop is open, and a call on a value known only by a bound does not use it; at the satisfaction | — | `spec/properties.md` Rule P3.1.a |
+| `W117` | recursion, which is discouraged, with the way to write it by `fold`, `para` or `unfold`; one for each cycle, at its first function | — | `spec/type_system.md` Rule 7.4.h.2 |
+| `W118` | a `rec fn` that does not call itself | — | `spec/type_system.md` Rule 7.4.h.2 |
 
 The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 

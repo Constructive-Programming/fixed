@@ -236,13 +236,13 @@ class SuppressedPayloadRunSuite extends munit.FunSuite, EmitHarness:
         |    handle work():
         |        Fail.fail(h: H) => Console.printLine("inner")
         |
-        |fn fwd(n: u64) -> () with Console + Fail of String + Diverge =
+        |rec fn fwd(n: u64) -> () with Console + Fail of String + Diverge =
         |    if n == 0:
         |        inner()
         |    else:
         |        back(n - 1)
         |
-        |fn back(n: u64) -> () with Console + Fail of String + Diverge = fwd(n)
+        |rec fn back(n: u64) -> () with Console + Fail of String + Diverge = fwd(n)
         |
         |fn main() -> () with Console + Diverge =
         |    handle inner():

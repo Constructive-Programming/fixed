@@ -40,8 +40,8 @@ fn caught(n: u64) -> (u64 -> u64) =
         return(f) => f
 
 // Two functions that hand one closure to each other.
-fn ping(f: u64 -> u64, g: u64 -> u64, n: u64) -> u64 with Diverge = if n == 0: f(g(100)) else: pong(g, f, n - 1)
-fn pong(f: u64 -> u64, g: u64 -> u64, n: u64) -> u64 with Diverge = if n == 0: g(100) else: ping(f, g, n - 1)
+rec fn ping(f: u64 -> u64, g: u64 -> u64, n: u64) -> u64 with Diverge = if n == 0: f(g(100)) else: pong(g, f, n - 1)
+rec fn pong(f: u64 -> u64, g: u64 -> u64, n: u64) -> u64 with Diverge = if n == 0: g(100) else: ping(f, g, n - 1)
 
 // A closure in a closure in a closure.
 fn after(f: u64 -> u64 with E, g: u64 -> u64 with E) -> (u64 -> u64 with E) = (x) -> g(f(x))

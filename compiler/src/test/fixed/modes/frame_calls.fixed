@@ -25,14 +25,14 @@ fn sum(b: Box3) -> u64 with Overflow = b.a + b.b + b.c
 
 fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i + 2)
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => sum(h) + total(t)
         L.E => 0
 
 // Built by recursion, each step with a temporary of its own: the list goes in one area, passed on, the temporaries in
 // the other.
-fn build(n: u64) -> L with Diverge + Overflow =
+rec fn build(n: u64) -> L with Diverge + Overflow =
     if n == 0:
         L.E
     else:
@@ -46,12 +46,12 @@ fn viaBuild(n: u64) -> u64 with Diverge + Overflow =
     before + total(ys) + total(xs)
 
 // A step whose cell is not in the result on the way back to the start.
-fn search(n: u64, k: u64) -> Box3 with Diverge + Overflow =
+rec fn search(n: u64, k: u64) -> Box3 with Diverge + Overflow =
     let b = make(n)
     if n * n > k: b else: search(n + 1, k)
 
 // One of two results: the other must not stay behind.
-fn best(t: T) -> Box3 with Diverge + Overflow =
+rec fn best(t: T) -> Box3 with Diverge + Overflow =
     match t:
         T.Leaf(v) => make(v)
         T.Node(l, r) =>
@@ -59,7 +59,7 @@ fn best(t: T) -> Box3 with Diverge + Overflow =
             let y = best(r)
             if x.a > y.a: x else: y
 
-fn full(d: u64, v: u64) -> T with Diverge + Overflow =
+rec fn full(d: u64, v: u64) -> T with Diverge + Overflow =
     if d == 0: T.Leaf(v) else: T.Node(full(d - 1, 2 * v), full(d - 1, 2 * v + 1))
 
 // Returns its argument or a cell of its own.
@@ -85,21 +85,21 @@ fn both(i: u64) -> Box3 with Overflow =
     if sum(h.first) + sum(h.second) > 0: b else: b
 
 // Tail calls between two functions, each with a temporary.
-fn ping(n: u64, acc: u64) -> u64 with Diverge + Overflow =
+rec fn ping(n: u64, acc: u64) -> u64 with Diverge + Overflow =
     let b = make(n)
     if n == 0: acc else: pong(n - 1, (acc + sum(b)) % 1000003)
 
-fn pong(n: u64, acc: u64) -> u64 with Diverge + Overflow =
+rec fn pong(n: u64, acc: u64) -> u64 with Diverge + Overflow =
     let b = make(acc)
     if n == 0: acc else: ping(n - 1, (n + sum(b)) % 1000003)
 
 // The temporary is the argument of such a tail call.
-fn hither(n: u64, b: Box3) -> u64 with Diverge + Overflow = if n == 0: sum(b) else: thither(n - 1, make(b.a % 1000))
+rec fn hither(n: u64, b: Box3) -> u64 with Diverge + Overflow = if n == 0: sum(b) else: thither(n - 1, make(b.a % 1000))
 
-fn thither(n: u64, b: Box3) -> u64 with Diverge + Overflow = if n == 0: b.b else: hither(n - 1, make(b.c % 1000))
+rec fn thither(n: u64, b: Box3) -> u64 with Diverge + Overflow = if n == 0: b.b else: hither(n - 1, make(b.c % 1000))
 
 // Aborts after some of its result is built.
-fn upTo(n: u64, k: u64) -> L with Fail of u64 + Diverge + Overflow =
+rec fn upTo(n: u64, k: u64) -> L with Fail of u64 + Diverge + Overflow =
     if n == 0:
         L.E
     else if n == k:
@@ -126,7 +126,7 @@ fn guarded(n: u64, k: u64) -> u64 with Diverge + Overflow =
 
 fn apply(f: u64 -> Box3, i: u64) -> u64 with Overflow = sum(f(i))
 
-fn rounds(n: u64, acc: u64, base: T) -> u64 with Diverge + Overflow =
+rec fn rounds(n: u64, acc: u64, base: T) -> u64 with Diverge + Overflow =
     if n == 0:
         acc
     else:
@@ -135,7 +135,7 @@ fn rounds(n: u64, acc: u64, base: T) -> u64 with Diverge + Overflow =
         rounds(n - 1, (acc + x + y) % 1000003, base)
 
 // A closure with a temporary tail calls the next one.
-fn chain(n: u64, k: u64 -> u64) -> u64 with Diverge + Overflow =
+rec fn chain(n: u64, k: u64 -> u64) -> u64 with Diverge + Overflow =
     if n == 0:
         k(0)
     else:
@@ -144,7 +144,7 @@ fn chain(n: u64, k: u64 -> u64) -> u64 with Diverge + Overflow =
             k((x + t + n) % 1000003))
 
 // A list at each step of a recursion that is no tail call: on a frame, all would be there at the last step.
-fn added(n: u64) -> u64 with Diverge + Overflow =
+rec fn added(n: u64) -> u64 with Diverge + Overflow =
     if n == 0:
         0
     else:
@@ -152,12 +152,12 @@ fn added(n: u64) -> u64 with Diverge + Overflow =
         t.wrappingAdd(added(n - 1))
 
 // The same step by step: each list is on the frame until the next step.
-fn turns(n: u64, acc: u64) -> u64 with Diverge + Overflow =
+rec fn turns(n: u64, acc: u64) -> u64 with Diverge + Overflow =
     if n == 0: acc else: turns(n - 1, acc.wrappingAdd(total(build(n % 3))))
 
 // The temporary is the argument of a tail call that leads back through a closure, read from a cell so that the call is
 // not known.
-fn restart(n: u64) -> u64 with Diverge + Overflow = jump(K.K((m) -> restart(m), n))
+rec fn restart(n: u64) -> u64 with Diverge + Overflow = jump(K.K((m) -> restart(m), n))
 
 fn jump(k: K) -> u64 with Diverge + Overflow = land(make(k.n), k)
 
@@ -188,7 +188,7 @@ fn viaLater(n: u64) -> u64 with Overflow =
 fn pick(n: u64) -> Box3 = if n % 2 == 0: Box3.Box3(n, 1, 2) else: Box3.Box3(2, 1, n)
 
 // Each level may keep one result, of a size that the text of `pick` bounds, until the last returns.
-fn levels(n: u64) -> u64 with Diverge + Overflow =
+rec fn levels(n: u64) -> u64 with Diverge + Overflow =
     if n == 0: 0 else: sum(pick(n)) + levels(n - 1)
 
 fn viaBest(n: u64) -> u64 with Diverge + Overflow = sum(best(full(n, 1)))

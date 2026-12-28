@@ -86,14 +86,17 @@ object Trees:
     def withClause: Option[Tree] = sig.withClause
     def body: Option[Tree] = sig.body
 
-  /** The fields every `FnLike` shares. `returnType` is `None` when `-> T` is omitted (the typer defaults it to Unit). */
+  /** The fields every `FnLike` shares. `returnType` is `None` when `-> T` is omitted (the typer defaults it to Unit).
+    * `isRec`: written `rec fn` (`spec/type_system.md` Rule 7.4.h.2).
+    */
   final case class FnSig(
       name: String,
       typeParamsHint: List[String],
       params: List[FnParam],
       returnType: Option[Tree],
       withClause: Option[Tree],
-      body: Option[Tree]
+      body: Option[Tree],
+      isRec: Boolean = false
   )
 
   /** Flat extractor over `FnSig`, so `FnLike` nodes match field by field:

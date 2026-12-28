@@ -16,34 +16,34 @@ data Tagged of (P, A):
 
 cap Red
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0
 
-fn incl(xs: L) -> L with Overflow =
+rec fn incl(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, incl(t))
         L.E => L.E
 
-fn incs(xss: List of L) -> List of L with Overflow =
+rec fn incs(xss: List of L) -> List of L with Overflow =
     match xss:
         List.Cons(h, t) => List.Cons(incl(h), incs(t))
         List.Nil => List.Nil
 
-fn totals(xss: List of L) -> u64 with Overflow =
+rec fn totals(xss: List of L) -> u64 with Overflow =
     match xss:
         List.Cons(h, t) => total(h) * 100 + totals(t)
         List.Nil => 0
 
 fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.E))
 
-fn inc(xs: List of u64) -> List of u64 with Overflow =
+rec fn inc(xs: List of u64) -> List of u64 with Overflow =
     match xs:
         List.Cons(h, t) => List.Cons(h + 1, inc(t))
         List.Nil => List.Nil
 
-fn sum(xs: List of u64) -> u64 with Overflow =
+rec fn sum(xs: List of u64) -> u64 with Overflow =
     match xs:
         List.Cons(h, t) => h + sum(t)
         List.Nil => 0
@@ -66,7 +66,7 @@ fn swapT(xs: List of List of A) -> List of List of A =
                 List.Nil => List.Cons(h, List.Nil)
         List.Nil => List.Nil
 
-fn sums(xs: List of List of u64) -> u64 with Overflow =
+rec fn sums(xs: List of List of u64) -> u64 with Overflow =
     match xs:
         List.Cons(h, t) => sum(h) + 10 * sums(t)
         List.Nil => 0

@@ -22,7 +22,7 @@ fn step(n: u64) -> u64 with Overflow =
     let m = if n % 5 == 0: Maybe.Nothing else: Maybe.Just(n % 7 == 0)
     bump(m, (if t.first: 1 else: 0) + (if t.second: 2 else: 0))
 
-fn spin(n: u64, acc: u64) -> u64 with Overflow + Diverge = if n == 0: acc else: spin(n - 1, acc + step(n))
+rec fn spin(n: u64, acc: u64) -> u64 with Overflow + Diverge = if n == 0: acc else: spin(n - 1, acc + step(n))
 
 fn main() -> () with Console + Overflow + Diverge =
     Console.printLine(spin(100000, 0).show())

@@ -139,7 +139,7 @@ class SpecialiseSuite extends fixed.SlowTests:
   test("polymorphic recursion below a fip fn forces one clone, not one per depth; the check reports the rest"):
     val a = Program(
       Native.listData + "data W of A:\n    W(a: A)\n\n" +
-        "fn grow(x: A, n: L) -> L =\n    match n:\n        L.E => n\n        L.C(_, t) => grow(W.W(x), t)\n\n" +
+        "rec fn grow(x: A, n: L) -> L =\n    match n:\n        L.E => n\n        L.C(_, t) => grow(W.W(x), t)\n\n" +
         "fip fn outer(xs: L) -> L = grow(xs, xs)\n\n" +
         "fn main() -> () with Console =\n    Console.printLine(match outer(L.E):\n" +
         "        L.C(h, _) => h.show()\n        L.E => \"e\")\n"

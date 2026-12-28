@@ -11,12 +11,12 @@ data L:
 
 fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
 
-fn incl(xs: L) -> L with Overflow =
+rec fn incl(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, incl(t))
         L.E => L.E
 
-fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
+rec fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
     match xs:
         L.E => acc
         L.C(h, t) => sumTo(t, acc + h)
@@ -36,12 +36,12 @@ fn bumpSecond(xs: L) -> L with Overflow =
 
 fn viaTail(xs: L) -> u64 with Overflow = bumpTail(xs) + sumTo(bumpSecond(xs), 0)
 
-fn len(xs: L, acc: u64) -> u64 with Overflow =
+rec fn len(xs: L, acc: u64) -> u64 with Overflow =
     match xs:
         L.E => acc
         L.C(_, t) => len(t, acc + 1)
 
-fn count(xs: L, acc: u64) -> u64 with Overflow =
+rec fn count(xs: L, acc: u64) -> u64 with Overflow =
     match xs:
         L.E => acc
         L.C(h, t) => count(t, acc + h)

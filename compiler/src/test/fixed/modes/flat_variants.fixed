@@ -70,7 +70,7 @@ fn turned(s: Shape) -> Shape =
         Shape.Named(_, _) => Shape.Many(Wave.Wave(1.5, 2.5), Wave.Wave(3.5, 4.5))
         Shape.Many(_, _) => Shape.Dot
 
-fn spun(s: Shape, n: u64) -> Shape =
+rec fn spun(s: Shape, n: u64) -> Shape =
     if n == 0: s else: spun(turned(s), n - 1)
 
 fn half(n: u64) -> Maybe of u64 =

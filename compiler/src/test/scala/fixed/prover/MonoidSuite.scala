@@ -12,12 +12,14 @@ class MonoidSuite extends fixed.SlowTests:
 
   /** A monoid on the data type `name` declared with `variants`. */
   private def monoid(name: String, variants: String, zero: String, combine: String): String =
-    s"data $name:\n    $variants\n$name satisfies Monoid:\n    Self.fn zero = $zero\n    fn combine(o: $name) = $combine\n"
+    s"data $name:\n    $variants\n$name satisfies Monoid:\n    Self.fn zero = $zero\n    ${
+        if combine.contains(".combine(o)") then "rec " else ""
+      }fn combine(o: $name) = $combine\n"
 
   /** The status of each law of the monoid `name` in `code`: `associates`, `zeroLeft`, `zeroRight`. */
   private def laws(name: String, code: String): List[PropStatus] =
     val unit = compileCode(code + "fn main() -> () = ()\n")
-    val expected = Set(DiagCode.E102, DiagCode.E112)
+    val expected = Set(DiagCode.E102, DiagCode.E112, DiagCode.W117)
     assertEquals(unit.diagnostics.filterNot(d => expected(d.code)), Nil, code)
     List("associates", "zeroLeft", "zeroRight").map(l => unit.props.find(_.name == s"$name.Monoid.$l").get.status)
 

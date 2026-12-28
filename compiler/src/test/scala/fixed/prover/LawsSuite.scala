@@ -21,7 +21,7 @@ class LawsSuite extends fixed.SlowTests:
     * step `k`, which no prop states ([[InductionSuite]] shows them with it).
     */
   private val coarse =
-    """fn coarse(a: u8, b: u8, k: u8) -> Order = if k == 0: Order.Equal else: (a / k).compare(b / k).fold(
+    """rec fn coarse(a: u8, b: u8, k: u8) -> Order = if k == 0: Order.Equal else: (a / k).compare(b / k).fold(
       |    () -> Order.Less, () -> coarse(a, b, k - 1), () -> Order.Greater)
       |""".stripMargin + ord("Opq", "coarse(self.n, other.n, 8)")
 

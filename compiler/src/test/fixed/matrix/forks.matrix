@@ -15,7 +15,7 @@ data Tr:
     Lf
     Nd(l: Tr, r: Tr)
 
-fn run(i: u64) -> Tr = if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), run(i - 1))
+rec fn run(i: u64) -> Tr = if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), run(i - 1))
 @call run(6).fold(() -> 1, (l, r) -> l.wrappingAdd(r))
 => lanes
 
@@ -24,7 +24,7 @@ fn run(i: u64) -> Tr = if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), run(i - 1))
 data Two:
     Two(a: u64, b: u64)
 
-fn run(i: u64) -> Two =
+rec fn run(i: u64) -> Two =
     if i == 0: Two.Two(1, 2)
     else:
         let x = run(i - 1)
@@ -34,12 +34,12 @@ fn run(i: u64) -> Two =
 => lanes
 
 ## row added
-@code fn run(i: u64) -> u64 = if i == 0: 1 else: run(i - 1).wrappingAdd(run(i - 1))
+@code rec fn run(i: u64) -> u64 = if i == 0: 1 else: run(i - 1).wrappingAdd(run(i - 1))
 @call run(6)
 => lanes
 
 ## row multiplied
-@code fn run(i: u64) -> u64 = if i == 0: 2 else: run(i - 1).wrappingMul(run(i - 1))
+@code rec fn run(i: u64) -> u64 = if i == 0: 2 else: run(i - 1).wrappingMul(run(i - 1))
 @call run(3)
 => lanes
 
@@ -49,7 +49,7 @@ data Tr:
     Lf
     Nd(l: Tr, v: u64, r: Tr)
 
-fn run(i: u64) -> Tr = if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), if i > 3: 1 else: 2, run(i - 1))
+rec fn run(i: u64) -> Tr = if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), if i > 3: 1 else: 2, run(i - 1))
 @call run(6).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
 => silent (gap 5)
 
@@ -59,7 +59,7 @@ data Tr:
     Lf
     Nd(l: Tr, v: u64, r: Tr)
 
-fn run(i: u64) -> Tr =
+rec fn run(i: u64) -> Tr =
     if i == 0: Tr.Lf
     else:
         let l = run(i - 1)
@@ -74,7 +74,7 @@ data Tr:
     Lf
     Nd(l: Tr, v: u64, r: Tr)
 
-fn run(t: Tr) -> Tr =
+rec fn run(t: Tr) -> Tr =
     match t:
         Tr.Lf => Tr.Lf
         Tr.Nd(l, v, r) => Tr.Nd(run(l), v, run(r))
@@ -94,7 +94,7 @@ data Known:
 
     prop ok: forall (w: Self) -> 0 <= w.x && w.i < w.a.size()
 
-fn run(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+rec fn run(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
     if k == 0:
         let v = a.at(j)
         if i < a.size(): v else: Fail.fail(v)
@@ -125,7 +125,7 @@ data Known:
 
     prop ok: forall (w: Self) -> 0 <= w.x && w.i < w.a.size()
 
-fn run(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+rec fn run(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
     if k == 0:
         let v = a.at(j)
         if i < a.size(): v else: Fail.fail(v)
@@ -161,7 +161,7 @@ data Two:
 
 fn picked(_p: Two, i: u64, a: Array of u64, _x: u64 is knows(i, a)) -> u64 is below(a) = i
 
-fn run(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+rec fn run(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
     if k == 0:
         let v = a.at(j)
         if i < a.size(): v else: Fail.fail(v)
@@ -183,7 +183,7 @@ fn kept(i: u64) -> u64 =
 data Two:
     Two(i: u64, x: u64)
 
-fn run(k: u64, i: u64) -> u64 =
+rec fn run(k: u64, i: u64) -> u64 =
     if k == 0: i
     else:
         let x = run(k - 1, i)
@@ -194,7 +194,7 @@ fn run(k: u64, i: u64) -> u64 =
 => lanes
 
 ## row a loop that sums
-@code fn run(i: u64, s: u64) -> u64 = if i == 0: s else: run(i - 1, s.wrappingAdd(i))
+@code rec fn run(i: u64, s: u64) -> u64 = if i == 0: s else: run(i - 1, s.wrappingAdd(i))
 @call run(6, 0)
 => silent (gap 18)
 

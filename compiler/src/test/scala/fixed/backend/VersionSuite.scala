@@ -110,7 +110,7 @@ class VersionSuite extends munit.FunSuite:
     * once `grab` is built its result is a part of the shared `xs`, and no call reaches the clone.
     */
   test("a clone chosen early that no call reaches in the end is dropped and holds no budget"):
-    val code = list + "fn grab(xs: L, n: Nat) -> L =\n    match n:\n        Nat.Zero =>\n            match xs:\n" +
+    val code = list + "rec fn grab(xs: L, n: Nat) -> L =\n    match n:\n        Nat.Zero =>\n            match xs:\n" +
       "                L.C(_, t) => t\n                L.E => L.E\n        Nat.Succ(k) => grab(xs, k)\n\n" +
       "fn user(n: Nat) -> u64 with Overflow =\n    let xs = L.C(1, L.C(2, L.E))\n    first(bump(grab(xs, n))) + first(xs)\n\n"
     val a = analyse(code, "user(Nat.Succ(Nat.Zero))")
@@ -144,7 +144,7 @@ class VersionSuite extends munit.FunSuite:
   test("with ownership clones off, a fip body still forces its clones; other candidates say why not"):
     val code = list +
       "fn pass(xs: L) -> L with Overflow = bump(xs)\n\nfip fn outer(xs: L) -> L with Overflow = pass(xs)\n\n" +
-      "fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 2, t)\n        L.E => L.E\n\n"
+      "rec fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 2, t)\n        L.E => L.E\n\n"
     val a = analyse(code, "first(outer(L.C(1, L.E))) + first(inc(L.C(2, L.E)))", ownership = false)
     assertEquals(FipCheck(a), Nil)
     assert(calls(a.fns, "outer").contains(clone(a.fns, "pass")), calls(a.fns, "outer"))

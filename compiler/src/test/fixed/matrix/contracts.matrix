@@ -13,7 +13,7 @@ data Tr:
     Lf
     Nd(l: Tr, v: u64, r: Tr)
 
-fip fn inc(t: Tr) -> Tr =
+fip rec fn inc(t: Tr) -> Tr =
     match t:
         Tr.Lf => Tr.Lf
         Tr.Nd(l, v, r) =>
@@ -31,7 +31,7 @@ data Tr:
     Lf
     Nd(l: Tr, v: u64, r: Tr)
 
-fip fn inc(t: Tr) -> Tr =
+fip rec fn inc(t: Tr) -> Tr =
     match t:
         Tr.Lf => Tr.Lf
         Tr.Nd(l, v, r) => par Tr.Nd(inc(l), v, inc(r))
@@ -46,7 +46,7 @@ data L of A:
     E
     C(h: A, t: L of A)
 
-fip fn rev(xs: L of A, a: L of A) -> L of A =
+fip rec fn rev(xs: L of A, a: L of A) -> L of A =
     match xs:
         L.E => a
         L.C(h, t) => rev(t, L.C(h, a))
@@ -61,7 +61,7 @@ data L:
     E
     C(h: u64, t: L)
 
-fip fn inc(xs: L) -> L with Fail of u64 =
+fip rec fn inc(xs: L) -> L with Fail of u64 =
     match xs:
         L.E => L.E
         L.C(h, t) => if h > 9: Fail.fail(h) else: L.C(h.wrappingAdd(1), inc(t))
@@ -315,9 +315,9 @@ data Nest of A:
     Z(a: A)
     S(l: Nest of (List of A), r: Nest of (List of A))
 
-fn mk(d: u64, x: A) -> Nest of A = if d == 0: Nest.Z(x) else: Nest.S(mk(d - 1, [x]), mk(d - 1, [x, x]))
+rec fn mk(d: u64, x: A) -> Nest of A = if d == 0: Nest.Z(x) else: Nest.S(mk(d - 1, [x]), mk(d - 1, [x, x]))
 
-fn count(n: Nest of A) -> u64 =
+rec fn count(n: Nest of A) -> u64 =
     match n:
         Nest.Z(_) => 1
         Nest.S(l, r) => count(l).wrappingAdd(count(r))
@@ -331,7 +331,7 @@ fn main() -> () with Console = Console.printLine(count(mk(6, 3)).show())
 data Two of (A, B):
     Two(a: A, b: B)
 
-fn spin(i: u64) -> u64 with Diverge = if i < 99: i else: spin(i / 2)
+rec fn spin(i: u64) -> u64 with Diverge = if i < 99: i else: spin(i / 2)
 
 fn slow(k: u64) -> (u64 -> u64 with Diverge) = (x) -> spin(x.wrappingAdd(k))
 
@@ -352,7 +352,7 @@ fn main() -> () with Console + Diverge =
 data Two of (A, B):
     Two(a: A, b: B)
 
-fn spin(i: u64) -> u64 with Diverge = if i < 99: i else: spin(i / 2)
+rec fn spin(i: u64) -> u64 with Diverge = if i < 99: i else: spin(i / 2)
 
 fn slow(k: u64) -> (u64 -> u64 with Diverge) = (x) -> spin(x.wrappingAdd(k))
 

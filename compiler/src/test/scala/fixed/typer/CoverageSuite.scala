@@ -175,7 +175,7 @@ class CoverageSuite extends munit.FunSuite:
   test("Rule M7.1: mutually recursive data and guards stay finite and conservative"):
     val mutual =
       "data A:\n    AEnd\n    AStep(b: B)\n\ndata B:\n    BEnd\n    BBack(a: A)\n\n" +
-        "fn f(a: A) -> u64 =\n    match a:\n        A.AEnd => 1\n        A.AStep(B.BEnd) => 2\n" +
+        "rec fn f(a: A) -> u64 =\n    match a:\n        A.AEnd => 1\n        A.AStep(B.BEnd) => 2\n" +
         "        A.AStep(B.BBack(_)) => 3\n        _ => 4\n\nfn main() -> () = ()\n"
     val List(w) = warnings(mutual): @unchecked
     assertEquals(errors(mutual), Nil)

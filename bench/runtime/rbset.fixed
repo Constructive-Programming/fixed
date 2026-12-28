@@ -52,7 +52,7 @@ fn balR(l: Set, k: u64, r: Set) -> Set =
                     Set.N(_, a1, y, a2) => Set.N(true, Set.N(false, l, k, a1), y, Set.N(false, a2, x, b))
             else: Set.N(false, l, k, Set.N(c, a, x, b))
 
-fn ins(t: Set, x: u64) -> Set =
+rec fn ins(t: Set, x: u64) -> Set =
     match t:
         Set.E => Set.N(true, Set.E, x, Set.E)
         Set.N(c, l, k, r) =>
@@ -60,7 +60,7 @@ fn ins(t: Set, x: u64) -> Set =
             else: if x > k: (if c: Set.N(true, l, k, ins(r, x)) else: balR(l, k, ins(r, x)))
             else: Set.N(c, l, k, r)
 
-fn has(t: Set, x: u64) -> bool =
+rec fn has(t: Set, x: u64) -> bool =
     match t:
         Set.E => false
         Set.N(_, l, k, r) => if x < k: has(l, x) else: if x > k: has(r, x) else: true

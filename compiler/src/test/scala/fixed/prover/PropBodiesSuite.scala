@@ -48,7 +48,7 @@ class PropBodiesSuite extends fixed.SlowTests:
       """data L:
         |    N
         |    C(h: u64, t: L)
-        |fn has(l: L, x: u64) -> bool = match l:
+        |rec fn has(l: L, x: u64) -> bool = match l:
         |    L.N => false
         |    L.C(h, t) => h == x || has(t, x)
         |fn front(l: L, x: u64) -> L = L.C(x, l)

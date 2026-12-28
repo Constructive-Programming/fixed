@@ -27,10 +27,10 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
     */
   test("a callee that consumes stays owned where only the owner of its argument lives on"):
     val src = "use std.io.Console\n\ndata S:\n    SE\n    SC(h: String, t: S)\n\ndata Z:\n    ZE\n" +
-      "    ZC(h: String, n: u64, t: Z)\n\nfn cat(xs: S, n: u64) -> Z =\n    match xs:\n" +
+      "    ZC(h: String, n: u64, t: Z)\n\nrec fn cat(xs: S, n: u64) -> Z =\n    match xs:\n" +
       "        S.SC(h, t) => Z.ZC(h, n, cat(t, n))\n        S.SE => Z.ZE\n\n" +
-      "fn len(xs: S) -> u64 with Overflow =\n    match xs:\n        S.SC(_, t) => 1 + len(t)\n        S.SE => 0\n\n" +
-      "fn size(z: Z) -> u64 with Overflow =\n    match z:\n        Z.ZC(_, n, t) => n + size(t)\n        Z.ZE => 0\n\n" +
+      "rec fn len(xs: S) -> u64 with Overflow =\n    match xs:\n        S.SC(_, t) => 1 + len(t)\n        S.SE => 0\n\n" +
+      "rec fn size(z: Z) -> u64 with Overflow =\n    match z:\n        Z.ZC(_, n, t) => n + size(t)\n        Z.ZE => 0\n\n" +
       "fn tailThenAll(xs: S) -> u64 with Overflow =\n    match xs:\n" +
       "        S.SC(_, t) => len(t) + size(cat(t, 2)) + size(cat(xs, 3))\n        S.SE => 0\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(tailThenAll(S.SC(\"a\".concat(\"b\"), S.SE)).show())\n"
@@ -49,7 +49,7 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
     */
   test("a field used before its cell ends is borrowed from it"):
     val src = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" +
+      "rec fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" +
       "fn both(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(_, t) => sum(t) + sum(xs)\n" +
       "        L.E => 0\n\nfn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(both(L.C(1, L.C(2, L.E))).show())\n"

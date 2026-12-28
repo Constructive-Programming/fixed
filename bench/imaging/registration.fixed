@@ -146,7 +146,7 @@ fn least(a: Found, b: Found, c: Found, d: Found, e: Found, f: Found) -> Found =
 fn tried(cost: Pose -> f64 with Arithmetic + OutOfBounds, p: Pose) -> Found with Arithmetic + OutOfBounds = Found.Found(cost(p), p)
 
 // `rounds` rounds of the search from `best`, with steps of `step`.
-fn search(cost: Pose -> f64 with Arithmetic + OutOfBounds, best: Found, step: f64, rounds: u64) -> Found with Arithmetic + OutOfBounds =
+rec fn search(cost: Pose -> f64 with Arithmetic + OutOfBounds, best: Found, step: f64, rounds: u64) -> Found with Arithmetic + OutOfBounds =
     if rounds == 0: best
     else:
         let (x, y) = (best.pose.x, best.pose.y)

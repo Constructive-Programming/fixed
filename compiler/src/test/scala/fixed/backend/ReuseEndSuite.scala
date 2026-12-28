@@ -13,7 +13,7 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
     "fn sB(b: B) -> u64 with Overflow = b.a + b.b * 10 + b.c * 100\n\n" +
     "fn sH(h: H) -> u64 with Overflow =\n    match h:\n        H.N => 1\n" +
     "        H.H(f, g) => sB(f) * 1000 + sB(g)\n\n" +
-    "fn mkB(n: u64, k: u64) -> B with Diverge = if n == 0: B.B(k, 2, 3) else: mkB(n - 1, k)\n\n" +
+    "rec fn mkB(n: u64, k: u64) -> B with Diverge = if n == 0: B.B(k, 2, 3) else: mkB(n - 1, k)\n\n" +
     "fn mkH(n: u64) -> H with Diverge = if n == 9: H.N else: H.H(mkB(n, 1), mkB(n, 4))\n\n"
 
   private def run(name: String, code: String, expected: String): Unit =
@@ -84,9 +84,9 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
   test("a cell each step of an unfold puts into its layer is not owned by the values built"):
     run(
       "reuse_unfold_capture",
-      "data S of A:\n    E\n    S(init: S of A, last: A)\n\nfn sum(x: S of B) -> u64 with Overflow =\n    match x:\n" +
+      "data S of A:\n    E\n    S(init: S of A, last: A)\n\nrec fn sum(x: S of B) -> u64 with Overflow =\n    match x:\n" +
         "        S.E => 1\n        S.S(r, v) => (sB(v) + sum(r) * 7) % 1000\n\n" +
-        "fn up(x: S of B) -> S of B with Overflow =\n    match x:\n        S.E => S.E\n" +
+        "rec fn up(x: S of B) -> S of B with Overflow =\n    match x:\n        S.E => S.E\n" +
         "        S.S(r, v) => S.S(up(r), B.B(v.c, v.a, v.b + v.a))\n\n" +
         "fn rep(b: B, n: u64) -> S of B with Diverge + Overflow =\n" +
         "    S.unfold(0, (i, build) -> if i >= n: S.E else: S.S(build(i + 1), b))\n\n" +
@@ -116,9 +116,9 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
       "reuse_wider_row",
       "data V of A:\n    F(f: A)\n    V(b: B)\n\n" +
         "fn turn(b: B) -> B with Overflow = B.B(b.c, b.a, b.b + b.a)\n\n" +
-        "fn mk(b: B, n: u64) -> V of (u64 -> u64) with Diverge = if n == 0: V.V(b) else: mk(b, n - 1)\n\n" +
+        "rec fn mk(b: B, n: u64) -> V of (u64 -> u64) with Diverge = if n == 0: V.V(b) else: mk(b, n - 1)\n\n" +
         s"fn widen(b: B, n: u64) -> $wide with Diverge = mk(b, n)\n\n" +
-        s"fn up(v: $wide, n: u64) -> $wide with Overflow + Diverge =\n    if n == 0:\n        match v:\n" +
+        s"rec fn up(v: $wide, n: u64) -> $wide with Overflow + Diverge =\n    if n == 0:\n        match v:\n" +
         "            V.V(x) => V.V(turn(x))\n            V.F(f) => V.F(f)\n    else: up(v, n - 1)\n\n" +
         s"fn sV(v: $wide) -> u64 with Overflow =\n    match v:\n        V.V(x) => sB(x)\n        V.F(f) => f(1)\n\n" +
         "fn run(n: u64) -> u64 with Diverge + Overflow =\n    let b = mkB(n, 1)\n" +
@@ -127,8 +127,8 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
     )
 
   private val loop = "data Q:\n    Q(a: u64, b: u64)\n\n" +
-    "fn mk(n: u64, x: u64) -> Q with Diverge = if n == 0: Q.Q(x, x) else: mk(n - 1, x)\n\n" +
-    "fn s(q: Q, n: u64) -> u64 with Diverge + Overflow =\n    if n == 0: q.a + q.b else: s(mk(n, n), n - 1)\n\n"
+    "rec fn mk(n: u64, x: u64) -> Q with Diverge = if n == 0: Q.Q(x, x) else: mk(n - 1, x)\n\n" +
+    "rec fn s(q: Q, n: u64) -> u64 with Diverge + Overflow =\n    if n == 0: q.a + q.b else: s(mk(n, n), n - 1)\n\n"
 
   private val reusesRead = "fn run(n: u64) -> u64 with Diverge + Overflow =\n" +
     "    let p = mk(n, n)\n    let q = Q.Q(s(p, n), n)\n    s(q, n) + s(q, 0)\n\n"
@@ -148,7 +148,7 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
   test("the zero an aborted call returns is no cell to reuse"):
     run(
       "reuse_after_abort",
-      "fn fails(n: u64, k: u64) -> B with Diverge + Fail of u64 =\n" +
+      "rec fn fails(n: u64, k: u64) -> B with Diverge + Fail of u64 =\n" +
         "    if n == 7: Fail.fail(n) else: if n == 0: B.B(k, 2, 3) else: fails(n - 1, k)\n\n" +
         "fn made(n: u64) -> B with Diverge + Fail of u64 =\n    let _a = fails(n, 1)\n    B.B(n, 5, 6)\n\n" +
         "fn caught(n: u64) -> u64 with Diverge + Overflow =\n    handle made(n):\n        Fail.fail(e) => e\n" +

@@ -39,7 +39,7 @@ fn viaClosure(i: u64) -> (u64 -> u64 with Overflow) with Overflow =
     (n) -> sum(kept) + n
 
 // Leaves as the payload of an abort, past the scope and the fold that built it.
-fn viaAbort(xs: L) -> u64 with Fail of Box3 + Overflow =
+rec fn viaAbort(xs: L) -> u64 with Fail of Box3 + Overflow =
     match xs:
         L.C(h, t) =>
             if h.a == 3:
@@ -62,7 +62,7 @@ fn collect(n: u64) -> L with Overflow =
             L.C(make(s), build(s - 1))
     )
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => sum(h) + total(t)
         L.E => 0

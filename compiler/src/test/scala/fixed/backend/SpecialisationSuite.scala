@@ -176,7 +176,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
   test("recursive wrapping of a known closure terminates with a bounded number of copies"):
     val depth = Steps.maxCaptureDepth + 4
     val src = header + tree +
-      "fn loop(t: Tree, g: (u64, u64) -> u64, n: u64) -> u64 with Diverge + Overflow =\n" +
+      "rec fn loop(t: Tree, g: (u64, u64) -> u64, n: u64) -> u64 with Diverge + Overflow =\n" +
       "    if n == 0:\n" +
       "        t.fold(() -> 1, g)\n" +
       "    else:\n" +

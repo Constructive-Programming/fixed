@@ -6,7 +6,7 @@ Public install page:
 Six artifacts, each scoped to one ecosystem. They share the lexical surface of
 `spec/syntax_grammar.ebnf` (v0.4.24): `//` comments, `"…"` strings, `'…'` chars,
 decimal integers/floats with `_` separators, 35 reserved words, the
-contextual words `assume`, `strict`, `singular` and `consume`, and the primitive types (`u8` … `u64`,
+contextual words `assume`, `strict`, `singular`, `rec` and `consume`, and the primitive types (`u8` … `u64`,
 `i8` … `i64`, `f32`, `f64`, `bool`, `char`), coloured as types.
 
 All of `editors/` is under the Apache License 2.0 (`LICENSE` in each artifact),
@@ -158,8 +158,8 @@ identifier in the tree-sitter queries. Reserved words such as
 productions; the TextMate, Pygments, highlight.js and Laika grammars scope them
 as keywords wherever the reserved token appears.
 `assume` is recognized only before `prop`, and `strict` only inside
-`fip(...)`, `singular` only before `cap`, and `consume` only before a
-parameter. The tree-sitter grammar encodes the contexts in the grammar, so
+`fip(...)`, `singular` only before `cap`, `rec` only before `fn` or `Self.fn`, and
+`consume` only before a parameter. The tree-sitter grammar encodes the contexts in the grammar, so
 those words remain identifiers outside them.
 
 The tree-sitter grammar is tuned for highlighting, not conformance. Every

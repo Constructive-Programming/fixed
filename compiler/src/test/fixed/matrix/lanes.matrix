@@ -26,14 +26,14 @@ fn caught(i: u64, k: u64) -> u64 =
         Fail.fail(e) => e.wrappingMul(2)
         return(v) => v
 
-fn spin(i: u64, k: u64) -> u64 with Diverge = if i == k || i % 5 == 0: i else: spin(i / 2, k)
+rec fn spin(i: u64, k: u64) -> u64 with Diverge = if i == k || i % 5 == 0: i else: spin(i / 2, k)
 
 fn say(i: u64) -> u64 with Console =
     Console.printLine(i.show())
     i
 
 // The left spine: one call of itself, so no site.
-fn spine(t: Tree of A) -> u64 =
+rec fn spine(t: Tree of A) -> u64 =
     match t:
         Tree.Leaf => 0
         Tree.Node(l, _, _) => spine(l).wrappingAdd(1)
@@ -48,7 +48,7 @@ fn run(i: u64, $params) -> Array of $type$with = Updating.tabulate(i, (i) -> $st
 @shown run(40, $args).size().show()
 ## column calls, step after
 @form
-fn run(i: u64, $params) -> Tree of $type$with =
+rec fn run(i: u64, $params) -> Tree of $type$with =
     if i == 0: Tree.Leaf
     else:
         let l = run(i.wrappingSub(1), $names)
@@ -57,7 +57,7 @@ fn run(i: u64, $params) -> Tree of $type$with =
 @shown spine(run(6, $args)).show()
 ## column calls, step between
 @form
-fn run(i: u64, $params) -> Tree of $type$with =
+rec fn run(i: u64, $params) -> Tree of $type$with =
     if i == 0: Tree.Leaf
     else: Tree.Node(run(i.wrappingSub(1), $names), $step, run(i.wrappingSub(1), $names))
 @shown spine(run(6, $args)).show()

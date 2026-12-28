@@ -4722,6 +4722,10 @@
     "named": false
   },
   {
+    "type": "rec",
+    "named": false
+  },
+  {
     "type": "resume",
     "named": false
   },

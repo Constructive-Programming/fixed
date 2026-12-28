@@ -14,30 +14,30 @@ data L:
 fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
 
 // Rebuilt in place where its argument is exclusive.
-fn incl(xs: L) -> L with Overflow =
+rec fn incl(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, incl(t))
         L.E => L.E
 
 // Loops: each calls itself in tail position with a part of its borrowed list.
-fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
+rec fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
     match xs:
         L.E => acc
         L.C(h, t) => sumTo(t, acc + h)
 
-fn has(xs: L, k: u64) -> bool =
+rec fn has(xs: L, k: u64) -> bool =
     match xs:
         L.E => false
         L.C(h, t) => if h == k: true else: has(t, k)
 
 // A loop that rebuilds the rest of its borrowed list at each step.
-fn bumpRests(xs: L, acc: u64) -> u64 with Overflow =
+rec fn bumpRests(xs: L, acc: u64) -> u64 with Overflow =
     match xs:
         L.E => acc
         L.C(h, t) => bumpRests(t, acc + sumTo(incl(t), 0))
 
 // A loop whose step rebuilds, through a closure that captured it, the list the loop walks.
-fn walkWith(xs: L, acc: u64, f: u64 -> u64) -> u64 with Overflow =
+rec fn walkWith(xs: L, acc: u64, f: u64 -> u64) -> u64 with Overflow =
     match xs:
         L.E => acc
         L.C(h, t) => walkWith(t, f(acc + h), f)

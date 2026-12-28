@@ -613,9 +613,9 @@ class OwnershipSuite extends munit.FunSuite:
         "fn work() -> () with Fail of H + Fail of String =\n    let r = R.R(2)\n    Fail.fail(\"p\")\n" +
         /** Catches `Fail of H` only: a `String` failure leaves with the `H` suppressed on it. */
         "fn inner() -> () with Fail of String + Fail of Code =\n    handle work():\n        Fail.fail(h: H) => ()\n" +
-        "fn fwd(n: u64) -> () with Fail of String + Fail of Code + Diverge =\n" +
+        "rec fn fwd(n: u64) -> () with Fail of String + Fail of Code + Diverge =\n" +
         "    if n == 0:\n        inner()\n    else:\n        back(n - 1)\n" +
-        "fn back(n: u64) -> () with Fail of String + Fail of Code + Diverge = fwd(n)\n" +
+        "rec fn back(n: u64) -> () with Fail of String + Fail of Code + Diverge = fwd(n)\n" +
         /** Catches both: nothing suppressed leaves it. */
         "fn total() -> () with Fail of Code =\n    handle work():\n        Fail.fail(h: H) => ()\n        Fail.fail(s: String) => ()\n" +
         "fn plain() -> () with Fail of String + Fail of Code =\n    total()\n    Fail.fail(\"q\")\n" +
@@ -666,7 +666,7 @@ class OwnershipSuite extends munit.FunSuite:
     assertEquals(errors(compile(src + "fn r() -> () = recvG(H.H(1))\n")), List(DiagCode.E080))
 
     /** Polymorphic recursion that grows the payload type: the summaries settle at a bounded depth. */
-    val grow = "fn grow(consume x: T, n: u64) -> () with Fail of String + Diverge =\n" +
+    val grow = "rec fn grow(consume x: T, n: u64) -> () with Fail of String + Diverge =\n" +
       "    if n == 0:\n        innerG(x)\n    else:\n        grow(Holder.Holder(x), n - 1)\n"
     val g = compile(src + grow)
     assert(!g.diagnostics.exists(d => d.isError && d.code.toString.startsWith("E")), g.diagnostics)

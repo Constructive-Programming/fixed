@@ -42,7 +42,7 @@ fip fn once(h: u64) -> u64 with Overflow =
 
 // A copy the program makes itself: a `fip fn` takes no value its caller still holds (Rule MM18.3), so `main`, which
 // keeps `ys`, gives `bump` a fresh copy, which `bump` reuses in place.
-fn cp(xs: L) -> L =
+rec fn cp(xs: L) -> L =
     match xs:
         L.E => L.E
         L.C(h, t) => L.C(h, cp(t))
@@ -52,7 +52,7 @@ fn rest(xs: L) -> L =
         L.C(_, t) => t
         L.E => L.E
 
-fn sum(xs: L) -> u64 with Overflow =
+rec fn sum(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + sum(t)
         L.E => 0
@@ -64,12 +64,12 @@ fn again(xs: L) -> u64 with Overflow =
         L.E => 0
     a + sum(xs)
 
-fn inc(xs: L) -> L with Overflow =
+rec fn inc(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, inc(t))
         L.E => L.E
 
-fn cat(xs: S) -> String =
+rec fn cat(xs: S) -> String =
     match xs:
         S.SC(h, t) => h.concat(cat(t))
         S.SE => ""

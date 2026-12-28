@@ -44,29 +44,29 @@ Box satisfies Named:
 Box satisfies Clone:
     fn clone() = self
 
-fn deep(p: T is Show, n: u64) -> String with Diverge =
+rec fn deep(p: T is Show, n: u64) -> String with Diverge =
     if n == 0: p.show()
     else: deep(Pair.Pair(p, Box.Box(p)), n - 1)
 
 fn twice(p: T is Show) -> String with Diverge = deep(Pair.Pair(p, 1), 1)
 
-fn same(p: T is Eq, q: T, n: u64) -> bool with Diverge =
+rec fn same(p: T is Eq, q: T, n: u64) -> bool with Diverge =
     if n == 0: p == q
     else: same(Bag.Bag([p, q], n), Bag.Bag([q, p], n), n - 1)
 
-fn wrap(p: T is Eq, n: u64) -> bool with Diverge =
+rec fn wrap(p: T is Eq, n: u64) -> bool with Diverge =
     if n == 0: p == p
     else: wrap(Box.Box(p), n - 1)
 
-fn named(p: T is Named, n: u64) -> String with Diverge =
+rec fn named(p: T is Named, n: u64) -> String with Diverge =
     if n == 0: p.name()
     else: named(Pair.Pair(p, n), n - 1)
 
-fn copies(p: T is Clone, n: u64) -> u64 with Diverge + Overflow =
+rec fn copies(p: T is Clone, n: u64) -> u64 with Diverge + Overflow =
     if n == 0: 0
     else: copies(Box.Box(p.clone()), n - 1) + 1
 
-fn sorted(p: T is Show + Sz, n: u64) -> String with Diverge =
+rec fn sorted(p: T is Show + Sz, n: u64) -> String with Diverge =
     if n == 0: p.show().concat(" ").concat(p.sz().show())
     else: sorted(Sorted.Sorted(p), n - 1)
 

@@ -252,7 +252,7 @@ class InvariantsSuite extends munit.FunSuite:
   test("Rule P3.2.c: predicates that call each other are read a few levels deep, not along every path"):
     val states = (0 until 9).map { i =>
       val next = (0 until 8).map(j => s"if n % 9 == $j: s$j(n / 2) else: ").mkString
-      s"fn s$i(n: u64) -> bool = if n == 0: true else: ${next}s8(n / 2)\n"
+      s"rec fn s$i(n: u64) -> bool = if n == 0: true else: ${next}s8(n / 2)\n"
     }.mkString
     assertEquals(undeclared(states + "fn less(x: u64) -> u64 = if s0(x) && x > 0: x - 1 else: 0\n"), Nil)
 

@@ -48,7 +48,7 @@ class QuantityPhaseSuite extends munit.FunSuite:
 
   test("Rule Q5.2 and §9: a parameter a recursive local fn only passes to itself is unused"):
     val code =
-      "fn f(n: i64) -> i64 with Diverge + Overflow =\n    fn go(i: i64, a: i64) -> i64 with Diverge + Overflow =\n" +
+      "fn f(n: i64) -> i64 with Diverge + Overflow =\n    rec fn go(i: i64, a: i64) -> i64 with Diverge + Overflow =\n" +
         "        if i == 0:\n            0\n        else:\n            go(i - 1, a)\n    go(n, 1)\n"
     assertEquals(unused(code), List(code.indexOf("a: i64")))
     assertEquals(unused(code.replace("0\n        else", "a\n        else")), Nil)
@@ -227,16 +227,16 @@ class QuantityPhaseSuite extends munit.FunSuite:
 
   test("Rule M5.5.b: a case's or-pattern counts each alternative's binders, joined; an unused name is reported once"):
     val data = "data A:\n    X(t: u64)\n    Y(t: u64)\n"
-    val both = data + "fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(t) => 0\n"
+    val both = data + "rec fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(t) => 0\n"
     assertEquals(unused(both), List(both.indexOf("t) |")))
-    assertEquals(unused(data + "fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(t) => t\n"), Nil)
+    assertEquals(unused(data + "rec fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(t) => t\n"), Nil)
 
   test("Rule M5.5.b where alternatives bind different names (E095): the walk would read each alternative alone"):
     val data = "data A:\n    X(t: u64)\n    Y(u: u64)\n"
-    val shadowed = data + "fn f(a: A) -> u64 =\n    let t = 5\n    match a:\n        A.X(t) | A.Y(_) => t\n"
+    val shadowed = data + "rec fn f(a: A) -> u64 =\n    let t = 5\n    match a:\n        A.X(t) | A.Y(_) => t\n"
     assert(codes(shadowed).contains(DiagCode.E095))
     assertEquals(unusedPast(shadowed), Nil, "under A.Y the body's `t` is the `let`'s, which is used")
-    val other = data + "fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(u) => t\n"
+    val other = data + "rec fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(u) => t\n"
     assertEquals(unusedPast(other), List(other.indexOf("u) =>")), "`u` is unused in its alternative")
     val inner = other.replace("=> t\n", "=>\n        let z = 1\n        t\n")
     assertEquals(unusedPast(inner).sorted, List(inner.indexOf("u) =>"), inner.indexOf("z =")), "each reported once")

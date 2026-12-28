@@ -94,7 +94,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     val source = header +
       "fn text(s: String) -> String =\n    f64.parse(s).fold((x) -> x.show(), (e) -> e.show()).concat(\" \")" +
       ".concat(f32.parse(s).fold((x) -> x.show(), (e) -> e.show()))\n\n" +
-      "fn each(n: u64) -> () with Console + Decode =\n    if n == 0: ()\n    else:\n" +
+      "rec fn each(n: u64) -> () with Console + Decode =\n    if n == 0: ()\n    else:\n" +
       "        Console.printLine(text(Console.readLine()))\n        each(n - 1)\n\n" +
       s"fn main() -> () with Console + Decode = each(${texts.size})\n"
     val out = String(run("float_text", source, bytes(texts.mkString("", "\n", "\n")))._1, "UTF-8").linesIterator.toList
@@ -113,7 +113,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       any.take(300) ++ near.take(900)
     val cases = made.map(_ -> random.nextInt(9)) ++ List(5e-324 -> 1080, 0.1 -> 60)
     val source = header +
-      "fn each(n: u64) -> () with Console + Decode =\n    if n == 0: ()\n    else:\n" +
+      "rec fn each(n: u64) -> () with Console + Decode =\n    if n == 0: ()\n    else:\n" +
       "        let x = f64.parse(Console.readLine()).fold((x) -> x, (_) -> 0.0)\n" +
       "        let p = u64.parse(Console.readLine()).fold((p) -> p, (_) -> 0)\n" +
       "        Console.printLine(s\"${x.fixed(p)} ${x.scientific(p)}\")\n        each(n - 1)\n\n" +
@@ -330,11 +330,11 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     val src = header +
       "data Mine:\n    More(first: u8, rest: Mine)\n    Done\n" +
       "Mine satisfies Sequencing of u8:\n    More as cons\n    Done as empty\n" +
-      "    fn length = match self:\n        Mine.Done => 0\n        Mine.More(_, t) => 1 + t.length()\n" +
+      "    rec fn length = match self:\n        Mine.Done => 0\n        Mine.More(_, t) => 1 + t.length()\n" +
       "    fn head = match self:\n        Mine.Done => Optional.none\n        Mine.More(h, _) => Optional.some(h)\n" +
       "    fn tail = match self:\n        Mine.Done => Mine.Done\n        Mine.More(_, t) => t\n" +
       "Mine satisfies RandomAccess of (u8, u64):\n" +
-      "    fn get(key: u64) = match self:\n        Mine.Done => Optional.none\n" +
+      "    rec fn get(key: u64) = match self:\n        Mine.Done => Optional.none\n" +
       "        Mine.More(h, t) => if key == 0: Optional.some(h) else: t.get(key - 1)\n" +
       "    fn size -> u64 = arithmeticOrNone(() -> self.length()).fold((n) -> n, () -> 0)\n" +
       "Mine satisfies Eq\nMine satisfies Ord\n" +
@@ -353,7 +353,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     val src = header +
       "data MySeq:\n    More(head: u8, tail: MySeq)\n    Empty\n" +
       "MySeq satisfies Sequencing of u8:\n    More as cons\n    Empty as empty\n" +
-      "    fn length = match self:\n        MySeq.Empty => 0\n        MySeq.More(_, t) => 1 + t.length()\n" +
+      "    rec fn length = match self:\n        MySeq.Empty => 0\n        MySeq.More(_, t) => 1 + t.length()\n" +
       "    fn head = match self:\n        MySeq.Empty => Optional.none\n        MySeq.More(h, _) => Optional.some(h)\n" +
       "    fn tail = match self:\n        MySeq.Empty => MySeq.Empty\n        MySeq.More(_, t) => t\n" +
       "fn eqT(a: T is Eq, b: T) -> bool = a == b\n" +
@@ -393,7 +393,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "0\n2\n195\n169\n99\n0\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nlt\n2\n195\n169\n3\n65\nABC|é\n"
     )
 
-  private val dots = "fn dots(n: u64, s: String) -> String = if n == 0: s else: dots(n - 1, s.concat(\"ab\"))\n\n"
+  private val dots = "rec fn dots(n: u64, s: String) -> String = if n == 0: s else: dots(n - 1, s.concat(\"ab\"))\n\n"
 
   private def printed(name: String, body: String): (String, Long) =
     val (out, counts) = run(name, header + dots + body, Array.emptyByteArray)
@@ -408,7 +408,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
   test("Rule PR8.2.b: a text grows in place through a function that only reads it, and before the values of `s\"…\"`"):
     val fns =
       "fn dotted(s: String) -> String = s.concat(\"ab\")\nfn twice(s: String) -> String = dotted(dotted(s))\n\n" +
-        "fn both(n: u64, s: String) -> String = if n == 0: s else: both(n - 1, s\"${twice(s)}$n\")\n\n"
+        "rec fn both(n: u64, s: String) -> String = if n == 0: s else: both(n - 1, s\"${twice(s)}$n\")\n\n"
     val (out, allocs) =
       printed("reader", fns + "fn main() -> () with Console = Console.printLine(both(9000, \"\"))\n")
     assertEquals(out, (9000 to 1 by -1).map(n => s"abab$n").mkString + "\n")
@@ -432,7 +432,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     )
 
   test("spec/stdlib.md Rule S4.7.e: the derived `show` of a list makes the text of no part apart"):
-    val list = "fn upto(n: u64, l: List of String) -> List of String = " +
+    val list = "rec fn upto(n: u64, l: List of String) -> List of String = " +
       "if n == 0: l else: upto(n - 1, List.Cons(\"a\", l))\n\n"
     val allocs = List(100, 1000).map(n =>
       printed(s"show_$n", s"${list}fn main() -> () with Console = Console.printLine(upto($n, List.Nil).show())\n")

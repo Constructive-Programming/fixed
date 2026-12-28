@@ -295,7 +295,7 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
 
   test("a structurally recursive walk wrapping its callback compiles and runs in both modes"):
     val src = header +
-      "fn walk(xs: List of u64, f: u64 -> u64) -> u64 =\n" +
+      "rec fn walk(xs: List of u64, f: u64 -> u64) -> u64 =\n" +
       "    match xs:\n" +
       "        List.Nil => f(0)\n" +
       "        List.Cons(_, t) => walk(t, (x) -> f(x))\n" +

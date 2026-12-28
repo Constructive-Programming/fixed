@@ -3,9 +3,14 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.30
+   Status:        DRAFT v0.4.31
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
    Last revised:  2026-12-28
+
+   Refinements in v0.4.31
+   ----------------------
+   RecModifier: a recursive function is written `rec fn` (owner's decision
+   of 2026-12-28; spec/type_system.md Rule 7.4.h.2).
 
    Refinements in v0.4.30
    ----------------------
@@ -717,11 +722,11 @@ CapMember
    *extension method* on every type satisfying the cap; satisfying
    types may override it via an explicit `satisfies`-block method. *)
 InstanceMethodDecl
-    = FipModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause? ( "=" BlockTail )?
+    = FipModifier? RecModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause? ( "=" BlockTail )?
     ;
 
 StaticMethodDecl
-    = FipModifier? "Self" "." "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause? ( "=" BlockTail )?
+    = FipModifier? RecModifier? "Self" "." "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause? ( "=" BlockTail )?
     ;
 
 TypeParamsHint
@@ -823,7 +828,7 @@ TypeAliasRhs
    ============================================================ *)
 
 FnDecl
-    = FipModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList "->" FnReturnType WithClause? FnBody
+    = FipModifier? RecModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList "->" FnReturnType WithClause? FnBody
     ;
 
 (* Checked in-place contract (v0.4.9); see spec/memory_management.md §18.
@@ -832,6 +837,12 @@ FnDecl
    capability method requirement and a `satisfies` method (v0.4.10). *)
 FipModifier
     = "fip" ( "(" ( "strict" | INT_LITERAL ) ")" )?
+    ;
+
+(* `rec` (contextual: an identifier elsewhere) stands before `fn`, or before the `Self` of
+   `Self.fn`, of a function with a body that calls itself (spec/type_system.md Rule 7.4.h.2). *)
+RecModifier
+    = "rec"
     ;
 
 FnParamList
@@ -921,7 +932,7 @@ SatisfiesLhs
    `fn` keyword position; return type is optional (inferred from the
    cap method declaration when omitted). *)
 InstanceMethodDef
-    = FipModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? ( "->" TypeExpr )? WithClause? "=" BlockTail
+    = FipModifier? RecModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? ( "->" TypeExpr )? WithClause? "=" BlockTail
     ;
 
 

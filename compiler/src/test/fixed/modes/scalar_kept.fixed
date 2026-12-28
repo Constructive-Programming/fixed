@@ -35,7 +35,7 @@ fn keep(b: Box3, n: u64) -> u64 with Overflow = sum(b) + n
 
 fn keepHolder(h: Holder, n: u64) -> u64 with Overflow = sum(h.first) * 100 + h.second.c + n
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h.a + h.b + h.c + total(t)
         L.E => 0

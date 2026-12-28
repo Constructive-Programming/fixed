@@ -829,7 +829,7 @@ Dropping a value must run in bounded native stack, whatever the shape of the val
 A drop function that drops a recursive field last makes it a tail call:
 
 ```fixed
-fn dropList(x: List of A) -> () =
+rec fn dropList(x: List of A) -> () =
     match x:
         List.Nil => free(x)
         List.Cons(h, t) =>
@@ -851,7 +851,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4, deliv
 **Rule PR7.3.a (Tail calls in the program's code).** A call of a function to itself in tail position is a jump: it takes no native frame, in every version of the function (baseline and clone) and in every build. This is a guarantee of the language, so a loop written as recursion under `Diverge` (`spec/type_system.md` Rule 7.4.h) runs in bounded native stack:
 
 ```fixed
-fn serve(state: State) -> ! with Console + Diverge =
+rec fn serve(state: State) -> ! with Console + Diverge =
     let next = step(state)
     serve(next)
 ```
@@ -1261,7 +1261,7 @@ fn countPairs(x: i64, y: i64) -> i64 with Overflow =
 ### 22.2 Match with reuse (FBIP)
 
 ```fixed
-fn map(list: List of A, f: A -> B) -> List of B =
+rec fn map(list: List of A, f: A -> B) -> List of B =
     match list:
         List.Cons(h, t) => List.Cons(f(h), map(t, f))
         List.Nil => List.Nil

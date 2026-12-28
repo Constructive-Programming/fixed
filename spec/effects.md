@@ -1014,7 +1014,7 @@ The deeply nested `handle (do: ... ): clauses` chain in `main` removes one effec
 ### 10.3 `examples/06_functor_monad.fixed` — `sequence` (effect-poly callback)
 
 ```fixed
-fn sequence(list: is List of (M is Monad of A)) -> M of (is List of A) =
+rec fn sequence(list: is List of (M is Monad of A)) -> M of (is List of A) =
     match list:
         List.Cons(head, tail) =>
             do:

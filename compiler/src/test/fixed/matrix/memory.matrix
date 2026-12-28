@@ -26,7 +26,7 @@ fn say(x: u64) -> u64 with Console =
     if x > 99999999: Console.printLine("big") else: ()
     x
 
-fn spin(i: u64) -> u64 with Diverge = if i < 99999999: i else: spin(i / 2)
+rec fn spin(i: u64) -> u64 with Diverge = if i < 99999999: i else: spin(i / 2)
 
 fn pick(k: u64) -> u64 -> u64 = if k > 2: (x) -> x.wrappingAdd(k) else: (x) -> x.wrappingMul(k)
 
@@ -39,14 +39,14 @@ fn main() -> () with Console$main =
 
 ## column rebuild a list
 @form
-fn bump(xs: L of $a, f: $a -> $a$row) -> L of $a$row =
+rec fn bump(xs: L of $a, f: $a -> $a$row) -> L of $a$row =
     match xs:
         L.E => L.E
         L.C(h, t) => L.C(f(h), bump(t, f))
 @run bump(times(n), $callback).fold(() -> 0, (h, a) -> h.wrappingAdd(a))
 ## column rebuild a tree
 @form
-fn bump(t: Tr of $a, f: $a -> $a$row) -> Tr of $a$row =
+rec fn bump(t: Tr of $a, f: $a -> $a$row) -> Tr of $a$row =
     match t:
         Tr.Lf => Tr.Lf
         Tr.Nd(l, h, r) =>
@@ -60,7 +60,7 @@ fn bump(xs: L of $a, f: $a -> $a$row, z: $a, k: ($a, $a) -> $a) -> $a$row = xs.f
 @run bump(times(n), $callback, 0, (a, b) -> a.wrappingAdd(b))
 ## column set an array
 @form
-fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with OutOfBounds$plus =
+rec fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with OutOfBounds$plus =
     match xs:
         L.E => a
         L.C(i, t) => if i < a.size(): bump(a.set(i, f(a.at(i))), t, f) else: bump(a, t, f)

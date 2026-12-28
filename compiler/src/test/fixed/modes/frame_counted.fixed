@@ -53,7 +53,7 @@ fn viaFirst(i: u64, flag: bool) -> u64 with Overflow =
 
 fn viaMade(i: u64, flag: bool) -> u64 with Overflow = pick(make(i), flag) * 100 + sum(make(i + 1))
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => sum(h) + total(t)
         L.E => 0
@@ -83,7 +83,7 @@ fn viaStatic(i: u64, flag: bool) -> u64 =
 
 fn single(i: u64) -> N = N.S(i, N.Z)
 
-fn depth(t: N) -> u64 with Overflow =
+rec fn depth(t: N) -> u64 with Overflow =
     match t:
         N.Z => 0
         N.S(_, r) => 1 + depth(r)

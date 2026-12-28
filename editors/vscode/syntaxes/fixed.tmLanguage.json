@@ -64,6 +64,12 @@
           }
         },
         {
+          "match": "\\b(rec)\\s+(?=(?:fn|Self)\\b)",
+          "captures": {
+            "1": { "name": "storage.modifier.fixed" }
+          }
+        },
+        {
           "match": "\\b(consume)\\s+(?=[a-z_][A-Za-z0-9_]*\\s*:)",
           "captures": {
             "1": { "name": "storage.modifier.fixed" }

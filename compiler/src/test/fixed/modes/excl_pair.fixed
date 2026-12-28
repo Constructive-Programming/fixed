@@ -10,12 +10,12 @@ data L:
 data P:
     P(a: L, b: L)
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0
 
-fn incl(xs: L) -> L with Overflow =
+rec fn incl(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, incl(t))
         L.E => L.E

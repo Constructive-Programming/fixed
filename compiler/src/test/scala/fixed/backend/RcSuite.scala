@@ -14,7 +14,7 @@ class RcSuite extends munit.FunSuite, EmitHarness:
     */
   test("a field consumed in a branch before its cell ends keeps its dup"):
     val src = header + "data L:\n    E\n    C(h: u64, t: L)\n\ndata Two:\n    Two(l: L, r: L)\n\n" +
-      "fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" +
+      "rec fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" +
       "fn late(p: Two, c: bool) -> u64 with Overflow =\n    let l = p.l\n" +
       "    let a = if c: sum(L.C(5, l)) else: 0\n    let r = p.r\n    a + sum(L.C(7, r))\n\n" +
       "fn main() -> () with Console + Overflow =\n    let p = Two.Two(L.C(1, L.C(2, L.E)), L.C(3, L.E))\n" +

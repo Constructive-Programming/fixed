@@ -14,12 +14,12 @@ data Tb of A:
 Ta satisfies Functor
 Tb satisfies Functor
 
-fn sa(t: Ta of u64) -> u64 with Overflow =
+rec fn sa(t: Ta of u64) -> u64 with Overflow =
     match t:
         Ta.Na => 0
         Ta.Ca(v, r) => v + sb(r)
 
-fn sb(t: Tb of u64) -> u64 with Overflow =
+rec fn sb(t: Tb of u64) -> u64 with Overflow =
     match t:
         Tb.Cb(v, r) => v + sa(r)
 
@@ -31,7 +31,7 @@ data Nest of A:
 
 Nest satisfies Functor
 
-fn size(n: Nest of A) -> u64 with Overflow =
+rec fn size(n: Nest of A) -> u64 with Overflow =
     match n:
         Nest.Flat(v) => 1
         Nest.Deep(i) => 1 + size(i)

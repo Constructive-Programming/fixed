@@ -45,7 +45,7 @@ class SuppressedLookupRunSuite extends munit.FunSuite, EmitHarness:
       |                Just(db) => "db ".concat(db.message)
       |                Nothing => "other"
       |
-      |fn describe(es: List of SuppressedFailure) -> () with Console =
+      |rec fn describe(es: List of SuppressedFailure) -> () with Console =
       |    match es:
       |        Cons(e, rest) =>
       |            Console.printLine("  ".concat(e.effectName()).concat(": ").concat(show(e)))
@@ -205,7 +205,7 @@ class SuppressedLookupRunSuite extends munit.FunSuite, EmitHarness:
         |        Just(_) => 100
         |        Nothing => 0
         |
-        |fn total(es: List of SuppressedFailure) -> u64 with Arithmetic =
+        |rec fn total(es: List of SuppressedFailure) -> u64 with Arithmetic =
         |    match es:
         |        Cons(e, rest) => code(e) + text(e) + total(rest)
         |        Nil => 0

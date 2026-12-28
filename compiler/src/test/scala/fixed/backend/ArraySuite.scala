@@ -261,7 +261,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   test("a small function with two or three calls is put in their place, one that calls itself or has more is not"):
     val src = header + "fn small(x: u64) -> u64 = if x > 3: x / 3 else: x + 1\n\n" +
-      "fn down(x: u64) -> u64 with Diverge = if x > 3: down(x / 3).wrappingAdd(1) else: x\n\n" +
+      "rec fn down(x: u64) -> u64 with Diverge = if x > 3: down(x / 3).wrappingAdd(1) else: x\n\n" +
       "fn often(x: u64) -> u64 = if x > 7: x / 7 else: x + 3\n\n" +
       "fn main() -> () with Console + Diverge =\n" +
       List("small(9)", "small(2)", "down(9)", "down(2)")

@@ -11,120 +11,120 @@ import TotalitySuite.{accepted, rejected}
 class CountingSuite extends munit.FunSuite:
   private val counting = List(
     "a count up to a parameter" ->
-      "fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: i else: f(i + 1, n)\n",
+      "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: i else: f(i + 1, n)\n",
     "a step past the bound" ->
-      "fn f(i: u64, n: u64) -> u64 with Overflow = if i < n: f(i + 2, n) else: i\n",
+      "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i < n: f(i + 2, n) else: i\n",
     "up to a constant, included" ->
-      "fn f(i: u64) -> u64 with Overflow = if i > 9: i else: f(i + 1)\n",
+      "rec fn f(i: u64) -> u64 with Overflow = if i > 9: i else: f(i + 1)\n",
     "up to a size" ->
-      "fn f(a: RandomAccess of (u64, u64), i: u64) -> u64 with Overflow = if i < a.size(): f(a, i + 1) else: i\n",
+      "rec fn f(a: RandomAccess of (u64, u64), i: u64) -> u64 with Overflow = if i < a.size(): f(a, i + 1) else: i\n",
     "up to a side" ->
-      "fn f(g: Grid of u64, x: u64) -> u64 with Overflow = if x < g.width(): f(g, x + 1) else: x\n",
+      "rec fn f(g: Grid of u64, x: u64) -> u64 with Overflow = if x < g.width(): f(g, x + 1) else: x\n",
     "both ends move, by halves" ->
-      ("fn f(lo: u64, hi: u64, t: u64) -> u64 with Overflow =\n    if lo >= hi: lo\n    else:\n" +
+      ("rec fn f(lo: u64, hi: u64, t: u64) -> u64 with Overflow =\n    if lo >= hi: lo\n    else:\n" +
         "        let mid = lo + (hi - lo) / 2\n        if mid < t: f(mid + 1, hi, t) else: f(lo, mid, t)\n"),
     "both ends move, signed" ->
-      "fn f(i: i64, j: i64) -> i64 with Overflow = if i < j: f(i + 1, j - 1) else: i\n",
+      "rec fn f(i: i64, j: i64) -> i64 with Overflow = if i < j: f(i + 1, j - 1) else: i\n",
     "a bound outside the function" ->
       ("fn f(n: u64) -> u64 with Overflow =\n" +
-        "    fn go(k: u64) -> u64 with Overflow = if k < n: go(k + 1) else: k\n    go(0)\n"),
+        "    rec fn go(k: u64) -> u64 with Overflow = if k < n: go(k + 1) else: k\n    go(0)\n"),
     "at other type arguments" ->
-      "fn f(a: A is Show, b: B is Show, i: u64) -> u64 with Overflow = if i < 9: f(b, a, i + 1) else: i\n",
+      "rec fn f(a: A is Show, b: B is Show, i: u64) -> u64 with Overflow = if i < 9: f(b, a, i + 1) else: i\n",
     "a product" ->
-      "fn f(d: u64, n: u64) -> u64 with Overflow = if d * d > n: d else: f(d + 1, n)\n",
+      "rec fn f(d: u64, n: u64) -> u64 with Overflow = if d * d > n: d else: f(d + 1, n)\n",
     "a step known to be positive" ->
-      "fn f(i: u64, n: u64, s: u64) -> u64 with Overflow = if i < n && s > 0: f(i + s, n, s) else: i\n",
+      "rec fn f(i: u64, n: u64, s: u64) -> u64 with Overflow = if i < n && s > 0: f(i + s, n, s) else: i\n",
     "in a lambda" ->
-      "fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: 1 else: [1, 2].fold(0, (s, _) -> s + f(i + 1, n))\n",
+      "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: 1 else: [1, 2].fold(0, (s, _) -> s + f(i + 1, n))\n",
     "a member of `self`" ->
       ("data D:\n    D(n: u64)\n\ncap C:\n    fn c(i: u64) -> u64 with Overflow\n\nD satisfies C:\n" +
-        "    fn c(i: u64) = if i < 9: self.c(i + 1) else: i\n"),
+        "    rec fn c(i: u64) = if i < 9: self.c(i + 1) else: i\n"),
     "a `match` on the condition" ->
-      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i < n:\n        true => f(i + 1, n)\n" +
+      ("rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i < n:\n        true => f(i + 1, n)\n" +
         "        false => i\n"),
     "a `match` on its opposite" ->
-      "fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i >= n:\n        true => i\n        _ => f(i + 1, n)\n",
+      "rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i >= n:\n        true => i\n        _ => f(i + 1, n)\n",
     "a `wrappingAdd` that does not wrap" ->
-      "fn f(i: u64, n: u64) -> u64 = if i < n: f(i.wrappingAdd(1), n) else: i\n",
+      "rec fn f(i: u64, n: u64) -> u64 = if i < n: f(i.wrappingAdd(1), n) else: i\n",
     "a `wrappingSub` that does not wrap" ->
-      "fn f(n: u64) -> u64 = if n > 0: f(n.wrappingSub(1)) else: n\n",
+      "rec fn f(n: u64) -> u64 = if n > 0: f(n.wrappingSub(1)) else: n\n",
     "a `let` of a size" ->
-      ("fn f(a: RandomAccess of (u64, u64), i: u64) -> u64 with Overflow =\n    let n = a.size()\n" +
+      ("rec fn f(a: RandomAccess of (u64, u64), i: u64) -> u64 with Overflow =\n    let n = a.size()\n" +
         "    if i < n: f(a, i + 1) else: i\n"),
     "a `let` that hides a parameter" ->
-      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    let m = n\n    let n = 9\n" +
+      ("rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    let m = n\n    let n = 9\n" +
         "    if i < n: f(i + 1, m + 1) else: i\n"),
     "two counters" ->
-      ("fn f(x: u64, y: u64) -> u64 with Overflow =\n    if y >= 9: 0\n    else if x >= 9: f(0, y + 1)\n" +
+      ("rec fn f(x: u64, y: u64) -> u64 with Overflow =\n    if y >= 9: 0\n    else if x >= 9: f(0, y + 1)\n" +
         "    else: f(x + 1, y)\n"),
     "three counters" ->
-      ("fn f(x: u64, y: u64, z: u64, n: u64) -> u64 with Overflow =\n    if z >= n: 0\n" +
+      ("rec fn f(x: u64, y: u64, z: u64, n: u64) -> u64 with Overflow =\n    if z >= n: 0\n" +
         "    else if y >= n: f(0, 0, z + 1, n)\n    else if x >= n: f(0, y + 1, z, n)\n    else: f(x + 1, y, z, n)\n"),
     "two counters that fall, one set to what a call returns" ->
-      ("fn f(m: u64, n: u64) -> u64 with Overflow =\n    if m == 0: n + 1\n    else if n == 0: f(m - 1, 1)\n" +
+      ("rec fn f(m: u64, n: u64) -> u64 with Overflow =\n    if m == 0: n + 1\n    else if n == 0: f(m - 1, 1)\n" +
         "    else: f(m - 1, f(m, n - 1))\n"),
     "two functions, one with a test" ->
-      ("fn f(i: u64) -> u64 with Overflow = if i > 9: 0 else: g(i + 1)\n" +
-        "fn g(i: u64) -> u64 with Overflow = f(i + 1)\n"),
+      ("rec fn f(i: u64) -> u64 with Overflow = if i > 9: 0 else: g(i + 1)\n" +
+        "rec fn g(i: u64) -> u64 with Overflow = f(i + 1)\n"),
     "three functions, the counter in other positions" ->
-      ("fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: 0 else: g(n, i)\n" +
-        "fn g(n: u64, i: u64) -> u64 with Overflow = h(i, n + 1)\n" +
-        "fn h(i: u64, n: u64) -> u64 with Overflow = f(i + 1, n - 1)\n"),
+      ("rec fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: 0 else: g(n, i)\n" +
+        "rec fn g(n: u64, i: u64) -> u64 with Overflow = h(i, n + 1)\n" +
+        "rec fn h(i: u64, n: u64) -> u64 with Overflow = f(i + 1, n - 1)\n"),
     "two functions, a counter for each" ->
-      ("fn f(y: u64, h: u64, w: u64) -> u64 with Overflow = if y >= h: 0 else: g(0, y, h, w)\n" +
-        "fn g(x: u64, y: u64, h: u64, w: u64) -> u64 with Overflow =\n" +
+      ("rec fn f(y: u64, h: u64, w: u64) -> u64 with Overflow = if y >= h: 0 else: g(0, y, h, w)\n" +
+        "rec fn g(x: u64, y: u64, h: u64, w: u64) -> u64 with Overflow =\n" +
         "    if x >= w: f(y + 1, h, w) else: g(x + 1, y, h, w)\n"),
     "two lists, merged" ->
-      ("fn f(xs: List of u64, ys: List of u64) -> List of u64 =\n    match xs:\n        List.Nil => ys\n" +
+      ("rec fn f(xs: List of u64, ys: List of u64) -> List of u64 =\n    match xs:\n        List.Nil => ys\n" +
         "        List.Cons(x, t) => match ys:\n            List.Nil => xs\n            List.Cons(y, u) =>\n" +
         "                if x < y: List.Cons(x, f(t, ys)) else: List.Cons(y, f(xs, u))\n"),
     "a counter for each element of a list" ->
-      ("fn f(xs: List of u64, i: u64, n: u64) -> u64 with Overflow =\n    match xs:\n        List.Nil => 0\n" +
+      ("rec fn f(xs: List of u64, i: u64, n: u64) -> u64 with Overflow =\n    match xs:\n        List.Nil => 0\n" +
         "        List.Cons(x, t) => if i < n: x + f(xs, i + 1, n) else: f(t, 0, n)\n"),
     "a list for each step of a counter" ->
-      ("fn f(xs: List of u64, i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: 0\n    else:\n" +
+      ("rec fn f(xs: List of u64, i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: 0\n    else:\n" +
         "        match xs:\n            List.Nil => f([1, 2], i + 1, n)\n            List.Cons(_, t) => f(t, i, n)\n"),
     "two functions that divide" ->
-      "fn f(n: u64) -> u64 = g(n / 2)\nfn g(n: u64) -> u64 = if n == 0: 0 else: f(n / 3)\n",
+      "rec fn f(n: u64) -> u64 = g(n / 2)\nrec fn g(n: u64) -> u64 = if n == 0: 0 else: f(n / 3)\n",
     "a step below 0" ->
-      "fn f(n: i64) -> i64 with Overflow = if n > 0: f(n - 2) else: n\n",
+      "rec fn f(n: i64) -> i64 with Overflow = if n > 0: f(n - 2) else: n\n",
     "a shadowed name in an argument" ->
-      "fn f(i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: i\n    else:\n        let i = i + 1\n        f(i, n)\n"
+      "rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: i\n    else:\n        let i = i + 1\n        f(i, n)\n"
   )
 
   private val open = List(
     "`i` may start above `n`" ->
-      "fn f(i: u64, n: u64) -> u64 with Overflow = if i == n: i else: f(i + 1, n)\n",
+      "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i == n: i else: f(i + 1, n)\n",
     "a condition that does not bound `i`" ->
-      "fn f(i: u64, n: u64) -> u64 with Overflow = if i < n || i > 3: f(i + 1, n) else: i\n",
+      "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i < n || i > 3: f(i + 1, n) else: i\n",
     "the bound moves too" ->
-      "fn f(i: u64, n: u64) -> u64 with Overflow = if i < n: f(i + 1, n + 1) else: i\n",
+      "rec fn f(i: u64, n: u64) -> u64 with Overflow = if i < n: f(i + 1, n + 1) else: i\n",
     "the step may be 0" ->
-      "fn f(i: u64, n: u64, s: u64) -> u64 with Overflow = if i < n: f(i + s, n, s) else: i\n",
+      "rec fn f(i: u64, n: u64, s: u64) -> u64 with Overflow = if i < n: f(i + s, n, s) else: i\n",
     "away from the bound: the type's largest value is none" ->
-      "fn f(n: u64) -> u64 with Overflow = if n > 3: f(n + 1) else: n\n",
+      "rec fn f(n: u64) -> u64 with Overflow = if n > 3: f(n + 1) else: n\n",
     "a `let` that hides the bound" ->
-      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    let m = n\n    let n = i + 9\n" +
+      ("rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    let m = n\n    let n = i + 9\n" +
         "    if i < n: f(i + 1, m) else: i\n"),
     "a bound made anew in each call" ->
-      "fn f(i: u64, k: u64) -> u64 with Overflow =\n    let n = k + i\n    if i < n: f(i + 1, k) else: i\n",
+      "rec fn f(i: u64, k: u64) -> u64 with Overflow =\n    let n = k + i\n    if i < n: f(i + 1, k) else: i\n",
     "a counter set back while no other moves on" ->
-      ("fn f(x: u64, y: u64) -> u64 with Overflow =\n    if y >= 9: 0\n    else if x >= 9: f(0, y)\n" +
+      ("rec fn f(x: u64, y: u64) -> u64 with Overflow =\n    if y >= 9: 0\n    else if x >= 9: f(0, y)\n" +
         "    else: f(x + 1, y)\n"),
     "two counters that set each other back" ->
-      "fn f(x: u64, y: u64) -> u64 with Overflow = if x < 9 && y < 9: f(x + 1, 0) + f(0, y + 1) else: 0\n",
+      "rec fn f(x: u64, y: u64) -> u64 with Overflow = if x < 9 && y < 9: f(x + 1, 0) + f(0, y + 1) else: 0\n",
     "a `wrappingAdd` that may wrap" ->
-      "fn f(i: u64, n: u64) -> u64 = if i <= n: f(i.wrappingAdd(1), n) else: i\n",
+      "rec fn f(i: u64, n: u64) -> u64 = if i <= n: f(i.wrappingAdd(1), n) else: i\n",
     "a `wrappingSub` that may wrap" ->
-      "fn f(n: u64) -> u64 = if n > 0: f(n.wrappingSub(2)) else: n\n",
+      "rec fn f(n: u64) -> u64 = if n > 0: f(n.wrappingSub(2)) else: n\n",
     "the case of a `match` where the condition is false" ->
-      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i < n:\n        true => i\n" +
+      ("rec fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i < n:\n        true => i\n" +
         "        false => f(i + 1, n)\n"),
     "a list and a counter that set each other back" ->
-      ("fn f(xs: List of u64, i: u64) -> u64 with Overflow =\n    match xs:\n        List.Nil => 0\n" +
+      ("rec fn f(xs: List of u64, i: u64) -> u64 with Overflow =\n    match xs:\n        List.Nil => 0\n" +
         "        List.Cons(_, t) => if i < 9: f([1, 2], i + 1) else: f(t, 0)\n"),
     "passed as a value" ->
-      "fn f(i: u64) -> u64 with Overflow = if i > 9: 0 else: [i + 1].map(f).fold(0, (a, b) -> a + b)\n"
+      "rec fn f(i: u64) -> u64 with Overflow = if i > 9: 0 else: [i + 1].map(f).fold(0, (a, b) -> a + b)\n"
   )
 
   test("Rule 7.4.h: a distance that is at least 0 and falls at every call is a descent"):
@@ -142,19 +142,19 @@ class CountingSuite extends munit.FunSuite:
   test("Rule 7.4.h: a cycle of functions where each measure rises at a call is T027"):
     List(
       "a bound that the cycle binds again" ->
-        ("fn f(n: u64) -> u64 with Overflow =\n" +
-          "    fn go(k: u64) -> u64 with Overflow = if k < n: f(n + 1) else: k\n    go(0)\n"),
+        ("rec fn f(n: u64) -> u64 with Overflow =\n" +
+          "    rec fn go(k: u64) -> u64 with Overflow = if k < n: f(n + 1) else: k\n    go(0)\n"),
       "that, and a function that ends alone" ->
-        ("fn f(n: u64) -> u64 with Overflow =\n" +
-          "    fn go(k: u64) -> u64 with Overflow = if k < n: f(k + 1) else: go(k - 1)\n    go(n)\n"),
+        ("rec fn f(n: u64) -> u64 with Overflow =\n" +
+          "    rec fn go(k: u64) -> u64 with Overflow = if k < n: f(k + 1) else: go(k - 1)\n    go(n)\n"),
       "one goes back what the other goes on" ->
-        ("fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: go(n - 1)\n" +
-          "fn go(n: u64) -> u64 with Overflow = f(n + 1)\n"),
+        ("rec fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: go(n - 1)\n" +
+          "rec fn go(n: u64) -> u64 with Overflow = f(n + 1)\n"),
       "nothing says 0 or above" ->
-        "fn f(i: i64) -> i64 with Overflow = go(i + 1)\nfn go(i: i64) -> i64 with Overflow = f(i + 1)\n",
+        "rec fn f(i: i64) -> i64 with Overflow = go(i + 1)\nrec fn go(i: i64) -> i64 with Overflow = f(i + 1)\n",
       "each sets the other's counter back" ->
-        ("fn f(i: u64, j: u64) -> u64 with Overflow = if i < 9: go(i + 1, 0) else: 0\n" +
-          "fn go(i: u64, j: u64) -> u64 with Overflow = if j < 9: f(0, j + 1) else: 0\n")
+        ("rec fn f(i: u64, j: u64) -> u64 with Overflow = if i < 9: go(i + 1, 0) else: 0\n" +
+          "rec fn go(i: u64, j: u64) -> u64 with Overflow = if j < 9: f(0, j + 1) else: 0\n")
     ).foreach((why, src) =>
       assertEquals(rejected(src).map(_.message), List("`f` and `go` call each other"), why)
     )

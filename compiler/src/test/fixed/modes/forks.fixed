@@ -22,7 +22,7 @@ fn sum(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
 fn height(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> (if l > r: l else: r) + 1)
 
 // A step between the two calls, and an argument beside the tree.
-fn weigh(t: Tree, d: u64) -> u64 with Overflow =
+rec fn weigh(t: Tree, d: u64) -> u64 with Overflow =
     match t:
         Tree.Leaf => d
         Tree.Node(l, v, r) =>
@@ -34,13 +34,13 @@ fn weigh(t: Tree, d: u64) -> u64 with Overflow =
 fn three(d: u64) -> Three =
     Three.unfold(d, (k, build) -> if k == 0: Three.End(1) else: Three.Fork(build(k - 1), build(k - 1), build(k - 1)))
 
-fn ends(t: Three, k: u64) -> u64 with Overflow =
+rec fn ends(t: Three, k: u64) -> u64 with Overflow =
     match t:
         Three.End(v) => v * k
         Three.Fork(a, b, c) => ends(a, k) + ends(b, k + 1) + ends(c, k + 2)
 
 // A result on the heap: each side makes strings of its own.
-fn names(t: Tree, bad: u64) -> String with Fail of String =
+rec fn names(t: Tree, bad: u64) -> String with Fail of String =
     match t:
         Tree.Leaf => ""
         Tree.Node(l, v, r) =>
@@ -54,7 +54,7 @@ fn named(t: Tree, bad: u64) -> String =
         return(s) => s
 
 // Three results on the heap: the second one is freed where the third side fails.
-fn spell(t: Three, k: u64) -> String with Fail of String =
+rec fn spell(t: Three, k: u64) -> String with Fail of String =
     match t:
         Three.End(v) => if k % 50 == 49: Fail.fail("no ".concat(k.show())) else: k.wrappingAdd(v).show()
         Three.Fork(a, b, c) =>
@@ -69,7 +69,7 @@ fn spelled(t: Three, k: u64) -> String =
         return(s) => s
 
 // The node fails before, or after, what is below it.
-fn check(t: Tree, bad: u64) -> u64 with Fail of u64 =
+rec fn check(t: Tree, bad: u64) -> u64 with Fail of u64 =
     match t:
         Tree.Leaf => 0
         Tree.Node(l, v, r) =>
@@ -84,7 +84,7 @@ fn checked(t: Tree, bad: u64) -> u64 =
         return(v) => v
 
 // The step before the second call fails: `d - 3` under a handler.
-fn down(t: Tree, d: u64) -> u64 with Overflow =
+rec fn down(t: Tree, d: u64) -> u64 with Overflow =
     match t:
         Tree.Leaf => d
         Tree.Node(l, _, r) =>
@@ -97,7 +97,7 @@ fn downed(t: Tree, d: u64) -> String =
         return(s) => s
 
 // Each node handles the failures of a tree of its own, so none leaves its side.
-fn inside(t: Tree, small: Tree) -> u64 =
+rec fn inside(t: Tree, small: Tree) -> u64 =
     match t:
         Tree.Leaf => 1
         Tree.Node(l, v, r) =>
@@ -108,7 +108,7 @@ fn inside(t: Tree, small: Tree) -> u64 =
 // A fold of a fold, with an array filled in each node.
 fn row(v: u64) -> Row with Overflow = Updating.tabulate(v % 7, (i) -> i + v)
 
-fn rows(t: Tree, small: Tree) -> u64 with Overflow =
+rec fn rows(t: Tree, small: Tree) -> u64 with Overflow =
     match t:
         Tree.Leaf => sum(small)
         Tree.Node(l, v, r) =>

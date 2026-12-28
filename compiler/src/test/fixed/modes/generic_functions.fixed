@@ -40,7 +40,7 @@ fn through(s: is Shower) -> String =
 
 // The step of a derivation, which knows a field by its bound only.
 cap Same:
-    fn same(other: Self) -> bool =
+    rec fn same(other: Self) -> bool =
         self.foldFieldsWith(other, (a: is Same, b, rest: () -> bool) -> if a.same(b): rest() else: false, () -> true, (_, _) -> false)
 u64 satisfies Same:
     fn same(other: u64) = self == other

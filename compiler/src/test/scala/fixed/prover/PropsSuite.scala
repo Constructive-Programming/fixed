@@ -715,7 +715,7 @@ class PropsSuite extends munit.FunSuite:
       """data L:
         |    N
         |    C(t: L)
-        |fn last(l: L) -> u8 = match l:
+        |rec fn last(l: L) -> u8 = match l:
         |    L.N => 0
         |    L.C(t) => last(t)
         |cap LP:

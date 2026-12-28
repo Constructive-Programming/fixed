@@ -11,7 +11,7 @@ data T:
     Leaf
     Node(l: T, r: T)
 
-fn h(n: u64, a: B, b: B) -> u64 with Diverge + Overflow =
+rec fn h(n: u64, a: B, b: B) -> u64 with Diverge + Overflow =
     if n == 0:
         let c = B.B(a.a, 5)
         c.a + c.b + 100

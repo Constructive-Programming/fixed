@@ -22,12 +22,12 @@ fn first(xs: L) -> u64 =
         L.C(h, _) => h
 
 // `xs` is passed back on one step in 1000, a fresh list on the others.
-fn walk(n: Chain of u64, xs: L, acc: u64) -> u64 with Overflow =
+rec fn walk(n: Chain of u64, xs: L, acc: u64) -> u64 with Overflow =
     match n:
         Chain.End => acc + first(xs)
         Chain.Link(i, m) => if i % 1000 == 0: walk(m, xs, acc + first(xs)) else: walk(m, build(i), acc + first(xs))
 
-fn walk2(n: Chain of u64, a: L, b: L, acc: u64) -> u64 with Overflow =
+rec fn walk2(n: Chain of u64, a: L, b: L, acc: u64) -> u64 with Overflow =
     match n:
         Chain.End => acc + first(a) + first(b)
         Chain.Link(i, m) =>

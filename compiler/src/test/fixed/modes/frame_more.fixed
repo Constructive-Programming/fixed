@@ -20,7 +20,7 @@ fn sum(b: Box3) -> u64 with Overflow = b.a + b.b + b.c
 
 fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i + 2)
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => sum(h) + total(t)
         L.E => 0
@@ -69,7 +69,7 @@ fn wrapSum(b: Box3) -> u64 with Overflow =
 
 // Passed on by a self call in tail position, which is a jump that resets the frame; the
 // temporary of each step is reset there.
-fn spin(n: u64, b: Box3) -> u64 with Diverge + Overflow =
+rec fn spin(n: u64, b: Box3) -> u64 with Diverge + Overflow =
     let t = make(n)
     if n == 0:
         sum(b) + sum(t)

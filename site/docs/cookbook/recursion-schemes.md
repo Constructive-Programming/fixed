@@ -10,7 +10,8 @@ counts too ([below](#recursion-on-an-integer)). So `fn left = via(self)` in a sa
 with `via` matching its tree and calling `l.left()` on a branch, is
 structural.
 Other recursion between functions needs `with Diverge`; without it,
-it is the error `T027`. A capability's default bodies may not recurse
+it is the error `T027`. A recursive function is written `rec fn`, and the
+compiler warns of it ([below](#recursion-is-marked-and-discouraged)). A capability's default bodies may not recurse
 through `self` at all (`T028`). A call through a bound, `x.sz()`
 with `x: T is Sz`, runs the body of each type that callers pass for
 `T`, through generic callers too: `W satisfies Sz: fn sz = size(self)`
@@ -341,13 +342,32 @@ outer function chooses it, once: in
 is. Such a function cannot be kept in a field of a `data` type yet
 (`T005`).
 
+## Recursion is marked, and discouraged
+
+A function that calls itself, alone or through others, is written
+`rec fn`, also in a `satisfies` block. Without `rec` it is the error
+`T035`. With it, the compiler warns:
+
+```text
+warning[W117]: `size` calls itself: recursion is discouraged in Fixed, and a future version may not allow recursive calls at all
+```
+
+The hint shows how to write the function with `fold`, `para` or
+`unfold`. Prefer that: a fold ends by its form, runs in bounded stack on
+a list, fuses with what makes the list, and is simple for the prover. A
+derivation over the fields ([above](#derivations-over-the-fields)) needs
+no mark, though it comes back to a type that contains itself.
+([`type_system.md` Rule 7.4.h.2](../type_system.md))
+
+The rest of this page says which recursion is accepted.
+
 ## Structural recursion
 
 A function may call itself on a strict part of a parameter, bound by a
 `match` on that parameter:
 
 ```fixed
-fn size(tree: Tree of A) -> u64 with Overflow =
+rec fn size(tree: Tree of A) -> u64 with Overflow =
     match tree:
         Tree.Leaf(_) => 1
         Tree.Branch(left, _, right) => size(left) + 1 + size(right)
@@ -358,7 +378,7 @@ Each call may take a part of another parameter, as long as none is set
 back:
 
 ```fixed
-fn merge(xs: List of u64, ys: List of u64) -> List of u64 =
+rec fn merge(xs: List of u64, ys: List of u64) -> List of u64 =
     match xs:
         List.Nil => ys
         List.Cons(x, t) => match ys:
@@ -373,10 +393,10 @@ must be able to prove that the parameter is at least 0 and the argument
 below it:
 
 ```fixed
-fn gcd(a: u64, b: u64) -> u64 =
+rec fn gcd(a: u64, b: u64) -> u64 =
     if b == 0: a else: gcd(b, a % b)
 
-fn root(parent: RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 with OutOfBounds =
+rec fn root(parent: RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 with OutOfBounds =
     let p = parent.at(i)
     if p < i: root(parent, p) else: i
 ```
@@ -392,10 +412,10 @@ below 0.
 A function may also count up to a bound:
 
 ```fixed
-fn countup(i: u64, n: u64) -> u64 with Overflow =
+rec fn countup(i: u64, n: u64) -> u64 with Overflow =
     if i >= n: i else: countup(i + 1, n)
 
-fn search(low: u64, high: u64, target: u64) -> u64 with Overflow =
+rec fn search(low: u64, high: u64, target: u64) -> u64 with Overflow =
     if low >= high: low
     else:
         let middle = low + (high - low) / 2
@@ -411,13 +431,13 @@ A function may have several counters, and several functions may count
 together:
 
 ```fixed
-fn scan(x: u64, y: u64, width: u64, height: u64) -> u64 with Overflow =
+rec fn scan(x: u64, y: u64, width: u64, height: u64) -> u64 with Overflow =
     if y >= height: 0
     else if x >= width: scan(0, y + 1, width, height)
     else: 1 + scan(x + 1, y, width, height)
 
-fn even(i: u64) -> u64 with Overflow = if i > 9: 0 else: odd(i + 1)
-fn odd(i: u64) -> u64 with Overflow = even(i + 1)
+rec fn even(i: u64) -> u64 with Overflow = if i > 9: 0 else: odd(i + 1)
+rec fn odd(i: u64) -> u64 with Overflow = even(i + 1)
 ```
 
 In `scan` the distance from `y` to `height` falls at one call and stays
@@ -432,7 +452,7 @@ A call of a function to itself in tail position, as in `countup`, is a jump and 
 A loop whose distance may be negative is rejected:
 
 ```fixed
-fn meet(i: u64, n: u64) -> u64 with Overflow =
+rec fn meet(i: u64, n: u64) -> u64 with Overflow =
     if i == n: i else: meet(i + 1, n)
 ```
 
@@ -449,7 +469,7 @@ or bound the loop by folding a `Nat` unfolded from an iteration count, as
 on the function and on its callers:
 
 ```fixed
-fn meet(i: u64, n: u64) -> u64 with Diverge + Overflow =
+rec fn meet(i: u64, n: u64) -> u64 with Diverge + Overflow =
     if i == n: i else: meet(i + 1, n)
 ```
 

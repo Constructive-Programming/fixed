@@ -101,7 +101,7 @@ fn together(w: Wave, n: u64, i: u64, j: u64, c: f64, s: f64) -> Wave with OutOfB
     )
 
 // The transform of each column, its rows left in bit-reversed order; `half` is half the width of the first round.
-fn forward(w: Wave, n: u64, half: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds =
+rec fn forward(w: Wave, n: u64, half: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds =
     if half == 0: w
     else:
         let step = n / (2 * half)
@@ -114,7 +114,7 @@ fn forward(w: Wave, n: u64, half: u64, o: Circle) -> Wave with Arithmetic + OutO
         forward(next, n, half / 2, o)
 
 // Back from bit-reversed order, but for a factor of `n`; `step` is how many blocks the first round has.
-fn inverse(w: Wave, n: u64, step: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds =
+rec fn inverse(w: Wave, n: u64, step: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds =
     if step == 0: w
     else:
         let half = n / (2 * step)
@@ -136,7 +136,7 @@ fn image(w: Wave, n: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds =
     inverse(turned(inverse(w, n, n / 2, o), n), n, n / 2, o)
 
 // The bits of `i` below `n`, a power of two, in the other order.
-fn reversed(i: u64, n: u64) -> u64 with Arithmetic =
+rec fn reversed(i: u64, n: u64) -> u64 with Arithmetic =
     if n <= 1: 0 else: i % 2 * (n / 2) + reversed(i / 2, n / 2)
 
 // The grid of the scan in the order of `spectrum`: what a sample weighs in the inverse, 0 where there is none.
@@ -195,7 +195,7 @@ fn coil(truth: Image, n: u64, o: Circle, k: u64, count: u64) -> Coils with Arith
     Coils.Coil(map, spectrum(scaled(map, truth, n), n, o))
 
 // Coils `k` to `k + m - 1`, `m` a power of two.
-fn coils(truth: Image, n: u64, o: Circle, k: u64, m: u64, count: u64) -> Coils with Arithmetic + OutOfBounds =
+rec fn coils(truth: Image, n: u64, o: Circle, k: u64, m: u64, count: u64) -> Coils with Arithmetic + OutOfBounds =
     if m <= 1: coil(truth, n, o, k, count)
     else: Coils.Both(coils(truth, n, o, k, m / 2, count), coils(truth, n, o, k + m / 2, m / 2, count))
 
@@ -204,17 +204,17 @@ fn seenBy(map: Wave, s: Wave, mask: Image, n: u64, o: Circle) -> Wave with Arith
     against(image(scaled(s, mask, n), n, o), map, n)
 
 // The images of all coils, added: the right side of the normal equations.
-fn gathered(cs: Coils, mask: Image, n: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds = match cs:
+rec fn gathered(cs: Coils, mask: Image, n: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds = match cs:
     Coils.Coil(map, seen) => seenBy(map, seen, mask, n, o)
     Coils.Both(l, r) => par sum(gathered(l, mask, n, o), gathered(r, mask, n, o))
 
 // Their left side: `p` through each coil to its samples and back, added.
-fn normal(cs: Coils, p: Wave, mask: Image, n: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds = match cs:
+rec fn normal(cs: Coils, p: Wave, mask: Image, n: u64, o: Circle) -> Wave with Arithmetic + OutOfBounds = match cs:
     Coils.Coil(map, _) => seenBy(map, spectrum(times(p, map, n), n, o), mask, n, o)
     Coils.Both(l, r) => par sum(normal(l, p, mask, n, o), normal(r, p, mask, n, o))
 
 // `rounds` rounds of conjugate gradients from `x`, with residual `r` of energy `rr` and direction `p`.
-fn solved(
+rec fn solved(
     cs: Coils,
     mask: Image,
     n: u64,

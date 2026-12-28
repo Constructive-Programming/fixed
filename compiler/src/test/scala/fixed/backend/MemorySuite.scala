@@ -172,7 +172,7 @@ class MemorySuite extends munit.FunSuite:
 
   test("a call in tail position closes the caller's scope (Rule MM5.1)"):
     val code = "use std.io.Console\n\n" + boxes +
-      "fn spin(n: u64, b: Box3) -> u64 with Diverge + Overflow =\n    if n == 0:\n        sum(b)\n    else:\n" +
+      "rec fn spin(n: u64, b: Box3) -> u64 with Diverge + Overflow =\n    if n == 0:\n        sum(b)\n    else:\n" +
       "        spin(n - 1, Box3.Box3(n, n, n))\n\n"
     val a = analysed(code, "spin(3, Box3.Box3(1, 1, 1))", "Console + Diverge + Overflow")
 

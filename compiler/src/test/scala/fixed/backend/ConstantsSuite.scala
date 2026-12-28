@@ -34,15 +34,15 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
       warnings("let a: String = \"x\".concat(\"y\")\nlet b: String = \"x\".concat(\"z\")\n", "a"),
       List((DiagCode.W115, "`a` is evaluated at each use, not once: it calls `concat`"))
     )
-    val long = "fn count(n: u64, a: u64) -> u64 = if n == 0: a else: count(n - 1, a.wrappingAdd(n))\n"
+    val long = "rec fn count(n: u64, a: u64) -> u64 = if n == 0: a else: count(n - 1, a.wrappingAdd(n))\n"
     assertEquals(
       warnings(long + "let a: u64 = count(10000000, 0)\n", "a.show()").map(_._2),
       List("`a` is evaluated at each use, not once: it takes more than 5000000 steps")
     )
     assertEquals(warnings(long + "let a: u64 = count(1000, 0)\n", "a.show()"), Nil)
     val shared = "data T:\n    L\n    N(l: T, r: T)\n" +
-      "fn full(n: u64) -> T =\n    if n == 0: T.L\n    else:\n        let t = full(n - 1)\n        T.N(t, t)\n" +
-      "fn left(t: T) -> u64 = match t:\n    T.L => 0\n    T.N(l, _) => left(l).wrappingAdd(1)\n"
+      "rec fn full(n: u64) -> T =\n    if n == 0: T.L\n    else:\n        let t = full(n - 1)\n        T.N(t, t)\n" +
+      "rec fn left(t: T) -> u64 = match t:\n    T.L => 0\n    T.N(l, _) => left(l).wrappingAdd(1)\n"
     assertEquals(
       warnings(shared + "let a: T = full(60)\n", "left(a).show()").map(_._2),
       List("`a` is evaluated at each use, not once: it has more than 10000 cells")
@@ -50,7 +50,7 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
 
   test("a long list is one constant"):
     val src = head +
-      "fn down(n: u64) -> List of u64 = if n == 0: List.Nil else: List.Cons(n, down(n - 1))\n" +
+      "rec fn down(n: u64) -> List of u64 = if n == 0: List.Nil else: List.Cons(n, down(n - 1))\n" +
       "let a: List of u64 = down(9999)\n" +
       "fn main() -> () with Console =\n    Console.printLine(a.fold(0, (s, i) -> s.wrappingAdd(i)).show())\n"
     val (_, counts) = check("constant_long", src, "49995000\n").head

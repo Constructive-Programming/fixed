@@ -18,7 +18,7 @@ fn two(xs: List of A, f: A -> u64, n: u64) -> Two of (List of A, u64) =
     par Two.Two(xs.map((x) -> x), xs.fold(n, (s, x) -> s.wrappingAdd(f(x))))
 
 // A program's own recursion, which its lanes lead back to.
-fn mapped(t: Tree of A, f: A -> B) -> Tree of B =
+rec fn mapped(t: Tree of A, f: A -> B) -> Tree of B =
     match t:
         Tree.Leaf => Tree.Leaf
         Tree.Node(l, v, r) => par Tree.Node(mapped(l, f), f(v), mapped(r, f))

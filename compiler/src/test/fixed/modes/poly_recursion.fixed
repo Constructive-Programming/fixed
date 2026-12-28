@@ -15,29 +15,29 @@ data T of A:
     Z(v: A)
     S(v: A, k: List of T of List of A)
 
-fn depth(n: N of A) -> u64 with Overflow =
+rec fn depth(n: N of A) -> u64 with Overflow =
     match n:
         N.Leaf(_) => 0
         N.Deep(m) => 1 + depth(m)
 
-fn leaves(n: N of A) -> u64 with Overflow =
+rec fn leaves(n: N of A) -> u64 with Overflow =
     match n:
         N.Leaf(a) =>
             let p = (a, a)
             1
         N.Deep(m) => 1 + leaves(m)
 
-fn f(n: N of A) -> u64 with Overflow =
+rec fn f(n: N of A) -> u64 with Overflow =
     match n:
         N.Leaf(_) => 0
         N.Deep(m) => 1 + g(m)
 
-fn g(n: N of A) -> u64 with Overflow =
+rec fn g(n: N of A) -> u64 with Overflow =
     match n:
         N.Leaf(_) => 10
         N.Deep(m) => 100 + f(m)
 
-fn sz(n: T of A) -> u64 with Diverge + Overflow = n.fold((v) -> 1, (v, k) -> k.fold(1, (a, m) -> a + sz(m)))
+rec fn sz(n: T of A) -> u64 with Diverge + Overflow = n.fold((v) -> 1, (v, k) -> k.fold(1, (a, m) -> a + sz(m)))
 
 fn main() -> () with Console + Diverge + Overflow =
     let n = N.Deep(N.Deep(N.Leaf([[1]])))

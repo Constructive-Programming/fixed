@@ -387,11 +387,11 @@ data L:
     N
     C(h: u64, t: L)
 
-fn most(a: L, n: u64) -> bool = match a:
+rec fn most(a: L, n: u64) -> bool = match a:
     L.N => true
     L.C(h, t) => h <= n && most(t, n)
 
-fn even(n: u64) -> bool = if n == 0: true else: !even(n - 1)
+rec fn even(n: u64) -> bool = if n == 0: true else: !even(n - 1)
 
 prop more: forall (a: L, n: u64, m: u64) -> most(a, n) && n <= m implies most(a, m)
 prop evens: forall (n: u64) -> even(n) == (n % 2 == 0)
@@ -408,11 +408,11 @@ not hold gets a counterexample:
 ```fixed
 L satisfies Monoid:
     Self.fn zero = L.N
-    fn combine(o: L) = match self:
+    rec fn combine(o: L) = match self:
         L.N => o
         L.C(h, t) => L.C(h, t.combine(o))
 
-fn back(a: L) -> L = match a:
+rec fn back(a: L) -> L = match a:
     L.N => L.N
     L.C(h, t) => back(t).combine(L.C(h, L.N))
 
@@ -427,7 +427,7 @@ merged. The prover orders them: the first gets smaller, or it stays and
 the next does. With `lows` as a help, `order` is proved:
 
 ```fixed
-fn merge(a: L, b: L) -> L = match a:
+rec fn merge(a: L, b: L) -> L = match a:
     L.N => b
     L.C(h, t) => match b:
         L.N => a
@@ -437,7 +437,7 @@ fn low(a: L, n: u64) -> bool = match a:
     L.N => true
     L.C(h, _) => n <= h
 
-fn sorted(a: L) -> bool = match a:
+rec fn sorted(a: L) -> bool = match a:
     L.N => true
     L.C(h, t) => low(t, h) && sorted(t)
 

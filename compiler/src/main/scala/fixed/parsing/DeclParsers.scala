@@ -9,7 +9,14 @@ private[parsing] object DeclParsers:
   import ExprParsers.*
   import TypeParsers.*
 
-  private[parsing] def parseTopItem(s: ParserState)(using reporter: Reporter): Parsed[Tree] = s.current.kind match
+  /** The token that says which declaration stands at `s`: the one after `rec`, a word that marks a function only before
+    * `fn` or `Self`, and an identifier elsewhere.
+    */
+  private def lead(s: ParserState): TokenKind =
+    val next = s.peek(1).kind
+    if s.current.lexeme == "rec" && (next == TokenKind.KwFn || next == TokenKind.KwSelf) then next else s.current.kind
+
+  private[parsing] def parseTopItem(s: ParserState)(using reporter: Reporter): Parsed[Tree] = lead(s) match
     case TokenKind.LowerIdent if s.current.lexeme == "singular" && s.peek(1).kind == TokenKind.KwCap =>
       val (next, tree) = parseTopItem(consume(s)._1)
       tree match
@@ -70,7 +77,7 @@ private[parsing] object DeclParsers:
         case d: Trees.SatisfiesDecl => d.copy(span = sp, isPublic = true)
         case other                  => other
       (st, marked)
-    s1.current.kind match
+    lead(s1) match
       case TokenKind.LowerIdent if s1.current.lexeme == "singular" && s1.peek(1).kind == TokenKind.KwCap =>
         mark(parseTopItem(s1))
       case TokenKind.KwFn                          => mark(parseFnLike(s1, FnKind.Free))
@@ -88,7 +95,7 @@ private[parsing] object DeclParsers:
           pubTok.span,
           s"`pub` cannot precede ${s1.current.kind}${describeLexeme(s1.current)}",
           Some(
-            "`pub` may precede `fn`, `fip fn`, `let`, `data`, `cap`, `effect`, `linear effect`, `type`, or `<Type> satisfies`"
+            "`pub` may precede `fn`, `rec fn`, `fip fn`, `let`, `data`, `cap`, `effect`, `linear effect`, `type`, or `<Type> satisfies`"
           )
         )
         (s1, Trees.Error(Nil, pubTok.span))
@@ -160,7 +167,8 @@ private[parsing] object DeclParsers:
         reportExpected(s, DiagCode.P003, "an identifier", None)
         (s, "<error>")
 
-  /** FnDecl ::= "fn" LOWER_IDENT TypeParamsHint? FnParamList FnSigTail          (Free)
+  /** Each `fn` may have `rec` before it, `rec Self.fn` for a static member.
+    * FnDecl ::= "fn" LOWER_IDENT TypeParamsHint? FnParamList FnSigTail          (Free)
     * InstanceMethod ::= "fn" LOWER_IDENT TypeParamsHint? FnParamList? FnSigTail (Instance)
     * StaticMethod ::= "Self" "." "fn" LOWER_IDENT TypeParamsHint? FnParamList? FnSigTail (Static)
     */
@@ -188,16 +196,19 @@ private[parsing] object DeclParsers:
       case Instance | Static => s.whenAtOrEmpty(TokenKind.LParen)(parseFnParamList)
 
   private[parsing] def parseFnLike(s0: ParserState, kind: FnKind)(using Reporter): Parsed[Trees.FnLike] =
-    val (s1, startTok) = kind.head(s0)
+    val isRec = lead(s0) != s0.current.kind
+    val (s1, startTok) = kind.head(if isRec then s0.advance else s0)
     val (s2, nameTok) = expect(s1, TokenKind.LowerIdent, kind.nameWhat)
     val (s3, typeParamsHint) = parseOptionalTypeParamsHint(s2)
     val (s4, params) = kind.params(s3)
     val (s5, (returnType, withClause, body)) = parseFnSigTail(s4)
+    if isRec && body.isEmpty then
+      reportExpected(s5, DiagCode.P001, "`=`", Some("`rec` marks a function that calls itself, so it has a body"))
     (
       s5,
       kind.build(
-        Trees.FnSig(nameTok.lexeme, typeParamsHint, params, returnType, withClause, body),
-        span(startTok.span, s5.current.span)
+        Trees.FnSig(nameTok.lexeme, typeParamsHint, params, returnType, withClause, body, isRec),
+        span(if isRec then s0.current.span else startTok.span, s5.current.span)
       )
     )
 
@@ -380,7 +391,7 @@ private[parsing] object DeclParsers:
     *   - `fn name(...) = body` — nested local function.
     *   - `prop name: body` — invariant (used in `fn -> cap` bodies).
     */
-  private[parsing] def parseStatement(s: ParserState)(using Reporter): Parsed[Tree] = s.current.kind match
+  private[parsing] def parseStatement(s: ParserState)(using Reporter): Parsed[Tree] = lead(s) match
     case _ if isPropStart(s) => parsePropDecl(s)
     case TokenKind.KwFip     => parseFipFn(s)
     case TokenKind.KwFn      => parseFnLike(s, FnKind.Free)
@@ -528,7 +539,7 @@ private[parsing] object DeclParsers:
 
   private[parsing] def parseCapBody(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
     s0.memberList { state =>
-      state.current.kind match
+      lead(state) match
         case MethodMember(p) =>
           val (st1, m) = p(state); (st1, Some(m))
         case _ if isPropStart(state) =>
@@ -676,7 +687,7 @@ private[parsing] object DeclParsers:
       case TokenKind.KwProp => Some(parsePropDecl)
       case _                => None
 
-  private[parsing] def parseSatisfiesMember(s: ParserState)(using Reporter): Parsed[Tree] = s.current.kind match
+  private[parsing] def parseSatisfiesMember(s: ParserState)(using Reporter): Parsed[Tree] = lead(s) match
     case MethodMember(p)     => p(s)
     case _ if isPropStart(s) => parsePropDecl(s)
     case _                   =>

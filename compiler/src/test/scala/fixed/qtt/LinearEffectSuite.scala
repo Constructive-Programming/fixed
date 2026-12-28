@@ -74,7 +74,7 @@ class LinearEffectSuite extends munit.FunSuite:
       "            let y = x + 1\n            resume(())\n"
     assert(codes(overflow).contains(DiagCode.E083), compileCode(overflow).diagnostics.toString)
     val diverge = tick +
-      "fn spin(n: u64) -> () with Diverge =\n    if n == 0: () else: spin(n)\n" +
+      "rec fn spin(n: u64) -> () with Diverge =\n    if n == 0: () else: spin(n)\n" +
       "fn run() -> () with Tick + Diverge =\n    handle Tick.tick():\n        Tick.tick() =>\n" +
       "            spin(0)\n            resume(())\n"
     assert(codes(diverge).contains(DiagCode.E083))
@@ -289,7 +289,7 @@ class LinearEffectSuite extends munit.FunSuite:
 
   test("recursive summaries are context-sensitive for changed callbacks and nested captures"):
     val changed = recursionBase +
-      "fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
+      "rec fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
       "    N.Z => cb()\n" +
       "    N.S(rest) => walk(rest, () -> unreachable(\"callback changed\"))\n" +
       "fn main() -> u64 =\n" +
@@ -297,7 +297,7 @@ class LinearEffectSuite extends munit.FunSuite:
       "        Ask.ask() => resume(walk(N.S(N.Z), () -> 1))\n"
     assert(codes(changed).contains(DiagCode.E083), codes(changed))
     val safe = recursionBase +
-      "fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
+      "rec fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
       "    N.Z => cb()\n" +
       "    N.S(rest) => walk(rest, () -> 2)\n" +
       "fn main() -> u64 =\n" +
@@ -305,7 +305,7 @@ class LinearEffectSuite extends munit.FunSuite:
       "        Ask.ask() => resume(walk(N.S(N.Z), () -> 1))\n"
     assertEquals(codes(safe).filter(_ == DiagCode.E083), Nil, codes(safe))
     val nested = recursionBase +
-      "fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
+      "rec fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
       "    N.Z => cb()\n" +
       "    N.S(rest) => walk(rest, () -> cb())\n"
     val nestedSafe = nested +
@@ -321,10 +321,10 @@ class LinearEffectSuite extends munit.FunSuite:
 
   test("mutual recursion and enclosing function recursion keep changed contexts"):
     val mutualBad = recursionBase +
-      "fn left(n: N, cb: () -> u64) -> u64 = match n:\n" +
+      "rec fn left(n: N, cb: () -> u64) -> u64 = match n:\n" +
       "    N.Z => cb()\n" +
       "    N.S(rest) => right(rest, () -> unreachable(\"mutual callback\"))\n" +
-      "fn right(n: N, cb: () -> u64) -> u64 = match n:\n" +
+      "rec fn right(n: N, cb: () -> u64) -> u64 = match n:\n" +
       "    N.Z => cb()\n" +
       "    N.S(rest) => left(rest, cb)\n" +
       "fn main() -> u64 =\n" +
@@ -334,7 +334,7 @@ class LinearEffectSuite extends munit.FunSuite:
     val mutualSafe = mutualBad.replace("() -> unreachable(\"mutual callback\")", "() -> 2")
     assertEquals(codes(mutualSafe).filter(_ == DiagCode.E083), Nil, codes(mutualSafe))
     val enclosingBad = recursionBase +
-      "fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
+      "rec fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
       "    N.Z => cb()\n" +
       "    N.S(rest) =>\n" +
       "        handle Ask.ask():\n" +
@@ -347,7 +347,7 @@ class LinearEffectSuite extends munit.FunSuite:
     assert(codes(enclosingSafe).filter(_ == DiagCode.E083) == Nil, codes(enclosingSafe))
     val localBad = recursionBase +
       "fn main() -> u64 =\n" +
-      "    fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
+      "    rec fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
       "        N.Z => cb()\n" +
       "        N.S(rest) => walk(rest, () -> unreachable(\"local callback\"))\n" +
       "    handle Ask.ask():\n" +
@@ -359,7 +359,7 @@ class LinearEffectSuite extends munit.FunSuite:
   test("ordinary inferred clauses use the same recursive summaries"):
     val ordinaryBad = "effect Ask:\n    fn ask -> u64\n" +
       "data N:\n    Z\n    S(n: N)\n" +
-      "fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
+      "rec fn walk(n: N, cb: () -> u64) -> u64 = match n:\n" +
       "    N.Z => cb()\n" +
       "    N.S(rest) => walk(rest, () -> unreachable(\"changed\"))\n" +
       "fn main() -> u64 =\n" +
@@ -382,7 +382,7 @@ class LinearEffectSuite extends munit.FunSuite:
           case h: fixed.ast.Trees.HandleExpr => h.operationClauses.head
         }
       case _ => None
-    assertEquals(safeUnit.diagnostics, Nil)
+    assertEquals(safeUnit.diagnostics.map(_.code), List(DiagCode.W117))
     assertEquals(safeUnit.quantities.map(_.clauseVerified(safeClause.get)), Some(true))
 
   private def diamond(leaf: String, levels: Int = 23): String =
@@ -417,7 +417,7 @@ class LinearEffectSuite extends munit.FunSuite:
   test("cyclic locally handled summaries keep diagnostic growth bounded and still report E083"):
     val cyclic = "linear effect Ask:\n    fn ask -> u8\n" +
       "data N:\n    Z\n    S(n: N)\n" +
-      "fn loop(n: N, x: u8) -> u8 =\n" +
+      "rec fn loop(n: N, x: u8) -> u8 =\n" +
       "    match n:\n" +
       "        N.Z =>\n" +
       "            handle (x + 1):\n" +
@@ -439,7 +439,7 @@ class LinearEffectSuite extends munit.FunSuite:
   test("a failure is reported once, however many local handlers a cycle of calls wraps it in"):
     val n = 8
     val fns = (0 until n).map(i =>
-      s"fn f$i(x: u8) -> u8 with Diverge =\n    handle (x + 1):\n        Overflow.overflow() =>\n            " +
+      s"rec fn f$i(x: u8) -> u8 with Diverge =\n    handle (x + 1):\n        Overflow.overflow() =>\n            " +
         s"if x == $i: unreachable(\"$i\") else: if x == 9: f${(i + 1) % n}(x) else: f${(i + 3) % n}(x)\n"
     ).mkString
     val cyclic = "linear effect Ask:\n    fn ask -> u8\n" + fns +

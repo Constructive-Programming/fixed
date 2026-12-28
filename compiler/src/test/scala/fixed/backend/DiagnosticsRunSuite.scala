@@ -146,7 +146,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |        V.V0 => 1
         |        V.V1(a, _) => a
         |
-        |fn walk(x: A, y: C, n: u64) -> u64 with Diverge + Overflow =
+        |rec fn walk(x: A, y: C, n: u64) -> u64 with Diverge + Overflow =
         |    trace"$x"
         |    if n == 0: 0 else: walk(x, P.P(y, y), n - 1) + 1
         |

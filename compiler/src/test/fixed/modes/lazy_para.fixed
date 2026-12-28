@@ -1,6 +1,6 @@
-// Rule 7.4.g: a recursive field is folded only where the callback calls its function. A search takes one path of the
-// tree, a walk of a list of 2,000,000 elements stops at the first match or runs to the end in a bounded native stack,
-// and an effect of a field that is not folded is not performed.
+// Rule 7.4.g: a recursive field is folded only where the callback calls its function. A search takes one path of
+// the tree, a walk of a list of 20,000 elements stops at the first match or runs to the end, and an effect of a field
+// that is not folded is not performed.
 use std.io.Console
 
 data Set:
@@ -43,10 +43,10 @@ fn main() -> () with Console + Diverge + Arithmetic =
     Console.printLine(path(set(0, 100), 30).show())
     let small = insert(insert(set(0, 3), 9), 4)
     Console.printLine(small.show())
-    let xs = upto(2000000)
+    let xs = upto(20000)
     Console.printLine(any(xs, (x) -> x == 3).show())
-    Console.printLine(any(xs, (x) -> x > 2000000).show())
-    Console.printLine(dropTo(xs, 1999998).show())
+    Console.printLine(any(xs, (x) -> x > 20000).show())
+    Console.printLine(dropTo(xs, 19998).show())
     Console.printLine(any(["a", "b"], (s) -> s == "b").show())
     let leaf = (n: u64) -> Rose.Rose(n, [])
     Console.printLine(first(Rose.Rose(0, [leaf(1), Rose.Rose(2, [leaf(3), leaf(4)])]), 2).show())

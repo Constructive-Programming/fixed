@@ -233,7 +233,7 @@ fn main() -> () with Console =
 pub data T of A:
     L
     N(l: T of A, v: A, r: T of A)
-pub fn put(t: T of A, x: A is Ord) -> T of A = match t:
+pub rec fn put(t: T of A, x: A is Ord) -> T of A = match t:
     T.L => T.N(T.L, x, T.L)
     T.N(l, v, r) => if x < v: T.N(put(l, x), v, r) else: T.N(l, v, put(r, x))
 pub fn text(t: T of A is Show) -> String = t.show()
@@ -285,7 +285,7 @@ Cons(1, Cons(2, Nil))
 ## row generic, a row variable, a pure callback
 @lib
 pub fn twice(x: A, f: A -> A with E) -> A with E = f(f(x))
-pub fn each(xs: List of A, f: A -> () with E) -> () with E = match xs:
+pub rec fn each(xs: List of A, f: A -> () with E) -> () with E = match xs:
     Cons(x, rest) =>
         f(x)
         each(rest, f)
@@ -874,7 +874,7 @@ fn main() -> () with Console = Console.printLine(f([1, 2]).fold(0, (s, x) -> s.w
 
 ## row Diverge
 @lib
-pub fn f(n: u64) -> u64 with Diverge = if n == 1: 0 else: f(if n % 2 == 0: n / 2 else: n / 3)
+pub rec fn f(n: u64) -> u64 with Diverge = if n == 1: 0 else: f(if n % 2 == 0: n / 2 else: n / 3)
 @app
 use std.io.Console
 use lib.f

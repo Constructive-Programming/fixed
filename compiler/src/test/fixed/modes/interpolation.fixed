@@ -17,7 +17,7 @@ Query satisfies Building:
 
 fn query() -> Query = Query.Query("", List.Nil)
 
-fn label(x: T is Show, n: u64) -> String =
+rec fn label(x: T is Show, n: u64) -> String =
     if n == 0: s"$x." else: s"$x, ${label(x, n - 1)}"
 
 fn main() -> () with Console =

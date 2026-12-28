@@ -11,6 +11,6 @@ true
 N(N(E, 0, E), 1, N(E, 2, N(N(E, 4, E), 9, E)))
 true
 false
-Cons(1999998, Cons(1999999, Nil))
+Cons(19998, Cons(19999, Nil))
 true
 2

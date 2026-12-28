@@ -248,9 +248,9 @@ class PackageCompilationSuite extends munit.FunSuite:
           |    E
           |    C(h: u64, t: L)
           |
-          |fn build(n: u64) -> L with Diverge + Overflow = if n == 0: L.E else: L.C(n, build(n - 1))
+          |rec fn build(n: u64) -> L with Diverge + Overflow = if n == 0: L.E else: L.C(n, build(n - 1))
           |
-          |fn total(xs: L) -> u64 with Overflow =
+          |rec fn total(xs: L) -> u64 with Overflow =
           |    match xs:
           |        L.C(h, t) => h + total(t)
           |        L.E => 0
@@ -262,7 +262,10 @@ class PackageCompilationSuite extends munit.FunSuite:
         val _ = writeFile(dir.resolve(s"$pkg/src/p.fixed"), (source + lists).stripMargin)
         val mf = writeFile(dir.resolve(s"$pkg/fixed.json"), manifestJson(pkg, List("src/p.fixed"), deps = deps))
         val out = dir.resolve(s"out-$pkg")
-        assertEquals(PackageCompiler.compile(mf, out, mode = cells).map(_.warnings), Right(Nil))
+        assertEquals(
+          PackageCompiler.compile(mf, out, mode = cells).map(_.warnings.map(_.code).filterNot(_ == DiagCode.W117)),
+          Right(Nil)
+        )
         Files.readString(out.resolve(PackageCodec.LlvmFile))
       val lib = built(
         "lib",
@@ -294,7 +297,7 @@ class PackageCompilationSuite extends munit.FunSuite:
         "app",
         """use lib.{G, back}
           |
-          |pub fn down(n: u64) -> u64 with Diverge + Overflow =
+          |pub rec fn down(n: u64) -> u64 with Diverge + Overflow =
           |    if n == 0: 0 else: total(build(n)) + back(G.G((m) -> down(m)), n - 1)
           |""",
         Map("lib" -> "../out-lib")

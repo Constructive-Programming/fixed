@@ -10,7 +10,7 @@ fn swap(xs: List of u64) -> List of u64 =
                 List.Nil => List.Cons(h, List.Nil)
         List.Nil => List.Nil
 
-fn swaps(xss: List of List of u64) -> List of List of u64 =
+rec fn swaps(xss: List of List of u64) -> List of List of u64 =
     match xss:
         List.Cons(h, t) => List.Cons(swap(h), swaps(t))
         List.Nil => List.Nil
@@ -20,7 +20,7 @@ fn first(xs: List of u64) -> u64 =
         List.Cons(h, _) => h
         List.Nil => 0
 
-fn firsts(xss: List of List of u64) -> u64 with Overflow =
+rec fn firsts(xss: List of List of u64) -> u64 with Overflow =
     match xss:
         List.Cons(h, t) => first(h) + 10 * firsts(t)
         List.Nil => 0

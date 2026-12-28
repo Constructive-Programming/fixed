@@ -387,7 +387,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
   test("M5: overloaded fold picks the candidate whose arguments fit"):
     val s = typedUnit(
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (acc, x) -> acc + x)\n" +
-        "fn len(xs: List of u64) -> u64 with Overflow = xs.fold((h, t) -> t + 1, () -> 0)\n"
+        "rec fn len(xs: List of u64) -> u64 with Overflow = xs.fold((h, t) -> t + 1, () -> 0)\n"
     )
     assertEquals(s.diags, Nil)
     val bad = "fn bad(xs: List of u64) -> u64 = xs.fold(\"x\")\n"

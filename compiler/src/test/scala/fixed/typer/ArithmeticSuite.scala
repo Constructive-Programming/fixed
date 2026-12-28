@@ -94,7 +94,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
   test("Rule E3.6.f: a lambda's row is inferred; a callback's effect joins the function that passes it"):
     val passed = "fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g(y: u64) -> u64 = apply((n) -> n * y, 3)\n"
     assertEquals(diags(passed), List(undeclared("Overflow", "g")))
-    val fold = "fn sum(xs: List of u64) -> u64 = xs.fold(0, (a, x) -> a + x)\n"
+    val fold = "rec fn sum(xs: List of u64) -> u64 = xs.fold(0, (a, x) -> a + x)\n"
     assertEquals(diags(fold), List(undeclared("Overflow", "sum")))
     val bounded = "fn apply(f: u64 -> u64 with Overflow, x: u64) -> u64 with Overflow = f(x)\n" +
       "fn g(y: u64) -> u64 with Overflow = apply((n) -> n * y, 3)\n"

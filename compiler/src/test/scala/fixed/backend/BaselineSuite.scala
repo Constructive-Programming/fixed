@@ -224,7 +224,7 @@ class BaselineSuite extends munit.FunSuite:
 
   test("polymorphic recursion with no baseline version is B005, not an endless instance chain"):
     val src = "data N of A:\n    Leaf(a: A)\n    Deep(n: N of List of A)\n\n" +
-      "fn half(n: N of A, x: X is Numeric) -> X with Overflow =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
+      "rec fn half(n: N of A, x: X is Numeric) -> X with Overflow =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
       "        N.Deep(m) => half(m, x)\n\nfn main() -> () with Overflow =\n    let h = half(N.Leaf(1), 3.0)\n    ()\n"
     val ds = Lower(Program("half", src).unit).program.fold(identity, fns => fail(s"lowered: ${fns.map(_.name)}"))
     assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains("polymorphic recursion of `half`")), ds)
@@ -234,8 +234,8 @@ class BaselineSuite extends munit.FunSuite:
         "half(N.Leaf([1]), x)"
       ).replace("-> X with Overflow =", "-> X with Diverge + Overflow =")
         .replace("fn main() -> () with Overflow =", "fn main() -> () with Diverge + Overflow ="),
-      "fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
-        "fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
+      "rec fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
+        "rec fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
         "fn main() -> () with Diverge + Overflow =\n    let h = f(1, 1.5, 3)\n    ()\n"
     )
     finite.foreach(p => assert(Lower(Program("finite", p).unit).program.isRight, s"a finite chain of instances:\n$p"))
