@@ -242,7 +242,7 @@ exit code, the standard output and the standard error.
 | | Native, 1 lane | Native, 8 lanes | WebAssembly | GPU |
 |---|---|---|---|---|
 | forms of cut 1 | yes | yes | yes, seq | yes, seq |
-| memory operations of cut 4, both builds | yes | yes | yes | yes, but one: stack overflow, 102 |
+| memory operations of cut 4, both builds | yes | yes | yes | yes |
 | contracts of cut 6: handlers, resources, linear effects | yes | yes | yes | yes |
 | `--stats`, checked build | yes | yes | yes | `B004` |
 
@@ -250,9 +250,9 @@ The first run of these programs on the GPU found that no program with a `tabulat
 (`B004`, `fx_lane`): the build made lanes, which Rule MM16.4 keeps to the CPU. A build for the GPU has none now, as with
 `--no-parallel`. A link of packages for the GPU was not measured.
 
-The one that stops there rebuilds a list of 1,000 elements with a callback that handles a failure: 64 KiB for 1,000 calls is 65
-bytes a call, and a frame with a handler is larger. It is the limit of Rule MM16.4, and lower
-than the "few thousand" calls of a plain recursion.
+One stopped there until 2026-12-28 with a stack overflow: it rebuilds a list of 1,000 elements with a callback that handles a
+failure, and 64 KiB for 1,000 calls is 65 bytes a call. A pending failure is one counted cell since then (Rule MM14.2,
+`docs/plans/runtime-into-fixed.md`, step 7), so a frame with a handler is smaller, and the program gives the native result.
 
 **Second face: depth.** One cell is one recursion of 1,000, 50,000 or 10,000,000 calls, elements or closures
 (`stack.matrix`). The host has a stack of 16 MiB (`FIXED_RT_STACK`), Node its default of about 1 MiB, the GPU 64 KiB.

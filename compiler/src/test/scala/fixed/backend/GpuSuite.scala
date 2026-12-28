@@ -311,15 +311,8 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep"), gpu = false), "")._1, 0, "the host build first ends")
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep.gpu"), gpu = true), ""), (102, "", "fixed: stack overflow\n"))
 
-  /** The frames of 1000 calls that each hold a handler do not fit the 64 KiB the device has: it stops and says so. */
-  private val tooDeep = "memory-handles-a-failure-.*-rebuild-a-list"
-
   sameRows(needDevice) { (name, src, mode) =>
-    val file = SourceFile.fromString(s"$name.fixed", src)
-    if name.matches(tooDeep) then
-      val gpu = ship(ir(file, mode.on(target)), dir.resolve(s"$name.gpu"), gpu = true)
-      assertEquals(run(gpu, ""), (102, "", "fixed: stack overflow\n"), name)
-    else sameAsNative(file, mode): Unit
+    sameAsNative(SourceFile.fromString(s"$name.fixed", src), mode): Unit
   }
 
   rows("stack", Some("gpu")) { (_, src) =>
