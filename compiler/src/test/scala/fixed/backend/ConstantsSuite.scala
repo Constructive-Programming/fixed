@@ -9,11 +9,11 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
 
   private val head = "use std.io.Console\n\ndata P:\n    P(x: f64, k: u64)\n\n"
 
-  test("a table of records is static data: the program allocates and frees the text it prints alone"):
+  test("a table of records is static data: a program that reads it allocates and counts nothing"):
     val src = head + "let table: is Sequencing + Folding of P = [P.P(1.5, 2), P.P(-0.5, 3)]\n" +
-      "fn main() -> () with Console = Console.printLine(table.fold(0.0, (a, p) -> a + p.x * p.k.toF64()).show())\n"
-    val counts = check("constant_table", src, "1.5\n")
-    modes.foreach(m => assertEquals(List("allocs", "dups", "drops").map(counts(m)), List(1L, 0L, 1L), m))
+      "fn main() -> () with Console = Console.printLine((table.fold(0.0, (a, p) -> a + p.x * p.k.toF64()) > 1.0).show())\n"
+    val counts = check("constant_table", src, "true\n")
+    modes.foreach(m => assertEquals(List("allocs", "dups", "drops").map(counts(m)), List(0L, 0L, 0L), m))
     val text = ir("constant_table", src, Mode.Default)
     assertEquals("(?m)^@static\\.\\d+ = private unnamed_addr constant ".r.findAllIn(text).size, 3)
 

@@ -18,7 +18,6 @@ object RuntimeCalls:
   /** The runtime functions with no effect and no shared state; any other, a new one included, is impure. */
   val pure: Set[String] =
     Set(
-      "fx_show_f64",
       "fx_str_cmp",
       "fx_str_concat",
       "fx_str_eq",
@@ -36,7 +35,6 @@ object RuntimeCalls:
     */
   val table: Map[String, Call] =
     Map(
-      "fx_show_f64" -> builds("string", "`show`"),
       "fx_read_line" -> builds("string", "`readLine`"),
       "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
       "fx_read_all" -> builds("byte buffer", "`readAll`"),
@@ -54,8 +52,6 @@ object RuntimeCalls:
       "fx_str_cmp" -> reads("the order of strings"),
       "fx_print_line" -> reads("`printLine`"),
       "fx_write_byte" -> reads(),
-      "fx_parse_f64" -> reads("`parse`"),
-      "fx_parse_f32" -> reads("`parse`"),
       "fx_suppressed_entry" -> builds("suppressed failure", "`Fail.suppressed()`"),
       "fx_suppressed_effect" -> reads("`effect` of a suppressed failure"),
       "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
@@ -159,9 +155,7 @@ object RuntimeCalls:
         "fx_diag_f64",
         "fx_diag_raw",
         "fx_diag_witness",
-        "fx_diag_closure",
-        "fx_parse_ok",
-        "fx_parse_out_of_range"
+        "fx_diag_closure"
       ).map(_ -> reads())
 
   /** What a call of runtime function `f` with `args`, whose result is `result`, does. */

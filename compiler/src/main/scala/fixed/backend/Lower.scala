@@ -249,7 +249,7 @@ final class Lower(
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 
   /** Every function instance reachable from `main` (or from `roots` in a library package), or the problems found. */
-  def program: Either[List[Diagnostic], List[Fn]] =
+  def program: Either[List[Diagnostic], List[Fn]] = fixed.util.Deep.run {
     if !decls.contains("main") && roots.isEmpty then
       Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else
@@ -264,6 +264,7 @@ final class Lower(
       fns.mapValuesInPlace((_, f) => f.copy(body = same(f.body)))
       val all = functions
       if problems.isEmpty then Right(all) else Left(problems.toList.distinct)
+  }
 
   /** Extra root `r` of the `fip` check, after `main`; what it adds meets the reference-map limit inside its [[attempt]],
     * so that a construct lowering refuses skips `r` and refuses nothing else.
@@ -534,6 +535,7 @@ final class Lower(
         fn match
           case Trees.Ident("$text" | "$bytes" | "$ascii" | "$code", _) =>
             all(args, sc)(as => bind(Rhs.Move(as.head), t, sc)(k))
+          case Trees.Ident("$bits" | "$float", _) => all(args, sc)(as => bind(Rhs.Prim(PrimOp.Bits, as), t, sc)(k))
           case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
             nestedCall(sc.env(name), t, sc)(k)
           case Trees.Ident(name, _) if sc.env.get(name).exists(selfCalled) => selfCall(sc, sc.env(name))(t, k)

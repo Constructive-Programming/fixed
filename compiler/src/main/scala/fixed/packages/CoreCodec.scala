@@ -149,6 +149,7 @@ private[packages] object CoreCodec:
     List(
       Abs,
       Add,
+      Bits,
       Convert,
       Cos,
       Div,

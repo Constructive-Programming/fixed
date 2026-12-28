@@ -14,12 +14,13 @@ abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
     * differ: by default a walk of a kept list goes to a copy that borrows it ([[Kept]]), and the list it builds is on
     * the frame of a caller that only reads it ([[Frames]]). That list owes no `drop`: against `--no-frames`, 12 fewer
     * run in `borrow_loops`, 17 in `known_steps`, 7 in `fip_moves` and 82 in `kept_source`.
+    * Each of the two floats that `known_steps` shows drops the 4 arrays that its text takes.
     */
   private val traffic = Map(
     "borrow_loops" -> ((8L, 29L), (20L, 53L)),
     "borrow_excl" -> ((9L, 22L), (18L, 31L)),
     "borrow_deep" -> ((0L, 1499004L), (0L, 1499004L)),
-    "known_steps" -> ((0L, 15L), (22L, 52L)),
+    "known_steps" -> ((0L, 23L), (22L, 60L)),
     "fip_moves" -> ((6L, 29L), (11L, 38L)),
     "match_guards" -> ((0L, 40L), (0L, 40L)),
     "held_parts" -> ((90122L, 91279L), (179872L, 181029L)),

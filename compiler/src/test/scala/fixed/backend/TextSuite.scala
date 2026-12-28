@@ -65,6 +65,46 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "    Console.printLine(l.trimAscii())\n    Console.printLine(l)\n"
     assertEquals(String(run("trim_kept", src, bytes("abc\n"))._1, "ISO-8859-1"), "abc\n" * 4)
 
+  /** The text of `x` by Rule S4.10.a, from exact decimals: the first count of digits that reads back. */
+  private def shown(x: Double): String =
+    val exact = java.math.BigDecimal(x.abs)
+    val near = (n: Int) => exact.round(java.math.MathContext(n, java.math.RoundingMode.HALF_EVEN))
+    val d = Iterator.range(1, 18).map(near).find(_.doubleValue == x.abs).get.stripTrailingZeros
+    val (digits, power) = (d.unscaledValue.toString, d.precision - d.scale - 1)
+    val sign = if x < 0 || 1 / x < 0 then "-" else ""
+    if x == 0 then s"${sign}0.0"
+    else if power < -4 || power > 15 then
+      val tail = if digits.sizeIs > 1 then s".${digits.tail}" else ""
+      f"$sign${digits.head}${tail}e${if power < 0 then "-" else "+"}${power.abs}%02d"
+    else sign + d.setScale(d.scale.max(1)).toPlainString
+
+  test("Rules S4.9.c and S4.10.a: floats are read to the nearest and shown in the fewest digits that read back"):
+    val random = scala.util.Random(7)
+    val positive = (n: Int) => random.nextLong() >>> (1 + random.nextInt(n))
+    val finite = Iterator.continually(java.lang.Double.longBitsToDouble(positive(60))).filter(_.isFinite)
+    val halves = finite.map(x => java.math.BigDecimal(x).add(java.math.BigDecimal(Math.nextUp(x))))
+      .map(_.divide(java.math.BigDecimal(2)).toPlainString)
+    val singles = Iterator.continually(java.lang.Float.intBitsToFloat(positive(40).toInt.abs)).filter(_.isFinite)
+      .map(x => java.math.BigDecimal(x.toDouble).add(java.math.BigDecimal(Math.nextUp(x).toDouble)))
+      .map(_.divide(java.math.BigDecimal(2)).toPlainString)
+    val texts =
+      List("0", "-0.0", "1e23", "9007199254740993", "4.9e-324", "2.4e-324", "2.5e-324", "1e-400", "007.250e2") ++
+        finite.map(shown(_).replace("+", "")).take(1500) ++ halves.take(300) ++ halves.map(t => s"-${t}1").take(300) ++
+        singles.take(300) ++ List.tabulate(700)(i => s"${random.nextInt(100000)}.${i}e${random.nextInt(80) - 40}")
+    val source = header +
+      "fn text(s: String) -> String =\n    f64.parse(s).fold((x) -> x.show(), (e) -> e.show()).concat(\" \")" +
+      ".concat(f32.parse(s).fold((x) -> x.show(), (e) -> e.show()))\n\n" +
+      "fn each(n: u64) -> () with Console + Decode =\n    if n == 0: ()\n    else:\n" +
+      "        Console.printLine(text(Console.readLine()))\n        each(n - 1)\n\n" +
+      s"fn main() -> () with Console + Decode = each(${texts.size})\n"
+    val out = String(run("float_text", source, bytes(texts.mkString("", "\n", "\n")))._1, "UTF-8").linesIterator.toList
+    val expected = texts.map { t =>
+      val single = t.toFloat
+      s"${shown(t.toDouble)} ${if single.isInfinite then "out of range" else shown(single.toDouble)}"
+    }
+    texts.lazyZip(out).lazyZip(expected).foreach((t, got, want) => assertEquals(got, want, t))
+    assertEquals(out.size, texts.size)
+
   test("parse is a member of the integer and float types only"):
     val missing = Map("bool" -> "member parse of bool", "char" -> "member parse of char", "String" -> "String.parse")
     for (t, what) <- missing do

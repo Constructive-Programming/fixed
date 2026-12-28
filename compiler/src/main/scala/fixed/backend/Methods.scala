@@ -346,56 +346,10 @@ private[backend] trait Methods:
       case (Some(r), "max" | "min", Nil) =>
         val v = if m.method == "max" then r.hi else r.lo
         bind(Rhs.Move(Atom.IntC(v, ctype(typeOf(m, sc), m.span))), m, sc)(k)
-      case (_, "parse", List(_))                      => parse(ctype(Type.PrimType(p), m.span), m, sc)(k)
       case (_, "pi", Nil) if p == "f32" || p == "f64" =>
         val c = ctype(Type.PrimType(p), m.span)
         bind(Rhs.Move(Atom.FloatC(Tables.pi, c)), m, sc)(k)
       case _ => unsupported(m.span, s"`$p.${m.method}`", k)
-
-  /** The result of a float's `parse`, built with the constructors that `ok` and `err` of its capability (a
-    * `Result`) map to on the representing data type, from the runtime's bits and its success flag;
-    * the error is the `ParseError` the runtime reports ([[parseError]]).
-    */
-  private def parse(number: CType, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
-    val result = typeOf(m, sc)
-    (dataOf(result), capOf(m), number) match
-      case (Some(_), Some(cap), CType.Float(bits)) =>
-        val tagOf = (ctor: String) => capVariant(cap, ctor, result).getOrElse(0)
-        all(m.args.getOrElse(Nil), sc) { as =>
-          val (v, ok) = (fresh("n", number), fresh("ok", CType.Bool))
-          val (yes, no) = (fresh("yes", ctype(result, m.span)), fresh("no", ctype(result, m.span)))
-          Expr.Let(
-            v,
-            Rhs.Call(s"fx_parse_f$bits", as, runtime = true),
-            Expr.Let(
-              ok,
-              Rhs.Call("fx_parse_ok", Nil, runtime = true),
-              bind(
-                Rhs.If(
-                  ok,
-                  Expr.Let(yes, Rhs.Con(tagOf("ok"), List(v)), Expr.Ret(yes)),
-                  parseError(e => Expr.Let(no, Rhs.Con(tagOf("err"), List(e)), Expr.Ret(no)))
-                ),
-                m,
-                sc
-              )(k)
-            )
-          )
-        }
-      case _ => unsupported(m.span, s"`${m.method}` with this result", k)
-
-  /** `k` given the prelude's `ParseError` that the runtime reports for the failed parse (Rule S4.9.e). */
-  protected def parseError(k: K): Expr =
-    val data = symbols.prelude("ParseError")
-    val t = ctype(Type.TypeRef(data, Nil), Span.NoSpan)
-    val tag = (v: String) => symbols.variantsOf(data).indexWhere(_.name == v)
-    val (range, e) = (fresh("range", CType.Bool), fresh("perr", t))
-    val variant = (v: String) => { val x = fresh("perr", t); Expr.Let(x, Rhs.Con(tag(v), Nil), Expr.Ret(x)) }
-    Expr.Let(
-      range,
-      Rhs.Call("fx_parse_out_of_range", Nil, runtime = true),
-      Expr.Let(e, Rhs.If(range, variant("OutOfRange"), variant("Invalid")), k(e))
-    )
 
   /** Call the member `gen` generates for the receiver's data type ([[member]]), whose own type
     * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order

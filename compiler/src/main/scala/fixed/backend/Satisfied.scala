@@ -271,19 +271,14 @@ private[backend] trait Satisfied extends Generated:
     dataOf(t).map((data, args) => gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf))
 
   /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): a scalar by its `show`, the program's or the
-    * prelude's, and a float without one by the runtime, `()` as `"()"`, a `String` as it is, a data type by its
+    * prelude's, `()` as `"()"`, a `String` as it is, a data type by its
     * `satisfies Show` body or else its derived `show`; anything else is a problem (`B005`).
     */
   private[backend] def showValue(t: Type, v: Atom)(k: K): Expr =
     val s = typed(fresh("s", CType.Boxed), Type.TypeRef(symbols.prelude("String"), Nil), Span.NoSpan)
-    def call(f: String, a: Atom) = Expr.Let(s, Rhs.Call(f, List(a), runtime = true), k(s))
     def body(f: String, ws: List[Atom]) = Expr.Let(s, Rhs.Call(f, ws :+ v, runtime = false), k(s))
-    (ownMember(t, "Show", "show"), v.tpe) match
-      case (Some((f, ws)), _)   => body(f, ws)
-      case (_, CType.Float(64)) => call("fx_show_f64", v)
-      case (_, CType.Float(_))  =>
-        val w = fresh("w", CType.Float(64))
-        Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(v)), call("fx_show_f64", w))
+    ownMember(t, "Show", "show") match
+      case Some((f, ws))            => body(f, ws)
       case _ if v.tpe == CType.Unit => k(Atom.StrC("()"))
       case _ if isStringType(t)     => k(v)
       case _                        =>

@@ -148,6 +148,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * builds the same tree (a count of its calls on a black node whose key differs). `strings`:
     * per key the number's string and the concatenation. `tree_twice`: per
     * node a cell (its step is inlined: no layer, no closure), and per node the copy `map` makes; 4 strings.
+    * `records`: the text of its float takes four arrays.
     */
   private val allocations = Map(
     "nat_loop" -> 3L,
@@ -156,7 +157,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "acc_loop" -> 2L,
     "bintrees" -> (((1L << 20) - 1) + 4 + 1),
     "scratch_tree" -> (20000L * 63 + 3),
-    "records" -> 3L,
+    "records" -> (3L + 4),
     "fail_chain" -> 3L,
     "shared_map" -> (2L * 10000 + 200L * 10000 + 3),
     "fresh_map" -> 3L,
@@ -201,9 +202,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   )
 
   /** The digits of integers shown, where they are not those printed: `strings` shows each number below 1,000,000, and
-    * `records` a float.
+    * `records` a float, whose text takes 115 writes of digits and limbs.
     */
-  private val digits = Map("strings" -> (5888890 + 5), "records" -> 0)
+  private val digits = Map("strings" -> (5888890 + 5), "records" -> 115)
 
   corpus(runtime).foreach { name =>
     test(s"$runtime/$name prints its expected result"):

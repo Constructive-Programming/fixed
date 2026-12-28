@@ -571,10 +571,11 @@ final class EmitLLVM(
           case (Instructions.u64, to)           => emit(Instructions.unsigned(t, ops, to))
           case (CType.Int(_, signed), _)        => emit(s"${if signed then "si" else "ui"}tofp $ty $ops to $to")
           case _                                => emit(s"uitofp $ty $ops to $to")
-      case (PrimOp.Truncate, _)                                => emit(Instructions.truncated(t, ops, x.ctype))
-      case (PrimOp.Neg, _)                                     => emit(s"sub $ty 0, $ops")
-      case (PrimOp.Not, _)                                     => emit(s"xor i1 $ops, true")
-      case (PrimOp.Widen, CType.Float(_))                      => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
+      case (PrimOp.Bits, _)               => emit(s"bitcast $ty $ops to ${EmitLLVM.llType(x.ctype)}")
+      case (PrimOp.Truncate, _)           => emit(Instructions.truncated(t, ops, x.ctype))
+      case (PrimOp.Neg, _)                => emit(s"sub $ty 0, $ops")
+      case (PrimOp.Not, _)                => emit(s"xor i1 $ops, true")
+      case (PrimOp.Widen, CType.Float(_)) => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
       case (PrimOp.Convert | PrimOp.Widen, CType.Int(from, s)) =>
         x.ctype match
           case CType.Int(`from`, _) => aliases(x.name) = ops; label

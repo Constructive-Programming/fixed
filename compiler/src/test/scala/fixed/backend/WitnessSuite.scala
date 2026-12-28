@@ -264,7 +264,7 @@ class WitnessSuite extends munit.FunSuite:
 
   /** The static table of `cap` at `t` that `lower` builds. */
   private def tableOf(lower: Lower, t: fixed.core.Type, cap: String): Table =
-    Table(lower.table(t, symbols.scope(cap)).fold(fail(_), identity), symbols.scope(cap))
+    Table(fixed.util.Deep.run(lower.table(t, symbols.scope(cap))).fold(fail(_), identity), symbols.scope(cap))
 
   /** Closure code `name`: the closure, then `params`; `lets`, then `result`, which gives its type. */
   private def code(name: String, params: List[Var])(lets: (Var, Rhs)*)(result: Atom): Fn =

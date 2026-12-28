@@ -294,10 +294,8 @@ AMD GPU through HIP, like Bend's CUDA artifact but for the machine's GPU:
   `fx_kernel`, writes the Console buffer to standard output, and reports `fixed: <message>` and
   the program's status from the device error buffer.
 - The device runtime is the host runtime, function for function, with an arena and no `snprintf`,
-  `strtod`, `getline`, `malloc` or `getrusage`: float parsing and `show` on `f64` go through an
-  exact decimal (Go's strconv `decimal`, in C, under the BSD notice in
-  `runtime/LICENSE.go-strconv`), checked against glibc on a million doubles and a
-  million decimal texts each for `f64` and `f32` with no difference; `fx_table` takes its
+  `getline`, `malloc` or `getrusage` (its parser and printer of floats, a port of Go's strconv, went on
+  2026-12-28 with step 6 of `docs/plans/runtime-into-fixed.md`: the prelude does both); `fx_table` takes its
   arguments with `va_arg` and interns in the arena. `Gpu.unsupported` refuses with `B004` a program
   that names a runtime function the device runtime does not define (`Gpu.exports` reads the names the
   source defines; none is missing today). `--stats` and checked builds are refused.

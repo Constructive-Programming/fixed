@@ -130,8 +130,8 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
   after the kernel; `Console.readLine` reads standard input, which the host copied to the device.
   Writes keep their order.
 - The device runtime (`runtime/fixed_rt_gpu.cpp`) defines every function the host runtime
-  exports, so every program that builds natively builds here and prints the same: floats are
-  parsed and shown through an exact decimal, without libc. A panic prints the output so far, then
+  exports, so every program that builds natively builds here and prints the same. Numbers are read
+  and shown by the prelude, in Fixed, on every target. A panic prints the output so far, then
   `fixed: panic: arithmetic overflow at <file>:<line>:<column>`, and exits with status 101, as
   natively. `--stats` and checked builds are refused with `error[B004]`.
 - The sizes of types are a file both runtimes include, `runtime/fixed_rt_size.h`; a build writes it

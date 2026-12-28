@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.45
+**Status:** Draft v0.3.46
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.45.** §4.9 and §4.10 (`docs/plans/runtime-into-fixed.md`, step 6): the prelude parses and shows floats in Fixed, one text for every target. Rule S4.10.a (new) states the text of a float, which programs already got. No result changes.
 
 **Changes from v0.3.44.** §4.10 (`docs/plans/runtime-into-fixed.md`, step 5): the prelude writes the `show` of the integers, `bool` and `char` in Fixed; only that of the floats is provided by the compiler and the runtime. No result changes.
 
@@ -868,7 +870,9 @@ pub cap Show:
 
 Convert a value to a human-readable `String`. `Show` is a lawful capability: `show` on a value of a type parameter needs `T is Show` (`spec/type_system.md` Rule 5.1.3). It is not the diagnostic mechanism. `inspect` and `trace` print a value of any type with no bound (`spec/diagnostics.md`). Auto-derived for `data` types whose every field type satisfies `Show` (component-wise concat with constructor name and parens).
 
-All primitive types (`bool`, integer types, `f32`, `f64`, `String`, `char`, `()`) satisfy `Show`. The prelude writes the `show` of the integers (decimal digits, after a `-` where the value is below zero), of `bool` (`true`, `false`) and of `char` (the character itself). The compiler and the runtime provide that of the floats.
+All primitive types (`bool`, integer types, `f32`, `f64`, `String`, `char`, `()`) satisfy `Show`. The prelude writes the `show` of the integers (decimal digits, after a `-` where the value is below zero), of `bool` (`true`, `false`) and of `char` (the character itself).
+
+**Rule S4.10.a (The text of a float).** `show` of a finite `f64` gives the fewest significant digits, at most 17, that `f64.parse` reads back as the same value: for each count of digits, the decimal nearest to the value (the even last digit where two are as near), and of these the first that reads back. The digits are written out with at least one after the point where the value is at least 10⁻⁴ and below 10¹⁶ (`"10.0"`, `"0.30000000000000004"`), and otherwise as `d.ddde±xx`, with a sign and at least two digits in the exponent (`"1e+300"`, `"5e-324"`). Zero is `"0.0"`, or `"-0.0"`; the others are `"NaN"`, `"inf"` and `"-inf"`. An `f32` is shown as the `f64` of the same value. `parse` reads no `+`, so it does not read the text of a value from 10¹⁶ on.
 
 ### 4.11 `cap Clone`
 

@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.74
+**Status:** Draft v0.5.75
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-28
+
+**Changes from v0.5.74.** Rule MM16.4: the text of floats, too, is the prelude's code on both targets (`docs/plans/runtime-into-fixed.md`, step 6).
 
 **Changes from v0.5.73.** Rule MM16.4: the `show` of the integers, `bool` and `char` is the prelude's code on both targets (`docs/plans/runtime-into-fixed.md`, step 5). Rule MM18.1: what the check finds in the prelude's code is one error, at the program's call.
 
@@ -1012,7 +1014,7 @@ The reason: an array of `u8` or of a two-byte enumeration should take one or two
 
 `fixed ship --target=amdgcn` builds the program and a device runtime (`runtime/fixed_rt_gpu.cpp`) for an AMD GPU and runs them as **one work item**:
 
-- **The language subset is the whole language** *(author's choice)*. The device runtime defines every function and global the host runtime (`runtime/fixed_rt.c`) exports to emitted code, with the same contract: allocation, counts, reuse (guarded and by witness), holes, `clone`, frames, witnesses and the accessors of Rules CM3.5 to CM3.7, capability tables built at run time, aborts, the arithmetic panics with their position, strings, and the parsing and `show` of floats. Floats are parsed and shown through an exact decimal, so a result equals the host's (`strtod`, and the shortest `%e` that reads back), correctly rounded. A program that names a runtime function the device runtime does not define is refused with `B004`; none does today, and a test fails when the host runtime exports a function the device runtime lacks. The value witnesses with the sizes of types (`spec/compilation_model.md` Rule CM3.9) are a source both runtimes include, `runtime/fixed_rt_size.h`, which a build writes beside the runtime it compiles.
+- **The language subset is the whole language** *(author's choice)*. The device runtime defines every function and global the host runtime (`runtime/fixed_rt.c`) exports to emitted code, with the same contract: allocation, counts, reuse (guarded and by witness), holes, `clone`, frames, witnesses and the accessors of Rules CM3.5 to CM3.7, capability tables built at run time, aborts, the arithmetic panics with their position, and strings. The text of numbers is Fixed code of the prelude, the same on every target (`spec/stdlib.md` §4.10). A program that names a runtime function the device runtime does not define is refused with `B004`; none does today, and a test fails when the host runtime exports a function the device runtime lacks. The value witnesses with the sizes of types (`spec/compilation_model.md` Rule CM3.9) are a source both runtimes include, `runtime/fixed_rt_size.h`, which a build writes beside the runtime it compiles.
 - **Refused builds:** `--stats` and the checked build of the tests (`FX_CHECK_*`): the device runtime keeps no counters and makes no checks. Both are refused with `B004` *(author's choice)*.
 - The heap is a 64 MiB arena in device memory. A block of a listed size returns to its free list; a larger block (a long string), a chunk of the data stack the program has left and a table built at run time are never returned. Running out stops the program with status 102, as on the host. There is no system allocator and no address-space reservation, as §6 requires.
 - The data stack uses the same chunks as §6, drawn from the arena; a reset rewinds it as on the host, and a chunk kept above the top is used again.

@@ -1560,86 +1560,6 @@ void fx_array_put_slot(fx_array *a, int64_t i, uint64_t v, int64_t width) {
     memcpy(a->bytes + i * width, &v, (size_t)width);
 }
 
-/* ---- reading floats (Parseable, spec/stdlib.md Rule S4.9.c) ---- */
-
-/* How the last fx_parse_f64 or fx_parse_f32 ended, read by fx_parse_ok and
-   fx_parse_out_of_range right after it (spec/stdlib.md Rule S4.9.e). */
-static enum { PARSE_OK, PARSE_INVALID, PARSE_OUT_OF_RANGE } parse_status;
-
-/* The end of the decimal digits at `p`, at least one, or NULL. */
-static const char *digits(const char *p, const char *end) {
-    const char *q = p;
-    while (q < end && (unsigned char)(*q - '0') <= 9) q++;
-    return q > p ? q : NULL;
-}
-
-/* Whether `p`, which may be NULL, is before `end` at one of the bytes `cs`. */
-static bool next_is(const char *p, const char *end, const char *cs) {
-    if (p == NULL || p == end) return false;
-    return memchr(cs, *p, strlen(cs)) != NULL;
-}
-
-/* The same, after an optional `-`. */
-static const char *signed_digits(const char *p, const char *end) { return digits(p + next_is(p, end, "-"), end); }
-
-/* Whether `s` is `-?digits[.digits][(e|E)-?digits]`, the whole string (spec/stdlib.md Rule S4.9.c). */
-static bool float_text(fx_string *s) {
-    const char *end = s->bytes + s->len;
-    const char *p = signed_digits(s->bytes, end);
-    if (next_is(p, end, ".")) p = digits(p + 1, end);
-    if (next_is(p, end, "eE")) p = signed_digits(p + 1, end);
-    return p == end;
-}
-
-/* `f64.parse` and `f32.parse`: the text checked against the grammar first, so `strtod` and `strtof`
-   see only digits, `-`, `.` and `e` (no hexadecimal, `inf`, `nan` or white space) and stop at the
-   string's terminating 0. The runtime never calls `setlocale`, so the C locale holds and `.` is the
-   decimal point. Both round correctly to nearest, `strtof` straight to `float`, so an `f32` is
-   rounded once. A value beyond the largest finite one comes back infinite and fails; a smaller one
-   than the least normal rounds to the nearest subnormal or to zero, as IEEE 754 underflow does. */
-double fx_parse_f64(fx_string *s) {
-    bool valid = float_text(s);
-    double v = valid ? strtod(s->bytes, NULL) : 0;
-    parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
-    return parse_status == PARSE_OK ? v : 0;
-}
-
-float fx_parse_f32(fx_string *s) {
-    bool valid = float_text(s);
-    float v = valid ? strtof(s->bytes, NULL) : 0;
-    parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
-    return parse_status == PARSE_OK ? v : 0;
-}
-
-bool fx_parse_ok(void) { return parse_status == PARSE_OK; }
-
-bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
-
-/* ---- scalar formatting ---- */
-
-/* The fewest significant digits, up to 17, with which `%e` reads back as `v`; `buf` is left holding
-   that form. */
-static int shortest_e(double v, char *buf, size_t size) {
-    for (int prec = 1;; prec++) {
-        snprintf(buf, size, "%.*e", prec - 1, v);
-        if (prec == 17 || strtod(buf, NULL) == v) return prec;
-    }
-}
-
-/* The shortest decimal that reads back as the same double. Plain notation with at least one
- * decimal (`10.0`, `9.58`, `0.3333333333333333`) for exponents -4..15, scientific otherwise
- * (`1e+300`). The format is the slice's (§7.7); spec/stdlib.md does not state it yet. */
-fx_string *fx_show_f64(double v) {
-    if (isnan(v)) return str_of("NaN", 3);
-    if (isinf(v)) return v > 0 ? str_of("inf", 3) : str_of("-inf", 4);
-    char buf[40];
-    int prec = shortest_e(v, buf, sizeof buf);
-    int exp10 = (int)strtol(strchr(buf, 'e') + 1, NULL, 10);
-    if (exp10 < -4 || exp10 > 15) return str_of(buf, (int64_t)strlen(buf));
-    int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
-    return str_of(buf, snprintf(buf, sizeof buf, "%.*f", decimals, v));
-}
-
 /* ---- diagnostic channel (spec/diagnostics.md) ---- */
 
 static void diag_write(const char *p, size_t n) {
@@ -1703,6 +1623,16 @@ void fx_diag_char(uint32_t c) {
     diag_write("'", 1);
 }
 
+/* The fewest significant digits, up to 17, with which `%e` reads back as `v`; `buf` is left holding
+   that form. */
+static int shortest_e(double v, char *buf, size_t size) {
+    for (int prec = 1;; prec++) {
+        snprintf(buf, size, "%.*e", prec - 1, v);
+        if (prec == 17 || strtod(buf, NULL) == v) return prec;
+    }
+}
+
+/* The text that `show` gives (`$shownFloat` in the prelude), with no string made. */
 void fx_diag_f64(double v) {
     if (isnan(v)) { diag_write("NaN", 3); return; }
     if (isinf(v)) { diag_write(v > 0 ? "inf" : "-inf", v > 0 ? 3 : 4); return; }

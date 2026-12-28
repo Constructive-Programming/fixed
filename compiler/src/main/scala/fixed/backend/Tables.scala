@@ -535,11 +535,9 @@ private[backend] trait Tables extends Satisfied:
           */
         val h: Atom.Var = Atom.Var("h", CType.Int(8, signed = false))
         Some(of(List(h, other), Rhs.Call("fx_bytes_cons", List(h, other), runtime = true), CType.Boxed))
-      case ("show", CType.Boxed)    => Some((List(self), c, Expr.Ret(self)))
-      case ("clone", _)             => Some((List(self), c, Expr.Ret(self)))
-      case ("show", _: CType.Float) =>
-        Some((List(self), CType.Boxed, showValue(Type.PrimType(t), self)(Expr.Ret(_))))
-      case _ => None
+      case ("show", CType.Boxed) => Some((List(self), c, Expr.Ret(self)))
+      case ("clone", _)          => Some((List(self), c, Expr.Ret(self)))
+      case _                     => None
 
 object Tables:
 
