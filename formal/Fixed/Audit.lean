@@ -15,6 +15,8 @@ import Fixed.Memory.Runtime.Splice
 import Fixed.Layout
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
+import Fixed.Memory.Runtime.Continuation
+import Fixed.Continuation
 import Fixed.Parallel
 import Fixed.Concurrent
 import Fixed.Derived
@@ -630,3 +632,55 @@ import Fixed.Packages
 /-- info: 'Fixed.Address.address_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Address.address_ok
+
+/-- info: 'Fixed.Continuation.tail_resume_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Continuation.tail_resume_equiv
+
+/-- info: 'Fixed.Continuation.bubble_equiv' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Continuation.bubble_equiv
+
+/-- info: 'Fixed.Continuation.multishot_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Continuation.multishot_equiv
+
+/-- info: 'Fixed.Continuation.abort_interacts_cleanly' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Continuation.abort_interacts_cleanly
+
+/-- info: 'Fixed.Continuation.mixed_ops_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Continuation.mixed_ops_equiv
+
+/-- info: 'Fixed.Memory.Runtime.capture_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.capture_ok
+
+/-- info: 'Fixed.Memory.Runtime.dup_shot_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.dup_shot_ok
+
+/-- info: 'Fixed.Memory.Runtime.resume_unique_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.resume_unique_ok
+
+/-- info: 'Fixed.Memory.Runtime.resume_shared_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.resume_shared_ok
+
+/-- info: 'Fixed.Memory.Runtime.drop_unresumed_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.drop_unresumed_ok
+
+/-- info: 'Fixed.Memory.Runtime.excl_reuse_unsound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.excl_reuse_unsound
+
+/-- info: 'Fixed.Memory.Runtime.guarded_reuse_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.guarded_reuse_ok
+
+/-- info: 'Fixed.Memory.Runtime.frame_across_yield_unsound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.frame_across_yield_unsound

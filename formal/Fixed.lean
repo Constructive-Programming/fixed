@@ -3,6 +3,7 @@ import Fixed.Checker
 import Fixed.Indexed
 import Fixed.Quantity
 import Fixed.Parallel
+import Fixed.Continuation
 import Fixed.Concurrent
 import Fixed.Derived
 import Fixed.Derivation
@@ -28,6 +29,7 @@ import Fixed.Memory.Runtime.Splice
 import Fixed.Layout
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
+import Fixed.Memory.Runtime.Continuation
 import Fixed.Counting.Examples
 import Fixed.Integration.CompilerExport
 import Fixed.Audit
