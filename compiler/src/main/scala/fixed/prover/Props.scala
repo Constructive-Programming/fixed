@@ -141,7 +141,7 @@ object Props extends Phase:
       Some(
         (if cap == "Integral" then "the operators of a data type are outside the prover's fragment: "
          else if cap == "Monoid" then
-           "bring the bodies of `zero` and `combine` into the prover's fragment (they do not call themselves), or "
+           "bring the bodies of `zero` and `combine` into the prover's fragment, or "
          else if Set("Updating", "Grid")(cap) then
            "write the bodies over an `Updating` or `Grid` field, or with the sizes the prover reads, or "
          else
@@ -210,31 +210,33 @@ object Props extends Phase:
       case Result.Open(_, n) if shown || invariant && !decl.assumed => Result.Proved(n)
       case other                                                    => other
 
-  /** A prop's obligation without premises and its candidate premises (Rule P7.2). `beside`: the props whose statements a
+  /** A prop's obligation without premises and its candidate premises (Rule P7.2). `unread`: those that only a proof by
+    * induction may use, since they name a call that returns a data value. `beside`: the props whose statements a
     * proof by induction may use beside those ([[Induction]]), none where no body is read.
     */
   final private case class Lowered(
       plain: Obligation,
       premises: List[Premises.Premise],
+      unread: List[Premises.Premise],
       beside: Option[() => List[Premises.Premise]]
   ):
     /** The prop alone, with the shapes that its premises name. */
-    private lazy val shaped: Obligation = plain.copy(data = shapes(premises))
+    private lazy val shaped: Obligation = plain.copy(data = shapes(premises ++ unread))
 
     private def shapes(of: List[Premises.Premise])
         : List[DataSort] = (plain.data ++ of.flatMap(_.data)).distinctBy(_.name).sortBy(_.name)
 
     /** The calls of the prop as the definitions of the bodies read them. */
     private lazy val unfolding: Unfolding =
-      val defining = plain.definitions ++ plain.hypotheses ++ premises.filter(_.defines.nonEmpty).map(_.formula)
+      val defining = plain.hypotheses ++ plain.definitions ++ premises.filter(_.defines.nonEmpty).map(_.formula)
       Unfolding(Witness.definitions(defining.distinct), shaped)
 
     /** Whether the prop is one that induction may show. */
-    lazy val recurs: Boolean =
-      beside.nonEmpty && Laws.calls(unfolding.formula(plain.goal)).exists(unfolding.recurs)
+    lazy val recurs: Boolean = beside.nonEmpty && unfolding.reaches(plain.goal)
 
     lazy val lemmas: List[Premises.Premise] =
-      if recurs then (premises.filter(_.defines.isEmpty) ++ beside.toList.flatMap(_())).distinctBy(_.name) else Nil
+      if recurs then ((premises ++ unread).filter(_.defines.isEmpty) ++ beside.toList.flatMap(_())).distinctBy(_.name)
+      else Nil
 
     /** The names of everything that a proof may rest on. */
     def candidates: List[String] = (premises ++ lemmas).map(_.name).distinct
@@ -242,7 +244,7 @@ object Props extends Phase:
     /** The definitions that a proof by induction rests on. */
     def defining: List[String] =
       val used = unfolding.uses(plain.goal)
-      premises.filter(_.defines.exists(used)).map(_.name)
+      (premises ++ unread).filter(_.defines.exists(used)).map(_.name)
 
     /** The proofs by induction to try, with those of [[lemmas]] that `names` holds. */
     def inductions(names: Set[String]): LazyList[Induction.Attempt] =
@@ -443,7 +445,8 @@ object Props extends Phase:
 
   /** The statuses of `props`, and of the laws of bounds among their premises, `proved` for every type (Rule P7.2). */
   private def weaken(props: List[Pending], ds: List[Decided]): Map[String, PropStatus] =
-    val laws = props.flatMap(_.ob.toOption.toList.flatMap(_.premises)).filter(_.law).map(_.name -> PropStatus.Proved)
+    val laws = props.flatMap(_.ob.toOption.toList.flatMap(l => l.premises ++ l.unread)).filter(_.law).map(_.name ->
+      PropStatus.Proved)
     Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)), laws.toMap)
 
   /** Whether the prover shows `p`, typed in `unit` with `self` as its `Self`, by the bodies its calls run. */
@@ -478,18 +481,21 @@ object Props extends Phase:
       shapes <- PropData.shapes(unit, tree, ambient)
       data = (shapes.values.toList ++ defs.flatMap(_._2)).distinctBy(_.name).sortBy(_.name)
       calls = bodies && Prover.formulaTerms(lowered.value).exists(Laws.isCall)
-      premises = Premises.of(unit, own, p, homes) ++
-        (if calls then PropCalls.definitions(unit, tree, ambient) else Nil)
+      all = Premises.of(unit, own, p, homes) ++ (if calls then PropCalls.definitions(unit, tree, ambient) else Nil)
+      (unread, premises) = all.partition(q => Premises.returnsData(q.formula))
+      (recursive, hypotheses) = defs.map(_._1).partition(Premises.returnsData)
+      evaluated = hypotheses ++ recursive ++ unread.map(_.formula)
     yield Lowered(
       Obligation(
         lowered.vars,
-        defs.map(_._1),
+        hypotheses,
         lowered.value,
         data,
-        !(data ++ premises.flatMap(_.data)).exists(_.guarded),
-        defs.map(_._1).filter(Witness.defined(_).nonEmpty)
+        !(data ++ all.flatMap(_.data)).exists(_.guarded),
+        evaluated.filter(Witness.defined(_).nonEmpty)
       ),
       premises,
+      unread,
       Option.when(bodies)(() => Premises.beside(unit, homes, own, p))
     )
 

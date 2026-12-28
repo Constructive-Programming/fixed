@@ -111,7 +111,7 @@ private[prover] object PropBody:
         case Term.App(fn, _, range) => Right(Term.App(fn, names.map(Term.Var(_)), range))
         case other                  => Left(s"$other is not a call")
       value <- (lhs, env.sortOfTree(call)) match
-        case (Term.App(_, _, Some(t)), _) => num(code, t, inner).map(Formula.Cmp(CmpOp.Eq, lhs, _))
+        case (Term.App(_, _, Some(t: VarType)), _) => num(code, t, inner).map(Formula.Cmp(CmpOp.Eq, lhs, _))
         case (_, Some(VarType.Bool)) => cond(code, inner).map(Formula.Iff(Formula.Cmp(CmpOp.Eq, lhs, Term.Const(1)), _))
         case _                       => Left("a result outside the fragment")
       shapes <- PropData.shapes(env.unit, code, env.ambient)

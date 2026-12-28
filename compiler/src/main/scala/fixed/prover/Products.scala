@@ -240,6 +240,7 @@ object Products:
 
   /** The operands of the comparisons in `f`, outside a premise's binders. */
   private[fixed] def terms(f: Formula): List[Term] = f match
-    case Formula.Cmp(_, l, r) => List(l, r)
-    case Formula.Not(g)       => terms(g)
-    case other                => Obligation.operands(other).fold(Nil)((l, r) => terms(l) ++ terms(r))
+    case Formula.Cmp(_, l, r)  => List(l, r)
+    case Formula.Test(_, _, t) => List(t)
+    case Formula.Not(g)        => terms(g)
+    case other                 => Obligation.operands(other).fold(Nil)((l, r) => terms(l) ++ terms(r))

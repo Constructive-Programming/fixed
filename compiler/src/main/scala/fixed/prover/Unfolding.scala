@@ -26,6 +26,9 @@ final private[prover] case class Unfolding(defs: Map[(String, Int), Definition],
   /** Whether `a` calls a function that calls itself. */
   def recurs(a: Term.App): Boolean = recursive(name(a))
 
+  /** Whether the calls in `f` reach a function that calls itself. */
+  def reaches(f: Formula): Boolean = reached(Laws.calls(f).map(name).toSet).exists(recursive)
+
   /** The functions with a definition that the calls in `f` reach. */
   def uses(f: Formula): Set[String] = reached(Laws.calls(f).map(name).toSet).filter(defs.contains).map(_._1)
 
@@ -34,7 +37,7 @@ final private[prover] case class Unfolding(defs: Map[(String, Int), Definition],
 
   /** What `a`, a call, is by its definition, whatever its arguments. */
   def defined(a: Term.App): Option[Formula] = body(a).map(
-    _.fold(t => Formula.Cmp(CmpOp.Eq, a, term(t, depth)), g => Formula.Iff(holds(a), formula(g)))
+    _.fold(t => compared(CmpOp.Eq, a, term(t, depth)), g => Formula.Iff(holds(a), formula(g)))
   )
 
   /** The body of `a`'s function at its arguments. */
@@ -71,11 +74,20 @@ final private[prover] case class Unfolding(defs: Map[(String, Int), Definition],
       read(c, fuel).flatMap(pick).map(in(_, fuel - 1)).filter(!recurs(c) || decided(_)).getOrElse(stands(c))
     )(join)
 
-  /** Whether `t` is a constructor of a type with a field of its own. */
+  /** Whether `t` is a constructor of a type that holds itself, in a field or in what a field holds. */
   private def built(t: Term): Boolean = t match
-    case Term.Ctor(d, _, _) =>
-      shapes.data.find(_.name == d).exists(_.variants.exists(_.fields.exists(_._2 == Sort.Data(d))))
-    case _ => false
+    case Term.Ctor(d, _, _) => holding(held(d))(d)
+    case _                  => false
+
+  /** The data types of the fields of `d`. */
+  private def held(d: String): Set[String] =
+    shapes.data.filter(_.name == d).flatMap(_.variants).flatMap(_.fields).collect { case (_, Sort.Data(e)) => e }.toSet
+
+  /** The data types `from` and those that they hold. */
+  @annotation.tailrec
+  private def holding(from: Set[String]): Set[String] =
+    val all = from ++ from.flatMap(held)
+    if all == from then all else holding(all)
 
   /** `x.f` of a value that may be one of several. */
   private def field(d: String, v: String, f: String, x: Term): Term = x match
@@ -120,11 +132,11 @@ private[prover] object Unfolding:
         join(c, at(x), at(y))
       case None => f(a)
 
-  /** Whether some value of `t` is a constructor. */
+  /** Whether some value of `t` is a constructor, or what a call returns that gives a data value. */
   private def known(t: Term): Boolean = t match
     case _: Term.Ctor      => true
     case Term.Ite(_, a, b) => known(a) || known(b)
-    case _                 => false
+    case _                 => Obligation.returnsData(t)
 
   /** `l op r`: of two constructors by their fields, and of a value that may be one of several for each. */
   private def compared(op: CmpOp, l: Term, r: Term): Formula = (op, l, r) match
@@ -140,7 +152,7 @@ private[prover] object Unfolding:
       Props.choice(c, compared(op, l, a), compared(op, l, b))
     case _ => Formula.Cmp(op, l, r)
 
-  /** Whether `t` is a constant, or a constructor in some case. */
+  /** Whether `t` is a constant, or a data value ([[known]]). */
   private def fixed(t: Term): Boolean = t match
     case _: Term.Const => true
     case _             => known(t)

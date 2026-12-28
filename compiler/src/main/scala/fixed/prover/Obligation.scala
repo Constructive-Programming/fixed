@@ -94,10 +94,10 @@ enum Term:
   /** `if cond then thenBranch else elseBranch` over integers. */
   case Ite(cond: Formula, thenBranch: Term, elseBranch: Term)
 
-  /** An uninterpreted function application (`size(s)`, `hash(a)`), with the range of its declared integer result
-    * type, if it has one.
+  /** An uninterpreted function application (`size(s)`, `hash(a)`), with its declared integer result type, whose range
+    * its value has, or the data type it returns ([[Obligation.returnsData]]), if it has one of these.
     */
-  case App(fn: String, args: List[Term], range: Option[VarType] = None)
+  case App(fn: String, args: List[Term], result: Option[Sort] = None)
 
   /** A data value built by the constructor `variant` of the data type `data`. */
   case Ctor(data: String, variant: String, args: List[Term])
@@ -210,6 +210,13 @@ object Obligation:
     val sides = List(folded(l), folded(r)).filter(_ != Formula.Lit(unit))
     if sides.contains(Formula.Lit(!unit)) then Formula.Lit(!unit)
     else sides.reduceOption(op).getOrElse(Formula.Lit(unit))
+
+  /** Whether `t` is a call that returns a data value, which has no translation for the solver: only [[Induction]] reads
+    * one.
+    */
+  def returnsData(t: Term): Boolean = t match
+    case Term.App(_, _, Some(_: Sort.Data)) => true
+    case _                                  => false
 
   /** The value of `t`, when every variable of `t` has a value and every operation is defined; a call and a data
     * value have none.

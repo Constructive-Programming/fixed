@@ -17,10 +17,13 @@ class LawsSuite extends munit.FunSuite:
   private def ranked(bound: String, props: String*): String =
     s"cap Ranked of (N is $bound):\n    fn rank -> N\n" + props.map("    " + _ + "\n").mkString
 
-  /** A type whose `compare` is that of its field, by a function that calls itself: lawful, and no law of it is shown. */
-  private val down =
-    "fn down(a: u8, b: u8) -> Order = if a == 0 || b == 0: a.compare(b) else: down(a - 1, b - 1)\n" +
-      ord("Opq", "down(self.n, other.n)")
+  /** A type whose `compare` looks at coarser steps of its field first: lawful, but the laws need a claim for every
+    * step `k`, which no prop states ([[InductionSuite]] shows them with it).
+    */
+  private val coarse =
+    """fn coarse(a: u8, b: u8, k: u8) -> Order = if k == 0: Order.Equal else: (a / k).compare(b / k).fold(
+      |    () -> Order.Less, () -> coarse(a, b, k - 1), () -> Order.Greater)
+      |""".stripMargin + ord("Opq", "coarse(self.n, other.n, 8)")
 
   test("a type parameter bounded by Ord has the laws as premises; a claim they do not imply stays open"):
     val v = verdicts(
@@ -143,11 +146,11 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(failed(ord("E", apart)), List("prop failed: E.Ord.total"))
 
   test("a law the prover does not decide is E112 until the program writes `assume prop`"):
-    val call = down
+    val call = coarse
     assertEquals(
       errors(call).map(_._1).distinct -> errors(call).size,
       List(DiagCode.E112) -> 4,
-      "the laws of a `compare` that calls itself need induction; congruent holds by the derived =="
+      "the laws need a claim for every step; congruent holds by the derived =="
     )
     val first = compileCode(call + "fn main() -> () = ()\n").diagnostics.find(_.code == DiagCode.E112).get
     assert(first.message.startsWith("the prover does not show that `Opq.StrictPartialOrd.irreflexive` holds"), first)
@@ -207,7 +210,7 @@ class LawsSuite extends munit.FunSuite:
       "lt is not read through le; L's own laws fail"
     )
     val generic = ranked("Ord", "prop trans: forall (a: N, b: N, c: N) -> a <= b && b <= c implies a <= c") +
-      down +
+      coarse +
       "data Hold:\n    Hold(r: Opq)\nHold satisfies Ranked:\n    fn rank = self.r\n"
     assertEquals(errors(generic).map(_._1).distinct, List(DiagCode.E112), "Opq's undecided laws stop the program")
     assertEquals(statuses(generic)("Ranked.trans"), PropStatus.Proved, "proved once for every N; Opq's laws are owed")
@@ -251,12 +254,11 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(statuses(free)("C.d"), PropStatus.Failed, "without the invariant, Pos(3) refutes it")
 
   test("a declared order's laws, proved or assumed, are premises at the type with their status"):
-    val opq = down +
+    val opq = coarse +
       laws.map(l => s"    assume prop ${l.split('.').last}\n").mkString
     val holds = "cap Holds:\n    fn h -> Opq\n" +
       "    prop trans: forall (a: Opq, b: Opq, c: Opq) -> a < b && b < c implies a < c\n" +
-      "    prop total: forall (a: Opq, b: Opq) -> a <= b || b <= a\n" +
-      "    prop wrong: forall (a: Opq, b: Opq) -> a <= b\n"
+      "    prop total: forall (a: Opq, b: Opq) -> a <= b || b <= a\n"
     val v = verdicts(opq + holds)
     assertEquals(
       v("Holds.trans"),
@@ -264,7 +266,8 @@ class LawsSuite extends munit.FunSuite:
       "rests on an assumed law"
     )
     assertEquals(v("Holds.total"), (PropStatus.Assumed, List("Opq.Ord.total")))
-    assertEquals(v("Holds.wrong")._1, PropStatus.Open, "the laws do not imply it")
+    val wrong = opq + "prop wrong: forall (a: Opq, b: Opq) -> a <= b\n"
+    assertEquals(statuses(wrong)("wrong"), PropStatus.Failed, "a value of the body that calls itself refutes it")
     val undecided = opq.replace("    assume prop transitive\n", "") + holds
     assertEquals(statuses(undecided)("Holds.trans"), PropStatus.Open, "an undecided law is no premise")
     val irr = "cap Irr:\n    fn r -> Rev\n    prop irr: forall (a: Rev) -> !(a < a)\n"

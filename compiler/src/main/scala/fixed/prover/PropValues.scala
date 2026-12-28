@@ -131,6 +131,10 @@ private[prover] object PropValues:
     if env.sortOfTree(e).exists(data) || PropBody.comparing(e, env).isDefined then cases(e, env)
     else PropBody.raw(e, env).map(single)
 
-  /** The values of the call `e` by the body it runs, `other` where no one is known. */
+  /** The values of the call `e` by the body it runs, or the call where that body reaches itself; `other` where no body
+    * is known.
+    */
   private def ran(e: Tree, env: Env, other: => Either[String, Cases]): Either[String, Cases] =
-    PropCalls.inlined(e, env, other)(cases)((c, x, y) => under(c, x) ++ y)
+    env.sortOfTree(e).flatMap(PropCalls.recursive(e, env, _)).getOrElse(
+      PropCalls.inlined(e, env, other)(cases)((c, x, y) => under(c, x) ++ y)
+    )

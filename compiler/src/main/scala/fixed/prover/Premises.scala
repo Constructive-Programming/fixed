@@ -146,17 +146,24 @@ private[fixed] object Premises:
     * written `compare` read as `Less` and as not `Greater` (`PropBody.bodyDefinition`). The members are matched by
     * identity in a block of any capability, a program's capability's default among them ([[bodiesGiven]]): a capability's
     * own member of the name is not the operator's; a member two blocks write, or two defaults give, has none. Only a body in the fragment: true, since it is what the operator runs and
-    * its row is empty.
+    * its row is empty. The functions of the file that such a body calls and that call themselves come with their own
+    * ([[PropCalls.definitions]]).
     */
   def definitions(unit: CompilationUnit, t: Type): List[Premise] =
-    for
-      case Type.TypeRef(id, _) <- List(t) if PropData.isData(unit, id)
-      sort <- PropData.sortOf(unit, t).toOption.toList
-      name = unit.symbols(id).name
-      Body(member, b, formula, defines) <- bodies(unit, name, sort)
-      data = PropData.shapes(unit, b.f.body.get, b.ambient).toOption.toList.flatMap(_.values)
-      if Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data)).isRight
-    yield Premise(s"$name.$member#body", formula, data, law = true, Some(defines))
+    val found =
+      for
+        case Type.TypeRef(id, _) <- List(t) if PropData.isData(unit, id)
+        sort <- PropData.sortOf(unit, t).toOption.toList
+        name = unit.symbols(id).name
+        Body(member, b, formula, defines) <- bodies(unit, name, sort)
+        data = PropData.shapes(unit, b.f.body.get, b.ambient).toOption.toList.flatMap(_.values)
+        if readable(formula, data).isRight
+      yield Premise(s"$name.$member#body", formula, data, law = true, Some(defines)) -> b
+    val runs = found.map(_._2).distinct.flatMap(b => PropCalls.definitions(unit, b.f.body.get, b.ambient))
+    val named = (found.map(_._1) ++ runs).flatMap(q => Prover.formulaTerms(q.formula)).collect { case a: Term.App =>
+      a.fn
+    }
+    (found.map(_._1) ++ runs.filter(_.defines.exists(named.toSet))).distinctBy(_.name)
 
   /** A definition by a body: its member, the body, the formula, and the predicate it defines. */
   final private case class Body(member: String, b: MemberBody, formula: Formula, defines: String)
@@ -593,8 +600,16 @@ private[fixed] object Premises:
     for
       shapes <- PropData.shapes(unit, tree, ambient)
       data = shapes.values.toList.sortBy(_.name)
-      _ <- Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
+      _ <- readable(formula, data)
     yield Premise(name, formula, data)
+
+  /** Whether the prover can translate `formula`, or [[Induction]] read it. */
+  private def readable(formula: Formula, data: List[DataSort]): Either[String, Unit] =
+    if returnsData(formula) then Right(())
+    else Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
+
+  /** Whether `f` has a call that returns a data value ([[Obligation.returnsData]]). */
+  def returnsData(f: Formula): Boolean = Prover.formulaTerms(f).exists(Obligation.returnsData)
 
   /** The sort of `self` where `q` is an invariant of the data type `h` declares, written with `self` (`prop pos:
     * self.k > 0`): it holds of every value of the type, as `forall (d: Self) -> d.k > 0` does (Rule P3.2), so `self`
@@ -630,11 +645,13 @@ private[fixed] object Premises:
       } ++ bound
 
   /** The props whose statements a proof of `p` by induction may use beside its premises (Rule P7.2.d): the other laws
-    * that the satisfactions of its type discharge, and the other props at the top level.
+    * that the satisfactions of its type, or of the types of its binders, discharge, and the other props at the top
+    * level.
     */
   def beside(unit: CompilationUnit, all: List[Home], own: Home, p: Trees.PropDecl): List[Premise] =
+    val of = if own.law then own.self.toList else binderTypes(unit, p)
     for
-      h <- all.filter(h => if own.law then h.law && h.self == own.self else h.name.isEmpty)
+      h <- all.filter(h => h.law && h.self.exists(of.contains) || h.name.isEmpty)
       q <- h.props if !(q eq p) && (h != own || q.name != p.name)
       premise <- translated(unit, Props.named(h.name, q), q, Ambient(h.typedSelf, h.self))
     yield premise

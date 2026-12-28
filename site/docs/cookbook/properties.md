@@ -401,6 +401,27 @@ Smaller is the tail of a list, a branch of a tree, or an integer nearer
 to an end of its type. The order that a recursive `compare` gives a list
 or a tree is shown to be one in the same way.
 
+So are the laws of a `Monoid` whose `combine` walks a list, and any
+equation of functions that return a list or a tree. A claim that does
+not hold gets a counterexample:
+
+```fixed
+L satisfies Monoid:
+    Self.fn zero = L.N
+    fn combine(o: L) = match self:
+        L.N => o
+        L.C(h, t) => L.C(h, t.combine(o))
+
+fn back(a: L) -> L = match a:
+    L.N => L.N
+    L.C(h, t) => back(t).combine(L.C(h, L.N))
+
+prop over: forall (a: L, b: L) -> back(a.combine(b)) == back(b).combine(back(a))
+prop twice: forall (a: L) -> back(back(a)) == a
+```
+
+`twice` is proved with the help of `over`: without that line it is open.
+
 Where a proof needs another fact, write that fact as a prop of its own.
 With `evens` in the file, a function that counts down by two can be shown
 equal to `even`; without it, the prop stays open

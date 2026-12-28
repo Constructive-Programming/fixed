@@ -141,7 +141,9 @@ final private[typer] class MemberCalls(s: TyperState, ctx: Context):
     */
   def instances(sizes: String => Boolean): (List[(String, VarType)], List[Formula]) =
     val found = Laws.matching(read.values.flatMap(_._2).toList.distinct, read.keys.toList).map(_._2)
-    val others = found.flatMap(Laws.calls).flatMap(a => a.range.map(unranged(a) -> _)).distinct
+    val others = found.flatMap(Laws.calls).collect { case a @ Term.App(_, _, Some(t: VarType)) =>
+      unranged(a) -> t
+    }.distinct
       .filterNot((a, _) => read.contains(a)).zipWithIndex.map { case ((a, vt), i) => a -> (s"#law$i", vt) }.toMap
     def size(a: Term.App) = a.args match
       case List(Term.Var(n)) if a.fn.contains(".Sized.size") => Some(s"$n.${Ranges.sizeOf}").filter(sizes)

@@ -37,6 +37,28 @@ private[prover] object PropCalls:
   /** Whether the call `e` takes a function or calls one that was passed, so that no term stands for it. */
   def takesFunction(e: Tree, env: Env): Boolean = local(e, env).nonEmpty || code(e, env).exists(_.functions.nonEmpty)
 
+  /** The call `e` of a body that reaches itself and returns a value of the data type `sort`, for each value that its
+    * arguments may be; none for another call.
+    */
+  def recursive(e: Tree, env: Env, sort: Sort): Option[Either[String, PropValues.Cases]] =
+    code(e, env).filter(c => c.total && c.functions.isEmpty && c.key.exists(k => reached(c)(k))).map { c =>
+      for
+        (name, _) <- PropBody.function(e, env)
+        xs <- PropValues.arguments(c.args, env)
+      yield xs.map((g, ts) => g -> Term.App(name, ts, Some(sort)))
+    }
+
+  /** The bodies that the calls in the body `c` run, and those in these. */
+  private def reached(c: Code): Set[(Type, SymbolId)] =
+    @annotation.tailrec
+    def from(todo: List[Code], seen: Set[(Type, SymbolId)]): Set[(Type, SymbolId)] = todo match
+      case d :: rest =>
+        val env = Env(d.env.unit, d.env.ambient)
+        val runs = Trees.subtrees(d.body).flatMap(code(_, env)).filterNot(_.key.exists(seen)).distinctBy(_.key)
+        from(rest ++ runs, seen ++ runs.flatMap(_.key))
+      case Nil => seen
+    from(List(c), Set.empty)
+
   /** The value of the call `e` that `read` gives its body, the cases of its arguments joined by `join`; `other` where
     * no one body is known. A body that reaches itself is outside the fragment here.
     */
@@ -195,11 +217,16 @@ private[prover] object PropCalls:
         (name, range) <- PropBody.function(e, env)
         binders <- Prover.all(c.params.map((n, t) => PropData.sortOf(env.unit, t).map(n -> _)))
         inner = c.env.copy(binders = binders, reading = Set.empty)
-        call = Term.App(name, binders.map(b => Term.Var(b._1)), range)
+        xs = binders.map(b => Term.Var(b._1))
+        call = Term.App(name, xs, range)
         value <- (range, env.sortOfTree(e)) match
           case (Some(t), _)            => PropBody.num(c.body, t, inner).map(Formula.Cmp(CmpOp.Eq, call, _))
           case (_, Some(VarType.Bool)) =>
             PropBody.cond(c.body, inner).map(Formula.Iff(Formula.Cmp(CmpOp.Eq, call, Term.Const(1)), _))
+          case (_, Some(sort: Sort.Data)) if c.key.exists(k => reached(c)(k)) =>
+            PropValues.cases(c.body, inner).map(cs =>
+              Formula.Cmp(CmpOp.Eq, Term.App(name, xs, Some(sort)), PropValues.chosen(cs)(Term.Ite(_, _, _)))
+            )
           case _ => Left(outside(e))
         premise <- Premises.stated(env.unit, s"$name#body", c.body, c.env.ambient, Formula.All(binders, value))
         _ <- Either.cond(!premise.data.exists(_.guarded), (), "a data type with an invariant")

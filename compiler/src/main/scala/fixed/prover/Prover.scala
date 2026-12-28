@@ -66,7 +66,7 @@ object Prover:
   /** The library's version and this translation's (the number after `+`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+27"
+  val version: String = "princess-2026-05-20+28"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -117,7 +117,11 @@ object Prover:
   private def decided(ob: Obligation, budget: Long): Result =
     val safe = budget max 0
     failSafe(prepare(ob, safe)) {
-      case Left(reason)                       => Result.Open(reason, 0)
+      case Left(reason) =>
+        witness(ob, safe).fold(Result.Open(reason, 0)) {
+          case Result.Open(_, spent) => Result.Open(reason, spent)
+          case found                 => found
+        }
       case Right(_) if Obligation.assumed(ob) => Result.Proved(0)
       case Right(g)                           =>
         witness(ob, safe) match
@@ -148,10 +152,12 @@ object Prover:
     */
   private def prepare(ob: Obligation, budget: Long): Either[String, Goal] =
     val named = ob.vars.map(_._1)
-    val undeclared = Obligation.mentioned(ob) -- named
-    if undeclared.nonEmpty then Left(s"undeclared variable ${undeclared.toList.sorted.mkString(", ")}")
-    else if named.distinct.size < named.size then Left("a variable declared twice")
-    else
+    val undeclared = (Obligation.mentioned(ob) -- named).toList.sorted
+    val refused = (ob.goal :: ob.hypotheses).flatMap(formulaTerms).collectFirst {
+      case a: Term.App if Obligation.returnsData(a) => s"`${a.fn}` calls itself"
+    }.orElse(Option.when(undeclared.nonEmpty)(s"undeclared variable ${undeclared.mkString(", ")}"))
+      .orElse(Option.when(named.distinct.size < named.size)("a variable declared twice"))
+    refused.toLeft(()).flatMap { _ =>
       val consts = ob.vars.collect { case (n, s) if !isData(s) => n -> new ConstantTerm(n) }
       val data = ob.vars.collect { case (n, Sort.Data(name)) => (n, name) }
       dataTable(ob.data).flatMap { table =>
@@ -162,6 +168,7 @@ object Prover:
           Goal(ob, consts, Translation(env.toMap, functionTable(ob), table), budget)
         }
       }
+    }
 
   private def isData(s: Sort): Boolean = s match
     case Sort.Data(_) => true
@@ -244,7 +251,7 @@ object Prover:
     */
   private def withCallRanges(ob: Obligation): List[Formula] =
     val agreed = (ob.goal :: ob.hypotheses).flatMap(formulaTerms).collect { case a: Term.App =>
-      (a.fn, a.args.size) -> a.range
+      (a.fn, a.args.size) -> a.result.collect { case t: VarType => t }
     }.groupMapReduce(_._1)(_._2)((x, y) => if x == y then x else None)
     def ranges(f: Formula): List[Formula] =
       for
@@ -337,9 +344,9 @@ object Prover:
 
   /** Whether `a` is a value of the field sort `f`: a constant in its range, or a value whose sort lies within it. */
   private def fits(ob: Obligation, a: Term, f: Sort): Boolean = (a, f) match
-    case (Term.Const(k), ft: VarType)         => ft.contains(k)
-    case (Term.App(_, _, range), ft: VarType) => range.exists(ft.holds)
-    case (_, ft: VarType)                     =>
+    case (Term.Const(k), ft: VarType)                    => ft.contains(k)
+    case (Term.App(_, _, Some(t: VarType)), ft: VarType) => ft.holds(t)
+    case (_, ft: VarType)                                =>
       isValue(ob, a) && sortOf(ob, a).exists { case vt: VarType => ft.lo <= vt.lo && vt.hi <= ft.hi; case _ => false }
     case _ => isValue(ob, a) && sortOf(ob, a).contains(f)
 
