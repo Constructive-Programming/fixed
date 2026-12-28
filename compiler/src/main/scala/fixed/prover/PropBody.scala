@@ -526,16 +526,17 @@ private[prover] object PropBody:
           case Trees.Apply(_, as, _)         => as
           case Trees.MethodCall(r, _, as, _) => r :: as.getOrElse(Nil)
           case _                             => Nil
-        for xs <- Prover.all(args.map(operand(_, env))); (fn, range) <- function(e, env, named)
-        yield Term.App(fn, xs, range)
+        for xs <- PropValues.together(args.map(operand(_, env))); (fn, range) <- function(e, env, named)
+        yield PropValues.chosen(xs.map((c, ts) => c -> Term.App(fn, ts, range)))(either)
 
-  /** An argument: an operation or an `if` of an integer type or of `bool` by its value, anything else as [[raw]] reads
-    * it.
+  /** An argument: an operation or an `if` of an integer type or of `bool` by its value, a data value by its cases,
+    * anything else as [[raw]] reads it.
     */
-  private def operand(e: Tree, env: Env): Either[String, Term] = (Trees.bare(e), env.sortOfTree(e)) match
+  private def operand(e: Tree, env: Env): Either[String, PropValues.Cases] = (Trees.bare(e), env.sortOfTree(e)) match
     case (_: (Trees.BinOp | Trees.UnaryOp | Trees.IfExpr), Some(t: VarType)) =>
-      if t == VarType.Bool then cond(e, env).map(Term.Ite(_, Term.Const(1), Term.Const(0))) else num(e, t, env)
-    case _ => raw(e, env)
+      (if t == VarType.Bool then cond(e, env).map(Term.Ite(_, Term.Const(1), Term.Const(0))) else num(e, t, env))
+        .map(PropValues.single)
+    case _ => PropValues.read(e, env)
 
   /** The uninterpreted function of the call `e`, and the range of its result. */
   def function(e: Tree, env: Env, named: Option[String] = None): Either[String, (String, Option[VarType])] = (e match

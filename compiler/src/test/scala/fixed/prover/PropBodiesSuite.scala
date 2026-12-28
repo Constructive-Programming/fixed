@@ -159,8 +159,12 @@ class PropBodiesSuite extends munit.FunSuite:
         |prop signs: forall (o: Order) -> (sign(o) == 1) == (o == Order.Greater)
         |prop least: forall (o: Order) -> o.fold(() -> true, () -> false, () -> false) == (o == Order.Less)
         |prop compared: forall (a: u64, b: u64) -> back(a.compare(b)) == back(back(b.compare(a)))
+        |prop turned: forall (o: Order) -> (sign(back(o)) == 1) == (sign(o) == -1)
+        |prop ways: forall (a: u64, b: u64) -> sign(a.compare(b)) == sign(back(b.compare(a)))
+        |prop above: forall (a: u64, b: u64) -> (sign(a.compare(b)) == 1) == (a > b)
+        |prop kept: forall (o: Order) -> sign(back(o)) == sign(o)
         |prop same: forall (o: Order) -> back(o) == o""".stripMargin
-    )("twice", "signs", "least", "compared")("same")()
+    )("twice", "signs", "least", "compared", "turned", "ways", "above")("same", "kept")()
     are(
       """data Way:
         |    Less

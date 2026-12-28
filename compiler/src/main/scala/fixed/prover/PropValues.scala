@@ -29,8 +29,8 @@ private[prover] object PropValues:
           y <- cases(i.elseBranch, env)
         yield under(c, x) ++ y
       case m: Trees.MatchExpr  => PropMatch.values(m, env).map(cs => cs.init.flatMap(under) ++ cs.last._2)
-      case c: Trees.MemberCall => read(c, env, called(c, env))
-      case a: Trees.Apply      => read(a, env, Left(returned(a, env)))
+      case c: Trees.MemberCall => ran(c, env, called(c, env))
+      case a: Trees.Apply      => ran(a, env, Left(returned(a, env)))
       case Props.IntLiteral(_) => Left("a literal of a data type is outside the fragment")
       case other               => PropBody.raw(other, env).map(single)).map(possible).filterOrElse(
       _.sizeIs <= most,
@@ -70,7 +70,7 @@ private[prover] object PropValues:
     case _: Sort.Data => true
     case _            => false
 
-  private def single(t: Term): Cases = List(always -> t)
+  def single(t: Term): Cases = List(always -> t)
 
   private def under(c: Formula, cs: Cases): Cases = cs.map((d, t) => conjoined(c, d) -> t)
 
@@ -102,10 +102,15 @@ private[prover] object PropValues:
 
   /** The values of `args` together. */
   def arguments(args: List[Tree], env: Env): Either[String, List[(Formula, List[Term])]] =
-    args.foldRight[Either[String, List[(Formula, List[Term])]]](Right(List(always -> Nil))) { (arg, acc) =>
+    together(args.map(value(_, env)))
+
+  /** Each choice of one value from each of `values`, with the test under which it is the one. */
+  def together(values: List[Either[String, Cases]]): Either[String, List[(Formula, List[Term])]] =
+    values.foldRight[Either[String, List[(Formula, List[Term])]]](Right(List(always -> Nil))) { (value, acc) =>
       for
         rest <- acc
-        xs <- value(arg, env)
+        xs <- value
+        _ <- Either.cond(xs.sizeIs <= most / rest.size, (), "arguments of too many cases")
       yield xs.flatMap((c, x) => rest.map((d, ts) => conjoined(c, d) -> (x :: ts)))
     }
 
@@ -118,10 +123,14 @@ private[prover] object PropValues:
   private def value(e: Tree, env: Env): Either[String, Cases] = env.sortOfTree(e) match
     case Some(VarType.Bool) =>
       PropBody.cond(e, env).map(c => single(Term.Ite(c, Term.Const(1), Term.Const(0))))
-    case Some(t: VarType)   => PropBody.num(e, t, env).map(single)
-    case Some(_: Sort.Data) => cases(e, env)
-    case _ => if PropBody.comparing(e, env).isDefined then cases(e, env) else PropBody.raw(e, env).map(single)
+    case Some(t: VarType) => PropBody.num(e, t, env).map(single)
+    case _                => read(e, env)
+
+  /** A data value by its cases, anything else as a term. */
+  def read(e: Tree, env: Env): Either[String, Cases] =
+    if env.sortOfTree(e).exists(data) || PropBody.comparing(e, env).isDefined then cases(e, env)
+    else PropBody.raw(e, env).map(single)
 
   /** The values of the call `e` by the body it runs, `other` where no one is known. */
-  private def read(e: Tree, env: Env, other: => Either[String, Cases]): Either[String, Cases] =
+  private def ran(e: Tree, env: Env, other: => Either[String, Cases]): Either[String, Cases] =
     PropCalls.inlined(e, env, other)(cases)((c, x, y) => under(c, x) ++ y)

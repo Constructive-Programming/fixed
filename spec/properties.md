@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.45
+**Status:** Draft v0.4.46
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-28
+
+**Changes from v0.4.45.** Rule P4.2.b: an argument that is one of several data values, in a call that returns an integer or a `bool`, is in the fragment: the call is that of each value under its tests. The prover's version is `+26`.
 
 **Changes from v0.4.44.** Rules P4.2.b and P7.2.a: a value of the prelude's `Order` is read by its variants. `Ordering.fold` of any such value, not only of a `compare`, is in the fragment, and gives a `bool`, an integer or a data value. `a.compare(b)` is a value of `Order` in an argument. A `compare` written through a function is read by the function's body, so its laws are proved or refuted where they were `E112`. The prover's version is `+25`.
 
@@ -349,7 +351,7 @@ A prop body is a statement about values, and its truth must not depend on a hand
 - **A call that returns an integer or a `bool`** is an uninterpreted function whose definition, `forall (a: u64, b: u64) -> top(a, b) == (if a < b: b else: a)`, is a premise named `top#body`. The definitions of what the bodies call are premises too. Each is given at the calls that the prop names, and at those that these bring in, up to four calls deep. A function that calls itself has a definition, which is true since the call ends; but the prover has no induction, so what holds of every list by its tail stays open.
 - **A function has no such definition** where its row is not empty or a parameter is refined: for some arguments it has no value. It has none where a type with an invariant occurs in it, or where its body is outside the fragment. Its calls then stay unknown.
 - **A call that returns a data value** is its body with the arguments in place of the parameters: `a.combine(b)` at a `Sum` is `Sum.Sum(a.n.wrappingAdd(b.n))`. So is a call that takes a function, whatever it returns, and a call of the function that was passed: with `fn step(x: u64, y: u64, rest: () -> bool) -> bool = if x == y: rest() else: false`, the prop `forall (x: u64, y: u64, b: bool) -> step(x, y, () -> b) == step(y, x, () -> b)` speaks of an unknown truth value `b`. The function that is passed is a lambda at the call or a name of one. A body read this way that calls itself, directly or through another, is outside the fragment.
-- A body may be a chain of `if`, `match`, `let`, constructors, parameters, arithmetic and further calls. A data value is then one of several, each under the tests that lead to it, and a comparison or a field read of it is that of each value under its tests. A value or a comparison of more than 256 cases is outside the fragment.
+- A body may be a chain of `if`, `match`, `let`, constructors, parameters, arithmetic and further calls. A data value is then one of several, each under the tests that lead to it, and a comparison or a field read of it is that of each value under its tests. A call that returns an integer or a `bool` is, where an argument is such a value, the call of each value under its tests: with `fn sign(o: Order) -> i64` and `fn back(o: Order) -> Order`, `sign(back(o))` is `sign` of each `Order` that `back(o)` may be. A value, a comparison or a call's arguments of more than 256 cases are outside the fragment.
 - A call of a member at a type parameter stays unknown, since its body is not known.
 - The derived `==` of two constructor applications is read as "the same variant, and equal fields". A declared `==` stays an uninterpreted predicate that its own laws describe.
 - A field whose type is a type parameter is an unknown value; two such fields are compared by that type's `==`.
