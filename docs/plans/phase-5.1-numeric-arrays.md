@@ -413,6 +413,26 @@ Against the runtime's functions, the least of 7 interleaved runs, million user c
 
 What is left: an array in a tuple that a fold passes on, and the `set` of a program's own `Grid` type, whose `at` is always its own, need their tests.
 
+**Rows and columns** (built, 2026-12-28; `backend/Rows.scala`). `Grid.tabulate` builds a flat array, so its step takes the position `i` apart into `i % w` and `i / w`: two divisions for each element, and code in which LLVM does not see that the line stays the same along a row. The loop that fills an array now counts both, wherever its step divides the position by a value that the loop passes on unchanged: in `Grid.tabulate`, in a program's own `Volume` of three sides, and in an `Updating.tabulate(n * n, …)` that names `i % n` and `i / n` itself. It is emitted as a loop over the rows with one over the columns inside, so that what depends on the line alone is computed once for a row. Lanes call the loop for a run of positions, as before; each divides once, for the position it starts at. A width of 0 is still an error where a step divides, and only there. No rule of the specification changes.
+
+A first version, one loop with a column that wraps, was tried by hand on the emitted code: it saves the divisions but keeps the work of a row in each element, and gave 0 % on `lodopab_fbp` where the two loops give 9 %. Before and after, one thread, the least of two or three interleaved runs on a loaded machine, million user cycles:
+
+| Kernel | Before | After | | Instructions (M) |
+|---|---:|---:|---:|---:|
+| `mri_sense` | 2153 | 1294 | −40 % | 5970 to 5442 |
+| `components` | 228 | 165 | −27 % | 363 to 347 |
+| `filter_grid` | 110 | 96 | −13 % | 313 to 304 |
+| `filter_chain` | 107 | 96 | −11 % | 303 to 319 |
+| `lodopab_fbp` | 2995 | 2735 | −9 % | 7120 to 6987 |
+| `walnut_fdk` | 9766 | 9167 | −6 % | 22056 to 22378 |
+| `median_filter` | 474 | 451 | −5 % | 621 to 617 |
+| `phantom_fbp` | 863 | 826 | −4 % | 1973 to 1955 |
+| `sirt` | 1186 | 1133 | −4 % | 2755 to 2727 |
+| `phantom_cone` | 1226 | 1186 | −3 % | 3278 to 3299 |
+| `registration` | 560 | 556 | −1 % | 1085 to 1083 |
+
+The other 20 programs of `bench` have no such loop, and their code is the same to the byte. Against C: `docs/baselines/imaging-2026-12-28-rows.md`. What it does not do: a width known at compile time, whose division is a multiplication already; a second width in one loop; a division in a function that the step calls in turn.
+
 **Small functions in the place of their calls** (built, 2026-12-23; `LoopHints.inlined`), which is C above for any code. A function of at most 24 `let`s with two or three calls, that never reaches itself and that nothing names as a value, is marked `alwaysinline`. LLVM's own limit left `joined` a call in the loop of `components`. The code of a library package and device code carry no mark. Before and after, the least of 9 interleaved runs on a loaded machine, million user cycles:
 
 | Kernel | Before | After | Instructions (M) |

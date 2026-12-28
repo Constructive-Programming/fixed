@@ -74,10 +74,18 @@ final class EmitLLVM(
   private val short = mutable.Map.empty[String, Int]
   private val inlined = mutable.Map.empty[String, String].withDefaultValue("")
 
+  /** The loops that count columns and rows, which the code emitted then does not divide for. */
+  private val rows = scala.util.DynamicVariable(Rows.Counted(Nil, Map.empty, Map.empty))
+
   def program(fns: List[Fn]): String =
     short ++= LoopHints.short(fns)
-    if internal then inlined ++= LoopHints.inlined(fns)
     entries ++= Core.indirectEntries(fns)
+    val counted = Rows(fns, entries.toSet ++ exports.keySet ++ short.keySet)
+    if counted.loops.nonEmpty then declared("rows") = Rows.declarations
+    rows.withValue(counted)(module(counted.fns))
+
+  private def module(fns: List[Fn]): String =
+    if internal then inlined ++= LoopHints.inlined(fns)
     signatures ++= fns.map(f => f.name -> f)
     val bodies =
       fns.map(f => emitting.withValue(f.name)(scope.withValue(placed.scope(f))(function(f)))).mkString("\n")
@@ -110,7 +118,9 @@ final class EmitLLVM(
       line(s"  %fx.mark = load ptr, ptr $own")
     val inSlot = fn.params.zipWithIndex.map((p, i) => p -> (slots && i > 0)).toMap
     fn.params.filter(inSlot).foreach(p => narrow(p, s"%${p.name}.s"))
-    if !slots then line("  br label %loop\nloop:")
+    val row = rows.value.loops.get(fn.name)
+    val headAt = out.length
+    if !slots then line(if row.isEmpty then "  br label %loop\nloop:" else "loop:")
     val loopAt = out.length
     val (result, end) = value(fn.body, Label(if slots then "entry" else "loop"), Some(fn))
     val retType = if slots then "i64" else EmitLLVM.llType(fn.ret)
@@ -123,9 +133,16 @@ final class EmitLLVM(
       Option.when(placed.takes(fn.name))("ptr %fx.dest")
     val phis = fn.params.zipWithIndex.map { (p, i) =>
       val from = jumps.map((l, as) => s"[ ${as(i)}, %${l.name} ]").mkString(", ")
-      s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ %${p.name}.in, %entry ], $from\n"
+      val first = row.fold(s"%${p.name}.in, %entry")(Rows.first(_, p))
+      s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ $first ], $from\n"
     }
     if jumps.nonEmpty then out.insert(loopAt, phis.mkString)
+    row.foreach { r =>
+      require(jumps.sizeIs == 1, s"${fn.name} fills an array and jumps back ${jumps.size} times")
+      val (from, next) = jumps.head
+      out.insert(loopAt, Rows.phi(r, from.name))
+      out.insert(headAt, Rows.head(r, fn.params(Lanes.loop(fn).get.bound), next(fn.params.indexOf(r.index))))
+    }
     out.insert(placesAt, places.mkString)
     val name = EmitLLVM.user(fn.name)
     val types = fn.params.map(p => if inSlot(p) then "i64" else EmitLLVM.llType(p.ctype)) ++
@@ -162,9 +179,12 @@ final class EmitLLVM(
               fn.name == f && !entries(f) &&
                 fn.params.zip(args).forall((p, a) => p.ctype == a.tpe || p.ctype.slot && a.tpe.slot)
             ) =>
-        jumps += label -> carried(tail.fold(Nil)(_.params), args)
+        val next = carried(tail.fold(Nil)(_.params), args)
+        jumps += label -> next
         reset()
-        line(s"  br label %loop${LoopHints.named(short.get(f))}")
+        line(rows.value.loops.get(f).fold(s"  br label %loop${LoopHints.named(short.get(f))}")(r =>
+          Rows.back(r, next(tail.fold(-1)(_.params.indexOf(r.index))))
+        ))
         ("", None)
 
       /** The scope closes here, and what follows returns by itself. */
@@ -536,6 +556,10 @@ final class EmitLLVM(
     else line(s"  %${to.name} = call ${EmitLLVM.llType(x.ctype)} ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
     if to != x then line(s"  %${x.name} = getelementptr inbounds i8, ptr %${to.name}, i64 8")
 
+  /** The variable that already holds `op(args)`, a quotient or a remainder that the loop counts ([[Rows]]). */
+  private def counted(op: PrimOp, args: List[Atom]): Option[Var] =
+    rows.value.quotient(emitting.value, op, args)
+
   private def prim(x: Var, op: PrimOp, args: List[Atom], label: Label): Label =
     val t = args.head.tpe
     val ty = EmitLLVM.llType(t)
@@ -544,10 +568,11 @@ final class EmitLLVM(
       line(s"  %${x.name} = $instr")
       label
     (op, t) match
-      case (c: (PrimOp.Checked | PrimOp.Saturating), _: CType.Int)            => checkedOp(x, c, args, label)
-      case (c @ PrimOp.Checked(PrimOp.Truncate, _, true, _), _)               => checkedOp(x, c, args, label)
-      case (PrimOp.Saturating(inner, _), _)                                   => prim(x, inner, args, label)
-      case (PrimOp.Checked(inner, _, _, _), _)                                => prim(x, inner, args, label)
+      case _ if counted(op, args).isDefined                        => counted(op, args).foreach(move(x, _)); label
+      case (c: (PrimOp.Checked | PrimOp.Saturating), _: CType.Int) => checkedOp(x, c, args, label)
+      case (c @ PrimOp.Checked(PrimOp.Truncate, _, true, _), _)    => checkedOp(x, c, args, label)
+      case (PrimOp.Saturating(inner, _), _)                        => prim(x, inner, args, label)
+      case (PrimOp.Checked(inner, _, _, _), _)                     => prim(x, inner, args, label)
       case (PrimOp.Exact(conversion @ (PrimOp.ToFloat | PrimOp.Truncate)), _) =>
         emit(s"${if conversion == PrimOp.ToFloat then "sitofp" else "fptosi"} $ty $ops to ${EmitLLVM.llType(x.ctype)}")
       case (PrimOp.Exact(inner), CType.Int(_, signed)) =>
@@ -656,6 +681,11 @@ final class EmitLLVM(
         line(s"  %ovf.$n = icmp ${if signed then "eq" else "ne"} $ty $a, $min")
         guard(s"%ovf.$n", 0)
         line(s"  %${x.name} = sub $ty 0, $a")
+      case PrimOp.Div | PrimOp.Rem if counted(op, args).isDefined =>
+        if zero then
+          line(s"  %zero.$n = icmp eq $ty $b, 0")
+          guard(s"%zero.$n", 1)
+        counted(op, args).foreach(move(x, _))
       case PrimOp.Div | PrimOp.Rem =>
         line(s"  %zero.$n = icmp eq $ty $b, 0")
         if zero then guard(s"%zero.$n", 1)

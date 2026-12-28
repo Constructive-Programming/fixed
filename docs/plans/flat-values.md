@@ -40,7 +40,7 @@ Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user
 3. **Known types.** Done and measured, below: one variable for each word, for arguments, results and loop variables.
 4. **No test for an array that the code owns.** Done 2026-12-28, below. Then arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`): open.
 
-Apart from these, and small: `Grid.tabulate` by rows and columns, with no division for each element.
+Apart from these: `Grid.tabulate` by rows and columns, with no division for each element. Done 2026-12-28, for every array whose step takes its position apart ("Rows and columns" in `phase-5.1-numeric-arrays.md`): `mri_sense` takes 40 % fewer cycles for it, 1.95 times those of C.
 
 ## Measured
 

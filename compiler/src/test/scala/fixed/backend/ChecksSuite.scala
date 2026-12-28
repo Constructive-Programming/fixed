@@ -72,6 +72,14 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
       "!llvm\\.loop !(\\d+)".r.findAllIn(ir(s"unroll_$bound", upto.replace("BOUND", bound), Mode.Default)).toList
     assertEquals(List("5", "8", "9", "n").map(hinted(_).size), List(1, 1, 0, 0))
 
+  test("a loop that takes its position apart by a width divides once, where it starts, and its step does not"):
+    val fns = code("rows.fixed")
+    val divisions = fns.map((n, f) => n -> "= u(rem|div) ".r.findAllIn(f).size)
+    val (loops, others) =
+      divisions.filter((n, _) => n.contains("lambda")).partition((n, _) => fns(n).contains("\nrows:\n"))
+    assertEquals(loops.values.toList, List(2, 2, 2, 2), "one remainder and one quotient, for a lane's first position")
+    assertEquals(others.values.toList.sorted.reverse.take(2), List(2, 0), "`cube` takes the line apart again")
+
   test("the loop that fills a new array is told that no other name reaches it"):
     val fills = fns.filter((n, _) => n.contains(".tabulateLoop"))
     assert(fills.nonEmpty && fills.values.forall(_.linesIterator.next().contains("(ptr noalias %a")), fills.keys)
