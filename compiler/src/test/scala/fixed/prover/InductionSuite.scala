@@ -3,7 +3,7 @@ package fixed.prover
 import fixed.compileCode
 
 /** Proofs by induction (`spec/properties.md` Rule P7.2.d; the rule itself is `formal/Fixed/Induction.lean`). */
-class InductionSuite extends munit.FunSuite:
+class InductionSuite extends fixed.SlowTests:
   private def verdicts(code: String): Map[String, PropVerdict] =
     val unit = compileCode(s"$code\nfn main() -> () = ()\n")
     val errors = unit.diagnostics.filter(_.isError).map(_.message)

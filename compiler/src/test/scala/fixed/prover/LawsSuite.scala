@@ -6,7 +6,7 @@ import fixed.util.DiagCode
 /** The laws of `StrictPartialOrd`, `PartialOrd` and `Ord` (`spec/stdlib.md` §4.8): premises where a bound has them (`spec/properties.md`
   * Rule P7.2), and discharged by each satisfaction that declares an order of its own.
   */
-class LawsSuite extends munit.FunSuite:
+class LawsSuite extends fixed.SlowTests:
 
   /** The status and the premises of each prop of `code`, by qualified name. */
   private def verdicts(code: String): Map[String, (PropStatus, List[String])] =

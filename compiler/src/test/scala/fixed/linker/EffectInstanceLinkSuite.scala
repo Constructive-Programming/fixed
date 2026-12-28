@@ -15,7 +15,7 @@ import fixed.cli.CommonOptions
   * types of one name in two packages get two ids. The other tests call exported functions (Rules CM6.3,
   * CM8.8.a and Q4.1.b).
   */
-class EffectInstanceLinkSuite extends munit.FunSuite:
+class EffectInstanceLinkSuite extends fixed.SlowTests:
 
   private def withTempDir[A](prefix: String)(f: Path => A): A =
     val dir = Files.createTempDirectory(prefix)

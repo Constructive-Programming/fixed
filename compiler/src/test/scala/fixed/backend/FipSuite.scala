@@ -10,10 +10,7 @@ import fixed.util.DiagCode
 /** The `fip` contract and the memory report (`docs/plans/phase-3.4-qtt.md` 3.4.M5,
   * `spec/memory_management.md` §18–§19).
   */
-class FipSuite extends munit.FunSuite:
-
-  /** The clones test compiles a body of 300 `let`s four times: 3.5 s alone, and 43 s once on CI when it took 6. */
-  override val munitTimeout = scala.concurrent.duration.Duration(120, "s")
+class FipSuite extends fixed.SlowTests:
 
   private val list = Native.listData + "data P:\n    P(a: u64, b: u64)\n\n" + Native.first
 

@@ -8,7 +8,7 @@ import fixed.{CompilationUnit, Main}
   * ownership axis (`spec/compilation_model.md` Rules CM5.3 to CM5.6, CM5.8), read from the Core of
   * the default mode, which also holds every baseline version, and from its report.
   */
-class SpecialiseSuite extends munit.FunSuite:
+class SpecialiseSuite extends fixed.SlowTests:
 
   /** A program under test, compiled. */
   final private case class Program(source: String):

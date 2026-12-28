@@ -10,7 +10,7 @@ import fixed.util.Span
 /** The lemmas for products of variables (`spec/effects.md` Rule E3.6.d, item 2): what they prove, what they must leave
   * open, and that each premise [[Products.linear]] adds is true of all integers.
   */
-class ProductsSuite extends munit.FunSuite:
+class ProductsSuite extends fixed.SlowTests:
   import Formula.{And, Cmp, Implies, Not, Or}
 
   private val List(a, b, i, k, m, n, q, r) = List("a", "b", "i", "k", "m", "n", "q", "r").map(Term.Var(_)): @unchecked

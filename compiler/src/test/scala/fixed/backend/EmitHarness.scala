@@ -9,8 +9,7 @@ import scala.concurrent.{Await, Future}
 /** Building and running programs through the whole slice pipeline, for [[EmitSuite]] and
   * [[ArithmeticRunSuite]]. The tests need `clang` and fail, not skip, without it.
   */
-trait EmitHarness:
-  this: munit.FunSuite =>
+trait EmitHarness extends fixed.SlowTests:
 
   /** One directory for each suite: suites run side by side, and some use the same program names. */
   protected val dir = Path.of("target", "emit-tests", getClass.getSimpleName)

@@ -4,7 +4,7 @@ import fixed.compileCode
 import fixed.util.DiagCode
 
 /** The bodies of the functions and members that a prop calls (`spec/properties.md` Rule P4.2.b). */
-class PropBodiesSuite extends munit.FunSuite:
+class PropBodiesSuite extends fixed.SlowTests:
   private def statuses(code: String): Map[String, PropStatus] =
     val unit = compileCode(s"$code\nfn main() -> () = ()\n")
     assertEquals(unit.diagnostics.filter(d => d.isError && !d.message.startsWith("prop failed")).map(_.message), Nil)

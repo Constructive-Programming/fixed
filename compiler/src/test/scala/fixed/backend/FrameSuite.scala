@@ -7,7 +7,7 @@ import java.nio.file.{Files, Path}
   * counters, the checked build's poison), and what [[Frames]] places on it, in both build modes,
   * with every cell built ([[ScalarReplace]] off, which would remove the cells only read).
   */
-class FrameSuite extends munit.FunSuite:
+class FrameSuite extends fixed.SlowTests:
 
   private val dir = Path.of("target", "frame-tests")
 
