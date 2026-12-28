@@ -538,7 +538,7 @@ Flags named in the specs:
 
 The compiler also takes flags the specs do not name: `--budget <n>`, which sets the clone budget of Rule CM5.3 instead of the reference value, for measurement; `--no-flat-values`, which keeps data of more than 64 bits in cells (`docs/plans/flat-values.md`); `--no-ownership-clones`, which builds no ownership clones but those a `fip` body needs, and no copy for a value its callers keep; `--no-frames`, which keeps every cell on the heap, `--no-fusion`, which turns off the fusion of Rule 7.4.b.1, and `--no-scalar`, which builds every cell that is only read (`ScalarReplace`), all for measurement; `--no-parallel`, which builds a program that never forks (`spec/quantities.md` Rule Q5.13.d); and `--stats` on `ship`, which builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). A release build is requested by the command `fixed release`; there is no `--release` flag (P6, fourth round).
 
-The `+` operator composes commands. Each stage is incremental — if source hasn't changed since the last run, that stage is skipped. `fixed test + ship` (or `fixed falsify + compile` during prop authoring) is the standard development loop. Not built; `docs/plans/incremental-compilation.md` proposes how compiles become faster and incremental.
+The `+` operator composes commands. Each stage is incremental — if source hasn't changed since the last run, that stage is skipped. `fixed test + ship` (or `fixed falsify + compile` during prop authoring) is the standard development loop. Not built; `docs/plans/incremental-compilation.md` has the agreed steps that make compiles faster and incremental.
 
 ### Output design principles
 

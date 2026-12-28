@@ -1,6 +1,6 @@
 # Incremental compilation
 
-**Status: proposal, 2026-12-28. Nothing here is built, and no decision below is taken.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
+**Status: agreed, 2026-12-29. Nothing here is built. The owner took all eight decisions in the table below. Steps 1 to 4 are to be built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
 
 **In short.** For the programs we have, the wait is not work repeated from the last compile. It is the JVM warming up, a proof's question built again although its answer is on disk, and `clang`. Steps 1 to 3 remove these. They make every compile faster and reuse nothing between two versions of a program. Steps 4 to 6 are the incremental part: packages, then bodies, then machine code.
 
@@ -25,13 +25,15 @@ The last two programs are `mri_sense` repeated 4 and 16 times with other names. 
 1. **Most of a small compile is the JVM warming up.** The prelude is about 0.2 s of it once the code is compiled.
 2. **Most of a large check is goals that are already proved.** At 1,001 and 4,001 lines, 53 % and 67 % of a warm check goes to range goals whose results are in `props.lock`: the obligation is collected, rewritten for products (`Products.linear`, 36 % and 43 % alone) and printed, only to compute the key under which the answer is found. A prototype that remembers the answer by the obligation *before* the rewriting takes 0.6 s in place of 1.2 s, and 2.1 s in place of 4.6 s.
 3. **A `ship` of `mri_sense` (2.8 s) is 0.5 s of checking, 0.95 s of our back end, 1.05 s of `clang` on the program and 0.3 s of `clang` on the runtime.**
-4. **The level of `clang` is the largest choice in a `ship`:**
+4. **The level of `clang` on the program**, with the runtime at `-O2` and already compiled (step 3), `ship` in ms:
 
-   | `ship` in ms, then the program's run in ms | `-O2` (today) | `-O1` | `-O0` |
-   |---|---:|---:|---:|
-   | `mri_sense` | 2,978, 182 | 2,548, 245 | **1,799**, 2,329 |
-   | `registration` | 1,748, 47 | 1,558, 41 | **1,073**, 160 |
-   | `rbset` | 729, 85 | 615, 87 | **359**, 200 |
+   | | Today | Runtime kept, `-O2` | `-O1` | `-O0` |
+   |---|---:|---:|---:|---:|
+   | `rbset` | 718 | 407 | 381 | **264** |
+   | `registration` | 1,694 | 1,379 | 1,304 | **1,053** |
+   | `mri_sense` | 2,967 | 2,659 | 2,434 | **1,783** |
+
+   All 31 benchmarks give the right result at each level. Of those that run longer than 20 ms, the median runs 4.1 times longer at `-O0` (at most 15 times, `mri_sense`) and 1.02 times at `-O1` (at most 1.4).
 
    A build without clones (`--no-specialise`) is slower to make, not faster: 3.8 s against 2.9 s for `mri_sense`.
 
@@ -61,13 +63,17 @@ Not read: the Zig team's article of July 2026 (the site refused the request).
 - **The interface of a package changes with every edit of it.** Its hash covers the sources, the bodies and the LLVM IR, although Rule CM6.7 says that a changed body is not an ABI change, except for an importer that cloned it.
 - **The back end reads the whole program**: demands, closures by where they can flow, fusion, clones under one budget.
 
-## Proposal
+## The steps
 
 ### Step 1. A proved goal costs a lookup
 
 The answer to a goal is recorded under the obligation as the typer states it, before `Products` and `Laws` rewrite it, with its variables named by the order in which they appear. Then an answer is found without building the question the prover is asked, and an edit does not rename the goals below it. Since the rewriting uses the lemmas of the prelude, and laws of the program where the goal needs them, their hash is part of the key.
 
-It makes `props.lock` survive an edit, which it does not today, halves a large check, helps the JVM form as much as the native one, and needs nothing else on this page. The keys of `props.lock` change: each file proves its goals once more.
+It makes `props.lock` survive an edit, which it does not today, halves a large check, helps the JVM form as much as the native one, and needs nothing else on this page. The keys of `props.lock` change: each file proves its goals once more. The prover is given the new names too, since its step count can depend on names; the verdicts of the corpus are compared before and after.
+
+**The lock is read once per check, and only the records of the file being checked are parsed.** One lock serves a directory, and today a check reads all of it several times, verifies every record and writes it again. With 8,488 records of other files beside it, a file of two lines takes 811 ms in place of 71. The lines of other files are kept as text, and the lock is written only if something changed. An index inside the lock was considered and left out: a check needs all the goals of its file, a merge makes offsets stale, and a stale index could hide a counterexample.
+
+The step ends with a performance review: the measurements of this page again, and an edit of `mri_sense` that shows how many of its goals survive.
 
 ### Step 2. The compiler as a native image, with the typed prelude in it
 
@@ -84,15 +90,18 @@ Tried: 58 MB, built in about two minutes on this machine. **Checked from no lock
 ### Step 3. A cheaper `ship`
 
 - **The runtime's bitcode is kept** in `~/.cache/fixed/<hash>.bc`: 0.3 s less on every `ship`. The hash is over the preprocessed runtime (`clang -E`, 30 ms, which covers the system headers), the version of `clang` and the flags. A build for `--cpu=native` is not kept, since that flag means another processor on another machine. The file is written under another name and renamed. It is always safe to delete, and nothing else goes into the directory.
-- **`ship --dev`** compiles the program with `-O0`: about 40 to 50 % less for programs that run 2 to 13 times slower. The default stays `-O2`.
+- **TODO (owner, 2026-12-28): a better place for the other intermediate files.** `ship` writes `<out>.ll`, `<out>.rt.bc`, the runtime's source and its header beside the output.
+- **`ship --dev`** compiles the program with `-O0`: 24 to 35 % less than with the runtime kept alone, for programs that run about 4 times slower, 15 at worst. The default stays `-O2`.
 
-Both together should bring `ship --dev` of `mri_sense` to about 1.5 s, the sum of the two measurements.
+Both together bring `ship` of `mri_sense` from 3.0 s to 1.8 s.
 
-### Step 4. A package is compiled again only if what it reads has changed
+### Step 4. An importer stays valid until what it reads changes
 
-The interface gets a second hash, of the public surface alone (Rule CM6.2). An importer records that hash, and beside it the hash of each body it cloned. `fixed compile` of a package whose sources and recorded hashes are unchanged does nothing. `link` reads the code of every package, as today.
+Today a comment added to a library makes `link` refuse every package compiled against it (`L001`), although Rule CM6.7 says that such a package need not be compiled again. The interface gets a second hash, over what the compile of an importer reads: the exports, with the facts taken from bodies that are part of them (ownership contracts, effects), and nothing of the sources, the bodies or the code. An importer records that hash, and staleness compares it. `link` reads the code of every package, as today, so it always takes the current bodies.
 
-This is the first step that reuses work after an edit, it is what Rule CM6.7 already promises, and the unit is one we compile separately now.
+The compile of an importer reads no bodies today. Once it clones one (Rule CM7.3), it records the hash of that body too.
+
+This is the first step that reuses work after an edit. It saves little time now, since a small package compiles in 50 ms; what it removes is the need to compile every importer again, in the right order.
 
 ### Step 5. Bodies checked once
 
@@ -129,14 +138,14 @@ Each step changes its documents with it: step 1 the key in `spec/properties.md`;
 
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | What is fast enough? | A small file checked in 0.1 s, `mri_sense` in 0.5 s, and shipped for development in 2 s. No target for large packages until there is one |
-| D2 | Are goals recorded by the obligation as stated, at the price of proving each file once more? | Yes, first |
-| D3 | Native image or a process that stays alive, and who gets it? | Native image; Linux x86-64 first; the JVM form stays supported everywhere else |
-| D4 | Is the runtime's bitcode kept in `~/.cache/fixed`? | Yes, and nothing else |
-| D5 | Is there a development `ship`, and at which level? | `ship --dev`, `-O0` |
-| D6 | Do packages get a hash of their public surface? | Yes, after steps 1 to 3 |
-| D7 | Is the outline of step 5 right, and does it wait for a package that takes a second? | Yes to both |
-| D8 | Does machine code per definition wait for `ship --dev` to be too slow? | Yes |
+| D1 | What is fast enough? | A small file checked in 0.1 s, `mri_sense` in 0.5 s, and shipped for development in 2 s. No target for large packages until there is one. **Agreed, 2026-12-28** |
+| D2 | Are goals recorded by the obligation as stated, at the price of proving each file once more? | Yes, first, with the lock read once and for one file. **Agreed, 2026-12-28**, with a performance review when it is done |
+| D3 | Native image or a process that stays alive, and who gets it? | Native image; Linux x86-64 first; the JVM form stays supported everywhere else. **Agreed, 2026-12-28**: GraalVM; Scala Native was considered, and Princess has no build for it |
+| D4 | Is the runtime's bitcode kept in `~/.cache/fixed`? | Yes, and nothing else. **Agreed, 2026-12-28** |
+| D5 | Is there a development `ship`, and at which level? | `ship --dev`, `-O0`; the default stays `-O2`. **Agreed, 2026-12-28** |
+| D6 | Do packages get a hash of their public surface? | Yes, after steps 1 to 3. **Agreed, 2026-12-29** |
+| D7 | Is the outline of step 5 right, and does it wait for a package that takes a second? | Yes to both. **Agreed, 2026-12-29** |
+| D8 | Does machine code per definition wait for `ship --dev` to be too slow? | Yes. **Agreed, 2026-12-29** |
 
 ## Sources
 
