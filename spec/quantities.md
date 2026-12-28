@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.31
+**Status:** Draft v0.6.32
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-12-27
+**Last revised:** 2026-12-28
+
+**Changes from v0.6.31.** Rule Q4.1.b(1): a call's result is judged by what the call gives, so a function that hands back an argument hands back its ownership. Rule Q7.2 covers a write to an array. Rule Q9.3.a: a `Heap` argument requests an exclusive version too, as the compiler has always built it; the rule was provisional and its reason did not hold (`spec/memory_management.md` Rule PR6.3.a).
 
 **Changes from v0.6.30.** Rule Q5.13.e: `parFold` is now `parFoldMap` (owner's decision of 2026-12-27).
 
@@ -174,7 +176,7 @@ The demands are ordered `0 < read < own < exclusive`. Keeping a value twice need
 
 **Rule Q4.1.b (exclusive ownership).** A value is **exclusively owned** at a program point iff no other live reference to it can exist there. It is exclusively owned when it is:
 
-1. a fresh constructor application or literal, or the result of a call whose callee, compiled with the caller, returns no value with another reference (a function of another package, a closure or a capability member may return a part of an argument or a value it also stores, so its result counts as shared);
+1. a fresh constructor application or literal, or the result of a call whose callee, compiled with the caller, returns no value with another reference (a function of another package, a closure or a capability member may return a part of an argument or a value it also stores, so its result counts as shared). What the call gives counts: a function that returns an argument, or a part of it, returns it exclusively owned where the caller gave it so, whichever version of the function runs (Rule Q9.3);
 2. a parameter received under an `exclusive` demand (the caller guaranteed it), on the parts that demand covers;
 3. a field of an exclusively owned value that the enclosing `match` consumes, on the parts covered by (2) or (1);
 
@@ -485,6 +487,8 @@ Violations: `error[E071]: <obligation> not met` for item 1, `error[E072]` for it
 
 An exclusively owned value's memory may be **reused in place** at its last use rather than freed and allocated again. This is Functional-But-In-Place (FBIP). Where the value is exclusively owned, reuse is unconditional and needs no count test. A shared `Heap` value may still be reused after a runtime test (`rc == 1`, Koka's technique; `spec/memory_management.md` Rule PR6.3). Fixed is therefore hybrid: static where exclusivity is proved, dynamic for shared heap values.
 
+A write to an array (`Updating.set`) is such a use: it demands `exclusive` of the array. In code that owns the array it stores the element and asks nothing; elsewhere it tests the count, and copies an array that has another holder. A loop that owns the array it is given owns it in every round.
+
 ### 7.3 No RC overhead (Rule Q7.3)
 
 An exclusively owned value needs no `dup` or count-aware `drop`. Its last use moves it, and its final owner frees or reuses it without testing a count (`spec/memory_management.md` Rule PR3.5).
@@ -562,12 +566,7 @@ Every function has a **shared version**: its baseline version (`spec/compilation
 
 An **exclusive version** is a clone of it, compiled for a caller that exclusively owns some of the `exclusive` parts: there reuse is unconditional. When a caller passes an exclusively owned value to an `exclusive` parameter and that clone exists, it calls the clone; otherwise it calls the shared version, or, for a value it keeps, the copy of it that borrows the value (`spec/memory_management.md` Rule PR8.2.a). The caller knows statically which kind of value it holds, so the choice is made at compile time. A call through a capability table, or in a package a closure, makes the same choice between two entries (Rule Q4.1.e).
 
-**Which exclusive versions are requested (Rule Q9.3.a).** A caller requests an exclusive version only where the run-time `rc == 1` test of the shared version cannot stand in for the static proof (`spec/memory_management.md` Rule PR6.3.a):
-
-1. the body of a `fip fn` and every clone it requests (mandatory, `spec/compilation_model.md` Rule CM5.5);
-2. an exclusively owned argument that has no per-value count (`Frame`, stack `Dest`, `Region`), which the shared version cannot reuse.
-
-An exclusively owned `Heap` argument goes to the shared version, whose run-time test succeeds on it. The reason is the first measurement, in which the test ran as fast as unconditional reuse. **Open:** the project owner suspects that this measurement hides a compiler fault; until that is ruled out (`spec/memory_management.md` §21), the rule is provisional.
+**Which exclusive versions are requested (Rule Q9.3.a).** A caller requests an exclusive version for every argument that it exclusively owns and that the callee demands `exclusive`, in any class (`spec/memory_management.md` Rule PR6.3.a). The requests of a `fip fn` and of every clone it requests are mandatory (`spec/compilation_model.md` Rule CM5.5); the others are built by score within the budget. For an argument that has no per-value count (`Frame`, stack `Dest`, `Region`) the shared version cannot reuse at all; for a `Heap` argument it can, after a test at each cell or write.
 
 ```fixed
 fn bump(xs: List of u64) -> List of u64 with Overflow =
@@ -581,7 +580,7 @@ fn main() -> () with Console =
     Console.printLine(a.show())
 ```
 
-Had `main` printed `a` before calling `bump`, the call would be `a`'s last use and `a` would still be exclusively owned. If `a` is `Heap`, the shared version's `rc == 1` test succeeds and `a`'s cell is overwritten in place. If `a` is `Frame`, the call requests the exclusive version (Rule Q9.3.a), which overwrites the cell if it was built.
+Had `main` printed `a` before calling `bump`, the call would be `a`'s last use and `a` would still be exclusively owned. The call requests the exclusive version (Rule Q9.3.a), which overwrites `a`'s cell. Where the budget did not build it, the shared version runs: if `a` is `Heap`, its `rc == 1` test succeeds and the cell is overwritten too; if `a` is `Frame`, a new cell is built.
 
 **Which exclusive versions exist.** An exclusive version is one axis of a clone key, beside known types and classes (`spec/compilation_model.md` Rule CM5.1). Clones are built for the combinations that call sites request under Rule Q9.3.a, in the order of their score, while the function's clone budget lasts (Rules CM5.3, CM5.4). A package also exports the ownership combinations of its public functions within the same budget, for classes with no per-value count only (Rule CM6.4). A combination that was not built costs nothing but the opportunity: the caller calls the shared version. Earlier drafts capped the number of versions at four and made the caller copy beyond the cap; both are withdrawn.
 

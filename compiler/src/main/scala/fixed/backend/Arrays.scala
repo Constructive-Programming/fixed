@@ -106,7 +106,7 @@ private[backend] trait Arrays:
     access.sized(w =>
       Expr.Let(
         own,
-        Rhs.Call("fx_array_own", List(a, w), runtime = true),
+        Rhs.Call(Arrays.Own, List(a, w), runtime = true),
         access.call("put", List(own, i, v))(Expr.Let(put, _, k(own)))
       )
     )
@@ -240,6 +240,12 @@ private[backend] object Arrays:
 
   /** The end of the name of the loop that fills a new array ([[Arrays.arrayTabulate]]). */
   val loop: String = ".tabulateLoop"
+
+  /** Gives an array to write to: the one it takes where that is held alone, else a copy. */
+  val Own: String = "fx_array_own"
+
+  /** The same for an array this code owns ([[Versions]]): no test. */
+  val Alone: String = "fx_array_alone"
 
   /** Element suffixes of the runtime's access functions. */
   val suffixes: List[String] = List("8", "16", "32", "64", "f32", "f64", "bool", slot)

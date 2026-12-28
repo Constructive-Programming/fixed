@@ -262,8 +262,11 @@ final class Demands(
           case _            => xNeed.shared
         val part = Need(Demand.Read, n.parts.updated((key, slot), n.root join n.part((key, slot))))
         join(uses(Core.atoms(rhs), Need.read), Map(o.name -> part))
-      case FlatValues.Word(o: Atom.Var, _) => Map(o.name -> Need.own)
-      case Rhs.Call(f, as, true)           =>
+      case FlatValues.Word(o: Atom.Var, _)                  => Map(o.name -> Need.own)
+      case Rhs.Call(Arrays.Own, List(a: Atom.Var, w), true) =>
+        val alone = exclusive(a.name, List(a.name), ctx.after, ctx)
+        join(uses(List(w), Need.read), Map(a.name -> (if alone then Need.excl else Need.own)))
+      case Rhs.Call(f, as, true) =>
         RuntimeCalls.args(f, as) match
           case (lent, owned) => join(uses(lent, Need.read), uses(owned, Need.own))
       case Rhs.Call(f, as, false)     => call(f, as, ctx)

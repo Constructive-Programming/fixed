@@ -18,9 +18,28 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "    let zs = ys.set(4, 1)\n    Console.printLine(ys.at(4).show())\n    Console.printLine(zs.at(4).show())\n"
     val counts = check("array_share", src, "9\n4\n1\n")
     counts.foreach { (m, c) =>
-      assertEquals(c("reuse_test_pass"), 3L, m)
-      assertEquals(c("reuse_test_fail"), 1L, m)
+      assertEquals((c("reuse_excl"), c("reuse_test_pass"), c("reuse_test_fail")), (3L, 0L, 1L), m)
     }
+
+  /** The array is made, passed on, written in one loop and then in a loop inside another; `kept` is read afterwards. */
+  test("a loop that writes an array the program holds alone never asks whether it does, from the first write on"):
+    val src = ramp + "fn upto(n: u64) -> List of u64 =\n" +
+      "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
+      "type Own = RandomAccess of (u64, u64) + Updating of (u64, u64)\n\n" +
+      "fn same(a: Own) -> Own = a\n\n" +
+      "fn once(a: Own, n: u64) -> Own with OutOfBounds =\n" +
+      "    upto(n).fold(a, (a, i) ->\n        let c = a.at(i)\n        a.set(i, c.wrappingAdd(7)))\n\n" +
+      "fn often(a: Own, n: u64) -> Own with OutOfBounds =\n" +
+      "    upto(n).fold(a, (a, i) ->\n        upto(n).fold(a, (a, j) ->\n            let c = a.at(j)\n" +
+      "            a.set(j, c.wrappingAdd(a.at(i)))))\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n" +
+      "    Console.printLine(often(once(same(ramp(10)), 10), 10).at(9).show())\n" +
+      "    let kept = ramp(10)\n    Console.printLine(once(kept, 10).at(9).show())\n" +
+      "    Console.printLine(kept.at(9).show())\n"
+    val counts = check("array_loops", src, "295244\n16\n9\n")
+    val of = (m: Mode) => List("reuse_excl", "reuse_test_pass", "reuse_test_fail").map(counts(m))
+    assertEquals(of(Mode.Default), List(119L, 0L, 1L))
+    assertEquals(of(Mode.NoSpecialise).sum, 120L, "no clones: tested")
 
   test("Rule S4.16.b: at past the end aborts with OutOfBounds at the call, status 101"):
     List("at(2).show()", "set(1, 0).at(2).show()").foreach { call =>
@@ -123,7 +142,11 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     def tested(name: String) =
       val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))
       ir(name, src, Mode.Default).linesIterator.count(_.contains(boundsAbort))
-    assertEquals(List("filter_chain", "filter_grid", "phantom_fbp").map(tested), List(2, 2, 1))
+    assertEquals(
+      List("filter_chain", "filter_grid", "phantom_fbp").map(tested),
+      List(3, 3, 1),
+      "the histogram's loop has two versions"
+    )
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
     val src = header + "fn grid() -> is Grid of f32 with Overflow = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +

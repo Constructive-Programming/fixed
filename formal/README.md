@@ -420,8 +420,8 @@ faults is that test, and faults put into `Rc.scala` on purpose
 (`docs/plans/implementation-plan.md`, "Lean proofs"). The test covers small programs, runs
 a `switch` by its cell's number of fields, as the export has no tags, and gives no verdict
 on a run that is too long or goes wrong in a way the checker does not look for. The checker
-does not look for: that a cell reused without a test (`fx_reuse_excl`) is held
-once, which `FX_CHECK_EXCL` tests at run time; which of the two scratch stacks a cell is
+does not look for: that a cell reused without a test (`fx_reuse_excl`), or an array
+written without one (`fx_array_alone`), is held once, which `FX_CHECK_EXCL` tests at run time; which of the two scratch stacks a cell is
 on (`FX_CHECK_FRAME`), as a run has a frame for each call; reading a field of the null an
 aborted call returned; the witness a slot's `dup` goes through; the order of drops; code generation after it.
 

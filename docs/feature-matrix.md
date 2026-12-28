@@ -148,7 +148,7 @@ pattern, and the refined parameter of a lambda.
 | rebuild a list | 1000 of 1000 cells reused, no test | reused after a test; 1000 more heap cells |
 | rebuild a tree | 511 of 511, no test | 511 of 511 after a test |
 | fold a list made by a call | its spine is in the frame | 1000 more heap cells |
-| `a.set` in a recursion | in place, no copy; the list it walks is in the frame | in place; 2000 more heap cells |
+| `a.set` in a recursion | in place, no copy, no test; the list it walks is in the frame | in place; 2000 more heap cells |
 | `dup`s | 0 | 0 |
 
 **The effect of the callback changes no number in any row, and neither does being generic.** Effects and memory are
@@ -351,7 +351,7 @@ invariant of that type, an entry through a member.
 | `unfold` | yes, written and derived | yes | less, for the same reason |
 | `==` | written, if it compares both parts first; derived no, as it stops at the first difference | yes | the same |
 | `show` | written; derived no, as it writes one text in order | yes | another text, so not compared |
-| `map` of a list | · | · | derived tests each cell before reuse (**gap** 32) |
+| `map` of a list | · | · | the same |
 
 ## Cut 12: who wrote the code × package border × trust
 
@@ -405,7 +405,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds | in order, or refused | 1 |
 | 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
 | 19 | The shared version of generic code: `tabulate` does not test the witness, and no form looks through a table | in order | 1 |
-| 32 | The derived `map` of a list tests each cell before it reuses it; the same function by hand does not | a test a cell | 11 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
 

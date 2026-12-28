@@ -1,6 +1,6 @@
 # Flat values
 
-**Status: steps 1 to 3 done 2026-12-27.** Every value has the size its type has, in code for one type, in generic code and across packages. This is the default (owner's decision of 2026-12-27); `--no-flat-values` turns it off for measurement. Open: step 4, and the TODO below.
+**Status: steps 1 to 3 done 2026-12-27, the ownership of arrays (step 4) 2026-12-28.** Every value has the size its type has, in code for one type, in generic code and across packages. This is the default (owner's decision of 2026-12-27); `--no-flat-values` turns it off for measurement. Open: arrays of records (step 4), and the TODO below.
 
 **Spec:** `spec/compilation_model.md` Rules CM3.8 (every value has a known size) and CM3.9 (flat values); `spec/memory_management.md` Rules MM3.1, MM7.3, PR3.1 and PR6.2. **Decision:** `docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed". **Model:** `formal/Fixed/Layout.lean`, `formal/Fixed/Address.lean`, `formal/Fixed/Memory/Runtime/Flat.lean`.
 
@@ -38,7 +38,7 @@ Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user
    - **2b. Known types.** Done: a pass (`FlatValues.scala`) gives each word of a known flat value a variable, so that the later passes see only what they know. `Variants.scala` writes and reads which variant a value is, and `EmitWords.scala` has the IR of words that travel together.
    - **2c. Generic code.** Done: a value of unknown size is a slot or the address of its words (`EmitSlots.scala`), an instance of a data type at a type parameter is built and read by the runtime from its witness (`fx_w_data`, `fx_data_*`), closures and tables get the place for their result, and packages pass such values to each other.
 3. **Known types.** Done and measured, below: one variable for each word, for arguments, results and loop variables.
-4. **One test for an array that a loop writes**, before the loop. Then arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`).
+4. **No test for an array that the code owns.** Done 2026-12-28, below. Then arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`): open.
 
 Apart from these, and small: `Grid.tabulate` by rows and columns, with no division for each element.
 
@@ -57,11 +57,28 @@ Apart from these, and small: `Grid.tabulate` by rows and columns, with no divisi
 | `median_filter` | 501 | 530 | +6 % | 0 % |
 
 - `median_filter` runs the same number of instructions, branches and wrong guesses. Its inner loop is the same but for the registers and for where it lies in memory, so the 6 % are not from the values.
-- `mri_sense` builds 369 million cells in place where it built 830 million: those of its grids, which are step 4.
+- `mri_sense` builds 369 million cells in place where it built 830 million: those of its grids, which the code owns (step 4).
 - `walnut_fdk` builds 11 cells on the heap in place of 10,821, `acc_loop` none in place of 2 million rebuilt.
 - `mri_sense` with `n` = 128: 631 in place of 1655.
 
 **The limit** (OQ-CM19, closed). With four words `mri_sense` takes 3411, 30 % more than with eight, since its record has six; with sixteen it takes 2618. No other program differs by more than 2 %. So eight stays.
+
+**Arrays that the code owns** (step 4, 2026-12-28; one thread, million user cycles, the least of three to five runs, on a machine with other work, so the first column differs from the tables above):
+
+| Program | Test at each write | No test where owned | | Instructions |
+|---|---:|---:|---:|---:|
+| `mri_sense` | 2626 | 2176 | −17 % | −30 % |
+| `median_filter` | 517 | 461 | −11 % | −15 % |
+| `filter_grid` | 110.7 | 110.2 | 0 % | −1 % |
+| `filter_chain` | 107.7 | 107.8 | 0 % | −1 % |
+| `registration` | 557 | 559 | 0 % | +3 % |
+| `components` | 228 | 232 | +2 % | −4 % |
+
+- The plan was one test before each loop. None is needed: the compiler already proved for cells that code owns them, and dropped their test, through calls and loops. A write to an array never entered that analysis. It does now (`spec/quantities.md` Rules Q4.1.b and Q7.2), so no rule speaks of loops, and an array that is not owned keeps its test at each write.
+- That alone made `registration` 12 % slower. The result of `tabulate` did not count as owned, since the loop that fills the array hands back its own parameter, so a loop began in the version with the test and changed to the other after its first write. A call's result is now judged by what the call gives and not by the version it reaches.
+- That helps cells too: a `map` over a list that `unfold` just built, not fused, reuses its cells without a test (`records` with `--no-fusion`: a million). In the default build of `docs/feature-matrix.md`, cut 4, no reuse is tested any more, and the derived `map` is as good as one written by hand (gap 32, closed).
+- `components` gains no time: its test is always guessed right, and earlier work had taken it from 609 to 383 million instructions since the measurement by hand (`phase-5.1-numeric-arrays.md`).
+- The compiler spends about 3 % of its own time on the new summaries (`mri_sense`).
 
 **Generic code**, `--no-specialise`, which is what a package runs for a type it does not know:
 

@@ -119,7 +119,8 @@ private[backend] object Lanes:
   private val inLane: Set[String] =
     Set(
       "fx_array_new",
-      "fx_array_own",
+      Arrays.Own,
+      Arrays.Alone,
       "fx_array_len",
       "fx_array_u16le",
       "fx_array_f32le",

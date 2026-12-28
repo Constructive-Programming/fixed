@@ -1543,6 +1543,16 @@ fx_array *fx_array_own(fx_array *a, int64_t width) {
     return a;
 }
 
+/* The same for an array the compiler proved held alone: no test. FX_CHECK_EXCL (test builds) verifies the claim. */
+fx_array *fx_array_alone(fx_array *a, int64_t width) {
+    (void)width;
+#ifdef FX_CHECK_EXCL
+    if (a->h.rc != 1) fx_die("internal error: wrote to an array that is not exclusively owned", 103);
+#endif
+    STAT(count.reuse_excl++);
+    return a;
+}
+
 /* The value that starts `at` bytes into the array's storage, little-endian (`LittleEndian`,
    docs/plans/phase-5.1-numeric-arrays.md §4.4), with no test: of a position proved in range (Rule S4.16.e). */
 uint16_t fx_array_get_u16le(fx_array *a, int64_t at) {

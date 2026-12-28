@@ -179,9 +179,7 @@ Twelve programs over the packed array of numbers, each with a C version
   1000 angles × 513 detectors, back to its 362 × 362 image, and the
   signal-to-noise ratio against the ground truth.
 - `components`: the connected components of a 2048 × 2048 mask, by a
-  union-find over one array that the loop reads and writes. Each write
-  tests that the array is held alone: hence the most cycles over C in the
-  table below.
+  union-find over one array that the loop reads and writes.
 - `phantom_cone`: a three-dimensional Shepp-Logan phantom of 64³, its
   cone-beam projections from 64 places on a circle, and their
   reconstruction by the method of Feldkamp, Davis and Kress (FDK).
@@ -215,16 +213,18 @@ The C versions do so by `int64_t`, one instruction on x86-64, where a
 2^63, as a position in a `tabulate` is, Fixed uses the signed
 instruction too; elsewhere it tests the sign first.
 
-`mri_sense` came a day later and is not in the table: it takes 3.9 times
-the cycles of C. Its loops carry a record of two images. That record was
+`mri_sense` came a day later and is not in the table: it took 3.9 times
+the cycles of C then. Its loops carry a record of two images. That record was
 a cell, which each round took apart and built again, and the kernel took
 9.2 times the cycles of C. Since 2026-12-27 a record of up to eight
 words is its fields, in registers, and has no cell, and so is a
 `Maybe` or a `Result` of that size, in generic code too. Of the other
 programs most did not change; none runs more than 3 % more instructions
 ([the plan for flat values](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/flat-values.md)
-has the numbers). What is left is the test, for each element that a
-loop writes, whether the array has another holder.
+has the numbers). Since 2026-12-28 a loop that owns the array it writes
+no longer tests, for each element, whether the array has another holder:
+`mri_sense` takes 17 % fewer cycles for it, which is 3.2 times those of C,
+and `median_filter` 11 %. The table is from before that.
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result
@@ -249,8 +249,8 @@ The programs that gain least spend their time in what stays sequential:
 reading the input, or a loop that writes one array over and over.
 `registration` asks for six costs at a time, so six threads are all it uses.
 
-The test that an array is held alone runs without a call at each write.
-That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off
+Where the code does not own the array, it tests that the array is held
+alone, without a call at each write. That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off
 `filter_chain` and `filter_grid`.
 
 The two cone-beam programs read a volume, a type each program declares

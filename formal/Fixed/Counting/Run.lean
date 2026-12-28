@@ -327,6 +327,16 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
     | "fx_drop_moved" => takeApart (vs.headD .word) mask false false
     | "fx_reuse" | "fx_reuse_moved" => takeApart (vs.headD .word) mask true false
     | "fx_reuse_excl" | "fx_reuse_excl_moved" => takeApart (vs.headD .word) mask true true
+    | "fx_array_alone" =>
+      -- Written where it is: the cell itself, which nothing else may hold.
+      let v := vs.headD .word
+      giveUp v "writes to"
+      if let .ref p n := v then
+        let c ← cell p n "writes to"
+        if let .frame _ := c.count then bad "takes a frame cell without a test"
+        if c.count ≠ .counted 1 then throw (.outside "an array written without a test is held twice")
+        own p
+      return v
     | _ =>
       -- Any other: a counted result is a new cell, of what the call takes over.
       if cls = .counted then idle "makes a value"

@@ -374,7 +374,7 @@ The two tables of the back-projection hold `n`³ values each, 4 MB in all, so th
 | Neither | 117 | 354 |
 | Neither, and `joined` inlined | 112 | 354 |
 
-The two causes: the prover knows nothing of an array that is a fold's accumulator, though `set` keeps its size; and every `set` asks whether the array is held alone, though a loop that owns it once owns it throughout. Neither is built.
+The two causes: the prover knows nothing of an array that is a fold's accumulator, though `set` keeps its size; and every `set` asks whether the array is held alone, though a loop that owns it once owns it throughout. The second is built since 2026-12-28 (`flat-values.md`, step 4).
 
 **Which part of that can be had** (2026-12-23, commit `3ea9755c`; the least of 12 interleaved runs, million user cycles; C takes 111). The table above removes every range test, but most positions here are read from memory (`parent.at(p)`, `a.at(labels.at(i))`). The size of the array proves nothing about them.
 

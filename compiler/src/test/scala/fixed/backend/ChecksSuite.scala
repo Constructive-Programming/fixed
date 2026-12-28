@@ -55,7 +55,7 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
     assertEquals(fns.keys.count(f => f.contains("lambda") && ways(f) == List(0, 1)), 1, "a program's own `tabulate`")
 
   test("Rule S4.16.h: an index read once is tested once, in the same array only"):
-    val calls = List("br i1 %in[.]", "call [^@]*@fx_array_get", "call [^@]*@fx_array_own")
+    val calls = List("br i1 %in[.]", "call [^@]*@fx_array_get", "call [^@]*@fx_array_(own|alone)")
     def counts(f: String) = calls.map(count(f, _))
     assertEquals(counts("bump[Array of u64]"), List(1, 2, 1))
     assertEquals(counts("bump[Array of u64]!0,1"), List(0, 2, 1))

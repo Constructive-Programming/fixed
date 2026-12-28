@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.71
+**Status:** Draft v0.5.72
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-27
+**Last revised:** 2026-12-28
+
+**Changes from v0.5.71.** Rule PR6.3: a write to an array that the code owns needs no test. Rule PR6.3.a: a call site requests an exclusive version for a `Heap` value too, as the compiler has always built it. The rule said otherwise, provisionally, because the test had measured as free; in a loop over an array it is not.
 
 **Changes from v0.5.70.** New Rule MM6.5 (owner's decision of 2026-12-28): a program on the host runs on a native stack of 16 MiB, which `FIXED_RT_STACK` changes, and a recursion that outgrows it ends with a message and status 102. Rule MM16.4 compares the GPU with that.
 
@@ -656,7 +658,7 @@ At a call `g(a, b, …)`, arguments evaluated left to right and moved when the c
 
 - For a `read` parameter (§13): no `dup` / `drop` transfer.
 - For an `own` parameter: at the argument's last use, ownership transfers (no `dup`); otherwise `dup` at this position.
-- For an `exclusive` parameter: if the argument is exclusively owned, this is its last use, no other argument or capture of the call reaches it (Rule Q9.4), the argument has no per-value count or the callee is `fip` (Rule PR6.3.a), and the exclusive version of `g` was built (`spec/compilation_model.md` Rule CM5.3), it is moved into that version. Otherwise the call goes to `g`'s baseline version, which is the shared one; a `fip` callee has none, and the call is refused (Rule MM18.3). No caller copies.
+- For an `exclusive` parameter: if the argument is exclusively owned, this is its last use, no other argument or capture of the call reaches it (Rule Q9.4), and the exclusive version of `g` was built (Rule PR6.3.a, `spec/compilation_model.md` Rule CM5.3), it is moved into that version. Otherwise the call goes to `g`'s baseline version, which is the shared one; a `fip` callee has none, and the call is refused (Rule MM18.3). No caller copies.
 - For a call through a capability table: the convention derived from the requirement's signature (`spec/compilation_model.md` Rule CM4.6, with its table of examples).
 - For a call of a closure in a program that knows its closures: a call of the dispatch function (Rule PR5.6.a), by the rules above.
 - For a call of a closure in the code of a package, and for an effect operation (`spec/effects.md` Rule E7.7): every argument is passed under `own`.
@@ -737,17 +739,18 @@ The size of a cell can depend on a type parameter (`spec/compilation_model.md` R
 
 Reuse is **hybrid**: static where exclusivity is proved, dynamic for shared heap values.
 
-- Exclusively owned (`spec/quantities.md` Rule Q4.1.b): reuse is unconditional, in any class except `Static` (static data is never written). Exclusivity is proved statically, through `exclusive` demands and the exclusive versions of Rule Q9.3. Quantity 1 alone is not enough.
-- Shared, `Heap`: reuse is conditional on `rc == 1` at runtime.
+- Exclusively owned (`spec/quantities.md` Rule Q4.1.b): reuse is unconditional, in any class except `Static` (static data is never written). Exclusivity is proved statically, through `exclusive` demands and the exclusive versions of Rule Q9.3. Quantity 1 alone is not enough. A write to an array the code owns is the same case: it stores the element with no test.
+- Shared, `Heap`: reuse is conditional on `rc == 1` at runtime, and so is a write to an array, which copies the array once where the test fails.
 - Shared, `Frame` or `Region`: no reuse. Without a count, uniqueness is unknown, and the memory is freed with its region anyway.
 - Immediates: no reuse; there is no cell (§3.3).
 
-**Rule PR6.3.a (which ownership clones are requested).** A call site requests an exclusive version of its callee (an ownership clone, `spec/compilation_model.md` Rule CM5.1) only where the run-time `rc == 1` test cannot stand in for the static proof:
+**Rule PR6.3.a (which ownership clones are requested).** A call site requests an exclusive version of its callee (an ownership clone, `spec/compilation_model.md` Rule CM5.1) for each argument it exclusively owns that the callee demands `exclusive`:
 
-1. the body of a `fip fn`, and every clone it requests (mandatory, Rule CM5.5);
-2. an argument that has no per-value count: a `Frame`, stack `Dest` or `Region` value, which the baseline cannot reuse at all.
+1. from the body of a `fip fn`, and from every clone it requests, the version is mandatory (Rule CM5.5);
+2. for an argument that has no per-value count (a `Frame`, stack `Dest` or `Region` value) it is the only version that can reuse at all;
+3. for a `Heap` argument it saves the baseline's `rc == 1` test at each cell or write.
 
-A `Heap` argument does not request one: the baseline version tests `rc == 1` and reuses. The reason is the first measurement: on five benchmarks the run-time test ran as fast as unconditional reuse (`docs/baselines/runtime-2026-11-20-phase-4.1.md`, finding 5), so a clone for a `Heap` value spent budget for nothing. That measurement is suspected of hiding a compiler fault (§21); until it is ruled out, this rule is provisional.
+The last two are built by score within the clone budget (Rules CM5.3, CM5.4). For a cell the test costs 2 to 3 cycles (§21). For an array that a loop writes it costs more, as it stands between the loop's reads and writes at each element: without it `mri_sense` takes 17 % fewer cycles and `median_filter` 11 % (`docs/plans/flat-values.md`, step 4).
 
 ### 11.4 Reuse across regions (Rule MM11.4)
 
@@ -1215,7 +1218,7 @@ Every performance statement in this document is a hypothesis until measured; the
 - Retention by counted regions and blobs, and the copy-out volume (§6.4, §16.2).
 - Deferred dups in lanes (§17.3).
 - Baseline overhead: run time and reference-count traffic with `--no-specialise` against the default build, per benchmark (`spec/compilation_model.md` Rule CM5.7). First measurement, `docs/baselines/runtime-2026-11-20-phase-4.1.md`: up to 23% on the five runtime benchmarks, all of it witness calls; allocations, reuses and counted `dup` / `drop` are identical in both modes.
-- Whether unconditional reuse beats the runtime `rc == 1` test. First measurement: no measurable difference on the five benchmarks. Rule PR6.3.a rests on it. The owner suspected a compiler fault behind that measurement. Second measurement (`docs/baselines/runtime-2026-11-23-debts.md` §1, IR, machine code and instruction counts): no fault; the exclusive clones run, the test runs, and the two paths differ by exactly 4 instructions per reuse (load, compare, branch, and a jump from block layout). The test costs about 2 to 3 cycles per reuse in the shipped build, up to about 4% of the run time of a benchmark (`list_pipeline`), below the old wall-time noise; with the runtime's fast paths inlined into the program it costs 3 to 5.5 instructions and at most about 2 cycles per reuse.
+- Whether unconditional reuse beats the runtime `rc == 1` test. First measurement: no measurable difference on the five benchmarks. The owner suspected a compiler fault behind that measurement. Second measurement (`docs/baselines/runtime-2026-11-23-debts.md` §1, IR, machine code and instruction counts): no fault; the exclusive clones run, the test runs, and the two paths differ by exactly 4 instructions per reuse (load, compare, branch, and a jump from block layout). The test costs about 2 to 3 cycles per reuse in the shipped build, up to about 4% of the run time of a benchmark (`list_pipeline`), below the old wall-time noise; with the runtime's fast paths inlined into the program it costs 3 to 5.5 instructions and at most about 2 cycles per reuse.
 - How much of that overhead the score recovers under the reference budget `B = 512` and weight base `W = 8`, how many clones a function gets, how often a function exceeds `B`, and the code-size cost (OQ-CM3).
 - The convention of calls through capability tables (Rule CM4.6): before it is frozen, a benchmark with capability-bounded parameters measures it against passing every argument `own`.
 - The header (Rule PR3.1): an 8-byte header with a 32-bit count, as in Koka and Lean, against the present count plus descriptor. A hypothesis, not a decision.
@@ -1246,7 +1249,7 @@ fn map(list: List of A, f: A -> B) -> List of B =
 
 The code above computes what the auto-derived `map` of `List` computes (`spec/type_system.md` §7.4), written out by hand to show the cells; a user writes `list.map(f)`. It compiles as structural recursion (`spec/type_system.md` Rule 7.4.h), and takes a native frame per cell, since its recursive call is not in tail position; the derived `map` runs in a loop (Rule 7.4.b.3).
 
-`map` demands `exclusive` on the list cells and `own` on the elements. For a `Heap` list that the caller keeps, the call goes to the copy that borrows it (Rule PR8.2.a). For any other `Heap` list it goes to the baseline version, whether or not the caller owns the list exclusively: each `Cons` cell is reused after the run-time `rc == 1` test, which succeeds for an exclusively owned list (Rule PR6.3.a). For an exclusively owned `Frame` or `Region` list, which has no count to test, the caller requests the exclusive version; where the clone budget built it (`spec/compilation_model.md` Rule CM5.3), each cell is reused unconditionally, provided the new fields satisfy Rule MM11.4. Otherwise, and for a shared `Frame` list, the result is built in the destination and the old cells die with their region.
+`map` demands `exclusive` on the list cells and `own` on the elements. For a `Heap` list that the caller keeps, the call goes to the copy that borrows it (Rule PR8.2.a). For a list that the caller owns exclusively, it requests the exclusive version (Rule PR6.3.a); where the clone budget built it (`spec/compilation_model.md` Rule CM5.3), each cell is reused unconditionally, provided the new fields satisfy Rule MM11.4. Any other `Heap` list goes to the baseline version, where each `Cons` cell is reused after the run-time `rc == 1` test. For any other `Frame` or `Region` list, which has no count to test, the result is built in the destination and the old cells die with their region.
 
 ### 22.3 Fold with per-step temporaries
 

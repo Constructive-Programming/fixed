@@ -70,8 +70,8 @@ final case class Candidate(key: String, removed: Int, weight: Long, reason: Stri
   * this version owns the cell exclusively, else after a runtime `rc == 1` test (hybrid reuse, Rule
   * PR6.3).
   *
-  * Result ownership per version is a summary: optimistic at first (fresh results are exclusive),
-  * then recomputed until no summary changes ([[run]]).
+  * Result ownership is a summary per function and what a call gives it: optimistic at first (fresh results are
+  * exclusive), then recomputed until no summary changes ([[run]]).
   *
   * The budget is shared with the type axis ([[Specialise]]): a clone of the type axis is an
   * instance here, but its ownership clones are charged to the function it is a clone of, at the
@@ -105,7 +105,12 @@ final class Versions(
   private type Key = (String, Mask)
 
   private val byName = fns.map(f => f.name -> f).toMap
-  private val results = mutable.HashMap.empty[String, Own]
+
+  /** The ownership of a function's result where a call gives it arguments of these. The version that the call reaches
+    * changes nothing of it: a function may hand back what it was given (the loop that fills a new array) and demand no
+    * part of it for itself.
+    */
+  private val results = mutable.LinkedHashMap.empty[(String, List[Own]), Own]
   private val built = mutable.LinkedHashMap.empty[String, Fn]
   private val queue = mutable.Queue.empty[String]
   private val queued = mutable.HashSet.empty[String]
@@ -163,6 +168,7 @@ final class Versions(
     clones.toList.foreach(build)
     drain()
     rounds()
+    settle()
     if (results.toMap, clones.toSet) != before then run()
     else
       val live = Core.reach(built.values.filter(f => f.name == f.instance).map(_.name).toSet, built)
@@ -172,6 +178,14 @@ final class Versions(
         unused ++= dead
         clones --= dead
         run()
+
+  /** Judge the results again until none changes: each only loses parts. */
+  private def settle(): Unit =
+    val before = results.toMap
+    before.foreach { case ((f, params), was) =>
+      results((f, params)) = was meet log.withValue(Log())(walkWith(f, params)._2)
+    }
+    if results.toMap != before then settle()
 
   /** Per function with candidates (a clone of the type axis's under its function), each candidate in key order. */
   def candidates: Map[String, List[Candidate]] = (weights.keySet ++ clones ++ unused).toList.groupMap(k =>
@@ -266,10 +280,9 @@ final class Versions(
     * copy ([[Steps]]) weighs nothing: the copy makes the same requests where the code runs.
     */
   private def build(f: String, mask: Mask, name: String): Unit =
-    val (body, result, made) = log.withValue(Log())(walkAt(f, mask))
+    val (body, _, made) = log.withValue(Log())(walkAt(f, mask))
     built(name) = byName(f).copy(name = name, body = body, version = Some(Version(f, mask != full(f))))
     unownedBy(name) = made.unowned.toList
-    results(name) = results.get(name).fold(result)(_ meet result)
     val weight = if byName.contains(Steps.direct(f)) then 0L else Versions.weight(depths.getOrElse(f, 0))
     made.requests.foreach { (g, m) =>
       ensure(g)
@@ -308,11 +321,12 @@ final class Versions(
 
   /** `f`'s body walked for ownership `mask`: the version's body, its result's ownership and the log. */
   private def walkAt(f: String, mask: Mask): (Expr, Own, Log) =
+    walkWith(f, mask.map(m => Own(m(None), m.flatten, rest = false)))
+
+  /** The same for parameters of these ownerships. */
+  private def walkWith(f: String, params: List[Own]): (Expr, Own, Log) =
     val fn = byName(f)
-    val owns = fn.params.zipWithIndex.map { (p, i) =>
-      val m = mask.lift(i).getOrElse(Set.empty)
-      p.name -> Own(m(None), m.flatten, rest = false)
-    }.toMap
+    val owns = fn.params.map(_.name).zipAll(params, "", Own.shared).toMap
     Core.tableEntries(fn.body).filter(byName.contains).foreach(g => log.value.requests += ((g, shared(g))))
     fieldsOf.clear()
     val part =
@@ -379,8 +393,14 @@ final class Versions(
       case Rhs.Call(f, _, true) if Exports.imported(f) => (rhs, Own.shared)
       case FlatValues.Joined(ws)                       => (rhs, joined(ws, at))
       case FlatValues.Word(all, i)                     => (rhs, at.own(all).word(i))
-      case Rhs.Call(_, _, true) | _: Rhs.Prim          => (rhs, Own.all)
-      case Rhs.Con(tag, fs)                            =>
+
+      /** A write to an array this version owns asks for no other holder (Rule Q7.2). */
+      case Rhs.Call(Arrays.Own, as @ List(a: Atom.Var, _), true) =>
+        val alone = at.exclusive(a.name, List(a.name)) && at.own(a).root
+        log.value.sites += s"write $alone"
+        (if alone then Rhs.Call(Arrays.Alone, as, runtime = true) else rhs, Own.all)
+      case Rhs.Call(_, _, true) | _: Rhs.Prim => (rhs, Own.all)
+      case Rhs.Con(tag, fs)                   =>
         val made = construct(x, fs, at)
         table.reuses.getOrElse(current.value, Map.empty).get(x.name) match
           case Some(v) =>
@@ -516,7 +536,13 @@ final class Versions(
       as.zip(
         mask.zip(want)
       ).collect { case (v: Atom.Var, (m, w)) if m != w => v.name }.foreach(log.value.unowned += _)
-    val r = results.getOrElse(if fip(f) then f else target(f, mask), Own.all)
+    val owned = as.zip(mask).map {
+      case (v: Atom.Var, m) if v.ctype.refs =>
+        val o = if at.exclusive(v.name, args) then at.own(v) else Own.shared
+        if o.whole then o else Own(m(None) || o.root, m.flatten, rest = false)
+      case _ => Own.shared
+    }
+    val r = results.getOrElseUpdate((f, owned), Own.all)
     (
       make(target(f, mask), as),
       if r.listed.forall(k => k._1 == FlatValues.join || known(k._1)) then r else Own(r.root, Set.empty, rest = false)

@@ -237,6 +237,13 @@ def reused (take place : String) := s!"fd f 0 {value 2} L bk r {take} 0 0 0 1 bv
   s!"fn main 0 L bx {place} f 0 X bx R _"
 #guard both 2 (reused "fx_reuse_excl" "d 1") =
   some (["f: bv, which may be on a frame, is reused without a test"], some "takes a frame cell without a test")
+-- An array written without a test is taken and given back: not twice, and not one on a frame.
+def written (place : Nat) (rest : String) := s!"fn main 0 {value place} L bw r fx_array_alone 0 0 0 1 bv {rest} R _"
+#guard both 1 (written 0 "X bw") = some ([], none)
+#guard both 1 (written 0 "X bw X bv") =
+  some (["main: bv is dropped, but it is not owned"], some "drops a freed cell")
+#guard both 1 (written 1 "X bw") =
+  some (["main: bv, which may be on a frame, is passed to fx_array_alone"], some "takes a frame cell without a test")
 
 -- A borrowed frame cell whose hole its callee leaves open, though in a cell of its own, or fills with a holed one; one read, or handed on, with the
 -- hole that an aborted call left.

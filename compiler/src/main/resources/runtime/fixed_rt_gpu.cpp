@@ -974,6 +974,8 @@ extern "C" fx_array *fx_array_own(fx_array *a, i64 width) {
     return c;
 }
 
+extern "C" fx_array *fx_array_alone(fx_array *a, i64) { return a; }
+
 extern "C" u16 fx_array_get_u16le(fx_array *a, i64 at) {
     return (u16)((u8)a->bytes[at] | ((u8)a->bytes[at + 1] << 8));
 }

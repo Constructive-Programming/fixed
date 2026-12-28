@@ -119,12 +119,11 @@ class VersionSuite extends munit.FunSuite:
 
   /** Each `Cons(order, tail)` that `unfold` builds keeps its tail part exclusive, and its element
     * too: `map` calls its function directly ([[Steps]]), and that function rebuilds each `Order`,
-    * so `map`'s clone for both parts is requested. It is unused: `map` of a list is a loop whose
-    * step (`Generated.inOrder`) builds the cell reusing `x` before the call that takes `x`'s tail,
-    * and `Demands` takes that tail as overlapping the reused cell, so no clone of the loop takes `x`
-    * exclusive; each cell is reused after an `rc == 1` test.
+    * so `map`'s clone for both parts is requested, and its loop reuses each cell without a test. A result is judged by
+    * what the call gives, not by the version it reaches: judged by the versions built so far, `unfold`'s list lost its
+    * parts before its own clone was there, and nothing called this one.
     */
-  test("records: the clone of map for an exclusive tail part is requested, and unused by the loop"):
+  test("records: the clone of map for an exclusive tail part is built and called"):
     val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "runtime", "records.fixed"))
     val unit = Native.compiled("records.fixed", src)
     val map = "List of A.map[R]"
@@ -137,7 +136,7 @@ class VersionSuite extends munit.FunSuite:
     val a = Backend.analyse(unit, 2 * size, fusion = false).fold(ds => fail(s"$ds"), identity)
     assertEquals(
       a.candidates(map).map(c => c.key.replaceAll("lambda\\.\\d+", "lambda") -> c.reason),
-      List("Order,Order" -> "", "Order,Order @1:lambda 0:List of Order#4,cell" -> "unused")
+      List("Order,Order" -> "", "Order,Order @1:lambda 0:List of Order#4,cell" -> "")
     )
     val names = a.fns.map(_.name).toSet
     assert(a.fns.forall(f => Core.callees(f.body).forall(g => names(g) || !g.contains("#"))), names)

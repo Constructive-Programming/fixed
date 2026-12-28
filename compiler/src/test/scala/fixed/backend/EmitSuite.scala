@@ -607,7 +607,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       loops.keys.foreach(n => assert(acyclic(n, Set.empty), s"$mode: a cycle of calls through $n: $calls"))
     }
 
-  test("map over a fresh list reuses its cells after an `rc == 1` test, in every mode (F6)"):
+  test("map over a fresh list reuses its cells, without a test where clones are built (F6)"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
@@ -618,16 +618,15 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assert(!ir("map_reuse", src, Mode.Default).contains("mapLoop"))
     val (kept, keptPlain) = (unfused, Mode.NoSpecialise.copy(fusion = false))
     val (default, plain) = (ir("map_reuse", src, kept), ir("map_reuse", src, keptPlain))
-    List(default, plain).foreach(code =>
-      assert(code.contains("call ptr @fx_reuse_moved(") && !code.contains("fx_reuse_excl"), code)
-    )
+    assert(default.contains("call ptr @fx_reuse_excl_moved("), default)
+    assert(plain.contains("call ptr @fx_reuse_moved(") && !plain.contains("fx_reuse_excl"), plain)
 
     /** Two loops of four cells each, `unfold` and `map`, each building its list in order (F6). `map`
-      * reuses the cells of the fresh list after a passing test, in both modes (see VersionSuite,
-      * records); the reuses without a test the default mode had were those of the reversals, gone.
+      * reuses the cells of the fresh list: without a test in its clone (see VersionSuite, records),
+      * after a passing test in a build that has no clones.
       */
     val counts = check("map_reuse", src, "12\n", in = List(kept, keptPlain))
-    assertEquals(sites(counts(kept)).init, List(0L, 4L, 0L))
+    assertEquals(sites(counts(kept)).init, List(4L, 0L, 0L))
     assertEquals(sites(counts(keptPlain)).init, List(0L, 4L, 0L))
 
     /** Ownership clones off (and fusion): the clone of the type axis stays, so no witness call; every reuse tests. */
