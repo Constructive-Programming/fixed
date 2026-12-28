@@ -23,7 +23,7 @@ Capabilities *are* predicate functors over the type universe. Cropping = existen
 
 - **Algebraic effect handlers** — effects are declared, tracked in types, and handled with handlers. A function lists its effects in its type; there are no monads and no monad transformers.
 - **QTT** — Quantitative Type Theory tracks how often each binding is used: 0 (erased, type-level only), 1 or ω (many). Erasure is what makes dependent types sound with reference counting. In-place update (**FBIP, Functional But In-Place**) and the Perceus counts follow a separate inferred fact, ownership: a value owned exclusively is updated in place, a shared one only after a run-time `rc == 1` test. Using a binding once does not make its value exclusively owned.
-- **Evidence passing** — effects compile to evidence-vector lookups, not full delimited continuations (specified; today only operations that abort are compiled, as direct calls and checked aborts).
+- **Evidence passing** — effects compile to evidence-vector lookups. Every effect and operation declares a resumption contract — `linear` (exactly one direct tail resume), `affine` (the default: at most one) or `multishot` (any number, `resume` at quantity ω) — per operation or uniformly on the effect. Verified direct tail resumes lower direct-style; general and multi-shot continuations use lazy yield-bubbling in Perceus cells (runtime primitives and Lean proofs are built; backend lowering of general yielding clauses is in progress).
 
 Several of these features come from [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus reference counting, FBIP, and algebraic effects compiled by evidence passing. The compilation target of Fixed is LLVM IR — native, or WebAssembly through WASI.
 
@@ -169,7 +169,7 @@ fn main() -> () with Console =
     Console.printLine(report(1.0, 0.0))
 ```
 
-It prints `ratio: 0.75` and `error: division by zero`. `Fail` is declared in the prelude, and its operation `fail` returns `!`: it never returns, so the handler clause gives the value of the whole `handle`. An effect that is not handled before `main` is a compile error: a `main` that calls `ratio` without a handler is rejected with `error[E080]: effect Fail of String is not declared by main`. The runtime handles a few effects at `main` itself, such as `Console`. `Diverge`, the effect of a function that may not return, has no handler. Only operations that abort, like `fail`, are built; an operation that returns to its caller through `resume` is specified and not built.
+It prints `ratio: 0.75` and `error: division by zero`. `Fail` is declared in the prelude, and its operation `fail` returns `!`: it never returns, so the handler clause gives the value of the whole `handle`. An effect that is not handled before `main` is a compile error: a `main` that calls `ratio` without a handler is rejected with `error[E080]: effect Fail of String is not declared by main`. The runtime handles a few effects at `main` itself, such as `Console`. `Diverge`, the effect of a function that may not return, has no handler. Abortive operations like `fail` compile as direct calls and checked aborts; a resumable operation whose clause is a verified direct tail resume also lowers direct-style. General and multi-shot resumptions have their contracts, quantity/ownership checks, runtime yield-bubbling primitives and Lean models built, while backend lowering of general yielding clauses and the yield-point memory barriers is in progress (`B002` for such a clause).
 
 **Integer overflow and division by zero.** **Built in part** (not built: `widen`, the `checked…` members, removal at a call, and refinements other than on integer parameters of top-level functions) (`spec/effects.md` §3.6, Rules E3.6.b, E3.6.c and E3.6.h):
 
@@ -244,7 +244,7 @@ A capability generator is used in a bound by calling it (`between(0, 150)`); as 
 5. **No mutation** — purely functional; the compiler optimizes in-place updates via FBIP
 6. **Everything is an expression** — no statements, no semicolons; blocks return their last expression
 7. **No explicit layouts** — the programmer never writes references; the compiler handles borrowing/moving/cloning via Perceus
-8. **Algebraic effects for all side effects** — declared with `effect`, handled with `handle`/`resume` (`resume` is specified, not built)
+8. **Algebraic effects for all side effects** — declared with `effect`, handled with `handle`/`resume`; each operation declares `linear`, `affine` (default) or `multishot` resumption (direct tail resumes lower direct-style; general yielding clauses are in progress)
 9. **Quantities and ownership are inferred, not written** — the compiler infers how often each binding is used (0, 1, ω) and which values are borrowed, owned or exclusively owned. The programmer writes capabilities; the compiler infers resource usage
 10. **Agent friendly** — each diagnostic has a code, a position and, where one exists, a suggestion that can be copied, so people and automated tools read the same output
 
@@ -406,6 +406,8 @@ them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines`
 ## Status
 
 The state of every phase, of the examples and of each specified rule is in one place: [`docs/plans/implementation-plan.md`](docs/plans/implementation-plan.md), "Phase status" and Phase 4.2.
+
+**Effects and multi-shot continuations.** Per-operation and uniform resumption contracts (`linear`, `affine`, `multishot`) are parsed and checked (`E083`), carried in package interfaces and SHA-256 identities, and tracked by QTT and ownership, including multishot `resume` at quantity ω and the multi-shot resource barrier (`E072`). The runtimes ship yield-bubbling continuation-cell and lazy handler-snapshot primitives for Native, WASI and AMD GPU, and Lean models prove direct/yield equivalence and Perceus cell safety (`formal/Fixed/Continuation.lean`, `formal/Fixed/Memory/Runtime/Continuation.lean`). Verified direct tail resumes lower direct-style; backend lowering of general yielding/multishot clauses and the yield-point memory barriers remains in progress.
 
 The language design is explored through 11 example programs covering:
 

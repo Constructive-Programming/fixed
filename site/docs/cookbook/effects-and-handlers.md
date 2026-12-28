@@ -6,13 +6,24 @@ tracked in the type, and handled with `handle` blocks
 type; there are no monad transformers.
 
 What is built: effects are declared, inferred and checked, and a
-handler of any operation type-checks. Abortive operations (returning `!`,
-like `Fail.fail`) compile as direct calls and checked aborts. Resumable
+handler of any operation type-checks. Every effect and operation carries
+a resumption contract — `linear` (exactly one direct tail resume),
+`affine` (at most one; the default for an unmarked resumable operation),
+or `multishot` (zero, one or many, with `resume` at quantity ω) — either
+per operation in a plain `effect` or uniformly on `affine effect`,
+`multishot effect` and `linear effect`. Inconsistent declarations are
+`E083` (`spec/effects.md` §3.5). Abortive operations (returning `!`, like
+`Fail.fail`) compile as direct calls and checked aborts. Resumable
 operations compile in direct style when the clause is a verified direct
-tail resume: declared `linear effect` clauses are checked by Rule E3.5
-(`E083`), and ordinary clauses are inferred locally where their
-implementation and evidence permit. A general resuming clause that
-cannot be verified is still rejected by the backend.
+tail resume: declared linear clauses are checked by Rule E3.5 (`E083`),
+and ordinary, affine or multishot clauses are inferred locally where
+their implementation and evidence permit. The front end, quantity and
+ownership checks (including the multi-shot resource barrier, `E072`),
+package interface contracts, runtime yield-bubbling primitives
+(`fx_prompt_next`, `fx_yield_*`, `fx_ev_snapshot`/`fx_ev_restore`) and
+their Lean models are built; lowering general yielding clauses through
+the backend is in progress, and such a clause is still rejected with
+`B002` until then.
 
 ## Rows compose with `+`
 
@@ -129,6 +140,85 @@ derived traversals to direct helpers; it allocates no
 continuation, preserves handler selection, ordering, scopes and captures,
 and leaves unknown declared evidence as an ordinary indirect evidence
 call. Resource ownership is tracked separately (item 52).
+
+## Resumption contracts: affine, multishot and mixed effects
+
+Every resumable operation says how often its continuation may resume:
+`linear` once in direct tail position, `affine` zero or one time (the
+default when no modifier is written), or `multishot` zero, one or many
+times. An `affine effect` or `multishot effect` enforces the contract on
+every operation; a plain `effect` can mix them, and an abortive `fn op
+-> !` is never resumed. A matching operation modifier under a uniform
+effect is redundant; a conflicting one, or a modifier on an abortive
+operation, is `E083`.
+
+```fixed
+affine effect Ask:
+    fn ask -> u64
+
+fn readOnce() -> u64 =
+    handle Ask.ask:
+        Ask.ask => resume(41)      // one resume: affine
+```
+
+A second resume on one path, or a capturing closure that escapes, is
+`E072` for an affine operation (`spec/quantities.md` Rule Q5.11.a). A
+mixed effect gives each operation its own contract:
+
+```fixed
+effect Search:
+    linear fn visited(node: u64) -> ()
+    multishot fn choose() -> bool
+    affine fn hint() -> u64
+    fn prune() -> !
+
+fn search() -> u64 with Search + Overflow =
+    Search.visited(1)
+    let n = Search.hint()
+    if Search.choose(): n + 1 else: Search.prune
+
+fn runSearch() -> u64 with Overflow =
+    handle search():
+        Search.visited(_) => resume(())
+        Search.hint() => resume(7)
+        Search.choose() => resume(true) + resume(false)
+        Search.prune => 0
+```
+
+`visited` must resume exactly once in direct tail position (`E083`);
+`hint` may resume at most once (`E072`); `choose` may resume twice in
+its clause (or any number of times, including from a stored closure);
+`prune` is abortive and cannot call `resume`.
+
+The classic use of `multishot` is backtracking. `Choice.flip` returns a
+boolean choice, and the handler explores both branches by resuming the
+continuation twice:
+
+```fixed
+multishot effect Choice:
+    fn flip() -> bool
+
+fn both() -> u64 with Choice =
+    let a = Choice.flip()
+    let b = Choice.flip()
+    if a && b: 1 else: 0
+
+fn countTrue() -> u64 with Overflow =
+    handle both():
+        Choice.flip() =>
+            resume(true) + resume(false)
+```
+
+`countTrue()` returns `1`: `both()` runs once for each of the four
+assignments of `a` and `b`, and one of them is true. A multishot
+continuation may also be captured and stored (`let k = () -> resume(true)`)
+and called repeatedly or allowed to escape; each shot starts from the
+same shared continuation chain, allocated in ordinary Perceus cells and
+release-counted (`spec/memory_management.md` §14). Owned resources are
+the exception: a `Resource of E` or `AffineResource` cannot stay live
+across a multishot operation, so release or move it first (`E072`); a
+borrowed resource may be read by every shot, and capturing a borrow in
+an escaping continuation is `E085` (`spec/quantities.md` Rule Q7.6.c).
 
 Swapping a handler keeps the program: the same `work` can run under a
 handler that prints, one that collects the lines, or one that drops
@@ -373,14 +463,18 @@ effect Async:
 
 A cooperative scheduler is a `handle` over `Async` whose clauses
 `resume` the tasks, and a channel is a `handle` over `send` and
-`receive` that threads a buffer. General resumption machinery is not
-built: only verified linear or locally inferred direct tail-resume
-clauses use direct-style lowering, so these general schedulers remain
-outside the compiled fragment. `runScheduler` and `runWithChannel` in
-`examples/08_effects_handlers.fixed` sketch them; that example still
-has type errors, one of them the open question OQ-E8 (row-polymorphic
-data, [`effects.md`](../effects.md)). The loops that drive the
-scheduler are bounded by a `maxSteps` count, folded over a `Nat`; see
-[Recursion schemes](recursion-schemes.md#when-you-need-a-loop).
+`receive` that threads a buffer. A scheduler that may store and replay
+its continuations can declare `Async` as a `multishot effect`; the
+runtime provides the yield-bubbling continuation cells and handler
+snapshots, and the Lean models prove their semantics and counts. In the
+compiled backend today only verified linear or locally inferred direct
+tail-resume clauses use direct-style lowering, and general yielding
+clauses are still `B002`, so these general schedulers remain outside the
+compiled fragment until backend lowering lands. `runScheduler` and
+`runWithChannel` in `examples/08_effects_handlers.fixed` sketch them;
+that example still has type errors, one of them the open question OQ-E8
+(row-polymorphic data, [`effects.md`](../effects.md)). The loops that
+drive the scheduler are bounded by a `maxSteps` count, folded over a
+`Nat`; see [Recursion schemes](recursion-schemes.md#when-you-need-a-loop).
 
 > Source: [`examples/08_effects_handlers.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/08_effects_handlers.fixed)

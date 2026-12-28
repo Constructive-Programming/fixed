@@ -11,7 +11,7 @@ construction, scoped roots, heap ownership, borrows, scope cleanup, immutable
 heap fields, and recursive drops. It also refines concrete reference-count
 headers to the owned-field graph. The frame and ticket machines compose with
 synchronized scope exit. A model of the runtime heap follows `fixed_rt.c` function by
-function, holes and in-place reuse included, and its runs are repeated against that
+function, holes, in-place reuse and multi-shot continuation cells included, and its runs are repeated against that
 file ([below](#the-runtime-heap-and-its-replay)). A resource-aware machine connects RC headers, frames,
 closures, and recursive drops to the modeled core evaluator; neither machine is
 connected to compiler lowering.
@@ -63,6 +63,16 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Concurrent.lean`: `par` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
   `race` has one result. `race_differs`: with it there may be two. `leftFirst_ends`: a handler that runs
   the left side only gives a result the program may have.
+- `Continuation.lean`: multi-prompt delimited continuations with mixed per-operation contracts
+  (`spec/effects.md` Rules E3.5, E6.4, E7.4; `spec/quantities.md` Rule Q5.11). `bubble_equiv`:
+  direct delimited semantics and yield-bubbling agree on every expression and observation.
+  `tail_resume_equiv`: a direct tail `resume(f arg)` runs in place with no yield and no continuation-frame
+  allocation. `multishot_equiv`: two-shot and nested multi-shot handlers return the expected trees and
+  leaves, and the captured chain is immutable across shots. `abort_interacts_cleanly`: an abort in a
+  resumed shot unwinds without building frames and is caught by an inner reinstalled or outer handler.
+  `mixed_ops_equiv`: on one prompt, linear, multishot and abortive operations dispatch by contract; the
+  linear operation runs in place, the multishot one bubbles and resumes twice, the abortive one aborts
+  without frames, and the optimized mixed machine agrees with the uniform direct and yield semantics.
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
@@ -230,6 +240,20 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   a `drop` need not know the variant. `build_ok`: a new cell
   takes over their references. `refill_ok`: a dead cell with as many words can be filled with others. The sizes are those of
   `Fixed/Layout.lean`, below.
+- `Continuation.lean` (`Memory/Runtime/Continuation.lean`): multi-shot continuation cells
+  (`spec/effects.md` Rule E7.4; `spec/memory_management.md` §14). A continuation frame is an
+  ordinary counted `Heap` cell whose slot 0 is the inner cell (or a word) and whose other slots are
+  the live references of the yield point, with a `refs` bitmask. `capture_ok`: allocating a cell
+  moves those references in, keeping exact counts, no dangling reference and no cycle (`Ok`).
+  `dup_shot_ok`: preparing another shot does one `dup` of the head cell only. `resume_unique_ok`:
+  `rc == 1` takes the cell apart with `dropMoved` zero-copy, frees it, and leaves no counted leak.
+  `resume_shared_ok`: `rc > 1` duplicates each moved child, decrements the head count and leaves the
+  cell live for the remaining shots. `drop_unresumed_ok`: dropping an unresumed chain releases the
+  unshared frames and decrements a shared outer cell with no leak. `excl_reuse_unsound`: unconditional
+  exclusive reuse of a live-across-yield variable with `rc == 2` is rejected by the runtime;
+  `guarded_reuse_ok`: guarded `reuse` copies on the shared shot and reuses in place on the unique
+  final shot. `frame_across_yield_unsound`: a `Frame` cell live across a reset dangles (no `Valid`),
+  while the same cell promoted to `Heap` survives the reset legally.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -266,8 +290,9 @@ A change to a heap function of either runtime needs the same change in
 `Memory/Runtime/Model.lean`; the replay fails until both agree.
 
 Not covered: that the code generator emits only legal programs (for what `Rc.scala`
-places, see the next section); strings, closures and tables; bare frame
-cells; the release of payloads. For lanes: the allocator of each lane, loads from what a lane
+places, see the next section); strings, closures and tables; bare frame cells; the release of payloads;
+general resuming-clause lowering in the compiler and the yield-point memory barriers of
+`spec/memory_management.md` Rule PR9.4. For lanes: the allocator of each lane, loads from what a lane
 borrows (only that those cells do not change), scalar elements, the pool that runs them. `Parallel.lean`
 takes an element for a function of its index; that the heap calls of a lane compute one is not stated.
 

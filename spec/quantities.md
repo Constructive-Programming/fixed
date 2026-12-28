@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.32
+**Status:** Draft v0.6.33
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-28
+
+**Changes from v0.6.32.** Rules Q5.11, Q5.11.a, Q7.1, Q7.4 and Q7.6: three resumption contracts. `resume` has quantity 1 for `affine` (the default) and `linear` operations, and ω for `multishot` operations, which allow repeated and escaping captures. New Rule Q7.6.c: an owned `Resource of E` or `AffineResource` cannot remain live across a multishot operation, a call whose instantiated row contains an effect with a multishot operation, or a row-variable callback instantiated with one (`E072`; `nonMultishotRowVars` in summaries and package interfaces); calling a linear or affine operation of a mixed effect does not trigger it. Closes OQ-Q1.
 
 **Changes from v0.6.31.** Rule Q4.1.b(1): a call's result is judged by what the call gives, so a function that hands back an argument hands back its ownership. Rule Q7.2 covers a write to an array. Rule Q9.3.a: a `Heap` argument requests an exclusive version too, as the compiler has always built it; the rule was provisional and its reason did not hold (`spec/memory_management.md` Rule PR6.3.a).
 
@@ -135,7 +137,7 @@ Identity: `1`. `0` is annihilator.
 
 Two analyses run, with different inputs:
 
-- **Quantities** (§3, §5) count occurrences on the typed tree, after the typer. They give (as designed; built so far: the note after the table below) erasure, closure call counts (Rule Q5.7), the `resume` check (Rule Q5.11), linear effects and the unused-binding warning, all with source positions. In a build that keeps diagnostics, a use in `inspect` or `trace` is an ordinary use: it counts for quantity, and its demand is `read`. A build that strips diagnostics removes them before this pass (`spec/diagnostics.md` Rule DG3.5).
+- **Quantities** (§3, §5) count occurrences on the typed tree, after the typer. They give (as designed; built so far: the note after the table below) erasure, closure call counts (Rule Q5.7), the `resume` checks by resumption contract (Rule Q5.11), linear effects and the unused-binding warning, all with source positions. In a build that keeps diagnostics, a use in `inspect` or `trace` is an ordinary use: it counts for quantity, and its demand is `read`. A build that strips diagnostics removes them before this pass (`spec/diagnostics.md` Rule DG3.5).
 - **Demands** (§4.1) are data flow over Core, the backend IR, after lowering. Core sees every allocation and every compiler-generated member (derived `fold`, `unfold`, `map`). Each function has one **baseline version** in Core, polymorphic in its type parameters (`spec/compilation_model.md` Rule CM3.1); demands are inferred on it, and inferred again on every clone the specialiser builds, where known types and ownership make them more precise (§9.3). Lowering carries source spans into Core, so demand diagnostics (`E110`) still point at source. Representation selection consumes demands and therefore also runs on Core (`spec/memory_management.md` §20.3).
 
 Property verification is two compile-time passes, placed where their inputs exist (P8 as the owner amended it, amending P6 D6; `spec/memory_management.md` §20.3): the **static prover** on the typed tree, right after the typer and before quantity inference (with finite enumeration, `spec/properties.md` Rule P7.3); and the **cost checker** on Core, after demand inference. Property-based testing is the falsifier, `fixed falsify`, in a build of its own (Rule Q5.5); it gives no status. A decision that is wrong if a claim is false (reuse justified by a prop, a parallel fork site) is in the **facts lane** and takes only `proved` and `assumed` props (`spec/properties.md` Rule P7.8.a). Decisions among alternatives that are all correct (fork granularity, clone weights) are in the measurement lane (Rule P7.8.b).
@@ -292,7 +294,7 @@ fn f(c: bool, x: i64) -> i64 with Overflow =
 // x's quantity = 1 + (0 ⊔ 1) = ω, not 1 ⊔ 0 ⊔ 1 = 1
 ```
 
-The same fold counts the `resume` calls of Rule Q5.11: a guard that resumes and a case after it that resumes are two on one path, so the clause is `E072`.
+The same fold counts the `resume` calls of Rule Q5.11 for an `affine` operation: a guard that resumes and a case after it that resumes are two on one path, so the clause is `E072`. A `linear` operation is checked by Rule E3.5.a (`E083`).
 
 ### 5.10 Sequencing (Rule Q5.10)
 
@@ -318,29 +320,47 @@ fn f(a: i64) -> i64 with Overflow =
 
 ### 5.11 `resume` in handlers (Rule Q5.11)
 
-`resume(v)` inside a handler clause body is **always quantity 1** (single-shot). The clause body must use the continuation exactly zero or one time on every code path, counting a direct `resume` and a call of a capturing closure alike (Rule Q5.11.a); two or more uses reachable on a single path is a compile error (`E072`, Rule Q7.1). The paths are counted by Rules Q5.9, Q5.9.a and Q5.10, so a false guard falls through to the cases after it.
+The quantity of `resume(v)` inside a handler clause body is determined by the matching operation's declared resumption contract (`spec/effects.md` §3.5). A locally inferred direct tail resume may lower the invocation direct-style, but it does not change the contract.
+
+| Contract | Quantity of `resume` | What the clause may do |
+|---|---|---|
+| `affine` (default for an unmarked resumable operation) | **1** (single-shot) | use the continuation zero or one time on every code path; two or more uses reachable on one path, or an escaping capture, is `E072` (Rule Q5.11.a, Rule Q7.1) |
+| `linear` | **1** (single-shot), direct tail | resume exactly once in direct tail position on every feasible path; zero resumptions, a non-tail or second resume, or capture is `E083` (`spec/effects.md` Rule E3.5.a) |
+| `multishot` | **ω** | use the continuation zero, one or many times on a path; closure capture and escape are allowed |
+
+For an `affine` or unmarked operation, the clause body uses the continuation at most once on every code path, counting a direct `resume` and a call of a capturing closure alike (Rule Q5.11.a); two or more uses reachable on a single path is `E072` (Rule Q7.1). The paths are counted by Rules Q5.9, Q5.9.a and Q5.10, so a false guard falls through to the cases after it. A `linear` operation is additionally checked for an exact direct tail resume by Rule E3.5.a (`E083`). A `multishot` operation has no single-use obligation: the continuation is a shared Perceus cell chain (`spec/memory_management.md` §14), and each shot starts from the same immutable chain.
 
 ```fixed
 handle action():
     Eff.op(x) =>
         let v = compute(x)
-        resume(v)              // exactly one resume → OK
+        resume(v)              // one resume → OK for affine and linear (if tail)
     Eff.fail(e) =>
         Result.err(e)          // zero resumes → OK; clause produces a final value
 ```
 
-**Rule Q5.11.a (Continuation capture).** A closure that uses the clause's continuation captures it: a lambda whose body calls `resume`, directly or through another capture, or a local function that calls a capture. A capture is allowed only where the compiler establishes **at most one invocation** of it on every path; otherwise the clause is `E072`.
+```fixed
+multishot effect Choice:
+    fn choose() -> bool
 
-- Creating a capture uses the continuation zero times. Calling it uses it once per call. Calls are counted as `resume` is: sequential calls sum (Rule Q5.10), calls in mutually exclusive branches join (Rule Q5.9), and a guarded case's false guard falls through to the cases after it (Rule Q5.9.a). Two calls on one path, or a call plus a direct `resume` on one path, are `E072`.
+fn count() -> u64 with Overflow =
+    handle Choice.choose():
+        Choice.choose() =>
+            resume(true) + resume(false)   // two resumes on one path → OK, multishot
+```
+
+**Rule Q5.11.a (Continuation capture).** A closure that uses the clause's continuation captures it: a lambda whose body calls `resume`, directly or through another capture, or a local function that calls a capture. For an `affine` or unmarked resumable operation, a capture is allowed only where the compiler establishes **at most one invocation** of it on every path; otherwise the clause is `E072`. For a `linear` operation, capturing the continuation violates the direct tail contract (`E083`). For a `multishot` operation, a capture may be invoked any number of times and may escape; it is still a capture for ownership purposes (Rules Q7.4 and Q7.6.c).
+
+- Creating a capture uses the continuation zero times. Calling it uses it once per call. For an `affine` operation, calls are counted as `resume` is: sequential calls sum (Rule Q5.10), calls in mutually exclusive branches join (Rule Q5.9), and a guarded case's false guard falls through to the cases after it (Rule Q5.9.a). Two calls on one path, or a call plus a direct `resume` on one path, are `E072`. For a `multishot` operation, each call is permitted at quantity ω.
 - An alias (`let s = r`) denotes the same capture, so a call through either name counts.
-- A capture used in any other way — passed as an argument, returned, stored in a value, or captured by a closure that is itself used so — **escapes** the clause. Its invocation count cannot be established, so it is `E072`. A local function that calls a capture is itself a capture.
-- A `resume` inside a nested handler's clause belongs to that handler, not to the enclosing continuation. An outer capture used inside a nested clause may run once per operation the nested handler intercepts, so its use is unbounded and it is `E072`.
+- A capture used in any other way — passed as an argument, returned, stored in a value, or captured by a closure that is itself used so — **escapes** the clause. For an `affine` operation its invocation count cannot be established, so it is `E072`; for a `multishot` operation it is allowed (Rule E3.5.c). A local function that calls a capture is itself a capture.
+- A `resume` inside a nested handler's clause belongs to that handler, not to the enclosing continuation. For an `affine` operation, an outer capture used inside a nested clause may run once per operation the nested handler intercepts, so its use is unbounded and it is `E072`. For a `multishot` operation, unbounded use is the contract and it is allowed. For a `linear` operation, any capture is `E083`.
 
 ```fixed
 handle Ask.ask:
     Ask.ask =>
         let r = () -> resume(true)
-        r()                    // one delayed resume → OK
+        r()                    // one delayed resume → OK (affine)
 ```
 
 ```fixed
@@ -348,12 +368,17 @@ handle Ask.ask:
     Ask.ask =>
         let r = () -> resume(true)
         r()
-        r()                    // E072: two on one path
+        r()                    // E072: two on one path (affine)
 ```
 
-State of the implementation: the walk follows captures through `let` aliases, nested closures and local functions, and counts their calls under Rules Q5.9, Q5.9.a and Q5.10. It establishes single use only for a capture created, aliased and called in the clause body; every escape is `E072`, including a call through a known function whose parameter is used once, which the walk does not follow into.
+```fixed
+handle Choice.choose():
+    Choice.choose() =>
+        let r = () -> resume(true)
+        r() + r()              // OK (multishot); r may also escape
+```
 
-Multi-shot handlers (where `resume` may be called any number of times) are not supported in v0.4.1. Adding them would require relaxing this rule to allow `resume` at quantity ω, with corresponding changes in the runtime continuation representation. Tracked as **OQ-Q1** below.
+State of the implementation: the walk resolves the matching operation's effective contract (`ResumptionKind.effective`: uniform effect modifier, then operation modifier, then `affine`; abortive operations have none) and follows captures through `let` aliases, nested closures and local functions, counting their calls under Rules Q5.9, Q5.9.a and Q5.10. For `affine` and unmarked operations it establishes single use only for a capture created, aliased and called in the clause body; every escape is `E072`, including a call through a known function whose parameter is used once, which the walk does not follow into. For a `multishot` operation it accepts repeated calls and escaping captures; the linear checker still verifies declared `linear` operations (`E083`) and preserves `E072` where applicable. The handler kind recorded for the memory report follows Rule MM14.1.
 
 ### 5.12 Default-bodied cap methods (Rule Q5.12)
 
@@ -476,12 +501,14 @@ Quantity 1 says a binding is used once. That does not make the value exclusively
 Inference alone cannot be violated: a binding used twice simply has quantity ω and demand at most `own`. Errors arise only where something is **declared**:
 
 1. a `fip fn` parameter that the function reuses must be `exclusive` (§7.5, `spec/memory_management.md` Rule MM18.3);
-2. `resume` runs at most once on every path (Rule Q5.11, `E072`);
-3. a declared linear operation must resume exactly once in tail position on every path through its clause (Rule Q7.4).
+2. for an `affine` or unmarked resumable operation, `resume` runs at most once on every path (Rule Q5.11, `E072`);
+3. a declared `linear` operation (or every operation of a `linear effect`) must resume exactly once in direct tail position on every path through its clause (Rule Q7.4, `spec/effects.md` Rule E3.5.a, `E083`);
+4. a declared `multishot` operation (or every operation of a `multishot effect`) has `resume` at ω (Rule Q5.11): it carries no single-use obligation, and its continuation cells are shared under Rule PR9.1;
+5. an owned `Resource of E` or `AffineResource` is not live across a `multishot` operation, a call whose instantiated row contains an effect with a `multishot` operation, or a row-variable callback instantiated with one (Rule Q7.6.c, `E072`).
 
 Capturing an exclusively owned value in a closure that may run several times is not an error. The capture is downgraded to `own` (Rule Q5.7), and the value is shared from then on.
 
-Violations: `error[E071]: <obligation> not met` for item 1, `error[E072]` for item 2 (two `resume`s reachable on one path), and `error[E083]` for item 3 (`spec/effects.md` Rule E3.5.a). Each names the obligation and the locations involved.
+Violations: `error[E071]: <obligation> not met` for item 1; `error[E072]` for item 2 (two `resume`s reachable on one path or an escaping affine capture) and item 5 (the multi-shot resource barrier); and `error[E083]` for item 3 (`spec/effects.md` Rule E3.5.a, including declaration inconsistencies). An escaping closure or continuation that captures a borrowed resource is `error[E085]` (Rule Q7.6). Each diagnostic names the obligation and the locations involved.
 
 ### 7.2 FBIP / in-place reuse (Rule Q7.2)
 
@@ -493,11 +520,13 @@ A write to an array (`Updating.set`) is such a use: it demands `exclusive` of th
 
 An exclusively owned value needs no `dup` or count-aware `drop`. Its last use moves it, and its final owner frees or reuses it without testing a count (`spec/memory_management.md` Rule PR3.5).
 
-### 7.4 Linear-effect handler clauses (Rule Q7.4)
+### 7.4 Handler clause quantities by resumption contract (Rule Q7.4)
 
-Track three separate quantities. A clause may be invoked repeatedly. Each invocation has its own continuation. Each captured outer binding incurs the uses of every invocation. Rule E3.5 constrains the second of these only. A path with zero resumptions joined with a path with one can have upper bound 1, so the usual single-shot upper bound cannot establish the required lower bound. Check all paths and tail position separately.
+Track three separate quantities. A clause may be invoked repeatedly, for any resumption contract. Each invocation has its own continuation. Each captured outer binding incurs the uses of every invocation. Rule E3.5 constrains the resumption behavior of each invocation only; it imposes no termination or invocation-count requirement on the clause. For a declared `linear` operation, a path with zero resumptions joined with a path with one can have upper bound 1, so the usual single-shot upper bound cannot establish the required lower bound; check all paths and direct tail position separately (`E083`).
 
 Apply Rule Q5.7 to the clause as a closure. Unless an independent analysis bounds its invocations by one, assume ω for repeated use of captured bindings. In particular, two calls to `Tick.tick()` in Rule E3.5 can each reach a clause that reads the same outer value. Its linear declaration never justifies consuming that value exclusively twice. Even when invoked once, exclusivity still requires the ordinary ownership checks (Rule Q4.1.d).
+
+For a `multishot` operation, `resume` itself has quantity ω: the clause may call it repeatedly or let a capturing closure escape, and each shot starts from the same immutable continuation cell chain (`spec/memory_management.md` §14.3–§14.4). A captured outer binding therefore incurs the uses of every shot. Owned `Resource of E` and `AffineResource` values cannot remain live across such an operation or across a call whose row can execute one (Rule Q7.6.c, `E072`); borrowed values may be read by every shot. Calling a `linear fn` or `affine fn` of a mixed effect does not trigger that barrier. A continuation cell is shared, so its references are reference-counted under Rule PR9.1, not moved as a single-shot continuation.
 
 ### 7.5 Demanding exclusivity: `fip fn`
 
@@ -524,6 +553,21 @@ Moving a field moves just that field. Siblings remain available. Once a field mo
 A reusable closure that escapes the function cannot retain a borrowed resource parameter (`error[E085]`). If the captured parameter is polymorphic, infer a duplicate mode for its source. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`).
 
 When a named function becomes a value, check its contract at instantiation, including through aliases. Reject a duplicating parameter that may receive an owner, a borrowing parameter whose argument requires cleanup under the function-value calling convention, or an affine-only parameter receiving a mandatory resource. If the instantiation needs inferred cleanup evidence that the function type omits, report `error[E072]`. Plain instantiations remain valid.
+
+**Rule Q7.6.c (Multi-shot resource ownership barrier).** An owned value whose type carries an obligation — `Resource of E` or `AffineResource`, including through stored fields, tuples, generic containers and type arguments — cannot remain live across:
+
+1. a `multishot` operation (including an operation declared `multishot fn` in a mixed plain effect);
+2. a call whose instantiated effect row contains an effect with at least one `multishot` operation (even if the callee performs only the effect's linear or affine operations); or
+3. a call through a row-variable callback — `() -> () with E`, named or unnamed — whose row variable is instantiated with an effect that has a `multishot` operation.
+
+Each is `error[E072]` at the use that leaves the owner live. The reason is semantic: every resumed shot repeats the computation with the same owned value, so a move or terminal release would happen once per shot. Borrowing a resource across a multishot operation is safe and allowed; a resource acquired and released strictly before or after the operation is not live across it.
+
+Precision and scope:
+
+- **Per-operation precision.** Calling a `linear fn` or `affine fn` directly on a mixed effect does not trigger the barrier: only a `multishot` operation does.
+- **Row-variable contracts.** A function with a body whose row variable callback runs while an owner is live records that row variable as non-multishot in its summary and exported ownership contract (`nonMultishotRowVars` in `spec/compilation_model.md` Rule CM7.1). The requirement propagates through forwarding functions and is checked at every call against the callee's summary and imported contract. A generic function that keeps an owner live across a multishot row infers a duplicate parameter mode for the owner's originating parameter, so installing it at a resource type is `E072`.
+- **Local handles.** An owner acquired before a local (non-escaping) `handle` and only borrowed inside its subject stays allowed; each shot merely reads the borrow. Moving that owner inside the subject across a multishot operation is `E072`. Capturing it, even when borrowed, in an escaping continuation is `E085` (Rule Q7.6; a continuation that escapes can outlive the owner).
+- **Ordinary and single-shot effects.** Calls and handlers of plain, `linear` and `affine` effects leave resource ownership unchanged; the barrier is specific to `multishot`.
 
 ## 8. Shared values
 
@@ -658,7 +702,7 @@ let result = x.value + x.lo                     // x.value: runtime read; x.lo: 
 
 ## 11. Open questions
 
-- **OQ-Q1 — Multi-shot handlers.** Rule Q5.11 fixes `resume` at quantity 1. Real-world non-determinism handlers (probabilistic programming, backtracking, async schedulers with replay) need quantity-ω resume. Lifting requires a continuation representation that survives multiple invocations and a quantity inference that admits `resume` at ω. Defer to v0.5+ when a use case lands.
+- ~~**OQ-Q1 — Multi-shot handlers.**~~ Resolved 2026-12-28 with `spec/effects.md` OQ-E1: per-operation and uniform resumption contracts `linear`, `affine` and `multishot` (Rule Q5.11), with `resume` at quantity ω for `multishot` operations, immutable Perceus continuation cells built by lazy yield-bubbling (`spec/memory_management.md` §14), and the multi-shot resource ownership barrier of Rule Q7.6.c.
 
 - ~~**OQ-Q2 — User-declared quantities on parameters.**~~ Resolved in v0.3. Parameters stay unannotated. The way to demand FBIP is the function-level `fip fn` contract (§7.5), which the compiler checks against the inferred quantities. No quantity appears in the surface syntax.
 
@@ -678,9 +722,9 @@ let result = x.value + x.lo                     // x.value: runtime read; x.lo: 
 | `spec/syntax_grammar.ebnf` | Syntactic forms whose bindings are governed by these rules |
 | `spec/type_system.md` | Rule 4.1, §5.9, Rule 6.1, §7.3.b — type-level rules referenced here |
 | `spec/properties.md` | Static verification of `prop` bodies; this doc states they are quantity 0 and excluded from the compiled artifact (Rule Q5.5) |
-| `spec/effects.md` | Effect-row composition; this doc fixes only `resume`'s quantity (Rule Q5.11) |
+| `spec/effects.md` | Effect-row composition and resumption contracts (`spec/effects.md` §3.5); this doc fixes `resume`'s quantity by contract (Rule Q5.11) and the resource barrier (Rule Q7.6.c) |
 | `spec/pattern_matching.md` | Match desugaring; pattern bindings (Rule Q5.8) follow standard rules |
-| `spec/memory_management.md` | Demand and exclusivity × lifetime class decide RC and reuse: exclusive → move and reuse in place; shared ∧ `Heap`/`Region` → dup/drop and `rc == 1` reuse; `0` → erased. M10 also computes the escape facts and classes of §20 there |
+| `spec/memory_management.md` | Demand and exclusivity × lifetime class decide RC and reuse: exclusive → move and reuse in place; shared ∧ `Heap`/`Region` → dup/drop and `rc == 1` reuse; `0` → erased. Multishot continuation cells, handler snapshots and yield-point barriers are §14 there. M10 also computes the escape facts and classes of §20 there |
 | `spec/compilation_model.md` | The baseline version demands are inferred on; clones (Rule Q9.3); the table convention (Rule Q4.1.e) |
 | `spec/cost.md` | Cost props: `releases` is defined on `exclusive` parts |
 | `docs/references/scala3-compiler-reference.md` | The Recheck pattern (§5.4) that this pass adopts |
