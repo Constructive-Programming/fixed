@@ -181,7 +181,7 @@ class MultishotPackageSuite extends munit.FunSuite:
         "hold.lib",
         "use std.io.Console\n\npub data Handle:\n  Handle(n: u64)\n\n" +
           "pub Handle satisfies Resource of Console:\n  fn release = ()\n\n" +
-          "pub fn hold(consume h: Handle, g: () -> ()) -> Handle =\n  g()\n  h\n"
+          "pub fn hold(consume h: Handle, g: () -> ()) -> Handle with Console =\n  g()\n  h\n"
       )
       val own = lib.artifact.interface.exports.fns.find(_.name == "hold").flatMap(_.ownership).get
       assertEquals(own.nonMultishotRowVars, List(""))

@@ -123,7 +123,7 @@ class MultishotOwnershipSuite extends munit.FunSuite:
     assertEquals(errors(u), Nil)
 
   test("an owned resource held across a row-variable callback rejects multishot instantiation"):
-    val hold = "fn hold(consume h: Handle, g: () -> ()) -> Handle =\n    g()\n    h\n"
+    val hold = "fn hold(consume h: Handle, g: () -> ()) -> Handle with Console =\n    g()\n    h\n"
     val bad = compile(
       hold + "fn bad() -> () with Console + Pulse =\n" +
         "    let h = hold(Handle.Handle(1), () -> Pulse.pulse())\n    h.release()\n"
@@ -137,7 +137,7 @@ class MultishotOwnershipSuite extends munit.FunSuite:
 
   test("an explicit row variable keeps the non-multishot requirement"):
     val hold =
-      "fn hold(consume h: Handle, g: () -> () with E) -> Handle with E =\n    g()\n    h\n"
+      "fn hold(consume h: Handle, g: () -> () with E) -> Handle with Console + E =\n    g()\n    h\n"
     val bad = compile(
       hold + "fn bad() -> () with Console + Pulse =\n" +
         "    let h = hold(Handle.Handle(1), () -> Pulse.pulse())\n    h.release()\n"
@@ -149,10 +149,16 @@ class MultishotOwnershipSuite extends munit.FunSuite:
     )
     assertEquals(errors(ok), Nil, ok.diagnostics.toString)
 
+  test("a function with a row variable still declares concrete resource cleanup effects"):
+    val u = compile(
+      "fn badCleanup(consume h: Handle, g: () -> () with E) -> () with E =\n    g()\n    ()\n"
+    )
+    assertEquals(errors(u), List(DiagCode.E080), u.diagnostics.toString)
+
   test("the non-multishot row variable requirement propagates through forwarding functions"):
     val wrap =
-      "fn hold(consume h: Handle, g: () -> ()) -> Handle =\n    g()\n    h\n" +
-        "fn wrap(g: () -> ()) -> Handle = hold(Handle.Handle(1), g)\n"
+      "fn hold(consume h: Handle, g: () -> ()) -> Handle with Console =\n    g()\n    h\n" +
+        "fn wrap(g: () -> ()) -> Handle with Console = hold(Handle.Handle(1), g)\n"
     val bad = compile(
       wrap + "fn bad() -> () with Console + Pulse =\n" +
         "    let h = wrap(() -> Pulse.pulse())\n    h.release()\n"

@@ -280,14 +280,6 @@ abstract private[qtt] class WalkBase(
       case other                    => other.children.flatMap(all)
     rowVarsIn(all(symbols(id).info))
 
-  /** The row variables of the function's own declared row (not just a parameter function's row). */
-  private lazy val declaredRowVars: Set[SymbolId] =
-    def own(t: Type): List[EffectBound] = t match
-      case Type.ArrowType(_, _, fx) => fx.effects
-      case Type.Generic(_, _, fn)   => own(fn)
-      case _                        => Nil
-    rowVarsIn(own(symbols(owner).info))
-
   /** Row variables of `target` that an imported contract marks as non-multishot. */
   protected def importedRowVars(c: ImportedContract, target: SymbolId): Set[SymbolId] =
     val vars = rowVarsOf(target)
@@ -322,8 +314,7 @@ abstract private[qtt] class WalkBase(
     cleanupParams ++= ps
     fx.foreach { e =>
       if !handled(e.sym) && !lambdaRow(e.sym) then cleanupFx += e
-      if declaredRowVars.isEmpty && !declared(e.sym) && !releaseDeclared(e.sym) && !handled(e.sym) && !lambdaRow(e.sym)
-      then
+      if !declared(e.sym) && !releaseDeclared(e.sym) && !handled(e.sym) && !lambdaRow(e.sym) then
         report(
           DiagCode.E080,
           span,
