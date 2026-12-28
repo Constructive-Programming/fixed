@@ -279,12 +279,19 @@ object Ranges:
       val own = passed(ms.map(_._1), t.params.map(p => Trees.Ident(p.name, p.span)))(using inner)
       t.params.zip(ms).flatMap((p, m) => inner.local.get(p.name).map(_ -> m._2.copy(args = own ++ m._2.args)))
     }
+    val seeds = ctx.unfolding.toList.flatMap { (step, bounds) =>
+      if step eq t then
+        t.params.headOption.flatMap(p => inner.local.get(p.name).map(_ -> bounds)).toList
+      else Nil
+    }.toMap
     known.fold(inner)((e, p) => inner.copy(elements = (p, e, ctx.local) :: inner.elements))
       .copy(
         filled = filled ++ inner.filled,
         met = inner.met ++ met,
         steady = inner.steady ++ Folds.accumulator(t, inner),
-        paths = inner.paths ++ Folds.fields(t, inner)
+        paths = inner.paths ++ Folds.fields(t, inner),
+        seedBounds = inner.seedBounds ++ seeds,
+        unfolding = None
       )
 
   /** The context of the arguments of static call `t` of a member of `owner`: the lambda of `Updating.tabulate(n, f)`
@@ -296,16 +303,33 @@ object Ranges:
     if tabulate then ctx.copy(filling = Some(t)) else ctx
 
   /** `let (x, y) = (a, b)`: each binder equals its component's term, as the binder of a plain `let` its
-    * initialiser's ([[let]]).
+    * initialiser's ([[let]]). `let (x, y) = s` where `s` is a binding records each binder as the path of its
+    * component of `s` in the context's `paths`, as a `match` does ([[RangeGoal]]).
     */
-  def components(s: TyperState, let: Trees.LetExpr, bound: Context)(using ctx: Context): TyperState =
+  def components(s: TyperState, let: Trees.LetExpr, bound: Context)(using ctx: Context): (TyperState, Context) =
     (let.pattern, let.init) match
       case (Trees.TuplePat(ps, _), Trees.TupleExpr(es, _)) if ps.size == es.size =>
-        s.copy(lets = s.lets ++ ps.zip(es).flatMap {
+        val lets = ps.zip(es).flatMap {
           case (Trees.BinderPat(n, _), e) => bound.lookup(n).map(_ -> (e -> ctx.local))
           case _                          => None
-        })
-      case _ => s
+        }
+        (s.copy(lets = s.lets ++ lets), bound)
+      case (Trees.TuplePat(ps, _), init) =>
+        val root = Trees.bare(init) match
+          case Trees.Ident(n, _) =>
+            bound.lookup(n).filter(id => bound.local.get(n).contains(id)).map { id =>
+              bound.paths.get(id).fold(id -> "")((d, suffix) => d -> suffix)
+            }
+          case _ => None
+        root match
+          case None              => (s, bound)
+          case Some((d, suffix)) =>
+            val paths = ps.zipWithIndex.flatMap {
+              case (Trees.BinderPat(n, _), i) => bound.lookup(n).map(_ -> (d, s"$suffix.$i"))
+              case _                          => None
+            }.toMap
+            (s, bound.copy(paths = bound.paths ++ paths))
+      case _ => (s, bound)
 
   /** `t`, a call of capability member `member`: for `a.at(i)` with `a` a binding, whether the prover shows
     * `0 <= i < a.size()` (`spec/stdlib.md` Rule S4.16.e), and for `g.at(x, y)` on a grid that `x` is below its width
@@ -749,7 +773,14 @@ object Ranges:
   /** What round `s` learnt: the summary of each builder a body calls, the calls, and the effect summary tables. */
   def facts(s: TyperState): BuilderFacts =
     val summaries = s.calls.map(_._2).flatMap(id => s.types.boundOf(id).flatMap(summaryOf(s, id, _)).map(id -> _))
-    BuilderFacts(summaries.toMap, s.calls, s.tables, s.steady, s.ownSizes)
+    BuilderFacts(
+      summaries.toMap,
+      s.calls,
+      s.tables,
+      s.steady,
+      s.ownSizes,
+      unfoldBounds = s.unfoldBounds
+    )
 
   /** The result of `fn` `id` whose body is `body`, as a term over its parameters ([[EffectTables.found]]). */
   def result(s: TyperState, body: Tree)(using ctx: Context): Option[Returned] =
