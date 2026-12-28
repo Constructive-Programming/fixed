@@ -12,7 +12,6 @@ import fixed.core.{Elem, SymbolId, Type}
   */
 final class TypeTable private (
     private val entries: java.util.IdentityHashMap[Tree, Type],
-    messages: java.util.IdentityHashMap[Tree, List[fixed.core.MessagePart]],
     resolutions: java.util.IdentityHashMap[Tree, Resolution],
     instances: java.util.IdentityHashMap[Tree, List[Type]],
     qualifieds: java.util.IdentityHashMap[Tree, Trees.MethodCall],
@@ -30,13 +29,6 @@ final class TypeTable private (
     this
 
   def get(tree: Tree): Option[Type] = Option(entries.get(tree))
-
-  /** Record the resolved message plan of a diagnostic sink's string literal. */
-  def withMessage(tree: Tree, parts: List[fixed.core.MessagePart]): TypeTable =
-    val _ = messages.put(tree, parts)
-    this
-
-  def messageOf(tree: Tree): Option[List[fixed.core.MessagePart]] = Option(messages.get(tree))
 
   /** Record the lexical typing context of `tree`, for the path facts an internal analysis reads. */
   def withContext(tree: Tree, ctx: fixed.core.Context): TypeTable =
@@ -182,7 +174,6 @@ final class TypeTable private (
     def of[K, V](m: java.util.IdentityHashMap[K, V]) = java.util.IdentityHashMap[K, V](m)
     val table = TypeTable(
       of(entries),
-      of(messages),
       of(resolutions),
       of(instances),
       of(qualifieds),
@@ -211,7 +202,6 @@ object TypeTable:
   def empty: TypeTable =
     TypeTable(
       java.util.IdentityHashMap[Tree, Type](1024),
-      java.util.IdentityHashMap[Tree, List[fixed.core.MessagePart]](),
       java.util.IdentityHashMap[Tree, Resolution](256),
       java.util.IdentityHashMap[Tree, List[Type]](),
       java.util.IdentityHashMap[Tree, Trees.MethodCall](),

@@ -164,6 +164,14 @@ fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Ni
 fn main() -> () with Console = Console.printLine((upto($depth) <= upto($depth)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
+## row derived show of a list
+@code
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+
+fn main() -> () with Console = Console.printLine((s"${upto($depth)}" == "").show())
+=> yes | yes | yes | yes | yes | yes | yes
+
 ## row own call, not last, generic
 @code
 fn deep(n: u64, x: A is Show) -> String = if n == 0: x.show() else: deep(n - 1, x).concat("")

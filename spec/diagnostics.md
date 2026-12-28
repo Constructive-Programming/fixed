@@ -1,8 +1,10 @@
 # Fixed Diagnostics: `inspect`, `trace` and Printing Values
 
-**Status:** Draft v0.1.9
+**Status:** Draft v0.1.10
 **Specifies:** the diagnostic channel, the two prelude declarations that write to it (`inspect`, `trace`), interpolation of values into a diagnostic message, what a printed value looks like, how build modes treat diagnostics, and where the printer gets the names it prints.
 **Last revised:** 2026-12-28
+
+**Changes from v0.1.9.** Rule DG3.2 (owner's decision of 2026-12-28): a message with values is an interpolated literal, `trace"b = $b"` and `unreachable"b = $b"`, and a hole takes any expression. `{b}` in a message is no longer read.
 
 **Changes from v0.1.8.** §3.6: the type table serves the witness operation `evacuate`; `copy` is gone (`spec/compilation_model.md` Rule CM4.1).
 
@@ -66,10 +68,10 @@ let total = inspect(xs).fold(0, (acc, x) -> acc + x)
 ### 3.2 `trace` and interpolation (Rule DG3.2)
 
 ```fixed
-trace("balance = {b}, acct = {a}")
+trace"balance = $b, acct = $a"
 ```
 
-`trace` takes one string literal, which may interpolate names, writes the resulting text to the diagnostic channel, and returns `()`.
+`trace` takes one string literal, plain (`trace("started")`) or interpolated, writes the resulting text to the diagnostic channel, and returns `()`.
 
 The **diagnostic sinks** are:
 
@@ -79,7 +81,7 @@ The **diagnostic sinks** are:
 
 There is no `panic` construct and so no panic message. The failure report of a prop is not a sink and not a string literal: the falsifier prints it with the printer of Rule DG3.4 (`spec/properties.md` Rule P8.4).
 
-**Interpolation.** Interpolation exists only inside the message of a sink, and only as a name or field path, `{b}` or `{acct.owner.name}` (`spec/syntax_grammar.ebnf`, the note at `STRING_LITERAL`). There is no general string interpolation: in every other string literal `{` and `}` are ordinary characters. An interpolated path is printed by Rule DG3.4 whatever its type, bounded or not, so the text of a sink does not depend on which `Show` satisfaction is in scope. A program that wants its `Show` text in a diagnostic binds `let s = e.show()` and interpolates `{s}`.
+**Interpolation.** `trace"…"` and `unreachable"…"` are interpolated literals (`spec/syntax_grammar.ebnf`, `INTERPOLATED_LITERAL`): `$b` is a name, `${acct.owner.name}` and `${a + b}` an expression. They differ from `s"…"` (`spec/stdlib.md` Rule S4.10.b) in how a value is printed: by Rule DG3.4 whatever its type, bounded or not, so the text of a sink does not depend on which `Show` satisfaction is in scope. For the `Show` text write `${e.show()}`. The expressions are computed in their order, before the message is written, and their effects are those of the code around the sink. In a plain literal `$`, `{` and `}` are ordinary characters. A program that declares a `trace` of its own cannot write `trace"…"` (`T002`).
 
 A sink is the only context in which text about an unbounded value exists, and it is a context whose text the program cannot read (Rule DG3.3). That is what keeps it from breaking parametricity.
 
@@ -153,6 +155,6 @@ The table is built at link, the time when the tags are assigned (Rule CM8.8). A 
 | `spec/compilation_model.md` | Rule CM3.5 immediates; Rule CM8.1 choice points; Rule CM8.8 tags and the type table |
 | `spec/memory_management.md` | Rule PR3.1 the descriptor the printer reads |
 | `spec/cost.md` | Rule CT3.5: diagnostics are not steps and build no counted cell |
-| `spec/syntax_grammar.ebnf` | Interpolation in a sink's message (note at `STRING_LITERAL`); the message of `unreachable` (`AtomExpr`) |
+| `spec/syntax_grammar.ebnf` | `INTERPOLATED_LITERAL`, a sink's message with values; the message of `unreachable` (`AtomExpr`) |
 | `spec/stdlib.md` | §5: the prelude declares `inspect` and `trace` |
 | `docs/decisions/P6-resolution-round-2026-11-20.md` | D10 and D11 |

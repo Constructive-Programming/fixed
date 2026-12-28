@@ -272,9 +272,9 @@ private[backend] trait Satisfied extends Generated:
 
   /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): a scalar by its `show`, the program's or the
     * prelude's, `()` as `"()"`, a `String` as it is, a data type by its
-    * `satisfies Show` body or else its derived `show`; anything else is a problem (`B005`).
+    * `satisfies Show` body or else the derived `show` that `gen` makes; anything else is a problem (`B005`).
     */
-  private[backend] def showValue(t: Type, v: Atom)(k: K): Expr =
+  private[backend] def showValue(t: Type, v: Atom, gen: (SymbolId, List[Type]) => String = derivedShow)(k: K): Expr =
     val s = typed(fresh("s", CType.Boxed), Type.TypeRef(symbols.prelude("String"), Nil), Span.NoSpan)
     def body(f: String, ws: List[Atom]) = Expr.Let(s, Rhs.Call(f, ws :+ v, runtime = false), k(s))
     ownMember(t, "Show", "show") match
@@ -282,7 +282,7 @@ private[backend] trait Satisfied extends Generated:
       case _ if v.tpe == CType.Unit => k(Atom.StrC("()"))
       case _ if isStringType(t)     => k(v)
       case _                        =>
-        bodyOrDerived(t, "Show", "show", derivedShow) match
+        bodyOrDerived(t, "Show", "show", gen) match
           case Some((f, ws)) => body(f, ws)
           case None          =>
             boundTable(t, "Show", "show").map(callEntry(_, List(v), CType.Boxed)(k)).getOrElse {

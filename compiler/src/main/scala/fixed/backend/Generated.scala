@@ -408,22 +408,14 @@ private[backend] trait Generated:
         case (_, ct) :: more      => placeholder(ct)(h => allocate(more, h :: done))
     allocate(fields.zip(types), Nil)
 
-  /** A derived member `name` of one value of `data` at `args`, with a boxed result: `body` of each
-    * variant's fields. At arguments that mention type parameters it takes their hidden parameters, their tables among
-    * them, which its name lists: they depend on the bound sets in scope (`Tables.assumed`).
-    */
-  private[backend] def unary(data: SymbolId, args: List[Type], name: String)(
-      body: (Int, List[(Type, Var)]) => Expr
-  ): String =
-    derivedMember(data, args, name) { (member, ws, t) =>
-      val x = typed(fresh("x", ctype(t, Span.NoSpan)), t, Span.NoSpan)
-      Fn(member, ws :+ x, CType.Boxed, switch(x, perVariant(data, args, x, Span.NoSpan)(body), CType.Boxed))
-    }
-
   /** Derived member `name` of `data` at `args`, built once by `build` from its name, the hidden
     * parameters of the type parameters the arguments mention, and the type.
     */
-  private def derivedMember(data: SymbolId, args: List[Type], name: String)(build: (String, List[Var], Type) => Fn)
+  private[backend] def derivedMember(
+      data: SymbolId,
+      args: List[Type],
+      name: String
+  )(build: (String, List[Var], Type) => Fn)
       : String =
     val t = Type.TypeRef(data, args)
     val ws = typeParamsIn(t).flatMap(hiddenOf)

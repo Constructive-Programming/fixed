@@ -98,14 +98,14 @@ fn work(t: Tr) -> String =
         Tr.Nd(l, v, r) => work(l).concat(v.show()).concat(work(r))
 @expr work(t)
 @shown r
-=> 1533/511/511/0/0 | 1533/511/0/511/0
+=> 1071/511/511/0/0 | 1071/511/0/511/0
 
 ## row text, derived
 @code
 Tr satisfies Show
 @expr t.show()
 @shown r
-=> 3577/511/511/0/0 | 3577/511/0/511/0
+=> 525/511/511/0/0 | 525/511/0/511/0
 
 ## row map, written
 @code

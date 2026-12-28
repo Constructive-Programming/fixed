@@ -79,7 +79,7 @@ fn work() -> u64 with Log =
 fn main() -> () with Console =
     let n = handle work():
         Log.log(level, msg) =>
-            Console.printLine("[".concat(level).concat("] ").concat(msg))
+            Console.printLine(s"[$level] $msg")
             resume(())
     Console.printLine(n.show())
 ```

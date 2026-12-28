@@ -327,6 +327,27 @@ extern "C" DEVICE const int64_t fx_diag_fn_count = 0;
 
 /* ---- console ---- */
 
+/* As on the host. The arena takes no long block back, so a text too long for a free list gets one of twice its size,
+   of 1 << tag bytes. */
+extern "C" fx_string *fx_str_append(fx_string *a, fx_string *b) {
+    if (a->len == 0 && a->h.rc < 0 && b->h.rc < 0) return b;
+    i64 len = a->len + b->len;
+    usize need = sizeof(fx_string) + (usize)len + 1;
+    fx_string *s = a;
+    if (a->h.rc != 1 || a == b || need > (a->h.words ? 8 * (usize)a->h.words : (usize)1 << a->h.tag)) {
+        bool spare = a->h.rc == 1 && need > 8 * LIST_WORDS;
+        int bits = 65 - __builtin_clzll(need);
+        s = str_new(spare ? ((i64)1 << bits) - (i64)sizeof(fx_string) - 1 : len);
+        if (spare) s->h.tag = (u16)bits;
+        bytes_copy(s->bytes, a->bytes, a->len);
+    }
+    bytes_copy(s->bytes + a->len, b->bytes, b->len);
+    s->len = len;
+    s->bytes[len] = 0;
+    if (s != a) fx_drop(&a->h);
+    return s;
+}
+
 extern "C" void fx_print_line(fx_string *s) {
     if (fx_out_len + s->len + 1 > fx_out_cap) fx_die("output buffer overflow", 102);
     bytes_copy(fx_out + fx_out_len, s->bytes, s->len);

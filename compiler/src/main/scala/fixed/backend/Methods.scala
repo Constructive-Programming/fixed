@@ -93,7 +93,9 @@ private[backend] trait Methods:
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
             )
-          case ("Show", "show", Nil) if known         => expr(m.receiver, sc)(r => showValue(recvType, r)(k))
+          case ("Show", "show", Nil) if known =>
+            val gen = if sc.fields.nonEmpty then derivedShowTo else derivedShow
+            expr(m.receiver, sc)(r => showValue(recvType, r, gen)(k))
           case ("Clone", "clone", Nil) if known       => expr(m.receiver, sc)(k)
           case ("Ord", "compare", List(arg)) if known =>
             expr(m.receiver, sc)(r => expr(arg, sc)(a => compareValues(recvType, r, a)(k)))

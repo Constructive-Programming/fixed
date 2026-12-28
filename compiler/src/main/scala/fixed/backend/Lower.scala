@@ -496,7 +496,7 @@ final class Lower(
       case h: Trees.HandleExpr                                     => handle(h, sc)(k)
       case u: Trees.Unreachable                                    =>
         u.message match
-          case Some(lit) => interpolatedPanic(u, lit, sc)(k)
+          case Some(lit) => panicMessage(u, lit, sc)(k)
           case None      => panic(s"unreachable at ${position(u.span)}", u, sc)(k)
       case Trees.Resume(v, span) =>
         if inLinearClause.value then expr(v.getOrElse(Trees.UnitLit(span)), sc)(k)

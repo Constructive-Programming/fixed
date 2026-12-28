@@ -112,9 +112,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * ([[Kept]]); without them each cell mapped costs a `dup` and a `drop`, and in `pairs` each cell summed too.
     */
   private val traffic = Map(
-    "generic_sum" -> ((0L, 9L), (8000001L, 8020810L)),
+    "generic_sum" -> ((0L, 7L), (8000001L, 8020808L)),
     "rbset" -> ((0L, 2697985L), (0L, 2697985L)),
-    "bintrees" -> ((0L, 5L), (0L, 5L)),
+    "bintrees" -> ((0L, 4L), (0L, 4L)),
     "shared_map" -> ((0L, 3L), (2000001L, 2000004L)),
     "pairs" -> ((0L, 3L), (2000000L, 2005003L)),
     "closures" -> ((0L, 35L), (3200016L, 3200051L)),
@@ -155,7 +155,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "list_pipeline" -> 3L,
     "points" -> (2L * 5000 + 200L * 5000 + 3),
     "acc_loop" -> 2L,
-    "bintrees" -> (((1L << 20) - 1) + 4 + 1),
+    "bintrees" -> (((1L << 20) - 1) + 4),
     "scratch_tree" -> (20000L * 63 + 3),
     "records" -> (3L + 4),
     "fail_chain" -> (3L + 100000),
@@ -163,12 +163,12 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "fresh_map" -> 3L,
     "generic_chain" -> 3L,
     "closures" -> (3L * 16 + 3),
-    "generic_sum" -> 40009L,
+    "generic_sum" -> 40007L,
     "inversions" -> (10001L + 5000L + 1L),
     "pairs" -> (2L * 5000 + 200L * 5000 + 3),
     "rbset" -> (200000L + 2497983 + 2),
     "strings" -> (2L * 1000000 + 2),
-    "tree_twice" -> (1000000L + 1000000 + 4 + 1),
+    "tree_twice" -> (1000000L + 1000000 + 4),
     "temps" -> 2L
   )
 
@@ -248,7 +248,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   /** `modes/lone_unfold`: its trees are kept, so built, each node one cell: 1,023 + 3 + 100 + 20,
     * and 18 before the step of node 13 fails (a node's cell is built before its subtrees: nodes 0,
-    * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 28 strings and the failure. Unfused, each step
+    * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 23 strings and the failure. Unfused, each step
     * that returns a node also allocates its layer, one per node built; the known step's captures
     * are explicit, so no closure is built. Those layers are frame cells: the step's copy bumps
     * them in the loop's frame ([[Steps]]). So are the nodes, in the frame of the function that folds the tree
@@ -262,7 +262,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val counts = check("lone_unfold", src, expected, in = in)
     val nodes = 1023L + 3 + 100 + 20 + 18
     in.foreach { m =>
-      assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (29L, if m.fusion then nodes else 2 * nodes), m)
+      assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (24L, if m.fusion then nodes else 2 * nodes), m)
     }
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):

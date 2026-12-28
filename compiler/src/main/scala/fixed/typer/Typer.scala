@@ -50,8 +50,9 @@ object Typer:
       case t: Trees.HandleExpr       => typedHandle(s, t, pt)
       case Trees.Resume(value, span) => typedResume(s, value, span)
       case u: Trees.Unreachable      =>
-        val s1 = u.message.fold(s)(lit => Interpolation.check(s, lit))
-        (s1, Type.NeverType)
+        (u.message.fold(s)(typedExpr(s, _, Proto.Wildcard)._1), Type.NeverType)
+      case Trees.Interpolated(_, args, _) =>
+        (typedAll(s, args)._1, Type.TypeRef(s.symbols.prelude("String"), Nil))
       case Trees.Pipe(lhs, rhs, span)                     => typedPipe(s, lhs, rhs, span)
       case Trees.Ascribed(e, _: Trees.Lane, _)            => Effects.lane(s)(typedExpr(_, e, pt))
       case Trees.Ascribed(e, b: Trees.Built, _)           => typedUnfolded(s, e, b)
@@ -225,14 +226,18 @@ object Typer:
           .map(_ => name)
       case _ => None
 
-  private def checkTrace(s: TyperState, before: Int, sink: Option[String], arg: Tree)(using ctx: Context): TyperState =
-    if !sink.contains("trace") then s
-    else
-      arg match
-        case lit: Trees.StringLit        => Interpolation.check(s, lit)
-        case other if s.errors == before =>
-          s.error(DiagCode.T002, other.span, "the message of `trace` must be a string literal")
-        case _ => s
+  private def checkTrace(s: TyperState, before: Int, sink: Option[String], arg: Tree): TyperState =
+    val literal = arg match
+      case _: Trees.StringLit    => Some(true)
+      case _: Trees.Interpolated => Some(false)
+      case _                     => None
+    if s.errors != before then s
+    else if sink.contains("trace") then
+      if literal.isDefined then s
+      else s.error(DiagCode.T002, arg.span, "the message of `trace` must be a string literal")
+    else if literal.contains(false) then
+      s.error(DiagCode.T002, arg.span, "`trace\"…\"` is the prelude's, and this program declares a `trace` of its own")
+    else s
 
   private def typedApply(s: TyperState, t: Trees.Apply, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val named = t.fn match

@@ -584,6 +584,30 @@ fx_string *fx_read_bytes(void) {
     return s;
 }
 
+/* `fx_str_concat` that takes `a` over: `b` is added in its cell where no one else holds it, so a text made piece by
+   piece takes time linear in its length. A text too long for a free list then has a block of at most a quarter more than
+   it needs, of (4 + tag % 4) << tag / 4 bytes. Static texts: the empty one followed by another is that other. */
+fx_string *fx_str_append(fx_string *a, fx_string *b) {
+    if (a->len == 0 && a->h.rc < 0 && b->h.rc < 0) return b;
+    size_t need = sizeof(fx_string) + (size_t)(a->len + b->len) + 1;
+    if (a->h.rc != 1 || a == b || (a->h.words && need > 8 * (size_t)a->h.words)) {
+        fx_string *s = fx_str_concat(a, b);
+        fx_drop(&a->h);
+        return s;
+    }
+    if (!a->h.words && need > ((size_t)4 + a->h.tag % 4) << a->h.tag / 4) {
+        int e = 61 - __builtin_clzll((uint64_t)need);
+        size_t quarters = (need >> e) + 1;
+        a = realloc(a, quarters << e);
+        if (!a) fx_die("out of memory", 102);
+        a->h.tag = (uint16_t)(4 * e + (int)quarters - 4);
+    }
+    bytes_copy(a->bytes + a->len, b->bytes, b->len);
+    a->len += b->len;
+    a->bytes[a->len] = 0;
+    return a;
+}
+
 /* `s`, a string cell with room for `cap` bytes, given room for `to`. Such a cell is a block of `malloc`'s (`block_new`):
    `cap` is past `LIST_WORDS`. */
 static fx_string *str_room(fx_string *s, size_t to) {

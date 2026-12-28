@@ -98,7 +98,7 @@ keeps on every target and what a WASI or GPU build needs.
 use std.io.Console
 
 fn greet(name: String) -> () with Console =
-    Console.printLine("Hello, ".concat(name).concat("!"))
+    Console.printLine(s"Hello, $name!")
 
 fn main() -> () with Console =
     Console.printLine("What is your name?")

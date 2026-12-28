@@ -1,8 +1,12 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.78
+**Status:** Draft v0.5.80
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-28
+
+**Changes from v0.5.79.** Rules PR8.2 and PR8.2.b (owner's request of 2026-12-28): a parameter whose text ends in a `concat` is owned, also where the function only reads it. A text that grows holds at most a quarter more than it needs, not twice as much. On a GPU a long text grows in place too.
+
+**Changes from v0.5.78.** Rule PR8.2.b (owner's request of 2026-12-28): a `concat` whose first text ends there adds to it in place where no one else holds it.
 
 **Changes from v0.5.77.** Rule MM7.3 (owner's decision of 2026-12-28): a value witness has no operation `copy`, which nothing used (`spec/compilation_model.md` Rule CM4.1).
 
@@ -868,7 +872,7 @@ Lean's heuristic also applies: a parameter that is the subject of a reuse token 
 
 ### 13.2 Borrow ABI (Rule PR8.2)
 
-A `read` parameter of a function called directly (not `main`, the code of a closure in a package, a table entry or a `fip fn`, whose one body owns its parameters and whose callers may not duplicate for it, Rule MM18.3) is borrowed where some caller keeps its argument live after the call, or where the argument is lent at the call: a part of a borrowed parameter, or, inside a branch, a variable live after the branch or a field the branch reads from one (Rule PR5.4.a: a guard's call on a field of the scrutinee its case reads again); and, where the function keeps no part of the parameter either, where the argument is a part of a value that outlasts it (Rule PR5.4.b); in a loop, only where each jump passes a borrowed value back: a value owned at the jump would be freed after the call, which would then be no jump. A loop is a function that calls itself in tail position, or several that lead back to one another by calls in tail position. Two kinds of functions borrow every parameter they only read, whatever their callers do: the loop that fills an array, and a function whose calls of itself are sides of a fork (`spec/quantities.md` Rule Q5.13.a), since a side that owned a part of the value would change counts that another side may share (Rule MM17.1). The caller then frees the value after the call: for a value in its frame that is a reset, and for one on the heap a second walk. The copy of such a function that a `fip fn` runs (Rule MM18.1.b) owns its parameters.
+A `read` parameter of a function called directly (not `main`, the code of a closure in a package, a table entry or a `fip fn`, whose one body owns its parameters and whose callers may not duplicate for it, Rule MM18.3) is borrowed where some caller keeps its argument live after the call, or where the argument is lent at the call: a part of a borrowed parameter, or, inside a branch, a variable live after the branch or a field the branch reads from one (Rule PR5.4.a: a guard's call on a field of the scrutinee its case reads again); and, where the function keeps no part of the parameter either, where the argument is a part of a value that outlasts it (Rule PR5.4.b); in a loop, only where each jump passes a borrowed value back: a value owned at the jump would be freed after the call, which would then be no jump. A loop is a function that calls itself in tail position, or several that lead back to one another by calls in tail position. Two kinds of functions borrow every parameter they only read, whatever their callers do: the loop that fills an array, and a function whose calls of itself are sides of a fork (`spec/quantities.md` Rule Q5.13.a), since a side that owned a part of the value would change counts that another side may share (Rule MM17.1). The caller then frees the value after the call: for a value in its frame that is a reset, and for one on the heap a second walk. The copy of such a function that a `fip fn` runs (Rule MM18.1.b) owns its parameters. A parameter whose text may grow in place (Rule PR8.2.b) is owned, but in those two kinds of functions.
 
 - At the call site: no `dup`.
 - In the callee: no `drop` at exit.
@@ -895,7 +899,9 @@ Clones built for other reasons (`spec/compilation_model.md` §5) have copies as 
 - the result may be that argument, or holds it: `trim` where there is nothing to trim, `fromUtf8`, `clone`, the payload of an abort;
 - the memory of the argument is reused: the `set` of an array, a reuse token.
 
-`concat`, `==` and the order of strings, `printLine`, `parse`, the length, the first byte and the rest of a `Bytes`, the comparison of decimals, and the reads of an array borrow. The compiler has one table of these signatures (`backend/RuntimeCalls.scala`); a function that is not in it owns all it is given. A closure and an entry of a capability table still own every argument, since the call does not show which function runs.
+`concat` borrows both texts. Where the first one ends right after it, held by the function that calls, the compiler gives it to the call instead (owner's request of 2026-12-28). If no one else holds that text then, a test of its count at run time, the second is added in its cell; else it is copied and dropped. A text too long for a free list gets a block of at most a quarter more than it needs each time it outgrows one. So a loop that adds to the end of one text, `dots(n - 1, s.concat("."))`, takes time linear in the length and not quadratic. A parameter that ends as the first text of a `concat`, in the function itself or in one that it hands the text to, is owned for that reason, though the function only reads it: `fn dotted(s: String) -> String = s.concat(".")` adds to the text of a caller that does not use it again. A text that is only borrowed is copied: in a lane, one made outside it, whose count a lane must not change. On a GPU the block of a long text doubles instead, because its arena takes no such block back before the program ends.
+
+`==` and the order of strings, `printLine`, `parse`, the length, the first byte and the rest of a `Bytes`, the comparison of decimals, and the reads of an array borrow. The compiler has one table of these signatures (`backend/RuntimeCalls.scala`); a function that is not in it owns all it is given. A closure and an entry of a capability table still own every argument, since the call does not show which function runs.
 
 ### 13.3 Borrows and regions (Rule MM13.3)
 

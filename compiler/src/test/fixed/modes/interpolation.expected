@@ -1,0 +1,6 @@
+4 of bolt, 11 in all: Item(bolt, 7)
+$5 {s} a}btrue -1.5 x	|
+<[4]>
+C:\new\$ 4
+Item(bolt, 7), Item(bolt, 7), Item(bolt, 7).
+select ?, ? from t with Cons(7, Cons(4, Nil))

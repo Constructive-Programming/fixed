@@ -270,6 +270,11 @@ The derived `==`, `compare` and `show` are written this way too, in the
 prelude ([Rule S4.7.e](../stdlib.md)). You need not ask for those: a type
 has them where its fields do.
 
+Text that grows at its end is cheap: `s.concat(x)` adds to `s` in place when
+nothing else holds `s`, so a loop that hands on `s.concat(x)` is linear. A step
+that puts text *before* `rest()`, as `Print` does above, copies what `rest()`
+gave once for each field. The derived `show` does not.
+
 ## Folding over the parts
 
 The derived `fold` has a function for each variant. To go over the

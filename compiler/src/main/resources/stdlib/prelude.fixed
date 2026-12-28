@@ -947,6 +947,10 @@ fn repeatStr(s: String, times: u64) -> String =
             Nat.Succ(k - 1)
     ).fold(() -> "", (acc) -> acc.concat(s))
 
+// The pieces of `s"…"` (spec/stdlib.md Rule S4.10.b): the first value where no text is before it, and `x` after `text`.
+fn $shown(x: T is Show) -> String = x.show()
+fn $piece(text: String, x: T is Show) -> String = text.concat(x.show())
+
 fn join(parts: is Folding of String, separator: String) -> String =
     parts.fold(("", true), (acc, part) ->
         let (out, first) = acc

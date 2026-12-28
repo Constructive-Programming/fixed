@@ -273,9 +273,10 @@ than the "few thousand" calls of a plain recursion.
 | closures that call closures | yes | yes | yes | yes |
 | equality of lists | yes | yes | yes | yes |
 | derived `compare` of a list | yes | yes | yes | yes |
+| derived `show` of a list | yes | yes | yes | yes |
 | own call, not last, generic | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
 
-- **What the library builds has no limit**: maps, folds, equality, comparisons, releases and chains of closures run as loops.
+- **What the library builds has no limit**: maps, folds, equality, comparisons, `show`, releases and chains of closures run as loops.
 - **What a program writes has one**, and it is a different one on each target. The host and the GPU say what happened:
   `fixed: stack overflow`, status 102 (`spec/memory_management.md` Rule MM6.5). In WebAssembly the message is the engine's
   `RangeError` (gap 23). No report warns that a recursion takes stack. Until 2026-12-28 the host's build had 8 MiB and died

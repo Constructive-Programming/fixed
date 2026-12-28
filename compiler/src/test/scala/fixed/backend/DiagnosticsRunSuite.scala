@@ -44,7 +44,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |
         |fn main() -> () with Console =
         |    let p = Point.Point(3, 4)
-        |    trace("p = {p}, y = {p.y}, {{ok}}")
+        |    trace"p = $p, y = ${p.y}, {ok}"
         |    let q = inspect(p)
         |    let s = inspect("hi")
         |    let xs = inspect([1, 2])
@@ -147,7 +147,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |        V.V1(a, _) => a
         |
         |fn walk(x: A, y: C, n: u64) -> u64 with Diverge + Overflow =
-        |    trace("{x}")
+        |    trace"$x"
         |    if n == 0: 0 else: walk(x, P.P(y, y), n - 1) + 1
         |
         |fn main() -> () with Diverge + Overflow =
@@ -178,7 +178,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
     val interpolated =
       """fn main() -> () =
         |    let a = 42
-        |    unreachable("a = {a}")
+        |    unreachable"a = $a"
         |""".stripMargin
     val panicModes = List(Mode.Default, Mode.NoSpecialise, Mode.Default.copy(fusion = false), cellDefault)
     panicModes.foreach { mode =>
@@ -208,7 +208,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
     val base = common +
       "fn main() -> () with Console =\n    let l = L.C(1, L.E)\n    Console.printLine(first(l).show())\n    ()\n"
     val withSinks = common +
-      "fn main() -> () with Console =\n    let l = L.C(1, L.E)\n    trace(\"l = {l}\")\n" +
+      "fn main() -> () with Console =\n    let l = L.C(1, L.E)\n    trace\"l = $l\"\n" +
       "    Console.printLine(first(inspect(l)).show())\n    ()\n"
     List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
       val (bc, bo, be) = run(s"${name}_base", base, "", mode)
@@ -232,11 +232,11 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |data Wrap(value: L)
         |
         |fip fn idl(xs: L) -> L =
-        |    trace("xs = {xs}")
+        |    trace"xs = $xs"
         |    inspect(xs)
         |
         |fip fn idw(w: Wrap) -> Wrap =
-        |    trace("w = {w.value}")
+        |    trace"w = ${w.value}"
         |    w
         |
         |fn first(xs: L) -> u64 =
@@ -248,7 +248,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |    let xs = L.C(3, L.E)
         |    let ys = idl(xs)
         |    let ws = idw(Wrap.Wrap(L.C(4, L.E)))
-        |    trace("ys = {ys}, w = {ws.value}")
+        |    trace"ys = $ys, w = ${ws.value}"
         |    Console.printLine(first(ys).show())
         |    ()
         |""".stripMargin

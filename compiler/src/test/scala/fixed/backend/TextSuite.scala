@@ -364,3 +364,50 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       src,
       "0\n2\n195\n169\n99\n0\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nlt\n2\n195\n169\n3\n65\nABC|é\n"
     )
+
+  private val dots = "fn dots(n: u64, s: String) -> String = if n == 0: s else: dots(n - 1, s.concat(\"ab\"))\n\n"
+
+  private def printed(name: String, body: String): (String, Long) =
+    val (out, counts) = run(name, header + dots + body, Array.emptyByteArray)
+    (String(out, "UTF-8"), counts("allocs"))
+
+  test("Rule PR8.2.b: a text that grows piece by piece stays in its cell"):
+    val (out, allocs) =
+      printed("grow", "fn main() -> () with Console = Console.printLine(dots(20000, \"\"))\n")
+    assertEquals(out, "ab" * 20000 + "\n")
+    assert(allocs < 20, allocs.toString)
+
+  test("Rule PR8.2.b: a text grows in place through a function that only reads it, and before the values of `s\"…\"`"):
+    val fns =
+      "fn dotted(s: String) -> String = s.concat(\"ab\")\nfn twice(s: String) -> String = dotted(dotted(s))\n\n" +
+        "fn both(n: u64, s: String) -> String = if n == 0: s else: both(n - 1, s\"${twice(s)}$n\")\n\n"
+    val (out, allocs) =
+      printed("reader", fns + "fn main() -> () with Console = Console.printLine(both(9000, \"\"))\n")
+    assertEquals(out, (9000 to 1 by -1).map(n => s"abab$n").mkString + "\n")
+    assert(allocs < 9100, allocs.toString)
+
+  test("Rule PR8.2.b: a text with another holder is copied, short, long, static, or followed by itself"):
+    val shares = (n: Int) =>
+      s"""    let s$n = dots($n, "")
+         |    let t$n = s$n.concat("!")
+         |    let u$n = t$n.concat(t$n)
+         |    Console.printLine(s$n.concat("?").concat(t$n).concat(u$n).concat(s$n))
+         |""".stripMargin
+    val sizes = List(0, 1, 40, 52, 53, 300)
+    val expected = sizes.map { n =>
+      val s = "ab" * n
+      s"$s?$s!$s!$s!$s\n"
+    }
+    assertEquals(
+      printed("shares", "fn main() -> () with Console =\n" + sizes.map(shares).mkString)._1,
+      expected.mkString
+    )
+
+  test("spec/stdlib.md Rule S4.7.e: the derived `show` of a list makes the text of no part apart"):
+    val list = "fn upto(n: u64, l: List of String) -> List of String = " +
+      "if n == 0: l else: upto(n - 1, List.Cons(\"a\", l))\n\n"
+    val allocs = List(100, 1000).map(n =>
+      printed(s"show_$n", s"${list}fn main() -> () with Console = Console.printLine(upto($n, List.Nil).show())\n")
+    )
+    assertEquals(allocs.map(_._1), List(100, 1000).map(n => "Cons(a, " * n + "Nil" + ")" * n + "\n"))
+    assert(allocs.last._2 < 1020, allocs.toString)

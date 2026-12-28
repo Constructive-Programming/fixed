@@ -184,6 +184,9 @@ private[parsing] object ExprParsers:
     case TokenKind.StringLit =>
       val (s1, tok) = consume(s)
       (s1, Trees.StringLit(tok.lexeme, tok.span))
+    case TokenKind.InterpolatedLit =>
+      val (s1, tok) = consume(s)
+      (s1, Interpolations(tok))
     case TokenKind.CharLit =>
       val (s1, tok) = consume(s)
       (s1, Trees.CharLit(if tok.lexeme.nonEmpty then tok.lexeme.charAt(0) else ' ', tok.span))
@@ -205,7 +208,7 @@ private[parsing] object ExprParsers:
             case _                =>
               reportExpected(s3, DiagCode.P006, "`)` after the message of `unreachable`", None)
               (s3, Token(s3.current.span.copy(end = s3.current.span.start), TokenKind.RParen))
-          val msg = Trees.StringLit(lit.lexeme, lit.span)
+          val msg = Trees.Interpolated(List(lit.lexeme), Nil, lit.span)
           (s4, Trees.Unreachable(Some(msg), span(tok.span, close.span)))
         else
           reportExpected(

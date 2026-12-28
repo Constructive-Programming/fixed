@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.43
+**Status:** Draft v0.5.44
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-28
+
+**Changes from v0.5.43.** Rule 7.4.b.3 (owner's request of 2026-12-28): the derived `show` of a type whose last field is of the type itself runs in bounded native stack.
 
 **Changes from v0.5.42.** Rule 7.4.k, item 4 (owner's decision of 2026-12-28): the automatic `==`, `compare` and `show` are default bodies of the prelude. No program changes its result.
 
@@ -366,7 +368,7 @@ fn label(x: T) -> String = x.show               // ERROR: T has no bound Show
 fn label(x: T is Show) -> String = x.show       // allowed
 ```
 
-Diagnostics have their own mechanism. `inspect(x)` and `trace("…{x}…")` accept a value of any type, with no bound. They write to the diagnostic channel, and their text never becomes a value the program holds (`spec/diagnostics.md`, Rules DG3.1–DG3.6). `Show` stays a lawful capability and is not the diagnostic mechanism.
+Diagnostics have their own mechanism. `inspect(x)` and `trace"…$x…"` accept a value of any type, with no bound. They write to the diagnostic channel, and their text never becomes a value the program holds (`spec/diagnostics.md`, Rules DG3.1–DG3.6). `Show` stays a lawful capability and is not the diagnostic mechanism.
 
 Reason: a function of type `T -> T` has one implementation only if it cannot inspect `T`. Baseline code has no table to call for an unbounded `T` (`spec/compilation_model.md` Rule CM4.3).
 
@@ -1326,7 +1328,9 @@ These two guarantees are **mandatory specialisations** (`spec/compilation_model.
 
 **Rule 7.4.b.3 (Native stack of derived members).** The derived `fold` (Rule 7.4.a), `para` (Rule 7.4.g), `unfold` (Rule 7.4.b, with a step of the first three forms in its table) and `map` (Rule 7.4.c) of **linear data** run in bounded native stack, whatever the length of the value. Data is linear when it has a variant without fields and a variant with a field of type `Self`, each variant's field of type `Self` is its last field, and no other field mentions the data type: `List` and `Nat` are linear. The result is the one the recursive definition gives; the method is the implementation's. `unfold` and `map` build the cells in order in a loop. `fold` combines from the last cell (Rule 7.4.a); the form adopted reverses the spine and then folds from the end in a loop. The reversal is in place only where the spine is exclusively owned; a shared spine is reversed into a copy, which is not `fip` (Rule MM18.1), since `fold` only borrows `self` (`spec/compilation_model.md` Rule CM4.6). `para` also runs in a loop, and keeps every original sub-value alive for its callbacks on a stack of frames: one allocation per cell, and no reuse in place.
 
-The derived members of other recursive data (trees, rose trees, snoc lists; a mutually recursive group derives none, Rule 7.5.a) take one native frame per level of the value; a level that a step skips takes none. Bounded native stack for them is not specified yet (`spec/memory_management.md` OQ-PR5).
+The derived `show` runs as a loop over the last field where a variant's last field is of the type itself, also if other fields are of it. It counts the levels and adds their closing parentheses at the end. So a list takes no native stack for its length, and a tree takes a frame only for each level to the left.
+
+The other derived members of other recursive data (trees, rose trees, snoc lists; a mutually recursive group derives none, Rule 7.5.a) take one native frame per level of the value; a level that a step skips takes none. Bounded native stack for them is not specified yet (`spec/memory_management.md` OQ-PR5).
 
 The loop form of `fold` is adopted by the owner (P6, fourth round, decision 3).
 

@@ -28,6 +28,9 @@ enum TokenKind:
   case IntLit
   case FloatLit
   case StringLit
+
+  /** `prefix"…"`, whole ([[Interpolations]]). */
+  case InterpolatedLit
   case CharLit
 
   /** Bool literals are KwTrue / KwFalse — no separate BoolLit kind. */
@@ -83,7 +86,7 @@ enum TokenKind:
 end TokenKind
 
 /** A single token. Only identifiers and literals (`LowerIdent`, `UpperIdent`, `IntLit`,
-  * `FloatLit`, `StringLit`, `CharLit`) carry their source text in `lexeme`; every other kind
+  * `FloatLit`, `StringLit`, `InterpolatedLit`, `CharLit`) carry their source text in `lexeme`; every other kind
   * leaves it `""`.
   */
 final case class Token(span: Span, kind: TokenKind, lexeme: String = "")

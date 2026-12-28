@@ -31,14 +31,13 @@ private[backend] trait Diagnostics:
   private val typeWitnessPrinters = mutable.LinkedHashMap.empty[String, (String, CType)]
   private val typeWitnessNames = mutable.LinkedHashMap.empty[Type, String]
   private val printerNames = mutable.LinkedHashMap.empty[Type, String]
-  private val pathPrinters = mutable.LinkedHashMap.empty[(Type, List[FieldStep]), String]
 
   /** Forgets the printers recorded from here on, whose functions an abandoned [[Lower.attempt]] discards. */
   protected def printersMark(): () => Unit =
     def mark[K](m: mutable.Map[K, ?]): () => Unit =
       val held = m.keySet.toSet
       () => m.filterInPlace((k, _) => held(k))
-    val undo = List(mark(typeWitnessPrinters), mark(typeWitnessNames), mark(printerNames), mark(pathPrinters))
+    val undo = List(mark(typeWitnessPrinters), mark(typeWitnessNames), mark(printerNames))
     () => undo.foreach(_())
 
   /** Whether the unit uses a diagnostic sink at all. Units without one keep the existing witness symbols. */
@@ -52,12 +51,7 @@ private[backend] trait Diagnostics:
         case a: Trees.Apply if sinkCall(a.fn) => true
         case p: Trees.Pipe                    => sinkCall(p.rhs)
         case u: Trees.Unreachable             =>
-          u.message.exists(lit =>
-            unit.typing.flatMap(_.types.messageOf(lit)).exists(_.exists {
-              case _: MessageValue => true
-              case _               => false
-            })
-          )
+          u.message.exists(_.args.nonEmpty)
         case _ => false
       }
     )
@@ -73,7 +67,7 @@ private[backend] trait Diagnostics:
 
   /** Roots to include in the produced program: every generated printer is referenced by a core
     * call or through a witness's diagnostic field, not necessarily by a `Rhs.Call`. */
-  private[backend] def diagnosticRoots: List[String] = (printerNames.values ++ pathPrinters.values).toList.distinct
+  private[backend] def diagnosticRoots: List[String] = printerNames.values.toList.distinct
 
   private[backend] def diagnosticWitnesses: Map[String, (String, CType)] = typeWitnessPrinters.toMap
 
@@ -245,7 +239,7 @@ private[backend] trait Diagnostics:
   private def i32(n: Int): Atom = Atom.IntC(BigInt(n), CType.Int(32, signed = true))
 
   private def textThen(text: String, rest: Expr): Expr =
-    call(true, "fx_diag_text", List(Atom.StrC(text)), rest)
+    if text.isEmpty then rest else call(true, "fx_diag_text", List(Atom.StrC(text)), rest)
 
   private def call(runtime: Boolean, name: String, args: List[Atom], rest: Expr): Expr =
     letUnit(Rhs.Call(name, args, runtime), rest)
@@ -261,80 +255,27 @@ private[backend] trait Diagnostics:
       printAtom(t, a, textThen("\n", k(a)))
     }
 
-  private def planOf(lit: Trees.StringLit): List[MessagePart] =
-    unit.typing.flatMap(_.types.messageOf(lit)).getOrElse(List(MessageText(lit.value)))
+  /** Lower `trace(message)`: write the message and its newline. */
+  private[backend] def traceCall(message: Tree, sc: Scope)(k: K): Expr =
+    message match
+      case Trees.StringLit(text, _) => textThen(text + "\n", k(Atom.UnitC))
+      case m: Trees.Interpolated    => all(m.args, sc)(as => printed(m, as, sc, textThen("\n", k(Atom.UnitC))))
+      case other                    => unsupported(other.span, "`trace` without a literal message", k)
 
-  /** Lower `trace(lit)`: write the literal, with interpolated paths, and its newline. */
-  private[backend] def traceCall(arg: Tree, sc: Scope)(k: K): Expr =
-    val parts = arg match
-      case lit: Trees.StringLit => planOf(lit)
-      case _                    => Nil
-    emitParts(parts, sc, textThen("\n", k(Atom.UnitC)))
-
-  /** Lower an interpolated `unreachable("...")` message. */
-  private[backend] def interpolatedPanic(u: Trees.Unreachable, lit: Trees.StringLit, sc: Scope)(k: K): Expr =
-    val plan = planOf(lit)
-    val hasValues = plan.exists {
-      case _: MessageValue => true
-      case _               => false
-    }
-    if !hasValues then
-      val text = plan.collect { case MessageText(t) => t }.mkString
-      panic(text, u, sc)(k)
+  /** Lower `unreachable("...")`. */
+  private[backend] def panicMessage(u: Trees.Unreachable, m: Trees.Interpolated, sc: Scope)(k: K): Expr =
+    if m.args.isEmpty then panic(m.texts.mkString, u, sc)(k)
     else if pathExcluded(u) then panic(s"unreachable at ${position(u.span)}", u, sc)(k)
     else
-      val x = typed(fresh("panic", CType.Unit), typeOf(u, sc), u.span)
-      val end = Expr.Let(x, Rhs.Call("fx_panic_end", Nil, runtime = true), k(x))
-      letUnit(Rhs.Call("fx_panic_begin", Nil, runtime = true), emitParts(plan, sc, end))
-
-  private def emitParts(parts: List[MessagePart], sc: Scope, rest: => Expr): Expr =
-    parts.foldRight(rest) { (part, acc) =>
-      part match
-        case MessageText(t)  => textThen(t, acc)
-        case v: MessageValue => pathPrint(v, sc, acc)
-    }
-
-  private def pathPrint(v: MessageValue, sc: Scope, rest: Expr): Expr =
-    sc.env.get(v.name) match
-      case None       => textThen(s"<${v.name}>", rest)
-      case Some(base) =>
-        val baseType = typeAt(zonked(v.baseType), sc)
-        val steps = v.steps.map { f =>
-          FieldStep(f.index, typeAt(zonked(f.container), sc), typeAt(zonked(f.fieldType), sc))
-        }
-        if steps.isEmpty then printAtom(baseType, base, rest)
-        else
-          val p = pathPrinterFor(baseType, steps)
-          val hidden = pathWitnessTypes(baseType, steps).map(witnessAtom)
-          call(false, p, hidden ++ List(base), rest)
-
-  private def pathWitnessTypes(baseType: Type, steps: List[FieldStep]): List[Type] =
-    (baseType :: steps.flatMap(f => List(f.container, f.fieldType))).flatMap(typeParamsIn).distinct
-
-  private def pathPrinterFor(baseType: Type, steps: List[FieldStep]): String =
-    pathPrinters.getOrElseUpdate(
-      (baseType, steps), {
-        val name = s"diag.print[path.${pathPrinters.size + 1}]"
-        val hidden = pathWitnessTypes(baseType, steps).map(witnessVar)
-        val value = typed(fresh("v", ctype(baseType, Span.NoSpan)), baseType, Span.NoSpan)
-        val body = pathTail(value, baseType, steps, Expr.Ret(Atom.UnitC))
-        instance(name)(Fn(name, hidden ++ List(value), CType.Unit, body))
-        name
+      all(m.args, sc) { as =>
+        val x = typed(fresh("panic", CType.Unit), typeOf(u, sc), u.span)
+        val end = Expr.Let(x, Rhs.Call("fx_panic_end", Nil, runtime = true), k(x))
+        letUnit(Rhs.Call("fx_panic_begin", Nil, runtime = true), printed(m, as, sc, end))
       }
-    )
 
-  private def pathTail(atom: Atom, current: Type, steps: List[FieldStep], rest: Expr): Expr =
-    steps match
-      case Nil       => printAtom(current, atom, rest)
-      case f :: tail =>
-        val slot = fieldSlot(f.container, f.index, Span.NoSpan)
-        val x = typed(fresh("f", ctype(f.fieldType, Span.NoSpan)), f.fieldType, Span.NoSpan)
-        Expr.Let(x, Layout.read(atom, slot), pathTail(x, f.fieldType, tail, rest))
-
-  private def fieldSlot(container: Type, index: Int, span: Span): Layout.Place =
-    dataOf(container) match
-      case Some((data, args)) =>
-        val variant = symbols.variantsOf(data).next()
-        val ts = fieldTypes(data, args, variant.id).map(ctype(_, span))
-        Layout.fieldsOf(ctype(container, span), ts, 0, flat).lift(index).getOrElse((0, Past.none))
-      case None => (index, Past.none)
+  /** Write the texts of `m` and between them its values `as`. */
+  private def printed(m: Trees.Interpolated, as: List[Atom], sc: Scope, rest: Expr): Expr =
+    val values = m.args.zip(as).zip(m.texts.tail).foldRight(rest) { case (((arg, a), after), acc) =>
+      printAtom(typeOf(arg, sc), a, textThen(after, acc))
+    }
+    textThen(m.texts.head, values)

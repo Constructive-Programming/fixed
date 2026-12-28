@@ -10,6 +10,9 @@ package fixed.backend
   */
 object RuntimeCalls:
 
+  /** `fx_str_concat` that takes its first text over, and adds the second in that one's cell where no one else holds it. */
+  val append: String = "fx_str_append"
+
   /** `what` the call builds, if `fresh`; the arguments it `owns`; and `by`, the operation as a program writes it. */
   final case class Call(fresh: Boolean, owns: Set[Int], what: String, by: String):
     /** The value it builds, as a message names it. */
@@ -20,6 +23,7 @@ object RuntimeCalls:
     Set(
       "fx_str_cmp",
       "fx_str_concat",
+      append,
       "fx_str_eq",
       "fx_bytes_empty",
       "fx_bytes_cons",
@@ -48,6 +52,7 @@ object RuntimeCalls:
       "fx_alloc_fit" -> builds("cell"),
       "fx_dest_alloc" -> builds("cell"),
       "fx_str_concat" -> builds("string", "`concat`"),
+      append -> builds("string", "`concat`", Set(0)),
       "fx_str_eq" -> reads("`==` on strings"),
       "fx_str_cmp" -> reads("the order of strings"),
       "fx_print_line" -> reads("`printLine`"),

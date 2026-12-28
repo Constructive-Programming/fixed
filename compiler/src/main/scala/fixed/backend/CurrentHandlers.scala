@@ -10,7 +10,7 @@ private[backend] object CurrentHandlers:
   /** `fns` with the current handlers of before each `Catch` restored after it, if any function sets them. */
   def restored(fns: List[Fn]): List[Fn] =
     val used =
-      fns.exists(f => Core.lets(f.body).exists { case (_, Rhs.Call("fx_ev_enter", _, true)) => true; case _ => false })
+      Core.calls(fns, "fx_ev_enter")
     if !used then fns
     else
       val ids = Iterator.from(1)

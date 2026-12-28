@@ -132,8 +132,8 @@ extension (rhs: Rhs)
   * its behaviour is undefined. `Checked` keeps the checks of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`),
   * aborting at position `at`, or, empty, at its last argument's (a table entry's position, [[Tables.at]]).
   * `Saturating` gives the nearest bound instead of overflowing; on `Div` it checks the divisor. `Sqrt` to `Floor` are
-  * on floats (`spec/stdlib.md` Rules S4.9.h, S4.9.i); `ToFloat` and `Truncate` convert (Rule S4.9.j);
-  * `Bits` gives the integer with the bits of a float of the same size, or the float with those of an integer.
+  * on floats (`spec/stdlib.md` Rules S4.9.h, S4.9.i); `ToFloat` and `Truncate` convert (Rule S4.9.j),
+  * and `Bits` keeps the bits.
   */
 enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert, Sqrt, Abs
@@ -271,6 +271,9 @@ object Core:
   def fix[A](a: A)(f: A => A): A =
     val next = f(a)
     if next == a then a else fix(next)(f)
+
+  def calls(fns: List[Fn], runtime: String): Boolean =
+    fns.exists(f => lets(f.body).exists { case (_, Rhs.Call(`runtime`, _, true)) => true; case _ => false })
 
   /** Every `let` of `e`, branches included, in order. */
   def lets(e: Expr): List[(Atom.Var, Rhs)] =

@@ -73,6 +73,6 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
       8
     )
     val sites = (m: Mode) => List("allocs", "reuse_excl", "reuse_test_pass", "reuse_test_fail").map(counts(m)(_))
-    modes.foreach(m => assertEquals(sites(m), List(14L, 0L, 0L, 0L), m))
-    assertEquals(sites(celled(0)), List(15L, 0L, 0L, 0L))
-    celled.tail.foreach(m => assertEquals(sites(m), List(16L, 0L, 4L, 0L), m))
+    modes.foreach(m => assertEquals(sites(m), List(8L, 0L, 0L, 0L), m))
+    assertEquals(sites(celled(0)), List(9L, 0L, 0L, 0L))
+    celled.tail.foreach(m => assertEquals(sites(m), List(10L, 0L, 4L, 0L), m))

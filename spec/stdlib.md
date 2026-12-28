@@ -1,8 +1,12 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.46
+**Status:** Draft v0.3.48
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.47.** Rule S4.10.b (new; owner's request and decision of 2026-12-28): string interpolation, `s"…"`, `raw"…"` and a program's own prefixes. §5: the message of `trace` and `unreachable` with values is `trace"…"`.
+
+**Changes from v0.3.46.** Rule S4.7.e, item 3 (owner's request of 2026-12-28): the derived `show` adds each part to the text so far, so its time is linear in the length of the text.
 
 **Changes from v0.3.45.** §4.9 and §4.10 (`docs/plans/runtime-into-fixed.md`, step 6): the prelude parses and shows floats in Fixed, one text for every target. Rule S4.10.a (new) states the text of a float, which programs already got. No result changes.
 
@@ -499,7 +503,7 @@ fn showField(i: u64, name: String, a: F is Show, rest: () -> String) -> String =
 
 1. **Who has them.** Unlike a derivation of a program, no type asks for them: each data type has the member where its fields have it (`spec/type_system.md` Rule 7.4), a type of the prelude too. A generic type needs no bound in its declaration. The bound is needed at the use, where the arguments are known.
 2. **What they cost.** The compiler writes the body out for each type that a program uses the member at, with the step in the place of each field. There is no closure and no call of the step. The first difference ends `==` and `compare`, and the last field is a call in tail position: two lists are compared in bounded native stack.
-3. **`show`** joins its text from left to right, whatever the order of the body says, since concatenation is associative; so a field is not copied once more for each field before it. It uses the built-in `concat`, also where a program has replaced that of `String` (§5).
+3. **`show`** adds each part to the text so far, from left to right, whatever the order of the body says, since concatenation is associative. A field of a data type with a derived `show` adds its own parts to that text (`spec/memory_management.md` Rule PR8.2.b), so no text of a part is made and copied: the time is linear in the length of the text. The text that a `show` of the program or of a type parameter's table gives is made first and copied once. A type whose variants have no fields gives a static text and allocates nothing. The native stack still grows with the depth of the value, since `)` follows the last field. `show` uses the built-in `concat`, also where a program has replaced that of `String` (§5).
 4. **What stays the compiler's:** the three members on primitive types and `String`, and `compare` and `show` of `BigDecimal` (§4.15).
 
 ### 4.8 `cap StrictPartialOrd`, `cap PartialOrd` and `cap Ord`
@@ -873,6 +877,21 @@ Convert a value to a human-readable `String`. `Show` is a lawful capability: `sh
 All primitive types (`bool`, integer types, `f32`, `f64`, `String`, `char`, `()`) satisfy `Show`. The prelude writes the `show` of the integers (decimal digits, after a `-` where the value is below zero), of `bool` (`true`, `false`) and of `char` (the character itself).
 
 **Rule S4.10.a (The text of a float).** `show` of a finite `f64` gives the fewest significant digits, at most 17, that `f64.parse` reads back as the same value: for each count of digits, the decimal nearest to the value (the even last digit where two are as near), and of these the first that reads back. The digits are written out with at least one after the point where the value is at least 10⁻⁴ and below 10¹⁶ (`"10.0"`, `"0.30000000000000004"`), and otherwise as `d.ddde±xx`, with a sign and at least two digits in the exponent (`"1e+300"`, `"5e-324"`). Zero is `"0.0"`, or `"-0.0"`; the others are `"NaN"`, `"inf"` and `"-inf"`. An `f32` is shown as the `f64` of the same value. `parse` reads no `+`, so it does not read the text of a value from 10¹⁶ on.
+
+**Rule S4.10.b (String interpolation).** (Owner's request and decisions of 2026-12-28, after Scala's.) A name that touches the opening quote of a string literal makes it an interpolated one (`spec/syntax_grammar.ebnf`, `INTERPOLATED_LITERAL`). Its value holds expressions between its texts:
+
+```fixed
+s"Hi $name, ${a + b} left, $$5"        // a String, each value as its `show` gives it
+raw"C:\new\$file"                      // the same, and `\` is an ordinary character
+sql"select * from t where id = $id"    // what the program's `sql` makes of it
+```
+
+- *`s` and `raw`* give a `String`. The type of each value satisfies `Show`; a type parameter needs the bound (`T022` otherwise). Each piece is added to the text so far (`spec/memory_management.md` Rule PR8.2.b), so the time is linear in the length of the result. Where a value comes first, its own text is the one that grows: `s"$text$n"` adds to `text` in place where nothing else uses it.
+- *Any other prefix* is a function of the program without parameters. `sql"select $x, ${y} from t"` is `sql().text("select ").value(x).text(", ").value(y).text(" from t").done()`. A text without characters is left out. These are ordinary calls: `text` takes the source's characters, escapes not read, `value` states what it takes by its own bound, and `done` gives the result, which need not be a `String`.
+- *Evaluation* is from left to right, and the effects of an expression are those of the code around the literal.
+- `s` and `raw` are not names: a variable `s` is no obstacle to `s"…"`, and a program cannot give them another meaning. `trace"…"` and `unreachable"…"` are the diagnostic sinks (`spec/diagnostics.md` Rule DG3.2).
+
+Scala passes all texts and all values to one method. Fixed has no argument list of values of different types, hence one call for each piece.
 
 ### 4.11 `cap Clone`
 
@@ -1432,7 +1451,7 @@ pub fn inspect(x: T) -> T = ...           // body supplied by the compiler
 pub fn trace(message: String) -> () = ... // body supplied by the compiler
 ```
 
-Being a sink is a property of these two declarations (`spec/diagnostics.md` Rules DG3.1, DG3.2): `inspect` takes a value of any type with no bound, and the argument of `trace` must be a string literal, whose names in braces are interpolated. A program that declares its own `inspect` or `trace` hides the prelude's (`warning[W060]`, `spec/type_system.md` Rule 4.3.a) and gets an ordinary function.
+Being a sink is a property of these two declarations (`spec/diagnostics.md` Rules DG3.1, DG3.2): `inspect` takes a value of any type with no bound, and the message of `trace` must be a string literal, `trace("…")` or, with values, `trace"…$x…"`. A program that declares its own `inspect` or `trace` hides the prelude's (`warning[W060]`, `spec/type_system.md` Rule 4.3.a) and gets an ordinary function.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 5.
 
