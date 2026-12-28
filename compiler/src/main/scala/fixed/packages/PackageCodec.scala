@@ -636,8 +636,9 @@ object PackageCodec:
       ps <- listField(fs, "props")(decodeProp); sg <- optBool(fs, "singular")
     yield ExportedCap(name, tps, ext, ms, ps, ch, sg)
 
-  private def encodeEffectExport(e: ExportedEffect): Value =
-    obj(
+  /** The canonical fields of an exported effect, shared by interface encoding and its content hash. */
+  private[packages] def effectFields(e: ExportedEffect): List[(String, Value)] =
+    List[(String, Value)](
       "name" -> Value.Str(e.name),
       "modifier" -> optStr(e.modifier.map(_.word)),
       "typeParams" -> strArr(e.typeParams),
@@ -649,9 +650,11 @@ object PackageCodec:
           "effects" -> strArr(op.effects),
           "resumption" -> optStr(op.resumption.map(_.word))
         )
-      )),
-      "contentHash" -> Value.Str(e.contentHash)
+      ))
     )
+
+  private def encodeEffectExport(e: ExportedEffect): Value =
+    Value.Obj(effectFields(e) :+ ("contentHash" -> Value.Str(e.contentHash)))
 
   private def optKind(fs: Map[String, Value], key: String): Option[Option[ResumptionKind]] =
     fs.get(key) match
@@ -659,20 +662,14 @@ object PackageCodec:
       case Some(Value.Str(s))      => ResumptionKind.fromWord(s).map(Some(_))
       case _                       => None
 
-  /** Legacy interfaces wrote `linear` and later `multishot` booleans; an absent field means a plain effect. */
+  /** Legacy interfaces wrote a `linear` boolean and no `modifier`; an absent field means a plain effect. */
   private def effectModifierOf(fs: Map[String, Value]): Option[Option[ResumptionKind]] =
     optKind(fs, "modifier").flatMap {
       case some @ Some(_) => Some(some)
       case None           =>
         bool(fs, "linear") match
           case Some(true) => Some(Some(ResumptionKind.Linear))
-          case _          =>
-            bool(fs, "multishot") match
-              case Some(true) => Some(Some(ResumptionKind.Multishot))
-              case _          =>
-                bool(fs, "affine") match
-                  case Some(true) => Some(Some(ResumptionKind.Affine))
-                  case _          => Some(None)
+          case _          => Some(None)
     }
 
   private def opResumptionOf(

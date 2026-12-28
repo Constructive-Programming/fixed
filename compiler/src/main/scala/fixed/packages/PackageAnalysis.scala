@@ -200,16 +200,13 @@ private[packages] object PackageAnalysis:
         }
 
         /** Rule CM7.1: the effect's modifier and every operation's declared resumption contract are part of
-          * interface identity.
+          * interface identity; canonical JSON keeps the hash unambiguous.
           */
-        val modLabel = e.modifier.fold("plain")(_.word)
-        val opsRaw = ops
-          .map(o =>
-            s"${o.name}(${o.params.mkString(",")}):${o.returnType}:${o.effects.mkString("+")}:${o.resumption.fold("abortive")(_.word)}"
-          )
-          .mkString(";")
-        val raw = s"effect:$pkg::${e.name}:modifier=$modLabel:${tps.mkString(",")}:$opsRaw"
-        ExportedEffect(e.name, e.modifier, tps, ops, ArtifactJson.sha256(raw))
+        val effect = ExportedEffect(e.name, e.modifier, tps, ops, "")
+        val canonical = ArtifactJson.Value.Obj(
+          ("pkg" -> ArtifactJson.Value.Str(pkg)) :: PackageCodec.effectFields(effect)
+        )
+        effect.copy(contentHash = ArtifactJson.sha256(ArtifactJson.render(canonical)))
     }
 
     val aliases = unit.items.collect {

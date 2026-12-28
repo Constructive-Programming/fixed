@@ -129,9 +129,6 @@ final private[qtt] class Analysis(
   val multishotOpEffects: Set[SymbolId] = LinearEffects.multishotEffectsOf(declaredContracts)
   val tops: Map[SymbolId, Trees.FnDecl] = Stdlib.functions(unit.tree, symbols)
 
-  /** Whether effect `effect` has at least one operation declared `multishot`. */
-  def effectHasMultishotOp(effect: SymbolId): Boolean = multishotOpEffects.contains(effect)
-
   /** Whether `effect.op` is a declared `multishot` operation. */
   def isMultishotOp(effect: SymbolId, op: String): Boolean =
     declaredContracts.get((effect, op)).contains(ResumptionKind.Multishot)

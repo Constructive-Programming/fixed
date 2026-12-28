@@ -172,22 +172,16 @@ final case class ExportedEffectOp(
     params: List[ParamSpec],
     returnType: String,
     effects: List[String],
-    resumption: Option[ResumptionKind] = None
-):
-  def linear: Boolean = resumption.contains(ResumptionKind.Linear)
-  def affine: Boolean = resumption.contains(ResumptionKind.Affine)
-  def multishot: Boolean = resumption.contains(ResumptionKind.Multishot)
+    resumption: Option[ResumptionKind]
+)
 
 final case class ExportedEffect(
     name: String,
-    modifier: Option[ResumptionKind] = None,
-    typeParams: List[String] = Nil,
-    operations: List[ExportedEffectOp] = Nil,
-    contentHash: String = ""
-):
-  def linear: Boolean = modifier.contains(ResumptionKind.Linear)
-  def affine: Boolean = modifier.contains(ResumptionKind.Affine)
-  def multishot: Boolean = modifier.contains(ResumptionKind.Multishot)
+    modifier: Option[ResumptionKind],
+    typeParams: List[String],
+    operations: List[ExportedEffectOp],
+    contentHash: String
+)
 
 final case class ExportedTypeAlias(name: String, rhs: String, contentHash: String)
 

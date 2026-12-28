@@ -214,7 +214,7 @@ class MultishotPackageSuite extends munit.FunSuite:
       val lib = compilePkg(root, "choice.lib", "pub multishot effect Choice:\n    fn choose() -> bool\n")
       val eff = lib.artifact.interface.exports.effects.find(_.name == "Choice").get
       assertEquals(eff.modifier, Some(ResumptionKind.Multishot))
-      assert(eff.multishot)
+      assert(eff.modifier.contains(ResumptionKind.Multishot))
       val trees = InterfaceLoader.materialize(lib.artifact.interface).fold(e => fail(e.message), identity)
       assert(trees.exists { case e: Trees.EffectDecl => e.name == "Choice" && e.isMultishot; case _ => false })
       val app = compilePkg(

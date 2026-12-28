@@ -61,11 +61,11 @@ object LinearEffects:
   ): Set[SymbolId] =
     declaredEffects(unit, symbols).collect { case (d, sym) if matches(d) => sym }.toSet
 
-  /** The declared linear effects of the unit and the prelude. */
+  /** The declared linear effects of the unit, its imported interfaces, stdlib modules, and the prelude. */
   def declaredLinear(unit: CompilationUnit, symbols: SymbolTable): Set[SymbolId] =
     effectSymbols(unit, symbols, _.isLinear)
 
-  /** The declared multi-shot effects of the unit, its imported interfaces, and the prelude. */
+  /** The declared multi-shot effects of the unit, its imported interfaces, stdlib modules, and the prelude. */
   def declaredMultishot(unit: CompilationUnit, symbols: SymbolTable): Set[SymbolId] =
     effectSymbols(unit, symbols, _.isMultishot)
 

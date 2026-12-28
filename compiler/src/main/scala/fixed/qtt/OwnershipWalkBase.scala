@@ -10,30 +10,38 @@ import fixed.core.{EffectBound, SymbolId, Type, TypeF, render}
 import fixed.typer.{Members, Resolution}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
-/** The dynamically scoped part of a walk, restored where the construct that set it ends: the effects handled around
-  * here, the enclosing `handle` subjects (the effects each handles, and the owners live where it was entered: an abort
-  * of a handled effect stops there, so those owners outlive it), the effects the enclosing lambdas' types declare,
-  * the collectors and raised instances of the handle subjects being walked (innermost first, the function's own
-  * last), the lambda depth of the body of the innermost abortive clause, the lambda depth, and the depth of the
-  * innermost function or lambda invocation. Clauses borrow like nested closures but execute inside the enclosing
-  * invocation: only a new function or lambda separates its aborts from that invocation's owners.
-  */
+/** One enclosing `handle` as seen from its subject. */
 final private[qtt] case class HandleFrame(
+    /** The effects it handles. */
     effects: Set[SymbolId],
+    /** Owners live where it was entered; an abort of a handled effect stops there, so they outlive it. */
     entered: Set[Tree],
+    /** Whether its resuming clauses may let a continuation-capturing closure escape. */
     escaping: Boolean,
+    /** Entered binders live across a multi-shot operation of a handled effect, with the first such site. */
     across: mutable.LinkedHashMap[Tree, Span] = mutable.LinkedHashMap.empty
 )
 
+/** The dynamically scoped part of a walk, restored where the construct that set it ends: the effects handled around
+  * here, the enclosing `handle` subjects (innermost first) and their frames, the effects the enclosing lambdas' types
+  * declare, the collectors and raised instances of the handle subjects being walked (innermost first, the function's
+  * own last), the lambda depth of the body of the innermost abortive clause, the lambda depth, the depth of the
+  * innermost function or lambda invocation, and whether an enclosing handler may capture an escaping continuation.
+  * Clauses borrow like nested closures but execute inside the enclosing invocation: only a new function or lambda
+  * separates its aborts from that invocation's owners.
+  */
 final private[qtt] case class WalkScope(
     handled: Set[SymbolId],
+    /** Enclosing `handle` frames, innermost first. */
     frames: List[HandleFrame],
     lambdaRow: Set[SymbolId],
     collectors: List[mutable.LinkedHashMap[EffectBound, Type]],
     raising: List[mutable.LinkedHashSet[EffectBound]],
     receiving: Option[Int],
     depth: Int,
+    /** The depth of the innermost function or lambda invocation. */
     invocation: Int,
+    /** Whether an enclosing handler may let a continuation-capturing closure escape. */
     escapingContinuation: Boolean = false
 )
 
@@ -110,6 +118,7 @@ abstract private[qtt] class WalkBase(
   /** Outer binders borrowed across a multi-shot operation in an escaping handler that handles it. */
   protected val multishotContinuationEscapes = mutable.LinkedHashMap.empty[Tree, Span]
 
+  /** Effects with at least one operation declared `multishot`. */
   protected val multishotEffects: Set[SymbolId] = analysis.multishotOpEffects
 
   /** Rigid row variables of this function across which an owned resource is live. */
@@ -211,26 +220,23 @@ abstract private[qtt] class WalkBase(
   protected def multishotEffectsInRow(effects: List[EffectBound]): Set[SymbolId] =
     rowEffectParts(effects)._1.filter(multishotEffects.contains)
 
-  /** Whether the instantiated effect row of `t` contains a declared `multishot effect`. */
-  protected def multishotRow(t: Option[Type]): Boolean =
-    multishotEffectsInRow(rowEffects(t)).nonEmpty
-
   /** Record live binders across a call whose row carries row variables; checked against parameter modes at function end. */
   protected def noteRowVarLive(t: Option[Type]): Unit =
     val vars = rowVarsIn(rowEffects(t))
     if vars.nonEmpty then
-      val now = live.collect { case (b, true) => b }.toSet
-      if now.nonEmpty then
-        vars.foreach { v =>
-          val seen = rowVarLive.getOrElseUpdate(v, mutable.LinkedHashSet.empty)
-          val _ = seen ++= now
+      vars.foreach { v =>
+        val seen = rowVarLive.getOrElseUpdate(v, mutable.LinkedHashSet.empty)
+        live.foreach { (b, on) =>
+          if on then
+            val _ = seen.add(b)
         }
+      }
 
   /** Record binders live at a multi-shot operation of effects `msEffects`; handled frames decide whether outer binders
     * are merely borrowed, moved, or captured by an escaping continuation.
     */
   protected def multishotPoint(msEffects: Set[SymbolId], span: Span): Unit =
-    if msEffects.nonEmpty && multishotEffects.nonEmpty then
+    if msEffects.nonEmpty then
       current.frames.find(f => msEffects.subsetOf(f.effects)) match
         case Some(frame) =>
           live.foreach { (b, on) =>
@@ -298,10 +304,12 @@ abstract private[qtt] class WalkBase(
         val (effects, vars) = rowEffectParts(row.filter(_.sym == r))
         val bad = effects.intersect(multishotEffects)
         if bad.nonEmpty then
+          val rowVar =
+            if symbols.isUnnamedRow(r) then "an unnamed row variable" else s"`${symbols(r).name}`"
           report(
             DiagCode.E072,
             at.span,
-            s"`$name` keeps an owned resource live across row variable `${symbols(r).name}`, instantiated with multi-shot effect `${symbols(bad.head).name}`"
+            s"`$name` keeps an owned resource live across $rowVar, instantiated with multi-shot effect `${symbols(bad.head).name}`"
           )
         else nonMultishotRowVars ++= vars
       }

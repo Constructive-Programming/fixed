@@ -34,16 +34,16 @@ final private[qtt] class Walk(
     val env = captured ++ env0
     decl.body.foreach(body => expr(body, Pos.Escape, env))
     pbs.flatten.foreach(settle(_, decl.span))
-    checkMultishot(ps, parameterSummaries(ps, pbs))
     val params = parameterSummaries(ps, pbs)
-    checkRowVars(ps, params)
-    pbs.zip(params).foreach { (b, s) =>
+    val checked = checkMultishot(ps, params)
+    checkRowVars(ps, checked)
+    pbs.zip(checked).foreach { (b, s) =>
       b.filter(x => live(x.tree) && s.mode == ParamMode.Dispose).foreach(x => exitItem(decl, x, decl.span))
     }
-    exposures(pbs.zip(params).collect {
+    exposures(pbs.zip(checked).collect {
       case (Some(x), s) if s.mode == ParamMode.Borrow || s.mode == ParamMode.Duplicate => x.tree
     }.toSet)
-    if decl.body.isEmpty then bodyless(params) else finish(params)
+    if decl.body.isEmpty then bodyless(checked) else finish(checked)
 
   private def parameterSummaries(ps: List[Trees.FnParam], pbs: List[Option[Binder]]): List[ParamSummary] =
     ps.zip(pbs).zipWithIndex.map { case ((p, b), i) =>
@@ -59,8 +59,9 @@ final private[qtt] class Walk(
 
   /** Reject an owned resource live across a multi-shot operation or call; a borrowed parameter is read-only and stays
     * allowed, while a polymorphic binder becomes duplicating so resource instantiations are rejected at callers.
+    * Returns `modes` with parameters marked duplicating above now showing `ParamMode.Duplicate`.
     */
-  private def checkMultishot(ps: List[Trees.FnParam], modes: List[ParamSummary]): Unit =
+  private def checkMultishot(ps: List[Trees.FnParam], modes: List[ParamSummary]): List[ParamSummary] =
     val trees = multishotLive.keySet ++ multishotEscapes.keySet ++ multishotContinuationEscapes.keySet
     trees.foreach { tree =>
       binders.get(tree).foreach { b =>
@@ -92,6 +93,7 @@ final private[qtt] class Walk(
               case _ => ()
       }
     }
+    ps.zip(modes).map { (p, s) => if dup(p) then s.copy(mode = ParamMode.Duplicate) else s }
 
   private def parameterMode(ps: List[Trees.FnParam], modes: List[ParamSummary], tree: Tree): Option[ParamMode] =
     ps.indexWhere(_ eq tree) match
@@ -147,7 +149,7 @@ final private[qtt] class Walk(
     val self = Binder(decl, "self", Type.TypeRef(data, args), 0)
     val env = bind(self, Map.empty)
     decl.body.foreach(body => expr(body, Pos.Escape, env))
-    checkMultishot(Nil, Nil)
+    val _ = checkMultishot(Nil, Nil)
     if settle(self, decl.span) then
       types.fieldsCleanup(data, args) match
         case TypeCleanup.NoCleanup => ()

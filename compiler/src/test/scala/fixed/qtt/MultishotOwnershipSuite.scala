@@ -129,6 +129,9 @@ class MultishotOwnershipSuite extends munit.FunSuite:
         "    let h = hold(Handle.Handle(1), () -> Pulse.pulse())\n    h.release()\n"
     )
     assertEquals(errors(bad), List(DiagCode.E072), bad.diagnostics.toString)
+    val msg = bad.diagnostics.find(_.code == DiagCode.E072).map(_.message).getOrElse("")
+    assert(msg.contains("an unnamed row variable"), msg)
+    assert(!msg.contains("``"), msg)
     val ok = compile(
       hold + "fn ok() -> () with Console =\n" +
         "    let h = hold(Handle.Handle(1), () -> Console.printLine(\"hi\"))\n    h.release()\n"
@@ -196,3 +199,52 @@ class MultishotOwnershipSuite extends munit.FunSuite:
         "    h.release()\n    r\n"
     )
     assertEquals(errors(u), List(DiagCode.E085))
+
+  test("nested/container owned resources live across a multi-shot operation are E072"):
+    val box = "data Box:\n    Box(h: Handle)\n"
+    val genericBox = "data Box of T:\n    Box(v: T)\n"
+    def across(decl: String, value: String): CompilationUnit =
+      compile(
+        decl + s"fn f() -> () with Console + Choice =\n    let x = $value\n" +
+          "    let _ = Choice.choose()\n    ()\n"
+      )
+    for (decl, tpe, value) <- List(
+        ("", "List of Handle", "List.Cons(Handle.Handle(1), List.Nil)"),
+        (box, "Box", "Box.Box(Handle.Handle(1))"),
+        ("", "(u64, Handle)", "(1, Handle.Handle(1))"),
+        (genericBox, "Box of Handle", "Box.Box(Handle.Handle(1))")
+      )
+    do
+      val u = across(decl, value)
+      assertEquals(errors(u), List(DiagCode.E072), s"$tpe: ${u.diagnostics}")
+    val ok = compile(
+      genericBox + "fn mk() -> Box of u64 = Box.Box(7)\n" +
+        "fn f() -> () with Choice =\n    let x = mk()\n    let _ = Choice.choose()\n    ()\n"
+    )
+    assertEquals(errors(ok), Nil, ok.diagnostics.toString)
+
+  test("nested/container owned resources held across a row-variable callback reject multishot instantiation"):
+    val box = "data Box:\n    Box(h: Handle)\n"
+    val genericBox = "data Box of T:\n    Box(v: T)\n"
+    def held(decl: String, tpe: String, value: String): CompilationUnit =
+      compile(
+        decl +
+          s"fn hold(consume x: $tpe, g: () -> ()) -> $tpe with Console =\n    g()\n    x\n" +
+          s"fn bad() -> () with Console + Pulse =\n    let x = hold($value, () -> Pulse.pulse())\n    ()\n"
+      )
+    for (decl, tpe, value) <- List(
+        ("", "List of Handle", "List.Cons(Handle.Handle(1), List.Nil)"),
+        (box, "Box", "Box.Box(Handle.Handle(1))"),
+        ("", "(u64, Handle)", "(1, Handle.Handle(1))"),
+        (genericBox, "Box of Handle", "Box.Box(Handle.Handle(1))")
+      )
+    do
+      val u = held(decl, tpe, value)
+      assertEquals(errors(u), List(DiagCode.E072), s"$tpe: ${u.diagnostics}")
+      assert(!u.diagnostics.exists(_.message.contains("``")), u.diagnostics.toString)
+    val ok = compile(
+      genericBox +
+        "fn hold(consume x: Box of u64, g: () -> ()) -> Box of u64 =\n    g()\n    x\n" +
+        "fn ok() -> () with Pulse =\n    let x = hold(Box.Box(7), () -> Pulse.pulse())\n    ()\n"
+    )
+    assertEquals(errors(ok), Nil, ok.diagnostics.toString)

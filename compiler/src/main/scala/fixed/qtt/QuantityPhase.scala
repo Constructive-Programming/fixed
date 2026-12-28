@@ -27,7 +27,9 @@ final class QuantityTable(
   /** Whether effect `effect` is declared `multishot` (`spec/quantities.md` Rule Q5.11). */
   def isMultishot(effect: SymbolId): Boolean = declaredMultishot.contains(effect)
 
-  /** The effective declared resumption contract of `effect.op`; an unknown operation defaults to affine. */
+  /** The effective declared resumption contract of `effect.op`. An operation absent from `declaredContracts` (for
+    * example one from an interface that did not record it) defaults conservatively to `ResumptionKind.Affine`.
+    */
   def operationContract(effect: SymbolId, op: String): ResumptionKind =
     declaredContracts.getOrElse((effect, op), ResumptionKind.Affine)
 
@@ -338,19 +340,29 @@ final private class Quantities(unit: CompilationUnit, contracts: Map[(SymbolId, 
     }
     Usage.joinAll(uses)
 
+  final private case class ClauseInfo(abortive: Boolean, multishot: Boolean)
+
+  /** Resolve a clause's effect, operation and contract once: `multishot` lets `resume` run at ω (Rule Q5.11). */
+  private def clauseInfo(c: Trees.OperationClause): ClauseInfo =
+    val info = unit.typing.flatMap(_.types.clauseOf(c))
+    val effect = info.map(_.effect).orElse(scope.get(c.effect))
+    val op = info.map(_.op).getOrElse(c.op)
+    val abortive = effect.exists(Members.abortive(symbols, _, op))
+    val multishot = !abortive && effect.exists(e => contracts.get((e, op)).contains(ResumptionKind.Multishot))
+    ClauseInfo(abortive, multishot)
+
   /** Clauses that resume may run once per operation performed, so they scale by ω (Rules Q5.7,
     * Q7.4). Abortive clauses and the return clause are exclusive: at most one of them runs.
     */
   private def handle(h: Trees.HandleExpr, env: Env): Usage =
-    val (abortive, resuming) = h.operationClauses.partition(abortiveOp)
-    val resumingFlows = resuming.map(c => c -> continuation(c.body))
-    val abortiveFlows = abortive.map(c => c -> continuation(c.body))
+    val resolved = h.operationClauses.map(c => (c, clauseInfo(c), continuation(c.body)))
+    val (abortive, resuming) = resolved.partition((_, i, _) => i.abortive)
     val retFlows = h.returnClause.toList.map(r => r -> continuation(r.body))
-    val _ = handlers.put(h, HandlerKind.of(resuming.map(_.body), resumingFlows.map(_._2), directResumes))
+    val _ = handlers.put(h, HandlerKind.of(resuming.map(_._1.body), resuming.map(_._3), directResumes))
     expr(h.subject, env) +
-      Usage.joinAll(resumingFlows.map((c, f) => clause(c.params, c.body, env, f, multishotClause(c)))).scale(Many) +
+      Usage.joinAll(resuming.map((c, i, f) => clause(c.params, c.body, env, f, i.multishot))).scale(Many) +
       Usage.joinAll(
-        abortiveFlows.map((c, f) => clause(c.params, c.body, env, f)) ++
+        abortive.map((c, _, f) => clause(c.params, c.body, env, f)) ++
           retFlows.map((r, f) => clause(List(r.param), r.body, env, f))
       )
 
@@ -369,21 +381,6 @@ final private class Quantities(unit: CompilationUnit, contracts: Map[(SymbolId, 
         else "`resume` may run twice on one path (Rule Q5.11)"
       diags += Diagnostic(Severity.Error, DiagCode.E072, body.span, why)
     record(bs, expr(body, env ++ locals(bs)))
-
-  /** Whether clause `c` resumes a non-abortive operation whose declared contract is `multishot`, so `resume` may run at ω. */
-  private def multishotClause(c: Trees.OperationClause): Boolean =
-    !abortiveOp(c) && resolvedEffect(c).exists { effect =>
-      contracts.get((effect, resolvedOp(c))).contains(ResumptionKind.Multishot)
-    }
-
-  private def resolvedEffect(c: Trees.OperationClause): Option[SymbolId] =
-    unit.typing.flatMap(_.types.clauseOf(c)).map(_.effect).orElse(scope.get(c.effect))
-
-  private def resolvedOp(c: Trees.OperationClause): String =
-    unit.typing.flatMap(_.types.clauseOf(c)).map(_.op).getOrElse(c.op)
-
-  private def abortiveOp(c: Trees.OperationClause): Boolean =
-    resolvedEffect(c).exists(Members.abortive(symbols, _, resolvedOp(c)))
 
   /** What `body` does to the clause's continuation (Rules Q5.11, Q5.11.a). */
   private def continuation(body: Tree): ContinuationFlow = flow(body, Map.empty, direct = true)
