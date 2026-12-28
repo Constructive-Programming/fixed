@@ -146,9 +146,9 @@ fn least(a: Found, b: Found, c: Found, d: Found, e: Found, f: Found) -> Found =
 fn tried(cost: Pose -> f64 with Arithmetic + OutOfBounds, p: Pose) -> Found with Arithmetic + OutOfBounds = Found.Found(cost(p), p)
 
 // `rounds` rounds of the search from `best`, with steps of `step`.
-rec fn search(cost: Pose -> f64 with Arithmetic + OutOfBounds, best: Found, step: f64, rounds: u64) -> Found with Arithmetic + OutOfBounds =
-    if rounds == 0: best
-    else:
+fn search(cost: Pose -> f64 with Arithmetic + OutOfBounds, start: Found, first: f64, rounds: u64) -> Found with Arithmetic + OutOfBounds =
+    let (found, _) = upto(rounds).fold((start, first), (at, _) ->
+        let (best, step) = at
         let (x, y) = (best.pose.x, best.pose.y)
         let angle = best.pose.angle
         let near = par least(
@@ -159,8 +159,9 @@ rec fn search(cost: Pose -> f64 with Arithmetic + OutOfBounds, best: Found, step
             tried(cost, Pose.Pose(x, y, angle + step)),
             tried(cost, Pose.Pose(x, y, angle - step))
         )
-        if near.cost.ieeeLt(best.cost): search(cost, near, step, rounds - 1)
-        else: search(cost, best, step / 2.0, rounds - 1)
+        if near.cost.ieeeLt(best.cost): (near, step) else: (best, step / 2.0)
+    )
+    found
 
 // The pose that lays `b` over `a`, from `start`.
 fn registered(a: Image, b: Image, start: Pose, step: f64, rounds: u64) -> Pose with Arithmetic + OutOfBounds =

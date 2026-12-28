@@ -25,12 +25,14 @@ A search in a tree and a walk that ends early were the functions that a fold cou
 that gave each field with its result visited the whole tree. With a function in place of the result, `has` and `insert`
 take one path, and a list stops at the first match.
 
-Each program below was written with recursion and again without. The results are the same.
+Each program below was written with recursion and again without. The results are the same. The benchmarks `rbset`,
+`mri_sense` and `registration` are the second form since 2026-12-28 (owner). In 16 lanes they take as long as before:
+97 ms, then 89 ms for `mri_sense`, and 25 ms, then 24 ms for `registration`.
 
 | Program | Written with | Instructions (M) | Cycles (M) | Lines |
 |---|---|---|---|---|
 | `rbset`: `has`, `ins` | lazy `para` | 554, then 517 | 285, then 261 | 11, then 10 |
-| `mri_sense`: the wave transforms, `coils`, `gathered`, `normal` | `fold`, `unfold`, lazy `para` in lanes | 5,441, then 5,455 | 740, then 782 | 33, then 36 |
+| `mri_sense`: the wave transforms, `coils`, `gathered`, `normal`, `solved` | `fold`, `unfold`, lazy `para` in lanes | 5,441, then 5,437 | 746, then 745 | 42, then 44 |
 | `registration`: `search` | `fold` over the rounds | 1,084, then 1,084 | 363, then 354 | 15, then 16 |
 | Merging two sorted lists | a `para` in a `para` that returns a function | 0.6, then 0.9 | | 5, then 8 |
 
@@ -39,6 +41,12 @@ borrow what each of them passes on, so a search counted each node. Before, its `
 were found with it: a `para` over a type of many variants, and one with a callback of more than 32 operations, built a
 function for each field, since the size limit of the optional copies held for it. A search in a type of 15 variants took
 4,385 M cycles, and takes 209 M.
+
+`rbset` makes more cells than with recursion, 3,607,321 and not 2,697,985, and 6,340,195 `dup`s where it had none.
+`para` releases a node before its callback runs, so `ins` does not rebuild the node in its own cell. The memory at the
+peak is the same (13 MB), since the next cell made is the one released, and it is not slower: 278 M cycles, and 300 M
+with recursion. A pass that put the callback's code into the loop was tried and not kept (2026-12-28). It gave the
+counts of the recursive form and its time, 300 M cycles, and changed no other benchmark.
 
 **One `para`, no eager twin** (owner, 2026-12-28, on the question whether the lazy one costs). A tree of 1,000,000 nodes,
 one thread, millions of cycles, with the making of the tree:
@@ -61,7 +69,7 @@ The best of five runs of each on one thread, so the cycles are good to some 10 %
 What a fold still does not say well:
 
 - **Two structures that shrink in turn.** The merge needs a fold that returns a function, and a type annotation.
-- **A walk by an integer that carries a proof.** `root` in `components` follows `i: u64 is within(parent)`. As a `fold` of
+- **A walk by an integer that carries a proof.** `root` in `components`, the one benchmark that still recurses, follows `i: u64 is within(parent)`. As a `fold` of
   an `unfold` it loses the refinement of the seed, and the `unfold` is under `Diverge`, since the prover's measures of
   Rule 7.4.h are not used for the seeds of Rule 7.4.i.
 
