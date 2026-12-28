@@ -190,14 +190,20 @@ object Obligation:
     parts(folded(ob.goal)).forall(ob.hypotheses.flatMap(h => parts(folded(h))).toSet)
 
   /** `f` without the literals in it, but where it is one. */
-  private def folded(f: Formula): Formula = f match
+  private[prover] def folded(f: Formula): Formula = f match
     case Formula.Not(g) =>
       folded(g) match
         case Formula.Lit(b) => Formula.Lit(!b)
         case other          => Formula.Not(other)
-    case Formula.And(l, r) => joined(l, r, unit = true)(Formula.And(_, _))
-    case Formula.Or(l, r)  => joined(l, r, unit = false)(Formula.Or(_, _))
-    case other             => other
+    case Formula.And(l, r)     => joined(l, r, unit = true)(Formula.And(_, _))
+    case Formula.Or(l, r)      => joined(l, r, unit = false)(Formula.Or(_, _))
+    case Formula.Implies(l, r) => joined(Formula.Not(l), r, unit = false)((_, g) => Formula.Implies(folded(l), g))
+    case Formula.Iff(l, r)     =>
+      List(folded(l), folded(r)).partition(f => f == Formula.Lit(true) || f == Formula.Lit(false)) match
+        case (List(b, c), _)    => Formula.Lit(b == c)
+        case (List(b), List(g)) => if b == Formula.Lit(true) then g else folded(Formula.Not(g))
+        case (_, sides) => if sides.distinct.sizeIs == 1 then Formula.Lit(true) else Formula.Iff(sides(0), sides(1))
+    case other => other
 
   /** `l` and `r` under an operation that a literal `unit` leaves as they are and the other literal decides. */
   private def joined(l: Formula, r: Formula, unit: Boolean)(op: (Formula, Formula) => Formula): Formula =

@@ -66,7 +66,7 @@ private[prover] object Witness:
       eval.formula(ob.goal, env.get, fuel).contains(false)
 
   /** The functions `formulas` define (the program's own bodies), by function and arity; one defined twice has none. */
-  private def definitions(formulas: List[Formula]): Map[(String, Int), Definition] =
+  def definitions(formulas: List[Formula]): Map[(String, Int), Definition] =
     formulas.flatMap(definition).groupBy(_._1).collect {
       case (k, List((_, d))) => k -> d
     }

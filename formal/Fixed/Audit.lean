@@ -1,3 +1,4 @@
+import Fixed.Induction
 import Fixed.Examples
 import Fixed.Indexed.Examples
 import Fixed.Memory.Examples
@@ -650,3 +651,15 @@ import Fixed.Packages
 /-- info: 'Fixed.Address.address_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Address.address_ok
+
+/-- info: 'Fixed.Induction.by_parts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Induction.by_parts
+
+/-- info: 'Fixed.Induction.by_below' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Induction.by_below
+
+/-- info: 'Fixed.Induction.by_above' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Induction.by_above

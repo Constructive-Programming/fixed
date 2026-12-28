@@ -204,7 +204,6 @@ private[prover] object PropCalls:
         premise <- Premises.stated(env.unit, s"$name#body", c.body, c.env.ambient, Formula.All(binders, value))
         _ <- Either.cond(!premise.data.exists(_.guarded), (), "a data type with an invariant")
       yield
-        val integers = binders.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
-        val law = Law(premise.name, integers, value, binders.map(_._1).toSet -- integers.map(_._1))
+        val law = Laws.over(premise.name, binders, value)
         premise.copy(law = true, defines = Some(name), matched = Option.when(binders.nonEmpty)(law))
     read.toOption

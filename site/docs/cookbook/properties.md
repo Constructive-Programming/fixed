@@ -316,7 +316,8 @@ counterexample: a = Rev(0)`. A law the prover can neither
 prove nor refute is `error[E112]` until the satisfaction writes
 `assume prop transitive` for it (`assume prop StrictPartialOrd.transitive`
 where the type discharges the laws of `Eq` too, whose `transitive` has
-the same name). A written `eq` discharges the laws
+the same name). A `compare` may call itself on the parts of a value: the
+prover shows its laws by induction ([Induction](#induction)). A written `eq` discharges the laws
 of `Eq` the same way: `fn eq(other: Odd) = self.n < other.n` is
 refuted as neither reflexive nor symmetric. Once proved or assumed, the laws
 of `Rev` are premises of a prop whose `Self` or binder is a `Rev`, and a
@@ -374,6 +375,36 @@ bounds of `Limits`, the conversions of `ToInteger` and the members of `Float` ca
 primitive, since the prover, constant folding and the laws of `Ordered`
 read them as what they are: `error[E066]`
 ([`stdlib.md`](../stdlib.md) §5).
+
+## Induction
+
+A prop about a function that calls itself is shown by induction, without
+a word from you. The prover takes one variable, assumes the prop for its
+smaller values, and shows it of the value itself:
+
+```fixed
+data L:
+    N
+    C(h: u64, t: L)
+
+fn most(a: L, n: u64) -> bool = match a:
+    L.N => true
+    L.C(h, t) => h <= n && most(t, n)
+
+fn even(n: u64) -> bool = if n == 0: true else: !even(n - 1)
+
+prop more: forall (a: L, n: u64, m: u64) -> most(a, n) && n <= m implies most(a, m)
+prop evens: forall (n: u64) -> even(n) == (n % 2 == 0)
+```
+
+Smaller is the tail of a list, a branch of a tree, or an integer nearer
+to an end of its type. The order that a recursive `compare` gives a list
+or a tree is shown to be one in the same way.
+
+Where a proof needs another fact, write that fact as a prop of its own.
+With `evens` in the file, a function that counts down by two can be shown
+equal to `even`; without it, the prop stays open
+([`properties.md`](../properties.md) Rule P7.2.d).
 
 ## Substitution
 

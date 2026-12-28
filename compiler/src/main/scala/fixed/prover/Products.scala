@@ -203,17 +203,26 @@ object Products:
     * variable `n` as `bool(n)`.
     */
   private[fixed] def replaced(f: Formula, term: Term => Term, bool: String => Formula = Formula.BoolVar(_)): Formula =
-    def in(g: Formula) = replaced(g, term, bool)
-    f match
+    rewritten(f) {
       case Formula.BoolVar(n)    => bool(n)
       case Formula.Cmp(op, l, r) => Formula.Cmp(op, term(l), term(r))
       case Formula.Test(d, v, t) => Formula.Test(d, v, term(t))
-      case Formula.Not(g)        => Formula.Not(in(g))
-      case Formula.And(l, r)     => Formula.And(in(l), in(r))
-      case Formula.Or(l, r)      => Formula.Or(in(l), in(r))
-      case Formula.Implies(l, r) => Formula.Implies(in(l), in(r))
-      case Formula.Iff(l, r)     => Formula.Iff(in(l), in(r))
-      case other                 => other
+    }
+
+  /** `f` with each part that `at` is defined at as its value there, the outermost first; not inside a premise. */
+  private[prover] def rewritten(f: Formula)(at: PartialFunction[Formula, Formula]): Formula =
+    def in(g: Formula) = rewritten(g)(at)
+    at.applyOrElse(
+      f,
+      {
+        case Formula.Not(g)        => Formula.Not(in(g))
+        case Formula.And(l, r)     => Formula.And(in(l), in(r))
+        case Formula.Or(l, r)      => Formula.Or(in(l), in(r))
+        case Formula.Implies(l, r) => Formula.Implies(in(l), in(r))
+        case Formula.Iff(l, r)     => Formula.Iff(in(l), in(r))
+        case other                 => other
+      }
+    )
 
   private def sum(p: Poly): Term =
     p.toList.sortBy(_._1.mkString("*")).map {

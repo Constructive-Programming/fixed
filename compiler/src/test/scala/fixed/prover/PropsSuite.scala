@@ -725,8 +725,8 @@ class PropsSuite extends munit.FunSuite:
     )
     assertEquals(
       (declared("LP.top").status, declared("LP.below").status),
-      (PropStatus.Proved, PropStatus.Open),
-      "a function's range needs no induction, a tighter bound does"
+      (PropStatus.Proved, PropStatus.Proved),
+      "a function's range needs no induction, a tighter bound does (`InductionSuite`)"
     )
     val hidden =
       """fn f(d: E) -> u8 = 0

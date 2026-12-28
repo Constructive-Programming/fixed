@@ -132,26 +132,28 @@ private[prover] object PropBody:
 
   /** The definition of `eq`, `lt` or `le` (`op` is `==`, `<` or `<=`) of a type of sort `sort` (`spec/properties.md`
     * Rule P7.2, `spec/stdlib.md` §4.8): `forall (self: T, other: T) -> (self op other) == <the body>`, the body of its
-    * written member `f`; where `f` is its `compare`, `<` is its being `Less` and `<=` its not being `Greater`. That
-    * body is what the operator runs, and its row is empty, so it is true.
+    * written member `f`; where `f` is its `compare`, `<` is its being `Less` and `<=` its being `Less` or `Equal`
+    * ([[compareDefinition]]). That body is what the operator runs, and its row is empty, so it is true.
     */
   def bodyDefinition(unit: CompilationUnit, b: MemberBody, sort: Sort, op: CmpOp): Either[String, Formula] =
-    operatorDefinition(unit, b, sort, operator(sort, op)) { (code, env) =>
-      if b.member != "compare" then cond(code, env)
-      else if op == CmpOp.Lt then ordered(code, "Less", env)
-      else ordered(code, "Greater", env).map(Formula.Not(_))
-    }
+    if b.member != "compare" then operatorDefinition(unit, b, sort, operator(sort, op))(cond)
+    else
+      val is = (v: String) => holds(ordering(sort, v), selfAndOther)
+      val value = if op == CmpOp.Lt then is("Less") else Formula.Or(is("Less"), is("Equal"))
+      compareDefinition(unit, b, sort, "Less").map(_ => related(sort, holds(operator(sort, op), selfAndOther), value))
+
+  private val selfAndOther = List(Term.Var("self"), Term.Var("other"))
+
+  /** `forall (self: T, other: T) -> is == value`. */
+  private def related(sort: Sort, is: Formula, value: Formula): Formula =
+    Formula.All(List("self" -> sort, "other" -> sort), Formula.Iff(is, value))
 
   /** The derived `le` of a type of sort `sort` that writes `lt` and no `le` (`spec/stdlib.md` §4.8): `forall (self: T,
     * other: T) -> (self <= other) == (self == other || self < other)`, what the code runs.
     */
   def derivedLe(sort: Sort): Formula =
-    val args = List(Term.Var("self"), Term.Var("other"))
-    val is = (op: CmpOp) => holds(operator(sort, op), args)
-    Formula.All(
-      List("self" -> sort, "other" -> sort),
-      Formula.Iff(is(CmpOp.Le), Formula.Or(is(CmpOp.Eq), is(CmpOp.Lt)))
-    )
+    val is = (op: CmpOp) => holds(operator(sort, op), selfAndOther)
+    related(sort, is(CmpOp.Le), Formula.Or(is(CmpOp.Eq), is(CmpOp.Lt)))
 
   /** The definition of `compare`'s giving the variant `v` (`Less` or `Equal`) on a type of sort `sort` by its written
     * `compare` `f`: `forall (self: T, other: T) -> T.compare.v(self, other) == <the body gives v>`.

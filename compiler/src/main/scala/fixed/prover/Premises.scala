@@ -629,6 +629,16 @@ private[fixed] object Premises:
           translated(unit, s"${h.name}.${q.name}", q, ambient, invariantSelf(unit, h, q))
       } ++ bound
 
+  /** The props whose statements a proof of `p` by induction may use beside its premises (Rule P7.2.d): the other laws
+    * that the satisfactions of its type discharge, and the other props at the top level.
+    */
+  def beside(unit: CompilationUnit, all: List[Home], own: Home, p: Trees.PropDecl): List[Premise] =
+    for
+      h <- all.filter(h => if own.law then h.law && h.self == own.self else h.name.isEmpty)
+      q <- h.props if !(q eq p) && (h != own || q.name != p.name)
+      premise <- translated(unit, Props.named(h.name, q), q, Ambient(h.typedSelf, h.self))
+    yield premise
+
   /** The types of the binders of every `forall` in `p`'s body. */
   private def binderTypes(unit: CompilationUnit, p: Trees.PropDecl): List[Type] =
     Trees.subtrees(Props.body(unit, p)).collect { case f: Trees.ForallExpr => f.binders }.flatten.flatMap(unit.typeOf)

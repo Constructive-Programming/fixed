@@ -218,7 +218,8 @@ class LawsSuite extends munit.FunSuite:
       "    prop up: forall (a: Up, b: Up) -> a <= b || b <= a\n"
     val v = verdicts(code)
     assertEquals(v("Holds.pt"), (PropStatus.Proved, List("Ord.total[Pt]")))
-    assertEquals(v("Holds.up"), (PropStatus.Proved, List("Up.le#body")), "proved from the definition of `<=`")
+    val bodies = List("Up.le#body", "Up.compareLess#body", "Up.compareEqual#body")
+    assertEquals(v("Holds.up"), (PropStatus.Proved, bodies), "proved from the definition of `<=`")
     assertEquals(v.keySet.filter(_.startsWith("Up.")), laws.map("Up." + _).toSet)
 
   test("a declared eq alone derives no order; a PartialOrd alone discharges its own laws"):
@@ -281,7 +282,8 @@ class LawsSuite extends munit.FunSuite:
       "cap U:\n    fn u -> Up\n    prop t: forall (a: Up, b: Up, c: Up) -> a < b && b < c implies a < c\n"
     val (st, used) = verdicts(up + upTrans)("U.t")
     assertEquals(st, PropStatus.Proved, "a proved law, or the definitions it was proved from")
-    assert(used.nonEmpty && used.toSet.subsetOf(Set("Up.lt#body", "Up.StrictPartialOrd.transitive")), used)
+    val usable = Set("Up.lt#body", "Up.compareLess#body", "Up.StrictPartialOrd.transitive")
+    assert(used.nonEmpty && used.toSet.subsetOf(usable), used)
     val named = "data Nm:\n    Nm(n: u8)\nNm satisfies PartialOrd:\n    fn lt(other: Nm) = self.n < other.n\n" +
       "    fn le(other: Nm) = self.n <= other.n\n    prop nonStrict: forall (a: Nm) -> a <= a\n"
     assertEquals(errors(named).map(_._1), List(DiagCode.T003), "a satisfaction's prop may not take a law's name")

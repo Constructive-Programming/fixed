@@ -88,10 +88,9 @@ object Laws:
     */
   def ofMembers(unit: CompilationUnit, p: Trees.PropDecl, self: Type): Option[Law] =
     PropBody.lowered(unit, p.body, Ambient(Some(self), None)).toOption.map { b =>
-      val integers = b.vars.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
       val own = unit.symbols.render(self) + "."
       val body = renamed(b.value, f => if f.startsWith(own) then s"Self.${f.drop(own.length)}" else f)
-      Law(p.name, integers, body, b.vars.map(_._1).toSet -- integers.map(_._1))
+      over(p.name, b.vars, body)
     }.filter(l => l.others.nonEmpty && calls(l.body).nonEmpty)
 
   /** The laws that the prelude's `Integral` states of its members (`spec/stdlib.md` Rule S4.9.k), at each integer type
@@ -153,13 +152,29 @@ object Laws:
   def matching(laws: List[Law], targets: List[Term]): List[(Law, Formula)] =
     val found =
       for
-        law <- laws if law.patterns.nonEmpty
-        at <- law.patterns.foldLeft(List(Map.empty[String, Term])) { (found, p) =>
-          found.flatMap(b => targets.flatMap(matched(p, _, b))).distinct
-        }
+        law <- laws
+        at <- bindings(law, targets)
         instance = law.instance(at) if !trivial(instance)
       yield law -> instance
     found.distinct
+
+  /** What the binders of `law` are where its patterns are among `targets`. */
+  private[prover] def bindings(law: Law, targets: List[Term]): List[Map[String, Term]] =
+    if law.patterns.isEmpty then Nil
+    else
+      law.patterns.foldLeft(List(Map.empty[String, Term])) { (found, p) =>
+        found.flatMap(b => targets.flatMap(matched(p, _, b))).distinct
+      }
+
+  /** The premise `name` that states `f` as a law. */
+  private[prover] def stated(name: String, f: Formula): Option[Law] = f match
+    case Formula.All(binders, body) => Some(over(name, binders, body))
+    case _                          => None
+
+  /** `body` as a law of `vars`, whatever their sorts. */
+  private[prover] def over(name: String, vars: List[(String, Sort)], body: Formula): Law =
+    val integers = vars.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
+    Law(name, integers, body, vars.map(_._1).toSet -- integers.map(_._1))
 
   /** Whether `t` is not negative because the variables `unsigned` are not. */
   private def nonNegative(t: Term, unsigned: Set[String]): Boolean = t match
