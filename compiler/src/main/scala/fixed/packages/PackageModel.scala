@@ -2,6 +2,7 @@ package fixed.packages
 
 import java.nio.file.Path
 
+import fixed.ast.ResumptionKind
 import fixed.backend.Fn
 import fixed.util.Diagnostic
 
@@ -165,15 +166,27 @@ final case class ExportedCap(
     singular: Boolean = false
 )
 
-final case class ExportedEffectOp(name: String, params: List[ParamSpec], returnType: String, effects: List[String])
+final case class ExportedEffectOp(
+    name: String,
+    params: List[ParamSpec],
+    returnType: String,
+    effects: List[String],
+    resumption: Option[ResumptionKind] = None
+):
+  def linear: Boolean = resumption.contains(ResumptionKind.Linear)
+  def affine: Boolean = resumption.contains(ResumptionKind.Affine)
+  def multishot: Boolean = resumption.contains(ResumptionKind.Multishot)
 
 final case class ExportedEffect(
     name: String,
-    linear: Boolean,
-    typeParams: List[String],
-    operations: List[ExportedEffectOp],
-    contentHash: String
-)
+    modifier: Option[ResumptionKind] = None,
+    typeParams: List[String] = Nil,
+    operations: List[ExportedEffectOp] = Nil,
+    contentHash: String = ""
+):
+  def linear: Boolean = modifier.contains(ResumptionKind.Linear)
+  def affine: Boolean = modifier.contains(ResumptionKind.Affine)
+  def multishot: Boolean = modifier.contains(ResumptionKind.Multishot)
 
 final case class ExportedTypeAlias(name: String, rhs: String, contentHash: String)
 

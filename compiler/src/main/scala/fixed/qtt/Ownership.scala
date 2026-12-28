@@ -4,7 +4,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 import scala.collection.mutable
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.{EffectBound, SymbolId, SymbolTable, Type}
 import fixed.typer.Stdlib
 import fixed.util.Diagnostic
@@ -103,19 +103,38 @@ object Ownership:
     val types = Types(symbols)
     types.effects(types.cleanup(t))
 
-  def run(unit: fixed.CompilationUnit): (OwnershipTable, List[Diagnostic]) =
-    if unit.typing.isEmpty then (OwnershipTable.empty, Nil) else Analysis(unit, imported.value).run()
+  def run(
+      unit: fixed.CompilationUnit,
+      handlers: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None
+  ): (OwnershipTable, List[Diagnostic]) =
+    if unit.typing.isEmpty then (OwnershipTable.empty, Nil)
+    else Analysis(unit, imported.value, handlers).run()
 
 /** One analysis of a unit: rounds over every function until the summaries stop changing (recursion), then the
   * diagnostics and tables of the last round.
   */
 final private[qtt] class Analysis(
     val unit: fixed.CompilationUnit,
-    val imports: Map[(String, String), ImportedContract]
+    val imports: Map[(String, String), ImportedContract],
+    val handlerKinds: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None
 ):
   val symbols = unit.symbols
+
+  /** Whether `h`'s resuming clauses let a continuation-capturing closure escape (`spec/memory_management.md` Rule MM14.1). */
+  def escapingHandler(h: Trees.HandleExpr): Boolean =
+    handlerKinds.exists(m => Option(m.get(h)).contains(HandlerKind.CapturingEscaping))
   val types = Types(symbols)
+  val declaredContracts: Map[(SymbolId, String), ResumptionKind] =
+    LinearEffects.declaredContracts(unit, symbols)
+  val multishotOpEffects: Set[SymbolId] = LinearEffects.multishotEffectsOf(declaredContracts)
   val tops: Map[SymbolId, Trees.FnDecl] = Stdlib.functions(unit.tree, symbols)
+
+  /** Whether effect `effect` has at least one operation declared `multishot`. */
+  def effectHasMultishotOp(effect: SymbolId): Boolean = multishotOpEffects.contains(effect)
+
+  /** Whether `effect.op` is a declared `multishot` operation. */
+  def isMultishotOp(effect: SymbolId, op: String): Boolean =
+    declaredContracts.get((effect, op)).contains(ResumptionKind.Multishot)
   val preludeTrees = java.util.IdentityHashMap[Tree, Unit]()
   Stdlib.prelude.foreach(t => preludeTrees.put(t, ()))
 

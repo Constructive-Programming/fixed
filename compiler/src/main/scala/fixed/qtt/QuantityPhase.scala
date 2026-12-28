@@ -3,7 +3,7 @@ package fixed.qtt
 import scala.collection.mutable
 
 import fixed.CompilationUnit
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.{MessageValue, Phase, SymKind, SymbolId}
 import fixed.typer.{Members, Patterns, Resolution, Stdlib, Unfolding}
 import fixed.util.{DiagCode, Diagnostic, Severity}
@@ -17,17 +17,38 @@ final class QuantityTable(
     val inferredOps: Set[LinearEffects.OpKey] = Set.empty,
     verified: java.util.IdentityHashMap[Tree, java.lang.Boolean] = java.util.IdentityHashMap[Tree, java.lang.Boolean](),
     /** Resource ownership: contracts, cleanup plans and checks (`docs/plans/resource-ownership.md`). */
-    val ownership: OwnershipTable = OwnershipTable.empty
+    val ownership: OwnershipTable = OwnershipTable.empty,
+    val declaredMultishot: Set[SymbolId] = Set.empty,
+    val declaredContracts: Map[(SymbolId, String), ResumptionKind] = Map.empty
 ):
   /** The kind of a `handle` install site (`spec/memory_management.md` Rule MM14.1). */
   def handler(h: Trees.HandleExpr): Option[HandlerKind] = Option(handlers.get(h))
+
+  /** Whether effect `effect` is declared `multishot` (`spec/quantities.md` Rule Q5.11). */
+  def isMultishot(effect: SymbolId): Boolean = declaredMultishot.contains(effect)
+
+  /** The effective declared resumption contract of `effect.op`; an unknown operation defaults to affine. */
+  def operationContract(effect: SymbolId, op: String): ResumptionKind =
+    declaredContracts.getOrElse((effect, op), ResumptionKind.Affine)
+
+  def isOperationDeclaredLinear(effect: SymbolId, op: String): Boolean =
+    operationContract(effect, op) == ResumptionKind.Linear
+
+  def isOperationMultishot(effect: SymbolId, op: String): Boolean =
+    operationContract(effect, op) == ResumptionKind.Multishot
+
+  private lazy val multishotOpEffects: Set[SymbolId] = LinearEffects.multishotEffectsOf(declaredContracts)
+
+  def effectHasMultishotOp(effect: SymbolId): Boolean = multishotOpEffects.contains(effect)
 
   /** Whether a handler clause was verified linear (`spec/effects.md` Rule E3.5). */
   def clauseVerified(c: Trees.OperationClause): Boolean = Option(verified.get(c)).exists(_.booleanValue)
 
   /** Whether operation `op` of this effect instance has a verified linear contract. */
   def operationLinear(effect: SymbolId, argsKey: String, op: String): Boolean =
-    declaredLinear.contains(effect) || inferredOps.contains((effect, argsKey, op))
+    declaredLinear.contains(effect) ||
+      isOperationDeclaredLinear(effect, op) ||
+      inferredOps.contains((effect, argsKey, op))
 
 /** What a clause body does to its continuation (Rule Q5.11): how often it may use it on one path,
   * whether a capture of it can escape the clause, and whether it creates or uses a capturing
@@ -96,23 +117,27 @@ object QuantityPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     if unit.typing.isEmpty then unit
     else
-      val walk = Quantities(unit)
+      val declaredMultishot = LinearEffects.declaredMultishot(unit, unit.symbols)
+      val contracts = LinearEffects.declaredContracts(unit, unit.symbols)
+      val walk = Quantities(unit, contracts)
       val diags = walk.run()
       val linear = LinearCheck.run(unit, unit.symbols, unit.typing.get)
-      val (ownership, owned) = Ownership.run(unit)
+      val (ownership, owned) = Ownership.run(unit, Some(walk.handlersTable))
       val table = QuantityTable(
         walk.handlersTable,
         linear.declaredLinear,
         linear.inferredOps,
         linear.verifiedClauses,
-        ownership
+        ownership,
+        declaredMultishot,
+        contracts
       )
       unit.copy(quantities = Some(table)).report(diags ++ linear.diags ++ owned)
 
 /** One walk per round; rounds repeat until no parameter quantity changes (recursion, Rule Q5.2).
   * Every quantity only grows, and the lattice has height 3, so this terminates.
   */
-final private class Quantities(unit: CompilationUnit):
+final private class Quantities(unit: CompilationUnit, contracts: Map[(SymbolId, String), ResumptionKind]):
   import Quantity.*
 
   private enum Bound:
@@ -323,21 +348,39 @@ final private class Quantities(unit: CompilationUnit):
     val retFlows = h.returnClause.toList.map(r => r -> continuation(r.body))
     val _ = handlers.put(h, HandlerKind.of(resuming.map(_.body), resumingFlows.map(_._2), directResumes))
     expr(h.subject, env) +
-      Usage.joinAll(resumingFlows.map((c, f) => clause(c.params, c.body, env, f))).scale(Many) +
+      Usage.joinAll(resumingFlows.map((c, f) => clause(c.params, c.body, env, f, multishotClause(c)))).scale(Many) +
       Usage.joinAll(
         abortiveFlows.map((c, f) => clause(c.params, c.body, env, f)) ++
           retFlows.map((r, f) => clause(List(r.param), r.body, env, f))
       )
 
-  private def clause(params: List[Tree], body: Tree, env: Env, flow: ContinuationFlow): Usage =
+  private def clause(
+      params: List[Tree],
+      body: Tree,
+      env: Env,
+      flow: ContinuationFlow,
+      multishot: Boolean = false
+  ): Usage =
     val bs = params.flatMap(binderPats)
-    if !inPrelude.value && (flow.uses == Many || flow.escapes) then
+    if !inPrelude.value && !multishot && (flow.uses == Many || flow.escapes) then
       val why =
         if flow.escapes then
           "a continuation capture escapes, so its single use cannot be established (Rule Q5.11.a)"
         else "`resume` may run twice on one path (Rule Q5.11)"
       diags += Diagnostic(Severity.Error, DiagCode.E072, body.span, why)
     record(bs, expr(body, env ++ locals(bs)))
+
+  /** Whether clause `c` resumes a non-abortive operation whose declared contract is `multishot`, so `resume` may run at ω. */
+  private def multishotClause(c: Trees.OperationClause): Boolean =
+    !abortiveOp(c) && resolvedEffect(c).exists { effect =>
+      contracts.get((effect, resolvedOp(c))).contains(ResumptionKind.Multishot)
+    }
+
+  private def resolvedEffect(c: Trees.OperationClause): Option[SymbolId] =
+    unit.typing.flatMap(_.types.clauseOf(c)).map(_.effect).orElse(scope.get(c.effect))
+
+  private def resolvedOp(c: Trees.OperationClause): String =
+    unit.typing.flatMap(_.types.clauseOf(c)).map(_.op).getOrElse(c.op)
 
   private def abortiveOp(c: Trees.OperationClause): Boolean =
     scope.get(c.effect).exists(Members.abortive(symbols, _, c.op))

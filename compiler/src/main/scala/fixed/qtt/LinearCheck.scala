@@ -1,7 +1,11 @@
 package fixed.qtt
 
 import fixed.CompilationUnit
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{
+  ResumptionKind,
+  Tree,
+  Trees
+}
 import fixed.core.*
 import fixed.typer.{
   ClauseInfo, Members, OperationCall, Ranges, Resolution, Satisfaction, Stdlib, TyperPhase, TyperState,
@@ -15,6 +19,8 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
   import LinearEffects.OpKey
 
   private val declaredLinear: Set[SymbolId] = LinearEffects.declaredLinear(unit, symbols)
+  private val contracts: Map[(SymbolId, String), ResumptionKind] =
+    LinearEffects.declaredContracts(unit, symbols)
   private val diags = scala.collection.mutable.ArrayBuffer.empty[Diagnostic]
   private val inferredOps = scala.collection.mutable.Set.empty[OpKey]
   private val verifiedClauses = java.util.IdentityHashMap[Tree, java.lang.Boolean]()
@@ -75,8 +81,11 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
   /** A declared linear operation has a public contract (Rule E3.5.c); an ordinary one is usable
     * before a resume only under evidence this expression lexically carries (Rule E3.5.b).
     */
+  private def declaredLinearOp(effect: SymbolId, op: String): Boolean =
+    declaredLinear.contains(effect) || contracts.get((effect, op)).contains(ResumptionKind.Linear)
+
   private def opSafe(key: OpKey, ctx: Ctx): Boolean =
-    declaredLinear.contains(key._1) || ctx.evidence.contains(key)
+    declaredLinearOp(key._1, key._3) || ctx.evidence.contains(key)
 
   private def rowIssues(fx: EffectRow, at: Span, ctx: Ctx): List[Issue] =
     /** The functions that an unnamed row variable speaks of are arguments, looked at where they are given. */
@@ -93,7 +102,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
           else Nil
         val nonAbortive = nonAbortiveActions(e.sym)
         val unresolved =
-          if declaredLinear.contains(e.sym) || nonAbortive.isEmpty then Nil
+          if nonAbortive.isEmpty then Nil
           else
             val ak = argsKey(effectArgs(e))
             val bad = nonAbortive.filterNot(op => opSafe(LinearEffects.key(e.sym, ak, op), ctx))
@@ -842,12 +851,12 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     val (results, subjectCtx) = handleEvidence(h, ctx, fresh = true)
     results.foreach { (c, info, issues) =>
       val abortive = Members.abortive(symbols, info.effect, info.op)
+      val linearOp = declaredLinearOp(info.effect, info.op)
       if abortive then verifiedClauses.put(c, false): Unit
       else
         verifiedClauses.put(c, issues.isEmpty): Unit
-        if issues.isEmpty && !declaredLinear.contains(info.effect) then
-          inferredOps += opKey(info)
-        if declaredLinear.contains(info.effect) && issues.nonEmpty then report(c, info, issues)
+        if issues.isEmpty && !linearOp then inferredOps += opKey(info)
+        if linearOp && issues.nonEmpty then report(c, info, issues)
     }
     h.operationClauses.foreach { c =>
       typing.types.clauseOf(c).foreach { _ =>
@@ -902,20 +911,8 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     LinearResult(diags.toList, declaredLinear, inferredOps.toSet, verifiedClauses)
 
   private def checkDeclarations(): Unit =
-    val effects =
-      LinearEffects.linearEffectsIn(unit.items, symbols.scope, symbols) ++
-        LinearEffects.linearEffectsIn(Stdlib.prelude, symbols.prelude, symbols)
-    effects.foreach { (d, effect) =>
-      d.members.collect {
-        case m: Trees.FnLike if Members.abortive(symbols, effect, m.name) =>
-          diags += Diagnostic(
-            Severity.Error,
-            DiagCode.E083,
-            m.span,
-            s"linear effect `${d.name}` operation `${m.name}` returns `!`; a linear operation must return a value",
-            Some("make the operation return a value, or declare an ordinary effect")
-          )
-      }
+    LinearEffects.declarationProblems(unit, symbols).foreach { (at, message) =>
+      diags += Diagnostic(Severity.Error, DiagCode.E083, at, message)
     }
 
   private def report(c: Trees.OperationClause, info: ClauseInfo, issues: List[Issue]): Unit =
@@ -926,9 +923,9 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
         Severity.Error,
         DiagCode.E083,
         i.span,
-        s"linear effect `$effect.${info.op}`: ${i.what}",
+        s"linear operation `$effect.${info.op}`: ${i.what}",
         Some(
-          "end every path in a direct `resume(value)` before any effect, call or panic; otherwise declare an ordinary effect"
+          "end every path in a direct `resume(value)` before any effect, call or panic; otherwise declare an ordinary or affine effect"
         )
       )
     }

@@ -34,7 +34,18 @@ final private[qtt] class Walk(
     val env = captured ++ env0
     decl.body.foreach(body => expr(body, Pos.Escape, env))
     pbs.flatten.foreach(settle(_, decl.span))
-    val params = ps.zip(pbs).zipWithIndex.map { case ((p, b), i) =>
+    checkMultishot(ps, parameterSummaries(ps, pbs))
+    val params = parameterSummaries(ps, pbs)
+    pbs.zip(params).foreach { (b, s) =>
+      b.filter(x => live(x.tree) && s.mode == ParamMode.Dispose).foreach(x => exitItem(decl, x, decl.span))
+    }
+    exposures(pbs.zip(params).collect {
+      case (Some(x), s) if s.mode == ParamMode.Borrow || s.mode == ParamMode.Duplicate => x.tree
+    }.toSet)
+    if decl.body.isEmpty then bodyless(params) else finish(params)
+
+  private def parameterSummaries(ps: List[Trees.FnParam], pbs: List[Option[Binder]]): List[ParamSummary] =
+    ps.zip(pbs).zipWithIndex.map { case ((p, b), i) =>
       val consume = p.binding.isConsume
       val mode = b match
         case None                       => if consume then ParamMode.Dispose else ParamMode.Borrow
@@ -44,13 +55,35 @@ final private[qtt] class Walk(
         case Some(_)                    => ParamMode.Transfer
       ParamSummary(i, p.name, consume, mode)
     }
-    pbs.zip(params).foreach { (b, s) =>
-      b.filter(x => live(x.tree) && s.mode == ParamMode.Dispose).foreach(x => exitItem(decl, x, decl.span))
+
+  /** Reject an owned resource live across a multi-shot operation or call; a borrowed parameter is read-only and stays
+    * allowed, while a polymorphic binder becomes duplicating so resource instantiations are rejected at callers.
+    */
+  private def checkMultishot(ps: List[Trees.FnParam], modes: List[ParamSummary]): Unit =
+    multishotLive.foreach { (tree, at) =>
+      binders.get(tree).foreach { b =>
+        val mode = ps.indexWhere(_ eq tree) match
+          case -1  => None
+          case idx => modes.lift(idx).map(_.mode)
+        mode match
+          case Some(ParamMode.Borrow) =>
+            if multishotEscapes.contains(tree) then
+              report(
+                DiagCode.E085,
+                at,
+                s"`${b.name}` is a borrowed resource captured in an escaping continuation of a multi-shot effect operation"
+              )
+          case _ if types.concrete(b.tpe) =>
+            report(
+              DiagCode.E072,
+              at,
+              s"`${b.name}` owns a `${symbols.render(b.tpe)}`, which cannot remain live across a multi-shot effect operation"
+            )
+          case _ if types.tracked(b.tpe) =>
+            val _ = markDup(b.tree)
+          case _ => ()
+      }
     }
-    exposures(pbs.zip(params).collect {
-      case (Some(x), s) if s.mode == ParamMode.Borrow || s.mode == ParamMode.Duplicate => x.tree
-    }.toSet)
-    if decl.body.isEmpty then bodyless(params) else finish(params)
 
   /** A function without a body (an imported stub): its written `consume` flags and row, or the package contract. */
   private def bodyless(params: List[ParamSummary]): FnSummary =
@@ -92,6 +125,7 @@ final private[qtt] class Walk(
     val self = Binder(decl, "self", Type.TypeRef(data, args), 0)
     val env = bind(self, Map.empty)
     decl.body.foreach(body => expr(body, Pos.Escape, env))
+    checkMultishot(Nil, Nil)
     if settle(self, decl.span) then
       types.fieldsCleanup(data, args) match
         case TypeCleanup.NoCleanup => ()
@@ -268,12 +302,14 @@ final private[qtt] class Walk(
     val raised = mutable.LinkedHashMap.empty[EffectBound, Type]
     val raising = mutable.LinkedHashSet.empty[EffectBound]
     val entered = live.collect { case (b, true) => b }.toSet
+    val escapes = analysis.escapingHandler(h)
     within(s =>
       s.copy(
         handled = s.handled ++ effects,
         frames = (effects, entered) :: s.frames,
         collectors = raised :: s.collectors,
-        raising = raising :: s.raising
+        raising = raising :: s.raising,
+        escapingContinuation = s.escapingContinuation || escapes
       )
     )(expr(h.subject, if h.returnClause.isDefined then Pos.Move else pos, env))
     val caught = h.operationClauses.flatMap(c => unit.typing.flatMap(_.types.clauseOf(c))).collect {
@@ -282,12 +318,13 @@ final private[qtt] class Walk(
     val escaping = raising.filterNot(caught)
     current.raising.head ++= escaping
     if escaping.nonEmpty then raised.foreach((e, t) => note(e, t))
+    val resultPos = if pos == Pos.Escape then Pos.Escape else Pos.Move
     h.operationClauses.foreach { c =>
       val abortiveOp = scope.get(c.effect).exists(e => Members.abortive(symbols, e, c.op))
-      clause(c, c.params, c.body, env, raised, abortiveOp, abortiveOp)
+      clause(c, c.params, c.body, env, raised, abortiveOp, abortiveOp, resultPos)
     }
     h.returnClause.foreach { r =>
-      clause(r, List(r.param), r.body, env, raised, owning = true, receiving = false)
+      clause(r, List(r.param), r.body, env, raised, owning = true, receiving = false, resultPos)
       temp(h, pos)
     }
 
@@ -305,7 +342,8 @@ final private[qtt] class Walk(
       env: Env,
       raised: mutable.LinkedHashMap[EffectBound, Type],
       owning: Boolean,
-      receiving: Boolean
+      receiving: Boolean,
+      resultPos: Pos
   ): Unit =
     nested {
       val bindings = params.flatMap(patternBinders(_, None))
@@ -317,7 +355,7 @@ final private[qtt] class Walk(
         }
       val (inner, introduced) =
         if owning then bindAll(bindings.filter((_, tp) => types.tracked(tp)), outerEnv, None) else (outerEnv, Nil)
-      within(s => if receiving then s.copy(receiving = Some(depth)) else s)(expr(body, Pos.Move, inner))
+      within(s => if receiving then s.copy(receiving = Some(depth)) else s)(expr(body, resultPos, inner))
       if receiving && raised.nonEmpty then
         val owed = raised.toList
         val _ = round.suppressedAt.put(c, owed)
@@ -344,9 +382,7 @@ final private[qtt] class Walk(
     */
   private def lambda(l: Trees.LambdaExpr, pos: Pos, env: Env): Unit =
     val pts = paramTypes(l.params.size, typeOf(l))
-    val row = typeOf(l).map(_.function) match
-      case Some(Type.ArrowType(_, _, fx)) => fx.effects.map(_.sym).toSet
-      case _                              => Set.empty[SymbolId]
+    val row = rowEffects(typeOf(l)).map(_.sym).toSet
     val capturedBorrows = mutable.ArrayBuffer.empty[Binder]
     within(s => s.copy(lambdaRow = s.lambdaRow ++ row, depth = s.depth + 1, invocation = s.depth + 1)) {
       val (inner, ps) = bindParams(l.params.zip(pts).map((p, t) => (p, t.filter(types.tracked))), env)
@@ -435,13 +471,16 @@ final private[qtt] class Walk(
         args.foreach(expr(_, Pos.Move, env))
         noteUnknown()
         cleaned(typeOf(Trees.bare(f)))
-        abortPoint(arrowAborts(typeOf(Trees.bare(f))), t.span)
+        val calleeType = typeOf(Trees.bare(f))
+        abortPoint(arrowAborts(calleeType), t.span)
+        if multishotRow(calleeType) then multishotPoint(t.span)
       case Some((sym, s)) =>
         val inst = typeOf(Trees.bare(f))
         projectingCall(sym, s, inst, t)
         noteCallee(sym, s, inst)
         val instParams = paramTypes(args.size, inst)
         args.zipWithIndex.foreach((a, i) => argument(s, s.params.lift(i), instParams.lift(i).flatten, a, env))
+        if multishotRow(inst) then multishotPoint(t.span)
         if s.cleanupTypeParams.nonEmpty then
           val by = instantiationAt(sym, inst)
           val ev = s.cleanupTypeParams.map { tp =>
@@ -570,7 +609,10 @@ final private[qtt] class Walk(
       expr(m.receiver, Pos.Borrow, env)
       m.args.toList.flatten.foreach(expr(_, Pos.Borrow, env))
       temp(m, pos)
-    if !selects then abortPoint(arrowAborts(unit.typing.flatMap(_.types.methodSignature(m))), m.span)
+    if !selects then
+      val sig = unit.typing.flatMap(_.types.methodSignature(m))
+      abortPoint(arrowAborts(sig), m.span)
+      if multishotRow(sig) then multishotPoint(m.span)
 
   private def selfBound(env: Env): Boolean = env.get("self").exists {
     case _: Bound.Var => true
@@ -590,4 +632,8 @@ final private[qtt] class Walk(
         expr(a, if abortive.isDefined || consumes.lift(i).contains(true) then Pos.Move else Pos.Borrow, env)
       )
       abortive.foreach(q => abortPoint(List(Some(q)), s.span))
-    else args.foreach(expr(_, Pos.Move, env))
+      if abortive.isEmpty && scope.get(s.qualifier).exists(q => analysis.isMultishotOp(q, s.method)) then
+        multishotPoint(s.span)
+    else
+      args.foreach(expr(_, Pos.Move, env))
+      if multishotRow(typeOf(s)) then multishotPoint(s.span)

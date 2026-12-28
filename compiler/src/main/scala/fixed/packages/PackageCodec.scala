@@ -3,6 +3,7 @@ package fixed.packages
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, StandardCopyOption}
 
+import fixed.ast.ResumptionKind
 import fixed.qtt.PortableType
 import fixed.util.ArtifactJson
 import fixed.util.ArtifactJson.*
@@ -632,30 +633,65 @@ object PackageCodec:
   private def encodeEffectExport(e: ExportedEffect): Value =
     obj(
       "name" -> Value.Str(e.name),
-      "linear" -> Value.Bool(e.linear),
+      "modifier" -> optStr(e.modifier.map(_.word)),
       "typeParams" -> strArr(e.typeParams),
       "operations" -> Value.Arr(e.operations.map(op =>
         obj(
           "name" -> Value.Str(op.name),
           "params" -> Value.Arr(op.params.map(encodeParam)),
           "returnType" -> Value.Str(op.returnType),
-          "effects" -> strArr(op.effects)
+          "effects" -> strArr(op.effects),
+          "resumption" -> optStr(op.resumption.map(_.word))
         )
       )),
       "contentHash" -> Value.Str(e.contentHash)
     )
 
+  private def optKind(fs: Map[String, Value], key: String): Option[Option[ResumptionKind]] =
+    fs.get(key) match
+      case None | Some(Value.Null) => Some(None)
+      case Some(Value.Str(s))      => ResumptionKind.fromWord(s).map(Some(_))
+      case _                       => None
+
+  /** Legacy interfaces wrote `linear` and later `multishot` booleans; an absent field means a plain effect. */
+  private def effectModifierOf(fs: Map[String, Value]): Option[Option[ResumptionKind]] =
+    optKind(fs, "modifier").flatMap {
+      case some @ Some(_) => Some(some)
+      case None           =>
+        bool(fs, "linear") match
+          case Some(true) => Some(Some(ResumptionKind.Linear))
+          case _          =>
+            bool(fs, "multishot") match
+              case Some(true) => Some(Some(ResumptionKind.Multishot))
+              case _          =>
+                bool(fs, "affine") match
+                  case Some(true) => Some(Some(ResumptionKind.Affine))
+                  case _          => Some(None)
+    }
+
+  private def opResumptionOf(
+      fs: Map[String, Value],
+      returnType: String,
+      effectModifier: Option[ResumptionKind]
+  ): Option[Option[ResumptionKind]] =
+    optKind(fs, "resumption").map {
+      case some @ Some(_) => some
+      case None           =>
+        if returnType == "!" then None else Some(effectModifier.getOrElse(ResumptionKind.Affine))
+    }
+
   private def decodeEffectExport(v: Value): Option[ExportedEffect] =
     for
       (fs, name, tps, ch) <- decodeDeclHeader(v)
-      lin <- bool(fs, "linear")
+      mod <- effectModifierOf(fs)
       ops <- listField(fs, "operations")(ov =>
         for
           ofs <- asObj(ov); on <- str(ofs, "name"); ops <- listField(ofs, "params")(decodeParam);
-          ort <- str(ofs, "returnType"); ofx <- strListField(ofs, "effects")
-        yield ExportedEffectOp(on, ops, ort, ofx)
+          ort <- str(ofs, "returnType"); ofx <- strListField(ofs, "effects");
+          res <- opResumptionOf(ofs, ort, mod)
+        yield ExportedEffectOp(on, ops, ort, ofx, res)
       )
-    yield ExportedEffect(name, lin, tps, ops, ch)
+    yield ExportedEffect(name, mod, tps, ops, ch)
 
   private def encodeAliasExport(a: ExportedTypeAlias): Value =
     obj("name" -> Value.Str(a.name), "rhs" -> Value.Str(a.rhs), "contentHash" -> Value.Str(a.contentHash))

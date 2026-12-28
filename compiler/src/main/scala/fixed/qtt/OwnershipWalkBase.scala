@@ -26,7 +26,8 @@ final private[qtt] case class WalkScope(
     raising: List[mutable.LinkedHashSet[EffectBound]],
     receiving: Option[Int],
     depth: Int,
-    invocation: Int
+    invocation: Int,
+    escapingContinuation: Boolean = false
 )
 
 /** The state of one function body's walk and its cleanup bookkeeping: what is live, what an abort may clean, which
@@ -93,6 +94,14 @@ abstract private[qtt] class WalkBase(
   private val exposed = mutable.LinkedHashMap.empty[Tree, Span]
   protected val cleaned = mutable.Set.empty[Tree]
 
+  /** Owners live where a multi-shot effect operation or call is performed, with the first such site. */
+  protected val multishotLive = mutable.LinkedHashMap.empty[Tree, Span]
+
+  /** Borrowed binders live across a multi-shot operation inside a handler whose continuation escapes. */
+  protected val multishotEscapes = mutable.Set.empty[Tree]
+
+  protected val multishotEffects: Set[SymbolId] = analysis.multishotOpEffects
+
   /** The handle subjects being walked: each collects the failure instances with a mandatory payload its subject can
     * raise ([[noteRow]]), which its abortive clauses may find suppressed on the failure they catch.
     */
@@ -107,7 +116,8 @@ abstract private[qtt] class WalkBase(
       List(mutable.LinkedHashSet.empty[EffectBound]),
       None,
       startDepth,
-      startDepth
+      startDepth,
+      false
     )
   )
 
@@ -146,6 +156,27 @@ abstract private[qtt] class WalkBase(
   /** Whether the function's written row has an abortive operation (Rule E3.3). */
   protected lazy val aborts: Boolean =
     declared.exists(e => symbols.membersOf(e).exists(m => Members.abortive(symbols, e, m.name)))
+
+  /** The instantiated effect row of a callable type `t`. */
+  protected def rowEffects(t: Option[Type]): List[EffectBound] =
+    t.map(_.function) match
+      case Some(Type.ArrowType(_, _, fx)) => fx.effects
+      case _                              => Nil
+
+  /** Whether the instantiated effect row of `t` contains a declared `multishot effect`. */
+  protected def multishotRow(t: Option[Type]): Boolean =
+    rowEffects(t).exists(e => multishotEffects.contains(e.sym))
+
+  /** Record every owned binder live at a multi-shot operation performed at `span`; [[Walk]] rejects them once the
+    * parameter modes are known, so borrowed parameters stay allowed.
+    */
+  protected def multishotPoint(span: Span): Unit =
+    if multishotEffects.nonEmpty then
+      live.foreach { (b, on) =>
+        if on then
+          val _ = multishotLive.getOrElseUpdate(b, span)
+          if current.escapingContinuation then multishotEscapes += b
+      }
 
   protected def require(plan: TypeCleanup, span: Span, what: String): Unit =
     val (fx, ps) = types.effects(plan)
@@ -344,9 +375,10 @@ abstract private[qtt] class WalkBase(
       else Nil
     }.distinct
 
-  protected def arrowAborts(t: Option[Type]): List[Option[SymbolId]] = t.map(_.function) match
-    case Some(Type.ArrowType(_, _, fx)) => noteRow(fx.effects); rowAborts(fx.effects)
-    case _                              => Nil
+  protected def arrowAborts(t: Option[Type]): List[Option[SymbolId]] =
+    val fx = rowEffects(t)
+    noteRow(fx)
+    rowAborts(fx)
 
   /** Something here may abort for `sources` ([[planAborts]]): every owner of this body live now is cleaned by the
     * abort (the backend's `untilMoved` and `scoped`), so it needs its cleanup, except where a `handle` that

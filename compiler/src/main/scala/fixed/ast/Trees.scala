@@ -4,6 +4,34 @@ import dev.constructive.eo.generics.plate
 import dev.constructive.eo.optics.Plated
 import fixed.util.Span
 
+/** How often an operation's continuation may be resumed: at most once in tail position (`Linear`),
+  * zero or one time on a path (`Affine`), or any number of times (`Multishot`).
+  */
+enum ResumptionKind:
+  case Linear, Affine, Multishot
+  def word: String = this match
+    case Linear    => "linear"
+    case Affine    => "affine"
+    case Multishot => "multishot"
+
+object ResumptionKind:
+  def fromWord(word: String): Option[ResumptionKind] = word match
+    case "linear"    => Some(Linear)
+    case "affine"    => Some(Affine)
+    case "multishot" => Some(Multishot)
+    case _           => None
+
+  /** The effective resumption contract of an operation: abortive operations have none; otherwise the
+    * uniform effect modifier wins, then an explicit operation modifier, then the affine default.
+    */
+  def effective(
+      effect: Option[ResumptionKind],
+      operation: Option[ResumptionKind],
+      abortive: Boolean
+  ): Option[ResumptionKind] =
+    if abortive then None
+    else Some(effect.orElse(operation).getOrElse(Affine))
+
 /** The Fixed AST. Single hierarchy; every node carries a source span.
   *
   * `Tree` is sealed: every AST node is defined in this file, so the
@@ -154,13 +182,16 @@ object Trees:
       (t.name, t.ofParams, t.variants, t.props, t.span)
 
   final case class EffectDecl(
-      isLinear: Boolean,
+      modifier: Option[ResumptionKind] = None,
       name: String,
       ofParams: List[Tree],
       members: List[Tree],
       span: Span,
       isPublic: Boolean = false
-  ) extends Tree
+  ) extends Tree:
+    def isLinear: Boolean = modifier.contains(ResumptionKind.Linear)
+    def isAffine: Boolean = modifier.contains(ResumptionKind.Affine)
+    def isMultishot: Boolean = modifier.contains(ResumptionKind.Multishot)
   object EffectDecl:
     def unapply(t: EffectDecl): (Boolean, String, List[Tree], List[Tree], Span) =
       (t.isLinear, t.name, t.ofParams, t.members, t.span)
@@ -215,9 +246,18 @@ object Trees:
   final case class FnParam(binding: Binding, span: Span) extends Binder
   object FnParam extends BinderCompanion[FnParam]
 
-  /** `fn` member of a cap, effect or satisfies block. */
-  final case class InstanceMethod(sig: FnSig, span: Span) extends FnLike
+  /** `fn` member of a cap, effect or satisfies block. An effect operation may carry its resumption modifier. */
+  final case class InstanceMethod(
+      sig: FnSig,
+      span: Span,
+      resumption: Option[ResumptionKind] = None
+  ) extends FnLike
   object InstanceMethod extends FnLikeCompanion[InstanceMethod]
+
+  /** The resumption modifier written on an operation-shaped member, if any. */
+  def resumptionOf(m: FnLike): Option[ResumptionKind] = m match
+    case im: InstanceMethod => im.resumption
+    case _                  => None
 
   /** `Self.fn` member of a cap or satisfies block. */
   final case class StaticMethod(sig: FnSig, span: Span) extends FnLike

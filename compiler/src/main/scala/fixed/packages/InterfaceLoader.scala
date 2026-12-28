@@ -141,14 +141,17 @@ private[packages] object InterfaceLoader:
     }
 
     iface.exports.effects.foreach { e =>
-      val lin = if e.linear then "linear " else ""
+      val mod = e.modifier.fold("")(k => s"${k.word} ")
       val ofPart = renderOf(e.typeParams)
-      emit(s"pub ${lin}effect ${e.name}$ofPart:")
+      emit(s"pub ${mod}effect ${e.name}$ofPart:")
       e.operations.foreach { op =>
+        val opMod = op.resumption match
+          case Some(k) if !e.modifier.contains(k) => s"${k.word} "
+          case _                                  => ""
         val ps = op.params.map(renderParam).mkString(", ")
         val ret = if op.returnType == "()" then "" else s" -> ${op.returnType}"
         val fx = if op.effects.isEmpty then "" else s" with ${op.effects.mkString(" + ")}"
-        emit(s"  fn ${op.name}($ps)$ret$fx")
+        emit(s"  ${opMod}fn ${op.name}($ps)$ret$fx")
       }
     }
 

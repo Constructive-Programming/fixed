@@ -1,11 +1,11 @@
 package fixed.packages
 
 import fixed.CompilationUnit
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.backend.{Analysed, Need, ParamEscape}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, Type, render}
 import fixed.prover.{PropStatus, PropVerdict}
-import fixed.typer.ConstantUses
+import fixed.typer.{ConstantUses, Members}
 import fixed.util.ArtifactJson
 
 /** Extracts the interface tier (CM7.1/CM7.2), choice points (CM8.1), usage summaries (CM8.3),
@@ -191,15 +191,25 @@ private[packages] object PackageAnalysis:
 
     val effects = unit.items.collect {
       case e: Trees.EffectDecl if e.isPublic =>
-        val (_, tps) = declTypeParams(symbols, e.name, SymKind.Effect)
+        val (idOpt, tps) = declTypeParams(symbols, e.name, SymKind.Effect)
         val ops = e.members.collect { case m: Trees.FnLike =>
           val (ps, ret, fx) = fnLikeSig(m)
-          ExportedEffectOp(m.name, ps, ret, fx)
+          val abortive = idOpt.exists(id => Members.abortive(symbols, id, m.name))
+          val resumption = ResumptionKind.effective(e.modifier, Trees.resumptionOf(m), abortive)
+          ExportedEffectOp(m.name, ps, ret, fx, resumption)
         }
 
-        /** Rule CM7.1: `linear` guarantee is part of interface identity. */
-        val raw = s"effect:$pkg::${e.name}:linear=${e.isLinear}:${tps.mkString(",")}:${ops.mkString(";")}"
-        ExportedEffect(e.name, e.isLinear, tps, ops, ArtifactJson.sha256(raw))
+        /** Rule CM7.1: the effect's modifier and every operation's declared resumption contract are part of
+          * interface identity.
+          */
+        val modLabel = e.modifier.fold("plain")(_.word)
+        val opsRaw = ops
+          .map(o =>
+            s"${o.name}(${o.params.mkString(",")}):${o.returnType}:${o.effects.mkString("+")}:${o.resumption.fold("abortive")(_.word)}"
+          )
+          .mkString(";")
+        val raw = s"effect:$pkg::${e.name}:modifier=$modLabel:${tps.mkString(",")}:$opsRaw"
+        ExportedEffect(e.name, e.modifier, tps, ops, ArtifactJson.sha256(raw))
     }
 
     val aliases = unit.items.collect {
