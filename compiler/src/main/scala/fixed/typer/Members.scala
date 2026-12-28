@@ -387,7 +387,7 @@ object Members:
         name,
         s.symbols.render(Type.CapRef(e.cap, shown)),
         e.member.name,
-        if instances(e.cap).sizeIs > 1 then at else Nil,
+        if at.nonEmpty && instances(e.cap).sizeIs > 1 then at else Nil,
         Option.when(kind == SymKind.StaticMethod)(recv)
       )
     }
