@@ -589,6 +589,70 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
         |""".stripMargin
     check("multishot_overflow_abort", src, "47\n", in = builds)
 
+  test("capturing handlers drop evidence plumbing when no function value installs handlers"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |effect Ask:
+        |    fn ask() -> u64
+        |
+        |fn unused(_g: () -> u64 with Ask) -> u64 = 0
+        |
+        |fn work() -> u64 with Choose = if Choose.flip(): 1 else: 2
+        |
+        |fn main() -> () with Console =
+        |    let r = handle work():
+        |        Choose.flip() => resume(true).wrappingAdd(resume(false))
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    check("multishot_evidence_strip", src, "3\n", in = List(Mode.Default, Mode.NoSpecialise))
+    val text = ir("multishot_evidence_strip", src, Mode.Default)
+    assert(!text.contains("fx_ev_"), text)
+
+  test("an outer abort escaping a local multishot clause resets fx_kframe on every iteration"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |fn work(n: u64) -> u64 with Choose + Fail of String =
+        |    if n == 0:
+        |        let b = Choose.flip()
+        |        if b: Fail.fail("boom") else: 42
+        |    else:
+        |        work(n.wrappingSub(1)).wrappingAdd(n)
+        |
+        |fn loop(n: u64, acc: u64) -> u64 with Console =
+        |    if n == 0: acc
+        |    else:
+        |        let r = handle (
+        |            handle work(4):
+        |                Choose.flip() => resume(true).wrappingAdd(resume(false))
+        |          ):
+        |            Fail.fail(e) => if e == "boom": 99 else: 0
+        |        loop(n.wrappingSub(1), acc.wrappingAdd(r))
+        |
+        |fn main() -> () with Console =
+        |    Console.printLine(loop(100, 0).show())
+        |""".stripMargin
+    val counts = check("multishot_kframe_abort", src, "9900\n", in = builds)
+    val tested = counts(Mode.Default)
+    assert(tested("frame_allocs") > 0, s"the local handler must use fx_kframe: $tested")
+    assertEquals(tested("frame_allocs"), tested("frame_frees"), s"checked kframe leak: $tested")
+    val statsExe = Backend
+      .ship(
+        ir("multishot_kframe_abort", src, Mode.Default),
+        dir.resolve("multishot_kframe_abort-stats"),
+        checks = false,
+        stats = true
+      )
+      .fold(d => fail(d.message), identity)
+    val (status, out, err) = Native.run(statsExe)
+    assertEquals((status, out), (0, "9900\n"), err)
+    val stats = Native.counters(err)
+    assert(stats("frame_allocs") > 0, s"the stats build must use fx_kframe: $stats")
+    assertEquals(stats("frame_allocs"), stats("frame_frees"), s"unchecked kframe leak: $stats")
+
   test("a fip function that reaches a capturing operation is rejected with E110"):
     val src = header + choice +
       """fip fn f() -> u64 with Choose =

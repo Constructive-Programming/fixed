@@ -29,6 +29,9 @@ class YieldRuntimeSuite extends munit.FunSuite:
        |declare ptr @fx_ev_rest(ptr, i64, i64)
        |declare ptr @fx_ev_snapshot()
        |declare ptr @fx_ev_restore(ptr)
+       |declare ptr @fx_kframe_mark()
+       |declare ptr @fx_kframe_alloc(i32, i32, i64)
+       |declare void @fx_kframe_reset(ptr)
        |declare void @abort()
        |""".stripMargin
 
@@ -63,6 +66,21 @@ class YieldRuntimeSuite extends munit.FunSuite:
     )
     val (code, _, err) = run("prompts", ir)
     assertEquals(code, 0, err)
+
+  test("a stats-only run does not report an unreset fx_kframe as freed"):
+    val ir = program(
+      """|  %mark = call ptr @fx_kframe_mark()
+         |  %frame = call ptr @fx_kframe_alloc(i32 1, i32 0, i64 8)
+         |  %ok.null = icmp ne ptr %frame, null""".stripMargin + "\n" + check(1, "%ok.null")
+    )
+    val exe = Backend
+      .ship(ir, dir.resolve("kframe-leak-stats"), checks = false, stats = true)
+      .fold(d => fail(d.message), identity)
+    val (code, _, err) = Native.run(exe)
+    assertEquals(code, 0, err)
+    val counts = Native.counters(err)
+    assertEquals(counts.get("frame_allocs"), Some(1L), err)
+    assertEquals(counts.get("frame_frees"), Some(0L), err)
 
   test("a full yield lifecycle builds and drops the continuation chain with no leaks"):
     val ir = program(

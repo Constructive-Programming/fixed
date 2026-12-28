@@ -798,17 +798,9 @@ object Yields:
         true
       case _ => false
 
-    private def resetReturns(e: Expr, mark: Var): Expr = e match
-      case Ret(a) =>
-        val reset = fresh("k.reset", CType.Unit)
-        Let(reset, Rhs.Call("fx_kframe_reset", List(mark), runtime = true), Ret(a))
-      case Let(x, rhs, b) => Let(x, rhs, resetReturns(b, mark))
-      case Dup(x, b)      => Dup(x, resetReturns(b, mark))
-      case Drop(x, b)     => Drop(x, resetReturns(b, mark))
-
     private def wrapKframe(fn: Fn): Fn =
       val mark = fresh("k.mark", CType.Witness)
-      val body = Let(mark, Rhs.Call("fx_kframe_mark", Nil, runtime = true), resetReturns(fn.body, mark))
+      val body = Let(mark, Rhs.Call("fx_kframe_mark", Nil, runtime = true), fn.body)
       fn.copy(body = body)
 
     private def recodeKframe(e: Expr, marked: Set[Int]): Expr =
@@ -867,8 +859,10 @@ object Yields:
             if !isPackage && meta.local && meta.resumes.size == meta.opRets.size =>
           val (own, exclusive) = frameSet(id, unknown)
           val liveOk = own.forall(f => f.live.size <= MaxChunkLeaves && f.live.forall(v => liveScalar(v.ctype)))
-          val copies = original.filter(f => Steps.origin(f.name) == meta.driver)
-          val driverOk = copies.nonEmpty && copies.forall(f => escaping.getOrElse(f.name, Set(AllSites)).isEmpty)
+          def clean(origin: String): Boolean =
+            val copies = original.filter(f => Steps.origin(f.name) == origin)
+            copies.nonEmpty && copies.forall(f => escaping.getOrElse(f.name, Set(AllSites)).isEmpty)
+          val driverOk = clean(meta.driver) && meta.resumes.forall(clean)
           if exclusive && liveOk && driverOk then Some(id -> meta) else None
       }.flatten.toMap
       if kframeSites.isEmpty then all

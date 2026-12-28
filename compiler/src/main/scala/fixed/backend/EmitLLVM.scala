@@ -73,11 +73,21 @@ final class EmitLLVM(
   private val short = mutable.Map.empty[String, Int]
   private val inlined = mutable.Map.empty[String, String].withDefaultValue("")
 
+  /** Functions whose local continuation frames live in `fx_kframe`, marked on entry and reset at every return. */
+  private val kframeFns = mutable.Set.empty[String]
+
   def program(fns: List[Fn]): String =
     short ++= LoopHints.short(fns)
     if internal then inlined ++= LoopHints.inlined(fns)
     entries ++= Core.indirectEntries(fns)
     signatures ++= fns.map(f => f.name -> f)
+    fns.foreach { fn =>
+      if Core.lets(fn.body).exists {
+          case (_, Rhs.Call("fx_kframe_mark", Nil, true)) => true
+          case _                                          => false
+        }
+      then kframeFns += fn.name
+    }
     val bodies =
       fns.map(f => emitting.withValue(f.name)(scope.withValue(placed.scope(f))(function(f)))).mkString("\n")
     val built = closures.map((code, exclusive) =>
@@ -104,6 +114,9 @@ final class EmitLLVM(
     places.clear()
     line("entry:")
     val placesAt = out.length
+    if kframeFns.contains(fn.name) then
+      declared("fx_kframe_mark") = "declare ptr @fx_kframe_mark()"
+      line("  %fx.kmark = call ptr @fx_kframe_mark()")
     if scope.value.isDefined then
       if placed.takes(fn.name) then line("  %fx.own = call ptr @fx_frame_own(ptr %fx.dest)")
       line(s"  %fx.mark = load ptr, ptr $own")
@@ -135,6 +148,7 @@ final class EmitLLVM(
   /** Close the scope if it is open and return `result` from `fn`, in a slot from an indirect entry. */
   private def leave(fn: Fn, result: String, of: Atom): Unit =
     reset()
+    resetKframe()
     val ret = zeroIfUnit(result, fn.ret)
     val slot = entries(fn.name) || fn.ret.slot
 
@@ -183,6 +197,7 @@ final class EmitLLVM(
           val (result, _) =
             onward.withValue(Some(resultAt))(rhs(x, r, label, None)).fold(("0", None))(value(body, _, None))
           reset()
+          resetKframe()
           line(s"  ret i64 $result")
           ("", None)
         else rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None))(value(body, _, tail))
@@ -203,9 +218,11 @@ final class EmitLLVM(
       case FlatValues.Word(of, i)                           => takeWord(x, of, i); Some(label)
       case Rhs.Call(f, as, true) if Variants.operations(f)  => marking(x, f, as); Some(label)
       case Rhs.Call(f, cell :: moved, true) if Rc.moving(f) => takenApart(x, f, cell, moved); Some(label)
-      case c: Rhs.Call                                      => call(x, c); Some(label)
-      case Rhs.Catch(f, args)                               => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
-      case Rhs.If(c, t, f)                                  =>
+      case Rhs.Call("fx_kframe_mark", Nil, true) if kframeFns.contains(emitting.value) =>
+        aliases(x.name) = "%fx.kmark"; Some(label)
+      case c: Rhs.Call        => call(x, c); Some(label)
+      case Rhs.Catch(f, args) => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
+      case Rhs.If(c, t, f)    =>
         val n = ids.next()
         line(s"  br i1 ${operand(c)}, label %then.$n, label %else.$n")
         join(x, Label(s"join.$n"), List(Label(s"then.$n") -> t, Label(s"else.$n") -> f), tail)
@@ -440,6 +457,12 @@ final class EmitLLVM(
   /** Reset that area to the mark taken on entry, if the function has a [[scope]] and it is not closed yet. */
   private def reset(): Unit =
     if scope.value.isDefined then line(s"  call void @fx_frame_reset(ptr $own, ptr %fx.mark)")
+
+  /** Reset the local continuation area before this function returns. */
+  private def resetKframe(): Unit =
+    if kframeFns.contains(emitting.value) then
+      declared("fx_kframe_reset") = "declare void @fx_kframe_reset(ptr)"
+      line("  call void @fx_kframe_reset(ptr %fx.kmark)")
 
   /** The bytes before the payload of the cell `a` holds: 8 if it is bare, else 16. */
   protected def header(a: Atom): Int =

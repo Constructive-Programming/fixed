@@ -292,9 +292,10 @@ object Backend:
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
       val spread = if flat then FlatValues.spread(called) else called
+      val cleaned = CurrentHandlers.stripUnusedEvidence(spread)
       val fns =
         Yields(
-          spread,
+          cleaned,
           unit.packageName.nonEmpty,
           lower.yieldSites.toMap,
           lower.yieldClosures.toSet,

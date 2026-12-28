@@ -2489,7 +2489,7 @@ static void *program(void *thread) {
     frame_next(&fx_frame_b, 0);
     frame_next(&fx_kframe, 0);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
-    char *bottom_a = fx_frame_a.top, *bottom_b = fx_frame_b.top;
+    char *bottom_a = fx_frame_a.top, *bottom_b = fx_frame_b.top, *bottom_k = fx_kframe.top;
 #endif
     fx_u_main();
     if (aborting) {
@@ -2498,8 +2498,9 @@ static void *program(void *thread) {
     }
     fflush(stdout);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
-    /* Unchecked, a reset does not count cells: every one was released if both areas are back at their bottom. */
-    if (fx_frame_a.top == bottom_a && fx_frame_b.top == bottom_b) count.frame_free = count.frame_alloc;
+    /* Unchecked, a reset does not count cells: every one was released if every area is back at its bottom. */
+    if (fx_frame_a.top == bottom_a && fx_frame_b.top == bottom_b && fx_kframe.top == bottom_k)
+        count.frame_free = count.frame_alloc;
 #endif
     if (getenv("FIXED_RT_STATS")) {
         struct timespec t_end;
