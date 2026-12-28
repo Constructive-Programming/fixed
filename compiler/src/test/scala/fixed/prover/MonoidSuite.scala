@@ -6,7 +6,7 @@ import fixed.util.DiagCode
 /** Props of members that return data values, which the prover reads by their bodies (`spec/properties.md` Rule P4.2.b),
   * on the laws of `Monoid` (`spec/stdlib.md` Rule S4.18.b).
   */
-class MonoidSuite extends munit.FunSuite:
+class MonoidSuite extends fixed.SlowTests:
   private val sum = "data Sum:\n    Sum(n: u64)\nSum satisfies Monoid:\n    Self.fn zero = Sum.Sum(0)\n" +
     "    fn combine(o: Sum) = Sum.Sum(self.n.wrappingAdd(o.n))\n"
 
