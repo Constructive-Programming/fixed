@@ -73,7 +73,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Induction.lean`: the static prover's induction (`spec/properties.md` Rule P7.2.d). `by_parts`, `by_below`, `by_above`: a goal that
   follows from itself at the smaller values of one variable, whatever the others are, holds of all. Smaller is a part of a finite data
   value, or an integer nearer to one end of its type. `by_order`: the same for any number of variables in an order, where the first falls,
-  or stays and those after it fall.
+  or stays and those after it fall. `passed`: the calls of a function that calls itself with one function given to it are a function that
+  takes none, with its equation (Rule P4.2.c).
 - `Derivation.lean`: the laws of a derived `==`, shown once for its step (`spec/stdlib.md` Rule S4.7.d). `laws`: a step that keeps three
   laws makes an equivalence of every type of a program, recursive and mutual ones too. `sameField_laws`: the prelude's step keeps them.
   `same_fields`: with it, two values of one variant are equal exactly if each field is. `differ_joins`: if two

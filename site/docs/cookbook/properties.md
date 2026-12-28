@@ -9,11 +9,11 @@ without giving it a status.
 
 What is built: the compiler types every prop body and sends a prop
 to the static prover when its body is integer and `bool` arithmetic
-over `forall` binders of the integer types, `bool`, `Self` and `data`
-types: `+`, `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`,
+over `forall` binders of the integer types, `bool`, `Self`, `data`
+types and functions without effects: `+`, `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`,
 `suchThat`, constructors, fields, `match`, and calls, with arithmetic
 over them. The prover reads the body of a function of the file, and of
-a member that one satisfaction of the file writes for the type: with
+a member that one satisfaction of the file or of the prelude writes for the type: with
 `fn top(a: u64, b: u64) -> u64 = if a < b: b else: a`, the prop
 `forall (a: u64, b: u64) -> a <= top(a, b)` is proved. A call whose
 body it cannot read still has the range of its declared integer type
@@ -449,6 +449,34 @@ Where a proof needs another fact, write that fact as a prop of its own.
 With `evens` in the file, a function that counts down by two can be shown
 equal to `even`; without it, the prop stays open
 ([`properties.md`](../properties.md) Rule P7.2.d).
+
+### Functions in props
+
+A call may be given a function, also where what it calls is recursive.
+`forall` can bind one: the prop then speaks of every function of that
+type.
+
+```fixed
+data T:
+    Leaf
+    Node(l: T, k: u64, r: T)
+
+fn flip(t: T) -> T = t.fold(() -> T.Leaf, (l, k, r) -> T.Node(r, k, l))
+
+prop flips: forall (t: T) -> flip(flip(t)) == t
+prop fused: forall (a: List of u64, f: u64 -> u64, g: u64 -> u64) ->
+    a.map(f).map(g) == a.map((x) -> g(f(x)))
+```
+
+Both are proved. The derived `fold`, `para` and `map` and the prelude's
+own `fold`, `foldRight` and `map` need no lemma of yours. The bound
+function has no effects: `f: u64 -> u64 with Overflow` is
+`error[E100]`. For the same reason `a.map(f).length == a.length` stays
+open for now: `length` may overflow
+([`properties.md`](../properties.md) Rule P4.2.c, OQ-P11).
+
+A prop of any function also helps to prove props of one function, as a
+lemma.
 
 ## Substitution
 

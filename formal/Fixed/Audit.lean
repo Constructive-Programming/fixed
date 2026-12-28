@@ -667,3 +667,7 @@ import Fixed.Packages
 /-- info: 'Fixed.Induction.by_order' depends on axioms: [Classical.choice] -/
 #guard_msgs in
 #print axioms Fixed.Induction.by_order
+
+/-- info: 'Fixed.Induction.passed' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Induction.passed

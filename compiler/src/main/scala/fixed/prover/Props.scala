@@ -235,7 +235,10 @@ object Props extends Phase:
     lazy val recurs: Boolean = beside.nonEmpty && unfolding.reaches(plain.goal)
 
     lazy val lemmas: List[Premises.Premise] =
-      if recurs then ((premises ++ unread).filter(_.defines.isEmpty) ++ beside.toList.flatMap(_())).distinctBy(_.name)
+      if recurs then
+        ((premises ++ unread).filter(_.defines.isEmpty) ++ beside.toList.flatMap(_())).distinctBy(q =>
+          q.name -> q.formula
+        )
       else Nil
 
     /** The names of everything that a proof may rest on. */
@@ -278,10 +281,14 @@ object Props extends Phase:
       val held = Laws.ofIntegers(plain)
       val laws = props ++ held
       val named = Laws.applied(laws, plain).fold(Nil)(_._2)
-      copy(premises =
-        premises ++ laws.filter(l => named.contains(l.name)).map(l =>
-          Premises.Premise(l.name, Formula.All(l.binders, l.body), Nil, law = held.contains(l), matched = Some(l))
-        )
+      def stated(l: Law, law: Boolean) =
+        Premises.Premise(l.name, Formula.All(l.binders, l.body), Nil, law, matched = Some(l))
+      val defined = plain.copy(hypotheses = (premises ++ unread).filter(_.defines.nonEmpty).map(_.formula).collect {
+        case Formula.All(_, body) => body
+      })
+      copy(
+        premises = premises ++ laws.filter(l => named.contains(l.name)).map(l => stated(l, held.contains(l))),
+        unread = unread ++ Laws.ofIntegers(defined).filterNot(l => named.contains(l.name)).map(stated(_, true))
       )
 
     /** The hash of its obligation with every candidate. */
@@ -471,17 +478,19 @@ object Props extends Phase:
   ): Either[String, Lowered] =
     val ambient = Ambient(own.typedSelf, own.self)
     val tree = body(unit, p)
+    val found = PropFunctions.Found()
     val equivalence = unit.typing.exists(_.equivalences.exists(_.prop.contains(p.span)))
     val defs =
       if equivalence then PropBody.definitions(unit, tree, ambient)(bodyOf(unit, own))
       else if own.law then own.self.toList.flatMap(Premises.ofLaw(unit, _)).map(q => (q.formula, q.data))
       else Nil
     for
-      lowered <- PropBody.lowered(unit, tree, ambient, equivalence)
+      lowered <- PropBody.lowered(unit, tree, ambient, equivalence, found = found)
       shapes <- PropData.shapes(unit, tree, ambient)
       data = (shapes.values.toList ++ defs.flatMap(_._2)).distinctBy(_.name).sortBy(_.name)
       calls = bodies && Prover.formulaTerms(lowered.value).exists(Laws.isCall)
-      all = Premises.of(unit, own, p, homes) ++ (if calls then PropCalls.definitions(unit, tree, ambient) else Nil)
+      all = Premises.of(unit, own, p, homes) ++
+        (if calls then PropCalls.definitions(unit, tree, ambient, found) else Nil)
       (unread, premises) = all.partition(q => Premises.returnsData(q.formula))
       (recursive, hypotheses) = defs.map(_._1).partition(Premises.returnsData)
       evaluated = hypotheses ++ recursive ++ unread.map(_.formula)
@@ -496,7 +505,7 @@ object Props extends Phase:
       ),
       premises,
       unread,
-      Option.when(bodies)(() => Premises.beside(unit, homes, own, p))
+      Option.when(bodies)(() => Premises.beside(unit, homes, own, p, found))
     )
 
   /** A prop's body: the written-out form of the short form of an equivalence (`spec/type_system.md` Rule 6.2.h). */

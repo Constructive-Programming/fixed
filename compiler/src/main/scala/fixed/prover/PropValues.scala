@@ -120,21 +120,29 @@ private[prover] object PropValues:
     else Formula.And(c, d)
 
   /** `e` as an argument: an integer or a `bool` as its value, a data value as its cases. */
-  private def value(e: Tree, env: Env): Either[String, Cases] = env.sortOfTree(e) match
+  def value(e: Tree, env: Env): Either[String, Cases] = env.sortOfTree(e) match
     case Some(VarType.Bool) =>
-      PropBody.cond(e, env).map(c => single(Term.Ite(c, Term.Const(1), Term.Const(0))))
+      PropBody.cond(e, env).map(c => single(number(c)))
     case Some(t: VarType) => PropBody.num(e, t, env).map(single)
     case _                => read(e, env)
+
+  /** The `bool` that is `c`, as a term. */
+  def number(c: Formula): Term = c match
+    case Formula.BoolVar(n) => Term.Var(n)
+    case _                  => Term.Ite(c, Term.Const(1), Term.Const(0))
+
+  /** [[value]] as one term. */
+  def term(e: Tree, env: Env): Either[String, Term] = value(e, env).map(chosen(_)(Term.Ite(_, _, _)))
 
   /** A data value by its cases, anything else as a term. */
   def read(e: Tree, env: Env): Either[String, Cases] =
     if env.sortOfTree(e).exists(data) || PropBody.comparing(e, env).isDefined then cases(e, env)
     else PropBody.raw(e, env).map(single)
 
-  /** The values of the call `e` by the body it runs, or the call where that body reaches itself; `other` where no body
+  /** The values of the call `e` by the body it runs, or the term that stands for it; `other` where no body
     * is known.
     */
   private def ran(e: Tree, env: Env, other: => Either[String, Cases]): Either[String, Cases] =
-    env.sortOfTree(e).flatMap(PropCalls.recursive(e, env, _)).getOrElse(
+    PropCalls.term(e, env).getOrElse(
       PropCalls.inlined(e, env, other)(cases)((c, x, y) => under(c, x) ++ y)
     )

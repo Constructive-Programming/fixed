@@ -28,7 +28,13 @@ final class TypeTable private (
     val _ = entries.put(tree, t)
     this
 
-  def get(tree: Tree): Option[Type] = Option(entries.get(tree))
+  def get(tree: Tree): Option[Type] = Option(entries.get(tree)).orElse(Option(made.get(tree)))
+
+  /** The types of the trees that the prover makes ([[fixed.prover.PropFunctions]]), which are not among [[trees]]. */
+  private val made = java.util.IdentityHashMap[Tree, Type]()
+
+  def make(tree: Tree, t: Type): Unit =
+    val _ = made.put(tree, t)
 
   /** Record the lexical typing context of `tree`, for the path facts an internal analysis reads. */
   def withContext(tree: Tree, ctx: fixed.core.Context): TypeTable =

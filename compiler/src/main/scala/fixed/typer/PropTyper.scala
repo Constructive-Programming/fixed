@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Context, Proto, SymKind, SymbolId, Type, render}
+import fixed.core.{Context, Proto, SymKind, SymbolId, Type, TypeF, render}
 import fixed.prover.Props
 import fixed.util.{DiagCode, Span, mapAccum}
 
@@ -402,4 +402,10 @@ object PropTyper:
   /** The binders' written types, in which a name written twice is one type variable, as in a signature. */
   private def binderTypes(s: TyperState, binders: List[Trees.FnParam])(using ctx: Context): (TyperState, List[Type]) =
     val (table, types, diags) = Namer.translateAll(s.symbols, ctx.frames, ctx.owner, binders.map(_.typeAnn))
-    mapAccum(s.copy(symbols = table).report(diags), types)(Rows.inferred)
+    mapAccum(s.copy(symbols = table).report(diags), binders.zip(types)) { case (si, (b, t)) =>
+      if t.any { case TypeF.ArrowTypeF(_, _, row) => row.effects.nonEmpty } then
+        val message = s"the function `${b.name}` that `forall` binds has effects, and nothing in a prop may perform one"
+        val hint = "write its type without a `with` clause"
+        si.error(DiagCode.E100, b.span, message, Some(hint)) -> Rows.rowless(t)
+      else Rows.inferred(si, t)
+    }

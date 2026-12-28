@@ -1,21 +1,7 @@
 package fixed.prover
 
-import fixed.compileCode
-
 /** Proofs by induction (`spec/properties.md` Rule P7.2.d; the rule itself is `formal/Fixed/Induction.lean`). */
-class InductionSuite extends fixed.SlowTests:
-  private def verdicts(code: String): Map[String, PropVerdict] =
-    val unit = compileCode(s"$code\nfn main() -> () = ()\n")
-    val errors = unit.diagnostics.filter(_.isError).map(_.message)
-    assertEquals(errors.filterNot(_.startsWith("prop failed")), Nil)
-    unit.props.map(v => v.name -> v).toMap
-
-  /** The props of `code` by status: those proved, refuted and open. */
-  private def are(code: String)(proved: String*)(failed: String*)(open: String*): Unit =
-    val found = verdicts(code).view.mapValues(_.status).toMap
-    val expected = List(PropStatus.Proved -> proved, PropStatus.Failed -> failed, PropStatus.Open -> open)
-    expected.foreach((s, ns) => ns.foreach(n => assertEquals(found.get(n), Some(s), n)))
-
+class InductionSuite extends PropVerdicts:
   private val list = "data L:\n    N\n    C(h: u64, t: L)\n"
 
   test("a prop of a list is shown by its tail, and a false one is not"):

@@ -33,6 +33,8 @@ private[prover] object PropBody:
 
   /** The binders, the `let` bindings and the `match` binders of a data or opaque value in scope, with the unit whose
     * types are read and what `Self` stands for. `reading`: the members whose bodies are being read ([[PropValues]]).
+    * `prelude`: whether the names are those of the prelude's code. `chosen`: the functions that those that a
+    * `forall` binds are taken to be. `found`: what the calls with functions stand for.
     */
   final private[prover] case class Env(
       unit: CompilationUnit,
@@ -41,10 +43,30 @@ private[prover] object PropBody:
       conds: Map[String, Formula] = Map.empty,
       nums: Map[String, Local] = Map.empty,
       values: Map[String, (Sort, Term)] = Map.empty,
-      functions: Map[String, (Trees.LambdaExpr, Env)] = Map.empty,
+      functions: Map[String, Passed] = Map.empty,
       bodies: Boolean = false,
-      reading: Set[(Type, SymbolId)] = Set.empty
+      reading: Set[(Type, SymbolId)] = Set.empty,
+      prelude: Boolean = false,
+      chosen: Map[String, Passed] = Map.empty,
+      found: PropFunctions.Found = PropFunctions.Found()
   ):
+    /** `this` with nothing in scope. */
+    def bare: Env = Env(unit, ambient, prelude = prelude, found = found)
+
+    /** `this` with the functions `fs` in scope. */
+    def passing(fs: List[(String, Passed)]): Env =
+      hiding(fs.map(_._1).toSet)(e => e.copy(functions = e.functions ++ fs))
+
+    /** The type the typer recorded for `e`, with `Self` and the type parameters resolved. */
+    def typed(e: Tree): Option[Type] = unit.typeOf(e).map(ambient.resolve)
+
+    /** The value of `n`, that is no function, with its sort. */
+    def held(n: String): Either[String, (Sort, Term)] =
+      nums.get(
+        n
+      ).map(l => l.t -> l.num).orElse(conds.get(n).map(c => VarType.Bool -> PropValues.number(c))).orElse(values.get(n))
+        .orElse(binders.findLast(_._1 == n).map((_, s) => s -> Term.Var(n))).toRight(s"`$n` is outside the fragment")
+
     /** `this` with `names` bound by `f`, hiding any other binding of those names. */
     def hiding(names: Set[String])(f: Env => Env): Env =
       f(copy(
@@ -60,7 +82,7 @@ private[prover] object PropBody:
 
     /** The sort the typer recorded for `e`, with `Self` resolved. */
     def sortOfTree(e: Tree): Option[Sort] =
-      unit.typeOf(e).map(ambient.resolve).flatMap(PropData.sortOf(unit, _).toOption)
+      typed(e).flatMap(PropData.sortOf(unit, _).toOption)
 
   /** `body` read in `unit`, with `Self` as `ambient` says; `Left` with the reason outside the fragment. In the prop of
     * an equivalence (`bodies`), a qualified call names the body its qualifier labels ([[bodyName]]).
@@ -70,9 +92,11 @@ private[prover] object PropBody:
       body: Tree,
       ambient: Ambient,
       bodies: Boolean = false,
-      free: List[(String, Sort)] = Nil
+      free: List[(String, Sort)] = Nil,
+      found: PropFunctions.Found = PropFunctions.Found(),
+      chosen: Map[String, Passed] = Map.empty
   ): Either[String, Prop] =
-    prop(body, Env(unit, ambient, free, bodies = bodies))
+    prop(body, Env(unit, ambient, free, bodies = bodies, chosen = chosen, found = found))
 
   /** The function of the body that `C.m(…)` names in the prop of an equivalence (`spec/type_system.md` Rule 6.2.h):
     * apart from the member's own function, since a type may give one member two bodies (Rule 6.2.c), and the prop
@@ -129,6 +153,10 @@ private[prover] object PropBody:
   /** `args` related by the predicate `name`. */
   private def holds(name: String, args: List[Term]): Formula =
     Formula.Cmp(CmpOp.Eq, Term.App(name, args), Term.Const(1))
+
+  /** That a call which returns a `bool`, and is one of `cs`, gives true. */
+  private def holds(cs: PropValues.Cases): Formula =
+    PropValues.chosen(cs.map((c, t) => c -> Formula.Cmp(CmpOp.Eq, t, Term.Const(1))))(choice)
 
   /** The definition of `eq`, `lt` or `le` (`op` is `==`, `<` or `<=`) of a type of sort `sort` (`spec/properties.md`
     * Rule P7.2, `spec/stdlib.md` §4.8): `forall (self: T, other: T) -> (self op other) == <the body>`, the body of its
@@ -233,13 +261,10 @@ private[prover] object PropBody:
 
   /** Whether the typer recorded `e` as a float (`spec/stdlib.md` Rule S4.9.f). */
   private def isFloat(e: Tree, env: Env): Boolean =
-    typed(e, env).exists(fixed.typer.Unifier.isFloat)
-
-  /** The type that the typer recorded for `e`. */
-  private def typed(e: Tree, env: Env): Option[Type] = env.unit.typeOf(e).map(env.ambient.resolve)
+    env.typed(e).exists(fixed.typer.Unifier.isFloat)
 
   /** Whether `e` is a value of the prelude's `Order`. */
-  private def isOrder(e: Tree, env: Env): Boolean = typed(e, env).exists {
+  private def isOrder(e: Tree, env: Env): Boolean = env.typed(e).exists {
     case Type.TypeRef(id, _) => env.unit.symbols.prelude.get("Order").contains(id)
     case _                   => false
   }
@@ -251,8 +276,10 @@ private[prover] object PropBody:
     case Trees.Block(stmts, _)                        => scoped(stmts, env).flatMap(prop(_, _))
     case Trees.ForallExpr(binders, suchThat, body, _) =>
       for
-        bound <- Prover.all(binders.map(binder(_, env)))
-        inner = binding(env, bound)
+        (functions, values) = binders.partition(b => env.typed(b).exists(PropCalls.arrow))
+        bound <- Prover.all(values.map(binder(_, env)))
+        unknown <- Prover.all(functions.map(unknown(_, env)))
+        inner = binding(env, bound).passing(unknown)
         result <- prop(body, inner)
         guarded <- suchThat.fold(Right(result))(c => cond(c, inner).map(antecedent(_, result)))
         _ <- usedOpaque(bound, guarded)
@@ -298,7 +325,9 @@ private[prover] object PropBody:
 
   /** The local binding of `let name = init`. */
   private def let(name: String, init: Tree, env: Env): Either[String, Env] =
-    if isBool(init, env) then
+    if env.typed(init).exists(PropCalls.arrow) then
+      PropCalls.function(init, env).toRight(outside(init)).map(f => env.passing(List(name -> f)))
+    else if isBool(init, env) then
       cond(init, env).map(c => env.hiding(Set(name))(e => e.copy(conds = e.conds.updated(name, c))))
     else
       intType(init, env).flatMap {
@@ -324,6 +353,13 @@ private[prover] object PropBody:
     env.sortOfTree(
       p
     ).filter(_ => p.default.isEmpty).map(p.name -> _).toRight(s"binder ${p.name} of a type outside the fragment")
+
+  /** The function that a binder of a function type stands for: the chosen one, or any one, whose name no program has. */
+  private def unknown(p: Trees.FnParam, env: Env): Either[String, (String, Passed)] =
+    env.chosen.get(p.name).map(f => Right(p.name -> f)).getOrElse(
+      env.typed(p).toRight(outside(p)).flatMap(PropFunctions.spelled(env.unit, _))
+        .map(t => p.name -> Passed.Unknown(s"${p.name}: $t"))
+    )
 
   private[prover] def outside(e: Tree): String = e match
     case Trees.Ident(n, _) => s"`$n` is outside the fragment"
@@ -432,7 +468,7 @@ private[prover] object PropBody:
         Left("a comparison of floats: the compiler's or the program's members, which the prover does not model")
       case Trees.BinOp(op, a, b, _) if comparison.contains(op) => compare(op, a, b, env)
       case Call(app) if PropCalls.takesFunction(app, env)      =>
-        PropCalls.inlined(app, env)(cond)(choice)
+        PropCalls.term(app, env).map(_.map(holds(_))).getOrElse(PropCalls.inlined(app, env)(cond)(choice))
       case m: Trees.MatchExpr => PropMatch.cond(m, env)()
       case fold(x, cases)     => folded(x, cases, env, choice)(cond(_, env))
       case Trees.Block(ss, _) => scoped(ss, env).flatMap(cond(_, _))
@@ -516,14 +552,20 @@ private[prover] object PropBody:
     case call: Trees.MethodCall => PropMatch.field(call, env).getOrElse(application(call, env))
     case _                      => application(e, env)
 
+  /** The call `e`, which takes or calls a function, as a term: a call that stays one, or its body by `read`. */
+  private def taking(e: Tree, env: Env)(read: (Tree, Env) => Either[String, Term]): Either[String, Term] =
+    PropCalls.term(e, env).map(_.map(PropValues.chosen(_)(either))).getOrElse(PropCalls.inlined(e, env)(read)(either))
+
   /** `f(args)` or `x.method(args)` as an application of an uninterpreted function; a member is named after its
     * receiver's sort, so that the members of two types never share a function. A call whose result is a data value is
     * read by its body ([[PropValues]]): an uninterpreted function has an integer result, not one of the data type's values.
     */
   private def application(e: Tree, env: Env, named: Option[String] = None): Either[String, Term] =
     env.sortOfTree(e) match
-      case Some(_: Sort.Data) => PropValues.one(e, env)
-      case _                  =>
+      case Some(_: Sort.Data)                   => PropValues.one(e, env)
+      case _ if PropCalls.takesFunction(e, env) =>
+        taking(e, env)(raw)
+      case _ =>
         val args = e match
           case Trees.Apply(_, as, _)         => as
           case Trees.MethodCall(r, _, as, _) => r :: as.getOrElse(Nil)
@@ -536,13 +578,13 @@ private[prover] object PropBody:
     */
   private def operand(e: Tree, env: Env): Either[String, PropValues.Cases] = (Trees.bare(e), env.sortOfTree(e)) match
     case (_: (Trees.BinOp | Trees.UnaryOp | Trees.IfExpr), Some(t: VarType)) =>
-      (if t == VarType.Bool then cond(e, env).map(Term.Ite(_, Term.Const(1), Term.Const(0))) else num(e, t, env))
+      (if t == VarType.Bool then cond(e, env).map(PropValues.number) else num(e, t, env))
         .map(PropValues.single)
     case _ => PropValues.read(e, env)
 
   /** The uninterpreted function of the call `e`, and the range of its result. */
   def function(e: Tree, env: Env, named: Option[String] = None): Either[String, (String, Option[VarType])] = (e match
-    case Trees.Apply(Callee(fn), args, _) => Right(fn + atTypes(e, args, env))
+    case Trees.Apply(Callee(fn), args, _) if !env.prelude => Right(fn + atTypes(e, args, env))
     case c: Trees.StaticCall => env.unit.qualified(c).toRight(outside(c)).flatMap(function(_, env)).map(_._1)
     case Trees.MethodCall(receiver, method, args, _) =>
       receiverSort(receiver, env).map(sort =>
@@ -633,7 +675,7 @@ private[prover] object PropBody:
       case Trees.BinOp(B.Mod, a, b, _) => op(a, b)(Term.Mod(_, _))
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if signed(t) => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))
       case Call(c) if PropCalls.takesFunction(c, env)                =>
-        PropCalls.inlined(c, env)(num(_, t, _))(either)
+        taking(c, env)(num(_, t, _))
       case Call(app)          => called(app, env)
       case i: Trees.IfExpr    => ifElse(i, env)(num(_, t, env))(either)
       case m: Trees.MatchExpr => PropMatch.num(m, t, env)

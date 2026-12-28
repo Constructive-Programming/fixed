@@ -100,4 +100,12 @@ theorem by_order {α β γ : Type} {first : α → α → Prop} {rest : β → �
     (step : ∀ x more, (∀ y, InOrder first rest y x → ∀ more', goal y more') → goal x more) :
     ∀ x more, goal x more := induction (in_order_ends one others) step
 
+/-- `spec/properties.md` Rule P4.2.c: the calls of `run` with the function `k r` are one function of the other argument
+and of what `k` reads, `r`. A goal shown of every function with the equation of `run` where `k r` stands for the
+function that `run` takes holds of these calls. -/
+theorem passed {α β ρ φ : Type} {run : φ → α → β} {body : (α → β) → φ → α → β}
+    (defined : ∀ f x, run f x = body (run f) f x) (k : ρ → φ) {goal : (α → ρ → β) → Prop}
+    (shown : ∀ named : α → ρ → β, (∀ x r, named x r = body (fun y => named y r) (k r) x) → goal named) :
+    goal (fun x r => run (k r) x) := shown _ fun x r => defined (k r) x
+
 end Fixed.Induction

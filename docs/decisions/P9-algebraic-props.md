@@ -209,6 +209,16 @@ The prover reads the bodies of the functions of the file and of members that ret
 - **A definition may not serve a goal of its own function.** It says that the function returns, and the goal is what shows that. A range goal takes a prop at the top level only where it names no call and has a proof without definitions. A prop about members serves no goal in what those members run.
 - **No status changed** in the examples and both sets of benchmarks.
 
+### Functions in props (2026-12-29)
+
+The owner decided that `forall` binds functions, with an empty row only, and that the prover reads recursive functions that take a function (`spec/properties.md` Rules P4.2.c and P5.2).
+
+- **No functions in the solver.** Each recursive function is taken together with the function it is given, as one function that takes none. Its name is what the passed function computes, and what that function reads of its scope are arguments. The solver, the induction and the search for a counterexample stay as they were.
+- **The derived members and the prelude are read too.** `fold`, `para` and `map` are read as the code a program would write, so the laws of a fold need no rule of their own in the compiler.
+- **Two names must differ where the code does.** Two variants with a field of the same name first gave one name to two functions, which would have proved a false prop. A field is now named by its variant and its place.
+- **TODO:** look into allowing some effects of these functions, such as `Overflow`, under compiler flags (OQ-P11).
+- **No status changed** in the examples and both sets of benchmarks.
+
 ## What was tried (2026-12-23)
 
 - `rowFits` over `u64` with the overflow condition, in a `data` body, is accepted and stays open after 625 steps: proofs of props do not use the product rules.

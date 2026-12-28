@@ -576,30 +576,31 @@ private[fixed] object Premises:
       case _: Type.TypeRef => true
       case _               => false)
 
-  /** `q` read under `ambient` as a hypothesis named `name`, where the prover can translate it; a free `self` of sort
-    * `self`, where given, is quantified with the body's binders.
+  /** `q` read under `ambient` as a hypothesis named `name`, where the prover can translate it, with the functions it
+    * binds as `functions`; the variables `free` are quantified with the body's binders.
     */
   private def translated(
       unit: CompilationUnit,
       name: String,
       q: Trees.PropDecl,
       ambient: Ambient,
-      self: Option[Sort] = None
+      free: List[(String, Sort)] = Nil,
+      functions: Map[String, Passed] = Map.empty
   ): Option[Premise] =
     val tree = Props.body(unit, q)
     val premise =
       for
-        body <- PropBody.lowered(unit, tree, ambient, free = self.map("self" -> _).toList)
-        premise <- stated(unit, name, tree, ambient, Formula.All(body.vars, body.value))
+        body <- PropBody.lowered(unit, tree, ambient, free = free, chosen = functions)
+        premise <- stated(unit, name, List(tree -> ambient), Formula.All(body.vars, body.value))
       yield premise
     premise.toOption
 
-  /** The premise `name` that `formula` is, read of `tree`, where the prover can translate it. */
-  private[prover] def stated(unit: CompilationUnit, name: String, tree: Tree, ambient: Ambient, formula: Formula)
+  /** The premise `name` that `formula` is, read of `trees`, where the prover can translate it. */
+  private[prover] def stated(unit: CompilationUnit, name: String, trees: List[(Tree, Ambient)], formula: Formula)
       : Either[String, Premise] =
     for
-      shapes <- PropData.shapes(unit, tree, ambient)
-      data = shapes.values.toList.sortBy(_.name)
+      shapes <- Prover.all(trees.map(PropData.shapes(unit, _, _)))
+      data = shapes.flatMap(_.values).distinctBy(_.name).sortBy(_.name)
       _ <- readable(formula, data)
     yield Premise(name, formula, data)
 
@@ -641,19 +642,27 @@ private[fixed] object Premises:
       ).flatMap {
         (h, q) =>
           val ambient = Ambient(h.self, if h.declares.exists(own.caps.contains) then own.self else h.self)
-          translated(unit, s"${h.name}.${q.name}", q, ambient, invariantSelf(unit, h, q))
+          translated(unit, s"${h.name}.${q.name}", q, ambient, invariantSelf(unit, h, q).map("self" -> _).toList)
       } ++ bound
 
   /** The props whose statements a proof of `p` by induction may use beside its premises (Rule P7.2.d): the other laws
     * that the satisfactions of its type, or of the types of its binders, discharge, and the other props at the top
-    * level.
+    * level, those that bind functions once for each choice of the functions that the calls of `p` are given (`found`).
     */
-  def beside(unit: CompilationUnit, all: List[Home], own: Home, p: Trees.PropDecl): List[Premise] =
+  def beside(
+      unit: CompilationUnit,
+      all: List[Home],
+      own: Home,
+      p: Trees.PropDecl,
+      found: PropFunctions.Found
+  ): List[Premise] =
     val of = if own.law then own.self.toList else binderTypes(unit, p)
     for
       h <- all.filter(h => h.law && h.self.exists(of.contains) || h.name.isEmpty)
       q <- h.props if !(q eq p) && (h != own || q.name != p.name)
-      premise <- translated(unit, Props.named(h.name, q), q, Ambient(h.typedSelf, h.self))
+      ambient = Ambient(h.typedSelf, h.self)
+      (functions, more) <- PropFunctions.choices(Props.body(unit, q), PropBody.Env(unit, ambient, found = found))
+      premise <- translated(unit, Props.named(h.name, q), q, ambient, more, functions)
     yield premise
 
   /** The types of the binders of every `forall` in `p`'s body. */
