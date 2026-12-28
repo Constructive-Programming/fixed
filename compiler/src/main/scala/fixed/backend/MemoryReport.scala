@@ -10,7 +10,7 @@ import fixed.util.Span
   * the calls whose result the callee builds in this function's frame, fork facts,
   * the copies made of it ([[copies]]) and the folds of a fresh producer's structure left unfused,
   * with why ([[Fusion]]);
-  * then each `handle`'s kind. Positions are `line:column`,
+  * then each `handle`'s kind, each `unfold` that is no loop and each `para` that builds functions. Positions are `line:column`,
   * after `path:` in a library file (the prelude's code).
   * Every function except a clone also gives its baseline size and its
   * clone candidates on both axes, built or not (`spec/compilation_model.md` Rule CM5.8). Last,
@@ -48,6 +48,26 @@ object MemoryReport:
         )
       )
     }
+
+  /** Each call of a `para` that builds a function for each recursive field of each value it folds, by its variable, and
+    * why ([[Generated.derivedFold]]): a callback that [[Steps]] did not find at the call is still a parameter of the
+    * code called, `onV` for variant `V`; else a callback keeps the function. Of the functions that `main` reaches,
+    * if there is one.
+    */
+  private def paras(a: Analysed): List[(String, String)] =
+    val run = Core.running(a.fns)
+    val built = a.fns.filter(_.name.contains(".para[")).map { f =>
+      f.name -> (f, Core.lets(f.body).flatMap((x, _) => a.closures.built.get(x.name)).toSet)
+    }.toMap.filter((_, made) => made._2.nonEmpty)
+    for
+      f <- a.fns if run(f.name)
+      case (x, Rhs.Call(g, _, false)) <- Core.lets(f.body)
+      (para, codes) <- built.get(g) if !codes(Steps.origin(f.name))
+    yield
+      val unknown = para.params.map(_.name).filter(_.startsWith("on")).map(n => s"`${n.drop(2).takeWhile(_ != '.')}`")
+      x.name ->
+        (if unknown.isEmpty then "a callback does more with the function of a field than call it"
+         else s"the callback for ${unknown.mkString(" and ")} is not known where `para` is called")
 
   def text(unit: CompilationUnit, a: Analysed, frames: Boolean = true): String = render(model(unit, a, frames), 0)
 
@@ -154,6 +174,11 @@ object MemoryReport:
             "reason" -> Value.Str(b.why)
         )
     }
+    val folded = paras(a).map((x, why) => at(a.spans(x)) -> why).distinct.map((where, why) =>
+      Value.Obj(
+        List("at" -> where, "form" -> Value.Str("one function for each recursive field"), "reason" -> Value.Str(why))
+      )
+    )
     val data = a.immediates.map { (name, layout, why) =>
       Value.Obj(List("type" -> Value.Str(name), "layout" -> Value.Str(layout), "why" -> Value.Str(why)))
     }
@@ -161,6 +186,7 @@ object MemoryReport:
       "functions" -> Value.Arr(fns),
       "handlers" -> Value.Arr(handlers),
       "unfolds" -> Value.Arr(unfolds),
+      "paras" -> Value.Arr(folded),
       "data" -> Value.Arr(data)
     ))
 

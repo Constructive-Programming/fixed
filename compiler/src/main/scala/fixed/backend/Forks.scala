@@ -91,8 +91,7 @@ private[backend] object Forks:
     * version of a generic function also where every call goes to a clone, whose types and callbacks are known.
     */
   def refusals(p: Lending.Prepared): List[Diagnostic] =
-    val byName = p.counted.map(f => f.name -> f).toMap
-    val run = if byName.contains("main") then Core.reach(Set("main"), byName) else byName.keySet
+    val run = Core.running(p.counted)
     lanes(p).filter((f, _) => run(f)).values.flatten.flatMap(s =>
       s.refused.map(why =>
         Diagnostic(

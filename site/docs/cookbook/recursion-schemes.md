@@ -236,6 +236,12 @@ fn insert(tree: Tree of (A is Ord), value: A) -> Tree of A =
 `insert(insert(insert(Tree.Empty, 5), 2), 8).show()` is
 `Branch(Leaf(2), 5, Leaf(8))`.
 
+With its callbacks written at the call, `para` costs what the same function
+written with recursion does, and what `fold` does where every subtree is folded.
+Where a callback is a value that is chosen at run time, or keeps the function of a
+subtree, each step builds a function for each subtree. That is several times as slow.
+`fixed compile <file> --explain-memory` lists such calls under `paras`, with the reason.
+
 ## Derivations over the fields
 
 `fold` has one callback per variant, so it is written for one type. To say

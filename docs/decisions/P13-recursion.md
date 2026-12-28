@@ -29,12 +29,34 @@ Each program below was written with recursion and again without. The results are
 
 | Program | Written with | Instructions (M) | Cycles (M) | Lines |
 |---|---|---|---|---|
-| `rbset`: `has`, `ins` | lazy `para` | 554, then 875 | 307, then 298 | 11, then 10 |
-| `mri_sense`: the wave transforms, `coils`, `gathered`, `normal` | `fold`, `unfold`, lazy `para` in lanes | 5,788, then 5,774 | 1,012, then 1,098 | 33, then 36 |
-| `registration`: `search` | `fold` over the rounds | 1,612, then 1,484 | 775, then 674 | 15, then 16 |
+| `rbset`: `has`, `ins` | lazy `para` | 554, then 517 | 285, then 261 | 11, then 10 |
+| `mri_sense`: the wave transforms, `coils`, `gathered`, `normal` | `fold`, `unfold`, lazy `para` in lanes | 5,441, then 5,455 | 740, then 782 | 33, then 36 |
+| `registration`: `search` | `fold` over the rounds | 1,084, then 1,084 | 363, then 354 | 15, then 16 |
 | Merging two sorted lists | a `para` in a `para` that returns a function | 0.6, then 0.9 | | 5, then 8 |
 
-One run of each on one thread, so the cycles are good to some 10 %.
+The table has `rbset` as it is since a defect of the backend is mended (2026-12-28): a loop of several functions did not
+borrow what each of them passes on, so a search counted each node. Before, its `para` took 875 M instructions. Two more
+were found with it: a `para` over a type of many variants, and one with a callback of more than 32 operations, built a
+function for each field, since the size limit of the optional copies held for it. A search in a type of 15 variants took
+4,385 M cycles, and takes 209 M.
+
+**One `para`, no eager twin** (owner, 2026-12-28, on the question whether the lazy one costs). A tree of 1,000,000 nodes,
+one thread, millions of cycles, with the making of the tree:
+
+| Case | Recursion | `fold` | `para` |
+|---|---|---|---|
+| Every field needed, 20 walks | 200 | 200 | 201 |
+| Fields needed under a condition, 20 walks | 217 | | 247 |
+| Search, 1,000,000 of them | 205 | | 165 |
+| Search in a type of 15 variants | | | 209 |
+| Every field needed, callback chosen at run time, 20 walks | | 236 | 1,900 |
+
+In the second row both execute the same number of instructions (898 M). Only the last case builds functions. An eager
+`para` would help there alone, and where the callback does not need the field itself, `fold` does. With two methods a
+program could take the wrong one: an eager search visits the whole tree. The memory report lists the calls that build
+functions.
+
+The best of five runs of each on one thread, so the cycles are good to some 10 %.
 
 What a fold still does not say well:
 

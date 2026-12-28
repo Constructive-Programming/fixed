@@ -41,7 +41,7 @@ private[backend] trait Generated:
     val name = generatedName(data, args, form.method, shown(r))
     val ws = hidden(args :+ r)
     if !para then derivedKinds(name) = (Fusion.Kind.Fold, data)
-    if !para && args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
+    if form != Form.Eager && args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
     instance(name) {
       val x = typed(fresh("x", ctype(Type.TypeRef(data, args), span)), Type.TypeRef(data, args), span)
       val callbacks = foldCallbacks(data)
