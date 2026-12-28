@@ -133,8 +133,9 @@ fn treeSize(tree: Tree of A) -> u64 with Overflow =
 // Insert is a paramorphism — at each Branch, only ONE subtree is rebuilt
 // (the descent path); the OTHER must be preserved verbatim. Fold (catamorphism)
 // alone gives both subtrees folded, with no way to recover the original — so
-// we use Tree's auto-derived `para` (Rule 7.4.g), which provides both the
-// original subtree and its folded result at each recursive position.
+// we use Tree's auto-derived `para` (Rule 7.4.g), which provides the original
+// subtree and a function that folds it at each recursive position. Only the
+// subtree on the path is folded, so an insertion takes O(log n) steps.
 fn insert(tree: Tree of (A is Ord), value: A) -> Tree of A =
     tree.para(
         // Leaf(v): no recursive subtrees.
@@ -144,30 +145,27 @@ fn insert(tree: Tree of (A is Ord), value: A) -> Tree of A =
                 () -> Tree.Leaf(v),                                   // eq — no duplicates
                 () -> Tree.Branch(Tree.Empty, v, Tree.Leaf(value)),  // gt
             ),
-        // Branch: each recursive field is paired (original, inserted).
+        // Branch: each recursive field is itself, then the function that inserts into it.
         (left, leftIns, v, right, rightIns) ->
             value.compare(v).fold(
-                () -> Tree.Branch(leftIns, v, right),    // lt: rebuild left, keep right verbatim
+                () -> Tree.Branch(leftIns(), v, right),  // lt: rebuild left, keep right verbatim
                 () -> Tree.Branch(left, v, right),        // eq: no change
-                () -> Tree.Branch(left, v, rightIns),    // gt: keep left verbatim, rebuild right
+                () -> Tree.Branch(left, v, rightIns()),  // gt: keep left verbatim, rebuild right
             ),
         () -> Tree.Leaf(value),                            // Empty
     )
 
 // Search is also path-dependent — we only descend into one subtree per step.
 // A plain fold would visit both subtrees giving O(n) instead of O(log n).
-// Express with `para` plus a witness pattern: at each Branch, choose which
-// already-folded result to propagate, ignoring the other. (The compiler may
-// elide the unused branch via standard dead-code analysis on the para's
-// callback closure; absent that, this is asymptotically O(n) but correct.)
+// `para` folds only the subtree whose function the callback calls.
 fn search(tree: Tree of (A is Ord), target: A) -> bool =
     tree.para(
         (v) -> v == target,                                // Leaf
         (_, leftFound, v, _, rightFound) ->              // Branch
             target.compare(v).fold(
-                () -> leftFound,    // lt: search left
+                () -> leftFound(),    // lt: search left
                 () -> true,           // eq: found
-                () -> rightFound,   // gt: search right
+                () -> rightFound(),   // gt: search right
             ),
         () -> false,                                       // Empty
     )
@@ -265,33 +263,36 @@ fn fibonacci(n: u64) -> u64 with Overflow =
 // on the structure, not just the accumulated value.
 
 // Para callbacks receive each recursive position as `(orig, folded)` —
-// original subtree first, then its already-folded R result, per Rule 7.4.g.
+// original subtree first, then the function that folds it, per Rule 7.4.g.
+// Each call folds again, so a result used twice gets a name.
 fn optimize(expr: Expr) -> Expr =
     expr.para(
         // Lit: nothing to optimize
         (v) -> Expr.Lit(v),
 
         // Add: check for x + 0 and 0 + x
-        (leftOrig, leftOpt, rightOrig, rightOpt) ->
-            match (leftOpt, rightOpt):
-                (Expr.Lit(0.0), _) => rightOpt
-                (_, Expr.Lit(0.0)) => leftOpt
-                _ => Expr.Add(leftOpt, rightOpt),
+        (_, leftOpt, _, rightOpt) ->
+            let (left, right) = (leftOpt(), rightOpt())
+            match (left, right):
+                (Expr.Lit(0.0), _) => right
+                (_, Expr.Lit(0.0)) => left
+                _ => Expr.Add(left, right),
 
         // Mul: check for x * 0, x * 1, 0 * x, 1 * x
-        (leftOrig, leftOpt, rightOrig, rightOpt) ->
-            match (leftOpt, rightOpt):
+        (_, leftOpt, _, rightOpt) ->
+            let (left, right) = (leftOpt(), rightOpt())
+            match (left, right):
                 (Expr.Lit(0.0), _) => Expr.Lit(0.0)
                 (_, Expr.Lit(0.0)) => Expr.Lit(0.0)
-                (Expr.Lit(1.0), _) => rightOpt
-                (_, Expr.Lit(1.0)) => leftOpt
-                _ => Expr.Mul(leftOpt, rightOpt),
+                (Expr.Lit(1.0), _) => right
+                (_, Expr.Lit(1.0)) => left
+                _ => Expr.Mul(left, right),
 
         // Neg: check for double negation using the ORIGINAL subtree
         (innerOrig, innerOpt) ->
             match innerOrig:
                 Expr.Neg(innerInner) => innerInner  // --x => x (use original!)
-                _ => Expr.Neg(innerOpt),
+                _ => Expr.Neg(innerOpt()),
     )
 
 // --- Fold-based map on tree (structural, not BST-preserving) ---

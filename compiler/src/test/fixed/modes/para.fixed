@@ -22,33 +22,33 @@ fn from(xs: List of u64) -> Chain of u64 =
     xs.fold((h, rest) -> Chain.Link(h, rest), () -> Chain.End)
 
 fn insert(x: u64, xs: Chain of u64) -> Chain of u64 =
-    xs.para(() -> Chain.Link(x, Chain.End), (h, t, rest) -> if x <= h: Chain.Link(x, Chain.Link(h, t)) else: Chain.Link(h, rest))
+    xs.para(() -> Chain.Link(x, Chain.End), (h, t, rest) -> if x <= h: Chain.Link(x, Chain.Link(h, t)) else: Chain.Link(h, rest()))
 
 fn tails(xs: Chain of u64) -> Chain of (Chain of u64) =
-    xs.para(() -> Chain.Link(Chain.End, Chain.End), (h, t, rest) -> Chain.Link(Chain.Link(h, t), rest))
+    xs.para(() -> Chain.Link(Chain.End, Chain.End), (h, t, rest) -> Chain.Link(Chain.Link(h, t), rest()))
 
 fn dropSmall(xs: Chain of u64) -> Chain of u64 =
-    xs.para(() -> Chain.End, (h, t, rest) -> if h < 3: rest else: Chain.Link(h, t))
+    xs.para(() -> Chain.End, (h, t, rest) -> if h < 3: rest() else: Chain.Link(h, t))
 
 fn first(xs: Chain of u64) -> u64 =
     match xs:
         Chain.Link(h, _) => h
         Chain.End => 0
 
-fn nextSum(xs: Chain of u64) -> u64 with Overflow = xs.para(() -> 0, (_, t, acc) -> acc + first(t))
+fn nextSum(xs: Chain of u64) -> u64 with Overflow = xs.para(() -> 0, (_, t, acc) -> acc() + first(t))
 
 fn count(n: Nat) -> u64 with Overflow = n.fold(() -> 0, (m) -> m + 1)
 
 fn nat(n: u64) -> Nat = Nat.unfold(n, (k, build) -> if k == 0: Nat.Zero else: Nat.Succ(build(k - 1)))
 
-fn factorial(n: Nat) -> u64 with Overflow = n.para(() -> 1, (p, acc) -> (count(p) + 1) * acc)
+fn factorial(n: Nat) -> u64 with Overflow = n.para(() -> 1, (p, acc) -> (count(p) + 1) * acc())
 
-fn depth(n: Nat) -> u64 with Overflow = n.para(() -> 0, (_, acc) -> acc + 1)
+fn depth(n: Nat) -> u64 with Overflow = n.para(() -> 0, (_, acc) -> acc() + 1)
 
 fn place(x: u64, t: Tree) -> Tree =
     t.para(
         () -> Tree.Node(Tree.Leaf, x, Tree.Leaf),
-        (l, lr, v, r, rr) -> if x < v: Tree.Node(lr, v, r) else: Tree.Node(l, v, rr)
+        (l, lr, v, r, rr) -> if x < v: Tree.Node(lr(), v, r) else: Tree.Node(l, v, rr())
     )
 
 fn label(r: Rose) -> u64 =
@@ -56,7 +56,7 @@ fn label(r: Rose) -> u64 =
         Rose.Rose(l, _) => l
 
 fn kidsAndNodes(r: Rose) -> u64 with Overflow =
-    r.para((_, kids, sums) -> kids.fold(0, (a, k) -> a + label(k)) * 100 + sums.fold(1, (a, b) -> a + b))
+    r.para((_, kids, sums) -> kids.fold(0, (a, k) -> a + label(k)) * 100 + sums().fold(1, (a, b) -> a + b))
 
 fn main() -> () with Console + Overflow =
     let xs = from([1, 2, 5, 1, 7])

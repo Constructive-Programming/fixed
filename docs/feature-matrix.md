@@ -337,7 +337,7 @@ Fixed has no macros, but much of what runs, and most of what is proved, no one w
 | the same, which one satisfaction leaves open (`W116`) | `E080` | `E080` | test |
 | refined in the capability's requirement | yes | yes | yes |
 | derived: a field read | yes | yes | yes |
-| derived: the callback of `fold` or `para` | yes | yes | yes |
+| derived: the callback of `fold` or `para` (for `para`, the results are functions, which carry no fact) | yes | yes | yes |
 | derived: `==` | yes | yes | yes |
 | by hand: `==`, with a prop that says it | yes | yes | yes |
 | the compiler's clone of a function that takes a callback | yes | yes | yes |

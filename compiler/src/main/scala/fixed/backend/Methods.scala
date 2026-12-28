@@ -65,8 +65,8 @@ private[backend] trait Methods:
               )
             expr(m.receiver, sc)(r => bind(Layout.read(r, at(index)), m, sc)(k))
           case None => unsupported(m.span, s"field `${m.method}` of ${symbols.render(recvType)}", k)
-      case Some(Resolution.DerivedFold(_, para)) =>
-        generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(derivedFold(_, _, _, m.span, para))(k)
+      case Some(Resolution.DerivedFold(_, form)) =>
+        generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(derivedFold(_, _, _, m.span, form))(k)
       case Some(Resolution.CapMember(_, member)) if openRelease(member, m.receiver) =>
         releaseByCleanup(m, sc)(k)
       case Some(Resolution.CapMember(_, member)) if isImportedRelease(member, recvType) =>

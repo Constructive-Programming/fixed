@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, render}
-import fixed.typer.{Members, Resolution}
+import fixed.typer.{Members, Paras, Resolution}
 import fixed.util.DiagCode
 
 /** One function body's walk: its expressions and calls, and the contract read off its final state. `captured` holds
@@ -640,7 +640,7 @@ final private[qtt] class Walk(
       Pos.Borrow
     else
       val once = unit.resolutionOf(m).exists {
-        case Resolution.DerivedFold(_, para)   => !para
+        case Resolution.DerivedFold(_, form)   => form == Paras.Form.Fold
         case Resolution.CapMember(cap, member) =>
           symbols.preludeName(cap).nonEmpty && Set("fold", "foldRight", "foldMap", "map")(symbols(member).name)
         case _ => false

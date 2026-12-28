@@ -6,7 +6,7 @@ import fixed.core.SymbolId
 enum Resolution:
   case Field(variant: SymbolId, index: Int)
   case CapMember(cap: SymbolId, member: SymbolId)
-  case DerivedFold(data: SymbolId, para: Boolean)
+  case DerivedFold(data: SymbolId, form: Paras.Form)
   case NestedFn(fn: SymbolId)
   case Arith(overflow: Boolean, zero: Boolean)
   case UnprovedUnfold

@@ -2,6 +2,7 @@ package fixed.backend
 
 import fixed.backend.Atom.Var
 import fixed.core.{SymbolId, Type, render}
+import fixed.typer.Paras.Form
 import fixed.typer.Unfolding
 import fixed.util.Span
 
@@ -33,10 +34,11 @@ private[backend] trait Generated:
   /** Rule 7.4.a: `x.fold(onV1, ..., onVn)`, recursive fields folded first; Rule 7.4.a.1: a field
     * `F of ... Self` is mapped through `F`'s derived `map`, so the callback receives `F of ... R`.
     * Linear data folds in two loops ([[foldDown]]). With `para`, Rule 7.4.g: each field `fold`
-    * would fold is passed twice: first as it is, then folded.
+    * would fold is passed twice: first as it is, then the function that folds it, or what it is folded to ([[Paras]]).
     */
-  protected def derivedFold(data: SymbolId, args: List[Type], r: Type, span: Span, para: Boolean = false): String =
-    val name = generatedName(data, args, if para then "para" else "fold", shown(r))
+  protected def derivedFold(data: SymbolId, args: List[Type], r: Type, span: Span, form: Form = Form.Fold): String =
+    val para = form != Form.Fold
+    val name = generatedName(data, args, form.method, shown(r))
     val ws = hidden(args :+ r)
     if !para then derivedKinds(name) = (Fusion.Kind.Fold, data)
     if !para && args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
@@ -44,7 +46,7 @@ private[backend] trait Generated:
       val x = typed(fresh("x", ctype(Type.TypeRef(data, args), span)), Type.TypeRef(data, args), span)
       val callbacks = foldCallbacks(data)
       val rt = ctype(r, span)
-      if linear(data) then
+      if linear(data) && form != Form.Lazy then
         Fn(
           name,
           ws ++ (x :: callbacks),
@@ -55,7 +57,15 @@ private[backend] trait Generated:
         val recurse =
           recursive(data, t => Part(t, r, v => bound(Rhs.Call(name, ws ++ (v :: callbacks), runtime = false), rt)))
         val branches = perVariant(data, args, x, span) { (tag, loaded) =>
-          rebuild(loaded, fieldTransform(declaredFields(data)(tag), loaded, recurse, span), keep = para)(as =>
+          val declared = declaredFields(data)(tag)
+          val folded: Transform =
+            if form == Form.Lazy then
+              (t, v) =>
+                part(declared(loaded.indexWhere(_._2 == v)), t, recurse, span).map(p =>
+                  closure(Nil, p.build(v)(Expr.Ret(_)), ctype(p.out, span))(_)
+                )
+            else fieldTransform(declared, loaded, recurse, span)
+          rebuild(loaded, folded, keep = para)(as =>
             result(Rhs.CallClosure(callbacks(tag), as), rt)
           )
         }

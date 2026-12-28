@@ -48,16 +48,19 @@ private[fixed] object Unfolding:
 
   /** The calls, by place, that typing showed to need another form: `ordered` ones a plain form, since the layered one
     * runs the children after the other fields, and `endless` ones a row with `Diverge`. `rows`: the row of a step that
-    * handles an effect, which is the row of `build` too: a clause around `build(…)` needs its arguments.
+    * handles an effect, which is the row of `build` too: a clause around `build(…)` needs its arguments. `eager`: the
+    * calls of `para` that are calls of `$para` ([[Paras]]).
     */
   final case class Choices(
       ordered: Set[Span] = Set.empty,
       endless: Set[Span] = Set.empty,
-      rows: Map[Span, EffectRow] = Map.empty
+      rows: Map[Span, EffectRow] = Map.empty,
+      eager: Map[Span, Paras.Results] = Map.empty
   )
 
   def apply(tree: Tree, symbols: SymbolTable, choices: Choices = Choices()): Tree =
-    if Trees.subtrees(tree).exists(unfolds) then Forms(symbols, choices).in(tree, None) else tree
+    val laid = if Trees.subtrees(tree).exists(unfolds) then Forms(symbols, choices).in(tree, None) else tree
+    Paras(laid, choices.eager)
 
   private def unfolds(t: Tree): Boolean =
     t match
@@ -66,7 +69,7 @@ private[fixed] object Unfolding:
 
   /** `choices` with what the state `typed` of `tree`, whose forms they chose, shows. */
   def revised(choices: Choices, tree: Tree, typed: TyperState): Choices =
-    Trees.subtrees(tree).foldLeft(choices) {
+    Trees.subtrees(tree).foldLeft(choices.copy(eager = choices.eager ++ Paras.eager(tree, typed))) {
       case (c, StaticCall(_, m, Some(args), at)) if layered(m).isDefined && reorders(typed, args) =>
         c.copy(ordered = c.ordered + at)
       case (c, Apply(Ident(name, _), args, at)) if plain(name) =>
@@ -88,15 +91,23 @@ private[fixed] object Unfolding:
       ))
     }.filter(_.effects.nonEmpty)
 
+  /** Whether function `f` has an effect besides the arithmetic ones and `Diverge`. A row that no type decided has no more
+    * than it shows.
+    */
+  private[typer] def loud(s: TyperState, f: Tree): Boolean =
+    val quiet = ("Diverge" :: EffectTables.arithmetic).flatMap(s.symbols.prelude.get).toSet
+    s.typeOf(f).map(_.function).exists {
+      case Type.ArrowType(_, _, fx) =>
+        Effects.expand(s, fx.effects).exists(e =>
+          !quiet(e.sym) && !e.args.exists { case Type.TypeVar(_) => true; case _ => false }
+        )
+      case _ => false
+    }
+
   /** Whether a step among `args` has an effect besides the arithmetic ones, and a constructor it returns a
     * field with a call after a child: the layered form would run that call before the child is built.
     */
   private def reorders(s: TyperState, args: List[Tree]): Boolean =
-    val quiet = ("Diverge" :: EffectTables.arithmetic).flatMap(s.symbols.prelude.get).toSet
-    def loud(step: Tree) = s.typeOf(step).map(_.function).exists {
-      case Type.ArrowType(_, _, fx) => Effects.expand(s, fx.effects).exists(e => !quiet(e.sym))
-      case _                        => false
-    }
     def runs(t: Tree) = Trees.subtrees(t).exists {
       case _: (Apply | Pipe | MethodCall | HandleExpr) => true
       case StaticCall(_, _, Some(_ :: _), _)           => true
@@ -110,7 +121,7 @@ private[fixed] object Unfolding:
         from >= 0 && (as.drop(from + 1).exists(runs) || fields(from) != self && runs(as(from)))
       case _ => false
     args.exists {
-      case f: LambdaExpr => loud(f) && Ranges.tails(f.body).exists(late)
+      case f: LambdaExpr => loud(s, f) && Ranges.tails(f.body).exists(late)
       case i: IfExpr     => reorders(s, List(i.thenBranch, i.elseBranch))
       case _             => false
     }
@@ -151,9 +162,6 @@ private[fixed] object Unfolding:
         case Apply(Ident(`build`, _), List(e), _) if !mentions(e) => Some(e)
         case Pipe(e, Ident(`build`, _), _) if !mentions(e)        => Some(e)
         case _                                                    => None
-
-  final private class Named(name: String) extends NameUses:
-    protected def replacement(n: String, at: Span): Option[Tree] = Option.when(n == name)(Ident(build, at))
 
   /** Why a step has no layered form, and where in it. */
   private type Reason = (String, Span)
@@ -223,7 +231,7 @@ private[fixed] object Unfolding:
       def in(step: Tree): Laid =
         step match
           case LambdaExpr(List(seed, next), body, at) if next.typeAnn.isEmpty && next.default.isEmpty =>
-            result(Named(next.name).in(body, Set.empty)).map(LambdaExpr(List(seed), _, at))
+            result(NameUses.renamed(body, next.name, build)).map(LambdaExpr(List(seed), _, at))
           case IfExpr(c, a, b, at) => branches(c, a, b, at)(in)
           case l: LambdaExpr       => Left(("the parameter `build` has a type annotation", l.span))
           case other               => Left(("the step is not a lambda at the call", other.span))

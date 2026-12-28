@@ -258,7 +258,7 @@ object TotalityReport:
             }
             val fs = symbols.fieldsOf(v.id).toList.zipWithIndex.flatMap { (f, i) =>
               val n = written.flatMap(_.lift(i)).collect { case Trees.BinderPat(b, _) => b }.getOrElse(f.name)
-              if keep && recursive(d, f) then List(n, s"${n}Folded") else List(n)
+              if keep && recursive(d, f) then List(n, s"${n}Result") else List(n)
             }
             s"(${fs.mkString(", ")}) -> …"
           }
@@ -266,7 +266,7 @@ object TotalityReport:
       val why =
         if keep then
           "the body also uses the value it recurses on, and `para` passes each recursive field as it is and " +
-            "then folded"
+            "then a function whose call folds it"
         else "every recursive call is on a field of the matched value and only its result is used"
       s"$why: write `${c.fn.name}` with `$member`, each recursive field folded by the callbacks: " +
         s"`$p.$member(${callbacks.mkString(", ")})`"

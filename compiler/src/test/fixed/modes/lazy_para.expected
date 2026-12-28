@@ -1,0 +1,16 @@
+true
+false
+50
+25
+38
+32
+29
+31
+30
+true
+N(N(E, 0, E), 1, N(E, 2, N(N(E, 4, E), 9, E)))
+true
+false
+Cons(1999998, Cons(1999999, Nil))
+true
+2

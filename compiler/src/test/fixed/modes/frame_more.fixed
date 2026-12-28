@@ -50,7 +50,7 @@ fn viaNested(i: u64) -> Box3 with Overflow =
 // Kept by a fold step that returns the accumulator, and by a `para` step.
 fn viaFold(xs: List of u64) -> Box3 with Overflow = xs.fold(make(7), (acc, x) -> if x > 100: make(x) else: acc)
 
-fn viaPara(xs: List of u64) -> Box3 with Overflow = xs.para((x, rest, acc) -> if x > 100: make(x) else: acc, () -> make(8))
+fn viaPara(xs: List of u64) -> Box3 with Overflow = xs.para((x, rest, acc) -> if x > 100: make(x) else: acc(), () -> make(8))
 
 // Kept by a `satisfies` body (`Maybe.find` returns `self`).
 fn inner(m: Maybe of Box3) -> Box3 with Overflow =

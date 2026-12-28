@@ -24,7 +24,7 @@ fn insert(x: u64, xs: L) -> L =
         L.E => L.C(x, L.E)
 
 fn insertPara(x: u64, xs: L) -> L =
-    xs.para(() -> L.C(x, L.E), (h, t, rest) -> if x <= h: L.C(x, L.C(h, t)) else: L.C(h, rest))
+    xs.para(() -> L.C(x, L.E), (h, t, rest) -> if x <= h: L.C(x, L.C(h, t)) else: L.C(h, rest()))
 
 fn place(x: u64, t: T) -> T =
     match t:
@@ -32,7 +32,7 @@ fn place(x: u64, t: T) -> T =
         T.Leaf => T.N(T.Leaf, x, T.Leaf)
 
 fn placePara(x: u64, t: T) -> T =
-    t.para(() -> T.N(T.Leaf, x, T.Leaf), (l, lr, v, r, rr) -> if x < v: T.N(lr, v, r) else: T.N(l, v, rr))
+    t.para(() -> T.N(T.Leaf, x, T.Leaf), (l, lr, v, r, rr) -> if x < v: T.N(lr(), v, r) else: T.N(l, v, rr()))
 
 fn sum(t: T) -> u64 with Overflow =
     match t:

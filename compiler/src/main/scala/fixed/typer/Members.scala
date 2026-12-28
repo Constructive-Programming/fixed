@@ -250,10 +250,9 @@ object Members:
         s.symbols.prelude.get("Tuple").toList.flatMap(t => candidates(s, Type.TypeRef(t, ts), name))
       case t @ Type.TypeRef(id, args) if s.symbols(id).kind == SymKind.Data =>
         field(s, id, args, name).toList ++ capMember(s, capabilities(s, t), t, name) ++
-          Option.when((name == "fold" || name == "para") && s.symbols.variantsOf(id).nonEmpty) {
-            val para = name == "para"
-            val origin = Resolution.DerivedFold(id, para)
-            Candidate(origin, () => derivedFold(s, id, args, para), Candidate.Derived, origin)
+          Paras.form(name).filter(_ => s.symbols.variantsOf(id).nonEmpty).map { form =>
+            val origin = Resolution.DerivedFold(id, form)
+            Candidate(origin, () => derivedFold(s, id, args, form), Candidate.Derived, origin)
           }
       case _ => capMember(s, capabilities(s, resolved), resolved, name)
     val data = resolved match
@@ -494,16 +493,18 @@ object Members:
   /** `fold` derived from a data type's variants (a catamorphism): one function per variant, its
     * fields with each recursive occurrence of the type (`Self` as declared) replaced by the result type `R`.
     * `para` (Rule 7.4.g, a paramorphism) passes twice each field that `fold` would fold: first as it
-    * is, then folded.
+    * is, then the function that folds it, or what it is folded to ([[Paras]]).
     */
-  private def derivedFold(s: TyperState, data: SymbolId, args: List[Type], para: Boolean): (TyperState, Type) =
+  private def derivedFold(s: TyperState, data: SymbolId, args: List[Type], form: Paras.Form): (TyperState, Type) =
     val (s0, r) = s.fresh
     val (sr, entry) = Rows.fresh(s0)
     val row = EffectRow(List(entry))
     val (s1, cases) = mapAccum(sr, s.symbols.variantsOf(data).toList) { (si, v) =>
       val declared = s.symbols.fieldsOf(v.id).toList.flatMap { f =>
         val folded = foldedSelf(s.symbols, data, f.info, r)
-        if para && folded != f.info then List(f.info, folded) else List(folded)
+        if folded == f.info || form == Paras.Form.Fold then List(folded)
+        else if form == Paras.Form.Eager then List(f.info, folded)
+        else List(f.info, Type.ArrowType(Type.TupleType(Nil), folded, row))
       }
       val sub = Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set(v.id))
 

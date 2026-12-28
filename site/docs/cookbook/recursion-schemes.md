@@ -202,7 +202,8 @@ A plain `fold` gives you the folded children with no way back to the
 originals. When a step must *keep* one subtree as it was (inserting
 into a binary search tree rebuilds the descent path and keeps the
 other branch), use the derived `para`, which provides each recursive
-position as the original and its folded result
+position as the original and a function that folds it. A subtree whose
+function is not called is not folded, so a search takes one path
 ([`type_system.md` Rule 7.4.g](../type_system.md)):
 
 ```fixed
@@ -220,12 +221,12 @@ fn insert(tree: Tree of (A is Ord), value: A) -> Tree of A =
                 () -> Tree.Leaf(v),                                   // eq — no duplicates
                 () -> Tree.Branch(Tree.Empty, v, Tree.Leaf(value)),  // gt
             ),
-        // Branch: each recursive field is paired (original, inserted).
+        // Branch: each recursive field is itself, then the function that inserts into it.
         (left, leftIns, v, right, rightIns) ->
             value.compare(v).fold(
-                () -> Tree.Branch(leftIns, v, right),    // lt: rebuild left, keep right verbatim
+                () -> Tree.Branch(leftIns(), v, right),  // lt: rebuild left, keep right verbatim
                 () -> Tree.Branch(left, v, right),        // eq: no change
-                () -> Tree.Branch(left, v, rightIns),    // gt: keep left verbatim, rebuild right
+                () -> Tree.Branch(left, v, rightIns()),  // gt: keep left verbatim, rebuild right
             ),
         () -> Tree.Leaf(value),                            // Empty
     )

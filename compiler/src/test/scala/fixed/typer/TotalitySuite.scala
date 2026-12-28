@@ -448,7 +448,7 @@ class TotalitySuite extends munit.FunSuite:
     assert(first(d).contains("with `para`"), d)
     accepted(
       rose +
-        "fn f(r: Rose) -> u64 with Overflow = r.para((v, ks, sums) -> sums.fold(v, (n, s) -> n + s) + ks.fold(0, (n, _) -> n + 1))\n"
+        "fn f(r: Rose) -> u64 with Overflow = r.para((v, ks, sums) -> sums().fold(v, (n, s) -> n + s) + ks.fold(0, (n, _) -> n + 1))\n"
     )
 
   test("a call on a member of the parameter: a `match` on the parameter first"):
