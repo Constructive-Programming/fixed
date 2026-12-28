@@ -539,6 +539,22 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Derivation.differ_joins
 
+/-- info: 'Fixed.Derivation.orders' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.orders
+
+/-- info: 'Fixed.Derivation.orderField_laws' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.orderField_laws
+
+/-- info: 'Fixed.Derivation.agree' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.agree
+
+/-- info: 'Fixed.Derivation.ord_laws' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.ord_laws
+
 /-- info: 'Fixed.Layout.size_subst' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Layout.size_subst

@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.50
+**Status:** Draft v0.3.51
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.50.** Rule S4.8.b (new; `docs/decisions/P11-metaprogramming.md`, §7): the three props of `orderField`, the step of `compare` over the fields of a value.
 
 **Changes from v0.3.49.** Rule S3.7.c (owner's decisions of 2026-12-28, which replace D2): `Ascii` and `String.fromAscii` are gone. `String.fromUtf8` performs no `Decode` where the prover shows that its bytes are `ascii()`, or where they are the bytes of a `String`.
 
@@ -582,6 +584,30 @@ cap T:
 ```
 
 `P` satisfies `PartialOrd` with every law proved (`P.StrictPartialOrd.irreflexive` … `P.PartialOrd.congruentRight`, and `Eq`'s), has no `Ord`, so `a.compare(b)` on it is `error[T010]: P does not satisfy Ord`, and `T.total` is `error[E102]: prop failed: T.total; counterexample: a = P(0, 1), b = P(1, 0)` (`LawsSuite`; `modes/partial_ord` runs such an order).
+
+**Rule S4.8.b (The step of `compare`).** *(Owner's decision of 2026-12-28, as Rule S4.7.d for `==`.)* The laws of a derived `compare` are shown once, for its step:
+
+```fixed
+fn orderField(a: F is Ord, b: F, rest: () -> Order) -> Order =
+    a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)
+prop orderReversed: forall (a: F is Ord, b: F, r: Order, s: Order) ->
+    s == r.fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less) implies
+    orderField(b, a, () -> s) ==
+        orderField(a, b, () -> r).fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less)
+prop orderTransitive: forall (a: F is Ord, b: F, c: F, r: Order, s: Order, t: Order) ->
+    (r == Order.Greater || s == Order.Greater || t == r.fold(() -> Order.Less, () -> s, () -> Order.Greater)) &&
+    orderField(a, b, () -> r) != Order.Greater && orderField(b, c, () -> s) != Order.Greater implies
+    orderField(a, c, () -> t) ==
+        orderField(a, b, () -> r).fold(() -> Order.Less, () -> orderField(b, c, () -> s), () -> Order.Greater)
+prop orderEach: forall (a: F is Ord, b: F, r: Order) ->
+    orderField(a, b, () -> r) == (if a < b: Order.Less else: if a == b: r else: Order.Greater)
+```
+
+The unknowns `r`, `s` and `t` are what the fields left give. The first prop: two values the other way round give the reverse. The second: of three values in order, the first and the last compare as the first of the two comparisons that is not `Equal`. A step that keeps both, with `Order.Equal` at the end and the order of the variants for two variants, gives every data type an order, a recursive one too. `compare` then gives `Equal` exactly where `==` holds, and every law of `StrictPartialOrd`, `PartialOrd` and `Ord` follows.
+
+The two laws do not say which order it is. They hold too of a step that puts the largest first, of one that compares the last field first, and of one that forgets the fields left. `orderEach` says it: the first field that is not equal decides.
+
+The prover shows the three from the body, in the compiler's tests. The induction, the agreement with `==` and the laws of `Ord` are proofs in Lean (`formal/Fixed/Derivation.lean`), of a model of data types and not of the compiler.
 
 ### 4.9 `cap Numeric`
 

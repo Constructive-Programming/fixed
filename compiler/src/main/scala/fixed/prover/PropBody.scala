@@ -174,35 +174,17 @@ private[prover] object PropBody:
       v <- value(code, env)
     yield Formula.All(names.map(_ -> sort), Formula.Iff(holds(name, names.map(Term.Var(_))), v))
 
-  /** That `e`, the body of a `compare`, gives the variant `v` of the prelude's `Order`: a variant, an `if`, a `match`,
-    * or the prelude's `compare` of two integers (`Less` where the first is less, as the code runs it).
-    */
+  /** That `e`, an `Order` of the prelude, is the variant `v`. */
   private def ordered(e: Tree, v: String, env: Env): Either[String, Formula] =
-    Trees.bare(e) match
-      case Trees.Block(List(only), _) => ordered(only, v, env)
-      case i: Trees.IfExpr            =>
-        ifElse(i, env)(ordered(_, v, env))(choice)
-      case m: Trees.MatchExpr => PropMatch.cond(m, env)(ordered(_, v, _))
-      case c: Trees.StaticCall if isOrder(c, env) && sign.contains(c.method) && c.args.forall(_.isEmpty) =>
-        Right(Formula.Lit(c.method == v))
-      case m @ Trees.MethodCall(a, "compare", Some(List(b)), _) if preludeCompare(m, env) =>
-        intOrdering(a, b, env).map(_(v))
-      case _ => Left(outside(e))
+    PropValues.cases(e, env).map(PropMatch.isVariant("Order", _, v))
 
-  /** `a.compare(b).fold(() -> x, () -> y, () -> z)`, the cases taking no parameter: `a`, `b` and the cases' bodies. */
-  private object Folded:
-    def unapply(e: Tree): Option[(Tree, Tree, List[Tree])] = e match
-      case Trees.MethodCall(Trees.MethodCall(a, "compare", Some(List(b)), _), "fold", Some(cases @ List(_, _, _)), _) =>
-        Option.when(cases.forall {
-          case l: Trees.LambdaExpr => l.params.isEmpty
-          case _                   => false
-        })((a, b, cases.collect { case l: Trees.LambdaExpr => l.body }))
+  /** `x.fold(() -> a, () -> b, () -> c)` by the prelude's `Ordering.fold`: `x`, an `Order`, and the cases' bodies. */
+  final private[prover] class Folded(env: Env):
+    def unapply(e: Tree): Option[(Tree, List[Tree])] = e match
+      case m @ Trees.MethodCall(x, "fold", Some(cases @ List(_, _, _)), _) if ownedBy(m, "Ordering", env) =>
+        val bodies = cases.collect { case l: Trees.LambdaExpr if l.params.isEmpty => l.body }
+        Option.when(bodies.sizeIs == 3 && (compared(x, env).isDefined || isOrder(x, env)))(x -> bodies)
       case _ => None
-
-  /** Whether `e` folds the prelude's `Ord.compare` by the prelude's `Ordering.fold`. */
-  private def preludeOrdering(e: Tree, env: Env): Boolean = e match
-    case m @ Trees.MethodCall(c: Trees.MethodCall, _, _, _) => preludeCompare(c, env) && ownedBy(m, "Ordering", env)
-    case _                                                  => false
 
   /** Whether the call `m` resolves to a member of the prelude's capability `cap`. */
   private def ownedBy(m: Trees.MethodCall, cap: String, env: Env): Boolean =
@@ -219,31 +201,46 @@ private[prover] object PropBody:
       case None    => Left(outside(a))
     }
 
-  /** `a.compare(b)` folded into `cases` (`Less`, `Equal`, `Greater`): an integer's by its order, any other sort's by
-    * the uninterpreted predicates [[ordering]] of `Less` and `Equal` (`spec/stdlib.md` §4.8, the law `consistent`).
+  /** `a.compare(b)` by the prelude's `Ord.compare`. */
+  private def compared(e: Tree, env: Env): Option[(Tree, Tree)] = e match
+    case m @ Trees.MethodCall(a, "compare", Some(List(b)), _) if preludeCompare(m, env) => Some(a -> b)
+    case _                                                                              => None
+
+  /** When `a.compare(b)` is `Less` and `Equal`: of integers by their order, of any other sort by the uninterpreted
+    * predicates [[ordering]] (`spec/stdlib.md` §4.8, the law `consistent`). None where `e` is no such call.
     */
-  private def folded(a: Tree, b: Tree, cases: List[Tree], env: Env): Either[String, Formula] =
-    val variant: Either[String, String => Formula] = abstractSort(a, env) match
-      case Some(sort) =>
-        for x <- raw(a, env); y <- raw(b, env) yield (v: String) => holds(ordering(sort, v), List(x, y))
-      case None => intOrdering(a, b, env)
-    for is <- variant; bodies <- Prover.all(cases.map(cond(_, env)))
-    yield choice(is("Less"), bodies(0), choice(is("Equal"), bodies(1), bodies(2)))
+  private[prover] def comparing(e: Tree, env: Env): Option[Either[String, String => Formula]] =
+    compared(e, env).map((a, b) =>
+      abstractSort(a, env) match
+        case Some(sort) =>
+          for x <- raw(a, env); y <- raw(b, env) yield (v: String) => holds(ordering(sort, v), List(x, y))
+        case None => intOrdering(a, b, env)
+    )
+
+  /** `x` folded into `cases` (`Less`, `Equal`, `Greater`), each read by `read`. */
+  private[prover] def folded[A](x: Tree, cases: List[Tree], env: Env, join: (Formula, A, A) => A)(
+      read: Tree => Either[String, A]
+  ): Either[String, A] =
+    for
+      is <- comparing(x, env).getOrElse(PropValues.cases(x, env).map(cs => PropMatch.isVariant("Order", cs, _)))
+      bodies <- Prover.all(cases.map(read))
+    yield join(is("Less"), bodies(0), join(is("Equal"), bodies(1), bodies(2)))
 
   /** The relation of two integers that the prelude's `compare` gives each variant of `Order` for. */
   private val sign = Map("Less" -> CmpOp.Lt, "Equal" -> CmpOp.Eq, "Greater" -> CmpOp.Gt)
 
   /** Whether the typer recorded `e` as a float (`spec/stdlib.md` Rule S4.9.f). */
   private def isFloat(e: Tree, env: Env): Boolean =
-    env.unit.typeOf(e).map(env.ambient.resolve).exists(fixed.typer.Unifier.isFloat)
+    typed(e, env).exists(fixed.typer.Unifier.isFloat)
 
-  /** Whether `c` builds a value of the prelude's `Order`, not a static call. */
-  private def isOrder(c: Trees.StaticCall, env: Env): Boolean =
-    val order = env.unit.symbols.prelude.get("Order")
-    env.unit.qualified(c).isEmpty && env.unit.typeOf(c).exists {
-      case fixed.core.Type.TypeRef(id, _) => order.contains(id)
-      case _                              => false
-    }
+  /** The type that the typer recorded for `e`. */
+  private def typed(e: Tree, env: Env): Option[Type] = env.unit.typeOf(e).map(env.ambient.resolve)
+
+  /** Whether `e` is a value of the prelude's `Order`. */
+  private def isOrder(e: Tree, env: Env): Boolean = typed(e, env).exists {
+    case Type.TypeRef(id, _) => env.unit.symbols.prelude.get("Order").contains(id)
+    case _                   => false
+  }
 
   /** Whether `m` calls the prelude's `Ord.compare`. */
   private def preludeCompare(m: Trees.MethodCall, env: Env): Boolean = ownedBy(m, "Ord", env)
@@ -418,6 +415,7 @@ private[prover] object PropBody:
     def join(a: Tree, b: Tree)(value: (Formula, Formula) => Formula) =
       for x <- cond(a, env); y <- cond(b, env) yield value(x, y)
 
+    val fold = Folded(env)
     Trees.bare(e) match
       case Trees.BoolLit(b, _) => Right(Formula.Lit(b))
       case Trees.Ident(n, _)   =>
@@ -433,10 +431,10 @@ private[prover] object PropBody:
       case Trees.BinOp(op, a, b, _) if comparison.contains(op) => compare(op, a, b, env)
       case Call(app) if PropCalls.takesFunction(app, env)      =>
         PropCalls.inlined(app, env)(cond)(choice)
-      case m: Trees.MatchExpr                                         => PropMatch.cond(m, env)()
-      case Folded(a, b, cases) if preludeOrdering(Trees.bare(e), env) => folded(a, b, cases, env)
-      case Trees.Block(ss, _)                                         => scoped(ss, env).flatMap(cond(_, _))
-      case i: Trees.IfExpr                                            =>
+      case m: Trees.MatchExpr => PropMatch.cond(m, env)()
+      case fold(x, cases)     => folded(x, cases, env, choice)(cond(_, env))
+      case Trees.Block(ss, _) => scoped(ss, env).flatMap(cond(_, _))
+      case i: Trees.IfExpr    =>
         ifElse(i, env)(cond(_, env))(choice)
       case Call(app) => uninterpreted(app, env).map(v => Formula.Cmp(CmpOp.Eq, v, Term.Const(1)))
       case _         => Left(outside(e))
@@ -606,6 +604,8 @@ private[prover] object PropBody:
   private[prover] def num(e: Tree, t: IntSort, env: Env): Either[String, Term] =
     inspectArg(e, env).fold(numBare(e, t, env))(num(_, t, env))
 
+  private val either: (Formula, Term, Term) => Term = Term.Ite(_, _, _)
+
   private def numBare(e: Tree, t: IntSort, env: Env): Either[String, Term] =
     import Trees.BinOperator as B
     def op(a: Tree, b: Tree)(f: (Term, Term) => Term) =
@@ -615,8 +615,10 @@ private[prover] object PropBody:
       yield
         val v = f(x, y)
         Obligation.constant(v).fold(v)(Term.Const(_))
+    val fold = Folded(env)
     Trees.bare(e) match
       case IntLiteral(v)                             => literal(v, t)
+      case fold(x, cases)                            => folded(x, cases, env, either)(num(_, t, env))
       case Trees.Ident(n, _) if env.nums.contains(n) =>
         val local = env.nums(n)
         Either.cond(local.t == t, local.num, s"`$n` has type ${local.t.spelling}, not ${t.spelling}")
@@ -628,9 +630,9 @@ private[prover] object PropBody:
       case Trees.BinOp(B.Mod, a, b, _) => op(a, b)(Term.Mod(_, _))
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if signed(t) => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))
       case Call(c) if PropCalls.takesFunction(c, env)                =>
-        PropCalls.inlined(c, env)(num(_, t, _))(Term.Ite(_, _, _))
+        PropCalls.inlined(c, env)(num(_, t, _))(either)
       case Call(app)          => called(app, env)
-      case i: Trees.IfExpr    => ifElse(i, env)(num(_, t, env))(Term.Ite(_, _, _))
+      case i: Trees.IfExpr    => ifElse(i, env)(num(_, t, env))(either)
       case m: Trees.MatchExpr => PropMatch.num(m, t, env)
       case Trees.Block(ss, _) => scoped(ss, env).flatMap(num(_, t, _))
       case _                  => Left(outside(e))

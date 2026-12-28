@@ -264,7 +264,9 @@ an error at `Point satisfies Print`.
 
 A step with a name can have props, with an unknown for what `rest` gives.
 The prelude states the laws of `==` so, once for its step `sameField`
-([`stdlib.md` Rule S4.7.d](../stdlib.md)).
+([`stdlib.md` Rule S4.7.d](../stdlib.md)), and those of `compare` for
+`orderField` ([Rule S4.8.b](../stdlib.md)). You can write such props for a
+step of your own: the compiler reads its body to prove them.
 
 The derived `==`, `compare` and `show` are written this way too, in the
 prelude ([Rule S4.7.e](../stdlib.md)). You need not ask for those: a type

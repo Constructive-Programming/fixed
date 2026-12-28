@@ -39,6 +39,10 @@ private[prover] object PropMatch:
     case Term.Ctor(_, v, _) => Formula.Lit(v == variant)
     case _                  => Formula.Test(data, variant, t)
 
+  /** Whether a value of the data type `data` that is one of `cs` is the variant `v`. */
+  def isVariant(data: String, cs: PropValues.Cases, v: String): Formula =
+    PropValues.chosen(cs.map((c, t) => c -> tested(data, v, t)))(Props.choice)
+
   /** `l == r` at `t`, of the sort `sort`: where the compiler derives it and one side is a constructor, that the other is
     * the same variant with equal fields (`spec/stdlib.md` §4.7); else the predicate of the type's `==`.
     */

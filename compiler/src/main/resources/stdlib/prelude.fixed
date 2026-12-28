@@ -246,8 +246,22 @@ cap Ord extends PartialOrd:
     prop total: forall (a: Self, b: Self) -> a <= b || b <= a
     prop consistent: forall (a: Self, b: Self) -> a.compare(b).fold(() -> a < b, () -> a == b, () -> b < a)
 
+// The step of `compare` over the fields of a value (spec/stdlib.md Rule S4.8.b). By induction over the fields the
+// first two props of one step give every data type the laws of `Ord`; the last says that the first field that is not
+// equal decides.
 fn orderField(a: F is Ord, b: F, rest: () -> Order) -> Order =
     a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)
+prop orderReversed: forall (a: F is Ord, b: F, r: Order, s: Order) ->
+    s == r.fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less) implies
+    orderField(b, a, () -> s) ==
+        orderField(a, b, () -> r).fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less)
+prop orderTransitive: forall (a: F is Ord, b: F, c: F, r: Order, s: Order, t: Order) ->
+    (r == Order.Greater || s == Order.Greater || t == r.fold(() -> Order.Less, () -> s, () -> Order.Greater)) &&
+    orderField(a, b, () -> r) != Order.Greater && orderField(b, c, () -> s) != Order.Greater implies
+    orderField(a, c, () -> t) ==
+        orderField(a, b, () -> r).fold(() -> Order.Less, () -> orderField(b, c, () -> s), () -> Order.Greater)
+prop orderEach: forall (a: F is Ord, b: F, r: Order) ->
+    orderField(a, b, () -> r) == (if a < b: Order.Less else: if a == b: r else: Order.Greater)
 
 // Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends nothing. The
 // integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.

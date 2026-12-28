@@ -16,20 +16,32 @@ private[prover] object PropValues:
   private val always = Formula.Lit(true)
 
   /** The values of `e`, whose type is a data type. */
-  def cases(e: Tree, env: Env): Either[String, Cases] = (Trees.bare(e) match
-    case Trees.Block(ss, _) => PropBody.scoped(ss, env).flatMap(cases(_, _))
-    case i: Trees.IfExpr    =>
-      for
-        c <- PropBody.cond(i.cond, env)
-        x <- cases(i.thenBranch, env)
-        y <- cases(i.elseBranch, env)
-      yield under(c, x) ++ y
-    case m: Trees.MatchExpr  => PropMatch.values(m, env).map(cs => cs.init.flatMap(under) ++ cs.last._2)
-    case c: Trees.MemberCall => read(c, env, called(c, env))
-    case a: Trees.Apply      => read(a, env, Left(returned(a, env)))
-    case Props.IntLiteral(_) => Left("a literal of a data type is outside the fragment")
-    case other               => PropBody.raw(other, env).map(single)
-  ).map(possible).filterOrElse(_.sizeIs <= most, "a value of too many cases")
+  def cases(e: Tree, env: Env): Either[String, Cases] =
+    val fold = PropBody.Folded(env)
+    PropBody.comparing(Trees.bare(e), env).map(_.map(compared)).getOrElse(Trees.bare(e) match
+      case fold(x, cs) =>
+        PropBody.folded(x, cs, env, (c, x: Cases, y: Cases) => under(c, x) ++ y)(cases(_, env))
+      case Trees.Block(ss, _) => PropBody.scoped(ss, env).flatMap(cases(_, _))
+      case i: Trees.IfExpr    =>
+        for
+          c <- PropBody.cond(i.cond, env)
+          x <- cases(i.thenBranch, env)
+          y <- cases(i.elseBranch, env)
+        yield under(c, x) ++ y
+      case m: Trees.MatchExpr  => PropMatch.values(m, env).map(cs => cs.init.flatMap(under) ++ cs.last._2)
+      case c: Trees.MemberCall => read(c, env, called(c, env))
+      case a: Trees.Apply      => read(a, env, Left(returned(a, env)))
+      case Props.IntLiteral(_) => Left("a literal of a data type is outside the fragment")
+      case other               => PropBody.raw(other, env).map(single)).map(possible).filterOrElse(
+      _.sizeIs <= most,
+      "a value of too many cases"
+    )
+
+  /** The value of a `compare`, by the test of each variant of the prelude's `Order`. */
+  private def compared(is: String => Formula): Cases =
+    List(is("Less"), is("Equal"), always).zip(List("Less", "Equal", "Greater")).map((c, v) =>
+      c -> Term.Ctor("Order", v, Nil)
+    )
 
   /** `e` as one term: a value of several cases is none, but for an integer read of it ([[over]]). */
   def one(e: Tree, env: Env): Either[String, Term] = cases(e, env).flatMap {
@@ -108,7 +120,7 @@ private[prover] object PropValues:
       PropBody.cond(e, env).map(c => single(Term.Ite(c, Term.Const(1), Term.Const(0))))
     case Some(t: VarType)   => PropBody.num(e, t, env).map(single)
     case Some(_: Sort.Data) => cases(e, env)
-    case _                  => PropBody.raw(e, env).map(single)
+    case _ => if PropBody.comparing(e, env).isDefined then cases(e, env) else PropBody.raw(e, env).map(single)
 
   /** The values of the call `e` by the body it runs, `other` where no one is known. */
   private def read(e: Tree, env: Env, other: => Either[String, Cases]): Either[String, Cases] =

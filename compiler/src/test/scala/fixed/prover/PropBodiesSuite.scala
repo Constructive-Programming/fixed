@@ -116,16 +116,59 @@ class PropBodiesSuite extends munit.FunSuite:
         |""".stripMargin
     assertEquals(compileCode(code).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
 
+  /** The prelude's step `name` of a derivation, and which of its `laws` hold with another `body`, that of `step`. */
+  private def step(name: String, body: String, laws: List[String]): String => List[String] =
+    val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.replace(name, "step")
+    val written = text.substring(text.indexOf("fn step("), text.indexOf("\n\n", text.indexOf("fn step(")))
+    assert(written.contains(body), written)
+    are(written)(laws*)()()
+    other =>
+      val held = statuses(written.replace(body, other)).collect { case (n, PropStatus.Proved) => n }
+      laws.filterNot(held.toSet)
+
   /** The induction from these props to the laws of `Eq` on every data type is `formal/Fixed/Derivation.lean`. */
   test("the prover shows the laws of the prelude's step of `==`, and not those of a wrong step (Rule S4.7.d)"):
-    val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.replace("sameField", "step")
-    val written = text.substring(text.indexOf("fn step("), text.indexOf("\n\n", text.indexOf("fn step(")))
     val laws = List("sameReflexive", "sameSymmetric", "sameTransitive", "sameEach")
-    are(written)(laws*)()()
-    def broken(body: String) =
-      val held =
-        statuses(written.replace("if a == b: rest() else: false", body)).collect { case (n, PropStatus.Proved) => n }
-      laws.filterNot(held.toSet)
+    val broken = step("sameField", "if a == b: rest() else: false", laws)
     assertEquals(broken("if a == b: false else: rest()"), List("sameReflexive", "sameTransitive", "sameEach"))
     assertEquals(broken("if a == b: true else: rest()"), List("sameTransitive", "sameEach"))
     assertEquals(broken("a == b"), List("sameEach"), "an equivalence that forgets the other fields")
+
+  test("the prover shows the laws of the prelude's step of `compare`, and not those of a wrong step (Rule S4.8.b)"):
+    val laws = List("orderReversed", "orderTransitive", "orderEach")
+    val broken =
+      step("orderField", "a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)", laws)
+    assertEquals(broken("a.compare(b).fold(() -> Order.Less, () -> rest(), () -> rest())"), laws)
+    assertEquals(
+      broken("a.compare(b).fold(() -> Order.Less, () -> Order.Less, () -> Order.Greater)"),
+      List("orderReversed", "orderEach")
+    )
+    assertEquals(broken("if a == b: rest() else: Order.Less"), laws)
+    val orders = List(
+      "a.compare(b).fold(() -> Order.Greater, () -> rest(), () -> Order.Less)" -> "the largest first",
+      "rest().fold(() -> Order.Less, () -> a.compare(b), () -> Order.Greater)" -> "the last field first",
+      "a.compare(b)" -> "the first field alone"
+    )
+    orders.foreach((body, what) => assertEquals(broken(body), List("orderEach"), what))
+
+  test("a value of `Order` is folded by its variants, at `bool`, an integer and `Order`; a type of the program is not"):
+    are(
+      """fn back(o: Order) -> Order = o.fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less)
+        |fn sign(o: Order) -> i64 = o.fold(() -> -1, () -> 0, () -> 1)
+        |prop twice: forall (o: Order) -> back(back(o)) == o
+        |prop signs: forall (o: Order) -> (sign(o) == 1) == (o == Order.Greater)
+        |prop least: forall (o: Order) -> o.fold(() -> true, () -> false, () -> false) == (o == Order.Less)
+        |prop compared: forall (a: u64, b: u64) -> back(a.compare(b)) == back(back(b.compare(a)))
+        |prop same: forall (o: Order) -> back(o) == o""".stripMargin
+    )("twice", "signs", "least", "compared")("same")()
+    are(
+      """data Way:
+        |    Less
+        |    Equal
+        |    Greater
+        |Way satisfies Ordering:
+        |    Greater as lt
+        |    Equal as eq
+        |    Less as gt
+        |prop swapped: forall (w: Way) -> w.fold(() -> true, () -> false, () -> false) == (w == Way.Less)""".stripMargin
+    )()()("swapped")
