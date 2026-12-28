@@ -45,7 +45,9 @@ final case class ClauseInfo(
   * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the
   * laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may
   * know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once
-  * found it ([[Unfolding.Choices]]).
+  * found it ([[Unfolding.Choices]]). `fnBodies`: the declaration of each top-level `fn` by its symbol, for the helpers a
+  * bounded unfold's seed bounds inline ([[UnfoldBounds]]). `unfoldBounds`: each bounded `unfold` of this round whose
+  * step keeps seed bounds ([[UnfoldBounds]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -93,7 +95,9 @@ final case class TyperState(
     ownSizes: OwnSizes.Table = Map.empty,
     shown: Set[(Span, String)] = Set.empty,
     bodies: MemberBodies = MemberBodies.empty,
-    stepRows: Map[Span, EffectRow] = Map.empty
+    stepRows: Map[Span, EffectRow] = Map.empty,
+    fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
+    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 
