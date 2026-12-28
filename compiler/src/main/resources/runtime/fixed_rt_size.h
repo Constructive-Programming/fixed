@@ -238,6 +238,16 @@ int64_t fx_unfit(int64_t v, const fx_witness *w, int64_t most, int64_t *to) {
     return w->size.count <= most ? v : fx_slot_load((const int64_t *)((const fx_header *)(intptr_t)v + 1), w, to);
 }
 
+/* `v`, under witness `from`, as a value under witness `to`: where `to` has room for fewer words than `from`, a
+   reference to a cell of those words (the boxed form of a flat multi-word value in a reference slot). Where `from`
+   already fits, `v` itself. */
+int64_t fx_slot_fit(int64_t v, const fx_witness *from, const fx_witness *to) {
+    if (from->size.count <= to->size.count) return v;
+    fx_header *h = (fx_header *)fx_alloc(0, (uint32_t)from->size.map, 8 * from->size.count);
+    fx_slot_store((int64_t *)(h + 1), v, from);
+    return (int64_t)(intptr_t)h;
+}
+
 /* ---- data whose arguments only a run knows ----
 
    The witness of an instance, with the form of its values: one record for each number of variants and witnesses of their

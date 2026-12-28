@@ -16,41 +16,249 @@ object Yields:
   /** The generated resume dispatcher function. */
   val resume: String = "fx.resume"
 
-  /** `fns` with every yielding function split, the frame functions and `fx.resume` appended. */
-  def apply(fns: List[Fn]): List[Fn] =
-    if !hasYields(fns) then fns else Rewriter(fns).run()
+  /** The concrete dispatcher of monomorphic site `site`, returning the handler's subject type. */
+  def dispatcherName(site: Int): String = s"$resume.$site"
 
-  private def hasYields(fns: List[Fn]): Boolean =
+  /** A stable spelling of a concrete Core type for a dispatcher's name. */
+  def typeKey(t: CType): String = ClosureLink.kinds(Nil, t)
+
+  /** A concrete non-slot, non-Words value type, which a monomorphic dispatcher can pass directly. */
+  def simpleConcrete(t: CType): Boolean = t match
+    case CType.Int(_, _) | CType.Bool | CType.Float(_) | CType.Unit | CType.Boxed | _: CType.Imm => true
+    case _                                                                                       => false
+
+  /** `fns` with every yielding function split, the frame functions and `fx.resume` appended. In a package
+    * (`isPackage`), every closure call and imported call may yield, and continuation frames are closures of the
+    * link's closure tags (`ClosureLink`) rather than numbered tags of one module's dispatcher. */
+  final private case class YieldCtx(pkg: Boolean, closures: Set[String], tables: Set[String]):
+    def closure(c: Atom): Boolean = c match
+      case v: Var => closures(v.name)
+      case _      => false
+    def table(t: Atom): Boolean = t match
+      case v: Var => tables(v.name)
+      case _      => false
+    def call(rhs: Rhs): Option[Boolean] = rhs match
+      case Rhs.CallClosure(c, _, _)  => Some(pkg && closure(c))
+      case Rhs.CallTable(t, _, _, _) => Some(pkg || table(t))
+      case Rhs.Call(f, _, true)      => Some(pkg && Exports.imported(f))
+      case _                         => None
+
+  def apply(
+      fns: List[Fn],
+      isPackage: Boolean = false,
+      sites: Map[String, YieldSite] = Map.empty,
+      closures: Set[String] = Set.empty,
+      tables: Set[String] = Set.empty
+  ): List[Fn] =
+    val ctx = YieldCtx(isPackage, closures, tables)
+    if !hasYields(fns, ctx) then fns else Rewriter(fns, isPackage, sites, closures, tables).run()
+
+  private def potentialYield(rhs: Rhs, ctx: YieldCtx): Boolean = ctx.call(rhs) match
+    case Some(yes) => yes
+    case None      =>
+      rhs match
+        case Rhs.If(_, t, f)      => potentialExpr(t, ctx) || potentialExpr(f, ctx)
+        case Rhs.Switch(_, cases) => cases.exists((_, c) => potentialExpr(c, ctx))
+        case _                    => false
+
+  private def potentialExpr(e: Expr, ctx: YieldCtx): Boolean = e match
+    case Let(_, rhs, b) => potentialYield(rhs, ctx) || potentialExpr(b, ctx)
+    case Dup(_, b)      => potentialExpr(b, ctx)
+    case Drop(_, b)     => potentialExpr(b, ctx)
+    case Ret(_)         => false
+
+  private def hasYields(fns: List[Fn], ctx: YieldCtx): Boolean =
     fns.exists { fn =>
       Core.lets(fn.body).exists {
-        case (_, call: Rhs.Call) => call.fn == "fx_yield_start" && call.runtime
-        case _                   => false
+        case (_, call: Rhs.Call) =>
+          call.runtime && (call.fn == "fx_yield_start" || call.fn == "fx_yield_start_op")
+        case (_, rhs) => ctx.pkg && potentialYield(rhs, ctx)
       }
     }
 
-  private def nonYielding(fns: List[Fn]): Set[String] =
+  private def nonYielding(fns: List[Fn], ctx: YieldCtx): Set[String] =
     val code = fns.map(fn => fn.name -> Core.lets(fn.body)).toMap
     def leaves(rhs: Rhs, s: Set[String]): Boolean = rhs match
-      case Rhs.Call("fx_yield_start", _, true)   => true
-      case Rhs.Call(f, _, false)                 => !s(f)
-      case Rhs.Call(_, _, true)                  => false
-      case _: Rhs.CallClosure | _: Rhs.CallTable => true
-      case Rhs.Catch(f, _)                       => !s(f)
-      case _                                     => false
+      case Rhs.Call(f, _, true) if f == "fx_yield_start" || f == "fx_yield_start_op" => true
+      case Rhs.Call(f, _, false)                                                     => !s(f)
+      case Rhs.CallClosure(c, _, _)                                                  =>
+        !ctx.pkg || ctx.closure(c)
+      case Rhs.Catch(f, _) => !s(f)
+      case _               => ctx.call(rhs).getOrElse(false)
     def proved(s: Set[String]) = s.filter(f => !code(f).exists((_, r) => leaves(r, s)))
     Core.fix(code.keySet)(proved)
 
-  sealed private trait SlotTree:
-    def ctype: CType
+  sealed private trait SlotTree
   final private case class Leaf(index: Int, ctype: CType) extends SlotTree
-  final private case class Node(children: List[SlotTree]) extends SlotTree:
-    def ctype: CType = CType.Boxed
+  final private case class Node(children: List[SlotTree]) extends SlotTree
 
-  final private class Rewriter(original: List[Fn]):
-    private val nonYieldingSet = nonYielding(original)
+  final private class Rewriter(
+      original: List[Fn],
+      isPackage: Boolean,
+      sites: Map[String, YieldSite],
+      yieldClosures: Set[String],
+      yieldTables: Set[String]
+  ):
+    private val AllSites = -1
+    private def closureYields(c: Atom): Boolean =
+      if isPackage then
+        c match
+          case v: Var => yieldClosures(v.name)
+          case _      => false
+      else true
+    private def tableYields(t: Atom): Boolean =
+      val ctx = YieldCtx(isPackage, yieldClosures, yieldTables)
+      isPackage || ctx.table(t)
+    private val siteOfPrompt: Map[String, Int] =
+      if isPackage then Map.empty
+      else if sites.nonEmpty then sites.map((prompt, site) => prompt -> site.id)
+      else
+        val found = scala.collection.mutable.LinkedHashMap.empty[String, Int]
+        original.foreach(f =>
+          Core.lets(f.body).foreach {
+            case (pid, Rhs.Call("fx_prompt_next", Nil, true)) => found.getOrElseUpdate(pid.name, found.size + 1)
+            case _                                            => ()
+          }
+        )
+        found.toMap
+
+    private def isResumeCall(f: String): Boolean = f == resume || f.startsWith(resume + ".")
+
+    /** The handler site whose after-body contains `fx_yield_catch` for a prompt, if any. */
+    private def capturingSite(e: Expr): Option[Int] =
+      def go(e: Expr): Option[Int] = e match
+        case Let(_, rhs, b) =>
+          val here = rhs match
+            case Rhs.Call("fx_yield_catch", List(v: Var), true) => siteOfPrompt.get(v.name)
+            case _                                              => None
+          here
+            .orElse(Core.branches(rhs).iterator.flatMap(go).nextOption())
+            .orElse(go(b))
+        case Dup(_, b)  => go(b)
+        case Drop(_, b) => go(b)
+        case Ret(_)     => None
+      if isPackage then None else go(e)
+
+    /** The subject functions of each handler site: every non-`fx.resume` `Catch` of a driver whose after-body catches
+      * that site (including the copies that versioning later chooses between). */
+    private lazy val subjectsOfSite: Map[Int, Set[String]] =
+      val found = scala.collection.mutable.HashMap.empty[Int, Set[String]]
+      def scan(e: Expr): Unit = e match
+        case Let(_, rhs @ Rhs.Catch(f, _), b) =>
+          capturingSite(b).foreach(s => if !isResumeCall(f) then found(s) = found.getOrElse(s, Set.empty) + f)
+          Core.branches(rhs).foreach(scan)
+          scan(b)
+        case Let(_, rhs, b) =>
+          Core.branches(rhs).foreach(scan)
+          scan(b)
+        case Dup(_, b)  => scan(b)
+        case Drop(_, b) => scan(b)
+        case Ret(_)     => ()
+      original.foreach(f => scan(f.body))
+      found.toMap
+
+    /** The sites whose yields escape each function (`AllSites` for an unknown call), by a least fixed point. */
+    private val escaping: Map[String, Set[Int]] =
+      if isPackage then Map.empty
+      else
+        def rhsEsc(rhs: Rhs, body: Expr, esc: Map[String, Set[Int]]): Set[Int] = rhs match
+          case Rhs.If(_, t, f)   => escapesOf(t, esc) ++ escapesOf(f, esc)
+          case Rhs.Switch(_, cs) => cs.flatMap((_, c) => escapesOf(c, esc)).toSet
+          case Rhs.Catch(f, _)   =>
+            capturingSite(body) match
+              case Some(s) =>
+                val base =
+                  if isResumeCall(f) then subjectEsc(s, esc)
+                  else esc.getOrElse(f, Set(AllSites))
+                base - s
+              case None => esc.getOrElse(f, Set(AllSites))
+          case Rhs.Call(f, as, true) if f == "fx_yield_start" || f == "fx_yield_start_op" =>
+            as.headOption.collect { case v: Var => siteOfPrompt.get(v.name) }.flatten match
+              case Some(s) => Set(s)
+              case None    => Set(AllSites)
+          case Rhs.Call(f, _, runtime) =>
+            if runtime then if Exports.imported(f) then Set(AllSites) else Set.empty
+            else esc.getOrElse(f, Set(AllSites))
+          case Rhs.CallClosure(_, _, _)  => Set(AllSites)
+          case Rhs.CallTable(t, _, _, _) => if tableYields(t) then Set(AllSites) else Set.empty
+          case _                         => Set.empty
+        def escapesOf(e: Expr, esc: Map[String, Set[Int]]): Set[Int] = e match
+          case Let(_, rhs, b) => rhsEsc(rhs, b, esc) ++ escapesOf(b, esc)
+          case Dup(_, b)      => escapesOf(b, esc)
+          case Drop(_, b)     => escapesOf(b, esc)
+          case Ret(_)         => Set.empty
+        val start = original.map(f => f.name -> Set.empty[Int]).toMap
+        @annotation.tailrec
+        def fix(esc: Map[String, Set[Int]]): Map[String, Set[Int]] =
+          val next = original.map(f => f.name -> escapesOf(f.body, esc)).toMap
+          if next == esc then esc else fix(next)
+        fix(start)
+
+    private def mayYield(f: String): Boolean =
+      if isPackage then !nonYieldingSet(f)
+      else escaping.getOrElse(f, Set(AllSites)).nonEmpty
+
+    private def subjectEsc(s: Int, esc: Map[String, Set[Int]]): Set[Int] =
+      subjectsOfSite.get(s) match
+        case Some(fs) if fs.nonEmpty => fs.foldLeft(Set.empty[Int])((acc, f) => acc ++ esc.getOrElse(f, Set(AllSites)))
+        case _                       => Set(AllSites)
+
+    private def subjectEsc(s: Int): Set[Int] = subjectEsc(s, escaping)
+
+    private val nonYieldingSet =
+      if isPackage then nonYielding(original, YieldCtx(true, yieldClosures, yieldTables))
+      else escaping.collect { case (f, sites) if sites.isEmpty => f }.toSet
     private val tags = Iterator.from(1)
-    private val frames = scala.collection.mutable.LinkedHashMap.empty[Int, Fn]
+    private enum FrameKind:
+      case Split(fromCatch: Boolean)
+      case Capturing
+    final private case class PendingFrame(
+        tag: Int,
+        fnName: String,
+        x: Var,
+        expr: Expr,
+        live: List[Var],
+        rt: CType,
+        kind: FrameKind,
+        sites: Set[Int],
+        wrap: Expr
+    )
+    private val pending = scala.collection.mutable.LinkedHashMap.empty[Int, PendingFrame]
+    private val siteMeta: Map[Int, YieldSite] = sites.values.map(s => s.id -> s).toMap
     private val ids = Iterator.from(1)
+
+    private def rhsYieldSites(rhs: Rhs): Set[Int] = rhs match
+      case Rhs.Call(f, _, true) =>
+        if Exports.imported(f) then Set(AllSites) else Set.empty
+      case Rhs.Call(f, _, false)    => functionYieldSites(f)
+      case Rhs.Catch(f, _)          => if isResumeCall(f) then Set(AllSites) else functionYieldSites(f)
+      case Rhs.CallClosure(c, _, _) => if closureYields(c) then Set(AllSites) else Set.empty
+      case _: Rhs.CallTable         => Set(AllSites)
+      case Rhs.If(_, t, f)          => exprYieldSites(t) ++ exprYieldSites(f)
+      case Rhs.Switch(_, cases)     => cases.flatMap((_, c) => exprYieldSites(c)).toSet
+      case _                        => Set.empty
+
+    private def exprYieldSites(e: Expr): Set[Int] = e match
+      case Let(_, rhs, b) => rhsYieldSites(rhs) ++ exprYieldSites(b)
+      case Dup(_, b)      => exprYieldSites(b)
+      case Drop(_, b)     => exprYieldSites(b)
+      case Ret(_)         => Set.empty
+
+    private def functionYieldSites(f: String): Set[Int] =
+      if isPackage then if nonYieldingSet(f) then Set.empty else Set(AllSites)
+      else escaping.getOrElse(f, Set(AllSites))
+
+    private def frameSet(id: Int, unknown: Boolean): (List[PendingFrame], Boolean) =
+      val own = pending.values.filter(_.sites.contains(id)).toList
+      (own, !unknown && own.forall(_.sites == Set(id)))
+
+    private def freshFrameInfo(fnName: String, x: Var, body: Expr): (Int, List[Var], String) =
+      val (tag, live) = liveAndTag(x, body)
+      (tag, live, frameKey(fnName, tag)._1)
+
+    private def siteDispatcherName(site: Int, subject: CType, ret: CType): String =
+      if ret == subject then Yields.dispatcherName(site)
+      else s"${Yields.dispatcherName(site)}.${Yields.typeKey(ret)}"
 
     private def fresh(base: String, t: CType): Var = Var(s"yk.$base.${ids.next()}", t)
 
@@ -74,7 +282,7 @@ object Yields:
     final private case class FrameParams(kCell: Var, wArg: Var, arg: Var, wRet: Var, retT: CType)
 
     private def frameParams(): FrameParams =
-      val kCell: Var = Var("yk.k", CType.Boxed)
+      val kCell: Var = Var(if isPackage then "yk.env" else "yk.k", CType.Boxed)
       val wArg: Var = Var("yk.w.arg", CType.Witness)
       val arg: Var = Var("yk.arg", CType.Slot(wArg.name))
       val wRet: Var = Var("yk.w.ret", CType.Witness)
@@ -109,18 +317,25 @@ object Yields:
     private def sortLive(vs: Iterable[Var]): List[Var] =
       vs.toList.distinct.sortBy(v => (if v.ctype == CType.Witness then 0 else 1, v.name))
 
+    private val MaxChunkLeaves = 30
+    private val ChunkFanout = 31
+
     private def leaves(indices: List[(Int, CType)]): List[SlotTree] =
       indices.map((i, t) => Leaf(i, if words(t).isDefined then CType.Boxed else t))
 
-    private def groupTree(indices: List[(Int, CType)], cap: Int): List[SlotTree] =
+    private def groupTree(indices: List[(Int, CType)], cap: Int = MaxChunkLeaves): List[SlotTree] =
       if indices.size <= cap then leaves(indices)
-      else leaves(indices.take(cap - 1)) :+ Node(groupTree(indices.drop(cap - 1), 31))
+      else leaves(indices.take(cap - 1)) :+ Node(groupTree(indices.drop(cap - 1), ChunkFanout))
 
     private def rootTree(live: List[Var]): List[SlotTree] =
-      Leaf(-1, CType.Boxed) :: groupTree(live.indices.toList.map(i => (i, live(i).ctype)), 30)
+      Leaf(-1, CType.Boxed) :: groupTree(live.indices.toList.map(i => (i, live(i).ctype)))
 
     /** Emit the lets that box each `Words` live variable, yielding a map from live index to its carried atom. */
     private def packLive(live: List[Var])(k: Map[Int, Atom] => Expr): Expr =
+      require(
+        !live.exists(_.ctype == CType.Hole),
+        s"internal: a hole is live across a yield (${live.filter(_.ctype == CType.Hole).map(_.name).mkString(", ")})"
+      )
       def one(i: Int, acc: Map[Int, Atom]): Expr =
         if i == live.size then k(acc)
         else
@@ -150,8 +365,9 @@ object Yields:
           }
       go(children, Nil)
 
-    /** Build a frame cell with `tag`, put it as the continuation, and return zero. */
-    private def wrapFrame(tag: Int, live: List[Var]): Expr =
+    /** Build a frame cell with `tag` (or closure `frameCode` in a package), put it as the continuation, and return
+      * zero. */
+    private def wrapFrame(tag: Int, live: List[Var], frameCode: String): Expr =
       val inner = fresh("inner", CType.Boxed)
       Let(
         inner,
@@ -162,7 +378,8 @@ object Yields:
             val put = fresh("put", CType.Unit)
             Let(
               frame,
-              Rhs.Con(tag, fields),
+              if isPackage then Rhs.Closure(frameCode, fields)
+              else Rhs.Con(EmitLLVM.FrameTag + tag, fields),
               Let(put, Rhs.Call("fx_yield_put", List(frame), runtime = true), Ret(Atom.UnitC))
             )
           }
@@ -192,23 +409,37 @@ object Yields:
           Let(chunk, Rhs.Field(cell, slot), go(chunk, children, 0, () => go(cell, rest, slot + 1, cont)))
       go(cell, rootTree(live), 0, () => k(innerVar))
 
-    /** Convert the value `a` of type `rt` to the frame's `Slot(wRet.name)` result. */
+    /** Convert the value `a` of type `rt` to the frame's `Slot(wRet.name)` result. A generic `Slot(w)` value keeps
+      * its runtime witness: where the caller asks for fewer words (a reference slot for a flat multi-word value),
+      * `fx_slot_fit` boxes its words into a counted cell, as `Accessors.fit` does for an abort payload. */
     private def slotReturn(a: Atom, rt: CType, wRet: Var): Expr =
       if a == Atom.UnitC || rt == CType.Unit then Ret(Atom.UnitC)
       else
-        words(rt) match
-          case Some(ts) =>
-            val (ws, box) = boxedWords(ts)
+        rt match
+          case CType.Slot(_) =>
             val out = fresh("out", CType.Slot(wRet.name))
-            val body = Let(box, Rhs.Con(0, ws.map(_._1)), Let(out, Rhs.Move(box), Ret(out)))
-            letWords(
-              ws,
-              (_, j) => Rhs.Call(FlatValues.word, List(a, Atom.IntC(j, CType.Int(32, signed = false))), true),
-              body
+            val from = a.tpe match
+              case CType.Slot(wa) => Var(wa, CType.Witness)
+              case t              => atomWitness(t)
+            Let(
+              out,
+              Rhs.Call("fx_slot_fit", List(a, from, wRet), runtime = true),
+              Ret(out)
             )
-          case None =>
-            val out = fresh("out", CType.Slot(wRet.name))
-            Let(out, Rhs.Move(a), Ret(out))
+          case _ =>
+            words(rt) match
+              case Some(ts) =>
+                val (ws, box) = boxedWords(ts)
+                val out = fresh("out", CType.Slot(wRet.name))
+                val body = Let(box, Rhs.Con(0, ws.map(_._1)), Let(out, Rhs.Move(box), Ret(out)))
+                letWords(
+                  ws,
+                  (_, j) => Rhs.Call(FlatValues.word, List(a, Atom.IntC(j, CType.Int(32, signed = false))), true),
+                  body
+                )
+              case None =>
+                val out = fresh("out", CType.Slot(wRet.name))
+                Let(out, Rhs.Move(a), Ret(out))
 
     /** Rewrite the terminal results of `e` (the linear continuation) to the frame's slot result. */
     private def retargetResult(e: Expr, rt: CType, wRet: Var): Expr = e match
@@ -269,7 +500,12 @@ object Yields:
       )
 
     private def resumeCatch(inner: Atom, p: FrameParams, x: Var): Rhs =
-      Rhs.Catch(resume, List(inner, p.wArg, p.arg, atomWitness(x.ctype)))
+      resumeRhs(fromCatch = true, inner, p, atomWitness(x.ctype))
+
+    private def resumeRhs(fromCatch: Boolean, inner: Atom, p: FrameParams, wRet: Atom): Rhs =
+      if isPackage then Rhs.CallClosure(inner, List(p.wArg, p.arg, wRet))
+      else if fromCatch then Rhs.Catch(resume, List(inner, p.wArg, p.arg, wRet))
+      else Rhs.Call(resume, List(inner, p.wArg, p.arg, wRet), runtime = false)
 
     private def frameFn(frameName: String, p: FrameParams, body: Expr): Fn =
       Fn(frameName, List(p.kCell, p.wArg, p.arg, p.wRet), p.retT, body)
@@ -293,16 +529,14 @@ object Yields:
         cont: Expr,
         live: List[Var],
         rt: CType,
-        fromCatch: Boolean
+        fromCatch: Boolean,
+        wrap: Expr
     ): Fn =
       val (frameName, p) = frameKey(fnName, tag)
       val contRet = retargetResult(cont, rt, p.wRet)
-      val wrap = wrapFrame(tag, live)
       val innerVar = fresh("inner", CType.Boxed)
 
-      def resumeCall(inner: Atom, wr: Atom): Rhs =
-        if fromCatch then Rhs.Catch(resume, List(inner, p.wArg, p.arg, wr))
-        else Rhs.Call(resume, List(inner, p.wArg, p.arg, wr), runtime = false)
+      def resumeCall(inner: Atom, wr: Atom): Rhs = resumeRhs(fromCatch, inner, p, wr)
 
       val body = unpackFrame(p, innerVar, live, x)(
         inner =>
@@ -316,10 +550,7 @@ object Yields:
             )
         ,
         inner =>
-          val resumeRhs =
-            if fromCatch then resumeCatch(inner, p, x)
-            else Rhs.Call(resume, List(inner, p.wArg, p.arg, atomWitness(x.ctype)), runtime = false)
-          Let(x, resumeRhs, wrapOnYield(p.retT, wrap)(contRet))
+          Let(x, resumeRhs(fromCatch, inner, p, atomWitness(x.ctype)), wrapOnYield(p.retT, wrap)(contRet))
       )
       frameFn(frameName, p, body)
 
@@ -336,12 +567,10 @@ object Yields:
       val bodyRet = retargetResult(bodyFinal, rt, p.wRet)
       val innerVar = fresh("inner", CType.Boxed)
       val body = unpackFrame(p, innerVar, live, x)(
-        inner => wordsResume(x, bodyRet, wRef => Rhs.Catch(resume, List(inner, p.wArg, p.arg, wRef))),
+        inner => wordsResume(x, bodyRet, wRef => resumeRhs(fromCatch = true, inner, p, wRef)),
         inner => Let(x, resumeCatch(inner, p, x), bodyRet)
       )
       frameFn(frameName, p, body)
-
-    /** Matching the capturing handle's post-catch body. */
 
     private def isVar(a: Atom, v: Var): Boolean = a match
       case Atom.Var(n, _) => n == v.name
@@ -351,27 +580,25 @@ object Yields:
       case Rhs.Call(FlatValues.word, List(_, _), true) => true
       case _                                           => false
 
-    /** Replace the `fx_yielding` test's true branch in a capturing handle's after-body by `wrap`. */
-    private def rewriteCapturing(body: Expr, wrap: Expr): Option[(Expr, Atom)] =
+    /** Replace the `fx_yielding` test in a capturing handle's after-body: with `wrap` when a yield may escape to an
+      * outer prompt, or, with `None`, by the normal path (no outer yield is possible). */
+    private def rewriteCapturing(body: Expr, wrap: Option[Expr]): Option[Expr] =
       def rewriteYld(e: Expr): Option[Expr] = e match
         case Let(yld, rhs @ Rhs.Call("fx_yielding", Nil, true), Let(out, Rhs.If(c, _, normal), tail))
             if isVar(c, yld) =>
-          Some(Let(yld, rhs, Let(out, Rhs.If(c, wrap, normal), tail)))
+          wrap match
+            case Some(w) => Some(Let(yld, rhs, Let(out, Rhs.If(c, w, normal), tail)))
+            case None    => if tail == Ret(out) then Some(normal) else None
         case _ => None
-      def go(e: Expr): Option[(Expr, Atom)] = e match
-        case Let(p, rhs, b) if isWordExtract(rhs) =>
-          go(b).map((b2, pid) => (Let(p, rhs, b2), pid))
+      def go(e: Expr): Option[Expr] = e match
+        case Let(p, rhs, b) if isWordExtract(rhs) => go(b).map(Let(p, rhs, _))
         case Let(ab, rhs @ Rhs.Call("fx_aborting", Nil, true), Let(out, Rhs.If(c, abortBranch, rest), tail))
             if isVar(c, ab) =>
-          go(rest).map { case (rest2, pid) =>
-            (Let(ab, rhs, Let(out, Rhs.If(c, abortBranch, rest2), tail)), pid)
-          }
-        case Let(caught, rhs @ Rhs.Call("fx_yield_catch", List(pid), true), rest) =>
+          go(rest).map(rest2 => Let(ab, rhs, Let(out, Rhs.If(c, abortBranch, rest2), tail)))
+        case Let(caught, rhs @ Rhs.Call("fx_yield_catch", List(_), true), rest) =>
           rest match
             case Let(out, Rhs.If(c, catchBranch, elseBranch), tail) if isVar(c, caught) =>
-              rewriteYld(elseBranch).map { eb2 =>
-                (Let(caught, rhs, Let(out, Rhs.If(c, catchBranch, eb2), tail)), pid)
-              }
+              rewriteYld(elseBranch).map(eb2 => Let(caught, rhs, Let(out, Rhs.If(c, catchBranch, eb2), tail)))
             case _ => None
         case _ => None
       go(body)
@@ -379,13 +606,19 @@ object Yields:
     /** Splitting expressions. */
 
     private def rhsHasYield(rhs: Rhs): Boolean = rhs match
-      case Rhs.Call(f, _, runtime) => !runtime && !nonYieldingSet(f)
-      case _: Rhs.CallClosure      => true
-      case _: Rhs.CallTable        => true
-      case Rhs.Catch(f, _)         => !nonYieldingSet(f)
-      case Rhs.If(_, t, f)         => exprHasYield(t) || exprHasYield(f)
-      case Rhs.Switch(_, cases)    => cases.exists((_, c) => exprHasYield(c))
-      case _                       => false
+      case Rhs.Call(f, _, runtime) =>
+        if runtime then Exports.imported(f)
+        else if isPackage then !nonYieldingSet(f)
+        else mayYield(f)
+      case Rhs.CallClosure(c, _, _)  => closureYields(c)
+      case Rhs.CallTable(t, _, _, _) => tableYields(t)
+      case Rhs.Catch(f, _)           =>
+        if isResumeCall(f) then true
+        else if isPackage then !nonYieldingSet(f)
+        else mayYield(f)
+      case Rhs.If(_, t, f)      => exprHasYield(t) || exprHasYield(f)
+      case Rhs.Switch(_, cases) => cases.exists((_, c) => exprHasYield(c))
+      case _                    => false
 
     private def exprHasYield(e: Expr): Boolean = e match
       case Let(_, rhs, b) => rhsHasYield(rhs) || exprHasYield(b)
@@ -413,7 +646,14 @@ object Yields:
         val rhsSplit = splitBranches(fnName, rhs, x.ctype)
         rhsSplit match
           case catchRhs @ Rhs.Catch(_, _) =>
-            if isCapturingBody(body) then splitCapturingCatch(fnName, x, catchRhs, body, rt)
+            if isCapturingBody(body) then
+              capturingSite(body) match
+                case Some(s) if (subjectEsc(s) - s).isEmpty =>
+                  val rewritten = rewriteCapturing(body, None).getOrElse(
+                    sys.error(s"internal: a capturing handler in `${fnName}` has no outer yield test to rewrite")
+                  )
+                  Let(x, catchRhs, splitExpr(fnName, rewritten, rt))
+                case other => splitCapturingCatch(fnName, x, catchRhs, body, rt, other)
             else if rhsHasYield(catchRhs) && body != Ret(x) then
               splitGeneric(fnName, x, catchRhs, body, rt, fromCatch = true)
             else Let(x, catchRhs, splitExpr(fnName, body, rt))
@@ -442,23 +682,102 @@ object Yields:
         rt: CType,
         fromCatch: Boolean
     ): Expr =
-      val (tag, live) = liveAndTag(x, body)
+      val (tag, live, frameName) = freshFrameInfo(fnName, x, body)
       val cont = splitExpr(fnName, body, rt)
-      val frame = makeFrame(fnName, tag, x, cont, live, rt, fromCatch)
-      frames(tag) = frame
-      val wrap = wrapFrame(tag, live)
+      val siteSet0 = {
+        val s = rhsYieldSites(rhs)
+        if s.isEmpty || s.contains(AllSites) then Set(AllSites) else s
+      }
+      val wrap = wrapFrame(tag, live, frameName)
+      pending(tag) = PendingFrame(tag, fnName, x, cont, live, rt, FrameKind.Split(fromCatch), siteSet0, wrap)
       Let(x, rhs, wrapOnYield(rt, wrap)(cont))
 
-    private def splitCapturingCatch(fnName: String, x: Var, rhs: Rhs.Catch, body: Expr, rt: CType): Expr =
-      val (tag, live) = liveAndTag(x, body)
-      val wrap = wrapFrame(tag, live)
-      val rewritten = rewriteCapturing(body, wrap).map(_._1).getOrElse(body)
+    private def splitCapturingCatch(
+        fnName: String,
+        x: Var,
+        rhs: Rhs.Catch,
+        body: Expr,
+        rt: CType,
+        site: Option[Int]
+    ): Expr =
+      val (tag, live, frameName) = freshFrameInfo(fnName, x, body)
+      val wrap = wrapFrame(tag, live, frameName)
+      val rewritten = rewriteCapturing(body, Some(wrap))
+        .getOrElse(sys.error(s"internal: a capturing handler in `${fnName}` has no outer yield test to rewrite"))
       val bodyFinal = splitExpr(fnName, rewritten, rt)
-      val frame = makeCapturingFrame(fnName, tag, x, bodyFinal, live, rt)
-      frames(tag) = frame
+      val siteSet0 = site match
+        case Some(s) =>
+          val outer = subjectEsc(s) - s
+          if outer.isEmpty || outer.contains(AllSites) then Set(AllSites) else outer
+        case None => Set(AllSites)
+      pending(tag) = PendingFrame(tag, fnName, x, bodyFinal, live, rt, FrameKind.Capturing, siteSet0, wrap)
       Let(x, rhs, bodyFinal)
 
-    private def makeDispatcher(): Fn =
+    private def buildGeneric(f: PendingFrame): Fn = f.kind match
+      case FrameKind.Split(fromCatch) => makeFrame(f.fnName, f.tag, f.x, f.expr, f.live, f.rt, fromCatch, f.wrap)
+      case FrameKind.Capturing        => makeCapturingFrame(f.fnName, f.tag, f.x, f.expr, f.live, f.rt)
+
+    private def resumeArgs(opRet: CType): (Var, Var) =
+      (fresh("resume.k", CType.Boxed), fresh("resume.arg", opRet))
+
+    private def makeConcreteFrame(
+        site: Int,
+        subject: CType,
+        opRet: CType,
+        f: PendingFrame,
+        frameName: String
+    ): Fn =
+      val (k, arg) = resumeArgs(opRet)
+      val innerVar = fresh("inner", CType.Boxed)
+      val dispatch = siteDispatcherName(site, subject, f.x.ctype)
+      val (call, after) = f.kind match
+        case FrameKind.Split(fromCatch) =>
+          val rhs =
+            if fromCatch then Rhs.Catch(dispatch, List(innerVar, arg))
+            else Rhs.Call(dispatch, List(innerVar, arg), runtime = false)
+          (rhs, wrapOnYield(f.rt, f.wrap)(f.expr))
+        case FrameKind.Capturing => (Rhs.Catch(dispatch, List(innerVar, arg)), f.expr)
+      val body = unpack(k, f.live, innerVar)(_ => Let(f.x, call, after))
+      Fn(frameName, List(k, arg), f.rt, body)
+
+    private def makeConcreteDispatcher(
+        name: String,
+        opRet: CType,
+        ret: CType,
+        frames: List[(PendingFrame, String)]
+    ): Fn =
+      val (k, arg) = resumeArgs(opRet)
+      val done =
+        if ret == opRet then Ret(arg)
+        else
+          val dead = fresh("never", ret)
+          Let(dead, Rhs.Panic("internal error: empty continuation resumed at another result type", false), Ret(dead))
+      val cases = (doneTag -> done) :: frames.filter((f, _) => f.rt == ret).map { (f, frameName) =>
+        val out = fresh("out", ret)
+        f.tag -> Let(out, Rhs.Call(frameName, List(k, arg), runtime = false), Ret(out))
+      }
+      val res = fresh("res", ret)
+      Fn(name, List(k, arg), ret, Let(res, Rhs.Switch(k, cases), Ret(res)))
+
+    private def makeFallbackWrapper(site: Int, subject: CType, opRet: CType): Fn =
+      val k = fresh("resume.k", CType.Boxed)
+      val arg = fresh("resume.arg", opRet)
+      val wOp = fresh("w.op", CType.Witness)
+      val slot = fresh("slot.op", CType.Slot(wOp.name))
+      val out = fresh("res.out", subject)
+      val body =
+        Let(
+          wOp,
+          Rhs.Move(atomWitness(opRet)),
+          Let(
+            slot,
+            Rhs.Move(arg),
+            Let(out, Rhs.Catch(resume, List(k, wOp, slot, atomWitness(subject))), Ret(out))
+          )
+        )
+      Fn(Yields.dispatcherName(site), List(k, arg), subject, body)
+
+    private def makeDispatcher(genericFrames: List[(Int, Fn)]): Fn =
       val k: Var = Var("fx.resume.k", CType.Boxed)
       val wArg: Var = Var("fx.resume.w.arg", CType.Witness)
       val arg: Var = Var("fx.resume.arg", CType.Slot(wArg.name))
@@ -466,23 +785,96 @@ object Yields:
       val retT = CType.Slot(wRet.name)
       val doneOut = fresh("done", retT)
       val done = Let(doneOut, Rhs.Move(arg), Ret(doneOut))
-      val cases = (doneTag -> done) :: frames.toList.map { (tag, f) =>
+      val cases = (doneTag -> done) :: genericFrames.map { (tag, f) =>
         val out = fresh("out", retT)
         tag -> Let(out, Rhs.Call(f.name, List(k, wArg, arg, wRet), runtime = false), Ret(out))
       }
       val res = fresh("res", retT)
       Fn(resume, List(k, wArg, arg, wRet), retT, Let(res, Rhs.Switch(k, cases), Ret(res)))
 
+    private def liveScalar(t: CType): Boolean = t match
+      case CType.Int(_, _) | CType.Float(_) | CType.Bool | CType.Unit | CType.Witness | CType.Table |
+          CType.Position | _: CType.Imm =>
+        true
+      case _ => false
+
+    private def wrapKframe(fn: Fn): Fn =
+      val mark = fresh("k.mark", CType.Witness)
+      val body = Let(mark, Rhs.Call("fx_kframe_mark", Nil, runtime = true), fn.body)
+      fn.copy(body = body)
+
+    private def recodeKframe(e: Expr, marked: Set[Int]): Expr =
+      def rhs(r: Rhs): Rhs = r match
+        case Rhs.Con(tag, fields) if marked.contains(tag) => Rhs.Con(tag + EmitLLVM.FrameTag, fields)
+        case Rhs.If(c, t, f)                              => Rhs.If(c, recodeKframe(t, marked), recodeKframe(f, marked))
+        case Rhs.Switch(s, cs)                            =>
+          Rhs.Switch(s, cs.map((tag, branch) => tag -> recodeKframe(branch, marked)))
+        case other => other
+      e match
+        case Let(x, r, b) => Let(x, rhs(r), recodeKframe(b, marked))
+        case Dup(x, b)    => Dup(x, recodeKframe(b, marked))
+        case Drop(x, b)   => Drop(x, recodeKframe(b, marked))
+        case Ret(a)       => Ret(a)
+
     def run(): List[Fn] =
-      val split = original.map(f =>
-        if nonYieldingSet(f.name) then f else f.copy(body = splitExpr(f.name, f.body, f.ret))
-      )
-      val usesResume = split.exists(f =>
+      val split = original.map(f => f.copy(body = splitExpr(f.name, f.body, f.ret)))
+      val unknown = pending.values.exists(_.sites.contains(AllSites))
+      val concreteFns = scala.collection.mutable.LinkedHashMap.empty[String, Fn]
+      val concreteTags = scala.collection.mutable.Set.empty[Int]
+      val extra = scala.collection.mutable.ArrayBuffer.empty[Fn]
+      val monoPlans = siteMeta.collect {
+        case (id, meta) if !isPackage && meta.mono.isDefined =>
+          val (opRet, subject) = meta.mono.get
+          val (own, exclusive) = frameSet(id, unknown)
+          val simple = own.forall(f => simpleConcrete(f.x.ctype) && simpleConcrete(f.rt))
+          id -> (opRet, subject, own, exclusive && simple)
+      }
+      monoPlans.foreach { case (site, (opRet, subject, own, qualified)) =>
+        if qualified then
+          val named = own.map { f =>
+            val frameName = frameKey(f.fnName, f.tag)._1
+            concreteFns(frameName) = makeConcreteFrame(site, subject, opRet, f, frameName)
+            concreteTags += f.tag
+            f -> frameName
+          }
+          val returns = (subject :: own.map(_.x.ctype)).distinct
+          returns.foreach { ret =>
+            val name = siteDispatcherName(site, subject, ret)
+            extra += makeConcreteDispatcher(name, opRet, ret, named)
+          }
+        else extra += makeFallbackWrapper(site, subject, opRet)
+      }
+      val generic = pending.values.filterNot(f => concreteTags(f.tag)).toList.map(f => f.tag -> buildGeneric(f))
+      val all0 = split ++ concreteFns.values.toList ++ generic.map(_._2) ++ extra.toList
+      val usesResume = all0.exists(f =>
         Core.lets(f.body).exists {
           case (_, Rhs.Call(`resume`, _, false)) => true
           case (_, Rhs.Catch(`resume`, _))       => true
           case _                                 => false
         }
       )
-      val all = split ++ frames.values.toList
-      if usesResume then all :+ makeDispatcher() else all
+      val all = if !isPackage && usesResume then all0 :+ makeDispatcher(generic) else all0
+      val kframeSites: Map[Int, YieldSite] = siteMeta.collect {
+        case (id, meta)
+            if !isPackage && meta.local && meta.resumes.size == meta.opRets.size =>
+          val (own, exclusive) = frameSet(id, unknown)
+          val liveOk = own.forall(f => f.live.size <= MaxChunkLeaves && f.live.forall(v => liveScalar(v.ctype)))
+          def clean(origin: String): Boolean =
+            val copies = original.filter(f => Steps.origin(f.name) == origin)
+            copies.nonEmpty && copies.forall(f => escaping.getOrElse(f.name, Set(AllSites)).isEmpty)
+          val driverOk = clean(meta.driver) && meta.resumes.forall(clean)
+          if exclusive && liveOk && driverOk then Some(id -> meta) else None
+      }.flatten.toMap
+      if kframeSites.isEmpty then all
+      else
+        val kframeTags = kframeSites.values.flatMap { meta =>
+          pending.values.filter(f => f.sites == Set(meta.id)).map(_.tag)
+        }.toSet
+        val marked = kframeTags.map(EmitLLVM.FrameTag + _)
+        all.map { fn =>
+          val origin = Steps.origin(fn.name)
+          val wrapped =
+            if kframeSites.values.exists(m => m.driver == origin || m.resumes.contains(origin)) then wrapKframe(fn)
+            else fn
+          wrapped.copy(body = recodeKframe(wrapped.body, marked))
+        }

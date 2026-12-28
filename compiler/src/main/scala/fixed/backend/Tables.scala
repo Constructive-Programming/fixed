@@ -296,7 +296,7 @@ private[backend] trait Tables extends Satisfied:
         })
       case (_, "fold", Some(r)) if mappedFold(cap, t, arity).isDefined =>
         mappedFold(cap, t, arity).map(order =>
-          adapter(name, derivedFold(data, own, r, Span.NoSpan), args, own, order)
+          adapter(name, derivedFold(data, own, r, Span.NoSpan, false, callbackMayCapture), args, own, order)
         )
       case (Some("Folding"), "fold", Some(r)) if list =>
         Some(adapter(name, foldLeft(data, own, r, Span.NoSpan), args, own))
@@ -310,7 +310,8 @@ private[backend] trait Tables extends Satisfied:
         )
       case (Some("Sequencing"), "length", _) if list =>
         Some(adapter(name, length(data, own, Type.PrimType("u64"), Span.NoSpan), args, own))
-      case (Some("Functor"), "map", Some(b)) => Some(adapter(name, derivedMap(data, own, b, Span.NoSpan), args, own))
+      case (Some("Functor"), "map", Some(b)) =>
+        Some(adapter(name, derivedMap(data, own, b, Span.NoSpan, callbackMayCapture), args, own))
 
       /** The derived `clone` shares the receiver: values are immutable (`spec/stdlib.md` §4.11). */
       case (Some("Clone"), "clone", _) =>
@@ -323,6 +324,9 @@ private[backend] trait Tables extends Satisfied:
       case (Some(c), m, _) if derivers.contains((c, m)) =>
         body(fromPrelude = true).orElse(derived(t, derivers((c, m))).map(_._1).map(adapter(name, _, args, own)))
       case _ => body(fromPrelude = true))
+
+  /** A capability-table callback is arbitrary and may capture: keep holes only where no clause can capture. */
+  private def callbackMayCapture: Boolean = unit.packageName.nonEmpty || anyCapturingClause
 
   /** The derived members of Rule 7.4 by prelude capability and member name. */
   private lazy val derivers: Map[(String, String), (SymbolId, List[Type]) => String] =

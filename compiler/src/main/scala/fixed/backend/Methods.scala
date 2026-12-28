@@ -65,8 +65,7 @@ private[backend] trait Methods:
               )
             expr(m.receiver, sc)(r => bind(Layout.read(r, at(index)), m, sc)(k))
           case None => unsupported(m.span, s"field `${m.method}` of ${symbols.render(recvType)}", k)
-      case Some(Resolution.DerivedFold(_, para)) =>
-        generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(derivedFold(_, _, _, m.span, para))(k)
+      case Some(Resolution.DerivedFold(_, para)) => derivedFoldCall(recvType, m, sc, para)(k)
       case Some(Resolution.CapMember(_, member)) if openRelease(member, m.receiver) =>
         releaseByCleanup(m, sc)(k)
       case Some(Resolution.CapMember(_, member)) if isImportedRelease(member, recvType) =>
@@ -138,8 +137,7 @@ private[backend] trait Methods:
           case (_, "fold", _) if inPrelude.value && foldsInPlace(recvType, args) =>
             mappedFold(cap, recvType, args.size).fold(noMember(m, "fold", recvType, k))(foldInPlace(m, _, sc)(k))
           case (_, "fold", _) if mappedFold(cap, recvType, args.size).isDefined =>
-            val order = mappedFold(cap, recvType, args.size)
-            generatedCall(recvType, m, sc, Some(typeOf(m, sc)), order)(derivedFold(_, _, _, m.span))(k)
+            derivedFoldCall(recvType, m, sc, para = false, mappedFold(cap, recvType, args.size))(k)
           case ("Functor", "map", List(arg)) if dataOf(recvType).isDefined =>
             val newElem = dataOf(typeOf(m, sc)).flatMap(_._2.lastOption).getOrElse(Type.UnitType)
             val noHoles = rowMayCapture(arg, sc)
@@ -422,6 +420,16 @@ private[backend] trait Methods:
     * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order
     * `order` gives (the argument handling each variant) if any.
     */
+  private def derivedFoldCall(
+      recvType: Type,
+      m: Trees.MethodCall,
+      sc: Scope,
+      para: Boolean,
+      order: Option[List[Int]] = None
+  )(k: K): Expr =
+    val noHoles = m.args.getOrElse(Nil).exists(a => rowMayCapture(rowOf(a), sc))
+    generatedCall(recvType, m, sc, Some(typeOf(m, sc)), order)(derivedFold(_, _, _, m.span, para, noHoles))(k)
+
   private def generatedCall(
       recvType: Type,
       m: Trees.MethodCall,

@@ -292,7 +292,15 @@ object Backend:
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
       val spread = if flat then FlatValues.spread(called) else called
-      val fns = Yields(spread)
+      val cleaned = CurrentHandlers.stripUnusedEvidence(spread)
+      val fns =
+        Yields(
+          cleaned,
+          unit.packageName.nonEmpty,
+          lower.yieldSites.toMap,
+          lower.yieldClosures.toSet,
+          lower.yieldTables.toSet
+        )
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a
         * wider row, and its parts have one name.
@@ -508,7 +516,7 @@ object Backend:
       case None => Right(None)
 
   /** The files both runtimes include, written beside either. */
-  private val shared = List("fixed_rt_size.h", "fixed_rt_decimal.h")
+  private val shared = List("fixed_rt_size.h", "fixed_rt_decimal.h", "fixed_rt_continuation.h")
 
   /** Write the runtime source `name` and the file it includes into `dir`, so that the directory
     * rebuilds it by hand; the path of the source. A build that reads them while another writes them

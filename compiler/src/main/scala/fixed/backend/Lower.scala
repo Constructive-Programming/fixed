@@ -10,6 +10,18 @@ import fixed.qtt.LinearEffects
 import fixed.typer.{Members, OperationCall}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
+/** Metadata for a capturing handler site, passed from lowering to yield splitting. */
+final case class YieldSite(
+    id: Int,
+    prompt: String,
+    subject: CType,
+    opRets: List[CType],
+    local: Boolean,
+    mono: Option[(CType, CType)],
+    driver: String,
+    resumes: List[String]
+)
+
 /** Typed tree to Core (slice §4.1–§4.4), in continuation-passing style: `expr(t, sc)(k)` lowers `t`
   * and hands its atom to `k`, which builds the rest of the function. Starts at `main`, then at each
   * of `roots` (the unreached `fip fn`s the check lowers), and lowers each function it reaches; with `checking`,
@@ -101,6 +113,23 @@ final class Lower(
     */
   val cleanupEvidenceVars: mutable.Set[String] = mutable.HashSet.empty
   val handlerCodes: mutable.Set[String] = mutable.HashSet.empty
+  val yieldSites: mutable.LinkedHashMap[String, YieldSite] = mutable.LinkedHashMap.empty
+  private[backend] def nextYieldSite(): Int = yieldSites.size + 1
+
+  /** Closure variables whose call may start a yield in a package compiled apart. */
+  val yieldClosures: mutable.Set[String] = mutable.HashSet.empty
+  private[backend] def markYieldClosure(a: Atom): Unit =
+    if unit.packageName.nonEmpty then
+      a match
+        case v: Var => yieldClosures += v.name
+        case _      => ()
+
+  /** Capability tables whose entry may perform a capturing operation. */
+  val yieldTables: mutable.Set[String] = mutable.HashSet.empty
+  private[backend] def markYieldTable(a: Atom): Unit =
+    a match
+      case v: Var => yieldTables += v.name
+      case _      => ()
 
   private[backend] val symbols: SymbolTable = unit.symbols
   private[backend] val fns = mutable.LinkedHashMap.empty[String, Fn]
@@ -497,18 +526,38 @@ final class Lower(
       case Trees.Resume(v, span) =>
         if inLinearClause.value then expr(v.getOrElse(Trees.UnitLit(span)), sc)(k)
         else
+          val argTree = v.getOrElse(Trees.UnitLit(span))
           inCapturingClause.value match
-            case Some(kFn) =>
-              val argTree = v.getOrElse(Trees.UnitLit(span))
-              expr(argTree, sc)(arg => bind(Rhs.CallClosure(kFn, List(arg)), t, sc)(k))
+            case Some(target) =>
+              def call(arg: Atom): Rhs = target match
+                case CapturingResume.Closure(kFn)     => Rhs.CallClosure(kFn, List(arg))
+                case CapturingResume.Direct(code, fs) => Rhs.Call(code, fs :+ arg, runtime = false)
+              expr(argTree, sc)(arg => bind(call(arg), t, sc)(k))
             case None => unsupported(span, "`resume` outside a handler clause", k)
       case other => unsupported(other.span, other.getClass.getSimpleName, k)
 
   /** Whether lowering a verified linear clause body, where a direct tail `resume(v)` yields v. */
   private[backend] val inLinearClause = scala.util.DynamicVariable(false)
 
-  /** The typed continuation closure of the capturing handler clause whose body is being lowered, if any. */
-  private[backend] val inCapturingClause = scala.util.DynamicVariable(Option.empty[Var])
+  /** How a capturing handler clause reaches its continuation while its body is lowered. */
+  private[backend] enum CapturingResume:
+    /** Through a continuation closure variable (the escaping or captured case). */
+    case Closure(kFn: Var)
+
+    /** Through a direct call of a generated resume function, with the fixed chain and snapshot arguments. */
+    case Direct(code: String, fixed: List[Var])
+
+  /** The continuation target of the capturing handler clause whose body is being lowered, if any. */
+  private[backend] val inCapturingClause = scala.util.DynamicVariable(Option.empty[CapturingResume])
+
+  /** Lower a clause body with `resume` targeting `resume` (or a linear/return clause when `None`). */
+  private[backend] def inClause[A](resume: Option[CapturingResume])(body: => A): A =
+    inLinearClause.withValue(false)(inCapturingClause.withValue(resume)(body))
+
+  /** Bind `a` widened to `t` and hand it to `rest`. */
+  private[backend] def widenFor(a: Atom, t: CType)(rest: Atom => Expr): Expr =
+    val w = fresh("wide", t)
+    Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(a)), rest(w))
 
   private[backend] def arrowOfType(t: Type): Type.ArrowType =
     t.function match
@@ -551,6 +600,7 @@ final class Lower(
               expr(fn, sc)(c =>
                 all(args, sc) { as =>
                   val row = callRow(arrowOfType(typeOf(fn, sc)).fx, t, sc)
+                  if rowMayCaptureNamed(row, sc) then markYieldClosure(c)
                   withCleanupEvidence(row, sc, t.span) { scc =>
                     val evs = evidenceArgs(cleanupRow(row), scc, t.span)
                     callThenClean(Rhs.CallClosure(c, evs ++ as), t, args, as, sc, rowOf(fn))(k)

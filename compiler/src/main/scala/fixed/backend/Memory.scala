@@ -79,9 +79,9 @@ final class MemoryTable(
   * `DestOf` it, and one that does both is `Heap`; any other is `Frame` of its function. A lambda's
   * body is its own function, so a fold step's temporaries are `Frame` of that step.
   *
-  * ponytail: escape detail through Core only; continuation escapes do not occur until capturing
-  * handlers lower (B002), nor lane-shared ones (Rule MM20.1) until forks are built, and fork
-  * facts treat any closure call inside a step as impure.
+  * ponytail: escape detail through Core only; continuation frames escape through `fx_yield_put` and
+  * lane-shared values through fork closures (Rule MM20.1), whose facts treat any closure call
+  * inside a step as impure.
   */
 /** @param closures the code of the closure a variable is bound to where it is built. */
 final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, closures: Map[String, String]):
@@ -152,13 +152,13 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
     private def right(x: Atom.Var, rhs: Rhs, ex: Set[Escape], last: Boolean): Map[String, Set[Escape]] =
       val where = spans(x.name)
       rhs match
-        case Rhs.Move(a)                                               => flows(List(a), ex)
-        case Rhs.Field(o, _, _)                                        => flows(List(o), ex)
-        case Rhs.Call(Accessors.openGet | Accessors.fit, a :: _, true) => flows(List(a), ex)
-        case Rhs.Call(Accessors.build, _ :: _ :: fs, true)             => flows(fs, ex)
-        case FlatValues.Joined(ws)                                     => flows(ws, ex)
-        case FlatValues.Word(all, _)                                   => flows(List(all), ex)
-        case Rhs.Con(_, fs)                                            => flows(fs, ex + Escape.Field(x.name))
+        case Rhs.Move(a)                                                               => flows(List(a), ex)
+        case Rhs.Field(o, _, _)                                                        => flows(List(o), ex)
+        case Rhs.Call(Accessors.openGet | Accessors.fit | "fx_slot_fit", a :: _, true) => flows(List(a), ex)
+        case Rhs.Call(Accessors.build, _ :: _ :: fs, true)                             => flows(fs, ex)
+        case FlatValues.Joined(ws)                                                     => flows(ws, ex)
+        case FlatValues.Word(all, _)                                                   => flows(List(all), ex)
+        case Rhs.Con(_, fs)                   => flows(fs, ex + Escape.Field(x.name))
         case Rhs.Reuse(cell, _, fs, _)        => merge(flows(List(cell), ex), flows(fs, ex + Escape.Field(x.name)))
         case Rhs.Closure(code, cs, exclusive) =>
           val keeps = List(code, exclusive).filter(_.nonEmpty).exists(param(_, 0) == ParamEscape.Unbounded)
@@ -174,6 +174,8 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
           flows(as, Set(Escape.Unbounded(s"an abort payload, at ${where.start}")))
         case Rhs.Call(Methods.cloneCell, as, true) =>
           flows(as, Set(Escape.Unbounded(s"cloned, at ${where.start} (Rule MM5.5.a)")))
+        case Rhs.Call("fx_yield_put", a :: _, true) =>
+          flows(List(a), Set(Escape.Unbounded(s"stored in a continuation frame, at ${where.start}")))
         case Rhs.Call(f, as, false) if last && f == fn.name =>
           merge(call(f, as, ex, where), flows(as, Set(Escape.Carried(fn.name))))
         case Rhs.Call(f, as, false) => call(f, as, ex, where)
