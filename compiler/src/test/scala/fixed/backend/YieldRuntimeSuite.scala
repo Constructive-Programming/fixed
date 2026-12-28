@@ -140,6 +140,12 @@ class YieldRuntimeSuite extends munit.FunSuite:
       "a yield prompt is zero"
     ),
     (
+      "start-null",
+      """|  %p = call i64 @fx_prompt_next()
+         |  call void @fx_yield_start(i64 %p, ptr null)""".stripMargin,
+      "a yield clause is null"
+    ),
+    (
       "take-not-yielding",
       "  %k = call ptr @fx_yield_take()",
       "a yield continuation was taken while not yielding"
@@ -209,6 +215,72 @@ class YieldRuntimeSuite extends munit.FunSuite:
     val (code, _, err) = run("ev-empty", ir, checks = true, stats = true)
     assertEquals(code, 0, err)
     assertEquals((Native.counters(err).get("allocs"), Native.counters(err).get("frees")), (Some(0L), Some(0L)), err)
+
+  /** An `fx_ev_enter` inside the subject narrowed the current handlers without adding an entry; the snapshot
+    * must still restore that narrowing after the outer entries and a new base are reached.
+    */
+  test("a snapshot preserves a narrowed current handler when no entry was added"):
+    val ir = program(
+      """|  %a = call ptr @fx_alloc(i32 0, i32 0, i64 8)
+         |  call void @fx_ev_put(i64 10, i64 1, ptr %a, i64 0)
+         |  %x = call ptr @fx_alloc(i32 0, i32 0, i64 8)
+         |  call void @fx_ev_put(i64 10, i64 1, ptr %x, i64 1)
+         |  %saved = call i64 @fx_ev_enter(i64 2)
+         |  %inner = call i64 @fx_ev_enter(i64 1)
+         |  %snap = call ptr @fx_ev_snapshot(i64 %saved)
+         |  %nonnull = icmp ne ptr %snap, null
+         |  call void @fx_ev_leave(i64 %saved)
+         |  %d = call ptr @fx_alloc(i32 0, i32 0, i64 8)
+         |  call void @fx_ev_put(i64 40, i64 4, ptr %d, i64 2)
+         |  %s1 = call i64 @fx_ev_restore(ptr %snap)
+         |  %g = call ptr @fx_ev_get(i64 10, i64 1)
+         |  %g.ok = icmp eq ptr %g, %a
+         |  call void @fx_drop(ptr %g)
+         |  call void @fx_ev_leave(i64 %s1)
+         |  call void @fx_drop(ptr %snap)
+         |  call void @fx_ev_leave(i64 0)""".stripMargin + "\n" +
+        check(1, "%nonnull") + check(2, "%g.ok")
+    )
+    val (code, _, err) = run("ev-narrowed", ir, checks = true, stats = true)
+    assertEquals(code, 0, err)
+    val counts = Native.counters(err)
+    assertEquals((counts.get("allocs"), counts.get("frees")), (Some(4L), Some(4L)), err)
+
+  /** An inner handler entry's next and rest links name an outer entry before the skipped current one; the
+    * snapshot must carry that outer entry so restoring sees it and not the skipped handler.
+    */
+  test("a snapshot includes outer entries its links name instead of a skipped handler"):
+    val ir = program(
+      """|  %a = call ptr @fx_alloc(i32 0, i32 0, i64 8)
+         |  call void @fx_ev_put(i64 10, i64 1, ptr %a, i64 0)
+         |  %x = call ptr @fx_alloc(i32 0, i32 0, i64 8)
+         |  call void @fx_ev_put(i64 10, i64 1, ptr %x, i64 1)
+         |  %saved = call i64 @fx_ev_enter(i64 1)
+         |  %b = call ptr @fx_alloc(i32 0, i32 0, i64 8)
+         |  call void @fx_ev_put(i64 20, i64 2, ptr %b, i64 1)
+         |  %snap = call ptr @fx_ev_snapshot(i64 %saved)
+         |  %nonnull = icmp ne ptr %snap, null
+         |  call void @fx_ev_leave(i64 %saved)
+         |  %d = call ptr @fx_alloc(i32 0, i32 0, i64 8)
+         |  call void @fx_ev_put(i64 40, i64 4, ptr %d, i64 2)
+         |  %s1 = call i64 @fx_ev_restore(ptr %snap)
+         |  %ga = call ptr @fx_ev_get(i64 10, i64 1)
+         |  %ga.ok = icmp eq ptr %ga, %a
+         |  call void @fx_drop(ptr %ga)
+         |  %gb = call ptr @fx_ev_get(i64 20, i64 2)
+         |  %gb.ok = icmp eq ptr %gb, %b
+         |  call void @fx_drop(ptr %gb)
+         |  %rb = call i64 @fx_ev_rest(i64 100, i64 20, i64 2)
+         |  %rb.ok = icmp eq i64 %rb, 4
+         |  call void @fx_ev_leave(i64 %s1)
+         |  call void @fx_drop(ptr %snap)
+         |  call void @fx_ev_leave(i64 0)""".stripMargin + "\n" +
+        check(1, "%nonnull") + check(2, "%ga.ok") + check(3, "%gb.ok") + check(4, "%rb.ok")
+    )
+    val (code, _, err) = run("ev-outer-links", ir, checks = true, stats = true)
+    assertEquals(code, 0, err)
+    val counts = Native.counters(err)
+    assertEquals((counts.get("allocs"), counts.get("frees")), (Some(6L), Some(6L)), err)
 
   /** An outer handler A, then the subject's B and C, snapshotted at a depth with base 1; after leaving the
     * subject the outer handler D moves the base to 2. Restoring twice must rebuild B and C with their next

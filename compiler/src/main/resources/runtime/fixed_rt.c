@@ -1199,21 +1199,16 @@ int64_t fx_ev_rest(int64_t known, int64_t effect, int64_t op) {
    standard heap cells, one per evidence entry: effect, op, clause (a counted reference), the next snapshot
    cell (a counted reference), and the entry's links packed into one word. The packed word holds rest, next
    and the saved current handlers, each in SNAP_LINK_BITS bits: 0 is 0 (no handler), the reserved value -1
-   is an outer link (it resolves to the current handlers at restore), and any positive value is an offset
-   inside the snapshot (it resolves to new_base + offset). The host's evidence array can be large, so a
-   snapshot of over two million entries stops the program rather than silently wrapping. */
+   is a link to the handlers current before the call (it resolves to restore_now), and any positive value is
+   an offset inside the snapshot (it resolves to new_base + offset). The snapshot also carries any outer
+   entry, other than that pre-call handler, that its links reach, so a narrowed or escaped continuation
+   restores the exact chain. Its cells have ref bits 2 and 3 (clause and next cell), and a header-only cell
+   for an empty snapshot with a changed current handler has bit 63 set in its packed slot. The host's
+   evidence array can be large, so a snapshot of over two million entries stops the program rather than
+   silently wrapping. */
 #define SNAP_LINK_BITS 21
 #define SNAP_LINK_LIMIT (((int64_t)1 << SNAP_LINK_BITS) - 1) /* also -1 in SNAP_LINK_BITS bits */
-
-static inline int64_t snap_link(int64_t at, int64_t base) {
-    if (at == 0) return 0;
-    if (at > base) {
-        int64_t offset = at - base;
-        if (offset >= SNAP_LINK_LIMIT) fx_die("handlers nested too deeply", 102);
-        return offset;
-    }
-    return SNAP_LINK_LIMIT;
-}
+#define SNAP_HEADER_BIT ((int64_t)((uint64_t)1 << 63))
 
 static inline int64_t snap_unlink(int64_t enc, int64_t new_base, int64_t restore_now) {
     if (enc == 0) return 0;
@@ -1221,16 +1216,60 @@ static inline int64_t snap_unlink(int64_t enc, int64_t new_base, int64_t restore
     return new_base + enc;
 }
 
+static inline void snap_include(int64_t at, int64_t n, int64_t prev_now, int64_t *off, int64_t *queue,
+                                int64_t *tail) {
+    if (at <= 0 || at > n || at == prev_now || off[at]) return;
+    off[at] = 1;
+    queue[(*tail)++] = at;
+}
+
+static inline int64_t snap_map(int64_t at, int64_t prev_now, int64_t n, const int64_t *off) {
+    if (at == 0) return 0;
+    if (at == prev_now) return SNAP_LINK_LIMIT;
+    if (at > 0 && at <= n && off[at]) return off[at];
+    return SNAP_LINK_LIMIT;
+}
+
 fx_header *fx_ev_snapshot(int64_t saved_depth) {
     int64_t base = saved_depth >> 32;
-    if (evidence_len <= base) return NULL;
-    if (evidence_len - base >= SNAP_LINK_LIMIT) fx_die("handlers nested too deeply", 102);
-    int64_t head = snap_link(evidence_now, base);
+    int64_t prev_now = saved_depth & 0xffffffff;
+    if (evidence_len <= base && evidence_now == prev_now) return NULL;
+    int64_t n = evidence_len;
+    int64_t *scratch = malloc((size_t)(n + 1) * 2 * sizeof *scratch);
+    if (!scratch) fx_die("out of memory", 102);
+    int64_t *off = scratch;
+    int64_t *queue = scratch + n + 1;
+    memset(off, 0, (size_t)(n + 1) * sizeof *off);
+    int64_t tail = 0;
+    for (int64_t i = base + 1; i <= n; i++) snap_include(i, n, prev_now, off, queue, &tail);
+    snap_include(evidence_now, n, prev_now, off, queue, &tail);
+    for (int64_t head = 0; head < tail; head++) {
+        fx_evidence *e = &evidence[queue[head] - 1];
+        snap_include(e->next, n, prev_now, off, queue, &tail);
+        snap_include(e->rest, n, prev_now, off, queue, &tail);
+    }
+    int64_t count = 0;
+    for (int64_t i = 1; i <= n; i++)
+        if (off[i]) off[i] = ++count;
+    if (count >= SNAP_LINK_LIMIT) fx_die("handlers nested too deeply", 102);
+    int64_t head = snap_map(evidence_now, prev_now, n, off);
+    if (count == 0) {
+        fx_header *cell = fx_alloc(0, (1u << 2) | (1u << 3), 5 * 8);
+        int64_t *p = (int64_t *)(cell + 1);
+        p[0] = 0;
+        p[1] = 0;
+        p[2] = 0;
+        p[3] = 0;
+        p[4] = SNAP_HEADER_BIT | head;
+        free(scratch);
+        return cell;
+    }
     fx_header *list = NULL;
-    for (int64_t i = evidence_len - 1; i >= base; i--) {
-        fx_evidence *e = &evidence[i];
-        int64_t rest = snap_link(e->rest, base);
-        int64_t next = snap_link(e->next, base);
+    for (int64_t i = n; i >= 1; i--) {
+        if (!off[i]) continue;
+        fx_evidence *e = &evidence[i - 1];
+        int64_t rest = snap_map(e->rest, prev_now, n, off);
+        int64_t next = snap_map(e->next, prev_now, n, off);
         fx_header *cell = fx_alloc(0, (1u << 2) | (1u << 3), 5 * 8);
         int64_t *p = (int64_t *)(cell + 1);
         p[0] = e->effect;
@@ -1241,6 +1280,7 @@ fx_header *fx_ev_snapshot(int64_t saved_depth) {
         fx_dup(e->clause);
         list = cell;
     }
+    free(scratch);
     return list;
 }
 
@@ -1254,6 +1294,11 @@ int64_t fx_ev_restore(fx_header *snap) {
     for (fx_header *cell = snap; cell; cell = slot_at(cell, 3)) {
         const int64_t *p = (const int64_t *)(cell + 1);
         int64_t packed = p[4];
+        if (packed < 0) {
+            head = packed & SNAP_LINK_LIMIT;
+            first = false;
+            break;
+        }
         int64_t rest = packed & SNAP_LINK_LIMIT;
         int64_t next = (packed >> SNAP_LINK_BITS) & SNAP_LINK_LIMIT;
         int64_t head_now = (packed >> (2 * SNAP_LINK_BITS)) & SNAP_LINK_LIMIT;
@@ -1266,7 +1311,7 @@ int64_t fx_ev_restore(fx_header *snap) {
             evidence = realloc(evidence, (size_t)evidence_cap * sizeof *evidence);
             if (!evidence) fx_die("out of memory", 102);
         }
-        fx_header *clause = (fx_header *)(uintptr_t)p[2];
+        fx_header *clause = slot_at(cell, 2);
         fx_dup(clause);
         evidence[evidence_len++] = (fx_evidence){p[0], p[1], clause, snap_unlink(next, new_base, restore_now),
                                                  snap_unlink(rest, new_base, restore_now)};
@@ -1292,6 +1337,7 @@ void fx_yield_start(int64_t prompt, fx_header *clause) {
     if (aborting) fx_die("internal error: a yield was started while a failure is pending", 103);
     if (yielding) fx_die("internal error: a yield is already underway", 103);
     if (prompt == 0) fx_die("internal error: a yield prompt is zero", 103);
+    if (!clause) fx_die("internal error: a yield clause is null", 103);
     if (yield_k || yield_clause) fx_die("internal error: a yield's previous state was not cleared", 103);
 #endif
     yielding = true;
