@@ -193,9 +193,25 @@ private[backend] trait Diagnostics:
         val flags = List(i32(bits), i32(if signed then 1 else 0))
         if bits == 64 then call(true, "fx_diag_int", a :: flags, rest)
         else widen(a, CType.Int(64, signed = signed))(w => call(true, "fx_diag_int", w :: flags, rest))
-      case CType.Float(64) => call(true, "fx_diag_f64", List(a), rest)
-      case CType.Float(_)  => widen(a, CType.Float(64))(w => call(true, "fx_diag_f64", List(w), rest))
+      case CType.Float(64) => call(false, floatPrinter, List(a), rest)
+      case CType.Float(_)  => widen(a, CType.Float(64))(w => call(false, floatPrinter, List(w), rest))
       case _               => textThen("<value>", rest)
+
+  /** The printer of `f64`: it writes the text that the prelude's `$shownFloat` makes, and lets it go. */
+  private def floatPrinter: String =
+    val shown = "$shownFloat"
+    val f64 = Type.PrimType("f64")
+    instance(printerName(f64)) {
+      val _ = instance(shown)(function(decls(shown), Scope(Map.empty, Map.empty, Map.empty), shown, Nil))
+      val (value, text) = (typed(fresh("v", CType.Float(64)), f64, Span.NoSpan), fresh("text", CType.Boxed))
+      val write = call(true, "fx_diag_text", List(text), Expr.Ret(Atom.UnitC))
+      Fn(
+        printerName(f64),
+        List(value),
+        CType.Unit,
+        Expr.Let(text, Rhs.Call(shown, List(value), runtime = false), write)
+      )
+    }
 
   private def widen(a: Atom, t: CType)(rest: Atom => Expr): Expr =
     val w = fresh("wide", t)

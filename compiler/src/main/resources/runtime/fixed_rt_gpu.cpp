@@ -316,7 +316,6 @@ extern "C" void fx_diag_string(fx_string *s) { (void)s; }
 extern "C" void fx_diag_int(i64 v, i32 bits, i32 signed_value) { (void)v; (void)bits; (void)signed_value; }
 extern "C" void fx_diag_bool(bool v) { (void)v; }
 extern "C" void fx_diag_char(u32 c) { (void)c; }
-extern "C" void fx_diag_f64(double v) { (void)v; }
 extern "C" void fx_diag_raw(i64 v) { (void)v; }
 extern "C" void fx_diag_witness(i64 v, const fx_witness *w) {
     if (w && w->kind && w->diag) w->diag(v);

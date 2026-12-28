@@ -21,9 +21,6 @@
  * frame cell, which is never counted or freed.
  */
 #define _GNU_SOURCE /* sched_getaffinity */
-#include <errno.h>
-#include <inttypes.h>
-#include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -102,10 +99,21 @@ static LANE struct {
 #endif
 static struct timespec t_start;
 
+/* `v` in base `base` (up to 16) on standard error: the runtime uses no C format (docs/plans/runtime-into-fixed.md). */
+static void err_number(uint64_t v, unsigned base) {
+    char digits[20];
+    size_t i = sizeof digits;
+    do digits[--i] = "0123456789abcdef"[v % base];
+    while (v /= base);
+    fwrite(digits + i, 1, sizeof digits - i, stderr);
+}
+
 static __attribute__((noreturn, cold)) void fx_die(const char *msg, int code) {
     lane_leave();
     fflush(stdout);
-    fprintf(stderr, "fixed: %s\n", msg);
+    fputs("fixed: ", stderr);
+    fputs(msg, stderr);
+    fputc('\n', stderr);
     exit(code);
 }
 
@@ -291,32 +299,8 @@ static void block_free(fx_header *h) {
    code that `main` reaches installs a handler, the check calls `fx_abort_arith` instead, which
    aborts like `fx_abort`; an abort that reaches the end of `main` ends the program the same way. */
 
-__attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
-    lane_leave();
-    fflush(stdout);
-    static const char *const what[] = {"arithmetic overflow", "integer division by zero", "index out of bounds"};
-    fprintf(stderr, "fixed: panic: %s at %s\n", what[kind], at->bytes);
-    exit(101);
-}
-
-__attribute__((noreturn, cold)) void fx_panic_decode(uint64_t offset) {
-    lane_leave();
-    fflush(stdout);
-    fprintf(stderr, "fixed: panic: invalid UTF-8 at byte offset %" PRIu64 "\n", offset);
-    exit(101);
-}
-
-/** A language panic (`unreachable`, an impossible constructor mapping): `message` is the text after
- *  `fixed: panic: `, a static string. */
-__attribute__((noreturn, cold)) void fx_panic_message(fx_string *message) {
-    lane_leave();
-    fflush(stdout);
-    fprintf(stderr, "fixed: panic: %.*s\n", (int)message->len, message->bytes);
-    exit(101);
-}
-
-/* A formatted panic message (an interpolated `unreachable`): the sink prints the prefix and the
-   pieces, then `fx_panic_end` finishes the line and exits with the same status as any panic. */
+/* A panic message in pieces, as an interpolated `unreachable` prints it: the prefix, what the caller writes, then
+   `fx_panic_end` finishes the line and exits with the status of a panic. */
 void fx_panic_begin(void) {
     lane_leave();
     fflush(stdout);
@@ -327,6 +311,29 @@ __attribute__((noreturn, cold)) void fx_panic_end(void) {
     fputc('\n', stderr);
     fflush(stderr);
     exit(101);
+}
+
+__attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
+    static const char *const what[] = {"arithmetic overflow at ", "integer division by zero at ", "index out of bounds at "};
+    fx_panic_begin();
+    fputs(what[kind], stderr);
+    fputs(at->bytes, stderr);
+    fx_panic_end();
+}
+
+__attribute__((noreturn, cold)) void fx_panic_decode(uint64_t offset) {
+    fx_panic_begin();
+    fputs("invalid UTF-8 at byte offset ", stderr);
+    err_number(offset, 10);
+    fx_panic_end();
+}
+
+/** A language panic (`unreachable`, an impossible constructor mapping): `message` is the text after
+ *  `fixed: panic: `, a static string. */
+__attribute__((noreturn, cold)) void fx_panic_message(fx_string *message) {
+    fx_panic_begin();
+    fwrite(message->bytes, 1, (size_t)message->len, stderr);
+    fx_panic_end();
 }
 
 /* ---- the data stacks (spec/memory_management.md Rules MM6.1, MM6.2) ----
@@ -658,10 +665,9 @@ void fx_diag_string(fx_string *s) {
 
 void fx_diag_int(int64_t v, int32_t bits, int32_t signed_value) {
     (void)bits;
-    char buf[32];
-    int n = signed_value ? snprintf(buf, sizeof buf, "%" PRId64, v)
-                         : snprintf(buf, sizeof buf, "%" PRIu64, (uint64_t)v);
-    diag_write(buf, (size_t)n);
+    bool negative = signed_value && v < 0;
+    diag_write("-", negative);
+    err_number(negative ? 0 - (uint64_t)v : (uint64_t)v, 10);
 }
 
 void fx_diag_bool(bool v) {
@@ -682,32 +688,9 @@ void fx_diag_char(uint32_t c) {
     diag_write("'", 1);
 }
 
-/* The fewest significant digits, up to 17, with which `%e` reads back as `v`; `buf` is left holding
-   that form. */
-static int shortest_e(double v, char *buf, size_t size) {
-    for (int prec = 1;; prec++) {
-        snprintf(buf, size, "%.*e", prec - 1, v);
-        if (prec == 17 || strtod(buf, NULL) == v) return prec;
-    }
-}
-
-/* The text that `show` gives (`$shownFloat` in the prelude), with no string made. */
-void fx_diag_f64(double v) {
-    if (isnan(v)) { diag_write("NaN", 3); return; }
-    if (isinf(v)) { diag_write(v > 0 ? "inf" : "-inf", v > 0 ? 3 : 4); return; }
-    char buf[64];
-    int prec = shortest_e(v, buf, sizeof buf);
-    int exp10 = (int)strtol(strchr(buf, 'e') + 1, NULL, 10);
-    if (exp10 < -4 || exp10 > 15) { diag_write(buf, strlen(buf)); return; }
-    int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
-    int n = snprintf(buf, sizeof buf, "%.*f", decimals, v);
-    diag_write(buf, (size_t)n);
-}
-
 void fx_diag_raw(int64_t v) {
-    char buf[32];
-    int n = snprintf(buf, sizeof buf, "0x%" PRIx64, (uint64_t)v);
-    diag_write(buf, (size_t)n);
+    diag_write("0x", 2);
+    err_number((uint64_t)v, 16);
 }
 
 void fx_diag_witness(int64_t v, const fx_witness *w) {
@@ -1285,20 +1268,22 @@ static void *program(void *thread) {
         clock_gettime(CLOCK_MONOTONIC, &t_end);
         int64_t peak = peak_kb();
         int64_t wall_ns = (t_end.tv_sec - t_start.tv_sec) * 1000000000LL + (t_end.tv_nsec - t_start.tv_nsec);
+        const struct { const char *name; uint64_t value; } stats[] = {
 #ifdef FX_STATS
-        fprintf(stderr,
-                "{\"allocs\":%" PRIu64 ",\"frees\":%" PRIu64 ",\"dups\":%" PRIu64 ",\"drops\":%" PRIu64
-                ",\"reuse_excl\":%" PRIu64 ",\"reuse_test_pass\":%" PRIu64 ",\"reuse_test_fail\":%" PRIu64
-                ",\"wops\":%" PRIu64 ",\"frame_allocs\":%" PRIu64 ",\"frame_frees\":%" PRIu64
-                ",\"frame_bytes\":%" PRIu64 ",\"peak_rss_kb\":%" PRId64 ",\"wall_ns\":%" PRId64 "}\n",
-                count.alloc, count.free, count.dup, count.drop, count.reuse_excl, count.test_pass, count.test_fail, count.wop, count.frame_alloc,
-                count.frame_free, count.frame_bytes, peak, wall_ns);
+            {"{\"allocs\":", count.alloc}, {",\"frees\":", count.free}, {",\"dups\":", count.dup}, {",\"drops\":", count.drop},
+            {",\"reuse_excl\":", count.reuse_excl}, {",\"reuse_test_pass\":", count.test_pass},
+            {",\"reuse_test_fail\":", count.test_fail}, {",\"wops\":", count.wop}, {",\"frame_allocs\":", count.frame_alloc},
+            {",\"frame_frees\":", count.frame_free}, {",\"frame_bytes\":", count.frame_bytes}, {",\"peak_rss_kb\":", (uint64_t)peak},
 #else
-        fprintf(stderr,
-                "fixed: this binary was built without counters (`fixed ship --stats` builds them in); time and memory only\n"
-                "{\"counters\":false,\"peak_rss_kb\":%" PRId64 ",\"wall_ns\":%" PRId64 "}\n",
-                peak, wall_ns);
+            {"fixed: this binary was built without counters (`fixed ship --stats` builds them in); time and memory only\n"
+             "{\"counters\":false,\"peak_rss_kb\":", (uint64_t)peak},
 #endif
+            {",\"wall_ns\":", (uint64_t)wall_ns}};
+        for (size_t i = 0; i < sizeof stats / sizeof *stats; i++) {
+            fputs(stats[i].name, stderr);
+            err_number(stats[i].value, 10);
+        }
+        fputs("}\n", stderr);
     }
     exit(0);
 }

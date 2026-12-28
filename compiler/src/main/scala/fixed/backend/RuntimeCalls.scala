@@ -146,7 +146,6 @@ object RuntimeCalls:
         "fx_diag_int",
         "fx_diag_bool",
         "fx_diag_char",
-        "fx_diag_f64",
         "fx_diag_raw",
         "fx_diag_witness",
         "fx_diag_closure"

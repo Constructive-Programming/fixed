@@ -1,8 +1,10 @@
 # Fixed Diagnostics: `inspect`, `trace` and Printing Values
 
-**Status:** Draft v0.1.10
+**Status:** Draft v0.1.11
 **Specifies:** the diagnostic channel, the two prelude declarations that write to it (`inspect`, `trace`), interpolation of values into a diagnostic message, what a printed value looks like, how build modes treat diagnostics, and where the printer gets the names it prints.
 **Last revised:** 2026-12-28
+
+**Changes from v0.1.10.** Rule DG3.3: the text of a printed float is made by the prelude's code and freed at once; no contract counts it. What is printed does not change.
 
 **Changes from v0.1.9.** Rule DG3.2 (owner's decision of 2026-12-28): a message with values is an interpolated literal, `trace"b = $b"` and `unreachable"b = $b"`, and a hole takes any expression. `{b}` in a message is no longer read.
 
@@ -93,7 +95,7 @@ A sink is the only context in which text about an unbounded value exists, and it
 
 **Order.** Diagnostic output follows evaluation order where the code runs as written. Code the compiler removes (dead code, an erased value, a discharged `unreachable`), fuses (`spec/type_system.md` Rules 7.4.b.1 and 7.4.b.2) or runs in parallel lanes (`spec/quantities.md` fork sites) may print in a different order or not at all; code the falsifier build evaluates twice (`spec/properties.md` Rule P5.3.c) prints twice. A diagnostic does not keep code alive: a `trace` in a branch the optimiser deletes is deleted with it. No program may rely on diagnostic output for its behaviour; a test that compares diagnostic output is comparing something unspecified.
 
-Diagnostics are not steps and build no cell that a contract counts (`spec/cost.md` Rule CT3.5): formatting writes to the channel directly and allocates nothing the program sees. A `fip fn` that contains a `trace` is checked as if the `trace` were absent.
+Diagnostics are not steps and build no cell that a contract counts (`spec/cost.md` Rule CT3.5): formatting writes to the channel directly and allocates nothing the program sees. A float is the one value whose text is made first: the printer calls the code of the prelude that `show` runs (`spec/stdlib.md` Rule S4.10.a), writes the text and frees it before the program goes on. That text is no value of the program, and no contract counts it. A `fip fn` that contains a `trace` is checked as if the `trace` were absent.
 
 ### 3.4 What is printed (Rule DG3.4)
 

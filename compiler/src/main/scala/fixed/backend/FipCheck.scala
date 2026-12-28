@@ -72,8 +72,8 @@ object FipCheck:
 
   private def violations(a: Analysed, fn: String, level: Trees.Fip): List[Diagnostic] =
     val byName = a.fns.map(f => f.name -> f).toMap
-    val reached = Core.reach(Set(fn), byName.view.filterKeys(!Dispatch.calls(_)).toMap)
-      .filterNot(g => DiagnosticRuntime.isPrinter(g) || Dispatch.calls(g))
+    val judgeable = (g: String) => !DiagnosticRuntime.isPrinter(g) && !Dispatch.calls(g)
+    val reached = Core.reach(Set(fn), byName.view.filterKeys(judgeable).toMap).filter(judgeable)
     judged(a, byName, fn, reached)(violationsIn(a, fn, level, byName, _))
 
   /** The violations in the functions `reached`, which `fip fn` `fn` reaches. */
@@ -212,8 +212,9 @@ object FipCheck:
       check: (String, Map[String, Fn], List[Fn]) => List[Diagnostic]
   ): List[Diagnostic] =
     val byName = fns.map(f => f.name -> f).toMap
+    val judgeable = byName.filterNot((g, _) => DiagnosticRuntime.isPrinter(g))
     a.fips.keys.toList.sorted.flatMap(fip =>
-      judged(a, byName, fip, Core.reach(Set(fip), byName).filterNot(DiagnosticRuntime.isPrinter))(among =>
+      judged(a, byName, fip, Core.reach(Set(fip), judgeable).filterNot(DiagnosticRuntime.isPrinter))(among =>
         check(fip, byName, among.toList.sorted.flatMap(byName.get))
       )
     ).distinct
