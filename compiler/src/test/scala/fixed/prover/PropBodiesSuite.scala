@@ -134,16 +134,22 @@ class PropBodiesSuite extends munit.FunSuite:
     assertEquals(broken("if a == b: true else: rest()"), List("sameTransitive", "sameEach"))
     assertEquals(broken("a == b"), List("sameEach"), "an equivalence that forgets the other fields")
 
+  private val orderLaws = List("orderReversed", "orderTransitive", "orderEach")
+
+  private def brokenOrder: String => List[String] =
+    step("orderField", "a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)", orderLaws)
+
   test("the prover shows the laws of the prelude's step of `compare`, and not those of a wrong step (Rule S4.8.b)"):
-    val laws = List("orderReversed", "orderTransitive", "orderEach")
-    val broken =
-      step("orderField", "a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)", laws)
-    assertEquals(broken("a.compare(b).fold(() -> Order.Less, () -> rest(), () -> rest())"), laws)
+    val broken = brokenOrder
+    assertEquals(broken("a.compare(b).fold(() -> Order.Less, () -> rest(), () -> rest())"), orderLaws)
     assertEquals(
       broken("a.compare(b).fold(() -> Order.Less, () -> Order.Less, () -> Order.Greater)"),
       List("orderReversed", "orderEach")
     )
-    assertEquals(broken("if a == b: rest() else: Order.Less"), laws)
+    assertEquals(broken("if a == b: rest() else: Order.Less"), orderLaws)
+
+  test("a step of `compare` that orders in another way has the laws of an order, and not that of each field"):
+    val broken = brokenOrder
     val orders = List(
       "a.compare(b).fold(() -> Order.Greater, () -> rest(), () -> Order.Less)" -> "the largest first",
       "rest().fold(() -> Order.Less, () -> a.compare(b), () -> Order.Greater)" -> "the last field first",

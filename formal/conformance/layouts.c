@@ -3,12 +3,12 @@
    own file, for its static functions. `run.sh` builds and runs it. REPLAY_GPU: the device runtime, compiled for the
    host as C++. */
 #ifdef REPLAY_GPU
-#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #endif
 #include RUNTIME
+#include <inttypes.h>
 
 static int64_t line_no;
 static const char *in;

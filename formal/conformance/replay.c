@@ -5,12 +5,12 @@
    REPLAY_GPU: the device runtime, compiled for the host as C++. It has no counters, so a cell it
    keeps too long shows only in the counts of the others. */
 #ifdef REPLAY_GPU
-#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #endif
 #include RUNTIME
+#include <inttypes.h>
 #ifdef REPLAY_GPU
 #endif
 
