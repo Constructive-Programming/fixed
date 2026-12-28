@@ -158,7 +158,8 @@ private[backend] trait Generated:
       args: List[Type],
       seed: Type,
       how: Unfolding.Layered,
-      span: Span
+      span: Span,
+      noHoles: Boolean = false
   ): String =
     val (seedType, u64) = (ctype(seed, span), CType.Int(64, signed = false))
     val self = Type.TypeRef(data, args)
@@ -167,7 +168,7 @@ private[backend] trait Generated:
     /** By type, as `map` is by its new element: its witnesses (`hidden`) follow from the type, not the representation. */
     val at = shown(seed) + (if how.skips then ", skip" else "") + (if how.stops then ", done" else "")
     val member = if how.bounded then "unfoldN" else "unfold"
-    val name = generatedName(data, args, member, at)
+    val name = generatedName(data, args, if noHoles then s"$member$rec" else member, at)
     val ws = hidden(args :+ seed)
     val known = args.forall(typeParamsIn(_).isEmpty)
     derivedKinds(name) = (
@@ -196,7 +197,7 @@ private[backend] trait Generated:
         variants ++ Option.when(how.skips)(skipped(data, layer, seedType, skip)) ++
           Option.when(how.stops)(only(doneTag(data), layer, typed(fresh("old", rt), self, span), done))
       val params = ws ++ limit ++ List(s, step) ++ end
-      if linear(data) then
+      if linear(data) && !noHoles then
         val loopName = generatedName(data, args, s"${member}Loop", at)
         if known then mandatoryDerived += loopName
         val loop = Loop(loopName, params, rem)
@@ -211,7 +212,7 @@ private[backend] trait Generated:
       else
         val again = (x: Var) => result(Rhs.Call(name, next(x), runtime = false), rt)
         val body = layered(end.fold(Expr.Ret(Atom.UnitC))(Expr.Ret(_)), rt)(
-          cases(again, Expr.Ret(_))(rebuilt(data, recurse, self, span))
+          cases(again, Expr.Ret(_))(rebuilt(data, recurse, self, span, noHoles))
         )
         Fn(name, params, rt, body)
     }
@@ -238,8 +239,14 @@ private[backend] trait Generated:
   /** Rule 7.4.c: `x.map(f)` over the rightmost type parameter. Elements and recursive fields are
     * mapped, also inside the last argument of a data type (`List of A`, `List of Self`).
     */
-  protected def derivedMap(data: SymbolId, args: List[Type], newElem: Type, span: Span): String =
-    val name = generatedName(data, args, "map", shown(newElem))
+  protected def derivedMap(
+      data: SymbolId,
+      args: List[Type],
+      newElem: Type,
+      span: Span,
+      noHoles: Boolean = false
+  ): String =
+    val name = generatedName(data, args, if noHoles then s"map$rec" else "map", shown(newElem))
     val ws = hidden(args :+ newElem)
     derivedKinds(name) = (Fusion.Kind.Map, data)
     instance(name) {
@@ -258,7 +265,7 @@ private[backend] trait Generated:
         else recurse(d, t)
       val outArgs = args.dropRight(1) :+ newElem
       val out = Type.TypeRef(data, outArgs)
-      if linear(data) then
+      if linear(data) && !noHoles then
         val building = Building(
           data,
           outArgs,
@@ -270,7 +277,7 @@ private[backend] trait Generated:
           switch(x, perVariant(data, args, x, span)((tag, loaded) => inOrder(building, tag, loaded, into)), CType.Boxed)
         }
       else
-        val branches = perVariant(data, args, x, span)(rebuilt(data, leaf, out, span))
+        val branches = perVariant(data, args, x, span)(rebuilt(data, leaf, out, span, noHoles))
         val rt = ctype(out, span)
         Fn(name, ws ++ List(x, f), rt, switch(x, branches, rt))
     }
@@ -482,18 +489,24 @@ private[backend] trait Generated:
   /** The field transform of a variant's fields `loaded`, of declared types `declared`: each field rebuilt where
     * `leaf` applies, directly or inside a data type ([[part]]).
     */
-  private def fieldTransform(declared: List[Type], loaded: List[(Type, Var)], leaf: Leaf, span: Span): Transform =
-    (t, v) => part(declared(loaded.indexWhere(_._2 == v)), t, leaf, span).map(_.build(v))
+  private def fieldTransform(
+      declared: List[Type],
+      loaded: List[(Type, Var)],
+      leaf: Leaf,
+      span: Span,
+      noHoles: Boolean = false
+  ): Transform =
+    (t, v) => part(declared(loaded.indexWhere(_._2 == v)), t, leaf, span, noHoles).map(_.build(v))
 
   /** What rebuilds a value of declared type `d`, instantiated as `t`: `leaf` where it applies;
     * else, for `F of (..., X)` that a derived member maps through (`Members.through`, which the
     * typer's field types follow) and a part in `X`, `F`'s derived `map` with a closure that rebuilds
     * each `X` (Rule 7.4.a.1 for `fold`); else nothing, and the value is kept, as the typer types it.
     */
-  private def part(d: Type, t: Type, leaf: Leaf, span: Span): Option[Part] =
+  private def part(d: Type, t: Type, leaf: Leaf, span: Span, noHoles: Boolean = false): Option[Part] =
     leaf(d, t).orElse((d, t) match
       case (Type.TypeRef(_, ds), Type.TypeRef(f, ts)) if fixed.typer.Members.through(symbols, d).isDefined =>
-        part(ds.last, ts.last, leaf, span).map { e =>
+        part(ds.last, ts.last, leaf, span, noHoles).map { e =>
           Part(
             Type.TypeRef(f, ts.init :+ e.in),
             Type.TypeRef(f, ts.init :+ e.out),
@@ -501,7 +514,9 @@ private[backend] trait Generated:
               k =>
                 val param = fresh("e", ctype(e.in, span))
                 closure(List(param), e.build(param)(Expr.Ret(_)), ctype(e.out, span)) { c =>
-                  val (map, ws) = member(f, ts.init :+ e.in, Some(e.out))((a, b) => derivedMap(f, a, b, span))
+                  val (map, ws) = member(f, ts.init :+ e.in, Some(e.out))((a, b) =>
+                    derivedMap(f, a, b, span, noHoles)
+                  )
                   bound(
                     Rhs.Call(map, ws ++ List(v, c), runtime = false),
                     ctype(Type.TypeRef(f, ts.init :+ e.out), span)
@@ -727,17 +742,30 @@ private[backend] trait Generated:
   /** The [[perVariant]] body that rebuilds each variant of `data` as a value of type `t`, its fields
     * rebuilt where `leaf` applies ([[fieldTransform]]).
     */
-  private def rebuilt(data: SymbolId, leaf: Leaf, t: Type, span: Span): (Int, List[(Type, Var)]) => Expr =
-    (tag, loaded) => construction(tag, loaded, fieldTransform(declaredFields(data)(tag), loaded, leaf, span), t)
+  private def rebuilt(
+      data: SymbolId,
+      leaf: Leaf,
+      t: Type,
+      span: Span,
+      noHoles: Boolean
+  ): (Int, List[(Type, Var)]) => Expr =
+    (tag, loaded) =>
+      construction(tag, loaded, fieldTransform(declaredFields(data)(tag), loaded, leaf, span, noHoles), t, noHoles)
 
   /** Variant `tag` of type `t` rebuilt from `loaded`, its fields transformed; the cell is typed, so
     * that its ownership is keyed by its type (`Versions.construct`). A variant with a recursive field
     * is built node first ([[nodeFirst]]), each transformed field a hole.
     */
-  private def construction(tag: Int, loaded: List[(Type, Var)], transform: Transform, t: Type): Expr =
+  private def construction(
+      tag: Int,
+      loaded: List[(Type, Var)],
+      transform: Transform,
+      t: Type,
+      noHoles: Boolean
+  ): Expr =
     val built = loaded.map(transform(_, _))
     val recursive = dataOf(t).exists((d, _) => declaredFields(d)(tag).contains(declaredSelf(d)))
-    if recursive && ctype(t, Span.NoSpan).boxed && built.exists(_.isDefined) then
+    if recursive && !noHoles && ctype(t, Span.NoSpan).boxed && built.exists(_.isDefined) then
       nodeFirst(tag, loaded.zip(built).map((f, b) => b.toRight(f._2)), t)
     else
       rebuild(loaded, (_, v) => built(loaded.indexWhere(_._2 == v))) { as =>
@@ -755,6 +783,9 @@ private[backend] trait Generated:
 
   private def generatedName(data: SymbolId, args: List[Type], member: String, at: String): String =
     s"${symbols.render(Type.TypeRef(data, args))}.$member[$at]"
+
+  /** Suffix distinguishing a derived member generated without holes (a capturing callback) from the loop form. */
+  private val rec = "$rec"
 
   /** `t` as a generated member's name shows it. */
   protected def shown(t: Type): String = if t == Generated.R then "R" else symbols.render(t)

@@ -140,9 +140,10 @@ private[backend] trait Methods:
           case (_, "fold", _) if mappedFold(cap, recvType, args.size).isDefined =>
             val order = mappedFold(cap, recvType, args.size)
             generatedCall(recvType, m, sc, Some(typeOf(m, sc)), order)(derivedFold(_, _, _, m.span))(k)
-          case ("Functor", "map", List(_)) if dataOf(recvType).isDefined =>
+          case ("Functor", "map", List(arg)) if dataOf(recvType).isDefined =>
             val newElem = dataOf(typeOf(m, sc)).flatMap(_._2.lastOption).getOrElse(Type.UnitType)
-            generatedCall(recvType, m, sc, Some(newElem))(derivedMap(_, _, _, m.span))(k)
+            val noHoles = rowMayCapture(arg, sc)
+            generatedCall(recvType, m, sc, Some(newElem))(derivedMap(_, _, _, m.span, noHoles))(k)
           case ("Sequencing", "length", Nil) if listLike =>
             generatedCall(recvType, m, sc)((d, a, _) => length(d, a, typeOf(m, sc), m.span))(k)
           case ("Sequencing", op @ ("length" | "tail"), Nil) if isBytesType(recvType) =>
@@ -492,8 +493,9 @@ private[backend] trait Methods:
             val how = Unfolding.layered(m).getOrElse(sys.error(s"no unfold `$m`"))
             val seed = args.lift(how.step - 1).fold(Type.UnitType)(typeOf(_, sc))
             all(args, sc) { as =>
+              val noHoles = args.lift(how.step).exists(rowMayCapture(_, sc))
               val (f, ws) = member(data, dataOf(typeOf(s, sc)).fold(Nil)(_._2), Some(seed))((dargs, sd) =>
-                derivedUnfold(data, dargs, sd, how, s.span)
+                derivedUnfold(data, dargs, sd, how, s.span, noHoles)
               )
               val unproved = !how.bounded && unit.resolutionOf(s).contains(Resolution.UnprovedUnfold)
               if unproved then diverging += f

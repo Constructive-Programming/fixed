@@ -296,7 +296,7 @@ fn go(n: u64) -> u64 =
 
 fn main() -> () with Console = Console.printLine(go(1).show())
 @out 84
-=> B002
+=> yes
 
 ## row polymorphic recursion in lanes
 @code

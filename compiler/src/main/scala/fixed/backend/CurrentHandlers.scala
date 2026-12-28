@@ -18,16 +18,52 @@ private[backend] object CurrentHandlers:
 
   private def go(e: Expr, ids: Iterator[Int]): Expr =
     e match
-      case Let(x, rhs: Rhs.Catch, body) =>
+      /** A capturing handler's after-body manages the evidence stack itself (snapshot, leave and restore). */
+      case Let(x, rhs: Rhs.Catch, body) if manages(body) => Let(x, rhs, go(body, ids))
+      case Let(x, rhs: Rhs.Catch, body)                  =>
         val n = ids.next()
         val depth: Atom.Var = Atom.Var(s"depth.$n", CType.Int(64, signed = true))
         val left: Atom.Var = Atom.Var(s"restored.$n", CType.Unit)
-        Let(
-          depth,
-          runtime("fx_ev_depth", Nil),
-          Let(x, rhs, Let(left, runtime("fx_ev_leave", List(depth)), go(body, ids)))
-        )
+        body match
+          /** A `Catch` split at a yield test: leave only on the non-yielding continuation. */
+          case Let(yld, test @ Rhs.Call("fx_yielding", Nil, true), Let(out, Rhs.If(c, yes, no), tail)) if c == yld =>
+            Let(
+              depth,
+              runtime("fx_ev_depth", Nil),
+              Let(
+                x,
+                rhs,
+                Let(
+                  yld,
+                  test,
+                  Let(out, Rhs.If(c, yes, Let(left, runtime("fx_ev_leave", List(depth)), go(no, ids))), tail)
+                )
+              )
+            )
+          case _ =>
+            Let(
+              depth,
+              runtime("fx_ev_depth", Nil),
+              Let(x, rhs, Let(left, runtime("fx_ev_leave", List(depth)), go(body, ids)))
+            )
       case Let(x, rhs, body) => Let(x, rhs.mapBranches(go(_, ids)), go(body, ids))
       case Expr.Dup(x, b)    => Expr.Dup(x, go(b, ids))
       case Expr.Drop(x, b)   => Expr.Drop(x, go(b, ids))
       case Expr.Ret(_)       => e
+
+  /** Whether `body` is a capturing handler's after-body, which manages the evidence stack itself. */
+  private def manages(body: Expr): Boolean =
+    def go(e: Expr): Boolean = e match
+      case Let(_, call: Rhs.Call, b) if call.fn == FlatValues.word && call.runtime =>
+        call.args match
+          case List(_, _) => go(b)
+          case _          => false
+      case Let(ab, call: Rhs.Call, Let(_, Rhs.If(cond, _, rest), _))
+          if call.fn == "fx_aborting" && call.args.isEmpty && call.runtime &&
+            (cond match
+              case Atom.Var(n, _) => n == ab.name
+              case _ => false) =>
+        go(rest)
+      case Let(_, call: Rhs.Call, _) if call.fn == "fx_yield_catch" && call.runtime => true
+      case _                                                                        => false
+    go(body)

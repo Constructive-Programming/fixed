@@ -4,7 +4,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.backend.CurrentHandlers.runtime
 import fixed.core.{EffectRow, SymKind, SymbolId, Type}
 import fixed.qtt.LinearEffects
-import fixed.typer.{Members, Resources}
+import fixed.typer.{ClauseInfo, Members, Resources}
 import fixed.util.{DiagCode, Span}
 
 /** Evidence parameters and the current handlers, for linear and ordinary effects (`spec/effects.md`
@@ -115,6 +115,46 @@ private[backend] trait LowerEvidence:
     EffectRow(row.effects.filter(e => isCleanupEffect(e.sym)))
 
   private[backend] def isRowVariable(e: fixed.core.EffectBound): Boolean = symbols(e.sym).kind == SymKind.TypeParam
+
+  /** Whether this program has any handler clause that lowers through a yield (a non-abortive clause that is
+    * not a verified linear tail resume). */
+  private lazy val anyCapturingClause: Boolean =
+    unit.tree.exists(t =>
+      Trees.subtrees(t).exists {
+        case c: Trees.OperationClause =>
+          val (_, effect) = clauseEffect(c)
+          !Members.abortive(symbols, effect, c.op) && !verifiedLinearClause(c)
+        case _ => false
+      }
+    )
+
+  /** Whether the typer verified clause `c` as a linear tail resume. */
+  private[backend] def verifiedLinearClause(c: Trees.OperationClause): Boolean =
+    unit.quantities.exists(_.clauseVerified(c))
+
+  /** The typer information and resolved effect of an operation clause. */
+  private[backend] def clauseEffect(c: Trees.OperationClause): (Option[ClauseInfo], SymbolId) =
+    val info = unit.typing.flatMap(_.types.clauseOf(c))
+    (info, info.map(_.effect).orElse(globals.get(c.effect)).getOrElse(SymbolId.Root))
+
+  /** Whether the callback `t`'s effect row may perform a non-abortive operation that is not verified linear, so
+    * that a derived `map` or `unfold` must not keep holes live across its call. An open row variable counts when
+    * the program has a capturing clause at all (otherwise no pass lowers a yield and the generated code is unchanged).
+    */
+  private[backend] def rowMayCapture(t: Tree, sc: Scope): Boolean =
+    val row = rowOf(t).map(x => typeAt(x, sc))
+    row.effects.exists { e =>
+      if isRowVariable(e) then anyCapturingClause
+      else
+        val effect = e.sym
+        if ruleEffect(effect) || isCleanupEffect(effect) then false
+        else
+          val ak = LinearEffects.argsKey(symbols, e.args)
+          symbols.membersOf(effect).exists { d =>
+            d.kind == SymKind.Operation && !Members.abortive(symbols, effect, d.name) &&
+            !unit.quantities.exists(_.operationLinear(effect, ak, d.name))
+          }
+    }
 
   /** The effects the row variables of `row`, not yet at `sc`'s types, stand for here, with those of each cleanup, and
     * whether a variable of the enclosing function is left. What that one stands for is not among them, also where `sc`

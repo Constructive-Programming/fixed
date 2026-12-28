@@ -496,11 +496,19 @@ final class Lower(
           case None      => panic(s"unreachable at ${position(u.span)}", u, sc)(k)
       case Trees.Resume(v, span) =>
         if inLinearClause.value then expr(v.getOrElse(Trees.UnitLit(span)), sc)(k)
-        else unsupported(span, "`resume` outside a verified linear clause", k)
+        else
+          inCapturingClause.value match
+            case Some(kFn) =>
+              val argTree = v.getOrElse(Trees.UnitLit(span))
+              expr(argTree, sc)(arg => bind(Rhs.CallClosure(kFn, List(arg)), t, sc)(k))
+            case None => unsupported(span, "`resume` outside a handler clause", k)
       case other => unsupported(other.span, other.getClass.getSimpleName, k)
 
   /** Whether lowering a verified linear clause body, where a direct tail `resume(v)` yields v. */
   private[backend] val inLinearClause = scala.util.DynamicVariable(false)
+
+  /** The typed continuation closure of the capturing handler clause whose body is being lowered, if any. */
+  private[backend] val inCapturingClause = scala.util.DynamicVariable(Option.empty[Var])
 
   private[backend] def arrowOfType(t: Type): Type.ArrowType =
     t.function match
