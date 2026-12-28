@@ -1,0 +1,66 @@
+# Moving the runtime into Fixed
+
+**Status: proposed 2026-12-28.** The owner asked for it on that day: the runtime has grown, and more of it has to move out and into Fixed itself. The order below and the two decisions at the end are open. Nothing is built.
+
+## What there is
+
+4,991 lines of C and C++: `fixed_rt.c` 2,579 (1,187 on 2026-12-20), `fixed_rt_gpu.cpp` 1,613, `fixed_rt_size.h` 528, `fixed_rt_decimal.h` 271. The prelude is 792 lines of Fixed.
+
+| What | Host | GPU | Shared | Could be Fixed |
+|---|---:|---:|---:|---|
+| Heap, holes, data stacks, native stacks | 690 | 257 | | no: it is what Fixed's memory is made of |
+| Lanes and forks | 531 | | | no |
+| Witnesses, sizes, tables | 134 | 89 | 528 | no: generic code calls it for types it does not know |
+| Aborts and suppressed failures | 361 | 270 | | not as a library; perhaps as code the compiler emits |
+| Decimals | 54 | 87 | 271 | yes |
+| Parsing and `trim` | 128 | 167 | | yes |
+| `show` of numbers, `bool`, `char` | 62 | 118 | | yes |
+| An exact decimal, for floats | | 177 | | yes, last |
+| The packed array | 140 | 87 | | its reads and writes as emitted code |
+| Members of `Bytes` | 21 | | | yes |
+| Console, entry, counters, stops, diagnostics, strings | 345 | 262 | | the text of a diagnostic, perhaps |
+
+The rows marked "yes" are about 1,080 lines, a fifth of the runtime. More than half of them are the same function written twice, once for the host and once for the GPU.
+
+`docs/plans/phase-4.0-backend-slice.md` §4.4 already states the preference: a member is derived, else written in Fixed in the prelude, and a function of the runtime only where Fixed cannot say it. The rows above are where that was not followed.
+
+## Why
+
+- **One text for all targets.** A function in Fixed runs on the host, on a GPU and on a later target. Today the GPU has its own float parser, and a difference between the two is a bug that CI cannot see, since it has no GPU.
+- **The compiler sees it.** The prover takes the order of `BigDecimal` as trusted from the runtime (`spec/stdlib.md` Rule S4.15.d), and fusion, copies and ownership stop at a call into C.
+- **It is a test of the language.** What the standard library cannot say in Fixed, a program cannot say either.
+
+## Is it fast enough
+
+Measured 2026-12-28: a loop that parses ten million integers of 8 to 10 digits, one thread. The Fixed version reads an array of bytes and gives a `Maybe`; the runtime's reads a `String` and gives a `Result`.
+
+| | Cycles for each | Instructions for each |
+|---|---:|---:|
+| `u64.parse`, the runtime's | 63 | 251 |
+| The same rule written in Fixed | 55 | 184 |
+
+So the move costs no speed there. What it can cost is compile time, as each build reads and checks the prelude. Each step below measures both.
+
+## What blocks it
+
+1. **The bytes of a `String` cannot be read.** No member gives them, so nothing that starts from text can be written in Fixed. (`spec/stdlib.md` §4.15 names this as the reason for `BigDecimal`. Its other reason, that a satisfaction's static members were not compiled, is gone: `Monoid`'s `zero` is one.)
+2. **Text cannot be made without a test.** `String.fromUtf8` performs `Decode`, though the digits that a `show` writes are always valid.
+
+The narrow integers are no obstacle: `toU8` and its like exist (`spec/stdlib.md` Rule S4.9.l), and where the prover sees the range they test nothing.
+
+## Steps, in the order recommended
+
+1. **Reads and writes of an array as emitted code.** 24 functions for each target, each a load or a store. No question of language is open, and the emitted code gets smaller to compile.
+2. **The members that the blockers ask for** (decisions below).
+3. **`trim`, `trimAscii` and the parsing of integers.** Small, and it proves the way: the runtime's versions stay until both give the same result on the texts of the tests, then go.
+4. **Decimals.** The largest part, 412 lines, and the one whose laws the prover then sees.
+5. **`show` of integers, `bool` and `char`.** This is on the path of all output, so its speed counts most.
+6. **Floats: parse and `show`.** The host uses `strtod` and `printf`, the GPU 240 lines of its own. One version in Fixed has to give the same bits for every input. It is the riskiest and can be left.
+7. **Aborts.** 631 lines that keep the pending failure and the handlers. Emitted code instead of calls may be both smaller and faster, but that is a design of its own, with the Lean model first (`formal/README.md`).
+
+What stays in C is the memory, the lanes, the witnesses and the console: about 3,700 lines with the aborts.
+
+## Decisions for the owner
+
+- **D1. The name and type of the bytes of a `String`.** Recommended: `text.bytes() -> Bytes`, which borrows and copies nothing, since both are the same cell in memory.
+- **D2. Text from bytes that are known to be valid.** Recommended: no unchecked function. A refinement `is ascii` on the bytes that `String.fromAscii` takes would be proved where digits are written; until the prover can, the prelude alone may call the runtime's unchecked one.
