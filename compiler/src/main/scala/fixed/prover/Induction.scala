@@ -59,6 +59,13 @@ private[prover] object Induction:
     Laws.over("", ob.vars.filter((n, _) => named(n)), g)
   }
 
+  /** The values at which `calls` have the hypothesis `own` in the case `c`, but not those that only give the variables
+    * the values of one another: no call has made one smaller, and each order of them would be tried for nothing.
+    */
+  private def used(own: Law, calls: List[Term.App], c: Case): List[Map[String, Term]] =
+    val had = c.at.values.toSet
+    Laws.bindings(own, calls).filterNot(_.values.forall(had))
+
   /** What the calls of the cases `split` of `goal` have in the place of each variable. */
   private def moves(ob: Obligation, goal: Formula, unfolding: Unfolding, split: List[Case]): Map[String, List[Term]] =
     val found =
@@ -66,7 +73,7 @@ private[prover] object Induction:
         c <- split
         calls = read(ob.goal, unfolding, c)._3
         law <- hypotheses(ob, goal)
-        move <- Laws.bindings(law, calls).flatMap(_.toList) if move._2 != c.at(move._1)
+        move <- used(law, calls, c).flatMap(_.toList) if move._2 != c.at(move._1)
       yield move
     found.groupMap(_._1)(_._2)
 
@@ -96,7 +103,7 @@ private[prover] object Induction:
       val found =
         for
           own <- hypotheses(ob, goal)
-          at <- Laws.bindings(own, of)
+          at <- used(own, of, c)
           less <- falls(order, at, c)
         yield unfolding.formula(Formula.Implies(less, Laws.substituted(own.instance(at), c.at)))
       found.distinct.take(maxInstances)
