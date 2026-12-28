@@ -199,6 +199,16 @@ cap Eq:
     prop symmetric: forall (a: Self, b: Self) -> a == b implies b == a
     prop transitive: forall (a: Self, b: Self, c: Self) -> a == b && b == c implies a == c
 
+// The step of `==` over the fields of a value (spec/stdlib.md Rule S4.7.d): `rest` compares the fields
+// left. By induction over the fields (formal/Fixed/Derivation.lean) these props of one step give every
+// data type the laws of `Eq`, and the last that equal values have equal fields.
+fn sameField(a: F is Eq, b: F, rest: () -> bool) -> bool = if a == b: rest() else: false
+prop sameReflexive: forall (a: F is Eq) -> sameField(a, a, () -> true)
+prop sameSymmetric: forall (a: F is Eq, b: F, r: bool) -> sameField(a, b, () -> r) == sameField(b, a, () -> r)
+prop sameTransitive: forall (a: F is Eq, b: F, c: F, r: bool, s: bool, t: bool) ->
+    (!(r && s) || t) && sameField(a, b, () -> r) && sameField(b, c, () -> s) implies sameField(a, c, () -> t)
+prop sameEach: forall (a: F is Eq, b: F, r: bool) -> sameField(a, b, () -> r) == (a == b && r)
+
 // A way to combine two values, with a value that changes nothing (spec/stdlib.md §4.18).
 cap Monoid extends Eq:
     Self.fn zero -> Self

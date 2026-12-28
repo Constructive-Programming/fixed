@@ -115,3 +115,17 @@ class PropBodiesSuite extends munit.FunSuite:
         |fn main() -> () = ()
         |""".stripMargin
     assertEquals(compileCode(code).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
+
+  /** The induction from these props to the laws of `Eq` on every data type is `formal/Fixed/Derivation.lean`. */
+  test("the prover shows the laws of the prelude's step of `==`, and not those of a wrong step (Rule S4.7.d)"):
+    val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.replace("sameField", "step")
+    val written = text.substring(text.indexOf("fn step("), text.indexOf("\n\n", text.indexOf("fn step(")))
+    val laws = List("sameReflexive", "sameSymmetric", "sameTransitive", "sameEach")
+    are(written)(laws*)()()
+    def broken(body: String) =
+      val held =
+        statuses(written.replace("if a == b: rest() else: false", body)).collect { case (n, PropStatus.Proved) => n }
+      laws.filterNot(held.toSet)
+    assertEquals(broken("if a == b: false else: rest()"), List("sameReflexive", "sameTransitive", "sameEach"))
+    assertEquals(broken("if a == b: true else: rest()"), List("sameTransitive", "sameEach"))
+    assertEquals(broken("a == b"), List("sameEach"), "an equivalence that forgets the other fields")

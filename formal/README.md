@@ -70,6 +70,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   relies on, so the compiler notes it before it rewrites (`backend/Relied.scala`).
 - `Derived.lean`: the members a declaration gives, on data with an invariant (`docs/feature-matrix.md`, cut 10). `fold_knows`: the function
   given to a derived `fold` may rely on the invariant. `map_keeps`: a `map` keeps it exactly if its function does.
+- `Derivation.lean`: the laws of a derived `==`, shown once for its step (`spec/stdlib.md` Rule S4.7.d). `laws`: a step that keeps three
+  laws makes an equivalence of every type of a program, recursive and mutual ones too. `sameField_laws`: the prelude's step keeps them.
+  `same_fields`: with it, two values of one variant are equal exactly if each field is. `differ_joins`: if two
+  variants can be equal, all their values are.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;

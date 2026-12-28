@@ -262,6 +262,10 @@ field and `rest`, the fold of the fields after it. A step that does not
 call `rest` stops there. A field whose type does not satisfy `Print` is
 an error at `Point satisfies Print`.
 
+A step with a name can have props, with an unknown for what `rest` gives.
+The prelude states the laws of `==` so, once for its step `sameField`
+([`stdlib.md` Rule S4.7.d](../stdlib.md)).
+
 ## Folding over the parts
 
 The derived `fold` has a function for each variant. To go over the

@@ -18,6 +18,7 @@ import Fixed.Memory.Runtime.Flat
 import Fixed.Parallel
 import Fixed.Concurrent
 import Fixed.Derived
+import Fixed.Derivation
 import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
@@ -517,6 +518,22 @@ import Fixed.Packages
 /-- info: 'Fixed.Derived.map_keeps' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Fixed.Derived.map_keeps
+
+/-- info: 'Fixed.Derivation.laws' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.laws
+
+/-- info: 'Fixed.Derivation.sameField_laws' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.sameField_laws
+
+/-- info: 'Fixed.Derivation.same_fields' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.same_fields
+
+/-- info: 'Fixed.Derivation.differ_joins' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Derivation.differ_joins
 
 /-- info: 'Fixed.Layout.size_subst' depends on axioms: [propext] -/
 #guard_msgs in

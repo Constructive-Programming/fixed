@@ -438,6 +438,7 @@ Suggestions:
 | early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. An `if` between two calls ends the fork today (gap 5), so a lane does not rely on one; whoever closes gap 5 has to keep that |
 | derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |
 | derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
+| derivations × laws | `Derivation.laws`, `same_fields` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own |
 | `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
 | associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |
 | the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |
