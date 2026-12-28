@@ -88,12 +88,17 @@ object RuntimeCalls:
         "fx_ev_restore" -> reads(),
         "fx_prompt_next" -> reads(),
         "fx_yield_start" -> takes(1),
+        "fx_yield_start_op" -> reads(),
+        "fx_yield_op" -> reads(),
+        "fx_yield_arg" -> reads(),
         "fx_yield_put" -> takes(0),
         "fx_yield_take" -> builds("continuation"),
         "fx_yield_clause" -> builds("handler clause"),
         "fx_yielding" -> reads(),
-        "fx_unwinding" -> reads(),
         "fx_yield_catch" -> reads(),
+        "fx_kframe_mark" -> reads(),
+        "fx_kframe_alloc" -> takes(0, "a continuation frame"),
+        "fx_kframe_reset" -> reads(),
         "fx_array_get_u16le" -> reads(),
         "fx_array_get_f32le" -> reads()
       ) ++
@@ -115,8 +120,12 @@ object RuntimeCalls:
         "fx_clone",
         "fx_panic_message"
       ).map(_ -> takes(0)) ++
-      List("fx_ev_put" -> takes(2)) ++
-      Map(FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""), FlatValues.word -> reads()) ++
+      List("fx_ev_put" -> takes(2), "fx_ev_leave" -> takes(0)) ++
+      Map(
+        FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""),
+        FlatValues.word -> reads(),
+        "fx_slot_fit" -> builds("value", owns = Set(0))
+      ) ++
       Variants.operations.map(_ -> reads()) ++
       Map(
         Accessors.build -> builds("value", owns = (2 to 1024).toSet),
@@ -167,9 +176,7 @@ object RuntimeCalls:
         "fx_abort_resume",
         "fx_abort_rejoin",
         "fx_ev_now",
-        "fx_ev_depth",
         "fx_ev_enter",
-        "fx_ev_leave",
         "fx_ev_rest",
         "fx_abort_caught_depth",
         "fx_abort_caught_end",

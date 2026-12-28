@@ -22,29 +22,29 @@ private[backend] object CurrentHandlers:
       case Let(x, rhs: Rhs.Catch, body) if manages(body) => Let(x, rhs, go(body, ids))
       case Let(x, rhs: Rhs.Catch, body)                  =>
         val n = ids.next()
-        val depth: Atom.Var = Atom.Var(s"depth.$n", CType.Int(64, signed = true))
+        val saved: Atom.Var = Atom.Var(s"handlers.$n", CType.Boxed)
         val left: Atom.Var = Atom.Var(s"restored.$n", CType.Unit)
         body match
           /** A `Catch` split at a yield test: leave only on the non-yielding continuation. */
           case Let(yld, test @ Rhs.Call("fx_yielding", Nil, true), Let(out, Rhs.If(c, yes, no), tail)) if c == yld =>
             Let(
-              depth,
-              runtime("fx_ev_depth", Nil),
+              saved,
+              runtime("fx_ev_now", Nil),
               Let(
                 x,
                 rhs,
                 Let(
                   yld,
                   test,
-                  Let(out, Rhs.If(c, yes, Let(left, runtime("fx_ev_leave", List(depth)), go(no, ids))), tail)
+                  Let(out, Rhs.If(c, yes, Let(left, runtime("fx_ev_leave", List(saved)), go(no, ids))), tail)
                 )
               )
             )
           case _ =>
             Let(
-              depth,
-              runtime("fx_ev_depth", Nil),
-              Let(x, rhs, Let(left, runtime("fx_ev_leave", List(depth)), go(body, ids)))
+              saved,
+              runtime("fx_ev_now", Nil),
+              Let(x, rhs, Let(left, runtime("fx_ev_leave", List(saved)), go(body, ids)))
             )
       case Let(x, rhs, body) => Let(x, rhs.mapBranches(go(_, ids)), go(body, ids))
       case Expr.Dup(x, b)    => Expr.Dup(x, go(b, ids))

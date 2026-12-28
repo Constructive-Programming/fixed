@@ -402,6 +402,193 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
         |""".stripMargin
     check("multishot_many_live", src, "1261\n", in = builds)
 
+  test("slot_min: a generic identity returning a multi-word flat slot resumes without corruption"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |data Big:
+        |    Big(a: u64, b: u64, c: u64)
+        |
+        |fn id(x: T) -> T with Choose =
+        |    let _ = Choose.flip()
+        |    x
+        |
+        |fn main() -> () with Console =
+        |    let r = handle id(Big.Big(1, 2, 3)):
+        |        Choose.flip() =>
+        |            let y = resume(true)
+        |            if true: y else: y
+        |    Console.printLine(r.a.show().concat(" ").concat(r.b.show()).concat(" ").concat(r.c.show()))
+        |""".stripMargin
+    check("multishot_slot_min", src, "1 2 3\n", in = builds :+ Mode.Default.copy(flat = false))
+
+  test("slot_handle_inside: a generic handle over a slot subject resumes a flat value"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |data Big:
+        |    Big(a: u64, b: u64, c: u64)
+        |
+        |fn body(x: T) -> T with Choose =
+        |    let _ = Choose.flip()
+        |    x
+        |
+        |fn run(x: T) -> T =
+        |    handle body(x):
+        |        Choose.flip() => resume(true)
+        |
+        |fn main() -> () with Console =
+        |    let r = run(Big.Big(1, 2, 3))
+        |    Console.printLine(r.a.show().concat(" ").concat(r.b.show()).concat(" ").concat(r.c.show()))
+        |""".stripMargin
+    check("multishot_slot_handle_inside", src, "1 2 3\n", in = builds :+ Mode.Default.copy(flat = false))
+
+  test("rose_ms: a derived fold over Rose with children List of Rose handles a capturing callback"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |data Rose:
+        |    Rose(a: u64, children: List of Rose)
+        |
+        |fn leaves() -> Rose =
+        |    let leaf = Rose.Rose(1, List.Nil)
+        |    Rose.Rose(1, [leaf, leaf, leaf, leaf, leaf, leaf, leaf])
+        |
+        |fn score(r: Rose) -> u64 with Choose =
+        |    r.fold((a, children) ->
+        |        let s = children.fold(0, (x, y) -> x.wrappingAdd(y))
+        |        if Choose.flip(): s.wrappingSub(s).wrappingAdd(1) else: s.wrappingSub(s).wrappingAdd(1))
+        |
+        |fn main() -> () with Console =
+        |    let r = handle score(leaves()):
+        |        Choose.flip() => resume(true).wrappingAdd(resume(false))
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    check("multishot_rose", src, "256\n", in = builds :+ Mode.Default.copy(flat = false))
+
+  test("generic Slot(w) witness and generic operation result live across a capture"):
+    val src = header +
+      """multishot effect Pick of A:
+        |    fn pick(x: A) -> A
+        |
+        |multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |data Big:
+        |    Big(a: u64, b: u64, c: u64)
+        |
+        |fn pass(x: T) -> T with Pick of T + Choose =
+        |    let y = Pick.pick(x)
+        |    let b = Choose.flip()
+        |    if b: y else: x
+        |
+        |fn main() -> () with Console =
+        |    let r = handle pass(Big.Big(1, 2, 3)):
+        |        Pick.pick(v) => resume(v)
+        |        Choose.flip() => resume(true)
+        |    Console.printLine(r.a.show().concat(" ").concat(r.b.show()).concat(" ").concat(r.c.show()))
+        |""".stripMargin
+    check("multishot_slot_witness", src, "1 2 3\n", in = builds :+ Mode.Default.copy(flat = false))
+
+  test("multi-word flat operation argument and result through a capturing clause"):
+    val src = header +
+      """multishot effect Exchange:
+        |    fn swap(x: Big) -> Big
+        |
+        |data Big:
+        |    Big(a: u64, b: u64, c: u64)
+        |
+        |fn run() -> Big with Exchange =
+        |    Exchange.swap(Big.Big(1, 2, 3))
+        |
+        |fn main() -> () with Console =
+        |    let r = handle run():
+        |        Exchange.swap(v) => resume(Big.Big(v.a.wrappingAdd(10), v.b, v.c))
+        |    Console.printLine(r.a.show().concat(" ").concat(r.b.show()).concat(" ").concat(r.c.show()))
+        |""".stripMargin
+    check("multishot_flat_op", src, "11 2 3\n", in = builds :+ Mode.Default.copy(flat = false))
+
+  test("an inner Fail with owned payload and return clause crossed by an outer multishot yield"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |fn work() -> u64 with Choose + Fail of String =
+        |    let b = Choose.flip()
+        |    if b: Fail.fail("owned") else: 7
+        |
+        |fn main() -> () with Console =
+        |    let r = handle (
+        |        handle work():
+        |            Fail.fail(e) => if e == "owned": 4 else: 0
+        |            return(v) => v.wrappingAdd(10)
+        |      ):
+        |        Choose.flip() => resume(true).wrappingAdd(resume(false))
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    check("multishot_fail_return", src, "21\n", in = builds)
+
+  test("an inner linear return clause crossed by an outer multishot yield"):
+    val src = header + choice +
+      """linear effect Tick:
+        |    fn tick() -> u64
+        |
+        |fn inner() -> u64 with Choose + Tick =
+        |    let t = Tick.tick()
+        |    let b = Choose.flip()
+        |    if b: t else: t.wrappingAdd(1)
+        |
+        |fn main() -> () with Console =
+        |    let r = handle (handle inner():
+        |        Tick.tick() => resume(10)
+        |        return(v) => v.wrappingAdd(100)
+        |      ):
+        |        Choose.flip() => resume(true).wrappingAdd(resume(false))
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    check("multishot_linear_return", src, "221\n", in = builds)
+
+  test("shot 1 aborts with owned Fail payload and shot 2 succeeds with balanced counts"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |fn work() -> u64 with Choose + Fail of String =
+        |    let b = Choose.flip()
+        |    if b: Fail.fail("boom".concat("!")) else: 42
+        |
+        |fn main() -> () with Console =
+        |    let r = handle (
+        |        handle work():
+        |            Fail.fail(e) => if e == "boom!": 5 else: 0
+        |      ):
+        |        Choose.flip() => resume(true).wrappingAdd(resume(false))
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    check("multishot_fail_abort", src, "47\n", in = builds)
+
+  test("shot 1 aborts with checked Overflow and shot 2 succeeds with balanced counts"):
+    val src = header + choice +
+      """fn add8(a: u8, b: u8) -> u8 with Overflow = a + b
+        |
+        |fn work() -> u64 with Choose + Overflow =
+        |    let b = Choose.flip()
+        |    if b: add8(200, 100).toU64()
+        |    else: 42
+        |
+        |fn main() -> () with Console =
+        |    let r = handle (
+        |        handle work():
+        |            Overflow.overflow() => 5
+        |      ):
+        |        Choose.flip() => resume(true).wrappingAdd(resume(false))
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    check("multishot_overflow_abort", src, "47\n", in = builds)
+
   test("a fip function that reaches a capturing operation is rejected with E110"):
     val src = header + choice +
       """fip fn f() -> u64 with Choose =

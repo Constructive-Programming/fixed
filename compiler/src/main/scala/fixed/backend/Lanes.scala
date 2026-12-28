@@ -146,7 +146,20 @@ private[backend] object Lanes:
       "fx_abort_catch",
       "fx_abort_payload",
       "fx_abort_caught_depth",
-      "fx_abort_caught_end"
+      "fx_abort_caught_end",
+      "fx_prompt_next",
+      "fx_yield_start",
+      "fx_yield_start_op",
+      "fx_yielding",
+      "fx_yield_take",
+      "fx_yield_put",
+      "fx_yield_catch",
+      "fx_yield_clause",
+      "fx_yield_op",
+      "fx_yield_arg",
+      "fx_kframe_mark",
+      "fx_kframe_alloc",
+      "fx_kframe_reset"
     ) ++ RuntimeCalls.pure ++ Arrays.suffixes.flatMap(s => List(s"fx_array_get_$s", s"fx_array_put_$s"))
 
   /** What lanes may do with a function: `refused`, why they may not run it; `open`, the counts they would change of

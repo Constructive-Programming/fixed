@@ -70,7 +70,8 @@ object Rc:
     e match
       case Let(_, rhs, b) =>
         val inRhs = rhs match
-          case Rhs.Call(f, _, true) => f.startsWith("fx_yield") || f == "fx.resume"
+          case Rhs.Call(f, _, true) => f.startsWith("fx_yield") || f.startsWith(Yields.resume)
+          case Rhs.Catch(f, _)      => f.startsWith(Yields.resume)
           case _                    => Core.branches(rhs).exists(hasYieldOps)
         inRhs || hasYieldOps(b)
       case Dup(_, b)  => hasYieldOps(b)
@@ -105,8 +106,8 @@ object Rc:
           if c == flag &&
             (f == "fx_abort_catch" || f == Aborts.test ||
               (wide && (f == "fx_yield_catch" || f == "fx_yielding"))) =>
-        val caught = f == "fx_abort_catch" || f == Aborts.test
-        Let(flag, test, Let(out, Rhs.If(c, if caught then undropped(yes, v) else yes, dispatch(no, v, wide)), b))
+        val aborts = f == "fx_abort_catch" || f == Aborts.test
+        Let(flag, test, Let(out, Rhs.If(c, if aborts then undropped(yes, v) else yes, dispatch(no, v, wide)), b))
       case Let(x, rhs @ Rhs.Call("fx_ev_leave" | "fx_abort_caught_end", _, true), b) if wide =>
         Let(x, rhs, dispatch(b, v, wide))
       case Let(x, rhs @ Rhs.Field(o: Atom.Var, _, _), b) if o == v && wide =>

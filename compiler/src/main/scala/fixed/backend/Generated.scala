@@ -35,7 +35,14 @@ private[backend] trait Generated:
     * Linear data folds in two loops ([[foldDown]]). With `para`, Rule 7.4.g: each field `fold`
     * would fold is passed twice: first as it is, then folded.
     */
-  protected def derivedFold(data: SymbolId, args: List[Type], r: Type, span: Span, para: Boolean = false): String =
+  protected def derivedFold(
+      data: SymbolId,
+      args: List[Type],
+      r: Type,
+      span: Span,
+      para: Boolean,
+      noHoles: Boolean
+  ): String =
     val name = generatedName(data, args, if para then "para" else "fold", shown(r))
     val ws = hidden(args :+ r)
     if !para then derivedKinds(name) = (Fusion.Kind.Fold, data)
@@ -55,7 +62,7 @@ private[backend] trait Generated:
         val recurse =
           recursive(data, t => Part(t, r, v => bound(Rhs.Call(name, ws ++ (v :: callbacks), runtime = false), rt)))
         val branches = perVariant(data, args, x, span) { (tag, loaded) =>
-          rebuild(loaded, fieldTransform(declaredFields(data)(tag), loaded, recurse, span), keep = para)(as =>
+          rebuild(loaded, fieldTransform(declaredFields(data)(tag), loaded, recurse, span, noHoles), keep = para)(as =>
             result(Rhs.CallClosure(callbacks(tag), as), rt)
           )
         }
@@ -159,7 +166,7 @@ private[backend] trait Generated:
       seed: Type,
       how: Unfolding.Layered,
       span: Span,
-      noHoles: Boolean = false
+      noHoles: Boolean
   ): String =
     val (seedType, u64) = (ctype(seed, span), CType.Int(64, signed = false))
     val self = Type.TypeRef(data, args)
@@ -244,7 +251,7 @@ private[backend] trait Generated:
       args: List[Type],
       newElem: Type,
       span: Span,
-      noHoles: Boolean = false
+      noHoles: Boolean
   ): String =
     val name = generatedName(data, args, if noHoles then s"map$rec" else "map", shown(newElem))
     val ws = hidden(args :+ newElem)
@@ -359,7 +366,7 @@ private[backend] trait Generated:
   private def inOrder(b: Building, tag: Int, loaded: List[(Type, Var)], into: Option[Into]): Expr =
     val Building(data, args, leaf, span, loop) = b
     val rec = recursiveField(data, tag)
-    val fields = fieldTransform(declaredFields(data)(tag), loaded, leaf, span)
+    val fields = fieldTransform(declaredFields(data)(tag), loaded, leaf, span, noHoles = false)
     val transform: Transform =
       (ft, v) => if rec >= 0 && v == loaded(rec)._2 then Some(placeholder(CType.Boxed)) else fields(ft, v)
     rebuild(loaded, transform) { as =>
@@ -494,7 +501,7 @@ private[backend] trait Generated:
       loaded: List[(Type, Var)],
       leaf: Leaf,
       span: Span,
-      noHoles: Boolean = false
+      noHoles: Boolean
   ): Transform =
     (t, v) => part(declared(loaded.indexWhere(_._2 == v)), t, leaf, span, noHoles).map(_.build(v))
 

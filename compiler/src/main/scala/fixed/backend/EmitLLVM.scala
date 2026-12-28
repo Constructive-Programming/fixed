@@ -260,11 +260,15 @@ final class EmitLLVM(
         allocate(x, c)
         store(x, fields)
         Some(label)
-      case Rhs.Reuse(token, tag, fields, _) =>
+      case Rhs.Reuse(token, rawTag, fields, _) =>
         /** The cell of a value of unknown size may be too small for another. */
         val at = if flat && fields.exists(_.tpe.slot) then "fx_alloc_fit" else "fx_alloc_at"
+        val logical =
+          if rawTag >= EmitLLVM.KFrameTag then rawTag - EmitLLVM.KFrameTag
+          else if rawTag >= EmitLLVM.FrameTag then rawTag - EmitLLVM.FrameTag
+          else rawTag
         val (map, size) = (refs(fields.map(_.tpe)), payload(fields))
-        line(s"  %${x.name} = call ptr @$at(ptr ${operand(token)}, i32 ${tag16(tag)}, i32 $map, i64 $size)")
+        line(s"  %${x.name} = call ptr @$at(ptr ${operand(token)}, i32 ${tag16(logical)}, i32 $map, i64 $size)")
         store(x, fields)
         Some(label)
       case f @ Rhs.Field(obj, slot, past) =>
@@ -445,13 +449,25 @@ final class EmitLLVM(
 
   /** Allocate the cell of `x = c`, a data value or a closure with captures. */
   private def allocate(x: Var, c: Rhs.Con | Rhs.Closure): Unit =
-    val (tag, map, bytes) = c match
-      case Rhs.Con(tag, fields)            => (tag16(tag).toString, refs(fields.map(_.tpe)), payload(fields))
-      case c @ Rhs.Closure(_, captures, _) => (closureTag(c, 32), refs(captures.map(_.tpe)), payload(captures))
-    val on = placed.area(emitting.value, x.name) match
-      case None                   => "fx_alloc("
-      case Some(Frames.Area.Dest) => "fx_dest_alloc(ptr %fx.dest, "
-      case Some(Frames.Area.Own)  => s"fx_frame_alloc${if header(x) == 8 then "_bare" else ""}(ptr $own, "
+    val (tag, map, bytes, kframe) = c match
+      case Rhs.Con(rawTag, fields) =>
+        val kf = rawTag >= EmitLLVM.KFrameTag
+        val logical =
+          if kf then rawTag - EmitLLVM.KFrameTag
+          else if rawTag >= EmitLLVM.FrameTag then rawTag - EmitLLVM.FrameTag
+          else rawTag
+        (tag16(logical).toString, refs(fields.map(_.tpe)), payload(fields), kf)
+      case c @ Rhs.Closure(_, captures, _) =>
+        (closureTag(c, 32), refs(captures.map(_.tpe)), payload(captures), false)
+    val on =
+      if kframe then
+        declared("fx_kframe_alloc") = "declare ptr @fx_kframe_alloc(i32, i32, i64)"
+        "fx_kframe_alloc("
+      else
+        placed.area(emitting.value, x.name) match
+          case None                   => "fx_alloc("
+          case Some(Frames.Area.Dest) => "fx_dest_alloc(ptr %fx.dest, "
+          case Some(Frames.Area.Own)  => s"fx_frame_alloc${if header(x) == 8 then "_bare" else ""}(ptr $own, "
     line(s"  %${x.name} = call ptr @${on}i32 $tag, i32 $map, i64 $bytes)")
 
   /** A cell's tag, which its header holds in 16 bits, beside the size of its block (`fixed_rt.c`):
@@ -787,6 +803,12 @@ final class EmitLLVM(
 
 object EmitLLVM:
 
+  /** Tags of continuation frame cells start above every user variant tag: [[FrameTag]] for heap frames,
+    * [[KFrameTag]] for frames of a local LIFO continuation area (`fx_kframe_alloc`). The dispatcher's switch cases
+    * use the logical tag below either base. */
+  val FrameTag: Int = 0x10000
+  val KFrameTag: Int = 0x20000
+
   /** A basic block's label: `name:` starts the block, `%name` branches to it. */
   final private[backend] case class Label(name: String)
 
@@ -811,16 +833,6 @@ object EmitLLVM:
     "declare void @fx_ref_dup(i64)",
     "declare void @fx_ref_drop(i64)",
     "declare i64 @fx_ref_copy(i64)",
-    "declare i64 @fx_prompt_next()",
-    "declare void @fx_yield_start(i64, ptr)",
-    "declare i1 @fx_yielding()",
-    "declare i1 @fx_unwinding()",
-    "declare ptr @fx_yield_take()",
-    "declare void @fx_yield_put(ptr)",
-    "declare i1 @fx_yield_catch(i64)",
-    "declare ptr @fx_yield_clause()",
-    "declare ptr @fx_ev_snapshot(i64)",
-    "declare i64 @fx_ev_restore(ptr)",
     "declare ptr @fx_alloc(i32, i32, i64)",
     "declare ptr @fx_alloc_at(ptr, i32, i32, i64)",
     "declare ptr @fx_dest_alloc(ptr, i32, i32, i64)",

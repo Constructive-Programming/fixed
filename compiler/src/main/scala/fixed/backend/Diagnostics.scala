@@ -198,14 +198,10 @@ private[backend] trait Diagnostics:
       case CType.Int(bits, signed) =>
         val flags = List(i32(bits), i32(if signed then 1 else 0))
         if bits == 64 then call(true, "fx_diag_int", a :: flags, rest)
-        else widen(a, CType.Int(64, signed = signed))(w => call(true, "fx_diag_int", w :: flags, rest))
+        else widenFor(a, CType.Int(64, signed = signed))(w => call(true, "fx_diag_int", w :: flags, rest))
       case CType.Float(64) => call(true, "fx_diag_f64", List(a), rest)
-      case CType.Float(_)  => widen(a, CType.Float(64))(w => call(true, "fx_diag_f64", List(w), rest))
+      case CType.Float(_)  => widenFor(a, CType.Float(64))(w => call(true, "fx_diag_f64", List(w), rest))
       case _               => textThen("<value>", rest)
-
-  private def widen(a: Atom, t: CType)(rest: Atom => Expr): Expr =
-    val w = fresh("wide", t)
-    Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(a)), rest(w))
 
   private def printData(data: SymbolId, args: List[Type], v: Var, rest: Expr): Expr =
     val variants = symbols.variantsOf(data).toList
