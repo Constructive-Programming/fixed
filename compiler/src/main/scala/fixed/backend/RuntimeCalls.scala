@@ -1,6 +1,6 @@
 package fixed.backend
 
-/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_size.h`): which of its arguments
+/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_shared.h`): which of its arguments
   * it takes over (`owns`), and whether it builds a fresh heap value (`fresh`: a string, a table). It borrows every other
   * argument (`spec/memory_management.md` Rule PR8.2.b), as a compiled function borrows what it only reads: it neither
   * keeps nor releases it, and the caller releases it after its last use. One it owns has a reason: the result may be that
@@ -23,7 +23,7 @@ object RuntimeCalls:
       "fx_str_eq",
       "fx_bytes_empty",
       "fx_bytes_cons",
-      "fx_bytes_tail"
+      "fx_bytes_slice"
     ) ++ EmitArrays.reads ++ Accessors.runtime ++ Variants.operations
 
   private def builds(what: String, by: String = "", owns: Set[Int] = Set.empty) = Call(fresh = true, owns, what, by)
@@ -41,7 +41,7 @@ object RuntimeCalls:
       "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
       "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
       "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
-      "fx_bytes_tail" -> builds("byte buffer", "`Bytes.tail`"),
+      "fx_bytes_slice" -> builds("byte buffer", "`Bytes.tail`"),
       "fx_table" -> builds("capability table"),
       "fx_alloc" -> builds("cell"),
       "fx_alloc_at" -> builds("cell"),

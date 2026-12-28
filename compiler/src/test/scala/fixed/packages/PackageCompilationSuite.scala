@@ -306,6 +306,46 @@ class PackageCompilationSuite extends munit.FunSuite:
       List(lib, app).foreach(ir => assert("fx_u_build\\W+i64 \\S+, ptr @fx_frame_a".r.findFirstIn(ir).isEmpty, ir))
     }
 
+  test("Rule P3.2.a: an importer upholds the invariants of a package's data type where it builds a value"):
+    withTempDir("fixed-pkg-invariant") { dir =>
+      def compiled(name: String, code: String, deps: Map[String, String] = Map.empty) =
+        writeFile(dir.resolve(s"$name/$name.fixed"), code)
+        val mf = writeFile(dir.resolve(s"$name/fixed.json"), manifestJson(name, List(s"$name.fixed"), deps))
+        PackageCompiler.compile(mf, dir.resolve(s"out-$name"))
+      def lib(name: String, within: String) =
+        val made = compiled(
+          name,
+          s"${within}fn within(v: u64) -> bool = v < 4\n\npub data Slot:\n    Slot(v: u64)\n    prop low: self.v < 9\n" +
+            "    prop within: forall (d: Self) -> match d:\n        Slot.Slot(v) => within(v)\n"
+        )
+        assert(made.isRight, made)
+      lib("open", "pub ")
+      lib("shut", "")
+      def app(lib: String, uses: String, code: String) =
+        val head = s"use $lib.Slot\n$uses\n"
+        compiled("app", head + code, Map(lib -> s"../out-$lib")) match
+          case Left(PackageError.CompilationFailed(ds, _)) => ds.map(d => d.code -> d.message)
+          case other                                       => assert(other.isRight, other); Nil
+      val tested =
+        "fn f(n: u64) -> Maybe of Slot = if n < 9 && within(n): Maybe.Just(Slot.Slot(n)) else: Maybe.Nothing\n"
+      assertEquals(app("open", "use open.within\n", tested + "fn g(s: Slot) -> u64 = 9 - s.v\n"), Nil)
+      assertEquals(
+        app("open", "", "fn f() -> Slot = Slot.Slot(9)\n"),
+        List(
+          DiagCode.E111 -> "prop Slot.low does not hold for this value: counterexample: v = 9",
+          DiagCode.E111 ->
+            ("the prover does not show that `Slot.within` holds for this value: " +
+              "nothing known here says what `within` gives for its fields")
+        )
+      )
+      val own = "fn within(v: u64) -> bool = v < 9\n\n"
+      assertEquals(
+        app("shut", own, tested).map(_._1).filter(_ == DiagCode.E111),
+        List(DiagCode.E111),
+        "another function of the same name"
+      )
+    }
+
   test("Rule P7.6: `--no-prop-cache` proves a package's range goals without the lock that came with it"):
     withTempDir("fixed-pkg-forged") { dir =>
       def source(row: String) = writeFile(dir.resolve("src/add.fixed"), s"pub fn add(a: u8, b: u8) -> u8$row = a + b\n")

@@ -535,6 +535,8 @@ final class Lower(
         fn match
           case Trees.Ident("$text" | "$bytes" | "$ascii" | "$code", _) =>
             all(args, sc)(as => bind(Rhs.Move(as.head), t, sc)(k))
+          case Trees.Ident("$slice", _) =>
+            all(args, sc)(as => bind(Rhs.Call("fx_bytes_slice", as, runtime = true), t, sc)(k))
           case Trees.Ident("$bits" | "$float", _) => all(args, sc)(as => bind(Rhs.Prim(PrimOp.Bits, as), t, sc)(k))
           case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
             nestedCall(sc.env(name), t, sc)(k)

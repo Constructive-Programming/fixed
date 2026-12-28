@@ -225,14 +225,14 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | `Overflow` that the caller could remove | `E080` |
 | refined parameter, refined result, `pub prop` | `E107`, `B005`, `P002` |
 | `pub data` | yes |
-| `pub data` with an invariant | **gap**: "invalid package artifact" |
+| `pub data` with an invariant | yes (2026-12-28) |
 | closure in a lane, member in a lane | `E113` |
 | result chosen by the compiler, `-> is Folding of u64` | `B005`, in one program too; if it is an argument given back, `B005` in the library (gap 22) |
 
 Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
 should be. The border was the axis with most holes. The test
 corpus did not show them, as it compiles a whole program as one package. What is left is what an interface does not say:
-refinements, invariants, props and arithmetic entries (gap 11).
+refinements, props and arithmetic entries (gap 11).
 
 ## Cut 8: target × form × depth of the stack
 
@@ -362,7 +362,7 @@ invariant of that type, an entry through a member.
 | a default body | `T010` (**gap** 31) | yes |
 | a generated refinement, on a parameter, on a result, or used by the application | `E107`, `B005` (**gap** 11) | yes |
 | an `of` value | `T006` (**gap** 26) | `T001` (**gap** 26) |
-| an invariant that is assumed | bad package (**gap** 11) | yes |
+| an invariant that is assumed | yes | yes |
 
 Derived code crosses the border, because each package derives it again from the declaration. Nothing that is generated or inherited
 does, because the interface has no place for it.
@@ -412,7 +412,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 8 | An array holds immediates only (numbers, `bool`, `char`, small data types): no strings, larger records, arrays or resources | refused | 1, 6 |
-| 11 | Interfaces of packages carry no refinements, invariants, `pub prop` or arithmetic entries | refused | 7 |
+| 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
 | 23 | In WebAssembly a recursion too deep for the stack ends with the engine's `RangeError`, at about 1 MiB in Node; the builds for the host and the GPU say what happened | crash | 8 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |

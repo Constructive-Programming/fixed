@@ -802,7 +802,7 @@ object EmitLLVM:
       "%fx.witness = type { i64, ptr, ptr, ptr, i64, ptr, [6 x i64] }\n"
 
   /** The runtime's value witness record `fx_witness`: `kind`, then the `dup`, `drop` and `copy`
-    * code pointers, which are pointer-width, `width`, the printer, and the numbers of [[Size]] (`fixed_rt_size.h`).
+    * code pointers, which are pointer-width, `width`, the printer, and the numbers of [[Size]] (`fixed_rt_shared.h`).
     */
   private val witnessRecord = "%fx.witness"
 

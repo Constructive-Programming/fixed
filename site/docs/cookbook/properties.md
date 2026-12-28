@@ -522,6 +522,9 @@ fn digit(n: u64) -> Ascii = Ascii.Ascii(48 + (n % 10).toU8())
 fn digits() -> String = String.fromAscii(Updating.tabulate(10, (i) -> digit(i)))
 ```
 
+`text.bytes()` goes the other way: it gives the UTF-8 bytes of a `String`
+as `Bytes`, without a copy.
+
 ## Refined integer parameters
 
 **Built.** A parameter of a top-level function can refine its integer

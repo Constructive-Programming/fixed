@@ -194,6 +194,12 @@ final case class SymbolTable(
     val name = apply(id).name.stripPrefix("prelude.")
     if prelude.get(name).contains(id) then name else ""
 
+  /** Whether no capability of the program or of its packages has a method `name`, which the prelude has. The prelude's
+    * own capabilities do not count: `Decimal.toI64` gives an `Optional`, which no condition on a number can mean.
+    */
+  def onlyPrelude(name: String): Boolean =
+    !entries.exists(d => d.name == name && d.kind == SymKind.Method && preludeName(d.owner).isEmpty)
+
   /** Whether `id` is one of the prelude's built-in data types, `String` and `Array` (entered by the Namer):
     * data types with no declared variants, whose cells and members the compiler provides.
     */

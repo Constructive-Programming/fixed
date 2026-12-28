@@ -112,7 +112,7 @@ private[parsing] object TypeParsers:
     case TokenKind.KwSelf =>
       val (s1, tok) = consume(s)
       val (s2, ofArg) = s1.optionally(TokenKind.KwOf)(parseOfArg)
-      (s2, Trees.SelfType(ofArg, span(tok.span, s2.current.span)))
+      (s2, Trees.SelfType(ofArg, ofArg.fold(tok.span)(a => span(tok.span, a.span))))
     case TokenKind.KwIs =>
       parseIsBound(s)
     case TokenKind.KwCap =>

@@ -203,14 +203,15 @@ object TyperPhase extends Phase:
       unit: Option[CompilationUnit]
   ): TyperState =
     val items = itemsOf(tree)
-    val eq = declaredEq(start.symbols, items, preludeSatisfactions) ++
-      importedEq(unit.fold(Map.empty)(_.externalModules), start)
+    val packages = unit.fold(Map.empty)(_.externalModules)
+    val declared = Invariants.declared(start.symbols, packages, items)
+    val eq = declaredEq(start.symbols, items, preludeSatisfactions) ++ importedEq(packages, start)
     val stated =
       PropTyper.topLevel(
         start.copy(
           declaredEq = eq,
-          invariants = Invariants.of(start.symbols, items),
-          predicates = Invariants.predicates(start.symbols, items),
+          invariants = Invariants.of(start.symbols, declared),
+          predicates = Invariants.predicates(start.symbols, declared),
           ownAt = OwnSizes.reading(start.symbols, items)
         ),
         items

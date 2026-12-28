@@ -23,3 +23,4 @@ fn main() -> () with Console + OutOfBounds + Decode =
     Console.printLine(stars(5))
     Console.printLine(stars(0).concat("|"))
     Console.printLine(String.fromAscii(Updating.tabulate(3, (i) -> if i == 1: known(200) else: digit(17))))
+    Console.printLine('é'.show().concat('€'.show()).concat('z'.show()))

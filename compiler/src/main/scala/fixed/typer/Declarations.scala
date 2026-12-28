@@ -258,7 +258,7 @@ object Declarations:
       .nextOption()
       .getOrElse(s"give `$name` an `of` clause that names the element type")
 
-  /** Whether the compiler provides capability `cap` for the primitive type or `String` named `t`
+  /** Whether the compiler or the prelude's code provides capability `cap` for the primitive type or `String` named `t`
     * (`spec/stdlib.md` §4): `Show`, `Clone` and `StrictPartialOrd` for all of them, `Eq`, `PartialOrd`,
     * `Ord` and `Substitutive` for all but `f32` and `f64` (§4.9), `Numeric` for the numeric types, `Parseable` for
     * them too, `Concat` for `String`, `Boolean` for `bool`, `Limits` and `ToInteger` for the integer types,

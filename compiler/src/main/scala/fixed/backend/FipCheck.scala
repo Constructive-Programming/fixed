@@ -232,7 +232,7 @@ object FipCheck:
     val inPrelude =
       for
         f <- ours.toList.sorted.flatMap(byName.get)
-        (x, rhs) <- Core.lets(f.body)
+        (x, rhs) <- Core.lets(f.body) if Core.branches(rhs).isEmpty
         g <- Core.callees(Expr.Let(x, rhs, Expr.Ret(Atom.UnitC))).filter(prelude)
         if check((Core.reach(Set(g), byName) & reached) -- ours).nonEmpty
       yield broken(

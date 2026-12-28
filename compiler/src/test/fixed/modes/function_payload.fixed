@@ -1,0 +1,16 @@
+// A failure whose payload is a function, under a clause that names its type: the clause and the `fail` agree on it
+// whatever row the function's type leaves open (spec/effects.md Rule E4.2).
+use std.io.Console
+
+fn work(n: u64) -> u64 with Fail of (u64 -> u64) + Fail of String =
+    if n == 0: Fail.fail((x: u64) -> x.wrappingAdd(41)) else: if n == 1: Fail.fail("text") else: n
+
+fn caught(n: u64) -> u64 =
+    handle work(n):
+        Fail.fail(g: u64 -> u64) => g(1)
+        Fail.fail(s: String) => 5
+
+fn main() -> () with Console =
+    Console.printLine(caught(0).show())
+    Console.printLine(caught(1).show())
+    Console.printLine(caught(2).show())

@@ -12,7 +12,6 @@
 #endif
 #include RUNTIME
 #ifdef REPLAY_GPU
-static int64_t slot_of(const void *p) { return (int64_t)p; }
 #endif
 
 enum { MAX = 4096, SCALAR = 0x5ca1a7 };

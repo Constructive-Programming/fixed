@@ -232,7 +232,7 @@ private[backend] trait Handlers:
               droppedValue(v, subjectType, sc, p.span)(body(sc))
             case p => bindPattern(p, Scrutinee(v, subjectType), sc)(body)
         }
-      val normal = guarded("fx_aborting", Expr.Ret(Atom.UnitC), returned, resultType)
+      val normal = guardedBy(Rhs.Call("fx_aborting", Nil, runtime = true), Expr.Ret(Atom.UnitC), returned, resultType)
       val dispatch = abortiveClauses.foldRight(normal) { case ((c, info), otherwise) =>
         /** A clause that picked one of several instances (Rule E6.1.a) catches that instance only ([[instanceId]]). */
         val picked = info.filter(_.picked).map(i => concreteTypes(i.args, sc))
@@ -469,9 +469,6 @@ private[backend] trait Handlers:
         fipTypes(x.name) = t
         x
       case _ => fresh(base, ctype(t, span))
-
-  private def guarded(test: String, yes: Expr, no: Expr, rt: CType): Expr =
-    guardedBy(Rhs.Call(test, Nil, runtime = true), yes, no, rt)
 
   private def guardedBy(test: Rhs, yes: Expr, no: Expr, rt: CType): Expr =
     val (flag, out) = (fresh("flag", CType.Bool), fresh("out", rt))

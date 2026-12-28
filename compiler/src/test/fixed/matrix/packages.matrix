@@ -549,7 +549,7 @@ use lib.{f, Span}
 fn main() -> () with Console = Console.printLine(f(Span.Span(1, 4)).show())
 @out
 2
-=> bad package (gap 11) | yes
+=> yes | yes
 
 ## row result the compiler chooses
 @lib

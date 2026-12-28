@@ -665,9 +665,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     def failure(reason: String): List[Issue] = List(Issue(at, s"$named $reason"))
     tz match
       case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data =>
-        val builtin =
-          symbols.prelude.get("Array").contains(id) && fixed.typer.Satisfaction.arrayProvides(capName)
-        if builtin then Nil
+        if fixed.typer.Satisfaction.providedOnData(symbols, Some(id), capName) then Nil
         else if dataFieldCaps(capName) then derivedFieldIssues(tz, capId, memberId, ctx, at, Set.empty)
         else if abstractCaps(capName) then Nil
         else failure(s"on ${symbols.render(tz)} through an implementation that cannot be verified")

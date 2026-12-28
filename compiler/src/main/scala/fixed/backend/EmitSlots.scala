@@ -6,7 +6,7 @@ import fixed.backend.EmitLLVM.Label
 /** The IR for values of unknown type, which a witness describes ([[CType.Slot]], `spec/compilation_model.md` Rules
   * CM3.7, CM4.1). Where values are `flat` (Rule CM3.9) such a value may be several words: its slot is then the address of
   * them, in the frame of the code that made it, and a cell, a result and the next turn of a loop get a copy
-  * (`runtime/fixed_rt_size.h`).
+  * (`runtime/fixed_rt_shared.h`).
   */
 private[backend] trait EmitSlots extends EmitWords:
   this: EmitLLVM =>

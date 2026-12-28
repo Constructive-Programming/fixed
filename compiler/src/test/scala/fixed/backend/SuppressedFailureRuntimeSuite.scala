@@ -1,78 +1,12 @@
 package fixed.backend
 
-import java.nio.file.Path
-
 /** The runtime's suppressed failures (`docs/plans/resource-ownership.md`, failure precedence and suppression), driven by
   * hand-written LLVM IR, in the checked and the plain build: the first failure wins, every later failure a cleanup lets
   * escape is kept on it in occurrence order (nested cleanups too), and a clause reads those of the failure it caught,
   * the last first; ending the failure releases what the clause did not take: a heap payload, never immediate bits, a
   * `Decode` offset or the position of an arithmetic failure.
   */
-class SuppressedFailureRuntimeSuite extends munit.FunSuite:
-
-  private val dir = Path.of("target", "runtime-tests", "SuppressedFailureRuntimeSuite")
-
-  private val declarations =
-    """|declare ptr @fx_alloc(i32, i32, i64)
-       |declare void @fx_drop(ptr)
-       |declare void @fx_abort(i64, i64, ptr)
-       |declare void @fx_abort_arith(i64, i32, ptr)
-       |declare void @fx_abort_decode(i64, i64)
-       |declare i1 @fx_aborting()
-       |declare ptr @fx_abort_suspend()
-       |declare void @fx_abort_resume(ptr)
-       |declare i1 @fx_abort_catch(i64)
-       |declare void @fx_abort_caught_end()
-       |declare i64 @fx_abort_payload()
-       |declare ptr @fx_abort_suppressed()
-       |declare i1 @fx_suppressed_any(ptr)
-       |declare ptr @fx_suppressed_next(ptr)
-       |declare i64 @fx_suppressed_effect(ptr)
-       |declare i64 @fx_suppressed_payload(ptr)
-       |@fx_w_ref = external constant { i64, ptr, ptr, ptr, i64, ptr }
-       |@fx_w_imm8 = external constant { i64, ptr, ptr, ptr, i64, ptr }
-       |declare void @abort()
-       |
-       |define internal void @check(i1 %ok) {
-       |  br i1 %ok, label %fine, label %bad
-       |bad:
-       |  call void @abort()
-       |  unreachable
-       |fine:
-       |  ret void
-       |}
-       |
-       |define internal void @expect(i64 %got, i64 %want) {
-       |  %ok = icmp eq i64 %got, %want
-       |  call void @check(i1 %ok)
-       |  ret void
-       |}
-       |""".stripMargin
-
-  /** `fx_u_main` running `body`, then checking that no abort is pending. */
-  private def program(body: String) =
-    s"""|$declarations
-        |define i8 @"fx_u_main"() {
-        |entry:
-        |$body
-        |  %pending = call i1 @fx_aborting()
-        |  %none = xor i1 %pending, true
-        |  call void @check(i1 %none)
-        |  ret i8 0
-        |}
-        |""".stripMargin
-
-  /** Exit code and counters of `body` in the checked or the plain build; a failed check is exit 134 (`abort`). */
-  private def run(name: String, body: String): Unit =
-    List(false, true).foreach { checks =>
-      val exe = Backend.ship(program(body), dir.resolve(s"$name-$checks"), checks, stats = true)
-        .fold(d => fail(d.message), identity)
-      val (code, _, err) = Native.run(exe)
-      assertEquals(code, 0, s"checks=$checks: $err")
-      val counts = Native.counters(err)
-      assert(counts.get("allocs").exists(_ > 0), err)
-      assertEquals(counts.get("allocs"), counts.get("frees"), s"checks=$checks: leak: $err")
-    }
+class SuppressedFailureRuntimeSuite extends FailureRuntime:
 
   /** Cell `%x.p`, and its address as the bits `%x`. */
   private def cell(x: String) =
@@ -87,9 +21,7 @@ class SuppressedFailureRuntimeSuite extends munit.FunSuite:
     val ok = s"ok.${ids.next()}"
     s"  %$ok = icmp eq i1 $value, $want\n  call void @check(i1 %$ok)\n"
   private def catches(effect: Int, want: Boolean = true) =
-    val c = s"catch.${ids.next()}"
-    s"  %$c = call i1 @fx_abort_catch(i64 $effect)\n" + check(s"%$c", want)
-  private val end = "  call void @fx_abort_caught_end()\n"
+    caught(s"catch.${ids.next()}", effect, want)
 
   /** Check that the failures suppressed on the caught one, taken from it, have the effects `want`, the last first, with
     * the payloads `payload` gives, and release them.

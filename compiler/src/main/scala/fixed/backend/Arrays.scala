@@ -131,10 +131,19 @@ private[backend] trait Arrays:
       )
     )
 
-  /** `get(i)`: `some` of the element where `i` is below the size, else `none`, built with the constructors the
+  /** The access to an array of bytes. */
+  protected val oneByte = Access("8", Right(1))
+
+  /** `Bytes.tail` of `bytes`. */
+  protected def byteTail(bytes: Atom): Rhs =
+    val (one, all) =
+      (Atom.IntC(1, CType.Int(64, signed = false)), Atom.IntC(Long.MaxValue, CType.Int(64, signed = false)))
+    Rhs.Call("fx_bytes_slice", List(bytes, one, all), runtime = true)
+
+  /** `get(i)`, and `head()` of `Bytes` with 0: `some` of the element where `i` is below the size, else `none`, built with the constructors the
     * result's representation maps them to.
     */
-  private def arrayGet(m: Trees.MethodCall, r: Atom, i: Atom, access: Access, sc: Scope)(k: K): Expr =
+  protected def arrayGet(m: Trees.MethodCall, r: Atom, i: Atom, access: Access, sc: Scope)(k: K): Expr =
     val result = typeOf(m, sc)
     val optional = capOf(m).orElse(symbols.prelude.get("Optional"))
     (optional.flatMap(capVariant(_, "some", result)), optional.flatMap(capVariant(_, "none", result))) match
@@ -146,7 +155,14 @@ private[backend] trait Arrays:
   /** The element of `r` at `i`, of Core type `elem`, in variant `some` of a value of type `rt` where `i` is below the
     * size, else that value's variant `none`.
     */
-  private def tested(r: Atom, i: Atom, access: Access, elem: CType, tags: (Int, Int), rt: CType)(k: Rhs => Expr): Expr =
+  protected def tested(
+      r: Atom,
+      i: Atom,
+      access: Access,
+      elem: CType,
+      tags: (Int, Int),
+      rt: CType
+  )(k: Rhs => Expr): Expr =
     val (len, in, v, yes, no) =
       (fresh("len", i.tpe), fresh("in", CType.Bool), fresh("elem", elem), fresh("some", rt), fresh("none", rt))
     val found = access.call("get", List(r, i))(got =>

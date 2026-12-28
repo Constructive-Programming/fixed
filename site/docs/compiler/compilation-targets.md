@@ -134,8 +134,9 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
   and shown by the prelude, in Fixed, on every target. A panic prints the output so far, then
   `fixed: panic: arithmetic overflow at <file>:<line>:<column>`, and exits with status 101, as
   natively. `--stats` and checked builds are refused with `error[B004]`.
-- The sizes of types are a file both runtimes include, `runtime/fixed_rt_size.h`; a build writes it
-  beside `fixed_rt.c` or `fixed_rt_gpu.cpp`, so the output directory still rebuilds the runtime by hand.
+- What the two runtimes do alike is one file that both include, `runtime/fixed_rt_shared.h`: counts, witnesses
+  and the sizes of types, capability tables, failures, strings and arrays. A build writes it beside
+  `fixed_rt.c` or `fixed_rt_gpu.cpp`, so the output directory still rebuilds the runtime by hand.
 - Parallel lanes (`spec/quantities.md` Rule Q5.13) are built for the CPU only; a build for the GPU
   is one with `--no-parallel` and runs the sequential program, and so does WebAssembly (`docs/plans/parallel-lanes.md`).
 - A build needs ROCm (`clang++ -x hip`, `llvm-link`, `opt`, `llc`, `ld.lld`, `hipcc`) and a GPU.

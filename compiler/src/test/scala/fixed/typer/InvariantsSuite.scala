@@ -133,7 +133,14 @@ class InvariantsSuite extends munit.FunSuite:
     val large = (body: String) => s"fn big(ds: Array of u8, e: i64) -> BigDecimal = $body\n"
     val made = "BigDecimal.Large(false, ds, e)"
     assertEquals(errors(large(s"if largeCanonical(false, ds, e): $made else: BigDecimal.fromI64(3)")), Nil)
-    assertEquals(errors(large(made)).map(_._1), List(made))
+    assertEquals(
+      errors(large(made)),
+      List(
+        made ->
+          ("the prover does not show that `BigDecimal.largeCanonical` holds for this value: " +
+            "nothing known here says what `largeCanonical` gives for its fields")
+      )
+    )
     assertEquals(
       errors(large(s"if largeCanonical(true, ds, e): $made else: BigDecimal.SimpleInt(5)")).map(_._1),
       List(made)
@@ -204,12 +211,56 @@ class InvariantsSuite extends munit.FunSuite:
       errors(again),
       List("Low.Low(ds, n)" ->
         ("the prover does not show that `Low.low` holds for this value: " +
-          "nothing known here says what the call in it gives")),
+          "nothing known here says what `low` gives for its fields")),
       "the binders of a pattern are other names than the fields of `d`"
     )
     val closure = outside + "fn f(low: (List of u8, i64) -> bool, xs: List of u8) -> Maybe of Low =\n" +
       "    if low(xs, 1): Maybe.Just(Low.Low(xs, 1)) else: Maybe.Nothing\n"
     assertEquals(errors(closure).map(_._1), List("Low.Low(xs, 1)"), "a parameter with the name of the predicate")
+
+  test("Rule P3.2.c: an answer at one type says nothing at another, nor does a program's own `toI8` or `size`"):
+    val narrow = "cap Narrow:\n    fn narrow -> bool\nu8 satisfies Narrow:\n    fn narrow = true\n" +
+      "u64 satisfies Narrow:\n    fn narrow = false\nfn small(x: is Narrow) -> bool = x.narrow()\n" +
+      "data Tiny:\n    Tiny(v: u64)\n    prop tiny: forall (d: Self) -> small(d.v)\n" +
+      "fn f(c: u8) -> Maybe of Tiny = if small(c): Maybe.Just(Tiny.Tiny(c.toU64())) else: Maybe.Nothing\n"
+    assertEquals(errors(narrow).map(_._1), List("Tiny.Tiny(c.toU64())"))
+    val weird = List(
+      "cap Weird:\n    fn toI8 -> u64\n",
+      "u64 satisfies Weird:\n    fn toI8 = 0\n",
+      "fn small(x: is Weird) -> bool = x.toI8() < 4\n",
+      "fn f(v: u64) -> u64 = if small(v): 3 - v else: 9\n"
+    )
+    val long = List(
+      "cap Weird:\n    fn size -> u64\n",
+      "Array satisfies Weird:\n    fn size = 100\n",
+      "fn long(x: is Weird) -> bool = x.size() > 50\n",
+      "fn f(xs: Array of u64) -> u64 = if long(xs): Sized.size(xs) - 40 else: 9\n"
+    )
+    for code <- List(weird, long); decls <- List(code, code.reverse) do
+      assertEquals(undeclared(decls.mkString).size, 1, decls.mkString)
+    val sized = long.drop(2).mkString.replace("is Weird", "is Sized").replace("Sized.size(xs)", "xs.size()")
+    assertEquals(undeclared(sized), Nil, "the prelude's own is read")
+
+  test("Rule P3.2.c: an argument that is not evaluated is no premise"):
+    val odd = "fn odd(n: u64) -> bool = n.wrappingMul(1) % 2 == 1\n"
+    val built = (cond: String) =>
+      errors(odd + "data Big:\n    Big(n: u64)\n    prop big: self.n >= 10\n" +
+        s"fn f(c: bool, x: u64) -> Big with Overflow = if $cond: Big.Big(x) else: Big.Big(10)\n").size
+    assertEquals(built("odd(x - 10)"), 0, "`x - 10` ran: x is at least 10")
+    assertEquals(List("c || odd(x - 10)", "!(c && odd(x - 10))").map(built), List(1, 1))
+
+  test("Rule S3.7.c: an `Ascii` is built below 128 only"):
+    val of = (body: String) => errors(s"fn f(c: u8) -> Ascii = $body\n").map(_._1)
+    assertEquals(of("Ascii.Ascii(200)"), List("Ascii.Ascii(200)"))
+    assertEquals(of("Ascii.Ascii(c)"), List("Ascii.Ascii(c)"))
+    assertEquals(of("if c < 128: Ascii.Ascii(c) else: Ascii.Ascii(63)"), Nil)
+
+  test("Rule P3.2.c: predicates that call each other are read a few levels deep, not along every path"):
+    val states = (0 until 9).map { i =>
+      val next = (0 until 8).map(j => s"if n % 9 == $j: s$j(n / 2) else: ").mkString
+      s"fn s$i(n: u64) -> bool = if n == 0: true else: ${next}s8(n / 2)\n"
+    }.mkString
+    assertEquals(undeclared(states + "fn less(x: u64) -> u64 = if s0(x) && x > 0: x - 1 else: 0\n"), Nil)
 
   test("Rule P3.2.c: a predicate that calls itself is read once"):
     val self = "fn even(n: u64) -> bool = if n < 2: n == 0 else: even(n - 2)\ndata Even:\n    Even(n: u64)\n" +

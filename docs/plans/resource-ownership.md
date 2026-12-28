@@ -173,7 +173,7 @@ Selection moves only the selected part. Using the whole owner afterwards, leavin
 
 The compiler follows `extends` when checking ownership and choosing a release body. A type satisfying only `Closeable` inherits the obligations of `Resource of Console` when `Closeable` extends it. Explicit and inherited paths may share a release implementation. Conflicting arguments, competing bodies and attempts to add a singular satisfaction to a foreign type give `E066`, including through a child capability.
 
-Remaining work includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter, capability members other than `release` and resumable operation parameters.
+Remaining work includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter, capability members other than `release` and resumable operation parameters. The analysis walks no body of such a member: **a resource that the body acquires and keeps is not released there, and nothing reports it**. A call in such a body passes the cleanup evidence that its callee takes (`Cleanups.callRow`; `modes/resource_parse.fixed`).
 
 ## State of the implementation (packages)
 
@@ -229,7 +229,7 @@ The receiving clause owns a caught abortive payload. An explicit `return(p)` cla
 
 `Handlers.taken` takes the suppressed failures out of the caught one before that is freed. `Cleanups.releaseObligations` walks them, the last first, and attempts the cleanup of each payload once. An abort during cleanup preserves an existing primary failure and protects any result awaiting delivery. Rule 7.4.h.1 covers dependencies on further releases, including mutual cycles. The current checker assumes no structural decrease for implicit edges.
 
-`fx_abort` takes the effect instance, payload and value witness, and makes one counted cell of them (`spec/memory_management.md` Rule MM14.2). The witness says whether the payload is a reference, which the cell then owns. Immediate bits, arithmetic failures and decode offsets need no reference release. `fx_abort_suspend` and `fx_abort_resume` preserve the first failure and append later failures in occurrence order, including nested failures. `fx_abort_rejoin` propagates a pending abort past the scope's continuation.
+`fx_abort` takes the effect instance, payload and value witness, and makes one counted cell of them (`spec/memory_management.md` Rule MM14.2). The witness says whether the payload is a reference, which the cell then owns. Immediate bits, arithmetic failures and decode offsets need no reference release. `fx_abort_suspend` and `fx_abort_resume` preserve the first failure and attach later failures to it, including nested failures; the cell's chain has the last first, and a clause reads them in occurrence order. `fx_abort_rejoin` propagates a pending abort past the scope's continuation.
 
 **Inspection.** When a receiving clause uses `Fail.suppressed()`, `Handlers.suppressedSnapshot` builds one owned list before `fx_abort_caught_end` frees the caught failure at clause entry. Each entry is the suppressed failure's own cell, shared, with its payload and tagged effect instance; it keeps the failures suppressed before it. Repeated reads share the snapshot. A nested clause gets its own snapshot, and either list can outlive its clause. The caught failure can therefore go before the body runs, even if the body aborts.
 

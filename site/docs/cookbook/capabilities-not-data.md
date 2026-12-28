@@ -86,7 +86,8 @@ cost props are planned for a future release. The example above declares
 its own `RandomAccess`, which hides the prelude's.
 
 The prelude's built-in packed array satisfies `RandomAccess` and
-`Updating` for integer, float and `bool` elements, so a bound of the two
+`Updating` for elements that fit a machine word: integers, floats, `bool`,
+`char` and small data types such as an enumeration. So a bound of the two
 selects it ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
 
 ```fixed

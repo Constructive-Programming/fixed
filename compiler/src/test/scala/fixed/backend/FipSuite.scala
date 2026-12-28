@@ -517,6 +517,8 @@ class FipSuite extends munit.FunSuite:
       ),
       "never written into a caller's destination"
     )
+    val branch = "fip fn name(x: u64) -> String = if x > 3: x.show() else: \"b\"\n\n"
+    assertEquals(built(Native.listData + branch, "name(3)")._1.size, 1, "said once in a branch too")
 
   test("every function the runtime exports is classified for the fip check (RuntimeCalls)"):
     val data =

@@ -621,7 +621,10 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
 
   test("3.1.M3: the prelude passes the declaration checks (its satisfies and capability default bodies)"):
     val (table, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
-    val state = TyperState(table).copy(inPrelude = true, invariants = Invariants.of(table, Nil))
+    val state = TyperState(table).copy(
+      inPrelude = true,
+      invariants = Invariants.of(table, Invariants.declared(table, Map.empty, Nil))
+    )
     assertEquals(Declarations.check(state, Stdlib.prelude).finish.diags, Nil)
 
   test("3.1.M4: satisfies method bodies are typed against the member they implement"):

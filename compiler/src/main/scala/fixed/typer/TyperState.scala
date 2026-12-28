@@ -145,6 +145,11 @@ final case class TyperState(
     symbols.preludeName(symbols(id).owner) -> symbols(id).name
   }
 
+  /** Whether member call `m` is one of the prelude's `cap` by `name`: resolved to it, or, in a body not typed yet, it
+    * can be no other.
+    */
+  def runs(m: Tree, cap: String, name: String): Boolean = memberOf(m).fold(symbols.onlyPrelude(name))(_ == cap -> name)
+
   /** The type whose static member the call `tree` resolved to, solved. */
   def staticSelf(tree: Tree): Option[Type] = types.staticSelf(tree).map(unifier.zonk)
 

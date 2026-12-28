@@ -192,8 +192,8 @@ Writing the runtime in C does not make C a compilation target: the compiler emit
 with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`, or `WASI_SYSROOT` for the sysroot alone).
 
 The GPU target has a second runtime, `runtime/fixed_rt_gpu.cpp`: every function of `fixed_rt.c`
-with its contract (a change of the runtime is made in both; `GpuSuite` fails when the host exports
-a function the device runtime lacks), with a 64 MiB arena in device memory instead of `malloc`, Console output in a
+with its contract (what both do alike is written once, in `runtime/fixed_rt_shared.h`; `GpuSuite`
+fails when the host exports a function the device runtime lacks), with a 64 MiB arena in device memory instead of `malloc`, Console output in a
 device buffer the host prints after the kernel, standard input copied to the device, and one work
 item. It has no libc and no `getrusage`. The IR is the text every target gets: it names
 `fx_frame_a` and the witness records without an address space, the device runtime defines them in

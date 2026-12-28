@@ -152,13 +152,18 @@ private[backend] trait Cleanups:
     )
 
   /** The instantiated row `fx` of the callee at call `at`, with the inferred `Cleanup of X` it takes ([[inferredRow]])
-    * at the call's instantiation, as the analysis records it, in the same order.
+    * at the call's instantiation, as the analysis records it, in the same order. The analysis does not walk the body
+    * of a member other than `release`: a call there, of top-level `callee` through `ref`, reads what `callee` takes.
     */
-  private[backend] def callRow(fx: EffectRow, at: Tree, sc: Scope): EffectRow =
+  private[backend] def callRow(fx: EffectRow, at: Tree, sc: Scope, callee: Option[(SymbolId, Tree)] = None): EffectRow =
     withCleanups(fx)(
-      ownershipTable.toList.flatMap(_.callCleanup(at))
-        .filterNot((tp, _, _) => writes(effectRow(symbols(symbols(tp).owner).info), tp))
-        .map((_, it, _) => typeAt(zonked(it), sc))
+      ownershipTable.toList.flatMap { t =>
+        val inferred = callee.toList.flatMap { (id, ref) =>
+          val sigma = solvedAt(id, ref, sc)
+          t.summaryOf(id).toList.flatMap(_.cleanupTypeParams).map(p => p -> sigma(p))
+        }
+        Some(t.callCleanup(at).map((p, it, _) => p -> typeAt(zonked(it), sc))).filter(_.nonEmpty).getOrElse(inferred)
+      }.filterNot((p, _) => writes(effectRow(symbols(symbols(p).owner).info), p)).map(_._2)
     )
 
   /** Bind a closure for each `Cleanup of X` slot of `fx` that `sc` holds no evidence for, then continue in the scope
@@ -254,14 +259,12 @@ private[backend] trait Cleanups:
     )
     val step =
       caught(CType.Unit)(_ => one)(_ =>
-        setAside(
-          caught(CType.Unit)(k =>
-            Expr.Let(
-              before,
-              Rhs.Call("fx_suppressed_next", List(b), runtime = true),
-              unit(Rhs.CallClosure(self, List(before)), k(Atom.UnitC))
-            )
-          )(_)
+        setAside(k =>
+          Expr.Let(
+            before,
+            Rhs.Call("fx_suppressed_next", List(b), runtime = true),
+            unit(Rhs.CallClosure(self, List(before)), k(Atom.UnitC))
+          )
         )(Expr.Ret(Atom.UnitC))
       )
     val more = fresh("more", CType.Bool)
@@ -368,10 +371,6 @@ private[backend] trait Cleanups:
             diag = Some(s"cleanup of ${symbols.render(t)} @ ${diagLocation(at)}")
           )(k)
 
-  /** Clean the values of `acquired`, given in acquisition order, last acquired first, then `rest`. */
-  private[backend] def cleanupAll(acquired: List[(Atom, Type)], sc: Scope, at: Span)(rest: Expr): Expr =
-    acquired.reverse.foldRight(rest)((it, acc) => cleanupValue(it._1, it._2, sc, at)(acc))
-
   /** Lower `body` as its own function under a `Catch` boundary, as a `handle` subject is: an abort inside it returns
     * here with a zero of `rt`, so that the cleanup after it still runs.
     */
@@ -387,15 +386,17 @@ private[backend] trait Cleanups:
   private[backend] def rejoin(rest: Expr): Expr =
     Expr.Let(fresh("rt", CType.Unit), Rhs.Call(Cleanups.rejoin, Nil, runtime = true), rest)
 
-  /** `cleanup`, which goes on with what it is given, with a pending failure kept aside, then `rest`. The first failure
+  /** `cleanup`, [[caught]], with a pending failure kept aside, then `rest`. The first failure
     * wins: the runtime suppresses on it the one the cleanup let escape (`fx_abort_resume`).
     */
-  private def setAside(cleanup: (Var => Expr) => Expr)(rest: Expr): Expr =
+  private def setAside(cleanup: K => Expr)(rest: Expr): Expr =
     val kept = fresh("kept", CType.Boxed)
     Expr.Let(
       kept,
       Rhs.Call(Cleanups.suspend, Nil, runtime = true),
-      cleanup(_ => Expr.Let(fresh("rt", CType.Unit), Rhs.Call(Cleanups.resume, List(kept), runtime = true), rest))
+      caught(CType.Unit)(cleanup)(_ =>
+        Expr.Let(fresh("rt", CType.Unit), Rhs.Call(Cleanups.resume, List(kept), runtime = true), rest)
+      )
     )
 
   /** Clean `acquired` (in acquisition order), last first, each attempted once whatever the others do: with a pending
@@ -412,7 +413,7 @@ private[backend] trait Cleanups:
       after: Expr
   ): Expr =
     acquired.reverse.foldRight(after) { case ((a, t), acc) =>
-      setAside(caught(CType.Unit)(k => cleanupValue(a, t, sc, at, building)(k(Atom.UnitC)))(_))(acc)
+      setAside(k => cleanupValue(a, t, sc, at, building)(k(Atom.UnitC)))(acc)
     }
 
 object Cleanups:

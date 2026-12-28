@@ -31,6 +31,8 @@ typedef unsigned long usize;
 typedef i64 int64_t;
 typedef u64 uint64_t;
 typedef i64 intptr_t;
+typedef u64 uintptr_t;
+typedef u64 size_t;
 typedef i32 int32_t;
 typedef u32 uint32_t;
 typedef u16 uint16_t;
@@ -77,8 +79,14 @@ static DEVICE i64 *fx_out_len_p;
 extern "C" DEVICE i8 fx_u_main(void);
 
 #pragma clang force_cuda_host_device begin
-static void fx_copy(char *d, const char *s, i64 n) {
-    for (i64 i = 0; i < n; i++) d[i] = s[i];
+static void bytes_copy(void *to, const void *from, i64 n) {
+    for (i64 i = 0; i < n; i++) ((char *)to)[i] = ((const char *)from)[i];
+}
+
+static int bytes_cmp(const void *a, const void *b, i64 n) {
+    int c = 0;
+    for (i64 i = 0; i < n && !c; i++) c = ((const u8 *)a)[i] - ((const u8 *)b)[i];
+    return c;
 }
 
 static i64 cstr_len(const char *s) {
@@ -87,19 +95,13 @@ static i64 cstr_len(const char *s) {
     return n;
 }
 
-static bool bytes_eq(const char *a, const char *b, i64 n) {
-    for (i64 i = 0; i < n; i++)
-        if (a[i] != b[i]) return false;
-    return true;
-}
-
 /* ---- stopping (fx_die and fx_panic_arith of the host) ---- */
 
 /* Append `s[0..n)` to the error message, cut at the buffer's size. */
 static void err_add(const char *s, i64 n) {
     if (n > fx_err_cap - 1 - fx_err_len) n = fx_err_cap - 1 - fx_err_len;
     if (n <= 0) return;
-    fx_copy(fx_err + fx_err_len, s, n);
+    bytes_copy(fx_err + fx_err_len, s, n);
     fx_err_len += n;
     fx_err[fx_err_len] = 0;
 }
@@ -166,27 +168,14 @@ extern "C" void fx_panic_begin(void) { err_add("panic: ", 7); }
 extern "C" void fx_panic_end(void) { stop(101); }
 
 extern "C" void fx_panic_decode(u64 offset) {
-    char buf[32];
-    int n = 0;
-    u64 v = offset;
-    if (v == 0) {
-        buf[n++] = '0';
-    } else {
-        char tmp[32];
-        int k = 0;
-        while (v > 0) {
-            tmp[k++] = (char)('0' + (v % 10));
-            v /= 10;
-        }
-        while (k > 0) buf[n++] = tmp[--k];
-    }
+    char buf[20];
+    int at = 20;
+    do buf[--at] = (char)('0' + offset % 10);
+    while (offset /= 10);
     err_add("panic: invalid UTF-8 at byte offset ", 36);
-    err_add(buf, n);
+    err_add(buf + at, 20 - at);
     stop(101);
 }
-
-/* Code the compiler proved unreachable (fixed_rt.c): no checked build here, so nothing to test. */
-extern "C" void fx_unreachable(void) {}
 
 /* ---- heap cells: a free list per size, over the arena ---- */
 
@@ -212,142 +201,12 @@ static void block_free(fx_header *h) {
     free_list[words] = h;
 }
 
-extern "C" void *fx_alloc(u32 tag, u32 refs, i64 payload) {
-    usize words = (sizeof(fx_header) + (usize)payload + 7) / 8;
-    if (words < MIN_WORDS) words = MIN_WORDS;
-    fx_header *h = words <= LIST_WORDS ? free_list[words] : 0;
-    if (h) free_list[words] = *(fx_header **)(h + 1);
-    else h = block_new(words);
-    h->rc = 1;
-    h->tag = (u16)tag;
-    h->refs = refs;
-    return h;
-}
+static void *room(i64 bytes) { return fx_heap + fx_arena((usize)bytes); }
+static void room_end(void *) {}
 
-/* The reference in payload slot `i`: every slot is 8 bytes wide (Rule CM3.3), read as 64 bits and
-   converted to a pointer, as `fixed_rt.c` reads it. */
-static inline fx_header *slot_at(fx_header *h, u32 i) { return (fx_header *)(usize)((const i64 *)(h + 1))[i]; }
-
-extern "C" void fx_drop(fx_header *h);
-
-/* Fields moved out of a cell taken apart (Rule PR6.1.a), as `fixed_rt.c` does them. */
-static void drop_children_but(fx_header *h, u32 moved) {
-    for (u32 refs = h->refs & ~moved; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
-}
-
-extern "C" void fx_dup(fx_header *h);
-
-static void dup_moved(fx_header *h, u32 moved) {
-    for (u32 refs = moved; refs; refs &= refs - 1) fx_dup(slot_at(h, __builtin_ctz(refs)));
-}
-
-/* One reference to `h` gone, where its count is not 1: never the last one. */
-static void release_shared(fx_header *h) {
-    if (h->rc > 1) h->rc--;
-}
-
-static fx_header *reclaim_but(fx_header *h, u32 moved) {
-    drop_children_but(h, moved);
-    h->refs = 0;
-    return h;
-}
-
-extern "C" void *fx_reuse_excl(fx_header *h) { return reclaim_but(h, 0); }
-
-extern "C" void *fx_reuse_excl_moved(fx_header *h, u32 moved) { return reclaim_but(h, moved); }
-
-extern "C" void *fx_reuse_moved(fx_header *h, u32 moved) {
-    if (h->rc == 1) return reclaim_but(h, moved);
-    dup_moved(h, moved);
-    release_shared(h);
-    return 0;
-}
-
-extern "C" void *fx_reuse(fx_header *h) {
-    if (h->rc == 1) return reclaim_but(h, 0);
-    fx_drop(h);
-    return 0;
-}
-
-extern "C" void *fx_alloc_at(void *token, u32 tag, u32 refs, i64 payload) {
-    if (!token) return fx_alloc(tag, refs, payload);
-    fx_header *h = (fx_header *)token;
-    h->rc = 1;
-    h->tag = (u16)tag; /* the block keeps its size */
-    h->refs = refs;
-    return h;
-}
-
-/* The same for a cell whose size only a run knows: that of the token may be too small, and is then left unused. */
-extern "C" void *fx_alloc_fit(void *token, u32 tag, u32 refs, i64 payload) {
-    fx_header *h = (fx_header *)token;
-    return fx_alloc_at(h && 8 * (i64)h->words < (i64)sizeof(fx_header) + payload ? 0 : h, tag, refs, payload);
-}
-
-extern "C" void fx_dup(fx_header *h) {
-    if (h && h->rc > 0) h->rc++;
-}
-
-/* `clone` of a cell (Rule MM5.5.a): the cell itself, consumed and returned. */
-extern "C" void *fx_clone(void *p) { return p; }
-
-/* Holes (spec/memory_management.md §7.1): NULL, which a drop skips. */
-extern "C" void *fx_hole(void) { return 0; }
-
-/* A pointer stored into a slot is its address zero-extended to 64 bits (Rule CM3.3). */
-extern "C" void fx_fill(i64 *hole, void *v) { *hole = (i64)(usize)v; }
-
-/* One reference to `h` (not NULL) gone: whether it was the last. */
-static inline bool release(fx_header *h) { return h->rc >= 0 && --h->rc == 0; }
-
-/* Cells whose count reached zero, waiting for free_cell, linked through their count words. */
-static DEVICE fx_header *pending;
-
-/* Release the children of the dead cell `h` but the one in its highest marked slot, which it
-   returns (NULL if it has none): each other child whose count reaches zero waits on `pending`. */
-static fx_header *release_children_but_last(fx_header *h) {
-    u32 refs = h->refs;
-    if (!refs) return 0;
-    u32 hi = 31 - (u32)__builtin_clz(refs);
-    fx_header *last = slot_at(h, hi);
-    for (refs &= ~(1u << hi); refs; refs &= refs - 1) {
-        fx_header *c = slot_at(h, __builtin_ctz(refs));
-        if (!c || !release(c)) continue;
-        c->rc = (i64)(usize)pending;
-        pending = c;
-    }
-    return last;
-}
-
-/* Free a dead cell and its dead children in constant stack, as the host's free_cell does. */
-static void free_cell(fx_header *h) {
-    for (;;) {
-        fx_header *last = release_children_but_last(h);
-        block_free(h);
-        if (last && release(last)) {
-            h = last;
-            continue;
-        }
-        if (!pending) return;
-        h = pending;
-        pending = (fx_header *)(usize)h->rc;
-    }
-}
-
-extern "C" void fx_drop(fx_header *h) {
-    if (h && release(h)) free_cell(h);
-}
-
-/* The end of a cell taken apart (Rule PR6.1.a), as `fixed_rt.c`'s `fx_drop_moved`. */
-extern "C" void fx_drop_moved(fx_header *h, u32 moved) {
-    if (h->rc == 1) {
-        drop_children_but(h, moved);
-        block_free(h);
-        return;
-    }
-    if (h->rc < 1) return;
-    release_shared(h);
-    dup_moved(h, moved);
+#define STAT(e) ((void)0)
+extern "C" {
+#include "fixed_rt_shared.h"
 }
 
 /* ---- the data stacks (Rules MM6.1, MM6.2), as `fixed_rt.c`'s, chunks from the arena ---- */
@@ -445,24 +304,6 @@ extern "C" void fx_frame_reset(fx_area *a, char *mark) {
     a->limit = a->chunk->limit;
 }
 
-/* ---- value witnesses and sizes (Rules CM3.9, CM4.1, MM7.3): fixed_rt_size.h, shared with the host ---- */
-
-extern "C" void fx_imm_keep(i64 v) { (void)v; }
-extern "C" i64 fx_imm_copy(i64 v) { return v; }
-extern "C" void fx_ref_dup(i64 v) { fx_dup((fx_header *)(usize)v); }
-extern "C" void fx_ref_drop(i64 v) { fx_drop((fx_header *)(usize)v); }
-extern "C" i64 fx_ref_copy(i64 v) {
-    (void)v;
-    fx_die("internal error: no copy of a reference of unknown type", 103);
-    return 0;
-}
-
-static void *room(i64 bytes) { return fx_heap + fx_arena((usize)bytes); }
-
-extern "C" {
-#include "fixed_rt_size.h"
-}
-
 extern "C" double fx_u64_to_f64(u64 n) { return (double)n; }
 extern "C" float fx_u64_to_f32(u64 n) { return (float)n; }
 extern "C" u64 fx_f64_to_u64(double x) { return (u64)x; }
@@ -484,267 +325,11 @@ extern "C" void fx_diag_witness(i64 v, const fx_witness *w) {
 extern "C" void fx_diag_closure(fx_header *h) { (void)h; }
 extern "C" DEVICE const int64_t fx_diag_fn_count = 0;
 
-/* ---- capability tables built at run time (Rule CM4.2), interned in the arena ---- */
-
-typedef struct fx_table_key {
-    const void *layout;
-    i64 entries, n;
-    void **table;
-} fx_table_key;
-
-static DEVICE fx_table_key *tables;
-static DEVICE usize tables_cap, tables_len;
-
-static usize table_hash(const void *layout, i64 n, void *const *args) {
-    usize h = (usize)layout * 0x9E3779B97F4A7C15u;
-    for (i64 i = 0; i < n; i++) h = (h ^ (usize)args[i]) * 0x100000001B3u;
-    return h;
-}
-
-static void *const *table_args(const fx_table_key *k) { return k->table + 2 * k->entries; }
-
-static bool table_is(const fx_table_key *k, const void *layout, i64 n, void *const *args) {
-    if (k->layout != layout || k->n != n) return false;
-    for (i64 i = 0; i < n; i++)
-        if (table_args(k)[i] != args[i]) return false;
-    return true;
-}
-
-static usize table_slot(const void *layout, i64 n, void *const *args) {
-    usize i = table_hash(layout, n, args) & (tables_cap - 1);
-    while (tables[i].layout && !table_is(&tables[i], layout, n, args)) i = (i + 1) & (tables_cap - 1);
-    return i;
-}
-
-/* `n` pointers from the arena, zeroed. */
-static void **arena_ptrs(usize n) {
-    void **p = (void **)(fx_heap + fx_arena(n * sizeof(void *)));
-    for (usize i = 0; i < n; i++) p[i] = 0;
-    return p;
-}
-
-static void tables_grow(void) {
-    fx_table_key *old = tables;
-    usize old_cap = tables_cap;
-    tables_cap = old_cap ? 2 * old_cap : 64;
-    tables = (fx_table_key *)arena_ptrs(tables_cap * (sizeof(fx_table_key) / sizeof(void *)));
-    for (usize i = 0; i < old_cap; i++)
-        if (old[i].layout) tables[table_slot(old[i].layout, old[i].n, table_args(&old[i]))] = old[i];
-}
-
-extern "C" void *fx_table(const void *layout, i64 entries, i64 n, ...) {
-    void *args[64];
-    if (n > 64) fx_die("internal error: a table built at run time with more than 64 arguments", 103);
-    va_list ap;
-    va_start(ap, n);
-    for (i64 i = 0; i < n; i++) args[i] = va_arg(ap, void *);
-    va_end(ap);
-    if (2 * (tables_len + 1) > tables_cap) tables_grow();
-    usize i = table_slot(layout, n, args);
-    if (tables[i].layout) return tables[i].table;
-    void **t = arena_ptrs((usize)(2 * entries + n));
-    for (i64 j = 0; j < 2 * entries; j++) t[j] = ((void *const *)layout)[j];
-    for (i64 j = 0; j < n; j++) t[2 * entries + j] = args[j];
-    tables[i] = fx_table_key{layout, entries, n, t};
-    tables_len++;
-    return t;
-}
-
-/* ---- failures (slice §4.6), as on the host ---- */
-
-enum {
-    PLAIN,
-    OWNED,  /* the payload has a release (Rule Q7.6.b): only that release, never a free, discharges it */
-    DECODE, /* the payload is the offset */
-    ARITH   /* plus its kind; the payload is its position, a literal */
-};
-static DEVICE fx_header *failure;
-static DEVICE fx_header *caught; /* the failure a handler clause just caught, until `fx_abort_caught_end` */
-
-static inline i64 *failure_slots(fx_header *f) { return (i64 *)(f + 1); }
-static inline fx_header *suppressed(fx_header *f) { return slot_at(f, 2); }
-static inline void suppress(fx_header *f, fx_header *last) { failure_slots(f)[2] = (i64)(usize)last; }
-static inline i64 effect_of(fx_header *f) { return failure_slots(f)[1]; }
-
-static void fail(u32 tag, i64 effect, i64 payload, const fx_witness *w) {
-    fx_header *f = (fx_header *)fx_alloc(tag, w && w->kind ? 5 : 4, 3 * sizeof(i64));
-    failure_slots(f)[0] = payload;
-    failure_slots(f)[1] = effect;
-    suppress(f, 0);
-    failure = f;
-}
-
-extern "C" void fx_abort(i64 effect, i64 payload, const fx_witness *w) { fail(PLAIN, effect, payload, w); }
-extern "C" void fx_abort_owned(i64 effect, i64 payload, const fx_witness *w) { fail(OWNED, effect, payload, w); }
-extern "C" void fx_abort_arith(i64 effect, i32 kind, fx_string *at) { fail(ARITH + (u32)kind, effect, (i64)(usize)at, 0); }
-extern "C" void fx_abort_decode(i64 effect, u64 offset) { fail(DECODE, effect, (i64)offset, 0); }
-
-extern "C" bool fx_aborting(void) { return failure != 0; }
-
-extern "C" fx_header *fx_abort_suspend(void) {
-    fx_header *f = failure;
-    failure = 0;
-    return f;
-}
-
-extern "C" void fx_abort_resume(fx_header *kept) {
-    if (!kept) return;
-    if (failure) {
-        fx_header *last = suppressed(failure), *end = last;
-        suppress(failure, suppressed(kept));
-        while (end && suppressed(end)) end = suppressed(end);
-        if (end) suppress(end, failure);
-        suppress(kept, end ? last : failure);
-    }
-    failure = kept;
-}
-
-extern "C" void fx_abort_rejoin(void) {}
-
-extern "C" void fx_suppressed_orphan(void) {
-    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
-}
-
-extern "C" void fx_suppressed_plain(fx_header *f) {
-    if (f->tag == OWNED) fx_suppressed_orphan();
-}
-
-static void failure_end(fx_header *f) {
-    for (fx_header *s = suppressed(f); s; s = suppressed(s)) fx_suppressed_plain(s);
-    fx_drop(f);
-}
-
-/* The current handlers, as in fixed_rt.c, with room for 4096 operations of handlers around running calls. */
-struct fx_evidence {
-    i64 effect, op;
-    fx_header *clause;
-    i64 next, rest;
-};
-static DEVICE fx_evidence evidence[4096];
-static DEVICE i64 evidence_len, evidence_now;
-
-extern "C" i64 fx_ev_now(void) { return evidence_now; }
-
-extern "C" i64 fx_ev_depth(void) { return evidence_len << 32 | evidence_now; }
-
-extern "C" i64 fx_ev_enter(i64 rest) {
-    i64 saved = fx_ev_depth();
-    evidence_now = rest;
-    return saved;
-}
-
-extern "C" void fx_ev_put(i64 effect, i64 op, fx_header *clause, i64 rest) {
-    if (evidence_len == 4096) fx_die("handlers nested too deeply", 102);
-    evidence[evidence_len] = {effect, op, clause, evidence_now, rest};
-    evidence_now = ++evidence_len;
-}
-
-extern "C" void fx_ev_leave(i64 saved) {
-    while (evidence_len > saved >> 32) fx_drop(evidence[--evidence_len].clause);
-    evidence_now = saved & 0xffffffff;
-}
-
-static fx_evidence *evidence_of(i64 effect, i64 op) {
-    for (i64 i = evidence_now; i; i = evidence[i - 1].next) {
-        fx_evidence *e = &evidence[i - 1];
-        bool tagged = (uint64_t)e->effect >> 32 && (uint64_t)effect >> 32;
-        if (e->op == op && (tagged ? e->effect == effect : (e->effect & 0xffffffff) == (effect & 0xffffffff))) return e;
-    }
-    fx_die("internal error: a function value performs an effect that no handler around its call handles", 103);
-    return 0;
-}
-
-extern "C" fx_header *fx_ev_get(i64 effect, i64 op) {
-    fx_header *clause = evidence_of(effect, op)->clause;
-    fx_dup(clause);
-    return clause;
-}
-
-extern "C" i64 fx_ev_rest(i64 known, i64 effect, i64 op) {
-    i64 rest = evidence_of(effect, op)->rest;
-    return rest < known ? rest : known;
-}
-
-static bool effect_matches(i64 failed, i64 effect) {
-    if (((u64)effect >> 32) == 0) return (failed & 0xffffffff) == effect;
-    if (failed == effect) return true;
-    if (((u64)failed >> 32) == 0 && failed == (effect & 0xffffffff))
-        fx_die("a failure whose effect instance is not known reached a handler that tells instances apart", 104);
-    return false;
-}
-
-extern "C" bool fx_abort_catch(i64 effect) {
-    if (!failure || !effect_matches(effect_of(failure), effect)) return false;
-    caught = fx_abort_suspend();
-    return true;
-}
-
-extern "C" i64 fx_abort_payload(void) {
-    caught->refs &= ~1u;
-    return failure_slots(caught)[0];
-}
-
-extern "C" fx_header *fx_abort_suppressed(void) {
-    fx_header *s = suppressed(caught);
-    suppress(caught, 0);
-    return s;
-}
-
-extern "C" void fx_abort_caught_end(void) { failure_end(caught); }
-
-extern "C" bool fx_suppressed_any(fx_header *f) { return f != 0; }
-
-extern "C" fx_header *fx_suppressed_next(fx_header *f) {
-    fx_dup(suppressed(f));
-    return suppressed(f);
-}
-
-extern "C" i64 fx_suppressed_effect(fx_header *f) { return effect_of(f); }
-extern "C" bool fx_suppressed_is(fx_header *f, i64 effect) { return effect_matches(effect_of(f), effect); }
-
-extern "C" i64 fx_suppressed_payload(fx_header *f) {
-    if (f->refs & 1u) fx_dup(slot_at(f, 0));
-    return failure_slots(f)[0];
-}
-
-/* ---- strings ---- */
-
-static fx_string *str_new(i64 len) {
-    fx_string *s = (fx_string *)fx_alloc(0, 0, sizeof(i64) + (usize)len + 1);
-    s->len = len;
-    s->bytes[len] = 0;
-    return s;
-}
-
-static fx_string *str_of(const char *c, i64 len) {
-    fx_string *s = str_new(len);
-    fx_copy(s->bytes, c, len);
-    return s;
-}
-
-extern "C" fx_string *fx_str_concat(fx_string *a, fx_string *b) {
-    fx_string *s = str_new(a->len + b->len);
-    fx_copy(s->bytes, a->bytes, a->len);
-    fx_copy(s->bytes + a->len, b->bytes, b->len);
-    return s;
-}
-
-extern "C" bool fx_str_eq(fx_string *a, fx_string *b) {
-    return a->len == b->len && bytes_eq(a->bytes, b->bytes, a->len);
-}
-
-extern "C" i32 fx_str_cmp(fx_string *a, fx_string *b) {
-    i64 n = a->len < b->len ? a->len : b->len;
-    int c = 0;
-    for (i64 i = 0; i < n && !c; i++) c = (u8)a->bytes[i] - (u8)b->bytes[i];
-    return c != 0 ? (c < 0 ? -1 : 1) : (a->len < b->len ? -1 : a->len > b->len ? 1 : 0);
-}
-
 /* ---- console ---- */
 
 extern "C" void fx_print_line(fx_string *s) {
     if (fx_out_len + s->len + 1 > fx_out_cap) fx_die("output buffer overflow", 102);
-    fx_copy(fx_out + fx_out_len, s->bytes, s->len);
+    bytes_copy(fx_out + fx_out_len, s->bytes, s->len);
     fx_out_len += s->len;
     fx_out[fx_out_len++] = '\n';
 }
@@ -752,46 +337,6 @@ extern "C" void fx_print_line(fx_string *s) {
 extern "C" void fx_write_byte(u8 b) {
     if (fx_out_len >= fx_out_cap) fx_die("output buffer overflow", 102);
     fx_out[fx_out_len++] = (char)b;
-}
-
-static i64 utf8_first_invalid(const u8 *b, i64 len) {
-    i64 i = 0;
-    while (i < len) {
-        u8 c = b[i];
-        if (c <= 0x7F) {
-            i += 1;
-        } else if (c >= 0xC2 && c <= 0xDF) {
-            if (i + 1 >= len || (b[i + 1] & 0xC0) != 0x80) return i;
-            i += 2;
-        } else if (c == 0xE0) {
-            if (i + 2 >= len || b[i + 1] < 0xA0 || b[i + 1] > 0xBF || (b[i + 2] & 0xC0) != 0x80) return i;
-            i += 3;
-        } else if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF)) {
-            if (i + 2 >= len || (b[i + 1] & 0xC0) != 0x80 || (b[i + 2] & 0xC0) != 0x80) return i;
-            i += 3;
-        } else if (c == 0xED) {
-            if (i + 2 >= len || b[i + 1] < 0x80 || b[i + 1] > 0x9F || (b[i + 2] & 0xC0) != 0x80) return i;
-            i += 3;
-        } else if (c == 0xF0) {
-            if (i + 3 >= len || b[i + 1] < 0x90 || b[i + 1] > 0xBF || (b[i + 2] & 0xC0) != 0x80 ||
-                (b[i + 3] & 0xC0) != 0x80)
-                return i;
-            i += 4;
-        } else if (c >= 0xF1 && c <= 0xF3) {
-            if (i + 3 >= len || (b[i + 1] & 0xC0) != 0x80 || (b[i + 2] & 0xC0) != 0x80 ||
-                (b[i + 3] & 0xC0) != 0x80)
-                return i;
-            i += 4;
-        } else if (c == 0xF4) {
-            if (i + 3 >= len || b[i + 1] < 0x80 || b[i + 1] > 0x8F || (b[i + 2] & 0xC0) != 0x80 ||
-                (b[i + 3] & 0xC0) != 0x80)
-                return i;
-            i += 4;
-        } else {
-            return i;
-        }
-    }
-    return -1;
 }
 
 extern "C" fx_string *fx_read_bytes(void) {
@@ -807,65 +352,6 @@ extern "C" fx_string *fx_read_all(void) {
     i64 start = fx_in_pos;
     fx_in_pos = fx_in_len;
     return str_of(fx_in + start, fx_in_len - start);
-}
-
-extern "C" fx_string *fx_str_from_utf8(i64 decode_effect, fx_string *b) {
-    i64 bad = utf8_first_invalid((const u8 *)b->bytes, b->len);
-    if (bad >= 0) {
-        fx_drop(&b->h);
-        fx_abort_decode(decode_effect, (u64)bad);
-        return 0;
-    }
-    return b;
-}
-
-extern "C" fx_string *fx_read_line(i64 decode_effect) {
-    return fx_str_from_utf8(decode_effect, fx_read_bytes());
-}
-
-extern "C" fx_string *fx_bytes_tail(fx_string *b) {
-    return b->len > 1 ? str_of(b->bytes + 1, b->len - 1) : str_new(0);
-}
-
-extern "C" fx_string *fx_bytes_empty(void) { return str_new(0); }
-
-/* ---- the packed array (Array of A), the host's cell and contracts; no counters ---- */
-
-typedef fx_string fx_array;
-
-extern "C" fx_array *fx_array_new(i64 len, i64 width) {
-    if (width > 8) fx_die("an array of references is not supported yet", 103);
-    if ((u64)len > (u64)HEAP_BYTES / (u64)width) fx_die("out of memory", 102);
-    fx_array *a = (fx_array *)fx_alloc(0, 0, 8 + len * width + 1);
-    a->bytes[len * width] = 0; /* the caller sets the elements, as on the host */
-    a->len = len;
-    return a;
-}
-
-extern "C" fx_array *fx_array_own(fx_array *a, i64 width) {
-    if (a->h.rc == 1) return a;
-    fx_array *c = fx_array_new(a->len, width);
-    fx_copy(c->bytes, a->bytes, a->len * width);
-    fx_drop(&a->h);
-    return c;
-}
-
-extern "C" fx_array *fx_array_alone(fx_array *a, i64) { return a; }
-
-extern "C" u64 fx_array_get_slot(fx_array *a, i64 i, i64 width) {
-    u64 v = 0;
-    for (i64 k = 0; k < width; k++) v |= (u64)(u8)a->bytes[i * width + k] << (8 * k);
-    return v;
-}
-extern "C" void fx_array_put_slot(fx_array *a, i64 i, u64 v, i64 width) {
-    for (i64 k = 0; k < width; k++) a->bytes[i * width + k] = (char)(v >> (8 * k));
-}
-
-extern "C" fx_string *fx_bytes_cons(u8 h, fx_string *t) {
-    fx_string *s = str_new(t->len + 1);
-    s->bytes[0] = (char)h;
-    if (t->len > 0) fx_copy(s->bytes + 1, t->bytes, t->len);
-    return s;
 }
 
 #pragma clang force_cuda_host_device end
@@ -888,9 +374,6 @@ extern "C" __attribute__((global)) void fx_kernel(char *out, i64 out_cap, i64 *o
     frame_next(&fx_frame_a, 0);
     frame_next(&fx_frame_b, 0);
     fx_u_main();
-    if (failure) {
-        if (failure->tag == DECODE) fx_panic_decode((u64)failure_slots(failure)[0]);
-        fx_panic_arith((i32)failure->tag - ARITH, (fx_string *)slot_at(failure, 0));
-    }
+    failure_at_end();
     stop(0);
 }

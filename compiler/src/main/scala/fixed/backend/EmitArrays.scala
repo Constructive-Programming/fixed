@@ -51,7 +51,7 @@ private[backend] object EmitArrays:
 
   /** Each access emitted here, with the type it loads or stores and the type its index counts: the elements of a type
     * the code knows, and the little-endian values at any byte. An element in a slot, whose width a witness gives, is
-    * the runtime's (`fixed_rt_size.h`).
+    * the runtime's (`fixed_rt_shared.h`).
     */
   val accesses: Map[String, (String, String)] =
     val elements = List(

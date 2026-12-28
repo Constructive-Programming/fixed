@@ -3,7 +3,7 @@
 // `compare(b, a)`, `<` and `<=` are `compare` read as `Less` and as not `Greater`, and `compare(a, a)`
 // is `Equal`; for every triple, `a <= b` and `b <= c` give `a <= c`. The first line lists the texts
 // that do not parse, the others the pairs and triples that break a law: each is empty when none
-// does. The laws are then premises, trusted from the runtime (Rule S4.15.d).
+// does. The laws are then premises, trusted from the prelude (Rule S4.15.d).
 use std.io.Console
 
 fn dec(text: String) -> BigDecimal = match BigDecimal.parse(text):
