@@ -282,7 +282,7 @@ site has an [editor support page](https://fixed.constructive.dev/editors.html).
 
 ### Available commands and reports
 
-The current compiler checks each input independently. Building or requesting a report takes one source file. The examples below use `sbt "run -- …"` to pass arguments to `fixed`.
+The current compiler checks each input independently. Building or requesting a report takes one source file. The examples below run `target/fixed`, a script that `sbt launcher` writes (see [Examples](#examples)).
 
 | Command | Standard output on success |
 |---|---|
@@ -335,18 +335,20 @@ Source builds can apply the chosen representation during lowering. Compiled pack
 
 ### Examples
 
+`sbt launcher` packages the compiler and writes `target/fixed`, which runs it without sbt and with the JVM options that suit a short run; it takes the same arguments from any directory. Run it again after a change to the compiler. `sbt "run -- <arguments>"` compiles what changed and runs the compiler inside the build.
+
 ```
-sbt "run -- examples/01_basics.fixed"                          # check; prints diagnostics, exit code by error class
-sbt "run -- compile examples/01_basics.fixed -o 01.ll"         # LLVM IR
-sbt "run -- ship examples/01_basics.fixed -o 01"               # native executable, via clang
-sbt "run -- ship examples/01_basics.fixed -o 01 --cpu=native"  # with the instructions of this machine's processor
-sbt "run -- ship examples/01_basics.fixed -o 01.wasm --target=wasm32-wasip1" # WASI module
-sbt "run -- ship examples/01_basics.fixed -o 01.gpu --target=amdgcn --gpu-arch=gfx1151" # AMD GPU executable
-sbt "run -- compile examples/01_basics.fixed --explain-memory" # memory and clone report
-sbt "run -- compile examples/01_basics.fixed --explain-memory --format json"
-sbt "run -- compile examples/01_basics.fixed --explain-effects --format json"
-sbt "run -- compile examples/01_basics.fixed --explain-cardinality --format json"
-sbt "run -- examples/01_basics.fixed --format json"
+target/fixed examples/01_basics.fixed                          # check; prints diagnostics, exit code by error class
+target/fixed compile examples/01_basics.fixed -o 01.ll         # LLVM IR
+target/fixed ship examples/01_basics.fixed -o 01               # native executable, via clang
+target/fixed ship examples/01_basics.fixed -o 01 --cpu=native  # with the instructions of this machine's processor
+target/fixed ship examples/01_basics.fixed -o 01.wasm --target=wasm32-wasip1 # WASI module
+target/fixed ship examples/01_basics.fixed -o 01.gpu --target=amdgcn --gpu-arch=gfx1151 # AMD GPU executable
+target/fixed compile examples/01_basics.fixed --explain-memory # memory and clone report
+target/fixed compile examples/01_basics.fixed --explain-memory --format json
+target/fixed compile examples/01_basics.fixed --explain-effects --format json
+target/fixed compile examples/01_basics.fixed --explain-cardinality --format json
+target/fixed examples/01_basics.fixed --format json
 ```
 
 A WebAssembly target needs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): set `WASI_SDK_PATH`, or pass `--sysroot=<dir>` and `--clang=<path>`. Run the module with `wasmtime 01.wasm` or Node's `node:wasi`.

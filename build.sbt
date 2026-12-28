@@ -63,6 +63,7 @@ val pmdVersion = "7.30.0"
 val cpdMinTokens = 25
 lazy val Cpd = config("cpd").hide
 lazy val cpd = taskKey[Unit]("Run PMD CPD copy-paste detection over compiler sources")
+lazy val launcher = taskKey[File]("Write target/fixed, a script that runs the compiler without sbt")
 
 import _root_.scalafix.sbt.{BuildInfo => ScalafixBuildInfo}
 
@@ -267,6 +268,30 @@ lazy val root = (project in file("."))
         case 4 => throw new MessageOnlyException("CPD found duplicated code (see report above)")
         case n => throw new MessageOnlyException(s"CPD failed to run (exit $n)")
       }
+    },
+    // The compiler runs for a few seconds: the JVM's second compiler and its parallel collector cost more than they
+    // save, and an archive of the loaded classes (made by one run here) saves their loading. A JVM that cannot use the
+    // archive runs without it.
+    launcher := {
+      val classpath = (compiler / Runtime / fullClasspathAsJars).value.files.mkString(java.io.File.pathSeparator)
+      val script = target.value / "fixed"
+      val work = target.value / "launcher"
+      val archive = work / "fixed.jsa"
+      val jvm = file(sys.props("java.home")) / "bin" / "java"
+      val options = Seq("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-cp", classpath)
+      val example = baseDirectory.value / "examples" / "01_basics.fixed"
+      IO.delete(work)
+      IO.createDirectory(work)
+      val first = Seq("fixed.Main", "ship", example.getPath, "-o", (work / "example").getPath)
+      scala.sys.process
+        .Process((jvm.getPath +: s"-XX:ArchiveClassesAtExit=$archive" +: options) ++ first)
+        .!(scala.sys.process.ProcessLogger(_ => ()))
+      val shared = Seq(s"-XX:SharedArchiveFile=$archive", "-Xlog:disable")
+      val words = (jvm.getPath +: (shared ++ options)).map(w => "'" + w.replace("'", "'\\''") + "'")
+      IO.write(script, words.mkString("#!/bin/sh\nexec ", " ", " fixed.Main \"$@\"\n"))
+      script.setExecutable(true)
+      streams.value.log.info(s"wrote $script")
+      script
     },
     addCommandAlias("check", "scalafmtCheckAll; scalafmtSbtCheck; scalafixAll --check; cpd"),
     addCommandAlias("fix", "scalafixAll; scalafmtAll; scalafmtSbt")
