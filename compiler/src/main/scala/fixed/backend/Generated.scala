@@ -408,34 +408,11 @@ private[backend] trait Generated:
         case (_, ct) :: more      => placeholder(ct)(h => allocate(more, h :: done))
     allocate(fields.zip(types), Nil)
 
-  /** Rule 7.4 derived `show` (`spec/stdlib.md` §4.10): a variant without fields shows its name,
-    * another `Name(f1, f2, ...)`, each field shown by [[showValue]]. At arguments that mention type
-    * parameters it takes their hidden parameters, their `Show` tables among them, which its name
-    * lists: they depend on the bound sets in scope (`Tables.assumed`).
-    * ponytail: each concatenation copies the string so far, quadratic in the size of the value;
-    * collect the parts and join them once if large values are shown. The prelude's `BigDecimal`
-    * has the compiler's `show` instead (`Decimals`).
-    */
-  protected def derivedShow(data: SymbolId, args: List[Type]): String =
-    if isDecimal(data) then decimalShow else derivedShowOf(data, args)
-
-  private def derivedShowOf(data: SymbolId, args: List[Type]): String =
-    val concat = (a: Atom, b: Atom) => bound(Rhs.Call("fx_str_concat", List(a, b), runtime = true), CType.Boxed)
-    def fields(fs: List[(Type, Var)], acc: Atom, first: Boolean): Expr =
-      fs match
-        case Nil             => concat(acc, Atom.StrC(")"))(Expr.Ret(_))
-        case (ft, v) :: rest =>
-          val sep: K => Expr = if first then _(acc) else concat(acc, Atom.StrC(", "))
-          sep(a => showValue(ft, v)(s => concat(a, s)(fields(rest, _, first = false))))
-    unary(data, args, "show") { (tag, loaded) =>
-      val ctor = symbols.variantsOf(data).toList(tag).name
-      if loaded.isEmpty then Expr.Ret(Atom.StrC(ctor)) else fields(loaded, Atom.StrC(s"$ctor("), first = true)
-    }
-
   /** A derived member `name` of one value of `data` at `args`, with a boxed result: `body` of each
-    * variant's fields.
+    * variant's fields. At arguments that mention type parameters it takes their hidden parameters, their tables among
+    * them, which its name lists: they depend on the bound sets in scope (`Tables.assumed`).
     */
-  private def unary(data: SymbolId, args: List[Type], name: String)(
+  private[backend] def unary(data: SymbolId, args: List[Type], name: String)(
       body: (Int, List[(Type, Var)]) => Expr
   ): String =
     derivedMember(data, args, name) { (member, ws, t) =>
@@ -453,47 +430,12 @@ private[backend] trait Generated:
     val member = generatedName(data, args, name, ws.map(_.name).mkString(", "))
     instance(member)(build(member, ws, t))
 
-  /** Rule 7.4 derived `eq` (`spec/stdlib.md` §4.7, component-wise): the same variant, and each pair
-    * of fields equal by [[equalValues]]; hidden parameters as for [[derivedShow]].
-    */
-  protected def derivedEq(data: SymbolId, args: List[Type]): String =
-    pairwise(data, args, "eq", CType.Bool)(
-      _.foldRight(Expr.Ret(Atom.BoolC(true)): Expr) { case (((ft, x), (_, y)), rest) =>
-        equalValues(ft, x, y)(r => result(Rhs.If(r, rest, Expr.Ret(Atom.BoolC(false))), CType.Bool))
-      },
-      (_, _) => Expr.Ret(Atom.BoolC(false))
-    )
-
-  /** Rule 7.4 derived `compare` (`spec/stdlib.md` §4.8): variants in the order declared, then the
-    * fields of one variant left to right, the first that differs deciding ([[compareValues]]); the
-    * last field's comparison is the result, so a list compares in a loop. The result is the
-    * prelude's `Order`. Hidden parameters as for [[derivedShow]]. The prelude's `BigDecimal` has the
-    * compiler's `compare` by value instead (`Decimals`).
-    */
-  protected def derivedCompare(data: SymbolId, args: List[Type]): String =
-    if isDecimal(data) then decimalCompare else derivedCompareOf(data, args)
-
-  private def derivedCompareOf(data: SymbolId, args: List[Type]): String =
-    def fields(pairs: List[((Type, Var), (Type, Var))]): Expr =
-      pairs match
-        case Nil                       => order("Equal")(Expr.Ret(_))
-        case List(((ft, x), (_, y)))   => compareValues(ft, x, y)(Expr.Ret(_))
-        case ((ft, x), (_, y)) :: rest =>
-          compareValues(ft, x, y) { c =>
-            val cases = orderVariants.map(v => if v == "Equal" then fields(rest) else Expr.Ret(c)).zipWithIndex
-            result(Rhs.Switch(c, cases.map(_.swap)), orderType)
-          }
-    pairwise(data, args, "compare", orderType)(
-      fields,
-      (tag, other) => order(if tag < other then "Less" else "Greater")(Expr.Ret(_))
-    )
-
   /** A derived member `name` of two values `a` and `b` of `data` at `args`: for the same variant,
     * `same` of their pairs of fields; for variants `tag` and `other` that differ, `differ`.
     * ponytail: the variants are compared by a switch in a switch, quadratic in their number;
     * compare tags once Core can read one.
     */
-  private def pairwise(data: SymbolId, args: List[Type], name: String, rt: CType)(
+  private[backend] def pairwise(data: SymbolId, args: List[Type], name: String, rt: CType)(
       same: List[((Type, Var), (Type, Var))] => Expr,
       differ: (Int, Int) => Expr
   ): String =

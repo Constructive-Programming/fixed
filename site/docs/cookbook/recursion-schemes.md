@@ -266,6 +266,10 @@ A step with a name can have props, with an unknown for what `rest` gives.
 The prelude states the laws of `==` so, once for its step `sameField`
 ([`stdlib.md` Rule S4.7.d](../stdlib.md)).
 
+The derived `==`, `compare` and `show` are written this way too, in the
+prelude ([Rule S4.7.e](../stdlib.md)). You need not ask for those: a type
+has them where its fields do.
+
 ## Folding over the parts
 
 The derived `fold` has a function for each variant. To go over the

@@ -16,6 +16,46 @@ private[fixed] object FieldFolds:
       case CompilationUnit(items, span) if items.exists(folds) => CompilationUnit(Declared(items).expanded, span)
       case other                                               => other
 
+  /** The functions of a derivation of the prelude: the step for one field, what follows the last, and `variant`, which
+    * gives the member for one value of its variant or for two values of different variants.
+    */
+  final case class Lifted(step: String, end: String, variant: String)
+
+  /** The prelude's capability `d` without the bodies that take fields apart, each as functions of its own by the name
+    * of its member. The compiler derives such a member where it is used and not where a type asks (`spec/stdlib.md`
+    * Rule S4.7.e), so the backend writes these functions out for each type (`backend/Derivations.scala`).
+    */
+  def lifted(d: CapDecl, items: List[Tree]): (CapDecl, List[FnDecl], Map[String, Lifted]) =
+    val found = d.body.collect { case f: FnLike =>
+      f.body.flatMap(lifted(d.name, f, _, items)).map(f.name -> _)
+    }.flatten
+    val names = found.map(_._1).toSet
+    val left = d.body.map { case f: FnLike if names(f.name) => withBody(f, None); case other => other }
+    (d.copy(body = left), found.flatMap(_._2._1), found.map((n, l) => n -> l._2).toMap)
+
+  private def lifted(cap: String, f: FnLike, body: Tree, items: List[Tree]): Option[(List[FnDecl], Lifted)] =
+    body match
+      case Block(List(only), _)                           => lifted(cap, f, only, items)
+      case FieldFold(MethodCall(_, name, Some(args), at)) =>
+        args.takeRight(3) match
+          case List(Ident(step, _), end: LambdaExpr, variant: LambdaExpr) =>
+            val result = items.collectFirst { case s: FnDecl if s.name == step => s.returnType }.flatten
+            val position = PrimitiveType("u64", at)
+            def function(part: String, l: LambdaExpr, types: List[Tree], result: Option[Tree]) =
+              val params = l.params.zip(types).zipWithIndex.map { case ((p, t), i) =>
+                FnParam(Binding(if p.name == "_" then s"$$$i" else p.name, t, None), p.span)
+              }
+              FnDecl(FnSig(s"$$$cap.${f.name}.$part", Nil, params, result, None, Some(l.body)), l.span)
+            val last = function("end", end, Nil, result)
+            val whole =
+              if name == two then function("variant", variant, List(position, position), result)
+              else
+                val fields = ArrowType(TupleArrowLhs(Nil, at), result.getOrElse(UnitType(at)), None, at)
+                function("variant", variant, List(TypeRef("String", None, at), position, fields), f.returnType)
+            Some((List(last, whole), Lifted(step, last.name, whole.name)))
+          case _ => None
+      case _ => None
+
   private val one = "foldFields"
   private val two = "foldFieldsWith"
 

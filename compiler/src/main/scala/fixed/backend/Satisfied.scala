@@ -412,13 +412,17 @@ private[backend] trait Satisfied extends Generated:
   protected def comparison(t: Type, op: String): Option[(String, List[Atom.Var])] =
     compareOf(t).map { (f, ws) =>
       relation(t, s"$op[compare]", ws) { (a, b) =>
-        val got = fresh("order", orderType)
+        val got = freshOrder()
         val (res, holds) = (fresh("holds", CType.Bool), (v: String) => v == "Less" || (op == "le" && v == "Equal"))
         val cases = orderVariants.zipWithIndex.map((v, tag) => tag -> Expr.Ret(Atom.BoolC(holds(v))))
         val body = Expr.Let(res, Rhs.Switch(got, cases), Expr.Ret(res))
         Expr.Let(got, Rhs.Call(f, ws ++ List(a, b), runtime = false), body)
       } -> ws
     }
+
+  /** A new variable for a value of the prelude's `Order`. */
+  private def freshOrder(): Atom.Var =
+    typed(fresh("order", orderType), Type.TypeRef(symbols.prelude("Order"), Nil), Span.NoSpan)
 
   /** `k` given the `Order` that compares `a` with `b`, values of type `t`: units are equal; scalars
     * are compared (`Less` iff less, `Equal` iff equal, else `Greater`; a float has no order, `spec/stdlib.md`
@@ -429,7 +433,7 @@ private[backend] trait Satisfied extends Generated:
   private[backend] def compareValues(t: Type, a: Atom, b: Atom)(k: K): Expr =
     def returned(v: String): Expr = order(v)(Expr.Ret(_))
     def choose(test: Rhs, yes: Expr, no: Expr)(k: K): Expr =
-      val (flag, c) = (fresh("cmp", CType.Bool), fresh("order", orderType))
+      val (flag, c) = (fresh("cmp", CType.Bool), freshOrder())
       Expr.Let(flag, test, Expr.Let(c, Rhs.If(flag, yes, no), k(c)))
     def byTests(lt: Rhs, le: Rhs): Expr =
       choose(lt, returned("Less"), choose(le, returned("Equal"), returned("Greater"))(Expr.Ret(_)))(k)
@@ -448,7 +452,7 @@ private[backend] trait Satisfied extends Generated:
         case _ =>
           compareOf(t) match
             case Some((f, ws)) =>
-              val c = fresh("order", orderType)
+              val c = freshOrder()
               Expr.Let(c, Rhs.Call(f, ws ++ List(a, b), runtime = false), k(c))
             case None =>
               report(s"`compare` on ${symbols.render(t)}")

@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.40
+**Status:** Draft v0.3.41
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.40.** Rule S4.7.e (new; owner's decision of 2026-12-28, `docs/decisions/P11-metaprogramming.md`, §7): the derived `==`, `compare` and `show` are default bodies of the prelude. No program changes its result.
 
 **Changes from v0.3.39.** Rule S4.7.d (new; owner's decision of 2026-12-28, `docs/decisions/P11-metaprogramming.md`, §7): `sameField`, the step of `==` over the fields of a value, and its four props.
 
@@ -443,7 +445,33 @@ prop sameEach: forall (a: F is Eq, b: F, r: bool) -> sameField(a, b, () -> r) ==
 
 The props speak of one field, with an unknown `r` for what the fields left give. The first three are the laws of `Eq` for one step. Any step that keeps them, with `true` at the end and `false` for two variants, makes an equivalence of every data type, a recursive one too; `false` is the only choice for two variants, since any other joins all their values. The laws do not say that each field is read: a step that forgets `rest` keeps them. `sameEach` says it, and so equal values have equal fields (`spec/properties.md` Rule P3.2.b).
 
-The prover shows the four props from the body, in the compiler's tests, as it shows the prelude's other props. The induction over the fields is a proof in Lean (`formal/Fixed/Derivation.lean`), of a model of data types and not of the compiler. The derived `==` does not run `sameField` yet: the compiler still makes it.
+The prover shows the four props from the body, in the compiler's tests, as it shows the prelude's other props. The induction over the fields is a proof in Lean (`formal/Fixed/Derivation.lean`), of a model of data types and not of the compiler. The derived `==` runs `sameField` (Rule S4.7.e).
+
+**Rule S4.7.e (The derived `==`, `compare` and `show`).** *(Owner's decision of 2026-12-28.)* The three members are default bodies of the prelude, made of the fields as a program makes its own derivations (`spec/type_system.md` Rule 7.4.k):
+
+```fixed
+cap Eq:
+    fn eq(other: Self) -> bool = self.foldFieldsWith(other, sameField, () -> true, (_, _) -> false)
+
+cap Ord extends PartialOrd:
+    fn compare(other: Self) -> is Ordering =
+        self.foldFieldsWith(other, orderField, () -> Order.Equal, (i, j) -> if i < j: Order.Less else: Order.Greater)
+
+cap Show:
+    fn show -> String =
+        self.foldFields(showField, () -> ")", (name, count, fields) ->
+            if count == 0: name else: name.concat("(").concat(fields()))
+
+fn orderField(a: F is Ord, b: F, rest: () -> Order) -> Order =
+    a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)
+fn showField(i: u64, name: String, a: F is Show, rest: () -> String) -> String =
+    (if i == 0: "" else: ", ").concat(a.show()).concat(rest())
+```
+
+1. **Who has them.** Unlike a derivation of a program, no type asks for them: each data type has the member where its fields have it (`spec/type_system.md` Rule 7.4), a type of the prelude too. A generic type needs no bound in its declaration. The bound is needed at the use, where the arguments are known.
+2. **What they cost.** The compiler writes the body out for each type that a program uses the member at, with the step in the place of each field. There is no closure and no call of the step. The first difference ends `==` and `compare`, and the last field is a call in tail position: two lists are compared in bounded native stack.
+3. **`show`** joins its text from left to right, whatever the order of the body says, since concatenation is associative; so a field is not copied once more for each field before it. It uses the built-in `concat`, also where a program has replaced that of `String` (§5).
+4. **What stays the compiler's:** the three members on primitive types and `String`, and `compare` and `show` of `BigDecimal` (§4.15).
 
 ### 4.8 `cap StrictPartialOrd`, `cap PartialOrd` and `cap Ord`
 

@@ -272,9 +272,10 @@ than the "few thousand" calls of a plain recursion.
 | abort from the deepest call | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
 | closures that call closures | yes | yes | yes | yes |
 | equality of lists | yes | yes | yes | yes |
+| derived `compare` of a list | yes | yes | yes | yes |
 | own call, not last, generic | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
 
-- **What the library builds has no limit**: maps, folds, equality, releases and chains of closures run as loops.
+- **What the library builds has no limit**: maps, folds, equality, comparisons, releases and chains of closures run as loops.
 - **What a program writes has one**, and it is a different one on each target. The host and the GPU say what happened:
   `fixed: stack overflow`, status 102 (`spec/memory_management.md` Rule MM6.5). In WebAssembly the message is the engine's
   `RangeError` (gap 23). No report warns that a recursion takes stack. Until 2026-12-28 the host's build had 8 MiB and died
@@ -437,7 +438,7 @@ Suggestions:
 | early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. An `if` between two calls ends the fork today (gap 5), so a lane does not rely on one; whoever closes gap 5 has to keep that |
 | derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |
 | derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
-| derivations × laws | `Derivation.laws`, `same_fields` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own |
+| derivations × laws | `Derivation.laws`, `same_fields` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own. The derived `==` runs this step (`spec/stdlib.md` Rule S4.7.e) |
 | `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
 | associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |
 | the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |

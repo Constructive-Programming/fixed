@@ -194,7 +194,7 @@ cap Boolean:
 // The laws of an equivalence (spec/stdlib.md §4.7): a type that declares its `eq` discharges them
 // as `PartialOrd`'s and `Ord`'s are; a derived `Eq` holds them by construction.
 cap Eq:
-    fn eq(other: Self) -> bool
+    fn eq(other: Self) -> bool = self.foldFieldsWith(other, sameField, () -> true, (_, _) -> false)
     prop reflexive: forall (a: Self) -> a == a
     prop symmetric: forall (a: Self, b: Self) -> a == b implies b == a
     prop transitive: forall (a: Self, b: Self, c: Self) -> a == b && b == c implies a == c
@@ -241,9 +241,13 @@ cap Substitutive extends Eq
 
 // `lt` and `le` of a satisfaction of `Ord` are its `compare` read as `Less` and as not `Greater`.
 cap Ord extends PartialOrd:
-    fn compare(other: Self) -> is Ordering
+    fn compare(other: Self) -> is Ordering =
+        self.foldFieldsWith(other, orderField, () -> Order.Equal, (i, j) -> if i < j: Order.Less else: Order.Greater)
     prop total: forall (a: Self, b: Self) -> a <= b || b <= a
     prop consistent: forall (a: Self, b: Self) -> a.compare(b).fold(() -> a < b, () -> a == b, () -> b < a)
+
+fn orderField(a: F is Ord, b: F, rest: () -> Order) -> Order =
+    a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)
 
 // Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends nothing. The
 // integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.
@@ -389,7 +393,12 @@ cap Text:
     fn trimAscii -> Self
 
 cap Show:
-    fn show -> String
+    fn show -> String =
+        self.foldFields(showField, () -> ")", (name, count, fields) ->
+            if count == 0: name else: name.concat("(").concat(fields()))
+
+fn showField(i: u64, name: String, a: F is Show, rest: () -> String) -> String =
+    (if i == 0: "" else: ", ").concat(a.show()).concat(rest())
 
 // A decimal number of any precision, read from and shown as ECMA-404 text (spec/stdlib.md §4.15):
 // no arithmetic and no effects, a value equal only to itself. `BigDecimal` is the prelude's one

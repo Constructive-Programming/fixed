@@ -42,7 +42,9 @@ private[backend] trait Methods:
   private def scalarUnary(cap: String, name: String, t: Type, m: Trees.MethodCall): Option[PrimOp] =
     Scalars.scalar(t).flatMap(Tables.scalarUnary(cap, name, _, position(m.span)))
 
-  /** `m` by the typer's resolution of it: none, a nested `fn` or an arithmetic one is unsupported. */
+  /** `m` by the typer's resolution of it: none, a nested `fn` or an arithmetic one is unsupported. A derived `show`
+    * joins its text by the built-in `concat`, whatever the program's `String` has in its place.
+    */
   private def resolved(m: Trees.MethodCall, recvType: Type, sc: Scope)(k: K): Expr =
     val args = m.args.getOrElse(Nil)
     lazy val listLike = dataOf(recvType).exists((d, _) => listShaped(d))
@@ -71,7 +73,9 @@ private[backend] trait Methods:
         expr(m.receiver, sc)(rv => cleanupValue(rv, recvType, sc, m.span)(k(Atom.UnitC)))
       case Some(Resolution.CapMember(_, member)) if isTypeParam(recvType) =>
         tableMethod(m, member, sc)(k)
-      case Some(Resolution.CapMember(_, member)) if hasBody(recvType, member, fromPrelude = false) =>
+      case Some(Resolution.CapMember(_, member))
+          if hasBody(recvType, member, fromPrelude = false) &&
+            !(sc.fields.nonEmpty && symbols(member).name == "concat") =>
         bodyCall(m, member, sc)(k)
       case Some(Resolution.CapMember(cap, member)) =>
         /** The member by its own name, whatever name the call uses (a block renames it, Rule 6.2.f). */

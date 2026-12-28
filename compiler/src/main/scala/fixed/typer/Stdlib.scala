@@ -11,7 +11,19 @@ import fixed.util.SourceFile
   * scope everywhere; each module is reachable through `use <module>.<Name>`.
   */
 object Stdlib:
-  lazy val prelude: List[Tree] = load("prelude")
+  lazy val prelude: List[Tree] = written.flatMap {
+    case d: Trees.CapDecl =>
+      val (cap, fns, _) = FieldFolds.lifted(d, written)
+      cap :: fns
+    case other => List(other)
+  }
+
+  /** The members that the prelude derives from the fields of a value, by capability and member. */
+  lazy val derivations: Map[(String, String), FieldFolds.Lifted] =
+    written.collect { case d: Trees.CapDecl => FieldFolds.lifted(d, written)._3.map((m, l) => (d.name, m) -> l) }
+      .flatten.toMap
+
+  private lazy val written: List[Tree] = load("prelude")
 
   lazy val modules: Map[String, List[Tree]] = Map("std.io" -> load("io"))
 

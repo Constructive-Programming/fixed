@@ -39,7 +39,8 @@ final class Lower(
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     protected val flat: Boolean = false
 ) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators,
-      ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions:
+      ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
+      Derivations:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -52,7 +53,8 @@ final class Lower(
       evidence: Map[String, Var] = Map.empty,
       pending: List[Cleanups.Pending] = Nil,
       atCall: Option[Cleanups.AtCall] = None,
-      rest: Option[Var] = None
+      rest: Option[Var] = None,
+      fields: Map[String, K => Expr] = Map.empty
   ):
     def bind(name: String, v: Var): Scope = copy(env = env.updated(name, v))
 
@@ -259,6 +261,7 @@ final class Lower(
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
       if scalar then scalarReplace()
+      fns.mapValuesInPlace((_, f) => f.copy(body = same(f.body)))
       val all = functions
       if problems.isEmpty then Right(all) else Left(problems.toList.distinct)
 
@@ -473,8 +476,9 @@ final class Lower(
             sc
           )(k)
         )
-      case a: Trees.Apply           => application(a, sc)(k)
-      case Trees.ListExpr(elems, _) =>
+      case Trees.Apply(Trees.Ident(rest, _), _, _) if sc.fields.contains(rest) => sc.fields(rest)(k)
+      case a: Trees.Apply                                                      => application(a, sc)(k)
+      case Trees.ListExpr(elems, _)                                            =>
         val listType = typeOf(t, sc)
         all(elems, sc)(as => listOf(as, listType, t)(k))
       case p: Trees.Pipe                                           => application(p, sc)(k)

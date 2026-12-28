@@ -71,7 +71,7 @@ private[backend] trait ScalarReplace:
     }
 
   /** The atoms `e` returns, its branches' included. */
-  private def rets(e: Expr): List[Atom] =
+  private[backend] def rets(e: Expr): List[Atom] =
     e match
       case Expr.Let(_, rhs, b) => Core.branches(rhs).flatMap(rets) ++ rets(b)
       case Expr.Ret(a)         => List(a)
@@ -94,6 +94,22 @@ private[backend] trait ScalarReplace:
         case Expr.Let(x, rhs, k) => Expr.Let(x, rhs.mapBranches(go), go(k))
         case _                   => e
     go(body)
+
+  /** `e` with the value itself where a `match` on it gives its variant back: `match o: Less => Less …`. A `match` whose
+    * every case does so is the value: a call that made `o` in tail position is then a jump, as the last field of a derived
+    * `compare`.
+    */
+  private[backend] def same(e: Expr): Expr =
+    e match
+      case Expr.Let(x, Rhs.Switch(s: Var, cases), b)
+          if x.ctype == s.ctype && x.ctype.immediate && types.get(x.name).exists(types.get(s.name).contains) =>
+        val back = cases.map((tag, c) =>
+          tag -> (if builds(c).contains(tag) && Core.lets(c).sizeIs == 1 then Expr.Ret(s) else same(c))
+        )
+        if back.forall(_._2 == Expr.Ret(s)) then rename(same(b), Map(x -> s))
+        else Expr.Let(x, Rhs.Switch(s, back), same(b))
+      case Expr.Let(x, rhs, b) => Expr.Let(x, rhs.mapBranches(same), same(b))
+      case _                   => e
 
   /** `e` with each `match` on the result of an `if` or a `match` whose every branch builds that result moved into the
     * branches, where its variant is known: `let o = if c: some(v) else: none` and then a `match` on `o` alone. A case that
