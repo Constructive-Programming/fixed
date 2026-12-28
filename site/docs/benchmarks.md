@@ -10,7 +10,7 @@ Three suites, all reproducible from the repository:
    `bench/runtime`, compiled to native code, and the same algorithms
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
-   `dup` and `drop` counters. This page summarises the latest one.
+   `dup` and `drop` counters. The [baseline index](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/README.md) links each run to the change it measures.
 2. **[Imaging kernels](#imaging-kernels)**: twelve programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
@@ -24,15 +24,16 @@ reuses, `dup`s and `drop`s.
 ## Runtime baseline
 
 This section summarises the run at commit `645863b`, after lists were
-built in order and trees node first. Its full tables, and the cache
-misses before and after, are in
+built in order and trees node first; that run measured 18 programs
+(the suite has 19 since `generic_chain` was added). Its full tables, and
+the cache misses before and after, are in
 [`docs/baselines/runtime-2026-11-25-holes.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-holes.md).
 The machine was loaded during that run: cycles carry some noise.
 
 What is measured:
 
-- 18 programs under `bench/runtime`, and the same algorithms in C
-  (`bench/runtime/c`). Both sides are built with `clang -O2`
+- The 18 programs of that run under `bench/runtime`, and the same
+  algorithms in C (`bench/runtime/c`). Both sides are built with `clang -O2`
   (clang 23.1.6) on an AMD RYZEN AI MAX+ 395.
 - Each Fixed program is built in two modes. `default` is the normal
   build. `no-specialise` builds only the mandatory versions of each
@@ -207,11 +208,13 @@ a loaded machine (AMD Ryzen Threadripper PRO 3955WX, 2026-12-26,
 | `sirt` | 0.98 | 1.03 | 0.93 |
 | `walnut_fdk` | 1.14 | 1.14 | 0.96 |
 
-The five reconstructions convert between `u64` and `f64` at each step.
-The C versions do so by `int64_t`, one instruction on x86-64, where a
-`u64` takes about five. Where the prover shows that a `u64` is below
-2^63, as a position in a `tabulate` is, Fixed uses the signed
-instruction too; elsewhere it tests the sign first.
+The five reconstruction kernels in the table (`lodopab_fbp`,
+`phantom_cone`, `phantom_fbp`, `sirt`, `walnut_fdk`) convert between
+`u64` and `f64` at each step. The C versions do so by `int64_t`, one
+instruction on x86-64, where a `u64` takes about five. Where the prover
+shows that a `u64` is below 2^63, as a position in a `tabulate` is,
+Fixed uses the signed instruction too; elsewhere it tests the sign
+first.
 
 `mri_sense` came a day later and is not in the table: it took 3.9 times
 the cycles of C then. Its loops carry a record of two images. That record was

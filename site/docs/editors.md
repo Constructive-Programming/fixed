@@ -42,7 +42,7 @@ The tree-sitter grammar and queries live in
 Neovim support is being prepared for `nvim-treesitter`; Helix support is a
 `languages.toml` plus `runtime/queries/fixed/` addition. Both use the same
 grammar and query set. The grammar parses every program of the repository
-(the examples, the benchmarks, the prelude and the compiler's test programs)
+(the examples, the runtime benchmarks, the prelude and the compiler's test programs)
 with zero `ERROR`/`MISSING` nodes, and the Pygments lexer reads them without an
 error token (`editors/check.sh`).
 

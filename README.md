@@ -184,13 +184,17 @@ use std.io.Console
 fn greet(name: String) -> () with Console =
     Console.printLine("Hello, ".concat(name).concat("!"))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Decode =
     Console.printLine("What is your name?")
     let name = Console.readLine()
     greet(name)
 ```
 
-With `Ada` as input it prints `What is your name?` and `Hello, Ada!`. `with Console` declares the effect: a function that does input or output says so in its type. A body follows `=`, on the same line or indented below it, and the last expression of a block is its value. The specification makes every `String` valid UTF-8 (`spec/stdlib.md` Rule S3.7). Under Rule S3.7.a, which is specified and not built, `Console.readLine` performs the effect `Decode` when its input is not valid UTF-8, and this `main` will then declare `with Console + Decode`. Today `readLine` passes its input through unchecked.
+With `Ada` as input the program prints `What is your name?` and `Hello, Ada!`.
+The `greet` function declares `Console` for output. In `main`, `Console.readLine`
+can also perform `Decode` on invalid UTF-8, so the signature declares both
+effects ([Rule S3.7.a](spec/stdlib.md)). A function body follows `=`, on the
+same line or indented below it. The last expression of a block is its value.
 
 ### Capabilities, not types
 

@@ -10,6 +10,8 @@ encoding, in the style of Quine's
 [predicate functor logic](https://en.wikipedia.org/wiki/Predicate_functor_logic),
 to the whole language.
 
+[Build your first program](getting-started.md) · [Browse recipes](cookbook/README.md) · [Check implementation status](#status)
+
 ## Capabilities, not data
 
 Most functional languages ask you to commit early to concrete data
@@ -30,7 +32,10 @@ declares it.
 Request `Sequencing + Folding`? The compiler might choose a linked
 list. Add `RandomAccess + Sized`? Now it *should* use a contiguous
 array. The capability set narrows the representation space.
-Representation selection is specified and not built yet.
+Representation selection is built in part: source builds and package
+linking can apply chosen representations, while full rebinding in
+precompiled packages, link-time type tables, release clones and
+source-level cost inference remain open.
 
 ## Effects, quantities, ownership
 
@@ -64,8 +69,10 @@ Representation selection is specified and not built yet.
   `g(l) + g(l)` compiles when `g` only reads `l`
   ([`spec/memory_management.md` §18](memory_management.md)).
 - **Evidence passing**: effects compile to evidence-vector lookups,
-  not full delimited continuations (specified; today only operations
-  that abort are compiled, as direct calls and checked aborts).
+  not full delimited continuations. Abortive operations compile as
+  direct calls and checked aborts; verified linear and locally
+  inferred tail-resume clauses lower direct-style, while general
+  resumption is specified and not built.
 
 Several of these features come from
 [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus
@@ -100,15 +107,15 @@ use std.io.Console
 fn greet(name: String) -> () with Console =
     Console.printLine("Hello, ".concat(name).concat("!"))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Decode =
     Console.printLine("What is your name?")
     let name = Console.readLine()
     greet(name)
 ```
 
 With `Ada` as input it prints `What is your name?` and `Hello, Ada!`.
-`with Console` declares the effect: a function that does input or
-output says so in its type.
+`with Console` declares output; `Console.readLine` also performs
+`Decode` when its input is not valid UTF-8, so `main` declares both.
 
 ## The specification
 
@@ -130,37 +137,39 @@ The language is specified in these documents, served from `spec/`:
 ## Cookbook
 
 [Recipes](cookbook/README.md) for common questions: capability
-bounds, error handling with effects, recursion schemes, phantom-typed
-state machines, effects and handlers, properties. Each sample is
-marked: either it compiles with the compiler at the head of `main`, or
-it is marked **specified, not built**.
+bounds, error handling with effects, recursion schemes, JSON,
+phantom-typed state machines, effects and handlers, properties. Each
+page distinguishes what the compiler builds from what is **specified,
+not built**.
 
 ## Status
 
-The compiler is under development. The
-[README](https://github.com/Constructive-Programming/fixed/blob/main/README.md#status)
-gives the state of each phase, and the roadmap lives in the
-[implementation plan][plan].
+The [implementation plan][plan] tracks milestones and the status of each
+example. The [feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md)
+shows which combinations the compiler has been tested on. For design decisions
+and measurements, see the [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
 ## Where to go next
 
 - [Getting started](getting-started.md) — build the compiler, check a
   program, compile it to LLVM IR, and ship a native executable.
-- [Editor support](editors.md) — VS Code, Zed, Neovim/Helix,
-  Pygments, highlight.js, Shiki, and the Laika highlighter.
 - [Cookbook](cookbook/README.md) — worked recipes, one page per
   feature cluster, with the example program and spec section each
   recipe draws on.
-- [Benchmarks](benchmarks.md) — the runtime baseline (wall time, peak
-  RSS, allocation and reuse counts per program), the front-end JMH
-  suite, and how to reproduce both.
-- [The specification](type_system.md) — start with the type system;
-  every other spec page cross-references it.
+- [Language Specifications](type_system.md) — start with the type
+  system; every other spec page cross-references it.
+- [Compiler Details](compilation_model.md) — the compilation model,
+  [compilation targets](compiler/compilation-targets.md),
+  [cost contracts](cost.md), [diagnostics](diagnostics.md),
+  [reports](reports.md), [benchmarks](benchmarks.md) and
+  [Lean proofs](proofs.md).
+- [Ecosystem](stdlib.md) — the standard library and [editor
+  support](editors.md).
+- [References](references/README.md) — assumptions, the bibliography and
+  the projects Fixed learns from.
 - [Source, tests and quality gates](https://github.com/Constructive-Programming/fixed)
   — the README documents the toolchain (scalafmt, scalafix, CPD,
   JMH) and how to run it.
-- [References](references/README.md) — assumptions, the bibliography and
-  the projects Fixed learns from.
 - [Implementation plan][plan] — phases, milestones and open questions.
 
 [plan]: https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md

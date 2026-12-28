@@ -49,7 +49,8 @@ is not. A struct literal reads as its constructor: `W { a: self }.show()`
 calls itself.
 
 Every sample on this page compiles with the compiler at the head of
-`main`, except `countdown`, which shows the error. The `para` sample and the `factorial` sample come from
+`main`, except the rejected `meet` loop shown under [When you need a
+loop](#when-you-need-a-loop). The `para` sample and the `factorial` sample come from
 `examples/07_recursive_data.fixed`; that example as a whole still has
 type errors on names the prelude does not provide yet.
 
@@ -307,7 +308,8 @@ nothing on either side. The compiler reads the bodies of `zero` and
 of two numbers gets one. A law it cannot decide is `error[E112]` until the
 satisfaction says `assume prop`. That is so for a `combine` that calls
 itself, and for one over `wrappingSub`, whose laws are in fact false: an
-assumed law is your word, so check it first.
+assumed law is your word, so check it first. The law statuses are
+described under [Properties](properties.md).
 
 ## Functions that work for any type, as values
 
