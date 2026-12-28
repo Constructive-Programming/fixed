@@ -521,8 +521,8 @@ class FipSuite extends munit.FunSuite:
     assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
     assertEquals(
       RuntimeCalls.table.keySet -- exported,
-      Set(Accessors.openGet, FlatValues.join, FlatValues.word) ++ Variants.operations,
-      "only the accessor, the words of a value and its mark are emitted inline"
+      Set(Accessors.openGet, FlatValues.join, FlatValues.word) ++ Variants.operations ++ EmitArrays.accesses.keySet,
+      "only the accessor, the words of a value, its mark and the accesses of an array are emitted inline"
     )
 
   /** The coordinator's queue, item 67: a `handle` inside a `fip fn`. */

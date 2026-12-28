@@ -1,6 +1,6 @@
 # Moving the runtime into Fixed
 
-**Status: proposed 2026-12-28.** The owner asked for it on that day: the runtime has grown, and more of it has to move out and into Fixed itself. The order below and the two decisions at the end are open. Nothing is built.
+**Status: accepted 2026-12-28, step 1 built.** The owner asked for it on that day: the runtime has grown, and more of it has to move out and into Fixed itself. The owner took the order below whole, and decided D1 and D2 at the end.
 
 ## What there is
 
@@ -50,7 +50,7 @@ The narrow integers are no obstacle: `toU8` and its like exist (`spec/stdlib.md`
 
 ## Steps, in the order recommended
 
-1. **Reads and writes of an array as emitted code.** 24 functions for each target, each a load or a store. No question of language is open, and the emitted code gets smaller to compile.
+1. **Reads and writes of an array as emitted code.** Done 2026-12-28: 25 functions for each target are gone (`EmitArrays.scala`). The first byte of a `Bytes`, its length and the test of a little-endian read went with them. What is left are the two that take a width from a witness. No benchmark changes by more than its noise, `sirt` with 12 % more instructions in 1 % fewer cycles. With it, an array holds any data type that is an immediate, which D2 needs.
 2. **The members that the blockers ask for** (decisions below).
 3. **`trim`, `trimAscii` and the parsing of integers.** Small, and it proves the way: the runtime's versions stay until both give the same result on the texts of the tests, then go.
 4. **Decimals.** The largest part, 412 lines, and the one whose laws the prover then sees.

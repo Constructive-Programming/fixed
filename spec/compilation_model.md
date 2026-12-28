@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.35
+**Status:** Draft v0.3.36
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-27
+**Last revised:** 2026-12-28
+
+**Changes from v0.3.35.** Rules CM3.6 and CM3.9, as built: a read or a write of an array's element is emitted as a load or a store, where the code knows the element's type, and no longer a call of the runtime. An array holds any value of one word that counts no reference, a data type that is an immediate among them.
 
 **Changes from v0.3.34.** Rules CM3.8 and CM3.9 are built, for data with any number of variants, in generic code and across packages, and are the default: a value has the size its type has, and `--no-flat-values` turns that off for measurement. Rule CM3.9: a field is in its cell if it has at most min(8, 32/n) words, for a cell of n fields. The earlier rule read the fields from left to right, so that a field's form depended on the types of those before it. Rule CM4.1: a witness has the size of its type and a printer. OQ-CM19 is closed: the limit of eight words is measured. Rule CM3.9 says that structure alone decides a layout, so that a wrapper costs nothing. Rule CM5.4, as built: the operations that build, read and match a value whose layout a witness decides count in `removed`, as the rule says of accessor calls.
 
@@ -205,7 +207,7 @@ The **rest form** of a value is how it is stored inside a flat container or insi
 - A **flat container** (for example a packed array, a satisfier of `Sequencing`) stores each element at its width. The stride comes from the element's witness in baseline code and is a constant in a clone.
 - Storing an element narrows its slot to its width; loading it widens it again (Rule CM3.3).
 
-As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseline code reads and writes an element through `fx_array_get_slot` and `fx_array_put_slot`, which take the width as an argument and load by zero extension; a clone uses the functions of its element type. An array of references is not built (`B005`); the runtime ends the program with status 103 if baseline code ever asks for one.
+As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseline code reads and writes an element through `fx_array_get_slot` and `fx_array_put_slot`, which take the width as an argument and load by zero extension; a clone, which knows its element's type, has the load or the store itself, at the element's rest form. An element is any immediate (Rule CM3.5): a scalar, or a data type such as an enumeration, `Maybe of u8` or a record of three `u8`. An array of references is not built (`B005`); the runtime ends the program with status 103 if baseline code ever asks for one.
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
 
@@ -341,7 +343,7 @@ Calls through a closure or a capability table follow the same rule (Rules CM4.2 
 - What the runtime does by the witness: it copies, shares and drops the words of a slot, and builds, reads and takes apart an instance whose arguments only a run knows (`fx_slot_*`, `fx_data_*`, `fixed_rt_size.h`). Its witness, with the place of each field, is computed once for each set of arguments and kept until the program ends (`fx_w_data`). Instances whose fields have the same sizes have one witness, so a function that calls itself at a larger type each time (Rule CM4.2) makes a few witnesses and not one for each call. Each place in the program compares its arguments with those it had last before it looks further.
 - Taking a word out of a value moves it, and joining words takes them over. What the compiler knows of who owns a value, where it goes and which lane may touch it is known for each word. What generic code puts into an instance goes wherever the instance goes.
 - A call that a proof keeps after an earlier one stays after it, also where no word of the record is left that showed the order (`spec/quantities.md` Rule Q5.13.a).
-- An array holds elements of one word. An array of records is `B005` until the last step of `docs/plans/flat-values.md`.
+- An array holds elements of one word that count no reference. An array of larger records is `B005` until the last step of `docs/plans/flat-values.md`.
 
 **An ABI change.** The size of a `pub data` type depends on its fields, as its layout does today (Rule CM6.7).
 

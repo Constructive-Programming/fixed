@@ -146,7 +146,7 @@ private[backend] trait Methods:
           case ("Sequencing", "length", Nil) if listLike =>
             generatedCall(recvType, m, sc)((d, a, _) => length(d, a, typeOf(m, sc), m.span))(k)
           case ("Sequencing", op @ ("length" | "tail"), Nil) if isBytesType(recvType) =>
-            val rtFn = if op == "length" then "fx_bytes_len" else "fx_bytes_tail"
+            val rtFn = if op == "length" then "fx_array_len" else "fx_bytes_tail"
             expr(m.receiver, sc)(r => bind(Rhs.Call(rtFn, List(r), runtime = true), m, sc)(k))
           case ("Sequencing", "head", Nil) if isBytesType(recvType) =>
             val result = typeOf(m, sc)
@@ -558,20 +558,22 @@ private[backend] trait Methods:
 
   private def hasVariant(data: SymbolId, name: String): Boolean = symbols.variantsOf(data).exists(_.name == name)
 
-  /** Lower `Bytes.head()` into `if fx_bytes_is_empty(r) then noneTag else someTag(fx_bytes_head(r))`. */
+  /** `Bytes.head()` of `r`: variant `noneTag` where it is empty, else `someTag` of its first byte. */
   protected def bytesHead(r: Atom, rt: CType, someTag: Int, noneTag: Int, wrap: Rhs => Expr): Expr =
-    val (empty, b, yes, no) =
-      (fresh("empty", CType.Bool), fresh("byte", CType.Int(8, signed = false)), fresh("some", rt), fresh("none", rt))
-    Expr.Let(
-      empty,
-      Rhs.Call("fx_bytes_is_empty", List(r), runtime = true),
+    val u64 = CType.Int(64, signed = false)
+    val (len, empty, b) = (fresh("len", u64), fresh("empty", CType.Bool), fresh("byte", CType.Int(8, signed = false)))
+    val (yes, no, zero) = (fresh("some", rt), fresh("none", rt), Atom.IntC(0, u64))
+    def isEmpty(rest: Expr) =
+      val test = Expr.Let(empty, Rhs.Prim(PrimOp.Eq, List(len, zero)), rest)
+      Expr.Let(len, Rhs.Call("fx_array_len", List(r), runtime = true), test)
+    isEmpty(
       wrap(
         Rhs.If(
           empty,
           Expr.Let(no, Rhs.Con(noneTag, Nil), Expr.Ret(no)),
           Expr.Let(
             b,
-            Rhs.Call("fx_bytes_head", List(r), runtime = true),
+            Rhs.Call("fx_array_get_8", List(r, zero), runtime = true),
             Expr.Let(yes, Rhs.Con(someTag, List(b)), Expr.Ret(yes))
           )
         )

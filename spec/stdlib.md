@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.41
+**Status:** Draft v0.3.42
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.41.** Rule S4.16.c: the built-in array holds `char` and every data type that is an immediate, such as an enumeration or `Maybe of u8`. Before, it was `B005`.
 
 **Changes from v0.3.40.** Rule S4.7.e (new; owner's decision of 2026-12-28, `docs/decisions/P11-metaprogramming.md`, §7): the derived `==`, `compare` and `show` are default bodies of the prelude. No program changes its result.
 
@@ -1129,7 +1131,7 @@ cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     prop ended: forall (c: Self, i: I) -> i < 0 || c.size() <= i implies c.get(i).fold((_) -> false, () -> true)
 ```
 
-`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer, float or `bool` `A` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width, a `bool` in one byte, 0 or 1; `set` writes in place when the array is held alone and copies it once otherwise.
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an immediate `A` (`spec/compilation_model.md` Rule CM3.5): an integer, a float, `bool`, `char`, or a data type of at most 8 bytes that holds no reference and is no resource, such as an enumeration, `Maybe of u8` or a record of three `u8` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width, a `bool` in one byte, 0 or 1, and a data type in 1, 2, 4 or 8; `set` writes in place when the array is held alone and copies it once otherwise.
 
 `set` has no failure to report: the index is refined (owner's decision of 2026-12-24), so each call proves `0 <= i && i < a.size()` or is `E107` at the index (`spec/effects.md` Rule E3.6.e, "A parameter of a capability's method"). What proves it:
 

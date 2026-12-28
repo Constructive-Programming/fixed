@@ -28,11 +28,8 @@ object RuntimeCalls:
       "fx_str_eq",
       "fx_bytes_empty",
       "fx_bytes_cons",
-      "fx_bytes_tail",
-      "fx_bytes_len",
-      "fx_bytes_is_empty",
-      "fx_bytes_head"
-    ) ++ Accessors.runtime ++ Variants.operations
+      "fx_bytes_tail"
+    ) ++ EmitArrays.reads ++ Accessors.runtime ++ Variants.operations
 
   private def builds(what: String, by: String = "", owns: Set[Int] = Set.empty) = Call(fresh = true, owns, what, by)
   private def reads(by: String = "") = Call(fresh = false, Set.empty, "", by)
@@ -52,9 +49,6 @@ object RuntimeCalls:
         "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
         "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
         "fx_bytes_tail" -> builds("byte buffer", "`Bytes.tail`"),
-        "fx_bytes_len" -> reads("`Bytes.length`"),
-        "fx_bytes_is_empty" -> reads("`Bytes.head`"),
-        "fx_bytes_head" -> reads("`Bytes.head`"),
         "fx_table" -> builds("capability table"),
         "fx_alloc" -> builds("cell"),
         "fx_alloc_at" -> builds("cell"),
@@ -80,19 +74,9 @@ object RuntimeCalls:
         "fx_array_new" -> builds("array", "`tabulate`"),
         Arrays.Own -> builds("array", "`set`", Set(0)),
         Arrays.Alone -> builds("array", "`set`", Set(0)),
-        "fx_array_len" -> reads(),
-        "fx_array_u16le" -> reads(),
-        "fx_array_f32le" -> reads(),
-        "fx_ev_get" -> builds("handler clause"),
-        "fx_array_get_u16le" -> reads(),
-        "fx_array_get_f32le" -> reads()
+        "fx_ev_get" -> builds("handler clause")
       ) ++
-      Arrays.suffixes.flatMap(s =>
-        List(
-          s"fx_array_get_$s" -> reads(),
-          s"fx_array_put_$s" -> reads()
-        )
-      ) ++
+      Arrays.accesses.map(_ -> reads()) ++
       List(
         "fx_drop_moved",
         "fx_reuse",

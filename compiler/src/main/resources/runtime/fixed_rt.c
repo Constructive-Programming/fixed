@@ -1487,12 +1487,6 @@ fx_string *fx_read_line(int64_t decode_effect) {
 
 /* ---- Bytes sequencing (Rule S3.7.a: flat buffer backing `Bytes satisfies Sequencing of u8`) ---- */
 
-uint64_t fx_bytes_len(fx_string *b) { return (uint64_t)b->len; }
-
-bool fx_bytes_is_empty(fx_string *b) { return b->len == 0; }
-
-uint8_t fx_bytes_head(fx_string *b) { return b->len > 0 ? (uint8_t)b->bytes[0] : 0; }
-
 fx_string *fx_bytes_tail(fx_string *b) {
     return b->len > 1 ? str_of(b->bytes + 1, b->len - 1) : str_new(0);
 }
@@ -1513,7 +1507,7 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
    `Array of u8` is a byte string: `Bytes` (spec/stdlib.md Rule S3.7.a), `fx_bytes_*`, `fx_str_eq`, `fx_str_cmp` and
    `fx_str_from_utf8` take it as it is. Reads borrow the array; a write takes it
    from `fx_array_own`, which gives it back where its count is 1 and else copies it once, then puts the element. The
-   count test is counted as a reuse's is. Neither a get nor a put tests its index: the code that calls it does. */
+   count test is counted as a reuse's is. No access tests its index: the code that makes it does. */
 
 typedef fx_string fx_array;
 
@@ -1526,8 +1520,6 @@ fx_array *fx_array_new(int64_t len, int64_t width) {
     a->len = len;
     return a;
 }
-
-int64_t fx_array_len(fx_array *a) { return a->len; }
 
 /* A copy of `a`, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough to be
    inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
@@ -1556,87 +1548,9 @@ fx_array *fx_array_alone(fx_array *a, int64_t width) {
     return a;
 }
 
-/* The value that starts `at` bytes into the array's storage, little-endian (`LittleEndian`,
-   docs/plans/phase-5.1-numeric-arrays.md §4.4), with no test: of a position proved in range (Rule S4.16.e). */
-uint16_t fx_array_get_u16le(fx_array *a, int64_t at) {
-    uint16_t v;
-    memcpy(&v, a->bytes + at, sizeof v);
-    return v;
-}
-float fx_array_get_f32le(fx_array *a, int64_t at) {
-    float v;
-    memcpy(&v, a->bytes + at, sizeof v);
-    return v;
-}
-
-/* The same reads with a test against the storage's `len * width` bytes, or an `OutOfBounds` abort. */
-static bool fx_array_out_bytes(fx_array *a, int64_t at, int64_t width, int64_t size, int64_t effect, fx_string *pos) {
-    uint64_t total = (uint64_t)(a->len * width);
-    if ((uint64_t)at <= total && total - (uint64_t)at >= (uint64_t)size) return false;
-    fx_abort_arith(effect, 2, pos);
-    return true;
-}
-
-uint16_t fx_array_u16le(fx_array *a, int64_t at, int64_t width, int64_t effect, fx_string *pos) {
-    return fx_array_out_bytes(a, at, width, 2, effect, pos) ? 0 : fx_array_get_u16le(a, at);
-}
-
-float fx_array_f32le(fx_array *a, int64_t at, int64_t width, int64_t effect, fx_string *pos) {
-    return fx_array_out_bytes(a, at, width, 4, effect, pos) ? 0 : fx_array_get_f32le(a, at);
-}
-
-/* Element access at each width, written out so that `RuntimeCalls` and the device runtime can list them. An element's
-   address is counted in elements, not in bytes: LLVM then splits the index of a neighbourhood into its row and its
-   column. `bytes` is aligned to 8. */
-
-uint8_t fx_array_get_8(fx_array *a, int64_t i) {
-    uint8_t v;
-    memcpy(&v, (uint8_t *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_8(fx_array *a, int64_t i, uint8_t v) { memcpy((uint8_t *)(void *)a->bytes + i, &v, sizeof v); }
-
-uint16_t fx_array_get_16(fx_array *a, int64_t i) {
-    uint16_t v;
-    memcpy(&v, (uint16_t *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_16(fx_array *a, int64_t i, uint16_t v) { memcpy((uint16_t *)(void *)a->bytes + i, &v, sizeof v); }
-
-uint32_t fx_array_get_32(fx_array *a, int64_t i) {
-    uint32_t v;
-    memcpy(&v, (uint32_t *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_32(fx_array *a, int64_t i, uint32_t v) { memcpy((uint32_t *)(void *)a->bytes + i, &v, sizeof v); }
-
-uint64_t fx_array_get_64(fx_array *a, int64_t i) {
-    uint64_t v;
-    memcpy(&v, (uint64_t *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_64(fx_array *a, int64_t i, uint64_t v) { memcpy((uint64_t *)(void *)a->bytes + i, &v, sizeof v); }
-
-float fx_array_get_f32(fx_array *a, int64_t i) {
-    float v;
-    memcpy(&v, (float *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_f32(fx_array *a, int64_t i, float v) { memcpy((float *)(void *)a->bytes + i, &v, sizeof v); }
-
-double fx_array_get_f64(fx_array *a, int64_t i) {
-    double v;
-    memcpy(&v, (double *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_f64(fx_array *a, int64_t i, double v) { memcpy((double *)(void *)a->bytes + i, &v, sizeof v); }
-
-bool fx_array_get_bool(fx_array *a, int64_t i) { return fx_array_get_8(a, i) != 0; }
-void fx_array_put_bool(fx_array *a, int64_t i, bool v) { fx_array_put_8(a, i, v); }
-
-/* An element whose type the code does not know, in its slot, at the width its witness gives (`fx_w_size`): zero-extended,
-   as a slot of unknown type is (spec/compilation_model.md Rule CM3.3). */
-
+/* Emitted code reads and writes an element of a type it knows by itself (EmitArrays.scala). One whose type it does not
+   know is here: in its slot, at the width its witness gives (`fx_w_size`), zero-extended, as a slot of unknown type is
+   (spec/compilation_model.md Rule CM3.3). */
 uint64_t fx_array_get_slot(fx_array *a, int64_t i, int64_t width) {
     uint64_t v = 0;
     memcpy(&v, a->bytes + i * width, (size_t)width);

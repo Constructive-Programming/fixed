@@ -511,7 +511,7 @@ private[backend] trait Tables extends Satisfied:
         Some((List(self, other), orderType, compareValues(at, self, other)(Expr.Ret(_))))
       case ("concat", CType.Boxed)                 => Some(runtime("fx_str_concat", List(self, other)))
       case ("length", CType.Boxed) if t == "Bytes" =>
-        Some(of(List(self), Rhs.Call("fx_bytes_len", List(self), runtime = true), CType.Int(64, signed = false)))
+        Some(of(List(self), Rhs.Call("fx_array_len", List(self), runtime = true), CType.Int(64, signed = false)))
       case ("tail", CType.Boxed) if t == "Bytes" =>
         Some(runtime("fx_bytes_tail", List(self)))
       case ("head", CType.Boxed) if t == "Bytes" =>

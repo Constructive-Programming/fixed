@@ -43,7 +43,8 @@ final class EmitLLVM(
     offers: Map[String, String] = Map.empty,
     pkg: String = "",
     protected val flat: Boolean = false
-) extends EmitSlots:
+) extends EmitSlots,
+      EmitArrays:
   private[backend] val out = new StringBuilder
   private[backend] val ids = Iterator.from(1)
   private[backend] val aliases = mutable.Map.empty[String, String]
@@ -199,13 +200,14 @@ final class EmitLLVM(
       case Rhs.Call(Accessors.instance, as, true) =>
         instanceOf(x, as)
         Some(label)
-      case FlatValues.Joined(ws)                            => joinWords(x, ws); Some(label)
-      case FlatValues.Word(of, i)                           => takeWord(x, of, i); Some(label)
-      case Rhs.Call(f, as, true) if Variants.operations(f)  => marking(x, f, as); Some(label)
-      case Rhs.Call(f, cell :: moved, true) if Rc.moving(f) => takenApart(x, f, cell, moved); Some(label)
-      case c: Rhs.Call                                      => call(x, c); Some(label)
-      case Rhs.Catch(f, args)                               => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
-      case Rhs.If(c, t, f)                                  =>
+      case FlatValues.Joined(ws)                                    => joinWords(x, ws); Some(label)
+      case FlatValues.Word(of, i)                                   => takeWord(x, of, i); Some(label)
+      case Rhs.Call(f, as, true) if Variants.operations(f)          => marking(x, f, as); Some(label)
+      case Rhs.Call(f, cell :: moved, true) if Rc.moving(f)         => takenApart(x, f, cell, moved); Some(label)
+      case Rhs.Call(f, as, true) if EmitArrays.accesses.contains(f) => arrayAccess(x, f, as); Some(label)
+      case c: Rhs.Call                                              => call(x, c); Some(label)
+      case Rhs.Catch(f, args) => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
+      case Rhs.If(c, t, f)    =>
         val n = ids.next()
         line(s"  br i1 ${operand(c)}, label %then.$n, label %else.$n")
         join(x, Label(s"join.$n"), List(Label(s"then.$n") -> t, Label(s"else.$n") -> f), tail)
@@ -719,7 +721,7 @@ final class EmitLLVM(
     * an abort or a call of a `-> !` function, passed as the zero of `t`, as [[zeroIfUnit]] makes it
     * for a join or a return (whose unit operand is `0`, where an argument's is a variable).
     */
-  private def argument(a: Atom, t: CType, abi: CType => String = parameter): String =
+  private[backend] def argument(a: Atom, t: CType, abi: CType => String = parameter): String =
     s"${abi(t)} ${if a.tpe == CType.Unit then zeroIfUnit("0", t) else operand(a)}"
 
   /** A parameter of type `t` as a runtime function declares it. The C ABI has the caller extend a

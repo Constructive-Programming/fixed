@@ -59,9 +59,9 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     val src = java.nio.file.Files.readString(
       java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")
     )
-    val calls = ir(name, src, Mode.Default).linesIterator.filter(_.contains(" call ")).toList
-    val tested = calls.count(_.contains(boundsAbort))
-    (calls.count(_.contains("@fx_array_get_64")) - tested, tested)
+    val code = ir(name, src, Mode.Default).linesIterator.toList
+    val tested = code.count(_.contains(boundsAbort))
+    (code.count(_.startsWith("  %array.get_64.")) / 2 - tested, tested)
 
   /** `total`, `double`, `guarded` and `local` read with no test; `past`, `shadowed`, `sized` and `through` keep it. */
   test("Rule S4.16.e: a read whose index is proved in range has no test"):
@@ -70,8 +70,8 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
   test("Rule S4.16.e: a little-endian read whose last byte is proved in range has no test"):
     val path = java.nio.file.Path.of("compiler/src/test/fixed/modes/bytes_in_range.fixed")
     val text = ir("bytes_in_range", java.nio.file.Files.readString(path), Mode.Default)
-    def calls(f: String) = text.linesIterator.count(l => l.contains(" call ") && l.contains(s"@fx_array_$f("))
-    assertEquals(List("get_u16le", "get_f32le", "u16le", "f32le").map(calls), List(3, 1, 1, 2))
+    def reads(f: String) = text.linesIterator.count(_.startsWith(s"  %array.get_$f.")) / 2
+    assertEquals(List(reads("u16le"), reads("f32le"), text.linesIterator.count(_.contains(boundsAbort))), List(4, 3, 3))
 
   test("readAll gives every byte, at the sizes where its cell grows"):
     val src = header + "fn main() -> () with Console + Overflow + OutOfBounds =\n    let raw = Console.readAll()\n" +
@@ -176,9 +176,9 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(sum(own(), 3, 9).show())\n"
     val code = ir("read_in_place", src, Mode.Default).linesIterator.dropWhile(!_.matches("define [^!]*fx_u_sum[^!]*"))
       .takeWhile(_ != "}").toList
-    val counts = List("fx_array_get_64", "fx_array_len", "fx_abort_arith", "fx_aborting", "alloc", "fx_u_")
-      .map(f => code.tail.count(l => l.contains(" call ") && l.contains(f)))
-    assertEquals(counts, List(3, 3, 2, 0, 0, 0), code.mkString("\n"))
+    val counts = List("load i64", " call .*@fx_abort_arith", " call .*@fx_aborting", " call .*alloc", " call .*fx_u_")
+      .map(f => code.tail.count(f.r.findFirstIn(_).isDefined))
+    assertEquals(counts, List(6, 2, 0, 0, 0), code.mkString("\n"))
     check("read_in_place_ok", src.linesIterator.toList.init.mkString("", "\n", "\n"), "50\n7\n"): Unit
     modes.foreach { mode =>
       val (status, out, err) = run("read_in_place", src, "", mode)
@@ -194,8 +194,9 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(stored(a, 2).at(2).show())\n    Console.printLine(stored(a, 3).at(2).show())\n"
     val code = ir("set_in_place", src, Mode.Default).linesIterator.dropWhile(!_.matches("define .*fx_u_stored.*"))
       .takeWhile(_ != "}").toList
-    val counts = List("fx_array_len", "fx_array_own", "fx_array_put_64", "fx_abort_arith", "fx_aborting")
-      .map(f => code.tail.count(l => l.contains(" call ") && l.contains(f)))
+    val counts =
+      List("load i64", " call .*@fx_array_own", "store i64", " call .*@fx_abort_arith", " call .*@fx_aborting")
+        .map(f => code.tail.count(f.r.findFirstIn(_).isDefined))
     assertEquals(counts, List(1, 1, 1, 0, 0), code.mkString("\n"))
     check("set_in_place", src, "7\n2\n"): Unit
 

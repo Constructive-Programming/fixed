@@ -208,12 +208,23 @@ fn main() -> () with Console = Console.printLine(go(3).size().show())
 @out 3
 => B005 (gap 8)
 
-## row array of records
+## row array of small records
 @code
 data Rgb:
     Rgb(r: u8, g: u8, b: u8)
 
 fn go(n: u64) -> Array of Rgb = Updating.tabulate(n, (_i) -> Rgb.Rgb(1, 2, 3))
+
+fn main() -> () with Console = Console.printLine(go(3).size().show())
+@out 3
+=> yes
+
+## row array of records
+@code
+data Point:
+    Point(x: f64, y: f64)
+
+fn go(n: u64) -> Array of Point = Updating.tabulate(n, (_i) -> Point.Point(1.0, 2.0))
 
 fn main() -> () with Console = Console.printLine(go(3).size().show())
 @out 3

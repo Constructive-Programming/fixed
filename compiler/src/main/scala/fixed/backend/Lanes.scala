@@ -121,11 +121,6 @@ private[backend] object Lanes:
       "fx_array_new",
       Arrays.Own,
       Arrays.Alone,
-      "fx_array_len",
-      "fx_array_u16le",
-      "fx_array_f32le",
-      "fx_array_get_u16le",
-      "fx_array_get_f32le",
       "fx_hole",
       "fx_fill",
       "fx_clone",
@@ -147,7 +142,7 @@ private[backend] object Lanes:
       "fx_abort_payload",
       "fx_abort_caught_depth",
       "fx_abort_caught_end"
-    ) ++ RuntimeCalls.pure ++ Arrays.suffixes.flatMap(s => List(s"fx_array_get_$s", s"fx_array_put_$s"))
+    ) ++ RuntimeCalls.pure ++ Arrays.accesses
 
   /** What lanes may do with a function: `refused`, why they may not run it; `open`, the counts they would change of
     * values whose type only a witness gives, by that witness: lanes may run it where each is an immediate's; `gifts`, how

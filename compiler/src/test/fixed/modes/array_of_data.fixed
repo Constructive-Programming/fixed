@@ -1,0 +1,41 @@
+// Arrays of data types that are immediates (spec/stdlib.md Rule S4.16.c), in code that knows the element and in `swap`.
+use std.io.Console
+
+data Hue:
+    Red
+    Green
+    Blue
+
+data Rgb:
+    Rgb(red: u8, green: u8, blue: u8)
+
+
+fn hues(n: u64) -> is RandomAccess of (Hue, u64) + Updating of (Hue, u64) = Updating.tabulate(n, (i) -> if i % 3 == 0: Hue.Red else: if i % 3 == 1: Hue.Green else: Hue.Blue)
+
+fn name(h: Hue) -> String = match h:
+    Hue.Red => "red"
+    Hue.Green => "green"
+    Hue.Blue => "blue"
+
+fn maybe(n: u64) -> is RandomAccess of (Maybe of u8, u64) + Updating of (Maybe of u8, u64) = Updating.tabulate(n, (i) -> if i % 2 == 0: Maybe.Just(7) else: Maybe.Nothing)
+
+fn grey(n: u64) -> is RandomAccess of (Rgb, u64) + Updating of (Rgb, u64) = Updating.tabulate(n, (_i) -> Rgb.Rgb(1, 2, 3))
+
+fn swap(a: C is Updating of (A, u64), i: u64, j: u64) -> C with OutOfBounds =
+    let x = a.at(i)
+    let y = a.at(j)
+    a.set(i, y).set(j, x)
+
+fn main() -> () with Console + OutOfBounds =
+    let h = hues(5)
+    Console.printLine(name(h.at(4)))
+    Console.printLine(h.get(2).fold((x) -> name(x), () -> "none"))
+    let s = swap(hues(5), 0, 1)
+    Console.printLine(name(s.at(0)).concat(name(s.at(1))))
+    let m = maybe(3)
+    Console.printLine(m.at(0).fold((v) -> v.show(), () -> "nothing"))
+    Console.printLine(m.at(1).fold((v) -> v.show(), () -> "nothing"))
+    let g = grey(3)
+    let c = g.at(1)
+    let p = g.set(1, Rgb.Rgb(c.blue, 0, 255)).at(1)
+    Console.printLine(p.red.show().concat(",").concat(p.green.show()).concat(",").concat(p.blue.show()))
