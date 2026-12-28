@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.38
+**Status:** Draft v0.3.39
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.38.** Rules CM5.5 and CM5.7, as built: bounded self-inlining and dominating pure-call sharing for small deterministic scalar-returning self-recursive functions (ordinary `rec fn` and fused `unfold`/`fold` recurrences alike), turned off with `--no-recursive-inline` for differential testing and measurement.
 
 **Changes from v0.3.37.** Rule CM5.5, item 1: the mandatory copies for known callbacks are made for `para` too, whatever the number of variants of its type.
 
@@ -607,6 +609,8 @@ The copies `F#kept[<parameters>]` for a value its callers keep (`spec/memory_man
 
 A small function of the program with few calls may be compiled in the place of each of them, in every build mode, charged nothing: as built, one of at most 24 bindings with two or three calls, that never reaches itself, is not the code of a function value or of a table, and is not visible outside the link unit. This changes no result and no order of effects.
 
+A small deterministic self-recursive function with non-tail self-calls — ordinary recursion and recursion produced by `unfold`/`fold` fusion alike — may be expanded by a bounded number of levels under code-growth limits and have a later self-call share the result of a dominating self-call on provably equal arguments, in every build mode, charged nothing (`backend/RecursiveInline.scala`). As built, this applies only to a direct-call, non-`fip`, scalar-returning function of at most 48 bindings and 4 non-tail self-calls (expanded up to 2 rounds, capped at 160 bindings) whose body performs no observable effects, heap allocation, handlers, continuations, indirect calls, or `Resource`/`AffineResource` operations, and whose `Boxed` parameters (if any, such as a fused `unfoldN` bound) are passed unchanged on every self-call. Tail self-calls stay calls so constant-stack loop emission is preserved, every argument stays an ANF atom evaluated once in its original order, checked arithmetic and trap checks remain in evaluation order (modular affine equivalence excludes saturating arithmetic and `NaN` float comparisons), and functions that already qualify for parallel self-forks (`Forks`) keep a fork site. `--no-recursive-inline` turns this pass off for differential testing and measurement.
+
 Two flags bound and turn off the **optional** general copies for known closures (`spec/memory_management.md` §10.6), which are not charged to the budget: `--max-step-inline-size=N` and `--no-step-copies` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16). They do not turn off the mandatory specialisations of Rules 7.4.b.1 and 7.4.b.2: a known callback on a derived `fold`, `para`, `unfold` or `unfoldN` of a statically known data type is still compiled without a closure allocation or an indirect callback call in every mode.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 37 and 39, and the Phase 4 deliverable "Fold specializer".
@@ -626,7 +630,7 @@ Nothing copies the demanded part of a shared value implicitly: the shared entry 
 | `--no-ownership-clones` | as default, without ownership clones other than those a `fip fn` body requests, and without the copies `F#kept[…]` but those that lanes need | as default |
 | with measured data (Rule CM8.6) | as default, with measured weights and the hot-function multiplier | as default, with measured weights |
 
-`--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. Every mode produces a correct program.
+`--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. `--no-recursive-inline` turns off bounded recursive self-inlining and dominating pure-call sharing (Rule CM5.5) for differential testing and measurement. Every mode produces a correct program.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4 (Code generation), and "The CLI" (commands and flags).
 

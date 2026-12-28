@@ -23,6 +23,7 @@ import Fixed.Derivation
 import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
+import Fixed.RecursiveInline
 import Fixed.Measure
 import Fixed.Packages
 
@@ -667,3 +668,43 @@ import Fixed.Packages
 /-- info: 'Fixed.Induction.by_order' depends on axioms: [Classical.choice] -/
 #guard_msgs in
 #print axioms Fixed.Induction.by_order
+
+/-- info: 'Fixed.RecursiveInline.splice_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.splice_equiv
+
+/-- info: 'Fixed.RecursiveInline.split_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.split_equiv
+
+/-- info: 'Fixed.RecursiveInline.inline_call_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.inline_call_equiv
+
+/-- info: 'Fixed.RecursiveInline.share_dominating_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.share_dominating_equiv
+
+/-- info: 'Fixed.RecursiveInline.affine_add_sub_cancel' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.affine_add_sub_cancel
+
+/-- info: 'Fixed.RecursiveInline.affine_fib_overlap' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.affine_fib_overlap
+
+/-- info: 'Fixed.RecursiveInline.saturating_not_affine' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.saturating_not_affine
+
+/-- info: 'Fixed.RecursiveInline.effectful_share_differs' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.effectful_share_differs
+
+/-- info: 'Fixed.RecursiveInline.linear_resource_share_differs' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.linear_resource_share_differs
+
+/-- info: 'Fixed.RecursiveInline.trap_reorder_differs' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.trap_reorder_differs

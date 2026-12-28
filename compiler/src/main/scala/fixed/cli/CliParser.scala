@@ -28,7 +28,8 @@ object CliParser:
     "--no-scalar",
     "--no-step-copies",
     "--no-parallel",
-    "--no-flat-values"
+    "--no-flat-values",
+    "--no-recursive-inline"
   )
 
   private val equalsShipFlags: Set[String] =
@@ -56,6 +57,7 @@ object CliParser:
       noStepCopies: Boolean = false,
       noParallel: Boolean = false,
       noFlatValues: Boolean = false,
+      noRecursiveInline: Boolean = false,
       maxStepInlineSize: Option[Int] = None,
       budget: Option[Int] = None,
       proverSteps: Option[Long] = None,
@@ -80,6 +82,7 @@ object CliParser:
         scalar = !noScalar,
         parallel = !noParallel,
         flat = !noFlatValues,
+        recursiveInline = !noRecursiveInline,
         steps = steps,
         internal = !ship.stats
       )
@@ -146,6 +149,7 @@ object CliParser:
           |  --no-scalar             Disable scalar replacement
           |  --max-step-inline-size=<n>  Bound optional closure step copies
           |  --no-step-copies        Disable optional closure step copies
+          |  --no-recursive-inline   Disable bounded recursive inlining
           |  --no-parallel           Run every loop on one thread
           |  -h, --help              Show this help message""".stripMargin
       case Some("ship") =>
@@ -169,7 +173,7 @@ object CliParser:
           |  --no-prop-cache         Prove again; take no result from props.lock
           |  --no-specialise, --budget <n>, --no-ownership-clones, --no-frames,
           |  --no-fusion, --no-scalar, --max-step-inline-size=<n>, --no-step-copies,
-          |  --no-parallel
+          |  --no-recursive-inline, --no-parallel
           |  -h, --help              Show this help message""".stripMargin
       case Some("link") =>
         """usage: fixed link <app-dir or file.fixed> [dependency-dir...] [-o <out>] [--explain-selection] [options]
@@ -203,7 +207,8 @@ object CliParser:
           |  --no-specialise         Build only mandatory versions
           |  --budget <n>            Clone budget (also --budget=<n>)
           |  --no-ownership-clones, --no-frames, --no-fusion, --no-scalar,
-          |  --max-step-inline-size=<n>, --no-step-copies, --no-parallel
+          |  --max-step-inline-size=<n>, --no-step-copies, --no-recursive-inline,
+          |  --no-parallel
           |  -h, --help              Show this help message
           |
           |Ship-only options:
@@ -362,6 +367,7 @@ object CliParser:
       case "--no-step-copies"                           => Right(flags.copy(noStepCopies = true))
       case "--no-parallel"                              => Right(flags.copy(noParallel = true))
       case "--no-flat-values"                           => Right(flags.copy(noFlatValues = true))
+      case "--no-recursive-inline"                      => Right(flags.copy(noRecursiveInline = true))
       case "--explain-memory"                           => Right(flags.copy(explainMemory = true))
       case "--explain-effects"                          => Right(flags.copy(explainEffects = true))
       case "--explain-cardinality"                      => Right(flags.copy(explainCardinality = true))

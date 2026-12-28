@@ -65,6 +65,22 @@ library, that proves properties of small models of Fixed.
   when such a value is shared, dropped or stored, and code that passes the
   address of a value does what code that passes the value does.
 
+- **Bounded recursive inlining.** Over a first-order call-by-value ANF model
+  with deterministic pure and trapping operations and fueled evaluation
+  (`formal/Fixed/RecursiveInline.lean`): ANF splicing (`splice_equiv`),
+  continuation splitting across `if` (`split_equiv`), once-only self-inlining
+  (`inline_call_equiv`), and replacing a later self-call with the result of a
+  dominating pure deterministic call on the same argument
+  (`share_dominating_equiv`) preserve values, traps, and divergence identically
+  for duplicable values. Modular `BitVec w` affine identities
+  (`affine_add_assoc`, `affine_add_sub_cancel`, `affine_fib_overlap`) justify
+  symbolic offset matching, while counterexamples (`saturating_not_affine`,
+  `effectful_share_differs`, `linear_resource_share_differs`,
+  `trap_reorder_differs`) exhibit why saturating arithmetic, observable effects,
+  linear/affine resources, and trap reordering are excluded. As with the other
+  proofs, this verifies the modeled ANF rewrites rather than a verified
+  translation of the Scala compiler or LLVM code generation.
+
 - **How features meet.** A check may go where its condition is known, and after a
   call one may rely on what holds where the call returns. A lane may rely only
   on what held before it started, or on what it tests itself. Every part has to
