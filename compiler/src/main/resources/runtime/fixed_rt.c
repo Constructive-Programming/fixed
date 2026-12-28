@@ -124,9 +124,12 @@ static _Atomic int guards_len;
 /* A fault in a guard is a stack overflow. Any other is what it was: the handler is gone when the access is repeated. */
 static void on_fault(int sig, siginfo_t *at, void *context) {
     static const char msg[] = "fixed: stack overflow (FIXED_RT_STACK=n gives the program n MiB)\n";
+    static atomic_flag said = ATOMIC_FLAG_INIT;
     (void)sig, (void)context;
     for (int i = 0; i < guards_len; i++)
         if ((size_t)((char *)at->si_addr - guards[i]) < STACK_GUARD) {
+            if (atomic_flag_test_and_set(&said))
+                for (;;) pause(); /* another lane is ending the program */
             fflush(stdout);
             if (write(2, msg, sizeof msg - 1)) {}
             _exit(102);
