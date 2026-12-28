@@ -69,21 +69,31 @@ object UnfoldBounds:
           goal.vars(root + b.path) = vt
           b.lower.foreach(l => goal.hyps += Formula.Cmp(CmpOp.Ge, comp, Term.Const(l)))
           b.upper.foreach(u => goal.hyps += Formula.Cmp(CmpOp.Le, comp, Term.Const(u)))
-          b.lowerFrom.foreach { st =>
+          def assumed(op: CmpOp, st: SeedTerm): Unit =
             goal.term(st.tree, st.scope).foreach { t =>
-              goal.hyps += Formula.Cmp(CmpOp.Ge, comp, Term.Add(t, Term.Const(st.offset)))
+              goal.hyps += Formula.Cmp(op, comp, Term.Add(t, Term.Const(st.offset)))
             }
-          }
-          b.upperFrom.foreach { st =>
-            goal.term(st.tree, st.scope).foreach { t =>
-              val bound = Formula.Cmp(CmpOp.Le, comp, Term.Add(t, Term.Const(st.offset)))
-              val guard = b.upperGuard.flatMap { g =>
-                goal.term(g.tree, g.scope).map(l =>
-                  Formula.Cmp(CmpOp.Ge, Term.Add(l, Term.Const(g.offset)), Term.Const(1))
+          b.lowerFrom.foreach(assumed(CmpOp.Ge, _))
+          b.upperFrom.foreach(assumed(CmpOp.Le, _))
+          b.step.foreach { st =>
+            val baseTerm = st.base match
+              case Left(c)     => Some(Term.Const(c))
+              case Right(term) =>
+                goal.term(term.tree, term.scope).map(t =>
+                  if term.offset == 0 then t else Term.Add(t, Term.Const(term.offset))
                 )
-              }
-              goal.hyps += guard.fold(bound)(Formula.Implies(_, bound))
-            }
+            val limTerm = goal.term(st.limit.tree, st.limit.scope).map(t =>
+              if st.limit.offset == 0 then t else Term.Add(t, Term.Const(st.limit.offset))
+            )
+            (baseTerm, limTerm) match
+              case (Some(base), Some(lim)) =>
+                goal.hyps += Formula.Cmp(CmpOp.Ge, lim, Term.Const(1))
+                goal.hyps += Formula.Cmp(
+                  CmpOp.Le,
+                  comp,
+                  Term.Add(base, Term.Mul(Term.Const(st.delta), Term.Sub(lim, Term.Const(1))))
+                )
+              case _ => ()
           }
         }
       }
@@ -312,12 +322,12 @@ object UnfoldBounds:
       lim: Lim,
       caller: Map[String, SymbolId]
   ): Option[SeedBound] =
-    type Up = (Option[BigInt], Option[SeedTerm], Option[SeedTerm])
+    type Up = (Option[BigInt], Option[SeedTerm], Option[SeedStep])
     type Lo = (Option[BigInt], Option[SeedTerm])
-    def upperAt(base: Either[BigInt, Tree], offset: BigInt, guard: Option[SeedTerm]): Up =
+    def upperAt(base: Either[BigInt, Tree], offset: BigInt): Up =
       base match
         case Left(c)  => (Some(c + offset), None, None)
-        case Right(b) => (None, Some(SeedTerm(b, caller, offset)), guard)
+        case Right(b) => (None, Some(SeedTerm(b, caller, offset)), None)
     def lowerAt(base: Either[BigInt, Tree], offset: BigInt): Lo =
       base match
         case Left(c)  => (Some(c + offset), None)
@@ -327,7 +337,7 @@ object UnfoldBounds:
       case _                             => false
     }
     val initConst = constInCaller(s, comp.init, caller)
-    val rules: (Option[BigInt], Option[BigInt], Option[SeedTerm], Option[SeedTerm], Option[SeedTerm]) =
+    val rules: (Option[BigInt], Option[BigInt], Option[SeedTerm], Option[SeedTerm], Option[SeedStep]) =
       if !addOrReset then (None, None, None, None, None)
       else
         val deltas = transitions.collect { case Trans.Add(k) => k }
@@ -340,23 +350,16 @@ object UnfoldBounds:
         val up = u0.map { base =>
           lim match
             case Lim.Unbounded =>
-              if deltaMax == 0 then upperAt(base, BigInt(0), None) else (None, None, None)
+              if deltaMax == 0 then upperAt(base, BigInt(0)) else (None, None, None)
             case Lim.Const(l) =>
-              if l >= 1 then upperAt(base, deltaMax * (l - 1), None) else (None, None, None)
+              if l >= 1 then upperAt(base, deltaMax * (l - 1)) else (None, None, None)
             case Lim.Symbolic(tree) =>
-              if deltaMax == 0 then upperAt(base, BigInt(0), None)
+              if deltaMax == 0 then upperAt(base, BigInt(0))
               else
-                val offset = Trees.BinOp(
-                  Trees.BinOperator.Mul,
-                  Trees.IntLit(deltaMax, Span.NoSpan),
-                  Trees.BinOp(Trees.BinOperator.Sub, tree, Trees.IntLit(1, Span.NoSpan), Span.NoSpan),
-                  Span.NoSpan
-                )
-                val bound = base.fold(
-                  c => Trees.BinOp(Trees.BinOperator.Add, Trees.IntLit(c, Span.NoSpan), offset, Span.NoSpan),
-                  b => Trees.BinOp(Trees.BinOperator.Add, b, offset, Span.NoSpan)
-                )
-                (None, Some(SeedTerm(bound, caller, BigInt(0))), Some(SeedTerm(tree, caller, BigInt(0))))
+                val baseStep =
+                  base.fold[Either[BigInt, SeedTerm]](c => Left(c), b => Right(SeedTerm(b, caller, BigInt(0))))
+                val limStep = SeedTerm(tree, caller, BigInt(0))
+                (None, None, Some(SeedStep(deltaMax, baseStep, limStep)))
         }.getOrElse((None, None, None))
         val lo = l0.map { base =>
           lim match
@@ -370,7 +373,7 @@ object UnfoldBounds:
               if gammaMax == 0 then lowerAt(base, BigInt(0)) else (None, None)
         }.getOrElse((None, None))
         (lo._1, up._1, lo._2, up._2, up._3)
-    val (rulesLower, rulesUpper, rulesLowerFrom, rulesUpperFrom, rulesUpperGuard) = rules
+    val (rulesLower, rulesUpper, rulesLowerFrom, rulesUpperFrom, rulesStep) = rules
     val positive =
       constInCaller(s, comp.init, caller).exists(_ >= 1) && transitions.nonEmpty && transitions.forall {
         case Trans.Reset(v) => v >= 1
@@ -380,9 +383,10 @@ object UnfoldBounds:
       }
     val lower = if positive then Some(rulesLower.fold(BigInt(1))(_.max(BigInt(1)))) else rulesLower
     val bound =
-      SeedBound(comp.path, comp.vt.spelling, lower, rulesUpper, rulesLowerFrom, rulesUpperFrom, rulesUpperGuard)
+      SeedBound(comp.path, comp.vt.spelling, lower, rulesUpper, rulesLowerFrom, rulesUpperFrom, rulesStep)
     Option.when(
-      bound.lower.isDefined || bound.upper.isDefined || bound.lowerFrom.isDefined || bound.upperFrom.isDefined
+      bound.lower.isDefined || bound.upper.isDefined || bound.lowerFrom.isDefined || bound.upperFrom.isDefined ||
+        bound.step.isDefined
     )(bound)
 
   private def transOf(expr: Tree, path: String, env: Map[String, Value]): Trans =
@@ -520,9 +524,12 @@ object UnfoldBounds:
   private def seedBody(s: TyperState, id: SymbolId, f: Trees.FnLike, args: List[Tree]): Option[Tree] =
     if s.symbols.typeParamsOf(id).nonEmpty || f.params.size != args.size then None
     else
-      f.body.flatMap(singleBlock).filter(simple).map { body =>
+      f.body.flatMap(singleBlock).filter(simple).flatMap { body =>
         val sub = f.params.map(_.name).zip(args).toMap
-        subst(body, sub)
+        def onlyParams(t: Tree): Boolean = t match
+          case Trees.Ident(n, _) => sub.contains(n)
+          case _                 => Trees.children(t).forall(onlyParams)
+        Option.when(onlyParams(body))(subst(body, sub))
       }
 
   private def singleBlock(t: Tree): Option[Tree] =

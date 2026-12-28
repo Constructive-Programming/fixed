@@ -160,27 +160,21 @@ private[backend] object DirectEvidence:
     def go(
         cur: Expr,
         kept: List[(Var, Rhs)],
-        leaveSeen: Boolean,
         target: Option[(Var, String, List[Atom], Boolean)],
         dropped: List[(String, Int)]
     ): Option[Plan] =
       cur match
         case Expr.Let(x, Rhs.Call("fx_ev_leave", List(Atom.Var(n, _)), _), b) if n == saved.name =>
-          if leaveSeen then None
-          else
-            target match
-              case Some((tv, tn, ta, trt)) =>
-                Some(Plan(caller, tn, tv, ta, trt, pushes, kept.reverse, b, dropped :+ (x.name -> 0)))
-              case None => go(b, kept, true, None, dropped :+ (x.name -> 0))
+          target.map { case (tv, tn, ta, trt) =>
+            Plan(caller, tn, tv, ta, trt, pushes, kept.reverse, b, dropped :+ (x.name -> 0))
+          }
         case Expr.Let(x, Rhs.Call(f, args, rt), b) if f.startsWith("fused.") =>
           if target.isDefined then None
-          else if leaveSeen then
-            Some(Plan(caller, f, x, args, rt, pushes, ((x, Rhs.Call(f, args, rt)) :: kept).reverse, b, dropped))
-          else go(b, (x, Rhs.Call(f, args, rt)) :: kept, false, Some((x, f, args, rt)), dropped)
+          else go(b, (x, Rhs.Call(f, args, rt)) :: kept, Some((x, f, args, rt)), dropped)
         case Expr.Let(x, rhs, b) if plain(rhs) =>
-          go(b, (x, rhs) :: kept, leaveSeen, target, dropped)
+          go(b, (x, rhs) :: kept, target, dropped)
         case _ => None
-    go(e, Nil, false, None, dropped)
+    go(e, Nil, None, dropped)
 
   private def applyPlan(plan: Plan, fns: mutable.Map[String, Fn]): Option[Expr] =
     val group = Set(plan.target, s"${plan.target}.up", s"${plan.target}.end").filter(fns.contains)

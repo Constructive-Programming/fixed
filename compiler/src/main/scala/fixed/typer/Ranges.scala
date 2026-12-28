@@ -317,8 +317,8 @@ object Ranges:
       case (Trees.TuplePat(ps, _), init) =>
         val root = Trees.bare(init) match
           case Trees.Ident(n, _) =>
-            bound.lookup(n).filter(id => bound.local.get(n).contains(id)).map { id =>
-              bound.paths.get(id).fold(id -> "")((d, suffix) => d -> suffix)
+            ctx.lookup(n).filter(id => ctx.local.get(n).contains(id)).map { id =>
+              ctx.paths.get(id).fold(id -> "")((d, suffix) => d -> suffix)
             }
           case _ => None
         root match

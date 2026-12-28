@@ -126,6 +126,7 @@ private[backend] trait Fusion:
       init: Atom,
       bound: Option[(Atom, Atom)],
       endLeaf: Option[(Int, List[Atom])],
+      unfolded: String,
       dropped: Set[String],
       prefix: List[(Var, Rhs)],
       skips: Boolean
@@ -437,6 +438,7 @@ private[backend] trait Fusion:
         init,
         p.bound,
         endLeaf,
+        p.unfolded.name,
         p.dropped ++ dead.filter(n => view.uses.get(n).contains(1) && !p.prefix.exists((_, q) => reads(q, n))),
         p.prefix.filterNot((x, _) => dead.contains(x.name)),
         p.skips
@@ -446,8 +448,7 @@ private[backend] trait Fusion:
   /** A finished value that is a leaf variant: its tag and its field arguments, all literals or variables. */
   private def leafEndOf(endAtom: Atom, defs: Map[String, Rhs], data: SymbolId): Option[(Int, List[Atom])] =
     def leaf(tag: Int, args: List[Atom]): Option[(Int, List[Atom])] =
-      val selfType = declaredSelf(data)
-      val nonRecursive = declaredFields(data).lift(tag).exists(fs => !fs.exists(t => t == selfType || t.refersTo(data)))
+      val nonRecursive = Fusion.leafVariant(declaredFields(data), declaredSelf(data), data, tag)
       def value(a: Atom): Boolean = a match
         case _: Var | _: Atom.IntC | _: Atom.FloatC | _: Atom.BoolC | _: Atom.StrC | Atom.UnitC => true
         case _                                                                                  => false
@@ -468,7 +469,7 @@ private[backend] trait Fusion:
     step.code.exists { (_, _, body) =>
       val skip = skipTag(data)
       def leaf(tag: Int): Boolean = tag == skip ||
-        !declaredFields(data).lift(tag).exists(_.contains(declaredSelf(data)))
+        Fusion.leafVariant(declaredFields(data), declaredSelf(data), data, tag)
       def go(e: Expr): Boolean =
         e match
           case Expr.Ret(Atom.UnitC)                                => true
@@ -684,14 +685,41 @@ private[backend] trait Fusion:
     val caps = (witnesses ++ leafCaps ++ s.bounds.flatMap(_.params)).distinctBy(_._1.name)
     loops(s, caps).map(call => f.copy(body = edit(f.body, s, call)))
 
-  /** `e` without the lets of `s.dropped`, and with the fold bound to `call` after the builder's lets. */
+  /** Whether a handler bracket leaves after the producer let and before the fold let: the fused call must stay
+    * inside that bracket so the effect-polymorphic producer keeps its handlers.
+    */
+  private def crossesLeave(e: Expr, s: Site): Boolean =
+    def leave(rhs: Rhs): Boolean = rhs match
+      case Rhs.Call("fx_ev_leave", _, _) => true
+      case _                             => false
+    def go(cur: Expr, seen: Boolean): Boolean =
+      cur match
+        case Expr.Let(x, rhs, b) =>
+          if x == s.fold then false
+          else if seen && leave(rhs) then true
+          else go(b, seen || x.name == s.unfolded)
+        case Expr.Dup(_, b)  => go(b, seen)
+        case Expr.Drop(_, b) => go(b, seen)
+        case _               => false
+    go(e, false)
+
+  /** `e` without the lets of `s.dropped`, and with the fold bound to `call` after the builder's lets. Where a
+    * bracket ends between the producer and fold, `call` is bound at the producer's place instead, inside it.
+    */
   private def edit(e: Expr, s: Site, call: Rhs): Expr =
-    e match
-      case Expr.Let(x, _, b) if s.dropped(x.name) => edit(b, s, call)
-      case Expr.Let(x, _, b) if x == s.fold       =>
-        s.prefix.foldRight(Expr.Let(x, call, edit(b, s, call)): Expr)((l, acc) => Expr.Let(l._1, l._2, acc))
-      case Expr.Let(x, rhs, b) => Expr.Let(x, rhs.mapBranches(edit(_, s, call)), edit(b, s, call))
-      case _                   => e
+    val inside = crossesLeave(e, s)
+    def withPrefix(x: Var, next: Expr): Expr =
+      s.prefix.foldRight(Expr.Let(x, call, next): Expr)((l, acc) => Expr.Let(l._1, l._2, acc))
+    def go(cur: Expr, placed: Boolean): Expr =
+      cur match
+        case Expr.Let(x, _, b) if s.dropped(x.name) && inside && !placed && x.name == s.unfolded =>
+          withPrefix(s.fold, go(b, true))
+        case Expr.Let(x, _, b) if s.dropped(x.name) => go(b, placed)
+        case Expr.Let(x, _, b) if x == s.fold       =>
+          if placed then go(b, true) else withPrefix(x, go(b, false))
+        case Expr.Let(x, rhs, b) => Expr.Let(x, rhs.mapBranches(go(_, placed)), go(b, placed))
+        case _                   => cur
+    go(e, false)
 
   /** The fused functions of `s`, registered if their bodies need nothing beyond their parameters,
     * and the call of the first.
@@ -915,6 +943,10 @@ private[backend] trait Fusion:
     y
 
 object Fusion:
+
+  /** Whether variant `tag` of `declared` has no field that is `self` or mentions `data`. */
+  private[backend] def leafVariant(declared: List[List[Type]], self: Type, data: SymbolId, tag: Int): Boolean =
+    declared.lift(tag).exists(fs => !fs.exists(t => t == self || t.refersTo(data)))
 
   /** Whether `callee`, called from `caller`, is a fused loop other than `caller` itself. */
   def loop(callee: String, caller: String): Boolean = callee.startsWith("fused.") && callee != caller

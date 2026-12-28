@@ -649,3 +649,43 @@ fn main() -> () with Console + Overflow =
     assertEquals(c("allocs"), c("frees"))
     assert(b.ir.contains("fx_ev_get"), "the outer effect lookup through an opaque closure was stripped")
     assert(b.ir.contains("fx_ev_enter"), "the bracket around the opaque callee was stripped")
+
+  test("direct evidence promotion refuses a fused call after fx_ev_leave"):
+    val i64 = CType.Int(64, signed = true)
+    val i32 = CType.Int(32, signed = false)
+    val unit = CType.Unit
+    val now: Atom.Var = Atom.Var("now", i64)
+    val saved: Atom.Var = Atom.Var("saved", i64)
+    val rest: Atom.Var = Atom.Var("rest", i64)
+    val put: Atom.Var = Atom.Var("put", unit)
+    val left: Atom.Var = Atom.Var("left", unit)
+    val result: Atom.Var = Atom.Var("result", i32)
+    val clause: Atom.Var = Atom.Var("clause", CType.Boxed)
+    val body =
+      Expr.Let(
+        now,
+        Rhs.Call("fx_ev_now", Nil, true),
+        Expr.Let(
+          saved,
+          Rhs.Call("fx_ev_enter", List(now), true),
+          Expr.Let(
+            rest,
+            Rhs.Call("fx_ev_now", Nil, true),
+            Expr.Let(
+              put,
+              Rhs.Call("fx_ev_put", List(Atom.IntC(1, i64), Atom.IntC(2, i64), clause, rest), true),
+              Expr.Let(
+                left,
+                Rhs.Call("fx_ev_leave", List(saved), true),
+                Expr.Let(result, Rhs.Call("fused.demo", Nil, false), Expr.Ret(result))
+              )
+            )
+          )
+        )
+      )
+    val caller = Fn("caller", Nil, i32, body)
+    val target = Fn("fused.demo", Nil, i32, Expr.Ret(Atom.IntC(0, i32)))
+    val fns = scala.collection.mutable.Map("caller" -> caller, "fused.demo" -> target)
+    DirectEvidence.promote(fns)
+    assertEquals(fns("caller"), caller)
+    assertEquals(fns("fused.demo"), target)

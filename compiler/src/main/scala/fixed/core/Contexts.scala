@@ -58,8 +58,11 @@ final case class Steady(init: fixed.ast.Tree, scope: Map[String, SymbolId], reli
 /** A term in `scope`, shifted by `offset`: an initial component of an unfold seed, or a symbolic limit. */
 final case class SeedTerm(tree: fixed.ast.Tree, scope: Map[String, SymbolId], offset: BigInt = BigInt(0))
 
+/** A step bound `c <= base + delta * (limit - 1)` under a symbolic limit, when the step only runs for `limit >= 1`. */
+final case class SeedStep(delta: BigInt, base: Either[BigInt, SeedTerm], limit: SeedTerm)
+
 /** An integer component of an `unfold` seed, named `path` from it (`""`, `".0"` a tuple element, `".bit"` a field),
-  * of type `vt`: constant or scoped `lower`/`upper` bounds, with `upperGuard` at least 1 for `upperFrom`.
+  * of type `vt`: constant or scoped `lower`/`upper` bounds, or a step bound under a symbolic limit.
   */
 final case class SeedBound(
     path: String,
@@ -68,7 +71,7 @@ final case class SeedBound(
     upper: Option[BigInt] = None,
     lowerFrom: Option[SeedTerm] = None,
     upperFrom: Option[SeedTerm] = None,
-    upperGuard: Option[SeedTerm] = None
+    step: Option[SeedStep] = None
 )
 
 /** A parameter with its argument and the scope of that. */

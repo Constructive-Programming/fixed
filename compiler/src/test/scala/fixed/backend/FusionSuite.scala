@@ -2,6 +2,8 @@ package fixed.backend
 
 import java.nio.file.Path
 
+import fixed.core.{SymbolId, Type}
+
 /** Fusion (Rule 7.4.b.1) through generic consumers and transformers, whole pipeline. */
 class FusionSuite extends munit.FunSuite, EmitHarness:
 
@@ -29,6 +31,15 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
     modes.foreach(m => assertEquals(cells(only(m)), 11L, m))
     assertEquals(cells(only(unfused)), 139L)
     modes.foreach(m => assertEquals(cells(all(m)) - cells(only(m)), 18L, m))
+
+  test("tailOnly treats a variant with a nested recursive field as recursive, not a leaf"):
+    val rose = SymbolId(100)
+    val list = SymbolId(101)
+    val self = Type.TypeRef(rose, Nil)
+    val children = Type.TypeRef(list, List(self))
+    val fields = List(List(Type.PrimType("u32"), children), Nil)
+    assert(!Fusion.leafVariant(fields, self, rose, 0))
+    assert(Fusion.leafVariant(fields, self, rose, 1))
 
   test("a fused unfold allocates no list; a list used twice or kept is built (Rule 7.4.b.1)"):
     val upto = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +

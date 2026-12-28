@@ -63,6 +63,43 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
         "            Path.Frame(extra, build(remaining - 1))\n" +
         "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
     assertEquals(errors(src), Nil)
+  test("bounded unfoldN: a shadowing tuple binding resolves its initialiser in the outer scope"):
+    val src = branches + "fn shadow(n: u32) -> u32 =\n" +
+      "    Branches.unfoldN(35, (n, 1 is u32), Branches.Answer(0), (state, build) ->\n" +
+      "        let (state, extra) = state\n" +
+      "        if state == 0: Branches.Answer(1)\n" +
+      "        else:\n" +
+      "            let next = state - 1\n" +
+      "            Branches.Split(build((next, extra)), build((next, extra)))\n" +
+      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    assertEquals(errors(src), Nil)
+
+  test("bounded unfoldN: a symbolic bounded limit with a positive step proves slots + 1 fits"):
+    val src = branches +
+      "fn limited(n: u32, k: u32) -> u32 =\n" +
+      "    if k <= 10 && n <= 100:\n" +
+      "        Branches.unfoldN(n.toU64(), (k, 1 is u32), Branches.Answer(0), (state, build) ->\n" +
+      "            let (keys, slots) = state\n" +
+      "            if keys == 0: Branches.Answer(1)\n" +
+      "            else:\n" +
+      "                let next = slots + 1\n" +
+      "                Branches.Split(build((keys.wrappingSub(1), next)), build((keys, next)))\n" +
+      "        ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n" +
+      "    else: 0\n"
+    assertEquals(errors(src), Nil)
+
+  test("bounded unfoldN: a helper body may not capture a name it does not take as a parameter"):
+    val src = branches +
+      "fn mk2(x: u32) -> (u32, u32) = (x, 1 is u32)\n\n" +
+      "fn mk(x: u32) -> (u32, u32) = mk2(x)\n\n" +
+      "fn count(n: u32) -> u32 =\n" +
+      "    Branches.unfoldN(35, (n, 1 is u32), Branches.Answer(0), (state, build) ->\n" +
+      "        let (keys, slots) = state\n" +
+      "        if keys == 0: Branches.Answer(0)\n" +
+      "        else: Branches.Split(build(mk(slots + 1)), build(mk(slots + 1)))\n" +
+      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    val found = errors(src)
+    assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)
 
   private val chain =
     "data Chain:\n    End(value: u32)\n    Next(value: u32, rest: Chain)\n\n"
