@@ -20,10 +20,16 @@ and ordinary, affine or multishot clauses are inferred locally where
 their implementation and evidence permit. The front end, quantity and
 ownership checks (including the multi-shot resource barrier, `E072`),
 package interface contracts, runtime yield-bubbling primitives
-(`fx_prompt_next`, `fx_yield_*`, `fx_ev_snapshot`/`fx_ev_restore`) and
-their Lean models are built; lowering general yielding clauses through
-the backend is in progress, and such a clause is still rejected with
-`B002` until then.
+(`fx_prompt_next`, `fx_yield_*`, `fx_ev_snapshot`/`fx_ev_restore`),
+persistent handler evidence cells, direct scalar operation dispatch and
+all 15 audited Lean 4 continuation theorems are built. General
+capturing and multi-shot clauses lower through yield-bubbling
+continuation frames in Perceus cells (or a local LIFO `fx_kframe` area
+for local, non-escaping capturing handlers), with per-site monomorphic
+`fx.resume.<site>` dispatchers in whole-program code and link-tagged
+closures (`ClosureLink`) in packages. A lane may install and handle its
+own local capturing or multi-shot handlers inside `tabulate` and `par`;
+only an unhandled resuming effect that escapes a lane is `E113`.
 
 ## Rows compose with `+`
 
@@ -96,10 +102,12 @@ fn main() -> () with Console =
 ```
 
 This ordinary effect clause is not inferred linear because it performs
-`Console` before resuming, so `fixed ship` rejects it with `B002`
-(a handler clause that is not a verified linear tail resume). A clause
-whose body only evaluates the resume value and resumes in tail position
-is verified and lowered directly.
+`Console` before resuming, so it lowers through yield-bubbling
+continuation frames: the operation starts a yield, the suspended
+continuation is captured in Perceus cells, the clause prints the
+message, and `resume(())` reinstates the continuation. A clause whose
+body only evaluates the resume value and resumes in tail position is
+verified and lowered directly, with no continuation cell.
 
 Linear effects make that guarantee explicit:
 
@@ -445,7 +453,7 @@ function. The handler is the one around the call that runs it.
 
 ## Concurrency as effects
 
-**Specified, not built.** There is no built-in scheduler and no
+**No built-in scheduler.** There is no built-in scheduler or
 async/await. Spawning and yielding are effects like any other, and a
 program can implement the scheduler. These declarations type-check:
 
@@ -464,17 +472,18 @@ effect Async:
 A cooperative scheduler is a `handle` over `Async` whose clauses
 `resume` the tasks, and a channel is a `handle` over `send` and
 `receive` that threads a buffer. A scheduler that may store and replay
-its continuations can declare `Async` as a `multishot effect`; the
-runtime provides the yield-bubbling continuation cells and handler
-snapshots, and the Lean models prove their semantics and counts. In the
-compiled backend today only verified linear or locally inferred direct
-tail-resume clauses use direct-style lowering, and general yielding
-clauses are still `B002`, so these general schedulers remain outside the
-compiled fragment until backend lowering lands. `runScheduler` and
-`runWithChannel` in `examples/08_effects_handlers.fixed` sketch them;
-that example still has type errors, one of them the open question OQ-E8
-(row-polymorphic data, [`effects.md`](../effects.md)). The loops that
-drive the scheduler are bounded by a `maxSteps` count, folded over a
-`Nat`; see [Recursion schemes](recursion-schemes.md#when-you-need-a-loop).
+its continuations can declare `Async` as a `multishot effect`: the
+runtime provides persistent handler evidence cells, yield-bubbling
+continuation cells and a local LIFO `fx_kframe` area, the backend
+lowers general capturing and multi-shot clauses with per-site
+monomorphic `fx.resume.<site>` dispatchers, and the 15 audited Lean 4
+theorems prove their semantics and counts. Lane-local capturing
+handlers work inside `tabulate` and `par`; an unhandled capturing effect
+crossing a lane is `E113`. `runScheduler` and `runWithChannel` in
+`examples/08_effects_handlers.fixed` sketch them; that example still has
+type errors, one of them the open question OQ-E8 (row-polymorphic data,
+[`effects.md`](../effects.md)). The loops that drive the scheduler are
+bounded by a `maxSteps` count, folded over a `Nat`; see
+[Recursion schemes](recursion-schemes.md#when-you-need-a-loop).
 
 > Source: [`examples/08_effects_handlers.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/08_effects_handlers.fixed)

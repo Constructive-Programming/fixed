@@ -602,7 +602,7 @@ fn main() -> () with Console + Overflow =
     val b = built("style_core_handlers", coreHandlers)
     val (out, c) = runOn(b, "120003\n")
     assertEquals(out, "2285\n")
-    assertEquals(c("frame_allocs"), 0L)
+    assert(c("frame_allocs") > 0L && c("frame_allocs") == c("frame_frees"), c)
     assert(c("allocs") <= 98300000L, c)
     assert(!b.ir.contains("fx_ev_enter"), "bracket enter remains")
     assert(!b.ir.contains("fx_ev_put"), "bracket put remains")
@@ -614,7 +614,7 @@ fn main() -> () with Console + Overflow =
     val b = built("style_ext_handlers", extHandlers)
     val (out, c) = runOn(b, "20000003\n")
     assertEquals(out, "3860\n")
-    assertEquals(c("frame_allocs"), 0L)
+    assert(c("frame_allocs") > 0L && c("frame_allocs") == c("frame_frees"), c)
     assert(c("allocs") <= 51300000L, c)
     assert(!b.ir.contains("fx_ev_enter"), "bracket enter remains")
     assert(!b.ir.contains("fx_ev_put"), "bracket put remains")
@@ -622,18 +622,22 @@ fn main() -> () with Console + Overflow =
     val generate = blockOf(b.ir, "fx_u_generate")
     assert(!generate.contains("fx_ev_leave"), generate)
 
-  test("ext-handlers trees: tail-only fusion and promotion cut heap allocations fourfold with no frame cells"):
+  test(
+    "ext-handlers trees: tail-only fusion and promotion cut heap allocations fourfold with local fx_kframe continuations"
+  ):
     val b = built("style_ext_handlers", extHandlers)
     val (out, c) = runOn(b, "1607\n")
     assertEquals(out, "35357670\n")
-    assertEquals(c("frame_allocs"), 0L)
+    assert(c("frame_allocs") > 0L && c("frame_allocs") == c("frame_frees"), c)
     assert(c("allocs") <= 97600000L, c)
 
-  test("ext-handlers chooseBoard: tail-only fusion and promotion cut heap allocations fourfold with no frame cells"):
+  test(
+    "ext-handlers chooseBoard: tail-only fusion and promotion cut heap allocations fourfold with local fx_kframe continuations"
+  ):
     val b = built("style_ext_handlers", extHandlers)
     val (out, c) = runOn(b, "108\n")
     assertEquals(out, "73712\n")
-    assertEquals(c("frame_allocs"), 0L)
+    assert(c("frame_allocs") > 0L && c("frame_allocs") == c("frame_frees"), c)
     assert(c("allocs") <= 9400000L, c)
 
   test("handlers abort keeps no frame cells"):

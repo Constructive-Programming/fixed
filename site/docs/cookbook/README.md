@@ -24,8 +24,9 @@ which of its samples compile and which are **specified, not built**.
    arithmetic checked at compile time.
 6. **[Effects and handlers](effects-and-handlers.md)**: effect rows,
    handlers, resumption contracts (`linear`, `affine`, `multishot`), and
-   concurrency as ordinary effects (general replayed effects specified,
-   not built in the backend).
+   concurrency as ordinary effects (general replayed and multi-shot
+   effects built in the backend, with yield-bubbling continuation frames
+   and lane-local capturing handlers in `tabulate` and `par`).
 7. **[Properties](properties.md)**: `prop`, `forall` and `suchThat`,
    and refinement types through functions that return a capability.
 

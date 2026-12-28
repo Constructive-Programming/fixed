@@ -17,12 +17,17 @@ shape works, not that all do.
 number, and a test keeps those numbers equal to the list below. `WasmSuite` and `GpuSuite` run the programs of cuts 1, 4, 6 and 11
 that build once more and compare them with the host's run; the GPU tests run only where `FIXED_GPU_TESTS=1` asks for them, so not in CI.
 
-**Status after 2026-12-28.** The front end accepts `linear`, `affine` and `multishot` resumption modifiers on effects and operations
+**Status after 2026-12-29.** The front end accepts `linear`, `affine` and `multishot` resumption modifiers on effects and operations
 (uniform `affine effect`/`multishot effect`/`linear effect` and mixed plain effects, with `E083` consistency checks), QTT and ownership
 enforce `multishot` `resume` at ω and the multi-shot resource ownership barrier (Rule Q7.6.c), package interfaces export the modifier,
-per-operation contracts and `nonMultishotRowVars`, and both runtimes provide yield-bubbling continuation-cell and lazy handler-snapshot
-primitives, modeled in `formal/Fixed/Continuation.lean` and `formal/Fixed/Memory/Runtime/Continuation.lean`. This matrix was not
-re-measured, so its cells report the 2026-12-26 compiler; general yielding clauses are still `B002` in the backend on this branch.
+per-operation contracts and `nonMultishotRowVars`. Both runtimes share persistent linked-list handler evidence cells (`fx_header`, 6
+slots: `effect`, `op`, `clause`, `next`, `rest`, `seq`) with O(1) counted snapshots, yield-bubbling continuation cells and a local LIFO
+`fx_kframe` area, modeled in `formal/Fixed/Continuation.lean` and `formal/Fixed/Memory/Runtime/Continuation.lean` (15 audited Lean 4
+theorems). General yielding, capturing and multi-shot clauses are implemented in the backend, including lowering through yield-bubbling
+frames, direct scalar operation dispatch (`fx_yield_start_op`/`fx_yield_start`), per-site monomorphic `fx.resume.<site>` dispatchers
+(and link-tagged closures in package mode), host/WASI/GPU runtime parity, cross-package linking, and lane-local capturing handlers in
+`tabulate` and `par` (`compiler/src/test/fixed/matrix/contracts.matrix` rows 287–299 report `yes`). This matrix was not re-measured, so
+its other cells report the 2026-12-26 compiler.
 
 | Mark | Meaning |
 |---|---|
@@ -203,7 +208,7 @@ Rule Q5.13.c promises the result of the sequential program, and rests on Rule Q5
 | resource, made there | `E113` | · | yes | `B005` | · |
 | effect that resumes, handled outside | `E113` | · | · | · | · |
 | effect that resumes, handled inside | yes | · | · | · | · |
-| clause that works on after `resume` | `B002` | · | · | · | · |
+| clause that works on after `resume` | yes | · | · | · | · |
 | polymorphic recursion | yes | yes | · | · | · |
 
 `fip` and `par` exclude each other on one function: `fip` has to own its argument to reuse it, and a lane may only borrow. A `fip`

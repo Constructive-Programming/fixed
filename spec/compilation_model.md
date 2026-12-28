@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.36
+**Status:** Draft v0.3.37
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-28
+**Last revised:** 2026-12-29
+
+**Changes from v0.3.36.** Rule CM4.3: handler evidence is a persistent linked list of 6-slot `fx_header` cells (`effect`, `op`, `clause`, `next`, `rest`, `seq`) with O(1) counted snapshots and no handler frame pointer or prompt field; evidence plumbing is statically gated and stripped when unused (`DirectEvidence`, `stripUnusedEvidence`); yielding functions are split into continuation frames dispatched by per-site monomorphic `fx.resume.<site>` (whole-program) or link-tagged closures (`ClosureLink`, package mode).
 
 **Changes from v0.3.35.** Rule CM7.1: the exported effect declaration carries its uniform `modifier` (`linear`, `affine`, `multishot` or null) and each operation its effective `resumption` contract (or null for abortive `-> !`) in interface JSON and in the SHA-256 declaration identity. The exported ownership contract carries `nonMultishotRowVars`, the row variables across which an owned resource stays live (Rule Q7.6.c).
 
@@ -441,7 +443,7 @@ These release rules also apply when the bound reaches `Resource` through `extend
 
 A baseline version can do with a value of parameter type only what its witness provides: move it, and call the members of the capabilities in the parameter's bound set. `show`, `==` and `clone` on a value of an unbounded type parameter are type errors; the programmer writes `T is Show`, `T is Eq` or `T is Clone`. Printing such a value for diagnosis goes to a diagnostic sink (`spec/diagnostics.md`), which needs no witness (Rule CM8.8).
 
-Evidence and witnesses share a calling convention (a hidden parameter that holds code pointers) and nothing else. Evidence is dynamically scoped: each `handle` installs a new entry and may shadow an outer one (`spec/effects.md` Rule E6.5), and an entry refers to a handler frame. A witness is static: it names one satisfaction, fixed where the code that passes it is compiled or linked. They are therefore separate parameters.
+Evidence and witnesses share a calling convention (a hidden parameter that holds code pointers) and nothing else. Evidence is dynamically scoped: each `handle` pushes a persistent 6-slot `fx_header` cell (`effect`, `op`, `clause`, `next`, `rest`, `seq`) and may shadow an outer one (`spec/effects.md` Rule E6.5); there is no handler frame pointer in an entry and no prompt field (a capturing clause closure holds its prompt id). Snapshots are O(1) counted references to the head cell (`fx_ev_snapshot`/`fx_ev_restore`), a statically known handler is promoted to direct parameters (`DirectEvidence`), and unused evidence plumbing is stripped (`stripUnusedEvidence`). Yielding functions are split into continuation frames dispatched by a per-site monomorphic `fx.resume.<site>` in whole-program code, or link-tagged closures (`ClosureLink`) in package mode. A witness is static: it names one satisfaction, fixed where the code that passes it is compiled or linked. They are therefore separate parameters.
 
 The layout of an evidence vector for a signature follows the canonical order of its effect row, so that two packages agree on it.
 

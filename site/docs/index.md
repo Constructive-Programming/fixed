@@ -69,12 +69,15 @@ Representation selection is specified and not built yet.
   ([`spec/memory_management.md` §18](memory_management.md)).
 - **Evidence passing**: effects compile to evidence-vector lookups;
   verified direct tail resumes, including linear operations, lower in
-  direct style, and general or multi-shot resumptions capture lazy
-  yield-bubbling continuations in standard Perceus cells. The effect
-  contracts, quantity and ownership checks (including the multi-shot
-  resource barrier), interface contracts, runtime primitives and Lean
-  models are built; lowering general yielding clauses in the backend is
-  in progress.
+  direct style, and general or multi-shot resumptions lower through lazy
+  yield-bubbling continuation frames in standard Perceus cells, direct
+  scalar operation dispatch (`fx_yield_start_op`/`fx_yield_start`), and
+  per-site monomorphic `fx.resume.<site>` dispatchers (link-tagged
+  closures in package mode), with a local LIFO `fx_kframe` area for
+  lane-local capturing handlers. The effect contracts, quantity and
+  ownership checks (including the multi-shot resource barrier),
+  interface contracts, runtime primitives and all 15 audited Lean 4
+  continuation theorems are built.
 
 Several of these features come from
 [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus

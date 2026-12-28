@@ -683,7 +683,29 @@ private[backend] trait Fusion:
     val witnesses = (f.params ++ loaded(f.body)).filter(hidden).map(v => v -> (v: Atom))
     val leafCaps = s.endLeaf.toList.flatMap(_._2).flatMap(Core.vars).distinctBy(_.name).map(v => v -> (v: Atom))
     val caps = (witnesses ++ leafCaps ++ s.bounds.flatMap(_.params)).distinctBy(_._1.name)
-    loops(s, caps).map(call => f.copy(body = edit(f.body, s, call)))
+    def hoistSafe(call: Rhs): Boolean =
+      if !crossesLeave(f.body, s) then true
+      else
+        val read = Core.atoms(call).flatMap(Core.vars).map(_.name).toSet ++
+          s.prefix.flatMap((_, rhs) =>
+            (Core.atoms(rhs) ++ Core.branches(rhs).flatMap(Core.operands)).flatMap(Core.vars)
+          )
+            .map(_.name)
+        betweenVars(f.body, s).intersect(read).isEmpty
+    loops(s, caps).filter(hoistSafe).map(call => f.copy(body = edit(f.body, s, call)))
+
+  /** Variables bound by non-dropped lets strictly between the producer let and the fold let. */
+  private def betweenVars(e: Expr, s: Site): Set[String] =
+    def go(cur: Expr, seen: Boolean, acc: Set[String]): Set[String] =
+      cur match
+        case Expr.Let(x, _, b) =>
+          if x == s.fold then acc
+          else if seen && !s.dropped(x.name) then go(b, seen, acc + x.name)
+          else go(b, seen || x.name == s.unfolded, acc)
+        case Expr.Dup(_, b)  => go(b, seen, acc)
+        case Expr.Drop(_, b) => go(b, seen, acc)
+        case _               => acc
+    go(e, false, Set.empty)
 
   /** Whether a handler bracket leaves after the producer let and before the fold let: the fused call must stay
     * inside that bracket so the effect-polymorphic producer keeps its handlers.

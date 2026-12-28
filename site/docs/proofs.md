@@ -37,7 +37,9 @@ library, that proves properties of small models of Fixed.
   (`abort_interacts_cleanly`). On one prompt, linear, multishot and
   abortive operations follow their own contracts, and the optimized
   mixed machine agrees with the uniform direct and yield-bubbling
-  semantics (`mixed_ops_equiv`).
+  semantics (`mixed_ops_equiv`). Together with the ten continuation-cell
+  and local `fx_kframe` theorems below, all 15 continuation theorems are
+  audited for custom axioms in `formal/Fixed/Audit.lean`.
 
 - **The runtime heap.** A model of the compiler's C runtime, function by
   function: moved fields, static and frame cells, fields filled after their
@@ -64,9 +66,13 @@ library, that proves properties of small models of Fixed.
   `dup_shot_ok`, `resume_unique_ok`, `resume_shared_ok`,
   `drop_unresumed_ok`). Exclusive reuse of a value live across a yield
   is rejected as unsound (`excl_reuse_unsound`), guarded reuse works on
-  both shots (`guarded_reuse_ok`), and a `Frame` cell live across a
+  both shots (`guarded_reuse_ok`), a `Frame` cell live across a
   reset dangles while a promoted `Heap` cell stays valid
-  (`frame_across_yield_unsound`).
+  (`frame_across_yield_unsound`), a local `fx_kframe` frame survives
+  deeper scope resets and is freed at the outer reset without counted
+  leak (`local_kframe_reset_ok`), and a local frame cell holding a
+  counted heap reference makes reset invalid while `Heap` promotion
+  stays valid (`kframe_heap_ref_requires_heap`).
 
 - **Parallel lanes.** The compiler computes the elements of a large array, and
   the subtrees of a tree, in parallel, and the arguments of a call after `par`. The model came before the code. A lane
@@ -126,9 +132,10 @@ checker. The machine that runs the small core still
 uses an older, simpler heap: counts on every cell, children built before
 their parents, and a cell for every closure. Values never built are in
 no model, and of immediates and witnesses only the sizes are. The
-compiler's lowering of general resuming handlers and the yield-point
-memory barriers of `spec/memory_management.md` Rule PR9.4 are not
-modeled.
+compiler's lowering of general resuming clauses is not modeled; the
+continuation runtime, its cells, the local `fx_kframe` area and the
+yield-point memory barriers of `spec/memory_management.md` Rule PR9.4
+are modeled (15 audited Lean 4 continuation theorems).
 [`formal/Memory.md`](https://github.com/Constructive-Programming/fixed/blob/main/formal/Memory.md)
 lists each gap with its rule of the specification.
 

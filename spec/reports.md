@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.37
+**Status:** Draft v0.2.38
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-28
+**Last revised:** 2026-12-29
+
+**Changes from v0.2.37.** §5.4: `--explain-memory` names each unproved arithmetic site that blocks fold fusion as `unproved Overflow at line:col` or `unproved DivideByZero at line:col` (`spec/memory_management.md` §19).
 
 **Changes from v0.2.36.** Rule RP5.5: `E083` now also reports declaration conflicts of resumption contracts (uniform effect modifier versus operation modifier, explicit modifier on an abortive `-> !`, abortive operation in a `linear effect`) besides a declared linear operation violating direct tail resumption; `E072` also covers the multi-shot resource barrier (`spec/quantities.md` Rule Q7.6.c); `E085` covers a borrowed resource captured by an escaping multi-shot continuation.
 
@@ -363,6 +365,8 @@ Tools read both files as they read the reports. A tool that rewrites the lock fi
 - the facts-lane decisions that rest on `assumed` props (`spec/properties.md` Rule P7.8.a), with the props.
 
 The report is the place to see why a representation was chosen; it is not needed to reproduce the choice, which the lock file records.
+
+**Memory reports.** `fixed compile --explain-memory` (`spec/memory_management.md` §19) reports the exact unproved arithmetic sites when arithmetic effects block fold fusion, naming each as `unproved Overflow at line:col` or `unproved DivideByZero at line:col` from the final typer state over the step's span.
 
 ### 5.5 Exit codes (Rule RP5.5)
 

@@ -12,7 +12,7 @@
    Resumption contracts (owner's decision of 2026-12-27; spec/effects.md
    Rule E3.5, spec/quantities.md Rule Q5.11): `EffectDecl` and
    `EffectMember` may carry `linear`, `affine` or `multishot`.
-   `affine` and `multishot` are now reserved words. EffectModifier? is
+   `affine` and `multishot` are now reserved words. `EffectModifier` is
    uniform over its operations; an operation modifier refines a plain
    effect. An unmarked resumable operation is `affine`; a `-> !`
    operation has no resumption contract.
@@ -727,6 +727,12 @@ TypeParamsHint
    5. Effect declarations
    ============================================================ *)
 
+EffectModifier
+    = "linear"
+    | "affine"
+    | "multishot"
+    ;
+
 (* An effect may carry a uniform resumption modifier (v0.4.29), one of
    `linear`, `affine` or `multishot`, enforced for every operation of the
    effect. A plain `effect` may instead put a modifier before individual
@@ -735,7 +741,7 @@ TypeParamsHint
    redundant modifier is allowed; a conflicting one is `E083`
    (spec/effects.md §3.1, §3.5; spec/quantities.md Rule Q5.11). *)
 EffectDecl
-    = ("linear" | "affine" | "multishot")? "effect" UPPER_IDENT CapOfParams? EffectBody?
+    = EffectModifier? "effect" UPPER_IDENT CapOfParams? EffectBody?
     ;
 
 EffectBody
@@ -748,7 +754,7 @@ EffectMemberList
     ;
 
 EffectMember
-    = ("linear" | "affine" | "multishot")? "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause?
+    = EffectModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause?
     ;     (* return type may be `!` *)
 
 

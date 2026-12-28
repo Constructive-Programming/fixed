@@ -253,7 +253,12 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   exclusive reuse of a live-across-yield variable with `rc == 2` is rejected by the runtime;
   `guarded_reuse_ok`: guarded `reuse` copies on the shared shot and reuses in place on the unique
   final shot. `frame_across_yield_unsound`: a `Frame` cell live across a reset dangles (no `Valid`),
-  while the same cell promoted to `Heap` survives the reset legally.
+  while the same cell promoted to `Heap` survives the reset legally. `local_kframe_reset_ok`: two-shot
+  LIFO execution keeps a continuation frame in the local `fx_kframe` area valid across deeper scope
+  resets and frees it at the outer reset with no counted leak. `kframe_heap_ref_requires_heap`: a local
+  frame cell holding a counted heap reference makes scope reset invalid, while counted `Heap` promotion
+  preserves `Ok` and legal reset. These make 15 audited Lean 4 continuation theorems in all (5 in
+  `Continuation.lean` and 10 in `Memory/Runtime/Continuation.lean`), each axiom-guarded in `Audit.lean`.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -291,8 +296,10 @@ A change to a heap function of either runtime needs the same change in
 
 Not covered: that the code generator emits only legal programs (for what `Rc.scala`
 places, see the next section); strings, closures and tables; bare frame cells; the release of payloads;
-general resuming-clause lowering in the compiler and the yield-point memory barriers of
-`spec/memory_management.md` Rule PR9.4. For lanes: the allocator of each lane, loads from what a lane
+the compiler's lowering of general resuming clauses (the models cover the runtime semantics,
+continuation cells and local `fx_kframe` area, while the yield-point memory barriers of
+`spec/memory_management.md` Rule PR9.4 are modeled by `excl_reuse_unsound`, `guarded_reuse_ok`,
+`frame_across_yield_unsound` and `kframe_heap_ref_requires_heap`). For lanes: the allocator of each lane, loads from what a lane
 borrows (only that those cells do not change), scalar elements, the pool that runs them. `Parallel.lean`
 takes an element for a function of its index; that the heap calls of a lane compute one is not stated.
 
