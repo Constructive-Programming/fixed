@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.36
+**Status:** Draft v0.3.37
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.36.** Rule CM4.1 (owner's decision of 2026-12-28): a value witness has no operation `copy`. Its one use was the shared entry of a `fip fn`, which does not exist (Rule CM5.5).
 
 **Changes from v0.3.35.** Rules CM3.6 and CM3.9, as built: a read or a write of an array's element is emitted as a load or a store, where the code knows the element's type, and no longer a call of the runtime. An array holds any value of one word that counts no reference, a data type that is an immediate among them.
 
@@ -149,7 +151,7 @@ How a value is stored inside a flat container or inside an immediate is its rest
 
 *(Changed by the build of the width witnesses, 2026-11-25.)* Code that reads a field of type `A` out of an immediate it knows only through `A`'s witness (Rule CM3.7) knows the field's width but not whether it is signed, so it widens the field by zero extension, whatever its type. The bits above `width` of a slot of a signed integer type are therefore not fixed: code that knows the type reads such a slot by narrowing it, which keeps the low `width` bytes, and never by its 64 bits. An immediate's slot keeps its high bits zero in every case, because its fields are stored narrowed (Rule CM3.5).
 
-The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then immediates everywhere and a data cell has the same layout on every target. The price on a 32-bit target is four unused bytes in every field that holds a reference. *(Changed by the owner's decision on the closure layout, round of 2026-11-25.)* A pointer in a slot (a reference, a witness, a table) is its address zero-extended to 64 bits: code and the runtime store it as a full 64-bit value, so a slot's upper half is zero on a 32-bit target, and read it back by keeping its low bytes. Emitted code reads it by a load of pointer width at the slot's address, which takes those low bytes on a little-endian target; every target the compiler supports is little-endian, and a big-endian target would need a 64-bit load followed by a truncation (accepted by the owner, 2026-11-26: the explicit form cost one more instruction for each step of a loop on the 64-bit targets). A capability table entry is a pair of `ptr`, and a witness's `dup`, `drop` and `copy` are `ptr`: these records are not slots and take the target's pointer width, and emitted code reaches them by field index, never by byte offset, so the same IR builds for a 32-bit target.
+The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then immediates everywhere and a data cell has the same layout on every target. The price on a 32-bit target is four unused bytes in every field that holds a reference. *(Changed by the owner's decision on the closure layout, round of 2026-11-25.)* A pointer in a slot (a reference, a witness, a table) is its address zero-extended to 64 bits: code and the runtime store it as a full 64-bit value, so a slot's upper half is zero on a 32-bit target, and read it back by keeping its low bytes. Emitted code reads it by a load of pointer width at the slot's address, which takes those low bytes on a little-endian target; every target the compiler supports is little-endian, and a big-endian target would need a 64-bit load followed by a truncation (accepted by the owner, 2026-11-26: the explicit form cost one more instruction for each step of a loop on the 64-bit targets). A capability table entry is a pair of `ptr`, and a witness's `dup` and `drop` are `ptr`: these records are not slots and take the target's pointer width, and emitted code reaches them by field index, never by byte offset, so the same IR builds for a 32-bit target.
 
 **The runtime's data and the target.** The IR names the runtime's globals it reads (the first scratch stack's area `fx_frame_a`, the witnesses `fx_w_imm1` to `fx_w_imm8` and `fx_w_ref`) in the generic address space. The stack's area is thread-local, one for each lane; a build for `amdgcn`, which runs one lane, names it as an ordinary global. On `amdgcn` the device runtime defines them in device address spaces, and `llvm-link` casts the IR's references, so the same IR text serves that target too. That target (`fixed ship --target=amdgcn`) runs one work item with a device arena, buffers `Console` output for the host, and builds every program the host builds; it refuses only `--stats` and checked builds, with `B004` (`spec/memory_management.md` Rule MM16.4).
 
@@ -360,20 +362,19 @@ A witness is what a baseline version needs to know about a type it cannot see. T
 The **value witness** of a (type, lifetime class) pair is the class witness of `spec/memory_management.md` Rule MM7.3, a closed function after Neut:
 
 ```text
-witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, kind, width }
+witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, size, kind, width }
 ```
 
-`drop`, `dup`, `reuse_test`, `evacuate` and `size` are as in Rule MM7.3. Three operations are added there for this document:
+`drop`, `dup`, `reuse_test`, `evacuate` and `size` are as in Rule MM7.3. Two operations are added there for this document:
 
-- `copy` returns an exclusively owned copy of the value in `dest`; `evacuate` cannot serve, because it is the identity when the value already lives where `dest` is. For a cell it takes the size and field kinds from the link-time type table (Rule CM8.8). No `fip fn` uses it: it has no shared entry (Rule CM5.5).
 - `kind` answers whether a slot of this type holds an immediate or a reference (Rule CM3.4). A `ref` witness always meets a cell with a descriptor. A value of several words has a witness of its own, whose `kind` says whether one of the words is a reference (Rule CM3.9).
-- `width` is the rest width of Rule CM3.6. Baseline code reads it to lay out an open instance (Rule CM3.7); as built it is the record's fifth field, after `kind` and the code of `dup`, `drop` and `copy`.
+- `width` is the rest width of Rule CM3.6. Baseline code reads it to lay out an open instance (Rule CM3.7); as built it is the record's fourth field, after `kind` and the code of `dup` and `drop`.
 
 *(Rule CM3.9 adds: a witness also has the size of the type, which is how many words it has, which of them are counted references, and its spare patterns. The records have these numbers, after a pointer to the printer of `spec/diagnostics.md` Rule DG3.6, and the runtime computes them for a type built from parameters (`fx_w_data`). Code that has the witness applies `dup` and `drop` to each counted word, not through the record's code pointers, which get the slot alone. A computed record is kept until the program ends, one for each layout that a run finds, because a closure or a table that captures it may outlive the call that computed it.)*
 
-**The family is fixed.** An immediate needs no `dup`, `drop` or `copy`, so the value witness of every instance of every type is one of:
+**The family is fixed.** An immediate needs no `dup` or `drop`, so the value witness of every instance of every type is one of:
 
-| Witness | For | `drop` | `dup`, `evacuate`, `copy` | `reuse_test` | `size`, `width` | `kind` |
+| Witness | For | `drop` | `dup`, `evacuate` | `reuse_test` | `size`, `width` | `kind` |
 |---|---|---|---|---|---|---|
 | `imm1`, `imm2`, `imm4`, `imm8` | an immediate of width 1, 2, 4, 8 | no-op | return the bits | false | 1, 2, 4, 8 | immediate |
 | `ref` | a reference | Rule MM7.3 | Rule MM7.3 | Rule MM7.3 | size of the value; 8 | reference |
@@ -509,7 +510,7 @@ The convention is provisional: before it is frozen, a benchmark with capability-
 
 ### 4.7 Witness operations and `fip` (Rule CM4.7)
 
-In a baseline version, a `dup`, `drop`, `reuse_test`, `evacuate` or `copy` on a value of parameter type is a witness call, and the compiler does not know whether it touches a count. For the `fip` contract (`spec/memory_management.md` §18) such a call **is** a reference-count operation. A `fip fn` must therefore be in place for every instantiation: it may move values of parameter type, and may not duplicate or discard them. A call through a capability table is `fip` only if the requirement is declared `fip` (`spec/cost.md` §4.3).
+In a baseline version, a `dup`, `drop`, `reuse_test` or `evacuate` on a value of parameter type is a witness call, and the compiler does not know whether it touches a count. For the `fip` contract (`spec/memory_management.md` §18) such a call **is** a reference-count operation. A `fip fn` must therefore be in place for every instantiation: it may move values of parameter type, and may not duplicate or discard them. A call through a capability table is `fip` only if the requirement is declared `fip` (`spec/cost.md` §4.3).
 
 `fip` is checked once, on the function's one body (Rule CM5.5). A clone can only remove operations, so it inherits the result.
 
@@ -565,7 +566,7 @@ Every call site inside the package whose arguments determine a key for the calle
 score(f, key) = removed(f, key) × weight(f, key) ÷ size(f)
 ```
 
-- `removed(f, key)` — the number of sites in `f`'s baseline version that the key resolves: witness calls for `dup`, `drop`, `reuse_test`, `evacuate`, `copy`; calls through a capability table; accessor calls (Rule CM3.7); reads and writes of an array's element at its witness's width (Rule CM3.6); `rc == 1` tests that the ownership mask makes unconditional; evidence lookups and indirect operation calls that a known handler makes direct; **and** call sites in `f` at which the key lets the call request a clone of its callee or take an exclusive pointer. The last item is what gives a forwarding function its exclusive version: it removes nothing itself, but without it the function it forwards to could never be asked for one. `removed` is a count over the baseline's Core.
+- `removed(f, key)` — the number of sites in `f`'s baseline version that the key resolves: witness calls for `dup`, `drop`, `reuse_test`, `evacuate`; calls through a capability table; accessor calls (Rule CM3.7); reads and writes of an array's element at its witness's width (Rule CM3.6); `rc == 1` tests that the ownership mask makes unconditional; evidence lookups and indirect operation calls that a known handler makes direct; **and** call sites in `f` at which the key lets the call request a clone of its callee or take an exclusive pointer. The last item is what gives a forwarding function its exclusive version: it removes nothing itself, but without it the function it forwards to could never be asked for one. `removed` is a count over the baseline's Core.
 - `weight(f, key)` — the sum, over the call sites `s` that request the key, of `W^d(s) × heat(g)`, where `g` is the function that contains `s`, and `d(s)` is the number of `fold` / `unfold` steps (and handler clauses running inside one) that enclose `s` in `g`. The **heat** of a function carries the weight of its own call sites along call edges: `heat(g)` is the sum, over the direct call sites `t` of `g` in the package, of `W^d(t) × heat(g')` for the function `g'` that contains `t`; a function with no such call site has heat 1. Functions do not recurse, so the call graph is acyclic and `heat` is well defined. This is the notion of "hot" that Warning W110 already uses without a profile (`spec/memory_management.md` Rule MM5.5), extended across calls. The **reference value is `W = 8`**, provisional.
 - `size(f)` — the size of the baseline version, as in Rule CM5.3. Within one function the divisor is the same for every candidate, so it does not change their order; it makes scores of different functions comparable, in the report (Rule CM5.8) and for the hot-function multiplier of Rule CM5.3.
 
@@ -922,7 +923,7 @@ A field kind is a reference, an immediate of a width, or a slot of parameter typ
 
 - A `match` on a cell subtracts the type's base, a link-time constant, from the tag to obtain the variant's index.
 - The closures of a link unit have one range of tags, so a call of a closure subtracts one base in the same way and branches with a jump table.
-- The witness operation `copy` takes the size and field kinds of a cell from its row (Rule CM4.1).
+- The witness operation `evacuate` takes the size and field kinds of a cell from its row (Rule CM4.1).
 - The diagnostic sinks print a cell reached through generic code from its row (`spec/diagnostics.md` Rule DG3.6), so generic baseline code can name what it prints without a `Show` bound. An immediate carries no table index; how it prints is `spec/diagnostics.md` Rule DG3.4.
 
 A release build strips `inspect` and `trace` unless a flag keeps them; the table is still built for `match` and `copy`. The layout of the table is provisional (OQ-CM13).

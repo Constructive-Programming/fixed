@@ -799,9 +799,9 @@ object EmitLLVM:
     */
   private val types =
     "%fx.codes = type { ptr, ptr }\n" +
-      "%fx.witness = type { i64, ptr, ptr, ptr, i64, ptr, [6 x i64] }\n"
+      "%fx.witness = type { i64, ptr, ptr, i64, ptr, [6 x i64] }\n"
 
-  /** The runtime's value witness record `fx_witness`: `kind`, then the `dup`, `drop` and `copy`
+  /** The runtime's value witness record `fx_witness`: `kind`, then the `dup` and `drop`
     * code pointers, which are pointer-width, `width`, the printer, and the numbers of [[Size]] (`fixed_rt_shared.h`).
     */
   private val witnessRecord = "%fx.witness"
@@ -813,7 +813,6 @@ object EmitLLVM:
     "declare void @fx_abort_arith(i64, i32, ptr) cold",
     "declare void @fx_ref_dup(i64)",
     "declare void @fx_ref_drop(i64)",
-    "declare i64 @fx_ref_copy(i64)",
     "declare ptr @fx_alloc(i32, i32, i64)",
     "declare ptr @fx_alloc_at(ptr, i32, i32, i64)",
     "declare ptr @fx_dest_alloc(ptr, i32, i32, i64)",

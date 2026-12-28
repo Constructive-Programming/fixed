@@ -1,8 +1,10 @@
 # Fixed Diagnostics: `inspect`, `trace` and Printing Values
 
-**Status:** Draft v0.1.8
+**Status:** Draft v0.1.9
 **Specifies:** the diagnostic channel, the two prelude declarations that write to it (`inspect`, `trace`), interpolation of values into a diagnostic message, what a printed value looks like, how build modes treat diagnostics, and where the printer gets the names it prints.
-**Last revised:** 2026-12-27
+**Last revised:** 2026-12-28
+
+**Changes from v0.1.8.** §3.6: the type table serves the witness operation `evacuate`; `copy` is gone (`spec/compilation_model.md` Rule CM4.1).
 
 **Changes from v0.1.7.** Rule DG3.6: flat values are built. An instance built from type parameters is printed with its names, and its arguments as their witnesses say.
 
@@ -124,7 +126,7 @@ In a build that keeps diagnostics, a use in `inspect` or `trace` is an ordinary 
   - A function value is a closure cell; its row gives `name @ file:line`.
   - A value of a choice point is printed with the type the link step chose; the type table entry of its cell gives the name.
 
-The table is built at link, the time when the tags are assigned (Rule CM8.8). A release build that strips diagnostics still needs the table for the witness operation `copy` (P6, D11); the location table of functions may be dropped with the diagnostics.
+The table is built at link, the time when the tags are assigned (Rule CM8.8). A release build that strips diagnostics still needs the table for the witness operation `evacuate` (P6, D11); the location table of functions may be dropped with the diagnostics.
 
 ## 4. Why `Show` is not used
 

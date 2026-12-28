@@ -14,7 +14,7 @@ private[backend] trait EmitSlots extends EmitWords:
   /** Number `field` of the size of the values of witness `w`, an `i64`. */
   private def number(w: Atom, field: Int): String =
     val n = s"%sz.${ids.next()}"
-    line(s"  $n.p = getelementptr inbounds %fx.witness, ptr ${operand(w)}, i32 0, i32 6, i32 $field")
+    line(s"  $n.p = getelementptr inbounds %fx.witness, ptr ${operand(w)}, i32 0, i32 5, i32 $field")
     line(s"  $n = load i64, ptr $n.p")
     n
 
@@ -345,10 +345,10 @@ private[backend] trait EmitSlots extends EmitWords:
     else
       val numbers = size.getOrElse(List[BigInt](0, 1, 1, 0, 0, 256))
       val List(bytes, words, map) = numbers.take(3): @unchecked
-      val (dup, drop, copy) =
-        if words > 1 then ("many_dup", "many_drop", "many_copy")
-        else if map != 0 then ("ref_dup", "ref_drop", "ref_copy")
-        else ("imm_keep", "imm_keep", "imm_copy")
+      val (dup, drop) =
+        if words > 1 then ("many_dup", "many_drop")
+        else if map != 0 then ("ref_dup", "ref_drop")
+        else ("imm_keep", "imm_keep")
       val wrap = printer.fold("null")(_ => s"@\"fx_diag_wrap_$name\"")
       val shown = printer.fold("") { (f, param) =>
         val nowhere = List("", s"define internal void $wrap(i64 %slot) {", "entry:").mkString("\n")
@@ -357,7 +357,7 @@ private[backend] trait EmitSlots extends EmitWords:
       }
       symbol -> Some(
         s"$symbol = private unnamed_addr constant %fx.witness " +
-          s"{ i64 ${if map == 0 then 0 else 1}, ptr @fx_$dup, ptr @fx_$drop, ptr @fx_$copy, i64 ${
+          s"{ i64 ${if map == 0 then 0 else 1}, ptr @fx_$dup, ptr @fx_$drop, i64 ${
               if bytes == 0 then 8 else bytes
             }, " +
           s"ptr $wrap, [6 x i64] [${numbers.map(n => s"i64 $n").mkString(", ")}] }$shown"
@@ -403,8 +403,6 @@ private[backend] object EmitSlots:
     "declare i32 @fx_data_tag(i64, ptr)",
     "declare ptr @fx_alloc_fit(ptr, i32, i32, i64)",
     "declare void @fx_imm_keep(i64)",
-    "declare i64 @fx_imm_copy(i64)",
     "declare void @fx_many_dup(i64)",
-    "declare void @fx_many_drop(i64)",
-    "declare i64 @fx_many_copy(i64)"
+    "declare void @fx_many_drop(i64)"
   )

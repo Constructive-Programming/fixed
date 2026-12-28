@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.77
+**Status:** Draft v0.5.78
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-28
+
+**Changes from v0.5.77.** Rule MM7.3 (owner's decision of 2026-12-28): a value witness has no operation `copy`, which nothing used (`spec/compilation_model.md` Rule CM4.1).
 
 **Changes from v0.5.76.** Rule MM16.4: what the host's and the device's runtime do alike is one source that both include, and the evidence of handlers no longer has a limit of 4,096 entries on the device. No program changes its result.
 
@@ -493,12 +495,12 @@ A borrowed parameter (§13) needs no RC operation and is never stored beyond the
 
 A baseline version (`spec/compilation_model.md` §3) receives a hidden **value witness** for each of its non-phantom type parameters, and for each owned parameter whose class its signature facts (§20.2) do not fix (`spec/compilation_model.md` Rule CM4.1). Earlier drafts called it the class witness and passed it only at higher-order and separate-compilation boundaries; it is the default, and it disappears only in a clone (§7.4).
 
-*(Flat values add to this: `spec/compilation_model.md` Rule CM3.9. A witness also gives a number of words and a map. For a type of several words `dup`, `drop` and `copy` act on each counted word as `ref` does below, and `size` is eight bytes for each word. Such a witness is computed for a type built from parameters.)*
+*(Flat values add to this: `spec/compilation_model.md` Rule CM3.9. A witness also gives a number of words and a map. For a type of several words `dup` and `drop` act on each counted word as `ref` does below, and `size` is eight bytes for each word. Such a witness is computed for a type built from parameters.)*
 
-**The family is fixed.** A value witness is one of `imm1`, `imm2`, `imm4`, `imm8` (an immediate of that width, §3.3) or `ref` (a cell). An immediate needs no `dup`, `drop` or `copy`, so its witness does not depend on its type or class. A `ref` witness does not depend on the type either: what is specific to a type (size, field kinds) is read from the cell's descriptor and the link-time type table (Rule PR3.1, `spec/compilation_model.md` Rule CM8.8). `ref` has one static instance per class that can hold a cell (`Frame` and stack `Dest`, `Region`, `Heap`, `Static`), because `drop` and `reuse_test` differ by class. Generic code picks a witness from this family, for a parameterised instance as a function of the witnesses of its arguments (Rule CM3.5); it never builds a value witness at run time. The reason is that a witness per type instance would have to be built where the instance first appears, which baseline code cannot do without allocating.
+**The family is fixed.** A value witness is one of `imm1`, `imm2`, `imm4`, `imm8` (an immediate of that width, §3.3) or `ref` (a cell). An immediate needs no `dup` or `drop`, so its witness does not depend on its type or class. A `ref` witness does not depend on the type either: what is specific to a type (size, field kinds) is read from the cell's descriptor and the link-time type table (Rule PR3.1, `spec/compilation_model.md` Rule CM8.8). `ref` has one static instance per class that can hold a cell (`Frame` and stack `Dest`, `Region`, `Heap`, `Static`), because `drop` and `reuse_test` differ by class. Generic code picks a witness from this family, for a parameterised instance as a function of the witnesses of its arguments (Rule CM3.5); it never builds a value witness at run time. The reason is that a witness per type instance would have to be built where the instance first appears, which baseline code cannot do without allocating.
 
 ```text
-witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, width, kind }
+witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, size, width, kind }
 ```
 
 For `ref`:
@@ -509,16 +511,15 @@ For `ref`:
 | `dup` | identity | region increment | Perceus increment | identity |
 | `reuse_test` | true iff exclusively owned (static) | true iff exclusively owned (static) | true if exclusively owned (static), else `rc == 1` | false |
 | `evacuate(dest)` | copy into `dest` | copy into `dest` unless `dest` is this region | identity if `dest` is the heap, else copy | identity |
-| `copy(dest)` | a new exclusively owned value in `dest` | the same | the same | the same |
 | `size` | byte size, from the type table | the same | the same | the same |
 | `width` | 8 | 8 | 8 | 8 |
 | `kind` | reference | reference | reference | reference |
 
-For `immk` (k ∈ {1, 2, 4, 8}), in every class: `drop` is a no-op; `dup`, `evacuate` and `copy` return the slot; `reuse_test` is false; `size` and `width` are k; `kind` is immediate.
+For `immk` (k ∈ {1, 2, 4, 8}), in every class: `drop` is a no-op; `dup` and `evacuate` return the slot; `reuse_test` is false; `size` and `width` are k; `kind` is immediate.
 
 - A witness is passed per type parameter or per class-polymorphic owned parameter, not per value. A container's witness covers its elements, because Rule MM4.1 lets a `Frame` container hold `Heap` elements but fixes the element class for the whole container.
 - `reuse_test` follows Rule PR6.3: exclusively owned cells are reusable in every class except `Static`.
-- `copy` copies the whole value: a witness cannot know which part a callee demands. It reads the cell's tag, finds the cell's row in the type table (`spec/compilation_model.md` Rule CM8.8, which says what each kind of row gives), and takes the kind of each slot of parameter type from the cell's reference map. No `fip fn` copies (§18.3): it has no shared entry. `evacuate` could not serve, because it is the identity when the value already lives where `dest` is.
+- `evacuate`, where it copies, copies the whole value: a witness cannot know which part a callee demands. It reads the cell's tag, finds the cell's row in the type table (`spec/compilation_model.md` Rule CM8.8, which says what each kind of row gives), and takes the kind of each slot of parameter type from the cell's reference map.
 - `width` is the number of bytes an element takes in a flat container (Rule MM16.3).
 - `kind` fills the reference map of a cell that a baseline version builds (Rule PR3.1).
 - Witnesses replace any address-range test for "is this on a stack". Chunked regions (§6.1) have no fixed address range, so a test would need tag bits; the witness does not.
@@ -554,7 +555,7 @@ Every cell carries a **descriptor**; a `Heap` or `Static` cell also carries a co
 
 **What stays.** Fields stay in declaration order, in 64-bit slots, and each type has one cell layout. A field takes the words of its type, one to eight, and the map has a bit for each word (`spec/compilation_model.md` Rule CM3.9). In a cell of `n` fields, one of more than min(8, 32/n) words is a reference to a cell of its own. So the layout of a type depends on its arguments, and on nothing else. Cells stay self-describing: `drop` needs no type information. A cell can hold references only in its first 32 payload slots; beyond that the compiler reports `B005`. The fields of a closure are its captures; its tag says which code it has (Rule PR5.6.a). A capability table is an array of `ptr` pairs (Rule CM4.2). Narrow fields inside a cell are not packed (accepted as lost in P6 D7; the allocator's rounding absorbs some of it: glibc's to 16 bytes, the runtime's free lists today to 8).
 
-**Every cell is self-describing.** `copy` and `evacuate` of a cell reached through a `ref` witness, and `inspect` of a value of parameter type, read the descriptor whatever the cell's class. `Frame` cells, stack `Dest` cells and `Region` cells therefore carry the descriptor and no count; the count of a `Region` is in its region descriptor (§6.4). `Inline` values, immediates (§3.3) and `Erased` values have no descriptor; an immediate holds its variant index, not a link-unique tag, in its low byte (Rule CM3.5), and a flat value's words are described by the map of the cell that holds them (Rule MM3.1).
+**Every cell is self-describing.** `evacuate` of a cell reached through a `ref` witness, and `inspect` of a value of parameter type, read the descriptor whatever the cell's class. `Frame` cells, stack `Dest` cells and `Region` cells therefore carry the descriptor and no count; the count of a `Region` is in its region descriptor (§6.4). `Inline` values, immediates (§3.3) and `Erased` values have no descriptor; an immediate holds its variant index, not a link-unique tag, in its low byte (Rule CM3.5), and a flat value's words are described by the map of the cell that holds them (Rule MM3.1).
 
 **Counted references and the sentinel.** A `Static` cell carries a count word holding the **immortal sentinel**, a negative value. `dup` and `drop` leave it alone; the runtime's generic drop (Rule PR7.3) tests for it. A `Heap` cell holds counted references only to cells that have a count word (`Heap` and `Static` cells) and into a `Region` through the region's count (§6.4). A cell of a class without a count (`Frame`, stack `Dest`) is never the target of a counted reference from a `Heap` cell: Rule MM4.1 forbids the pointer. The reference map therefore needs no second bit to tell counted children from uncounted ones.
 

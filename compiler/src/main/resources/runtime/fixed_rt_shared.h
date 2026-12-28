@@ -319,7 +319,7 @@ void fx_drop(fx_header *h) {
 
    A witness describes how to handle a value of a type the code cannot see. Fields are only ever appended, so emitted
    code reads each by its position, never by a byte offset: `kind` (1 when its slot holds a counted reference, so that it
-   is the slot's reference-map bit), then the code pointers `dup`, `drop` and `copy`, which are pointer-width, `width`
+   is the slot's reference-map bit), then the code pointers `dup` and `drop`, which are pointer-width, `width`
    (the rest width of Rule CM3.6: 1, 2, 4 or 8 bytes), `diag`, and the numbers of `size`. Emitted code names the record
    as `%fx.witness`, which the target lays out as C lays out this struct, so the record has the same shape on every
    target. `reuse_test` and `evacuate` have no consumer before region lowering and are not here yet. */
@@ -337,7 +337,6 @@ typedef struct fx_witness {
     int64_t kind;
     void (*dup)(int64_t);
     void (*drop)(int64_t);
-    int64_t (*copy)(int64_t);
     int64_t width;
     void (*diag)(int64_t); /* diagnostic printer of a concrete cell type (spec/diagnostics.md DG3.6) */
     fx_size size;
@@ -349,7 +348,6 @@ void fx_imm_keep(int64_t v) {
     (void)v;
     STAT(count.wop++);
 }
-int64_t fx_imm_copy(int64_t v) { return v; }
 void fx_ref_dup(int64_t v) {
     STAT(count.wop++);
     fx_dup((fx_header *)(intptr_t)v);
@@ -359,18 +357,8 @@ void fx_ref_drop(int64_t v) {
     fx_drop((fx_header *)(intptr_t)v);
 }
 
-/* A cell's header gives neither its size nor its field types, so one witness for every reference
-   type cannot copy one. Copying needs a witness per type, whose `copy` is that type's copy
-   function; nothing asks for a copy of a value of parameter type yet
-   (docs/plans/phase-4.1-baseline-specialiser.md, 4.1.M5). */
-int64_t fx_ref_copy(int64_t v) {
-    (void)v;
-    fx_die("internal error: no copy of a reference of unknown type", 103);
-    return 0;
-}
-
 #define IMMEDIATE(bytes, first) \
-    0, fx_imm_keep, fx_imm_keep, fx_imm_copy, bytes, 0, { bytes, 1, 0, (bytes) - 1, first, 256 - (first) }
+    0, fx_imm_keep, fx_imm_keep, bytes, 0, { bytes, 1, 0, (bytes) - 1, first, 256 - (first) }
 GLOBAL const fx_witness fx_w_imm1 = {IMMEDIATE(1, 256)};
 GLOBAL const fx_witness fx_w_imm2 = {IMMEDIATE(2, 256)};
 GLOBAL const fx_witness fx_w_imm4 = {IMMEDIATE(4, 256)};
@@ -380,7 +368,7 @@ GLOBAL const fx_witness fx_w_unit = {IMMEDIATE(1, 1)};
 GLOBAL const fx_witness fx_w_bool = {IMMEDIATE(1, 2)};
 GLOBAL const fx_witness fx_w_char = {IMMEDIATE(4, 1)};
 #undef IMMEDIATE
-GLOBAL const fx_witness fx_w_ref = {1, fx_ref_dup, fx_ref_drop, fx_ref_copy, 8, 0, {0, 1, 1, 0, 0, 256}};
+GLOBAL const fx_witness fx_w_ref = {1, fx_ref_dup, fx_ref_drop, 8, 0, {0, 1, 1, 0, 0, 256}};
 
 /* Several words are counted by code that has their witness. */
 void fx_many_dup(int64_t v) {
@@ -388,7 +376,6 @@ void fx_many_dup(int64_t v) {
     fx_die("internal error: a value of several words counted as one", 103);
 }
 void fx_many_drop(int64_t v) { fx_many_dup(v); }
-int64_t fx_many_copy(int64_t v) { return fx_many_dup(v), v; }
 
 /* ---- the size of data (Rule CM3.9) ---- */
 
@@ -685,7 +672,6 @@ static fx_shape *shape_new(int64_t variants, const int64_t *sig, int64_t len) {
     if (size.count > 1) {
         s->w.dup = fx_many_dup;
         s->w.drop = fx_many_drop;
-        s->w.copy = fx_many_copy;
     }
     s->w.width = size.bytes ? size.bytes : 8;
     s->w.size = size;
