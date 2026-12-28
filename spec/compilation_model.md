@@ -1,5 +1,7 @@
 # Fixed Compilation Model
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.3.35
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
@@ -748,7 +750,7 @@ The interface tier is sufficient to detect each of these by comparing two versio
 
 ## 7. The interface tier and the body tier
 
-**Implementation status.** Sections 7 and 8 describe the package and application link model. The [current compiler](../README.md#available-commands-and-reports) accepts single files and multi-file packages. The [provisional v1 format](../README.md#compiling-packages) supports public imports, an interface tier, optional Core bodies and LLVM exports. `fixed ship` invokes the target toolchain directly. The linker supports native package linking, selection reports, profiles and application locks. Selected representations affect single-source lowering. Rebinding representation references in compiled packages remains in progress.
+**Implementation status.** Sections 7 and 8 describe the package and application link model. The [current compiler](https://github.com/Constructive-Programming/fixed/blob/main/README.md#available-commands-and-reports) accepts single files and multi-file packages. The [provisional v1 format](https://github.com/Constructive-Programming/fixed/blob/main/README.md#compiling-packages) supports public imports, an interface tier, optional Core bodies and LLVM exports. `fixed ship` invokes the target toolchain directly. The linker supports native package linking, selection reports, profiles and application locks. Selected representations affect single-source lowering. Rebinding representation references in compiled packages remains in progress.
 
 A compiled package carries two kinds of information for its importers and for the application link besides object code.
 
@@ -961,13 +963,13 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 
 | Document | Relationship |
 |---|---|
-| `spec/type_system.md` | §6.5 selects representations and never clones; Rule 6.5.5 is the disambiguation order of Rule CM8.4; §7.4.b.1–2 are the mandatory specialisations of Rule CM5.5; Rule 8.4 resolves satisfactions by `using` (Rule CM6.6); Rule 8.4.a records the satisfaction in the type (Rules CM6.5, CM6.6); §8.5 constructor resolution, settled for results by Rule CM4.5 |
-| `spec/quantities.md` | Demands are inferred on baseline Core and again on each clone; Rule Q9.3 defines the ownership axis of a key; Rule CM4.6 gives the convention where no demand can be inferred |
-| `spec/memory_management.md` | Rule MM7.3 is the value witness; Rule PR3.1 is the cell layout, whose tag Rule CM8.8 makes link-unique; Rule PR5.6 is the rule of two entries; §18 `fip`; Rule MM20.2 signature facts are the core of the interface tier; §19 carries the report of Rule CM5.8 |
-| `spec/effects.md` | Evidence vectors are the hidden parameters of Rule CM4.3(4); Rule E7.8 gives a function value its handlers; Rule E7.7 keeps `own` for operation arguments |
-| `spec/properties.md` | Rule P7.4 keys on the content hash; Rule P7.7.a needs Rule CM7.2; Rule P5.3.c uses Rule CM5.2; Rule P7.8 separates the facts lane from the measurement lane; Rule P7.9 produces the measurements of Rule CM8.6 |
-| `docs/decisions/P8-pbt-repositioning.md` | As the owner amended it: the test build becomes the falsifier build; the runners `fixed falsify`, `fixed test`, `fixed bench` |
-| `spec/cost.md` | Contracts in the interface tier; weakening one is an ABI change; Rule CT8.1 is viability at link; Rule CT8.3 is the cost fallback of Rule CM8.4 |
-| `spec/diagnostics.md` | Rules DG3.1–DG3.6: the diagnostic sinks; Rule DG3.6 prints through the type table of Rule CM8.8 |
-| `spec/reports.md` | Coverage, cardinality and the tool interface built on §7; Rule RP3.3 counters are the demand side of Rule CM8.6 |
-| `docs/decisions/P1`–`P6` | The decisions and the alternatives rejected; P6 is the source of v0.3 |
+| [`spec/type_system.md`](type_system.md) | §6.5 selects representations and never clones; Rule 6.5.5 is the disambiguation order of Rule CM8.4; §7.4.b.1–2 are the mandatory specialisations of Rule CM5.5; Rule 8.4 resolves satisfactions by `using` (Rule CM6.6); Rule 8.4.a records the satisfaction in the type (Rules CM6.5, CM6.6); §8.5 constructor resolution, settled for results by Rule CM4.5 |
+| [`spec/quantities.md`](quantities.md) | Demands are inferred on baseline Core and again on each clone; Rule Q9.3 defines the ownership axis of a key; Rule CM4.6 gives the convention where no demand can be inferred |
+| [`spec/memory_management.md`](memory_management.md) | Rule MM7.3 is the value witness; Rule PR3.1 is the cell layout, whose tag Rule CM8.8 makes link-unique; Rule PR5.6 is the rule of two entries; §18 `fip`; Rule MM20.2 signature facts are the core of the interface tier; §19 carries the report of Rule CM5.8 |
+| [`spec/effects.md`](effects.md) | Evidence vectors are the hidden parameters of Rule CM4.3(4); Rule E7.8 gives a function value its handlers; Rule E7.7 keeps `own` for operation arguments |
+| [`spec/properties.md`](properties.md) | Rule P7.4 keys on the content hash; Rule P7.7.a needs Rule CM7.2; Rule P5.3.c uses Rule CM5.2; Rule P7.8 separates the facts lane from the measurement lane; Rule P7.9 produces the measurements of Rule CM8.6 |
+| [`docs/decisions/P8-pbt-repositioning.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P8-pbt-repositioning.md) | As the owner amended it: the test build becomes the falsifier build; the runners `fixed falsify`, `fixed test`, `fixed bench` |
+| [`spec/cost.md`](cost.md) | Contracts in the interface tier; weakening one is an ABI change; Rule CT8.1 is viability at link; Rule CT8.3 is the cost fallback of Rule CM8.4 |
+| [`spec/diagnostics.md`](diagnostics.md) | Rules DG3.1–DG3.6: the diagnostic sinks; Rule DG3.6 prints through the type table of Rule CM8.8 |
+| [`spec/reports.md`](reports.md) | Coverage, cardinality and the tool interface built on §7; Rule RP3.3 counters are the demand side of Rule CM8.6 |
+| [`docs/decisions/P1`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P1-package-abi.md)–[`P6`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P6-resolution-round-2026-11-20.md) | The decisions and the alternatives rejected; P6 is the source of v0.3 |

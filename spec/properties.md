@@ -1,5 +1,7 @@
 # Fixed Properties
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.4.40
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-28
@@ -595,7 +597,7 @@ The pair is verified in the package that declares the satisfaction, which may no
 
 `--require-proved` applies to the props verified in the package being built; the verdict line of Rule P7.7.b counts the statuses recorded by dependencies separately.
 
-**Implementation status for Rules P7.1.a and P7.7.** The [current CLI](../README.md#available-commands-and-reports) reports per-file totals in text and [per-property JSON verdicts](../docs/json-reports.md). Package builds honor manifest budgets under Rule P7.1.a. Dependency totals remain planned. The JSON Lines records in `props.lock` serve the proof cache.
+**Implementation status for Rules P7.1.a and P7.7.** The [current CLI](https://github.com/Constructive-Programming/fixed/blob/main/README.md#available-commands-and-reports) reports per-file totals in text and [per-property JSON verdicts](https://github.com/Constructive-Programming/fixed/blob/main/docs/json-reports.md). Package builds honor manifest budgets under Rule P7.1.a. Dependency totals remain planned. The JSON Lines records in `props.lock` serve the proof cache.
 
 **Rule P7.7.b (verdict).** `fixed compile` reports one verdict line giving the count of each status and of open/failed props:
 
@@ -857,17 +859,17 @@ fn parsePort(s: String) -> N is PortRange(1024, 49151) with Fail of String =
 
 | Document | Relationship |
 |---|---|
-| `spec/syntax_grammar.ebnf` | `PropDecl`, `PropExpr`, `ForallExpr`, `ImpliesExpr` syntax |
-| `spec/type_system.md` | §5.3 (`Part`), §5.4 (`Self`), §6.4 (Marker class — refinement caps), §7.4.a (auto-derived `fold`); Rule 8.4 (satisfactions and `using`) behind Rules P5.3.b and P7.7.a; Rule 6.5.5 (the lock file's hysteresis) behind Rule P7.9.e; OQ7 deferred per §3.3 |
-| `spec/quantities.md` | Rule Q5.5 (prop bodies at quantity 0), Q5.9 / Q5.10 (semiring usage); fork sites (Rule Q5.13.a) are facts-lane decisions (Rule P7.8.a) |
-| `spec/cost.md` | Cost props (Rule P3.5): the contract language, inference, the statuses an asymptotic bound can have, and their lane (Rule CT6.5); measured costs in selection (Rule CT8.2) |
-| `spec/compilation_model.md` | Prop bodies in the interface tier (Rule CM7.2); the content hash (Rule CM7.1) behind Rule P7.4; Rule CM5.2 behind Rule P5.3.c; choice points and their binding at link (Rules CM8.1, CM8.4) behind Rule P7.4; summaries (Rule CM8.3); the profile file (Rule CM8.6) behind Rule P7.9; clones at link (Rule CM8.7) behind Rule P7.8.c |
-| `spec/reports.md` | Coverage statuses built on Rule P7.7; finite enumeration (Rule P7.3) uses the cardinality count; counters (Rule RP3.3) are the demand side of Rule P7.9; the lock file and the profile file (Rule RP5.3); the link report (Rule RP5.4) |
-| `spec/diagnostics.md` | The failure report of a prop is a diagnostic sink (Rule DG3.2) and prints by Rule DG3.4; the prover ignores diagnostics (Rule DG3.3) |
-| `spec/effects.md` | Effects forbidden in props (§4.2 here); linear resumption (§3.5 there) is independent of OQ-P6 |
-| `spec/pattern_matching.md` | Rule M6.2 (refinement-aided exhaustiveness) shares prop-evidence machinery |
-| `spec/memory_management.md` | Props in the facts lane (Rule P7.8) inform reuse decisions and bounds-check elision |
-| `docs/decisions/P8-pbt-repositioning.md` | The repositioning of PBT as the owner amended it: `tested` retired, the falsifier `fixed falsify`, enumeration in the prover, the split commands |
-| `docs/decisions/P7-stratified-verification.md` | Proposed quantity-0 proofs (OQ-P4) |
-| `docs/references/scala3-compiler-reference.md` | Phase-indexed denotations (§4.4) — verified props annotate symbols |
-| `docs/plans/implementation-plan.md` | Phase 3 deliverable: `caps/PropVerifier.scala`; structured error reporting per the project-wide CLI guidelines |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | `PropDecl`, `PropExpr`, `ForallExpr`, `ImpliesExpr` syntax |
+| [`spec/type_system.md`](type_system.md) | §5.3 (`Part`), §5.4 (`Self`), §6.4 (Marker class — refinement caps), §7.4.a (auto-derived `fold`); Rule 8.4 (satisfactions and `using`) behind Rules P5.3.b and P7.7.a; Rule 6.5.5 (the lock file's hysteresis) behind Rule P7.9.e; OQ7 deferred per §3.3 |
+| [`spec/quantities.md`](quantities.md) | Rule Q5.5 (prop bodies at quantity 0), Q5.9 / Q5.10 (semiring usage); fork sites (Rule Q5.13.a) are facts-lane decisions (Rule P7.8.a) |
+| [`spec/cost.md`](cost.md) | Cost props (Rule P3.5): the contract language, inference, the statuses an asymptotic bound can have, and their lane (Rule CT6.5); measured costs in selection (Rule CT8.2) |
+| [`spec/compilation_model.md`](compilation_model.md) | Prop bodies in the interface tier (Rule CM7.2); the content hash (Rule CM7.1) behind Rule P7.4; Rule CM5.2 behind Rule P5.3.c; choice points and their binding at link (Rules CM8.1, CM8.4) behind Rule P7.4; summaries (Rule CM8.3); the profile file (Rule CM8.6) behind Rule P7.9; clones at link (Rule CM8.7) behind Rule P7.8.c |
+| [`spec/reports.md`](reports.md) | Coverage statuses built on Rule P7.7; finite enumeration (Rule P7.3) uses the cardinality count; counters (Rule RP3.3) are the demand side of Rule P7.9; the lock file and the profile file (Rule RP5.3); the link report (Rule RP5.4) |
+| [`spec/diagnostics.md`](diagnostics.md) | The failure report of a prop is a diagnostic sink (Rule DG3.2) and prints by Rule DG3.4; the prover ignores diagnostics (Rule DG3.3) |
+| [`spec/effects.md`](effects.md) | Effects forbidden in props (§4.2 here); linear resumption (§3.5 there) is independent of OQ-P6 |
+| [`spec/pattern_matching.md`](pattern_matching.md) | Rule M6.2 (refinement-aided exhaustiveness) shares prop-evidence machinery |
+| [`spec/memory_management.md`](memory_management.md) | Props in the facts lane (Rule P7.8) inform reuse decisions and bounds-check elision |
+| [`docs/decisions/P8-pbt-repositioning.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P8-pbt-repositioning.md) | The repositioning of PBT as the owner amended it: `tested` retired, the falsifier `fixed falsify`, enumeration in the prover, the split commands |
+| [`docs/decisions/P7-stratified-verification.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P7-stratified-verification.md) | Proposed quantity-0 proofs (OQ-P4) |
+| [`docs/references/scala3-compiler-reference.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/references/scala3-compiler-reference.md) | Phase-indexed denotations (§4.4) — verified props annotate symbols |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase 3 deliverable: `caps/PropVerifier.scala`; structured error reporting per the project-wide CLI guidelines |

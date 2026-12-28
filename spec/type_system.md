@@ -1,5 +1,7 @@
 # Fixed Type System
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.5.43
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
 **Last revised:** 2026-12-28
@@ -1985,13 +1987,13 @@ Subtyping in Fixed is intentionally narrow:
 
 | Document | What it adds |
 |---|---|
-| `spec/syntax_grammar.ebnf` | All syntactic forms cited above |
-| `spec/quantities.md` | QTT inference, erasure, linearity, FBIP |
-| `spec/effects.md` | Effect rows, evidence passing, handler semantics |
-| `spec/properties.md` | `prop` semantics, static verification, the falsifier `fixed falsify`, `forall`/`implies` |
-| `spec/pattern_matching.md` | `match → fold` desugaring, exhaustiveness |
-| `spec/memory_management.md` | Lifetime classes, regions, Perceus RC insertion, drop specialization; consumes §6.5 output |
-| `spec/compilation_model.md` | Witnesses, choice points, binding at link, lock file, packages; consumes §5.1.1, §6.5, §8.4 |
-| `spec/diagnostics.md` | `inspect`, `trace`, interpolation in diagnostic sinks (Rule 5.1.3) |
-| `docs/references/scala3-compiler-reference.md` | Reference patterns from dotc — bidirectional typing, Recheck pattern |
-| `docs/plans/implementation-plan.md` | Phase plan, open design questions migrated above |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | All syntactic forms cited above |
+| [`spec/quantities.md`](quantities.md) | QTT inference, erasure, linearity, FBIP |
+| [`spec/effects.md`](effects.md) | Effect rows, evidence passing, handler semantics |
+| [`spec/properties.md`](properties.md) | `prop` semantics, static verification, the falsifier `fixed falsify`, `forall`/`implies` |
+| [`spec/pattern_matching.md`](pattern_matching.md) | `match → fold` desugaring, exhaustiveness |
+| [`spec/memory_management.md`](memory_management.md) | Lifetime classes, regions, Perceus RC insertion, drop specialization; consumes §6.5 output |
+| [`spec/compilation_model.md`](compilation_model.md) | Witnesses, choice points, binding at link, lock file, packages; consumes §5.1.1, §6.5, §8.4 |
+| [`spec/diagnostics.md`](diagnostics.md) | `inspect`, `trace`, interpolation in diagnostic sinks (Rule 5.1.3) |
+| [`docs/references/scala3-compiler-reference.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/references/scala3-compiler-reference.md) | Reference patterns from dotc — bidirectional typing, Recheck pattern |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase plan, open design questions migrated above |

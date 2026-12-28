@@ -1,5 +1,7 @@
 # Fixed Memory Management
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.5.72
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-28
@@ -176,7 +178,7 @@ Theoretical basis and prior art (facts checked against the sources in November 2
 - Lorenzen, Leijen, Swierstra, *FP²: Fully in-Place Functional Programming*, ICFP 2023 — `fip` means no (de)allocation and constant stack; `fbip` relaxes stack and deallocation; Koka checks uniqueness at runtime (§18).
 - Ullrich, de Moura, *Counting Immutable Beans*, IFL 2019 — borrow inference, reset/reuse, persistent objects with no RC, multi-threaded marking (§3, §13, §17).
 - Tofte, Talpin and the MLKit retrospective (Tofte, Birkedal, Elsman, Hallenberg, HOSC 2004); Hallenberg, Elsman, Tofte, *Combining Region Inference and Garbage Collection*, PLDI 2002 — the region leak in tail-recursive loops that Rule MM5.2(b) is designed to avoid, and the case for a collector behind regions.
-- van Oortmerssen, Goose (`docs/goose_spec.md`, v4 draft) — data stacks, roots, destination construction, one growable on top, `return … from`.
+- van Oortmerssen, Goose ([specification](https://aardappel.github.io/goose/docs/goose_spec.html), v4 draft) — data stacks, roots, destination construction, one growable on top, `return … from`.
 - Vollmer et al., Gibbon (ECOOP 2017) and LoCal (PLDI 2019); Koparkar et al., parallel Gibbon (arXiv 2107.00522) — location calculus, chunked regions that double, per-region reference counts with outsets, indirections for sharing (§6, §16).
 - vekatze, Neut — types compiled to closed resource functions `exp(selector, v)`; the model for value witnesses (§7.3).
 - Jane Street OxCaml locality — separate locals stack, regions per function and loop body, `exclave_`, a tail call closes the region (§5.1).
@@ -1294,15 +1296,15 @@ In Rule E3.5's `run`, the same `Tick` handler serves both operations. Each `resu
 
 | Document | Relationship |
 |---|---|
-| `spec/syntax_grammar.ebnf` | `FipModifier` on functions, method requirements and `satisfies` methods; otherwise this pass runs on lowered IR |
-| `spec/compilation_model.md` | The baseline version and its witnesses (§7.3), clones (§7.4), `fip` entries (§18), the interface tier built on §20.2 |
-| `spec/cost.md` | `fip` is the zero case of the allocation contract; §19 carries the cost report |
-| `spec/type_system.md` | §6.5 consumes quantity and escape facts and decides `Inline`; §6.5.4 scoring uses class eligibility and copy-out volume; §7.5 SCCs (§15) |
-| `spec/quantities.md` | Demands and exclusive ownership (§4.1) drive §9–§11; shared and exclusive versions (Rule Q9.3); evaluation order (Rule Q9.2); M10 also computes the facts in §20; the parallel composition rule underlies §17 |
-| `spec/effects.md` | §6 and §7 drive §14; Rule E3.5 drives §14.5; §7.5 drives §14.6 |
-| `spec/pattern_matching.md` | §8 decision trees are the input to §10 |
-| `spec/properties.md` | The facts lane (Rule P7.8): `proved` and `assumed` props inform reuse and bounds-check elision; external measurement (`fixed bench`, `fixed test`, PGO; Rule P7.9) feeds only the measurement lane |
-| `spec/diagnostics.md` | `inspect` and `trace` read the cell tag and the type table (Rule PR3.1) |
-| `spec/stdlib.md` | `.clone()` is the explicit copy; borrow inference (§13) is the implicit mechanism |
-| `docs/plans/implementation-plan.md` | Phase 4 deliverables (`perceus/PerceusInserter.scala`, region and witness emission); Phase 6 PGO witness specialization |
-| `docs/plans/phase-3-typer.md` | M10 (§5.7) computes §20 |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | `FipModifier` on functions, method requirements and `satisfies` methods; otherwise this pass runs on lowered IR |
+| [`spec/compilation_model.md`](compilation_model.md) | The baseline version and its witnesses (§7.3), clones (§7.4), `fip` entries (§18), the interface tier built on §20.2 |
+| [`spec/cost.md`](cost.md) | `fip` is the zero case of the allocation contract; §19 carries the cost report |
+| [`spec/type_system.md`](type_system.md) | §6.5 consumes quantity and escape facts and decides `Inline`; §6.5.4 scoring uses class eligibility and copy-out volume; §7.5 SCCs (§15) |
+| [`spec/quantities.md`](quantities.md) | Demands and exclusive ownership (§4.1) drive §9–§11; shared and exclusive versions (Rule Q9.3); evaluation order (Rule Q9.2); M10 also computes the facts in §20; the parallel composition rule underlies §17 |
+| [`spec/effects.md`](effects.md) | §6 and §7 drive §14; Rule E3.5 drives §14.5; §7.5 drives §14.6 |
+| [`spec/pattern_matching.md`](pattern_matching.md) | §8 decision trees are the input to §10 |
+| [`spec/properties.md`](properties.md) | The facts lane (Rule P7.8): `proved` and `assumed` props inform reuse and bounds-check elision; external measurement (`fixed bench`, `fixed test`, PGO; Rule P7.9) feeds only the measurement lane |
+| [`spec/diagnostics.md`](diagnostics.md) | `inspect` and `trace` read the cell tag and the type table (Rule PR3.1) |
+| [`spec/stdlib.md`](stdlib.md) | `.clone()` is the explicit copy; borrow inference (§13) is the implicit mechanism |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase 4 deliverables (`perceus/PerceusInserter.scala`, region and witness emission); Phase 6 PGO witness specialization |
+| [`docs/plans/phase-3-typer.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/phase-3-typer.md) | M10 (§5.7) computes §20 |

@@ -1,16 +1,18 @@
 # Phase 3 Part A — typer conformance (v1)
 
-What the base typer (Phase 3 M1–M5) enforces today, and what it does not. A downstream consumer
-reading the typer's output should assume nothing outside the "Enforced" list. The rules behind each
-item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
+This snapshot covers Phase 3 milestones M1–M5. For later work, see the
+[implementation plan](plans/implementation-plan.md#phase-status) and [feature matrix](feature-matrix.md).
+
+At M5, downstream consumers could rely on the guarantees in [Enforced](#enforced). The rules behind each
+item are in [the typer plan](plans/phase-3-typer.md) §3.6–§3.9.
 
 ## Status
 
-- The state of the examples: `docs/plans/implementation-plan.md`, "Phase status", row "Examples".
+- See the [Examples row](plans/implementation-plan.md#phase-status) for current results.
 - Examples `07`–`11` use features outside Part A (props, struct literals, `forall` / `implies`,
   satisfies bodies and more) or need the gaps below closed. At M5 they showed 57 errors and 15
   `T005` warnings in total.
-- Performance: the typer takes ~0.85 ms per corpus pass against ~0.18 ms for the parser. That is
+- At M5, the typer took ~0.85 ms per corpus pass against ~0.18 ms for the parser. That is
   about 4.8×, against the plan's 2× target. See "Performance" below.
 
 ## Enforced

@@ -1,13 +1,11 @@
 # Fixed editor and highlighter support
 
-Public install page:
-[fixed.constructive.dev/editors.html](https://fixed.constructive.dev/editors.html).
+See the [installation guide](https://fixed.constructive.dev/editors.html) for setup,
+the [VS Code changelog](vscode/CHANGELOG.md) for extension changes and the
+[documentation guide](../docs/README.md) for compiler and language references.
 
-Six artifacts, each scoped to one ecosystem. They share the lexical surface of
-`spec/syntax_grammar.ebnf` (v0.4.24): `//` comments, `"…"` strings, `'…'` chars,
-decimal integers/floats with `_` separators, 35 reserved words, the
-contextual words `assume`, `strict`, `singular` and `consume`, and the primitive types (`u8` … `u64`,
-`i8` … `i64`, `f32`, `f64`, `bool`, `char`), coloured as types.
+Use the [syntax grammar](../spec/syntax_grammar.ebnf) to check reserved words,
+literal syntax and contextual keywords when updating an integration.
 
 All of `editors/` is under the Apache License 2.0 (`LICENSE` in each artifact),
 except the three headers in `tree-sitter-fixed/src/tree_sitter/`, which are
@@ -15,12 +13,12 @@ tree-sitter's, under its MIT licence (`LICENSE` beside them).
 
 | Artifact | Ecosystem | Entry point |
 |---|---|---|
-| `vscode/` | VS Code, TextMate, Sublime, Nova, Shiki | `syntaxes/fixed.tmLanguage.json` (`source.fixed`) |
-| `zed/` | Zed | `extension.toml`, `languages/fixed/*.scm` |
-| `tree-sitter-fixed/` | Neovim, Helix, Zed, Emacs 29+ | `grammar.js`, `queries/*.scm` |
-| `pygments/` | Sphinx, MkDocs, Jupyter, `pygmentize` | `fixed_pygments.lexer:FixedLexer` |
-| `highlightjs/` | highlight.js web pages | `fixed.js` |
-| `../project/FixedSyntax.scala` | fixed.constructive.dev (Laika) | `SyntaxHighlighting.withSyntax(FixedSyntax)` |
+| [vscode](vscode/README.md) | VS Code, TextMate, Sublime, Nova, Shiki | `syntaxes/fixed.tmLanguage.json` (`source.fixed`) |
+| [zed](zed/README.md) | Zed | `extension.toml`, `languages/fixed/*.scm` |
+| [tree-sitter-fixed](tree-sitter-fixed/README.md) | Neovim, Helix, Zed, Emacs 29+ | `grammar.js`, `queries/*.scm` |
+| [pygments](pygments/README.md) | Sphinx, MkDocs, Jupyter, `pygmentize` | `fixed_pygments.lexer:FixedLexer` |
+| [highlightjs](highlightjs/README.md) | highlight.js web pages | `fixed.js` |
+| [FixedSyntax.scala](../project/FixedSyntax.scala) | fixed.constructive.dev (Laika) | `SyntaxHighlighting.withSyntax(FixedSyntax)` |
 
 ## Find and install
 
@@ -150,10 +148,9 @@ importable directly through `PYTHONPATH`.
 
 ## Known limits
 
-All five highlighters are lexical. The reserved words are the grammar's
-`KEYWORDS` list (`spec/syntax_grammar.ebnf` v0.4.23, with `Part` and `self`);
-`self` and `Part` are coloured as built-ins, through a predicate on the
-identifier in the tree-sitter queries. Reserved words such as
+TextMate, Pygments, highlight.js and Laika use lexical rules. Tree-sitter
+uses a parser and highlight queries. See `KEYWORDS` in the grammar for the
+reserved words. In the tree-sitter queries, `self` and `Part` are coloured as built-ins, through a predicate on the identifier. Reserved words such as
 `is`, `of`, `with`, `as`, `extends`, `using` and `Self` take part only in some
 productions; the TextMate, Pygments, highlight.js and Laika grammars scope them
 as keywords wherever the reserved token appears.

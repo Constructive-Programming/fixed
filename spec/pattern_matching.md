@@ -1,7 +1,9 @@
 # Fixed Pattern Matching
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.3.12
-**Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
+**Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.5 source.
 **Last revised:** 2026-12-27
 
 **Changes from v0.3.11.** §8.4: flat values are built, and generic code asks the runtime for the variant.
@@ -513,11 +515,11 @@ The `return(Pat) => ...` clause's `Pat` is similarly irrefutable, matching the S
 
 | Document | Relationship |
 |---|---|
-| `spec/syntax_grammar.ebnf` | All pattern syntax (Pattern, MatchCase, HandlerClause) |
-| `spec/type_system.md` | Rule 4.1 (typevars), §5.7 (numeric literal polymorphism in literal patterns), §7.4.a (auto-derived fold), §7.6 (GADT deferred) |
-| `spec/quantities.md` | Rule Q5.8 (pattern binder quantities), Rule Q5.9 (branching uses `⊔`) |
-| `spec/effects.md` | §6, §10 — handler clause pattern algebra |
-| `spec/properties.md` | Match cases inside `prop` bodies are checked at quantity 0 — same rules apply |
-| `spec/memory_management.md` | Match-bound values' RC and reuse: an exclusively owned scrutinee gives exclusively owned field binders and, if it is a cell, an unconditionally reusable cell (an immediate has no cell, Rule PR6.3); a shared scrutinee gives shared binders (`spec/quantities.md` Rule Q4.1.b) |
-| `docs/references/scala3-compiler-reference.md` | The dotc PatternMatcher transform (`transform/PatternMatcher.scala`) — Maranget's algorithm; reference implementation |
-| `docs/plans/implementation-plan.md` | Phase 3 deliverable: `typer/Exhaustiveness.scala`; Phase 4: `transform/MatchDesugar.scala`. The state of both is in the plan's tables |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | All pattern syntax (Pattern, MatchCase, HandlerClause) |
+| [`spec/type_system.md`](type_system.md) | Rule 4.1 (typevars), §5.7 (numeric literal polymorphism in literal patterns), §7.4.a (auto-derived fold), §7.6 (GADT deferred) |
+| [`spec/quantities.md`](quantities.md) | Rule Q5.8 (pattern binder quantities), Rule Q5.9 (branching uses `⊔`) |
+| [`spec/effects.md`](effects.md) | §6, §10 — handler clause pattern algebra |
+| [`spec/properties.md`](properties.md) | Match cases inside `prop` bodies are checked at quantity 0 — same rules apply |
+| [`spec/memory_management.md`](memory_management.md) | Match-bound values' RC and reuse: an exclusively owned scrutinee gives exclusively owned field binders and, if it is a cell, an unconditionally reusable cell (an immediate has no cell, Rule PR6.3); a shared scrutinee gives shared binders (`spec/quantities.md` Rule Q4.1.b) |
+| [`docs/references/scala3-compiler-reference.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/references/scala3-compiler-reference.md) | The dotc PatternMatcher transform (`transform/PatternMatcher.scala`) — Maranget's algorithm; reference implementation |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase 3 deliverable: `typer/Exhaustiveness.scala`; Phase 4: `transform/MatchDesugar.scala`. The state of both is in the plan's tables |

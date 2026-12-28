@@ -1,5 +1,7 @@
 # Fixed in Lean: verified core and memory protocols
 
+> [Memory model](Memory.md) · [normative specification guide](../docs/specification.md) · [documentation guide](../docs/README.md).
+
 This is a starting point for formalizing Fixed, **not a proof of the full language
 or its Scala compiler**. It is a standalone Lean 4.37.1 project with no external
 library dependencies. The core supports variables, annotated functions,
