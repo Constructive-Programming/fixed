@@ -395,18 +395,16 @@ cap Limits:
 cap Parseable:
     Self.fn parse(text: String) -> is Result of (ParseError, Self)
 
-// A character of ASCII, a byte below 128: its own encoding in UTF-8.
-data Ascii:
-    Ascii(code: u8)
-    prop inside: forall (c: Self) -> c.code < 128
+// A byte below 128, a character of ASCII: its own encoding in UTF-8. `String.fromUtf8` performs no `Decode` on an array
+// whose elements are shown to be such bytes (spec/stdlib.md Rule S3.7.c).
+fn ascii() -> cap of u8 =
+    prop inside: Self < 128
 
-// `bytes`: the text's UTF-8, without a copy. `fromAscii`: the text of those characters, which needs no
-// test. `trim`: the text without its leading and trailing Unicode white space; `trimAscii`: without its
+// `bytes`: the text's UTF-8, without a copy. `trim`: the text without its leading and trailing Unicode white space; `trimAscii`: without its
 // leading and trailing ASCII white space (spec/stdlib.md Rules S3.7.a, S3.7.b, S3.7.c). `padLeft` and `padRight`: the
 // text after or before as many `fill` as make it `width` characters long (Rule S4.10.c).
 cap Text:
     fn bytes -> Bytes
-    Self.fn fromAscii(chars: Array of Ascii) -> Self
     fn trim -> Self
     fn trimAscii -> Self
     fn padLeft(width: u64, fill: char) -> Self
@@ -416,7 +414,6 @@ cap Text:
 // it, of bytes that are UTF-8.
 fn $text(utf8: Array of u8) -> String
 fn $bytes(text: String) -> Array of u8
-fn $ascii(chars: Array of Ascii) -> String
 fn $code(c: char) -> u32
 // The bytes of `b` from `lo` up to `hi`, by the runtime: none past its end.
 fn $slice(b: Array of u8, lo: u64, hi: u64) -> Array of u8
@@ -611,40 +608,41 @@ data BigDecimal:
         _ => true
 
 // The digits of `n` before place `i` of `a`, from the last back; what is before them stays.
-fn $filled(a: Array of T, i: u64, n: u64, figure: (u8) -> T) -> Array of T =
+fn $filled(a: Array of u8 is ascii(), i: u64, n: u64, text: bool) -> Array of u8 is ascii() =
     if i == 0: a
     else: if i - 1 < a.size():
-        let b = a.set(i - 1, figure((n % 10).toU8()))
-        if n < 10: b else: $filled(b, i - 1, n / 10, figure)
+        let d = (n % 10).toU8()
+        let b = a.set(i - 1, if text: 48 + d else: d)
+        if n < 10: b else: $filled(b, i - 1, n / 10, text)
     else: a
 fn $width(n: u64, k: u64) -> u64 = if n < 10: k else: $width(n / 10, k.wrappingAdd(1))
 
-// The digits of `n`, the first at 0, each as `figure` gives it.
-fn $digits(n: u64, figure: (u8) -> T) -> Array of T =
+// The digits of `n`, the first at 0.
+fn $digits(n: u64) -> Array of u8 =
     let k = $width(n, 1)
-    $filled(Updating.tabulate(k, (_i) -> figure(0)), k, n, figure)
+    $filled(Updating.tabulate(k, (_i) -> 0), k, n, false)
 
-fn $figure(d: u8) -> Ascii = if d <= 9: Ascii.Ascii(48 + d) else: Ascii.Ascii(48)
+fn $figure(d: u8) -> u8 is ascii() = if d <= 9: 48 + d else: 48
 
 fn $magnitude(n: i64) -> u64 = if n >= 0: n.toU64() else: (-1 - n).toU64() + 1
 
 // The text of `n`, after a `-` if `negative`.
 fn $natural(n: u64, negative: bool) -> String =
     let k = $width(n, if negative: 2 else: 1)
-    $ascii($filled(Updating.tabulate(k, (_i) -> Ascii.Ascii(45)), k, n, $figure))
+    String.fromUtf8($filled(Updating.tabulate(k, (_i) -> 45), k, n, true))
 fn $integer(n: i64) -> String = $natural($magnitude(n), n < 0)
 
 // The digits of `n` in base 16.
-fn $nibble(d: u64) -> Ascii =
-    if d < 10: Ascii.Ascii(48 + d.toU8()) else: if d < 16: Ascii.Ascii(87 + d.toU8()) else: Ascii.Ascii(48)
-fn $nibbles(a: Array of Ascii, i: u64, n: u64) -> Array of Ascii =
+fn $nibble(d: u64) -> u8 is ascii() =
+    if d < 10: 48 + d.toU8() else: if d < 16: 87 + d.toU8() else: 48
+fn $nibbles(a: Array of u8 is ascii(), i: u64, n: u64) -> Array of u8 is ascii() =
     if i == 0: a
     else: if i - 1 < a.size(): $nibbles(a.set(i - 1, $nibble(n % 16)), i - 1, n / 16)
     else: a
 fn $hexWidth(n: u64, k: u64) -> u64 = if n < 16: k else: $hexWidth(n / 16, k.wrappingAdd(1))
 fn $hex(n: u64) -> String =
     let k = $hexWidth(n, 1)
-    $ascii($nibbles(Updating.tabulate(k, (_i) -> Ascii.Ascii(48)), k, n))
+    String.fromUtf8($nibbles(Updating.tabulate(k, (_i) -> 48), k, n))
 fn $wrapped(n: i64) -> u64 = if n >= 0: n.toU64() else: 0.wrappingSub($magnitude(n))
 
 // The UTF-8 of the code point `c`: in the bytes after the first, six bits each.
@@ -721,7 +719,7 @@ fn $parsedDecimal(text: String) -> Parsed of BigDecimal = $number(text, true, $s
 
 // The digits of `u64` beyond `i64`, without the zeros at its end.
 fn $decimalOf(n: u64, e: i64) -> BigDecimal =
-    if n != 0 && n % 10 == 0: $decimalOf(n / 10, e.wrappingAdd(1)) else: $decimal(false, $digits(n, (d) -> d), e)
+    if n != 0 && n % 10 == 0: $decimalOf(n / 10, e.wrappingAdd(1)) else: $decimal(false, $digits(n), e)
 
 // The sign, digits and exponent of a decimal: the digits of an integer keep the zeros at its end.
 fn $sign(d: BigDecimal) -> i64 = match d:
@@ -729,8 +727,8 @@ fn $sign(d: BigDecimal) -> i64 = match d:
     BigDecimal.Split(c, _) => if c < 0: -1 else: 1
     BigDecimal.Large(n, _, _) => if n: -1 else: 1
 fn $digitsOf(d: BigDecimal) -> Array of u8 = match d:
-    BigDecimal.SimpleInt(v) => $digits($magnitude(v), (x) -> x)
-    BigDecimal.Split(c, _) => $digits($magnitude(c), (x) -> x)
+    BigDecimal.SimpleInt(v) => $digits($magnitude(v))
+    BigDecimal.Split(c, _) => $digits($magnitude(c))
     BigDecimal.Large(_, ds, _) => ds
 fn $exponent(d: BigDecimal) -> i64 = match d:
     BigDecimal.SimpleInt(_) => 0
@@ -750,10 +748,10 @@ fn $order(a: BigDecimal, b: BigDecimal) -> is Ordering =
 fn $pointed(negative: bool, ds: Array of u8, zeros: u64, n: u64, point: u64) -> String =
     let first = if negative: 1 else: 0
     let size = if n > point: n.wrappingAdd(1) else: n
-    $ascii(Updating.tabulate(size.wrappingAdd(first), (i) ->
+    String.fromUtf8(Updating.tabulate(size.wrappingAdd(first), (i) ->
         let at = i.wrappingSub(first)
-        if i < first: Ascii.Ascii(45)
-        else: if at == point: Ascii.Ascii(46)
+        if i < first: 45
+        else: if at == point: 46
         else: $figure($byte(ds, (if at < point: at else: at.wrappingSub(1)).wrappingSub(zeros)))
     ))
 
@@ -865,7 +863,7 @@ fn $shortest(r: Array of u64, gap: Array of u64, s: Array of u64, k: u64, low: u
 // The text of the digits `d`, the point after `n` of them. Ten is the digit 9 of a subnormal rounded up.
 fn $floatText(negative: bool, d: u64, n: i64) -> String =
     let point = if d == 10: n.wrappingAdd(1) else: n
-    $written(negative, $digits(if d == 10: 1 else: d, (c) -> c), point, -4, 16, 1, () -> $exponentText(point.wrappingSub(1)))
+    $written(negative, $digits(if d == 10: 1 else: d), point, -4, 16, 1, () -> $exponentText(point.wrappingSub(1)))
 fn $exponentText(power: i64) -> String =
     (if power < 0: "-" else: "+").concat(if -10 < power && power < 10: "0" else: "").concat($magnitude(power).show())
 
@@ -1366,7 +1364,6 @@ Ordered satisfies Ord:
     fn compare(other: Ordered of F) = if self.value.ieeeLt(other.value): Order.Less else: if self.value.ieeeEq(other.value): Order.Equal else: Order.Greater
 String satisfies Text:
     fn bytes = $bytes(self)
-    Self.fn fromAscii(chars: Array of Ascii) = $ascii(chars)
     fn trim = $trimmed(self, true)
     fn trimAscii = $trimmed(self, false)
     fn padLeft(width: u64, fill: char) = $padded(self, width, fill, false)

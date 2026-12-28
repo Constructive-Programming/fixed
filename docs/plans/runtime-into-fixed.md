@@ -67,4 +67,4 @@ What stays in C is the memory, the lanes, the witnesses, the handlers' evidence 
 ## Decisions of the owner
 
 - **D1. The name and type of the bytes of a `String`.** Decided 2026-12-28 as recommended: `text.bytes() -> Bytes`, which borrows and copies nothing, since both are the same cell in memory.
-- **D2. Text from bytes that are known to be valid.** Decided 2026-12-28: a public way, by a refinement. `String.fromAscii` takes an `Array of Ascii`, and `Ascii` is a data type whose invariant is that its byte is below 128. The prover shows it where a digit is written. No function takes the caller's word.
+- **D2. Text from bytes that are known to be valid.** Decided 2026-12-28, first as `String.fromAscii` of an `Array of Ascii`, a data type with an invariant. The owner replaced that on the same day: there is only `String.fromUtf8`, and the prover removes its `Decode` where it shows that each byte is below 128, or where the bytes are those of a `String`. `Array of u8 is ascii()` says so on a parameter or a result (`spec/stdlib.md` Rule S3.7.c, `spec/effects.md` Rule E3.6.e.11). No function takes the caller's word.

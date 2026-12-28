@@ -513,20 +513,6 @@ fn digitsOf(ds: List of u8, e: i64) -> is Optional of Digits =
     if small(ds, e): Optional.some(Digits.Digits(ds, e)) else: Optional.none
 ```
 
-The prelude's `Ascii` is such a type: a `u8` below 128. So text can be
-made of bytes without a test at run time, and without a function that
-trusts its caller ([`stdlib.md`](../stdlib.md) Rule S3.7.c). The compiler
-proves here that a digit is one:
-
-```fixed
-fn digit(n: u64) -> Ascii = Ascii.Ascii(48 + (n % 10).toU8())
-
-fn digits() -> String = String.fromAscii(Updating.tabulate(10, (i) -> digit(i)))
-```
-
-`text.bytes()` goes the other way: it gives the UTF-8 bytes of a `String`
-as `Bytes`, without a copy.
-
 ## Refined integer parameters
 
 **Built.** A parameter of a top-level function can refine its integer
@@ -577,6 +563,31 @@ fn scaled(n: u64) -> u64 with Overflow =
 
 `n * 3` performs nothing there, and the caller handles or declares
 `Overflow` instead of proving a bound.
+
+## Refined elements of an array
+
+**Built.** `Array of u8 is ascii()` says that each element of the array has
+the refinement ([`effects.md`](../effects.md) Rule E3.6.e.11). The prelude's
+`ascii()` is a `u8` below 128. The compiler proves it where the elements come
+from: what the function of a `tabulate` returns, the value of a `set`, and
+the parameters and results that say so.
+
+Text can so be made of bytes without a test at run time, and without a
+function that trusts its caller: `String.fromUtf8` performs `Decode`, and
+loses it where the bytes are shown to be ASCII
+([`stdlib.md`](../stdlib.md) Rule S3.7.c). `text.bytes()` goes the
+other way: it gives the UTF-8 bytes of a `String` as `Bytes`, without a copy.
+
+```fixed
+fn digit(n: u64) -> u8 is ascii() = 48 + (n % 10).toU8()
+
+fn digits() -> String = String.fromUtf8(Updating.tabulate(10, digit))
+
+fn starred(a: Array of u8 is ascii(), at: u64) -> Array of u8 is ascii() =
+    if at < a.size(): a.set(at, 42) else: a
+
+fn stars() -> String = String.fromUtf8(starred(Updating.tabulate(3, digit), 1))
+```
 
 ## Facts in a signature
 

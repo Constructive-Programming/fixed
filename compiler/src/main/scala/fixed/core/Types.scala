@@ -36,8 +36,10 @@ enum Type:
   case SelfType(of: Option[Type])
   case PartType
 
-  /** `between(0, hi)`; value arguments stay symbolic for the prop verifier (M9). */
-  case RefinementType(generator: SymbolId, valueArgs: List[SymbolicTerm])
+  /** `between(0, hi)`; value arguments stay symbolic for the prop verifier (M9). `elements`: of an array's elements, not
+    * of the array (`Array of u8 is ascii()`).
+    */
+  case RefinementType(generator: SymbolId, valueArgs: List[SymbolicTerm], elements: Boolean = false)
 
   /** A compile-time value in an `of` list: the `0` of `Bounded of (N, 0, 10)`. */
   case ValueArg(term: SymbolicTerm)
@@ -143,7 +145,7 @@ enum TypeF[+A]:
   case CapRefF(sym: SymbolId, args: List[A], names: Names)
   case SelfTypeF(of: Option[A])
   case PartTypeF extends TypeF[Nothing]
-  case RefinementTypeF(generator: SymbolId, valueArgs: List[SymbolicTerm]) extends TypeF[Nothing]
+  case RefinementTypeF(generator: SymbolId, valueArgs: List[SymbolicTerm], elements: Boolean) extends TypeF[Nothing]
   case ValueArgF(term: SymbolicTerm) extends TypeF[Nothing]
   case LayerF(data: SymbolId, args: List[A], seed: A)
   case TypeVarF(id: Int) extends TypeF[Nothing]

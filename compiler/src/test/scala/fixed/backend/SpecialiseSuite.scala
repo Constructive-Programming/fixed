@@ -216,7 +216,7 @@ class SpecialiseSuite extends munit.FunSuite:
         .map(Steps.origin).distinct.sorted
     val (map, fold) = ("Tree of u64.map[u64]", "Tree of u64.fold[u64]")
     val (read, parsed) = ("$parsed[u64,u64,Parsed of (ParseError, u64)]", "Parsed of (ParseError, u64).fold[u64]")
-    val shown = List("$filled[Ascii]", read, "Array of Ascii.tabulate", "Array of Ascii.tabulateLoop", parsed, fold)
+    val shown = List(read, "Array of u8.tabulate", "Array of u8.tabulateLoop", parsed, fold)
     val sizes = Specialise(unit, Versions.budget).fold(ds => fail(s"$ds"), _.fns)
       .filter(f => f.name == map || f.name == fold).map(f => f.name -> Core.lets(f.body).size).toMap
     assertEquals(sizes, Map(map -> 17, fold -> 8))
@@ -224,8 +224,8 @@ class SpecialiseSuite extends munit.FunSuite:
     assertEquals(copied(Some(17)), shown :+ map)
     assertEquals(
       copied(Some(16)),
-      shown.tail,
-      "map and $filled, of 17 lets, are optional; derived folds are mandatory"
+      shown,
+      "map, of 17 lets, is optional; derived folds are mandatory"
     )
     assertEquals(copied(Some(0)), List(parsed, fold))
     assertEquals(copied(None), List(parsed, fold))

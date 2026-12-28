@@ -106,7 +106,7 @@ final private[typer] class RangeGoal(
     */
   private def premise(id: SymbolId): Unit =
     if premised.add(id -> name(id)) then
-      (Met(s.symbols.refinementsOf(id), Nil) :: ctx.met.get(id).toList ++ returnedTo(id)).foreach(stated(_, bound(id)))
+      (Elements.declared(s, id)(using ctx) ++ returnedTo(id)).foreach(stated(_, bound(id)))
       s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach(v =>
         hyps += Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)
       )

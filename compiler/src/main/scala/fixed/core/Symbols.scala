@@ -352,10 +352,10 @@ extension (table: SymbolTable)
       case Type.TypeRef(sym, as)       => table(sym).name + args(as)
       case c @ Type.CapRef(sym, as, _) =>
         if c.names.isEmpty then table(sym).name + args(as) else s"{${table(sym).name}${args(as)} ${c.names.shown}}"
-      case Type.SelfType(of)            => of.fold("Self")(o => s"Self of ${render(o)}")
-      case Type.PartType                => "Part"
-      case Type.RefinementType(g, vals) => vals.map(term).mkString(s"${table(g).name}(", ", ", ")")
-      case Type.ValueArg(v)             => term(v)
-      case Type.TypeVar(id)             => s"?$id"
-      case Type.AppliedVar(id, as)      => s"?$id${args(as)}"
-      case Type.Layer(d, as, seed)      => s"${table(d).name}${args(as)} layer over ${render(seed)}"
+      case Type.SelfType(of)               => of.fold("Self")(o => s"Self of ${render(o)}")
+      case Type.PartType                   => "Part"
+      case Type.RefinementType(g, vals, _) => vals.map(term).mkString(s"${table(g).name}(", ", ", ")")
+      case Type.ValueArg(v)                => term(v)
+      case Type.TypeVar(id)                => s"?$id"
+      case Type.AppliedVar(id, as)         => s"?$id${args(as)}"
+      case Type.Layer(d, as, seed)         => s"${table(d).name}${args(as)} layer over ${render(seed)}"

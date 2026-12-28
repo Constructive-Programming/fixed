@@ -816,6 +816,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
       case _ => Nil
     val decodeIssues =
       if isData && s.qualifier == "String" && s.method == "fromUtf8" &&
+        !unit.typing.exists(_.types.readOf(s).isDefined) &&
         !preludeFn("Decode").exists(ctx.abortive.contains)
       then List(Issue(s.span, "has residual abortive effect `Decode`"))
       else Nil

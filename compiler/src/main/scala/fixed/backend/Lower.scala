@@ -536,7 +536,7 @@ final class Lower(
           case _         => unsupported(t.span, "`trace` without one message", k)
       case _ =>
         fn match
-          case Trees.Ident("$text" | "$bytes" | "$ascii" | "$code", _) =>
+          case Trees.Ident("$text" | "$bytes" | "$code", _) =>
             all(args, sc)(as => bind(Rhs.Move(as.head), t, sc)(k))
           case Trees.Ident("$slice", _) =>
             all(args, sc)(as => bind(Rhs.Call("fx_bytes_slice", as, runtime = true), t, sc)(k))

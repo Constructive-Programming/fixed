@@ -32,6 +32,7 @@ object Refinements:
     }
     val props = symbols.propsOf(r.generator).filter(p => accepted(p.span))
     for
+      _ <- Either.cond(!r.elements, (), s"$name is said of the elements")
       _ <- Either.cond(props.nonEmpty, (), s"$name is not a cap-generating function with a prop")
       _ <- Either.cond(params.size == args.size, (), s"$name takes ${params.size} argument(s)")
       env = params.zip(args).toMap + ("Self" -> self)

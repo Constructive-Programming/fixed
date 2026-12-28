@@ -79,7 +79,10 @@ object MemberFacts:
       case (m: Trees.MethodCall, Some(Resolution.CapMember(_, member))) =>
         val ((id, params), args) = (declared(s, member), m.args.toList.flatten)
         val named = passed(params, args)
-        if named.sizeCompare(args) == 0 then stated(id, selfArgument(s, id, m.receiver, ctx) ++ named) else None
+        val element = if s.memberOf(m).contains("DenseIndexed" -> "at") then Elements.of(s, m.receiver) else Nil
+        if element.nonEmpty then Some(Elements.single(Met(element.flatMap(_.refinements), element.flatMap(_.args))))
+        else if named.sizeCompare(args) == 0 then stated(id, selfArgument(s, id, m.receiver, ctx) ++ named)
+        else None
       case _ => run(s, t).flatMap(stated)
 
   /** `E107` at member `m` where it restates a parent's with a refinement of its own. */

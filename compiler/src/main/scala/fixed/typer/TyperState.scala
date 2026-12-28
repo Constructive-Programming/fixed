@@ -41,7 +41,7 @@ final case class ClauseInfo(
   * variable when typed; `openOps`: each one of this round whose type was a variable when typed, with that type
   * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the errors are `E107`
   * ([[typeErrors]]); `onArrays`: each call that a proof of `E107` took for one of the built-in array, with the error
-  * where it is not ([[Ranges.checkArrays]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]).
+  * where it is not ([[Ranges.checkArrays]]); `decoded`: each `String.fromUtf8` shown to need no `Decode` ([[Elements]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]).
   * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the
   * laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may
   * know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once
@@ -80,6 +80,7 @@ final case class TyperState(
     openOps: List[(Span, Type)] = Nil,
     unproved: Int = 0,
     onArrays: List[(Tree, Diagnostic)] = Nil,
+    decoded: List[(Tree, List[Tree])] = Nil,
     needs: List[Merges.Need] = Nil,
     equivalences: List[Merges.Equivalence] = Nil,
     mergesUsed: Set[Span] = Set.empty,
@@ -194,7 +195,7 @@ final case class TyperState(
     * nothing fixed (`T029`); and order the diagnostics. Recorded types stay as typed; `typeOf` substitutes on read.
     */
   def finish: TyperState =
-    val wellFormed = symbols.written.reverse.foldLeft(Ranges.settle(this)) { case (si, (t, span)) =>
+    val wellFormed = symbols.written.reverse.foldLeft(Elements.settle(Ranges.settle(this))) { case (si, (t, span)) =>
       Declarations.block(Satisfaction.checkWritten(si, t, span), t)
     }
     val compared = obligations.reverse.foldLeft(wellFormed) { case (si, (value, bound, span)) =>

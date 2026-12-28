@@ -395,7 +395,9 @@ private[backend] trait Methods:
       case (false, "fromUtf8", List(arg)) if owner.exists(symbols.prelude.get("String").contains) =>
         expr(arg, sc)(a =>
           inBuffer(a, typeOf(arg, sc), s.span)(b =>
-            bind(Rhs.Call("fx_str_from_utf8", List(decodeId, b), runtime = true), s, sc)(k)
+            val made =
+              if inRange(s, sc) then Rhs.Move(b) else Rhs.Call("fx_str_from_utf8", List(decodeId, b), runtime = true)
+            bind(made, s, sc)(k)
           )
         )
       case (false, "empty", Nil)

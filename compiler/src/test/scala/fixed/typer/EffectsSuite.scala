@@ -162,6 +162,54 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
       List(DiagCode.E080, DiagCode.W081)
     )
 
+  test("Rules S3.7.c & E3.6.e.11: String.fromUtf8 performs no Decode on elements shown to be ascii()"):
+    val refined = "Array of u8 is ascii()"
+    val digit = "fn digit(n: u64) -> u8 is ascii() = 48 + (n % 10).toU8()\n"
+    val shown = List(
+      "fn f(n: u64) -> String = String.fromUtf8(Updating.tabulate(n, (i) -> if i % 2 == 0: 42 else: 45))\n",
+      s"${digit}fn f() -> String = String.fromUtf8(Updating.tabulate(3, digit))\n",
+      s"fn f(b: $refined) -> String = String.fromUtf8(b)\n",
+      s"fn f(b: $refined, c: u8) -> $refined = if b.size() > 0 && c < 9: b.set(0, c) else: b\n" +
+        "fn g() -> String =\n    let a = f(Updating.tabulate(3, (_i) -> 65), 1)\n    String.fromUtf8(a)\n",
+      s"fn f(b: $refined) -> String with OutOfBounds =\n" +
+        "    String.fromUtf8(Updating.tabulate(b.size(), (i) -> b.at(i)))\n",
+      "fn f(t: String) -> String = String.fromUtf8(t.bytes())\n"
+    )
+    shown.foreach(src => assertEquals(codes(src), Nil, src))
+    val open = List(
+      "fn f(c: u8) -> String = String.fromUtf8(Updating.tabulate(3, (_i) -> c))\n",
+      "fn f(b: Array of u8) -> String = String.fromUtf8(b)\n",
+      s"fn f(b: $refined, c: u8) -> String = String.fromUtf8(if b.size() > 0: b.set(0, c) else: b)\n",
+      "fn low() -> cap of u8 =\n    prop inside: Self < 129\n" +
+        "fn f(b: Array of u8 is low()) -> String = String.fromUtf8(b)\n",
+      """data Mine:
+        |    Mine(n: u64)
+        |Mine satisfies Indexed of (u64, u8):
+        |    fn get(i: u64) = if i < self.n: Optional.some(200) else: Optional.none
+        |Mine satisfies Sized of (u8, u64):
+        |    fn size = self.n
+        |Mine satisfies DenseIndexed of (u8, u64)
+        |Mine satisfies Updating of (u8, u64):
+        |    Self.fn tabulate(size: u64, f: u64 -> u8) = Mine.Mine(size)
+        |    fn set(index: u64, value: u8) = self
+        |fn f() -> String = String.fromUtf8(Updating.tabulate(3, (_i) -> 65))
+        |""".stripMargin
+    )
+    open.foreach(src => assertEquals(codes(src), List(DiagCode.E080), src))
+    val take = s"fn take(b: $refined) -> u64 = b.size()\n"
+    val unproved = List(
+      s"${take}fn f(b: Array of u8) -> u64 = take(b)\n",
+      s"${take}fn f(c: u8) -> u64 = take(Updating.tabulate(3, (_i) -> c))\n",
+      s"fn f() -> $refined = Updating.tabulate(3, (_i) -> 128)\n",
+      s"fn f(g: ($refined) -> u64) -> u64 = 1\n",
+      s"data D(b: $refined)\n"
+    )
+    unproved.foreach(src => assertEquals(codes(src), List(DiagCode.E107), src))
+    assertEquals(
+      codes("fn f() -> String with Decode = String.fromUtf8(Updating.tabulate(3, (_i) -> 65))\n"),
+      List(DiagCode.W081)
+    )
+
   test(
     "Rules S3.7.a & E5.4: Console.readLine and String.fromUtf8 require Decode; Console.readBytes does not; main may leave Decode"
   ):

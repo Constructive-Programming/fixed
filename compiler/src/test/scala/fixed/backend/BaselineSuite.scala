@@ -51,23 +51,23 @@ class BaselineSuite extends munit.FunSuite:
     * a fresh `unfold`, and fused too, so they reach none of theirs; `bintrees` keeps its tree (two
     * folds read it) and reaches `Tree`'s `fold`; its `unfold`'s step is inlined into a function of
     * its own ([[Fusion]]), so `Tree`'s `unfold` is not reached. Every benchmark reaches `Parsed`'s
-    * `fold`, through which `readSize` reads its sizes, and the two generic helpers of the prelude's integer `parse`; what shows an integer reaches
-    * `$filled`, which writes its digits, and what shows a float `$digits` too.
+    * `fold`, through which `readSize` reads its sizes, and the two generic helpers of the prelude's integer `parse`. What shows a
+    * number reaches none more: the bytes of its digits are an `Array of u8`.
     * `03_option_result` also reaches the prelude's `show` of `ParseError`, the error of its `parse`.
     */
   private val programs = List(
-    "examples/01_basics" -> 5,
-    "examples/03_option_result" -> 5,
+    "examples/01_basics" -> 4,
+    "examples/03_option_result" -> 4,
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. A list's `find` is
       * the default of `Folding`, which folds the `Maybe` it has found so far. The `show` of a number is the prelude's.
       */
-    "examples/04_json" -> 14,
-    "examples/05_phantom_types" -> 16,
-    "bench/runtime/bintrees" -> 5,
-    "bench/runtime/nat_loop" -> 4,
-    "bench/runtime/list_pipeline" -> 4,
-    "bench/runtime/records" -> 5,
-    "bench/runtime/fail_chain" -> 4
+    "examples/04_json" -> 12,
+    "examples/05_phantom_types" -> 14,
+    "bench/runtime/bintrees" -> 4,
+    "bench/runtime/nat_loop" -> 3,
+    "bench/runtime/list_pipeline" -> 3,
+    "bench/runtime/records" -> 3,
+    "bench/runtime/fail_chain" -> 3
   )
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):

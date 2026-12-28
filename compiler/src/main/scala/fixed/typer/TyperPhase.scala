@@ -80,6 +80,7 @@ object TyperPhase extends Phase:
       consulted = Set.empty,
       openOps = Nil,
       onArrays = Nil,
+      decoded = Nil,
       widened = Nil
     )
 

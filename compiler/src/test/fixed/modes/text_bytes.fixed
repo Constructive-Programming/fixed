@@ -1,17 +1,26 @@
 use std.io.Console
 
-// `bytes`, `fromAscii` and `Ascii` (spec/stdlib.md Rule S3.7.c). The bytes are the string's own cell,
+// `bytes`, and `fromUtf8` of bytes shown to be ASCII, which performs no `Decode` (spec/stdlib.md Rule S3.7.c). The bytes are the string's own cell,
 // so a write to them copies it first where the string lives on.
 fn stars(n: u64) -> String =
-    String.fromAscii(Updating.tabulate(n, (i) -> if i % 2 == 0: Ascii.Ascii(42) else: Ascii.Ascii(45)))
+    String.fromUtf8(Updating.tabulate(n, (i) -> if i % 2 == 0: 42 else: 45))
 
 fn shouted(text: String) -> String with Decode =
     let b = text.bytes()
     String.fromUtf8(Updating.tabulate(b.size(), (i) -> b.get(i).fold((c) -> if 97 <= c && c <= 122: c.wrappingSub(32) else: c, () -> 0)))
 
-fn known(c: u8) -> Ascii = if c < 128: Ascii.Ascii(c) else: Ascii.Ascii(63)
+fn known(c: u8) -> u8 is ascii() = if c < 128: c else: 63
 
-fn digit(n: u8) -> Ascii = Ascii.Ascii(48 + n % 10)
+fn digit(n: u8) -> u8 is ascii() = 48 + n % 10
+
+fn same(text: String) -> String = String.fromUtf8(text.bytes())
+
+fn marked(a: Array of u8 is ascii(), at: u64) -> Array of u8 is ascii() = if at < a.size(): a.set(at, 33) else: a
+
+fn upper(a: Array of u8 is ascii()) -> String with OutOfBounds =
+    String.fromUtf8(Updating.tabulate(a.size(), (i) ->
+        let c = a.at(i)
+        if 97 <= c && c <= 122: c.wrappingSub(32) else: c))
 
 fn main() -> () with Console + OutOfBounds + Decode =
     let text = "héy"
@@ -22,5 +31,8 @@ fn main() -> () with Console + OutOfBounds + Decode =
     Console.printLine((text.bytes() == "héy".bytes()).show())
     Console.printLine(stars(5))
     Console.printLine(stars(0).concat("|"))
-    Console.printLine(String.fromAscii(Updating.tabulate(3, (i) -> if i == 1: known(200) else: digit(17))))
+    Console.printLine(String.fromUtf8(Updating.tabulate(3, (i) -> if i == 1: known(200) else: digit(17))))
     Console.printLine('é'.show().concat('€'.show()).concat('z'.show()))
+    Console.printLine(same(text))
+    Console.printLine(String.fromUtf8(marked(Updating.tabulate(4, (i) -> if i < 2: 97 else: digit(3)), 2)))
+    Console.printLine(upper(marked(Updating.tabulate(3, (_i) -> 122), 0)))

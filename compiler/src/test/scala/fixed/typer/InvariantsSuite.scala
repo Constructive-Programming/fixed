@@ -249,12 +249,6 @@ class InvariantsSuite extends munit.FunSuite:
     assertEquals(built("odd(x - 10)"), 0, "`x - 10` ran: x is at least 10")
     assertEquals(List("c || odd(x - 10)", "!(c && odd(x - 10))").map(built), List(1, 1))
 
-  test("Rule S3.7.c: an `Ascii` is built below 128 only"):
-    val of = (body: String) => errors(s"fn f(c: u8) -> Ascii = $body\n").map(_._1)
-    assertEquals(of("Ascii.Ascii(200)"), List("Ascii.Ascii(200)"))
-    assertEquals(of("Ascii.Ascii(c)"), List("Ascii.Ascii(c)"))
-    assertEquals(of("if c < 128: Ascii.Ascii(c) else: Ascii.Ascii(63)"), Nil)
-
   test("Rule P3.2.c: predicates that call each other are read a few levels deep, not along every path"):
     val states = (0 until 9).map { i =>
       val next = (0 until 8).map(j => s"if n % 9 == $j: s$j(n / 2) else: ").mkString

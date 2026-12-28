@@ -333,10 +333,10 @@ object Namer:
     val (c1, params) = mapAccum(c0, fn.params)((ci, p) =>
       refinedParam(ci, p, refinable).getOrElse(valueParam(ci, p, anonymousBounds))
     )
-    val written = fn.returnType.map(t => refinedType(c1, t).filter(_ => refinable).getOrElse(t -> Nil))
-    val (c2, ret) = written.fold((c1, Type.UnitType)) { (base, calls) =>
-      val (ci, rs) = refinements(c1, calls)
-      typeOf(if rs.isEmpty then ci else ci.copy(table = ci.table.refined(c.owner, rs)), base)
+    val written = fn.returnType.map(t => refinedType(c1, t).filter(_ => refinable).getOrElse(Refined(t, Nil)))
+    val (c2, ret) = written.fold((c1, Type.UnitType)) { r =>
+      val (ci, rs) = refinements(c1, r)
+      typeOf(if rs.isEmpty then ci else ci.copy(table = ci.table.refined(c.owner, rs)), r.base)
     }
     val (c3, result) = ret match
       case Type.ArrowType(lhs, r, fx) =>
@@ -384,9 +384,9 @@ object Namer:
   private def refinedParam(c: Ctx, p: Trees.FnParam, refinable: Boolean): Option[(Ctx, Type)] =
     if !refinable || p.default.nonEmpty then None
     else
-      refinedType(c, p.typeAnn).map { (base, calls) =>
-        val (c1, rs) = refinements(c, calls)
-        val (c2, t) = typeOf(c1, base)
+      refinedType(c, p.typeAnn).map { r =>
+        val (c1, rs) = refinements(c, r)
+        val (c2, t) = typeOf(c1, r.base)
         val (c3, id) = param(c2, p, t)
         (c3.copy(table = c3.table.refined(id, rs)), t)
       }.orElse(if c.table(c.owner).kind == SymKind.Fn then refinedInputs(c, p) else None)
@@ -396,17 +396,17 @@ object Namer:
       val written = a.lhs match
         case Trees.TupleArrowLhs(types, _) => types
         case single                        => List(single)
-      val split = written.map(t => refinedType(c, t).getOrElse(t -> Nil))
-      Option.when(split.exists(_._2.nonEmpty)) {
-        val (c1, t) = typeOf(c, a.copy(lhs = Trees.TupleArrowLhs(split.map(_._1), a.lhs.span)))
+      val split = written.map(t => refinedType(c, t).filterNot(_.elements).getOrElse(Refined(t, Nil)))
+      Option.when(split.exists(_.calls.nonEmpty)) {
+        val (c1, t) = typeOf(c, a.copy(lhs = Trees.TupleArrowLhs(split.map(_.base), a.lhs.span)))
         val (c2, f) = param(c1, p, t)
         val types = t match
           case Type.ArrowType(lhs, _, _) => Members.params(lhs)
           case _                         => Nil
-        val inputs = split.map(_._2).lazyZip(types).lazyZip(a.names.padTo(split.size, None)).toList.zipWithIndex
+        val inputs = split.lazyZip(types).lazyZip(a.names.padTo(split.size, None)).toList.zipWithIndex
         val c3 =
-          inputs.foldLeft(c1.copy(table = c2.table, diags = c2.diags, owner = f)) { case (ci, ((calls, ty, n), i)) =>
-            val (cj, rs) = refinements(ci, calls)
+          inputs.foldLeft(c1.copy(table = c2.table, diags = c2.diags, owner = f)) { case (ci, ((r, ty, n), i)) =>
+            val (cj, rs) = refinements(ci, r)
             val (ck, id) = cj.enter(n.getOrElse(s"${i + 1}"), SymKind.ValueParam, ty, p.span)
             val named = ck.copy(table = ck.table.refined(id, rs))
             n.fold(named)(named.bind(_, id))
@@ -415,26 +415,33 @@ object Namer:
       }
     case _ => None
 
-  /** `t`, an integer type or a data type in scope with refinement calls only, as that type and the calls (`spec/
-    * type_system.md` Rule 6.3.0, "What may stand before `is`").
+  /** A type written with refinement calls: the type without them, and whether they are of its elements. */
+  final private case class Refined(base: Tree, calls: List[Tree], elements: Boolean = false)
+
+  /** `t`, an integer type, an array of one or a data type in scope with refinement calls only, as that type and the calls
+    * (`spec/type_system.md` Rule 6.3.0, "What may stand before `is`").
     */
-  private def refinedType(c: Ctx, t: Tree): Option[(Tree, List[Tree])] =
-    val split: Option[(Tree, List[Tree])] = t match
-      case Trees.IsBound((n: Trees.PrimitiveType) :: calls, _) if integer(n.name) => Some(n -> calls)
+  private def refinedType(c: Ctx, t: Tree): Option[Refined] =
+    val split = t match
+      case Trees.IsBound((n: Trees.PrimitiveType) :: calls, _) if integer(n.name) => Some(Refined(n, calls))
+      case Trees.TypeRef("Array", Some(of), span) if c.lookup("Array") == c.table.prelude.get("Array") =>
+        refinedType(c, of).collect:
+          case Refined(n: Trees.PrimitiveType, calls, _) =>
+            Refined(Trees.TypeRef("Array", Some(n), span), calls, elements = true)
       case Trees.NamedAlias(name, calls, span) if c.lookup(name).exists(id => refinable(c, c.table(id).kind)) =>
-        Some(Trees.TypeRef(name, None, span) -> calls)
+        Some(Refined(Trees.TypeRef(name, None, span), calls))
       case _ => None
-    split.filter { (_, calls) =>
-      calls.nonEmpty && calls.forall { case _: Trees.RefinementCall => true; case _ => false }
+    split.filter { r =>
+      r.calls.nonEmpty && r.calls.forall { case _: Trees.RefinementCall => true; case _ => false }
     }
 
   /** A type parameter is refined only in a capability's method, where each call says what type it is. */
   private def refinable(c: Ctx, kind: SymKind): Boolean =
     kind == SymKind.Data || kind == SymKind.TypeParam && c.table(c.owner).kind == SymKind.Method
 
-  private def refinements(c: Ctx, calls: List[Tree]): (Ctx, List[Type.RefinementType]) =
-    val (c1, bounds) = mapAccum(c, calls)(capBound)
-    (c1, bounds.flatten.collect { case r: Type.RefinementType => r })
+  private def refinements(c: Ctx, of: Refined): (Ctx, List[Type.RefinementType]) =
+    val (c1, bounds) = mapAccum(c, of.calls)(capBound)
+    (c1, bounds.flatten.collect { case r: Type.RefinementType => r.copy(elements = of.elements) })
 
   private def integer(name: String): Boolean = fixed.prover.VarType.integer(name).isDefined
 
@@ -609,7 +616,7 @@ object Namer:
             val (c2, id) = introduce(c1, name, Nil, span)
             (c2, Type.TypeRef(id, args))
       case a: Trees.NamedAlias if refinedType(c, a).isDefined =>
-        val (c1, rs) = refinements(c, a.caps)
+        val (c1, rs) = refinements(c, Refined(a, a.caps))
         val (c2, t) = typeOf(c1, Trees.TypeRef(a.name, None, a.span))
         (rs.headOption.fold(c2)(notEstablished(c2, _, a.name, a.span)), t)
       case Trees.NamedAlias(name, caps, span) =>
