@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.43
+**Status:** Draft v0.4.44
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-28
+
+**Changes from v0.4.43.** Rules P7.1.b and P7.6: `--no-prop-cache` does not concern the results of the prelude's goals, which come with the compiler.
 
 **Changes from v0.4.42.** Rule P3.2.c: an answer of a predicate at one type is none at another, a member in a predicate's body is read only where it is the prelude's, an argument that may not have been evaluated is no premise, and bodies are read four levels deep. Each of the first three let the prover show what does not hold. The message names the predicate that the prover could not read. Rule P3.2.a: the invariants of an imported data type are checked where the importer builds a value (they were not).
 
@@ -598,7 +600,7 @@ The user controls static verification via the following flags on the check, `fix
 | Flag | Effect |
 |---|---|
 | `--prover-steps=N` | Override the deterministic static-prover step budget per prop (default: `100000`, Rule P7.1.a). |
-| `--no-prop-cache` | Take no result from `props.lock`: the static prover runs on every prop and every range goal, and the lock is rewritten with what it finds. The recorded budget still applies, since another budget only changes what is left open, and so do `counterexample` records, which only refuse a prop. A dependency compiled earlier is not proved again: compile it with the flag too. For CI, and for code from elsewhere. |
+| `--no-prop-cache` | Take no result from `props.lock`: the static prover runs on every prop and every range goal, and the lock is rewritten with what it finds. The recorded budget still applies, since another budget only changes what is left open, and so do `counterexample` records, which only refuse a prop. A dependency compiled earlier is not proved again: compile it with the flag too. The results of the prelude's own goals come with the compiler, whose tests prove them afresh (`spec/effects.md` Rule E3.6.e); the flag does not concern them. For CI, and for code from elsewhere. |
 | `--require-proved` | Treat every prop whose status is `assumed` (Rule P7.7) and every open prop as `error[E106]: prop <name> is not proved (status: <status>)`. |
 
 *(`--no-pbt` and `--strict-pbt` are retired with `W107` and `W103`, and `--no-measure` with measurement during testing, by decision P8. `--prop-iterations`, `--prop-timeout` and `--prop-discard-threshold` are flags of `fixed falsify`, Rules P8.3 and P5.4.d.)*

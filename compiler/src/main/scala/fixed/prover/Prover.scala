@@ -112,7 +112,9 @@ object Prover:
     * fragment, so that `props.lock` does not keep it (Rule P7.3). One call at a time: Princess's simplifier cache is
     * global.
     */
-  def prove(ob: Obligation, budget: Long): Result = synchronized {
+  def prove(ob: Obligation, budget: Long): Result = synchronized { primed; decided(ob, budget) }
+
+  private def decided(ob: Obligation, budget: Long): Result =
     val safe = budget max 0
     failSafe(prepare(ob, safe)) {
       case Left(reason)                       => Result.Open(reason, 0)
@@ -126,7 +128,6 @@ object Prover:
               case open @ Result.Open(_, spent) => enumerate(ob, safe - first - spent).fold(open)(after(spent))
               case other                        => other)
     }
-  }
 
   /** `f(a)`, or `Open` with no step if the translation throws: the prover never fails the compile. */
   private def failSafe[A](a: => A)(f: A => Result): Result =
@@ -137,6 +138,7 @@ object Prover:
     * that could not be translated, rather than leave the whole prop open.
     */
   def translates(ob: Obligation): Either[String, Unit] = synchronized {
+    primed
     try prepare(ob, 0).flatMap(g => claim(ob, g.tr).map(_ => ()))
     catch case NonFatal(e) => Left(s"prover failure: ${e.getMessage}")
   }
@@ -614,10 +616,10 @@ object Prover:
     ).take(12)
 
   /** Princess computes static data in class initialisers, once per process, on the thread that first needs it; those
-    * steps would count against that obligation alone. Proving these at start-up, with no budget, keeps them out of every
-    * count, the theories' initialisers included.
+    * steps would count against that obligation alone. Proving these before the first obligation, with no budget, keeps them out
+    * of every count, the theories' initialisers included. A compile that asks the prover nothing does without them.
     */
-  locally {
+  private lazy val primed: Unit = {
     val (x, b) = (Term.Var("x"), Formula.BoolVar("b"))
     val vars = List("x" -> VarType.I64, "b" -> VarType.Bool)
     val small = Formula.Cmp(CmpOp.Lt, Term.Mul(Term.Const(2), x), Term.Const(5))
@@ -626,7 +628,7 @@ object Prover:
     val choose = Formula.Cmp(CmpOp.Eq, abs, abs)
     val call = Formula.Cmp(CmpOp.Eq, Term.App("f", List(x)), Term.App("f", List(x)))
     List(Formula.Or(b, Formula.Not(b)), Formula.Or(b, small), half, choose, call).foreach(g =>
-      prove(Obligation(vars, Nil, g), Long.MaxValue)
+      decided(Obligation(vars, Nil, g), Long.MaxValue)
     )
     val shape = DataSort(
       "primed",
@@ -634,5 +636,5 @@ object Prover:
     )
     val cons = Term.Ctor("primed", "Cons", List(x, Term.Ctor("primed", "Nil", Nil)))
     val field = Formula.Cmp(CmpOp.Eq, Term.Field("primed", "Cons", "head", cons), x)
-    prove(Obligation(List("x" -> VarType.I64), Nil, field, List(shape)), Long.MaxValue)
+    val _ = decided(Obligation(List("x" -> VarType.I64), Nil, field, List(shape)), Long.MaxValue)
   }

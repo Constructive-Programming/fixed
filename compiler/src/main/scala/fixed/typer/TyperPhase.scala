@@ -60,10 +60,13 @@ object TyperPhase extends Phase:
   /** The prelude's bodies, typed and checked: the last round of an empty program, less what only the checks that end a
     * unit read ([[TyperState.finish]]). No program changes them, so each round of a program starts from this state.
     * Their goals have the default budget, so that the prelude's rows do not depend on a package's (`spec/effects.md`
-    * Rule E3.6.e).
+    * Rule E3.6.e). Their results come with the compiler ([[Stdlib.goals]]).
     */
-  private[fixed] lazy val prelude: TyperState =
-    val s = rounds(Trees.CompilationUnit(Nil, Span.NoSpan), Namer.bare, RangeGoals(), None)
+  private[fixed] lazy val prelude: TyperState = prelude(Stdlib.goals)
+
+  /** The typed prelude, with the goals that are not `recorded` decided by the prover. */
+  private[fixed] def prelude(recorded: Map[String, fixed.prover.Result]): TyperState =
+    val s = rounds(Trees.CompilationUnit(Nil, Span.NoSpan), Namer.bare, RangeGoals(recorded = recorded), None)
     s.copy(
       known = Ranges.facts(s),
       obligations = Nil,

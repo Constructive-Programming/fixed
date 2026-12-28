@@ -76,7 +76,9 @@ the program. Keep the lock under version control and review its
 changes, and use `--no-prop-cache` in CI and for code you did not
 write: it proves every prop and range goal without the lock, then
 rewrites it. A package you depend on is not proved again with yours;
-compile it with the flag too.
+compile it with the flag too. The goals of the prelude are not in
+your lock: their results come with the compiler, whose tests prove
+them again.
 
 There is no falsifier yet. The compiler is ready for it: a `counterexample` record holds the inputs
 with which `fixed falsify` broke a prop, and every compile of the same code then fails with

@@ -162,8 +162,11 @@ final private[typer] class Ranking(s: TyperState):
         Formula.And(Formula.Cmp(CmpOp.Ge, now, RangeGoal.zeroC), Formula.Cmp(CmpOp.Lt, next, now))
       )
 
-    /** The state for a call in the prelude's code: no budget of a package decides its goals and no lock records them. */
-    private lazy val ofPrelude: TyperState = s.copy(goals = RangeGoals())
+    /** The state for a call in the prelude's code: no budget of a package decides its goals and no lock records them, but
+      * the compiler brings their results ([[Stdlib.goals]]). The prelude's own state decides them with its other goals.
+      */
+    private lazy val ofPrelude: TyperState =
+      if s.inPrelude then s else s.copy(goals = RangeGoals(recorded = Stdlib.goals), inPrelude = true)
 
     /** Whether the prover shows `goal` of the measure `m` at a call and in it. None of it is known where the call does
       * not pass its arguments, as where the function is a value.

@@ -90,6 +90,9 @@ final class RangeGoals(
     round.clear()
     exhausted.clear()
 
+  /** The goals of every round and those `recorded`, by key. */
+  private[fixed] def all: List[(String, Result)] = known.toList
+
   /** The goals of the round, by key. */
   def decided: List[(String, Result)] = round.toList
 

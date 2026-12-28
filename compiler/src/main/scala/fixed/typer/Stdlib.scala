@@ -5,6 +5,7 @@ import scala.io.Source
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, SymbolTable}
 import fixed.parsing.Parser
+import fixed.prover.{PropsLock, Result}
 import fixed.util.SourceFile
 
 /** The standard library under `resources/stdlib/`, parsed once. `prelude` is in
@@ -36,12 +37,19 @@ object Stdlib:
       items.collect { case f: Trees.FnDecl if f.body.isDefined => scope.get(f.name).map(_ -> f) }.flatten
     (bodies(prelude, symbols.prelude) ++ bodies(own, symbols.scope)).toMap
 
+  /** The results of the prelude's range goals, `resources/stdlib/prelude.goals`, which `ProductsSuite` writes and checks.
+    * One that is missing, as after a change of the prelude or of the prover, is decided again.
+    */
+  private[typer] lazy val goals: Map[String, Result] = PropsLock.goalsIn(text("stdlib/prelude.goals"))
+
+  private def text(path: String): String =
+    val source = Source.fromResource(path)(using scala.io.Codec.UTF8)
+    try source.mkString
+    finally source.close()
+
   private def load(name: String): List[Tree] =
     val path = s"stdlib/$name.fixed"
-    val source = Source.fromResource(path)(using scala.io.Codec.UTF8)
-    val result =
-      try Parser.parse(new SourceFile(path, source.mkString, library = true))
-      finally source.close()
+    val result = Parser.parse(new SourceFile(path, text(path), library = true))
     require(!result.hasErrors, s"$path does not parse: ${result.diagnostics}")
     result.tree match
       case Trees.CompilationUnit(items, _) => items

@@ -1,6 +1,11 @@
 package fixed.prover
 
+import java.nio.file.{Files, Path}
+
 import scala.util.Random
+
+import fixed.ast.Trees
+import fixed.util.Span
 
 /** The lemmas for products of variables (`spec/effects.md` Rule E3.6.d, item 2): what they prove, what they must leave
   * open, and that each premise [[Products.linear]] adds is true of all integers.
@@ -101,10 +106,17 @@ class ProductsSuite extends munit.FunSuite:
     assert(!proved(of(VarType.U64)(full*)(eq(i, Term.Mul(m, n)))), "the divisor may be zero")
     assert(!proved(of(VarType.U64)((nonzero :: lt(a, n) :: lt(b, m) :: full)*)(lt(at, i))), "the sides swapped")
 
-  test("no goal of the prelude spends the prover's budget: every compiler process decides them again"):
-    val goals = fixed.typer.TyperPhase.prelude.goals.decided
+  test("the recorded results of the prelude's goals are the prover's, each cheap (write them with FIXED_REGEN=1)"):
+    val path = Path.of("compiler", "src", "main", "resources", "stdlib", "prelude.goals")
+    val prelude = fixed.typer.TyperPhase.prelude(Map.empty)
+    val _ = fixed.typer.Totality.check(Trees.CompilationUnit(Nil, Span.NoSpan), prelude.copy(inPrelude = true))
+    val goals = prelude.goals.all
     assert(goals.nonEmpty)
     goals.foreach((k, r) => assert(r.steps < 1000, s"$k: $r"))
+    val found = PropsLock.goalsText("prelude.fixed", goals)
+    if sys.env.contains("FIXED_REGEN") then
+      val _ = Files.writeString(path, found)
+    assert(found == Files.readString(path), "prelude.goals is stale")
 
   /** A random obligation over `names`: sums, products and comparisons of them, and equalities that define some, one of
     * them often as a constant.
