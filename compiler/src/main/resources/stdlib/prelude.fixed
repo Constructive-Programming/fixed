@@ -372,6 +372,17 @@ cap ToInteger:
 data Ordered of (F is Float):
     Ordered(value: F)
 
+// The text of a float with `places` digits after the point, and that with one digit before it, `places` after it and an
+// exponent (spec/stdlib.md Rule S4.10.c): the exact value rounded to the nearest, of two as near to the one whose last
+// digit is even.
+cap Rounded:
+    fn fixed(places: u64) -> String
+    fn scientific(places: u64) -> String
+
+// The digits of an integer in base 16; of a negative one, those of its two's complement (spec/stdlib.md Rule S4.10.c).
+cap Hexadecimal:
+    fn hex -> String
+
 // The least and greatest value of an integer type (`u64.max`, spec/stdlib.md §4.9). The compiler
 // provides them on the integer types.
 cap Limits:
@@ -391,12 +402,15 @@ data Ascii:
 
 // `bytes`: the text's UTF-8, without a copy. `fromAscii`: the text of those characters, which needs no
 // test. `trim`: the text without its leading and trailing Unicode white space; `trimAscii`: without its
-// leading and trailing ASCII white space (spec/stdlib.md Rules S3.7.a, S3.7.b, S3.7.c).
+// leading and trailing ASCII white space (spec/stdlib.md Rules S3.7.a, S3.7.b, S3.7.c). `padLeft` and `padRight`: the
+// text after or before as many `fill` as make it `width` characters long (Rule S4.10.c).
 cap Text:
     fn bytes -> Bytes
     Self.fn fromAscii(chars: Array of Ascii) -> Self
     fn trim -> Self
     fn trimAscii -> Self
+    fn padLeft(width: u64, fill: char) -> Self
+    fn padRight(width: u64, fill: char) -> Self
 
 // The same value as another type, by the compiler. `$text` tests nothing: only the prelude can write
 // it, of bytes that are UTF-8.
@@ -450,6 +464,33 @@ fn $trimmed(text: String, wide: bool) -> String =
     let hi = $spaceStart(b, lo, b.size(), wide)
     if hi.wrappingSub(lo) == b.size(): text
     else: $text($slice(b, lo, hi))
+
+// `n` and how many of the last `left` bytes of `b` begin a character.
+fn $characters(b: Array of u8, left: u64, n: u64) -> u64 =
+    if left == 0: n
+    else:
+        let c = $byte(b, b.size().wrappingSub(left))
+        $characters(b, left - 1, if c < 128 || 192 <= c: n.wrappingAdd(1) else: n)
+
+// `text` and `left` times `unit`.
+fn $repeated(text: String, unit: String, left: u64) -> String =
+    if left == 0: text else: $repeated(text.concat(unit), unit, left - 1)
+fn $padded(text: String, width: u64, fill: char, after: bool) -> String =
+    let b = $bytes(text)
+    let n = $characters(b, b.size(), 0)
+    if width <= n: text
+    else: if after: $repeated(text, fill.show(), width - n)
+    else: $repeated("", fill.show(), width - n).concat(text)
+
+// The text of a number with zeros after its sign, `width` characters long; one that is no number, with spaces before it.
+fn $zeroed(text: String, width: u64) -> String =
+    let b = $bytes(text)
+    let gap = width.wrappingSub(b.size())
+    let first = if $byte(b, 0) == 45: 1 else: 0
+    if width <= b.size(): text
+    else: if $digit(b, 1) == 30 || $digit(b, 2) == 62: $padded(text, width, ' ', false)
+    else: $text(Updating.tabulate(width, (i) ->
+        if i < first: 45 else: if i.wrappingSub(first) < gap: 48 else: $byte(b, i.wrappingSub(gap))))
 
 // The digit `left` bytes before the end of `b`: above 9 where the byte is none.
 fn $digit(b: Array of u8, left: u64) -> u8 = $byte(b, b.size().wrappingSub(left)).wrappingSub(48)
@@ -592,6 +633,19 @@ fn $natural(n: u64, negative: bool) -> String =
     let k = $width(n, if negative: 2 else: 1)
     $ascii($filled(Updating.tabulate(k, (_i) -> Ascii.Ascii(45)), k, n, $figure))
 fn $integer(n: i64) -> String = $natural($magnitude(n), n < 0)
+
+// The digits of `n` in base 16.
+fn $nibble(d: u64) -> Ascii =
+    if d < 10: Ascii.Ascii(48 + d.toU8()) else: if d < 16: Ascii.Ascii(87 + d.toU8()) else: Ascii.Ascii(48)
+fn $nibbles(a: Array of Ascii, i: u64, n: u64) -> Array of Ascii =
+    if i == 0: a
+    else: if i - 1 < a.size(): $nibbles(a.set(i - 1, $nibble(n % 16)), i - 1, n / 16)
+    else: a
+fn $hexWidth(n: u64, k: u64) -> u64 = if n < 16: k else: $hexWidth(n / 16, k.wrappingAdd(1))
+fn $hex(n: u64) -> String =
+    let k = $hexWidth(n, 1)
+    $ascii($nibbles(Updating.tabulate(k, (_i) -> Ascii.Ascii(48)), k, n))
+fn $wrapped(n: i64) -> u64 = if n >= 0: n.toU64() else: 0.wrappingSub($magnitude(n))
 
 // The UTF-8 of the code point `c`: in the bytes after the first, six bits each.
 fn $character(c: u32) -> String =
@@ -811,13 +865,14 @@ fn $shortest(r: Array of u64, gap: Array of u64, s: Array of u64, k: u64, low: u
 // The text of the digits `d`, the point after `n` of them. Ten is the digit 9 of a subnormal rounded up.
 fn $floatText(negative: bool, d: u64, n: i64) -> String =
     let point = if d == 10: n.wrappingAdd(1) else: n
-    let power = point.wrappingSub(1)
-    $written(negative, $digits(if d == 10: 1 else: d, (c) -> c), point, -4, 16, 1, () ->
-        (if power < 0: "-" else: "+").concat(if -10 < power && power < 10: "0" else: "").concat($magnitude(power).show()))
+    $written(negative, $digits(if d == 10: 1 else: d, (c) -> c), point, -4, 16, 1, () -> $exponentText(point.wrappingSub(1)))
+fn $exponentText(power: i64) -> String =
+    (if power < 0: "-" else: "+").concat(if -10 < power && power < 10: "0" else: "").concat($magnitude(power).show())
 
 // The text of `m` times 2 to `e`, which is below 10 to `k`, or to `k + 1` where it is not `small`. Both sides of the
-// division have the factor 4, so that a half and a quarter of the last bit of `m` are whole; `low` is as in `$shortest`.
-fn $fewest(negative: bool, m: u64, e: i64, low: u64) -> String =
+// division have the factor 4, so that a half and a quarter of the last bit of `m` are whole. The text has the fewest digits,
+// with `low` as in `$shortest`, or where `low` is 0 those that `$placedText` asks for.
+fn $finiteText(negative: bool, m: u64, e: i64, low: u64, places: u64, scientific: bool) -> String =
     let top = e.wrappingAdd($toSigned($length(m, 0)))
     let k = (top.wrappingMul(1292913986).wrappingAdd(1716694004414) / 4294967296).wrappingSub(399)
     let (up, down) = if k > 0: (k.toU64(), 0) else: (0, $magnitude(k))
@@ -830,8 +885,14 @@ fn $fewest(negative: bool, m: u64, e: i64, low: u64) -> String =
     let s = $fives($placed(n, 1, room), up, n)
     let r = scaled(m.wrappingMul(4))
     let small = $balance(r, 1, s, 0, s, 1) < 0
-    let d = $shortest(r, scaled(1), s, if small: 10 else: 1, low, m % 2 == 0, 16, 0)
-    $floatText(negative, d, if small: k else: k.wrappingAdd(1))
+    let first = if small: 10 else: 1
+    let point = if small: k else: k.wrappingAdd(1)
+    if low != 0: $floatText(negative, $shortest(r, scaled(1), s, first, low, m % 2 == 0, 16, 0), point)
+    else:
+        let wanted = $toSigned(places).wrappingAdd(if scientific: 1 else: point)
+        let none = Updating.tabulate((if wanted > 0: wanted.toU64() else: 0).wrappingAdd(1), (_i) -> 0)
+        let figures = if wanted < 0: none else: $exact(none, r, s, first, wanted.toU64())
+        $laid(negative, figures, point, places, scientific)
 
 // The text of a float (spec/stdlib.md Rule S4.10.a). The float below a power of two is half as far as the one above.
 fn $shownFloat(x: f64) -> String =
@@ -841,10 +902,54 @@ fn $shownFloat(x: f64) -> String =
     let fraction = magnitude % 4503599627370496
     if exponent == 2047: if fraction != 0: "NaN" else: if negative: "-inf" else: "inf"
     else: if magnitude == 0: if negative: "-0.0" else: "0.0"
-    else: if exponent == 0: $fewest(negative, fraction, -1074, 2)
+    else: if exponent == 0: $finiteText(negative, fraction, -1074, 2, 0, false)
     else:
         let low = if fraction == 0 && exponent > 1: 1 else: 2
-        $fewest(negative, fraction.wrappingAdd(4503599627370496), $toSigned(exponent).wrappingSub(1075), low)
+        $finiteText(negative, fraction.wrappingAdd(4503599627370496), $toSigned(exponent).wrappingSub(1075), low, 0, false)
+
+// The digits before place `i` of `a` and one more at their end.
+fn $raised(a: Array of u8, i: u64) -> Array of u8 =
+    if i == 0: a
+    else: if i - 1 < a.size():
+        if $byte(a, i - 1) == 9: $raised(a.set(i - 1, 0), i - 1) else: a.set(i - 1, $byte(a, i - 1).wrappingAdd(1))
+    else: a
+
+// `a` with the next digits of `r / s` in its last `left` places, rounded to the nearest, or to even; `k` is as in
+// `$shortest`. Its first place is for the carry.
+fn $exact(a: Array of u8, r: Array of u64, s: Array of u64, k: u64, left: u64) -> Array of u8 =
+    let i = a.size().wrappingSub(left)
+    if left == 0:
+        let half = $balance(r, k.wrappingMul(2), s, 0, s, 10)
+        if half > 0 || half == 0 && $byte(a, i.wrappingSub(1)) % 2 == 1: $raised(a, i) else: a
+    else: if i < a.size():
+        let (q, rest) = $part(r, k, s)
+        $exact(a.set(i, (q % 256).toU8()), rest, s, 10, left - 1)
+    else: a
+
+// The text of a float with `places` digits after the point, and with an exponent if `scientific` (spec/stdlib.md Rule
+// S4.10.c): `figures` holds a carry and the digits, the point after `point` of these.
+fn $laid(negative: bool, figures: Array of u8, point: i64, places: u64, scientific: bool) -> String =
+    let carried = $byte(figures, 0) != 0
+    let whole = places.wrappingAdd(1)
+    if scientific:
+        $pointed(negative, figures, if carried: 0 else: 0.wrappingSub(1), whole, 1).concat("e")
+            .concat($exponentText(if carried: point else: point.wrappingSub(1)))
+    else:
+        let used = if carried: figures.size() else: figures.size().wrappingSub(1)
+        let n = if used < whole: whole else: used
+        $pointed(negative, figures, n.wrappingSub(figures.size()), n, n.wrappingSub(places))
+fn $placedText(x: f64, places: u64, scientific: bool) -> String =
+    let magnitude = $bits(x) % 9223372036854775808
+    let negative = $bits(x) != magnitude
+    let exponent = magnitude / 4503599627370496
+    let fraction = magnitude % 4503599627370496
+    if exponent == 2047: $shownFloat(x)
+    else: if magnitude == 0:
+        $laid(negative, Updating.tabulate(places.wrappingAdd(2), (_i) -> 0), 1, places, scientific)
+    else:
+        let m = if exponent == 0: fraction else: fraction.wrappingAdd(4503599627370496)
+        let e = $toSigned(if exponent == 0: 1 else: exponent).wrappingSub(1075)
+        $finiteText(negative, m, e, 0, places, scientific)
 
 // The digits from `i` to `end` after `n`.
 fn $joined(digit: (u64) -> u64, end: u64, left: u64, n: u64) -> u64 =
@@ -950,6 +1055,8 @@ fn repeatStr(s: String, times: u64) -> String =
 // The pieces of `s"…"` (spec/stdlib.md Rule S4.10.b): the first value where no text is before it, and `x` after `text`.
 fn $shown(x: T is Show) -> String = x.show()
 fn $piece(text: String, x: T is Show) -> String = text.concat(x.show())
+// A value that `f"…"` writes with `%d`.
+fn $whole(n: N is Integral + Show) -> String = n.show()
 
 fn join(parts: is Folding of String, separator: String) -> String =
     parts.fold(("", true), (acc, part) ->
@@ -1204,6 +1311,28 @@ u8 satisfies ToInteger
 u16 satisfies ToInteger
 u32 satisfies ToInteger
 u64 satisfies ToInteger
+f32 satisfies Rounded:
+    fn fixed(places: u64) = $placedText(self.toF64(), places, false)
+    fn scientific(places: u64) = $placedText(self.toF64(), places, true)
+f64 satisfies Rounded:
+    fn fixed(places: u64) = $placedText(self, places, false)
+    fn scientific(places: u64) = $placedText(self, places, true)
+i8 satisfies Hexadecimal:
+    fn hex = $hex($wrapped(self.toI64()) % 256)
+i16 satisfies Hexadecimal:
+    fn hex = $hex($wrapped(self.toI64()) % 65536)
+i32 satisfies Hexadecimal:
+    fn hex = $hex($wrapped(self.toI64()) % 4294967296)
+i64 satisfies Hexadecimal:
+    fn hex = $hex($wrapped(self))
+u8 satisfies Hexadecimal:
+    fn hex = $hex(self.toU64())
+u16 satisfies Hexadecimal:
+    fn hex = $hex(self.toU64())
+u32 satisfies Hexadecimal:
+    fn hex = $hex(self.toU64())
+u64 satisfies Hexadecimal:
+    fn hex = $hex(self)
 i8 satisfies Parseable:
     Self.fn parse(text: String) = $parsed($signed(text), (n) -> if -128 <= n && n <= 127: Maybe.Just(n.toI8()) else: Maybe.Nothing)
 i16 satisfies Parseable:
@@ -1240,6 +1369,8 @@ String satisfies Text:
     Self.fn fromAscii(chars: Array of Ascii) = $ascii(chars)
     fn trim = $trimmed(self, true)
     fn trimAscii = $trimmed(self, false)
+    fn padLeft(width: u64, fill: char) = $padded(self, width, fill, false)
+    fn padRight(width: u64, fill: char) = $padded(self, width, fill, true)
 String satisfies Monoid:
     Self.fn zero = ""
     fn combine(other: String) = self.concat(other)

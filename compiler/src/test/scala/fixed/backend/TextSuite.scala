@@ -105,6 +105,34 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     texts.lazyZip(out).lazyZip(expected).foreach((t, got, want) => assertEquals(got, want, t))
     assertEquals(out.size, texts.size)
 
+  test("Rule S4.10.c: `fixed` and `scientific` round the exact value, of two as near to the even one"):
+    val random = scala.util.Random(11)
+    val any = Iterator.continually(java.lang.Double.longBitsToDouble(random.nextLong())).filter(_.isFinite)
+    val near = Iterator.continually((random.nextInt(4000000) - 2000000) / math.pow(2, random.nextInt(16)))
+    val made = List(0.0, -0.0, 0.5, 1.5, 2.5, 0.05, 9.995, 99.5, -0.001, Double.MinPositiveValue, Double.MaxValue) ++
+      any.take(300) ++ near.take(900)
+    val cases = made.map(_ -> random.nextInt(9)) ++ List(5e-324 -> 1080, 0.1 -> 60)
+    val source = header +
+      "fn each(n: u64) -> () with Console + Decode =\n    if n == 0: ()\n    else:\n" +
+      "        let x = f64.parse(Console.readLine()).fold((x) -> x, (_) -> 0.0)\n" +
+      "        let p = u64.parse(Console.readLine()).fold((p) -> p, (_) -> 0)\n" +
+      "        Console.printLine(s\"${x.fixed(p)} ${x.scientific(p)}\")\n        each(n - 1)\n\n" +
+      s"fn main() -> () with Console + Decode = each(${cases.size})\n"
+    val input = cases.map((x, p) => s"${shown(x).replace("+", "")}\n$p\n").mkString
+    val out = String(run("float_layout", source, bytes(input))._1, "UTF-8").linesIterator.toList
+    val expected = cases.map { (x, p) =>
+      val (exact, even) = (java.math.BigDecimal(x.abs), java.math.RoundingMode.HALF_EVEN)
+      val sign = if x < 0 || 1 / x < 0 then "-" else ""
+      val d = exact.round(java.math.MathContext(p + 1, even))
+      val digits = if x == 0 then "0" * (p + 1) else d.unscaledValue.toString.padTo(p + 1, '0').take(p + 1)
+      val power = if x == 0 then 0 else d.precision - d.scale - 1
+      val tail = if p == 0 then "" else s".${digits.tail}"
+      s"$sign${exact.setScale(p, even).toPlainString} " +
+        f"$sign${digits.head}${tail}e${if power < 0 then "-" else "+"}${power.abs}%02d"
+    }
+    cases.lazyZip(out).lazyZip(expected).foreach((c, got, want) => assertEquals(got, want, c.toString))
+    assertEquals(out.size, cases.size)
+
   test("parse is a member of the integer and float types only"):
     val missing = Map("bool" -> "member parse of bool", "char" -> "member parse of char", "String" -> "String.parse")
     for (t, what) <- missing do

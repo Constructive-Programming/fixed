@@ -111,7 +111,15 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
 
   /** The programs the device tests run, under `modes`. */
   private val programs =
-    List("parse_int", "parse_bare", "parse_float", "trim_text", "numeric_convert", "param_imm_generic") ++
+    List(
+      "text_layout",
+      "parse_int",
+      "parse_bare",
+      "parse_float",
+      "trim_text",
+      "numeric_convert",
+      "param_imm_generic"
+    ) ++
       List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion", "growing_tables")
 
   test("every function and global the host runtime exports, the device runtime defines"):

@@ -3,9 +3,14 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.29
+   Status:        DRAFT v0.4.30
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
    Last revised:  2026-12-28
+
+   Refinements in v0.4.30
+   ----------------------
+   INTERPOLATED_LITERAL: after `f`, a layout may follow a hole (owner's
+   decisions of 2026-12-28; spec/stdlib.md Rule S4.10.c).
 
    Refinements in v0.4.29
    ----------------------
@@ -532,8 +537,11 @@ INTERPOLATED_LITERAL
 (* A hole is `$` LOWER_IDENT (or `$self`), or `${` Expr `}`. The
    expression may hold strings, interpolated ones too, and braces; the
    `}` that ends it is the first that is not in one of these. `$$` is
-   one `$`; any other `$` is `E006`. After `s`, `trace` and
-   `unreachable` the texts have the escapes of a STRING_LITERAL. After
+   one `$`; any other `$` is `E006`. After `s`, `f`, `trace`
+   and `unreachable` the texts have the escapes of a STRING_LITERAL.
+   After `f` a hole may have a layout: `%`, then `-` or `0`, a width, `.`
+   with a precision, each of these optional, and one of `d`, `x`, `f`,
+   `e` and `s`; `%%` is one `%`, and any other `%` is `E006`. After
    `raw` and after a program's own prefix a `\` is an ordinary
    character, and `\"` and `\\`, which do not end the literal, keep both
    of theirs. What the literal stands for: spec/stdlib.md Rule S4.10.b

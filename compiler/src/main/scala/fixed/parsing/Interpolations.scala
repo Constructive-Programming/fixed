@@ -44,11 +44,12 @@ private[parsing] object Interpolations:
     val name = Trees.Ident(prefix, tok.span.copy(end = from - 1))
     prefix match
       case "s" | "raw"   => joined(message)
+      case "f"           => joined(formatted(message))
       case "trace"       => Trees.Apply(name, List(message), tok.span)
       case "unreachable" => Trees.Unreachable(Some(message), tok.span)
       case _             => built(name, message)
 
-  private val builtIn = Set("s", "raw", "trace", "unreachable")
+  private val builtIn = Set("s", "raw", "f", "trace", "unreachable")
 
   private def text(piece: String, message: Trees.Interpolated) = Trees.StringLit(piece, message.span)
 
@@ -61,6 +62,49 @@ private[parsing] object Interpolations:
       case Nil                            => empty
       case (first: Trees.StringLit) :: xs => xs.foldLeft[Tree](first)(call("$piece", _, _))
       case first :: xs                    => xs.foldLeft[Tree](call("$shown", first))(call("$piece", _, _))
+
+  /** The layout that may follow a hole of `f"…"`: a flag, a width, a precision and a conversion; and the rest. */
+  private val layout = """(?s)%([-0]?)([1-9][0-9]{0,8})?(?:\.([0-9]{1,9}))?([a-zA-Z])(.*)""".r
+
+  /** `f"a ${x}%5.2f b"` as an `s"…"`: each value in the text that its layout asks for (`spec/stdlib.md` Rule S4.10.c). */
+  private def formatted(m: Trees.Interpolated)(using reporter: Reporter): Trees.Interpolated =
+    def wrong(span: Span, what: String) =
+      reporter.error(
+        DiagCode.E006,
+        span,
+        what,
+        Some("after a value: `%d`, `%5d`, `%05d`, `%-5d`, `%x`, `%.3f`, `%e` or `%s`; else `%%`")
+      )
+    def plain(text: String): String =
+      if text.replace("%%", "").contains('%') then wrong(m.span, "a `%` in `f\"…\"` follows a value and is a layout")
+      text.replace("%%", "%")
+    def laid(arg: Tree, after: String): (Tree, String) =
+      def of(name: String, args: Tree*) = Trees.Apply(Trees.Ident(name, arg.span), args.toList, arg.span)
+      def member(name: String, args: Tree*) =
+        Trees.MethodCall(arg, Trees.Selection(name, Option.when(args.nonEmpty)(args.toList)), arg.span)
+      def number(digits: String) = Trees.IntLit(BigInt(digits), arg.span)
+      after match
+        case _ if !after.startsWith("%") || after.startsWith("%%") => (arg, after)
+        case layout(flag, width, precision, conversion, rest)
+            if (flag.isEmpty || Option(width).nonEmpty) && (Option(precision).isEmpty || "fe".contains(conversion)) &&
+              "dxfes".contains(conversion) && s"$flag$conversion" != "0s" =>
+          val places = number(Option(precision).getOrElse("6"))
+          val text = conversion match
+            case "d" => of("$whole", arg)
+            case "x" => member("hex")
+            case "f" => member("fixed", places)
+            case "e" => member("scientific", places)
+            case _   => of("$shown", arg)
+          val wide = Option(width).fold(text) { w =>
+            if flag == "0" then of("$zeroed", text, number(w))
+            else of("$padded", text, number(w), Trees.CharLit(' ', arg.span), Trees.BoolLit(flag == "-", arg.span))
+          }
+          (wide, rest)
+        case _ =>
+          wrong(arg.span, s"no layout of a value: `${after.takeWhile(!_.isWhitespace)}`")
+          (arg, "")
+    val (args, texts) = m.args.zip(m.texts.tail).map(laid).unzip
+    m.copy(texts = (m.texts.head :: texts).map(plain), args = args)
 
   /** `name"a $x b"` of a program: `name().text("a ").value(x).text(" b").done()`. */
   private def built(name: Trees.Ident, m: Trees.Interpolated): Tree =

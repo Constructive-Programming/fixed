@@ -63,7 +63,13 @@ class InterpolationSuite extends munit.FunSuite:
       """s"abc""" -> DiagCode.E007,
       """s"${a"""" -> DiagCode.E007,
       "s\"${a\n}\"" -> DiagCode.E007,
-      """s"${a b}"""" -> DiagCode.P006
+      """s"${a b}"""" -> DiagCode.P006,
+      """f"50% $n"""" -> DiagCode.E006,
+      """f"$n%"""" -> DiagCode.E006,
+      """f"$n%y"""" -> DiagCode.E006,
+      """f"$n%0d"""" -> DiagCode.E006,
+      """f"$n%.2d"""" -> DiagCode.E006,
+      """f"$n%05s"""" -> DiagCode.E006
     ).foreach((code, expected) => assertEquals(parsed(code)._2.take(1), List(expected), code))
     assert(parsed("""s"${}"""")._2.nonEmpty)
     assert(parsed("Sql\"a\"")._1 != parsed("sql\"a\"")._1)

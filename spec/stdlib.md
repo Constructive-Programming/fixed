@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.48
+**Status:** Draft v0.3.49
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.48.** Rule S4.10.c (new; owner's decisions of 2026-12-28): `f"…"` with the layouts of C, and the members that it calls: `fixed` and `scientific` of `cap Rounded`, `hex` of `cap Hexadecimal`, `padLeft` and `padRight` of `cap Text`.
 
 **Changes from v0.3.47.** Rule S4.10.b (new; owner's request and decision of 2026-12-28): string interpolation, `s"…"`, `raw"…"` and a program's own prefixes. §5: the message of `trace` and `unreachable` with values is `trace"…"`.
 
@@ -205,9 +207,11 @@ It does **not** specify:
 | `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h); `sin`, `cos`, `exp`, `log`, `floor` (Rule S4.9.i); `truncateToI64`, `truncateToU64`, `truncateToU8` (Rule S4.9.j) |
 | `ToFloat`     | cap  | A number as a float, `toF64`, `toF32` (Rule S4.9.j); every numeric type satisfies it |
 | `ToInteger`   | cap  | An integer in another integer type, its value unchanged, `toU16`, `toI64` (Rule S4.9.l); every integer type satisfies it |
+| `Rounded`     | cap  | The text of a float with a given count of digits after the point, `fixed`, `scientific` (Rule S4.10.c) |
+| `Hexadecimal` | cap  | The digits of an integer in base 16, `hex` (Rule S4.10.c); every integer type satisfies it |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
-| `Text`        | cap  | Members of `String` that are not operators: `bytes`, `fromAscii`, `trim`, `trimAscii` (§3.7) |
+| `Text`        | cap  | Members of `String` that are not operators: `bytes`, `fromAscii`, `trim`, `trimAscii` (§3.7), `padLeft`, `padRight` (Rule S4.10.c) |
 | `Show`        | cap  | `.show -> String` (§4.10)                                                |
 | `Clone`       | cap  | Explicit `.clone()`: an equal value on the heap, for a value the program knows is long-lived (§4.11) |
 | `Decimal`     | cap  | A decimal number of any precision, read and shown as ECMA-404 text; no arithmetic (§4.15) |
@@ -889,9 +893,25 @@ sql"select * from t where id = $id"    // what the program's `sql` makes of it
 - *`s` and `raw`* give a `String`. The type of each value satisfies `Show`; a type parameter needs the bound (`T022` otherwise). Each piece is added to the text so far (`spec/memory_management.md` Rule PR8.2.b), so the time is linear in the length of the result. Where a value comes first, its own text is the one that grows: `s"$text$n"` adds to `text` in place where nothing else uses it.
 - *Any other prefix* is a function of the program without parameters. `sql"select $x, ${y} from t"` is `sql().text("select ").value(x).text(", ").value(y).text(" from t").done()`. A text without characters is left out. These are ordinary calls: `text` takes the source's characters, escapes not read, `value` states what it takes by its own bound, and `done` gives the result, which need not be a `String`.
 - *Evaluation* is from left to right, and the effects of an expression are those of the code around the literal.
-- `s` and `raw` are not names: a variable `s` is no obstacle to `s"…"`, and a program cannot give them another meaning. `trace"…"` and `unreachable"…"` are the diagnostic sinks (`spec/diagnostics.md` Rule DG3.2).
+- `s`, `raw` and `f` (Rule S4.10.c) are not names: a variable `s` is no obstacle to `s"…"`, and a program cannot give them another meaning. `trace"…"` and `unreachable"…"` are the diagnostic sinks (`spec/diagnostics.md` Rule DG3.2).
 
 Scala passes all texts and all values to one method. Fixed has no argument list of values of different types, hence one call for each piece.
+
+**Rule S4.10.c (Layouts, `f"…"`).** (Owner's decisions of 2026-12-28, after Scala's `f` and C's `printf`.) `f"…"` is `s"…"`, but a value may have a layout right after it: `%`, a flag, a width, a point with a precision, and a conversion. The compiler reads the layout and replaces it with a call of the prelude; nothing reads a layout at run time.
+
+| Layout | Text | The value |
+|---|---|---|
+| `$n%d` | `n.show()` | satisfies `Integral` and `Show` |
+| `$n%x` | `n.hex()` | satisfies `Hexadecimal`, as each integer type does |
+| `$x%.2f` | `x.fixed(2)`; without a precision, 6 | satisfies `Rounded`, as `f32` and `f64` do |
+| `$x%.2e` | `x.scientific(2)`; without a precision, 6 | satisfies `Rounded` |
+| `$a%s`, `$a` | `a.show()` | satisfies `Show` |
+
+- *Width and flag.* `%5d` puts spaces before a text of fewer than 5 characters, `%-5d` puts them after it, and `%05d` puts zeros after the sign: `f"${-42}%05d"` is `-0042`. A width counts code points. A flag needs a width, `0` does not go with `s`, and a precision goes with `f` and `e` only.
+- *`%%`* is one `%`. Any other `%` that is no layout after a value is `E006`, as is a layout that is none of these. A value of a type that its layout does not take is an error at the value.
+- *`x.fixed(n)`* has `n` digits after the point, and no point where `n` is 0. *`x.scientific(n)`* has one digit before the point, `n` after it, and an exponent of at least two digits: `1.235e+04`. Both round the exact value of the float to the nearest, and of two texts as near take the one whose last digit is even, as C does: `(2.5).fixed(0)` is `2`, and `(2.675).fixed(2)` is `2.67`, since the float is below 2.675. The sign stays where all digits are 0: `-0.00`. What is no finite number has its `show`, and `%06.1f` puts spaces before that and not zeros.
+- *`n.hex()`* has small letters and no prefix. A negative integer gives its two's complement in the size of its type: `ff` for the `i8` -1.
+- *`text.padLeft(w, c)`* and *`text.padRight(w, c)`* give a text of at least `w` characters, with as many `c` before or after `text` as that takes.
 
 ### 4.11 `cap Clone`
 

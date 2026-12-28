@@ -1,0 +1,15 @@
+use std.io.Console
+
+// `spec/stdlib.md` Rule S4.10.c: the layouts of `f"…"`, as C prints them, and the members that they call.
+fn line(n: N is Integral + Show, x: f64) -> String = f"$n%5d|$x%.2f"
+
+fn main() -> () with Console =
+    let (n, x) = (42, 3.14159)
+    Console.printLine(f"$n%d|$n%5d|$n%05d|$n%-5d|${-42 is i64}%05d|100%%")
+    Console.printLine(f"$x%f|$x%.0f|$x%8.3f|$x%-8.1f|$x%08.2f|$x%e|${12345.678}%.3e|${-0.001}%.2f")
+    Console.printLine(f"${255}%x|${255}%08x|${-1 is i8}%x|${-1 is i64}%x|${0}%x")
+    Console.printLine(f"${"é"}%4s|${"ab"}%-4s|$x|${true}%6s")
+    Console.printLine(f"${0.5}%.0f ${1.5}%.0f ${2.5}%.0f ${9.995}%.2f ${999.9999}%.1f ${0.05}%.0f ${0.0}%.3f ${0.0}%.2e ${99900000000.0}%.1e")
+    Console.printLine(f"${1.0 / 0.0}%06.1f|${-1.0 / 0.0}%6.1f|${0.0 / 0.0}%06.1f|${10000000000000000000000.0}%.1f")
+    Console.printLine(line(7 is u8, 2.675))
+    Console.printLine("7".padLeft(3, '.').padRight(5, '-'))

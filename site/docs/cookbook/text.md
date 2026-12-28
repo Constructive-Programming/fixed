@@ -15,6 +15,23 @@ Show) -> String = s"<$x>"`. Each piece is added to one growing text, so a
 long text costs no more than its length. `s"$text$n"` even adds to `text`
 itself where nothing else uses it.
 
+## Numbers in columns
+
+`f"…"` takes a layout after a value, as in C's `printf`:
+
+```fixed
+f"$n%5d|$n%-5d|$n%05d"     //    42|42   |00042
+f"$x%.2f $x%8.3f $x%.3e"   // 3.14    3.142 3.142e+00
+f"${255}%x, 100%%"         // ff, 100%
+```
+
+The compiler reads the layouts, so a wrong one, or one that does not fit
+the value's type, is an error before the program runs. Each stands for a
+call that you can write yourself: `x.fixed(2)`, `x.scientific(3)`,
+`n.hex()`, `text.padLeft(5, '.')`
+([`stdlib.md` Rule S4.10.c](../stdlib.md)). `fixed` rounds as C does: the
+exact value of the float to the nearest, and a tie to the even digit.
+
 ## Your own prefix
 
 Any other name before the quote is a function of yours. The pieces reach

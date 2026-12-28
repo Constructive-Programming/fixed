@@ -27,7 +27,7 @@ which of its samples compile and which are **specified, not built**.
    built).
 7. **[Properties](properties.md)**: `prop`, `forall` and `suchThat`,
    and refinement types through functions that return a capability.
-8. **[Text and interpolation](text.md)**: `s"…"`, `raw"…"`, a prefix of
+8. **[Text and interpolation](text.md)**: `s"…"`, `f"…"`, `raw"…"`, a prefix of
    your own, and `trace"…"`.
 
 If you start from a task rather than a feature:
