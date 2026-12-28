@@ -383,7 +383,7 @@ final private class Quantities(unit: CompilationUnit, contracts: Map[(SymbolId, 
     unit.typing.flatMap(_.types.clauseOf(c)).map(_.op).getOrElse(c.op)
 
   private def abortiveOp(c: Trees.OperationClause): Boolean =
-    scope.get(c.effect).exists(Members.abortive(symbols, _, c.op))
+    resolvedEffect(c).exists(Members.abortive(symbols, _, resolvedOp(c)))
 
   /** What `body` does to the clause's continuation (Rules Q5.11, Q5.11.a). */
   private def continuation(body: Tree): ContinuationFlow = flow(body, Map.empty, direct = true)

@@ -337,7 +337,8 @@ object PackageCodec:
       "projects" -> strArr(c.projects),
       "suppresses" -> Value.Arr(c.suppresses.map(sp =>
         obj("effect" -> encodePortable(sp.effect), "payload" -> encodePortable(sp.payload))
-      ))
+      )),
+      "nonMultishotRowVars" -> strArr(c.nonMultishotRowVars)
     )
 
   private def encodePortable(t: PortableType): Value = t match
@@ -383,7 +384,12 @@ object PackageCodec:
         for sfs <- asObj(sv); e <- sfs.get("effect").flatMap(decodeRef); p <- sfs.get("payload").flatMap(decodePortable)
         yield SuppressedPayload(e, p)
       )
-    yield OwnershipContract(ps, ro, ctp, ce, pr, sp)
+      nrv <- fs.get("nonMultishotRowVars") match
+        case None                => Some(Nil)
+        case Some(Value.Arr(xs)) =>
+          traverse(xs) { case Value.Str(s) => Some(s); case _ => None }
+        case _ => None
+    yield OwnershipContract(ps, ro, ctp, ce, pr, sp, nrv)
 
   /** `"ownership"`: absent or `null` means no summary was exported. */
   private def optOwnership(fs: Map[String, Value]): Option[Option[OwnershipContract]] = fs.get("ownership") match

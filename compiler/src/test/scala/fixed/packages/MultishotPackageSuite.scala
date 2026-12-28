@@ -5,7 +5,7 @@ import java.nio.file.{Files, Path}
 
 import fixed.ast.{ResumptionKind, Trees}
 import fixed.core.SymKind
-import fixed.util.ArtifactJson
+import fixed.util.{ArtifactJson, DiagCode}
 
 /** Effect and per-operation resumption contracts in package interfaces (Rule CM7.1). */
 class MultishotPackageSuite extends munit.FunSuite:
@@ -172,6 +172,41 @@ class MultishotPackageSuite extends munit.FunSuite:
       assert(q.isOperationDeclaredLinear(sym, "visited"))
       assert(q.isOperationMultishot(sym, "choose"))
       assert(q.effectHasMultishotOp(sym))
+    }
+
+  test("a non-multishot row variable contract crosses package boundaries"):
+    withTempDir("fixed-multishot-rowvar") { root =>
+      val lib = compilePkg(
+        root,
+        "hold.lib",
+        "use std.io.Console\n\npub data Handle:\n  Handle(n: u64)\n\n" +
+          "pub Handle satisfies Resource of Console:\n  fn release = ()\n\n" +
+          "pub fn hold(consume h: Handle, g: () -> ()) -> Handle =\n  g()\n  h\n"
+      )
+      val own = lib.artifact.interface.exports.fns.find(_.name == "hold").flatMap(_.ownership).get
+      assertEquals(own.nonMultishotRowVars, List(""))
+      def app(name: String, src: String) = PackageCompiler.compile(
+        pkg(root, name, src, Map("hold.lib" -> "../out-hold.lib")),
+        root.resolve(s"out-$name"),
+        emitLlvm = false
+      )
+      val bad = app(
+        "bad",
+        "use std.io.Console\nuse hold.lib.{Handle, hold}\npub multishot effect Pulse:\n  fn pulse() -> ()\n" +
+          "pub fn bad() -> () with Console + Pulse =\n" +
+          "  let h = hold(Handle.Handle(1), () -> Pulse.pulse())\n  h.release()\n"
+      )
+      bad match
+        case Left(PackageError.CompilationFailed(ds, _)) =>
+          assert(ds.exists(_.code == DiagCode.E072), ds.toString)
+        case other => fail(s"expected E072, got $other")
+      val ok = app(
+        "ok",
+        "use std.io.Console\nuse hold.lib.{Handle, hold}\n" +
+          "pub fn ok() -> () with Console =\n" +
+          "  let h = hold(Handle.Handle(1), () -> Console.printLine(\"hi\"))\n  h.release()\n"
+      )
+      assert(ok.isRight, s"non-multishot callback failed: $ok")
     }
 
   test("a uniform multi-shot effect keeps its modifier across interface materialization and import"):

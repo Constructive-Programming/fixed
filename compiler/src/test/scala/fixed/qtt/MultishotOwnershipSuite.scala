@@ -9,6 +9,7 @@ class MultishotOwnershipSuite extends munit.FunSuite:
   private val prelude =
     "use std.io.Console\n" +
       "multishot effect Choice:\n    fn choose() -> bool\n" +
+      "multishot effect Pulse:\n    fn pulse() -> ()\n" +
       "effect Search:\n" +
       "    linear fn visited() -> ()\n" +
       "    affine fn hint() -> u64\n" +
@@ -120,3 +121,72 @@ class MultishotOwnershipSuite extends munit.FunSuite:
         "    let _ = Ask.ask()\n    h.release()\n"
     )
     assertEquals(errors(u), Nil)
+
+  test("an owned resource held across a row-variable callback rejects multishot instantiation"):
+    val hold = "fn hold(consume h: Handle, g: () -> ()) -> Handle =\n    g()\n    h\n"
+    val bad = compile(
+      hold + "fn bad() -> () with Console + Pulse =\n" +
+        "    let h = hold(Handle.Handle(1), () -> Pulse.pulse())\n    h.release()\n"
+    )
+    assertEquals(errors(bad), List(DiagCode.E072), bad.diagnostics.toString)
+    val ok = compile(
+      hold + "fn ok() -> () with Console =\n" +
+        "    let h = hold(Handle.Handle(1), () -> Console.printLine(\"hi\"))\n    h.release()\n"
+    )
+    assertEquals(errors(ok), Nil, ok.diagnostics.toString)
+
+  test("an explicit row variable keeps the non-multishot requirement"):
+    val hold =
+      "fn hold(consume h: Handle, g: () -> () with E) -> Handle with E =\n    g()\n    h\n"
+    val bad = compile(
+      hold + "fn bad() -> () with Console + Pulse =\n" +
+        "    let h = hold(Handle.Handle(1), () -> Pulse.pulse())\n    h.release()\n"
+    )
+    assertEquals(errors(bad), List(DiagCode.E072), bad.diagnostics.toString)
+    val ok = compile(
+      hold + "fn ok() -> () with Console =\n" +
+        "    let h = hold(Handle.Handle(1), () -> Console.printLine(\"hi\"))\n    h.release()\n"
+    )
+    assertEquals(errors(ok), Nil, ok.diagnostics.toString)
+
+  test("the non-multishot row variable requirement propagates through forwarding functions"):
+    val wrap =
+      "fn hold(consume h: Handle, g: () -> ()) -> Handle =\n    g()\n    h\n" +
+        "fn wrap(g: () -> ()) -> Handle = hold(Handle.Handle(1), g)\n"
+    val bad = compile(
+      wrap + "fn bad() -> () with Console + Pulse =\n" +
+        "    let h = wrap(() -> Pulse.pulse())\n    h.release()\n"
+    )
+    assertEquals(errors(bad), List(DiagCode.E072), bad.diagnostics.toString)
+    val ok = compile(
+      wrap + "fn ok() -> () with Console =\n" +
+        "    let h = wrap(() -> Console.printLine(\"hi\"))\n    h.release()\n"
+    )
+    assertEquals(errors(ok), Nil, ok.diagnostics.toString)
+
+  test("a resource owned outside a local handle and only borrowed inside it stays allowed"):
+    val u = compile(
+      "fn readUnder(h: Handle) -> bool with Choice =\n    let _ = Choice.choose()\n    h.n == 0\n" +
+        "fn ok() -> u64 with Console =\n    let h = Handle.Handle(1)\n" +
+        "    let r = handle readUnder(h):\n        Choice.choose() => resume(true) && resume(false)\n" +
+        "    h.release()\n    if r: 1 else: 0\n"
+    )
+    assertEquals(errors(u), Nil)
+
+  test("a resource owned outside a local handle and moved inside its subject is E072"):
+    val u = compile(
+      "fn bad() -> bool with Console + Choice =\n    let h = Handle.Handle(1)\n" +
+        "    let r = handle (do:\n        let _ = Choice.choose()\n        h.release()\n        true\n    ):\n" +
+        "        Choice.choose() => resume(true)\n    r\n"
+    )
+    assertEquals(errors(u), List(DiagCode.E072), u.diagnostics.toString)
+
+  test("a resource owned outside an escaping handle and only borrowed inside it is E085"):
+    val u = compile(
+      "fn apply(g: () -> bool) -> bool = g()\n" +
+        "fn f() -> bool with Console + Choice =\n    let h = Handle.Handle(1)\n" +
+        "    let r = handle (Choice.choose() && h.n == 0):\n" +
+        "        Choice.choose() =>\n            let k = () -> resume(true)\n            apply(k)\n" +
+        "    h.release()\n    r\n"
+    )
+    assertEquals(errors(u), List(DiagCode.E085))

@@ -76,7 +76,8 @@ final case class OwnershipContract(
     cleanupTypeParams: List[String],
     cleanupEffects: List[String],
     projects: List[String] = Nil,
-    suppresses: List[SuppressedPayload] = Nil
+    suppresses: List[SuppressedPayload] = Nil,
+    nonMultishotRowVars: List[String] = Nil
 )
 
 object OwnershipContract:
