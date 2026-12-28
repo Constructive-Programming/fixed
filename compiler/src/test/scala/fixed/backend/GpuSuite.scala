@@ -52,7 +52,7 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     val _ = Files.createDirectories(dir)
 
   /** LLVM IR of `src` in `mode`. */
-  private def ir(src: SourceFile, mode: Mode = Mode.Default): String =
+  private def ir(src: SourceFile, mode: Mode = Mode.Default.on(target)): String =
     val unit = Compiler.compile(CompilationUnit(src))
     assert(!unit.hasErrors, unit.diagnostics)
     Backend.compile(unit, mode).fold(ds => fail(s"lowering failed: $ds"), identity)
