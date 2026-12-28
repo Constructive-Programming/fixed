@@ -295,6 +295,10 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Failure.cleanup_all
 
+/-- info: 'Fixed.Memory.Runtime.Failure.attach_holds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Failure.attach_holds
+
 /-- info: 'Fixed.Memory.Runtime.Failure.cleanup_attempts' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Failure.cleanup_attempts

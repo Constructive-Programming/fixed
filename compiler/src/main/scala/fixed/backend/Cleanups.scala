@@ -210,8 +210,8 @@ private[backend] trait Cleanups:
     )(k)
 
   /** The payloads suppressed on the failure an abortive clause caught, which it owns (Rule Q7.6.b): by the variable
-    * holding the height of the runtime's obligation stack below them, the instances the clause releases with their
-    * payload types (tagged ids), and the other instances of the program whose payloads need a release.
+    * holding the last of those failures, the instances the clause releases with their payload types (tagged ids), and
+    * the other instances of the program whose payloads need a release.
     */
   private[backend] val obligationPlans = scala.collection.mutable.Map.empty[String, (List[(Atom, Type)], List[Atom])]
 
@@ -224,48 +224,51 @@ private[backend] trait Cleanups:
     Option.when(unit.quantities.isDefined)(OwnershipTable.of(unit))
 
   /** Release the suppressed payloads the clause of `base` owns ([[obligationPlans]]), the last suppressed first, each
-    * once (popped before its release runs) and each attempted whatever the others do: a failure of one is kept and the
+    * once and each attempted whatever the others do: a failure of one is kept and the
     * later ones are attached to it as suppressed, as for the fields of a value ([[structural]]). Entered with no abort
     * pending ([[cleanupGuarded]]), by a closure that calls itself for the rest, so that the payloads its own releases
     * suppress go on with the outgoing failure, to the clause that receives it.
     */
   private def releaseObligations(base: Var, sc: Scope, at: Span)(rest: Expr): Expr =
     val (owed, orphans) = obligationPlans(base.name)
-    val b = fresh("owed", base.ctype)
+    val b = typed(fresh("owed", base.ctype), entryType, at)
+    val before = typed(fresh("owed", base.ctype), entryType, at)
     val self = fresh("release", CType.Boxed)
     def unit(rhs: Rhs, next: Expr) = Expr.Let(fresh("rt", CType.Unit), rhs, next)
     def test(id: Atom, yes: Expr, no: Expr): Expr =
       val (is, out) = (fresh("is", CType.Bool), fresh("res", CType.Unit))
       Expr.Let(
         is,
-        Rhs.Call("fx_obligation_is", List(id), runtime = true),
+        Rhs.Call("fx_suppressed_is", List(b, id), runtime = true),
         Expr.Let(out, Rhs.If(is, yes, no), Expr.Ret(out))
       )
     def take(t: Type): Expr =
-      val ct = ctype(t, at)
-      val p = fresh("owed", CType.Boxed)
-      val x = typed(fresh("owed", ct), t, at)
-      val done = cleanupValue(x, t, sc, at)(Expr.Ret(Atom.UnitC))
-      if ct.boxed then Expr.Let(x, Rhs.Call("fx_obligation_take", Nil, runtime = true), done)
-      else Expr.Let(p, Rhs.Call("fx_obligation_take", Nil, runtime = true), Expr.Let(x, Rhs.Move(p), done))
-    val dropped = unit(Rhs.Call("fx_obligation_drop", Nil, runtime = true), Expr.Ret(Atom.UnitC))
-    val orphan = unit(Rhs.Call("fx_obligation_orphan", Nil, runtime = true), Expr.Ret(Atom.UnitC))
+      val x = typed(fresh("owed", ctype(t, at)), t, at)
+      received(x, t, Rhs.Call("fx_suppressed_payload", List(b), runtime = true))(
+        cleanupValue(x, t, sc, at)(Expr.Ret(Atom.UnitC))
+      )
+    val dropped = unit(Rhs.Call("fx_suppressed_plain", List(b), runtime = true), Expr.Ret(Atom.UnitC))
+    val orphan = unit(Rhs.Call("fx_suppressed_orphan", Nil, runtime = true), Expr.Ret(Atom.UnitC))
     val one = owed.foldRight(orphans.foldRight(dropped)((id, no) => test(id, orphan, no)))((o, no) =>
       test(o._1, take(o._2), no)
     )
     val step =
       caught(CType.Unit)(_ => one)(_ =>
-        runAbortHook(Cleanups.suspend)(
-          caught(CType.Unit)(k => unit(Rhs.CallClosure(self, List(b)), k(Atom.UnitC)))(_ =>
-            runAbortHook(Cleanups.resume)(Expr.Ret(Atom.UnitC))
-          )
-        )
+        setAside(
+          caught(CType.Unit)(k =>
+            Expr.Let(
+              before,
+              Rhs.Call("fx_suppressed_next", List(b), runtime = true),
+              unit(Rhs.CallClosure(self, List(before)), k(Atom.UnitC))
+            )
+          )(_)
+        )(Expr.Ret(Atom.UnitC))
       )
     val more = fresh("more", CType.Bool)
     val res = fresh("res", CType.Unit)
     val body = Expr.Let(
       more,
-      Rhs.Call("fx_obligation_more", List(b), runtime = true),
+      Rhs.Call("fx_suppressed_any", List(b), runtime = true),
       Expr.Let(res, Rhs.If(more, step, Expr.Ret(Atom.UnitC)), Expr.Ret(res))
     )
     closure(List(b), body, CType.Unit, self = Some(self), diag = Some(s"suppressed payloads @ ${diagLocation(at)}"))(
@@ -380,9 +383,20 @@ private[backend] trait Cleanups:
     val r = fresh("protected", rt)
     Expr.Let(r, Rhs.Catch(code, params), after(r))
 
-  /** Call the runtime's abort hook `f` (suspend, resume or rejoin), then `rest`. */
-  private[backend] def runAbortHook(f: String)(rest: Expr): Expr =
-    Expr.Let(fresh("rt", CType.Unit), Rhs.Call(f, Nil, runtime = true), rest)
+  /** Test for an abort that a cleanup kept aside and is pending again ([[Cleanups.rejoin]]), then `rest`. */
+  private[backend] def rejoin(rest: Expr): Expr =
+    Expr.Let(fresh("rt", CType.Unit), Rhs.Call(Cleanups.rejoin, Nil, runtime = true), rest)
+
+  /** `cleanup`, which goes on with what it is given, with a pending failure kept aside, then `rest`. The first failure
+    * wins: the runtime suppresses on it the one the cleanup let escape (`fx_abort_resume`).
+    */
+  private def setAside(cleanup: (Var => Expr) => Expr)(rest: Expr): Expr =
+    val kept = fresh("kept", CType.Boxed)
+    Expr.Let(
+      kept,
+      Rhs.Call(Cleanups.suspend, Nil, runtime = true),
+      cleanup(_ => Expr.Let(fresh("rt", CType.Unit), Rhs.Call(Cleanups.resume, List(kept), runtime = true), rest))
+    )
 
   /** Clean `acquired` (in acquisition order), last first, each attempted once whatever the others do: with a pending
     * abort kept aside, and as its own function under `Catch`, so that a failing cleanup neither stops the next one nor
@@ -398,11 +412,7 @@ private[backend] trait Cleanups:
       after: Expr
   ): Expr =
     acquired.reverse.foldRight(after) { case ((a, t), acc) =>
-      runAbortHook(Cleanups.suspend)(
-        caught(CType.Unit)(k => cleanupValue(a, t, sc, at, building)(k(Atom.UnitC)))(_ =>
-          runAbortHook(Cleanups.resume)(acc)
-        )
-      )
+      setAside(caught(CType.Unit)(k => cleanupValue(a, t, sc, at, building)(k(Atom.UnitC)))(_))(acc)
     }
 
 object Cleanups:

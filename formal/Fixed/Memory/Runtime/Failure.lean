@@ -86,6 +86,99 @@ theorem guarded (r : Record α) (later : Option (Failure α)) :
     (r.step .suspend).bind (fun s => { s with pending := later }.step .resume) =
       some ⟨resume r.pending later, r.kept⟩ := rfl
 
+/-! ### In memory
+
+A failure is one cell: its payload, its effect, and a link (`next`). The primary's link leads to the failures attached
+to it, **last first**, the order in which a clause releases them (Rule Q7.6.b). So attaching a later failure writes three
+links and walks only what is attached to that one. `fx_abort_suspend` hands the pending cell to the function that runs
+the cleanup, which gives it back with `fx_abort_resume`: the runtime keeps no stack of its own. -/
+
+/-- The cells from `p` along the links are `cs`. -/
+def Chain (next : Nat → Option Nat) : Option Nat → List Nat → Prop
+  | p, [] => p = none
+  | p, c :: cs => p = some c ∧ Chain next (next c) cs
+
+/-- One link written. -/
+def link (next : Nat → Option Nat) (a : Nat) (to : Option Nat) : Nat → Option Nat :=
+  fun c => if c = a then to else next c
+
+/-- What `fx_abort_resume` writes where a failure `later` escaped the cleanup and `kept` was pending. `atEnd` is the
+    last cell attached to `later`, if it has any. -/
+def attach (next : Nat → Option Nat) (kept later : Nat) (atEnd : Option Nat) : Nat → Option Nat :=
+  let written := link next later (next kept)
+  match atEnd with
+  | none => link written kept (some later)
+  | some e => link (link written e (some later)) kept (next later)
+
+/-- The failure whose primary is cell `p`, with `cs` along its link. -/
+def Holds (next : Nat → Option Nat) (p : Nat) (cs : List Nat) : Prop := Chain next (next p) cs
+
+/-- The failure of the model that a primary and its cells stand for. -/
+def shown (p : Nat) (cs : List Nat) : Failure Nat := ⟨p, cs.reverse⟩
+
+theorem Chain.link_other {next : Nat → Option Nat} {a : Nat} {to : Option Nat} :
+    ∀ {p cs}, a ∉ cs → Chain next p cs → Chain (link next a to) p cs
+  | _, [], _, h => h
+  | _, c :: cs, ha, ⟨hp, h⟩ => by
+    have hc : c ≠ a := fun e => ha (e ▸ List.mem_cons_self ..)
+    refine ⟨hp, ?_⟩
+    have : link next a to c = next c := by simp [link, hc]
+    rw [this]
+    exact Chain.link_other (fun m => ha (List.mem_cons_of_mem _ m)) h
+
+/-- The last link of a chain written: what it now leads to follows the chain. -/
+theorem Chain.link_last {next : Nat → Option Nat} {e : Nat} {to : Option Nat} {ds : List Nat}
+    (hd : Chain (link next e to) to ds) :
+    ∀ {p cs}, e ∉ cs → Chain next p (cs ++ [e]) → Chain (link next e to) p (cs ++ e :: ds)
+  | _, [], _, ⟨hp, _⟩ => ⟨hp, by simpa [link] using hd⟩
+  | _, c :: cs, he, ⟨hp, h⟩ => by
+    have hc : c ≠ e := fun x => he (x ▸ List.mem_cons_self ..)
+    refine ⟨hp, ?_⟩
+    have : link next e to c = next c := by simp [link, hc]
+    rw [this]
+    exact Chain.link_last hd (fun m => he (List.mem_cons_of_mem _ m)) h
+
+/-- `attach` writes what `resume` says, whatever is attached to either failure. The premises are what one owner per
+    cell gives: no cell is in two failures, or twice in one. -/
+theorem attach_holds {next : Nat → Option Nat} {kept later : Nat} {ks ls : List Nat} {atEnd : Option Nat}
+    (hk : Holds next kept ks) (hl : Holds next later ls) (last : atEnd = ls.getLast?)
+    (apart : (kept :: ks ++ later :: ls).Nodup) :
+    ∃ cs, Holds (attach next kept later atEnd) kept cs ∧
+      resume (some (shown kept ks)) (some (shown later ls)) = some (shown kept cs) := by
+  refine ⟨ls ++ later :: ks, ?_, by simp [resume, shown]⟩
+  simp only [List.cons_append, List.nodup_cons, List.mem_append, List.mem_cons, not_or, List.nodup_append] at apart
+  obtain ⟨⟨kks, kl, kls⟩, _, ⟨lls, nls⟩, dis⟩ := apart
+  have lks : later ∉ ks := fun m => dis _ m _ (Or.inl rfl) rfl
+  have base : Chain (link next later (next kept)) (next kept) ks := Chain.link_other lks hk
+  rcases List.eq_nil_or_concat ls with rfl | ⟨front, e, rfl⟩
+  · subst last
+    simp only [Holds, attach, List.getLast?_nil, List.nil_append]
+    refine ⟨by simp [link], ?_⟩
+    have : link (link next later (next kept)) kept (some later) later = next kept := by simp [link, Ne.symm kl]
+    rw [this]
+    exact Chain.link_other kks base
+  · have hlast : atEnd = some e := by simpa using last
+    subst hlast
+    have el : later ≠ e := fun x => lls (by simp [x])
+    have eks : e ∉ ks := fun m => dis _ m _ (Or.inr (by simp)) rfl
+    have ef : e ∉ front := by
+      intro m
+      have := List.nodup_append.mp (by simpa using nls : (front ++ [e]).Nodup)
+      exact this.2.2 _ m _ (List.mem_singleton.mpr rfl) rfl
+    have old : Chain (link next later (next kept)) (next later) (front ++ [e]) :=
+      Chain.link_other (by simpa using lls) (by simpa [Holds] using hl)
+    have rest : Chain (link (link next later (next kept)) e (some later)) (some later) (later :: ks) := by
+      refine ⟨rfl, ?_⟩
+      have : link (link next later (next kept)) e (some later) later = next kept := by simp [link, el]
+      rw [this]
+      exact Chain.link_other eks base
+    have all := Chain.link_last rest ef old
+    have kall : kept ∉ front ++ e :: later :: ks := by
+      simp only [List.concat_eq_append, List.mem_append, List.mem_singleton, not_or] at kls
+      simp [kls.1, kls.2, kl, kks]
+    have := Chain.link_other (to := next later) kall all
+    simpa [Holds, attach, link] using this
+
 /- A query fails with 1, and both files it opened (2, then 3) fail to close. -/
 example : (cleanup (fun r : Nat => some ⟨10 * r, []⟩) (some ⟨1, []⟩) [2, 3]) =
     (some ⟨1, [30, 20]⟩, [3, 2]) := by decide

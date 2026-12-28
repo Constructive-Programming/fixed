@@ -781,7 +781,7 @@ final class Lower(
       case Type.Layer(d, args, _) => Some(d -> args)
       case _                      => None
 
-  /** A `SuppressedFailure`: an opaque cell the runtime builds and reads (`fx_suppressed_entry`), no data type. */
+  /** A `SuppressedFailure`: an opaque cell the runtime builds and reads (`fx_abort`), no data type. */
   private[backend] def isSuppressedEntry(t: Type): Boolean = t match
     case Type.TypeRef(id, Nil) => symbols.prelude.get("SuppressedFailure").contains(id)
     case _                     => false

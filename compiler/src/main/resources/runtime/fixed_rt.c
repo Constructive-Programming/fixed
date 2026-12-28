@@ -282,7 +282,7 @@ static inline void check_filled(const fx_header *h) {
     (void)h;
 }
 
-static LANE bool aborting; /* below, with the rest of a pending failure */
+static LANE fx_header *failure; /* the pending one: below, "failures" */
 
 /* Stop where a cell is made while a failure is pending (checked builds). A call that may abort is
    tested right after it, and a cleanup sets the failure aside first, so no code that builds runs
@@ -290,7 +290,7 @@ static LANE bool aborting; /* below, with the rest of a pending failure */
    proved unable to abort is unable to only where it is entered with none pending. */
 static inline void check_not_aborting(void) {
 #ifdef FX_CHECK_FREE
-    if (aborting) fx_die("internal error: a cell made while a failure is pending", 103);
+    if (failure) fx_die("internal error: a cell made while a failure is pending", 103);
 #endif
 }
 
@@ -983,156 +983,80 @@ void *fx_table(const void *layout, int64_t entries, int64_t n, ...) {
     return t;
 }
 
-/* ---- checked abort for abortive effect operations (slice §4.6) ----
+/* ---- failures (slice §4.6) ----
 
-   A failure is an effect, its payload and how to release the payload: `w`, the payload's value witness (`fx_w_ref`
-   for a heap reference, the witness of a value of parameter type, an immediate witness or NULL for bits that are
-   not a reference: an immediate, a `u64`, a `Decode` offset, an arithmetic failure's NULL). The runtime owns a
-   payload until a handler clause takes it (`fx_abort_payload`) and releases one nobody takes, through `w`. */
+   A failure is one cell, an ordinary counted value: its payload in slot 0, a reference where its witness says so
+   (`fx_w_ref`, or the witness of a value of parameter type that is one), else bits that nobody counts; the effect's id
+   in slot 1; in slot 2 the failures suppressed on it, last first, each linked to the next by its own slot 2. So a drop
+   releases it as it does any cell. Its tag says what else is known. `failure` is the pending one, NULL if there is none:
+   a program is aborting while it is set. Model: `formal/Fixed/Memory/Runtime/Failure.lean`. */
 
-typedef struct fx_failure fx_failure;
-typedef struct {
-    fx_failure *items;
-    int64_t len, cap;
-} fx_failures;
-struct fx_failure {
-    bool aborting, is_decode;
-    bool owned; /* the payload has a release (`fx_abort_owned`): only that release, never a free, discharges it */
-    int64_t effect;
-    void *payload;
-    const fx_witness *w;
-    int32_t kind;
-    fx_string *at;
-    uint64_t offset;
-    fx_failures suppressed; /* later failures attached to this one, in occurrence order (flat) */
+enum {
+    PLAIN,
+    OWNED,  /* the payload has a release (Rule Q7.6.b): only that release, never a free, discharges it */
+    DECODE, /* the payload is the offset */
+    ARITH   /* plus its kind; the payload is its position, a literal */
 };
+static LANE fx_header *caught; /* the failure a handler clause just caught, until `fx_abort_caught_end` */
 
-static LANE int64_t abort_effect;
-static LANE void *abort_payload;
-static LANE const fx_witness *abort_w;
-static LANE int32_t abort_kind;
-static LANE fx_string *abort_at;
-static LANE bool abort_is_decode;
-static LANE bool abort_owned;
-static LANE uint64_t abort_offset;
-static LANE fx_failures abort_suppressed;
+static inline int64_t *failure_slots(fx_header *f) { return (int64_t *)(f + 1); }
+static inline fx_header *suppressed(fx_header *f) { return slot_at(f, 2); }
+static inline void suppress(fx_header *f, fx_header *last) { failure_slots(f)[2] = (int64_t)(intptr_t)last; }
+static inline int64_t effect_of(fx_header *f) { return failure_slots(f)[1]; }
 
-static void payload_release(void *p, const fx_witness *w) {
-    if (w && w->kind) w->drop((int64_t)(intptr_t)p);
+static void fail(uint32_t tag, int64_t effect, int64_t payload, const fx_witness *w) {
+    fx_header *f = fx_alloc(tag, w && w->kind ? 5 : 4, 3 * sizeof(int64_t));
+    failure_slots(f)[0] = payload;
+    failure_slots(f)[1] = effect;
+    suppress(f, NULL);
+    failure = f;
 }
 
-static void failures_push(fx_failures *l, fx_failure f) {
-    if (l->len == l->cap) {
-        l->cap = l->cap ? 2 * l->cap : 4;
-        l->items = realloc(l->items, (size_t)l->cap * sizeof *l->items);
-        if (!l->items) fx_die("out of memory", 102);
-    }
-    l->items[l->len++] = f;
-}
+void fx_abort(int64_t effect, int64_t payload, const fx_witness *w) { fail(PLAIN, effect, payload, w); }
+void fx_abort_owned(int64_t effect, int64_t payload, const fx_witness *w) { fail(OWNED, effect, payload, w); }
+void fx_abort_arith(int64_t effect, int32_t kind, fx_string *at) { fail(ARITH + (uint32_t)kind, effect, (int64_t)(intptr_t)at, NULL); }
+void fx_abort_decode(int64_t effect, uint64_t offset) { fail(DECODE, effect, (int64_t)offset, NULL); }
 
-/* A payload with a release that no clause took on to run (Rule Q7.6.b): freeing it would count a free as a
-   release, and keeping it would leak it, so the program ends. */
-static void owned_orphan(void) {
-    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
-}
+bool fx_aborting(void) { return failure != NULL; }
 
-static void failures_release(fx_failures *l) {
-    for (int64_t i = 0; i < l->len; i++) {
-        if (l->items[i].owned) owned_orphan();
-        payload_release(l->items[i].payload, l->items[i].w);
-    }
-    free(l->items);
-    *l = (fx_failures){NULL, 0, 0};
-}
-
-/* The current failure, taken out: the runtime no longer holds it. */
-static fx_failure failure_take(void) {
-    fx_failure f = {.aborting = aborting,     .is_decode = abort_is_decode, .owned = abort_owned,
-                    .effect = abort_effect,   .payload = abort_payload,     .w = abort_w,
-                    .kind = abort_kind,       .at = abort_at,               .offset = abort_offset,
-                    .suppressed = abort_suppressed};
-    aborting = false;
-    abort_owned = false;
-    abort_payload = NULL;
-    abort_w = NULL;
-    abort_suppressed = (fx_failures){NULL, 0, 0};
+/* Cleanup under a pending failure (docs/plans/resource-ownership.md): `fx_abort_suspend` hands the failure to the
+   caller, NULL if there is none, so that one cleanup runs in full; `fx_abort_resume` takes it back. The first failure
+   wins: one the cleanup let escape is suppressed on it, after those suppressed on it before and followed by its own.
+   `fx_abort_rejoin` does nothing; the code generator tests for an abort after it, as after a call. */
+fx_header *fx_abort_suspend(void) {
+    fx_header *f = failure;
+    failure = NULL;
     return f;
 }
 
-static void failure_put(fx_failure f) {
-    aborting = f.aborting;
-    abort_is_decode = f.is_decode;
-    abort_owned = f.owned;
-    abort_effect = f.effect;
-    abort_payload = f.payload;
-    abort_w = f.w;
-    abort_kind = f.kind;
-    abort_at = f.at;
-    abort_offset = f.offset;
-    abort_suppressed = f.suppressed;
-}
-
-void fx_abort(int64_t effect, void *payload, const fx_witness *w) {
-    aborting = true;
-    abort_is_decode = false;
-    abort_owned = false;
-    abort_effect = effect;
-    abort_payload = payload;
-    abort_w = w;
-}
-
-/* `fx_abort` with a payload whose type has a release (Rule Q7.6.b): suppressed, it must reach a clause that runs it. */
-void fx_abort_owned(int64_t effect, void *payload, const fx_witness *w) {
-    fx_abort(effect, payload, w);
-    abort_owned = true;
-}
-
-bool fx_aborting(void) { return aborting; }
-
-void fx_abort_arith(int64_t effect, int32_t kind, fx_string *at) {
-    fx_abort(effect, NULL, NULL);
-    abort_kind = kind;
-    abort_at = at; /* the position now: unwinding may run other checks */
-}
-
-void fx_abort_decode(int64_t effect, uint64_t offset) {
-    fx_abort(effect, (void *)(uintptr_t)offset, NULL);
-    abort_is_decode = true;
-    abort_offset = offset;
-}
-
-/* Cleanup under a pending abort (resource ownership, docs/plans/resource-ownership.md): `fx_abort_suspend` keeps
-   the pending failure aside and clears it, so that one cleanup runs in full; `fx_abort_resume` brings it back. The
-   first failure wins: a failure the cleanup let escape is attached to the pending one, after the failures already
-   attached to it, followed by those attached to it in turn; with none pending it stays. `fx_abort_rejoin` does
-   nothing; the code generator tests for an abort after it, as after a call. */
-static LANE fx_failure *abort_kept;
-static LANE int64_t abort_kept_len, abort_kept_cap;
-
-void fx_abort_suspend(void) {
-    if (abort_kept_len == abort_kept_cap) {
-        abort_kept_cap = abort_kept_cap ? 2 * abort_kept_cap : 16;
-        abort_kept = realloc(abort_kept, (size_t)abort_kept_cap * sizeof *abort_kept);
-        if (!abort_kept) fx_die("out of memory", 102);
+void fx_abort_resume(fx_header *kept) {
+    if (!kept) return;
+    if (failure) {
+        fx_header *last = suppressed(failure), *end = last;
+        suppress(failure, suppressed(kept));
+        while (end && suppressed(end)) end = suppressed(end);
+        if (end) suppress(end, failure);
+        suppress(kept, end ? last : failure);
     }
-    abort_kept[abort_kept_len++] = failure_take();
-}
-
-void fx_abort_resume(void) {
-    fx_failure kept = abort_kept[--abort_kept_len];
-    if (!kept.aborting) return;
-    if (aborting) {
-        fx_failure later = failure_take();
-        fx_failures inner = later.suppressed;
-        later.suppressed = (fx_failures){NULL, 0, 0};
-        failures_push(&kept.suppressed, later);
-        for (int64_t i = 0; i < inner.len; i++) failures_push(&kept.suppressed, inner.items[i]);
-        free(inner.items);
-    }
-    failure_put(kept);
+    failure = kept;
 }
 
 void fx_abort_rejoin(void) {}
+
+/* A payload with a release that no clause took on to run (Rule Q7.6.b): freeing it would count a free as a
+   release, and keeping it would leak it, so the program ends. */
+void fx_suppressed_orphan(void) {
+    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
+}
+
+void fx_suppressed_plain(fx_header *f) {
+    if (f->tag == OWNED) fx_suppressed_orphan();
+}
+
+static void failure_end(fx_header *f) {
+    for (fx_header *s = suppressed(f); s; s = suppressed(s)) fx_suppressed_plain(s);
+    fx_drop(f);
+}
 
 /* The current handlers (`spec/effects.md` Rule E7.8): the evidence a function value reads for the operations its row
    names, whoever calls it. An entry holds one operation's clause closure; `next` is the entry looked at after it, and
@@ -1195,22 +1119,6 @@ int64_t fx_ev_rest(int64_t known, int64_t effect, int64_t op) {
     return rest < known ? rest : known;
 }
 
-/* The failures handler clauses caught and are running, innermost last. A `handle` reads the depth on entry
-   (`fx_abort_caught_depth`); its catch, and its clause once done with the caught failure (`fx_abort_caught_end`),
-   release every caught failure above that depth: those of clauses inside its subject an abort left. */
-static LANE fx_failure *caught;
-static LANE int64_t caught_len, caught_cap;
-
-int64_t fx_abort_caught_depth(void) { return caught_len; }
-
-void fx_abort_caught_end(int64_t depth) {
-    while (caught_len > depth) {
-        fx_failure *f = &caught[--caught_len];
-        payload_release(f->payload, f->w);
-        failures_release(&f->suppressed);
-    }
-}
-
 /* Whether a catch of `effect` takes a failure of `failed`. An effect id holds the effect's symbol in its low 32 bits
    and its instance's tag in the high 32 (`spec/effects.md` Rule E4.2), 0 where the code generator did not know the
    instance. An untagged catch takes every instance of its effect; a tagged one its own instance only, and it ends the
@@ -1223,125 +1131,42 @@ static bool effect_matches(int64_t failed, int64_t effect) {
     return false;
 }
 
-/* True, and the failure moved to the caught failures, if the program is aborting with `effect`. */
-bool fx_abort_catch(int64_t effect, int64_t depth) {
-    fx_abort_caught_end(depth);
-    if (!aborting || !effect_matches(abort_effect, effect)) return false;
-    if (caught_len == caught_cap) {
-        caught_cap = caught_cap ? 2 * caught_cap : 16;
-        caught = realloc(caught, (size_t)caught_cap * sizeof *caught);
-        if (!caught) fx_die("out of memory", 102);
-    }
-    caught[caught_len++] = failure_take();
+/* True, and the failure no longer pending but caught, if the program is aborting with `effect`. The clause takes what it
+   needs of it, its payload and the failures suppressed on it, and then ends it, before anything else of it runs. */
+bool fx_abort_catch(int64_t effect) {
+    if (!failure || !effect_matches(effect_of(failure), effect)) return false;
+    caught = fx_abort_suspend();
     return true;
 }
 
-/* The caught payload; ownership passes to the handler clause. */
-void *fx_abort_payload(void) {
-    fx_failure *f = &caught[caught_len - 1];
-    void *p = f->payload;
-    f->payload = NULL;
-    f->w = NULL;
-    return p;
+int64_t fx_abort_payload(void) {
+    caught->refs &= ~1u;
+    return failure_slots(caught)[0];
 }
 
-/* The failures attached to the one the innermost running clause caught, for `Fail.suppressed()`: their number,
-   and the effect, payload (borrowed: the runtime keeps it until the clause ends; dup it through the witness to keep
-   it) and payload witness of the `i`th, in occurrence order. None outside a clause. */
-int64_t fx_abort_suppressed_count(void) { return caught_len ? caught[caught_len - 1].suppressed.len : 0; }
-
-static fx_failure *suppressed_at(int64_t i) {
-    if (i < 0 || i >= fx_abort_suppressed_count()) fx_die("internal error: no such suppressed failure", 103);
-    return &caught[caught_len - 1].suppressed.items[i];
+fx_header *fx_abort_suppressed(void) {
+    fx_header *s = suppressed(caught);
+    suppress(caught, NULL);
+    return s;
 }
 
-int64_t fx_abort_suppressed_effect(int64_t i) { return suppressed_at(i)->effect; }
-void *fx_abort_suppressed_payload(int64_t i) { return suppressed_at(i)->payload; }
-const fx_witness *fx_abort_suppressed_witness(int64_t i) { return suppressed_at(i)->w; }
+void fx_abort_caught_end(void) { failure_end(caught); }
 
-/* `Fail.suppressed()` (docs/plans/resource-ownership.md): the `i`th suppressed failure of the innermost caught record
-   as a cell of its own, an ordinary owned value the clause may keep past its end. Slot 0 holds the payload, shared
-   through its witness (a reference-map bit where the witness is a reference: `ref`, or a slot's own), slot 1 the
-   tagged effect id. Its cell is freed as any cell is, releasing the payload; the record keeps its own share until the
-   clause end releases it. The compiler never reads the cell's slots: only these functions do. */
-void *fx_suppressed_entry(int64_t i) {
-    fx_failure *f = suppressed_at(i);
-    bool ref = f->w && f->w->kind;
-    fx_header *h = fx_alloc(0, ref ? 1u : 0u, 2 * sizeof(int64_t));
-    int64_t *slots = (int64_t *)(h + 1);
-    slots[0] = (int64_t)(intptr_t)f->payload;
-    slots[1] = f->effect;
-    if (ref) f->w->dup(slots[0]);
-    return h;
+/* What a clause reads of the failures suppressed on the one it caught: whether there is one, the one before it, its
+   effect, whether it is of the instance `effect` (as a tagged catch decides), and its payload. A reference is shared. */
+bool fx_suppressed_any(fx_header *f) { return f != NULL; }
+
+fx_header *fx_suppressed_next(fx_header *f) {
+    fx_dup(suppressed(f));
+    return suppressed(f);
 }
 
-/* The entry's effect id. */
-int64_t fx_suppressed_effect(fx_header *e) { return ((int64_t *)(e + 1))[1]; }
+int64_t fx_suppressed_effect(fx_header *f) { return effect_of(f); }
+bool fx_suppressed_is(fx_header *f, int64_t effect) { return effect_matches(effect_of(f), effect); }
 
-/* Whether the entry is a failure of the instance `effect` (a tagged id, `e.payload()`): as a tagged catch decides
-   (`effect_matches`), so an entry whose instance is not known ends the program (status 104) rather than answer
-   `Nothing` for a failure that may be of that instance. */
-bool fx_suppressed_is(fx_header *e, int64_t effect) {
-    return effect_matches(((int64_t *)(e + 1))[1], effect);
-}
-
-/* The entry's payload, shared: a reference is counted once more. */
-void *fx_suppressed_payload(fx_header *e) {
-    int64_t p = ((int64_t *)(e + 1))[0];
-    if (e->refs & 1u) fx_dup((fx_header *)(intptr_t)p);
-    return (void *)(intptr_t)p;
-}
-
-/* Suppressed payloads a receiving clause owns (resource ownership, Rule Q7.6.b): on entry the clause moves every
-   suppressed failure of its caught record onto this stack (`fx_abort_obligations`, which returns the stack's height
-   below them), so that releasing the record frees none of them; on exit, normal or by an abort, its generated cleanup
-   pops them, last occurrence first: `fx_obligation_is` tests the top entry's instance as a tagged catch does,
-   `fx_obligation_take` pops it and hands its payload to the caller, which runs its release, and `fx_obligation_drop`
-   pops one that has no release, freeing its payload through its witness. Clauses end in the order they began, so the
-   stack is theirs in turn. */
-static fx_failure *obligations;
-static int64_t obligations_len, obligations_cap;
-
-int64_t fx_abort_obligations(void) {
-    int64_t base = obligations_len;
-    if (!caught_len) return base;
-    fx_failures *l = &caught[caught_len - 1].suppressed;
-    for (int64_t i = 0; i < l->len; i++) {
-        if (obligations_len == obligations_cap) {
-            obligations_cap = obligations_cap ? 2 * obligations_cap : 16;
-            obligations = realloc(obligations, (size_t)obligations_cap * sizeof *obligations);
-            if (!obligations) fx_die("out of memory", 102);
-        }
-        obligations[obligations_len++] = l->items[i];
-    }
-    free(l->items);
-    *l = (fx_failures){NULL, 0, 0};
-    return base;
-}
-
-bool fx_obligation_more(int64_t base) { return obligations_len > base; }
-
-bool fx_obligation_is(int64_t effect) {
-    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
-    return effect_matches(obligations[obligations_len - 1].effect, effect);
-}
-
-void *fx_obligation_take(void) {
-    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
-    return obligations[--obligations_len].payload;
-}
-
-void fx_obligation_drop(void) {
-    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
-    fx_failure *f = &obligations[--obligations_len];
-    if (f->owned) owned_orphan();
-    payload_release(f->payload, f->w);
-}
-
-/* A suppressed payload with a release that the clause receiving it cannot run (its instance is not one the clause's
-   subject can raise): ending the program is the only outcome that neither leaks it nor counts a free as a release. */
-void fx_obligation_orphan(void) {
-    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
+int64_t fx_suppressed_payload(fx_header *f) {
+    if (f->refs & 1u) fx_dup(slot_at(f, 0));
+    return failure_slots(f)[0];
 }
 
 /* ---- strings ----
@@ -1763,7 +1588,6 @@ static void count_move(uint64_t *to, uint64_t *from) {
 static bool lane_try(void (*body)(const void *), const void *x) {
     jmp_buf out, *outer = lane_exit;
     char *a = fx_frame_a.top, *b = fx_frame_b.top;
-    int64_t depth = caught_len, kept = abort_kept_len;
     bool left = true; /* by `lane_leave` */
     if (setjmp(out) == 0) {
         lane_exit = &out;
@@ -1771,12 +1595,9 @@ static bool lane_try(void (*body)(const void *), const void *x) {
         left = false;
     }
     lane_exit = outer;
-    if (!left && !aborting) return true;
-    fx_failure f = failure_take();
-    payload_release(f.payload, f.w);
-    failures_release(&f.suppressed);
-    fx_abort_caught_end(depth);
-    abort_kept_len = kept;
+    if (!left && !failure) return true;
+    fx_header *f = fx_abort_suspend();
+    if (f) failure_end(f);
     pending = NULL;
     fx_frame_reset(&fx_frame_a, a);
     fx_frame_reset(&fx_frame_b, b);
@@ -2076,7 +1897,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
         for (const fx_split *s = forks.in; s; s = s->outer)
             if (atomic_load_explicit(&s->stopped, memory_order_relaxed)) {
                 memset(fx_forked, 0, sizeof fx_forked);
-                fx_abort(INT64_MIN, NULL, NULL); /* no handler has this effect */
+                fx_abort(INT64_MIN, 0, NULL); /* no handler has this effect */
                 return 1;
             }
     fx_results out;
@@ -2098,7 +1919,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
     for (int64_t t = now_ns(); root.patient && atomic_load(&d->task[base].state) == READY && now_ns() - t < 20000;) sched_yield();
 #endif
     run(env, 0, out, dest ? dest[0] : NULL);
-    for (i = 1; i < n && !aborting; i++) {
+    for (i = 1; i < n && !failure; i++) {
         fx_task *t = &d->task[base + i - 1];
         if (!task_take(t, FREE)) {
             int state;
@@ -2113,7 +1934,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
         }
         run(env, i, out, dest ? dest[i] : NULL);
     }
-    if (aborting) {
+    if (failure) {
         atomic_store(&here.stopped, true);
         forks_settle(base);
         /* The caller drops the first result, as it does where the call after it fails. The others it sees only as far as it
@@ -2219,9 +2040,9 @@ static void *program(void *thread) {
     char *bottom_a = fx_frame_a.top, *bottom_b = fx_frame_b.top;
 #endif
     fx_u_main();
-    if (aborting) {
-        if (abort_is_decode) fx_panic_decode(abort_offset);
-        fx_panic_arith(abort_kind, abort_at);
+    if (failure) {
+        if (failure->tag == DECODE) fx_panic_decode((uint64_t)failure_slots(failure)[0]);
+        fx_panic_arith((int32_t)failure->tag - ARITH, (fx_string *)slot_at(failure, 0));
     }
     fflush(stdout);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)

@@ -383,8 +383,8 @@ final class Versions(
       case Rhs.Move(a)                                  => (rhs, at.own(a))
       case Rhs.Call(f, as, false) if byName.contains(f) => call(f, as, at)(Rhs.Call(_, _, runtime = false))
       case Rhs.Catch(f, as) if byName.contains(f)       => call(f, as, at)(Rhs.Catch(_, _))
-      case Rhs.Call("fx_abort_payload" | "fx_suppressed_payload" | "fx_obligation_take", _, true) => (rhs, Own.shared)
-      case Rhs.Call(Methods.cloneCell, _, true)                                                   => (rhs, Own.shared)
+      case Rhs.Call("fx_abort_payload" | "fx_suppressed_payload", _, true) => (rhs, Own.shared)
+      case Rhs.Call(Methods.cloneCell, _, true)                            => (rhs, Own.shared)
 
       /** One word may be the field itself. */
       case Rhs.Call(f, _, true) if Accessors.placed(f) => (rhs, Own.shared)

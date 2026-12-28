@@ -148,7 +148,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * builds the same tree (a count of its calls on a black node whose key differs). `strings`:
     * per key the number's string and the concatenation. `tree_twice`: per
     * node a cell (its step is inlined: no layer, no closure), and per node the copy `map` makes; 4 strings.
-    * `records`: the text of its float takes four arrays.
+    * `records`: the text of its float takes four arrays. `fail_chain`: a cell for each failure.
     */
   private val allocations = Map(
     "nat_loop" -> 3L,
@@ -158,7 +158,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "bintrees" -> (((1L << 20) - 1) + 4 + 1),
     "scratch_tree" -> (20000L * 63 + 3),
     "records" -> (3L + 4),
-    "fail_chain" -> 3L,
+    "fail_chain" -> (3L + 100000),
     "shared_map" -> (2L * 10000 + 200L * 10000 + 3),
     "fresh_map" -> 3L,
     "generic_chain" -> 3L,
@@ -248,7 +248,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   /** `modes/lone_unfold`: its trees are kept, so built, each node one cell: 1,023 + 3 + 100 + 20,
     * and 18 before the step of node 13 fails (a node's cell is built before its subtrees: nodes 0,
-    * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 28 strings. Unfused, each step
+    * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 28 strings and the failure. Unfused, each step
     * that returns a node also allocates its layer, one per node built; the known step's captures
     * are explicit, so no closure is built. Those layers are frame cells: the step's copy bumps
     * them in the loop's frame ([[Steps]]). So are the nodes, in the frame of the function that folds the tree
@@ -262,7 +262,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val counts = check("lone_unfold", src, expected, in = in)
     val nodes = 1023L + 3 + 100 + 20 + 18
     in.foreach { m =>
-      assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (28L, if m.fusion then nodes else 2 * nodes), m)
+      assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (29L, if m.fusion then nodes else 2 * nodes), m)
     }
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):

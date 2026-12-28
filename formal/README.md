@@ -238,7 +238,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   (an example shows it); checked builds test it.
 - `Failure.cleanup_all`, `cleanup_attempts`, `cleanup_primary` (`Failure.lean`):
   during cleanup every owned value's release is attempted once, in reverse order; no
-  failure is lost or repeated; the first one stays primary.
+  failure is lost or repeated; the first one stays primary. `attach_holds`: in memory, where a
+  failure is a cell linked to those suppressed on it, last first, the three links that
+  `fx_abort_resume` writes give that order.
 - `Examples.lean`: a list built in order, a tree node first, a list rebuilt in place
   and the same list held twice, an abort part-way with and without the marker; a list
   and a tree on a frame, and the heap cell that would leak if a frame's hole took it;

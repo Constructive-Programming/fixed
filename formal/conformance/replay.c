@@ -23,6 +23,8 @@ static int64_t statics_len;
 /* Per scope, the program's own (0) first: the frame area of its cells, and its mark there. */
 static fx_area *area[MAX];
 static char *mark[MAX];
+static fx_header *kept[MAX]; /* the failures set aside, innermost last */
+static int64_t kept_len;
 static int64_t scope;
 
 static int64_t num(void) {
@@ -138,16 +140,19 @@ static void heap_call(int64_t op) {
 static void outcome(void) {
     int64_t n = num(), want[MAX];
     for (int64_t i = 0; i < n; i++) want[i] = num();
-    check(fx_abort_catch(7, 0) == (n > 0), "another outcome", -1);
+    check(fx_abort_catch(7) == (n > 0), "another outcome", -1);
     if (!n) return;
-    check((int64_t)(intptr_t)fx_abort_payload() == want[0], "another primary failure", -1);
-    check(fx_abort_suppressed_count() == n - 1, "another number of suppressed failures", -1);
-    for (int64_t i = 1; i < n; i++)
-        check((int64_t)(intptr_t)fx_abort_suppressed_payload(i - 1) == want[i], "another suppressed failure", -1);
-    int64_t base = fx_abort_obligations();
-    while (fx_obligation_more(base))
-        check((int64_t)(intptr_t)fx_obligation_take() == want[--n], "suppressed failures released in another order", -1);
-    fx_abort_caught_end(0);
+    fx_header *f = fx_abort_suppressed();
+    check(fx_abort_payload() == want[0], "another primary failure", -1);
+    fx_abort_caught_end();
+    while (fx_suppressed_any(f)) {
+        check(n > 1, "more suppressed failures", -1);
+        check(fx_suppressed_payload(f) == want[--n], "suppressed failures in another order", -1);
+        fx_header *next = fx_suppressed_next(f);
+        fx_drop(f);
+        f = next;
+    }
+    check(n == 1, "fewer suppressed failures", -1);
 }
 
 #ifdef REPLAY_GPU
@@ -167,9 +172,9 @@ int8_t fx_u_main(void) {
             next_cell = 0;
             call_no = -1;
             run++;
-        } else if (op == 20) fx_abort(7, (void *)(intptr_t)num(), NULL);
-        else if (op == 21) fx_abort_suspend();
-        else if (op == 22) fx_abort_resume();
+        } else if (op == 20) fx_abort(7, num(), NULL);
+        else if (op == 21) kept[kept_len++] = fx_abort_suspend();
+        else if (op == 22) fx_abort_resume(kept[--kept_len]);
         else {
             heap_call(op);
             compare();

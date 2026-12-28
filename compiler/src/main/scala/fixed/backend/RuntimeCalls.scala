@@ -52,7 +52,6 @@ object RuntimeCalls:
       "fx_str_cmp" -> reads("the order of strings"),
       "fx_print_line" -> reads("`printLine`"),
       "fx_write_byte" -> reads(),
-      "fx_suppressed_entry" -> builds("suppressed failure", "`Fail.suppressed()`"),
       "fx_suppressed_effect" -> reads("`effect` of a suppressed failure"),
       "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
       "fx_suppressed_payload" -> reads("`payload` of a suppressed failure"),
@@ -74,7 +73,7 @@ object RuntimeCalls:
         "fx_clone",
         "fx_panic_message"
       ).map(_ -> takes(0)) ++
-      List("fx_ev_put" -> takes(2)) ++
+      List("fx_ev_put" -> takes(2), Cleanups.resume -> takes(0)) ++
       Map(FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""), FlatValues.word -> reads()) ++
       Variants.operations.map(_ -> reads()) ++
       Map(
@@ -123,25 +122,18 @@ object RuntimeCalls:
         "fx_abort_catch",
         "fx_abort_payload",
         "fx_abort_suspend",
-        "fx_abort_resume",
         "fx_abort_rejoin",
         "fx_ev_now",
         "fx_ev_depth",
         "fx_ev_enter",
         "fx_ev_leave",
         "fx_ev_rest",
-        "fx_abort_caught_depth",
         "fx_abort_caught_end",
-        "fx_abort_suppressed_count",
-        "fx_abort_suppressed_effect",
-        "fx_abort_suppressed_payload",
-        "fx_abort_suppressed_witness",
-        "fx_abort_obligations",
-        "fx_obligation_more",
-        "fx_obligation_is",
-        "fx_obligation_take",
-        "fx_obligation_drop",
-        "fx_obligation_orphan",
+        "fx_abort_suppressed",
+        "fx_suppressed_any",
+        "fx_suppressed_next",
+        "fx_suppressed_plain",
+        "fx_suppressed_orphan",
         "fx_ref_dup",
         "fx_ref_drop",
         "fx_ref_copy",

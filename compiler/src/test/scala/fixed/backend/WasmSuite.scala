@@ -124,6 +124,11 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
     modes("hole_aborts", Mode.Default)
     modes("hole_aborts", Mode.NoSpecialise)
 
+  test("what a failure carries, a number of 64 bits among it, on wasm32 as natively, in both modes"):
+    needTools()
+    modes("fail_payloads", Mode.Default)
+    modes("fail_payloads", Mode.NoSpecialise)
+
   sameRows(needTools)((name, src, mode) => sameAsNative(SourceFile.fromString(s"$name.fixed", src), mode): Unit)
 
   rows("stack", Some("wasm")) { (_, src) =>

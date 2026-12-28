@@ -126,52 +126,67 @@ private[backend] trait Handlers:
           )
           k(Atom.UnitC)
 
-  /** Record the effect and its payload. The runtime keeps the payload in a pointer-sized field, so an
-    * immediate or a slot travels there as its 64 bits, and the handler clause takes it back at its type
-    * ([[handle]]). The payload's value witness goes with it: `ref` for a reference, the slot's own for a
-    * value of parameter type, `imm8` for bits that hold no reference; the runtime releases through it a
-    * payload no clause takes, such as a suppressed failure's (`docs/plans/resource-ownership.md`).
+  /** Raise a failure of the effect with its payload (`fx_abort`), which travels in a slot: a cell as a reference, a
+    * value of parameter type as it is, or where it has more words than one in a cell of its own ([[Accessors.fit]]),
+    * and any other value as its bits. [[received]] takes it back at its type. Its witness goes with it, and says whether
+    * the failure owns a reference.
     */
   private def payloadAbort(s: Trees.StaticCall, effect: SymbolId, sc: Scope)(k: K): Expr =
     val args = s.args.getOrElse(Nil)
     all(args, sc) { as =>
-      val (payload, u) = (as.headOption.getOrElse(Atom.StrC("")), fresh("abort", CType.Unit))
+      val payload = as.headOption.getOrElse(Atom.StrC(""))
       val id = instanceId(effect, operationArgs(s, effect, sc))
-
       val source = args.headOption.map(typeOf(_, sc))
 
       /** A payload whose type has a release must reach a clause that runs it, never a free (Rule Q7.6.b). */
       val owned = source.exists(t => closedType(t) && needsCleanup(t))
       def abort(p: Atom, w: Atom) =
         Expr.Let(
-          u,
+          fresh("abort", CType.Unit),
           Rhs.Call(if owned then "fx_abort_owned" else "fx_abort", List(id, p, w), runtime = true),
           k(Atom.UnitC)
         )
-      val witness = payload match
-        case v: Atom.Var if v.tpe.slot                              => Core.witnessOf(v).get
-        case _ if payload.tpe.flat && payload.tpe.words.sizeIs == 1 => witnessAtom(source.get)
-        case _ => Atom.StaticWitness(if payload.tpe.boxed || payload.tpe.flat then "ref" else "imm8")
-      if payload.tpe.boxed then abort(payload, witness)
-      else if flat && payload.tpe.slot then
-        val fits = fresh("w.fit", CType.Witness)
-        val (there, bits) = (fresh("fitted", CType.Slot(fits.name)), fresh("payload", CType.Boxed))
-        Expr.Let(
-          fits,
-          Rhs.Call(Accessors.fits, List(witness, one), runtime = true),
-          Expr.Let(
-            there,
-            Rhs.Call(Accessors.fit, List(payload, witness, one), runtime = true),
-            Expr.Let(bits, Rhs.Move(there), abort(bits, fits))
-          )
-        )
-      else if payload.tpe.immediate || payload.tpe.slot || payload.tpe.flat ||
-        payload.tpe == CType.Int(64, signed = false)
-      then
-        val bits = fresh("payload", CType.Boxed)
-        Expr.Let(bits, Rhs.Move(payload), abort(bits, witness))
-      else unsupported(s.span, "an abortive operation with a scalar payload", k)
+      def raised(p: Atom): Expr = p match
+        case v: Var if v.tpe.slot =>
+          val w = Core.witnessOf(v).get
+          if !flat then abort(v, w)
+          else
+            inSlot(
+              Rhs.Call(Accessors.fits, List(w, one), runtime = true),
+              Rhs.Call(Accessors.fit, List(v, w, one), runtime = true)
+            )(abort)
+        case _ if inCell(p.tpe) =>
+          val cell = fresh("payload", CType.Boxed)
+          Expr.Let(cell, Rhs.Move(p), raised(cell))
+        case _ => inSlot(slotWitness(p.tpe, source.get), Rhs.Move(p))(abort)
+      raised(payload)
     }
+
+  /** The witness of a value of type `t`, held as a `c`, in the slot of a failure. */
+  private def slotWitness(c: CType, t: => Type): Rhs =
+    Rhs.Move(if c.boxed then Atom.StaticWitness("ref") else witnessAtom(t))
+
+  /** `use` of value `v` in a slot of witness `w`, and of that witness. */
+  private def inSlot(w: Rhs, v: Rhs)(use: (Var, Var) => Expr): Expr =
+    val held = fresh("w", CType.Witness)
+    val there = fresh("payload", CType.Slot(held.name))
+    Expr.Let(held, w, Expr.Let(there, v, use(there, held)))
+
+  /** Whether an abort payload of type `t` is a record of more words than its slot, which goes in a cell. */
+  private def inCell(t: CType): Boolean = t.flat && t.words.sizeIs != 1
+
+  /** `x`, of type `t`, the payload of a failure that runtime call `read` gives in a slot ([[payloadAbort]]). */
+  private[backend] def received(x: Var, t: Type, read: Rhs)(rest: Expr): Expr =
+    if x.ctype.slot && flat then
+      val w = witnessAtom(t)
+      inSlot(Rhs.Call(Accessors.fits, List(w, one), runtime = true), read)((p, _) =>
+        Expr.Let(x, Accessors.unfit(p, w, 1), rest)
+      )
+    else if x.ctype.slot then Expr.Let(x, read, rest)
+    else if inCell(x.ctype) then
+      val cell = fresh("payload", CType.Boxed)
+      received(cell, t, read)(Expr.Let(x, Rhs.Move(cell), rest))
+    else inSlot(slotWitness(x.ctype, t), read)((p, _) => Expr.Let(x, Rhs.Move(p), rest))
 
   /** `handle subject: clauses`. The subject runs as its own function under a `Catch` boundary; an
     * abortive clause dispatches on the runtime's abort flag, and each verified linear clause is a
@@ -201,7 +216,6 @@ private[backend] trait Handlers:
             None
     }
     val subjectType = typeOf(h.subject, sc)
-    val depth = fresh("caught", CType.Int(64, signed = true))
     def finish(evMap: Map[String, Var]): Expr =
       val subjectScope = sc.copy(evidence = (sc.evidence -- evMap.keySet) ++ evMap)
       val code = s"handle.${ids.next()}"
@@ -227,61 +241,32 @@ private[backend] trait Handlers:
             unsupportedThen(c.span, "a clause that picks an effect instance whose type is not known here", otherwise)
           case Some(effect) =>
             val id = picked.fold(effectId(effect))(instanceId(effect, _))
-            val caught = Rhs.Call("fx_abort_catch", List(id, depth), runtime = true)
-            val payload = c.params.headOption match
-              case Some(p @ Trees.BinderPat(_, _)) if ctype(typeOf(p, sc), p.span).boxed =>
-                named(Some(p), "payload", typeOf(p, sc), p.span)
-              case _ => fresh("payload", CType.Boxed)
+            val caught = Rhs.Call("fx_abort_catch", List(id), runtime = true)
 
-            /** The payload at its type: a cell as it is, else from its 64 bits ([[operation]]). */
             /** The clause owns the payload: what its binders still hold at its end is cleaned there, also when the body
               * aborts ([[tailCleaned]], the analysis's exit plan for the clause).
               */
             def body(cs: Scope) = tailCleaned(c.body, cs, Some(c), None, resultType)
-            def bound(p: Tree, cs: Scope) =
-              val (pt, ct) = (typeOf(p, sc), ctype(typeOf(p, sc), p.span))
-              def bind(v: Var) = p match
-                case _: Trees.WildcardPat if dropsPart(p, pt, cs) => droppedValue(v, pt, cs, p.span)(body(cs))
-                case _                                            => bindPattern(p, Scrutinee(v, pt), cs)(body)
-              if ct.boxed then bind(payload)
-              else if flat && ct.slot then
-                val w = witnessAtom(pt)
-                val fits = fresh("w.fit", CType.Witness)
-                val (there, x) = (fresh("fitted", CType.Slot(fits.name)), fresh("caught", ct))
-                Expr.Let(
-                  fits,
-                  Rhs.Call(Accessors.fits, List(w, one), runtime = true),
-                  Expr.Let(there, Rhs.Move(payload), Expr.Let(x, Accessors.unfit(there, w, 1), bind(x)))
-                )
-              else
-                val x = fresh("caught", ct)
-                Expr.Let(x, Rhs.Move(payload), bind(x))
+            def bound(p: Tree, v: Var)(cs: Scope) = p match
+              case _: Trees.WildcardPat if dropsPart(p, typeOf(p, sc), cs) =>
+                droppedValue(v, typeOf(p, sc), cs, p.span)(body(cs))
+              case _ => bindPattern(p, Scrutinee(v, typeOf(p, sc)), cs)(body)
 
-            /** The clause takes the payload and, if it reads them, a snapshot of the suppressed failures
-              * ([[suppressedSnapshot]]), then releases the caught failure's record: what its parameter did not take and
-              * the suppressed failures (`fx_abort_caught_end`). So the record never outlives the clause's entry, and
-              * an abort in the clause, or a nested clause, finds nothing of it left. A clause left by an abort before
-              * it is released by the next catch or clause end below it.
+            /** The clause takes what it needs of the caught failure, its payload and those suppressed on it
+              * ([[taken]]), and ends it (`fx_abort_caught_end`) before anything of its body runs: an abort in the
+              * clause, or a nested clause, finds nothing of it left.
               */
-            val ended = fresh("ended", CType.Unit)
-            def end(rest: Expr) = Expr.Let(ended, Rhs.Call("fx_abort_caught_end", List(depth), runtime = true), rest)
             val receives = info.exists(_.receives)
-            val clause =
-              c.params.headOption.fold(suppressedSnapshot(receives, c, sc)(cs => owe(c, cs)(end(body(cs))))) {
-                p =>
-                  Expr.Let(
-                    payload,
-                    Rhs.Call("fx_abort_payload", Nil, runtime = true),
-                    suppressedSnapshot(receives, c, sc)(cs => owe(c, cs)(end(bound(p, cs))))
-                  )
-              }
+            val clause = c.params.headOption.fold(taken(receives, c, sc)(body)) { p =>
+              val payload = named(Some(p), "payload", typeOf(p, sc), p.span)
+              received(payload, typeOf(p, sc), Rhs.Call("fx_abort_payload", Nil, runtime = true))(
+                taken(receives, c, sc)(bound(p, payload))
+              )
+            }
             guardedBy(caught, clause, otherwise, resultType)
           case None => unsupportedThen(c.span, s"effect `${c.effect}`", otherwise)
       }
-      val handled =
-        Expr.Let(v, Rhs.Catch(code, captures), bind(Rhs.If(Atom.BoolC(true), dispatch, Expr.Ret(Atom.UnitC)), h, sc)(k))
-      if abortiveClauses.isEmpty then handled
-      else Expr.Let(depth, Rhs.Call("fx_abort_caught_depth", Nil, runtime = true), handled)
+      Expr.Let(v, Rhs.Catch(code, captures), bind(Rhs.If(Atom.BoolC(true), dispatch, Expr.Ret(Atom.UnitC)), h, sc)(k))
     def install(rest: List[(Trees.OperationClause, ClauseInfo)], evMap: Map[String, Var]): Expr =
       rest match
         case Nil                   => finish(evMap)
@@ -293,25 +278,33 @@ private[backend] trait Handlers:
           }
     install(linearClauses, Map.empty)
 
-  /** `rest` after abortive clause `c` takes the payloads suppressed on its caught failure from the record (Rule Q7.6.b,
-    * `fx_abort_obligations`), so that ending the record frees none of them: the clause releases them where it ends,
-    * normally or by an abort ([[tailCleaned]], [[releaseObligations]]), those of an instance its subject can raise by
-    * their release, any other instance with a release by ending the program (`fx_obligation_orphan`), and the rest
-    * by their witness. A program none of whose failures carries a mandatory payload leaves them to the record.
+  /** `rest` in abortive clause `c`, which ends the failure it caught after it took what it needs of those suppressed on
+    * it, `failures`, last first: a snapshot where it reads them (`receives`, [[suppressedSnapshot]]), and the payloads
+    * with a release, which it owes (Rule Q7.6.b). It runs those where it ends, normally or by an abort
+    * ([[tailCleaned]], [[releaseObligations]]): those of an instance its subject can raise by their release, any other
+    * instance with a release by ending the program (`fx_suppressed_orphan`).
     */
-  private def owe(c: Trees.OperationClause, sc: Scope)(rest: => Expr): Expr =
-    val all = ownershipTable.toList.flatMap(_.suppressible)
-    if !ownershipTable.exists(_.resourceFailures) then rest
-    else
+  private def taken(receives: Boolean, c: Trees.OperationClause, sc: Scope)(rest: Scope => Expr): Expr =
+    val owes = ownershipTable.exists(_.resourceFailures)
+    val failures = typed(fresh("owed", ctype(entryType, c.span)), entryType, c.span)
+    def end(cs: Scope) =
+      Expr.Let(fresh("ended", CType.Unit), Rhs.Call("fx_abort_caught_end", Nil, runtime = true), rest(cs))
+    if owes then
+      val all = ownershipTable.toList.flatMap(_.suppressible)
       val owed = ownershipTable.toList.flatMap(_.suppressedCleanups(c))
       def id(e: fixed.core.EffectBound) = instanceId(e.sym, e.args.map(typeAt(_, sc)))
-      val base = typed(fresh("owed", i64), Type.PrimType("i64"), c.span)
-      obligationPlans(base.name) = (
+      obligationPlans(failures.name) = (
         owed.map((e, t) => id(e) -> typeAt(t, sc)),
         all.filterNot((e, _) => owed.exists(_._1 == e)).map((e, _) => id(e))
       )
-      clauseObligations.put(c, base)
-      Expr.Let(base, Rhs.Call("fx_abort_obligations", Nil, runtime = true), rest)
+      val _ = clauseObligations.put(c, failures)
+    if receives || owes then
+      Expr.Let(
+        failures,
+        Rhs.Call("fx_abort_suppressed", Nil, runtime = true),
+        if receives then suppressedSnapshot(failures, c, sc)(end) else end(sc)
+      )
+    else end(sc)
 
   /** The words of an abort payload. */
   private val one = Atom.IntC(1, CType.Int(64, signed = true))
@@ -324,67 +317,56 @@ private[backend] trait Handlers:
     unit.resolutionOf(t).collect { case fixed.typer.Resolution.Intrinsic(n) => n }
 
   private val i64 = CType.Int(64, signed = true)
-  private lazy val entryType: Type = Type.TypeRef(symbols.prelude("SuppressedFailure"), Nil)
+  private[backend] lazy val entryType: Type = Type.TypeRef(symbols.prelude("SuppressedFailure"), Nil)
   private lazy val entryListType: Type = Type.TypeRef(symbols.prelude("List"), List(entryType))
   private def variantTag(data: String, variant: String): Int =
     symbols.variantsOf(symbols.prelude(data)).indexWhere(_.name == variant)
 
-  /** `rest` in the clause's scope; where the clause reads its caught failure's suppressed failures (`receives`), that
-    * scope holds their snapshot, built before the record is released: a `List of SuppressedFailure`, one cell per
-    * entry in occurrence order, each holding its own share of the payload and the tagged effect id
-    * (`fx_suppressed_entry`). Every `Fail.suppressed()` of the clause is that list, so repeated reads agree, a nested
-    * clause has its own, and the list is an ordinary owned value, kept or dropped as any other.
+  /** `rest` in the clause's scope with the snapshot of `failures`, those suppressed on the one it caught: a `List of
+    * SuppressedFailure` in occurrence order. Every `Fail.suppressed()` of the clause is that list, so repeated reads
+    * agree, a nested clause has its own, and the list is an ordinary owned value, kept or dropped as any other.
     */
-  private def suppressedSnapshot(receives: Boolean, c: Trees.OperationClause, sc: Scope)(rest: Scope => Expr): Expr =
-    if !receives then rest(sc)
-    else
-      val lt = ctype(entryListType, c.span)
-      val (n, nil) = (fresh("suppressed", i64), fresh("nil", lt))
-      val list = typed(fresh("suppressed", lt), entryListType, c.span)
+  private def suppressedSnapshot(failures: Var, c: Trees.OperationClause, sc: Scope)(rest: Scope => Expr): Expr =
+    val lt = ctype(entryListType, c.span)
+    val nil = fresh("nil", lt)
+    val list = typed(fresh("suppressed", lt), entryListType, c.span)
+    Expr.Let(
+      nil,
+      Rhs.Con(variantTag("List", "Nil"), Nil),
       Expr.Let(
-        n,
-        Rhs.Call("fx_abort_suppressed_count", Nil, runtime = true),
-        Expr.Let(
-          nil,
-          Rhs.Con(variantTag("List", "Nil"), Nil),
-          Expr.Let(
-            list,
-            Rhs.Call(suppressedList(lt, c.span), List(n, nil), runtime = false),
-            rest(sc.bind(snapshotName, list))
-          )
-        )
+        list,
+        Rhs.Call(suppressedList(lt, c.span), List(failures, nil), runtime = false),
+        rest(sc.bind(snapshotName, list))
       )
+    )
 
-  /** `suppressed.list(i, acc)`: entries `0` to `i - 1` of the innermost caught record consed onto `acc`, the last
-    * first, by a self tail call (constant stack, Rule PR7.3).
+  /** `suppressed.list(f, acc)`: failure `f` and those before it, each onto `acc`, the last first, by a self tail call
+    * (constant stack, Rule PR7.3).
     */
   private def suppressedList(lt: CType, span: fixed.util.Span): String =
     val name = "suppressed.list"
     instance(name) {
-      val i = typed(fresh("i", i64), Type.PrimType("i64"), span)
+      val entry = ctype(entryType, span)
+      val f = typed(fresh("failure", entry), entryType, span)
       val acc = typed(fresh("acc", lt), entryListType, span)
-      val (done, out, j) = (fresh("done", CType.Bool), fresh("out", lt), fresh("j", i64))
-      val (e, cell, rec) = (fresh("entry", CType.Boxed), fresh("cell", lt), fresh("rec", lt))
-      val previous = Rhs.Prim(PrimOp.Sub, List(i, Atom.IntC(1, i64)))
+      val before = typed(fresh("before", entry), entryType, span)
+      val (any, out) = (fresh("any", CType.Bool), fresh("out", lt))
+      val (cell, rec) = (fresh("cell", lt), fresh("rec", lt))
       val step = Expr.Let(
-        j,
-        previous,
+        before,
+        Rhs.Call("fx_suppressed_next", List(f), runtime = true),
         Expr.Let(
-          e,
-          Rhs.Call("fx_suppressed_entry", List(j), runtime = true),
-          Expr.Let(
-            cell,
-            Rhs.Con(variantTag("List", "Cons"), List(e, acc)),
-            Expr.Let(rec, Rhs.Call(name, List(j, cell), runtime = false), Expr.Ret(rec))
-          )
+          cell,
+          Rhs.Con(variantTag("List", "Cons"), List(f, acc)),
+          Expr.Let(rec, Rhs.Call(name, List(before, cell), runtime = false), Expr.Ret(rec))
         )
       )
       val body = Expr.Let(
-        done,
-        Rhs.Prim(PrimOp.Eq, List(i, Atom.IntC(0, i64))),
-        Expr.Let(out, Rhs.If(done, Expr.Ret(acc), step), Expr.Ret(out))
+        any,
+        Rhs.Call("fx_suppressed_any", List(f), runtime = true),
+        Expr.Let(out, Rhs.If(any, step, Expr.Ret(acc)), Expr.Ret(out))
       )
-      Fn(name, List(i, acc), lt, body)
+      Fn(name, List(f, acc), lt, body)
     }
 
   /** `Fail.suppressed()`: the snapshot of the clause the typer found it in ([[suppressedSnapshot]]). */
@@ -424,13 +406,10 @@ private[backend] trait Handlers:
     val id = instanceId(symbols.prelude("Fail"), List(e))
     val (rt, ct) = (ctype(result, m.span), ctype(e, m.span))
     expr(m.receiver, sc) { r =>
-      val (is, p, x) = (fresh("is", CType.Bool), fresh("payload", CType.Boxed), fresh("payload", ct))
+      val (is, x) = (fresh("is", CType.Bool), fresh("payload", ct))
       val (just, nothing) = (fresh("just", rt), fresh("nothing", rt))
-      def justOf(v: Atom) = Expr.Let(just, Rhs.Con(variantTag("Maybe", "Just"), List(v)), Expr.Ret(just))
-      val yes = Expr.Let(
-        p,
-        Rhs.Call("fx_suppressed_payload", List(r), runtime = true),
-        if ct.boxed then justOf(p) else Expr.Let(x, Rhs.Move(p), justOf(x))
+      val yes = received(x, e, Rhs.Call("fx_suppressed_payload", List(r), runtime = true))(
+        Expr.Let(just, Rhs.Con(variantTag("Maybe", "Just"), List(x)), Expr.Ret(just))
       )
       val no = Expr.Let(nothing, Rhs.Con(variantTag("Maybe", "Nothing"), Nil), Expr.Ret(nothing))
       Expr.Let(is, Rhs.Call("fx_suppressed_is", List(r, id), runtime = true), bind(Rhs.If(is, yes, no), m, sc)(k))

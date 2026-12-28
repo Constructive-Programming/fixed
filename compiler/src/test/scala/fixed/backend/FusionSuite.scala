@@ -7,7 +7,7 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
 
   /** `modes/fusion_generic`: every site through a generic consumer or transformer, or a chain of
     * transformers, builds no list in either mode, the clones it needs being built with
-    * `--no-specialise` too (Rule CM5.5): 11 cells, the strings printed, against 139 unfused. The two
+    * `--no-specialise` too (Rule CM5.5): 13 cells, the strings printed and two failures, against 141 unfused. The two
     * refusals add 18 cells in either mode: their lines' strings and the lists of 4 they build
     * (`refused`'s `upto` and `tripled`, `read`'s `upto` and `same`). The 11 unfused cells removed
     * from the former 150, and the two step closures removed from the former 20, are closures that
@@ -26,8 +26,8 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
     val all = check("fusion_generic", src, expected, in = modes :+ unfused)
     val only =
       check("fusion_generic_fused", fusedOnly, shown.dropRight(2).mkString("", "\n", "\n"), in = modes :+ unfused)
-    modes.foreach(m => assertEquals(cells(only(m)), 11L, m))
-    assertEquals(cells(only(unfused)), 139L)
+    modes.foreach(m => assertEquals(cells(only(m)), 13L, m))
+    assertEquals(cells(only(unfused)), 141L)
     modes.foreach(m => assertEquals(cells(all(m)) - cells(only(m)), 18L, m))
 
   test("a fused unfold allocates no list; a list used twice or kept is built (Rule 7.4.b.1)"):

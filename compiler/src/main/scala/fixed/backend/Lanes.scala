@@ -140,7 +140,6 @@ private[backend] object Lanes:
       "fx_aborting",
       "fx_abort_catch",
       "fx_abort_payload",
-      "fx_abort_caught_depth",
       "fx_abort_caught_end"
     ) ++ RuntimeCalls.pure ++ Arrays.accesses
 

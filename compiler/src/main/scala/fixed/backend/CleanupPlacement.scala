@@ -101,7 +101,7 @@ private[backend] trait CleanupPlacement:
   )(k: K): Expr =
     if owned.isEmpty then region(sc, k)
     else if sc.pending.isEmpty then scoped(owned.map(p => p.v -> p.t), rt, sc, at, result)(ret => region(sc, ret))(k)
-    else joinPending(owned, result, sc, at)(region)(r => runAbortHook(Cleanups.rejoin)(k(r)))
+    else joinPending(owned, result, sc, at)(region)(r => rejoin(k(r)))
 
   /** `region` with `owned` pending among the owners of `sc`, so that one set of boundaries cleans both in reverse
     * acquisition order on an abort; on a normal end, `owned` cleaned and the result protected until delivered
@@ -309,7 +309,7 @@ private[backend] trait CleanupPlacement:
       region: K => Expr
   )(k: K): Expr =
     caught(rt)(region)(r =>
-      delivering(r, result, sc, at, caught = true)(cleanupGuarded(owned, sc, at))(runAbortHook(Cleanups.rejoin)(k(r)))
+      delivering(r, result, sc, at, caught = true)(cleanupGuarded(owned, sc, at))(rejoin(k(r)))
     )
 
   /** What a block does with `let pat = init` (later statements `rest`): `Left(true)` cleans the value at once (a
