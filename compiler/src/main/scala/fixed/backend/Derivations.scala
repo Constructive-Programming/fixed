@@ -11,32 +11,30 @@ import fixed.typer.Stdlib
 private[backend] trait Derivations:
   this: Lower =>
 
-  /** The derived `show` of `data` at `args`; that of `BigDecimal` is the compiler's (`Decimals`).
+  /** The derived `show` of `data` at `args`.
     * ponytail: each concatenation copies the string so far, quadratic in the size of the value; collect the parts and
     * join them once if large values are shown.
     */
   protected def derivedShow(data: SymbolId, args: List[Type]): String =
-    if isDecimal(data) then decimalShow
-    else
-      val by = Stdlib.derivations("Show" -> "show")
-      unary(data, args, "show") { (tag, loaded) =>
-        val variant = symbols.variantsOf(data).toList(tag)
-        val names = symbols.fieldsOf(variant.id).map(_.name)
-        val fields = loaded.zip(names).zipWithIndex.foldRight(inPlace(by.end, Nil, Nil, None)) {
-          case ((((t, x), name), i), rest) =>
-            inPlace(by.step, List(t), List(position(i), Atom.StrC(name), x), Some(rest))
-        }
-        val of = List(Atom.StrC(variant.name), position(loaded.size))
-        joined(folded(inPlace(by.variant, Nil, of, Some(fields))(Expr.Ret(_))))
+    val by = Stdlib.derivations("Show" -> "show")
+    unary(data, args, "show") { (tag, loaded) =>
+      val variant = symbols.variantsOf(data).toList(tag)
+      val names = symbols.fieldsOf(variant.id).map(_.name)
+      val fields = loaded.zip(names).zipWithIndex.foldRight(inPlace(by.end, Nil, Nil, None)) {
+        case ((((t, x), name), i), rest) =>
+          inPlace(by.step, List(t), List(position(i), Atom.StrC(name), x), Some(rest))
       }
+      val of = List(Atom.StrC(variant.name), position(loaded.size))
+      joined(folded(inPlace(by.variant, Nil, of, Some(fields))(Expr.Ret(_))))
+    }
 
   /** The derived `==` of `data` at `args`. */
   protected def derivedEq(data: SymbolId, args: List[Type]): String =
     ofPairs("Eq", "eq", data, args, CType.Bool)
 
-  /** The derived `compare`, which gives the prelude's `Order`; that of `BigDecimal` compares by value (`Decimals`). */
+  /** The derived `compare`, which gives the prelude's `Order`. */
   protected def derivedCompare(data: SymbolId, args: List[Type]): String =
-    if isDecimal(data) then decimalCompare else ofPairs("Ord", "compare", data, args, orderType)
+    ofPairs("Ord", "compare", data, args, orderType)
 
   /** Member `cap.name` of two values: the fold of their pairs of fields, or `variant` of their two variants. */
   private def ofPairs(cap: String, name: String, data: SymbolId, args: List[Type], rt: CType): String =

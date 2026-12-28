@@ -1,6 +1,6 @@
 package fixed.backend
 
-/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_decimal.h`, `fixed_rt_size.h`): which of its arguments
+/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_size.h`): which of its arguments
   * it takes over (`owns`), and whether it builds a fresh heap value (`fresh`: a string, a table). It borrows every other
   * argument (`spec/memory_management.md` Rule PR8.2.b), as a compiled function borrows what it only reads: it neither
   * keeps nor releases it, and the caller releases it after its last use. One it owns has a reason: the result may be that
@@ -39,7 +39,7 @@ object RuntimeCalls:
     * frame's, are the code generator's and [[Rc]]'s, which the two halves of the check read where they are made.
     */
   val table: Map[String, Call] =
-    List("fx_show_i64", "fx_show_u64", "fx_show_bool", "fx_show_f64", "fx_show_char", "fx_dec_show")
+    List("fx_show_i64", "fx_show_u64", "fx_show_bool", "fx_show_f64", "fx_show_char")
       .map(_ -> builds("string", "`show`")).toMap ++
       Map(
         "fx_read_line" -> builds("string", "`readLine`"),
@@ -59,12 +59,8 @@ object RuntimeCalls:
         "fx_str_cmp" -> reads("the order of strings"),
         "fx_print_line" -> reads("`printLine`"),
         "fx_write_byte" -> reads(),
-        "fx_parse_int" -> reads("`parse`"),
         "fx_parse_f64" -> reads("`parse`"),
         "fx_parse_f32" -> reads("`parse`"),
-        "fx_dec_parse" -> reads("`parse`"),
-        "fx_dec_compare" -> reads("the order of decimals"),
-        "fx_dec_is_integer" -> reads("a decimal's test for an integer"),
         "fx_suppressed_entry" -> builds("suppressed failure", "`Fail.suppressed()`"),
         "fx_suppressed_effect" -> reads("`effect` of a suppressed failure"),
         "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
@@ -170,17 +166,7 @@ object RuntimeCalls:
         "fx_diag_witness",
         "fx_diag_closure",
         "fx_parse_ok",
-        "fx_parse_out_of_range",
-        "fx_dec_push",
-        "fx_dec_load_int",
-        "fx_dec_load_split",
-        "fx_dec_load_large",
-        "fx_dec_kind",
-        "fx_dec_value",
-        "fx_dec_exponent",
-        "fx_dec_negative",
-        "fx_dec_count",
-        "fx_dec_digit"
+        "fx_parse_out_of_range"
       ).map(_ -> reads())
 
   /** What a call of runtime function `f` with `args`, whose result is `result`, does. */

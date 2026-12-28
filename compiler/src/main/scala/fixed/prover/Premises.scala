@@ -448,10 +448,11 @@ private[fixed] object Premises:
     * bound, a data type whose order is derived), the laws read with `Self` as that type, named after it, `proved`. A
     * data type with a declared one discharges its laws as props of its own ([[discharges]]) and offers those, by their
     * names (`T.StrictPartialOrd.transitive`), with the status each has ([[declaredLaws]]), and so does a type whose order
-    * the runtime provides ([[trusted]]); a type whose derived order rests on such a type offers none.
+    * is trusted ([[trusted]]); a type whose derived order rests on such a type offers none.
     */
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
-    val declared = declaredOrders(unit).collect { case (Type.TypeRef(id, _), _) => id }.toSet ++ provided(unit)
+    val declared = declaredOrders(unit).collect { case (Type.TypeRef(id, _), _) => id }.toSet ++
+      unit.symbols.prelude.values.filter(PropData.trustedOrder(unit, _))
 
     /** Whether `t`'s laws hold by construction: all of them, or `Eq`'s alone where only its order is declared. */
     def lawful(t: Type, rest: Set[SymbolId]) = named(own, t) && !restsOnDeclared(unit, t, rest) &&
@@ -533,32 +534,24 @@ private[fixed] object Premises:
   def ofLaw(unit: CompilationUnit, self: Type): List[Premise] =
     definitions(unit, self) ++ substitutive(unit, self)
 
-  /** The data types whose order the runtime provides (`BigDecimal`, `spec/stdlib.md` Rule S4.15.d): their laws are
-    * trusted ([[trusted]]), checked against `==` over hostile texts by `modes/decimal_laws` (owner's decision of
-    * 2026-12-01, evening, item 7); a value a program builds is checked against the invariants at its constructor.
-    */
-  private def provided(unit: CompilationUnit): Set[SymbolId] =
-    unit.symbols.prelude.values.filter(id =>
-      fixed.typer.Satisfaction.providedOnData(unit.symbols, Some(id), "Ord")
-    ).toSet
-
-  /** The laws of each type whose order the runtime provides, where a prop of `unit` names the type: a home
-    * `BigDecimal.StrictPartialOrd`, `BigDecimal.PartialOrd` or `BigDecimal.Ord` whose laws are `assumed`, the reason naming the runtime, and never sent
-    * to the prover, which does not see the runtime's `compare` (`spec/stdlib.md` Rule S4.15.d).
+  /** The laws of each type whose order is trusted ([[PropData.trustedOrder]]), where a prop of `unit` names the type: a home
+    * `BigDecimal.StrictPartialOrd`, `BigDecimal.PartialOrd` or `BigDecimal.Ord` whose laws are `assumed` and never sent
+    * to the prover, which does not read these bodies of `compare`. `modes/decimal_laws` checks them against `==` over
+    * hostile texts (`spec/stdlib.md` Rule S4.15.d; owner's decision of 2026-12-01, evening, item 7).
     */
   def trusted(unit: CompilationUnit): List[Home] =
     val named = Props.homes(unit.items).flatMap(_._3).flatMap(p => Trees.subtrees(Props.body(unit, p)))
       .flatMap(unit.typeOf).flatMap(PropData.dataTypesOf(unit, _)).toSet
     for
-      id <- provided(unit).toList.filter(named).sortBy(_.toInt)
+      id <- named.toList.filter(PropData.trustedOrder(unit, _)).sortBy(_.toInt)
       self = Members.declaredSelf(unit.symbols, id)
       l <- lawHomes(unit) if l.name != "Eq" && l.declares.exists(satisfies(unit, self, _))
     yield
       val name = unit.symbols(id).name
-      Home(s"$name.${l.name}", l.props.map(_.copy(assumed = true)), Some(self), Nil, None, l.self, Some(runtimeReason))
+      Home(s"$name.${l.name}", l.props.map(_.copy(assumed = true)), Some(self), Nil, None, l.self, Some(trustedReason))
 
-  /** Why the laws of a type the runtime orders are `assumed`. */
-  val runtimeReason = "trusted: the runtime's compare and == (fixed_rt.c), checked by modes/decimal_laws"
+  /** Why the laws of a trusted order are `assumed`. */
+  val trustedReason = "trusted: the prelude's compare and ==, checked by modes/decimal_laws"
 
   /** Whether `t` is a data type, not a type parameter or a bound. */
   private[prover] def concrete(unit: CompilationUnit, t: Type): Boolean = t match

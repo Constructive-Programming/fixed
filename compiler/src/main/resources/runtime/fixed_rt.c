@@ -1560,9 +1560,9 @@ void fx_array_put_slot(fx_array *a, int64_t i, uint64_t v, int64_t width) {
     memcpy(a->bytes + i * width, &v, (size_t)width);
 }
 
-/* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) ---- */
+/* ---- reading floats (Parseable, spec/stdlib.md Rule S4.9.c) ---- */
 
-/* How the last fx_parse_int, fx_parse_f64 or fx_parse_f32 ended, read by fx_parse_ok and
+/* How the last fx_parse_f64 or fx_parse_f32 ended, read by fx_parse_ok and
    fx_parse_out_of_range right after it (spec/stdlib.md Rule S4.9.e). */
 static enum { PARSE_OK, PARSE_INVALID, PARSE_OUT_OF_RANGE } parse_status;
 
@@ -1571,33 +1571,6 @@ static const char *digits(const char *p, const char *end) {
     const char *q = p;
     while (q < end && (unsigned char)(*q - '0') <= 9) q++;
     return q > p ? q : NULL;
-}
-
-/* The value of the decimal digits `d[0..n)`: PARSE_INVALID unless they are one digit or more,
-   PARSE_OUT_OF_RANGE above `limit`. */
-static int decimal(const char *d, int64_t n, uint64_t limit, uint64_t *out) {
-    if (digits(d, d + n) != d + n) return PARSE_INVALID;
-    uint64_t v = 0;
-    for (int64_t i = 0; i < n; i++) {
-        unsigned digit = (unsigned char)d[i] - '0';
-        if (v > (limit - digit) / 10) return PARSE_OUT_OF_RANGE;
-        v = v * 10 + digit;
-    }
-    *out = v;
-    return PARSE_OK;
-}
-
-/* An integer of `bits` bits, `sign`ed or not, from its decimal text (spec/stdlib.md Rule S4.9.b):
-   digits only, the whole string, leading zeros accepted, one leading `-` for a signed type, and a
-   value in the type's range. The value as 64 bits, or 0 where it fails. */
-int64_t fx_parse_int(fx_string *s, int32_t bits, int32_t sign) {
-    bool neg = sign && s->len > 0 && s->bytes[0] == '-';
-    uint64_t top = bits == 64 ? UINT64_MAX : (UINT64_C(1) << bits) - 1;
-    uint64_t limit = sign ? (top >> 1) + neg : top;
-    uint64_t v = 0;
-    parse_status = decimal(s->bytes + neg, s->len - neg, limit, &v);
-    if (parse_status != PARSE_OK) return 0;
-    return neg ? (int64_t)(0 - v) : (int64_t)v;
 }
 
 /* Whether `p`, which may be NULL, is before `end` at one of the bytes `cs`. */
@@ -1641,60 +1614,6 @@ float fx_parse_f32(fx_string *s) {
 bool fx_parse_ok(void) { return parse_status == PARSE_OK; }
 
 bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
-
-/* ---- decimals (cap Decimal on data BigDecimal, spec/stdlib.md §4.15): fixed_rt_decimal.h, which
-   the device runtime shares, and its hooks over libc ---- */
-#include "fixed_rt_decimal.h"
-
-static void bd_reserve(bigdec *x, int64_t n) {
-    if (n <= x->cap) return;
-    x->cap = n < 32 ? 32 : 2 * n;
-    x->d = realloc(x->d, (size_t)x->cap);
-    if (!x->d) fx_die("out of memory", 102);
-}
-
-static void bd_set(bool neg, uint64_t mag, int64_t exp) {
-    char buf[24];
-    int n = snprintf(buf, sizeof buf, "%" PRIu64, mag);
-    bd_reserve(&bd, n);
-    memcpy(bd.d, buf, (size_t)n);
-    bd.n = n;
-    bd.neg = neg;
-    bd.exp = exp;
-    bd_trim(&bd);
-}
-
-/* One digit of a Large, most significant first. A digit above 9, which only a program's own
-   construction can make, is pushed as its decimal digits, so the text stays valid. */
-void fx_dec_push(uint8_t digit) {
-    char buf[4];
-    int n = snprintf(buf, sizeof buf, "%u", (unsigned)digit);
-    bd_reserve(&bd, bd.n + n);
-    memcpy(bd.d + bd.n, buf, (size_t)n);
-    bd.n += n;
-}
-
-static void bd_drop_leading(bigdec *x) {
-    int64_t lead = 0;
-    while (lead < x->n && x->d[lead] == '0') lead++;
-    memmove(x->d, x->d + lead, (size_t)(x->n - lead));
-    x->n -= lead;
-}
-
-static int digits_cmp(const char *a, const char *b, int64_t n) { return memcmp(a, b, (size_t)n); }
-
-static char *put(char *o, const char *src, int64_t n, int64_t zeros) {
-    memcpy(o, src, (size_t)n);
-    memset(o + n, '0', (size_t)zeros);
-    return o + n + zeros;
-}
-
-static int exponent_text(int64_t e, int64_t k, char *tail) {
-    int64_t first;
-    if (__builtin_add_overflow(e, k - 1, &first)) snprintf(tail, 32, "e%" PRIu64, (uint64_t)e + (uint64_t)(k - 1));
-    else snprintf(tail, 32, "e%" PRId64, first);
-    return (int)strlen(tail);
-}
 
 /* ---- scalar formatting ---- */
 

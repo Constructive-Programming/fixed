@@ -648,7 +648,8 @@ final private[typer] class RangeGoal(
     val bool = s.types.get(t).flatMap(typed).contains(VarType.Bool)
     import Invariants.Value.*
     if bool then formula(t, scope, true, true).fold(Unknown)(Bool(_))
-    else if s.typeOf(t).exists(isArray(s, _)) then size(t, sizeOf, scope, VarType.U64).fold(Unknown)(Sized(_))
+    else if s.typeOf(t).exists(isArray(s, _)) then
+      size(t, sizeOf, scope, VarType.U64).fold(Unknown)(Sized(_, path(t, scope)))
     else term(t, scope).map(Num(_)).orElse(path(t, scope).map(Named(_))).getOrElse(Unknown)
 
   /** The terms of the calls that [[callName]] names, so that each is one term wherever it is written. */
@@ -990,8 +991,6 @@ final private[typer] class RangeGoal(
 
 private[typer] object RangeGoal:
   private[typer] val zeroC = Term.Const(0)
-
-  /** The label of the range goal of a read. */
   private val reading = "OutOfBounds"
 
   /** The most branches of one `if` or `match` whose values are premises, and the most of them in one goal: the premises

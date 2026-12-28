@@ -21,8 +21,7 @@ private[prover] object PropData:
   def isData(unit: CompilationUnit, id: SymbolId): Boolean = unit.symbols(id).kind == SymKind.Data
 
   /** The sort of a type: an integer type or `bool`, a data type by its spelling, or an opaque sort for `Self`, `Part`,
-    * a type parameter and a data type whose order the runtime provides (`BigDecimal`: its shape holds a field of an
-    * anonymous bound, and its values are compared by the runtime, `spec/stdlib.md` Rule S4.15.d), or an integer without
+    * a type parameter and a data type whose order is trusted ([[trustedOrder]]), or an integer without
     * limits for one of these whose bound reaches `Integral`. Any other type is
     * outside the fragment.
     */
@@ -33,7 +32,7 @@ private[prover] object PropData:
 
   private def opaqueSort(unit: CompilationUnit, t: Type): Either[String, Sort] = t match
     case Type.PrimType(name)                                               => VarType.named(name).toRight(name)
-    case Type.TypeRef(id, _) if runtimeOrdered(unit, id)                   => Right(Sort.Opaque(unit.symbols.render(t)))
+    case Type.TypeRef(id, _) if trustedOrder(unit, id)                     => Right(Sort.Opaque(unit.symbols.render(t)))
     case Type.TypeRef(id, _) if isData(unit, id)                           => Right(Sort.Data(unit.symbols.render(t)))
     case Type.TypeRef(id, _) if unit.symbols(id).kind == SymKind.TypeParam => Right(Sort.Opaque(unit.symbols(id).name))
     case Type.TypeVar(_) | Type.AppliedVar(_, _) | Type.PartType           => Right(Sort.Opaque("Part"))
@@ -42,9 +41,12 @@ private[prover] object PropData:
     case Type.SelfType(_)                                                  => Right(Sort.Opaque("Self"))
     case other                                                             => Left(unit.symbols.render(other))
 
-  /** Whether the runtime provides the order of the data type `id` (`BigDecimal`): an opaque sort for the prover. */
-  def runtimeOrdered(unit: CompilationUnit, id: SymbolId): Boolean =
-    fixed.typer.Satisfaction.providedOnData(unit.symbols, Some(id), "Ord")
+  /** Whether the laws of the order of the data type `id` are trusted, an opaque sort for the prover: the built-in
+    * array's, which the compiler provides, and `BigDecimal`'s, which the prelude writes (`spec/stdlib.md` Rule S4.15.d).
+    */
+  def trustedOrder(unit: CompilationUnit, id: SymbolId): Boolean =
+    fixed.typer.Satisfaction.providedOnData(unit.symbols, Some(id), "Ord") ||
+      unit.symbols.prelude.get("BigDecimal").contains(id)
 
   /** The data types `t` names, at any depth. */
   def dataTypesOf(unit: CompilationUnit, t: Type): List[SymbolId] = fixed.core.Cardinality.dataRefs(unit.symbols, t)
@@ -56,7 +58,7 @@ private[prover] object PropData:
   /** The shapes of the data types `body` names, by spelling, from the types the typer recorded for its subtrees. */
   def shapes(unit: CompilationUnit, body: Tree, ambient: Ambient): Either[String, Map[String, DataSort]] =
     Trees.subtrees(body).flatMap(t => unit.typeOf(t).map(ambient.resolve)).collect {
-      case t @ Type.TypeRef(id, _) if isData(unit, id) && !runtimeOrdered(unit, id) => t
+      case t @ Type.TypeRef(id, _) if isData(unit, id) && !trustedOrder(unit, id) => t
     }.foldLeft[Either[String, Map[String, DataSort]]](Right(Map.empty))((acc, t) => acc.flatMap(shapeOf(unit, t, _)))
 
   /** `acc` with the shape of `t` and of every data type its fields name. */

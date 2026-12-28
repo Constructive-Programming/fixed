@@ -339,8 +339,8 @@ Ord`, or in a `satisfies StrictPartialOrd` of its own with an empty
 first; writing `le` too is allowed, for a value compared in one pass,
 and then `nonStrict` is checked.
 
-The laws of `BigDecimal`'s order, which the runtime computes, are
-premises too, recorded `assumed` with the runtime as their reason
+The laws of `BigDecimal`'s order, whose `compare` the prover does not
+read, are premises too, recorded `assumed` with that as their reason
 after a test over hostile texts (`modes/decimal_laws`;
 [`stdlib.md`](../stdlib.md) Rule S4.15.d).
 

@@ -119,23 +119,27 @@ class InvariantsSuite extends munit.FunSuite:
       "data E:\n    V\n    X\n    prop noX: forall (d: Self) -> match d:\n        E.X => false\n        _ => true\n"
     assertEquals(errors(code + "fn f() -> E = E.X\nfn g() -> E = E.V\n").map(_._1), List("E.X"))
 
-  test("Rule S4.15.a: a program cannot build a `BigDecimal.Large`; the prelude's builders are trusted"):
-    val src = "fn big() -> BigDecimal = BigDecimal.Large(false, [1, 5], 30)\nfn main() -> () = ()\n"
-    val diags = compileCode(src).diagnostics.filter(_.isError)
-    assertEquals(diags.map(_.code), List(DiagCode.E111))
-    assert(diags.head.message.contains("`BigDecimal.largeCanonical`") && diags.head.message.contains("a call"), diags)
-    assert(diags.head.suggestion.exists(_.contains("`parse`")), diags)
-    assertEquals(errors("fn f() -> BigDecimal = BigDecimal.fromI64(3)\n"), Nil, "a conversion is no site")
-    assertEquals(errors("fn f() -> BigDecimal = BigDecimal.SimpleInt(5)\n"), Nil, "the other variants hold it at once")
-
-  test("the prelude's invariant: a program's `BigDecimal.Split` against `splitCanonical` is E111, a canonical one not"):
-    assertEquals(
-      errors("fn bad() -> BigDecimal = BigDecimal.Split(150, -2)\nfn ok() -> BigDecimal = BigDecimal.Split(15, -1)\n"),
-      List(
-        "BigDecimal.Split(150, -2)" ->
-          "prop BigDecimal.splitCanonical does not hold for this value: counterexample: coefficient = 150, exponent = -2"
+  test("Rule S4.15.a: a program builds a `BigDecimal` only in its canonical variant"):
+    val split = (c: String, e: String) => s"fn f() -> BigDecimal = BigDecimal.Split($c, $e)\n"
+    assertEquals(errors(split("15", "-1") + split("1", "19").replace("f()", "g()")), Nil)
+    List("150" -> "-2", "0" -> "3", "15" -> "17", "-92" -> "17").foreach { (c, e) =>
+      assertEquals(
+        errors(split(c, e)).map(_._2),
+        List(
+          s"prop BigDecimal.splitCanonical does not hold for this value: counterexample: coefficient = $c, exponent = $e"
+        )
       )
+    }
+    val large = (body: String) => s"fn big(ds: Array of u8, e: i64) -> BigDecimal = $body\n"
+    val made = "BigDecimal.Large(false, ds, e)"
+    assertEquals(errors(large(s"if largeCanonical(false, ds, e): $made else: BigDecimal.fromI64(3)")), Nil)
+    assertEquals(errors(large(made)).map(_._1), List(made))
+    assertEquals(
+      errors(large(s"if largeCanonical(true, ds, e): $made else: BigDecimal.SimpleInt(5)")).map(_._1),
+      List(made)
     )
+    val hint = compileCode(large(made) + "fn main() -> () = ()\n").diagnostics.filter(_.isError).flatMap(_.suggestion)
+    assert(hint.exists(_.contains("`parse`")), hint)
 
   test("`Variant as ctor` is a site: the invariant must hold of every value of the fields"):
     val code = (a: String, body: String) =>

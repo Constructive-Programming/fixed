@@ -581,7 +581,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
   private def isBuiltinType(t: Type): Boolean = zonk(t) match
     case Type.PrimType(n)    => Satisfaction.primitives(n)
     case Type.TypeRef(id, _) =>
-      symbols.builtinData(id) || symbols.prelude.get("BigDecimal").contains(id)
+      symbols.builtinData(id)
     case Type.UnitType => true
     case _             => false
 
@@ -666,8 +666,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     tz match
       case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data =>
         val builtin =
-          symbols.prelude.get("BigDecimal").contains(id) && Set("Decimal", "Show", "Ord")(capName) ||
-            symbols.prelude.get("Array").contains(id) && fixed.typer.Satisfaction.arrayProvides(capName)
+          symbols.prelude.get("Array").contains(id) && fixed.typer.Satisfaction.arrayProvides(capName)
         if builtin then Nil
         else if dataFieldCaps(capName) then derivedFieldIssues(tz, capId, memberId, ctx, at, Set.empty)
         else if abstractCaps(capName) then Nil

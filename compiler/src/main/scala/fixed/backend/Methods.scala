@@ -93,7 +93,6 @@ private[backend] trait Methods:
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
             )
-          case ("Decimal", name, _) if dataOf(recvType).exists((d, _) => isDecimal(d)) => decimalMember(m, name, sc)(k)
           case ("Show", "show", Nil) if known         => expr(m.receiver, sc)(r => showValue(recvType, r)(k))
           case ("Clone", "clone", Nil) if known       => expr(m.receiver, sc)(k)
           case ("Ord", "compare", List(arg)) if known =>
@@ -353,19 +352,21 @@ private[backend] trait Methods:
         bind(Rhs.Move(Atom.FloatC(Tables.pi, c)), m, sc)(k)
       case _ => unsupported(m.span, s"`$p.${m.method}`", k)
 
-  /** The result of `parse`, built with the constructors that `ok` and `err` of its capability (a
+  /** The result of a float's `parse`, built with the constructors that `ok` and `err` of its capability (a
     * `Result`) map to on the representing data type, from the runtime's bits and its success flag;
     * the error is the `ParseError` the runtime reports ([[parseError]]).
     */
   private def parse(number: CType, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
     val result = typeOf(m, sc)
     (dataOf(result), capOf(m), number) match
-      case (Some(_), Some(cap), CType.Int(_, _) | CType.Float(_)) =>
+      case (Some(_), Some(cap), CType.Float(bits)) =>
         val tagOf = (ctor: String) => capVariant(cap, ctor, result).getOrElse(0)
         all(m.args.getOrElse(Nil), sc) { as =>
           val (v, ok) = (fresh("n", number), fresh("ok", CType.Bool))
           val (yes, no) = (fresh("yes", ctype(result, m.span)), fresh("no", ctype(result, m.span)))
-          parsed(number, as, v)(
+          Expr.Let(
+            v,
+            Rhs.Call(s"fx_parse_f$bits", as, runtime = true),
             Expr.Let(
               ok,
               Rhs.Call("fx_parse_ok", Nil, runtime = true),
@@ -395,24 +396,6 @@ private[backend] trait Methods:
       Rhs.Call("fx_parse_out_of_range", Nil, runtime = true),
       Expr.Let(e, Rhs.If(range, variant("OutOfRange"), variant("Invalid")), k(e))
     )
-
-  /** `v`, the number the runtime reads from the text `as`, then `rest`: a float straight from
-    * `fx_parse_f32` or `fx_parse_f64`, an integer from `fx_parse_int` as 64 bits, converted.
-    */
-  private def parsed(number: CType, as: List[Atom], v: Atom.Var)(rest: Expr): Expr =
-    number match
-      case CType.Int(bits, signed) =>
-        val int32 = (n: Int) => Atom.IntC(BigInt(n), CType.Int(32, signed = true))
-        val raw = fresh("raw", CType.Int(64, signed = true))
-        val flags = List(int32(bits), int32(if signed then 1 else 0))
-        Expr.Let(
-          raw,
-          Rhs.Call("fx_parse_int", as ++ flags, runtime = true),
-          Expr.Let(v, Rhs.Prim(PrimOp.Convert, List(raw)), rest)
-        )
-      case _ =>
-        val f = if number == CType.Float(32) then "fx_parse_f32" else "fx_parse_f64"
-        Expr.Let(v, Rhs.Call(f, as, runtime = true), rest)
 
   /** Call the member `gen` generates for the receiver's data type ([[member]]), whose own type
     * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order
@@ -510,7 +493,7 @@ private[backend] trait Methods:
             val byType = owner.forall(symbols(_).kind != SymKind.Cap)
             val written =
               unit.typing.flatMap(_.staticSelf(s)).filter(_ => byType).flatMap(t => staticOn(typeAt(t, sc), s, sc)(k))
-            written.orElse(decimalStatic(s, sc)(k)).getOrElse(owner.map(symbols(_)) match
+            written.getOrElse(owner.map(symbols(_)) match
               case Some(cap) if cap.kind == SymKind.Cap && isTypeParam(result) =>
                 tableStatic(result -> cap.id, s, sc)(k)
               case Some(cap) if cap.kind == SymKind.Cap && capVariant(cap.id, s.method, result).isDefined =>

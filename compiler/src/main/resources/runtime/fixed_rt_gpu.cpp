@@ -984,7 +984,7 @@ extern "C" fx_string *fx_bytes_cons(u8 h, fx_string *t) {
     return s;
 }
 
-/* ---- integer parsing (spec/stdlib.md Rule S4.9.b) ---- */
+/* ---- reading floats (spec/stdlib.md Rule S4.9.c) ---- */
 
 enum { PARSE_OK, PARSE_INVALID, PARSE_OUT_OF_RANGE };
 static DEVICE int parse_status;
@@ -1011,61 +1011,9 @@ static bool starts(text t, char c) { return t.p && t.p < t.end && *t.p == c; }
 /* `t` after its first byte. */
 static text skip(text t) { return text{t.p + 1, t.end}; }
 
-/* The value of the decimal digits `t`: PARSE_INVALID unless they are one digit or more,
-   PARSE_OUT_OF_RANGE above `limit`. */
-static int decimal_value(text t, u64 limit, u64 *out) {
-    if (digits(t).p != t.end) return PARSE_INVALID;
-    u64 v = 0;
-    for (const char *d = t.p; d < t.end; d++) {
-        unsigned digit = (u8)*d - '0';
-        if (v > (limit - digit) / 10) return PARSE_OUT_OF_RANGE;
-        v = v * 10 + digit;
-    }
-    *out = v;
-    return PARSE_OK;
-}
-
-extern "C" i64 fx_parse_int(fx_string *s, i32 bits, i32 sign) {
-    bool neg = sign && s->len > 0 && s->bytes[0] == '-';
-    u64 top = bits == 64 ? ~(u64)0 : ((u64)1 << bits) - 1;
-    u64 limit = sign ? (top >> 1) + neg : top;
-    u64 v = 0;
-    parse_status = decimal_value(text{s->bytes + neg, s->bytes + s->len}, limit, &v);
-    if (parse_status != PARSE_OK) return 0;
-    return neg ? (i64)(0 - v) : (i64)v;
-}
-
 extern "C" bool fx_parse_ok(void) { return parse_status == PARSE_OK; }
 
 extern "C" bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
-
-/* ---- decimals (cap Decimal on data BigDecimal, spec/stdlib.md §4.15): fixed_rt_decimal.h, the
-   host's, and its hooks without libc. A digit buffer that grows takes a new block of the arena,
-   which is never returned. ---- */
-
-/* Whether `q`, which may be NULL, is before `end` at one of the bytes `cs`. */
-static bool next_is(const char *q, const char *end, const char *cs) {
-    if (q == 0 || q >= end) return false;
-    for (; *cs; cs++)
-        if (*q == *cs) return true;
-    return false;
-}
-
-/* The end of the decimal digits at `q`, at least one, or NULL. */
-static const char *digits(const char *q, const char *end) { return q == 0 ? 0 : digits(text{q, end}).p; }
-
-extern "C" {
-#include "fixed_rt_decimal.h"
-}
-
-static void bd_reserve(bigdec *x, i64 n) {
-    if (n <= x->cap) return;
-    i64 cap = n < 32 ? 32 : 2 * n;
-    char *d = (char *)(fx_heap + fx_arena((usize)cap));
-    fx_copy(d, x->d, x->n);
-    x->d = d;
-    x->cap = cap;
-}
 
 /* The decimal digits of `v` at the end of `buf[0..24)`; returns where they start. */
 static int u64_digits(u64 v, char *buf) {
@@ -1075,55 +1023,6 @@ static int u64_digits(u64 v, char *buf) {
         v /= 10;
     } while (v);
     return n;
-}
-
-static void bd_append(bigdec *x, u64 v) {
-    char buf[24];
-    int from = u64_digits(v, buf);
-    bd_reserve(x, x->n + 24 - from);
-    fx_copy(x->d + x->n, buf + from, 24 - from);
-    x->n += 24 - from;
-}
-
-static void bd_set(bool neg, u64 mag, i64 exp) {
-    bd.n = 0;
-    bd_append(&bd, mag);
-    bd.neg = neg;
-    bd.exp = exp;
-    bd_trim(&bd);
-}
-
-extern "C" void fx_dec_push(u8 digit) { bd_append(&bd, digit); }
-
-static void bd_drop_leading(bigdec *x) {
-    i64 lead = 0;
-    while (lead < x->n && x->d[lead] == '0') lead++;
-    for (i64 i = lead; i < x->n; i++) x->d[i - lead] = x->d[i];
-    x->n -= lead;
-}
-
-static int digits_cmp(const char *a, const char *b, i64 n) {
-    for (i64 i = 0; i < n; i++)
-        if (a[i] != b[i]) return a[i] - b[i];
-    return 0;
-}
-
-static char *put(char *o, const char *src, i64 n, i64 zeros) {
-    fx_copy(o, src, n);
-    for (i64 i = 0; i < zeros; i++) o[n + i] = '0';
-    return o + n + zeros;
-}
-
-static int exponent_text(i64 e, i64 k, char *tail) {
-    i64 first;
-    bool over = __builtin_add_overflow(e, k - 1, &first);
-    bool neg = !over && first < 0;
-    char buf[24];
-    int from = u64_digits(over ? (u64)e + (u64)(k - 1) : magnitude(first), buf);
-    tail[0] = 'e';
-    tail[1] = '-';
-    fx_copy(tail + 1 + neg, buf + from, 24 - from);
-    return 1 + neg + 24 - from;
 }
 
 /* ---- an exact decimal, for floats ----

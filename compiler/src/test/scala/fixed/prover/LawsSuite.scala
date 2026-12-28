@@ -388,7 +388,7 @@ class LawsSuite extends munit.FunSuite:
       "no Ord, no compare"
     )
 
-  test("BigDecimal's laws are premises, assumed and trusted from the runtime"):
+  test("BigDecimal's laws are premises, assumed and trusted"):
     val code = "cap D:\n    fn d -> BigDecimal\n" +
       "    prop t: forall (a: BigDecimal, b: BigDecimal, c: BigDecimal) -> a <= b && b <= c implies a <= c\n" +
       "    prop wrong: forall (a: BigDecimal, b: BigDecimal) -> a <= b\n"
@@ -399,7 +399,7 @@ class LawsSuite extends munit.FunSuite:
     assert(v("D.t").premises.contains("BigDecimal.StrictPartialOrd.transitive"), v("D.t").premises)
     assertEquals(v("D.wrong").status, PropStatus.Open)
     val law = v("BigDecimal.StrictPartialOrd.transitive")
-    assertEquals((law.status, law.result), (PropStatus.Assumed, Result.Open(Premises.runtimeReason, 0)))
+    assertEquals((law.status, law.result), (PropStatus.Assumed, Result.Open(Premises.trustedReason, 0)))
     assert(!compileCode("fn main() -> () = ()\n").props.exists(_.name.startsWith("BigDecimal.")), "only where named")
     val wrap =
       "data W:\n    W(d: BigDecimal)\ncap E:\n    fn e -> W\n    prop w: forall (a: W, b: W) -> a <= b || b <= a\n"

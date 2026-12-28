@@ -58,9 +58,9 @@ class BaselineSuite extends munit.FunSuite:
     "examples/01_basics" -> 4,
     "examples/03_option_result" -> 4,
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. A list's `find` is
-      * the default of `Folding`, which folds the `Maybe` it has found so far.
+      * the default of `Folding`, which folds the `Maybe` it has found so far. The `show` of a number is the prelude's.
       */
-    "examples/04_json" -> 11,
+    "examples/04_json" -> 14,
     "examples/05_phantom_types" -> 14,
     "bench/runtime/bintrees" -> 4,
     "bench/runtime/nat_loop" -> 3,

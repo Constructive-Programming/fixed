@@ -507,7 +507,7 @@ object Backend:
       case None => Right(None)
 
   /** The files both runtimes include, written beside either. */
-  private val shared = List("fixed_rt_size.h", "fixed_rt_decimal.h")
+  private val shared = List("fixed_rt_size.h")
 
   /** Write the runtime source `name` and the file it includes into `dir`, so that the directory
     * rebuilds it by hand; the path of the source. A build that reads them while another writes them

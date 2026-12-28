@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.43
+**Status:** Draft v0.3.44
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.43.** §4.15 (`docs/plans/runtime-into-fixed.md`, step 4): the members of `BigDecimal` are written in Fixed in the prelude, and no longer provided by the compiler and the runtime. The digits of a `Large` are an `Array of u8`. A program can build a `Large` where it tests `largeCanonical` first (Rule S4.15.a). No result changes.
 
 **Changes from v0.3.42.** Rule S3.7.c (new; owner's decisions of 2026-12-28, `docs/plans/runtime-into-fixed.md`, D1 and D2): `text.bytes()` reads a string's bytes without a copy, and `String.fromAscii` makes a string of `Ascii` values without a test. `trim`, `trimAscii` and the parsing of integers are written in Fixed in the prelude. No result changes.
 
@@ -997,15 +999,15 @@ pub cap Decimal:
 pub data BigDecimal:
     SimpleInt(value: i64)
     Split(coefficient: i64, exponent: i32)
-    Large(negative: bool, digits: is Sequencing of u8 + Eq + Substitutive, exponent: i64)
+    Large(negative: bool, digits: Array of u8, exponent: i64)
 
-pub BigDecimal satisfies Decimal    // the compiler provides every member
-pub BigDecimal satisfies Show       // the compiler provides `show`: the canonical text
+pub BigDecimal satisfies Decimal
+pub BigDecimal satisfies Show       // the canonical text
 pub BigDecimal satisfies Eq         // derived: equality of values, by Rule S4.15.a
-pub BigDecimal satisfies Ord        // the compiler provides `compare`: by value; `lt` and `le` from it
+pub BigDecimal satisfies Ord        // `compare` is by value; `lt` and `le` from it
 ```
 
-`BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive` (the digits carry it, so that a representation of them with a declared `Eq` cannot be chosen): it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values, the only ones a program can build (Rule S4.15.a, `E111` otherwise); Rule S4.15.d makes them premises.
+`BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive`: it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values, the only ones a program can build (Rule S4.15.a, `E111` otherwise); Rule S4.15.d makes them premises.
 
 No member performs an effect. `BigDecimal` is the prelude's one satisfier of `Decimal`, so a choice
 point bounded by `Decimal` (`Json.Number`, §3.2) is represented by it.
@@ -1018,23 +1020,23 @@ and whose coefficient without trailing zeros fits `i64` and whose exponent fits 
 everything else, a coefficient beyond `i64` or an exponent beyond `i32`, the digits from 0 to 9, the
 first and the last not zero. `1`, `1.0`, `10e-1` and `0.1e1` are `SimpleInt(1)`; `1.5` is
 `Split(15, -1)`; `1e19` is `Split(1, 19)`; `9223372036854775808` (one beyond `i64`) and
-`1e2147483648` are `Large`. So the derived `Eq`, field by field, is equality of values. The
-invariant of `Split` is a prop of the data type, `splitCanonical` (the coefficient has no trailing
-zero, and for an exponent from 1 to 18 the coefficient times ten to it leaves `i64`). Those of
-`Large` (its digits, and a value the other variants cannot hold) are the prop `largeCanonical`,
-stated through the prelude's function `largeCanonical(negative, digits, exponent) -> bool`, which
-has no body and an empty row: the prover takes it as an uninterpreted function, since a prop cannot
-yet speak of the elements of a sequence *(author's choice)*. The constructors the compiler and runtime
-provide (`parse`, `fromI64`, `fromU64`, `fromF64`) build every `BigDecimal` they return in its
-canonical variant and are trusted (`spec/properties.md` Rule P3.2.a). The
-owner's bound `u8 + between(0, 9)` on the digits is not built: a refinement is not yet a type
-argument (`E107`), so the digits are `u8` and their range is part of the invariant. The digits carry
-`+ Eq + Substitutive` so that `Eq` and `Substitutive` are derived *(author's choice, as `Json`'s fields carry `Show + Eq`, §3.2)*. Every
-`BigDecimal` that `parse` and the conversions build is canonical, and so is every one a program
-builds: each invariant is checked where a value is built (`spec/properties.md` Rule P3.2.a), so a
-program's `BigDecimal.Split(150, -2)` is `E111` (refuted), and a program cannot build a `Large` at
-all (`E111`: the prover does not show `largeCanonical`); its own `Split(15, -1)` is `1.5`. So `Ord`,
-`Eq` and `Substitutive` agree on every value a program can build (owner's decision of 2026-12-01).
+`1e2147483648` are `Large`. So the derived `Eq`, field by field, is equality of values. Both
+invariants are props of the data type, `splitCanonical` and `largeCanonical`, each a call of a
+predicate of the same name that the prelude writes (`spec/properties.md` Rule P3.2.c):
+`splitCanonical(coefficient, exponent)` holds where the coefficient has no trailing zero and, for an
+exponent from 1 to 18, the coefficient times ten to it leaves `i64`; `largeCanonical(negative,
+digits, exponent)` holds where the coefficient leaves `i64` or the exponent leaves `i32`, each digit
+is from 0 to 9, and the first and the last are not zero. The prover reads the first and takes the
+second as an unknown truth value, since a prop cannot yet speak of the elements of an array
+*(author's choice)*. The owner's bound `u8 + between(0, 9)` on the digits is not built: a refinement
+is not yet a type argument (`E107`), so the digits are `u8` and their range is part of the invariant.
+
+Each invariant is checked where a value is built (`spec/properties.md` Rule P3.2.a), in the
+prelude's code as in a program's; nothing is trusted. So a program's `BigDecimal.Split(150, -2)` is
+`E111` (refuted), its `Split(15, -1)` is `1.5`, and it may build a `Large` in the branch of an `if`
+that calls `largeCanonical` on the same three fields, else `E111`. `parse` and the conversions build
+every value in the variant given above. So `Ord`, `Eq` and `Substitutive` agree on every value there
+is (owner's decision of 2026-12-01).
 
 **Rule S4.15.b (`parse`).** `BigDecimal.parse(text)` (or `Decimal.parse`, or `D.parse` for `D is Decimal`) reads the whole string as
 an ECMA-404 number and nothing more: `-?`, then `0` or a digit 1-9 and digits, then optionally `.`
@@ -1056,7 +1058,7 @@ and `n - k` zeros (`100000000000000000000`); where `0 < n <= 21`, the digits wit
 a point and the others if any, `e`, a `-` if negative, and `n - 1` (`1e21`, `1.5e-7`), never a
 `+`. The notation is not kept: `1.0` and `10e-1` print as `1`. Every `i64` prints as its `show`.
 
-**Rule S4.15.d (Order).** `compare` is by value: `-1e30 < -1e29`, `1.25 < 1.5`, `1` equals `1.0`. Its laws (§4.8) are premises wherever a prop names `BigDecimal`, as `BigDecimal.StrictPartialOrd.transitive` and the rest, `assumed` without an `assume` in the program (the one exception to Rule S4.8.a's `E112`), trusted from the runtime: `props.lock` writes them `assumed` with the reason `trusted: the runtime's compare and == (fixed_rt.c), checked by modes/decimal_laws` (owner's decision of 2026-12-01, evening, item 7). The test `modes/decimal_laws` checks, over hostile texts (`1`, `1.0`, `10e-1`, `-0`, the ends of `i64` and one past each, `1e19`, exponents past `i32`, long digit runs differing in the last digit, one value as `Split` and as `Large` candidates), that `a == b` exactly where `compare` gives `Equal`, that `compare` is antisymmetric in sign, and transitivity over every triple. For the prover a `BigDecimal` is an opaque value, its comparisons uninterpreted, since its shape holds a choice point; a type whose derived order rests on it offers no laws.
+**Rule S4.15.d (Order).** `compare` is by value: `-1e30 < -1e29`, `1.25 < 1.5`, `1` equals `1.0`. Its laws (§4.8) are premises wherever a prop names `BigDecimal`, as `BigDecimal.StrictPartialOrd.transitive` and the rest, `assumed` without an `assume` in the program (the one exception to Rule S4.8.a's `E112`), trusted: `props.lock` writes them `assumed` with the reason `trusted: the prelude's compare and ==, checked by modes/decimal_laws` (owner's decision of 2026-12-01, evening, item 7). The test `modes/decimal_laws` checks, over hostile texts (`1`, `1.0`, `10e-1`, `-0`, the ends of `i64` and one past each, `1e19`, exponents past `i32`, long digit runs differing in the last digit, one value as `Split` and as `Large` candidates), that `a == b` exactly where `compare` gives `Equal`, that `compare` is antisymmetric in sign, and transitivity over every triple. For the prover a `BigDecimal` is an opaque value, its comparisons uninterpreted, since it does not read the body of `compare`; a type whose derived order rests on it offers no laws.
 
 **Rule S4.15.e (Conversions).** `fromI64` is `SimpleInt`, and `fromU64` is exact and total.
 `fromF64(x)` is the shortest decimal that reads back to `x`, the digits `x.show()` prints (§4.10):
@@ -1066,22 +1068,13 @@ and `-1` as `u64` are `none`). `toF64` is `f64.parse(d.show())` (Rule S4.9.c): t
 ties to even, `none` above the largest finite value, zero (of the value's sign) below half the least
 subnormal. `isInteger` holds for an integer, zero among them.
 
-**Why the compiler provides the members.** `BigDecimal`'s members are provided by the compiler
-and the runtime, not written in Fixed, for two reasons of the present state: the prelude has no
-access to a `String`'s bytes (no member reads a character, and `Bytes`, Rule S3.7.a, is not built),
-so `parse` cannot be written; and the backend compiles no static (`Self.fn`) bodies of a
-satisfaction, which `parse`, `fromU64` and `fromF64` are. The surface above is the contract; a
-later version written in Fixed replaces the inside without changing it.
-
-**As built.** The compiler provides the members on the prelude's `BigDecimal` (`backend/Decimals.scala`;
-runtime `fx_dec_…`): the backend moves a value into the runtime's decimal register, field by field
-and digit by digit, and builds one from it in the variant Rule S4.15.a gives; `show` is the
-runtime's text of the register, and `compare`, `toF64` (`fx_parse_f64`), `toI64` and `toU64`
-(`fx_parse_int`: an integer that fits 64 bits shows as its digits) and `isInteger` read that text, `fromU64` and `fromF64` parse the text of the number. A program's own data type that satisfies
-`Decimal` writes its bodies, as for any capability. Not built: `Decimal` through a capability table
-(a value of a type parameter bounded by `Decimal`), and `Ord` and `Substitutive` in `Json.Number`'s
-bound, which wait for the equality work. State: `docs/plans/implementation-plan.md`, Phase 4.2,
-item 39.
+**As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`). `parse` reads the
+bytes of the text (Rule S3.7.c) and copies the digits once, into the array of a `Large` or a
+temporary one; `show` writes `Ascii` values. `compare` compares the exponents and the arrays of
+digits, not texts. `toU64` and `toF64` read the text that `show` gives, and `fromF64` the text of the
+number. A program's own data type that satisfies `Decimal` writes its bodies in the same way. Not
+built: `Ord` and `Substitutive` in `Json.Number`'s bound, which wait for the equality work. State:
+`docs/plans/implementation-plan.md`, Phase 4.2, item 39.
 
 ### 4.16 `cap Indexed` and `type Map`
 

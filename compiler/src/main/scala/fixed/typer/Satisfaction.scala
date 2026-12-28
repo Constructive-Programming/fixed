@@ -20,14 +20,12 @@ object Satisfaction:
   val primitives =
     Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "char")
 
-  /** Whether the compiler provides the prelude capability named `cap` on data type `data`: `Decimal`,
-    * `Show` and `Ord` on the prelude's `BigDecimal` (`spec/stdlib.md` §4.15), and on the built-in `Array` positional
+  /** Whether the compiler provides the prelude capability named `cap` on data type `data`: on the built-in `Array` positional
     * access (Rules S4.16.a, S4.16.c), `LittleEndian`, and the sequence, equality, order and copy that `Bytes` needs
     * (Rule S3.7.a).
     */
   def providedOnData(symbols: fixed.core.SymbolTable, data: Option[SymbolId], cap: String): Boolean =
-    data.exists(symbols.prelude.get("BigDecimal").contains) && Set("Decimal", "Show", "Ord")(cap) ||
-      data.exists(symbols.prelude.get("Array").contains) && arrayProvides(cap)
+    data.exists(symbols.prelude.get("Array").contains) && arrayProvides(cap)
 
   /** The prelude capabilities the built-in `Array` satisfies, every member provided by the compiler. */
   val arrayProvides: Set[String] =

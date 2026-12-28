@@ -607,10 +607,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val cmp = "data Cmp:\n    Lo\n    Mid\n    Hi\nCmp satisfies Ordering:\n    Lo as lt\n    Mid as eq\n    Hi as gt\n"
     assertEquals(codes(typedUnit(cmp + "fn f() -> is Ordering = Ordering.gt\n")), List(DiagCode.T011))
     val c = typedUnit(cmp + "fn g() -> Cmp = Ordering.gt\n")
-    assertEquals(
-      (c.diags, c.constructors.collect { case (_, d, v) if !Set("Maybe", "Decoded")(c.symbols(d).name) => v }),
-      (Nil, List("Hi"))
-    )
+    assertEquals((c.diags, own(c)), (Nil, List("Cmp" -> "Hi")))
 
   test("P6 D17: Json's fields carry Show + Eq, and Json satisfies Show and Eq"):
     val typed = typedUnit(

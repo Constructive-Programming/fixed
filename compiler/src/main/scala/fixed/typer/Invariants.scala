@@ -25,7 +25,7 @@ object Invariants:
     case Num(t: Term)
     case Bool(f: Formula)
     case Data(variant: String, fields: List[(String, Value)])
-    case Sized(size: Term)
+    case Sized(size: Term, name: Option[String] = None)
 
     /** A value of any other type that has a name: a binding, or a field of one. */
     case Named(name: String)
@@ -77,10 +77,11 @@ object Invariants:
   private def called(symbols: SymbolTable, id: SymbolId, args: List[Value]): Option[Formula] =
     val owner = if symbols(id).owner == SymbolId.Prelude then "prelude." else ""
     val names = args.map {
-      case Value.Num(t)   => Some(Obligation.show(t, identity))
-      case Value.Bool(f)  => Some(Obligation.show(f))
-      case Value.Named(n) => Some(n)
-      case _              => None
+      case Value.Num(t)      => Some(Obligation.show(t, identity))
+      case Value.Bool(f)     => Some(Obligation.show(f))
+      case Value.Named(n)    => Some(n)
+      case Value.Sized(_, n) => n
+      case _                 => None
     }
     Option.when(names.forall(_.isDefined))(Formula.BoolVar(names.flatten.mkString(
       s"$predicate$owner${symbols(id).name}(",
@@ -334,7 +335,7 @@ object Invariants:
     case Type.PrimType(p)          => for vt <- VarType.named(p) yield (name, vt, valueOf(name, vt))
     case a if Ranges.isArray(s, a) =>
       val size = s"$name.${Ranges.sizeOf}"
-      Some((size, VarType.U64, Value.Sized(Term.Var(size))))
+      Some((size, VarType.U64, Value.Sized(Term.Var(size), Some(name))))
     case _ => None
 
   /** The variable `n` of type `vt` as a value. */
@@ -435,8 +436,8 @@ object Invariants:
           value(Trees.MethodCall(Trees.Ident("Self", span), Trees.Selection(f, args), span), env)
         case Trees.MethodCall(recv, f, None | Some(Nil), _) =>
           value(recv, env).flatMap {
-            case Value.Data(_, fields)         => known(fields.toMap.get(f), t)
-            case Value.Sized(n) if f == "size" => Right(Value.Num(n))
+            case Value.Data(_, fields)            => known(fields.toMap.get(f), t)
+            case Value.Sized(n, _) if f == "size" => Right(Value.Num(n))
 
             /** A conversion of `ToInteger`, the one capability with such a member on an integer, keeps the value. */
             case Value.Num(n) if VarType.target(f).isDefined => Right(Value.Num(n))
