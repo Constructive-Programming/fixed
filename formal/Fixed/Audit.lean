@@ -649,6 +649,10 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Continuation.abort_interacts_cleanly
 
+/-- info: 'Fixed.Continuation.mixed_ops_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Continuation.mixed_ops_equiv
+
 /-- info: 'Fixed.Memory.Runtime.capture_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.capture_ok

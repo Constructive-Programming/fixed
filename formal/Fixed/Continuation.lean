@@ -25,13 +25,28 @@
    inner reinstalled handler or by the enclosing handler. -/
 namespace Fixed.Continuation
 
+/-- Operation identities for mixed contracts on one handler prompt. -/
+inductive OpId where
+  | linear
+  | multishot
+  | abortive
+  deriving DecidableEq, Repr
+
 /-- Values of the core language. -/
 inductive Val where
   | nat (n : Nat)
   | bool (b : Bool)
   | unit
   | pair (a b : Val)
+  | op (id : OpId) (arg : Val)
   | aborted
+  deriving DecidableEq, Repr
+
+/-- Per-operation contract of a handler clause. -/
+inductive Contract where
+  | normal
+  | linear (v : Val)
+  | abortive
   deriving DecidableEq, Repr
 
 /-- Pairs of values are observations too; a tree is a nested pair. -/
@@ -58,14 +73,17 @@ structure Handler where
   prompt : Nat
   clause : Val → Expr
   ret : Val → Expr
-  /-- Present when the clause is a direct tail `resume(f arg)`. It is only an
+  /-- Present when the whole clause is a direct tail `resume(f arg)`. It is only an
       optimization marker; semantics always reads `clause`. -/
   tail : Option (Val → Val)
+  /-- Per-operation contract: linear direct tail resume, abortive, or ordinary. -/
+  contract : Val → Contract
 end
 
 /-- A handler whose single clause is the direct tail `resume(f arg)`. -/
 def tailHandler (p : Nat) (f : Val → Val) (ret : Val → Expr) : Handler :=
-  { prompt := p, clause := fun a => .resume (f a), ret := ret, tail := some f }
+  { prompt := p, clause := fun a => .resume (f a), ret := ret, tail := some f,
+    contract := fun a => .linear (f a) }
 
 /- Continuation frames captured by yield bubbling. The chain is stored outermost
    context first, with the innermost context at the bottom: `KFrame.frame body res k`
@@ -293,7 +311,8 @@ theorem capturePrefix_spec_k (p : Nat) (k : KFrame) : ∀ (stack : List Frame)
 /-! ## Concrete examples: multi-shot, return once per leaf, abort -/
 
 def plainHandler (p : Nat) (clause ret : Val → Expr) : Handler :=
-  { prompt := p, clause := clause, ret := ret, tail := none }
+  { prompt := p, clause := clause, ret := ret, tail := none,
+    contract := fun _ => .normal }
 
 /-- One operation, two shots combined by a clause; the return clause maps each shot's
     value before returning it to the clause. -/
@@ -383,6 +402,71 @@ def runD (fuel : Nat) (c : Config) : Option Outcome := runWith stepD fuel c
 
 /-- Fueled yield-bubbling run. -/
 def runY (fuel : Nat) (c : Config) : Option Outcome := runWith stepY fuel c
+
+/-! ## Mixed per-operation contracts on one prompt -/
+
+def linearArg (x : Val) : Val := .op .linear x
+def multishotArg (x : Val) : Val := .op .multishot x
+def abortiveArg : Val := .op .abortive .unit
+
+def mixedSucc (v : Val) : Val := vadd v (.nat 1)
+
+/-- One plain prompt `p` serving three operations:
+    * `linear` (`visited`): direct tail `resume(f x)` (in place, no yield);
+    * `multishot` (`choose`): non-tail clause resuming twice;
+    * `abortive` (`prune -> !`): a clause that aborts without resuming. -/
+def mixedHandler (p : Nat) (f : Val → Val) (ret : Val → Expr) : Handler :=
+  { prompt := p
+    clause := fun arg =>
+      match arg with
+      | .op .linear x => .resume (f x)
+      | .op .multishot x =>
+        .letE (.resume x) (fun r1 =>
+          .letE (.resume (vadd x (.nat 1))) (fun r2 => .val (.pair r1 r2)))
+      | .op .abortive _ => .abort
+      | _ => .val .unit
+    ret := ret
+    tail := none
+    contract := fun arg =>
+      match arg with
+      | .op .linear x => .linear (f x)
+      | .op .abortive _ => .abortive
+      | _ => .normal }
+
+/-- Optimized mixed-contract machine: a linear operation runs directly in place
+    (`apply` on the original stack, no yield, no `KFrame` allocation), an abortive
+    operation jumps to the abort mode past the matching prompt without building frames,
+    and every other operation bubbles exactly like `stepY`. -/
+def stepM : Config → Option Config :=
+  stepCommon fun p arg stack =>
+    match capturePrefix p stack with
+    | some (_, h, _, rest) =>
+      match h.contract arg with
+      | .linear v => some ⟨.apply v, stack⟩
+      | .abortive => some ⟨.abort, rest⟩
+      | .normal => some ⟨.yield p .done arg, stack⟩
+    | none => some ⟨.yield p .done arg, stack⟩
+
+def runM (fuel : Nat) (c : Config) : Option Outcome := runWith stepM fuel c
+
+/-- Mixed linear-then-multishot program: `let x = linear 2 in let y = multishot 5 in
+    val (x, y)`. The linear op returns `f 2 = 3` in place; the multishot op resumes
+    with 5 and 6, yielding `((3,5),(3,6))`. -/
+def mixedProgram : Expr :=
+  Expr.handle (mixedHandler 7 mixedSucc (fun v => .val v))
+    (.letE (.perform 7 (.op .linear (.nat 2))) (fun x =>
+      .letE (.perform 7 (.op .multishot (.nat 5))) (fun y =>
+        .val (.pair x y))))
+
+def mixedExpected : Outcome :=
+  .value (.pair (.pair (.nat 3) (.nat 5)) (.pair (.nat 3) (.nat 6)))
+
+/-- Mixed program that runs the linear op then the abortive op. -/
+def mixedAbortProgram : Expr :=
+  Expr.handle (mixedHandler 7 mixedSucc (fun v => .val v))
+    (.letE (.perform 7 (.op .linear (.nat 2))) (fun x =>
+      .letE (.perform 7 (.op .abortive .unit)) (fun y =>
+        .val (.pair x y))))
 
 /-! ## Yield bubbling reaches the direct capture -/
 
@@ -795,5 +879,153 @@ theorem abort_interacts_cleanly :
   · intro h hres rest; simp [stepY, stepCommon, applyStack_eq_some]
   · decide
   · decide
+
+/-! ## Mixed per-operation contracts on one prompt -/
+
+theorem mixedHandler_contracts (p : Nat) (f : Val → Val) (ret : Val → Expr) (x : Val) :
+    (mixedHandler p f ret).contract (.op .linear x) = .linear (f x) ∧
+    (mixedHandler p f ret).clause (.op .linear x) = .resume (f x) ∧
+    (mixedHandler p f ret).clause (.op .multishot x) =
+      .letE (.resume x) (fun r1 =>
+        .letE (.resume (vadd x (.nat 1))) (fun r2 => .val (.pair r1 r2))) ∧
+    (mixedHandler p f ret).contract (.op .multishot x) = .normal ∧
+    (mixedHandler p f ret).contract (.op .abortive .unit) = .abortive ∧
+    (mixedHandler p f ret).clause (.op .abortive .unit) = .abort := by
+  simp [mixedHandler]
+
+/-- A linear operation with a direct tail-resume clause runs in place: the optimized
+    mixed machine takes one step straight to `apply v` on the original stack (no yield,
+    no `KFrame` allocation), and both uniform semantics reach the same configuration. -/
+theorem mixed_linear_in_place (p : Nat) (arg : Val) (res : Res) (stack : List Frame)
+    (pre : List Frame) (h : Handler) (hres : Res) (rest : List Frame) (v : Val)
+    (hcap : capturePrefix p stack = some (pre, h, hres, rest))
+    (hcontract : h.contract arg = .linear v)
+    (hclause : h.clause arg = .resume v) :
+    stepM ⟨.eval (.perform p arg) res, stack⟩ = some ⟨.apply v, stack⟩ ∧
+    Runs stepD ⟨.eval (.perform p arg) res, stack⟩ ⟨.apply v, stack⟩ ∧
+    Runs stepY ⟨.eval (.perform p arg) res, stack⟩ ⟨.apply v, stack⟩ := by
+  obtain ⟨k, hck, hts, hsplit⟩ :=
+    capturePrefix_spec_k p .done stack pre h hres rest hcap
+  simp only [toStack, List.nil_append] at hts
+  have hstepM : stepM ⟨.eval (.perform p arg) res, stack⟩ =
+      some ⟨.apply v, stack⟩ := by
+    simp only [stepM, stepCommon, hcap, hcontract]
+  have hperformD : stepD ⟨.eval (.perform p arg) res, stack⟩ =
+      some ⟨.eval (h.clause arg) (.some h hres k), rest⟩ := by
+    have hdp : directPerform p arg stack =
+        ⟨.eval (h.clause arg) (.some h hres k), rest⟩ := by
+      simp only [directPerform, hck]
+    simp only [stepD, stepCommon, hdp]
+  have hperformY : stepY ⟨.eval (.perform p arg) res, stack⟩ =
+      some ⟨.yield p .done arg, stack⟩ := by
+    simp only [stepY, stepCommon]
+  have hreachY : Runs stepY ⟨.yield p .done arg, stack⟩
+      ⟨.eval (h.clause arg) (.some h hres k), rest⟩ := by
+    have hreach := yield_reaches_direct p .done arg stack
+    have hr : resolveYield p .done arg stack =
+        ⟨.eval (h.clause arg) (.some h hres k), rest⟩ := by
+      simp only [resolveYield, hck]
+    rwa [hr] at hreach
+  have hresumeD : stepD ⟨.eval (h.clause arg) (.some h hres k), rest⟩ =
+      some ⟨.apply v, stack⟩ := by
+    rw [hclause]
+    simp only [stepD, stepCommon]
+    rw [hts, hsplit]
+  have hresumeY : stepY ⟨.eval (h.clause arg) (.some h hres k), rest⟩ =
+      some ⟨.apply v, stack⟩ := by
+    rw [hclause]
+    simp only [stepY, stepCommon]
+    rw [hts, hsplit]
+  have hD : Runs stepD ⟨.eval (.perform p arg) res, stack⟩ ⟨.apply v, stack⟩ :=
+    .step hperformD (.step hresumeD (.refl _))
+  have hY : Runs stepY ⟨.eval (.perform p arg) res, stack⟩ ⟨.apply v, stack⟩ :=
+    .step hperformY (hreachY.trans (.step hresumeY (.refl _)))
+  exact ⟨hstepM, hD, hY⟩
+
+/-- An abortive operation aborts past its matching prompt without building continuation
+    frames; the optimized mixed machine jumps straight to abort mode with the outer
+    continuation, and both uniform semantics reach the same abort configuration. -/
+theorem mixed_abortive_no_frames (p : Nat) (arg : Val) (res : Res) (stack : List Frame)
+    (pre : List Frame) (h : Handler) (hres : Res) (rest : List Frame)
+    (hcap : capturePrefix p stack = some (pre, h, hres, rest))
+    (hcontract : h.contract arg = .abortive)
+    (hclause : h.clause arg = .abort) :
+    stepM ⟨.eval (.perform p arg) res, stack⟩ = some ⟨.abort, rest⟩ ∧
+    Runs stepD ⟨.eval (.perform p arg) res, stack⟩ ⟨.abort, rest⟩ ∧
+    Runs stepY ⟨.eval (.perform p arg) res, stack⟩ ⟨.abort, rest⟩ := by
+  obtain ⟨k, hck, hts, hsplit⟩ :=
+    capturePrefix_spec_k p .done stack pre h hres rest hcap
+  simp only [toStack, List.nil_append] at hts
+  have hstepM : stepM ⟨.eval (.perform p arg) res, stack⟩ =
+      some ⟨.abort, rest⟩ := by
+    simp only [stepM, stepCommon, hcap, hcontract]
+  have hperformD : stepD ⟨.eval (.perform p arg) res, stack⟩ =
+      some ⟨.eval (h.clause arg) (.some h hres k), rest⟩ := by
+    have hdp : directPerform p arg stack =
+        ⟨.eval (h.clause arg) (.some h hres k), rest⟩ := by
+      simp only [directPerform, hck]
+    simp only [stepD, stepCommon, hdp]
+  have hperformY : stepY ⟨.eval (.perform p arg) res, stack⟩ =
+      some ⟨.yield p .done arg, stack⟩ := by
+    simp only [stepY, stepCommon]
+  have hreachY : Runs stepY ⟨.yield p .done arg, stack⟩
+      ⟨.eval (h.clause arg) (.some h hres k), rest⟩ := by
+    have hreach := yield_reaches_direct p .done arg stack
+    have hr : resolveYield p .done arg stack =
+        ⟨.eval (h.clause arg) (.some h hres k), rest⟩ := by
+      simp only [resolveYield, hck]
+    rwa [hr] at hreach
+  have habortD : stepD ⟨.eval (h.clause arg) (.some h hres k), rest⟩ =
+      some ⟨.abort, rest⟩ := by
+    rw [hclause]
+    simp only [stepD, stepCommon]
+  have habortY : stepY ⟨.eval (h.clause arg) (.some h hres k), rest⟩ =
+      some ⟨.abort, rest⟩ := by
+    rw [hclause]
+    simp only [stepY, stepCommon]
+  have hD : Runs stepD ⟨.eval (.perform p arg) res, stack⟩ ⟨.abort, rest⟩ :=
+    .step hperformD (.step habortD (.refl _))
+  have hY : Runs stepY ⟨.eval (.perform p arg) res, stack⟩ ⟨.abort, rest⟩ :=
+    .step hperformY (hreachY.trans (.step habortY (.refl _)))
+  exact ⟨hstepM, hD, hY⟩
+
+/-- **Mixed per-operation contracts on one prompt.**  A single `mixedHandler` prompt
+    dispatches `linear`, `multishot` and `abortive` operations by op-id.  Linear runs
+    directly in place with zero yield/frame allocation, multishot bubbles and resumes
+    twice, and the abortive operation aborts without building frames; the optimized
+    mixed machine and the uniform direct and yield-bubbling semantics all agree. -/
+theorem mixed_ops_equiv :
+    (∀ (p : Nat) (f : Val → Val) (ret : Val → Expr) (x : Val),
+      (mixedHandler p f ret).contract (.op .linear x) = .linear (f x) ∧
+      (mixedHandler p f ret).clause (.op .linear x) = .resume (f x) ∧
+      (mixedHandler p f ret).clause (.op .multishot x) =
+        .letE (.resume x) (fun r1 =>
+          .letE (.resume (vadd x (.nat 1))) (fun r2 => .val (.pair r1 r2))) ∧
+      (mixedHandler p f ret).contract (.op .multishot x) = .normal ∧
+      (mixedHandler p f ret).contract (.op .abortive .unit) = .abortive ∧
+      (mixedHandler p f ret).clause (.op .abortive .unit) = .abort) ∧
+    (∀ (p : Nat) (arg : Val) (res : Res) (stack : List Frame)
+        (pre : List Frame) (h : Handler) (hres : Res) (rest : List Frame) (v : Val),
+      capturePrefix p stack = some (pre, h, hres, rest) →
+      h.contract arg = .linear v → h.clause arg = .resume v →
+      stepM ⟨.eval (.perform p arg) res, stack⟩ = some ⟨.apply v, stack⟩ ∧
+      Runs stepD ⟨.eval (.perform p arg) res, stack⟩ ⟨.apply v, stack⟩ ∧
+      Runs stepY ⟨.eval (.perform p arg) res, stack⟩ ⟨.apply v, stack⟩) ∧
+    (∀ (p : Nat) (arg : Val) (res : Res) (stack : List Frame)
+        (pre : List Frame) (h : Handler) (hres : Res) (rest : List Frame),
+      capturePrefix p stack = some (pre, h, hres, rest) →
+      h.contract arg = .abortive → h.clause arg = .abort →
+      stepM ⟨.eval (.perform p arg) res, stack⟩ = some ⟨.abort, rest⟩ ∧
+      Runs stepD ⟨.eval (.perform p arg) res, stack⟩ ⟨.abort, rest⟩ ∧
+      Runs stepY ⟨.eval (.perform p arg) res, stack⟩ ⟨.abort, rest⟩) ∧
+    runM 2000 (start mixedProgram) = some mixedExpected ∧
+    runD 2000 (start mixedProgram) = some mixedExpected ∧
+    runY 2000 (start mixedProgram) = some mixedExpected ∧
+    runM 500 (start mixedAbortProgram) = some .aborted ∧
+    runD 500 (start mixedAbortProgram) = some .aborted ∧
+    runY 500 (start mixedAbortProgram) = some .aborted := by
+  refine ⟨mixedHandler_contracts, mixed_linear_in_place, mixed_abortive_no_frames,
+    ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals decide
 
 end Fixed.Continuation
