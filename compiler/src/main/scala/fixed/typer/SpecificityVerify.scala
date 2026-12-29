@@ -36,26 +36,26 @@ private[typer] object SpecificityVerify:
     }
 
   /** Whether applying `edits` to `fn` in `orig` preserves typing, callers, resolutions, effects, totality, props,
-    * quantities and ownership.
+    * quantities and ownership. Only standalone files can reuse a cached result. A caller or capability
+    * implementation in a sibling file or dependency can change while the edited file stays identical.
     */
   def verify(orig: CompilationUnit, fn: Trees.FnDecl, edits: List[TextEdit]): Boolean =
     val targetFile = fn.span.file.getOrElse(orig.source)
     applyEdits(targetFile.content, edits).exists { edited =>
-      val key = cacheKey(orig, targetFile, fn.name, edited)
-      Option(cache.get(key)) match
-        case Some(cached) => cached.booleanValue
-        case None         =>
-          val ok = runTrial(orig, targetFile, fn, edited)
-          if cache.size < maxCacheEntries then
-            val _ = cache.put(key, java.lang.Boolean.valueOf(ok))
-          ok
+      if orig.packageName.nonEmpty || orig.externalModules.nonEmpty || orig.items.exists(_.span.file.isDefined) then
+        runTrial(orig, targetFile, fn, edited)
+      else
+        val key = ArtifactJson.sha256(
+          s"${targetFile.path}|${fn.name}|${orig.proverSteps}|${orig.requireProved}|${targetFile.content}|$edited"
+        )
+        Option(cache.get(key)) match
+          case Some(cached) => cached.booleanValue
+          case None         =>
+            val ok = runTrial(orig, targetFile, fn, edited)
+            if cache.size < maxCacheEntries then
+              val _ = cache.put(key, java.lang.Boolean.valueOf(ok))
+            ok
     }
-
-  private def cacheKey(orig: CompilationUnit, targetFile: SourceFile, fnName: String, edited: String): String =
-    val extKeys = orig.externalModules.keys.toList.sorted.mkString(",")
-    val payload =
-      s"${targetFile.path}|$fnName|${orig.proverSteps}|${orig.requireProved}|$extKeys|${targetFile.content}|$edited"
-    ArtifactJson.sha256(payload)
 
   private def runTrial(orig: CompilationUnit, targetFile: SourceFile, fn: Trees.FnDecl, edited: String): Boolean =
     parseScratch(orig, targetFile, edited).exists { (scratchSource, scratchTree) =>

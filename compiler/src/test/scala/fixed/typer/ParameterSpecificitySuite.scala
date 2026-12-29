@@ -13,20 +13,20 @@ class ParameterSpecificitySuite extends munit.FunSuite:
 
   private val localBits: String =
     """|cap Bits:
-       |    fn and(other: Self) -> Self
-       |    fn or(other: Self) -> Self
-       |    fn xor(other: Self) -> Self
-       |    fn not -> Self
-       |    fn shiftLeft(distance: u64) -> Self
-       |    fn shiftRightLogical(distance: u64) -> Self
+       |    fn demoAnd(other: Self) -> Self
+       |    fn demoOr(other: Self) -> Self
+       |    fn demoXor(other: Self) -> Self
+       |    fn demoNot -> Self
+       |    fn demoShiftLeft(distance: u64) -> Self
+       |    fn demoShiftRightLogical(distance: u64) -> Self
        |
        |u32 satisfies Bits:
-       |    fn and(other: Self) -> Self = self
-       |    fn or(other: Self) -> Self = other
-       |    fn xor(other: Self) -> Self = self.wrappingAdd(other)
-       |    fn not -> Self = self
-       |    fn shiftLeft(distance: u64) -> Self = if distance == 0: self else: self.wrappingAdd(1)
-       |    fn shiftRightLogical(distance: u64) -> Self = if distance == 0: self else: self
+       |    fn demoAnd(other: Self) -> Self = self
+       |    fn demoOr(other: Self) -> Self = other
+       |    fn demoXor(other: Self) -> Self = self.wrappingAdd(other)
+       |    fn demoNot -> Self = self
+       |    fn demoShiftLeft(distance: u64) -> Self = if distance == 0: self else: self.wrappingAdd(1)
+       |    fn demoShiftRightLogical(distance: u64) -> Self = if distance == 0: self else: self
        |""".stripMargin
 
   private def compile(code: String, mode: SpecificityMode = SpecificityMode.Default): CompilationUnit =
@@ -45,9 +45,9 @@ class ParameterSpecificitySuite extends munit.FunSuite:
       localBits +
         """|
            |fn mix(x: u32) -> u32 =
-           |    let a = x.xor(x.shiftLeft(13))
-           |    let b = a.xor(a.shiftRightLogical(17))
-           |    b.xor(b.shiftLeft(5))
+           |    let a = x.demoXor(x.demoShiftLeft(13))
+           |    let b = a.demoXor(a.demoShiftRightLogical(17))
+           |    b.demoXor(b.demoShiftLeft(5))
            |
            |fn generator(seed: u32) -> u32 = mix(seed.wrappingAdd(1))
            |
@@ -61,7 +61,7 @@ class ParameterSpecificitySuite extends munit.FunSuite:
     val w = ws.head
     assertEquals(w.message, "mix fixes x to u32 but only requires Bits")
     val hint = w.suggestion.getOrElse("")
-    assert(hint.contains("xor, shiftLeft and shiftRightLogical preserve the receiver type"), hint)
+    assert(hint.contains("demoXor, demoShiftLeft and demoShiftRightLogical preserve the receiver type"), hint)
     assert(hint.contains("fn mix(x: N is Bits) -> N"), hint)
     assertEquals(w.edits.size, 2)
     val rewritten = SpecificityVerify.applyEdits(code, w.edits).get
@@ -80,7 +80,7 @@ class ParameterSpecificitySuite extends munit.FunSuite:
            |u32 satisfies Tag:
            |    fn tag -> u64 = self.toU64()
            |
-           |fn clear(x: u32, mask: u32) -> u32 = x.and(mask.not())
+           |fn clear(x: u32, mask: u32) -> u32 = x.demoAnd(mask.demoNot())
            |
            |fn both(a: u32, b: u32) -> u64 = a.tag().wrappingAdd(b.tag())
            |
@@ -111,22 +111,22 @@ class ParameterSpecificitySuite extends munit.FunSuite:
       localBits +
         """|
            |cap SignedBits extends Bits:
-           |    fn shiftRightArithmetic(distance: u64) -> Self
+           |    fn demoShiftRightArithmetic(distance: u64) -> Self
            |
            |i32 satisfies Bits:
-           |    fn and(other: Self) -> Self = self
-           |    fn or(other: Self) -> Self = other
-           |    fn xor(other: Self) -> Self = self.wrappingAdd(other)
-           |    fn not -> Self = self
-           |    fn shiftLeft(distance: u64) -> Self = self
-           |    fn shiftRightLogical(distance: u64) -> Self = self
+           |    fn demoAnd(other: Self) -> Self = self
+           |    fn demoOr(other: Self) -> Self = other
+           |    fn demoXor(other: Self) -> Self = self.wrappingAdd(other)
+           |    fn demoNot -> Self = self
+           |    fn demoShiftLeft(distance: u64) -> Self = self
+           |    fn demoShiftRightLogical(distance: u64) -> Self = self
            |
            |i32 satisfies SignedBits:
-           |    fn shiftRightArithmetic(distance: u64) -> Self = self
+           |    fn demoShiftRightArithmetic(distance: u64) -> Self = self
            |
-           |fn maskOnly(x: i32) -> i32 = x.xor(x.shiftLeft(3))
+           |fn maskOnly(x: i32) -> i32 = x.demoXor(x.demoShiftLeft(3))
            |
-           |fn arithShift(x: i32) -> i32 = x.xor(x.shiftRightArithmetic(1))
+           |fn arithShift(x: i32) -> i32 = x.demoXor(x.demoShiftRightArithmetic(1))
            |
            |fn main() -> () =
            |    let v = 5 is i32
@@ -155,7 +155,7 @@ class ParameterSpecificitySuite extends munit.FunSuite:
            |data N:
            |    N
            |
-           |fn flip(x: u32) -> u32 = x.not()
+           |fn flip(x: u32) -> u32 = x.demoNot()
            |
            |fn main() -> () =
            |    let v = 4 is u32
@@ -263,25 +263,25 @@ class ParameterSpecificitySuite extends munit.FunSuite:
            |
            |fn pinnedByAscription(x: u32) -> u32 =
            |    let x = x is u32
-           |    x.not()
+           |    x.demoNot()
            |
            |fn shadowedLocal(x: u32) -> u32 =
            |    let _ = x
            |    let x = 1 is u32
-           |    x.not()
+           |    x.demoNot()
            |
            |fn widthArith(x: u32) -> u32 =
            |    ((x % 2).wrappingAdd(1) % 2).wrappingMul(2)
            |
-           |pub fn exportedPrivateCap(x: u32) -> u32 = x.not()
+           |pub fn exportedPrivateCap(x: u32) -> u32 = x.demoNot()
            |
            |pub fn exportedPublicCap(a: f64, b: f64) -> f64 = if a.ieeeLt(b): b else: a
            |
-           |fn callbackFn(x: u32) -> u32 = x.not()
+           |fn callbackFn(x: u32) -> u32 = x.demoNot()
            |
            |fn applyIt(f: u32 -> u32, v: u32) -> u32 = f(v)
            |
-           |fn uncalled(x: u32) -> u32 = x.not()
+           |fn uncalled(x: u32) -> u32 = x.demoNot()
            |
            |fn main() -> () =
            |    let v = 9 is u32
@@ -426,3 +426,29 @@ class ParameterSpecificitySuite extends munit.FunSuite:
     assertEquals(pkgOff.warnings.count(_.code == DiagCode.W119), 0)
     assertEquals(pkgOn.artifact.interface.contentHash, pkgOff.artifact.interface.contentHash)
     assertEquals(pkgOn.artifact.llvmIr, pkgOff.artifact.llvmIr)
+
+  test("editing a caller in a sibling file invalidates a previously verified suggestion"):
+    val dir = Files.createTempDirectory("fixed-w119-callers")
+    val manifest = dir.resolve("fixed.json")
+    val _ = Files.writeString(
+      manifest,
+      """{"format":"fixed-package-manifest","version":1,"name":"callers","versionLabel":"0.1.0","sources":["helper.fixed","caller.fixed"],"dependencies":{}}"""
+    )
+    val _ = Files.writeString(
+      dir.resolve("helper.fixed"),
+      """|cap Tag:
+         |    fn tag -> u64
+         |
+         |u32 satisfies Tag:
+         |    fn tag -> u64 = self.toU64()
+         |
+         |fn tagValue(x: u32) -> u64 = x.tag()
+         |""".stripMargin
+    )
+    def warnings(expr: String, build: String) =
+      val _ = Files.writeString(dir.resolve("caller.fixed"), s"pub fn run() -> u64 = tagValue($expr)\n")
+      val Right(pkg) = PackageCompiler.compile(manifest, dir.resolve(build), noPropCache = true): @unchecked
+      pkg.warnings.filter(d => d.code == DiagCode.W119 && d.message.startsWith("tagValue "))
+
+    assertEquals(warnings("42 is u32", "pinned").size, 1)
+    assertEquals(warnings("42", "inferred"), Nil)
