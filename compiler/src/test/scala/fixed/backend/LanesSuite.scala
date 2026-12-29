@@ -1,5 +1,7 @@
 package fixed.backend
 
+import java.nio.file.{Files, Path}
+
 import fixed.util.DiagCode
 
 /** Which loops may run in parallel lanes, and that a program cannot tell that they do (`spec/quantities.md` Rule Q5.13,
@@ -207,6 +209,79 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     )
     val lane = text.split("\n(?=define )").filter(s => s.takeWhile(_ != '(').contains("#given0"))
     assertEquals(lane.map(_.contains("@fx_dup")).toList, List(false))
+
+  private val loud =
+    "fn loud(n: u64) -> String with Console =\n    let u = Console.printLine(\"x\")\n    n.show()\n\n" +
+      "fn noisy(n: u64) -> u64 with Console =\n    let u = Console.printLine(\"x\")\n    n\n\n"
+
+  test(
+    "Rule Q5.13.e.2: a call of `parMap` or `parFoldMap`, or a `par` before a `tabulate`, runs in lanes or is E113 there"
+  ):
+    val arr = "fn row(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)\n\n"
+    val before = arr + loud
+    List(
+      "row(9).parFoldMap((x) -> x.show())",
+      "row(9).parFoldMap((x) -> s.concat(x.show()))",
+      "row(9).parMap((x) -> x.wrappingMul(2)).foldMap((x) -> x.show())",
+      "(par Updating.tabulate(9, (i) -> i.wrappingMul(2)) is Array of u64).size().show()"
+    ).foreach(body => assertEquals(asked(body, before), Nil, body))
+    List(
+      "row(9).parFoldMap((x) -> if x == 3: s else: x.show())" -> "",
+      "row(9).parFoldMap((x) -> loud(x))" -> "",
+      "row(9).parMap((x) -> noisy(x)).size().show()" -> ".size().show()"
+    ).foreach { (body, after) =>
+      val found = asked(body, before)
+      assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, body.stripSuffix(after))), found)
+      assert(found.head._2.startsWith("a lane of this call cannot run in parallel: "), found)
+    }
+
+  test(
+    "Rule 7.4.m: a lane of a member that the compiler makes is E113 at the program's call that gives it the function"
+  ):
+    val two = "data Two of A: Two(a: A, b: A)\nTwo satisfies Parallel\n\n"
+    assertEquals(asked("Two.Two(1, 2).parFoldMap((x) -> x.show())", two), Nil)
+    List(
+      "Two.Two(1, 2).parFoldMap((x) -> if x == 3: s else: x.show())" -> "",
+      "Two.Two(1, 2).parMap((x) -> noisy(x))" -> ".foldMap((x) -> x.show())"
+    ).foreach { (call, after) =>
+      val found = asked(call + after, two + loud)
+      assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, call)), found)
+    }
+
+  test("Rule Q5.13.e.1: a lane whose result a later lane's abort would have to release is E113"):
+    val owners =
+      "data H: H(n: u64)\nH satisfies Resource of Console:\n    fn release = Console.printLine(self.n.show())\n" +
+        "fn open(n: u64) -> H with Fail of String = if n == 3: Fail.fail(\"no\") else: H.H(n)\n" +
+        "data Two of A: Two(a: A, b: A)\nTwo satisfies Parallel\n"
+    def go(value: String) = asked(
+      "handle go():\n        Fail.fail(e) => e\n        return(n) => n.show()",
+      owners + s"fn go() -> u64 with Console + Fail of String =\n    let t = $value\n    t.a.n\n"
+    )
+    List("par Two.Two(open(1), open(3))", "Two.Two(1, 3).parMap((i) -> open(i))").foreach { value =>
+      val found = go(value)
+      assert(found.nonEmpty && found.forall(_._1 == DiagCode.E113), s"$value: $found")
+      assert(found.exists(_._2.contains("something must run between the lanes")), s"$value: $found")
+    }
+
+    /** Nothing waits where no result needs a release, or where no later lane can abort. */
+    assertEquals(go("par Two.Two(H.H(1), H.H(2))"), Nil)
+    val num = "fn num(n: u64) -> u64 with Fail of String = if n == 3: Fail.fail(\"no\") else: n\n"
+    val sum = "handle (par num(1).wrappingAdd(num(3))):\n        Fail.fail(e) => e\n        return(n) => n.show()"
+    assertEquals(asked(sum, num), Nil)
+
+  test("Rule CM5.5 item 5: every build runs the lanes of each `par` that the program reaches"):
+    val programs = Path.of("compiler", "src", "test", "fixed", "modes")
+    val asking = corpus(programs).map(n => n -> Files.readString(programs.resolve(s"$n.fixed")))
+      .filter((_, src) => "\\bpar\\b|satisfies Parallel".r.findFirstIn(src).isDefined)
+    assert(asking.sizeIs > 9, asking.map(_._1))
+    val lost = asking.flatMap { (name, src) =>
+      val shared = Backend.analyse(Native.compiled(s"$name.fixed", src), budget = Mode.NoSpecialise.budget)
+        .fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true, Backend.rc))
+      val run = Core.running(shared.counted)
+      Forks.lanes(shared).filter((f, _) => run(f)).values.flatten
+        .flatMap(s => s.refused.orElse(s.open).map(why => s"$name: ${s.loop}: $why"))
+    }
+    assertEquals(lost, Nil)
 
   test("Rule Q5.13.e.1: a generic function's lanes are judged as it is called, and not at all if it is not"):
     val two = "fn two(a: A, f: A -> u64) -> u64 = par f(a).wrappingAdd(f(a))\n\n"

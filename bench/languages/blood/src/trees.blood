@@ -1,0 +1,55 @@
+// Binary trees: build many short-lived complete trees, measure each twice, free it.
+// A leaf is `None`, so every version makes the same number of nodes.
+namespace suite.trees
+
+struct Branch {
+    left: Option<Box<Branch>>
+    right: Option<Box<Branch>>
+}
+
+fn make(depth: u64) -> Option<Box<Branch>> {
+    if depth == 0 { return .None }
+    .Some(Box.new(Branch { left: make(depth - 1), right: make(depth - 1) }))
+}
+
+fn count(tree: Option<Box<Branch>>) -> u64 {
+    match tree {
+        .None => 1u64
+        .Some(b) => {
+            let node = b.view()
+            1 + count(node.left) + count(node.right)
+        }
+    }
+}
+
+fn height(tree: Option<Box<Branch>>) -> u64 {
+    match tree {
+        .None => 0u64
+        .Some(b) => {
+            let node = b.view()
+            let l = height(node.left)
+            let r = height(node.right)
+            1 + (if l > r { l } else { r })
+        }
+    }
+}
+
+fn measure(tree: Option<Box<Branch>>) -> u64 { count(tree) + height(tree) }
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out("${measure(make(18))}\n")?
+        let retained = make(17)
+        let n = 131072u64
+        let depth = 4u64
+        while depth <= 16 {
+            let total = 0u64
+            for _ in 0..n { total += measure(make(depth)) }
+            std.sys.Stdio.write_out("${n}\n${depth}\n${total}\n")?
+            n = n / 4
+            depth += 2
+        }
+        std.sys.Stdio.write_out("${measure(retained)}\n")?
+        0
+    } catch { _ => 1 }
+}

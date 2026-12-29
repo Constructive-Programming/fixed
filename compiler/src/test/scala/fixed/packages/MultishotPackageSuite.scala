@@ -184,7 +184,7 @@ class MultishotPackageSuite extends munit.FunSuite:
           "pub fn hold(consume h: Handle, g: () -> ()) -> Handle with Console =\n  g()\n  h\n"
       )
       val own = lib.artifact.interface.exports.fns.find(_.name == "hold").flatMap(_.ownership).get
-      assertEquals(own.nonMultishotRowVars, List(""))
+      assertEquals(own.nonMultishotRowVars, List("" -> None))
       def app(name: String, src: String) = PackageCompiler.compile(
         pkg(root, name, src, Map("hold.lib" -> "../out-hold.lib")),
         root.resolve(s"out-$name"),
@@ -207,6 +207,35 @@ class MultishotPackageSuite extends munit.FunSuite:
           "  let h = hold(Handle.Handle(1), () -> Console.printLine(\"hi\"))\n  h.release()\n"
       )
       assert(ok.isRight, s"non-multishot callback failed: $ok")
+    }
+
+  test("a row variable across which a generic value is held names the type parameter in the interface"):
+    withTempDir("fixed-multishot-held") { root =>
+      val lib = compilePkg(
+        root,
+        "two.lib",
+        "pub data Two of A:\n  Two(a: A, b: A)\npub fn gen(f: () -> B) -> Two of B = Two.Two(f(), f())\n"
+      )
+      val own = lib.artifact.interface.exports.fns.find(_.name == "gen").flatMap(_.ownership).get
+      assertEquals(own.nonMultishotRowVars, List("" -> Some("B")))
+      def app(name: String, of: String, value: String) = PackageCompiler.compile(
+        pkg(
+          root,
+          name,
+          "use std.io.Console\nuse two.lib.{Two, gen}\npub multishot effect Pulse:\n  fn pulse() -> u64\n" +
+            "pub data Handle:\n  Handle(n: u64)\npub Handle satisfies Resource of Console:\n  fn release = ()\n" +
+            s"pub fn f() -> Two of $of with Console + Pulse = gen(() -> $value)\n",
+          Map("two.lib" -> "../out-two.lib")
+        ),
+        root.resolve(s"out-$name"),
+        emitLlvm = false
+      )
+      val plain = app("plain", "u64", "Pulse.pulse()")
+      assert(plain.isRight, s"a plain value failed: $plain")
+      app("owner", "Handle", "Handle.Handle(Pulse.pulse())") match
+        case Left(PackageError.CompilationFailed(ds, _)) =>
+          assertEquals(ds.filter(_.severity == fixed.util.Severity.Error).map(_.code), List(DiagCode.E072))
+        case other => fail(s"expected E072, got $other")
     }
 
   test("a uniform multi-shot effect keeps its modifier across interface materialization and import"):

@@ -226,10 +226,19 @@ private[backend] trait Methods:
         hiddenArgs(memberTypes(member).zip(own.map(q => solved.getOrElse(q, Type.UnitType)))) match
           case Left(why)     => unsupported(m.span, why, k)
           case Right(hidden) =>
-            /** A `release` entry takes the evidence of its row after them, as the body it adapts does. */
-            val evs = evidenceArgs(tableReleaseRow(member, recvType), sc, m.span)
-            expr(m.receiver, sc)(r =>
-              all(args, sc)(as => tableCall(TableCall(recvType, d.owner, d.name, hidden ++ evs ++ (r :: as)), m, sc)(k))
+            /** A `release` entry takes the evidence of its row after them, as the body it adapts does, and another one the
+              * evidence of the member's own type parameters.
+              */
+            val released = evidenceArgs(tableReleaseRow(member, recvType), sc, m.span)
+            val cleaned = own.zip(memberTypes(member)).collect {
+              case (q, p) if !TypeOps.rowVariable(symbols, q) && needsCleanup(p) => solved(q)
+            }
+            cleanupsOf(cleaned, sc, m.span)(evs =>
+              expr(m.receiver, sc)(r =>
+                all(args, sc)(as =>
+                  tableCall(TableCall(recvType, d.owner, d.name, hidden ++ released ++ evs ++ (r :: as)), m, sc)(k)
+                )
+              )
             )
 
   /** `m`, a call of capability `member`, through its receiver type's `satisfies` body. */
@@ -237,6 +246,7 @@ private[backend] trait Methods:
     val recvType = typeOf(m.receiver, sc)
     val args = m.args.getOrElse(Nil)
     val argTypes = args.map(typeOf(_, sc))
+    val own = ownTypes(member, argTypes, typeOf(m, sc))
 
     /** A `release` body's evidence ([[releaseRowOf]]), its `Cleanup of X` built here; nothing for another member. */
     val row = releaseRowOf(member, recvType)
@@ -244,16 +254,19 @@ private[backend] trait Methods:
       val evs = evidenceArgs(row, scc, m.span)
       directBody(recvType, member, argTypes, typeOf(m, sc)) match
         case Some((f, ws)) =>
-          expr(m.receiver, sc)(rv =>
-            all(args, sc)(as => bind(Rhs.Call(f, ws ++ evs ++ (rv :: as), runtime = false), m, sc)(k))
+          memberEvidence(f, own, sc, m.span)(cleaned =>
+            expr(m.receiver, sc)(rv =>
+              all(args, sc)(as => bind(Rhs.Call(f, ws ++ evs ++ cleaned ++ (rv :: as), runtime = false), m, sc)(k))
+            )
           )
         case None =>
           generatedCall(
             recvType,
             m,
             sc,
-            ownTypeArg(member, argTypes, typeOf(m, sc)),
-            evidence = evs
+            own.headOption,
+            evidence = evs,
+            param = memberTypes(member).headOption.getOrElse(Generated.R)
           )(dataBody(member, proved = isRaster(recvType) && inRange(m, sc)))(k)
     }
 
@@ -322,11 +335,18 @@ private[backend] trait Methods:
   private def ownStaticCall(t: Type, at: Trees.MemberCall, sc: Scope)(k: K): Option[Expr] =
     val args = at.args.getOrElse(Nil)
     ownStatic(t, at.method).map { m =>
-      directBody(t, m, args.map(typeOf(_, sc)), typeOf(at, sc)) match
+      val argTypes = args.map(typeOf(_, sc))
+      directBody(t, m, argTypes, typeOf(at, sc)) match
         case Some((f, ws)) =>
-          all(args, sc)(as => bind(Rhs.Call(f, ws ++ as, runtime = false), at, sc)(k))
+          staticMember(f, ws, ownTypes(m, argTypes, typeOf(at, sc)), at, sc)(k)
         case _ => unsupported(at.span, s"`${symbols.render(t)}.${at.method}`", k)
     }
+
+  /** Call `at` of version `f` of a static member, at witnesses `ws` and with the evidence it takes for `types`. */
+  private def staticMember(f: String, ws: List[Atom], types: List[Type], at: Trees.MemberCall, sc: Scope)(k: K): Expr =
+    memberEvidence(f, types, sc, at.span)(evs =>
+      all(at.args.getOrElse(Nil), sc)(as => bind(Rhs.Call(f, ws ++ evs ++ as, runtime = false), at, sc)(k))
+    )
 
   /** `s`, a static member of capability `cap`, through the table of `t`'s bound set. */
   private def tableStatic(on: (Type, SymbolId), s: Trees.StaticCall, sc: Scope)(k: K): Expr =
@@ -374,7 +394,7 @@ private[backend] trait Methods:
       case _ => unsupported(m.span, s"`$p.${m.method}`", k)
 
   /** Call the member `gen` generates for the receiver's data type ([[member]]), whose own type
-    * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order
+    * argument is `r` if it has one, for its parameter `param`: its witnesses, the receiver, then the arguments, in the order
     * `order` gives (the argument handling each variant) if any.
     */
   private def derivedFoldCall(
@@ -393,14 +413,18 @@ private[backend] trait Methods:
       sc: Scope,
       r: Option[Type] = None,
       order: Option[List[Int]] = None,
-      evidence: List[Atom] = Nil
+      evidence: List[Atom] = Nil,
+      param: Type = Generated.R
   )(gen: (SymbolId, List[Type], Type) => String)(k: K): Expr =
     dataOf(recvType) match
       case Some((data, dargs)) =>
-        val (f, ws) = member(data, dargs, r)(gen(data, _, _))
-        expr(m.receiver, sc)(rv =>
-          all(m.args.getOrElse(Nil), sc)(as =>
-            bind(Rhs.Call(f, ws ++ evidence ++ (rv :: order.fold(as)(_.map(as(_)))), runtime = false), m, sc)(k)
+        val (f, ws) = member(data, dargs, r, param = param)(gen(data, _, _))
+        memberEvidence(f, r.toList, sc, m.span)(cleaned =>
+          expr(m.receiver, sc)(rv =>
+            all(m.args.getOrElse(Nil), sc) { as =>
+              val inOrder = rv :: order.fold(as)(_.map(as(_)))
+              bind(Rhs.Call(f, ws ++ evidence ++ cleaned ++ inOrder, runtime = false), m, sc)(k)
+            }
           )
         )
       case None => unsupported(m.span, s"`${m.method}` on ${symbols.render(recvType)}", k)
@@ -459,20 +483,19 @@ private[backend] trait Methods:
           case Some((data, m)) if Unfolding.layered(m).isDefined =>
             val how = Unfolding.layered(m).getOrElse(sys.error(s"no unfold `$m`"))
             val seed = args.lift(how.step - 1).fold(Type.UnitType)(typeOf(_, sc))
-            all(args, sc) { as =>
-              val noHoles = args.lift(how.step).exists(rowMayCapture(_, sc))
-              val (f, ws) = member(data, dataOf(typeOf(s, sc)).fold(Nil)(_._2), Some(seed))((dargs, sd) =>
-                derivedUnfold(data, dargs, sd, how, s.span, noHoles)
-              )
-              val unproved = !how.bounded && unit.resolutionOf(s).contains(Resolution.UnprovedUnfold)
-              if unproved then diverging += f
-              bind(Rhs.Call(f, ws ++ as, runtime = false), s, sc) { v =>
-                if unproved then
-                  v match
-                    case vr: Atom.Var => unprovedUnfolds += vr.name
-                    case _            => ()
-                k(v)
-              }
+            val of = dataOf(result).fold(Nil)(_._2)
+            val noHoles = args.lift(how.step).exists(rowMayCapture(_, sc))
+            val (f, ws) = member(data, of, Some(seed))((dargs, sd) =>
+              derivedUnfold(data, dargs, sd, how, s.span, noHoles)
+            )
+            val unproved = !how.bounded && unit.resolutionOf(s).contains(Resolution.UnprovedUnfold)
+            if unproved then diverging += f
+            staticMember(f, ws, of :+ seed, s, sc) { v =>
+              if unproved then
+                v match
+                  case vr: Atom.Var => unprovedUnfolds += vr.name
+                  case _            => ()
+              k(v)
             }
           case Some((data, variant)) if hasVariant(data, variant) =>
             val tag = symbols.variantsOf(data).indexWhere(_.name == variant)

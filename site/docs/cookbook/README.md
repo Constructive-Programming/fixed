@@ -3,11 +3,14 @@
 Patterns for common questions, one page per feature cluster. Most
 recipes quote the
 [`examples/`](https://github.com/Constructive-Programming/fixed/tree/main/examples)
-programs. The test suite runs all of them through the parser and the
-type checker. Examples `01`, `03`, `04` and `05` also compile and run
-against pinned output; `02` and `06` type-check but the backend does
-not compile them yet; `07` to `11` still have errors. Each page says
-which of its samples compile and which are **specified, not built**.
+programs. The test suite runs every example through the parser and the
+type checker. Examples `01`, `03`, `04` and `05` compile and run against
+pinned output; `02`, `06`, `09` and `10` type-check, but the backend
+stops before compiling them (`B005`); `07`, `08` and `11` still have
+typer errors. The
+[implementation plan](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)
+records the exact status. Each page says what is built and what is
+**specified, not built**.
 
 1. **[Capabilities, not data](capabilities-not-data.md)**: declare
    what values can do with `is` bounds, and name bundles of
@@ -72,6 +75,7 @@ statement. If nothing uses its value, the compiler says so
 `let _ = …` to drop one on purpose
 ([`quantities.md` Rule Q5.10.a](../quantities.md)).
 
-These are worked examples, not a tutorial. For the semantics behind
-each feature, see the [specification](../type_system.md) section it
-cites.
+These are worked examples, not a tutorial. Start with [Getting
+started](../getting-started.md) for the toolchain; for the semantics
+behind each feature, see the [specification](../type_system.md) section
+it cites.

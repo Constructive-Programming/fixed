@@ -131,6 +131,13 @@ final case class SymbolTable(
   /** A variant's fields, in declaration order. */
   def fieldsOf(variant: SymbolId): Iterator[Denotation] = membersOf(variant).filter(_.kind == SymKind.Field)
 
+  /** The declared field types of each variant of `data`, in tag order. */
+  def declaredFields(data: SymbolId): List[List[Type]] =
+    variantsOf(data).toList.map(v => fieldsOf(v.id).map(_.info).toList)
+
+  /** The type of data type `id` without arguments, if `id` is one. */
+  def dataType(id: SymbolId): Option[Type] = Option.when(apply(id).kind == SymKind.Data)(Type.TypeRef(id, Nil))
+
   /** The types of what a derived member of data type `data` at `args` reads (`spec/type_system.md` Rule 7.4): the
     * fields of every variant, or the elements of the built-in array.
     */

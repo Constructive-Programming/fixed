@@ -49,7 +49,7 @@ final class Lower(
     private[backend] val roots: List[String] = Nil,
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
-    protected val flat: Boolean = false
+    private[backend] val flat: Boolean = false
 ) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, Fusion, Arith, Operators,
       ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
@@ -425,7 +425,7 @@ final class Lower(
       Signature(hidden ++ evidence.map(_._2), decl.params.zip(paramTypes).map((p, t) => Param(p.name, p.span, t)), ret)
     symbols.ownerPackage(id) match
       case Some(pkg) =>
-        forward(name, sig, outerEv, Rhs.Call(s"$pkg::${symbols(id).name}", sig.hidden, runtime = true))
+        forward(name, sig, outerEv)(_(Rhs.Call(s"$pkg::${symbols(id).name}", sig.hidden, runtime = true)))
       case None =>
         inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(granting(reads)(code(name, sig, decl, outerEv)))
 
@@ -924,8 +924,8 @@ final class Lower(
   private[backend] def typeAt(t: Type, sc: Scope): Type = concrete(t, sc.sigma, sc.bounds)
 
   /** `t` at the instance's concrete types, with capability bounds replaced by their representation. A
-    * type parameter written with arguments (`T of u8`, from a capability member that mentions `Part`)
-    * is substituted as the parameter itself, with the arguments only when the substituted type takes them.
+    * type parameter written with arguments (`C of T`, the result of a `map` on a `C is Functor`) is the type it stands
+    * for with these as its last arguments, where that type takes them and the typer knows them (`T.empty` fixes none).
     */
   private[backend] def concrete(t: Type, sigma: Sigma, bounds: Map[Type, Type] = Map.empty): Type =
     def subst(x: Type, seen: Set[SymbolId]): Type =
@@ -935,12 +935,13 @@ final class Lower(
           if s == x then x
           else
             val replaced = subst(s, seen + p)
-            if args.isEmpty then replaced
+            if args.isEmpty || !args.forall(fixed.typer.Members.settled) then replaced
             else
               replaced match
                 case Type.TypeRef(d, dargs)
-                    if dargs.isEmpty && symbols(d).kind == SymKind.Data && symbols.typeParamsOf(d).size == args.size =>
-                  Type.TypeRef(d, args.map(subst(_, seen)))
+                    if symbols(d).kind == SymKind.Data &&
+                      symbols.typeParamsOf(d).size == args.size + dargs.dropRight(args.size).size =>
+                  Type.TypeRef(d, dargs.dropRight(args.size) ++ args.map(subst(_, seen)))
                 case other => other
         case other => other.mapChildren(subst(_, seen))
     represent(subst(fixed.typer.Members.replaced(t, bounds), Set.empty))

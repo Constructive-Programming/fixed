@@ -1,7 +1,9 @@
 # Overview
 
-Fixed is built from a small set of ideas. These pages collect the
-assumptions, the limits and the sources behind the design.
+Fixed is built from a small set of ideas. New to Fixed? Start with
+[Getting started](../getting-started.md) and the
+[Cookbook](../cookbook/README.md). These pages collect the assumptions,
+the limits and the sources behind the design.
 
 - [Constructive](constructive.md) — the consultancy behind the project.
 - [eo](eo.md) — the sister project: existential optics for Scala 3.

@@ -1,8 +1,16 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.55
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
+**Status:** Draft v0.3.58
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.57.** §4.18 and Rule S4.9.m: `fold`, `foldRight` and `foldSetBits` declare `init` as `consume` (`spec/quantities.md` Rule Q7.6.c.1). A satisfaction that writes them needs no change. `foldMap` cleans what it has combined where its function aborts.
+
+**Changes from v0.3.56.** Rule S4.18.c (owner's decision of 2026-12-29): a type of the program whose shape can be shared out writes `Tree satisfies Parallel` and no bodies (`spec/type_system.md` Rule 7.4.m).
+
+**Changes from v0.3.55.** §4.18: `cap Parallel` is built. The built-in array satisfies it, and with it `Folding` and `Functor`. New Rule S4.18.c: a type satisfies `Parallel` only where its own shape can be shared out, so `List` does not.
 
 **Changes from v0.3.54.** New Rule S4.7.f (owner's request of 2026-12-29): `==`, the order and `show` of the built-in array are derived from its elements, for an element of any type. Before, they were `B005` for another element than `u8`, and `Array of f64` was said to have an `==`, which was `B005` at its use; it is `T010` now. `Array of u8` has a `show`; the bound `Bytes` does not name it (`Bytes + Show`). Rule S4.16.c follows.
 
@@ -183,8 +191,8 @@ The prelude is the package `std.prelude`. Every declaration this document gives 
 **Naming (Rule S1.1).** Value-level names are written in camelCase: functions, members of capabilities and of data types, effect operations, parameters, fields, bindings and props (`fromI64`, `isEmpty`, `foldRight`, `printLine`). Type-level names are written in PascalCase: data types, variants, capabilities, effects, type variables and named satisfactions. The standard library, the examples and this specification follow the convention without exception. The grammar fixes only the case of the first letter (`spec/syntax_grammar.ebnf`); the rest is a convention, which the compiler may report as a warning and never as an error.
 
 It does **not** specify:
-- The full method surface of each cap (see `stdlib/*.fixed` source once implemented in Phase 5).
-- Effect-only stdlib items outside the prelude (`Console`, `FileSystem`, etc.) — see `spec/effects.md` and forthcoming `stdlib/io.fixed`. The prelude's arithmetic effects are in §4.13.
+- The full method surface of each cap beyond the declarations shown here; the prelude source is [`compiler/src/main/resources/stdlib/prelude.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/compiler/src/main/resources/stdlib/prelude.fixed).
+- Effect-only stdlib items outside the prelude (`Console`, `FileSystem`, etc.) — see `spec/effects.md` and [`compiler/src/main/resources/stdlib/io.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/compiler/src/main/resources/stdlib/io.fixed). The prelude's arithmetic effects are in §4.13.
 
 ## 2. Classification (normative)
 
@@ -487,7 +495,7 @@ Angle satisfies Substitutive:
 fn turn(a: Angle) -> u16 = if a.clockwise: (360 - a.degrees % 360) % 360 else: a.degrees % 360
 ```
 
-`pub` is not built, so every reader counts *(author's choice)*: a satisfaction of any capability that reaches `Substitutive` declares it; and every read of the structure, found by its site, not by the types of a function's parameters (item 6, as the coordinator amended it after two false proofs): a field read on a value of the type, a `match` on one, a pattern that takes one apart (at any depth of another pattern), a `let` that does, the derived `fold`, wherever it stands (a top-level function, a member of any satisfaction, a lambda, a nested or a generic function). A read is allowed only in the type's own `eq` (in a block of `Eq`, `StrictPartialOrd`, `PartialOrd` or `Ord`) and, where it satisfies `PartialOrd`, its own `lt`, `le` and `compare` (in a block of an order of the prelude), or in a top-level function or an instance member of the type `f`, outside any lambda and nested function, on a parameter of `f` itself (`p.n`, `match p`, `self.n`), all of `f`'s reads on one parameter (reads of two are ``f reads the structure of two values of T; a prop states one``), where `f` has an empty row and the prop of its substitution is `proved` or `assumed` without resting, at any depth of its premises, on `Substitutive` (a prop proved from `Substitutive[N]` or `Substitutive[T]` is no evidence: the circle). Every other read is `error[E109]` at its site: ``T is not Substitutive: viaCap reads the structure of T here, not through a parameter of its own``, with the hint ``write a reader `fn f(p: T)` with its prop and call it`` (a read on a call's result, `x.toMod().n`; on a value of a lambda's parameter or inside a lambda; through a holder, `w.r.n`; in a member of another type, a static member or a capability's default body; a lambda's parameter default, which the typer does not type, is always one). So are its derived readers: its derived `show`, and a member of a capability it satisfies that a derived field accessor serves (`Ratio satisfies HasNum` with `num` a field, Rule 7.4.d), each needing its prop. Its derived `clone` returns the same value and needs no prop. *Why this suffices:* every function reaches the structure of a value of the type only through a checked reader, whose result is equal for equal arguments; a function built from readers, calls, constructors and `==` therefore gives equal results for equal arguments, by induction on its body; generic code reaches the type only through the members of its bounds, each a reader of this list or one that reads nothing. *Where it would fail:* a derived member that takes a function (`fold`, `map`; the premise stays withheld, §4.7.a), a reader in another package (`pub` is not built, so every reader is in the unit), and the runtime's own code (trusted). The prop is `forall (a: T, b: T) -> a == b implies f(a) == f(b)`, or `a.f() == b.f()` for a member, in any prop's home. A prop covers the one function or member its call resolves to, by member identity (`spec/type_system.md` Rule 6.2.a), and no other of its name: with `m()` of `C1` and `m(k)` of `C2` both written on `T`, a prop of `a.m()` is `C1.m`'s, and `C2.m`, which reads the field, is `E109`; `a.n()` that resolves to the field `n` covers the derived accessor, which serves the members named `n` (a member renamed by an `extends` block is not served: the type writes its body), and a body that defines no one member (Rule 6.2.b) reads loosely. The type that the prop's `==` compares, the reader's result, must itself be `Substitutive`, at every depth (a primitive that has it, a derived one, a declared and checked one; not `(U, u8)` or `Maybe of U` where `U` has a declared `Eq` without it): otherwise equal results say nothing, and another function can take them apart. Such a prop does not count: ``T is not Substitutive: the prop of f's substitution compares values of U, which is not Substitutive``, with the hint ``let f return a Substitutive type, or make U Substitutive``. A member's row is the one its capability declares (a written member performs no other, `E080`); a row variable in it counts as an effect. A reader without it, or whose row performs an effect, is `error[E109]: T is not Substitutive: f reads the structure of T without a proved or assumed prop of its substitution`, reported after the prover. Such a type derives no order (§4.8), so an order is one it writes, and its written `lt`, `le` and `compare` need no prop of their own (owner's decision of 2026-12-01, evening, items 5 and 9): their substitution follows from the laws `congruent` and `congruentRight` (for `<`), `nonStrict` (for `<=`) and `consistent` with `irreflexive` and `transitive` (for `compare`), with those of `Eq`, which the type discharges (Rule S4.8.a): proved, or assumed by the program, a refuted one being `E102` and an undecided one `E112`. The premise `Substitutive[T]` rests on them as it rests on the readers' props, and like a reader's prop none of them, nor a law of `Eq` (on which the substitution of `==` rests), may be proved through `Substitutive` (``T is not Substitutive: the law T.PartialOrd.congruent, on which the substitution of its `==` or order rests, is proved through Substitutive``; no premise of a law offers `Substitutive[T]` at a declared one today, so this guards the circle rather than meets it): an `assume prop congruent` that is false gives a false premise, as a false `assume prop` of a reader does. A type with `StrictPartialOrd` alone has no `congruent`, so its `lt`, which reads two values, stays a reader and is `E109` (``T is not Substitutive: lt reads the structure of two values of T; a prop states one``) *(author's choice)*; so is any other member that compares two values (a written `max`, another capability's member), and an order member written in a block of a program's capability. A `compare` whose result is a program's type satisfying `Ordering` with more in it than the variant (a field that reads the structure) is covered only because generic code sees such a result through `fold` alone; the laws do not look past it. `modes/substitutive_order` runs a generic prop resting on `Substitutive[N]` at such a type, on two equal values of different structure. A view, a function into a type with a derived `Eq`, is a reader like any other and carries its prop once.
+Every reader counts, public or not *(author's choice; the check does not narrow readers by visibility)*: a satisfaction of any capability that reaches `Substitutive` declares it; and every read of the structure, found by its site, not by the types of a function's parameters (item 6, as the coordinator amended it after two false proofs): a field read on a value of the type, a `match` on one, a pattern that takes one apart (at any depth of another pattern), a `let` that does, the derived `fold`, wherever it stands (a top-level function, a member of any satisfaction, a lambda, a nested or a generic function). A read is allowed only in the type's own `eq` (in a block of `Eq`, `StrictPartialOrd`, `PartialOrd` or `Ord`) and, where it satisfies `PartialOrd`, its own `lt`, `le` and `compare` (in a block of an order of the prelude), or in a top-level function or an instance member of the type `f`, outside any lambda and nested function, on a parameter of `f` itself (`p.n`, `match p`, `self.n`), all of `f`'s reads on one parameter (reads of two are ``f reads the structure of two values of T; a prop states one``), where `f` has an empty row and the prop of its substitution is `proved` or `assumed` without resting, at any depth of its premises, on `Substitutive` (a prop proved from `Substitutive[N]` or `Substitutive[T]` is no evidence: the circle). Every other read is `error[E109]` at its site: ``T is not Substitutive: viaCap reads the structure of T here, not through a parameter of its own``, with the hint ``write a reader `fn f(p: T)` with its prop and call it`` (a read on a call's result, `x.toMod().n`; on a value of a lambda's parameter or inside a lambda; through a holder, `w.r.n`; in a member of another type, a static member or a capability's default body; a lambda's parameter default, which the typer does not type, is always one). So are its derived readers: its derived `show`, and a member of a capability it satisfies that a derived field accessor serves (`Ratio satisfies HasNum` with `num` a field, Rule 7.4.d), each needing its prop. Its derived `clone` returns the same value and needs no prop. *Why this suffices:* every function reaches the structure of a value of the type only through a checked reader, whose result is equal for equal arguments; a function built from readers, calls, constructors and `==` therefore gives equal results for equal arguments, by induction on its body; generic code reaches the type only through the members of its bounds, each a reader of this list or one that reads nothing. *Where it would fail:* a derived member that takes a function (`fold`, `map`; the premise stays withheld, §4.7.a), a reader in another package (cross-package readers are not checked yet), and the runtime's own code (trusted). The prop is `forall (a: T, b: T) -> a == b implies f(a) == f(b)`, or `a.f() == b.f()` for a member, in any prop's home. A prop covers the one function or member its call resolves to, by member identity (`spec/type_system.md` Rule 6.2.a), and no other of its name: with `m()` of `C1` and `m(k)` of `C2` both written on `T`, a prop of `a.m()` is `C1.m`'s, and `C2.m`, which reads the field, is `E109`; `a.n()` that resolves to the field `n` covers the derived accessor, which serves the members named `n` (a member renamed by an `extends` block is not served: the type writes its body), and a body that defines no one member (Rule 6.2.b) reads loosely. The type that the prop's `==` compares, the reader's result, must itself be `Substitutive`, at every depth (a primitive that has it, a derived one, a declared and checked one; not `(U, u8)` or `Maybe of U` where `U` has a declared `Eq` without it): otherwise equal results say nothing, and another function can take them apart. Such a prop does not count: ``T is not Substitutive: the prop of f's substitution compares values of U, which is not Substitutive``, with the hint ``let f return a Substitutive type, or make U Substitutive``. A member's row is the one its capability declares (a written member performs no other, `E080`); a row variable in it counts as an effect. A reader without it, or whose row performs an effect, is `error[E109]: T is not Substitutive: f reads the structure of T without a proved or assumed prop of its substitution`, reported after the prover. Such a type derives no order (§4.8), so an order is one it writes, and its written `lt`, `le` and `compare` need no prop of their own (owner's decision of 2026-12-01, evening, items 5 and 9): their substitution follows from the laws `congruent` and `congruentRight` (for `<`), `nonStrict` (for `<=`) and `consistent` with `irreflexive` and `transitive` (for `compare`), with those of `Eq`, which the type discharges (Rule S4.8.a): proved, or assumed by the program, a refuted one being `E102` and an undecided one `E112`. The premise `Substitutive[T]` rests on them as it rests on the readers' props, and like a reader's prop none of them, nor a law of `Eq` (on which the substitution of `==` rests), may be proved through `Substitutive` (``T is not Substitutive: the law T.PartialOrd.congruent, on which the substitution of its `==` or order rests, is proved through Substitutive``; no premise of a law offers `Substitutive[T]` at a declared one today, so this guards the circle rather than meets it): an `assume prop congruent` that is false gives a false premise, as a false `assume prop` of a reader does. A type with `StrictPartialOrd` alone has no `congruent`, so its `lt`, which reads two values, stays a reader and is `E109` (``T is not Substitutive: lt reads the structure of two values of T; a prop states one``) *(author's choice)*; so is any other member that compares two values (a written `max`, another capability's member), and an order member written in a block of a program's capability. A `compare` whose result is a program's type satisfying `Ordering` with more in it than the variant (a field that reads the structure) is covered only because generic code sees such a result through `fold` alone; the laws do not look past it. `modes/substitutive_order` runs a generic prop resting on `Substitutive[N]` at such a type, on two equal values of different structure. A view, a function into a type with a derived `Eq`, is a reader like any other and carries its prop once.
 
 **Rule S4.7.c (The substitution of one function).** For a declared `Eq` the prop of item 3 states substitution for one function, `proved` or `assumed`, and is a premise (`spec/properties.md` Rule P7.2) of every prop with a binder of the type, as every prop of a `satisfies` block of the type is. The prover proves it from the written `eq`: the definition `forall (self: T, other: T) -> (self == other) == <eq's body>`, named `T.eq#body`, is a premise wherever a binder has a type whose one written `eq` is in a `satisfies Eq` block and in the fragment (true: that body is what `==` runs, and its row is empty). A type that writes another member named `eq` (a capability's own, or a restated one with a second body, Rule 6.2.c) gets no definition, and neither does a type with arguments (`Box of u8`): its sort is spelled with them, the body's without *(a limit of the prover)*. For `Angle` above, `turn` is proved, and `a == b implies a.degrees == b.degrees` stays open (`Angle(0, false) == Angle(360, false)`). For a derived `Eq` substitution is automatic: the premise `Substitutive[T]` of §4.7.a.
 
@@ -683,7 +691,7 @@ a % b      ≡   a.rem(b)
 
 Per the v0.4.6 grammar (`UnaryExpr`), prefix `-` is single-arity: `--a` is not admitted; iterate via parens (`-(-a)`) or call `.negate` directly.
 
-Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. Float literals desugar to a `fromF64` overload (forthcoming; deferred until float-spec lands).
+Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. Float literals desugar to a `fromF64` overload (forthcoming; `Numeric` has no `fromF64` yet).
 
 All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). A program's data type satisfies it with a `satisfies Numeric` block of its own, as decision item 13 of 2026-12-01, evening, has a program wrap a float to get another arithmetic (a primitive's restating block is `E066`): its values then take the operators, which run the block's members (`a + b` its `add`, `-a` its `negate`), a named bound `T is Numeric` and an anonymous one, and integer literals, each its `fromI64` (`5 is M`, `a + 1` with `a: M`, a literal at `T` where a call passes `M`), in the range of `i64` (`T023`), directly, in a clone and through a table alike (`modes/numeric_data`) *(coordinator's queue, item 28)*. An operator or a literal there has the requirement's row, as at a type parameter (Rule E3.6.c): `x + x` performs `Overflow` even where the block's `add` declares none, while `x.add(x)` has the row the block declares *(author's choice)*. An integer literal pattern on such a type is `T002` (``match its variants``): a pattern is structural and calls no member. A float literal there is `B005`, as at a type parameter, until `fromF64` exists. Its `checked…` members are the defaults unless it writes them (`modes/numeric_data`). `Numeric` holds arithmetic only and extends nothing (owner's decision of 2026-11-27, "Equality", item 7). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order (a program may give them one, with `W112`, Rule S4.9.f), and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
 
@@ -837,7 +845,7 @@ pub cap BitComposition extends BitSize:
     fn leadingZeros -> u64
     fn trailingZeros -> u64
     fn bitIndex(i: u64) -> bool
-    fn foldSetBits(init: R, f: (R, Self) -> R with E) -> R with E
+    fn foldSetBits(consume init: R, f: (R, Self) -> R with E) -> R with E
 
 pub cap BitRotation:
     fn rotateLeft(distance: u64) -> Self
@@ -863,7 +871,7 @@ pub cap Limits:
 
 A primitive type's name is the qualifier of its static members: `u64.max` is `18446744073709551615`, `i8.min` is `-128`. A name the program binds as a value is that value, not the type. `f32` and `f64` do not satisfy `Limits`. A guard that bounds an input is written with them: `if n > u64.max / 3: Overflow.overflow() else: …` (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 8). The static prover knows `u64.max` and its kin as their values (Rule E3.6.d, item 2), so that the guard bounds `n` at a call too (Rule E3.6.e.4). Not built: `N.max` on a type parameter bounded by `Limits` (a call through its table); `u64.max` as a constant operand of Rule E3.6.d, item 1 (`u64.max + 1` is not `T025`).
 
-The language has no 128-bit integers (owner's decision, fourth round of P6): the widest integer has 64 bits. The names `i128` and `u128` are reserved; a program that uses one, as a type or as a name it declares, gets `error[T032]: i128 is reserved; the widest integer type is i64`. They return when the layout of values wider than one slot is built and measured (`spec/compilation_model.md` OQ-CM7), unless ranges carried by types answer the need first (`spec/type_system.md` OQ-T3).
+The language has no 128-bit integers (owner's decision, fourth round of P6): the widest integer has 64 bits. The names `i128` and `u128` are reserved; a program that uses one, as a type or as a name it declares, gets `error[T032]: i128 is reserved; the widest integer type is i64`. They remain out of the language until decided again (owner's decision, fourth round of P6); OQ-CM7 is closed by Rule CM3.9, which specifies flat values up to eight words, not a 128-bit integer type. Ranges carried by types remain a separate open question (`spec/type_system.md` OQ-T3).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 22.
 
@@ -1037,7 +1045,7 @@ In current example code, `.clone()` was used defensively in places where borrow 
 
 **Deferred to a future release** with cost props (`spec/cost.md` §1). Until then the prelude states none of these bounds and nothing checks them.
 
-The core capabilities carry cost props (`spec/cost.md` §4). Every satisfaction must meet them (Rule CT6.3). A cost prop binds a satisfaction, not a satisfying type. Representation selection uses them (`spec/cost.md` §8). `n` is `size(self)` (`spec/cost.md` Rule CT5.1); `f` is the function argument, and `steps(f)` the cost of one call of it. The table is provisional until the library is written in Fixed (implementation plan, Phase 5).
+The core capabilities carry cost props (`spec/cost.md` §4). Every satisfaction must meet them (Rule CT6.3). A cost prop binds a satisfaction, not a satisfying type. Representation selection uses them (`spec/cost.md` §8). `n` is `size(self)` (`spec/cost.md` Rule CT5.1); `f` is the function argument, and `steps(f)` the cost of one call of it. The table is provisional while cost props are deferred (`spec/cost.md` §1); the prelude is written in Fixed (`compiler/src/main/resources/stdlib/prelude.fixed`).
 
 | Capability | Member | `steps` | `constructs` | In place when exclusively owned |
 |---|---|---|---|---|
@@ -1098,7 +1106,7 @@ pub fn widen(body: () -> A with E) -> A with Overflow + E = ...   // typed and c
 - **Rows.** `E` is a row variable (`spec/effects.md` Rule E8.2): the other effects of `body` pass through. A `body` that performs only one of the two arithmetic effects is accepted, since its row is a sub-row of the parameter's (Rule E4.4).
 - **To an optional value.** The result of `arithmeticOrNone` is the function's choice point (`spec/type_system.md` Rule 5.1.2); `Maybe` is the prelude's canonical satisfier of `Optional` (§3.5).
 - **To a result.** The prelude has no data type named `Either`; the result capability it names is `Result` (§4.2). `Result` has no canonical satisfier, so a program that calls `arithmeticOrError` declares a data type with a `pub` satisfaction of `Result`: the result is the choice point of a prelude function, for which a private satisfaction is no candidate (`spec/type_system.md` Rule 8.6.a).
-- **`widen`** (not built: `docs/plans/implementation-plan.md` row 22) is a form, not a handler: it computes the arithmetic of `body` at the next wider integer type and narrows the result once (`spec/effects.md` Rule E3.6.h). Its body is supplied by the compiler, as `inspect`'s is (§5); at `i64` and `u64` it waits for OQ-CM7 (`T026`).
+- **`widen`** (not built: `docs/plans/implementation-plan.md` row 22) is a form, not a handler: it computes the arithmetic of `body` at the next wider integer type and narrows the result once (`spec/effects.md` Rule E3.6.h). Its body is supplied by the compiler, as `inspect`'s is (§5); at `i64` and `u64` it needs a 128-bit integer type, which the language does not have (`T026`; §4.9).
 - **At `main`** both effects are handled by the runtime, which ends the program with the position of the operation (`spec/effects.md` Rule E3.6.j).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 22.
@@ -1454,11 +1462,14 @@ cap Monoid extends Eq:
     prop zeroRight: forall (a: Self) -> a.combine(Self.zero) == a
 
 cap Folding:
-    fn fold(init: R, f: (R, Part) -> R) -> R
-    fn foldRight(init: R, f: (Part, R) -> R) -> R
+    fn fold(consume init: R, f: (R, Part) -> R) -> R
+    fn foldRight(consume init: R, f: (Part, R) -> R) -> R
     fn find(pred: Part -> bool) -> is Optional of Part =
         self.fold(Optional.none, (found, x) -> found.fold((_) -> found, () -> if pred(x): Optional.some(x) else: found))
-    fn foldMap(f: Part -> (M is Monoid)) -> M = self.fold(M.zero, (acc, x) -> acc.combine(f(x)))
+    fn foldMap(f: Part -> (M is Monoid)) -> M = $combined(self, f)
+
+fn $combined(parts: C is Folding of A, f: A -> (M is Monoid)) -> M =
+    parts.fold(M.zero, (acc, x) -> acc.combine(f(x)))
 ```
 
 **Rule S4.18.a (`foldMap`).** `foldMap(f)` combines `f` of each part, in order, from `zero`. The effects of `f` are those of the call. The program chooses the way to combine by the type that `f` returns: `words.foldMap((w) -> w.show())` joins text.
@@ -1470,20 +1481,41 @@ cap Folding:
 
 **Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; so is a `combine` over `wrappingSub`, of which no law speaks. The laws of a `combine` that calls itself, as the append of a list does, are shown by induction (`spec/properties.md` Rule P7.2.d).
 
-**`cap Parallel`** is *specified, not built* (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
+**`cap Parallel`** (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
 
-```text
+```fixed
 cap Parallel extends Functor + Folding:
-    fn parMap(f: Part -> B with E) -> Self of B with E
-    fn parFoldMap(f: Part -> (M is Monoid) with E) -> M with E
+    fn parMap(f: Part -> B) -> Self of B
+    fn parFoldMap(f: Part -> (M is Monoid)) -> M
 ```
 
-**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, and `parFoldMap(f)` equals `foldMap(f)`, aborts included. `E` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is an error at the call.
+**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, and `parFoldMap(f)` equals `foldMap(f)`, aborts included. The row of `f` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is `E113` at the call.
 
 - Computations that are not the same function over many parts are for `par`, which is syntax and no member: `par f(a(x), b(y))`. It has no function form, since a tuple has two elements (`spec/type_system.md` Rule 5.12), so a function could return the results of two sides at most.
-- `parFoldMap` needs the props of `Monoid` `proved` or `assumed`. Floating-point `+` is not associative, so such a satisfaction has to `assume` them, and its result may then differ from the sequential one.
+- `parFoldMap` needs the props of `Monoid` `proved` or `assumed`, which Rule S4.18.b asks of every satisfaction. Where one is assumed and does not hold, the result may differ from the sequential one.
+- `f` may not keep a counted part of its argument, nor a counted value made outside it, in its result: `words.parMap((w) -> Entry.Entry(w, 1))` is `E113` (`spec/memory_management.md` Rule MM17.3). It may read them, and build a new value from them, as `w.concat("!")` does.
 - There are no task handles. A `fork` whose `join` comes later could be joined twice, or never, and its value would cross threads outside a fork.
 - `race` is not one of these: its result depends on timing, so it performs `Concurrent` (`spec/effects.md` Rule E4.7).
+
+**Rule S4.18.c (Who satisfies `Parallel`)** *(owner's decision of 2026-12-29)*. A type satisfies `Parallel` where its own shape can be shared out: an array by position, a tree by its subtrees. Neither member has a default body, and a `List` does not satisfy `Parallel`: its parts come one after another, so lanes would need another data structure first, and no call builds one without saying so. A program that asks for `is Parallel of A` does not get a list.
+
+- **The built-in array.** `parMap` is `par Updating.tabulate(…)` (Rule Q5.13.e.2 there), and `parFoldMap` halves the range of positions down to one element.
+- **A type of the program's own** asks for `Parallel` and gets the members from its shape (`spec/type_system.md` Rule 7.4.m): each field that holds parts is a lane. `Tree satisfies Parallel` is all that a tree writes, with no `Folding` or `Functor` beside it. A type shaped like a list, with one field of itself in each variant, is `T010`.
+- **Where the shape does not say it**, the type writes the members over `par`. A rose tree, `data Rose of A: Rose(value: A, kids: List of (Rose of A))`, has all its subtrees in one field, so its shape has no two lanes. A type may write one member and get the other.
+
+```text
+Tree satisfies Parallel:                        // as the compiler writes them for a tree
+    rec fn parMap(f: Part -> B) =
+        match self:
+            Tree.Leaf => Tree.Leaf
+            Tree.Node(l, x, r) => par Tree.Node(l.parMap(f), f(x), r.parMap(f))
+    rec fn parFoldMap(f: Part -> (M is Monoid)) -> M =
+        match self:
+            Tree.Leaf => M.zero
+            Tree.Node(l, x, r) => par joined(l.parFoldMap(f), f(x), r.parFoldMap(f))
+
+fn joined(a: M is Monoid, b: M, c: M) -> M = a.combine(b).combine(c)
+```
 
 Planned after these: `parFind(pred)`, which equals `find(pred)`: the lowest position wins, not the first in time.
 
@@ -1502,6 +1534,14 @@ pub List satisfies Sized of (A, u64):
 pub List satisfies Folding              // auto-derived from variants (Rule 7.4.a)
 pub List satisfies Functor              // auto-derived per Rule 7.4.c; the active type
                                         // parameter is `A` (List has only one)
+pub Array satisfies Folding:            // the built-in array: by position, from the first
+    fn fold(init: R, f: (R, Part) -> R) = ...
+    fn foldRight(init: R, f: (Part, R) -> R) = ...
+pub Array satisfies Functor:            // `Updating.tabulate` over the positions
+    fn map(f: Part -> B) = ...
+pub Array satisfies Parallel:           // both members (Rule S4.18.c)
+    fn parMap(f: Part -> B) = ...
+    fn parFoldMap(f: Part -> (M is Monoid)) = ...
 pub List satisfies Filtering:           // not auto-derived: §7.4 derives no `Filtering`
     fn filter(pred: Part -> bool) -> Self = ...
 
@@ -1609,13 +1649,13 @@ Earlier drafts (`docs/plans/implementation-plan.md` line 352) classified `List`,
 
 | Document | Relationship |
 |---|---|
-| `spec/type_system.md` | Auto-derivation rules (Rule 7.4); cap classification (§6.4); satisfaction resolution (§8) |
-| `spec/pattern_matching.md` | Match restricted to data types (Rule M3.4.c); `Tuple` matchable, `Pair` not |
-| `spec/effects.md` | I/O effects (`Console`, `FileSystem`, …) — separate module |
-| `spec/cost.md` | The contract language of §4.12; viability and scoring of representations |
-| `spec/compilation_model.md` | Capability tables are built from these declarations (Rule CM4.2); the standard library is a package (§6) |
-| `docs/plans/implementation-plan.md` | Phase 5 deliverables in `stdlib/*.fixed` |
-| `examples/03_option_result.fixed` | `data Maybe satisfies Optional`, `data Outcome satisfies Result` — typical user satisfactions |
+| [`spec/type_system.md`](type_system.md) | Auto-derivation rules (Rule 7.4); cap classification (§6.4); satisfaction resolution (§8) |
+| [`spec/pattern_matching.md`](pattern_matching.md) | Match restricted to data types (Rule M3.4.c); `Tuple` matchable, `Pair` not |
+| [`spec/effects.md`](effects.md) | I/O effects (`Console`, `FileSystem`, …) — separate module |
+| [`spec/cost.md`](cost.md) | The contract language of §4.12; viability and scoring of representations |
+| [`spec/compilation_model.md`](compilation_model.md) | Capability tables are built from these declarations (Rule CM4.2); the standard library is a package (§6) |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase 5 deliverables; the prelude source is [`compiler/src/main/resources/stdlib/prelude.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/compiler/src/main/resources/stdlib/prelude.fixed), with [`io.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/compiler/src/main/resources/stdlib/io.fixed) beside it |
+| [`examples/03_option_result.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/03_option_result.fixed) | `data Maybe satisfies Optional`, `data Outcome satisfies Result` — typical user satisfactions |
 
 ## 8. Open questions
 

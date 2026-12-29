@@ -202,7 +202,8 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
 ### 4.8 Command line, toolchain and tests
 
 - **CLI:** `fixed compile file.fixed -o out.ll` and `fixed ship file.fixed -o out`, the two
-  commands the implementation plan already names. `ship` writes `out.ll` and `fixed_rt.c`,
+  commands the implementation plan already names. `ship` writes `out.ll` and `fixed_rt.c`
+  into a directory of its own under `$TMPDIR`, which it removes (beside `out` with `--save-temps`, 2026-12-29),
   compiles the runtime to bitcode, and links both with `clang -O2` (`-mlink-builtin-bitcode`):
   only the runtime functions the program needs, as internal ones.
   A process that ships several programs, as the tests do, compiles the runtime once for each set of flags.

@@ -417,3 +417,41 @@ let table: is Folding of u64 = [width]
         (list_expression
           (postfix_expression
             (identifier)))))))
+
+==================
+How often a handler may resume
+==================
+
+multishot effect Route:
+    fn choose() -> bool
+
+effect Signal:
+    linear fn wait() -> bool
+    affine fn poll() -> bool
+
+---
+
+(source_file
+  (effect_decl
+    (type_identifier)
+    (decl_block
+      (block
+        (fn_decl
+          (identifier)
+          (fn_params)
+          (primitive_type
+            (identifier))))))
+  (effect_decl
+    (type_identifier)
+    (decl_block
+      (block
+        (fn_decl
+          (identifier)
+          (fn_params)
+          (primitive_type
+            (identifier)))
+        (fn_decl
+          (identifier)
+          (fn_params)
+          (primitive_type
+            (identifier)))))))

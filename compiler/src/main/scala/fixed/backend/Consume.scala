@@ -85,7 +85,7 @@ object Consume:
     * function that it is handed to: owned, though they are only read, since the text may grow in place
     * ([[RuntimeCalls.append]]).
     */
-  private def growing(fns: List[Fn]): Set[(String, Int)] =
+  private[backend] def growing(fns: List[Fn]): Set[(String, Int)] =
     val concat = ("fx_str_concat", 0)
 
     /** Where each variable that `e` does not use again is handed to. */

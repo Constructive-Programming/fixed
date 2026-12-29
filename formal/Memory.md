@@ -1,5 +1,7 @@
 # Frame and heap memory safety
 
+> [Formal models](README.md) · [normative specification guide](../docs/specification.md) · [documentation guide](../docs/README.md).
+
 The first memory milestone is checked in Lean: **closing an innermost frame
 leaves all surviving roots and object fields pointing only to live storage**.
 This formalizes the nested-frame part of `spec/memory_management.md` MM4.1 and

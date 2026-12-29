@@ -1,0 +1,92 @@
+// Recursion, a generator, and copies of an array that several branches hold.
+// Standard input is 100 * n + workload, numbered as in run.py.
+// The loops are folds. `fib` and `trees` branch and build no data, so they are `rec fn`.
+use std.io.Console
+
+type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
+
+fn indices(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) ->
+        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
+    )
+
+fn step(x: u32) -> u32 =
+    x.wrappingMul(25173).wrappingAdd(13849) % 65521
+
+rec fn fib(n: u32) -> u32 =
+    if n < 2: n
+    else: fib(n - 1).wrappingAdd(fib(n - 2))
+
+// Preorder shape enumeration. Each occupied slot opens two ordered children.
+rec fn trees(fuel: u32, keys: u32, slots: u32) -> u32 with Overflow =
+    if keys == 0: 1
+    else:
+        if slots == 0 || fuel == 0: 0
+        else: trees(fuel - 1, keys - 1, slots + 1) + trees(fuel - 1, keys, slots - 1)
+
+// The moves from one board: none, one, or a queen on a square and the boards without it.
+data Moves:
+    Done(count: u32)
+    Forced(next: Moves)
+    Either(take: Moves, pass: Moves)
+
+data Board: Board(rows: u32, cols: u32, left: u32, right: u32, square: u32)
+
+// Tries each square of a row. The `unfoldN` and the `fold` are fused: no `Moves` is built.
+fn queens(rows: u32, cols: u32, left: u32, right: u32) -> u32 with Overflow =
+    Moves.unfoldN(170, Board.Board(rows, cols, left, right, 1), Moves.Done(0), (b, build) ->
+        if b.rows == 0: Moves.Done(1)
+        else if b.square == 8192: Moves.Done(0)
+        else:
+            let rest = Board.Board(b.rows, b.cols, b.left, b.right, b.square.shiftLeft(1))
+            if b.cols.or(b.left).or(b.right).and(b.square) != 0: Moves.Forced(build(rest))
+            else: Moves.Either(build(Board.Board(b.rows - 1, b.cols.or(b.square), b.left.or(b.square).shiftLeft(1),
+                b.right.or(b.square).shiftRightLogical(1), 1)), build(rest))
+    ).fold((count) -> count, (next) -> next, (take, pass) -> take + pass)
+
+fn power(n: u32) -> u64 with Overflow =
+    indices(n.toU64()).fold(1, (v, _) -> v * 2)
+
+fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
+    indices(13).fold(0 is u32, (sum, i) ->
+        if i.toU32() % stride == first:
+            let b = (1 is u32).shiftLeft(i)
+            sum + queens(12, b, b.shiftLeft(1), b.shiftRightLogical(1))
+        else: sum
+    )
+
+fn digest(a: is RandomAccess of (u32, u64), seed: u32) -> u32 with Overflow + OutOfBounds =
+    indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
+
+fn branch(a: Words, k: u32) -> u32 with Overflow + OutOfBounds =
+    let index = a.size() / 2 + k.toU64()
+    digest(if index < a.size(): a.set(index, k) else: OutOfBounds.outOfBounds(), k)
+
+fn allocate(n: u64) -> Words with Overflow =
+    Updating.tabulate(n, (i) -> step(i.toU32() % 65521))
+
+fn snapshots(log: u32) -> u32 with Overflow + OutOfBounds =
+    let a = allocate(power(log))
+    branch(a, 1) + branch(a, 2) + branch(a, 3) + branch(a, 4)
+
+fn emit(x: u32) -> u32 with Overflow =
+    let (last, sum) = indices(128).fold((x, 0 is u32), (state, _) ->
+        let (v, total) = state
+        (step(v), (total + v) % 65521)
+    )
+    (sum + last) % 65521
+
+fn generator(n: u32) -> u32 with Overflow =
+    indices(n.toU64()).fold(17 is u32, (x, i) -> (emit(x) + i.toU32() + 1) % 65521)
+
+fn run(workload: u32, n: u32) -> u32 with Arithmetic + OutOfBounds =
+    match workload:
+        1 => fib(n)
+        3 => generator(n)
+        7 => trees(34, n, 1)
+        8 => shard(n / 100, n % 100)
+        _ => snapshots(n)
+
+fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+    let input = u32.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
+    Console.printLine(run(input % 100, input / 100).show())

@@ -1,6 +1,5 @@
-// Resources in the bodies of capability members: what a body acquires, or a static member takes, is released there, on an
-// abort too; a value that a call, an operator or a `match` only borrows is released after it; a fold hands over each part
-// once (spec/quantities.md Rule Q7.6).
+// A member of a capability has the cleanup of its own type parameters, also through a bound and where the compiler makes
+// it: an abort in its function releases what it holds, once, in every build mode (spec/quantities.md Rule Q7.6.c).
 use std.io.Console
 
 data H:
@@ -9,52 +8,104 @@ data H:
 H satisfies Resource of Console:
     fn release = Console.printLine("released ".concat(self.n.show()))
 
-H satisfies Eq:
-    fn eq(other: Self) = self.n == other.n
+H satisfies Eq
 
-cap Works:
-    fn id -> u64
-    fn peek(h: H) -> u64
-    fn swallow(consume h: H) -> u64 with Console
-    fn keep(consume h: H) -> H
-    fn risky(n: u64) -> u64 with Console + Fail of String
-    fn twice -> u64 with Console =
-        let h = H.H(self.id())
-        h.n.wrappingAdd(h.n)
-    Self.fn take(h: H) -> u64 with Console
+H satisfies Monoid:
+    Self.fn zero = H.H(0)
+    fn combine(other: Self) = H.H(self.n.wrappingAdd(other.n))
 
-data W:
-    W(k: u64)
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
 
-W satisfies Works:
-    fn id = self.k
-    fn peek(h: H) = h.n
-    fn swallow(h: H) = h.n
-    fn keep(h: H) = h
-    fn risky(n: u64) =
-        let h = H.H(n)
-        if n > 5: Fail.fail("big") else: h.n
-    Self.fn take(h: H) = h.n
+Tree satisfies Functor
 
-fn both(w: T is Works) -> u64 with Console =
-    let a = w.twice()
-    let b = handle w.risky(a):
-        Fail.fail(m) => if m == "big": 100 else: 200
-    a.wrappingAdd(b)
+data Two of A:
+    Two(a: A, b: A)
 
-fn main() -> () with Console =
-    let w = W.W(1)
-    Console.printLine(W.take(H.H(10)).show())
-    Console.printLine(w.peek(H.H(11)).show())
-    Console.printLine(w.swallow(H.H(12)).show())
-    let k = w.keep(H.H(13))
-    Console.printLine(H.H(14).n.show())
-    Console.printLine((match H.H(15): H.H(n) => n).show())
-    Console.printLine(if H.H(16) == H.H(17): "same" else: "other")
-    Console.printLine(both(W.W(2)).show())
-    Console.printLine(both(W.W(3)).show())
-    let xs = [H.H(18), H.H(19)]
-    let ys = xs.map((h) -> H.H(h.n.wrappingAdd(10)))
-    Console.printLine(ys.fold(0, (acc, h) -> acc.wrappingAdd(h.n)).show())
-    Console.printLine(Maybe.Just(H.H(20)).fold((h) -> h.n, () -> 0).show())
-    Console.printLine("end")
+Two satisfies Functor:
+    fn map(f: Part -> B) =
+        let _ = f(self.a)
+        Two.Two(f(self.a), f(self.b))
+
+data Tagged of (K, A):
+    Tagged(tag: K, value: A)
+
+Tagged satisfies Functor
+
+cap Runs:
+    fn both(f: u64 -> A, g: u64 -> B) -> u64
+
+cap Picks:
+    fn pick(consume a: A, consume b: B) -> A
+
+data Plain:
+    Plain
+
+Plain satisfies Runs:
+    fn both(f: u64 -> A, g: u64 -> B) =
+        let a = f(1)
+        let b = g(3)
+        5
+
+Plain satisfies Picks:
+    fn pick(consume a: A, consume b: B) = a
+
+fn open(n: u64) -> H with Fail of String = if n == 3: Fail.fail("no") else: H.H(n)
+
+fn each(xs: C is Functor of u64, f: u64 -> T) -> C of T = xs.map(f)
+
+fn runs(x: X is Runs, f: u64 -> T, g: u64 -> U) -> u64 = x.both(f, g)
+
+fn picks(x: X is Picks, consume a: A, consume b: B) -> A = x.pick(a, b)
+
+fn total(consume start: H, xs: List of u64) -> H with Console =
+    xs.fold(start, (acc, x) -> H.H(acc.n.wrappingAdd(x)))
+
+fn tree() -> Tree of u64 = Tree.Node(Tree.Node(Tree.Leaf, 1, Tree.Leaf), 2, Tree.Node(Tree.Leaf, 3, Tree.Leaf))
+
+fn top(t: Tree of H) -> u64 with Console =
+    match t:
+        Tree.Leaf => 0
+        Tree.Node(_, h, _) => h.n
+
+fn run(i: u64) -> u64 with Console + Fail of String + Diverge =
+    if i == 0: [1, 2, 3].map((n) -> open(n)).size()
+    else if i == 1: top(tree().map((n) -> open(n)))
+    else if i == 2: List.unfold(1, (n, build) -> if n > 4: List.Nil else: List.Cons(open(n), build(n.wrappingAdd(1)))).size()
+    else if i == 3: tree().fold(() -> H.H(0), (l, n, r) -> open(n)).n
+    else if i == 4: Two.Two(1, 3).map((n) -> open(n)).a.n
+    else if i == 5: each([1, 2, 3], (n) -> open(n)).size()
+    else if i == 6: top(each(tree(), (n) -> open(n)))
+    else if i == 7: runs(Plain.Plain, (n) -> open(n), (n) -> open(n))
+    else if i == 8: runs(Plain.Plain, (n) -> open(n), (n) -> open(n.wrappingAdd(1)))
+    else if i == 9: picks(Plain.Plain, H.H(6), H.H(7)).n
+    else if i == 10: [1, 2].foldMap((n) -> open(n)).n
+    else if i == 11: total(H.H(9), [1, 2]).n
+    else if i == 12: Tagged.Tagged(H.H(5), 1).map((n) -> n.wrappingAdd(1)).tag.n
+    else:
+        top(Tree.unfold(H.H(0), (s, build) ->
+            if s.n > 1: Tree.Leaf
+            else: Tree.Node(build(H.H(s.n.wrappingAdd(2))), open(s.n.wrappingAdd(if i == 13: 13 else: 2)), build(H.H(s.n.wrappingAdd(1))))))
+
+fn show(i: u64) -> () with Console + Diverge =
+    let said = handle run(i).show():
+        Fail.fail(e) => e
+    Console.printLine(s"$i: $said")
+
+fn main() -> () with Console + Diverge =
+    show(0)
+    show(1)
+    show(2)
+    show(3)
+    show(4)
+    show(5)
+    show(6)
+    show(7)
+    show(8)
+    show(9)
+    show(10)
+    show(11)
+    show(12)
+    show(13)
+    show(14)

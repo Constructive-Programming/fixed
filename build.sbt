@@ -168,6 +168,8 @@ lazy val docs = (project in file("site"))
     // highlighter with the built-in registry. Defined in project/FixedSyntax.scala
     // because `laikaExtensions` is evaluated on the build-definition classpath.
     laikaExtensions += SyntaxHighlighting.withSyntax(FixedSyntax),
+    // benchmarks.md holds the bars that bench/languages/run.py writes, as HTML.
+    laikaConfig ~= { _.withRawContent },
     laikaTreeProcessors += LaikaTreeProcessor(FixedSpecSplit.processTree),
     // The sidebar and the reading order are written by hand in
     // project/FixedSite.scala: fail the build when a page or a spec is
@@ -300,13 +302,26 @@ lazy val root = (project in file("."))
       val jars = (compiler / Runtime / fullClasspathAsJars).value.files
       val work = target.value / "native"
       val image = work / "fixed"
-      val tool = sys.env.get("GRAALVM_HOME").fold("native-image")(home => (file(home) / "bin" / "native-image").getPath)
+      val log = streams.value.log
+      val graal = sys.env.get("GRAALVM_HOME").map(file)
+      val tool = graal.fold("native-image")(home => (home / "bin" / "native-image").getPath)
+      val notices = baseDirectory.value / "THIRD_PARTY_LICENSES.md"
+      val libraries = (compiler / Runtime / managedClasspath).value.flatMap(_.get(moduleID.key)).map(_.name)
+      val unnamed = libraries.map(_.replaceAll("_[0-9.]+$", "")).filterNot(n => IO.read(notices).contains(s"`$n`"))
+      if (unnamed.nonEmpty) sys.error(s"$notices has no licence of ${unnamed.mkString(", ")}")
       IO.delete(work)
-      IO.createDirectory(work)
+      val licenses = work / "licenses"
+      IO.copy(Seq(notices, baseDirectory.value / "LICENSE").map(f => f -> licenses / f.getName))
+      graal.fold[Unit](log.warn(s"GRAALVM_HOME is not set: GraalVM's licences are not in $licenses")) { home =>
+        IO.copyFile(home / "LICENSE_NATIVEIMAGE.txt", licenses / "graalvm" / "LICENSE_NATIVEIMAGE.txt")
+        IO.copyDirectory(home / "legal" / "java.base", licenses / "graalvm" / "java.base")
+      }
       // A lookup that the metadata misses ends the program with its name: caught as any other failure, it would be a
       // property without a proof.
       val command = Seq(
         tool,
+        // Every x86-64 processor, as for what `ship` builds; the default needs one of about 2013. It costs up to 5 %.
+        "-march=compatibility",
         "--initialize-at-build-time",
         "--exact-reachability-metadata",
         "-R:MissingRegistrationReportingMode=Exit",
@@ -317,7 +332,7 @@ lazy val root = (project in file("."))
         image.getPath,
         "fixed.NativeMain"
       )
-      val exit = scala.sys.process.Process(command, work).!(streams.value.log)
+      val exit = scala.sys.process.Process(command, work).!(log)
       if (exit != 0) sys.error(s"$tool ended with $exit")
       image
     },

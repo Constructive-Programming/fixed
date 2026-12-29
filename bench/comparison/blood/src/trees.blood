@@ -1,0 +1,33 @@
+namespace suite.trees
+
+// The Benchmarks Game's binary trees, as memory/trees.fixed. Each node is a heap cell with one owner.
+enum Tree { Leaf, Branch(Tree, Tree) }
+
+fn make(depth: u64) -> Tree {
+    if depth == 0 { return .Leaf }
+    .Branch(make(depth - 1), make(depth - 1))
+}
+
+fn check(tree: Tree) -> u64 {
+    match tree {
+        .Leaf => 1u64,
+        .Branch(l, r) => 1 + check(l) + check(r),
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out("${check(make(18))}\n")?
+        let kept = make(17)
+        let depth = 4u64
+        while depth <= 17 {
+            let iterations = 1u64 << (21 - depth)
+            let total = 0u64
+            for _ in 0..iterations { total += check(make(depth)) }
+            std.sys.Stdio.write_out("${iterations}\n${depth}\n${total}\n")?
+            depth += 2
+        }
+        std.sys.Stdio.write_out("${check(kept)}\n")?
+        0
+    } catch { _ => 1 }
+}

@@ -1,0 +1,48 @@
+// Serial arithmetic, a data-dependent loop, and short-lived strings.
+// Standard input is 10 * n + kernel: 1 recurrence, 2 gcd, 3 decimal.
+use std.io.Console
+
+fn indices(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) ->
+        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
+    )
+
+fn step(x: u32) -> u32 with Overflow =
+    (x * 25173 + 13849) % 65521
+
+data Chain:
+    End(value: u32)
+    More(rest: Chain)
+
+// Two numbers below 65521 take at most 23 divisions, so the limit cuts none off.
+fn gcd(a: u32, b: u32) -> u32 =
+    Chain.unfoldN(33, (a, b), Chain.End(0), (pair, build) ->
+        let (x, y) = pair
+        if y == 0: Chain.End(x) else: Chain.More(build((y, x % y)))
+    ).fold((v) -> v, (v) -> v)
+
+fn pairs(n: u64) -> u32 with Overflow =
+    let (_, total) = indices(n).fold((17 is u32, 0 is u32), (state, _) ->
+        let (x, sum) = state
+        let y = step(x)
+        (y, (sum + gcd(x, y)) % 1000000007)
+    )
+    total
+
+fn decimal(n: u64) -> u32 with Overflow =
+    let (_, total) = indices(n).fold((17 is u32, 0 is u32), (state, _) ->
+        let (x, sum) = state
+        let y = step(x)
+        let v = u32.parse(s"1$y").fold((a) -> a, (_) -> 0)
+        (y, (sum + v) % 1000000007)
+    )
+    total
+
+fn main() -> () with Console + Decode + Overflow =
+    let input = u64.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
+    let n = input / 10
+    let answer = match input % 10:
+        1 => indices(n).fold(17 is u32, (x, _) -> step(x))
+        2 => pairs(n)
+        _ => decimal(n)
+    Console.printLine(answer.show())

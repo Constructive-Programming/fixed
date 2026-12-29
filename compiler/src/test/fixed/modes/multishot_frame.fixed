@@ -1,0 +1,21 @@
+// A continuation keeps a value of several words that only its type parameter describes, and what comes after it: each
+// resume reads both as they were, in every build mode.
+use std.io.Console
+data Three of A:
+    Three(a: A, b: A, c: A)
+multishot effect Pick:
+    fn pick() -> u64
+effect Stop:
+    fn stop() -> !
+fn mapped(t: Three of A, f: A -> B) -> Three of B =
+    let x = f(t.a)
+    let y = handle f(t.b):
+        Stop.stop() => f(t.b)
+    let z = handle f(t.c):
+        Stop.stop() => f(t.c)
+    Three.Three(x, y, z)
+fn main() -> () with Console =
+    let n = handle mapped(Three.Three(1, 2, 3), (i) -> i.wrappingAdd(Pick.pick())):
+        Pick.pick() => resume(1).wrappingAdd(resume(2))
+        return(t) => t.a.wrappingMul(1000000).wrappingAdd(t.b.wrappingMul(1000)).wrappingAdd(t.c)
+    Console.printLine(n.show())

@@ -170,8 +170,16 @@ private[backend] trait Tables extends Satisfied:
 
   /** The arguments for hidden parameters `params` of a function built at `own`, called at `args`. */
   private[backend] def hiddenAt(params: List[Atom.Var], own: List[Type], args: List[Type]): List[Atom] =
+    hiddenTried(params, own, args).map(_.fold(why => { report(why); Atom.UnitC }, identity))
+
+  /** [[hiddenAt]], each argument or why there is no such table. */
+  private def hiddenTried(params: List[Atom.Var], own: List[Type], args: List[Type]) =
     val at = own.zip(args).flatMap(hiddenFor).toMap
-    params.map(p => at(p)().fold(why => { report(why); Atom.UnitC }, identity))
+    params.map(p => at(p)())
+
+  /** Whether the types `args` have every table that `f`, built at `own`, takes. */
+  protected def tabled(f: String, own: List[Type], args: List[Type]): Boolean =
+    hiddenParams(f).forall(hiddenTried(_, own, args).forall(_.isRight))
 
   /** [[hiddenAt]] for `f`; a generated member still being built takes only witnesses. */
   private[backend] def hiddenArgsOf(f: String, own: List[Type], args: List[Type]) =
@@ -360,7 +368,7 @@ private[backend] trait Tables extends Satisfied:
       }
 
   /** An entry over generated member `g`, built at the data type's own parameters `own`. It takes
-    * the table, the member's own witnesses, the receiver, then `g`'s callbacks in the capability's
+    * the table, the member's own witnesses, its evidence, the receiver, then `g`'s callbacks in the capability's
     * order, where `variantOrder(v)` is the capability position of `g`'s callback `v` (identity if
     * empty). `g` gets the static witness and tables of each of `args` for its parameter in `own`.
     */
@@ -379,14 +387,13 @@ private[backend] trait Tables extends Satisfied:
       val fixedAt = movedHidden.zip(hiddenAt(movedHidden, moved.map(_._1), moved.map(_._2)))
       val fixed = fixedAt.toMap
       val (entries, captured) = capturing.value
-      val callbacks = params.drop(1)
+      val (leading, callbacks) = params.splitAt(cleanupCount(g) + 1)
       val inCapOrder =
         if variantOrder.isEmpty then callbacks
         else callbacks.indices.map(i => callbacks(variantOrder.indexOf(i))).toList
       val result: Atom.Var = Atom.Var("r", fn.ret)
       val call = Rhs.Call(g, ws ++ params, runtime = false)
-      val entryParams = table :: ws.filterNot(w => fixed.contains(w) || captured.contains(w)) ++ params.take(1) ++
-        inCapOrder
+      val entryParams = table :: ws.filterNot(w => fixed.contains(w) || captured.contains(w)) ++ leading ++ inCapOrder
 
       /** The fixed witnesses are bound by name, so that the layout witnesses computed from them are too ([[Accessors]]). */
       val bound = fixedAt.foldRight(Expr.Let(result, call, Expr.Ret(result)))((wa, body) =>
