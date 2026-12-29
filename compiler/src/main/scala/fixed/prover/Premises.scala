@@ -88,34 +88,54 @@ private[fixed] object Premises:
     val ordered = fixed.typer.MemberTables.ladder.map(_._1).toSet
     fixed.typer.TyperPhase.preludeLaws.map(_.name).filterNot(ordered).map(n => n -> required(n)).toMap
 
-  /** The laws of the [[tags]] are ordinary obligations per satisfaction, including through extends.
-    * Keep them out of the order laws, which are offered as proved on abstract bounds.
+  /** The laws of the [[tags]] and of the capabilities of other packages are ordinary obligations per satisfaction,
+    * including through extends. Keep them out of the order laws, which are offered as proved on abstract bounds.
     */
-  def tagged(unit: CompilationUnit): List[Home] = tags.toList.flatMap(tagged(unit, _, _))
+  def tagged(unit: CompilationUnit): List[Home] =
+    val ofPrelude = tags.toList.flatMap { (tag, required) =>
+      for
+        cap <- unit.symbols.prelude.get(tag).toList
+        d <- fixed.typer.TyperPhase.preludeLaws.find(_.name == tag).toList
+        home <- tagged(unit, cap, tag, Props.declaredIn(d.body), required)
+      yield home
+    }
+    val ofPackages = unit.typing.toList.flatMap(_.imported).flatMap { l =>
+      val (unread, read) = l.props.partition(p => l.unread(p.name))
+      tagged(unit, l.cap, l.decl.name, read, required = false) ++
+        tagged(unit, l.cap, l.decl.name, unread, required = false).map(
+          _.copy(runtime = Some(s"it names something that package ${l.pkg} does not export"))
+        )
+    }
+    ofPrelude ++ ofPackages.filter(_.props.nonEmpty)
 
-  private def tagged(unit: CompilationUnit, tag: String, required: Boolean): List[Home] =
+  /** The laws `stated` by `cap`, named `tag`, for each satisfaction of `unit` that reaches it. */
+  private def tagged(
+      unit: CompilationUnit,
+      cap: SymbolId,
+      tag: String,
+      stated: List[Trees.PropDecl],
+      required: Boolean
+  ): List[Home] =
     val symbols = unit.symbols
-    val blocks = unit.items.collect { case d: Trees.SatisfiesDecl if reaches(unit, d, tag) => d }
+    val blocks = unit.items.collect { case d: Trees.SatisfiesDecl if reaches(unit, d, cap) => d }
     for
       d <- blocks
       s <- unit.typing.toList
-      cap <- symbols.prelude.get(tag).toList
-      decl <- fixed.typer.TyperPhase.preludeLaws.find(_.name == tag).toList
       owner <- Merges.capOf(s, d).toList
     yield
       val self =
         symbols.dataNamed(d.typeName).map(Members.declaredSelf(symbols, _)).getOrElse(Type.PrimType(d.typeName))
-      val props = Props.declaredIn(decl.body).map { q =>
+      val props = stated.map { q =>
         val assumed = Props.declaredIn(d.mappings).collectFirst {
           case p @ Trees.PropDecl(_, l: Trees.LawRef, _, _)
-              if PropTyper.law(s, l, owner, self).contains(decl.name -> q.name) => p.span
+              if PropTyper.law(s, l, owner, self).contains(tag -> q.name) => p.span
         }
         q.copy(span = assumed.getOrElse(d.span), assumed = assumed.nonEmpty)
       }
       val home =
-        if blocks.count(_.typeName == d.typeName) == 1 then decl.name
+        if blocks.count(_.typeName == d.typeName) == 1 then tag
         else if owner == cap then Props.written(d.capRef)
-        else s"${Props.written(d.capRef)}.${decl.name}"
+        else s"${Props.written(d.capRef)}.$tag"
       Home(
         s"${d.typeName}.$home",
         props,
@@ -136,8 +156,10 @@ private[fixed] object Premises:
 
   /** Whether the capability of `d` reaches one of the prelude's capabilities `roots`. */
   private def reaches(unit: CompilationUnit, d: Trees.SatisfiesDecl, roots: String*): Boolean =
-    val ids = roots.flatMap(unit.symbols.prelude.get)
-    unit.typing.exists(s => Merges.capOf(s, d).exists(c => ids.exists(r => s.members.closure(c).contains(r.toInt))))
+    roots.flatMap(unit.symbols.prelude.get).exists(reaches(unit, d, _))
+
+  private def reaches(unit: CompilationUnit, d: Trees.SatisfiesDecl, root: SymbolId): Boolean =
+    unit.typing.exists(s => Merges.capOf(s, d).exists(s.members.closure(_).contains(root.toInt)))
 
   /** The definitions of the written `eq`, `lt` and `le` of each data type among `p`'s `Self` and binders
     * ([[definitions]]): with them the prop of a function's substitution can be proved, not only assumed (owner's

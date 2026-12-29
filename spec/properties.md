@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.54
+**Status:** Draft v0.4.55
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-29
+
+**Changes from v0.4.54.** Rules P3.1.b and P7.7.a, as built: the props of a capability of another package are obligations of a satisfaction, as those of the prelude are. Before, a satisfaction that broke one compiled without a report.
 
 **Changes from v0.4.53.** Rule P3.1.b (new; owner's decision of 2026-12-29): the laws of every capability of the prelude are obligations of a program's type that satisfies it, and one that stays open is `W116`.
 
@@ -226,6 +228,8 @@ The prover alone says nothing of `big`: for it, `mk` is a function it does not k
 - **Open is refused** for the laws that code relies on: those of `Integral` (`spec/stdlib.md` Rule S4.9.k), `Monoid` (Rule S4.18.b), `Updating` and `Grid` (Rule S4.16.i), and of `Eq` and the orders (Rules S4.7 and S4.8.a). They are `error[E112]` until proved or, where their rules allow it, assumed.
 
 The satisfactions that the prelude itself writes are the prelude's to keep, and report nothing in a program that uses them.
+
+The props of a capability of another package are obligations in the same way (Rule P7.7.a), and one that stays open is never refused. A prop that the capability writes with `assume` is trusted for every type, and no obligation. A prop that names what its package does not export cannot be read by the importer, so it is open. As built, such a prop is no fact of a call in the importer (Rule P3.1.a), whatever its status.
 
 ### 3.2 Data members (Rule P3.2)
 
@@ -680,7 +684,7 @@ A status answers two separate questions. **May the compiler rely on the prop?** 
 
 **Rule P7.7.a (inheritance and satisfactions).** A prop inherited through `extends` (§10) is verified per satisfaction (`spec/type_system.md` Rule 8.4), so its status is recorded per `(prop, satisfaction)` pair. A link unit may hold several satisfactions of one `(type, capability)`; each is its own pair. A child's prop with the name of a parent's is a prop of its own (§10.2) and has its own status; the parent's prop is verified for the same satisfaction as any other.
 
-The pair is verified in the package that declares the satisfaction, which may not be the package that declares the capability. The status is recorded in that package's interface (`spec/compilation_model.md` Rule CM7.1). An importer takes a recorded status as it stands and does not verify the prop again.
+The pair is verified in the package that declares the satisfaction, which may not be the package that declares the capability. The status is recorded in that package's interface (`spec/compilation_model.md` Rule CM7.1). An importer takes a recorded status as it stands and does not verify the prop again. A prop that is refuted or open is reported by that package's compile (Rule P3.1.b).
 
 `--require-proved` applies to the props verified in the package being built; the verdict line of Rule P7.7.b counts the statuses recorded by dependencies separately.
 

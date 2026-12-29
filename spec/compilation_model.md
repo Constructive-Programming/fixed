@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.46
+**Status:** Draft v0.3.47
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.46.** Rule CM7.2, as built: the compile of an importer checks its satisfactions against the props of an imported capability. A prop with `implies` or `if` no longer makes an interface unreadable. The format of the interface is unchanged.
 
 **Changes from v0.3.45.** Rule CM3.4 (owner's decision of 2026-12-29, which changes item 3 of P2): a clone may use a layout of its own for a private value, one that never leaves code compiled for that layout. Rule CM3.6 agrees.
 
@@ -841,6 +843,8 @@ An importer that builds clones of a body into its own code (Rule CM7.3) also rec
 `prop` bodies are part of the interface tier, not of the body tier, and are not optional. A package that declares `D satisfies C` for an imported `C` must verify `C`'s props for `D` (`spec/properties.md` Rule P7.7.a), so it needs them.
 
 They are stored as **typed expressions**: the pure subset a prop body may use (`spec/properties.md` §4 — no effects, `forall`, `implies`, `match`, `if`, calls), with every name resolved and every node typed. The static prover reads this form directly. For the falsifier (`fixed falsify`, `spec/properties.md` §8) the importer lowers it to Core like any other code.
+
+As built, the importer writes each expression back as source and types it again, with the names that the package exports and the prelude's in scope. A prop that names anything else does not type there and stays open (`spec/properties.md` Rule P3.1.b). The importer's `props.lock` records the result under a key that covers the prop, so a prop that changes is proved again.
 
 ### 7.3 Body tier (Rule CM7.3)
 
