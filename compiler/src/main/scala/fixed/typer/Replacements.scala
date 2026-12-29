@@ -17,7 +17,17 @@ object Replacements:
   /** The prelude's capabilities whose members are read by their built-in meaning on a primitive: by the prover and
     * constant folding (`Numeric`, `Limits`, `ToInteger`), or by the trusted laws of the prelude's `Ordered` (`Float`).
     */
-  private val interpreted = Set("Numeric", "Limits", "ToInteger", "Float")
+  private val interpreted = Set(
+    "Numeric",
+    "Limits",
+    "ToInteger",
+    "Float",
+    "Bits",
+    "SignedBits",
+    "BitSize",
+    "BitComposition",
+    "BitRotation"
+  )
 
   /** The members of `==` and the order, which `Premises.primitive` reports on a primitive or `String`. */
   private val ordered = MemberTables.ladder.map(_._1).toSet

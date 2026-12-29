@@ -138,6 +138,8 @@ private[packages] object CoreCodec:
         "overflow" -> Value.Bool(ov),
         "zero" -> Value.Bool(z)
       )
+    case PrimOp.Exact(inner) =>
+      tagged("exact", "op" -> encodePrimOp(inner))
     case PrimOp.Saturating(inner, at) =>
       tagged("saturating", "op" -> encodePrimOp(inner), "at" -> Value.Str(at))
     case plain => tagged(plain.toString)
@@ -159,7 +161,26 @@ private[packages] object CoreCodec:
     "Widen" -> PrimOp.Widen,
     "Convert" -> PrimOp.Convert,
     "Sqrt" -> PrimOp.Sqrt,
-    "Abs" -> PrimOp.Abs
+    "Abs" -> PrimOp.Abs,
+    "Sin" -> PrimOp.Sin,
+    "Cos" -> PrimOp.Cos,
+    "Exp" -> PrimOp.Exp,
+    "Log" -> PrimOp.Log,
+    "Floor" -> PrimOp.Floor,
+    "ToFloat" -> PrimOp.ToFloat,
+    "Truncate" -> PrimOp.Truncate,
+    "BitAnd" -> PrimOp.BitAnd,
+    "BitOr" -> PrimOp.BitOr,
+    "BitXor" -> PrimOp.BitXor,
+    "BitNot" -> PrimOp.BitNot,
+    "Shl" -> PrimOp.Shl,
+    "LShr" -> PrimOp.LShr,
+    "AShr" -> PrimOp.AShr,
+    "Ctpop" -> PrimOp.Ctpop,
+    "Ctlz" -> PrimOp.Ctlz,
+    "Cttz" -> PrimOp.Cttz,
+    "Rotl" -> PrimOp.Rotl,
+    "Rotr" -> PrimOp.Rotr
   )
 
   private def decodePrimOp(v: Value): Option[PrimOp] =
@@ -170,6 +191,7 @@ private[packages] object CoreCodec:
             op <- fs.get("op").flatMap(decodePrimOp); at <- str(fs, "at"); ov <- bool(fs, "overflow");
             z <- bool(fs, "zero")
           yield PrimOp.Checked(op, at, ov, z)
+        case "exact"      => fs.get("op").flatMap(decodePrimOp).map(PrimOp.Exact(_))
         case "saturating" =>
           for op <- fs.get("op").flatMap(decodePrimOp); at <- str(fs, "at") yield PrimOp.Saturating(op, at)
         case name => simpleOps.get(name)

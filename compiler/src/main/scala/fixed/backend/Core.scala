@@ -137,6 +137,7 @@ extension (rhs: Rhs)
 enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert, Sqrt, Abs
   case Sin, Cos, Exp, Log, Floor, ToFloat, Truncate
+  case BitAnd, BitOr, BitXor, BitNot, Shl, LShr, AShr, Ctpop, Ctlz, Cttz, Rotl, Rotr
   case Checked(op: PrimOp, at: String, overflow: Boolean, zero: Boolean)
   case Exact(op: PrimOp)
   case Saturating(op: PrimOp, at: String)

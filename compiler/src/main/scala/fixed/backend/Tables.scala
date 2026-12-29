@@ -205,6 +205,7 @@ private[backend] trait Tables extends Satisfied:
     * A scalar's other entries are the program's `satisfies` bodies ([[builtIn]]).
     */
   private def entry(t: Type, c: CType, cap: SymbolId, member: String): Option[String] =
+    val capName = declared(cap, member).map(d => symbols.preludeName(d.owner)).getOrElse("")
     val preludeMember = declared(cap, member).forall(d => symbols.preludeName(d.owner).nonEmpty)
     val array = arrayElement(t).filter(_ => preludeMember && foreign.value.isDefined).flatMap { e =>
       val own = ownParams(symbols.prelude("Array"))
@@ -215,7 +216,7 @@ private[backend] trait Tables extends Satisfied:
       case (_, Some((ctor, fields))) => productEntry(ctor, fields, member, entryName(t, cap, member))
       case _ if preludeMember        =>
         bodyEntry(t, cap, member, fromPrelude = false)
-          .orElse(primitive(if isBytesType(t) then "Bytes" else symbols.render(t), c, member))
+          .orElse(primitive(if isBytesType(t) then "Bytes" else symbols.render(t), c, capName, member))
           .orElse(bodyEntry(t, cap, member, fromPrelude = true))
       case _ => bodyEntry(t, cap, member, fromPrelude = false))
     built.map(e => if positioned(cap, member) then withPosition(e) else e)
@@ -440,8 +441,8 @@ private[backend] trait Tables extends Satisfied:
     name
 
   /** A compiler-provided entry of the primitive type or `String` named `t`, of Core type `c`. */
-  private def primitive(t: String, c: CType, member: String): Option[String] =
-    primitiveBody(t, c, member).map((params, rt, e) =>
+  private def primitive(t: String, c: CType, cap: String, member: String): Option[String] =
+    primitiveBody(t, c, cap, member).map((params, rt, e) =>
       instance(s"$t.$member")(Fn(s"$t.$member", table :: params, rt, e))
     )
 
@@ -451,15 +452,17 @@ private[backend] trait Tables extends Satisfied:
     * compiler provided one (whether a program may do so is open).
     */
   protected def builtIn(t: Type, member: SymbolId): Boolean =
+    val cap = symbols.preludeName(symbols(member).owner)
     Scalars.scalar(t).exists(c =>
-      symbols.preludeName(symbols(member).owner).nonEmpty && symbols(member).name != "compare" &&
-        primitiveBody(symbols.render(t), c, symbols(member).name).isDefined
+      cap.nonEmpty && symbols(member).name != "compare" &&
+        primitiveBody(symbols.render(t), c, cap, symbols(member).name).isDefined
     )
 
   /** The parameters, result type and body of [[primitive]]'s entry, if the compiler provides one. */
-  private def primitiveBody(t: String, c: CType, member: String): Option[(List[Atom.Var], CType, Expr)] =
+  private def primitiveBody(t: String, c: CType, cap: String, member: String): Option[(List[Atom.Var], CType, Expr)] =
     val self: Atom.Var = Atom.Var("self", c)
     val other: Atom.Var = Atom.Var("other", c)
+    val dist: Atom.Var = Atom.Var("distance", Instructions.u64)
     val numeric = t != "char" && (c match { case CType.Int(_, _) | CType.Float(_) => true; case _ => false })
     def of(params: List[Atom.Var], rhs: Rhs, rt: CType) =
       val res: Atom.Var = Atom.Var("r", rt)
@@ -471,7 +474,26 @@ private[backend] trait Tables extends Satisfied:
     def entry(op: PrimOp) = c match
       case _: CType.Int => PrimOp.Checked(op, "", true, op == PrimOp.Div || op == PrimOp.Rem)
       case _            => op
-    (member, c) match
+    val bitEntry: Option[(List[Atom.Var], CType, Expr)] = (cap, member, c) match
+      case ("Bits", "not", _: CType.Int) => Some(of(List(self), Rhs.Prim(PrimOp.BitNot, List(self)), c))
+      case (k, name, _: CType.Int) if Tables.bitBinary.contains((k, name)) =>
+        Some(binary(Tables.bitBinary((k, name)), c))
+      case (k, name, CType.Int(_, signed))
+          if Tables.bitDistance.contains((k, name)) && (k != "SignedBits" || signed) =>
+        Some(of(List(self, dist), Rhs.Prim(Tables.bitDistance((k, name)), List(self, dist)), c))
+      case ("BitSize", "bitSize", CType.Int(bits, _)) =>
+        Some(of(List(self), Rhs.Move(Atom.IntC(bits, Instructions.u64)), Instructions.u64))
+      case (k, name, _: CType.Int) if Tables.bitCount.contains((k, name)) =>
+        Some(of(List(self), Rhs.Prim(Tables.bitCount((k, name)), List(self)), Instructions.u64))
+      case ("BitComposition", "bitIndex", _: CType.Int) =>
+        val res: Atom.Var = Atom.Var("r", CType.Bool)
+        Some((
+          List(self, dist),
+          CType.Bool,
+          Tables.bitIndexExpr(self, dist, c, (n, ct) => Atom.Var(n, ct))(rhs => Expr.Let(res, rhs, Expr.Ret(res)))
+        ))
+      case _ => None
+    bitEntry.orElse((member, c) match
       case ("fromI64", CType.Int(64, true)) =>
         val n: Atom.Var = Atom.Var("n", c)
         Some((List(n), c, Expr.Ret(n)))
@@ -549,9 +571,51 @@ private[backend] trait Tables extends Satisfied:
             val (_, rt, call) = runtime(f, List(w))
             (List(self), rt, Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(self)), call))
         }
-      case _ => None
+      case _ => None)
 
 object Tables:
+
+  /** Same-width binary bit operations on integers (`Bits`). */
+  private[backend] val bitBinary: Map[(String, String), PrimOp] = Map(
+    ("Bits", "and") -> PrimOp.BitAnd,
+    ("Bits", "or") -> PrimOp.BitOr,
+    ("Bits", "xor") -> PrimOp.BitXor
+  )
+
+  /** Bit operations taking a `u64` distance and returning `Self` (`Bits`, `SignedBits`, `BitRotation`). */
+  private[backend] val bitDistance: Map[(String, String), PrimOp] = Map(
+    ("Bits", "shiftLeft") -> PrimOp.Shl,
+    ("Bits", "shiftRightLogical") -> PrimOp.LShr,
+    ("SignedBits", "shiftRightArithmetic") -> PrimOp.AShr,
+    ("BitRotation", "rotateLeft") -> PrimOp.Rotl,
+    ("BitRotation", "rotateRight") -> PrimOp.Rotr
+  )
+
+  /** Unary bit counts returning `u64` (`BitComposition`). */
+  private[backend] val bitCount: Map[(String, String), PrimOp] = Map(
+    ("BitComposition", "countOnes") -> PrimOp.Ctpop,
+    ("BitComposition", "leadingZeros") -> PrimOp.Ctlz,
+    ("BitComposition", "trailingZeros") -> PrimOp.Cttz
+  )
+
+  /** `self.bitIndex(dist)` on an integer of Core type `c`: `(self.shiftRightLogical(dist) & 1) != 0`. */
+  private[backend] def bitIndexExpr(
+      self: Atom,
+      dist: Atom,
+      c: CType,
+      fresh: (String, CType) => Atom.Var
+  )(finish: Rhs => Expr): Expr =
+    val shifted = fresh("bsh", c)
+    val masked = fresh("bmask", c)
+    Expr.Let(
+      shifted,
+      Rhs.Prim(PrimOp.LShr, List(self, dist)),
+      Expr.Let(
+        masked,
+        Rhs.Prim(PrimOp.BitAnd, List(shifted, Atom.IntC(1, c))),
+        finish(Rhs.Prim(PrimOp.Ne, List(masked, Atom.IntC(0, c))))
+      )
+    )
 
   private val arithmetic =
     Map("add" -> PrimOp.Add, "sub" -> PrimOp.Sub, "mul" -> PrimOp.Mul, "div" -> PrimOp.Div, "rem" -> PrimOp.Rem)

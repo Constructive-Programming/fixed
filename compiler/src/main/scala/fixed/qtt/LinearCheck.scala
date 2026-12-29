@@ -644,7 +644,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
 
   private val dataFieldCaps = Set("Show", "Eq", "StrictPartialOrd", "PartialOrd", "Ord", "Clone", "Substitutive")
   private val abstractCaps =
-    Set("Folding", "Functor", "Sequencing", "Filtering", "Optional", "Result", "Ordering", "Boolean")
+    Set("Folding", "Functor", "Sequencing", "Filtering", "Optional", "Result", "Ordering", "Boolean", "BitComposition")
   private val primitiveCaps = Set(
     "Numeric",
     "Eq",
@@ -657,7 +657,12 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     "Sequencing",
     "Substitutive",
     "Float",
-    "Text"
+    "Text",
+    "Bits",
+    "SignedBits",
+    "BitSize",
+    "BitComposition",
+    "BitRotation"
   )
 
   private def fallbackMethodIssues(
@@ -760,7 +765,17 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
         val body = methodBodyIssues(recvType, cap, member, actuals, ctx, m.span)
         val callbacks =
           val capName = symbols.preludeName(cap)
-          val known = Set("Folding", "Functor", "Filtering", "Optional", "Result", "Ordering", "Boolean")(capName)
+          val known =
+            Set(
+              "Folding",
+              "Functor",
+              "Filtering",
+              "Optional",
+              "Result",
+              "Ordering",
+              "Boolean",
+              "BitComposition"
+            )(capName)
           if body.nonEmpty || !known then Nil
           else args.filter(isArrowType).flatMap(safeCallbackArg(_, ctx))
         row ++ body ++ callbacks

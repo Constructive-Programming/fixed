@@ -204,8 +204,9 @@ object Constants:
 
     private def right(x: Atom.Var, rhs: Rhs, env: Env): Value =
       rhs match
-        case Rhs.Move(a)                   => value(a, env)
-        case Rhs.Prim(op, as)              => primitive(op, as.map(value(_, env)), x.ctype)
+        case Rhs.Move(a)      => value(a, env)
+        case Rhs.Prim(op, as) =>
+          primitive(op, as.map(value(_, env)), as.headOption.map(_.tpe).getOrElse(x.ctype), x.ctype)
         case branch: (Rhs.If | Rhs.Switch) => run(taken(branch, env), env)
         case Rhs.Call(g, as, false)        => call(g, as.map(value(_, env)))
         case Rhs.Con(tag, fs)              =>
@@ -283,20 +284,20 @@ object Constants:
       val m = v.mod(BigInt(1) << t.bits)
       if t.signed && m.testBit(t.bits - 1) then m - (BigInt(1) << t.bits) else m
 
-    /** `op` on `as`, of type `t`: what the code generated for it gives. A check that fails is refused: the constant would
-      * end the program at each use.
+    /** `op` on `as` (first operand of type `in`), producing type `t`: what the code generated for it gives.
+      * A check that fails is refused: the constant would end the program at each use.
       */
-    private def primitive(op: PrimOp, as: List[Value], t: CType): Value =
+    private def primitive(op: PrimOp, as: List[Value], in: CType, t: CType): Value =
       op match
-        case PrimOp.Exact(inner)            => primitive(inner, as, t)
+        case PrimOp.Exact(inner)            => primitive(inner, as, in, t)
         case PrimOp.Checked(inner, _, _, _) =>
-          fitted(exact(inner, as, t), t)((_, _) => refuse("its arithmetic overflows"))
+          fitted(exact(inner, as, in, t), t)((_, _) => refuse("its arithmetic overflows"))
         case PrimOp.Saturating(inner, _) =>
-          fitted(exact(inner, as, t), t) { (v, t) =>
+          fitted(exact(inner, as, in, t), t) { (v, t) =>
             val least = if t.signed then -(BigInt(1) << (t.bits - 1)) else BigInt(0)
             v.max(least).min(least + (BigInt(1) << t.bits) - 1)
           }
-        case _ => fitted(exact(op, as, t), t)(wrapped)
+        case _ => fitted(exact(op, as, in, t), t)(wrapped)
 
     /** `v`, or what `outside` makes of it if it is an integer that the type `t` does not have. */
     private def fitted(v: Value, t: CType)(outside: (BigInt, CType.Int) => BigInt): Value =
@@ -304,17 +305,57 @@ object Constants:
         case (Whole(n), t: CType.Int) if wrapped(n, t) != n => Whole(outside(n, t))
         case _                                              => v
 
-    /** `op` on `as`, an integer result as if its type had no bounds. */
-    private def exact(op: PrimOp, as: List[Value], t: CType): Value =
-      (op, as) match
-        case (PrimOp.Neg, List(Whole(a), _*))                    => Whole(-a)
-        case (PrimOp.Not, List(Whole(a)))                        => truth(a == 0)
-        case (PrimOp.Abs, List(Whole(a), _*))                    => Whole(a.abs)
-        case (PrimOp.Widen | PrimOp.Convert, List(Whole(a), _*)) => Whole(a)
-        case (PrimOp.ToFloat, List(Whole(a), _*))                =>
+    private def unsignedBits(a: BigInt, bits: Int): BigInt = a.mod(BigInt(1) << bits)
+
+    private def evalBitUnary(op: PrimOp, a: BigInt, bits: Int): BigInt =
+      val ua = unsignedBits(a, bits)
+      op match
+        case PrimOp.BitNot => ua ^ ((BigInt(1) << bits) - 1)
+        case PrimOp.Ctpop  => BigInt(ua.bitCount)
+        case PrimOp.Ctlz   => BigInt(if ua == 0 then bits else bits - ua.bitLength)
+        case _             => BigInt(if ua == 0 then bits else ua.lowestSetBit)
+
+    private def evalBitBinary(op: PrimOp, a: BigInt, b: BigInt, bits: Int): BigInt =
+      val ua = unsignedBits(a, bits)
+      val mask = (BigInt(1) << bits) - 1
+      op match
+        case PrimOp.BitAnd => ua & unsignedBits(b, bits)
+        case PrimOp.BitOr  => ua | unsignedBits(b, bits)
+        case PrimOp.BitXor => ua ^ unsignedBits(b, bits)
+        case PrimOp.Shl    =>
+          val d = unsignedBits(b, 64)
+          if d >= bits then BigInt(0) else (ua << d.toInt) & mask
+        case PrimOp.LShr =>
+          val d = unsignedBits(b, 64)
+          if d >= bits then BigInt(0) else ua >> d.toInt
+        case PrimOp.AShr => a >> unsignedBits(b, 64).min(BigInt(bits - 1)).toInt
+        case _           =>
+          val r = (unsignedBits(b, 64) % bits).toInt
+          if r == 0 then ua
+          else
+            val shiftL = if op == PrimOp.Rotl then r else bits - r
+            ((ua << shiftL) | (ua >> (bits - shiftL))) & mask
+
+    /** `op` on `as`, an integer result as if its type had no bounds (or exact-width for bit operations). */
+    private def exact(op: PrimOp, as: List[Value], in: CType, t: CType): Value =
+      (op, as, in) match
+        case (PrimOp.BitNot | PrimOp.Ctpop | PrimOp.Ctlz | PrimOp.Cttz, List(Whole(a)), CType.Int(bits, _)) =>
+          Whole(evalBitUnary(op, a, bits))
+        case (
+              PrimOp.BitAnd | PrimOp.BitOr | PrimOp.BitXor | PrimOp.Shl | PrimOp.LShr | PrimOp.AShr | PrimOp.Rotl |
+              PrimOp.Rotr,
+              List(Whole(a), Whole(b)),
+              CType.Int(bits, _)
+            ) =>
+          Whole(evalBitBinary(op, a, b, bits))
+        case (PrimOp.Neg, List(Whole(a), _*), _)                    => Whole(-a)
+        case (PrimOp.Not, List(Whole(a)), _)                        => truth(a == 0)
+        case (PrimOp.Abs, List(Whole(a), _*), _)                    => Whole(a.abs)
+        case (PrimOp.Widen | PrimOp.Convert, List(Whole(a), _*), _) => Whole(a)
+        case (PrimOp.ToFloat, List(Whole(a), _*), _)                =>
           if t == CType.Float(32) then Real(a.toFloat.toDouble, single = true) else Real(a.toDouble, single = false)
-        case (PrimOp.Div | PrimOp.Rem, List(_: Whole, Whole(b), _*)) if b == 0 => refuse("it divides by zero")
-        case (_, List(Whole(a), Whole(b), _*))                                 =>
+        case (PrimOp.Div | PrimOp.Rem, List(_: Whole, Whole(b), _*), _) if b == 0 => refuse("it divides by zero")
+        case (_, List(Whole(a), Whole(b), _*), _)                                 =>
           op match
             case PrimOp.Add => Whole(a + b)
             case PrimOp.Sub => Whole(a - b)
@@ -322,8 +363,8 @@ object Constants:
             case PrimOp.Div => Whole(a / b)
             case PrimOp.Rem => Whole(a % b)
             case _          => compared(op, a.compare(b), ordered = true)
-        case (PrimOp.Truncate, List(Real(a, _), _*)) if !a.isNaN && !a.isInfinite => Whole(BigDecimal(a).toBigInt)
-        case (_, List(Real(a, _), Real(b, _), _*))                                =>
+        case (PrimOp.Truncate, List(Real(a, _), _*), _) if !a.isNaN && !a.isInfinite => Whole(BigDecimal(a).toBigInt)
+        case (_, List(Real(a, _), Real(b, _), _*), _)                                =>
           op match
             case PrimOp.Add => real(a + b, t)
             case PrimOp.Sub => real(a - b, t)
@@ -331,7 +372,7 @@ object Constants:
             case PrimOp.Div => real(a / b, t)
             case PrimOp.Rem => real(a % b, t)
             case _ => compared(op, if a < b then -1 else if a > b then 1 else 0, ordered = !a.isNaN && !b.isNaN)
-        case (_, List(Real(a, _), _*)) =>
+        case (_, List(Real(a, _), _*), _) =>
           op match
             case PrimOp.Neg                    => real(-a, t)
             case PrimOp.Abs                    => real(a.abs, t)

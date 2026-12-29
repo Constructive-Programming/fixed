@@ -298,6 +298,9 @@ final private[typer] class RangeGoal(
         }
       case m @ Trees.MethodCall(a, op, None | Some(Nil), _) if member(m, "ToInteger", op) =>
         term(a, scope, sure).map(ranged).orElse(intType(m).map(fresh))
+      case m: Trees.MethodCall if BitRanges.handles(s, m) =>
+        BitRanges.term(s, m, scope, sure, intType, term, fresh, f => { hyps += f })
+          .orElse(intType(m).map(rangeOnly(m, scope, _)))
       case m @ Trees.MethodCall(u, op @ ("truncateToI64" | "truncateToU64" | "truncateToU8"), None | Some(Nil), _)
           if sure && arrays && member(m, "Float", op) =>
         intType(m).map(truncated(u, scope, _))

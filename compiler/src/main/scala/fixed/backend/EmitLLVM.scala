@@ -43,7 +43,7 @@ final class EmitLLVM(
     offers: Map[String, String] = Map.empty,
     pkg: String = "",
     protected val flat: Boolean = false
-) extends EmitSlots:
+) extends EmitSlots, EmitBits:
   private[backend] val out = new StringBuilder
   private[backend] val ids = Iterator.from(1)
   private[backend] val aliases = mutable.Map.empty[String, String]
@@ -608,9 +608,16 @@ final class EmitLLVM(
           case (Instructions.u64, to)           => emit(Instructions.unsigned(t, ops, to))
           case (CType.Int(_, signed), _)        => emit(s"${if signed then "si" else "ui"}tofp $ty $ops to $to")
           case _                                => emit(s"uitofp $ty $ops to $to")
-      case (PrimOp.Truncate, _)                                => emit(Instructions.truncated(t, ops, x.ctype))
-      case (PrimOp.Neg, _)                                     => emit(s"sub $ty 0, $ops")
-      case (PrimOp.Not, _)                                     => emit(s"xor i1 $ops, true")
+      case (PrimOp.Truncate, _)          => emit(Instructions.truncated(t, ops, x.ctype))
+      case (PrimOp.Neg, _)               => emit(s"sub $ty 0, $ops")
+      case (PrimOp.Not, _)               => emit(s"xor i1 $ops, true")
+      case (PrimOp.BitNot, _: CType.Int) => emit(s"xor $ty $ops, -1")
+      case (
+            PrimOp.Shl | PrimOp.LShr | PrimOp.AShr | PrimOp.Ctpop | PrimOp.Ctlz | PrimOp.Cttz | PrimOp.Rotl |
+            PrimOp.Rotr,
+            CType.Int(bits, _)
+          ) =>
+        emitBitOp(x, op, args, bits, label)
       case (PrimOp.Widen, CType.Float(_))                      => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
       case (PrimOp.Convert | PrimOp.Widen, CType.Int(from, s)) =>
         x.ctype match
