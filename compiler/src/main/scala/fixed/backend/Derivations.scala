@@ -2,12 +2,14 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymbolId, Type}
+import fixed.typer.FieldFolds.Lifted
 import fixed.typer.Stdlib
 import fixed.util.Span
 
 /** The members that the prelude derives from the fields of a value (`spec/stdlib.md` Rule S4.7.e), for each type that a
   * program uses them at. The step is written out for each field, and what it calls for the fields left is the code of
-  * these, so the member has no closure and no call that its body does not write.
+  * these, so the member has no closure and no call that its body does not write. The elements of the built-in array are
+  * its fields (Rule S4.7.f): the step is written out once, in a loop, and what it calls for those left is the next turn.
   */
 private[backend] trait Derivations:
   this: Lower =>
@@ -21,7 +23,7 @@ private[backend] trait Derivations:
     */
   protected def derivedShow(data: SymbolId, args: List[Type]): String =
     derivedMember(data, args, "show") { (member, ws, t) =>
-      val x = typed(fresh("x", ctype(t, Span.NoSpan)), t, Span.NoSpan)
+      val x = param("x", t)
       val body =
         if named(data) then variants(data, args, x)(identity)
         else
@@ -38,9 +40,9 @@ private[backend] trait Derivations:
     if named(data) then derivedShow(data, args)
     else
       val made = derivedMember(data, args, "showTo") { (member, ws, t) =>
-        val (x, text) = (typed(fresh("x", ctype(t, Span.NoSpan)), t, Span.NoSpan), fresh("text", CType.Boxed))
+        val (x, text) = (param("x", t), fresh("text", CType.Boxed))
         shownTo += member
-        val body = variants(data, args, x)(joined(_, text))
+        val body = if isArray(data) then shownElements(args, ws, x, text) else variants(data, args, x)(joined(_, text))
         val params = ws ++ List(x, text)
         Fn(member, params, CType.Boxed, closing(member, body).fold(body)(looped(member, params, body, _)))
       }
@@ -96,7 +98,32 @@ private[backend] trait Derivations:
     call(loop, params :+ position(0))
 
   /** Whether no variant of `data` has a field. */
-  private def named(data: SymbolId): Boolean = symbols.variantsOf(data).forall(v => symbols.fieldsOf(v.id).isEmpty)
+  private def named(data: SymbolId): Boolean =
+    !isArray(data) && symbols.variantsOf(data).forall(v => symbols.fieldsOf(v.id).isEmpty)
+
+  /** A parameter of a derived member, of type `t`. */
+  private def param(name: String, t: Type): Atom.Var = typed(fresh(name, ctype(t, Span.NoSpan)), t, Span.NoSpan)
+
+  private def isArray(data: SymbolId): Boolean = symbols.prelude.get("Array").contains(data)
+
+  /** `text` followed by that of array `x`, of elements `args`: a variant `Array` with one field for each element. */
+  private def shownElements(args: List[Type], ws: List[Atom.Var], x: Atom.Var, text: Atom): Expr =
+    val by = Stdlib.derivations("Show" -> "show")
+    val loop = derivedMember(symbols.prelude("Array"), args, "showTo.loop") { (loop, ws, t) =>
+      val x = param("x", t)
+      val (i, n, text) = (fresh("i", size), fresh("n", size), fresh("text", CType.Boxed))
+      shownTo += loop
+      val step = element(t, x, i) { v =>
+        val rest = turn(loop, i, CType.Boxed)(j => ws ++ List(x, j, n))
+        inPlace(by.step, args, List(i, Atom.StrC(""), v), Some(rest))(Expr.Ret(_))
+      }
+      val end = inPlace(by.end, Nil, Nil, None)(Expr.Ret(_))
+      Fn(loop, ws ++ List(x, i, n, text), CType.Boxed, before(i, n)(joined(step, text), joined(end, text), CType.Boxed))
+    }
+    sized(x) { n =>
+      val fields = bound(Rhs.Call(loop, ws ++ List(x, position(0), n), runtime = false), CType.Boxed)
+      joined(folded(inPlace(by.variant, Nil, List(Atom.StrC("Array"), n), Some(fields))(Expr.Ret(_))), text)
+    }
 
   /** The `match` on `x` with what the prelude's `show` makes of each variant, as `made` changes it. */
   private def variants(data: SymbolId, args: List[Type], x: Atom.Var)(made: Expr => Expr): Expr =
@@ -128,12 +155,77 @@ private[backend] trait Derivations:
   /** Member `cap.name` of two values: the fold of their pairs of fields, or `variant` of their two variants. */
   private def ofPairs(cap: String, name: String, data: SymbolId, args: List[Type], rt: CType): String =
     val by = Stdlib.derivations(cap -> name)
-    pairwise(data, args, name, rt)(
-      _.foldRight(inPlace(by.end, Nil, Nil, None)) { case (((t, x), (_, y)), rest) =>
-        inPlace(by.step, List(t), List(x, y), Some(rest))
-      }(Expr.Ret(_)),
-      (i, j) => folded(inPlace(by.variant, Nil, List(i, j).map(position), None)(Expr.Ret(_)))
+    if isArray(data) then ofElements(by, name, args, rt, sizesFirst = cap == "Eq")
+    else
+      pairwise(data, args, name, rt)(
+        _.foldRight(inPlace(by.end, Nil, Nil, None)) { case (((t, x), (_, y)), rest) =>
+          inPlace(by.step, List(t), List(x, y), Some(rest))
+        }(Expr.Ret(_)),
+        (i, j) => folded(inPlace(by.variant, Nil, List(i, j).map(position), None)(Expr.Ret(_)))
+      )
+
+  /** Member `name` of two arrays: the fold of the pairs of elements at the positions both have, then `end` for equal
+    * sizes, else `variant` of the two sizes, so that an array is before one it begins. With `sizesFirst`, arrays of two
+    * sizes have no element read: `variant` alone decides.
+    */
+  private def ofElements(by: Lifted, name: String, args: List[Type], rt: CType, sizesFirst: Boolean): String =
+    def differ(i: Atom, j: Atom): Expr = folded(inPlace(by.variant, Nil, List(i, j), None)(Expr.Ret(_)))
+    def pair(t: Type) =
+      (
+        param("a", t),
+        param("b", t)
+      )
+    def same(m: Atom, n: Atom)(yes: Expr, no: Expr): Expr =
+      bound(Rhs.Prim(PrimOp.Eq, List(m, n)), CType.Bool)(eq => result(Rhs.If(eq, yes, no), rt))
+    val array = symbols.prelude("Array")
+    val loop = derivedMember(array, args, s"$name.loop") { (loop, ws, t) =>
+      val ((a, b), i) = (pair(t), fresh("i", size))
+      val (both, m, n) = (fresh("both", size), fresh("m", size), fresh("n", size))
+      val rest = turn(loop, i, rt)(j => ws ++ List(a, b, j, both, m, n))
+      val step = element(t, a, i)(x =>
+        element(t, b, i)(y => inPlace(by.step, args, List(x, y), Some(rest))(Expr.Ret(_)))
+      )
+      val over = same(m, n)(inPlace(by.end, Nil, Nil, None)(Expr.Ret(_)), differ(m, n))
+      Fn(loop, ws ++ List(a, b, i, both, m, n), rt, before(i, both)(step, over, rt))
+    }
+    derivedMember(array, args, name) { (member, ws, t) =>
+      val (a, b) = pair(t)
+      def from(both: Atom, m: Atom, n: Atom): Expr =
+        result(Rhs.Call(loop, ws ++ List(a, b, position(0), both, m, n), runtime = false), rt)
+      val body = sized(a)(m =>
+        sized(b)(n =>
+          if sizesFirst then same(m, n)(from(m, m, n), differ(m, n))
+          else
+            bound(Rhs.Prim(PrimOp.Lt, List(m, n)), CType.Bool)(less =>
+              bound(Rhs.If(less, Expr.Ret(m), Expr.Ret(n)), size)(from(_, m, n))
+            )
+        )
+      )
+      Fn(member, ws ++ List(a, b), rt, body)
+    }
+
+  /** The type of a position and of a size. */
+  private val size = CType.Int(64, signed = false)
+
+  private def sized(array: Atom): K => Expr = bound(Rhs.Call("fx_array_len", List(array), runtime = true), size)
+
+  /** The next turn of `loop` after the one at `i`, with the arguments that `args` gives for its position. */
+  private def turn(loop: String, i: Atom, rt: CType)(args: Atom => List[Atom]): K => Expr = k =>
+    bound(Rhs.Prim(PrimOp.Add, List(i, position(1))), size)(j =>
+      bound(Rhs.Call(loop, args(j), runtime = false), rt)(k)
     )
+
+  /** `yes` where `i` is below `n`, else `no`. */
+  private def before(i: Atom, n: Atom)(yes: Expr, no: Expr, rt: CType): Expr =
+    bound(Rhs.Prim(PrimOp.Lt, List(i, n)), CType.Bool)(in => result(Rhs.If(in, yes, no), rt))
+
+  /** `k` with the element of `array`, of type `t`, at `i`, a position it has; `B005` where the array does not hold such
+    * an element.
+    */
+  private def element(t: Type, array: Atom, i: Atom)(k: K): Expr =
+    arrayAccess(t, Span.NoSpan).fold(k(Atom.UnitC)) { access =>
+      bound(access.call("get", List(array, i)), ctype(arrayElement(t).get, Span.NoSpan))(k)
+    }
 
   private def position(i: Int): Atom = Atom.IntC(i, CType.Int(64, signed = false))
 
@@ -164,7 +256,8 @@ private[backend] trait Derivations:
       case _ => e
 
   /** `text` followed by the one that `e` makes of others, each added in the order of the text and as soon as it is
-    * there: concatenation is associative, and `x + rest` would copy a field once more for each field before it.
+    * there: concatenation is associative, and `x + rest` would copy a field once more for each field before it. Where a
+    * test decides which text it is, each branch adds its own.
     */
   private def joined(e: Expr, text: Atom): Expr =
     val parts =
@@ -182,7 +275,9 @@ private[backend] trait Derivations:
           bound(Rhs.Call(RuntimeCalls.append, List(soFar, a), runtime = true), CType.Boxed)(made(e, later, _, more))
         case (Expr.Let(x, Rhs.Call(f, as, false), b), a :: more) if x == a && shownTo(f) =>
           Expr.Let(x, Rhs.Call(f, as :+ soFar, runtime = false), made(b, later - x, x, more))
+        case (Expr.Let(x, Rhs.If(c, yes, no), Expr.Ret(y)), List(z)) if x == y && y == z =>
+          Expr.Let(x, Rhs.If(c, joined(yes, soFar), joined(no, soFar)), Expr.Ret(x))
         case (Expr.Let(x, _, b), _) if parts.contains(x) => made(b, later, soFar, left)
         case (Expr.Let(x, rhs, b), _)                    => Expr.Let(x, rhs, made(b, later - x, soFar, left))
         case _                                           => Expr.Ret(soFar)
-    made(e, Core.lets(e).map(_._1).toSet, text, merged(rets(e).flatMap(pieces)))
+    made(e, Core.lets(e).map(_._1).toSet, text, merged(FipHeap.tails(e).flatMap(pieces)))

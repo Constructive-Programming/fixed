@@ -1,0 +1,30 @@
+// An array of references that a continuation holds and that is resumed twice, also while `tabulate` fills it: each
+// shot writes to an array of its own.
+use std.io.Console
+
+multishot effect Choose:
+    fn flip() -> bool
+
+fn made(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
+
+fn chosen(n: u64) -> Array of String with Choose =
+    Updating.tabulate(n, (i) -> if Choose.flip(): i.show() else: "b".concat(i.show()))
+
+fn put(a: Array of String, i: u64, s: String) -> Array of String = if i < a.size(): a.set(i, s) else: a
+
+fn all(a: Array of String) -> String with OutOfBounds = a.at(0).concat(a.at(1)).concat(a.at(2))
+
+fn filled(n: u64) -> String with Choose + OutOfBounds = all(chosen(n))
+
+fn written(n: u64) -> String with Choose + OutOfBounds =
+    let a = made(n)
+    let b = if Choose.flip(): put(a, 0, "x".concat(n.show())) else: put(a, 1, "y".concat(n.show()))
+    all(if Choose.flip(): put(b, 2, "z") else: b)
+
+fn main() -> () with Console + OutOfBounds =
+    let f = handle filled(3):
+        Choose.flip() => resume(true).concat("|").concat(resume(false))
+    Console.printLine(f)
+    let w = handle written(3):
+        Choose.flip() => resume(true).concat("|").concat(resume(false))
+    Console.printLine(w)

@@ -111,8 +111,10 @@ object Constants:
     case Cell(tag: Int, fields: Array[Value], code: String = "")
     case Hole(cell: Cell, slot: Int)
 
-    /** An array of elements of `width` bytes, by their bits; a write gives it others. */
-    case Packing(width: Int, elements: AtomicReference[Vector[BigInt]])
+    /** An array whose elements are `words` words of `width` bytes each, by the bits of all its words; a write gives it
+      * others.
+      */
+    case Packing(words: Int, width: Int, elements: AtomicReference[Vector[BigInt]])
     case Words(all: List[Value])
     case Table(entries: List[(String, String)], captures: List[Value])
     case Witness
@@ -162,7 +164,7 @@ object Constants:
     private def array(a: Packing): Static.Packed =
       val all = a.elements.get
       if all.size.toLong * a.width > storage then refuse(s"it has an array of more than $storage bytes")
-      Static.Packed(a.width, all.map(_.toLong))
+      Static.Packed(a.width, all.map(_.toLong), all.size / a.words)
 
     private def stored(v: Value): Static =
       v match
@@ -252,9 +254,9 @@ object Constants:
           x.ctype match
             case CType.Imm(_, tagged) => packed(tag, fs.map(a => (value(a, env), a.tpe)), tagged)
             case _                    => Cell(tag, fs.map(value(_, env)).toArray)
-        case Accessors.Read(o, slot)   => field(value(o, env), slot, o.tpe, x.ctype)
-        case Rhs.Closure(code, cs, _)  => Cell(0, cs.map(value(_, env)).toArray, code)
-        case Rhs.CallClosure(c, as, _) =>
+        case Accessors.Read(o, slot) if slot != Accessors.element => field(value(o, env), slot, o.tpe, x.ctype)
+        case Rhs.Closure(code, cs, _)                             => Cell(0, cs.map(value(_, env)).toArray, code)
+        case Rhs.CallClosure(c, as, _)                            =>
           value(c, env) match
             case self @ Cell(_, _, code) if code.nonEmpty => call(code, self :: as.map(value(_, env)), level)
             case _                                        => refuse("it calls what is no function")
@@ -337,11 +339,13 @@ object Constants:
       */
     private def onArray(f: String, as: List[Value], t: CType): Option[Value] =
       (f.stripPrefix("fx_array_"), as) match
+        case _ if Arrays.inSlot(f)                 => None
         case ("new", List(Whole(n), Whole(width))) =>
           if n > limit then refuse(s"it takes more than $limit steps")
-          Some(Packing(width.toInt, AtomicReference(Vector.fill(n.toInt)(BigInt(0)))))
-        case ("len", List(a: Packing))         => Some(Whole(a.elements.get.size))
-        case ("own", (a: Packing) :: _)        => Some(Packing(a.width, AtomicReference(a.elements.get)))
+          val words = (width.toInt / 8).max(1)
+          Some(Packing(words, width.toInt.min(8), AtomicReference(Vector.fill(n.toInt * words)(BigInt(0)))))
+        case ("len", List(a: Packing))         => Some(Whole(a.elements.get.size / a.words))
+        case ("own", (a: Packing) :: _)        => Some(a.copy(elements = AtomicReference(a.elements.get)))
         case (get, List(a: Packing, Whole(i))) =>
           val all = a.elements.get
           if get.endsWith("le") then

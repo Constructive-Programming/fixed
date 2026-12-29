@@ -268,7 +268,9 @@ private[backend] trait Satisfied extends Generated:
     * reach a field of a parameter's type.
     */
   protected def derived(t: Type, gen: (SymbolId, List[Type]) => String): Option[(String, List[Atom.Var])] =
-    dataOf(t).map((data, args) => gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf))
+    dataOf(t).orElse(arrayElement(t).map(e => symbols.prelude("Array") -> List(e))).map((data, args) =>
+      gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf)
+    )
 
   /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): a scalar by its `show`, the program's or the
     * prelude's, `()` as `"()"`, a `String` as it is, a data type by its

@@ -21,8 +21,8 @@ object Satisfaction:
     Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "char")
 
   /** Whether the compiler provides the prelude capability named `cap` on data type `data`: on the built-in `Array` positional
-    * access (Rules S4.16.a, S4.16.c), `LittleEndian`, and the sequence, equality, order and copy that `Bytes` needs
-    * (Rule S3.7.a).
+    * access (Rules S4.16.a, S4.16.c), `LittleEndian`, and the sequence and copy that `Bytes` needs (Rule S3.7.a). Its
+    * equality, order and text are derived from its elements, as those of a data type from its fields.
     */
   def providedOnData(symbols: fixed.core.SymbolTable, data: Option[SymbolId], cap: String): Boolean =
     data.exists(symbols.prelude.get("Array").contains) && arrayProvides(cap)
@@ -30,13 +30,15 @@ object Satisfaction:
   /** The prelude capabilities the built-in `Array` satisfies, every member provided by the compiler. */
   val arrayProvides: Set[String] =
     Set("Indexed", "Sized", "DenseIndexed", "RandomAccess", "Updating", "LittleEndian") ++
-      Set("Sequencing", "Eq", "Ord", "PartialOrd", "StrictPartialOrd", "Clone", "Substitutive")
+      Set("Sequencing", "Clone")
 
   /** Capabilities `Rule 7.4` derives from a data type's fields. */
   private val fieldDerived = Set("Show", "Eq", "Clone", "Ord", "Substitutive")
 
   /** The capabilities `Rule 7.4` derives from fields without a request. */
   val fromFields = Set("Show", "Eq", "StrictPartialOrd", "PartialOrd", "Ord")
+
+  private def isArray(s: TyperState, data: SymbolId): Boolean = s.symbols.prelude.get("Array").contains(data)
 
   /** `Clone` is derived only on request: a data type has it only through `T satisfies Clone`. */
   def onRequest(s: TyperState, cap: SymbolId): Boolean = s.symbols.preludeName(cap) == "Clone"
@@ -411,7 +413,8 @@ object Satisfaction:
         * written for.
         */
       case "Substitutive" | "Ord" if s.declaredEq(Type.TypeRef(data, Nil)) => false
-      case name if fieldDerived(name)                                      =>
+      case name if fieldDerived(name) && isArray(s, data) => args.forall(holds(s, _, cap, Nil, assumed).isDefined)
+      case name if fieldDerived(name)                     =>
         variants.forall { v =>
           val (s1, types) = Members.fieldTypes(s, data, args, v.id)
           types.forall(holds(s1, _, cap, Nil, assumed + data).isDefined)

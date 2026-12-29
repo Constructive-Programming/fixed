@@ -205,11 +205,12 @@ private[packages] object CoreCodec:
   private def encodeStatic(s: Static): Value = s match
     case Static.Cell(tag, fs) =>
       tagged("cell", "tag" -> Value.Num(tag), "fields" -> Value.Arr(fs.map(encodeStatic)))
-    case Static.Bits(slot)        => tagged("bits", "slot" -> Value.Str(slot.toString))
-    case Static.Text(s)           => tagged("str", "value" -> Value.Str(s))
-    case Static.Mark(n)           => tagged("mark", "number" -> Value.Num(n))
-    case Static.Packed(width, es) =>
-      tagged("array", "width" -> Value.Num(width), "elements" -> Value.Arr(es.toList.map(e => Value.Str(e.toString))))
+    case Static.Bits(slot)              => tagged("bits", "slot" -> Value.Str(slot.toString))
+    case Static.Text(s)                 => tagged("str", "value" -> Value.Str(s))
+    case Static.Mark(n)                 => tagged("mark", "number" -> Value.Num(n))
+    case Static.Packed(width, es, size) =>
+      val words = Value.Arr(es.toList.map(e => Value.Str(e.toString)))
+      tagged("array", "width" -> Value.Num(width), "elements" -> words, "size" -> Value.Num(size))
 
   private def decodeStatic(v: Value): Option[Static] =
     asObj(v).flatMap { fs =>
@@ -224,7 +225,8 @@ private[packages] object CoreCodec:
           for
             width <- num(fs, "width")
             es <- listField(fs, "elements") { case Value.Str(s) => s.toLongOption; case _ => None }
-          yield Static.Packed(width.toInt, es.toVector)
+            size <- num(fs, "size")
+          yield Static.Packed(width.toInt, es.toVector, size.toInt)
         case _ => None
       }
     }

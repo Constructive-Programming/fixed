@@ -1,11 +1,10 @@
 """Run with python3 -m unittest from this directory."""
-import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-from run import HERE, ROOT, validate
+from run import HERE, ROOT, classpath, validate
 
 
 class GoldenTests(unittest.TestCase):
@@ -26,9 +25,7 @@ class GoldenTests(unittest.TestCase):
 
 class TypeTests(unittest.TestCase):
     def test_invalid_transitions_and_units(self):
-        cp = os.getenv("FIXED_CP") or subprocess.check_output(
-            ["sbt", "export compiler/Compile/fullClasspath"], cwd=ROOT, text=True
-        ).strip().splitlines()[-1]
+        cp = classpath()
         source = (HERE / "fixed/05.fixed").read_text()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "probe.fixed"

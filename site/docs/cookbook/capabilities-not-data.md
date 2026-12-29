@@ -3,8 +3,11 @@
 Functions in Fixed declare what their arguments can *do*, not which
 container holds them. The signature names capabilities, and the
 compiler is to choose the representation
-([`type_system.md` §6](../type_system.md)). Representation selection
-is specified and not built yet.
+([`type_system.md` §6](../type_system.md)). Representation selection is
+built in part: source builds and package linking can apply selected
+representations; full rebinding in precompiled packages, link-time type
+tables, release clones and source-level cost inference remain open
+([README, Status](https://github.com/Constructive-Programming/fixed/blob/main/README.md#status)).
 
 ## Ask for the capability
 
@@ -75,8 +78,9 @@ In that example, `binarySearch` takes `sorted: C is ArrayLike of (A is Ord)`.
 The specification lets the capability set narrow the representation:
 with `Sequencing + Folding` the compiler may choose a linked list, and
 with `RandomAccess + Sized` it should choose a contiguous array
-([`type_system.md` §6.5](../type_system.md)). This is specified and
-not built. The weakest bound admits the most representations.
+([`type_system.md` §6.5](../type_system.md)). Source lowering and
+package linking apply part of this; the full general selector remains
+open. The weakest bound admits the most representations.
 
 The prelude's `RandomAccess of (A, I)` adds no member to
 `DenseIndexed of (A, I)`. It is a promise that `get` takes constant time
@@ -86,9 +90,10 @@ cost props are planned for a future release. The example above declares
 its own `RandomAccess`, which hides the prelude's.
 
 The prelude's built-in packed array satisfies `RandomAccess` and
-`Updating` for elements that fit a machine word: integers, floats, `bool`,
-`char` and small data types such as an enumeration. So a bound of the two
-selects it ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
+`Updating` for elements of every type but a resource: numbers, records,
+strings, other arrays. A record lies in the array itself, not behind a
+pointer, so a loop over its fields reads memory in order. A bound of the two
+selects the array ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
 
 ```fixed
 fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =

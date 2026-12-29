@@ -1,8 +1,12 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.34
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
+**Status:** Draft v0.6.35
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-12-28
+**Last revised:** 2026-12-29
+
+**Changes from v0.6.34.** Rule Q4.1.a: a part without references is at most `read`. Rule Q7.6.b: a type parameter whose values a function keeps in an array takes no resource (`E085`), also through calls and across packages; the same now holds through calls for a payload that a generic helper projects.
 
 **Changes from v0.6.33.** Rules Q5.11, Q5.11.a, Q7.1, Q7.4 and Q7.6: three resumption contracts. `resume` has quantity 1 for `affine` (the default) and `linear` operations, and ω for `multishot` operations, which allow repeated and escaping captures. New Rule Q7.6.d: an owned `Resource of E` or `AffineResource` cannot remain live across a multishot operation, a call whose instantiated row contains an effect with a multishot operation, or a row-variable callback instantiated with one (`E072`; `nonMultishotRowVars` in summaries and package interfaces); calling a linear or affine operation of a mixed effect does not trigger it. Closes OQ-Q1.
 
@@ -176,7 +180,7 @@ A **demand** states what a function does with a value it receives, and so what i
 
 The demands are ordered `0 < read < own < exclusive`. Keeping a value twice needs nothing more from the caller than keeping it once, so "kept several times" is `own`; the extra reference is the callee's own `dup`.
 
-**Rule Q4.1.a (per part).** A demand applies to a part of a value. A data parameter has one demand per field slot of its type, and a recursive field shares the demand of the slot it recurses to, so the description stays finite. `map` over a list demands `exclusive` on the list cells and `own` on the elements. `bump` (§9.3) demands `exclusive` on the first cell and `own` on its tail.
+**Rule Q4.1.a (per part).** A demand applies to a part of a value. A data parameter has one demand per field slot of its type, and a recursive field shares the demand of the slot it recurses to, so the description stays finite. `map` over a list demands `exclusive` on the list cells and `own` on the elements. A part without references is copied out, so whatever happens to the copy, the demand on the part is at most `read`: the elements of a list of numbers are `read`, and a number read out of a cell or an array does not keep that from being reused. `bump` (§9.3) demands `exclusive` on the first cell and `own` on its tail.
 
 **Rule Q4.1.b (exclusive ownership).** A value is **exclusively owned** at a program point iff no other live reference to it can exist there. It is exclusively owned when it is:
 
@@ -548,7 +552,7 @@ A matching `payload()` projection of an owned type permits only a borrow. The bo
 
 On each supported exit, end borrows and run the remaining cleanup plan, including on an abort before the first lookup. Each mandatory obligation gets one terminal attempt. An affine-only payload requires no release of its own. Preserve nested obligations and continue after failures under Rule E3.3.a. Require the cleanup effects at the receiving boundary even for an ignored list (`E080` if missing). A release body may use its satisfaction row to discharge local cleanup obligations.
 
-The current checker conservatively includes potential resource payloads from the subject’s effect row even when suppression cannot occur. It rejects a closure capturing a borrowed projection and a generic projection helper instantiated at a resource type when it cannot establish the originating clause (`E085`).
+The current checker conservatively includes potential resource payloads from the subject’s effect row even when suppression cannot occur. It rejects a closure capturing a borrowed projection and a generic projection helper instantiated at a resource type when it cannot establish the originating clause (`E085`). The same holds of a type parameter `A` where the function, or one it calls, has an `Array of A`: an array runs no release (`spec/compilation_model.md` Rule CM3.6), so a resource there is `E085` at the call. An interface names both kinds of parameter.
 
 **Rule Q7.6.c (Members of capabilities).** Rule Q7.6 holds for the body of every member: one that a satisfaction writes, and a default body of a capability. The callers of a member do not see which body runs, so its modes come from the capability and not from the body:
 
@@ -732,13 +736,13 @@ let result = x.value + x.lo                     // x.value: runtime read; x.lo: 
 
 | Document | Relationship |
 |---|---|
-| `spec/syntax_grammar.ebnf` | Syntactic forms whose bindings are governed by these rules |
-| `spec/type_system.md` | Rule 4.1, §5.9, Rule 6.1, §7.3.b — type-level rules referenced here |
-| `spec/properties.md` | Static verification of `prop` bodies; this doc states they are quantity 0 and excluded from the compiled artifact (Rule Q5.5) |
-| `spec/effects.md` | Effect-row composition and resumption contracts (`spec/effects.md` §3.5); this doc fixes `resume`'s quantity by contract (Rule Q5.11) and the resource barrier (Rule Q7.6.d) |
-| `spec/pattern_matching.md` | Match desugaring; pattern bindings (Rule Q5.8) follow standard rules |
-| `spec/memory_management.md` | Demand and exclusivity × lifetime class decide RC and reuse: exclusive → move and reuse in place; shared ∧ `Heap`/`Region` → dup/drop and `rc == 1` reuse; `0` → erased. Multishot continuation cells, handler snapshots and yield-point barriers are §14 there. M10 also computes the escape facts and classes of §20 there |
-| `spec/compilation_model.md` | The baseline version demands are inferred on; clones (Rule Q9.3); the table convention (Rule Q4.1.e) |
-| `spec/cost.md` | Cost props: `releases` is defined on `exclusive` parts |
-| `docs/references/scala3-compiler-reference.md` | The Recheck pattern (§5.4) that this pass adopts |
-| `docs/plans/implementation-plan.md` | Phase 3 deliverable: `qtt/QuantityChecker.scala` (Recheck phase) |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | Syntactic forms whose bindings are governed by these rules |
+| [`spec/type_system.md`](type_system.md) | Rule 4.1, §5.9, Rule 6.1, §7.3.b — type-level rules referenced here |
+| [`spec/properties.md`](properties.md) | Static verification of `prop` bodies; this doc states they are quantity 0 and excluded from the compiled artifact (Rule Q5.5) |
+| [`spec/effects.md`](effects.md) | Effect-row composition and resumption contracts (`spec/effects.md` §3.5); this doc fixes `resume`'s quantity by contract (Rule Q5.11) and the resource barrier (Rule Q7.6.d) |
+| [`spec/pattern_matching.md`](pattern_matching.md) | Match desugaring; pattern bindings (Rule Q5.8) follow standard rules |
+| [`spec/memory_management.md`](memory_management.md) | Demand and exclusivity × lifetime class decide RC and reuse: exclusive → move and reuse in place; shared ∧ `Heap`/`Region` → dup/drop and `rc == 1` reuse; `0` → erased. Multishot continuation cells, handler snapshots and yield-point barriers are §14 there. M10 also computes the escape facts and classes of §20 there |
+| [`spec/compilation_model.md`](compilation_model.md) | The baseline version demands are inferred on; clones (Rule Q9.3); the table convention (Rule Q4.1.e) |
+| [`spec/cost.md`](cost.md) | Cost props: `releases` is defined on `exclusive` parts |
+| [`docs/references/scala3-compiler-reference.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/references/scala3-compiler-reference.md) | The Recheck pattern (§5.4) that this pass adopts |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase 3 deliverable: `qtt/QuantityChecker.scala` (Recheck phase) |

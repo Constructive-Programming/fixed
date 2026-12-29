@@ -48,6 +48,7 @@ object CliParser:
       "--no-warn-parameter-specificity",
       "--stats",
       "--dev",
+      "--save-temps",
       "--help",
       "-h"
     )
@@ -120,6 +121,7 @@ object CliParser:
     def hasShipOnly: Option[String] =
       if ship.stats then Some("--stats")
       else if ship.dev then Some("--dev")
+      else if ship.saveTemps then Some("--save-temps")
       else if ship.target.isDefined then Some("--target")
       else if ship.sysroot.isDefined then Some("--sysroot")
       else if ship.compiler.isDefined then Some("--clang")
@@ -183,6 +185,7 @@ object CliParser:
           |  -o <out>                Output executable or target module (required)
           |  --dev                   Build sooner, for a program that runs several times slower
           |  --stats                 Build runtime counters into the executable
+          |  --save-temps            Keep the files the build makes on its way, beside the output
           |  --target=<triple>       Cross-compile target (e.g., wasm32-wasip1, amdgcn)
           |  --sysroot=<dir>         Override WASI sysroot directory
           |  --clang=<path>          Override clang executable path
@@ -242,8 +245,8 @@ object CliParser:
           |  -h, --help              Show this help message
           |
           |Ship-only options:
-          |  --dev, --stats, --target=<triple>, --sysroot=<dir>, --clang=<path>,
-          |  --cpu=<name>, --gpu-arch=<gfx...>, --hipcc=<path>
+          |  --dev, --stats, --save-temps, --target=<triple>, --sysroot=<dir>,
+          |  --clang=<path>, --cpu=<name>, --gpu-arch=<gfx...>, --hipcc=<path>
           |
           |Use '--' to pass filenames starting with '-' or matching a command name
           |(or write an explicit path such as './link').""".stripMargin
@@ -417,6 +420,7 @@ object CliParser:
       case "--explain-selection"                        => Right(flags.copy(explainSelection = true))
       case "--stats"                                    => Right(flags.edit(_.ship.stats := true))
       case "--dev"                                      => Right(flags.edit(_.ship.dev := true))
+      case "--save-temps"                               => Right(flags.edit(_.ship.saveTemps := true))
       case s if s.startsWith("--max-step-inline-size=") =>
         parseNonNegInt("--max-step-inline-size", s.stripPrefix("--max-step-inline-size="))
           .map(n => flags.copy(maxStepInlineSize = Some(n)))

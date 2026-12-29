@@ -9,8 +9,8 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * `Dup` and `Drop` go through its witness.
   * A consuming use of a variable that is still live afterwards is preceded by a `Dup`, and so is
   * any consuming use of a borrowed parameter, which this function does not own; an owned variable
-  * that is dead is dropped at the earliest point. A `Field` read (and the accessor
-  * [[Accessors.openGet]], which reads like one) and an argument passed to a borrowed parameter
+  * that is dead is dropped at the earliest point. A `Field` read (and those that read like one, [[Accessors.Read]]:
+  * of an open instance, of an array's element) and an argument passed to a borrowed parameter
   * borrow: the variable is dropped only after the use, and a counted `Field` result is dup'ed to own it, unless its object is borrowed: then the field is borrowed too
   * ([[lentFields]]). A `Hole` borrows its cell as a `Field` read does, and a `Fill` consumes its
   * value. A `Reuse` does not use its cell: the cell dies at its last other use, and its
@@ -382,8 +382,8 @@ object Rc:
           val mine = tracked(x).filterNot(lent)
           val inner = after(deadAfter, (owned & live) ++ waiting ++ mine, body)
           val owning = rhs match
-            case _: Rhs.Field | Rhs.Call(Accessors.openGet, _, true) => mine.fold(inner)(Dup(_, inner))
-            case _                                                   => inner
+            case Accessors.Read(_, _) => mine.fold(inner)(Dup(_, inner))
+            case _                    => inner
 
           /** One more for a variable live after or lent by the caller, and for one this call also
             * borrows: the callee may reuse what it owns while it reads the borrowed alias, so the

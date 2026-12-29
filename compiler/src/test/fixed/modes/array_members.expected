@@ -1,0 +1,22 @@
+Array(0, 1, 2)ArrayArray(0)
+Array(7, 7)
+Array(false, true, false)
+Array(0.0, 0.5, 1.0)
+Array(0, 1, 2)
+Array(P(0, 0), P(1, 1))
+Array(Just(0), Nothing, Just(2))
+Array(Array, Array(0), Array(0, 1))
+Node(2, Array(Node(1, Array(Node(0, Array), Node(0, Array))), Node(1, Array(Node(0, Array), Node(0, Array)))))
+truefalsefalse
+truetruefalse
+truefalse
+truefalse
+eqltgt
+gtltgt
+truefalsetrue
+truefalse<Array(P(0, 0))><Array(0.0)>
+Array(4, 5)Array(7, 7)
+Row(Array(0, 1), r)truetrue
+<Row(Array(0, 1), r)>false
+truetruetrue
+truetrue

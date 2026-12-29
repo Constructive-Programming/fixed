@@ -26,10 +26,9 @@ private[backend] trait Arrays:
   /** An array copies what `at` reads and releases no element. */
   private lazy val singular = fixed.qtt.Ownership.ownershipTracked(symbols)
 
-  /** The runtime's name for the element type of array type `t` and what gives the element's width in bytes, or `B005`
-    * for an element the array does not hold (a counted value, one of several words, a resource). Where the element is a type parameter,
-    * a baseline version reads and writes it in a slot, at the width its witness gives (`spec/compilation_model.md`
-    * Rule CM3.6).
+  /** The runtime's name for the element type of array type `t` and what says how an element lies in the cell, or `B005`
+    * for a resource, which the array does not hold. Where the layout of the element is not known here, a baseline
+    * version reads and writes it in a slot, as its witness says (`spec/compilation_model.md` Rule CM3.6).
     */
   protected def arrayAccess(t: Type, span: Span): Option[Access] =
     arrayElement(t).flatMap { e =>
@@ -38,14 +37,18 @@ private[backend] trait Arrays:
         case CType.Float(b)                           => Some(Access(s"f$b", Right(b / 8)))
         case CType.Bool                               => Some(Access("bool", Right(1)))
         case CType.Imm(w, _) if !singular(e)          => Some(Access((8 * w).toString, Right(w)))
-        case CType.Slot(w) if isTypeParam(e)          => Some(Access(Arrays.slot, Left(Atom.Var(w, CType.Witness))))
+        case _ if singular(e)                         => None
+        case CType.Slot(w)                            => Some(Access(Arrays.slot, Left(Atom.Var(w, CType.Witness))))
+        case t: CType.Flat                            => Some(Access(Arrays.flat, Right(Arrays.element(t))))
+        case CType.Boxed                              => Some(Access("ref", Right(Arrays.element(CType.Boxed))))
         case _                                        => None
       access match
         case Some(Access(_, width)) =>
-          val (n, from) =
-            width.fold(_ => ("given", "by the element's witness"), w => (w.toString, "from the element type"))
-          arrayLayouts(symbols.render(t)) =
-            s"header 16 bytes, len at 16, packed data at offset 24, element width $n $from"
+          arrayLayouts(symbols.render(t)) = "header 16 bytes, len at 16, packed data at offset 24, element width " +
+            width.fold(
+              _ => "given by the element's witness",
+              n => s"${n & 255} from the element type${if n < 256 then "" else ", with references"}"
+            )
         case None =>
           problems += problem(fixed.util.DiagCode.B005, span, s"`Array of ${symbols.render(e)}` is not supported yet")
       access
@@ -62,23 +65,25 @@ private[backend] trait Arrays:
       if arrayElement(f).isDefined
     do arrayAccess(f, span)
 
-  /** The access functions' suffix, and the element's width in bytes or the witness that gives it. */
+  /** The access functions' suffix, and what an element is ([[Arrays.element]]) or the witness that gives it. */
   final protected case class Access(sfx: String, width: Either[Atom.Var, Int]):
 
-    /** `k` with the element's width. */
+    /** Whether an element is known to hold no reference. */
+    def plain: Boolean = width.exists(_ < 256)
+
+    /** `k` with what an element is. */
     def sized(k: Atom => Expr): Expr =
       width.fold(
         w =>
           val sz = fresh("sz", i64)
-          Expr.Let(sz, Rhs.Call("fx_w_size", List(w), runtime = true), k(sz))
+          Expr.Let(sz, Rhs.Call(Arrays.Element, List(w), runtime = true), k(sz))
         ,
         n => k(Atom.IntC(n, i64))
       )
 
-    /** The call of access function `f` with `as`, then the width if the function takes it. */
-    def call(f: String, as: List[Atom])(k: Rhs => Expr): Expr =
-      def rhs(as: List[Atom]) = Rhs.Call(s"fx_array_${f}_$sfx", as, runtime = true)
-      if width.isLeft then sized(w => k(rhs(as :+ w))) else k(rhs(as))
+    /** The call of access function `f` with `as`, then the witness if the function takes it. */
+    def call(f: String, as: List[Atom]): Rhs =
+      Rhs.Call(s"fx_array_${f}_$sfx", as ++ width.left.toOption, runtime = true)
 
   private val i64 = CType.Int(64, signed = true)
 
@@ -88,7 +93,7 @@ private[backend] trait Arrays:
     def runtime(f: String, as: List[Atom]) = bind(Rhs.Call(f, as, runtime = true), m, sc)(k)
     val args = m.args.getOrElse(Nil)
     arrayAccess(t, m.span).flatMap { access =>
-      def element(f: String, as: List[Atom]) = access.call(f, as)(bind(_, m, sc)(k))
+      def element(f: String, as: List[Atom]) = bind(access.call(f, as), m, sc)(k)
       def indexed(i: fixed.ast.Tree)(use: (Atom, Atom) => Expr) =
         Some(expr(m.receiver, sc)(r => expr(i, sc)(use(r, _))))
       (name, args) match
@@ -99,23 +104,22 @@ private[backend] trait Arrays:
         case ("get", List(i))                    => indexed(i)(arrayGet(m, _, _, access, sc)(k))
         case (le @ ("u16Le" | "f32Le"), List(i)) =>
           val f = le.toLowerCase
-          if inRange(m, sc) then indexed(i)((r, iv) => runtime(s"fx_array_get_$f", List(r, iv)))
+          if inRange(m, sc) && access.plain then indexed(i)((r, iv) => runtime(s"fx_array_get_$f", List(r, iv)))
           else indexed(i)((r, iv) => access.sized(w => littleEndian(f, r, iv, w, at)(bind(_, m, sc)(k))))
         case _ => None
     }
 
-  /** The value of `f` at byte `i` of `r`, whose elements take `width` bytes, or an `OutOfBounds` abort at `pos` where its
+  /** The value of `f` at byte `i` of `r`, whose elements are `element`, or an `OutOfBounds` abort at `pos` where its
     * last byte is past the storage.
     */
-  private def littleEndian(f: String, r: Atom, i: Atom, width: Atom, pos: Atom)(k: Rhs => Expr): Expr =
+  private def littleEndian(f: String, r: Atom, i: Atom, element: Atom, pos: Atom)(k: Rhs => Expr): Expr =
     val (value, size) = if f == "u16le" then (CType.Int(16, signed = false), 2) else (CType.Float(32), 4)
-    val (len, bytes, end) = (fresh("len", i.tpe), fresh("bytes", i.tpe), fresh("end", i.tpe))
+    val (bytes, end) = (fresh("bytes", i.tpe), fresh("end", i.tpe))
     val (in, v, abort) = (fresh("in", CType.Bool), fresh("v", value), fresh("abort", CType.Unit))
     val read = Expr.Let(v, Rhs.Call(s"fx_array_get_$f", List(r, i), runtime = true), Expr.Ret(v))
     val failed = Rhs.Call("fx_abort_arith", List(outOfBounds, Atom.IntC(2, CType.Int(32, signed = true)), pos), true)
     List(
-      len -> Rhs.Call("fx_array_len", List(r), runtime = true),
-      bytes -> Rhs.Prim(PrimOp.Exact(PrimOp.Mul), List(len, width)),
+      bytes -> Rhs.Call(Arrays.Storage, List(r, element), runtime = true),
       end -> Rhs.Prim(PrimOp.Saturating(PrimOp.Sub, ""), List(bytes, Atom.IntC(size - 1, i.tpe))),
       in -> Rhs.Prim(PrimOp.Lt, List(i, end))
     ).foldRight(k(Rhs.If(in, read, Expr.Let(abort, failed, Expr.Ret(Atom.UnitC)))))((l, b) => Expr.Let(l._1, l._2, b))
@@ -127,7 +131,7 @@ private[backend] trait Arrays:
       Expr.Let(
         own,
         Rhs.Call(Arrays.Own, List(a, w), runtime = true),
-        access.call("put", List(own, i, v))(Expr.Let(put, _, k(own)))
+        Expr.Let(put, access.call("put", List(own, i, v)), k(own))
       )
     )
 
@@ -165,9 +169,8 @@ private[backend] trait Arrays:
   )(k: Rhs => Expr): Expr =
     val (len, in, v, yes, no) =
       (fresh("len", i.tpe), fresh("in", CType.Bool), fresh("elem", elem), fresh("some", rt), fresh("none", rt))
-    val found = access.call("get", List(r, i))(got =>
-      Expr.Let(v, got, Expr.Let(yes, Rhs.Con(tags._1, List(v)), Expr.Ret(yes)))
-    )
+    val found =
+      Expr.Let(v, access.call("get", List(r, i)), Expr.Let(yes, Rhs.Con(tags._1, List(v)), Expr.Ret(yes)))
     val test = k(Rhs.If(in, found, Expr.Let(no, Rhs.Con(tags._2, Nil), Expr.Ret(no))))
     Expr.Let(
       len,
@@ -238,7 +241,7 @@ private[backend] trait Arrays:
         result(Rhs.Call(loop, List(a, next, n, f) ++ witness, runtime = false), CType.Boxed)
       )
       val step =
-        Expr.Let(v, Rhs.CallClosure(f, List(i)), access.call("put", List(a, i, v))(Expr.Let(put, _, again)))
+        Expr.Let(v, Rhs.CallClosure(f, List(i)), Expr.Let(put, access.call("put", List(a, i, v)), again))
       val body =
         Expr.Let(done, Rhs.Prim(PrimOp.Ge, List(i, n)), result(Rhs.If(done, Expr.Ret(a), step), CType.Boxed))
       Fn(loop, List(a, i, n, f) ++ witness, CType.Boxed, body)
@@ -261,10 +264,32 @@ private[backend] object Arrays:
     */
   val positional: Set[String] = Set("Indexed", "Sized", "DenseIndexed", "RandomAccess", "Updating", "LittleEndian")
 
-  /** The suffix of the access functions for an element in a slot, whose width they take last. */
+  /** The suffix of the access functions for an element in a slot, whose witness they take last. */
   val slot: String = "slot"
 
-  /** Whether `f` reads or writes an array's element in a slot, at a width taken from its witness. */
+  /** The suffix of the access functions for an element of a [[CType.Flat]] type, which [[FlatValues]] makes one access
+    * for each word ([[EmitArrays.word]]).
+    */
+  val flat: String = "flat"
+
+  /** Gives what an element of a witness's type is, as [[element]] does for a known type. */
+  val Element: String = "fx_w_element"
+
+  /** What an element of type `t`, no immediate, is: the bytes of its words, and from bit 8 on the map of the references
+    * among them. An immediate is its bytes alone.
+    */
+  def element(t: CType): Int = 8 * t.words.size | Layout.refs(t.words).toInt << 8
+
+  /** Gives the bytes of an array that a little-endian read may read. */
+  val Storage: String = "fx_array_storage"
+
+  /** Whether `f` reads an element, which is then a part of the array: borrowed, as a field is, if it is counted. */
+  def reads(f: String): Boolean = f.startsWith("fx_array_get_")
+
+  /** Whether `f` puts an element, which it takes over. */
+  def writes(f: String): Boolean = f.startsWith("fx_array_put_")
+
+  /** Whether `f` reads or writes an array's element in a slot, as its witness says. */
   def inSlot(f: String): Boolean = f.startsWith("fx_array_") && f.endsWith(s"_$slot")
 
   /** The end of the name of `tabulate` at an array, which calls that loop. */

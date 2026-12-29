@@ -1,5 +1,7 @@
 # Fixed in Lean: verified core and memory protocols
 
+> [Memory model](Memory.md) · [normative specification guide](../docs/specification.md) · [documentation guide](../docs/README.md).
+
 This is a starting point for formalizing Fixed, **not a proof of the full language
 or its Scala compiler**. It is a standalone Lean 4.37.1 project with no external
 library dependencies. The core supports variables, annotated functions,
@@ -90,6 +92,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `same_fields`: with it, two values of one variant are equal exactly if each field is. `differ_joins`: if two
   variants can be equal, all their values are. The same for `compare` (Rule S4.8.b): `orders`, from two laws of a step, and
   `orderField_laws`. `agree`: `compare` gives `Equal` exactly where `==` holds. `ord_laws`: every law of `Ord` follows from these.
+  `array_laws` and `array_orders`: the same for arrays, whose elements are their fields (Rule S4.7.f). `same_by_position` and
+  `compare_by_position`: the loop over positions, with the sizes first or last, computes the derived members.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
@@ -290,6 +294,11 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   frame cell holding a counted heap reference makes scope reset invalid, while counted `Heap` promotion
   preserves `Ok` and legal reset. These make 15 audited Lean 4 continuation theorems in all (5 in
   `Continuation.lean` and 10 in `Memory/Runtime/Continuation.lean`), each axiom-guarded in `Audit.lean`.
+- `Arrays.lean`: arrays whose elements hold references (`spec/compilation_model.md` Rule CM3.6). `array_bit`: the header
+  has the number of words of one element and its map, and that says of every word whether it is a reference, so a drop
+  needs no type. `new_ok`: a new array is cleared, so it can be dropped before it is full. `read_ok`: a read borrows, as a
+  field's does. `write_ok`, `write_acyclic`: a write takes its value over, releases the one before it, and makes no
+  cycle. `copy_ok`: a copy of a shared array counts each reference in it once more.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -453,7 +462,9 @@ on a frame, and needs no `drop`. The checker accepts
 - *an abort:* after a call that may have aborted before it filled a hole, the cell is not read
   or handed on before a test says that no abort is pending. A handler tests at once whether
   it caught one. The words of a call's result may be taken before the test: an aborted call
-  returns zeros.
+  returns zeros;
+- *a yield:* where `fx_yielding` says that the program yields, no abort is pending. A yield
+  starts with none, and an abort clears one.
 
 ### How the checker is tested
 

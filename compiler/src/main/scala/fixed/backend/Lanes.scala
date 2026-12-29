@@ -16,7 +16,8 @@ private[backend] object Lanes:
   final case class Loop(array: Int, index: Int, bound: Int)
 
   /** `f` as such a loop: `if i >= n: a else: …; put(a, i, v); f(a, i + 1, n, …)`, the other parameters passed on as they
-    * are, and the array and the bound used for nothing else.
+    * are, and the array and the bound used for nothing else. An element of several words has a put for each, at
+    * `i * words + word`.
     */
   def loop(f: Fn): Option[Loop] =
     LoopHints.bounds(f).flatMap { (index, bound) =>
@@ -35,12 +36,24 @@ private[backend] object Lanes:
     val nexts =
       lets.collect { case (x, Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(`i`, Atom.IntC(one, _)))) if one == 1 => x }
     val again = lets.collect { case (_, Rhs.Call(f.name, as, false)) => as }
-    val puts = lets.count {
-      case (_, Rhs.Call(p, `a` :: `i` :: _, true)) => p.startsWith("fx_array_put_")
-      case _                                       => false
-    }
+    val puts = lets.collect { case (_, Rhs.Call(p, `a` :: at :: _, true)) if p.startsWith("fx_array_put_") => at }
+    val firsts = lets.collect { case (x, Rhs.Prim(PrimOp.Exact(PrimOp.Mul), List(`i`, Atom.IntC(n, _)))) =>
+      x -> n
+    }.toMap
+    val own = lets.collect {
+      case (x, Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(m: Atom.Var, Atom.IntC(w, _))))
+          if firsts.get(m).exists(n => w >= 0 && w < n) =>
+        x -> firsts(m)
+    }.toMap ++ firsts
+
+    /** All of the lane's own element, whose words are as many for each put. */
+    val apart = puts match
+      case List(`i`) => true
+      case _         =>
+        val words = puts.map { case x: Atom.Var => own.get(x); case _ => None }
+        words.nonEmpty && words.distinct.sizeIs == 1 && words.head.isDefined
     val uses = Core.operands(step).groupMapReduce(identity)(_ => 1)(_ + _)
-    puts == 1 && uses.get(a).contains(2) && uses.get(n).contains(1) && again.sizeIs == 1 &&
+    apart && uses.get(a).contains(puts.size + 1) && uses.get(n).contains(1) && again.sizeIs == 1 &&
     again.head.zipWithIndex.forall((x, j) => if j == at.index then nexts.contains(x) else x == f.params(j))
 
   @annotation.tailrec

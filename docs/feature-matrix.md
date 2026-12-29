@@ -1,5 +1,7 @@
 # Feature matrix
 
+See the [matrix file format](../compiler/src/test/fixed/matrix/README.md) to read or extend the executable cases.
+
 **Measured 2026-12-26 at `cb8914d8`.** How the features of Fixed act on each other: the prover, parallel lanes, generics,
 the memory model, effects, packages and targets, and the ideas taken from other languages.
 
@@ -64,8 +66,8 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 |---|---|---|---|---|
 | computes an immediate | yes / seq | yes / test | yes | yes / test |
 | reads a shared string | yes / seq | yes | yes / seq | yes / seq |
-| keeps a shared string | `B005` | seq | yes, if only read there | yes |
-| makes a string and returns it | `B005` | yes | yes | yes |
+| keeps a shared string | seq | seq | yes, if only read there | yes |
+| makes a string and returns it | yes / seq | yes | yes | yes |
 | calls a closure it was given | yes | yes | yes | yes |
 | calls a member of a capability | yes / seq | yes | yes / seq | yes / seq |
 | may abort, arithmetic or `Fail` | yes | yes | yes | yes |
@@ -76,7 +78,7 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 - The abortive rows are the strongest part: every form keeps the first failure in order, and it is the same with one lane and eight.
 - "Keeps a shared string" is the one row where the memory model alone keeps calls in order (Rule MM17.3). A lane of a `par` may pass the
   string on: the parent makes the reference before the fork (Rule MM17.1.a, 2026-12-27).
-- `tabulate` has no strings to return, as an array holds values of one word without references (`B005`).
+- Since 2026-12-29 an array holds strings and records, so a `tabulate` can return them; it was `B005`.
 - The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table.
 - **Position of the step.** The second column holds where the step comes after both calls. With an `if`, a `match`, a call
   or a closure *between* them the function is no fork site, and the report does not say so. This is the order in which one
@@ -273,26 +275,27 @@ failure, and 64 KiB for 1,000 calls is 65 bytes a call. A pending failure is one
 | Shape | Native, 50,000 | Native, 10,000,000 | WebAssembly, 50,000 | GPU, 50,000 |
 |---|---|---|---|---|
 | own call, last | yes | yes | yes | yes |
-| own call, not last | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
 | two functions, last | yes | yes | yes | yes |
 | derived fold of a list | yes | yes | yes | yes |
 | map of a list | yes | yes | yes | yes |
 | recursion over a list | yes | yes | yes | yes |
-| recursion that rebuilds a list | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| recursion that rebuilds a list | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
 | release of a list of strings | yes | yes | yes | yes |
 | derived fold of a deep tree | yes | yes | yes | yes |
-| own call, not last, in lanes | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
-| abort from the deepest call | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last, in lanes | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
+| abort from the deepest call | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
 | closures that call closures | yes | yes | yes | yes |
 | equality of lists | yes | yes | yes | yes |
 | derived `compare` of a list | yes | yes | yes | yes |
 | derived `show` of a list | yes | yes | yes | yes |
-| own call, not last, generic | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last, generic | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
 
 - **What the library builds has no limit**: maps, folds, equality, comparisons, `show`, releases and chains of closures run as loops.
 - **What a program writes has one**, and it is a different one on each target. The host and the GPU say what happened:
-  `fixed: stack overflow`, status 102 (`spec/memory_management.md` Rule MM6.5). In WebAssembly the message is the engine's
-  `RangeError` (gap 23). No report warns that a recursion takes stack. Until 2026-12-28 the host's build had 8 MiB and died
+  `fixed: stack overflow`, status 102 (`spec/memory_management.md` Rule MM6.5). A WebAssembly module cannot see that its engine's
+  stack ended, so its host catches the error and calls the module, as `examples/wasi.mjs` does for Node (2026-12-29; until then
+  the engine's `RangeError` was the message, gap 23). `wasmtime` ends the program with a message of its own. No report warns that a recursion takes stack. Until 2026-12-28 the host's build had 8 MiB and died
   by `SIGSEGV`.
 
 ## Cut 9: borrowed idea × the axes
@@ -425,9 +428,9 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 8 | An array holds immediates only (numbers, `bool`, `char`, small data types): no strings, larger records, arrays or resources | refused | 1, 6 |
+| 8 | An array holds no resource, as it runs no release: `B005`, or `E085` where generic code would keep one | refused | 6 |
+| 32 | `Sequencing` of an array of anything but `u8`: `B005` | refused | 6 |
 | 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
-| 23 | In WebAssembly a recursion too deep for the stack ends with the engine's `RangeError`, at about 1 MiB in Node; the builds for the host and the GPU say what happened | crash | 8 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
 | 22 | A type the compiler chooses, `-> is Folding of u64`: `B005` for a `pub fn` or `pub let` of a package, and for a field, an element of a list, the result of a member and that of a nested `fn`, unless it is the type the compiler takes for the bound; the result of a top-level `fn` and a constant work in one program (2026-12-29) | refused | 7 |
@@ -452,7 +455,7 @@ Suggestions:
 | early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. An `if` between two calls ends the fork today (gap 5), so a lane does not rely on one; whoever closes gap 5 has to keep that |
 | derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |
 | derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
-| derivations × laws | `Derivation.laws`, `same_fields`, `orders`, `agree`, `ord_laws` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own. The same for `compare`, which gives `Equal` exactly where `==` holds, so every law of `Ord` holds. The derived members run these steps (`spec/stdlib.md` Rule S4.7.e) |
+| derivations × laws | `Derivation.laws`, `same_fields`, `orders`, `agree`, `ord_laws`, `array_laws`, `array_orders` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own. The same for `compare`, which gives `Equal` exactly where `==` holds, so every law of `Ord` holds. The derived members run these steps (`spec/stdlib.md` Rule S4.7.e), and so do those of an array, whose elements are its fields (Rule S4.7.f) |
 | `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
 | associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |
 | the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |

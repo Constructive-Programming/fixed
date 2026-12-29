@@ -361,4 +361,125 @@ theorem ord_laws {A : Type} {cmp : A → A → Order} {eq : A → A → Bool} (l
   total a b := by rw [laws.reversed a b]; cases cmp a b <;> simp [Order.reversed]
   greater a b h := by rw [laws.reversed a b, h]; rfl
 
+/-! ### Arrays
+
+The elements of an array are its fields (`spec/stdlib.md` Rule S4.7.f). The elements from a position on are data: none, or
+an element and those after it. So the theorems above hold of arrays. The code reads by position and compares the sizes
+at the end, or first for `==`: the last theorems say that it computes the same. -/
+
+section
+variable {A : Type}
+
+/-- The types: that of an element, and that of the elements from a position on. -/
+inductive Part where
+  | element | rest
+
+def Part.Of (A : Type) : Part → Type
+  | .element => A
+  | .rest => List A
+
+def Part.variant : Nat → List Part
+  | 0 => []
+  | _ + 1 => [.element, .rest]
+
+def apart : List A → (i : Nat) × Fields (Part.Of A) (Part.variant i)
+  | [] => ⟨0, ()⟩
+  | a :: as => ⟨1, a, as, ()⟩
+
+/-- An array, where `own` is the member of its elements. -/
+def arrayShape {R : Type} {L : {A : Type} → (A → A → R) → Prop} (own : A → A → R) (laws : L own) :
+    (k : Part) → Shape (Part.Of A) L (Part.Of A k)
+  | .element => .primitive own laws
+  | .rest => .data Part.variant apart
+
+/-- The derived `==`. -/
+def sameFrom (eq : A → A → Bool) : List A → List A → Bool
+  | [], [] => true
+  | a :: as, b :: bs => if eq a b then sameFrom eq as bs else false
+  | _, _ => false
+
+/-- The derived `compare`: an array is before one that it begins. -/
+def compareFrom (cmp : A → A → Order) : List A → List A → Order
+  | [], [] => .equal
+  | a :: as, b :: bs => (cmp a b).andThen (compareFrom cmp as bs)
+  | [], _ :: _ => .less
+  | _ :: _, [] => .greater
+
+def members {R : Type} (own : A → A → R) (rest : List A → List A → R) : (k : Part) → Part.Of A k → Part.Of A k → R
+  | .element => own
+  | .rest => rest
+
+theorem andThen_equal (o : Order) : o.andThen .equal = o := by cases o <;> rfl
+
+theorem same_ends (eq : A → A → Bool) (laws : Laws eq) :
+    Ends sameField true (fun _ _ => false) (arrayShape (L := Laws) eq laws) (members eq (sameFrom eq))
+  | .element, _, _ => ⟨1, fun n h => by obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' h; rfl⟩
+  | .rest, as, bs => by
+    refine ⟨(as : List A).length + 2, ?_⟩
+    induction (as : List A) generalizing bs with
+    | nil =>
+      intro n h; obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' h
+      cases (bs : List A) <;> rfl
+    | cons a as ih =>
+      intro n h; obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' h
+      cases (bs : List A) with
+      | nil => rfl
+      | cons b bs =>
+        have rest := ih bs (m + as.length + 2) (by omega)
+        show (if eq a b then (if _ then true else false) else false) = if eq a b then sameFrom eq as bs else false
+        simp only [Bool.ite_false_right, Bool.and_true, Bool.decide_eq_true]
+        exact congrArg _ rest
+
+theorem compare_ends (cmp : A → A → Order) (laws : Orders cmp) :
+    Ends orderField .equal byVariant (arrayShape (L := Orders) cmp laws) (members cmp (compareFrom cmp))
+  | .element, _, _ => ⟨1, fun n h => by obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' h; rfl⟩
+  | .rest, as, bs => by
+    refine ⟨(as : List A).length + 2, ?_⟩
+    induction (as : List A) generalizing bs with
+    | nil =>
+      intro n h; obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' h
+      cases (bs : List A) <;> rfl
+    | cons a as ih =>
+      intro n h; obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' h
+      cases (bs : List A) with
+      | nil => rfl
+      | cons b bs =>
+        have rest := ih bs (m + as.length + 2) (by omega)
+        show (cmp a b).andThen (Order.andThen _ .equal) = (cmp a b).andThen (compareFrom cmp as bs)
+        rw [andThen_equal]
+        exact congrArg _ rest
+
+/-- **`==` on arrays keeps the laws**, where that of the elements does. -/
+theorem array_laws {eq : A → A → Bool} (each : Laws eq) : Laws (sameFrom eq) :=
+  laws sameField_laws _ _ (same_ends eq each) .rest
+
+/-- **`compare` on arrays is an order**, where that of the elements is. -/
+theorem array_orders {cmp : A → A → Order} (each : Orders cmp) : Orders (compareFrom cmp) :=
+  orders orderField_laws _ _ (compare_ends cmp each) .rest
+
+/-- What the code computes for `==`: the sizes, then the pairs of elements at one position. -/
+theorem same_by_position (eq : A → A → Bool) : ∀ as bs : List A,
+    sameFrom eq as bs =
+      if as.length = bs.length then (as.zip bs).foldr (fun p rest => if eq p.1 p.2 then rest else false) true else false
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | a :: as, b :: bs => by
+    simp only [sameFrom, same_by_position eq as bs, List.length_cons, Nat.add_right_cancel_iff, List.zip_cons_cons,
+      List.foldr_cons]
+    split <;> split <;> rfl
+
+/-- What the code computes for `compare`: the pairs of elements at the positions that both have, then the sizes. -/
+theorem compare_by_position (cmp : A → A → Order) : ∀ as bs : List A,
+    compareFrom cmp as bs = (as.zip bs).foldr (fun p rest => (cmp p.1 p.2).andThen rest)
+      (if as.length = bs.length then .equal else byVariant as.length bs.length)
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | a :: as, b :: bs => by
+    simp only [compareFrom, compare_by_position cmp as bs, List.length_cons, Nat.add_right_cancel_iff,
+      List.zip_cons_cons, List.foldr_cons, byVariant, Nat.add_lt_add_iff_right]
+
+end
+
 end Fixed.Derivation

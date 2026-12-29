@@ -1,8 +1,14 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.44
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
+**Status:** Draft v0.3.46
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.45.** Rule CM3.4 (owner's decision of 2026-12-29, which changes item 3 of P2): a clone may use a layout of its own for a private value, one that never leaves code compiled for that layout. Rule CM3.6 agrees.
+
+**Changes from v0.3.44.** Rule CM3.6, as built: the packed array holds an element of any type but a resource: of several words, a reference, or an instance whose layout only its witness gives. Before, an element that was no immediate was `B005`.
 
 **Changes from v0.3.43.** Rule CM4.5, as built: the body of a top-level `fn` or a constant fixes its choice point; a value of another type than the one taken for a bound is `B005`.
 
@@ -85,7 +91,7 @@
 This document specifies:
 
 - The baseline version and its roots (§3).
-- The travel form, immediates, the rest form, accessors, and the rule that cloning never changes a layout (§3.3–§3.7).
+- The travel form, immediates, the rest form, accessors, and the rule that a clone changes the layout of private values only (§3.3–§3.7).
 - Witnesses: value witnesses, capability tables, hidden parameters, result witnesses, the convention of calls through a table (§4).
 - Specialisation: what a clone is, the budget, the score, mandatory specialisations, build modes (§5).
 - Packages: visibility and the public surface, floor entries, exported versions, symbol names, satisfactions in a link unit, what is and is not an ABI change (§6).
@@ -169,11 +175,17 @@ The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then imme
 
 **The runtime's data and the target.** The IR names the runtime's globals it reads (the first scratch stack's area `fx_frame_a`, the witnesses `fx_w_imm1` to `fx_w_imm8` and `fx_w_ref`) in the generic address space. The stack's area is thread-local, one for each lane; a build for `amdgcn`, which runs one lane, names it as an ordinary global. On `amdgcn` the device runtime defines them in device address spaces, and `llvm-link` casts the IR's references, so the same IR text serves that target too. That target (`fixed ship --target=amdgcn`) runs one work item with a device arena, buffers `Console` output for the host, and builds every program the host builds; it refuses only `--stats` and checked builds, with `B004` (`spec/memory_management.md` Rule MM16.4).
 
-### 3.4 Cloning never changes a layout (Rule CM3.4)
+### 3.4 A clone changes the layout of private values only (Rule CM3.4)
 
-A specialised version of a function (§5) uses the same memory layout for every value as the baseline version does. Layout changes only through **representation selection** (`spec/type_system.md` §6.5, §8 of this document), and the selected representation of a value is identified by its witness (§4).
+*(Changed by the owner's decision of 2026-12-29, `docs/decisions/P2-baseline-and-clones.md`, "Decision 3 changed". The rule had said that cloning never changes a layout.)*
 
-Consequences:
+A value that code of another version can meet has one memory layout, the same in the baseline version and in every specialised version of a function (§5). The layout of a type changes only through **representation selection** (`spec/type_system.md` §6.5, §8 of this document), and the selected representation of a value is identified by its witness (§4).
+
+A value is **private** to a specialised version, or to a group of them, if the compiler has proved that only code compiled for its layout ever reaches it: it is not passed to or returned from any other code, not stored in a value that other code can reach, and not handled through a witness, a table or a closure's generic entry. A specialised version may lay out a private value as it likes, or not store it at all. Where the proof fails, the value has the layout of its type. This is a permission: no program can count on it or observe it, except in its cost.
+
+As built, one thing uses it: a `Frame` cell that only code compiled for its layout reaches has no count word (`spec/memory_management.md` Rule MM3.1).
+
+Consequences, for a value that is not private:
 
 - A value built by a clone can be passed to a baseline version, and the reverse, with no conversion. The decision to clone one function never forces a decision about its callers or callees.
 - A clone may keep an immediate of known type in a narrower register and widen it when it stores the value in a slot. That is not a layout change.
@@ -223,13 +235,17 @@ The **rest form** of a value is how it is stored inside a flat container or insi
 - A **flat container** (for example a packed array, a satisfier of `Sequencing`) stores each element at its width. The stride comes from the element's witness in baseline code and is a constant in a clone.
 - Storing an element narrows its slot to its width; loading it widens it again (Rule CM3.3).
 
-As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseline code reads and writes an element through `fx_array_get_slot` and `fx_array_put_slot`, which take the width as an argument and load by zero extension; a clone, which knows its element's type, has the load or the store itself, at the element's rest form. An element is any immediate (Rule CM3.5): a scalar, or a data type such as an enumeration, `Maybe of u8` or a record of three `u8`. An array of references is not built (`B005`); the runtime ends the program with status 103 if baseline code ever asks for one.
+As built, the prelude's packed array (`spec/stdlib.md` Rule S4.16.c) holds an element of any type but a resource. What one element is, is a number: its bytes in the low 8 bits, and from bit 8 on the map of the references among its words. A clone, which knows its element's type, has the loads and stores itself. Baseline code takes the number from the element's witness (`fx_w_element`) and reads and writes an element through `fx_array_get_slot` and `fx_array_put_slot`, which take the witness.
+
+- An immediate (Rule CM3.5) is stored at its width.
+- An element of several words (Rule CM3.9) takes them all, 8 bytes each, one after the other. Its narrow fields are not packed.
+- A reference takes 8 bytes. An array of elements with references says so in its header (`spec/memory_management.md` Rule MM16.3), so its drop needs no type.
+- A read borrows the element from the array, as a field read borrows from a cell; a write takes the value over and drops the one that was there. A copy of a shared array counts each reference in it once more.
+- A **resource** is refused, since an array runs no release: `B005` where the element's type is known, and `E085` where generic code would keep one (`spec/quantities.md` Rule Q7.6.b).
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
 
-By Rule CM3.9 an element of several words takes them all, one after the other; an array of such elements is the last step of `docs/plans/flat-values.md`.
-
-**Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type, so a value needs no conversion when it passes between code that knows its type and code that does not.
+**Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type for every value that is not private (Rule CM3.4), so a value needs no conversion when it passes between code that knows its type and code that does not.
 
 ### 3.7 Accessors for layouts not known at package compile (Rule CM3.7)
 
@@ -778,7 +794,7 @@ The interface tier is sufficient to detect each of these by comparing two versio
 
 ## 7. The interface tier and the body tier
 
-**Implementation status.** Sections 7 and 8 describe the package and application link model. The [current compiler](../README.md#available-commands-and-reports) accepts single files and multi-file packages. The [provisional v1 format](../README.md#compiling-packages) supports public imports, an interface tier, optional Core bodies and LLVM exports. `fixed ship` invokes the target toolchain directly. The linker supports native package linking, selection reports, profiles and application locks. Selected representations affect single-source lowering. Rebinding representation references in compiled packages remains in progress.
+**Implementation status.** Sections 7 and 8 describe the package and application link model. The [current compiler](https://github.com/Constructive-Programming/fixed/blob/main/README.md#available-commands-and-reports) accepts single files and multi-file packages. The [provisional v1 format](https://github.com/Constructive-Programming/fixed/blob/main/README.md#compiling-packages) supports public imports, an interface tier, optional Core bodies and LLVM exports. `fixed ship` invokes the target toolchain directly. The linker supports native package linking, selection reports, profiles and application locks. Selected representations affect single-source lowering. Rebinding representation references in compiled packages remains in progress.
 
 A compiled package carries two kinds of information for its importers and for the application link besides object code.
 
@@ -958,7 +974,7 @@ The tag in a cell's descriptor (`spec/memory_management.md` Rule PR3.1) is uniqu
 | data variant | variant of a data type | type name, variant name, field kinds, size | size and field kinds from the row | type and variant names from the row; fields by their kinds |
 | closure | closure body | function name and location, number of captures, capture kinds | size and capture kinds from the row | `<fn name @ file:line>` from the row |
 | string | (one row) | the kind | the byte length from the cell | the text from the cell |
-| flat container | flat container type and element witness (`imm1`, `imm2`, `imm4`, `imm8`, `ref`) | type name, element width and kind | the length from the cell (how its descriptor records it is `spec/memory_management.md` OQ-MM6), width and kind from the row | type name from the row; the elements by width and kind |
+| flat container | flat container type and element witness (`imm1`, `imm2`, `imm4`, `imm8`, `ref`) | type name, element width and kind | the length from the cell; as built, the width and the map of an element with references from the cell too (`spec/memory_management.md` Rule MM16.3) | type name from the row; the elements by width and kind |
 | blob | packed satisfier type | type name | the byte size from the blob (Rule MM16.1); a blob is copied as plain bytes | type name from the row and the byte size |
 
 A field kind is a reference, an immediate of a width, or a slot of parameter type whose kind the cell's reference map gives.
@@ -1006,13 +1022,13 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 
 | Document | Relationship |
 |---|---|
-| `spec/type_system.md` | §6.5 selects representations and never clones; Rule 6.5.5 is the disambiguation order of Rule CM8.4; §7.4.b.1–2 are the mandatory specialisations of Rule CM5.5; Rule 8.4 resolves satisfactions by `using` (Rule CM6.6); Rule 8.4.a records the satisfaction in the type (Rules CM6.5, CM6.6); §8.5 constructor resolution, settled for results by Rule CM4.5 |
-| `spec/quantities.md` | Demands are inferred on baseline Core and again on each clone; Rule Q9.3 defines the ownership axis of a key; Rule CM4.6 gives the convention where no demand can be inferred |
-| `spec/memory_management.md` | Rule MM7.3 is the value witness; Rule PR3.1 is the cell layout, whose tag Rule CM8.8 makes link-unique; Rule PR5.6 is the rule of two entries; §18 `fip`; Rule MM20.2 signature facts are the core of the interface tier; §19 carries the report of Rule CM5.8 |
-| `spec/effects.md` | Evidence vectors are the hidden parameters of Rule CM4.3(4); Rule E7.8 gives a function value its handlers; Rule E7.7 keeps `own` for operation arguments |
-| `spec/properties.md` | Rule P7.4 keys on the content hash; Rule P7.7.a needs Rule CM7.2; Rule P5.3.c uses Rule CM5.2; Rule P7.8 separates the facts lane from the measurement lane; Rule P7.9 produces the measurements of Rule CM8.6 |
-| `docs/decisions/P8-pbt-repositioning.md` | As the owner amended it: the test build becomes the falsifier build; the runners `fixed falsify`, `fixed test`, `fixed bench` |
-| `spec/cost.md` | Contracts in the interface tier; weakening one is an ABI change; Rule CT8.1 is viability at link; Rule CT8.3 is the cost fallback of Rule CM8.4 |
-| `spec/diagnostics.md` | Rules DG3.1–DG3.6: the diagnostic sinks; Rule DG3.6 prints through the type table of Rule CM8.8 |
-| `spec/reports.md` | Coverage, cardinality and the tool interface built on §7; Rule RP3.3 counters are the demand side of Rule CM8.6 |
-| `docs/decisions/P1`–`P6` | The decisions and the alternatives rejected; P6 is the source of v0.3 |
+| [`spec/type_system.md`](type_system.md) | §6.5 selects representations and never clones; Rule 6.5.5 is the disambiguation order of Rule CM8.4; §7.4.b.1–2 are the mandatory specialisations of Rule CM5.5; Rule 8.4 resolves satisfactions by `using` (Rule CM6.6); Rule 8.4.a records the satisfaction in the type (Rules CM6.5, CM6.6); §8.5 constructor resolution, settled for results by Rule CM4.5 |
+| [`spec/quantities.md`](quantities.md) | Demands are inferred on baseline Core and again on each clone; Rule Q9.3 defines the ownership axis of a key; Rule CM4.6 gives the convention where no demand can be inferred |
+| [`spec/memory_management.md`](memory_management.md) | Rule MM7.3 is the value witness; Rule PR3.1 is the cell layout, whose tag Rule CM8.8 makes link-unique; Rule PR5.6 is the rule of two entries; §18 `fip`; Rule MM20.2 signature facts are the core of the interface tier; §19 carries the report of Rule CM5.8 |
+| [`spec/effects.md`](effects.md) | Evidence vectors are the hidden parameters of Rule CM4.3(4); Rule E7.8 gives a function value its handlers; Rule E7.7 keeps `own` for operation arguments |
+| [`spec/properties.md`](properties.md) | Rule P7.4 keys on the content hash; Rule P7.7.a needs Rule CM7.2; Rule P5.3.c uses Rule CM5.2; Rule P7.8 separates the facts lane from the measurement lane; Rule P7.9 produces the measurements of Rule CM8.6 |
+| [`docs/decisions/P8-pbt-repositioning.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P8-pbt-repositioning.md) | As the owner amended it: the test build becomes the falsifier build; the runners `fixed falsify`, `fixed test`, `fixed bench` |
+| [`spec/cost.md`](cost.md) | Contracts in the interface tier; weakening one is an ABI change; Rule CT8.1 is viability at link; Rule CT8.3 is the cost fallback of Rule CM8.4 |
+| [`spec/diagnostics.md`](diagnostics.md) | Rules DG3.1–DG3.6: the diagnostic sinks; Rule DG3.6 prints through the type table of Rule CM8.8 |
+| [`spec/reports.md`](reports.md) | Coverage, cardinality and the tool interface built on §7; Rule RP3.3 counters are the demand side of Rule CM8.6 |
+| [`docs/decisions/P1`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P1-package-abi.md)–[`P6`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P6-resolution-round-2026-11-20.md) | The decisions and the alternatives rejected; P6 is the source of v0.3 |

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import ci
+from run import exported_classpath
 
 
 def script(text):
@@ -26,6 +27,19 @@ def sample(impl, r, wall, reference):
 
 
 GOOD = "read x; echo $((x + 1))"
+
+
+class ClasspathTests(unittest.TestCase):
+    def test_sbt_terminal_controls_are_not_the_classpath(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            main = Path(tmp) / "fixed/Main.class"
+            main.parent.mkdir()
+            main.touch()
+            cp = f"{tmp}:/deps/library.jar"
+            self.assertEqual(exported_classpath(f"[info] compiling\n\x1b[0m{cp}\n\x1b[0J"), cp)
+            self.assertEqual(exported_classpath(cp + "\n[success] done\n"), cp)
+        with self.assertRaises(RuntimeError):
+            exported_classpath(f"{cp}\n\x1b[0J")
 
 
 class RunTests(unittest.TestCase):
@@ -87,6 +101,14 @@ class AnswerTests(unittest.TestCase):
 
 
 class ReportTests(unittest.TestCase):
+    def test_tool_version_prefers_stdout_and_accepts_stderr_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp) / "tool"
+            script("echo progress >&2; echo version")(tool)
+            self.assertEqual(ci.output(tool), "version")
+            script("echo 'Picked up JAVA_TOOL_OPTIONS' >&2; echo version >&2")(tool)
+            self.assertEqual(ci.output(tool), "version")
+
     def test_ratios_are_paired_by_round(self):
         # Both programs slow down together: the ratio does not move.
         rows = ci.summarize([sample(i, r, w, i == "c") for i, walls in

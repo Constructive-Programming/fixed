@@ -177,7 +177,7 @@ The bodies of all members of capabilities are walked since 2026-12-28 (`Walk.mem
 
 What the analysis still does not see:
 
-- The bodies of the prelude's members: what they do with an owner is known by name (`Walk.partsTo`). An `Array` of resources is not built (`B005`).
+- The bodies of the prelude's members: what they do with an owner is known by name (`Walk.partsTo`). An `Array` of resources is not built: `B005` where the element is known, `E085` at a call that gives a resource to a type parameter which the function, or one it calls, keeps in an array (2026-12-29, also across packages; before, such a program compiled with `--no-specialise` and never released them).
 - A value of type `Self` in a default body, which is one of a type parameter in effect: a resource that satisfies the capability is not released there.
 - A type argument that has an obligation, given to a function whose bound has a member that hands on a part of `self`: the call through the table borrows.
 - A package without a `Resource` of its own, with a member's body that drops a value of a type parameter: a program that gives it a resource for that parameter gets no error.

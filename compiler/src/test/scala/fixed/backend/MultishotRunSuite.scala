@@ -39,6 +39,25 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
         |""".stripMargin
     check("multishot_basic", src, "30\n4\n", in = builds)
 
+  test("a tree's unfold whose step captures builds each node after its children"):
+    val src = header + choice +
+      """data Branches:
+        |    Answer(value: u64)
+        |    Split(left: Branches, right: Branches)
+        |
+        |fn low(n: u64) -> u64 with Choose + Overflow =
+        |    Branches.unfoldN(17, n, Branches.Answer(0), (s, build) ->
+        |        if s == 0: Branches.Answer(1)
+        |        else: if Choose.flip(): build(s - 1) else: Branches.Split(build(s - 1), build(s - 1))
+        |    ).fold((v) -> v, (a, b) -> a + b)
+        |
+        |fn main() -> () with Console + Overflow =
+        |    let r = handle low(2):
+        |        Choose.flip() => resume(true) + resume(false)
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    check("multishot_tree", src, "15\n", in = builds)
+
   test("bounded search prunes with an abortive operation and sums the solutions"):
     val src = header + choice +
       """effect Stop:
@@ -385,6 +404,33 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
         |    Console.printLine(r.fold(0, (a, x) -> a.wrappingAdd(x)).show())
         |""".stripMargin
     check("multishot_map", src, "168\n", in = builds)
+
+  test("a list built in order beside a closure that captures: its callback cannot yield"):
+    val src = header + choice +
+      """data Tree:
+        |    Leaf(value: u32)
+        |    Node(left: Tree, right: Tree)
+        |
+        |data Board: Board(rows: u32, free: u32, kept: u32, more: u32, last: u32)
+        |
+        |fn paths(full: u32, rows: u32) -> u32 with Choose + Overflow =
+        |    Tree.unfoldN(20, Board.Board(rows, 1, 0, 0, 0), Tree.Leaf(0), (board, next) ->
+        |        if board.rows == 0: Tree.Leaf(board.free.or(full))
+        |        else if Choose.flip(): next(Board.Board(board.rows.wrappingSub(1), board.free.wrappingMul(2), board.kept, board.more, board.last))
+        |        else: next(Board.Board(board.rows.wrappingSub(1), board.free, board.kept, board.more, board.last))
+        |    ).fold((value) -> value, (left, right) -> left + right)
+        |
+        |fn total(rows: u32) -> u32 with Overflow =
+        |    handle paths(7, rows):
+        |        Choose.flip() => resume(true) + resume(false)
+        |
+        |fn indices(n: u64) -> List of u64 =
+        |    List.unfold(0, (i, next) -> if i >= n: List.Nil else: List.Cons(i, next(i + 1)))
+        |
+        |fn main() -> () with Console + Overflow =
+        |    Console.printLine(indices(4).fold(0 is u32, (sum, i) -> sum + total(i.toU32())).show())
+        |""".stripMargin
+    check("multishot_beside_list", src, "113\n", in = builds)
 
   test("a frame with more than thirty live variables chunks them without corrupting or leaking"):
     val binds = (1 to 35).map(i => s"    let v$i = $i").mkString("\n")

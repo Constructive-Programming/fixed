@@ -1194,10 +1194,7 @@ Array satisfies RandomAccess of (A, u64)
 Array satisfies Updating of (A, u64)
 Array satisfies LittleEndian
 Array satisfies Sequencing of A
-Array satisfies Eq
-Array satisfies Ord
 Array satisfies Clone
-Array satisfies Substitutive
 // The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) =

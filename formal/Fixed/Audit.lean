@@ -18,6 +18,7 @@ import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation
 import Fixed.Continuation
+import Fixed.Memory.Runtime.Arrays
 import Fixed.Parallel
 import Fixed.Concurrent
 import Fixed.Derived
@@ -560,6 +561,22 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Derivation.ord_laws
 
+/-- info: 'Fixed.Derivation.array_laws' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.array_laws
+
+/-- info: 'Fixed.Derivation.array_orders' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.array_orders
+
+/-- info: 'Fixed.Derivation.same_by_position' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.same_by_position
+
+/-- info: 'Fixed.Derivation.compare_by_position' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.compare_by_position
+
 /-- info: 'Fixed.Layout.size_subst' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Layout.size_subst
@@ -651,6 +668,34 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.written_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.written_read
+
+/-- info: 'Fixed.Memory.Runtime.array_map' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.array_map
+
+/-- info: 'Fixed.Memory.Runtime.array_bit' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.array_bit
+
+/-- info: 'Fixed.Memory.Runtime.new_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.new_ok
+
+/-- info: 'Fixed.Memory.Runtime.read_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.read_ok
+
+/-- info: 'Fixed.Memory.Runtime.write_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.write_ok
+
+/-- info: 'Fixed.Memory.Runtime.write_acyclic' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.write_acyclic
+
+/-- info: 'Fixed.Memory.Runtime.copy_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.copy_ok
 
 /-- info: 'Fixed.Address.address_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

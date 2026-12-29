@@ -25,13 +25,19 @@ object Gpu:
     * checks, which the device runtime does not have), a runtime function the device runtime lacks,
     * no ISA, or a tool that is missing or fails.
     */
-  def ship(ir: String, out: Path, tools: Tools, instrumented: Boolean = false): Either[Diagnostic, Path] =
+  def ship(
+      ir: String,
+      out: Path,
+      tools: Tools,
+      instrumented: Boolean = false,
+      saveTemps: Boolean = false
+  ): Either[Diagnostic, Path] =
     val refused = Option.when(instrumented)("the amdgcn target does not support --stats or a checked build")
     refused.orElse(unsupported(ir)).map(fail).toLeft(()).flatMap { _ =>
       tools.arch
         .orElse(detectArch)
         .toRight(fail("a GPU target needs --gpu-arch=<gfx...>: `rocminfo` reported no target"))
-        .flatMap(build(ir, out, _, tools))
+        .flatMap(arch => Backend.building(out, saveTemps)(build(ir, out, arch, tools, _)))
     }
 
   /** The names a runtime source defines for the program: the first `fx_` name followed by `(`, `=`
@@ -76,15 +82,14 @@ object Gpu:
     try "gfx[0-9a-z]+".r.findFirstIn(Process(Seq("timeout", "30", "rocminfo")).!!)
     catch case _: Exception => None
 
-  /** The steps of the build beside `out` for the ISA `arch`, each a command, or a file written
+  /** The steps of the build of `out`, by files in `dir`, for the ISA `arch`, each a command, or a file written
     * between two. The device runtime becomes device IR whose definitions are kept for the program
     * (`-fgpu-rdc`), and the program's IR takes its `target` lines. `opt` sees both as one module where
     * only the kernel is visible outside, so it inlines the runtime, turns self tail calls into loops
     * and drops what the program does not use; `llc` alone does none of that. The program functions
     * still called after that then get the runtime's stack check ([[checked]]) at their entry.
     */
-  private def build(ir: String, out: Path, arch: String, tools: Tools): Either[Diagnostic, Path] =
-    val dir = Backend.outputDir(out)
+  private def build(ir: String, out: Path, arch: String, tools: Tools, dir: Path): Either[Diagnostic, Path] =
     val file = (suffix: String) => dir.resolve(s"${out.getFileName}$suffix")
     val (rtll, prog, bc, opt) = (file(".rt.ll"), file(".prog.ll"), file(".bc"), file(".opt.bc"))
     val (obj, hsaco) = (file(".o"), file(".hsaco"))
@@ -114,9 +119,7 @@ object Gpu:
       () => { val _ = Files.writeString(file(".host.cpp"), hostSource(Files.readAllBytes(hsaco))); true },
       () => run(Seq(tools.hipcc.getOrElse("hipcc"), "-O2", "-o", out.toString, file(".host.cpp").toString))
     )
-    if steps.forall(_()) then
-      List(rtll, prog, bc, opt, obj).foreach(p => { val _ = Files.deleteIfExists(p) })
-      Right(out)
+    if steps.forall(_()) then Right(out)
     else
       Left(fail(if log.toString.contains("not found on PATH") then log.toString else s"the amdgcn build failed:\n$log"))
 

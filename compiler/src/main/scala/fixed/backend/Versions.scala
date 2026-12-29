@@ -387,7 +387,7 @@ final class Versions(
       case Rhs.Call(Methods.cloneCell, _, true)                            => (rhs, Own.shared)
 
       /** One word may be the field itself. */
-      case Rhs.Call(f, _, true) if Accessors.placed(f) => (rhs, Own.shared)
+      case Rhs.Call(f, _, true) if Accessors.placed(f) || Arrays.reads(f) => (rhs, Own.shared)
 
       /** Another package's function: its result may be a part of an argument, or have another reference. */
       case Rhs.Call(f, _, true) if Exports.imported(f) => (rhs, Own.shared)

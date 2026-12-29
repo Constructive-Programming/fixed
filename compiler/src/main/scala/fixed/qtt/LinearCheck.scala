@@ -588,11 +588,10 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     yield (cap, m.id)
 
   private def isBuiltinType(t: Type): Boolean = zonk(t) match
-    case Type.PrimType(n)    => Satisfaction.primitives(n)
-    case Type.TypeRef(id, _) =>
-      symbols.builtinData(id)
-    case Type.UnitType => true
-    case _             => false
+    case Type.PrimType(n)       => Satisfaction.primitives(n)
+    case Type.TypeRef(id, args) => args.isEmpty && symbols.builtinData(id)
+    case Type.UnitType          => true
+    case _                      => false
 
   private def derivedFieldIssues(
       t: Type,
@@ -606,11 +605,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
       case Type.TypeRef(data, args) if symbols(data).kind == SymKind.Data =>
         if visited(data) then Nil
         else
-          val subst = symbols.typeParamsOf(data).zip(args).toMap
-          val fieldTypes = symbols.variantsOf(data).toList
-            .flatMap(v => symbols.fieldsOf(v.id).toList)
-            .map(f => f.info.substituted(subst))
-          fieldTypes.flatMap { ft => fieldMethodIssues(ft, capId, memberId, ctx, at, visited + data) }
+          symbols.partsOf(data, args).flatMap(fieldMethodIssues(_, capId, memberId, ctx, at, visited + data))
       case Type.TupleType(elems) =>
         elems.flatMap(et => fieldMethodIssues(et, capId, memberId, ctx, at, visited))
       case _ => Nil
@@ -679,8 +674,8 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     def failure(reason: String): List[Issue] = List(Issue(at, s"$named $reason"))
     tz match
       case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data =>
-        if fixed.typer.Satisfaction.providedOnData(symbols, Some(id), capName) then Nil
-        else if dataFieldCaps(capName) then derivedFieldIssues(tz, capId, memberId, ctx, at, Set.empty)
+        if dataFieldCaps(capName) then derivedFieldIssues(tz, capId, memberId, ctx, at, Set.empty)
+        else if fixed.typer.Satisfaction.providedOnData(symbols, Some(id), capName) then Nil
         else if abstractCaps(capName) then Nil
         else failure(s"on ${symbols.render(tz)} through an implementation that cannot be verified")
       case Type.TypeRef(id, _) if symbols(id).kind == SymKind.TypeParam =>
