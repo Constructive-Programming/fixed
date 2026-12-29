@@ -147,6 +147,9 @@ private[backend] object Lanes:
       "fx_unreachable",
       FlatValues.join,
       FlatValues.word,
+      Accessors.instance,
+      Accessors.build,
+      Accessors.fit,
       "fx_abort",
       "fx_abort_arith",
       "fx_abort_decode",
@@ -374,12 +377,13 @@ private[backend] object Lanes:
           case Rhs.Call(g, _, true) if !inLane(g)                                              =>
             val by = RuntimeCalls.table.get(g).map(_.by).filter(_.nonEmpty)
             Left(s"calls ${by.getOrElse(s"the runtime's `$g`")}, which is not for lanes")
-          case Rhs.Call(g, as, true)                 => in.held(RuntimeCalls.args(g, as)._2*).toLeft(at)
-          case _: Rhs.CallClosure | _: Rhs.CallTable => Left("calls a function that is not known here")
-          case Rhs.Con(_, fs)                        => moved(fs, in, at)
-          case Rhs.Closure(_, cs, _)                 => moved(cs, in, at)
-          case Rhs.Reuse(c, _, fs, _)                => in.held(c).toLeft(at).flatMap(moved(fs, in, _))
-          case other                                 => in.held(Core.atoms(other)*).toLeft(at)
+          case Rhs.Call(Accessors.build | Accessors.fit, as, true) => moved(as, in, at)
+          case Rhs.Call(g, as, true)                               => in.held(RuntimeCalls.args(g, as)._2*).toLeft(at)
+          case _: Rhs.CallClosure | _: Rhs.CallTable               => Left("calls a function that is not known here")
+          case Rhs.Con(_, fs)                                      => moved(fs, in, at)
+          case Rhs.Closure(_, cs, _)                               => moved(cs, in, at)
+          case Rhs.Reuse(c, _, fs, _)                              => in.held(c).toLeft(at).flatMap(moved(fs, in, _))
+          case other                                               => in.held(Core.atoms(other)*).toLeft(at)
       )
 
     private def call(g: String, as: List[Atom], in: Scope, at: Held): Walked =

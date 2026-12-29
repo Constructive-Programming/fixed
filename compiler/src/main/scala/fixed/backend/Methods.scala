@@ -253,7 +253,8 @@ private[backend] trait Methods:
             m,
             sc,
             ownTypeArg(member, argTypes, typeOf(m, sc)),
-            evidence = evs
+            evidence = evs,
+            param = memberTypes(member).headOption.getOrElse(Generated.R)
           )(dataBody(member, proved = isRaster(recvType) && inRange(m, sc)))(k)
     }
 
@@ -374,7 +375,7 @@ private[backend] trait Methods:
       case _ => unsupported(m.span, s"`$p.${m.method}`", k)
 
   /** Call the member `gen` generates for the receiver's data type ([[member]]), whose own type
-    * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order
+    * argument is `r` if it has one, for its parameter `param`: its witnesses, the receiver, then the arguments, in the order
     * `order` gives (the argument handling each variant) if any.
     */
   private def derivedFoldCall(
@@ -393,11 +394,12 @@ private[backend] trait Methods:
       sc: Scope,
       r: Option[Type] = None,
       order: Option[List[Int]] = None,
-      evidence: List[Atom] = Nil
+      evidence: List[Atom] = Nil,
+      param: Type = Generated.R
   )(gen: (SymbolId, List[Type], Type) => String)(k: K): Expr =
     dataOf(recvType) match
       case Some((data, dargs)) =>
-        val (f, ws) = member(data, dargs, r)(gen(data, _, _))
+        val (f, ws) = member(data, dargs, r, param = param)(gen(data, _, _))
         expr(m.receiver, sc)(rv =>
           all(m.args.getOrElse(Nil), sc)(as =>
             bind(Rhs.Call(f, ws ++ evidence ++ (rv :: order.fold(as)(_.map(as(_)))), runtime = false), m, sc)(k)

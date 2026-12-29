@@ -1,5 +1,7 @@
 package fixed.backend
 
+import java.nio.file.{Files, Path}
+
 import fixed.util.DiagCode
 
 /** Which loops may run in parallel lanes, and that a program cannot tell that they do (`spec/quantities.md` Rule Q5.13,
@@ -211,24 +213,18 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test(
     "Rule Q5.13.e.2: a call of `parMap` or `parFoldMap`, or a `par` before a `tabulate`, runs in lanes or is E113 there"
   ):
-    val pair = "data P: P(s: String, n: u64)\n\n"
     val arr = "fn row(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)\n\n"
     val loud = "fn loud(n: u64) -> String with Console =\n    let u = Console.printLine(\"x\")\n    n.show()\n\n" +
       "fn noisy(n: u64) -> u64 with Console =\n    let u = Console.printLine(\"x\")\n    n\n\n"
-    val before = pair + arr + loud
+    val before = arr + loud
     List(
-      "xs.parFoldMap((x) -> x.show())",
-      "[s, s].parFoldMap((x) -> x.concat(\"!\"))",
-      "[s, s].parMap((x) -> x.concat(\"!\")).show()",
       "row(9).parFoldMap((x) -> x.show())",
+      "row(9).parFoldMap((x) -> s.concat(x.show()))",
       "row(9).parMap((x) -> x.wrappingMul(2)).foldMap((x) -> x.show())",
       "(par Updating.tabulate(9, (i) -> i.wrappingMul(2)) is Array of u64).size().show()"
     ).foreach(body => assertEquals(asked(body, before), Nil, body))
     List(
-      "xs.parFoldMap((x) -> loud(x))" -> "",
-      "xs.parMap((x) -> loud(x)).show()" -> ".show()",
-      "xs.parMap((x) -> P.P(s, x)).size().show()" -> ".size().show()",
-      "[s, s].parMap((x) -> P.P(x, 1)).size().show()" -> ".size().show()",
+      "row(9).parFoldMap((x) -> if x == 3: s else: x.show())" -> "",
       "row(9).parFoldMap((x) -> loud(x))" -> "",
       "row(9).parMap((x) -> noisy(x)).size().show()" -> ".size().show()"
     ).foreach { (body, after) =>
@@ -236,6 +232,20 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, body.stripSuffix(after))), found)
       assert(found.head._2.startsWith("a lane of this call cannot run in parallel: "), found)
     }
+
+  test("Rule CM5.5 item 5: every build runs the lanes of each `par` that the program reaches"):
+    val programs = Path.of("compiler", "src", "test", "fixed", "modes")
+    val asking = corpus(programs).map(n => n -> Files.readString(programs.resolve(s"$n.fixed")))
+      .filter((_, src) => "\\bpar\\b".r.findFirstIn(src).isDefined)
+    assert(asking.sizeIs > 9, asking.map(_._1))
+    val lost = asking.flatMap { (name, src) =>
+      val shared = Backend.analyse(Native.compiled(s"$name.fixed", src), budget = Mode.NoSpecialise.budget)
+        .fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true, Backend.rc))
+      val run = Core.running(shared.counted)
+      Forks.lanes(shared).filter((f, _) => run(f)).values.flatten
+        .flatMap(s => s.refused.orElse(s.open).map(why => s"$name: ${s.loop}: $why"))
+    }
+    assertEquals(lost, Nil)
 
   test("Rule Q5.13.e.1: a generic function's lanes are judged as it is called, and not at all if it is not"):
     val two = "fn two(a: A, f: A -> u64) -> u64 = par f(a).wrappingAdd(f(a))\n\n"

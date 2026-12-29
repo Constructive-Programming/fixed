@@ -6,7 +6,7 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
 
-**Changes from v0.3.55.** §4.18: `cap Parallel` is built. `parFoldMap` has a default body, so a type that satisfies `Folding` and `Functor` writes `parMap` only. `List` and the built-in array satisfy `Parallel`, and with it the array satisfies `Folding` and `Functor`. New Rule S4.18.c: how the parts are shared out, and what that costs.
+**Changes from v0.3.55.** §4.18: `cap Parallel` is built. The built-in array satisfies it, and with it `Folding` and `Functor`. New Rule S4.18.c: a type satisfies `Parallel` only where its own shape can be shared out, so `List` does not.
 
 **Changes from v0.3.54.** New Rule S4.7.f (owner's request of 2026-12-29): `==`, the order and `show` of the built-in array are derived from its elements, for an element of any type. Before, they were `B005` for another element than `u8`, and `Array of f64` was said to have an `==`, which was `B005` at its use; it is `T010` now. `Array of u8` has a `show`; the bound `Bytes` does not name it (`Bytes + Show`). Rule S4.16.c follows.
 
@@ -1479,7 +1479,7 @@ cap Folding:
 ```fixed
 cap Parallel extends Functor + Folding:
     fn parMap(f: Part -> B) -> Self of B
-    fn parFoldMap(f: Part -> (M is Monoid)) -> M = ...
+    fn parFoldMap(f: Part -> (M is Monoid)) -> M
 ```
 
 **Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, and `parFoldMap(f)` equals `foldMap(f)`, aborts included. The row of `f` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is `E113` at the call.
@@ -1490,12 +1490,10 @@ cap Parallel extends Functor + Folding:
 - There are no task handles. A `fork` whose `join` comes later could be joined twice, or never, and its value would cross threads outside a fork.
 - `race` is not one of these: its result depends on timing, so it performs `Concurrent` (`spec/effects.md` Rule E4.7).
 
-**Rule S4.18.c (Sharing out the parts).** The prelude writes both members in Fixed, over `par` (`spec/quantities.md` Rule Q5.13.e).
+**Rule S4.18.c (Who satisfies `Parallel`)** *(owner's decision of 2026-12-29)*. A type satisfies `Parallel` where its own shape can be shared out: an array by position, a tree by its subtrees. Neither member has a default body, and a `List` does not satisfy `Parallel`: its parts come one after another, so lanes would need another data structure first, and no call builds one without saying so. A program that asks for `is Parallel of A` does not get a list.
 
-- **By default**, `parFoldMap` folds its receiver into a balanced binary tree with a part in each leaf, and combines the halves of that tree in lanes. The tree costs one walk and a cell for each part, which the calling thread pays. It is worth its cost where `f` does some work: for a sum of squares over a `List`, `foldMap` is several times faster.
-- **`List`** does the same for `parMap`, and then links the results in order.
-- **The built-in array** needs no tree. `parFoldMap` halves the range of positions, and `parMap` is `par Updating.tabulate(…)` (Rule Q5.13.e.2 there).
-- **A type of the program's own** that satisfies `Folding` and `Functor` writes `parMap`, and takes the default `parFoldMap` or writes a better one. `parMap` has no default: all that `Functor` gives to build a `Self of B` is `map`, which visits the parts in order. For a tree it is one line:
+- **The built-in array.** `parMap` is `par Updating.tabulate(…)` (Rule Q5.13.e.2 there), and `parFoldMap` halves the range of positions down to one element.
+- **A type of the program's own** satisfies `Folding` and `Functor`, and writes both members over `par`:
 
 ```text
 Tree satisfies Parallel:
@@ -1503,9 +1501,13 @@ Tree satisfies Parallel:
         match self:
             Tree.Leaf => Tree.Leaf
             Tree.Node(l, x, r) => par Tree.Node(l.parMap(f), f(x), r.parMap(f))
-```
+    rec fn parFoldMap(f: Part -> (M is Monoid)) -> M =
+        match self:
+            Tree.Leaf => M.zero
+            Tree.Node(l, x, r) => par joined(l.parFoldMap(f), f(x), r.parFoldMap(f))
 
-A program that only asks for `is Parallel of A` leaves the choice between these to the compiler.
+fn joined(a: M is Monoid, b: M, c: M) -> M = a.combine(b).combine(c)
+```
 
 Planned after these: `parFind(pred)`, which equals `find(pred)`: the lowest position wins, not the first in time.
 
@@ -1524,8 +1526,6 @@ pub List satisfies Sized of (A, u64):
 pub List satisfies Folding              // auto-derived from variants (Rule 7.4.a)
 pub List satisfies Functor              // auto-derived per Rule 7.4.c; the active type
                                         // parameter is `A` (List has only one)
-pub List satisfies Parallel:            // `parMap` in the prelude; `parFoldMap` by default
-    fn parMap(f: Part -> B) = ...       // (Rule S4.18.c)
 pub Array satisfies Folding:            // the built-in array: by position, from the first
     fn fold(init: R, f: (R, Part) -> R) = ...
     fn foldRight(init: R, f: (Part, R) -> R) = ...

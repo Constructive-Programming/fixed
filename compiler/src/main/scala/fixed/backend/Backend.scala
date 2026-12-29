@@ -292,7 +292,8 @@ object Backend:
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
       val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet, unit.constantSteps)
-      val copied = Steps(evaluated, lower.fips.contains, steps, Some(lower)).map(Retests(_))
+      val lifted = Lifted(evaluated, versionRoots.toSet)
+      val copied = Steps(lifted, lower.fips.contains, steps, Some(lower)).map(Retests(_))
       val closures = Dispatch.closures(copied, versionRoots)
       val called =
         if unit.packageName.nonEmpty then copied

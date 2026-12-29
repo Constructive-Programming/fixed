@@ -170,8 +170,16 @@ private[backend] trait Tables extends Satisfied:
 
   /** The arguments for hidden parameters `params` of a function built at `own`, called at `args`. */
   private[backend] def hiddenAt(params: List[Atom.Var], own: List[Type], args: List[Type]): List[Atom] =
+    hiddenTried(params, own, args).map(_.fold(why => { report(why); Atom.UnitC }, identity))
+
+  /** [[hiddenAt]], each argument or why there is no such table. */
+  private def hiddenTried(params: List[Atom.Var], own: List[Type], args: List[Type]) =
     val at = own.zip(args).flatMap(hiddenFor).toMap
-    params.map(p => at(p)().fold(why => { report(why); Atom.UnitC }, identity))
+    params.map(p => at(p)())
+
+  /** Whether the types `args` have every table that `f`, built at `own`, takes. */
+  protected def tabled(f: String, own: List[Type], args: List[Type]): Boolean =
+    hiddenParams(f).forall(hiddenTried(_, own, args).forall(_.isRight))
 
   /** [[hiddenAt]] for `f`; a generated member still being built takes only witnesses. */
   private[backend] def hiddenArgsOf(f: String, own: List[Type], args: List[Type]) =

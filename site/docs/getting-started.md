@@ -176,8 +176,8 @@ let image = par Grid.tabulate(w, h, (x, y) -> shade(x, y)) is Raster of f32
 ```
 
 `parMap` and `parFoldMap` give what `map` and `foldMap` give, in the same order, or do not
-compile. A `List` is first cut into a tree of its parts, so use them where the work on one
-part costs more than that.
+compile. An array has them, and a type of your own where you write them. A `List` does not: its
+parts come one after another.
 
 ## Look at the memory story
 

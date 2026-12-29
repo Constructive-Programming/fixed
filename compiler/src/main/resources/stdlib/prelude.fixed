@@ -103,40 +103,7 @@ cap Folding:
 // (Rule S4.18).
 cap Parallel extends Functor + Folding:
     fn parMap(f: Part -> B) -> Self of B
-    fn parFoldMap(f: Part -> (M is Monoid)) -> M =
-        $halved(self).fold((t) -> $laneFold(t, f), () -> M.zero)
-
-// The parts of a value as the leaves of a tree, in order, so that lanes can take halves of them.
-data Halves of A:
-    One(value: A)
-    Two(left: Halves of A, right: Halves of A)
-
-// `done` with `t`, of `n` leaves, on its right: full trees, the last first, each at least twice the size of the one before.
-rec fn $withLeaf(done: List of Tuple of (u64, Halves of A), n: u64, t: Halves of A) -> List of Tuple of (u64, Halves of A) =
-    match done:
-        List.Nil => List.Cons((n, t), List.Nil)
-        List.Cons((m, l), rest) =>
-            if m == n: $withLeaf(rest, n.wrappingAdd(n), Halves.Two(l, t)) else: List.Cons((n, t), done)
-
-fn $halved(xs: is Folding of A) -> Maybe of Halves of A =
-    xs.fold(List.Nil, (done, x) -> $withLeaf(done, 1, Halves.One(x)))
-        .fold(Maybe.Nothing, (right, e) -> Maybe.Just(right.fold((r) -> Halves.Two(e.second, r), () -> e.second)))
-
-rec fn $laneFold(t: Halves of A, f: A -> (M is Monoid)) -> M =
-    match t:
-        Halves.One(x) => f(x)
-        Halves.Two(l, r) => par $laneFold(l, f).combine($laneFold(r, f))
-
-rec fn $laneMap(t: Halves of A, f: A -> B) -> Halves of B =
-    match t:
-        Halves.One(x) => Halves.One(f(x))
-        Halves.Two(l, r) => par Halves.Two($laneMap(l, f), $laneMap(r, f))
-
-rec fn $laneSpan(a: Array of A, from: u64, n: u64, f: A -> (M is Monoid)) -> M =
-    if n < 2: f($element(a, from))
-    else:
-        let h = n / 2
-        par $laneSpan(a, from, h, f).combine($laneSpan(a, from.wrappingAdd(h), n - h, f))
+    fn parFoldMap(f: Part -> (M is Monoid)) -> M
 
 // The element at a position that is one: the callers below give no other.
 fn $element(a: Array of A, i: u64) -> A = a.get(i).fold((x) -> x, () -> unreachable)
@@ -1209,7 +1176,13 @@ Array satisfies Functor:
     fn map(f: Part -> B) = Updating.tabulate(self.size(), (i) -> f($element(self, i)))
 Array satisfies Parallel:
     fn parMap(f: Part -> B) = par Updating.tabulate(self.size(), (i) -> f($element(self, i)))
-    fn parFoldMap(f: Part -> (M is Monoid)) = if self.size() == 0: M.zero else: $laneSpan(self, 0, self.size(), f)
+    fn parFoldMap(f: Part -> (M is Monoid)) =
+        rec fn span(from: u64, n: u64) -> M =
+            if n < 2: f($element(self, from))
+            else:
+                let h = n / 2
+                par span(from, h).combine(span(from.wrappingAdd(h), n - h))
+        if self.size() == 0: M.zero else: span(0, self.size())
 Array satisfies Clone
 // The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:
@@ -1246,9 +1219,6 @@ List satisfies Folding:
     fn fold(init: R, f: (R, Part) -> R) = self.fold((h, rest: R -> R) -> (acc) -> rest(f(acc, h)), () -> (acc) -> acc)(init)
     fn foldRight(init: R, f: (Part, R) -> R) = self.fold((h, acc) -> f(h, acc), () -> init)
 List satisfies Functor
-List satisfies Parallel:
-    fn parMap(f: Part -> B) =
-        $halved(self).fold((t) -> $laneMap(t, f).fold((x) -> (rest) -> List.Cons(x, rest), (l, r) -> (rest) -> l(r(rest)))(List.Nil), () -> List.Nil)
 List satisfies Filtering:
     fn filter(pred: Part -> bool) = self.fold((x, kept) -> if pred(x): List.Cons(x, kept) else: kept, () -> List.Nil)
 Parsed satisfies Result of (ParseError, A):

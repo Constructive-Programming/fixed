@@ -291,23 +291,27 @@ analysis left out: none did in the 190 test programs of `modes`, and one did aft
 `parMap` and `parFoldMap` are prelude code over `par` (`spec/stdlib.md` Rule S4.18.c). The runtime did not change. The compiler
 got one form, `par` before a `tabulate` (`spec/quantities.md` Rule Q5.13.e.2), and puts `E113` at the program's call.
 
-- **A list has to be cut first.** Lanes that skip along one list each keep a counted rest of it, which is refused. So the
-  parts go into a balanced tree, built in one walk as a binary counter is, and the lanes take its halves.
 - **An array is cut by position**, with no copy: `parFoldMap` halves the range down to one element. A site times its own
   short calls, so the leaves run in order.
-- **A text that grows was not lent.** `parFoldMap((x) -> x.concat("!"))` was `E113`, since a parameter in which a text grows was
-  taken to be only read, and so got no copy that borrows it (`Kept.settled`, `Consume.growing`).
+- **A list does not satisfy it** (owner, 2026-12-29). Lanes that skip along one list each keep a counted rest of it, which is
+  refused. A first version built a balanced tree of the parts: a sum of squares over two million elements took 71 ms on
+  eight lanes against 9.8 ms for `foldMap`. A cost of that size has to be visible in the program.
+- **A text that grows was not lent.** A callback such as `(x) -> x.concat("!")` was `E113`, since a parameter in which a text
+  grows was taken to be only read, and so got no copy that borrows it (`Kept.settled`, `Consume.growing`).
+- **Shared code lost the lanes with no word.** With `--no-specialise`, or a spent `--budget`, a `par` that needs a clone ran in
+  order. Two causes. `fx_w_data`, which finds the layout of a type at run time, was not on the list of what a lane may call,
+  though each thread has records of its own. And shared code counts each value it hands to a callback. The clones that lanes
+  need are now mandatory (`spec/compilation_model.md` Rule CM5.5, item 5), and a test builds every program with a `par` so and
+  finds no lane refused.
+- **A nested function shared its closure between lanes.** The halving of `parFoldMap` is a `rec fn` in its body, and its lanes
+  read the callback out of its closure, which counts it. In a package that was `E113`. A recursive nested function that is only
+  called now takes its captures as parameters (`backend/Lifted.scala`), which removes the closure for all such functions.
+- **A member that calls itself, through a bound.** A `parFoldMap` that a program writes with `M.zero` and a call of itself was
+  `B005` where it was called through `is Parallel`: the direct call built the shared body at a type without a table.
 
-Measured on 8 lanes, a list and an array of cells that each need some work: 57 ms on one lane, 12 ms on eight. With
-`--no-specialise` nothing is gained: the lanes of shared code are refused for a witness they read or a count they change (gap 19 of `docs/feature-matrix.md`). Two million elements, sum of squares:
-
-| | `foldMap` | `parFoldMap`, 1 lane | `parFoldMap`, 8 lanes |
-|---|---|---|---|
-| `Array of u64` | 3.1 ms | 5.5 ms | 4.2 ms |
-| `List of u64` | 9.8 ms | 84 ms | 71 ms |
-
-So `parFoldMap` over a list is for an `f` that costs more than the cells of the tree. Not built: leaves of more than one part,
-which would make the tree smaller by that factor. They come when a program has a long list with little work for each part.
+Measured, 4,000 elements with work of about 4 µs each, an array: 52 ms on one lane, 11 ms on eight, in the default build,
+with `--no-specialise` and with `--budget 0`. Two million elements, sum of squares: `foldMap` 3.1 ms, `parFoldMap` 5.8 ms on one
+lane and 3.9 ms on eight. So the members are for an `f` that costs more than a few instructions.
 
 ## Numbered refusals
 

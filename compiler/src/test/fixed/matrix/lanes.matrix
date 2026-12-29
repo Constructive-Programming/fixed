@@ -132,7 +132,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode shared
-=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | in order (gap 19)
+=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | lanes
 
 ## row keeps a shared string
 @params k: String
@@ -216,7 +216,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode shared
-=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | in order (gap 19)
+=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | lanes
 
 ## row may fail
 @params k: u64

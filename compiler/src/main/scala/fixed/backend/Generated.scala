@@ -680,13 +680,19 @@ private[backend] trait Generated:
     case _                                       => false
 
   /** Generated member `gen(args, r)` of `data`, with the hidden arguments to call it with. Its
-    * baseline version is built once, at `data`'s own parameters and [[Generated.R]], and takes the
+    * baseline version is built once, at `data`'s own parameters and `param`, and takes the
     * witness of each of `args` and of `r`, and a `satisfies` body also their tables ([[hiddenArgsOf]]); the
     * clone for known `args` and `r`, if chosen, and an instance where the baseline version cannot be
     * built, are built at `args` and `r` and take the hidden parameters of the type parameters they
     * mention, which the caller has under the same names.
     */
-  protected def member(data: SymbolId, args: List[Type], r: Option[Type], force: Boolean = false)(
+  protected def member(
+      data: SymbolId,
+      args: List[Type],
+      r: Option[Type],
+      force: Boolean = false,
+      param: Type = Generated.R
+  )(
       gen: (List[Type], Type) => String
   ): (String, List[Atom]) =
     lazy val perInstance =
@@ -699,14 +705,16 @@ private[backend] trait Generated:
       )
       ("", Nil)
     else
-      attempt(gen(own, Generated.R)) match
+      attempt(gen(own, param)) match
         case Right(name) =>
           baselines += name
           (if nonRegular(data) then None else specialised(name, args ++ r, force)) match
             case Some(key) =>
               typeClones(perInstance._1) = (name, key)
               perInstance
-            case None => (name, hiddenArgsOf(name, own ++ r.map(_ => Generated.R), args ++ r))
+            case None if tabled(name, own ++ r.map(_ => param), args ++ r) =>
+              (name, hiddenArgsOf(name, own ++ r.map(_ => param), args ++ r))
+            case None => perInstance
         case Left(why) =>
           val (name, ws) = perInstance
           if ws.isEmpty && !nonRegular(data) then instances(name) = why else report(why)

@@ -27,11 +27,18 @@ private[backend] object Dispatch:
     */
   final case class Used(by: Fn, closure: Var, code: String)
 
+  /** The variable and the code of each closure that `fns` make. */
+  def built(fns: List[Fn]): List[(Var, String)] =
+    fns.flatMap(f => Core.lets(f.body)).collect { case (x, Rhs.Closure(code, _, _)) => x -> code }
+
   def closures(fns: List[Fn], roots: Iterable[String]): Closures =
     val byName = fns.map(f => f.name -> f).toMap
-    val built = fns.flatMap(f => Core.lets(f.body)).collect { case (x, Rhs.Closure(code, _, _)) => x.name -> code }
-    val codes = built.map(_._2).toSet
-    Closures(built.toMap, Uses(Core.reach(roots.toSet + "main", byName).toList.sorted.flatMap(byName.get), codes).all)
+    val made = built(fns)
+    val codes = made.map(_._2).toSet
+    Closures(
+      made.map((x, code) => x.name -> code).toMap,
+      Uses(Core.reach(roots.toSet + "main", byName).toList.sorted.flatMap(byName.get), codes).all
+    )
 
   /** `fns` with no closure left. A call may be one of the closures that can reach it ([[Reaching]]), or, in code that
     * `main` does not run, of those used as values; `shown` is what a diagnostic prints for the closure of a code.
@@ -94,7 +101,7 @@ private[backend] object Dispatch:
 
   final private class Rewriter(fns: List[Fn], closures: Closures, shown: String => Option[String]):
     private val byName = fns.map(f => f.name -> f).toMap
-    private val tags = fns.flatMap(f => Core.lets(f.body)).collect { case (_, Rhs.Closure(code, _, _)) => code }
+    private val tags = built(fns).map(_._2)
       .distinct.zipWithIndex
     private val tagOf = tags.toMap
     private val used = closures.used.map(_.code).toSet
