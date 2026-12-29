@@ -82,6 +82,8 @@ structure State where
   open' : List (Var × Option Nat) := []
   /-- Cells that may have an unfilled hole if an abort is pending: the callee that aborted had it. -/
   unsure : List Var := []
+  /-- Those of `open'` that an abort's clean-up filled: only a test that finds none pending lets code fill them. -/
+  closed : List (Var × Option Nat) := []
   /-- Fields built with a constant, which may stand for a hole of a type the code does not know. -/
   blanks : List (Var × Nat) := []
   pending : Pending := .no
@@ -173,6 +175,9 @@ def State.lent (s : State) (params : List Param) : Nat → Var → Bool
 def State.forsake (s : State) (params : List Param) (holes : List (Var × Option Nat)) : State :=
   let gone := (holes.filter fun (y, _) => !s.lent params fuel y).map fun (y, _) => s.owner fuel y
   { s with free := s.free.filter (!gone.contains ·) }
+
+/-- An unfilled hole, whether an abort is pending or not. -/
+def State.toFill (s : State) (h : Var × Option Nat) : Bool := s.open'.contains h && !s.closed.contains h
 
 /-- An abort is pending: what it may have left unfilled is a hole. -/
 def State.aborted (s : State) : State := { s with open' := s.unsure.map (·, none) ++ s.open', unsure := [] }
@@ -281,7 +286,7 @@ def pass (s : State) (f : String) (sig : Sig) (to : Place) (jump : Bool) (as : L
     let sent := v.sent to (p.cls = .hole)
     if p.cls ≠ .other ∧ assumed.both sent != assumed then demote (.param f i sent)
     if let .var h .hole := a then
-      unless s.open'.contains (s.root h, none) do throw s!"hole {shown names h} passed twice"
+      unless s.toFill (s.root h, none) do throw s!"hole {shown names h} passed twice"
       let keeper := match as[i - 1]? with | some (.var k .counted) => s.root k | _ => outer
       unless s.usable fuel h ∧ s.owner fuel h = keeper do
         throw s!"hole {shown names h} passed without the value that holds it"
@@ -373,7 +378,8 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
     if let .var y .counted := o then need names s y "is asked for its code"
     return some s
   | .con place as | .closure _ place as => do
-    enter s "a cell is made"
+    -- One without fields is static, so an abort's clean-up may end a list with it.
+    unless as.isEmpty do enter s "a cell is made"
     if place = .dest && !g.self.dest then throw "a cell is made in the destination of a function without one"
     some <$> build names s x place g.sig.area as
   | .reuse tok as => do
@@ -400,7 +406,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
     | .var y _ =>
       need names s y "is given a hole"
       let r := s.root y
-      unless s.open'.contains (r, some i) || s.blanks.contains (r, i) do throw s!"slot {i} of {shown names y} is no hole"
+      unless s.toFill (r, some i) || s.blanks.contains (r, i) do throw s!"slot {i} of {shown names y} is no hole"
       return some { s with
         facts := (x, s.known r) :: s.facts, part := s.part.filter (·.1 ≠ (r, i)), open' := (x, none) :: s.open'.erase (r, some i), blanks := s.blanks.erase (r, i), lender := (x, r) :: s.lender }
     | _ => throw "a hole of no cell"
@@ -408,7 +414,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
     match h with
     | .var y _ =>
       let r := s.root y
-      unless s.open'.contains (r, none) do throw s!"hole {shown names y} is filled twice"
+      unless s.toFill (r, none) do throw s!"hole {shown names y} is filled twice"
       unless s.usable fuel y do throw s!"hole {shown names y} is filled after its cell is gone"
       let some cell := s.lender.lookup r | throw "a hole without a cell"
       if let .var z .counted := v then
@@ -474,13 +480,13 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
     | .bool b => branches s x c last [(s, if b then t else e)]
     | .var y _ =>
       match s.tests.lookup y with
-      | some .yielding => branches s x c last [({ s with pending := .no, unsure := [] }, t), (s, e)]
+      | some .yielding => branches s x c last [({ s with pending := .no, unsure := [], closed := [] }, t), (s, e)]
       | some test =>
         let still := test matches .aborting
         let zeros := match s.pending with | .maybe zs => zs.map s.root | _ => []
         let gone := { s with free := zeros ++ s.free, own := s.own.filter (!zeros.contains ·) }
         let yes := { gone.aborted with pending := if still then .yes else .no }
-        let no := if still then { s with pending := .no, unsure := [] } else s
+        let no := if still then { s with pending := .no, unsure := [], closed := [] } else s
         branches s x c last (if s.pending == .no then [(s, e)] else if still && s.pending == .yes then [(yes, t)] else [(yes, t), (no, e)])
       | none => branches s x c last [(s, t), (s, e)]
     | .none => branches s x c last [(s, t), (s, e)]
@@ -517,7 +523,9 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
   let left := (going.head?.map (·.unfilled)).getD []
   unless going.all fun t => t.unfilled.all (fun h => left.contains h && s.open'.contains h) && left.all t.unfilled.contains do
     throw s!"branches of {shown names x} leave a hole unfilled"
-  unless ends.all fun t => left.all fun (y, _) => t.owner fuel y = one.owner fuel y do
+  -- Asked of the cell, not of the hole: a hole that an abort's clean-up filled is a value like any other.
+  let cell := fun (t : State) (y : Var) => (t.lender.lookup (t.root y)).map (t.owner fuel)
+  unless ends.all fun t => left.all fun (y, _) => cell t y = cell one y do
     throw s!"branches of {shown names x} leave a hole in different cells"
   -- The frame cells that a branch moved, a hole of theirs open, or gave to a call to fill.
   let moved := s.free.filter fun z => going.any (!·.free.contains z)
@@ -541,7 +549,8 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
   return some (give { s with
     own, pending, tests := [], kept := first.kept, free := gone ++ s.free.filter (!moved.contains ·)
     blanks := s.blanks.filter fun b => ends.all (·.blanks.contains b)
-    open' := left, unsure := (unsure.filter (s.usable fuel)).eraseDups
+    open' := left, closed := left.filter fun h => ends.any fun t => !t.toFill h
+    unsure := (unsure.filter (s.usable fuel)).eraseDups
     lender := ((one.lender.map (·.1)).filter fun z => s.own.contains z && !own.contains z || moved.contains z).filterMap (fun z =>
       let y := one.owner fuel z
       if y ≠ z && ends.all (·.owner fuel z = y) then some (z, y) else none) ++ s.lender } x c known)

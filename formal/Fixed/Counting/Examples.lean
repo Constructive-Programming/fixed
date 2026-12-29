@@ -41,6 +41,8 @@ def caller (last : String) :=
 #guard problems 2 (made ++ caller "R _") = some ["caller: ends still owning [bv]"]
 #guard problems 2 (made ++ "fn caller 0 L bv c made 0 L by k 0 1 bv R by") =
   some ["caller: a cell is made while an abort may be pending"]
+-- One without fields is static: nothing is made.
+#guard problems 2 (made ++ "fn caller 0 L bv c made 0 L bn k 0 0 X bv X bn R _") = some []
 
 /-- Words of `from'` taken before the test: those of the call's result are zeros where it aborted. -/
 def worded (from' : String) :=
@@ -293,6 +295,12 @@ def element (rest : String) := s!"fn main 0 {value 0} L bx r fx_array_get_ref 0 
 #guard both 1 (s!"fn main 0 {value 0} {holedIn 0} L oa p 1 0 {test} X bv R _ L o1 f hx bv R _ " ++
     s!"{caught} L bq g bv 0 R _ R _ X bx R _") =
   some (["main: bv is read after its last reference is gone"], some "reads a freed cell")
+-- An abort's clean-up ends the list with a static cell. Code that may run after that does not fill the hole again.
+#guard both 2 (s!"fn g 2 bx 1 hx 0 L oa p 1 0 {test} L bk k 0 0 L ou f hx bk R _ R _ {again} R _ L ou f hx _ R _ R _ " ++
+    s!"fn main 0 {holedIn 1} L oz c g 2 bx hx {caught} R _ R _ R _") = some ([], none)
+#guard [0, 1].all fun place => both 1 (s!"fn main 0 {holedIn place} L oa p 1 0 {test} L ou f hx _ R _ R _ L ov f hx _ " ++
+    s!"{caught} R _ R _ {if place = 0 then "X bx " else ""}R _") =
+  some (["main: hole hx is filled twice"], some "fills a hole twice")
 -- The frame that ends is no destination for the next step.
 #guard both 2 "fd f 0 L or i _ R _ L ox d 1 f 0 R ox R or fn main 0 L ox c f 0 R _" =
   some (["f: f is given the frame that ends"], some "gives away the frame that ends")

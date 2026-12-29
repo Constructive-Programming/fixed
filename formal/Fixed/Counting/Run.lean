@@ -249,10 +249,10 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
     note "a closure asked for its code"
     return .flag ((← get).codes.lookup p == some code)
   | .con place as => do
-    idle "makes a cell"
+    unless as.isEmpty do idle "makes a cell"
     alloc (act.count place as) (← fields env as)
   | .closure codes place as => do
-    idle "makes a closure"
+    unless as.isEmpty do idle "makes a closure"
     let v ← alloc (act.count place as) (.word :: .word :: (← fields env as))
     if let .ref p _ := v then modify fun s => { s with codes := (p, codes.headD "") :: s.codes }
     return v

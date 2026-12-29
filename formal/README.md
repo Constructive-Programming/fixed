@@ -360,8 +360,8 @@ It reports where
 - a hole is filled twice, left open (by a call that aborted too), or passed on without
   the value that holds its cell; a cell with an open hole is read, duplicated, passed to
   other code, or filled into itself;
-- a cell is made or a function called while an abort may be pending, or a reference is
-  returned then;
+- a cell with fields is made or a function called while an abort may be pending, or a
+  reference is returned then;
 - a cell of a frame, or of a destination, is used against the rules of "Frames and
   destinations", below.
 
