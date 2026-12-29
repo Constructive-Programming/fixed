@@ -9,6 +9,10 @@ This page compares them with the same programs in five other languages,
 then with C on two larger suites. Every number comes from a program in the
 repository, and [Reproducing](#reproducing) says how to run it.
 
+The numbers on this page come from personal machines. A
+[GitHub-hosted run](#hosted-runs) every week gives numbers that anyone can
+reproduce.
+
 ## Compared with other languages
 
 Nine small workloads, each written in Fixed, C, Rust,
@@ -389,6 +393,31 @@ record of example 01 is checked in as
 `examples/golden/01_basics.memory.json`, and the test suite
 (`FipSuite`) compares it on every run, so a change to it shows up as a
 test failure.
+
+## Hosted runs
+
+The workflow
+[`benchmarks.yml`](https://github.com/Constructive-Programming/fixed/actions/workflows/benchmarks.yml)
+runs on a GitHub-hosted machine every Monday, and on demand. It
+measures the runtime programs and ten imaging kernels against C;
+continuations, binary trees, number kernels and bit manipulation,
+with parallel N-Queens, against ports in Rust, Bend, Goose and Blood
+where there is one; and the front-end suite. Each native
+program runs 21 times in random order after a warm-up, and every
+answer is checked. The Fixed program for binary trees uses `unfold` and
+`fold`, which the compiler joins, so it builds no tree while the others
+build each one.
+
+Each run publishes a summary and, for 90 days, a `results.json` with
+the commit, the machine, the toolchain and every sample.
+
+The runners are shared virtual machines, and two runs may get
+different CPUs. Read the ratio of Fixed to another language, which is taken
+within each round, not the milliseconds. The allocation counts are
+exact on any machine. There are no instruction or cycle counts, since
+the runners do not offer hardware counters. The
+[method and its limits](https://github.com/Constructive-Programming/fixed/blob/main/bench/comparison/README.md#continuous-benchmarks)
+are described beside the runner.
 
 ## Reproducing
 

@@ -478,6 +478,12 @@ Language comparison ([`bench/languages/`](bench/languages/README.md)): nine work
 Goose, Blood and Bend. `bench/languages/run.py` checks every result, measures, and writes the tables of the
 benchmarks guide and of the landing page; `--check` tests that the pages agree with the recorded runs.
 
+Continuous benchmarks (`.github/workflows/benchmarks.yml`): every Monday and on demand
+(`gh workflow run benchmarks.yml`), a GitHub-hosted runner measures Fixed against C, Rust, Bend, Goose
+and Blood, and the front end, and checks every answer of the native programs. It publishes a summary and a
+`results.json` with all samples. What the numbers can and cannot say is in
+[`bench/comparison/README.md`](bench/comparison/README.md#continuous-benchmarks).
+
 ## Lean formalization
 
 [`formal/`](formal/README.md) is a standalone Lean project that proves type

@@ -34,10 +34,21 @@ def validate(key, actual, expected):
     raise ValueError(f"{key}: expected {expected!r}, received {actual!r}")
 
 
+def exported_classpath(log):
+    # sbt can end its output with an ANSI erase sequence on hosted runners.
+    for line in reversed(re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log).splitlines()):
+        line = line.strip()
+        if line.startswith("/") and any((Path(entry) / "fixed/Main.class").is_file()
+                                        for entry in line.split(os.pathsep)):
+            return line
+    raise RuntimeError("sbt did not export a compiler classpath containing fixed/Main.class")
+
+
 def classpath():
-    return os.getenv("FIXED_CP") or subprocess.check_output(
-        ["sbt", "export compiler/Compile/fullClasspath"], cwd=ROOT, text=True
-    ).strip().splitlines()[-1]
+    return os.getenv("FIXED_CP") or exported_classpath(subprocess.check_output(
+        ["sbt", "-Dsbt.supershell=false", "-Dsbt.log.noformat=true", "compiler/compile",
+         "export compiler/Compile/fullClasspath"], cwd=ROOT, text=True
+    ))
 
 
 def compile_native(lang, source, module, exe, cp):

@@ -4,6 +4,8 @@
 
 [Parameter specificity and W119](parameter-specificity/README.md) compares 34 edits with specialization enabled and disabled, including allocation counters and a five-language rerun.
 
+[Continuous benchmarks](#continuous-benchmarks) says how to get numbers from a hosted machine instead of a personal one.
+
 See the [three-way Fixed comparison and language gaps](continuations/styles/README.md) for the recursion-free variants.
 
 See the [Fixed continuation results and full benchmark rerun](continuations/FIXED-RESULTS.md).
@@ -75,6 +77,59 @@ Blood had the lowest median child CPU time on all four fixtures. Fixed was 49–
 Fixed falls from 298 to 189 lines, a 36.6% reduction. Example 03 accounts for 66 of those 109 removed lines. Across 04 and 05 together the saving is 23 of 187 lines (12.3%). These two programs are the stronger guide to remaining language friction.
 
 Physical nonblank lines excluding comment-only lines, including imports, braces, declarations and main. Blood's shared one-line package manifest and the common harness are excluded. Rust uses rustfmt and Goose uses its formatter. Layout and standard library coverage matter. A compact implementation of a single lookup has less scope than a reusable path interpreter.
+
+## Continuous benchmarks
+
+The workflow [`benchmarks.yml`](../../.github/workflows/benchmarks.yml) measures Fixed on a GitHub-hosted runner every Monday and on demand. Anyone who can push to the repository can start it on any branch:
+
+```sh
+gh workflow run benchmarks.yml                                     # everything, on main
+gh workflow run benchmarks.yml --ref my-branch -f filter='^bitops/' -f rounds=41
+gh run download <run-id>                                           # results.json and summary.md of each job
+```
+
+GitHub offers the manual start, and runs the schedule, only once the workflow is on `main`. Results are on the page of the run for as long as GitHub keeps it, and in its artifacts for 90 days. The workflow gates nothing, holds a read-only token and does not run for pull requests.
+
+| Job | Programs | Compared with |
+|---|---|---|
+| `native` | `runtime`: the 19 programs of `bench/runtime` | C, `clang -O2` |
+| | `imaging`: ten kernels of `bench/imaging` | C, `clang -O2` |
+| | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
+| | `continuations`: five workloads, by direct calls and by effect handlers | direct calls in Rust, Bend, Goose and Blood |
+| | `memory/trees`: binary trees | Bend, Goose and Blood; Rust with `Box` and with an arena |
+| | `bitops/histogram`: 2^24 keys, on one CPU and on all | Bend, Goose and Blood on the same CPUs; C, `clang -O3`, on one CPU |
+| | `bitops/queens-13`: three styles, on one CPU and on all | Rust with rayon, Bend, Goose and Blood, on the same CPUs |
+| | `bitops/set-bits-*`: `foldSetBits` | the same loop written by hand in Fixed |
+| `front-end` | JMH over the scanner, parser, namer and typer | nothing |
+
+**How `native` measures.** [`ci.py`](ci.py) builds everything first. It then runs one warm-up round and 21 timed rounds, each with all programs in a new order from a fixed seed. Each run is a fresh process. [`memory/measure.c`](memory/measure.c) takes its wall time, CPU time and peak memory, start-up included. A program on one CPU is pinned to it. Every run's output is checked, the warm-up's too. A program that does not build, fails or answers wrongly is named in the summary, loses all its samples, and fails the job after the others are measured. The runtime's counters (allocations, reuses, `dup`s and `drop`s) come from a separate `--stats` build that is not timed.
+
+`results.json` holds the metadata (commit, local changes, link to the run, runner image and its version, kernel, CPU, memory, load, versions of every compiler, Java, Python and sbt), the summary rows, the counters, the failures and every sample. For `front-end` it holds the metadata and JMH's own output.
+
+**What the numbers can say.**
+
+* Compare ratios. A hosted runner is a shared virtual machine, and the next run may get another CPU model. Milliseconds of two runs are comparable only if the metadata agree, and then only roughly.
+* A ratio is the median of the ratios of each round, with its first and third quartile. That range is a spread, not a confidence interval. Ratios can move too when the CPU model changes.
+* The counters do not depend on the machine. A change in them is a change in the compiler, the runtime or the program.
+* Some programs of `runtime` take a few milliseconds, so process start-up weighs on them. `scale/startup` shows how much. `bench/runtime/run.sh` times `main` alone.
+* The CPUs of a runner are hardware threads, and may share cores. The rows on all CPUs show that programs run in parallel, not how they scale.
+* There are no instruction or cycle counts: the runners do not offer the hardware counters. Use `bench/runtime/run.sh` on a machine that has them.
+* The answers of the front-end job are not checked. The test suite does that.
+* [`peers.sh`](peers.sh) pins Bend, Goose and Blood by commit and SHA-256, and the workflow pins Rust. These are the latest versions of 29 December 2026: Bend `6dda2093` on Bun 1.5.0, Goose `939062aa`, Blood 0.0.26 and Rust 1.101.0. All but Bend are newer than in the studies above, so their numbers differ for that reason too. The pins move by hand, not on their own.
+* The ports state the same work, not the same machine steps. For the trees, the Fixed program is written with [`unfold` and `fold`](folds/trees.fixed.inc), as the language asks, and the compiler joins the two: it builds no tree at all, so its row measures the whole program and not an allocator. Goose and the Rust arena take nodes from a pool, and the [Bend](memory/trees.bend), [Blood](blood/src/trees.blood) and Rust `Box` programs are written with a cell for each node. For the histogram, Fixed, [Goose](bitops/histogram/histogram.goose) and [Blood](blood/src/histogram.blood) write the keys in parallel and count them on one thread, while the upstream Bend program does both in parallel.
+* The runtime programs and imaging kernels have C versions alone.
+* The two imaging kernels on measured data are absent, since the data is not in the repository.
+* Nothing compares a run with the one before or raises an alarm. Weeks without a change to the compiler show how much noise such an alarm would have to ignore.
+
+**On your machine.** The same runner works on any Linux machine with the build environment of Fixed, clang, Rust 1.101.0 and network access (six upstream sources are fetched and checked by SHA-256, and cargo fetches rayon). `peers.sh` installs Bend, Goose and Blood in a new directory, on x86-64, and takes a few minutes:
+
+```sh
+bench/comparison/peers.sh /var/tmp/peers > /var/tmp/peers.env && . /var/tmp/peers.env
+python3 bench/comparison/ci.py native /var/tmp/results --rounds 5 --filter '^bitops/'
+(cd bench/comparison && python3 -m unittest test_ci)
+```
+
+As with `run.sh`, a build may rewrite the tracked `props.lock` beside the programs. Restore it with `git checkout` unless you mean to update it.
 
 ## Program-by-program review
 
