@@ -58,7 +58,7 @@ data Json:
     Number(value: is Decimal + Show + Eq + Ord + Substitutive)
     String(value: String)
     // The derived `Json satisfies Show` and `Eq` call `show` and `eq` on these fields (stdlib.md 3.2).
-    Array(elements: is Sequencing of Json + Show + Eq)
+    Array(elements: is Sequencing of Json + Sized of (Json, u64) + Show + Eq)
     Object(fields: is Map of (String, Json) + Show + Eq)
 
 data Tuple of (A, B):
@@ -100,7 +100,6 @@ cap Folding:
     fn foldMap(f: Part -> (M is Monoid)) -> M = self.fold(M.zero, (acc, x) -> acc.combine(f(x)))
 
 cap Sequencing:
-    fn length -> u64 with Overflow
     fn head -> is Optional of Part
     fn tail -> Self
     Self.fn cons(h: Part, t: is Sequencing of Part) -> Self
@@ -1154,13 +1153,15 @@ DecodeError satisfies Clone
 List satisfies Sequencing:
     Cons as cons
     Nil as empty
-    fn length = self.fold(0, (n, x) -> n + 1)
     fn head = match self:
         List.Cons(h, _) => Optional.some(h)
         List.Nil => Optional.none
     fn tail = match self:
         List.Cons(_, t) => t
         List.Nil => List.Nil
+// The elements are in memory, so their number is below 2^64 (Rule S4.14.a).
+List satisfies Sized of (A, u64):
+    fn size = self.foldRight(0, (_x, n) -> n.wrappingAdd(1))
 List satisfies Folding:
     fn fold(init: R, f: (R, Part) -> R) = self.fold((h, rest: R -> R) -> (acc) -> rest(f(acc, h)), () -> (acc) -> acc)(init)
     fn foldRight(init: R, f: (Part, R) -> R) = self.fold((h, acc) -> f(h, acc), () -> init)

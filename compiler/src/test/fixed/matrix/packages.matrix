@@ -917,13 +917,13 @@ end
 
 ## row array, a capability with a member arrays lack
 @lib
-pub fn f(xs: C is Sequencing of u64) -> u64 with Overflow = xs.length()
-pub fn g(xs: C is Sequencing of u64) -> u64 with Overflow = f(xs) + 1
+pub fn f(xs: C is Sequencing of u64 + Sized of (u64, u64)) -> u64 = xs.size()
+pub fn g(xs: C is Sequencing of u64 + Sized of (u64, u64)) -> u64 with Overflow = f(xs) + 1
 @app
 use std.io.Console
 use lib.{f, g}
 fn a() -> Array of u64 = Updating.tabulate(3, (k) -> k)
-fn h(xs: C is Sequencing of u64) -> u64 with Overflow = f(xs) + g(xs)
+fn h(xs: C is Sequencing of u64 + Sized of (u64, u64)) -> u64 with Overflow = f(xs) + g(xs)
 fn main() -> () with Console + Overflow = Console.printLine((f(a()) + h(a())).show())
 @out
 10

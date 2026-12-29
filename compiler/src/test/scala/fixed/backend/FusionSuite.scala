@@ -36,7 +36,7 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
     val src = header + upto + "fn main() -> () with Console + Overflow =\n    let xs = upto(1000)\n" +
       "    Console.printLine((xs.fold(0, (a, x) -> a + x) + xs.fold(0, (a, _) -> a + 1)).show())\n" +
       "    let ys = upto(1000)\n    let s = ys.fold(0, (a, x) -> a + x)\n" +
-      "    Console.printLine((if s > 3: ys.length() else: 0).show())\n" +
+      "    Console.printLine((if s > 3: ys.size() else: 0).show())\n" +
       "    Console.printLine(upto(1000).fold(0, (a, x) -> a + x).show())\n"
 
     /** Each list that must exist: 1,000 `Cons` layers its step returns, 1,000 cells and `upto`'s
@@ -96,7 +96,7 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
       "fn treeCount(t: Tree) -> u64 with Overflow = t.fold(() -> 1, (l, r) -> l + r)\n\n" +
       "fn listBuilt(n: u64) -> u64 with Overflow =\n" +
       "    let xs = List.unfoldN(n, 0, List.Nil, (i, build) -> List.Cons(i, build(i)))\n" +
-      "    xs.fold(0, (a, x) -> a + x) + xs.length()\n\n" +
+      "    xs.fold(0, (a, x) -> a + x) + xs.size()\n\n" +
       "fn listFused(n: u64) -> u64 with Overflow =\n" +
       "    List.unfoldN(n, 1, List.Nil, (i, build) -> List.Cons(i, build(i))).fold(0, (a, x) -> a + x)\n\n" +
       "fn zeroNoStep() -> u64 with Console =\n" +

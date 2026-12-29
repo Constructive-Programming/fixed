@@ -175,7 +175,7 @@ rec fn walk(xs: List of A, f: A -> A with E) -> List of A with E =
         List.Nil => List.Nil
         List.Cons(h, t) => List.Cons(f(h), walk(t, f))
 
-fn main() -> () with Console = Console.printLine(walk([1, 2], (x: u64) -> x.wrappingAdd(1)).length().show())
+fn main() -> () with Console = Console.printLine(walk([1, 2], (x: u64) -> x.wrappingAdd(1)).size().show())
 => yes
 
 ## row row variable, a callback with an effect, recursion
@@ -185,7 +185,7 @@ rec fn walk(xs: List of A, f: A -> A with E) -> List of A with E =
         List.Nil => List.Nil
         List.Cons(h, t) => List.Cons(f(h), walk(t, f))
 
-fn main() -> () with Console + Overflow = Console.printLine(walk([1, 2], (x: u64) -> x + 1).length().show())
+fn main() -> () with Console + Overflow = Console.printLine(walk([1, 2], (x: u64) -> x + 1).size().show())
 => yes
 
 ## row callback over a literal
@@ -193,6 +193,15 @@ fn main() -> () with Console + Overflow = Console.printLine(walk([1, 2], (x: u64
 fn once(x: A, f: A -> A) -> A = f(x)
 
 fn run() -> u64 = once(5, (k) -> if k == 0: 0 else: k - 1)
+=> yes
+
+## row the same, its result bound by `let`
+@code
+fn once(x: A, f: A -> A) -> A = f(x)
+
+fn run() -> u64 =
+    let r = once(5, (k) -> if k == 0: 0 else: k - 1)
+    r
 => E080 (gap 20)
 
 ## row the same, its parameter annotated

@@ -39,7 +39,7 @@ fn pretty(json: Json, indent: u64) -> String with Overflow =
         (s) -> (_) -> "\"".concat(s).concat("\""),                           // String
         (elements: List of (u64 -> String)) ->                                // Array
             (i: u64) ->
-                if elements.length == 0:
+                if elements.size == 0:
                     "[]"
                 else:
                     let pad = repeatStr(" ", i)
@@ -50,7 +50,7 @@ fn pretty(json: Json, indent: u64) -> String with Overflow =
                     "[\n".concat(join(parts, ",\n")).concat("\n").concat(pad).concat("]"),
         (fields: List of (Tuple of (String, u64 -> String))) ->               // Object
             (i: u64) ->
-                if fields.length == 0:
+                if fields.size == 0:
                     "{}"
                 else:
                     let pad = repeatStr(" ", i)

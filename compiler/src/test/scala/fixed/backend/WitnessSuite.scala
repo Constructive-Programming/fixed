@@ -381,11 +381,11 @@ class WitnessSuite extends munit.FunSuite:
       case ((n, cell), next) => cell -> Rhs.Con(0, List(Atom.IntC(n, u64), next))
     }
 
-  test("fold, length, map and find (found and not) on List of u64 through its tables, immediate and reference results"):
+  test("fold, size, map and find (found and not) on List of u64 through its tables, immediate and reference results"):
     val lower = Lower(unit)
     val list = data("List", PrimType("u64"))
-    val (folding, seq, functor) =
-      (tableOf(lower, list, "Folding"), tableOf(lower, list, "Sequencing"), tableOf(lower, list, "Functor"))
+    val (folding, sized, functor) =
+      (tableOf(lower, list, "Folding"), tableOf(lower, list, "Sized"), tableOf(lower, list, "Functor"))
     val optional = tableOf(lower, data("Maybe", PrimType("u64")), "Optional")
     val showU64 = tableOf(lower, PrimType("u64"), "Show")
     val (acc, x, s) = (v("acc", u64), v("x", u64), v("s", CType.Boxed))
@@ -423,7 +423,7 @@ class WitnessSuite extends munit.FunSuite:
       total -> folding.call("fold", wi, xs, Atom.IntC(0, u64), v("k.sum", CType.Boxed)),
       text -> folding.call("fold", wr, xs, Atom.StrC(">"), v("k.digits", CType.Boxed)),
       print(text),
-      n -> seq.call("length", xs),
+      n -> sized.call("size", xs),
       doubled -> functor.call("map", wi, xs, v("k.double", CType.Boxed)),
       v("total2", u64) ->
         folding.call("fold", wi, doubled, Atom.IntC(0, u64), v("k.sum", CType.Boxed)),

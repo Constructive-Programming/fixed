@@ -48,10 +48,10 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags("fn f(x: i8) -> i8 = -x\n"), List(undeclared("Overflow", "f")))
     assertEquals(diags("fn f(x: u8) -> u8 = -x\n"), List(undeclared("Overflow", "f")))
 
-  test("floats perform neither, by operator or by member; a List's generated length performs nothing"):
+  test("floats perform neither, by operator or by member; a List's generated size performs nothing"):
     assertEquals(diags("fn f(x: f64, y: f64) -> f64 = x * y / (x - y) + -x\n"), Nil)
     assertEquals(diags("fn f(x: f32) -> f32 = x.add(1.0).div(2.0).negate\n"), Nil)
-    assertEquals(diags("fn f(xs: List of u8) -> u64 = xs.length()\n"), Nil)
+    assertEquals(diags("fn f(xs: List of u8) -> u64 = xs.size()\n"), Nil)
     assertEquals(diags("fn f(x: u8) -> u8 = x.add(1)\n"), List(undeclared("Overflow", "f")))
 
   test("Rule E3.6.f: a declared arithmetic effect the body never performs is W081; aliases expand"):

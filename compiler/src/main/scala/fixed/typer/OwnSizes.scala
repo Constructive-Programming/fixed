@@ -9,18 +9,22 @@ import fixed.prover.{CmpOp, Formula, Obligation}
   * bodies keep. A size is found once the bodies are typed, and the goals of the next round read it ([[BuilderFacts]]).
   */
 object OwnSizes:
-  /** A size over the fields of `self`, if the calls `relied` on are members of the built-in types. */
-  final case class Own(size: Returned, relied: List[Tree])
+  /** The size or the side of a data type, by its name. */
+  type Key = (SymbolId, String)
 
-  /** The size or the side of a data type by name; none where two bodies give it. */
-  type Table = Map[(SymbolId, String), Option[Own]]
+  /** A size over the fields of `self`, if the calls `relied` on are members of the built-in types. `through`: the sizes
+    * it reads, and those these read.
+    */
+  final case class Own(size: Returned, relied: List[Tree], through: Set[Key])
+
+  /** What each data type gives; none where two bodies give it. */
+  type Table = Map[Key, Option[Own]]
 
   /** What names a field of the value in an [[Own]]. */
   val self: String = "self."
 
-  /** The size or side `m` of the data type `data`: as this round found it, or the round before. */
-  def of(s: TyperState, data: SymbolId, m: String): Option[Own] =
-    s.ownSizes.get(data -> m).orElse(s.known.ownSizes.get(data -> m)).flatten
+  /** The size or side `key`: as this round found it, or the round before. */
+  def of(s: TyperState, key: Key): Option[Own] = s.ownSizes.get(key).orElse(s.known.ownSizes.get(key)).flatten
 
   /** The data types among `items` with an `at` of their own. */
   def reading(symbols: SymbolTable, items: List[Tree]): Set[SymbolId] =
@@ -100,7 +104,7 @@ object OwnSizes:
       val field = s"${Ranges.spelled(s, id)}."
       val r = (n: String) => if n.startsWith(field) then self + n.stripPrefix(field) else n
       val vars = z.vars.map((n, vt) => r(n) -> vt)
-      Own(Returned(vars, z.hyps.map(Obligation.renamed(_, r)), Obligation.renamed(z.value, r)), g.reliedOn)
+      Own(Returned(vars, z.hyps.map(Obligation.renamed(_, r)), Obligation.renamed(z.value, r)), g.reliedOn, g.sizesRead)
 
   /** Whether the value of `body`, at `g`'s site, has the size of the binding `n`'s value. */
   private def sized(g: RangeGoal, body: Tree, n: String): Boolean =

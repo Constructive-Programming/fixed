@@ -607,16 +607,23 @@ private[prover] object PropBody:
     }.getOrElse(written)
 
   /** The range of the integer type a call's callee declares it returns (owner's decision of 2026-11-26): a top-level
-    * `fn`, or a capability's member, `Self` read as the type it is called at; none for a type parameter, an opaque or data type, `bool`, or another callee.
+    * `fn`, or a capability's member, `Self` and a parameter of the capability read as the type it is called at; none for a type parameter of the callee, an opaque or data type, `bool`, or another callee.
     * A refined result type has its base type's range only. The declared type must be the type the typer gave the call,
     * so that a name the call does not reach (a parameter or a member that hides the top-level `fn`) lends no range.
     */
   private def declaredRange(e: Tree, env: Env): Option[VarType] =
     val found = env.sortOfTree(e).collect { case t: VarType if t != VarType.Bool => t }
+    def ofCapability(p: SymbolId) = env.unit.resolutionOf(e).exists {
+      case Resolution.CapMember(_, m) => env.unit.symbols.typeParamsOf(env.unit.symbols(m).owner).contains(p)
+      case _                          => false
+    }
     declared(e, env).flatMap {
       case ArrowType(_, PrimType(name), _)   => VarType.integer(name).filter(found.contains)
       case ArrowType(_, _: Type.SelfType, _) => found
-      case _                                 => None
+
+      /** `Sized of (A, u64)`: the result `Size` of `size` is the type that the call gives it. */
+      case ArrowType(_, Type.TypeRef(p, Nil), _) if ofCapability(p) => found
+      case _                                                        => None
     }
 
   /** The declared type of a call's callee: a top-level `fn` of the program, or a capability's member. */

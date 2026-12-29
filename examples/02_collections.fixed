@@ -62,10 +62,9 @@ cap Optional extends Functor + Folding:
     fn isDefined -> Boolean
     fn orElse(e: Self) -> Self
 
-// --- Sized: the collection knows its length ---
-// This is a key signal to the compiler. A collection that is Sized
-// can be backed by a contiguous array. Without Sized, the compiler
-// may prefer a linked structure that doesn't track length.
+// --- Sized: the number of elements ---
+// What `size` costs is up to the representation. It is not a request for a
+// contiguous array: that is RandomAccess.
 cap Sized of (Part, Size is Numeric):
     fn size -> Size
 
@@ -263,7 +262,7 @@ fn main() -> () with Console + Arithmetic + Diverge =
     Console.printLine("Reverse: ".concat(rev.show()))
 
     // Uses ArrayLike (type alias) — forces contiguous representation.
-    // A list literal is a List, which is neither RandomAccess nor Sized, so
+    // A list literal is a List, which is not RandomAccess, so
     // the collection comes from `range`, whose representation the caller picks.
     let sorted = range(0, 20)
     let searchMsg = binarySearch(sorted, 7).fold(

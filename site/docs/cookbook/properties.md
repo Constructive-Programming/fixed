@@ -473,9 +473,13 @@ prop fused: forall (a: List of u64, f: u64 -> u64, g: u64 -> u64) ->
 Both are proved. The derived `fold`, `para` and `map` and the prelude's
 own `fold`, `foldRight` and `map` need no lemma of yours. The bound
 function has no effects: `f: u64 -> u64 with Overflow` is
-`error[E100]`. For the same reason `a.map(f).length == a.length` stays
-open for now: `length` may overflow
-([`properties.md`](../properties.md) Rule P4.2.c, OQ-P11).
+`error[E100]`. A law about a size is proved too:
+`a.map(f).size == a.size`
+([`properties.md`](../properties.md) Rule P4.2.c).
+
+Every call in a prop must be shown to return. Bound the arguments with
+`implies`, or write the operation that cannot fail, such as
+`wrappingAdd`.
 
 A prop of any function also helps to prove props of one function, as a
 lemma.

@@ -215,9 +215,9 @@ class ParserSuite extends FunSuite with ParserTestSupport:
     onlyFnBody(parseClean("fn f(xs: List of u8) -> u8 = match xs is List of u8:\n    _ => 0\n")) match
       case Trees.MatchExpr(_: Trees.Ascribed, _, _) => ()
       case other                                    => fail(s"expected a match on an ascription, got $other")
-    onlyFnBody(parseClean("fn f() -> u64 = ([1] is List of u8).length()\n")) match
-      case Trees.MethodCall(_: Trees.Ascribed, "length", _, _) => ()
-      case other                                               => fail(s"expected a call on an ascription, got $other")
+    onlyFnBody(parseClean("fn f() -> u64 = ([1] is List of u8).size()\n")) match
+      case Trees.MethodCall(_: Trees.Ascribed, "size", _, _) => ()
+      case other                                             => fail(s"expected a call on an ascription, got $other")
 
   test("Rule 5.11: a parenthesised ascription before `->` ends a `suchThat` condition, not a lambda"):
     val src = "cap H:\n    fn h -> u8\n    prop p: forall (x: u8) suchThat (x is u8) -> x == x\n"
@@ -645,7 +645,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
         |    let y = match x: _ => 0
         |    let z = g(match y: 1 => 2, handle h(): return(v) => v)
         |    if z == 0: match z: _ => 1 else: handle k(): Fail.fail(e) => 3
-        |    [match z: _ => 4, 5].length()
+        |    [match z: _ => 4, 5].size()
         |fn g(x: u64) -> u64 = match x: n => n
         |""".stripMargin
     ))

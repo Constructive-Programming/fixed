@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.51
+**Status:** Draft v0.3.52
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-28
+**Last revised:** 2026-12-29
+
+**Changes from v0.3.51.** New Rule S4.14.a (owner's decisions of 2026-12-29): the number of elements has one name, `size`, the member of `Sized`. `Sequencing.length` is gone, and `Sequencing` does not extend `Sized`: a function that needs both asks for both. A `List` satisfies `Sized`, which promises no cost. `size` performs nothing; `length` declared `Overflow`, so that no prop could use a list's length. The elements of `Json.Array` satisfy `Sized` too. Rule S4.16.i: a size that reads itself is not known; before, the compiler did not end.
 
 **Changes from v0.3.50.** Rule S4.8.b (new; `docs/decisions/P11-metaprogramming.md`, §7): the three props of `orderField`, the step of `compare` over the fields of a value.
 
@@ -241,7 +243,7 @@ pub data Json:
     Bool(value: bool)
     Number(value: is Decimal + Show + Eq + Ord + Substitutive)
     String(value: String)
-    Array(elements: is Sequencing of Json + Show + Eq)
+    Array(elements: is Sequencing of Json + Sized of (Json, u64) + Show + Eq)
     Object(fields: is Map of (String, Json) + Show + Eq)
 ```
 
@@ -991,12 +993,13 @@ The core capabilities carry cost props (`spec/cost.md` §4). Every satisfaction 
 | `Folding` | `fold` | `O(1 + n * steps(f))` | `n * constructs(f)` | — |
 | `Functor` | `map` | `O(n * steps(f))` | at most `n + n * constructs(f)` | yes: `constructs(map) − releases(map) <= n * constructs(f)` |
 | `Filtering` | `filter` | `O(n * steps(f))` | at most `n` | yes |
-| `Sized` | `size` | `O(1)` | 0 | — |
+| `Sized` | `size` | no bound stated (Rule S4.14.a) | 0 | — |
+| `DenseIndexed` | `size` | `O(1)` | 0 | — |
 | `RandomAccess` | `get` | `O(1)` | at most 1 | — |
 
 The constant in `Folding.fold` covers the call on an empty receiver. The initial accumulator can be arbitrarily large even when `n = 0`, so the total-size threshold of Rule CT4.2 still applies. The callback runs zero times in this case.
 
-Consequences already visible in `spec/type_system.md` §6.6: the built-in linked list does not satisfy `Sized` or `RandomAccess`, because it cannot meet these bounds, and the contiguous array does. `Clone` states the bound of a copying satisfier. A sharing satisfier is within it and says so with `constructs(clone) <= 0` (§4.11). `Map` and `Set` have no contracts yet (OQ-S2); a hash map needs a decision between its expected and its worst case (`spec/cost.md` OQ-CT4).
+Consequences already visible in `spec/type_system.md` §6.6: the built-in linked list does not satisfy `RandomAccess`, because it cannot meet its bounds, and the contiguous array does. `Clone` states the bound of a copying satisfier. A sharing satisfier is within it and says so with `constructs(clone) <= 0` (§4.11). `Map` and `Set` have no contracts yet (OQ-S2); a hash map needs a decision between its expected and its worst case (`spec/cost.md` OQ-CT4).
 
 ### 4.13 Arithmetic effects and their handlers
 
@@ -1046,14 +1049,20 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ```fixed
 pub cap Sequencing:
-    fn length -> u64 with Overflow      // counting adds 1 per element (owner's decision, P6 fourth round)
     fn head -> is Optional of Part
     fn tail -> Self
     Self.fn cons(h: Part, t: is Sequencing of Part) -> Self
     Self.fn empty -> Self
 ```
 
-An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. At a concrete expected type, a static constructor requirement call takes that type as its result: `Sequencing.cons(65, List.Cons(66, List.Nil))` returning `Bytes` is a value of that bound, which selects the byte array, not the list representation, and `Sequencing.empty()` returning `Bytes` is the empty flat buffer. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. A call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 exists (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4).
+An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. At a concrete expected type, a static constructor requirement call takes that type as its result: `Sequencing.cons(65, List.Cons(66, List.Nil))` returning `Bytes` is a value of that bound, which selects the byte array, not the list representation, and `Sequencing.empty()` returning `Bytes` is the empty flat buffer. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). No requirement declares a row. The number of elements is no member of `Sequencing`: it is `size`, of `Sized` (Rule S4.14.a).
+
+**Rule S4.14.a (The number of elements).** The number of elements of a collection has one name, `size`, the member of `Sized` (owner's decision of 2026-12-29: "One name, size, for all"). `Sequencing` does not extend `Sized`, as a sequence need not know its size. A function that needs both writes `is Sequencing of A + Sized of (A, u64)`.
+
+- `size` performs nothing (owner's request of 2026-12-29; it revises "Declare it", P6 fourth round). The elements are in memory, each takes at least one byte of an address space of 2^64, and so their number is below 2^64. The language assumes this once, here, and proves it nowhere.
+- A satisfaction that counts does so with `wrappingAdd`, which performs nothing and, by the assumption, never wraps. One that counts with `n + 1` performs `Overflow`, which the requirement does not allow (`E080`).
+- `Sized` promises no cost. A `List` satisfies it, and its `size` visits each element; an `Array` reads its size. A program does not choose between the two: it asks for what it does with the value, such as `RandomAccess` for reads by position, and the compiler takes a representation that has it.
+- The prelude's body for a `List` is `self.foldRight(0, (_x, n) -> n.wrappingAdd(1))`. A prop may read it (`spec/properties.md` Rule P4.2.c), so `forall (a: List of u64, f: u64 -> u64) -> a.map(f).size == a.size` is `proved`. What runs is the generated loop.
 
 ### 4.15 `cap Decimal` and `data BigDecimal`
 
@@ -1351,7 +1360,7 @@ fn corner(n: u64) -> f64 with Overflow + OutOfBounds =
 - `kept`: the value that `set` returns has the size of `self`, or both its sides, in each branch.
 - `ended`: each value that `get` returns is `Optional.none`, a `get` of a type that has the law at a position that is one only where this one is, or stands where the position is known to be one.
 
-The size of a value is what the body of `size`, `width` or `height` gives, as a term over the fields of `self`: `b.size()` is `b.cells.size()` for the type above. A field with the name of a side is that field, and not the side. A law that these do not show goes to the static prover as any prop does.
+The size of a value is what the body of `size`, `width` or `height` gives, as a term over the fields of `self`: `b.size()` is `b.cells.size()` for the type above. A size that reads itself, of a part of the value or through another type's size, is no such term, and is not known. A field with the name of a side is that field, and not the side. A law that these do not show goes to the static prover as any prop does.
 
 The laws hold of every satisfaction, so a goal of `E107` takes the size of what `tabulate` and `set` give on any type. It takes the positions that `tabulate` passes, and the sides of what `Grid.tabulate` builds, from the built-in types alone: no law states those. A law that is assumed and false makes such a goal wrong, as any assumed claim does (`spec/properties.md` Rule P7.8.a).
 
@@ -1392,7 +1401,7 @@ cap Folding:
     fn foldMap(f: Part -> (M is Monoid)) -> M = self.fold(M.zero, (acc, x) -> acc.combine(f(x)))
 ```
 
-**Rule S4.18.a (`foldMap`).** `foldMap(f)` combines `f` of each part, in order, from `zero`. The effects of `f` are those of the call. The program chooses the way to combine by the type that `f` returns: `words.foldMap((w) -> w.length().show())` joins text.
+**Rule S4.18.a (`foldMap`).** `foldMap(f)` combines `f` of each part, in order, from `zero`. The effects of `f` are those of the call. The program chooses the way to combine by the type that `f` returns: `words.foldMap((w) -> w.show())` joins text.
 
 - `combine` performs no effect, so `u64` with `+`, which can perform `Overflow`, is no monoid. A program declares a type for the operation it wants, such as a `Sum` over `wrappingAdd`.
 - The prelude gives `Monoid` to `String` (`""` and `concat`), with the laws assumed since the compiler provides `concat`, and to `Order` (`Equal`, and the first that is not `Equal`), so that comparisons by one key after another are one `foldMap`.
@@ -1426,9 +1435,10 @@ The prelude declares these satisfactions, all `pub`. A satisfaction must define 
 pub List satisfies Sequencing:
     Cons as cons
     Nil as empty
-    fn length -> u64 = ...                  // members of `cap Sequencing` (§4.14) without a
-    fn head -> is Optional of Part = ...    // default; the prelude gives them bodies (by `fold`
-    fn tail -> Self = ...                   // and by `match`)
+    fn head -> is Optional of Part = ...    // members of `cap Sequencing` (§4.14) without a
+    fn tail -> Self = ...                   // default; the prelude gives them bodies (by `match`)
+pub List satisfies Sized of (A, u64):
+    fn size -> u64 = ...                    // counts the elements (Rule S4.14.a)
 pub List satisfies Folding              // auto-derived from variants (Rule 7.4.a)
 pub List satisfies Functor              // auto-derived per Rule 7.4.c; the active type
                                         // parameter is `A` (List has only one)

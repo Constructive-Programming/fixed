@@ -50,7 +50,7 @@ class UnfoldingSuite extends FunSuite:
   test("what a branch returns has the type, and what `build` takes is the seed"):
     val of =
       (body: String) => s"fn f(n: u64) -> List of u64 = List.unfold(n, (k, build) -> if k == 0: [] else: $body)\n"
-    List("List.Cons(k, build(\"a\"))", "List.Cons(k, build(k - 1).length())", "k", "List.Cons(\"a\", build(k - 1))")
+    List("List.Cons(k, build(\"a\"))", "List.Cons(k, build(k - 1).size())", "k", "List.Cons(\"a\", build(k - 1))")
       .foreach(b => assertEquals(errors(of(b)).map(_._1).distinct, List(DiagCode.T002), b))
 
   test("no program can write the names the compiler gives the forms"):

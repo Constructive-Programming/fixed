@@ -237,8 +237,8 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
 
     /** Two values compared are of one type: `B is Bytes` names it (each bare `Bytes` is a bound of its own, Rule 5.8.a). */
     val bytesCaps =
-      "fn checkSeq(b: B is Bytes, c: B) -> bool with Overflow =\n" +
-        "    let _n = b.length()\n    let _h = b.head()\n    let _t = b.tail()\n" +
+      "fn checkSeq(b: B is Bytes, c: B) -> bool =\n" +
+        "    let _n = b.size()\n    let _h = b.head()\n    let _t = b.tail()\n" +
         "    let _e = Bytes.empty()\n    let _k = Bytes.cons(65, b)\n" +
         "    b == c && b < c\n"
     assertEquals(codes(bytesCaps), Nil)

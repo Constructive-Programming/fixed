@@ -1314,7 +1314,7 @@ MulExpr
    `using` clause and `->` included: parenthesise the ascription where
    a following `->` belongs to the context (`suchThat (x is u8) -> P`,
    a lambda body), and before a member access:
-   `([1, 2] is List of u8).length`. *)
+   `([1, 2] is List of u8).size`. *)
 AscribedExpr
     = UnaryExpr ( "is" TypeExpr )?
     ;

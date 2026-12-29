@@ -17,7 +17,7 @@ fn need(m: Mb of (A is Named)) -> String = match m:
     Mb.Nothing => "nothing"
     Mb.Just(a) => a.name()
 
-fn len(xs: List of u8) -> u64 = xs.length()
+fn len(xs: List of u8) -> u64 = xs.size()
 
 fn half(x: u8) -> u8 = x / 2
 

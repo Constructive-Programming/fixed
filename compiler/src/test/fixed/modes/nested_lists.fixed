@@ -1,11 +1,11 @@
-// Generated members (foldLeft, length, map, unfold) over a list whose element is a list.
+// Generated members (foldLeft, size, map, unfold) over a list whose element is a list.
 use std.io.Console
 
 fn lens(xss: List of A) -> u64 with Overflow = xss.fold(0, (n, x) -> n + 1)
 
 fn total(xss: List of List of u64) -> u64 with Overflow = xss.fold(0, (n, xs) -> n + xs.fold(0, (m, x) -> m + x))
 
-fn len2(xss: List of List of u64) -> u64 = xss.length()
+fn len2(xss: List of List of u64) -> u64 = xss.size()
 
 fn inner(xss: List of List of u64) -> List of u64 with Overflow = xss.map((xs) -> xs.fold(0, (m, x) -> m + x))
 
