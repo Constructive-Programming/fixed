@@ -102,7 +102,7 @@ root with the compiler classpath described below. This writes
 
 ## 2. N=13 Queens: Mask-Only & Lowest-Set-Bit Enumeration
 
-CI runs none of the variants below, but [`queens.fixed`](queens/queens.fixed), which takes any board of up to 31 queens and is written for the reader: a search tree whose nodes put a queen on the lowest free place or pass it over, with `n * n` squares as the bound of its depth. It has no forced moves and no table of prefixes, and also builds no tree.
+CI runs none of the variants below, but [`queens.fixed`](queens/queens.fixed), which takes any board of up to 32 queens and is written for the reader, with [`BitSet`](../../../docs/plans/bit-set.md) on `u32` for its sets of columns and diagonals (a larger board stops with `arithmetic overflow`): a search tree whose nodes put a queen on the lowest free place or pass it over, with `n * n` squares as the bound of its depth. It has no forced moves and no table of prefixes, and also builds no tree.
 
 Driver: [`bench_queens.py`](bench_queens.py) · Reference sources: [`queens_mask_plain_tabulate.fixed`](queens/queens_mask_plain_tabulate.fixed), [`queens_lowbit_plain_tabulate.fixed`](queens/queens_lowbit_plain_tabulate.fixed), [`queens_lowbit_handlers_tabulate.fixed`](queens/queens_lowbit_handlers_tabulate.fixed), [`queens_lowbit_foldsetbits_tabulate.fixed`](queens/queens_lowbit_foldsetbits_tabulate.fixed) · Raw data: [`queens/samples.csv`](queens/samples.csv), [`queens/results.csv`](queens/results.csv), [`queens/search_metrics.json`](queens/search_metrics.json), [`queens/counters.json`](queens/counters.json), [`queens/fusion_summary.json`](queens/fusion_summary.json).
 

@@ -184,6 +184,33 @@ the argument itself: `doubled(Updating.tabulate(3, (i) -> i.toF32()))`
 needs no `let`
 ([`type_system.md` §6.5.1](../type_system.md)).
 
+## Sets of small numbers
+
+A set such as the columns that queens attack fits in a word, with a bit for
+each place. `BitSet` lets the program speak of places, and name the word
+only where it makes the first set:
+
+```fixed
+// The squares of the next row that no queen attacks.
+fn free(all: S is BitSet, cols: S, left: S, right: S, queen: S) -> S =
+    let c = cols.union(queen)
+    let l = left.union(queen).up(all)
+    let r = right.union(queen).down()
+    all.minus(c).minus(l).minus(r)
+
+fn afterCorner(n: u64) -> u32 with Overflow =
+    let all = u32.upTo(n)
+    let none = all.minus(all)
+    free(all, none, none, none, u32.single(0))
+```
+
+`u32` has 32 places, `u64` has 64, and `BitArray`, an array of words, has
+any number, at the cost of an array for each new set. All give the same
+answers. `u32.upTo(40)` performs `Overflow`: a set that does not fit never
+loses a place. `up` takes the set to stay within, and there is no complement,
+because the width of the word would show in both
+([`stdlib.md`](../stdlib.md) Rule S4.9.n).
+
 ## Tables that never change
 
 A `let` at the top level is a constant. It asks for capabilities too, so a table

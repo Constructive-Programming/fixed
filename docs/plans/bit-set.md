@@ -1,8 +1,8 @@
 # Sets of small numbers in Fixed
 
-**Proposal, for review · 29 December 2026** · Nothing here is built. · Follows [Bit manipulation](bit-manipulation.md)
+**Stage 1 is built; stages 2 and 3 are proposals · 29 December 2026** · Rule: [`spec/stdlib.md`](../../spec/stdlib.md) S4.9.n · Follows [Bit manipulation](bit-manipulation.md)
 
-A program that keeps a set of small numbers, such as the columns that queens attack, now chooses a word (`u32`) and works on its bits. This proposes a capability `BitSet`, so that the program speaks of places and not of words, and says what the compiler would need to choose the word.
+A program that keeps a set of small numbers, such as the columns that queens attack, had to choose a word (`u32`) and work on its bits. With the capability `BitSet` it speaks of places and not of words. This document gives the design, and says what the compiler would need to choose the word.
 
 ## What users would write
 
@@ -18,7 +18,7 @@ cap BitSet:
     fn down -> Self                                    // each place one lower, 0 dropped
 ```
 
-The N-Queens of the [CI benchmarks](../../bench/comparison/bitops/queens/queens.fixed) then has no mask, no `wrappingNegate` and no width:
+The N-Queens of the [CI benchmarks](../../bench/comparison/bitops/queens/queens.fixed) has no mask, no `wrappingNegate` and no width:
 
 ```fixed
 fn place(all: S is BitSet, rows: u64, cols: S, left: S, right: S, queen: S) -> Board of S =
@@ -40,7 +40,7 @@ The names `with` and `without` read better than `union` and `minus`, but `with` 
 
 ## Measurements
 
-All 73,712 solutions for 13 queens, with prototypes written as ordinary program capabilities. Medians of 11 interleaved runs, on a shared machine, so differences of one or two milliseconds mean nothing. Rows marked * were timed in a separate run, where `u32` words took 34.5 ms.
+These are the measurements of the proposal; those of the built version are [below](#stage-1-as-built). All 73,712 solutions for 13 queens, with prototypes written as ordinary program capabilities. Medians of 11 interleaved runs, on a shared machine, so differences of one or two milliseconds mean nothing. Rows marked * were timed in a separate run, where `u32` words took 34.5 ms.
 
 | Sets | Places | One CPU |
 |---|---:|---:|
@@ -68,9 +68,9 @@ It cannot choose the word. Three things are missing:
 2. **Several candidates are not ranked here.** With one data type that satisfies the capability it is taken, and `--explain-selection` does not list the choice. With three, it is `B005` again.
 3. **Selection does not see the size.** It ranks by the operations used and their cost ([type system](../../spec/type_system.md) §6.5). A provider too small for the size is not excluded. The filter for refined fields (§6.5.3) does not serve: it compares the fields of a data variant with the arguments of its constructor, and an integer has none.
 
-## Proposed stages
+## Stages
 
-**1. The capability.** Add `BitSet` to the prelude, with `u32` and `u64` as providers, and a set of any size backed by an array. The program names the provider once, where it makes the first set. No compiler change is expected. State the laws as props, among them that `lowest` and the rest partition a set that is not empty, and that `up` then `down` restores a place that was kept. The CI example changes to it.
+**1. The capability. Built.** Add `BitSet` to the prelude, with `u32` and `u64` as providers, and a set of any size backed by an array. The program names the provider once, where it makes the first set. No compiler change is expected. State the laws as props, among them that `lowest` and the rest partition a set that is not empty, and that `up` then `down` restores a place that was kept. The CI example changes to it.
 
 **2. The compiler chooses where it can prove the size.** Admit integers as candidates and close the two `B005` gaps. Add one rule of viability: a candidate is excluded unless each `upTo` and `single` at the choice point is proved not to perform `Overflow` on it. Among those left the existing score decides. `BitSet.upTo(100)` excludes `u32` and `u64`; the array always remains. This changes `spec/type_system.md` §6.5 and the summaries of `spec/compilation_model.md` §8.
 
@@ -84,7 +84,38 @@ else: …
 
 The compiler could write this split, one copy of the code for each word. That makes code larger without the program asking for it. Leave it until a second program needs it.
 
+## Stage 1 as built
+
+No compiler change was needed. The provider of any size is the data type `BitArray`, an `Array of u64`.
+
+The queens program was timed on each provider, by changing the one place that names it. The table has medians in milliseconds of 9 interleaved runs for 13 queens, on a shared 16-core machine, so differences of one or two milliseconds mean nothing. "Before" is the CI program that worked on the bits.
+
+| Sets | One CPU | 16 CPUs | Allocations |
+|---|---:|---:|---:|
+| Before, `u32` | 34.2 | 9.6 | 3 |
+| `BitSet` on `u32`, as in CI | 34.4 | 9.4 | 3 |
+| `BitSet` on `u64` | 35.1 | 9.6 | 3 |
+| `BitSet` on `BitArray` | 389.8 | 56.3 | 46,748,882 |
+
+On a word the search builds no tree. All answer alike for boards of 1, 2, 3, 4, 8, 10 and 13. A board of 33 on `u32`, and one of 65 on `u64`, stops with `arithmetic overflow` (`BitSetQueensSuite`).
+
+- **Laws.** The capability states six: what `union` and `minus` keep, that `lowest` and the rest partition a set, that `up` stays within its bound, and that `up` then `down` gives back what was kept. All six are **open** on all three providers, and none is assumed. The prover reads the operations of `Bits`, and the elements of an array, as unknown functions, so it cannot decide even `a.minus(a).isEmpty()`. `modes/bit_set` runs them on sets at the word boundaries of each provider.
+- **`upTo` and `single` have no law.** They perform `Overflow`, which a prop may not. Tests cover them.
+- **A program's own provider is not checked.** The compiler checks the laws of a prelude capability only for those it lists (`Premises.tags`), and `BitSet` is not one. A wrong provider compiles without a report. An entry there would make them obligations of each provider.
+- **`==` of two `BitArray`s** compares places. The derived one would tell apart two equal sets of different lengths, so the prelude declares it.
+- **`BitSet.upTo(100)` with no type named** is a `BitArray` today, the only candidate that is a data type.
+
+**Larger boards.** The CI program names `u32` once, in `main`, and a board of more than 32 rows stops with `arithmetic overflow`. To allow more, `main` can split on the size as in stage 3. Two branches are enough, since `u64` counts as fast as `u32`:
+
+```fixed
+let found = if n <= 64: counts(n, u64.upTo(n)) else: counts(n, BitArray.upTo(n))
+```
+
+The program does not have this split, because no such count ends in practice: each further queen multiplies the time, from 35 ms for 13 queens.
+
 ## Questions for the owner
+
+Answered on 29 December 2026: each as recommended.
 
 1. Is `BitSet` the right name for sets that also move `up` and `down`? The alternative is `BitSet` without them and a second capability that extends it. *Recommended: one capability, until a program wants only half.*
 2. Should stage 1 have the any-size provider at once? *Recommended: yes. Without it a program is still bound to 64 places. Its speed can be improved later.*

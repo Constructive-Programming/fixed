@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.53
+**Status:** Draft v0.3.54
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.53.** Rule S4.9.n (new; owner's decision of 2026-12-29, `docs/plans/bit-set.md`): `cap BitSet`, a set of small numbers as places and not as bits, on `u32`, `u64` and the new data type `BitArray`, which has any number of places. §5: `BitArray` declares its `Eq`, and a program that replaces a member of `BitSet` on one of the three gets `W113`.
 
 **Changes from v0.3.52.** Rule S4.9.m (new; owner's decision of 2026-12-29, `docs/plans/bit-manipulation.md`): five pure fixed-width bit capabilities — `Bits`, `SignedBits` (extends `Bits`), `BitSize`, `BitComposition` (extends `BitSize`), and `BitRotation` — provided on all eight built-in integer types (`SignedBits` on signed integers only), independent of `Numeric` and `Integral`. `Boolean.not` is preserved on `bool`; `bitIndex(i)` returns `false` at or above width `W`; `foldSetBits` is an effect-polymorphic low-to-high fold of one-hot `Self` masks; shifts are total on `u64` distances; §5: none of the five may be replaced on a primitive (`E066`).
 
@@ -195,6 +197,7 @@ It does **not** specify:
 | `ParseError`  | data | Closed sum (`Invalid` + `OutOfRange`); the error of `parse` (Rule S4.9.e) |
 | `Order`       | data | Closed sum (`Less` + `Equal` + `Greater`); the prelude's satisfier of `Ordering` (§3.6) |
 | `ArithmeticError` | data | Closed sum (`Overflowed` + `DividedByZero`); the error of `arithmeticOrError` (§4.13) |
+| `BitArray`    | data | An `Array of u64` as a set; the prelude's satisfier of `BitSet` for any number of places (Rule S4.9.n) |
 | `BigDecimal`  | data | `SimpleInt` + `Split` + `Large`, one variant per value; the prelude's satisfier of `Decimal` (§4.15) |
 | `Optional`    | cap  | Abstract presence-or-absence; representation chosen per use            |
 | `Result`      | cap  | Abstract success-or-failure; representation chosen per use             |
@@ -221,6 +224,7 @@ It does **not** specify:
 | `BitSize`     | cap  | Full representation width `bitSize -> u64` (Rule S4.9.m); every integer type satisfies it |
 | `BitComposition` | cap | Extends `BitSize` with `countOnes`, `leadingZeros`, `trailingZeros`, `bitIndex`, `foldSetBits` (Rule S4.9.m); every integer type satisfies it |
 | `BitRotation` | cap  | Modular bit rotations `rotateLeft`, `rotateRight` (Rule S4.9.m); independent of `Bits` and `BitSize`; every integer type satisfies it |
+| `BitSet`      | cap  | A set of small numbers: `upTo`, `single`, `isEmpty`, `union`, `minus`, `lowest`, `up`, `down` (Rule S4.9.n); `u32`, `u64` and `BitArray` satisfy it |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
 | `Text`        | cap  | Members of `String` that are not operators: `bytes`, `trim`, `trimAscii` (§3.7), `padLeft`, `padRight` (Rule S4.10.c) |
@@ -839,6 +843,47 @@ pub cap BitRotation:
 - **Rotations.** `rotateLeft` and `rotateRight` reduce the `u64` distance modulo `W`. Distance `0` and multiples of `W` preserve the receiver; reversing direction with the same distance restores the receiver; both preserve `countOnes()`.
 - **Prover range facts.** Restricted to built-in integer types (never inferred from user capability names or custom providers): for unsigned built-in integers, `x.and(y)` is proved `<= x` and `<= y` (so `x.and(255)` lies in `0..255`), and `x.shiftRightLogical(d)` is proved `<= x` (and `0` or `<= max >> k` for literal `k`). For all built-in integers of width `W`, `bitSize()` equals `W`, and `countOnes()`, `leadingZeros()`, `trailingZeros()` lie in `0..W`.
 - **Replacement.** None of the five capabilities may be replaced on a built-in primitive (`error[E066]`, §5). User data types and unrelated user capabilities with overlapping names retain their own implementations on every path.
+
+**Rule S4.9.n (Sets of small numbers).** A set of the places 0, 1, 2 and so on, for a program that means places and not bits (`docs/plans/bit-set.md`):
+
+```fixed
+pub cap BitSet:
+    // The places below `size`.
+    Self.fn upTo(size: u64) -> Self with Overflow
+    Self.fn single(place: u64) -> Self with Overflow
+    fn isEmpty -> bool
+    fn union(other: Self) -> Self
+    fn minus(other: Self) -> Self
+    // The set of the least place alone; empty for an empty set.
+    fn lowest -> Self
+    // Each place one higher, those in `within` kept.
+    fn up(within: Self) -> Self
+    // Each place one lower, 0 dropped.
+    fn down -> Self
+    prop unites: forall (a: Self, b: Self) ->
+        a.minus(a.union(b)).isEmpty() && b.minus(a.union(b)).isEmpty() && a.union(b).minus(a).minus(b).isEmpty()
+    prop removes: forall (a: Self, b: Self) ->
+        a.minus(b).minus(a).isEmpty() && b.minus(b.minus(a.minus(b))).isEmpty() && a.minus(a.minus(b).union(b)).isEmpty()
+    prop least: forall (s: Self) -> s.lowest().isEmpty() == s.isEmpty() && s.lowest().minus(s).isEmpty()
+    // With `least`: the least place and the rest are parts of the set that share none and leave none out.
+    prop partitions: forall (s: Self) -> s.minus(s.lowest().union(s.minus(s.lowest()))).isEmpty()
+    prop staysWithin: forall (s: Self, within: Self) -> s.up(within).minus(within).isEmpty()
+    // `up` then `down` gives back each place that was kept, and no other.
+    prop restores: forall (s: Self, within: Self) ->
+        s.up(within).down().minus(s).isEmpty() && s.minus(s.up(within).down()).up(within).isEmpty()
+
+pub data BitArray:
+    BitArray(words: Array of u64)
+```
+
+- **Providers.** `u32` has the places 0 to 31 and `u64` those from 0 to 63, one bit for each. `BitArray` has every place, 64 in each word, the lowest first; a word past the end of its array is empty. A program names the provider where it makes the first set, `u32.upTo(n)`. With no type named, `BitSet.upTo(n)` is a `BitArray`: a primitive type is no candidate of a choice point (`spec/type_system.md` §6.5).
+- **What does not fit is an effect.** `upTo(size)` performs `Overflow` where `size` is more than the number of places, and `single(place)` where the provider has no such place. Neither drops a place. On `BitArray` both always give a set.
+- **`up` takes its bound.** A place moves up only into `within`, so no provider's answer depends on its width. There is no complement, whose result would depend on it: `all.minus(s)` says which places are meant.
+- **Different lengths.** Two `BitArray`s may have different numbers of words. `union` has the places of both, `up(within)` reaches the words that only `within` has, and `==` compares places, not words. `BitArray` therefore declares its `Eq`; it has no order and is not `Substitutive`.
+- **Purity.** All members but `upTo` and `single` perform nothing, also through a bound `S is BitSet`, so an `unfold` whose step uses them can fuse with its `fold` (`spec/memory_management.md`). `isEmpty` is a member for that reason: `s == 0` at a type parameter is `fromI64(0)`, which performs `Overflow` (`spec/effects.md` Rule E3.6.c, item 2).
+- **Cost.** On a word each operation is one to three instructions. On `BitArray` each operation that gives a set builds an array.
+- **The laws.** Six props, stated with `minus` and `isEmpty`, since a provider owes no `Eq`. None is about `upTo` or `single`, which perform an effect that a prop may not (`E103`). The static prover decides none of the six for `u32`, `u64` or `BitArray`: it reads the operations of `Bits` and the elements of an array as unknown functions. They are open, not assumed, and nothing rests on them. As built, the compiler does not check them for a program's own provider either, and does not report that. `modes/bit_set` runs them on sets at the word boundaries of each provider.
+- **Replacement.** As for `Show`: a program's member given through a capability that extends `BitSet` replaces the prelude's with `W113` (§5).
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 
@@ -1526,6 +1571,9 @@ pub bool satisfies Eq
 pub char satisfies Eq
 pub char satisfies Ord
 
+pub u32 satisfies BitSet                // and `u64`, `BitArray` (Rule S4.9.n)
+pub BitArray satisfies Eq               // by places, not by words
+
 pub String satisfies Clone              // Clone is derived only on request (§4.11):
 pub List satisfies Clone                // each declaration, without a body, asks for the
 pub Maybe satisfies Clone               // derived `clone`. `Json` declares none until its
@@ -1550,7 +1598,7 @@ which is derived only on request *(author's choice)*.
 
 Canonicity never chooses between two satisfactions of the same type and capability. Those differ in results, and only `using` and the scope decide between them (`spec/type_system.md` Rule 8.4). The prelude's satisfactions are always in scope (Rule 8.4).
 
-**A program's replacement of a built-in member** (owner's decision of 2026-12-01, evening, item 12). A program's satisfaction of a capability of its own that reaches one the type already has from the prelude (built in, derived, or declared here) may give the prelude's member a body, written in the block or by a default of that capability: `cap Loud extends Show: fn show -> String = "loud"` with `u8 satisfies Loud`. The program's member is then the type's member in the whole program, on every path: a direct call, a bound, a table, the derived members of a data type that call it on a field of that type (`show`, `==` and the order; a derived `clone` returns its receiver, §4.11), every place the compiler calls the member itself, and over a body the prelude writes for the member (`ParseError`'s `show`); each such block is `warning[W113]` (`spec/reports.md`), whose hint names a wrapper `data` type as the way to keep the prelude's. The laws of the capabilities the block reaches are obligations of the block, as for any declared satisfaction. It does not reach a member the prover, constant folding or a trusted law reads by its built-in meaning on a primitive: `eq` and the orders on a primitive other than a float and on `String` (`error[E066]`, Rule S4.9.f), the members of `ToInteger`, which the prover takes to keep the value (`error[E066]`), the members of `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation` on built-in integers (`error[E066]`, Rule S4.9.m), the members of `Numeric` and `Limits` on every primitive (`error[E066]`; on a float too, whose `+` and literals run the compiler's arithmetic: owner's decision of 2026-12-03, item 13, since it is not needed for soundness but a choice of reach and cost, which can be widened later without breaking a program), and the members of `Float`, which the trusted laws of the prelude's `Ordered` read (`error[E066]`). A static member is replaced as an instance member is (`Self.fn parse(text: String) -> ... ` in `u8 satisfies MyParse`, or a default `Self.fn yes -> Self` of `cap Yes extends Boolean`), and `u8.parse(s)` and `bool.yes()` run it; a call of a static member through a bound (`T.parse(s)`) runs the type's member, the program's where it replaces the compiler's. A block whose capability gives a member a default that another block of the type writes claims nothing: the written body runs, and only its block is `W113`. Satisfying the prelude's capability itself again (`u8 satisfies Show`) stays `E066`. The prelude capabilities a primitive satisfies, and which side each falls on: `Show`, `Clone` (on request), `Text` and `Concat` (`String`) and the instance members of `Boolean` (`bool`) are replaced with `W113`; `Parseable`, whose member is static, with `W113` too; `Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord` and `Substitutive` (which has no members) are `E066` on an integer, `char`, `bool` and `String`, and `W112` on a float (Rule S4.9.f); `Numeric`, `Limits`, `ToInteger`, `Float`, `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation` are `E066`. On a data type of the prelude every replaced member is `W113`, `eq` and the order included, whose laws are then decided as on a program's data type. The printed form of `inspect` and `trace` is not `show` (`spec/diagnostics.md` §4), so a replaced `show` does not change it.
+**A program's replacement of a built-in member** (owner's decision of 2026-12-01, evening, item 12). A program's satisfaction of a capability of its own that reaches one the type already has from the prelude (built in, derived, or declared here) may give the prelude's member a body, written in the block or by a default of that capability: `cap Loud extends Show: fn show -> String = "loud"` with `u8 satisfies Loud`. The program's member is then the type's member in the whole program, on every path: a direct call, a bound, a table, the derived members of a data type that call it on a field of that type (`show`, `==` and the order; a derived `clone` returns its receiver, §4.11), every place the compiler calls the member itself, and over a body the prelude writes for the member (`ParseError`'s `show`); each such block is `warning[W113]` (`spec/reports.md`), whose hint names a wrapper `data` type as the way to keep the prelude's. The laws of the capabilities the block reaches are obligations of the block, as for any declared satisfaction. It does not reach a member the prover, constant folding or a trusted law reads by its built-in meaning on a primitive: `eq` and the orders on a primitive other than a float and on `String` (`error[E066]`, Rule S4.9.f), the members of `ToInteger`, which the prover takes to keep the value (`error[E066]`), the members of `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation` on built-in integers (`error[E066]`, Rule S4.9.m), the members of `Numeric` and `Limits` on every primitive (`error[E066]`; on a float too, whose `+` and literals run the compiler's arithmetic: owner's decision of 2026-12-03, item 13, since it is not needed for soundness but a choice of reach and cost, which can be widened later without breaking a program), and the members of `Float`, which the trusted laws of the prelude's `Ordered` read (`error[E066]`). A static member is replaced as an instance member is (`Self.fn parse(text: String) -> ... ` in `u8 satisfies MyParse`, or a default `Self.fn yes -> Self` of `cap Yes extends Boolean`), and `u8.parse(s)` and `bool.yes()` run it; a call of a static member through a bound (`T.parse(s)`) runs the type's member, the program's where it replaces the compiler's. A block whose capability gives a member a default that another block of the type writes claims nothing: the written body runs, and only its block is `W113`. Satisfying the prelude's capability itself again (`u8 satisfies Show`) stays `E066`. The prelude capabilities a primitive satisfies, and which side each falls on: `Show`, `Clone` (on request), `Text` and `Concat` (`String`), `BitSet` (`u32`, `u64`) and the instance members of `Boolean` (`bool`) are replaced with `W113`; `Parseable`, whose member is static, with `W113` too; `Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord` and `Substitutive` (which has no members) are `E066` on an integer, `char`, `bool` and `String`, and `W112` on a float (Rule S4.9.f); `Numeric`, `Limits`, `ToInteger`, `Float`, `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation` are `E066`. On a data type of the prelude every replaced member is `W113`, `eq` and the order included, whose laws are then decided as on a program's data type. The printed form of `inspect` and `trace` is not `show` (`spec/diagnostics.md` §4), so a replaced `show` does not change it.
 
 **Diagnostic sinks.** The prelude also declares the two diagnostic sinks:
 
