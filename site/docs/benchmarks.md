@@ -256,6 +256,8 @@ In 14 of the 19, Fixed takes as many cycles as C or fewer (to within 1%).
 
 The report also counts allocations, reuses and reference-count operations:
 [`runtime-2026-12-29-site.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-12-29-site.md).
+This table and the imaging table below are from `5469326e`, a few commits
+before the comparison above.
 
 ## Imaging kernels
 
