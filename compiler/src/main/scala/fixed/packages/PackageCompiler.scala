@@ -31,7 +31,8 @@ object PackageCompiler:
       noPropCache: Boolean = false,
       mode: Mode = Mode.Default,
       emitLlvm: Boolean = true,
-      prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = Prover.prove
+      prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = Prover.prove,
+      constantSteps: Int = Constants.defaultSteps
   ): Either[PackageError, CompiledPackage] =
     for
       manifest <- PackageCodec.readManifest(manifestPath)
@@ -45,6 +46,7 @@ object PackageCompiler:
         tree = Some(mergedTree),
         diagnostics = parseDiags,
         proverSteps = budget,
+        constantSteps = constantSteps,
         requireProved = requireProved,
         noPropCache = noPropCache,
         prover = prover,

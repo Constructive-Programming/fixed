@@ -14,7 +14,8 @@ enum Severity:
   * proved free of `Overflow` or `DivideByZero`; `E102`, a prop the static prover refutes; `E106`, an
   * assumed or open prop under `--require-proved`; `E107`, an integer refinement not proved where it is established;
   * `E111`, a data invariant not proved where a value is built; `E112`, a law of a declared order neither proved nor
-  * refuted nor assumed; `E110`; `E113`, a lane of a `par` that cannot run in one); `P*`:
+  * refuted nor assumed; `E110`; `E113`, a lane of a `par` that cannot run in one; `E114`, a constant that
+  * has to be computed and cannot be); `P*`:
   * syntactic (parser); `T*`: typer; `B*`: backend; `W*`: the warnings, and only they (`spec/reports.md` Rule RP5.5)
   * (`docs/plans/phase-4.0-backend-slice.md` §5).
   */
@@ -26,7 +27,7 @@ enum DiagCode:
     E100,
     E102, E103,
     E091, E093, E096,
-    E106, E107, E108, E109, E110, E111, E112, E113
+    E106, E107, E108, E109, E110, E111, E112, E113, E114
   case L001
   case P001, P002, P003, P004, P005, P006, P007, P008, P010, P011, P012, P013, P014, P016, P017, P018, P019, P020, P099
   case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T014, T016, T019,
@@ -51,6 +52,7 @@ enum DiagCode:
     case E102 | E107 | E108 | E109 | E111 | E112 => 11
     case E072 | E083                             => 12
     case E085 | E110 | E113                      => 14
+    case E114                                    => 8
     case E060                                    => 16
     case L001                                    => 17
     case B004                                    => 18

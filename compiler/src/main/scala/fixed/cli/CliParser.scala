@@ -5,7 +5,7 @@ import java.nio.file.{Files, Path}
 import scala.annotation.tailrec
 
 import dev.constructive.eo.edit.*
-import fixed.backend.{Mode, Steps}
+import fixed.backend.{Constants, Mode, Steps}
 
 /** Pure command-line parser and validator for `fixed`.
   *
@@ -43,7 +43,7 @@ object CliParser:
     boolModeFlags ++ explainFlags ++ Set("--require-proved", "--no-prop-cache", "--stats", "--help", "-h")
 
   private val knownEqualsFlags: Set[String] =
-    equalsShipFlags ++ Set("--prover-steps", "--max-step-inline-size", "--format", "--budget")
+    equalsShipFlags ++ Set("--prover-steps", "--constant-steps", "--max-step-inline-size", "--format", "--budget")
 
   private val knownSpaceFlags: Set[String] = Set("-o", "--format", "--budget")
 
@@ -56,6 +56,7 @@ object CliParser:
       noStepCopies: Boolean = false,
       noParallel: Boolean = false,
       noFlatValues: Boolean = false,
+      constantSteps: Int = Constants.defaultSteps,
       maxStepInlineSize: Option[Int] = None,
       budget: Option[Int] = None,
       proverSteps: Option[Long] = None,
@@ -88,6 +89,7 @@ object CliParser:
       CommonOptions(
         mode = mode,
         proverSteps = proverSteps,
+        constantSteps = constantSteps,
         requireProved = requireProved,
         noPropCache = noPropCache,
         format = format.getOrElse(OutputFormat.Text),
@@ -136,6 +138,7 @@ object CliParser:
           |Options:
           |  --format <text|json>    Output format (also --format=<text|json>)
           |  --prover-steps=<n>      Static prover step budget per prop
+          |  --constant-steps=<n>    Steps the compiler runs per constant (default 5000000)
           |  --require-proved        Treat open or assumed props as error E106
           |  --no-prop-cache         Prove again; take no result from props.lock
           |  --no-specialise         Build only mandatory versions
@@ -165,6 +168,7 @@ object CliParser:
           |Common options:
           |  --format <text|json>    Output format (also --format=<text|json>)
           |  --prover-steps=<n>      Static prover step budget per prop
+          |  --constant-steps=<n>    Steps the compiler runs per constant (default 5000000)
           |  --require-proved        Treat open or assumed props as error E106
           |  --no-prop-cache         Prove again; take no result from props.lock
           |  --no-specialise, --budget <n>, --no-ownership-clones, --no-frames,
@@ -198,6 +202,7 @@ object CliParser:
           |Common options (accepted in any position before '--'):
           |  --format <text|json>    Output format (also --format=<text|json>)
           |  --prover-steps=<n>      Static prover step budget per prop
+          |  --constant-steps=<n>    Steps the compiler runs per constant (default 5000000)
           |  --require-proved        Treat open or assumed props as error E106
           |  --no-prop-cache         Prove again; take no result from props.lock
           |  --no-specialise         Build only mandatory versions
@@ -284,6 +289,11 @@ object CliParser:
         Some(
           parseNonNeg("--prover-steps", raw, _.toLongOption.filter(_ >= 0L))
             .map(n => flags.copy(proverSteps = Some(n)) -> tail)
+        )
+      case h :: tail if h.startsWith("--constant-steps=") =>
+        Some(
+          parseNonNegInt("--constant-steps", h.stripPrefix("--constant-steps="))
+            .map(n => flags.copy(constantSteps = n) -> tail)
         )
       case _ => None
 

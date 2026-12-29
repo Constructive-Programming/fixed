@@ -84,3 +84,72 @@ class ConstantSuite extends munit.FunSuite:
     assertEquals(errors("let a: u8 = 300\nfn f() -> u8 = a\nfn g() -> u8 = a\n"), List((DiagCode.T023, 1)))
     assertEquals(errors("let a: u8 = 200 + 100\nfn f() -> u8 = a\n"), List((DiagCode.T025, 1)))
     assertEquals(errors("let a: u64 = 5 / 0\nfn f() -> u64 = a\n"), List((DiagCode.T025, 1)))
+
+  private val loops =
+    """rec fn gcd(a: u64, b: u64) -> u64 with Diverge + DivideByZero = if b == 0: a else: gcd(b, a % b)
+      |rec fn spin(n: u64) -> u64 with Diverge = spin(n)
+      |rec fn deep(n: u64) -> u64 with Diverge = deep(n.wrappingAdd(1)).wrappingAdd(1)
+      |fn part(a: u64, b: u64) -> u64 with DivideByZero = a / b
+      |fn plus(a: u8, b: u8) -> u8 with Overflow = a + b
+      |fn low(n: u64) -> cap of u64 =
+      |    prop small: Self < n
+      |""".stripMargin
+
+  /** The errors of `code` after [[loops]], each with its line in `code`, from 1. */
+  private def after(code: String) = errors(loops + code).map((c, line) => (c, line - loops.count(_ == '\n')))
+
+  test("a constant may loop and do arithmetic that aborts: the compiler runs it, and its value is a literal"):
+    val code =
+      "let step: u64 = gcd(48, 36)\nlet twice: u64 = step * 2 + gcd(9, 6)\nlet big: bool = twice > gcd(100, 75)\n" +
+        "fn cell(i: u64 is low(twice)) -> u64 = i\nfn f() -> u64 = step\nfn g() -> bool = big\n"
+    assertEquals(after(code + "fn h() -> u64 = cell(26)\n"), Nil)
+    assertEquals(after(code + "fn h() -> u64 = cell(27)\n"), List((DiagCode.E107, 7)))
+    assertEquals(body(loops + code, "f").collect { case Trees.IntLit(v, _) => v }, Some(BigInt(12)))
+    assertEquals(body(loops + code, "g").collect { case Trees.BoolLit(v, _) => v }, Some(true))
+
+  test("a constant that has no value is E114 at the constant, used or not, with the reason"):
+    def why(constant: String) = checked(loops + constant).diagnostics.filter(_.isError).map(d => (d.code, d.message))
+    List(
+      "let a: u64 = part(1, 0)\n" -> "`a` has no value: it divides by zero",
+      "let a: List of u64 = [part(1, 0)]\n" -> "`a` has no value: it divides by zero",
+      "let a: u8 = plus(200, 100)\n" -> "`a` has no value: its arithmetic overflows",
+      "let a: u64 = spin(1)\n" -> "`a` has no value: it takes more than 5000000 steps",
+      "let a: u64 = deep(1)\n" -> "`a` has no value: its calls are nested more than 100000 deep"
+    ).foreach((constant, message) => assertEquals(why(constant), List((DiagCode.E114, message))))
+
+  test("a refinement needs the value of a constant that does not need the refinement"):
+    val f = "fn f(x: u64 is low(a)) -> u64 = x\n"
+    assertEquals(
+      after("let a: u64 = gcd(4, 2)\n" + f + "let b: u64 = f(gcd(2, 2) - 1)\n").map(_._1),
+      List(DiagCode.E107)
+    )
+    assertEquals(after("let a: u64 = gcd(4, 2)\n" + f + "let b: u64 = f(1)\n"), Nil)
+    assertEquals(after(f + "let a: u64 = f(3)\n"), List((DiagCode.E114, 1)))
+    assertEquals(after("let a: u64 = part(3, 0)\n" + f), List((DiagCode.E114, 2)))
+    assertEquals(after("let a: u64 = part(true, 0)\n" + f), List((DiagCode.T002, 1)))
+
+  test("a satisfaction that a constant needs is there when it is computed, one that needs the constant is not"):
+    val code = """cap Weight:
+      |    fn weight -> u64
+      |data A:
+      |    A(k: u64)
+      |data B:
+      |    B(k: u64)
+      |A satisfies Weight:
+      |    fn weight -> u64 = self.k.wrappingMul(3)
+      |B satisfies Weight:
+      |    fn weight -> u64 = heavy
+      |fn mass(w: is Weight) -> u64 = w.weight
+      |let heavy: u64 = mass(A.A(5))
+      |let both: u64 = mass(B.B(1)).wrappingAdd(1)
+      |fn f(x: u64 is low(both)) -> u64 = x
+      |""".stripMargin
+    assertEquals(after(code + "fn g() -> u64 = f(15)\n"), Nil)
+    assertEquals(after(code + "fn g() -> u64 = f(16)\n").map(_._1), List(DiagCode.E107))
+
+  test("the limit of steps is the program's to set"):
+    val unit = CompilationUnit(SourceFile.fromString("<unit>", loops + "let a: u64 = gcd(48, 36)\n"), constantSteps = 5)
+    assertEquals(
+      Compiler.compile(unit).diagnostics.filter(_.isError).map(_.message),
+      List("`a` has no value: it takes more than 5 steps")
+    )

@@ -9,8 +9,10 @@ import fixed.util.Span
   */
 private[fixed] object ConstantUses:
 
-  /** `tree` with each use of a constant replaced, its own and those it takes from `modules` with `use`. */
-  def apply(tree: Tree, modules: Map[String, List[Tree]]): Tree =
+  /** `tree` with each use of a constant replaced, its own and those it takes from `modules` with `use`. `computed`: the
+    * literals of constants that the compiler ran.
+    */
+  def apply(tree: Tree, modules: Map[String, List[Tree]], computed: Map[String, Tree] = Map.empty): Tree =
     tree match
       case Trees.CompilationUnit(items, span) =>
         val own = constants(items)
@@ -21,12 +23,12 @@ private[fixed] object ConstantUses:
         }.flatten.filterNot(d => declared(d.name))
         if own.isEmpty && imported.isEmpty then tree
         else
-          val uses = Uses((imported ++ own).map(d => d.name -> d).toMap)
+          val uses = Uses((imported ++ own).map(d => d.name -> d).toMap, computed)
           Trees.CompilationUnit(items.map(uses.in(_, Set.empty)), span)
       case other => other
 
   /** The number or the truth value that constant `d` of a unit [[apply]] gave is, as the source of its literal. */
-  def written(d: Trees.FnDecl): Option[String] =
+  def written(d: Trees.FnDecl, computed: Map[String, Tree]): Option[String] =
     def source(t: Tree): Option[String] =
       t match
         case Whole(n)               => Some(n.toString)
@@ -34,21 +36,37 @@ private[fixed] object ConstantUses:
         case Trees.UnaryOp(_, a, _) => source(a).map("-" + _)
         case Trees.BoolLit(b, _)    => Some(b.toString)
         case _                      => None
-    Uses(Map(d.name -> d)).literals.get(d.name).flatMap(source)
+    Uses(Map(d.name -> d), computed).literals.get(d.name).flatMap(source)
+
+  /** The constants of an integer type or `bool` among `items` that are no literal yet. */
+  def pending(items: List[Tree], computed: Map[String, Tree]): List[Trees.FnDecl] =
+    val own = constants(items)
+    val literals = Uses(own.map(d => d.name -> d).toMap, computed).literals
+    own.filter(d =>
+      !literals.contains(d.name) && d.returnType.exists {
+        case Trees.PrimitiveType(t, _) => t == "bool" || (t.head != 'f' && t.drop(1).toIntOption.isDefined)
+        case _                         => false
+      }
+    )
+
+  /** The literal of the integer `n`, or of the truth value it is for a `bool`. */
+  def literal(d: Trees.FnDecl, n: BigInt): Tree = d.returnType match
+    case Some(Trees.PrimitiveType("bool", _)) => Trees.BoolLit(n == 1, d.span)
+    case _                                    => Whole(n, d.span)
 
   private def constants(items: List[Tree]): List[Trees.FnDecl] =
     items.collect { case d: Trees.FnDecl if d.isConstant => d }
 
-  final private class Uses(constants: Map[String, Trees.FnDecl]) extends NameUses:
+  final private class Uses(constants: Map[String, Trees.FnDecl], computed: Map[String, Tree]) extends NameUses:
 
     /** The literal each constant is, if it is one. */
     val literals: Map[String, Tree] =
       constants.flatMap((name, d) => literal(d, Set(name)).map(name -> _))
 
     private def literal(d: Trees.FnDecl, seen: Set[String]): Option[Tree] =
-      d.returnType.collect { case Trees.PrimitiveType(t, _) => t }.flatMap { t =>
+      computed.get(d.name).orElse(d.returnType.collect { case Trees.PrimitiveType(t, _) => t }.flatMap { t =>
         d.body.flatMap(value(_, seen)).filter(ConstantUses.holds(t, _))
-      }
+      })
 
     /** The literal that `e` is: one written, negated, or the result of arithmetic on integer ones. A float's
       * arithmetic is left to the program, which rounds it.

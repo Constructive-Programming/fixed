@@ -6,7 +6,7 @@ import fixed.util.Span
 /** The replacement of names where they are used, before the names are indexed: a parameter, a `let`, a nested function
   * or a pattern hides a name as it hides a function.
   */
-abstract private[typer] class NameUses:
+abstract private[fixed] class NameUses:
 
   /** What stands for a use of `name` at `at`; `None` where it stays. */
   protected def replacement(name: String, at: Span): Option[Tree]
@@ -42,7 +42,17 @@ abstract private[typer] class NameUses:
       (in(s, within) :: done, after)
     }._1.reverse
 
-private[typer] object NameUses:
+private[fixed] object NameUses:
+
+  /** The names of values that `t` uses and does not bind. */
+  def free(t: Tree): Set[String] =
+    val found = scala.collection.mutable.Set.empty[String]
+    val uses = new NameUses:
+      protected def replacement(n: String, at: Span): Option[Tree] =
+        found += n
+        None
+    val _ = uses.in(t, Set.empty)
+    found.toSet
 
   /** The name that declaration `t` gives a value. */
   def declared(t: Tree): Option[String] =

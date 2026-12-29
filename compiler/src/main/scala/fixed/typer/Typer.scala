@@ -813,7 +813,7 @@ object Typer:
         id,
         row,
         body
-      )(using inBody).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
+      )(using inBody).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, main, fn.isConstant))
     }
 
   /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (capability member `member`'s

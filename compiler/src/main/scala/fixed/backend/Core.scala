@@ -186,8 +186,8 @@ enum Rhs:
     */
   case Con(tag: Int, fields: List[Atom])
 
-  /** A cell of the static data, never counted and never exclusive: the value of a constant ([[Constants]]). */
-  case Static(cell: fixed.backend.Static.Cell)
+  /** A cell or an array of the static data, never counted and never exclusive: the value of a constant ([[Constants]]). */
+  case Static(value: fixed.backend.Static.Cell | fixed.backend.Static.Packed)
 
   /** Read payload slot `slot` of `obj` (see [[Layout]]), or, where `obj` is an immediate, the field
     * at bit offset `slot` ([[Layout.fieldsOf]]). Borrows: `obj` is not consumed, and a counted result

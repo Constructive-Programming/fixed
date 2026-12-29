@@ -7,7 +7,7 @@ import fixed.util.{DiagCode, Span}
 /** A body's performed effects against what it may perform, checked when the unit finishes
   * (`docs/plans/phase-3.2-effects.md` §3.1). `owner` names the declaration in messages; `unused`
   * warns about declared effects the body never performs; `runtime` restricts the declared row to
-  * the effects the runtime handles (`main`).
+  * the effects the runtime handles (`main`); `constant`: the body is a constant's, which the compiler runs.
   */
 final case class RowCheck(
     performed: List[(EffectBound, Span)],
@@ -15,7 +15,8 @@ final case class RowCheck(
     owner: String,
     span: Span,
     unused: Boolean,
-    runtime: Boolean
+    runtime: Boolean,
+    constant: Boolean = false
 )
 
 /** Effect rows during body typing (`spec/effects.md` §5): what a body performs accumulates in
@@ -165,6 +166,7 @@ object Effects:
             * concrete `X` left unexpanded ([[Resources.cleanupRow]] gave up) is checked like any other effect.
             */
           if Resources.isCleanup(si.symbols, e) && abstractCleanup(si, e) then si
+          else if c.constant && evaluated(si, e.sym) then si.copy(effectful = si.effectful + c.owner)
           else
             si.error(DiagCode.E080, span, s"effect ${show(si, e)} is not declared by ${c.owner}", Rows.hint(si, e.args))
         }
@@ -233,13 +235,11 @@ object Effects:
     */
   private def mainMayLeave(s: TyperState, effect: SymbolId): Boolean =
     s.symbols.stdIo(s.symbols(effect).name).contains(effect) ||
-      List(
-        "Diverge",
-        "Overflow",
-        "DivideByZero",
-        "Decode",
-        "OutOfBounds"
-      ).exists(s.symbols.prelude.get(_).contains(effect))
+      evaluated(s, effect) || s.symbols.prelude.get("Decode").contains(effect)
+
+  /** The effects a constant may perform: the compiler sees whether one happens (`spec/type_system.md` Rule 5.13). */
+  private def evaluated(s: TyperState, effect: SymbolId): Boolean =
+    List("Diverge", "Overflow", "DivideByZero", "OutOfBounds").exists(s.symbols.prelude.get(_).contains(effect))
 
   def show(s: TyperState, e: EffectBound): String = s.symbols.render(s.unifier.zonk(asType(s, e)))
 

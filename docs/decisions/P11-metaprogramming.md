@@ -1,6 +1,6 @@
 # P11 — Metaprogramming: code and props that no one wrote as such
 
-**Status:** Direction decided, 2026-12-26. Level 0 is built, and constants (`spec/type_system.md` Rule 5.13), by a separate decision of the same day. Derivations in the language (§7) are agreed on 2026-12-27; the two members are built (`spec/type_system.md` Rule 7.4.k), and since 2026-12-28 `==`, `compare` and `show` are default bodies of the prelude that use them (`spec/stdlib.md` Rule S4.7.e). Level 1 (§5) is agreed on the same day and not built.
+**Status:** Direction decided, 2026-12-26. Level 0 is built, and constants (`spec/type_system.md` Rule 5.13), by a separate decision of the same day. Derivations in the language (§7) are agreed on 2026-12-27; the two members are built (`spec/type_system.md` Rule 7.4.k), and since 2026-12-28 `==`, `compare` and `show` are default bodies of the prelude that use them (`spec/stdlib.md` Rule S4.7.e). Level 1 (§5) is agreed on the same day and built on 2026-12-29.
 **Decided by the owner (2026-12-26 and 27):** the order of the levels (§3); a compile-time function may run forever, and a limit on steps with a flag stops it (§5); a type asks for a derivation, except `==`, `compare`, `show` and `map`, which stay automatic (§6); derivations should move into the language where they can (§7); syntax macros are not ruled out (§8); data that holds a function of itself does not perform `Diverge` for now, and the proof that a function ends is to be exposed as an attribute (§9).
 **Affects (when adopted):** `spec/type_system.md` (Rule 5.13, §7.4, OQ-T5), `spec/properties.md`, `spec/compilation_model.md` (Rule CM5.9, §7.1), `spec/stdlib.md`, `spec/syntax_grammar.ebnf`. The cuts it answers to are 10 to 12 of `docs/feature-matrix.md`.
 
@@ -27,7 +27,7 @@ These follow from decisions that hold already.
 | Level | What | State |
 |---|---|---|
 | 0 | Props on the members that the compiler generates | built |
-| 1 | Values computed at compile time | constants are built; the rest is decided (§5), after level 2 |
+| 1 | Values computed at compile time | built (§5) |
 | 2 | Derivations that a user writes, which a type asks for | decided with §7, which has the same mechanism; built first |
 | – | Syntax macros | open, not before the three levels |
 
@@ -56,22 +56,22 @@ It is to close two gaps:
 - The limit counts steps, not seconds. A build then does not pass on one machine and fail on another.
 - A flag changes the limit.
 
-Rule 5.13 is narrower and stays as it is until this level is agreed: a constant has no effect, so its body may not perform `Diverge`, and the limit of 5,000,000 steps has no flag. A constant over the limit is computed at each use, with the warning `W115`. That fallback is safe only because a constant is proved to end.
+**Built** (2026-12-29): `spec/type_system.md` Rule 5.13 and `spec/compilation_model.md` Rule CM5.9 have the rules. The fallback of a constant without effects, computed at each use with `W115`, is safe only because such a constant is proved to end.
 
 **Decided** (2026-12-27): items 1 to 6 below, item 6 at the owner's request. No new syntax: the constant stays the only place that asks for a value at compile time, and it is admitted for more bodies.
 
 1. **What the body may perform.** `Diverge`, and the effects by which arithmetic and reads abort: `Overflow`, `DivideByZero`, `OutOfBounds`. The compiler runs the body, so it sees whether one happens. The constant itself still has an empty row: a use of it performs nothing. Everything else stays `E080`.
 
    ```fixed
-   fn gcd(a: u64, b: u64) -> u64 with Diverge + DivideByZero = if b == 0: a else: gcd(b, a % b)
-   let step: u64 = gcd(48, 36)     // today E080, twice
+   rec fn gcd(a: u64, b: u64) -> u64 with Diverge + DivideByZero = if b == 0: a else: gcd(b, a % b)
+   let step: u64 = gcd(48, 36)     // before, E080, twice
    ```
 
 2. **It is computed or it is an error.** A constant whose body performs one of these has no fallback. At the limit, at an abort, and where the evaluation lacks an operation, the package does not compile, and the error names the constant and the reason. A constant without effects keeps the fallback and `W115`.
 3. **Where.** The package that declares such a constant computes it, used or not, so an importer never meets the error.
 4. **The flag.** `--constant-steps=<n>`, for both kinds of constant, 5,000,000 if not given. As with `--prover-steps`, a program that needs more than the default does not build without the flag. A step is counted on Core before versions are made, so no other flag changes the count; another version of the compiler may.
-5. **Arrays.** The evaluation has none, and tables are what the benchmarks would use. This part needs no decision but has to be built.
-6. **A computed constant is a literal constant.** Every constant of an integer type or `bool` that the compiler computes is its literal at each use, as `64 * 64` is today (Rule 5.13, item 6). So the prover knows its number, and it may be the argument of a refinement: `x: u64 is low(calc)`, `T005` today. The value is needed before the types are checked, so the compiler works in stages: it compiles the file without the declarations that depend on the constant, runs the constant, puts the literal in, and compiles the whole. A constant that depends on a declaration that needs its value is an error, as is one that is needed as an argument and cannot be computed. The interface of a package has the literal, so changing the value changes the interface. The cost is one more run of the front end for each level of dependency, in files that have such a constant. This is a design from reading the code; there is no prototype.
+5. **Arrays.** The evaluation makes, reads and updates arrays, of at most 1 MiB each: tables are what the benchmarks would use.
+6. **A computed constant is a literal constant.** Every constant of an integer type or `bool` that the compiler computes is its literal at each use, as `64 * 64` is today (Rule 5.13, item 6). So the prover knows its number, and it may be the argument of a refinement: `x: u64 is low(calc)`, `T005` before. The value is needed before the types are checked, so the compiler works in stages: it compiles the constant with the declarations it reaches, runs it, puts the literal in, and compiles the whole. A constant that depends on a declaration that needs its value is an error, as is one that is needed as an argument and cannot be computed. The interface of a package has the literal, so changing the value changes the interface. The cost is one more run of the front end for each level of dependency, in files that have such a constant.
 
 ## 6. Level 2: derivations that a user writes
 
@@ -150,5 +150,5 @@ Gap 1: data that holds a function of itself lets an endless computation into a l
 ## 11. Next
 
 1. Derivations (§7), `==` first: the laws of its step as props of the prelude, with the induction in Lean; then its body in the prelude (owner, 2026-12-28). Built for `==`, `compare` and `show`. The laws of the step of `compare` are not stated yet.
-2. Level 1 (§5).
+2. Level 1 (§5): built. No benchmark uses it yet.
 3. A proposal for the attribute of §9.

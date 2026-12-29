@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.48
+**Status:** Draft v0.5.49
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
-**Last revised:** 2026-12-28
+**Last revised:** 2026-12-29
+
+**Changes from v0.5.48.** Rule 5.13 (owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, §5): the body of a constant may perform `Diverge`, `Overflow`, `DivideByZero` and `OutOfBounds`, and is then computed or an error, `E114`. A constant of an integer type or `bool` that the compiler computes is a literal constant, so it may be the argument of a refinement (Rule 6.3.3).
 
 **Changes from v0.5.47.** Rule 7.4.b.2: the guarantee is for `para` too. Rule 7.4.g: when a call of `para` builds functions.
 
@@ -669,16 +671,26 @@ fn covered(x: u64) -> bool = x < width
 **Rule 5.13.** A top-level `let name: T = e` (grammar `ConstDecl`) declares the constant `name`. It means the function `fn name() -> T = e`, called wherever `name` is written: the same types, bounds, choice points and proofs hold for both, and neither can be told from the other by what a program prints. From this follows:
 
 1. **The type is written** *(author's choice)*. No declaration at the top level has a type that another body decides, so a change inside `e` cannot change what a reader of `name` is checked against, and an importer reads `T` from the interface. `T` may be an anonymous bound: the constant is then a choice point, as a function's result is (Rule 5.1.2).
-2. **It has no effect.** The effect row is empty, so `e` performs nothing, may not abort and always ends: an effect in `e` is `E080` at the constant. A `handle` inside `e` is no effect of `e`. Arithmetic that may overflow needs `Overflow`, so `e` has none; arithmetic on literals is checked here instead (`T025`, §5.7).
-3. **It does not depend on itself.** A constant whose value needs that value, directly or through other constants and functions, is `T027`; `Diverge` cannot admit it, by item 2. The order in which constants are written means nothing.
+2. **It has no effect.** The effect row is empty: a use of `name` performs nothing. `e` itself may perform four effects, since the compiler runs it and sees whether one of them happens: `Diverge`, `Overflow`, `DivideByZero` and `OutOfBounds`. Any other effect in `e` is `E080` at the constant. A `handle` inside `e` is no effect of `e`. Arithmetic on literals is checked here (`T025`, §5.7).
+
+   A constant whose `e` performs one of the four is **computed or it is an error**, `E114: `name` has no value`, with the reason: the arithmetic overflows, a division is by zero, an index is out of bounds, or the limit on steps is reached (`spec/compilation_model.md` Rule CM5.9). The error is given where the constant is declared, used or not, so an importer never meets it.
+
+   ```fixed
+   rec fn gcd(a: u64, b: u64) -> u64 with Diverge + DivideByZero = if b == 0: a else: gcd(b, a % b)
+   let step: u64 = gcd(48, 36)        // 12
+   let none: u64 = 1 / gcd(0, 0)      // E114: it divides by zero
+   ```
+3. **It does not depend on itself.** A constant whose value needs that value, directly or through other constants and functions, is `T027`; `Diverge` does not admit it. The order in which constants are written means nothing.
 4. **It is used by its name**, without `()`. `name(x)` calls the value of `name`, and is `T007` if that is no function; `x |> name` passes `x` to it.
 5. **Scope.** The name is a value name of the top level (§4). A parameter, a `let` of a body, a nested `fn` or a name bound by a pattern hides it as it hides a function. Two declarations of one name are `T003`.
-6. **A literal constant** is one whose type is a primitive type and whose value is a literal, a negated number, another literal constant, or `+`, `-`, `*`, `/`, `%` on integers of these kinds. A use of it is that literal, at that type. So the static prover knows its number (`spec/effects.md` Rule E3.6.j), and it may be the argument of a refinement (Rule 6.3.3). Arithmetic on floats is no literal: its result is rounded, and the prover works with exact numbers.
+6. **A literal constant** is one whose type is a primitive type and whose value is a literal, a negated number, another literal constant, or `+`, `-`, `*`, `/`, `%` on integers of these kinds; and every other constant of an integer type or `bool` that the compiler computes. A use of it is that literal, at that type. So the static prover knows its number (`spec/effects.md` Rule E3.6.j), and it may be the argument of a refinement (Rule 6.3.3). Arithmetic on floats is no literal: its result is rounded, and the prover works with exact numbers.
+
+   The value of the second kind is needed before the types of the file are checked, so the compiler works in stages: it checks the constant with what it reaches, runs it, puts the literal in, and goes on. If the value cannot be computed, and the constant is the argument of a refinement, that is `E114` at the argument; so is a constant whose own code needs that refinement. An error in the code of the constant is reported as itself. If it is no argument of a refinement, it is a constant that is no literal, as before.
 7. **It may be `pub`** (Rule 8.6). The interface has the type, and the literal of a literal constant (`spec/compilation_model.md` Rule CM7.1).
 
 When the value is computed, and where it is kept, is no matter of the type system: `spec/compilation_model.md` Rule CM5.9 says that the compiler computes it where it can, `spec/memory_management.md` Rule PR3.2.b that it is then static data.
 
-State of the implementation: built (`typer/ConstantUses.scala`; the uses are replaced before names are resolved).
+State of the implementation: built (`typer/ConstantUses.scala`, the uses are replaced before names are resolved; `backend/ConstantPhases.scala`, the stages and `E114`).
 
 ## 6. Capability declarations
 
@@ -926,9 +938,8 @@ Not admitted in v0:
 - Field access on bindings (`config.max`)
 - `match`/`if` expressions
 - Capability-method calls
-- Constants that are not literal constants (Rule 5.13, item 6): a top-level `let width: u64 = 64 * 64` **is** admitted, `let width: u64 = widest()` is not
 
-Programs that need richer computed bounds must lift the computation to a `let` whose initializer satisfies the rule.
+A top-level constant is admitted however its value is computed (Rule 5.13, item 6): `let width: u64 = widest()`, then `below(width)`. So a program that needs one of the forms above gives it a name at the top level.
 
 **A parameter as an argument** (owner's decision of 2026-12-23, `docs/decisions/P9-algebraic-props.md` §4; it revises "Let's start with constants", fourth round of P6). A leaf may also be a parameter of the signature the refinement stands in:
 

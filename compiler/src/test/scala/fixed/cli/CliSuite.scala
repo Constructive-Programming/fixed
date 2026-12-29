@@ -165,6 +165,8 @@ class CliSuite extends munit.FunSuite:
       List("--prover-steps=abc", src) -> "invalid value 'abc' for '--prover-steps'",
       List("--prover-steps=", src) -> "invalid value '' for '--prover-steps'",
       List("--prover-steps", src) -> "flag '--prover-steps' requires '=VALUE'",
+      List("--constant-steps=-1", src) -> "invalid value '-1' for '--constant-steps'",
+      List("--constant-steps", src) -> "flag '--constant-steps' requires '=VALUE'",
       List("--budget", "-1", src) -> "invalid value '-1' for '--budget'",
       List("--budget", "abc", src) -> "invalid value 'abc' for '--budget'",
       List(src, "--budget") -> "flag '--budget' requires a non-negative integer",

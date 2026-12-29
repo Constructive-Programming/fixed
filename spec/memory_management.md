@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.81
+**Status:** Draft v0.5.82
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-28
+**Last revised:** 2026-12-29
+
+**Changes from v0.5.81.** Rule PR3.2.b: an array in a constant is static data.
 
 **Changes from v0.5.80.** Rule PR8.2: a loop of several functions borrows a value that each of them passes on. §19: the report lists each `para` that builds functions.
 
@@ -587,6 +589,7 @@ The v0.1 rules that tied stack allocation to quantity 1 and a size budget, and R
 - Reading the constant allocates nothing, and nothing frees it. The compiler knows its cell, and each field it reads out of it, to be static, so Rule PR3.2.a applies: no `dup` and no `drop`.
 - No code writes to it. Static data is never exclusive (Rule PR6.3), so an update of a value taken from a constant builds a new one, as it does for a value another reader holds.
 - Lanes read it without a copy and without a count (`spec/quantities.md` Rule Q5.13.e).
+- An array of numbers or truth values is one block of static data, of the layout that an array of the heap has. An update of it copies the block first.
 - Cells with the same tag and the same fields are one cell. No program can tell, since a value has no identity.
 
 A number, a truth value or an immediate has no cell: it is an operand where it is used.
