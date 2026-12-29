@@ -140,12 +140,12 @@ Both together bring `ship` of `mri_sense` from 3.0 s to 1.8 s.
 
 | | Nothing kept | Runtime kept | `--dev` |
 |---|---:|---:|---:|
-| 20 lines | 570 | 186 | **166** |
-| `rbset` | 806 | 445 | **258** |
-| `registration` | 1,730 | 1,400 | **953** |
-| `mri_sense` | 4,391 | 3,765 | **2,833** |
+| 20 lines | 587 | 201 | **165** |
+| `rbset` | 820 | 437 | **274** |
+| `registration` | 1,812 | 1,371 | **924** |
+| `mri_sense` | 3,509 | 3,313 | **2,165** |
 
-- **`mri_sense` takes longer than when the plan was written**, since it is now written with nested folds. 2.3 s of it is our back end, against 0.3 s for the check. A profile puts 18 % of the whole compile under `Lower.wordTypes`, which computes the layout of the same types again at each use. That is the next thing to look at for large programs; `--dev` does not help it.
+- **`mri_sense` takes longer than when the plan was written**, since it is now written with nested folds. Most of it was our back end, which `--dev` does not help. The back end computed the type of the same field, and the type that satisfies the same bounds, again at each use. It now computes each once: `compile` of `mri_sense` went from 2.9 s to 1.4 s and that of `registration` from 0.88 s to 0.69 s, with the same code for all 262 programs of the corpus. What is left in the profile is spread evenly. The table has the times after this change. `mri_sense` is still over the target of 2 s (D1).
 - **Functions that call each other last took a frame for each call at `-O0`.** Three programs of the corpus stopped with a stack overflow. Only `clang`'s optimiser had made these calls jumps. The compiler now emits them so that they are jumps at every level (`spec/memory_management.md` Rule MM6.5). At `-O2` 30 of the 31 benchmarks are the same file byte for byte, and the other runs the same number of instructions.
 - **One program of the corpus still behaves differently.** Of the 255 that ship, 254 give the same output and exit code with `--dev`. `frame_calls` has a recursion of 3,000,000 levels that is not in tail position. `clang -O2` happens to turn it into a loop; with `--dev` it needs `FIXED_RT_STACK=512`.
 

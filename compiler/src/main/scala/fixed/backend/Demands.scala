@@ -41,10 +41,13 @@ object Demands:
       render: fixed.core.Type => String
   ): (Demands, DemandTable, Map[String, fixed.core.Type]) =
     val byKey = lower.types.values.map(t => render(t) -> t).toMap
+
+    /** Asked for each use of a field in each round, for few types. */
+    val slots = mutable.HashMap.empty[Need.Part, Option[String]]
     val d = Demands(
       fns,
       v => lower.types.get(v).map(render),
-      (k, slot) => byKey.get(k).flatMap(lower.slotType(_, slot)).map(render),
+      (k, slot) => slots.getOrElseUpdate((k, slot), byKey.get(k).flatMap(lower.slotType(_, slot)).map(render)),
       (k, tag) => byKey.get(k).flatMap(lower.cellSize(_, tag))
     )
     (d, d.run(), byKey)
