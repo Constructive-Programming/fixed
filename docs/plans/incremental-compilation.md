@@ -1,6 +1,6 @@
 # Incremental compilation
 
-**Status: agreed, 2026-12-29. Steps 1 to 3 are built. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
+**Status: agreed, 2026-12-29. Steps 1 to 4 are built. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
 
 **In short.** For the programs we have, the wait is not work repeated from the last compile. It is the JVM warming up, a proof's question built again although its answer is on disk, and `clang`. Steps 1 to 3 remove these. They make every compile faster and reuse nothing between two versions of a program. Steps 4 to 6 are the incremental part: packages, then bodies, then machine code.
 
@@ -156,6 +156,12 @@ Today a comment added to a library makes `link` refuse every package compiled ag
 The compile of an importer reads no bodies today. Once it clones one (Rule CM7.3), it records the hash of that body too.
 
 This is the first step that reuses work after an edit. It saves little time now, since a small package compiles in 50 ms; what it removes is the need to compile every importer again, in the right order.
+
+**Built, 2026-12-29** (Rule CM7.1.a). The importer is given a copy of the interface without what comes from sources and bodies, and the new hash is the hash of that copy. So it cannot read something the hash misses, and nobody keeps a list in step by hand. No file has a new field: the hash is computed from the interface when it is needed. `ImportHashSuite` changes 25 items one at a time, each of which makes an importer stale, and six that do not, and links an old importer with a new body.
+
+- **Some changes to a body still make importers stale**, as they must: one that changes which arguments the function keeps, or which members of a bound it needs, since the caller does its part of both.
+- **Adding a public declaration does too**, although Rule CM6.7 does not call it an ABI change. The hash is one for the package. One hash per declaration would need a record of the names that an importer looked for and did not find.
+- **The first compile after this change** finds every compiled package stale once, since they recorded the old hash.
 
 ### Step 5. Bodies checked once
 

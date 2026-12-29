@@ -319,6 +319,8 @@ Pass a directory or its `fixed.json` to `fixed compile`. The provisional v1 mani
 
 Compile dependencies first. For example, after `fixed compile lib -o out/lib`, an application in `app/` can declare `"dependencies": {"math.core": "../out/lib"}` and import public functions with `use math.core.{get}`. Declarations are private by default. The output contains `interface.json`, LLVM code in `package.ll` when emitted, and by default a `body.json` file with Core bodies. Setting `ship-bodies` to false omits the Core file and keeps the compiled public entry points.
 
+After an edit that leaves the public declarations of a library as they were, such as a comment or a function body, compile only the library and link again: the packages that import it stay valid. If something they read has changed, the link stops with `L001`, and they must be compiled again ([Rule CM7.1.a](spec/compilation_model.md#71-interface-tier-rule-cm71)).
+
 ### Linking and representation selection
 
 ```sh

@@ -250,7 +250,10 @@ class PackageCompilationSuite extends munit.FunSuite:
       assert(resB.isRight, s"Package B failed: $resB")
 
       val loadedB = PackageCodec.readPackage(outB).toOption.get
-      assertEquals(loadedB.interface.dependencyHashes.get("math.core"), Some(loadedA.interface.contentHash))
+      assertEquals(
+        loadedB.interface.dependencyHashes.get("math.core"),
+        Some(loadedA.interface.forImporters.contentHash)
+      )
 
       /** Rule CM8.3: internal edge compute -> helper is folded so cross-package edge appears. */
       val computeUsage = loadedB.interface.usageSummaries.fnParams.find(p => p.fnName == "compute" && p.paramIndex == 0)

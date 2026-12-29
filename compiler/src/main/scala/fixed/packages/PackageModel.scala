@@ -251,7 +251,36 @@ final case class InterfaceTier(
     referenceCosts: List[ReferenceCostEntry],
     propCounts: PropCounts,
     effectImports: Map[String, String] = Map.empty
-)
+):
+
+  /** The part of this interface that the compile of an importer is given, with the hash of that part as its
+    * `contentHash` (`spec/compilation_model.md` Rule CM7.1.a). It leaves out what comes from sources and bodies. An
+    * importer that needs more of the interface must get it here, and then the hash covers it.
+    */
+  def forImporters: InterfaceTier =
+    val nothing = ExportedVersion("", "", Nil, classPolymorphic = false, "", "")
+    def stated(props: List[TypedProp]) = props.map(_.copy(status = ""))
+    val part = copy(
+      versionLabel = "",
+      sourceHashes = Map.empty,
+      dependencyHashes = dependencyHashes.map((name, _) => name -> ""),
+      shipBodies = false,
+      bodyHash = None,
+      llvmIr = None,
+      exports = PackageExports(
+        exports.fns.map(_.copy(floor = nothing, versions = Nil, contentHash = "")),
+        exports.dataTypes.map(d => d.copy(representation = "", props = stated(d.props), contentHash = "")),
+        exports.caps.map(c => c.copy(props = stated(c.props), contentHash = "")),
+        exports.effects.map(_.copy(contentHash = "")),
+        exports.typeAliases.map(_.copy(contentHash = "")),
+        exports.satisfies.map(_.copy(propStatuses = Map.empty, contentHash = ""))
+      ),
+      choicePoints = Nil,
+      usageSummaries = UsageSummaries(Nil, Nil),
+      referenceCosts = Nil,
+      propCounts = PropCounts(0, 0, 0, 0)
+    )
+    part.copy(contentHash = PackageCodec.canonicalInterfaceHash(part))
 
 /** One function in the optional body tier (Rule CM7.3), keyed by `bodyHash` for link-time clone caching (CM8.7). */
 final case class ShippedBody(name: String, symbol: String, isPublic: Boolean, bodyHash: String, fn: Fn)

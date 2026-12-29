@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.39
+**Status:** Draft v0.3.40
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.39.** New Rule CM7.1.a (decision D6 of `docs/plans/incremental-compilation.md`, 2026-12-29): a compiled importer is stale when what it reads of an interface has changed, and not when a source or a body has. Rule CM6.7 names what is stricter as built.
 
 **Changes from v0.3.38.** Rule CM5.9 (owner's decision of 2026-12-27): a constant that may diverge or abort is computed or an error; arrays are computed; `--constant-steps`; a limit on nested calls. Rule CM7.1: the interface has the value of every computed constant that is an integer or a truth value. The size of a `List` takes no position, since it performs nothing (`spec/stdlib.md` Rule S4.14.a).
 
@@ -759,6 +761,8 @@ An ABI change:
 
 The interface tier is sufficient to detect each of these by comparing two versions of it.
 
+*As built*, the compiler and the link compare one hash for each package (Rule CM7.1.a). It is stricter than the lists above in two ways: a declaration that is added or made `pub` makes the importers of its package stale, and so does a changed body that changes the function's ownership contract or the entries of its capability tables that it may call (Rule CM7.1).
+
 ## 7. The interface tier and the body tier
 
 **Implementation status.** Sections 7 and 8 describe the package and application link model. The [current compiler](../README.md#available-commands-and-reports) accepts single files and multi-file packages. The [provisional v1 format](../README.md#compiling-packages) supports public imports, an interface tier, optional Core bodies and LLVM exports. `fixed ship` invokes the target toolchain directly. The linker supports native package linking, selection reports, profiles and application locks. Selected representations affect single-source lowering. Rebinding representation references in compiled packages remains in progress.
@@ -787,6 +791,12 @@ And for the package as a whole:
 - its **choice points** that the package's compilation did not decide (Rule CM8.1): the identity of each, its bound set, and the symbols its object code leaves undefined for it (Rule CM8.2);
 - its **usage summaries** (Rule CM8.3): a usage vector per choice point, and per parameter of a public function a usage vector with the edges to other packages' functions;
 - optionally, a **reference cost table**: measured costs of its satisfactions' members per size class and target (Rule CM8.6).
+
+**Rule CM7.1.a (When an importer is stale).** *(Owner's decision of 2026-12-29.)* The compile of an importer is given a part of each interface it imports: the public declarations with their signatures, effect rows, ownership contracts, table entries, literals of constants, props and satisfactions, the modules of the effects in scope, and the names of the packages it was compiled against. It is not given what the interface has besides: the hashes of sources and bodies, the version label, demands and exported versions, choice points and usage summaries, reference costs, and the statuses of props. The **import hash** of a package is the hash of the part that is given.
+
+A compiled package records the import hash of each package it was compiled against. It is stale when one of them has another import hash now. The link reports that as `L001`, and the compile of a package that imports both as a stale artifact. Any other change, such as a comment or a body, leaves the importer valid: compiling it again would give the same code. The link reads the code of every package as it is now, so the program has the new body.
+
+An importer that builds clones of a body into its own code (Rule CM7.3) also records the hash of that body. No compile of a package does so yet.
 
 ### 7.2 Props travel as typed expressions (Rule CM7.2)
 

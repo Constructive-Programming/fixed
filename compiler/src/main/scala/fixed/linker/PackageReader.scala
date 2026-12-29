@@ -42,7 +42,10 @@ object PackageReader:
                 Left(s"missing or invalid package.ll for ${iface.name}")
               else
                 parseInterface(PackageCodec.interfaceJson(iface), isRoot, iface.llvmIr.flatMap(_ => llPath), bodyPath)
-                  .map(_.copy(interfaceHash = Some(iface.contentHash), dependencyHashes = iface.dependencyHashes))
+                  .map(_.copy(
+                    interfaceHash = Some(iface.forImporters.contentHash),
+                    dependencyHashes = iface.dependencyHashes
+                  ))
             }
         }
       }
