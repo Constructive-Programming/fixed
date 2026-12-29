@@ -1,0 +1,55 @@
+use std.io.Console
+
+type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
+
+fn indices(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) ->
+        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
+    )
+
+fn clearBit(x: W is Bits, mask: W) -> W = x.and(mask.not())
+
+fn freeMask(full: W is Bits, cols: W, left: W, right: W) -> W =
+    clearBit(full, cols.or(left).or(right))
+
+data Branches:
+    Answer(value: u32)
+    Split(left: Branches, right: Branches)
+
+data Moves:
+    Done(count: u32)
+    Forced(next: Moves)
+    Either(take: Moves, pass: Moves)
+
+multishot effect Choice:
+    fn choose -> bool
+
+fn solveBits(full: u32, rows: u32, cols: u32, left: u32, right: u32) -> u32 with Overflow =
+    if rows == 0: 1
+    else:
+        let free = freeMask(full, cols, left, right)
+        free.foldSetBits(0 is u32, (total, bit) ->
+            total + solveBits(full, rows - 1, cols.or(bit), left.or(bit).shiftLeft(1), right.or(bit).shiftRightLogical(1))
+        )
+
+fn queens(rows: u32, cols: u32, left: u32, right: u32) -> u32 with Overflow =
+    solveBits(8191 is u32, rows, cols, left, right)
+
+fn prefix(slot: u64) -> u32 with Overflow =
+    let id = (slot.wrappingMul(137)).and(255)
+    let i = id.shiftRightLogical(4)
+    let j = id.and(15)
+    if i >= 13 || j >= 13: 0
+    else:
+        let a = (1 is u32).shiftLeft(i)
+        let b = (1 is u32).shiftLeft(j)
+        if b.and(a.or(a.shiftLeft(1)).or(a.shiftRightLogical(1))) != 0: 0
+        else: queens(11, a.or(b), a.shiftLeft(1).or(b).shiftLeft(1), a.shiftRightLogical(1).or(b).shiftRightLogical(1))
+
+fn boards() -> Words with Overflow =
+    Updating.tabulate(256, (id) -> prefix(id))
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let counts = boards()
+    let total = indices(counts.size()).fold(0 is u32, (sum, i) -> sum + counts.at(i))
+    Console.printLine(total.show())

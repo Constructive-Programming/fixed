@@ -1,0 +1,17 @@
+case,size,variant,cpu_us,mad_us
+bst,15,levels-1,2740,72
+bst,15,levels-2,17624,348
+bst,15,levels-3,20603,297
+bst,15,levels-4,18375,324
+bst,16,levels-1,6437,82
+bst,16,levels-2,45011,497
+bst,16,levels-3,86631,591
+bst,16,levels-4,47418,316
+fib,35,levels-1,828,17
+fib,35,levels-2,1126,8
+fib,35,levels-3,1663,60
+fib,35,levels-4,5459,29
+fib,37,levels-1,887,33
+fib,37,levels-2,1438,18
+fib,37,levels-3,2645,27
+fib,37,levels-4,11796,61
