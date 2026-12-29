@@ -168,3 +168,39 @@ class MultishotLinkRunSuite extends munit.FunSuite:
       )
       prints(dir, app, lib, "221\n")
     }
+
+  test("a library's `para` whose callback resumes several times keeps its yield markers across packages"):
+    withTempDir("fixed-ms-link-para") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        """pub multishot effect Choice:
+          |    fn choose() -> bool
+          |
+          |data Tree:
+          |    Leaf
+          |    Node(left: Tree, key: u32, right: Tree)
+          |
+          |fn walk(tree: Tree) -> u32 with Choice =
+          |    tree.para(() -> 0, (_, left, key, _, right) ->
+          |        if Choice.choose(): left().wrappingAdd(key) else: right().wrappingAdd(key)
+          |    )
+          |
+          |pub fn paths() -> u32 with Choice =
+          |    walk(Tree.Node(Tree.Node(Tree.Leaf, 1, Tree.Leaf), 10, Tree.Node(Tree.Leaf, 5, Tree.Leaf)))
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Choice, paths}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let total = handle paths():
+          |        Choice.choose() => resume(true).wrappingAdd(resume(false))
+          |    Console.printLine(total.show())
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "52\n")
+    }

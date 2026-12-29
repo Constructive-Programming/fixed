@@ -90,13 +90,16 @@ object Steps:
     /** Closure variables whose function type has an open row variable may perform a capturing operation once a
       * caller fixes that row; in a package, mark them as possible yield sources before any copy renames them.
       * A named row variable can be fixed by any caller; an unnamed one only by a caller outside the package, so
-      * it counts only when its owner is an exported function of the package.
+      * it counts only when its owner is an exported function of the package. The typer's placeholder
+      * ([[fixed.typer.Rows.key]]) belongs to no function, so it counts.
       */
     private def markRowVariableClosures(): Unit =
       lower.filter(_.unit.packageName.nonEmpty).foreach { l =>
         def exposed(e: fixed.core.EffectBound): Boolean =
-          l.isRowVariable(e) &&
-            (!l.symbols.isUnnamedRow(e.sym) || l.exported(l.symbols(l.symbols(e.sym).owner).name))
+          l.isRowVariable(e) && {
+            val owner = l.symbols(e.sym).owner
+            !l.symbols.isUnnamedRow(e.sym) || owner == fixed.core.SymbolId.Prelude || l.exported(l.symbols(owner).name)
+          }
         l.types.foreach { (name, t) =>
           t match
             case fixed.core.Type.ArrowType(_, _, fx) if fx.effects.exists(exposed) =>
