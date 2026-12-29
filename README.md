@@ -271,7 +271,7 @@ docs/               Implementation plan, phase plans, decisions, baselines
 docs/diagrams/      Mermaid diagrams of memory layouts and value flow
 compiler/           Compiler front end and backend (Scala 3)
 scalafix/           Custom Scalafix rules + testkit harness
-bench/              JMH benchmarks for the front end; bench/runtime/: 18 runtime benchmarks with C versions
+bench/              JMH benchmarks for the front end; bench/runtime/: 19 runtime benchmarks with C versions
 site/               Laika + Helium sources for fixed.constructive.dev
 ```
 
@@ -409,6 +409,12 @@ a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` b
 them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
 `docs/baselines/` instead, to keep a milestone baseline. The latest report is
 `docs/baselines/runtime-2026-11-23-round3.md`, measured at commit `ed7a759`.
+
+Continuous benchmarks (`.github/workflows/benchmarks.yml`): every Monday and on demand
+(`gh workflow run benchmarks.yml`), a GitHub-hosted runner measures Fixed against C and Rust, and the
+front end, and checks every answer of the native programs. It publishes a summary and a
+`results.json` with all samples. What the numbers can and cannot say is in
+[`bench/comparison/README.md`](bench/comparison/README.md#continuous-benchmarks).
 
 ## Status
 
