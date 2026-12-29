@@ -20,6 +20,8 @@ fixed ship scan.fixed -o scan --cpu=native      # the processor of this machine
 - The program stops with an illegal instruction on a processor that lacks what `--cpu` names.
 - A product and a sum are never fused into one rounding, so a program prints the same digits with
   every `--cpu`.
+- `--dev` compiles the program without optimisation, for every target but a GPU, where it is
+  `error[B004]`.
 - With `--target`, the name is one of the target's processors. A GPU target takes `--gpu-arch`, and
   `--cpu` is `error[B004]` there.
 

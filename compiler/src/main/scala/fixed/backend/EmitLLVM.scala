@@ -1,6 +1,7 @@
 package fixed.backend
 
 import scala.collection.mutable
+import scala.util.matching.Regex
 
 import fixed.backend.Atom.Var
 import fixed.backend.EmitLLVM.Label
@@ -148,7 +149,7 @@ final class EmitLLVM(
     val types = fn.params.map(p => if inSlot(p) then "i64" else EmitLLVM.llType(p.ctype)) ++
       Option.when(placing(fn))("i64")
     val exported = exports.get(fn.name).fold("")(Exports.entry(_, name, types, retType, placed.takes(fn.name)))
-    s"${exported}define ${linkage(fn)}$retType $name(${params.mkString(", ")})${inlined(fn.name)} {\n$out}\n"
+    s"${exported}define ${linkage(fn)}$retType $name(${params.mkString(", ")})${inlined(fn.name)} {\n${EmitLLVM.jumping(out.toString)}}\n"
 
   /** Close the scope if it is open and return `result` from `fn`, in a slot from an indirect entry. */
   private def leave(fn: Fn, result: String, of: Atom): Unit =
@@ -196,7 +197,8 @@ final class EmitLLVM(
         ("", None)
 
       /** Where every branch of `r` jumped back to `loop` or returned, `body` is `Ret(x)` (`tail` holds only then).
-        * A callee whose result is handed on writes its words where this function's caller wants them.
+        * A callee whose result is handed on writes its words where this function's caller wants them. A call whose
+        * result is the function's is followed by the return, for [[EmitLLVM.jumping]].
         */
       case Expr.Let(x, r, body) =>
         if scope.value.exists(_.resets(x.name)) then reset()
@@ -205,6 +207,14 @@ final class EmitLLVM(
             onward.withValue(Some(resultAt))(rhs(x, r, label, None)).fold(("0", None))(value(body, _, None))
           reset()
           line(s"  ret i64 $result")
+          ("", None)
+        else if tail.exists(!_.ret.slot) && body == Expr.Ret(x) && EmitLLVM.entersCode(r) then
+          val _ = rhs(x, r, label, None)
+          tail.foreach { fn =>
+            /** A unit is what the callee gave where that has the return's type, so that nothing is left to do. */
+            val unit = x.tpe == CType.Unit && (entries(fn.name) || fn.ret != CType.Unit)
+            leave(fn, if unit then "0" else operand(x), x)
+          }
           ("", None)
         else rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None))(value(body, _, tail))
 
@@ -859,6 +869,25 @@ object EmitLLVM:
   private def special(f: String): Boolean =
     f == FlatValues.join || f == FlatValues.word || f == Accessors.instance || Accessors.placed(f) ||
       Variants.operations(f) || Rc.moving(f)
+
+  /** Whether `r` runs code of the program as a call and nothing after it. */
+  private def entersCode(r: Rhs): Boolean =
+    r match
+      case Rhs.Call(_, _, runtime)                     => !runtime
+      case Rhs.CallClosure(_, _, _) | _: Rhs.CallTable => true
+      case _                                           => false
+
+  /** A call, conversions of its result that cost nothing, and the return of that. */
+  private val last =
+    """(?m)^(  (%\S+) = )(call .*\n(?:  %\S+ = (?:inttoptr|ptrtoint|bitcast|trunc) .*\n)*  ret .* %\S+)$""".r
+
+  /** The function body `text` with each call it ends in marked as one that needs nothing of this function's frame:
+    * code generation then makes it a jump, with or without the optimiser, so functions that call each other last take no
+    * stack (Rule PR8.2). Not where the function has storage of its own, whose address a call may have.
+    */
+  private def jumping(text: String): String =
+    if text.contains(" = alloca ") then text
+    else last.replaceAllIn(text, m => Regex.quoteReplacement(s"${m.group(1)}tail ${m.group(3)}"))
 
   /** The accessors of Rule CM3.7 that take and return slots: each argument but a witness is widened
     * into its slot and the result narrowed out of one ([[Accessors.immPut]], and [[Accessors.openGet]], which

@@ -30,3 +30,31 @@ class StackSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule MM6.5: with 0 the program stays on the system's stack"):
     assertEquals(ended("system", alone.replace("5000000", "1000"), "0")._1, 0)
+
+  /** `-O0` makes a jump only of a call that the compiler marks. */
+  test("Rule MM6.5: functions that call each other last take no stack, without the optimiser too"):
+    val row = "with Diverge + Overflow"
+    val loops =
+      List("u64" -> "n", "bool" -> "true", "()" -> "()", "String" -> "\"end\"", "Three" -> "Three.Three(n, 1, 2)")
+        .zipWithIndex.map { case ((t, end), i) =>
+          s"""rec fn ping$i(n: u64) -> $t $row = if n == 0: $end else: pong$i(n - 1)
+           |rec fn pong$i(n: u64) -> $t $row = if n == 0: $end else: ping$i(n - 1)
+           |data Next$i:
+           |    Stop$i
+           |    Step$i(f: u64 -> $t $row)
+           |rec fn go$i(n: u64) -> $t $row = run$i(if n == 0: Next$i.Stop$i else: Next$i.Step$i((m) -> go$i(m)), n)
+           |fn run$i(s: Next$i, n: u64) -> $t $row = match s:
+           |    Next$i.Stop$i => $end
+           |    Next$i.Step$i(f) => f(n - 1)
+           |""".stripMargin
+        }.mkString
+    val calls = List("$0(N).show()", "$1(N).show()", "$3(N)", "$4(N).b.show()").flatMap(c =>
+      List("ping", "go").map(f => s"    Console.printLine(${c.replace("$", f).replace("N", "3000000")})\n")
+    ).mkString
+    val src =
+      s"${header}data Three:\n    Three(a: u64, b: u64, c: u64)\n${loops}fn main() -> () with Console + Diverge + Overflow =\n" +
+        s"    ping2(3000000)\n    go2(3000000)\n$calls"
+    val ir = lowered("last", src).fold(ds => fail(ds.toString), identity)
+    val exe = Backend.ship(ir, dir.resolve("last"), dev = true).fold(d => fail(d.message), identity)
+    val (code, out, err) = Native.exec(Seq(exe.toAbsolutePath.toString), Array.empty, exe, Map.empty)
+    assertEquals((code, String(out, "UTF-8"), String(err, "UTF-8")), (0, "0\n0\ntrue\ntrue\nend\nend\n1\n1\n", ""))

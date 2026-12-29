@@ -1,6 +1,6 @@
 # Incremental compilation
 
-**Status: agreed, 2026-12-29. Steps 1 and 2 are built. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
+**Status: agreed, 2026-12-29. Steps 1 to 3 are built. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
 
 **In short.** For the programs we have, the wait is not work repeated from the last compile. It is the JVM warming up, a proof's question built again although its answer is on disk, and `clang`. Steps 1 to 3 remove these. They make every compile faster and reuse nothing between two versions of a program. Steps 4 to 6 are the incremental part: packages, then bodies, then machine code.
 
@@ -130,11 +130,24 @@ GraalVM's `native-image` compiles the compiler ahead of time and stores the obje
 
 ### Step 3. A cheaper `ship`
 
-- **The runtime's bitcode is kept** in `~/.cache/fixed/<hash>.bc`: 0.3 s less on every `ship`. The hash is over the preprocessed runtime (`clang -E`, 30 ms, which covers the system headers), the version of `clang` and the flags. A build for `--cpu=native` is not kept, since that flag means another processor on another machine. The file is written under another name and renamed. It is always safe to delete, and nothing else goes into the directory.
+- **The runtime's bitcode is kept** in `~/.cache/fixed/<hash>.bc`: 0.3 s less on every `ship`. The hash is over the preprocessed runtime (`clang -E`, 30 ms, which covers the system headers), the version of `clang` and the flags. A build for `--cpu=native` is kept too: `clang -v` prints the processor that it found, and that is part of the hash. The file is written under another name and renamed. It is always safe to delete, and nothing else goes into the directory.
 - **TODO (owner, 2026-12-28): a better place for the other intermediate files.** `ship` writes `<out>.ll`, `<out>.rt.bc`, the runtime's source and its header beside the output.
 - **`ship --dev`** compiles the program with `-O0`: 24 to 35 % less than with the runtime kept alone, for programs that run about 4 times slower, 15 at worst. The default stays `-O2`.
 
 Both together bring `ship` of `mri_sense` from 3.0 s to 1.8 s.
+
+**Built, 2026-12-29** (`KeptRuntime`). `ship` in ms with the native image, best of five on a loaded machine:
+
+| | Nothing kept | Runtime kept | `--dev` |
+|---|---:|---:|---:|
+| 20 lines | 570 | 186 | **166** |
+| `rbset` | 806 | 445 | **258** |
+| `registration` | 1,730 | 1,400 | **953** |
+| `mri_sense` | 4,391 | 3,765 | **2,833** |
+
+- **`mri_sense` takes longer than when the plan was written**, since it is now written with nested folds. 2.3 s of it is our back end, against 0.3 s for the check. A profile puts 18 % of the whole compile under `Lower.wordTypes`, which computes the layout of the same types again at each use. That is the next thing to look at for large programs; `--dev` does not help it.
+- **Functions that call each other last took a frame for each call at `-O0`.** Three programs of the corpus stopped with a stack overflow. Only `clang`'s optimiser had made these calls jumps. The compiler now emits them so that they are jumps at every level (`spec/memory_management.md` Rule MM6.5). At `-O2` 30 of the 31 benchmarks are the same file byte for byte, and the other runs the same number of instructions.
+- **One program of the corpus still behaves differently.** Of the 255 that ship, 254 give the same output and exit code with `--dev`. `frame_calls` has a recursion of 3,000,000 levels that is not in tail position. `clang -O2` happens to turn it into a loop; with `--dev` it needs `FIXED_RT_STACK=512`.
 
 ### Step 4. An importer stays valid until what it reads changes
 

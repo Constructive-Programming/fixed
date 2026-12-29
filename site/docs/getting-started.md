@@ -112,6 +112,14 @@ target/fixed ship hello.fixed -o hello
 runtime counters in, and run the executable with `FIXED_RT_STATS=1` to print
 them.
 
+While you work on a program, `ship --dev` builds it sooner. It leaves out the
+optimisation, so the program runs several times slower, with the same results. A deep
+recursion may need more stack than in a normal build (`FIXED_RT_STACK`, below).
+
+`ship` keeps the compiled runtime in `~/.cache/fixed`, or in `$XDG_CACHE_HOME/fixed`
+where that is set. You can delete the directory at any time: the next `ship` compiles
+the runtime again, which takes about 0.3 s.
+
 A program uses several threads where there is enough work, without being asked:
 
 - for the elements of a large array (`tabulate`);

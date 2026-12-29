@@ -220,8 +220,8 @@ class LinearRunSuite extends munit.FunSuite, EmitHarness:
     val defs0 = Native.definitions(ll)
     val defs = defs0.map { (n, v) => n.stripPrefix("@\"").stripSuffix("\"") -> (v._1 + v._2) }
     val main = defs.keys.find(_.contains("fx_u_main")).getOrElse(fail(s"no main definition in:\n$ll"))
-    val callRe = """(?m)^\s*(?:%[^=\n]+=\s*)?call\s+[^\n]*?@"([^"]+)"\(""".r
-    val indirectRe = """(?m)^\s*(?:%[^=\n]+=\s*)?call\s+[^\n]*?\s(%[A-Za-z0-9_.$]+)\s*\(""".r
+    val callRe = """(?m)^\s*(?:%[^=\n]+=\s*)?(?:tail\s+)?call\s+[^\n]*?@"([^"]+)"\(""".r
+    val indirectRe = """(?m)^\s*(?:%[^=\n]+=\s*)?(?:tail\s+)?call\s+[^\n]*?\s(%[A-Za-z0-9_.$]+)\s*\(""".r
     val allocRe = """@fx_(?:alloc|alloc_at|frame_alloc|frame_alloc_bare)\(""".r
     def loop(pending: List[String], seen: Set[String]): Set[String] = pending match
       case Nil       => seen

@@ -128,6 +128,8 @@ lazy val compiler = (project in file("compiler"))
     // that ships programs starts several `clang`s, and tests have time limits.
     Test / testForkedParallel := true,
     Test / javaOptions ++= Seq("-Xmx4g", s"-XX:ActiveProcessorCount=${sys.runtime.availableProcessors.min(8)}"),
+    // The runtime's bitcode is kept there, away from the user's.
+    Test / envVars += "XDG_CACHE_HOME" -> (target.value / "cache").getPath,
     Test / baseDirectory := (ThisBuild / baseDirectory).value,
     // `Main` calls sys.exit, so run it in a forked JVM rooted at the repo (example paths resolve).
     run / fork := true,
