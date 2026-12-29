@@ -117,6 +117,19 @@ compiler sees each seed run out, as `k - 1` does here; otherwise it
 performs `Diverge`. `unfoldN(limit, seed, end, step)` needs no such
 proof: `build` gives `end` at depth `limit`.
 
+A remainder is below its divisor, so Euclid's algorithm needs no
+`Diverge` either. The greatest common divisor is the last remainder
+that is not 0:
+
+```fixed
+fn remainders(a: u32, b: u32) -> List of u32 =
+    List.unfold((a, b), (pair, build) ->
+        let (x, y) = pair
+        if y == 0: List.Nil else: List.Cons(y, build((y, x % y))))
+
+fn gcd(a: u32, b: u32) -> u32 = remainders(a, b).fold(a, (_, r) -> r)
+```
+
 Unfold followed by fold is a **hylomorphism**. Factorial as a
 hylomorphism:
 

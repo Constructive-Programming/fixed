@@ -4,6 +4,16 @@ These three workloads measure how native execution time grows with input size. T
 
 ## Results
 
+The table was measured with an earlier Fixed program, of four recursive functions. The [present one](main.fixed) has none: it folds over the list of the generator's numbers, and `gcd` folds over the remainders of Euclid's algorithm. On 29 December 2026 it took these user-space cycles, in millions, the least of six runs in random order. The peak is of resident memory.
+
+| Workload | Items | Recursive | Folds | Peak, recursive | Peak, folds |
+|---|---:|---:|---:|---:|---:|
+| Recurrence | 16M | 193 | 510 | 13 MB | 502 MB |
+| GCD | 1M | 166 | 185 | 13 MB | 33 MB |
+| Decimal | 2M | 262 | 294 | 13 MB | 64 MB |
+
+The remainders are never built, as that `unfold` fuses with its `fold`. The generator's numbers are: its checked arithmetic cannot overflow, but the compiler does not derive that `% 65521` bounds the next number, and it does not fuse a step that may abort.
+
 Median CPU time fitted across all four input sizes, in nanoseconds per item. Lower is better.
 
 | Language | Recurrence | GCD | Decimal |
@@ -34,7 +44,7 @@ All programs start with x = 17 and compute y = (25173 × x + 13849) mod 65521, t
 | GCD | 1M, 2M, 4M | Sum of Euclidean GCDs of consecutive states, modulo 1,000,000,007 |
 | Decimal | 2M, 4M, 8M | Format y in base ten, prepend the character 1, parse the resulting unsigned integer and sum modulo 1,000,000,007 |
 
-GCD and decimal include the recurrence. The GCD implementation in Bend and Fixed uses a 32-step bound for structural descent. Consecutive Fibonacci numbers give the worst case for Euclid, and even F25 exceeds 65520, so the bound cannot truncate these inputs. The other three use a while loop. Every decimal input is valid. Rust uses format!, Blood interpolation, Goose str, Bend append and Fixed concat. Goose and Blood parse through u64 and narrow the result. The programs use their native library paths, so the measurements include differences in temporary storage and parsing implementations.
+GCD and decimal include the recurrence. The GCD implementation in Bend, and in the Fixed program that was measured, uses a 32-step bound for structural descent. Consecutive Fibonacci numbers give the worst case for Euclid, and even F25 exceeds 65520, so the bound cannot truncate these inputs. The other three use a while loop. Every decimal input is valid. Rust uses format!, Blood interpolation, Goose str, Bend append and Fixed concat. Goose and Blood parse through u64 and narrow the result. The programs use their native library paths, so the measurements include differences in temporary storage and parsing implementations.
 
 ## Reproduce
 

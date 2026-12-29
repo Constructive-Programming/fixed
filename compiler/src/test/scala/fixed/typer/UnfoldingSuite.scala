@@ -36,6 +36,25 @@ class UnfoldingSuite extends FunSuite:
     val rest = List("build(k)", "List.Cons(k, build(k).map((x) -> x))", "[k - 1].fold([], (_, x) -> build(x))")
     rest.foreach(b => assertEquals(errors(of(b)).map(_._1), List(DiagCode.E080), b))
 
+  test("a remainder by the counter is smaller, where the counter is unsigned and not 0"):
+    def of(ty: String, body: String) =
+      s"""fn f(a: $ty, b: $ty) -> List of $ty with DivideByZero + Overflow =
+         |    List.unfold((a, b), (pair, build) ->
+         |        let (x, y) = pair
+         |        $body)
+         |""".stripMargin
+    accepted(of("u32", "if y == 0: [] else: List.Cons(y, build((y, x % y)))"))
+    accepted(of("u64", "if y > 0: (if x > 9: build((y, x % y)) else: build((x, y / 2))) else: []"))
+    val endless = List(
+      of("u32", "List.Cons(y, build((y, x % y)))"),
+      of("u32", "if x == 0: [] else: build((y, x % y))"),
+      of("u32", "if y == 0: [] else: build((x, y % x))"),
+      of("u32", "if y == 0: [] else: build((y, x % 7))"),
+      of("u32", "if y == 0: [] else: build((y, (x % y) + 1))"),
+      of("i32", "if y == 0: [] else: build((y, x % y))")
+    )
+    endless.foreach(p => assertEquals(errors(p).map(_._1), List(DiagCode.E080), p))
+
   test("`build` passed on, or a step that is not in view, performs `Diverge`, in the rows of both"):
     val header = "fn give(b: (u64) -> List of u64, k: u64) -> List of u64 = b(k)\n\n"
     val passed = (row: String) =>

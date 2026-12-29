@@ -442,6 +442,7 @@ object UnfoldTermination:
     *   - `c - k` (k > 0) -> Down
     *   - `k * c + m` or `m + k * c` (k >= 1, m > 0) on unsigned types -> Up (e.g. heap indexing `2 * i + 1`)
     *   - `c / k` (k >= 2) on unsigned types -> Down (strictly smaller for c > 0)
+    *   - `x % c` on unsigned types -> Down (a remainder is below its divisor, as in Euclid's algorithm)
     *   - constant `0` on unsigned types -> Down (strictly smaller when guarded by c > 0 / c != 0)
     *   - `if cond: a else: b` where both branches move in the same direction
     */
@@ -460,6 +461,8 @@ object UnfoldTermination:
       case Trees.BinOp(Sub, l, r, _) if isCounter(l, path, rem) && posConst(r).isDefined =>
         Some(Dir.Down)
       case Trees.BinOp(Div, l, r, _) if vt.lo >= 0 && isCounter(l, path, rem) && posConst(r).exists(_ >= 2) =>
+        Some(Dir.Down)
+      case Trees.BinOp(Mod, _, r, _) if vt.lo >= 0 && isCounter(r, path, rem) =>
         Some(Dir.Down)
       case Trees.IntLit(v, _) if vt.lo >= 0 && v == 0 =>
         Some(Dir.Down)

@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.52
+**Status:** Draft v0.5.53
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.52.** Rule 7.4.i, shape 1 (owner's request of 2026-12-29): an unsigned counter may also go to a remainder of itself, `x % c`, so Euclid's algorithm written with `unfold` ends without `Diverge`.
 
 **Changes from v0.5.51.** Rule 6.3.0, "What may stand before `is`", as built: a refinement among the bounds of a type parameter, `N is Numeric + between(0, 150)`, is established at each call as one of a known type is. Before, nothing checked it.
 
@@ -1557,7 +1559,7 @@ Rule 7.4.h still says which recursion is accepted. A function that it refuses is
 
 The program states no measure (owner's decision, fourth round of P6: shapes now, an explicit measure later). The static check establishes termination, with the status `proved`, for the steps of these shapes, and for no other:
 
-1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))` or `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`.
+1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), taking a remainder by the counter itself (`x % c`, which is below `c`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))`, `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`, or `(pair, build) -> let (x, y) = pair; if y == 0: Nil else: Cons(y, build((y, x % y)))`.
 2. **A structure.** Every new recursive seed is a strict sub-value of the seed, in the sense of Rule 7.4.h: a step that matches the seed `xs` and returns `Nil` for `Nil` and `Cons(f(h), build(t))` for `Cons(h, t)`.
 
 A step of another shape leaves traversal-induced `Diverge` in the row; the program declares it, uses `unfoldN` below, or assumes a prop (`assume prop`, `spec/properties.md`). A way to state a measure in the program is open (OQ-T4).

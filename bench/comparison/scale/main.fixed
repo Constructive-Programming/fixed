@@ -1,32 +1,42 @@
 use std.io.Console
 
-fn step(x: u32) -> u32 with Overflow =
-    (x * 25173 + 13849) % 65521
+// The first `n` numbers of a linear congruential generator, from the seed 17.
+fn randoms(n: u32) -> List of u32 with Overflow =
+    List.unfoldN(n.toU64(), 17, List.Nil, (x, build) ->
+        let next = (x * 25173 + 13849) % 65521
+        List.Cons(next, build(next))
+    )
 
-rec fn recurrence(n: u32, x: u32) -> u32 with Overflow =
-    if n == 0: x
-    else: recurrence(n - 1, step(x))
+// The remainders of Euclid's algorithm on `a` and `b`.
+fn remainders(a: u32, b: u32) -> List of u32 =
+    List.unfold((a, b), (pair, build) ->
+        let (x, y) = pair
+        if y == 0: List.Nil else: List.Cons(y, build((y, x % y)))
+    )
 
-rec fn gcd(a: u32, b: u32, fuel: u32) -> u32 with Overflow =
-    if b == 0 || fuel == 0: a
-    else: gcd(b, a % b, fuel - 1)
+fn gcd(a: u32, b: u32) -> u32 = remainders(a, b).fold(a, (_, r) -> r)
 
-rec fn pairs(n: u32, x: u32, total: u32) -> u32 with Overflow =
-    if n == 0: total
-    else:
-        let y = step(x)
-        pairs(n - 1, y, (total + gcd(x, y, 32)) % 1000000007)
+fn recurrence(n: u32) -> u32 with Overflow =
+    randoms(n).fold(17, (_, x) -> x)
 
-rec fn decimal(n: u32, x: u32, total: u32) -> u32 with Overflow =
-    if n == 0: total
-    else:
-        let y = step(x)
-        let v = u32.parse("1".concat(y.show())).fold((a) -> a, (_) -> 0)
-        decimal(n - 1, y, (total + v) % 1000000007)
+fn pairs(n: u32) -> u32 with Overflow =
+    let (_, total) = randoms(n).fold((17 is u32, 0 is u32), (state, y) ->
+        let (x, sum) = state
+        (y, (sum + gcd(x, y)) % 1000000007)
+    )
+    total
+
+fn decimal(n: u32) -> u32 with Overflow =
+    randoms(n).fold(0 is u32, (total, x) ->
+        let v = u32.parse("1".concat(x.show())).fold((a) -> a, (_) -> 0)
+        (total + v) % 1000000007
+    )
 
 fn main() -> () with Console + Decode + Overflow =
     let input = u32.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
     let n = input / 10
-    let mode = input % 10
-    let answer = if mode == 1: recurrence(n, 17) else: if mode == 2: pairs(n, 17, 0) else: decimal(n, 17, 0)
+    let answer = match input % 10:
+        1 => recurrence(n)
+        2 => pairs(n)
+        _ => decimal(n)
     Console.printLine(answer.show())
