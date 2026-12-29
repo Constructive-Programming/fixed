@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.90
+**Status:** Draft v0.5.91
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.90.** Rule MM14.2: a failure that owns nothing is not made on the heap. No program changes its result.
 
 **Changes from v0.5.89.** §13.4 and Rule MM18.1.a follow `spec/compilation_model.md` Rule CM4.3: a recursive nested function that is only called has no closure.
 
@@ -961,7 +963,7 @@ Installing a handler records a mark on every data stack in use. When an abortive
 
 - Each frame left runs its epilogue on the way out: owned `Heap` and `Region` references are dropped and drop lists are walked. Frames check a hidden per-frame discriminant, as Goose does for `return … from` and as Koka does with yield bubbling. There is no separate unwinder.
 - *No test where the abort is certain.* A branch of an `if` or a `match` whose last step is an abortive operation leaves its function directly, after its drops. Where every other branch but one does so, what follows the `if` or `match` runs in that one branch, and nothing tests for an abort after it: in `let a = if i < n: xs else: OutOfBounds.outOfBounds()`, the rest of the function follows `xs`. After a call that may abort the test stays.
-- *The failure is one cell.* The operation makes it on the heap: the payload in one slot, a value of more words in a cell of its own, the effect's id, and a link to the failures suppressed on it (`spec/effects.md` Rule E3.3.a), the last first. The program holds one pending failure at most, a reference. A cleanup that runs while one is pending takes that reference and gives it back after; where the cleanup failed too, the later failure is linked to the first, which writes three links. The clause that catches the failure takes the payload and what is suppressed out of the cell and frees it before its body runs. An entry of `Fail.suppressed()` is such a cell, shared, so an entry that outlives its clause keeps those before it.
+- *The failure is one cell.* The operation makes it on the heap: the payload in one slot, a value of more words in a cell of its own, the effect's id, and a link to the failures suppressed on it (`spec/effects.md` Rule E3.3.a), the last first. The program holds one pending failure at most, a reference. A cleanup that runs while one is pending takes that reference and gives it back after; where the cleanup failed too, the later failure is linked to the first, which writes three links. The clause that catches the failure takes the payload and what is suppressed out of the cell and frees it before its body runs. An entry of `Fail.suppressed()` is such a cell, shared, so an entry that outlives its clause keeps those before it. A failure that owns nothing, one whose payload is no counted reference, as that of an operation without arguments, takes a static cell of its thread instead, if no other failure has it; before it is linked to another, it moves to the heap. So giving up allocates nothing in a search that does it often.
 - Every data stack is reset to the handler's mark. Partial results built by the frames left are abandoned.
 - The clause's value is built in the handler's destination.
 - **Abort across a yield.** An abort in a resumed shot unwinds without building any continuation cell (`formal/Fixed/Continuation.lean`, `abort_interacts_cleanly`): it passes each frame's epilogue, leaves `prompt` frames of inner reinstalled handlers in place, and is caught by the nearest reinstalled or enclosing handler of its instance. The pending yield state is cleared on that path; a handler that ends the abort restores the handler chain exactly as the abort path requires.
