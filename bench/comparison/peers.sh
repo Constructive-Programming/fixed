@@ -3,15 +3,16 @@
 #   bench/comparison/peers.sh DIR > peers.env && . ./peers.env
 # It prints the environment that they need, and its progress on standard error. A git commit names
 # its content; each downloaded archive is checked against its SHA-256 before it is unpacked. Needs
-# git, curl, unzip, cmake and a C++ compiler. To move a pin, change it here and in memory.py (PINS).
+# git, curl, unzip, cmake and a C++ compiler. The pins of
+# memory.py are of benchmark sources, and need not move with these.
 set -euo pipefail
 
 bend=6dda2093ab084e21529e1906b3d0e55b8b5ebe50
-goose=55c1b442f617f9d57e5a05b0d0d897b94e636b23
-bun=1.4.0
-bun_sha256=2d03fb5fb83ac8b567aca0a281b2ce1a1a19d488f56c2968d88c3f25e92fe452
-blood=0.0.25
-blood_sha256=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+goose=939062aadc8cc6665e9947b2eaf7f3f89cd00f36
+bun=1.5.0
+bun_sha256=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+blood=0.0.26
+blood_sha256=48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
 
 [ $# = 1 ] || { echo "usage: peers.sh DIR" >&2; exit 2; }
 [ ! -e "$1" ] || { echo "$1 exists already" >&2; exit 2; }

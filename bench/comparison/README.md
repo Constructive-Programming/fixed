@@ -96,8 +96,8 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 | | `imaging`: ten kernels of `bench/imaging` | C, `clang -O2` |
 | | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
 | | `continuations`: five workloads, by direct calls and by effect handlers | direct calls in Rust, Bend, Goose and Blood |
-| | `memory/trees`: binary trees | Goose; Rust with `Box` and with an arena |
-| | `bitops/histogram`: 2^24 keys, on one CPU and on all | Bend on the same CPUs; C, `clang -O3`, on one CPU |
+| | `memory/trees`: binary trees | Bend, Goose and Blood; Rust with `Box` and with an arena |
+| | `bitops/histogram`: 2^24 keys, on one CPU and on all | Bend, Goose and Blood on the same CPUs; C, `clang -O3`, on one CPU |
 | | `bitops/queens-13`: three styles, on one CPU and on all | Rust with rayon, Bend, Goose and Blood, on the same CPUs |
 | | `bitops/set-bits-*`: `foldSetBits` | the same loop written by hand in Fixed |
 | `front-end` | JMH over the scanner, parser, namer and typer | nothing |
@@ -115,11 +115,13 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 * The CPUs of a runner are hardware threads, and may share cores. The rows on all CPUs show that programs run in parallel, not how they scale.
 * There are no instruction or cycle counts: the runners do not offer the hardware counters. Use `bench/runtime/run.sh` on a machine that has them.
 * The answers of the front-end job are not checked. The test suite does that.
-* Bend, Goose and Blood stay at the versions of the studies above, which [`peers.sh`](peers.sh) pins by commit and SHA-256. A newer release may do better. They run only the programs that already have a port: no Blood or Bend trees, and no Goose or Blood histogram. The runtime programs and imaging kernels have C versions alone.
+* [`peers.sh`](peers.sh) pins Bend, Goose and Blood by commit and SHA-256, and the workflow pins Rust. These are the latest versions of 29 December 2026: Bend `6dda2093` on Bun 1.5.0, Goose `939062aa`, Blood 0.0.26 and Rust 1.101.0. All but Bend are newer than in the studies above, so their numbers differ for that reason too. The pins move by hand, not on their own.
+* The ports state the same work, not the same machine steps. For the trees, Fixed may remove a tree that it only counts, Goose and the Rust arena take nodes from a pool, and the [Bend](memory/trees.bend), [Blood](blood/src/trees.blood) and Rust `Box` programs are written with a cell for each node. For the histogram, Fixed, [Goose](bitops/histogram/histogram.goose) and [Blood](blood/src/histogram.blood) write the keys in parallel and count them on one thread, while the upstream Bend program does both in parallel.
+* The runtime programs and imaging kernels have C versions alone.
 * The two imaging kernels on measured data are absent, since the data is not in the repository.
 * Nothing compares a run with the one before or raises an alarm. Weeks without a change to the compiler show how much noise such an alarm would have to ignore.
 
-**On your machine.** The same runner works on any Linux machine with the build environment of Fixed, clang, Rust 1.99.1 and network access (six upstream sources are fetched and checked by SHA-256, and cargo fetches rayon). `peers.sh` installs Bend, Goose and Blood in a new directory, on x86-64, and takes a few minutes:
+**On your machine.** The same runner works on any Linux machine with the build environment of Fixed, clang, Rust 1.101.0 and network access (six upstream sources are fetched and checked by SHA-256, and cargo fetches rayon). `peers.sh` installs Bend, Goose and Blood in a new directory, on x86-64, and takes a few minutes:
 
 ```sh
 bench/comparison/peers.sh /var/tmp/peers > /var/tmp/peers.env && . /var/tmp/peers.env

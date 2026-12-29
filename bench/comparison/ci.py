@@ -198,13 +198,18 @@ def all_cases():
         yield Case("memory", "trees", f"rust-{kind}", rust_trees(kind), b"", trees, True)
 
     yield Case("memory", "trees", "goose", goose_trees, b"", trees, True)
+    yield Case("memory", "trees", "bend", peer("bend", memory.DIR / "trees.bend"), b"", trees, True)
+    yield Case("memory", "trees", "blood", peer("blood", HERE / "blood/src/trees.blood"), b"", trees, True)
 
     bitops = HERE / "bitops"
     keys = answer(multicore.ANSWERS[24])
     yield Case("bitops", "histogram", "fixed", Fixed(bitops / "histogram/histogram_native.fixed",
                ("generate(4194304)", "generate(16777216)")), b"", keys, parallel=True)
     yield Case("bitops", "histogram", "c", histogram_c, b"", keys, True)
-    yield Case("bitops", "histogram", "bend", bend_histogram, b"", keys, True, True)
+    for language, build in (("bend", bend_histogram),
+                            ("goose", peer("goose", bitops / "histogram/histogram.goose")),
+                            ("blood", peer("blood", HERE / "blood/src/histogram.blood"))):
+        yield Case("bitops", "histogram", language, build, b"", keys, True, True)
     for style in ("plain", "foldsetbits", "handlers"):
         yield Case("bitops", "queens-13", f"fixed-{style}",
                    Fixed(bitops / f"queens/queens_lowbit_{style}_tabulate.fixed"),
