@@ -30,7 +30,8 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
     "forks_known",
     "par_keeps",
     "par_rebuilt",
-    "json_array"
+    "json_array",
+    "parallel_shapes"
   ).foreach { name =>
     test(s"Rule CM3.9: $name prints the same with records as cells"):
       val read = (kind: String) => java.nio.file.Files.readString(programs.resolve(s"$name.$kind"))
@@ -46,6 +47,13 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
     val text = (mode: Mode) => ir("flat_wave", src, mode)
     assert(text(cells).contains("@\"fx_u_turn\"(ptr"), "with the flag a cell is passed")
     assert(text(flat).contains("define internal { double, double } @\"fx_u_turn\"(double"), text(flat))
+
+  test("Rule CM3.9: a function that takes a record is called directly in the loop it is given to, as any other"):
+    val sum = "fn sum(ws: List of Wave, by: f64) -> f64 = ws.fold(0.0, (s, w) -> s + w.re * by + w.im)\n\n"
+    val main = "fn main() -> () with Console = Console.printLine(sum([Wave.Wave(1.5, 2.5)], 2.0).show())\n"
+    val a = Backend.analyse(Native.compiled("<unit>", "use std.io.Console\n\n" + wave + sum + main))
+      .fold(ds => fail(s"$ds"), identity)
+    assertEquals(a.fns.map(_.name).filter(Dispatch.calls), Nil)
 
   /** What `fip` says of `fn`, a function of the data type `Ends`, two strings: the messages, none if it is accepted. */
   private def fip(fn: String): List[String] =

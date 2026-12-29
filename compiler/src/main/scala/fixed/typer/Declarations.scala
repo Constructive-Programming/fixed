@@ -201,6 +201,7 @@ object Declarations:
         d.span,
         s"${d.typeName} does not satisfy $capName: missing ${missing.mkString(", ")}",
         s.symbols.dataNamed(d.typeName).flatMap(id => Members.notFunctor(s.symbols, Type.TypeRef(id, Nil), cap))
+          .orElse(PartLanes.hint(missing))
       )
 
   /** The capability block `d`'s clause names, with the arguments it writes in terms of `params`, the satisfying data

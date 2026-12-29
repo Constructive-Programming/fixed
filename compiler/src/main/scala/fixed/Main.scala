@@ -230,7 +230,8 @@ object Main:
                 gpuArch = ship.gpuArch,
                 hipcc = ship.hipcc,
                 cpu = ship.cpu,
-                dev = ship.dev
+                dev = ship.dev,
+                saveTemps = ship.saveTemps
               )
               .fold(d => { CliOutput.singleDiagnostic(file, d); exitCode(List(d)) }, _ => 0)
             if shipCode == 0 && explainSel then

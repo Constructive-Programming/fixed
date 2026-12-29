@@ -80,14 +80,15 @@ is its slots and no cell, with the same words on every target (`spec/compilation
 fixed ship hello.fixed -o hello
 ```
 
-`clang` compiles `hello.ll` and the runtime's bitcode together (`-mlink-builtin-bitcode`),
+`clang` compiles the program's IR and the runtime's bitcode together (`-mlink-builtin-bitcode`),
 so the runtime's fast paths inline into the program, and only the runtime functions it needs are in it. `--stats` builds the counters in.
 
 ## WebAssembly and WASI
 
 ```sh
 WASI_SDK_PATH=/opt/wasi-sdk fixed ship hello.fixed -o hello.wasm --target=wasm32-wasip1
-wasmtime hello.wasm          # or Node's node:wasi
+wasmtime hello.wasm
+node examples/wasi.mjs hello.wasm
 ```
 
 - The triple goes to both clang runs, and the runtime is compiled for the same target, so the
@@ -103,10 +104,29 @@ wasmtime hello.wasm          # or Node's node:wasi
 
 A WebAssembly module's calls run on the engine's stack, not on the stack in linear memory, so the
 depth of a non-tail recursion is the runner's limit. Under Node's default (`--stack-size` of about
-984 KiB) a non-tail `sum` over a list runs at 9,500 cells and fails with `RangeError: Maximum call
-stack size exceeded` at 10,000 (Node 24.19; the limit moves with its version) and at 100,000, which
-runs natively in the host's 16 MiB stack (`spec/memory_management.md` Rule MM6.5); `wasmtime`
-bounds it with `-W max-wasm-stack=<bytes>`. The linker's `-z stack-size` sizes only the stack in linear
+984 KiB) a non-tail `sum` over a list runs at 9,500 cells and not at 10,000 (Node 24.19; the limit
+moves with its version). At 100,000 it runs natively, in the
+host's 16 MiB stack (`spec/memory_management.md` Rule MM6.5).
+
+Where the stack ends, the engine throws an error that the module cannot catch. So the module exports
+a function for its host, `fixed_stack_overflow`. It writes what the program printed, then
+`fixed: stack overflow` on the standard error, and returns the exit status, 102, as in a native build.
+[`examples/wasi.mjs`](https://github.com/Constructive-Programming/fixed/blob/main/examples/wasi.mjs) runs a module in Node and calls it:
+
+```js
+try {
+  status = wasi.start(instance);
+} catch (e) {
+  if (!(e instanceof RangeError)) throw e;
+  status = instance.exports.fixed_stack_overflow();
+}
+```
+
+- `node --stack-size=<KiB>` sets the size. Raise the system's limit too (`ulimit -s`), or Node itself crashes.
+- `wasmtime` calls no such function. It ends the program with its own message, and `-W max-wasm-stack=<bytes>`
+  sets the size.
+
+The linker's `-z stack-size` sizes only the stack in linear
 memory, which wasm-ld places after the static data and makes 64 KiB by default; the runtime's C
 functions use a few dozen bytes of it, inlined into Fixed functions too, and a Fixed recursion
 adds nothing to it (the data stack of frame cells is in heap chunks).

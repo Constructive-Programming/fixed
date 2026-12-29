@@ -322,11 +322,12 @@ object LinkCli:
       DiagCode.B004.errorClass
 
   private def linkLlvmModulesToIr(modules: List[String], out: Path): Int =
-    val dir = Backend.outputDir(out)
-    val inputs =
-      modules.zipWithIndex.map((ir, i) => Files.writeString(dir.resolve(s"${out.getFileName}.$i.ll"), ir, UTF_8))
-    val cmd = Seq("llvm-link", "-S", "-o", out.toString) ++ inputs.map(_.toString)
-    runToolchain("llvm-link", "multi-module `.ll` output requires `llvm-link` on PATH")(run => run(cmd))
+    Backend.building(out, keep = false) { dir =>
+      val inputs =
+        modules.zipWithIndex.map((ir, i) => Files.writeString(dir.resolve(s"${out.getFileName}.$i.ll"), ir, UTF_8))
+      val cmd = Seq("llvm-link", "-S", "-o", out.toString) ++ inputs.map(_.toString)
+      runToolchain("llvm-link", "multi-module `.ll` output requires `llvm-link` on PATH")(run => run(cmd))
+    }
 
   private def writeOrShipIr(ir: String, out: Path, cfg: ShipConfig, others: List[String] = Nil): Int =
     if out.toString.endsWith(".ll") then
@@ -350,7 +351,8 @@ object LinkCli:
           hipcc = cfg.hipcc,
           cpu = cfg.cpu,
           others = others,
-          dev = cfg.dev
+          dev = cfg.dev,
+          saveTemps = cfg.saveTemps
         )
         .fold(d => { Console.err.println(s"error[${d.code}]: ${d.message}"); d.code.errorClass }, _ => 0)
 

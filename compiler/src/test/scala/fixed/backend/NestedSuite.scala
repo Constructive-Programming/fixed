@@ -40,10 +40,13 @@ class NestedSuite extends munit.FunSuite, EmitHarness:
     check("nested_value", nested(asValue, "twice(l, 1) + mk(L.C(100, L.E))(l)"), "120\n")
     check("nested_inner", nested(inner, "count(l)"), "6\n")
 
-  test("a nested function's tail self-call is a jump in its direct copy, which calls nothing of its own"):
+  test(
+    "a nested function's tail self-call is a jump in its code, which takes its captures and calls nothing of its own"
+  ):
     modes.foreach { mode =>
       val defs = Native.definitions(ir("nested_jump", nested(tailScalar, "sum(shift(l, 5))"), mode))
-      val (name, (_, body)) = defs.find(_._1.endsWith("@direct\"")).getOrElse(fail(s"no direct copy: ${defs.keys}"))
+      val (name, (_, body)) = defs.find(_._1.contains("lambda.")).getOrElse(fail(s"no nested function: ${defs.keys}"))
+      assert(!defs.keys.exists(_.contains("@direct")), "it is only called, so no closure and no copy that takes one")
       assert(body.contains("br label %loop"), body)
       assert(!body.contains(s"call ptr $name"), body)
     }

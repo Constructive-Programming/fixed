@@ -18,7 +18,8 @@ final case class ShipConfig(
     hipcc: Option[String] = None,
     gpuArch: Option[String] = None,
     cpu: Option[String] = None,
-    dev: Boolean = false
+    dev: Boolean = false,
+    saveTemps: Boolean = false
 )
 
 /** Common options shared across checking, compilation and shipping. */

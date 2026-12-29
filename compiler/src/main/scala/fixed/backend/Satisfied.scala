@@ -27,9 +27,9 @@ private[backend] trait Satisfied extends Generated:
       TypeOps.solve(own, dc._1, dc._2, acc)
     )
 
-  /** The type such a call gives `member`'s own type parameter, if any; `()` where nothing fixes it. */
-  protected def ownTypeArg(member: SymbolId, args: List[Type], result: Type): Option[Type] =
-    symbols.typeParamsOf(member).headOption.map(ownTypeArgs(member, args, result).getOrElse(_, Type.UnitType))
+  /** The type such a call gives each of them, in order; `()` where nothing fixes it. */
+  protected def ownTypes(member: SymbolId, args: List[Type], result: Type): List[Type] =
+    symbols.typeParamsOf(member).map(ownTypeArgs(member, args, result).getOrElse(_, Type.UnitType))
 
   /** Whether the code being lowered is the prelude's: a prelude function or `satisfies` body. */
   protected lazy val inPrelude = scala.util.DynamicVariable(false)
@@ -83,7 +83,7 @@ private[backend] trait Satisfied extends Generated:
       case d @ Trees.SatisfiesDecl(typeName, Trees.CapRef(capName, _, _), methods, _) <- prelude ++ own
       fromPrelude = prelude.exists(_ eq d)
       visible = symbols.scopeFor(fromPrelude)
-      self <- visible.get(typeName).filter(symbols(_).kind == SymKind.Data).map(Type.TypeRef(_, Nil))
+      self <- visible.get(typeName).flatMap(symbols.dataType)
         .orElse(Some(Type.PrimType(typeName)).filter(Scalars.scalar(_).isDefined)).toList
       cap <- visible.get(capName).flatMap(symbols.capability).toList
       capArgs = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as, _) => as }
@@ -221,7 +221,7 @@ private[backend] trait Satisfied extends Generated:
       val (at, params) = generic.fold((t, args))((d, ps) => (Type.TypeRef(d, ps), ps))
       val rs =
         if sequencingCons(member) then List(at)
-        else own.map(ownTypeArgs(member, argTypes, result).getOrElse(_, Type.UnitType))
+        else ownTypes(member, argTypes, result)
       val others = rs.flatMap(typeParamsIn).distinct.filterNot(params.contains)
       satisfier(t).flatMap(satisfactionBody(_, member, params, rs))
         .map(_ -> hiddenAt(bodyHidden(params ++ rs), params ++ others, args ++ others))
@@ -662,7 +662,7 @@ private[backend] trait Satisfied extends Generated:
       val static = if m.kind == SymKind.StaticMethod then "Self." else ""
       val released = data.map(d => Cleanups.releasePrefix + symbols(d).name).filter(roots.contains)
       val exported = Imports.exportName(symbols, symbols.render(head), symbols(unit.identity(member)))
-      val atOwn = args == ownIds.map(Type.TypeRef(_, Nil)) && rs.forall((p, t) => t == Type.TypeRef(p, Nil))
+      val atOwn = args == ownIds.map(Type.TypeRef(_, Nil)) && rs.map(_._2) == openTypes(member, at)
       val name =
         if released.isDefined && args == ownIds.map(Type.TypeRef(_, Nil)) &&
           symbols.preludeMember("Resource", "release").exists(_.id == unit.identity(member))
@@ -688,33 +688,49 @@ private[backend] trait Satisfied extends Generated:
         val (caps, bounds) = defaultScope(b, sigma, at)
         val scope = Scope(Map.empty, sigma ++ caps, bounds)
 
-        /** A `release` body takes the evidence of its satisfaction's row (resource ownership, item 52). */
-        val evidence = evidenceSlots(releaseRowOf(b.member, at), scope).map(slot => slot.key -> evidenceVar(slot))
+        /** A `release` body takes the evidence of its satisfaction's row (resource ownership, item 52), another one that
+          * of its member's own type parameters, but not of that of a `cons`: its tail is a value of the satisfying type.
+          */
+        def fixedByCaller(p: SymbolId) = TypeOps.rowVariable(symbols, p) || sequencingCons(member)
+        val evidence = evidenceSlots(releaseRowOf(b.member, at), scope).map(slot => slot.key -> evidenceVar(slot)) ++
+          cleanupParams(name, rs.map((p, t) => if fixedByCaller(p) then Type.UnitType else t))
         val sig = Signature(bodyHidden(args ++ rs.map(_._2)) ++ evidence.map(_._2), params, ret)
-        def callee(pkg: String): Rhs.Call =
-          if atOwn then Rhs.Call(s"$pkg::$exported", sig.hidden, runtime = true)
+        val held = scope.copy(evidence = evidence.toMap)
+
+        /** The package's body itself where the type parameters stay: a table's entry has [[Generated.R]] for its only one,
+          * whose version may have this name.
+          */
+        def callee(pkg: String)(k: Rhs.Call => Expr): Expr =
+          if atOwn || args == own && types == List(Generated.R) then
+            k(Rhs.Call(s"$pkg::$exported", sig.hidden, runtime = true))
           else
-            val (ps, ts) = (own ++ rs.map((p, _) => Type.TypeRef(p, Nil)), args ++ rs.map(_._2))
-            Rhs.Call(
-              satisfactionBody(head, member, own, ps.drop(own.size)).get,
-              hiddenAt(bodyHidden(ps), ps, ts),
-              false
+            val open = openTypes(member, self)
+            val generic = satisfactionBody(head, member, own, open).get
+            val (ps, ts) = (own ++ open).zip(args ++ rs.map(_._2)).filter((p, _) => isTypeParam(p)).unzip
+            memberEvidence(generic, rs.map(_._2), held, fn.span)(evs =>
+              k(Rhs.Call(generic, hiddenAt(bodyHidden(own ++ open), ps, ts) ++ evs, false))
             )
-        b.from.fold(inPrelude.withValue(b.prelude)(
-          provedAt(fn, proved)(code(name, sig, fn, scope.copy(evidence = evidence.toMap)))
-        ))(pkg => forward(name, sig, scope, callee(pkg)))
+        b.from.fold(inPrelude.withValue(b.prelude)(provedAt(fn, proved)(code(name, sig, fn, held))))(pkg =>
+          forward(name, sig, scope)(callee(pkg))
+        )
       }
     }
 
-  /** Function `name`, which calls `callee` on its hidden arguments and its own parameters. */
-  private[backend] def forward(name: String, sig: Signature, scope: Scope, callee: Rhs.Call): Fn =
+  /** Function `name`, which calls the function that `callee` gives, with its hidden arguments, on its own parameters. */
+  private[backend] def forward(name: String, sig: Signature, scope: Scope)(callee: (Rhs.Call => Expr) => Expr): Fn =
     val vars = sig.params.map { p =>
       val t = concrete(p.tpe, scope.sigma, scope.bounds)
       typed(fresh(p.name, ctype(t, p.span)), t, p.span)
     }
     val result = fresh("r", ctype(concrete(sig.ret, scope.sigma, scope.bounds), Span.NoSpan))
-    val call = callee.copy(args = callee.args ++ vars)
-    Fn(name, sig.hidden ++ vars, result.ctype, Expr.Let(result, call, Expr.Ret(result)))
+    val body = callee(f => Expr.Let(result, f.copy(args = f.args ++ vars), Expr.Ret(result)))
+    Fn(name, sig.hidden ++ vars, result.ctype, body)
+
+  /** What `member`'s own type parameters are in code for all types, on a satisfying type `at`: themselves, but for the
+    * tail of a `cons`, which is an `at` ([[sequencingCons]]).
+    */
+  private def openTypes(member: SymbolId, at: Type): List[Type] =
+    if sequencingCons(member) then List(at) else symbols.typeParamsOf(member).map(Type.TypeRef(_, Nil)).toList
 
   /** Lower the body that the package exports as `root` ([[Imports.exportName]]). */
   private[backend] def memberRoot(root: String): Unit =
@@ -723,5 +739,6 @@ private[backend] trait Satisfied extends Generated:
     ) match
       case Some((self, m)) =>
         val own = satisfier(self).flatMap(instanceOf).fold(Nil)((d, _) => ownParams(d))
-        val _ = satisfactionBody(self, m, own, symbols.typeParamsOf(m).map(Type.TypeRef(_, Nil)))
+        val at = satisfier(self).flatMap(instanceOf).fold(self)((d, _) => Type.TypeRef(d, own))
+        val _ = satisfactionBody(self, m, own, openTypes(m, at))
       case None => report(s"missing exported member `$root`")

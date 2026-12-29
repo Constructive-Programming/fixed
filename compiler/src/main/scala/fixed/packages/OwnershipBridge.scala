@@ -22,7 +22,9 @@ private[packages] object OwnershipBridge:
         s.projects.map(unit.symbols(_).name),
         suppressions(unit, pkg, fn).flatMap(_.toOption),
         s.nonMultishotRowVars.toList
-          .map(id => if unit.symbols.isUnnamedRow(id) then "" else unit.symbols(id).name)
+          .map((id, held) =>
+            (if unit.symbols.isUnnamedRow(id) then "" else unit.symbols(id).name) -> held.map(unit.symbols(_).name)
+          )
           .sorted
       )
     }

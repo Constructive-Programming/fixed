@@ -93,11 +93,35 @@ cap Functor:
     fn map(f: Part -> B) -> Self of B
 
 cap Folding:
-    fn fold(init: R, f: (R, Part) -> R) -> R
-    fn foldRight(init: R, f: (Part, R) -> R) -> R
+    fn fold(consume init: R, f: (R, Part) -> R) -> R
+    fn foldRight(consume init: R, f: (Part, R) -> R) -> R
     fn find(pred: Part -> bool) -> is Optional of Part =
         self.fold(Optional.none, (found, x) -> found.fold((_) -> found, () -> if pred(x): Optional.some(x) else: found))
-    fn foldMap(f: Part -> (M is Monoid)) -> M = self.fold(M.zero, (acc, x) -> acc.combine(f(x)))
+    fn foldMap(f: Part -> (M is Monoid)) -> M = $combined(self, f)
+
+// A function, not the default body itself: its results may need a cleanup, and only a function's body is checked for one.
+fn $combined(parts: C is Folding of A, f: A -> (M is Monoid)) -> M = parts.fold(M.zero, (acc, x) -> acc.combine(f(x)))
+
+// The same results as `map` and `foldMap`, computed in lanes; a call whose lanes cannot run in parallel is an error
+// (Rule S4.18).
+cap Parallel extends Functor + Folding:
+    fn parMap(f: Part -> B) -> Self of B
+    fn parFoldMap(f: Part -> (M is Monoid)) -> M
+
+// The element at a position that is one: the callers below give no other.
+fn $element(a: Array of A, i: u64) -> A = a.get(i).fold((x) -> x, () -> unreachable)
+// The `n` results of `f` from position `from` combined, each half in a lane of its own.
+rec fn $spanned(a: Array of A, from: u64, n: u64, f: A -> (M is Monoid)) -> M =
+    if n < 2: f($element(a, from))
+    else:
+        let h = n / 2
+        par $spanned(a, from, h, f).combine($spanned(a, from.wrappingAdd(h), n - h, f))
+
+rec fn $foldFrom(a: Array of A, i: u64, acc: R, f: (R, A) -> R) -> R =
+    if i < a.size(): $foldFrom(a, i + 1, f(acc, $element(a, i)), f) else: acc
+
+rec fn $foldBelow(a: Array of A, n: u64, acc: R, f: (A, R) -> R) -> R =
+    if n == 0: acc else: $foldBelow(a, n - 1, f($element(a, n - 1), acc), f)
 
 cap Sequencing:
     fn head -> is Optional of Part
@@ -423,7 +447,7 @@ cap BitComposition extends BitSize:
     fn leadingZeros -> u64
     fn trailingZeros -> u64
     fn bitIndex(i: u64) -> bool
-    fn foldSetBits(init: R, f: (R, Self) -> R with E) -> R with E
+    fn foldSetBits(consume init: R, f: (R, Self) -> R with E) -> R with E
 
 cap BitRotation:
     fn rotateLeft(distance: u64) -> Self
@@ -1167,6 +1191,14 @@ Array satisfies Sequencing of A:
         let a = $block($array(t), 1, 0, u64.max)
         if 0 < a.size(): a.set(0, h) else: a
     Self.fn empty = $unset(0)
+Array satisfies Folding:
+    fn fold(init: R, f: (R, Part) -> R) = $foldFrom(self, 0, init, f)
+    fn foldRight(init: R, f: (Part, R) -> R) = $foldBelow(self, self.size(), init, f)
+Array satisfies Functor:
+    fn map(f: Part -> B) = Updating.tabulate(self.size(), (i) -> f($element(self, i)))
+Array satisfies Parallel:
+    fn parMap(f: Part -> B) = par Updating.tabulate(self.size(), (i) -> f($element(self, i)))
+    fn parFoldMap(f: Part -> (M is Monoid)) = if self.size() == 0: M.zero else: $spanned(self, 0, self.size(), f)
 Array satisfies Clone
 // The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:

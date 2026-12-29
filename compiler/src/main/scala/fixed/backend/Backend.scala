@@ -2,9 +2,12 @@ package fixed.backend
 
 import java.nio.file.{Files, Path, StandardCopyOption}
 
+import scala.jdk.CollectionConverters.*
 import scala.sys.process.{Process, ProcessLogger}
+import scala.util.Using
 
 import fixed.CompilationUnit
+import fixed.ast.Trees.SatisfiesDecl
 import fixed.core.{EffectRow, SymKind, SymbolId, Type, render}
 import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
@@ -45,7 +48,9 @@ final case class Analysed(
     pkg: String = "",
     unevaluated: Map[String, String] = Map.empty,
     needs: Map[String, List[(Int, Int)]] = Map.empty,
-    flat: Boolean = false
+    flat: Boolean = false,
+    /** The places of the capabilities in `satisfies` clauses: a member that the compiler makes stands there. */
+    clauses: Set[Span] = Set.empty
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -290,7 +295,8 @@ object Backend:
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
       val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet, unit.constantSteps)
-      val copied = Steps(evaluated, lower.fips.contains, steps, Some(lower)).map(Retests(_))
+      val lifted = Lifted(evaluated, versionRoots.toSet)
+      val copied = Steps(lifted, lower.fips.contains, steps, Some(lower)).map(Retests(_))
       val closures = Dispatch.closures(copied, versionRoots)
       val called =
         if unit.packageName.nonEmpty then copied
@@ -313,7 +319,8 @@ object Backend:
           unit.packageName.nonEmpty,
           lower.yieldSites.toMap,
           lower.yieldClosures.toSet,
-          lower.yieldTables.toSet
+          lower.yieldTables.toSet,
+          lower.flat
         )
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a
@@ -377,7 +384,8 @@ object Backend:
         unit.packageName.getOrElse(""),
         unevaluated,
         lower.exportedNeeds,
-        flat
+        flat,
+        unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet
       )
   }
 
@@ -392,7 +400,8 @@ object Backend:
     Analysed(all, versions.candidates, table, memory, fips, _ => Span.NoSpan, closures = closures)
   }
 
-  /** Write `ir` next to `out`, then link it with the runtime into the executable `out`. The runtime
+  /** Link `ir` with the runtime into the executable `out`, by files in a directory of the build's own ([[building]]),
+    * or beside `out` with `saveTemps`. The runtime
     * is compiled to LLVM bitcode and linked into the program's module before it is optimised
     * (`-mlink-builtin-bitcode`), so that `clang -O2` inlines its fast paths (`dup`, `drop`, reuse,
     * allocation) into the program; only `clang` is needed. Only the runtime functions the program needs are
@@ -422,7 +431,8 @@ object Backend:
       hipcc: Option[String] = None,
       cpu: Option[String] = None,
       others: List[String] = Nil,
-      dev: Boolean = false
+      dev: Boolean = false,
+      saveTemps: Boolean = false
   ): Either[Diagnostic, Path] =
     if target.exists(_.startsWith("amdgcn")) && cpu.isDefined then
       Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, "a GPU target takes --gpu-arch, not --cpu"))
@@ -431,45 +441,46 @@ object Backend:
     else if target.exists(_.startsWith("amdgcn")) && others.nonEmpty then
       Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, "a GPU target takes one package"))
     else if target.exists(_.startsWith("amdgcn")) then
-      Gpu.ship(ir, out, Gpu.Tools(gpuArch, compiler, hipcc), checks || stats)
+      Gpu.ship(ir, out, Gpu.Tools(gpuArch, compiler, hipcc), checks || stats, saveTemps)
     else
       sysrootFor(target, sysroot).left
         .map(why => Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
-        .flatMap { root =>
-          val dir = outputDir(out)
-          val ll = dir.resolve(s"${out.getFileName}.ll")
-          val rt = writeRuntime(dir, "fixed_rt.c")
-          val _ = Files.writeString(ll, ir + entry(target))
-          val bc = dir.resolve(s"${out.getFileName}.rt.bc")
-          val log = new StringBuilder
-          val cc = compilerFor(target, compiler)
-          val platform = target.toList.map(t => s"--target=$t") ++ root.toList.map(r => s"--sysroot=$r") ++
-            cpuFlags(target, cpu)
-          val runtime = Seq(cc, "-O2", "-std=c11", "-c", "-emit-llvm") ++ platform ++
-            (if checks then Seq("-DFX_CHECK_EXCL", "-DFX_CHECK_FRAME", "-DFX_CHECK_FREE") else Nil) ++
-            (if stats then Seq("-DFX_STATS") else Nil)
-          val modules = others.zipWithIndex.map((module, i) =>
-            val at = dir.resolve(s"${out.getFileName}.$i.ll")
-            Files.writeString(at, module) -> dir.resolve(s"${out.getFileName}.$i.bc").toString
-          )
-          val read = modules.map((module, bitcode) =>
-            Seq(cc, "-c", "-emit-llvm", "-Wno-override-module") ++ platform ++ Seq("-o", bitcode, module.toString)
-          )
-          val program = Seq(cc, if dev then "-O0" else "-O2", "-Wno-override-module") ++ platform ++
-            Seq("-o", out.toString, ll.toString) ++
-            modules.flatMap((_, bitcode) => Seq("-Xclang", "-mlink-bitcode-file", "-Xclang", bitcode)) ++
-            Seq("-Xclang", "-mlink-builtin-bitcode", "-Xclang", bc.toString, "-lm")
-          val run = runner(log)
-          val code =
-            try
-              val compiled = KeptRuntime.write(runtime, rt, bc, run)
-              (read :+ program).foldLeft(compiled)((status, command) => if status == 0 then run(command) else status)
-            catch case _: java.io.IOException => -1
-          if code == 0 then Right(out)
-          else
-            val why = if code == -1 then s"`$cc` not found on PATH" else s"`$cc` failed:\n$log"
-            Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
-        }
+        .flatMap(root =>
+          building(out, saveTemps) { dir =>
+            val ll = dir.resolve(s"${out.getFileName}.ll")
+            val rt = writeRuntime(dir, "fixed_rt.c")
+            val _ = Files.writeString(ll, ir + entry(target))
+            val bc = dir.resolve(s"${out.getFileName}.rt.bc")
+            val log = new StringBuilder
+            val cc = compilerFor(target, compiler)
+            val platform = target.toList.map(t => s"--target=$t") ++ root.toList.map(r => s"--sysroot=$r") ++
+              cpuFlags(target, cpu)
+            val runtime = Seq(cc, "-O2", "-std=c11", "-c", "-emit-llvm") ++ platform ++
+              (if checks then Seq("-DFX_CHECK_EXCL", "-DFX_CHECK_FRAME", "-DFX_CHECK_FREE") else Nil) ++
+              (if stats then Seq("-DFX_STATS") else Nil)
+            val modules = others.zipWithIndex.map((module, i) =>
+              val at = dir.resolve(s"${out.getFileName}.$i.ll")
+              Files.writeString(at, module) -> dir.resolve(s"${out.getFileName}.$i.bc").toString
+            )
+            val read = modules.map((module, bitcode) =>
+              Seq(cc, "-c", "-emit-llvm", "-Wno-override-module") ++ platform ++ Seq("-o", bitcode, module.toString)
+            )
+            val program = Seq(cc, if dev then "-O0" else "-O2", "-Wno-override-module") ++ platform ++
+              Seq("-o", out.toString, ll.toString) ++
+              modules.flatMap((_, bitcode) => Seq("-Xclang", "-mlink-bitcode-file", "-Xclang", bitcode)) ++
+              Seq("-Xclang", "-mlink-builtin-bitcode", "-Xclang", bc.toString, "-lm")
+            val run = runner(log)
+            val code =
+              try
+                val compiled = KeptRuntime.write(runtime, rt, bc, run)
+                (read :+ program).foldLeft(compiled)((status, command) => if status == 0 then run(command) else status)
+              catch case _: java.io.IOException => -1
+            if code == 0 then Right(out)
+            else
+              val why = if code == -1 then s"`$cc` not found on PATH" else s"`$cc` failed:\n$log"
+              Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
+          }
+        )
 
   /** The `clang` flags that let a build use every instruction of `cpu`: `-march` names an x86 processor, `-mcpu` any
     * other. A product and a sum are never fused into one rounding, so a program prints the same on every processor.
@@ -479,17 +490,33 @@ object Backend:
     cpu.toList.flatMap(c => List(s"${if x86 then "-march" else "-mcpu"}=$c", "-ffp-contract=off"))
 
   /** IR that names the runtime's `main`, which nothing in the program does, so that `ship` links it. On WebAssembly
-    * the C library calls a `main` without parameters by the alias `__main_void`.
+    * the C library calls a `main` without parameters by the alias `__main_void`, and the host has a function to call
+    * where its stack ran out.
     */
   private def entry(target: Option[String]): String =
-    val main = if target.exists(_.startsWith("wasm")) then "__main_void" else "main"
-    s"\ndeclare i32 @$main()\n@llvm.used = appending global [1 x ptr] [ptr @$main], section \"llvm.metadata\"\n"
+    val (declared, kept) =
+      if target.exists(_.startsWith("wasm")) then
+        (
+          "declare i32 @__main_void()\ndeclare i32 @fixed_stack_overflow()",
+          List("__main_void", "fixed_stack_overflow")
+        )
+      else ("declare i32 @main()", List("main"))
+    val used = kept.map(n => s"ptr @$n").mkString(", ")
+    s"\n$declared\n@llvm.used = appending global [${kept.size} x ptr] [$used], section \"llvm.metadata\"\n"
 
-  /** The directory a build writes beside `out`, created. */
-  private[fixed] def outputDir(out: Path): Path =
-    val dir = Option(out.toAbsolutePath.getParent).getOrElse(Path.of("."))
-    val _ = Files.createDirectories(dir)
-    dir
+  /** Run `build` with the directory for the files it makes on the way to `out`, whose own directory is created: with
+    * `keep` that one, else a new one under `TMPDIR`, as `clang` has it, which is gone afterwards.
+    */
+  private[fixed] def building[A](out: Path, keep: Boolean)(build: Path => A): A =
+    val beside = Files.createDirectories(Option(out.toAbsolutePath.getParent).getOrElse(Path.of(".")))
+    if keep then build(beside)
+    else
+      val under = Path.of(sys.env.getOrElse("TMPDIR", sys.props("java.io.tmpdir")))
+      val dir = Files.createTempDirectory(under, "fixed-ship-")
+      try build(dir)
+      finally
+        val made = Using.resource(Files.list(dir))(_.iterator.asScala.toList)
+        (made :+ dir).foreach(p => { val _ = Files.deleteIfExists(p) })
 
   /** A command runner that appends its output and error stream to `log`. */
   private[fixed] def runner(log: StringBuilder): Seq[String] => Int =

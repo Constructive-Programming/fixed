@@ -302,14 +302,8 @@ object Steps:
       * environment closure after loading the captures; `None` when the code uses the closure itself.
       */
     private def stripExplicit(fn: Fn): Option[(List[Var], Expr)] =
-      fn.params.headOption.flatMap { env =>
-        def go(e: Expr, i: Int, acc: List[Var]): (List[Var], Expr) =
-          e match
-            case Expr.Let(x, Rhs.Field(o: Var, slot, _), b) if o == env && slot == i =>
-              go(b, i + 1, acc :+ x)
-            case other => (acc, other)
-        val (caps, rest) = go(fn.body, 0, Nil)
-        Option.when(!rest.freeVars.contains(env))((caps, rest))
+      fn.params.headOption.map(env => env -> Lifted.loaded(fn)).collect {
+        case (env, shape @ (_, rest)) if !rest.freeVars.contains(env) => shape
       }
 
     private def codeShape(code: String): Option[(List[Var], Expr)] =

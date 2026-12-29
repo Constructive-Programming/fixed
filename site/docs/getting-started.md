@@ -46,8 +46,11 @@ sbt nativeImage
 
 This writes `target/native/fixed`, an executable that takes the same arguments
 and gives the same results. It needs no JVM and checks a small file in 0.05
-seconds, where `target/fixed` takes about 2. CI builds and tests it on Linux
-x86-64 only.
+seconds, where `target/fixed` takes about 2. It runs on every x86-64 processor,
+with glibc 2.34 (2021) or later. CI builds and tests it on Linux x86-64 only.
+
+The executable contains libraries of others. If you pass it on, give the files in
+`target/native/licenses` with it.
 
 ## Check a program
 
@@ -120,6 +123,10 @@ recursion may need more stack than in a normal build (`FIXED_RT_STACK`, below).
 where that is set. You can delete the directory at any time: the next `ship` compiles
 the runtime again, which takes about 0.3 s.
 
+`ship` writes nothing else beside the executable. To look at what `clang` gets, add
+`--save-temps`: the LLVM IR (`hello.ll`), the runtime's source and its bitcode
+(`hello.rt.bc`) are then beside it.
+
 A program uses several threads where there is enough work, without being asked:
 
 - for the elements of a large array (`tabulate`);
@@ -158,6 +165,29 @@ and keep it whole in its result, as in `par (List.Cons(1, xs), List.Cons(2, xs))
 part of it, such as the tail of a list. It may build a new value from the parts: `par f(work(moved(p, 1)),
 work(moved(p, 2)))` compiles where `moved` returns a changed copy of `p`.
 Calls shorter than about 100 µs mostly run on one thread.
+
+For the same work on every part of a value, ask with a member of `Parallel`, or write `par`
+before a `tabulate`:
+
+```fixed
+let scores = readings.parMap((r) -> score(r))
+let report = readings.parFoldMap((r) -> summary(r))
+let image = par Grid.tabulate(w, h, (x, y) -> shade(x, y)) is Raster of f32
+```
+
+`parMap` and `parFoldMap` give what `map` and `foldMap` give, in the same order, or do not
+compile. An array has them. A type of your own asks for them, and each field that holds elements is
+computed on its own:
+
+```fixed
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+Tree satisfies Parallel
+```
+
+A `List` does not have them, nor does a type shaped like one: its parts come one after another. Where
+the shape does not say how to divide the work, write the two members with `par`.
 
 ## Look at the memory story
 

@@ -483,6 +483,130 @@ fn main() -> () with Console = Console.printLine(f(P.P(1), P.P(2)).show())
 3
 => E113 (gap 16) | yes
 
+## row `parMap` and `parFoldMap` of an array
+@lib
+pub fn g(n: u64) -> String =
+    let a = Updating.tabulate(n, (i) -> i) is Array of u64
+    a.parMap((x) -> x.wrappingMul(3)).parFoldMap((x) -> x.show())
+@app
+use std.io.Console
+use lib.g
+fn main() -> () with Console = Console.printLine(g(4))
+@out
+0369
+=> yes | yes
+
+## row the library's recursive type, folded
+@lib
+pub data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+pub Tree satisfies Folding
+pub fn tree(n: u64) -> Tree of u64 =
+    Tree.unfold(n, (d, build) -> if d == 0: Tree.Leaf else: Tree.Node(build(d - 1), d, build(d - 1)))
+@app
+use std.io.Console
+use lib.{Tree, tree}
+fn main() -> () with Console =
+    Console.printLine(tree(3).fold(0, (n: u64, x) -> n.wrappingAdd(x)).show())
+    Console.printLine(tree(3).foldMap((x) -> x.show()))
+@out
+11
+1213121
+=> yes | yes
+
+## row the library's recursive type, in lanes
+@lib
+pub data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+pub Tree satisfies Parallel
+pub fn tree(n: u64) -> Tree of u64 =
+    Tree.unfold(n, (d, build) -> if d == 0: Tree.Leaf else: Tree.Node(build(d - 1), d, build(d - 1)))
+@app
+use std.io.Console
+use lib.{Tree, tree}
+fn main() -> () with Console = Console.printLine(tree(3).parMap((x) -> x.wrappingMul(3)).parFoldMap((x) -> x.show()))
+@out
+3639363
+=> yes | yes
+
+## row the library's `map`, a member of its own, with a result that is a resource
+@lib
+pub data Two of A: Two(a: A, b: A)
+pub Two satisfies Functor:
+    fn map(f: Part -> B) = Two.Two(f(self.a), f(self.b))
+@app
+use std.io.Console
+use lib.Two
+data H:
+    H(n: u64)
+H satisfies Resource of Console:
+    fn release = Console.printLine(self.n.show())
+fn open(n: u64) -> H with Fail of String = if n == 3: Fail.fail("bad") else: H.H(n)
+fn first(t: Two of u64) -> u64 with Console + Fail of String =
+    let hs = t.map((i) -> open(i))
+    hs.a.n
+fn show(t: Two of u64) -> () with Console =
+    let s = handle first(t):
+        Fail.fail(e) => e
+        return(n) => n.show()
+    Console.printLine(s)
+fn main() -> () with Console =
+    show(Two.Two(1, 2))
+    show(Two.Two(1, 3))
+@out
+2
+1
+1
+1
+bad
+=> yes | yes
+
+## row lanes of a type that wraps the library's
+@lib
+pub data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+pub Tree satisfies Folding
+pub Tree satisfies Functor
+pub fn tree(n: u64) -> Tree of u64 =
+    Tree.unfold(n, (d, build) -> if d == 0: Tree.Leaf else: Tree.Node(build(d - 1), d, build(d - 1)))
+@app
+use std.io.Console
+use lib.{Tree, tree}
+data Two of A: Two(a: Tree of A, b: Tree of A)
+Two satisfies Parallel
+fn main() -> () with Console =
+    Console.printLine(Two.Two(tree(3), tree(2)).parMap((x) -> x.wrappingMul(3)).parFoldMap((x) -> x.show()))
+@out
+3639363363
+=> E113 (gap 16) | yes
+
+## row `parFoldMap` through a bound
+@lib
+pub fn f(xs: is Parallel of u64) -> String = xs.parFoldMap((x) -> x.show())
+@app
+use std.io.Console
+use lib.f
+fn row(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
+fn main() -> () with Console = Console.printLine(f(row(4)))
+@out
+0123
+=> yes | yes
+
+## row `parFoldMap`, calls a closure
+@lib
+pub fn f(xs: Array of u64, g: u64 -> String) -> String = xs.parFoldMap(g)
+@app
+use std.io.Console
+use lib.f
+fn row(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
+fn main() -> () with Console = Console.printLine(f(row(4), (x) -> x.show()))
+@out
+0123
+=> E113 (gap 16) | yes
+
 ## row Overflow the caller could remove
 @lib
 pub fn f(x: u64) -> u64 with Overflow = x + 1
@@ -939,6 +1063,60 @@ fn a() -> Array of u64 = Updating.tabulate(3, (k) -> k)
 fn main() -> () with Console = Console.printLine(f(a()).size().show())
 @out
 4
+=> yes | yes
+
+## row a type of the library with a body for `cons`, given a tail of another type
+@lib
+pub data Nums:
+    Top(h: u64, next: u64)
+    Done
+pub Nums satisfies Sequencing of u64:
+    Self.fn cons(h: u64, t: is Sequencing of u64) = Nums.Top(h, t.head().fold((x) -> x, () -> 0))
+    Self.fn empty = Nums.Done
+    fn head = match self:
+        Nums.Top(h, _) => Optional.some(h)
+        Nums.Done => Optional.none
+    fn tail = match self:
+        Nums.Top(_, n) => Nums.Top(n, 0)
+        Nums.Done => Nums.Done
+pub fn pre(h: A, xs: C is Sequencing of A) -> C = C.cons(h, xs)
+@app
+use std.io.Console
+use lib.{Nums, pre}
+fn first(xs: C is Sequencing of u64) -> String = xs.head().fold((x) -> x.show(), () -> "-")
+fn main() -> () with Console =
+    let own = Nums.cons(1, [2, 3])
+    let more = pre(4, own)
+    Console.printLine(first(own.tail()).concat(first(more)).concat(first(more.tail())))
+@out
+241
+=> yes | yes
+
+## row a type of the library with a constructor for `cons`, given a tail of another type
+@lib
+pub data Seq of A:
+    More(h: A, t: Seq of A)
+    Done
+pub Seq satisfies Sequencing of A:
+    More as cons
+    Done as empty
+    fn head = match self:
+        Seq.More(h, _) => Optional.some(h)
+        Seq.Done => Optional.none
+    fn tail = match self:
+        Seq.More(_, t) => t
+        Seq.Done => Seq.Done
+pub fn pre(h: A, xs: C is Sequencing of A) -> C = C.cons(h, xs)
+@app
+use std.io.Console
+use lib.{Seq, pre}
+fn first(xs: C is Sequencing of String) -> String = xs.head().fold((x) -> x, () -> "-")
+fn main() -> () with Console =
+    let own = Seq.cons("a", ["b", "c"])
+    let more = pre("d", own)
+    Console.printLine(first(more).concat(first(more.tail())).concat(first(more.tail().tail())))
+@out
+dab
 => yes | yes
 
 ## row array, read and written through its capabilities
