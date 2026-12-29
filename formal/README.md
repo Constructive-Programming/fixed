@@ -262,6 +262,18 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   that each consumed a field would both own `t`. `runtime_lend`: a function of the runtime that takes an argument over
   does what one that borrows it does, followed by the caller's drop, so the compiler may choose. `Fork.runtime_ok`,
   `Fork.runtime_no`: a lane may call the second kind on anything, and the first only on what it owns.
+- `Borrow.lean`: a recursive function that only reads a tree, with an operation that may abort between its calls of itself
+  (`spec/memory_management.md` Rule PR8.1). The rule it is about, to borrow such a parameter where every caller passes a
+  value on a frame, is *not built*. One code (`Walk`) is read twice, `owned` with its counts and `lent` without them.
+  `same_end`, `same_divergence`: both return the same value, stop at the same abort or both diverge, if the owning run is
+  not refused. `lent_live`, `lent_safe`: the borrowed run reads no freed cell, and after a return or an abort at any point
+  the caller's drop is legal. `same_heap`: that drop leaves the cells and counts that the owning run leaves. None of these
+  asks where the value lies. `frame_deep`: a value on a frame reaches only frame and static cells. `frame_free`: there the
+  owning run frees nothing, so borrowing keeps nothing longer; on the heap it does. `builds_ok`, `builds_stop`: the same
+  safety where the borrowing function also makes, keeps, reuses and drops cells or opens frames, if the borrowed value
+  has no open hole (`Whole`). `check_borrows`: all of it for the checked count of a tree, with no assumption on
+  its counts. `Examples` shows what breaks without each hypothesis, and why the two calls stay in order: `fork_hangs`,
+  `fork_differs`.
 - `Gifts.lean`: references that the parent makes for its lanes (Rule MM17.1.a). `give_ok`: any number of them, before the
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that
@@ -367,6 +379,8 @@ What it assumes of a function (where its arguments and its result may be, whethe
 destination is always an area, whether it may leave an abort pending) it first takes for
 granted and withdraws where a body or a call disagrees, until nothing changes.
 `Counting/Examples.lean` has small functions it accepts and the same with a fault.
+The last of them are the checked count of a tree, owned and borrowed (`Memory/Runtime/Borrow.lean`), aborted at every
+addition.
 
 ```sh
 sbt "compiler/Test/runMain fixed.backend.CountedCore /var/tmp/counted.txt compiler/src/test/fixed/modes examples bench"

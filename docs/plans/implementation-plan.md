@@ -1197,6 +1197,10 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   patterns that the count leaves unused), `Memory/Runtime/Flat.lean` (counts of values of several words, and the cells they are in) and
   `Address.lean` (a call that passes the address of such a value is the call that passes the value). The replay compares
   the sizes with both runtimes.
+- **Borrowing in a sequential walk (2026-12-29)**, modelled; the rule is *not built and not decided*:
+  `Memory/Runtime/Borrow.lean`. A function that only reads a tree may borrow it although an operation that may abort stands
+  between its calls of itself: same end, no freed read, same heap after the caller's drop. Where the tree lies decides the
+  cost, not the safety. The calls stay in order.
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
   closure); values never built are in no model, and of immediates and witnesses only the sizes are, and the heap machine runs no value of several words. Each gap with its rule:

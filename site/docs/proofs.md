@@ -86,6 +86,16 @@ library, that proves properties of small models of Fixed.
   first in that order is the one reported. A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
 
+- **Reading a tree without owning it.** A function that only reads a tree may
+  borrow it, even when a checked operation that can abort stands between its
+  calls of itself: it returns the same value, or stops at the same error, reads
+  no freed cell, and leaves the same memory once its caller has dropped the tree
+  (`same_end`, `lent_safe`, `same_heap`). This holds wherever the tree lies. Where
+  it lies decides the cost: a tree on a frame is freed with the frame in any case,
+  while one on the heap lives longer when it is borrowed. The two calls must stay in order. The
+  compiler does not use this yet: it lends such a tree only to functions whose
+  calls can run in parallel.
+
 - **Values of several words.** The compiler and the runtimes compute the size of a
   type as the model does, and are tested against it.
   Every type has a size, also in code that is compiled once for all types: it

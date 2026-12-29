@@ -85,6 +85,19 @@ place of taking it over (Rule PR8.2.b, `runtime_lend`), and a lane may then call
 `fx_fork`) is not modelled; ThreadSanitizer checks it on test programs. Counts that a lane logs for the
 parent (Rule MM17.3) are neither modelled nor built.
 
+**A sequential walk that borrows its tree** (`Runtime/Borrow.lean`; the rule that would use it is *not built*). `Consume.scala`
+lends such a parameter only to a function that forks (`Forks.standing`). The model has one tree parameter, scalar results and
+arguments, and calls of the function to itself. It leaves out:
+
+- that `Rc.scala` places counts whose run is not refused (`same_end` assumes it; `check_ran` proves it for one function);
+- how the compiler knows that a value lies on a frame: `Consume` decides what is borrowed before `Frames` places cells,
+  and a cell for a destination lies on the heap where that is null;
+- the caller's side: that it keeps the value, or its frame, until the call is over, also where the call was a tail call;
+- the native stack, and time. That borrowing pays on a frame is measured, not proved.
+
+A frame cell with a counted field (Rule MM4.2, case 1) is not legal in `Runtime/`. Borrowing would still be safe there
+(`lent_live`), but the C code's `fx_drop_moved` counts nothing for the fields of a frame cell, so owning code would not.
+
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks
 the counted code of the test programs against those rules, holes, frame cells,
