@@ -137,7 +137,7 @@ pattern, and the refined parameter of a lambda.
 | condition at the call, operation in the callee | yes | · | **gap** |
 | division by a constant argument | yes | · | **gap** |
 | refined argument | yes | yes | yes |
-| refined result, then `+ 1` | yes | · | **gap** |
+| refined result, then `+ 1` | yes | **gap**: `E107`, the condition in its body proves no refinement (2026-12-29; it was accepted unproved) | **gap** |
 | a count up to a bound ends | yes | **gap** (`T027`) | · |
 | law of the program's own capability, `area() < 100` | yes, by the member's body | yes, where every satisfaction upholds it | · |
 | callback that captures a fact, row `E` | yes | yes | yes |

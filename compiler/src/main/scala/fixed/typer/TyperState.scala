@@ -41,7 +41,8 @@ final case class ClauseInfo(
   * variable when typed; `openOps`: each one of this round whose type was a variable when typed, with that type
   * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the
   * errors are `E107` ([[typeErrors]]); `onArrays`: each call that a proof of `E107` took for one of the built-in array,
-  * with the error where it is not ([[Ranges.checkArrays]]); `decoded`: each `String.fromUtf8` shown to need no `Decode`
+  * with the error where it is not ([[Ranges.checkArrays]]); `openArgs`: each argument of a type not known when its
+  * refinement was proved ([[TypeParamRefinements.later]]); `decoded`: each `String.fromUtf8` shown to need no `Decode`
   * ([[Elements]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]). `ownSizes`: the size or the
   * sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the laws of a size that a
   * satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may know as it knows
@@ -85,6 +86,7 @@ final case class TyperState(
     openOps: List[(Span, Type)] = Nil,
     unproved: Int = 0,
     onArrays: List[(Tree, Diagnostic)] = Nil,
+    openArgs: List[(Tree, Boolean, Diagnostic)] = Nil,
     decoded: List[(Tree, List[Tree])] = Nil,
     needs: List[Merges.Need] = Nil,
     equivalences: List[Merges.Equivalence] = Nil,
@@ -223,7 +225,8 @@ final case class TyperState(
       }
     }
     val bounded = boundChecks.reverse.foldLeft(checked.copy(boundChecks = Nil))(Typer.requireBound(_, _, last = true))
-    val ranged = LiteralChecks.emptyLists(Ranges.checkArrays(Ranges.checkFolded(LiteralChecks.literalRanges(bounded))))
+    val ranged =
+      LiteralChecks.emptyLists(TypeParamRefinements.checkOpen(Ranges.checkFolded(LiteralChecks.literalRanges(bounded))))
     ranged.copy(diags = ranged.diags.reverse)
 
 object TyperState:

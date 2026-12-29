@@ -557,7 +557,10 @@ fn validateAge(age: N is Numeric + between(0, 150)) -> N =
 
 The arguments of a refinement are constants, or parameters of the
 signature it stands in
-([`type_system.md`](../type_system.md) Rule 6.3.3). A refinement
+([`type_system.md`](../type_system.md) Rule 6.3.3). The compiler
+proves it at each call: `validateAge(29)` compiles, and
+`validateAge(2999)` is `E107`. A generic caller can only pass on a
+parameter that has the same refinement. A refinement
 costs nothing at run time: nothing wraps the value. `cap Between(min:
 N is Ord, max: N) of N` is sugar for the function `between`.
 

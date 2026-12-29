@@ -31,7 +31,8 @@ object MemberFacts:
           List((p, a, own, Some(t.receiver)), (p, a, others, None))
         )
         asked.foldLeft(s) { case (si, (p, a, rs, receiver)) =>
-          establish(si, Met(rs, args), si.typeOf(a).getOrElse(si.symbols(p).info), a, receiver)(using known)
+          val of = si.typeOf(a).filter { case _: Type.TypeVar => false; case _ => true }
+          establish(si, Met(rs, args), of.getOrElse(si.symbols(p).info), a, receiver)(using known)
         }
 
   /** The member that first declares `member`, with its value parameters. */

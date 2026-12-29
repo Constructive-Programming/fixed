@@ -556,6 +556,9 @@ class OwnershipInterfaceSuite extends munit.FunSuite:
       do
         val out = PackageCompiler.compile(pkg(root, name, code), root.resolve(s"out-$name"), emitLlvm = false)
         assertEquals(codes(out), List(DiagCode.E107), name)
+      val generic = cap.replaceAll("(?s)pub cap.*", "pub fn shown(n: N is Show + low()) -> String = n.show()\n")
+      val out = PackageCompiler.compile(pkg(root, "generic", generic), root.resolve("out-generic"), emitLlvm = false)
+      assert(codes(out).contains(DiagCode.E107), codes(out))
     }
 
   test("the producer reports suppressed payloads its interface cannot carry"):
