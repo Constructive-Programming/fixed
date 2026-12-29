@@ -26,7 +26,7 @@ It needs Linux, `clang` and `rustc` on `PATH`, and the three compilers below. Th
 
 | Language | Version measured | Build |
 |---|---|---|
-| Fixed | commit `5469326e` | `fixed ship` |
+| Fixed | commit `6ea77f76` | `fixed ship` |
 | C | clang 23.1.6 | `-O2 -std=c11` |
 | Rust | 1.99.1 | `-O`, with overflow checks as in Fixed |
 | [Goose](https://github.com/aardappel/goose) | `55c1b44`, over GCC 16.2.1 | `goose build`; `GOOSE_STDLIB` names its `stdlib` |
@@ -48,6 +48,9 @@ It needs Linux, `clang` and `rustc` on `PATH`, and the three compilers below. Th
 - A leaf of a tree is a null pointer, `None` or an immediate in each language, so all make the same number of nodes.
   Each tree is read twice: read once, Fixed fuses the `unfold` with the `fold` and makes none.
 - The one-thread queens try all 13 squares of a row. The versions on several threads take the free squares of a row
-  by bit operations, but for Fixed, which has none and tries them all.
+  by bit operations.
+- The queens in Fixed are an `unfoldN` and a `fold`, which the compiler fuses. Fibonacci and the tree shapes are
+  recursive functions, as in the other languages, but do not run the same calls: the Fixed compiler inlines the
+  recursion a few levels and makes identical pure calls once (`--no-recursive-inline` turns this off).
 - Goose, Blood and Bend copy an array before they change it. Rust uses `Arc::make_mut` and Fixed `set`, which copy
   because the array is shared.

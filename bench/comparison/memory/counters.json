@@ -1,0 +1,67 @@
+{
+  "histogram": {
+    "allocs": 3,
+    "drops": 3,
+    "dups": 0,
+    "frame_allocs": 0,
+    "frame_bytes": 0,
+    "frame_frees": 0,
+    "frees": 3,
+    "reuse_excl": 4194304,
+    "reuse_test_fail": 0,
+    "reuse_test_pass": 0,
+    "wops": 0
+  },
+  "packed": {
+    "allocs": 2,
+    "drops": 2,
+    "dups": 0,
+    "frame_allocs": 0,
+    "frame_bytes": 0,
+    "frame_frees": 0,
+    "frees": 2,
+    "reuse_excl": 4000000,
+    "reuse_test_fail": 0,
+    "reuse_test_pass": 0,
+    "wops": 0
+  },
+  "range": {
+    "allocs": 2,
+    "drops": 2,
+    "dups": 0,
+    "frame_allocs": 0,
+    "frame_bytes": 0,
+    "frame_frees": 0,
+    "frees": 2,
+    "reuse_excl": 0,
+    "reuse_test_fail": 0,
+    "reuse_test_pass": 0,
+    "wops": 0
+  },
+  "stack": {
+    "allocs": 1,
+    "drops": 1,
+    "dups": 0,
+    "frame_allocs": 4000000,
+    "frame_bytes": 128000000,
+    "frame_frees": 4000000,
+    "frees": 1,
+    "reuse_excl": 0,
+    "reuse_test_fail": 0,
+    "reuse_test_pass": 0,
+    "wops": 0
+  },
+  "trees": {
+    "allocs": 23,
+    "drops": 23,
+    "dups": 0,
+    "frame_allocs": 14898526,
+    "frame_bytes": 476752832,
+    "frame_frees": 14898526,
+    "frees": 23,
+    "reuse_excl": 0,
+    "reuse_test_fail": 0,
+    "reuse_test_pass": 0,
+    "wops": 0
+  }
+}

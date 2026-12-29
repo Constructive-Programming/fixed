@@ -1,0 +1,9 @@
+case,size,variant,cpu_us,mad_us
+bst,15,bounded,48337,66
+bst,15,shortcut,15779,25
+bst,16,bounded,172442,268
+bst,16,shortcut,53933,78
+fib,35,bounded,33674,563
+fib,35,shortcut,14788,143
+fib,37,bounded,84719,1015
+fib,37,shortcut,37925,1245

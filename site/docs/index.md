@@ -50,9 +50,10 @@ break it.
 
 **[Explicit algebraic effects](tour.md#explicit-algebraic-effects).**
 Input, output and failure are declared, inferred and handled. There are no
-monads to stack. [Effects are linear](tour.md#effects-are-linear): a
-handler resumes at most once, so abortive and linear ones compile to
-direct code.
+monads to stack. [Effects are linear](tour.md#effects-are-linear)
+unless they say otherwise: a handler resumes at most once, so most effects
+compile to direct code. A `multishot` effect may resume many times, as a
+search does.
 
 **[Checks that cost nothing](tour.md#compiler-drops-effects-it-can-prove-impossible).**
 Overflow, division by zero and array bounds are checked. Where the prover
@@ -80,16 +81,16 @@ in milliseconds. Less is better:
 
 | CPU time, ms | Fixed | C | Rust | Goose | Blood | Bend |
 |---|---:|---:|---:|---:|---:|---:|
-| Generator | 131.3 | 121.1 | 121.5 | 122.3 | 121.5 | 170.7 |
-| Array snapshots | 75.6 | 75.8 | 76.0 | 83.0 | 76.0 | 77.0 |
-| Binary trees | 91.2 | 254.5 | 264.2 | 33.2 | 107.5 | 93.2 |
-| 13 queens | 299.3 | 50.9 | 61.3 | 53.4 | 53.1 | 81.4 |
+| Generator | 131.8 | 121.8 | 121.6 | 122.2 | 121.3 | 170.3 |
+| Array snapshots | 75.9 | 76.9 | 76.2 | 82.9 | 75.7 | 76.1 |
+| Binary trees | 98.3 | 255.2 | 268.2 | 32.9 | 108.5 | 92.0 |
+| 13 queens | 71.0 | 51.4 | 61.4 | 51.5 | 53.0 | 80.0 |
 
 <!-- /languages:short -->
 
-Loops and arrays run at the speed of C, and trees take a third of the time
-that `malloc` needs. Searches that work on single bits are slow, because
-Fixed has no bit operations yet. On ten of eleven [imaging
+Loops and arrays run close to the speed of C, and trees take two fifths of
+the time that `malloc` needs. The search for the queens takes 1.4 times the
+time of C. On ten of eleven [imaging
 kernels](benchmarks.md#imaging-kernels), Fixed takes 0.9 to 1.1 times the
 cycles of C, CT reconstruction included. The exception is an MRI
 reconstruction, at 1.7 times.
@@ -97,9 +98,8 @@ reconstruction, at 1.7 times.
 ## Where it stands
 
 Fixed is under development. There is no release yet: you [build the compiler from source](getting-started.md). Every
-program in the tour is checked against the compiler. Handlers that do more
-than resume as their last step, and the choice of a representation across
-compiled packages, are specified and not built. The [implementation plan][plan] tracks each phase, and the
+program in the tour is checked against the compiler. The choice of a
+representation across compiled packages is specified and not built. The [implementation plan][plan] tracks each phase, and the
 [feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md)
 shows which features have been tested together.
 

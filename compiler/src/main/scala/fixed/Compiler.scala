@@ -5,7 +5,7 @@ import fixed.core.Phase
 import fixed.parsing.ParserPhase
 import fixed.prover.Props
 import fixed.qtt.{CloneNotice, DroppedNotice, QuantityPhase}
-import fixed.typer.TyperPhase
+import fixed.typer.{ParameterSpecificity, TyperPhase}
 
 /** The phase plan. A unit stops at the first phase that leaves it with errors. */
 object Compiler:
@@ -18,7 +18,8 @@ object Compiler:
       QuantityPhase,
       CloneNotice,
       DroppedNotice,
-      EffectfulConstants
+      EffectfulConstants,
+      ParameterSpecificity
     )
 
   def compile(unit: CompilationUnit): CompilationUnit = fixed.util.Deep.run {

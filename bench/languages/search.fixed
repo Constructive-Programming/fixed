@@ -1,7 +1,6 @@
 // Recursion, a generator, and copies of an array that several branches hold.
 // Standard input is 100 * n + workload, numbered as in run.py.
-// The loops are folds. `fib`, `trees` and `queens` branch and build no data, so they are `rec fn`:
-// a fold would first build the tree of their calls where it is not fused.
+// The loops are folds. `fib` and `trees` branch and build no data, so they are `rec fn`.
 use std.io.Console
 
 type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
@@ -25,15 +24,25 @@ rec fn trees(fuel: u32, keys: u32, slots: u32) -> u32 with Overflow =
         if slots == 0 || fuel == 0: 0
         else: trees(fuel - 1, keys - 1, slots + 1) + trees(fuel - 1, keys, slots - 1)
 
-// Fixed has no bit operations yet: division and remainder read one bit of each mask.
-rec fn queens(fuel: u32, rows: u32, cols: u32, l: u32, r: u32, b: u32) -> u32 with Arithmetic =
-    if rows == 0: 1
-    else:
-        if b == 8192 || fuel == 0: 0
+// The moves from one board: none, one, or a queen on a square and the boards without it.
+data Moves:
+    Done(count: u32)
+    Forced(next: Moves)
+    Either(take: Moves, pass: Moves)
+
+data Board: Board(rows: u32, cols: u32, left: u32, right: u32, square: u32)
+
+// Tries each square of a row. The `unfoldN` and the `fold` are fused: no `Moves` is built.
+fn queens(rows: u32, cols: u32, left: u32, right: u32) -> u32 with Overflow =
+    Moves.unfoldN(170, Board.Board(rows, cols, left, right, 1), Moves.Done(0), (b, build) ->
+        if b.rows == 0: Moves.Done(1)
+        else if b.square == 8192: Moves.Done(0)
         else:
-            let available = (cols / b) % 2 == 0 && (l / b) % 2 == 0 && (r / b) % 2 == 0
-            let placed = if available: queens(fuel - 1, rows - 1, cols + b, (l + b) * 2, (r + b) / 2, 1) else: 0
-            placed + queens(fuel - 1, rows, cols, l, r, b * 2)
+            let rest = Board.Board(b.rows, b.cols, b.left, b.right, b.square.shiftLeft(1))
+            if b.cols.or(b.left).or(b.right).and(b.square) != 0: Moves.Forced(build(rest))
+            else: Moves.Either(build(Board.Board(b.rows - 1, b.cols.or(b.square), b.left.or(b.square).shiftLeft(1),
+                b.right.or(b.square).shiftRightLogical(1), 1)), build(rest))
+    ).fold((count) -> count, (next) -> next, (take, pass) -> take + pass)
 
 fn power(n: u32) -> u64 with Overflow =
     indices(n.toU64()).fold(1, (v, _) -> v * 2)
@@ -41,8 +50,8 @@ fn power(n: u32) -> u64 with Overflow =
 fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
     indices(13).fold(0 is u32, (sum, i) ->
         if i.toU32() % stride == first:
-            let b = power(i.toU32()).toU32()
-            sum + queens(170, 12, b, b * 2, b / 2, 1)
+            let b = (1 is u32).shiftLeft(i)
+            sum + queens(12, b, b.shiftLeft(1), b.shiftRightLogical(1))
         else: sum
     )
 

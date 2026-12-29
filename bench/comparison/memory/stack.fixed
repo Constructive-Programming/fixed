@@ -1,0 +1,13 @@
+use std.io.Console
+
+rec fn push(n: u64, i: u64, stack: List of u64) -> List of u64 with Overflow =
+    if n == 0: stack
+    else: push(n - 1, i + 1, List.Cons(i, stack))
+
+rec fn pop(stack: List of u64, total: u64) -> u64 =
+    match stack:
+        List.Nil => total
+        List.Cons(v, tail) => pop(tail, total.wrappingAdd(v))
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(pop(push(4000000, 0, List.Nil), 0).show())

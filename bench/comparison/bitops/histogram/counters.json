@@ -1,0 +1,41 @@
+{
+  "arith": {
+    "allocs": 3,
+    "drops": 3,
+    "dups": 0,
+    "frame_allocs": 0,
+    "frame_bytes": 0,
+    "frame_frees": 0,
+    "frees": 3,
+    "reuse_excl": 4194304,
+    "reuse_test_fail": 0,
+    "reuse_test_pass": 0,
+    "wops": 0
+  },
+  "native": {
+    "allocs": 3,
+    "drops": 3,
+    "dups": 0,
+    "frame_allocs": 0,
+    "frame_bytes": 0,
+    "frame_frees": 0,
+    "frees": 3,
+    "reuse_excl": 4194304,
+    "reuse_test_fail": 0,
+    "reuse_test_pass": 0,
+    "wops": 0
+  },
+  "xor_only": {
+    "allocs": 3,
+    "drops": 3,
+    "dups": 0,
+    "frame_allocs": 0,
+    "frame_bytes": 0,
+    "frame_frees": 0,
+    "frees": 3,
+    "reuse_excl": 4194304,
+    "reuse_test_fail": 0,
+    "reuse_test_pass": 0,
+    "wops": 0
+  }
+}

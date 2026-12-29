@@ -9,7 +9,8 @@ import fixed.util.DiagCode
 
 /** Effect operations and `handle` (slice §4.6; Rules E3.5, PR9.2): abortive operations record
   * `fx_abort` and unwind to their handler; verified linear operations call their clause closure
-  * directly and receive its value, with no continuation.
+  * directly and receive its value, with no continuation; capturing clauses install evidence closures
+  * that start a yield, whose continuation frames the driver and resume dispatchers resume.
   */
 private[backend] trait Handlers:
   this: Lower =>
@@ -92,7 +93,7 @@ private[backend] trait Handlers:
       tag
     }
 
-  /** An effect operation: abortive operations abort (`Aborts`); verified linear operations call the
+  /** An effect operation: abortive operations abort (`Aborts`); non-abortive operations call the
     * clause closure held in the current scope's evidence for the call site.
     */
   private[backend] def operation(s: Trees.StaticCall, effect: SymbolId, sc: Scope)(k: K): Expr =
@@ -117,12 +118,13 @@ private[backend] trait Handlers:
       val key = evidenceKey(effect, ak, s.method)
       sc.evidence.get(key) match
         case Some(ev) =>
+          if !unit.quantities.exists(_.operationLinear(effect, ak, s.method)) then markYieldClosure(ev)
           all(args, sc)(as => bind(Rhs.CallClosure(ev, as), s, sc)(k))
         case None =>
           problems += problem(
             DiagCode.B002,
             s.span,
-            s"`${s.qualifier}.${s.method}`: only abortive or verified linear operations are supported"
+            s"`${s.qualifier}.${s.method}`: no handler is installed for this non-abortive operation"
           )
           k(Atom.UnitC)
 
@@ -190,81 +192,88 @@ private[backend] trait Handlers:
 
   /** `handle subject: clauses`. The subject runs as its own function under a `Catch` boundary; an
     * abortive clause dispatches on the runtime's abort flag, and each verified linear clause is a
-    * closure installed as that operation's evidence for the subject.
+    * closure installed as that operation's evidence for the subject. A capturing clause installs an
+    * evidence closure that starts a yield, and the handler's driver catches it.
     */
+  final private type AbortiveClauses = List[(Trees.OperationClause, Option[ClauseInfo])]
+  final private type LinearClauses = List[(Trees.OperationClause, ClauseInfo)]
+  final private type CapturingClauses = List[(Trees.OperationClause, ClauseInfo)]
+
+  private def clauseAborts(c: Trees.OperationClause, effect: SymbolId): Boolean =
+    Members.abortive(symbols, effect, c.op)
+
+  private def reportB002(c: Trees.OperationClause, message: String): Unit =
+    problems += problem(DiagCode.B002, c.span, message)
+
+  /** Whether the unit is a package compiled apart, whose continuation frames are link-tagged closures. */
+  private lazy val packageMode: Boolean = unit.packageName.nonEmpty
+  private lazy val useEvidence: Boolean = evidenceNeeded
+
+  /** The closure code of a package-mode continuation chain's empty sentinel: it returns the resumption argument,
+    * converted to its caller's result witness. */
+  private val doneCode = "fx.handler.done"
+
+  private def ensureDone(): Unit =
+    if packageMode && !fns.contains(doneCode) then
+      val env: Atom.Var = Atom.Var("fx.done.env", CType.Boxed)
+      val wArg: Atom.Var = Atom.Var("fx.done.w.arg", CType.Witness)
+      val arg: Atom.Var = Atom.Var("fx.done.arg", CType.Slot(wArg.name))
+      val wRet: Atom.Var = Atom.Var("fx.done.w.ret", CType.Witness)
+      val out: Atom.Var = Atom.Var("fx.done.out", CType.Slot(wRet.name))
+      fns(doneCode) = Fn(
+        doneCode,
+        List(env, wArg, arg, wRet),
+        out.ctype,
+        Expr.Let(out, Rhs.Call("fx_slot_fit", List(arg, wArg, wRet), runtime = true), Expr.Ret(out))
+      )
+
   private[backend] def handle(h: Trees.HandleExpr, sc: Scope)(k: K): Expr =
     val arithmetic = Set("Overflow", "DivideByZero")
     arithHandled ++= h.operationClauses.flatMap(c => globals.get(c.effect).map(symbols.preludeName)).filter(arithmetic)
     val clauses = h.operationClauses.map { c =>
-      val info = unit.typing.flatMap(_.types.clauseOf(c))
-      val effect = info.map(_.effect).orElse(globals.get(c.effect)).getOrElse(SymbolId.Root)
+      val (info, effect) = clauseEffect(c)
       (c, info, effect)
     }
-    val abortiveClauses =
-      clauses.collect { case (c, info, effect) if Members.abortive(symbols, effect, c.op) => (c, info) }
-    val linearClauses = clauses.flatMap { case (c, infoOpt, effect) =>
-      if Members.abortive(symbols, effect, c.op) then None
-      else
-        infoOpt match
-          case Some(info) if unit.quantities.exists(_.clauseVerified(c)) => Some(c -> info)
-          case _                                                         =>
-            problems += problem(
-              DiagCode.B002,
-              c.span,
-              s"`${c.effect}.${c.op}`: a handler clause that is not a verified linear tail resume is not supported"
-            )
-            None
+    val abortiveClauses: AbortiveClauses =
+      clauses.collect { case (c, info, effect) if clauseAborts(c, effect) => (c, info) }
+    val nonAbortive = clauses.filterNot((c, _, effect) => clauseAborts(c, effect))
+    val linearClauses: LinearClauses = nonAbortive.collect {
+      case (c, Some(info), _) if verifiedLinearClause(c) => (c, info)
     }
+    val capturingClauses: CapturingClauses = nonAbortive.collect {
+      case (c, Some(info), _) if !verifiedLinearClause(c) => (c, info)
+    }
+    nonAbortive.foreach { case (c, infoOpt, _) =>
+      if infoOpt.isEmpty then
+        reportB002(c, s"`${c.effect}.${c.op}`: a handler clause with no typer information is not supported")
+    }
+    if capturingClauses.nonEmpty then handleCapturing(h, sc, abortiveClauses, linearClauses, capturingClauses)(k)
+    else handleDirect(h, sc, linearClauses, abortiveClauses)(k)
+
+  /** `handle` with no capturing clause: abortive dispatch and directly-called verified linear clauses. */
+  private def handleDirect(
+      h: Trees.HandleExpr,
+      sc: Scope,
+      linearClauses: LinearClauses,
+      abortiveClauses: AbortiveClauses
+  )(k: K): Expr =
     val subjectType = typeOf(h.subject, sc)
     def finish(evMap: Map[String, Var]): Expr =
-      val subjectScope = sc.copy(evidence = (sc.evidence -- evMap.keySet) ++ evMap)
-      val code = s"handle.${ids.next()}"
-      val body = owner.withValue(code)(tail(h.subject, subjectScope))
-      val captures = this.captures(body, Nil)
-      fns(code) = Fn(code, captures, ctype(subjectType, h.span), body)
-      val v = named(h.returnClause.map(_.param), "subject", subjectType, h.span)
+      val (code, captures) = subjectWith(h, sc, evMap, ctype(subjectType, h.span))
+      val v = subjectVar(h, subjectType)
       val resultType = ctype(typeOf(h, sc), h.span)
-      val returned =
-        h.returnClause.fold(Expr.Ret(v): Expr) { rc =>
-          def body(cs: Scope) = tailCleaned(rc.body, cs, Some(rc), None, resultType)
-          rc.param match
-            case p: Trees.WildcardPat if dropsPart(p, subjectType, sc) =>
-              droppedValue(v, subjectType, sc, p.span)(body(sc))
-            case p => bindPattern(p, Scrutinee(v, subjectType), sc)(body)
-        }
-      val normal = guardedBy(Rhs.Call("fx_aborting", Nil, runtime = true), Expr.Ret(Atom.UnitC), returned, resultType)
+      val returned = returnedClause(h, v, subjectType, sc, resultType)
+      val normal =
+        guardedBy(
+          Rhs.Call("fx_aborting", Nil, runtime = true),
+          Expr.Ret(Atom.UnitC),
+          returned,
+          resultType
+        )
       val dispatch = abortiveClauses.foldRight(normal) { case ((c, info), otherwise) =>
-        /** A clause that picked one of several instances (Rule E6.1.a) catches that instance only ([[instanceId]]). */
-        val picked = info.filter(_.picked).map(i => concreteTypes(i.args, sc))
-        globals.get(c.effect) match
-          case Some(effect) if picked.exists(as => instanceTag(effect, as).isEmpty) =>
-            unsupportedThen(c.span, "a clause that picks an effect instance whose type is not known here", otherwise)
-          case Some(effect) =>
-            val id = picked.fold(effectId(effect))(instanceId(effect, _))
-            val caught = Rhs.Call("fx_abort_catch", List(id), runtime = true)
-
-            /** The clause owns the payload: what its binders still hold at its end is cleaned there, also when the body
-              * aborts ([[tailCleaned]], the analysis's exit plan for the clause).
-              */
-            def body(cs: Scope) = tailCleaned(c.body, cs, Some(c), None, resultType)
-            def bound(p: Tree, v: Var)(cs: Scope) = p match
-              case _: Trees.WildcardPat if dropsPart(p, typeOf(p, sc), cs) =>
-                droppedValue(v, typeOf(p, sc), cs, p.span)(body(cs))
-              case _ => bindPattern(p, Scrutinee(v, typeOf(p, sc)), cs)(body)
-
-            /** The clause takes what it needs of the caught failure, its payload and those suppressed on it
-              * ([[taken]]), and ends it (`fx_abort_caught_end`) before anything of its body runs: an abort in the
-              * clause, or a nested clause, finds nothing of it left.
-              */
-            val receives = info.exists(_.receives)
-            val clause = c.params.headOption.fold(taken(receives, c, sc)(body)) { p =>
-              val payload = named(Some(p), "payload", typeOf(p, sc), p.span)
-              received(payload, typeOf(p, sc), Rhs.Call("fx_abort_payload", Nil, runtime = true))(
-                taken(receives, c, sc)(bound(p, payload))
-              )
-            }
-            guardedBy(caught, clause, otherwise, resultType)
-          case None => unsupportedThen(c.span, s"effect `${c.effect}`", otherwise)
+        abortClause(c, info, sc, resultType).fold(otherwise)((caught, clause) =>
+          guardedBy(caught, clause, otherwise, resultType)
+        )
       }
       Expr.Let(v, Rhs.Catch(code, captures), bind(Rhs.If(Atom.BoolC(true), dispatch, Expr.Ret(Atom.UnitC)), h, sc)(k))
     def install(rest: List[(Trees.OperationClause, ClauseInfo)], evMap: Map[String, Var]): Expr =
@@ -272,11 +281,358 @@ private[backend] trait Handlers:
         case Nil                   => finish(evMap)
         case (c, info) :: tailRest =>
           linearClause(c, info, sc) { ev =>
-            val args = concreteTypes(info.args, sc)
-            val key = evidenceKey(info.effect, LinearEffects.argsKey(symbols, args), c.op)
+            val key = evidenceKeyFor(c, info, sc)
             install(tailRest, if evMap.contains(key) then evMap else evMap.updated(key, ev))
           }
     install(linearClauses, Map.empty)
+
+  /** `handle` with at least one capturing clause: yield-bubbling continuation frames. */
+  private def handleCapturing(
+      h: Trees.HandleExpr,
+      sc: Scope,
+      abortiveClauses: AbortiveClauses,
+      linearClauses: LinearClauses,
+      capturingClauses: CapturingClauses
+  )(k: K): Expr =
+    val subjectType = typeOf(h.subject, sc)
+    val subjectCT = ctype(subjectType, h.span)
+    val resultType = ctype(typeOf(h, sc), h.span)
+    val pid = fresh("prompt", CType.Int(64, signed = true))
+    val evVar = fresh("ev.saved", CType.Boxed)
+    val v = subjectVar(h, subjectType)
+    val flatSubject = subjectCT match
+      case f: CType.Flat if f.words.sizeIs > 1 => true
+      case _                                   => false
+    val vBox = Option.when(flatSubject)(fresh("subject.box", CType.Boxed))
+    val returned = returnedClause(h, v, subjectType, sc, resultType)
+    val abortEntries = abortiveClauses.flatMap((c, info) => abortClause(c, info, sc, resultType))
+    val driverCode = s"handle.after.${ids.next()}"
+    val kc = fresh("k", CType.Boxed)
+    val snapVar = Option.when(useEvidence)(fresh("snap", CType.Boxed))
+    val left = fresh("left", CType.Unit)
+    val kind = unit.quantities.flatMap(_.handler(h))
+
+    final case class Plan(
+        c: Trees.OperationClause,
+        info: ClauseInfo,
+        opRetType: Type,
+        opRetCT: CType,
+        opIdx: Int,
+        params: List[Var],
+        types: List[Type],
+        directOp: Boolean
+    )
+    val plans: List[Plan] = capturingClauses.zipWithIndex.map { case ((c, info), index) =>
+      val (params, types) = clauseParams(c, info, sc)
+      val opRetType = typeAt(info.result, sc)
+      val opRetCT = ctype(opRetType, c.span)
+      val cts = types.map(ctype(_, c.span))
+      val direct = !packageMode &&
+        (cts match
+          case Nil     => true
+          case List(t) => directArgType(t)
+          case _       => false)
+      Plan(c, info, opRetType, opRetCT, index, params, types, direct)
+    }
+    val siteId = nextYieldSite()
+    val opRets = plans.map(_.opRetCT)
+    val mono =
+      if !packageMode && opRets.nonEmpty && opRets.distinct.sizeIs == 1 &&
+        Yields.simpleConcrete(opRets.head) && Yields.simpleConcrete(subjectCT)
+      then Some((opRets.head, subjectCT))
+      else None
+    val local = kind.contains(fixed.qtt.HandlerKind.CapturingLocal)
+    val contextVars: List[Var] = (sc.env.values.toList ++ sc.evidence.values.toList ++ sc.rest.toList).distinct
+    def directResumeOk(plan: Plan): Boolean =
+      !packageMode && !kind.contains(fixed.qtt.HandlerKind.CapturingEscaping) &&
+        !containsResumeInLambda(plan.c.body)
+    final case class ResumeInfo(plan: Plan, name: String, k: Var, snap: Option[Var], arg: Var)
+    val resumeInfos: Map[Int, ResumeInfo] = plans.flatMap { plan =>
+      if directResumeOk(plan) then
+        val name = s"resume.${ids.next()}"
+        val k = fresh("rc.k", CType.Boxed)
+        val snap = Option.when(useEvidence)(fresh("rc.snap", CType.Boxed))
+        val arg = fresh("rc.arg", plan.opRetCT)
+        Some(plan.opIdx -> ResumeInfo(plan, name, k, snap, arg))
+      else None
+    }.toMap
+    final case class ClauseInfo2(plan: Plan, name: String, k: Var, snap: Option[Var])
+    val clauseInfos: Map[Int, ClauseInfo2] = plans.filter(_.directOp).map { plan =>
+      val name = s"clause.${ids.next()}"
+      val k = fresh("clause.k", CType.Boxed)
+      val snap = Option.when(useEvidence)(fresh("clause.snap", CType.Boxed))
+      plan.opIdx -> ClauseInfo2(plan, name, k, snap)
+    }.toMap
+    yieldSites(pid.name) = YieldSite(
+      siteId,
+      pid.name,
+      subjectCT,
+      opRets,
+      local && !packageMode,
+      mono,
+      driverCode,
+      resumeInfos.values.map(_.name).toList
+    )
+
+    def directBranch(plan: Plan): Expr =
+      val raw = fresh("yield.arg", CType.Int(64, signed = true))
+      val info = clauseInfos.getOrElse(plan.opIdx, sys.error(s"internal: no clause code for `${plan.c.op}`"))
+      val res = fresh("clause.res", resultType)
+      val args = kc :: snapVar.toList ::: plan.params ::: (pid :: contextVars)
+      val call = Expr.Let(res, Rhs.Call(info.name, args, runtime = false), Expr.Ret(res))
+      val bound = plan.types match
+        case Nil    => call
+        case t :: _ => bindFromRaw(raw, ctype(t, plan.c.span), plan.params.head, call)
+      Expr.Let(raw, Rhs.Call("fx_yield_arg", Nil, runtime = true), bound)
+
+    val generalAction: Expr =
+      val runner = fresh("runner", CType.Boxed)
+      val res = fresh("res", resultType)
+      val args = kc :: snapVar.toList
+      Expr.Let(
+        runner,
+        Rhs.Call("fx_yield_clause", Nil, runtime = true),
+        Expr.Let(res, Rhs.CallClosure(runner, args), Expr.Ret(res))
+      )
+
+    lazy val catchBranch: Expr =
+      val dispatch =
+        if plans.exists(_.directOp) then
+          val opVar = fresh("yield.op", CType.Int(64, signed = true))
+          val matched = plans.filter(_.directOp).foldRight(generalAction) { (plan, otherwise) =>
+            val condition = Rhs.Prim(PrimOp.Eq, List(opVar, Atom.IntC(plan.opIdx, opVar.ctype)))
+            guardedBy(condition, directBranch(plan), otherwise, resultType)
+          }
+          Expr.Let(opVar, Rhs.Call("fx_yield_op", Nil, runtime = true), matched)
+        else generalAction
+      val leftOut =
+        if useEvidence then Expr.Let(left, Rhs.Call("fx_ev_leave", List(evVar), runtime = true), dispatch)
+        else dispatch
+      val withSnap = snapVar.fold(leftOut)(s =>
+        Expr.Let(s, Rhs.Call("fx_ev_snapshot", Nil, runtime = true), leftOut)
+      )
+      Expr.Let(kc, Rhs.Call("fx_yield_take", Nil, runtime = true), withSnap)
+
+    def leaveThen(rest: Expr): Expr =
+      if useEvidence then
+        Expr.Let(
+          fresh("left", CType.Unit),
+          Rhs.Call("fx_ev_leave", List(evVar), runtime = true),
+          rest
+        )
+      else rest
+
+    def assemble(bindReturned: Expr => Expr): Expr =
+      val abortPath =
+        val dispatch = abortEntries.foldRight(Expr.Ret(Atom.UnitC): Expr) { case ((caught, clause), otherwise) =>
+          guardedBy(caught, clause, otherwise, resultType)
+        }
+        leaveThen(dispatch)
+      val normalPath = leaveThen(bindReturned(returned))
+      val elseBranch =
+        guardedBy(Rhs.Call("fx_yielding", Nil, runtime = true), Expr.Ret(Atom.UnitC), normalPath, resultType)
+      val yieldBranch =
+        guardedBy(Rhs.Call("fx_yield_catch", List(pid), runtime = true), catchBranch, elseBranch, resultType)
+      guardedBy(Rhs.Call("fx_aborting", Nil, runtime = true), abortPath, yieldBranch, resultType)
+
+    lazy val afterTemplate = assemble(identity)
+    lazy val afterFlatTemplate =
+      if flatSubject then Some(assemble(r => Expr.Let(v, Rhs.Move(vBox.get), r))) else None
+
+    def resumeBody(kChain: Var, evSnap: Option[Var], argVar: Var, opRetType: Type, span: fixed.util.Span): Expr =
+      val opRetCT = ctype(opRetType, span)
+      val withArg =
+        if !packageMode && mono.isDefined && !flatSubject then
+          Expr.Let(v, Rhs.Catch(Yields.dispatcherName(siteId), List(kChain, argVar)), afterTemplate)
+        else
+          val wArg = fresh("w.arg", CType.Witness)
+          val slotArg = fresh("slot.arg", CType.Slot(wArg.name))
+          def resumeWith(witness: Atom): Rhs =
+            if packageMode then Rhs.CallClosure(kChain, List(wArg, slotArg, witness))
+            else Rhs.Catch(Yields.resume, List(kChain, wArg, slotArg, witness))
+          val resultExpr =
+            if flatSubject then
+              Expr.Let(vBox.get, resumeWith(Atom.StaticWitness("ref")), afterFlatTemplate.get)
+            else Expr.Let(v, resumeWith(witnessAtom(subjectType)), afterTemplate)
+          opRetCT match
+            case f: CType.Flat if f.words.sizeIs > 1 =>
+              val box = fresh("arg.box", CType.Boxed)
+              Expr.Let(
+                box,
+                Rhs.Con(0, List(argVar)),
+                Expr.Let(
+                  wArg,
+                  Rhs.Move(Atom.StaticWitness("ref")),
+                  Expr.Let(slotArg, Rhs.Move(box), resultExpr)
+                )
+              )
+            case _ =>
+              Expr.Let(
+                wArg,
+                Rhs.Move(witnessAtom(opRetType)),
+                Expr.Let(slotArg, Rhs.Move(argVar), resultExpr)
+              )
+      evSnap.fold(withArg)(snap => Expr.Let(evVar, Rhs.Call("fx_ev_restore", List(snap), runtime = true), withArg))
+
+    def clauseBody(
+        plan: Plan,
+        params: List[Var],
+        types: List[Type],
+        actualK: Var,
+        actualSnap: Option[Var]
+    ): Expr =
+      def body(target: CapturingResume): Expr =
+        inClause(Some(target))(
+          bindParams(plan.c.params, params, types, sc) { inner =>
+            tailCleaned(plan.c.body, inner, Some(plan.c), None, resultType)
+          }
+        )
+      resumeInfos.get(plan.opIdx) match
+        case Some(info) =>
+          body(CapturingResume.Direct(info.name, actualK :: actualSnap.toList ::: pid :: contextVars))
+        case None =>
+          val arg = fresh("resume.arg", plan.opRetCT)
+          closure(List(arg), resumeBody(actualK, actualSnap, arg, plan.info.result, plan.c.span), resultType) { kFn =>
+            body(CapturingResume.Closure(kFn))
+          }
+
+    def capturingStart(): (Var, Expr, Var) =
+      if packageMode then ensureDone()
+      val start = fresh("start", CType.Unit)
+      val done = fresh("done", CType.Boxed)
+      val put = fresh("put", CType.Unit)
+      val cell = if packageMode then Rhs.Closure(doneCode, Nil) else Rhs.Con(Yields.doneTag, Nil)
+      val tail =
+        Expr.Let(done, cell, Expr.Let(put, Rhs.Call("fx_yield_put", List(done), runtime = true), Expr.Ret(Atom.UnitC)))
+      (start, tail, put)
+
+    def capturingEvidence(plan: Plan)(k: Var => Expr): Expr =
+      if plan.directOp then
+        val (start, doneBody, _) = capturingStart()
+        val opAtom = Atom.IntC(plan.opIdx, CType.Int(64, signed = true))
+        def afterStart(arg: Atom): Expr =
+          Expr.Let(
+            start,
+            Rhs.Call("fx_yield_start_op", List(pid, opAtom, arg), runtime = true),
+            doneBody
+          )
+        val body = plan.params match
+          case Nil    => afterStart(Atom.IntC(0, CType.Int(64, signed = true)))
+          case p :: _ => withI64(p, p.ctype)(afterStart)
+        closure(plan.params, body, plan.opRetCT, handler = true)(k)
+      else
+        val kChain = fresh("k.chain", CType.Boxed)
+        val evSnap = Option.when(useEvidence)(fresh("ev.snap", CType.Boxed))
+        closure(
+          plan.params,
+          closure(
+            kChain :: evSnap.toList,
+            clauseBody(plan, plan.params, plan.types, kChain, evSnap),
+            resultType
+          ) { runner =>
+            val (start, doneBody, _) = capturingStart()
+            Expr.Let(
+              start,
+              Rhs.Call("fx_yield_start", List(pid, runner), runtime = true),
+              doneBody
+            )
+          },
+          plan.opRetCT,
+          handler = true
+        )(k)
+
+    resumeInfos.values.foreach { info =>
+      val params = info.k :: info.snap.toList ::: (pid :: contextVars) ::: List(info.arg)
+      fns(info.name) = Fn(
+        info.name,
+        params,
+        resultType,
+        resumeBody(info.k, info.snap, info.arg, info.plan.info.result, info.plan.c.span)
+      )
+    }
+    clauseInfos.values.foreach { info =>
+      val plan = info.plan
+      val params = info.k :: info.snap.toList ::: plan.params ::: (pid :: contextVars)
+      val body = owner.withValue(info.name) {
+        clauseBody(plan, plan.params, plan.types, info.k, info.snap)
+      }
+      fns(info.name) = Fn(info.name, params, resultType, body)
+    }
+
+    val installs: List[(Boolean, Trees.OperationClause, ClauseInfo)] =
+      linearClauses.map((c, info) => (false, c, info)) ++
+        capturingClauses.map((c, info) => (true, c, info))
+
+    def driverRest(evMap: Map[String, Var]): Expr =
+      val (subjectCode, subjectCaps) = subjectWith(h, sc, evMap, subjectCT)
+      Expr.Let(v, Rhs.Catch(subjectCode, subjectCaps), afterTemplate)
+
+    def installCapturing(rest: List[(Boolean, Trees.OperationClause, ClauseInfo)], evidence: Map[String, Var]): Expr =
+      rest match
+        case Nil                      => driverRest(evidence)
+        case (isCap, c, info) :: more =>
+          val key = evidenceKeyFor(c, info, sc)
+          val put = (ev: Var) =>
+            installCapturing(more, if evidence.contains(key) then evidence else evidence.updated(key, ev))
+          if isCap then
+            val plan = plans.find(_.c eq c).getOrElse(sys.error(s"internal: no plan for capturing clause `${c.op}`"))
+            capturingEvidence(plan)(put)
+          else linearClause(c, info, sc)(put)
+
+    val installed = installCapturing(installs, Map.empty)
+    val driverBody = Expr.Let(
+      pid,
+      Rhs.Call("fx_prompt_next", Nil, runtime = true),
+      if useEvidence then Expr.Let(evVar, Rhs.Call("fx_ev_now", Nil, runtime = true), installed) else installed
+    )
+    val driverCaps = captures(driverBody, Nil)
+    fns(driverCode) = Fn(driverCode, driverCaps, resultType, driverBody)
+    bind(Rhs.Call(driverCode, driverCaps, runtime = false), h, sc)(k)
+
+  private def directArgType(t: CType): Boolean = t match
+    case CType.Int(bits, _) if bits <= 64           => true
+    case CType.Bool | CType.Float(_) | _: CType.Imm => true
+    case _                                          => false
+
+  private def hasResume(t: Tree): Boolean = t match
+    case _: Trees.Resume => true
+    case _               => false
+
+  private def resumeCaptured(t: Tree): Boolean =
+    Trees.subtrees(t).exists {
+      case l: Trees.LambdaExpr => Trees.subtrees(l.body).exists(hasResume)
+      case f: Trees.FnDecl     => f.body.toList.flatMap(Trees.subtrees).exists(hasResume)
+      case _                   => false
+    }
+
+  private def containsResumeInLambda(t: Tree): Boolean = resumeCaptured(t)
+
+  private def withI64(a: Atom, t: CType)(rest: Atom => Expr): Expr =
+    t match
+      case CType.Int(64, _) | _: CType.Imm      => rest(a)
+      case CType.Int(bits, signed) if bits < 64 => widenFor(a, CType.Int(64, signed))(rest)
+      case CType.Bool                           =>
+        val w = fresh("op.arg.i64", CType.Int(64, signed = false))
+        val rhs = Rhs.If(a, Expr.Ret(Atom.IntC(1, w.ctype)), Expr.Ret(Atom.IntC(0, w.ctype)))
+        Expr.Let(w, rhs, rest(w))
+      case CType.Float(_) => withRawSlot(a, "op.arg")(rest)
+      case _              => rest(a)
+
+  private def withRawSlot(a: Atom, base: String)(rest: Var => Expr): Expr =
+    val w = fresh(s"$base.w", CType.Witness)
+    val s = fresh(s"$base.slot", CType.Slot(w.name))
+    Expr.Let(w, Rhs.Move(Atom.StaticWitness("imm8")), Expr.Let(s, Rhs.Move(a), rest(s)))
+
+  private def bindFromRaw(raw: Var, t: CType, param: Var, body: Expr): Expr =
+    t match
+      case CType.Int(64, _) | _: CType.Imm =>
+        Expr.Let(param, Rhs.Move(raw), body)
+      case CType.Int(_, _) =>
+        Expr.Let(param, Rhs.Prim(PrimOp.Widen, List(raw)), body)
+      case CType.Bool =>
+        Expr.Let(param, Rhs.Prim(PrimOp.Ne, List(raw, Atom.IntC(0, raw.ctype))), body)
+      case CType.Float(_) => withRawSlot(raw, "raw")(s => Expr.Let(param, Rhs.Move(s), body))
+      case _              => Expr.Let(param, Rhs.Move(raw), body)
 
   /** `rest` in abortive clause `c`, which ends the failure it caught after it took what it needs of those suppressed on
     * it, `failures`, last first: a snapshot where it reads them (`receives`, [[suppressedSnapshot]]), and the payloads
@@ -436,6 +792,69 @@ private[backend] trait Handlers:
     * arguments; its body returns the value of the clause's direct tail `resume`.
     */
   private def linearClause(c: Trees.OperationClause, info: ClauseInfo, sc: Scope)(k: Var => Expr): Expr =
+    val (vs, ts) = clauseParams(c, info, sc)
+    val ret = typeAt(info.result, sc)
+    closure(
+      vs,
+      inLinearClause.withValue(true)(inCapturingClause.withValue(None)(
+        bindParams(c.params, vs, ts, sc)(inner => tail(c.body, inner))
+      )),
+      ctype(ret, c.span),
+      handler = true
+    )(k)
+
+  /** The variable bound to a `handle`'s subject result. */
+  private def subjectVar(h: Trees.HandleExpr, subjectType: Type): Var =
+    named(h.returnClause.map(_.param), "subject", subjectType, h.span)
+
+  /** The result of a `handle` after its subject returns normally. */
+  private def returnedClause(h: Trees.HandleExpr, v: Var, subjectType: Type, sc: Scope, resultType: CType): Expr =
+    h.returnClause.fold(Expr.Ret(v): Expr)(rc => returnBinding(rc, v, subjectType, sc, resultType))
+
+  /** The subject function of a `handle` under the evidence `evMap`, its capture list, added to `fns`. */
+  private def subjectWith(
+      h: Trees.HandleExpr,
+      sc: Scope,
+      evMap: Map[String, Var],
+      subjectCT: CType
+  ): (String, List[Var]) =
+    defineSubject(h, sc.copy(evidence = (sc.evidence -- evMap.keySet) ++ evMap), subjectCT)
+
+  /** The subject function of a `handle`, its capture list, added to `fns`. */
+  private def defineSubject(
+      h: Trees.HandleExpr,
+      subjectScope: Scope,
+      subjectCT: CType
+  ): (String, List[Var]) =
+    val code = s"handle.${ids.next()}"
+    val body = owner.withValue(code)(tail(h.subject, subjectScope))
+    val caps = this.captures(body, Nil)
+    fns(code) = Fn(code, caps, subjectCT, body)
+    (code, caps)
+
+  /** The evidence key of clause `c` at `sc`'s types. */
+  private def evidenceKeyFor(c: Trees.OperationClause, info: ClauseInfo, sc: Scope): String =
+    val args = concreteTypes(info.args, sc)
+    evidenceKey(info.effect, LinearEffects.argsKey(symbols, args), c.op)
+
+  /** Bind a `return` clause's parameter to the subject's result. */
+  private def returnBinding(
+      rc: Trees.ReturnClause,
+      v: Var,
+      subjectType: Type,
+      sc: Scope,
+      resultType: CType
+  ): Expr =
+    def body(cs: Scope) = tailCleaned(rc.body, cs, Some(rc), None, resultType)
+    inLinearClause.withValue(false)(inCapturingClause.withValue(None)(
+      rc.param match
+        case p: Trees.WildcardPat if dropsPart(p, subjectType, sc) =>
+          droppedValue(v, subjectType, sc, p.span)(body(sc))
+        case p => bindPattern(p, Scrutinee(v, subjectType), sc)(body)
+    ))
+
+  /** The parameters of a clause and their types. */
+  private def clauseParams(c: Trees.OperationClause, info: ClauseInfo, sc: Scope): (List[Var], List[Type]) =
     val types = info.paramTypes.map(t => typeAt(t, sc))
     val params = c.params.zip(types).map { (p, t) =>
       val base = p match
@@ -443,20 +862,69 @@ private[backend] trait Handlers:
         case _                     => "p"
       typed(fresh(base, ctype(t, p.span)), t, p.span)
     }
-    val ret = typeAt(info.result, sc)
-    def bindParams(ps: List[Tree], vs: List[Var], ts: List[Type], scope: Scope)(rest: Scope => Expr): Expr =
-      (ps, vs, ts) match
-        case (p :: ps1, v :: vs1, t :: ts1) =>
-          bindPattern(p, Scrutinee(v, t), scope) { inner => bindParams(ps1, vs1, ts1, inner)(rest) }
-        case _ => rest(scope)
-    closure(
-      params,
-      inLinearClause.withValue(true)(
-        bindParams(c.params, params, types, sc)(inner => tail(c.body, inner))
-      ),
-      ctype(ret, c.span),
-      handler = true
-    )(k)
+    (params, types)
+
+  /** Bind each clause parameter pattern to its closure parameter. */
+  private def bindParams(ps: List[Tree], vs: List[Var], ts: List[Type], scope: Scope)(rest: Scope => Expr): Expr =
+    (ps, vs, ts) match
+      case (p :: ps1, v :: vs1, t :: ts1) =>
+        bindPattern(p, Scrutinee(v, t), scope) { inner => bindParams(ps1, vs1, ts1, inner)(rest) }
+      case _ => rest(scope)
+
+  /** The abort catch and dispatch clause of an abortive operation clause, if its effect and instance are known. */
+  private def abortClause(
+      c: Trees.OperationClause,
+      info: Option[ClauseInfo],
+      sc: Scope,
+      resultType: CType
+  ): Option[(Rhs, Expr)] =
+    val picked = info.filter(_.picked).map(i => concreteTypes(i.args, sc))
+    globals.get(c.effect) match
+      case Some(effect) if picked.exists(as => instanceTag(effect, as).isEmpty) =>
+        problems += problem(
+          DiagCode.B005,
+          c.span,
+          "a clause that picks an effect instance whose type is not known here is not supported by the backend slice yet"
+        )
+        None
+      case Some(effect) =>
+        val id = picked.fold(effectId(effect))(instanceId(effect, _))
+        val caught = Rhs.Call("fx_abort_catch", List(id), runtime = true)
+
+        /** The clause owns the payload: what its binders still hold at its end is cleaned there, also when the body
+          * aborts ([[tailCleaned]], the analysis's exit plan for the clause).
+          */
+        def body(cs: Scope) = inLinearClause.withValue(false)(inCapturingClause.withValue(None)(tailCleaned(
+          c.body,
+          cs,
+          Some(c),
+          None,
+          resultType
+        )))
+        def bound(p: Tree, v: Var)(cs: Scope) = p match
+          case _: Trees.WildcardPat if dropsPart(p, typeOf(p, sc), cs) =>
+            droppedValue(v, typeOf(p, sc), cs, p.span)(body(cs))
+          case _ => bindPattern(p, Scrutinee(v, typeOf(p, sc)), cs)(body)
+
+        /** The clause takes what it needs of the caught failure, its payload and those suppressed on it
+          * ([[taken]]), and ends it (`fx_abort_caught_end`) before anything of its body runs: an abort in the
+          * clause, or a nested clause, finds nothing of it left.
+          */
+        val receives = info.exists(_.receives)
+        val clause = c.params.headOption.fold(taken(receives, c, sc)(body)) { p =>
+          val payload = named(Some(p), "payload", typeOf(p, sc), p.span)
+          received(payload, typeOf(p, sc), Rhs.Call("fx_abort_payload", Nil, runtime = true))(
+            taken(receives, c, sc)(bound(p, payload))
+          )
+        }
+        Some(caught -> clause)
+      case None =>
+        problems += problem(
+          DiagCode.B005,
+          c.span,
+          s"effect `${c.effect}` is not supported by the backend slice yet"
+        )
+        None
 
   /** A variable for a value a clause binds whole: named as its pattern names it, so that a message about it does, else
     * `base`. Its type is for messages only (`fipTypes`): in `types`, demand inference would pair a constructor with the

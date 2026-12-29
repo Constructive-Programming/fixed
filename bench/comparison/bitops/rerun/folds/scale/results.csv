@@ -1,0 +1,4 @@
+kernel,language,max_count,cpu_ns_per_item,wall_ns_per_item,intercept_us,cpu_zero_us,cpu_quarter_us,cpu_half_us,cpu_full_us,cpu_full_mad_us,wall_full_ms
+recurrence,fold,64000000,2.956,3.133,694.6,627,48028,95338,189802,322,201.07
+gcd,fold,4000000,44.68,48.137,588.4,636,45215,89934,179330,579,192.991
+decimal,fold,8000000,74.138,77.926,1412.0,652,149500,299768,593664,2139,623.503

@@ -80,7 +80,8 @@ object Main:
           "--no-scalar",
           "--no-step-copies",
           "--no-parallel",
-          "--no-flat-values"
+          "--no-flat-values",
+          "--no-recursive-inline"
         )(a)
       )
     val sizeFlag = "--max-step-inline-size="
@@ -100,6 +101,7 @@ object Main:
         scalar = !flags.contains("--no-scalar"),
         parallel = !flags.contains("--no-parallel"),
         flat = !flags.contains("--no-flat-values"),
+        recursiveInline = !flags.contains("--no-recursive-inline"),
         steps = steps
       ),
       rest
@@ -137,7 +139,8 @@ object Main:
       constantSteps = opts.constantSteps,
       lock = Some(lock),
       requireProved = opts.requireProved,
-      noPropCache = opts.noPropCache
+      noPropCache = opts.noPropCache,
+      parameterSpecificity = opts.parameterSpecificity
     )
     PropsLock.record(Compiler.compile(unit))
 
@@ -298,7 +301,8 @@ object Main:
         mode.fusion,
         mode.scalar,
         mode.steps,
-        flat = mode.flat
+        flat = mode.flat,
+        recursiveInline = mode.recursiveInline
       )
     ) match
       case Some(Right(a)) =>

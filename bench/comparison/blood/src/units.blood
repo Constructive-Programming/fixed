@@ -1,0 +1,57 @@
+namespace suite.units
+
+struct Door<S> { name: str }
+struct Locked {}
+struct Unlocked {}
+struct Open {}
+fn unlock(move d: Door<Locked>) -> Door<Unlocked> { Door { name: d.name } }
+fn open(move d: Door<Unlocked>) -> Door<Open> { Door { name: d.name } }
+fn close(move d: Door<Open>) -> Door<Unlocked> { Door { name: d.name } }
+fn lock(move d: Door<Unlocked>) -> Door<Locked> { Door { name: d.name } }
+
+struct Socket<S> { port: u16 }
+struct Closed {}
+struct Listening {}
+struct Connected {}
+fn bind(s: Socket<Closed>) -> Socket<Listening> { Socket { port: s.port } }
+fn accept(s: Socket<Listening>) -> Socket<Connected> { Socket { port: s.port } }
+fn disconnect(s: Socket<Connected>) -> Socket<Closed> { Socket { port: s.port } }
+fn send(s: Socket<Connected>, msg: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("Sending on port ${s.port}: $msg\n")?
+}
+
+struct Quantity<U> { v: f64 }
+struct Meters {}
+struct Seconds {}
+struct Speed {}
+struct Accel {}
+struct Mass {}
+struct Force {}
+fn add<U>(a: Quantity<U>, b: Quantity<U>) -> Quantity<U> { Quantity { v: a.v + b.v } }
+fn speed(d: Quantity<Meters>, t: Quantity<Seconds>) -> Quantity<Speed> {
+    Quantity { v: d.v / t.v }
+}
+fn weight(m: Quantity<Mass>, a: Quantity<Accel>) -> Quantity<Force> {
+    Quantity { v: m.v * a.v }
+}
+fn distance(v: Quantity<Speed>, a: Quantity<Accel>, t: Quantity<Seconds>) -> Quantity<Meters> {
+    Quantity { v: v.v * t.v + 0.5 * a.v * t.v * t.v }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let front: Door<Locked> = Door { name: "front" }
+        let door = lock(close(open(unlock(move front))))
+        std.sys.Stdio.write_out("Door: ${door.name}\n")?
+        let socket: Socket<Closed> = Socket { port: 8080 }
+        let conn = accept(bind(socket))
+        send(conn, "Hello, client!")?
+        std.sys.Stdio.write_out("Connection on port ${disconnect(conn).port} closed\n")?
+        let v = speed(Quantity { v: 100.0 }, Quantity { v: 9.58 })
+        let d: Quantity<Meters> = add(Quantity<Meters> { v: 50.0 }, Quantity<Meters> { v: 30.0 })
+        let f = weight(Quantity { v: 70.0 }, Quantity { v: 9.81 })
+        let x = distance(Quantity { v: 10.0 }, Quantity { v: 2.0 }, Quantity { v: 5.0 })
+        std.sys.Stdio.write_out("Speed: ${v.v} m/s\nTotal distance: ${d.v} m\nWeight: ${f.v} N\nDistance traveled: ${x.v} m\n")?
+        0
+    } catch { _ => 1 }
+}

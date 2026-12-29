@@ -4605,6 +4605,10 @@
     "named": false
   },
   {
+    "type": "affine",
+    "named": false
+  },
+  {
     "type": "as",
     "named": false
   },
@@ -4699,6 +4703,10 @@
   },
   {
     "type": "match",
+    "named": false
+  },
+  {
+    "type": "multishot",
     "named": false
   },
   {

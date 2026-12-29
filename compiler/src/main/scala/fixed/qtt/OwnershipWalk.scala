@@ -5,7 +5,7 @@ import scala.collection.mutable
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, render}
 import fixed.typer.{Members, Paras, Resolution}
-import fixed.util.DiagCode
+import fixed.util.{DiagCode, Span}
 
 /** One function body's walk: its expressions and calls, and the contract read off its final state. `captured` holds
   * the outer binders a local function sees.
@@ -34,7 +34,19 @@ final private[qtt] class Walk(
     val env = captured ++ env0
     decl.body.foreach(body => expr(body, Pos.Escape, env))
     pbs.flatten.foreach(settle(_, decl.span))
-    val params = ps.zip(pbs).zipWithIndex.map { case ((p, b), i) =>
+    val params = parameterSummaries(ps, pbs)
+    val checked = checkMultishot(ps, params)
+    checkRowVars(ps, checked)
+    pbs.zip(checked).foreach { (b, s) =>
+      b.filter(x => live(x.tree) && s.mode == ParamMode.Dispose).foreach(x => exitItem(decl, x, decl.span))
+    }
+    exposures(pbs.zip(checked).collect {
+      case (Some(x), s) if s.mode == ParamMode.Borrow || s.mode == ParamMode.Duplicate => x.tree
+    }.toSet)
+    if decl.body.isEmpty then bodyless(checked) else finish(checked)
+
+  private def parameterSummaries(ps: List[Trees.FnParam], pbs: List[Option[Binder]]): List[ParamSummary] =
+    ps.zip(pbs).zipWithIndex.map { case ((p, b), i) =>
       val consume = p.binding.isConsume
       val mode = b match
         case None                       => if consume then ParamMode.Dispose else ParamMode.Borrow
@@ -44,13 +56,56 @@ final private[qtt] class Walk(
         case Some(_)                    => ParamMode.Transfer
       ParamSummary(i, p.name, consume, mode)
     }
-    pbs.zip(params).foreach { (b, s) =>
-      b.filter(x => live(x.tree) && s.mode == ParamMode.Dispose).foreach(x => exitItem(decl, x, decl.span))
+
+  /** Reject an owned resource live across a multi-shot operation or call; a borrowed parameter is read-only and stays
+    * allowed, while a polymorphic binder becomes duplicating so resource instantiations are rejected at callers.
+    * Returns `modes` with parameters marked duplicating above now showing `ParamMode.Duplicate`.
+    */
+  private def checkMultishot(ps: List[Trees.FnParam], modes: List[ParamSummary]): List[ParamSummary] =
+    val trees = multishotLive.keySet ++ multishotEscapes.keySet ++ multishotContinuationEscapes.keySet
+    trees.foreach { tree =>
+      binders.get(tree).foreach { b =>
+        multishotContinuationEscapes.get(tree) match
+          case Some(at) =>
+            report(
+              DiagCode.E085,
+              at,
+              s"`${b.name}` is captured in an escaping continuation of a multi-shot effect operation"
+            )
+          case None =>
+            val at = multishotLive.getOrElse(tree, multishotEscapes.getOrElse(tree, Span.NoSpan))
+            parameterMode(ps, modes, tree) match
+              case Some(ParamMode.Borrow) =>
+                if multishotEscapes.contains(tree) then
+                  report(
+                    DiagCode.E085,
+                    at,
+                    s"`${b.name}` is a borrowed resource captured in an escaping continuation of a multi-shot effect operation"
+                  )
+              case _ if types.concrete(b.tpe) =>
+                report(
+                  DiagCode.E072,
+                  at,
+                  s"`${b.name}` owns a `${symbols.render(b.tpe)}`, which cannot remain live across a multi-shot effect operation"
+                )
+              case _ if types.tracked(b.tpe) =>
+                val _ = markDup(b.tree)
+              case _ => ()
+      }
     }
-    exposures(pbs.zip(params).collect {
-      case (Some(x), s) if s.mode == ParamMode.Borrow || s.mode == ParamMode.Duplicate => x.tree
-    }.toSet)
-    if decl.body.isEmpty then bodyless(params) else finish(params)
+    ps.zip(modes).map { (p, s) => if dup(p) then s.copy(mode = ParamMode.Duplicate) else s }
+
+  private def parameterMode(ps: List[Trees.FnParam], modes: List[ParamSummary], tree: Tree): Option[ParamMode] =
+    ps.indexWhere(_ eq tree) match
+      case -1  => None
+      case idx => modes.lift(idx).map(_.mode)
+
+  /** Add each row variable across which a non-borrowed live binder was seen to the summary. */
+  private def checkRowVars(ps: List[Trees.FnParam], modes: List[ParamSummary]): Unit =
+    rowVarLive.foreach { (rowVar, trees) =>
+      val owned = trees.exists(tree => parameterMode(ps, modes, tree) != Some(ParamMode.Borrow))
+      if owned then nonMultishotRowVars += rowVar
+    }
 
   /** A function without a body (an imported stub): its written `consume` flags and row, or the package contract. */
   private def bodyless(params: List[ParamSummary]): FnSummary =
@@ -68,7 +123,8 @@ final private[qtt] class Walk(
       tparams.filter(cleanup.contains),
       Nil,
       contract.toList.flatMap(ImportedContract.projected(symbols, tparams, _)),
-      (for k <- pkg; c <- contract yield ImportedContract.suppressed(symbols, k, tparams, c)).getOrElse(Nil)
+      (for k <- pkg; c <- contract yield ImportedContract.suppressed(symbols, k, tparams, c)).getOrElse(Nil),
+      contract.map(importedRowVars(_, owner)).getOrElse(Set.empty)
     )
 
   private def finish(params: List[ParamSummary]): FnSummary =
@@ -81,7 +137,8 @@ final private[qtt] class Walk(
       tparams.filter(mine),
       cleanupFx.toList,
       projected.toList,
-      hidden.toList
+      hidden.toList,
+      nonMultishotRowVars.toSet
     )
 
   /** `release` of data type `data`: `self` is owned and must be discharged; its own release never runs again, so
@@ -92,6 +149,7 @@ final private[qtt] class Walk(
     val self = Binder(decl, "self", Type.TypeRef(data, args), 0)
     val env = bind(self, Map.empty)
     decl.body.foreach(body => expr(body, Pos.Escape, env))
+    val _ = checkMultishot(Nil, Nil)
     if settle(self, decl.span) then
       types.fieldsCleanup(data, args) match
         case TypeCleanup.NoCleanup => ()
@@ -319,30 +377,41 @@ final private[qtt] class Walk(
     * scope's to account for, as the clause's own are when it catches (a partial, typed handler).
     */
   private def handle(h: Trees.HandleExpr, pos: Pos, env: Env): Unit =
-    val effects = h.operationClauses.flatMap(c => scope.get(c.effect)).toSet
+    val effects = h.operationClauses.flatMap(clauseEffect).toSet
     val raised = mutable.LinkedHashMap.empty[EffectBound, Type]
     val raising = mutable.LinkedHashSet.empty[EffectBound]
     val entered = live.collect { case (b, true) => b }.toSet
+    val escapes = analysis.escapingHandler(h)
+    val frame = HandleFrame(effects, entered, escapes)
     within(s =>
       s.copy(
         handled = s.handled ++ effects,
-        frames = (effects, entered) :: s.frames,
+        frames = frame :: s.frames,
         collectors = raised :: s.collectors,
-        raising = raising :: s.raising
+        raising = raising :: s.raising,
+        escapingContinuation = s.escapingContinuation || escapes
       )
     )(expr(h.subject, if h.returnClause.isDefined then Pos.Move else pos, env))
+    frame.across.foreach { (b, at) =>
+      val moved = !live.getOrElse(b, false) || fields.get(b).exists(_.nonEmpty)
+      if moved then
+        val _ = multishotLive.getOrElseUpdate(b, at)
+      else if frame.escaping then
+        val _ = multishotContinuationEscapes.getOrElseUpdate(b, at)
+    }
     val caught = h.operationClauses.flatMap(c => unit.typing.flatMap(_.types.clauseOf(c))).collect {
       case i if Members.abortive(symbols, i.effect, i.op) => EffectBound(i.effect, i.args.map(zonk))
     }.toSet
     val escaping = raising.filterNot(caught)
     current.raising.head ++= escaping
     if escaping.nonEmpty then raised.foreach((e, t) => note(e, t))
+    val resultPos = if pos == Pos.Escape then Pos.Escape else Pos.Move
     h.operationClauses.foreach { c =>
-      val abortiveOp = scope.get(c.effect).exists(e => Members.abortive(symbols, e, c.op))
-      clause(c, c.params, c.body, env, raised, abortiveOp, abortiveOp)
+      val abortiveOp = clauseEffect(c).exists(e => Members.abortive(symbols, e, c.op))
+      clause(c, c.params, c.body, env, raised, abortiveOp, abortiveOp, resultPos)
     }
     h.returnClause.foreach { r =>
-      clause(r, List(r.param), r.body, env, raised, owning = true, receiving = false)
+      clause(r, List(r.param), r.body, env, raised, owning = true, receiving = false, resultPos)
       temp(h, pos)
     }
 
@@ -360,7 +429,8 @@ final private[qtt] class Walk(
       env: Env,
       raised: mutable.LinkedHashMap[EffectBound, Type],
       owning: Boolean,
-      receiving: Boolean
+      receiving: Boolean,
+      resultPos: Pos
   ): Unit =
     nested {
       val bindings = params.flatMap(patternBinders(_, None))
@@ -372,7 +442,7 @@ final private[qtt] class Walk(
         }
       val (inner, introduced) =
         if owning then bindAll(bindings.filter((_, tp) => types.tracked(tp)), outerEnv, None) else (outerEnv, Nil)
-      within(s => if receiving then s.copy(receiving = Some(depth)) else s)(expr(body, Pos.Move, inner))
+      within(s => if receiving then s.copy(receiving = Some(depth)) else s)(expr(body, resultPos, inner))
       if receiving && raised.nonEmpty then
         val owed = raised.toList
         val _ = round.suppressedAt.put(c, owed)
@@ -399,9 +469,7 @@ final private[qtt] class Walk(
     */
   private def lambda(l: Trees.LambdaExpr, pos: Pos, env: Env): Unit =
     val pts = paramTypes(l.params.size, typeOf(l))
-    val row = typeOf(l).map(_.function) match
-      case Some(Type.ArrowType(_, _, fx)) => fx.effects.map(_.sym).toSet
-      case _                              => Set.empty[SymbolId]
+    val row = rowEffects(typeOf(l)).map(_.sym).toSet
     val capturedBorrows = mutable.ArrayBuffer.empty[Binder]
     within(s => s.copy(lambdaRow = s.lambdaRow ++ row, depth = s.depth + 1, invocation = s.depth + 1)) {
       val (inner, ps) = bindParams(l.params.zip(pts).map((p, t) => (p, t.filter(types.tracked))), env)
@@ -472,7 +540,8 @@ final private[qtt] class Walk(
           tps.filter(t => c.cleanupTypeParams.contains(symbols(t).name)),
           Nil,
           ImportedContract.projected(symbols, tps, c),
-          ImportedContract.suppressed(symbols, k, tps, c)
+          ImportedContract.suppressed(symbols, k, tps, c),
+          importedRowVars(c, s)
         )
       }
 
@@ -486,13 +555,21 @@ final private[qtt] class Walk(
         args.foreach(expr(_, Pos.Move, env))
         noteUnknown()
         cleaned(typeOf(Trees.bare(f)))
-        abortPoint(arrowAborts(typeOf(Trees.bare(f))), t.span)
+        val calleeType = typeOf(Trees.bare(f))
+        abortPoint(arrowAborts(calleeType), t.span)
+        val ms = multishotEffectsInRow(rowEffects(calleeType))
+        if ms.nonEmpty then multishotPoint(ms, t.span)
+        noteRowVarLive(calleeType)
       case Some((sym, s)) =>
         val inst = typeOf(Trees.bare(f))
         projectingCall(sym, s, inst, t)
         noteCallee(sym, s, inst)
         val instParams = paramTypes(args.size, inst)
         args.zipWithIndex.foreach((a, i) => argument(s, s.params.lift(i), instParams.lift(i).flatten, a, env))
+        checkCalleeRowVars(s.name, s.nonMultishotRowVars, inst, t)
+        val ms = multishotEffectsInRow(rowEffects(inst))
+        if ms.nonEmpty then multishotPoint(ms, t.span)
+        noteRowVarLive(inst)
         if s.cleanupTypeParams.nonEmpty then
           val by = instantiationAt(sym, inst)
           val ev = s.cleanupTypeParams.map { tp =>
@@ -627,7 +704,12 @@ final private[qtt] class Walk(
       )
       member.foreach(handsOn(m, _))
       temp(m, pos)
-    if !selects then abortPoint(arrowAborts(unit.typing.flatMap(_.types.methodSignature(m))), m.span)
+    if !selects then
+      val sig = unit.typing.flatMap(_.types.methodSignature(m))
+      abortPoint(arrowAborts(sig), m.span)
+      val ms = multishotEffectsInRow(rowEffects(sig))
+      if ms.nonEmpty then multishotPoint(ms, m.span)
+      noteRowVarLive(sig)
 
   /** How call `m` uses its receiver. A member only borrows it, but for one that takes a function of the receiver's owned
     * parts: a call of a function hands its arguments over. A `fold` and a `map` hand over each part once, so the
@@ -686,12 +768,19 @@ final private[qtt] class Walk(
     */
   private def staticCall(s: Trees.StaticCall, env: Env): Unit =
     val args = s.args.getOrElse(Nil)
-    val isEffect = scope.get(s.qualifier).exists(q => symbols(q).kind == SymKind.Effect)
+    val effect = operationEffect(s)
+    val isEffect = effect.exists(q => symbols(q).kind == SymKind.Effect)
     if isEffect then
-      val consumes = analysis.consumeFlags.getOrElse((s.qualifier, s.method), Nil)
-      val abortive = scope.get(s.qualifier).filter(q => Members.abortive(symbols, q, s.method))
+      val effectName = effect.map(symbols(_).name).getOrElse(s.qualifier)
+      val consumes = analysis.consumeFlags.getOrElse((effectName, s.method), Nil)
+      val abortive = effect.filter(q => Members.abortive(symbols, q, s.method))
       args.zipWithIndex.foreach((a, i) =>
         expr(a, if abortive.isDefined || consumes.lift(i).contains(true) then Pos.Move else Pos.Borrow, env)
       )
       abortive.foreach(q => abortPoint(List(Some(q)), s.span))
-    else args.foreach(expr(_, Pos.Move, env))
+      if abortive.isEmpty && effect.exists(q => analysis.isMultishotOp(q, s.method)) then
+        multishotPoint(effect.toSet, s.span)
+    else
+      args.foreach(expr(_, Pos.Move, env))
+      val ms = multishotEffectsInRow(rowEffects(typeOf(s)))
+      if ms.nonEmpty then multishotPoint(ms, s.span)

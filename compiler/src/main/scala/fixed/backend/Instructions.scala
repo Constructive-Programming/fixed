@@ -24,7 +24,7 @@ private[backend] object Instructions:
     s"@fx_${spelled(from)}_to_${spelled(to)}"
 
   /** The declarations of these functions. */
-  val declarations: List[String] =
+  lazy val declarations: List[String] =
     List(32, 64).map(CType.Float(_)).flatMap(f => List(u64 -> f, f -> u64)).map((from, to) =>
       unsigned(from, "", to).replaceFirst("call", "declare")
     )
@@ -55,6 +55,9 @@ private[backend] object Instructions:
       case (PrimOp.Add, _)              => "add"
       case (PrimOp.Sub, _)              => "sub"
       case (PrimOp.Mul, _)              => "mul"
+      case (PrimOp.BitAnd, _)           => "and"
+      case (PrimOp.BitOr, _)            => "or"
+      case (PrimOp.BitXor, _)           => "xor"
       case (cmp, CType.Float(_))        => "fcmp " + floatCmp(cmp)
       case (cmp, _)                     => "icmp " + intCmp(cmp, t)
 

@@ -30,7 +30,8 @@ private[packages] object PackageOwnership:
         s.cleanupTypeParams,
         s.cleanupEffects,
         s.projects,
-        s.suppresses
+        s.suppresses,
+        s.nonMultishotRowVars
       )
     }
 

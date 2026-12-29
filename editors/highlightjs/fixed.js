@@ -36,7 +36,7 @@
         "if else match handle do let resume return " +
         "forall suchThat implies is of with as extends in mod par " +
         "impossible unreachable " +
-        "fn cap data effect type prop satisfies use using pub linear fip",
+        "fn cap data effect type prop satisfies use using pub linear affine multishot fip",
       type: "u8 u16 u32 u64 i8 i16 i32 i64 f32 f64 bool char",
       literal: "true false",
       built_in: "Self self Part",
@@ -45,7 +45,7 @@
     const FUNCTION_CALL = {
       className: "title.function.invoke",
       begin:
-        /\b(?!(?:if|else|match|handle|do|let|resume|return|forall|suchThat|implies|is|of|with|as|extends|in|mod|par|impossible|unreachable|fn|cap|data|effect|type|prop|satisfies|use|using|pub|linear|fip|true|false|Self|self)\b)[a-z_][A-Za-z0-9_]*(?=\s*\()/,
+        /\b(?!(?:if|else|match|handle|do|let|resume|return|forall|suchThat|implies|is|of|with|as|extends|in|mod|par|impossible|unreachable|fn|cap|data|effect|type|prop|satisfies|use|using|pub|linear|affine|multishot|fip|true|false|Self|self)\b)[a-z_][A-Za-z0-9_]*(?=\s*\()/,
       relevance: 0,
     };
 

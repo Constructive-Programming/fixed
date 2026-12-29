@@ -3,7 +3,7 @@ package fixed.qtt
 import scala.collection.mutable
 
 import fixed.CompilationUnit
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.{Phase, SymKind, SymbolId}
 import fixed.typer.{Members, Patterns, Resolution, Stdlib, Unfolding}
 import fixed.util.{DiagCode, Diagnostic, Severity}
@@ -17,17 +17,40 @@ final class QuantityTable(
     val inferredOps: Set[LinearEffects.OpKey] = Set.empty,
     verified: java.util.IdentityHashMap[Tree, java.lang.Boolean] = java.util.IdentityHashMap[Tree, java.lang.Boolean](),
     /** Resource ownership: contracts, cleanup plans and checks (`docs/plans/resource-ownership.md`). */
-    val ownership: OwnershipTable = OwnershipTable.empty
+    val ownership: OwnershipTable = OwnershipTable.empty,
+    val declaredMultishot: Set[SymbolId] = Set.empty,
+    val declaredContracts: Map[(SymbolId, String), ResumptionKind] = Map.empty
 ):
   /** The kind of a `handle` install site (`spec/memory_management.md` Rule MM14.1). */
   def handler(h: Trees.HandleExpr): Option[HandlerKind] = Option(handlers.get(h))
+
+  /** Whether effect `effect` is declared `multishot` (`spec/quantities.md` Rule Q5.11). */
+  def isMultishot(effect: SymbolId): Boolean = declaredMultishot.contains(effect)
+
+  /** The effective declared resumption contract of `effect.op`. An operation absent from `declaredContracts` (for
+    * example one from an interface that did not record it) defaults conservatively to `ResumptionKind.Affine`.
+    */
+  def operationContract(effect: SymbolId, op: String): ResumptionKind =
+    declaredContracts.getOrElse((effect, op), ResumptionKind.Affine)
+
+  def isOperationDeclaredLinear(effect: SymbolId, op: String): Boolean =
+    operationContract(effect, op) == ResumptionKind.Linear
+
+  def isOperationMultishot(effect: SymbolId, op: String): Boolean =
+    operationContract(effect, op) == ResumptionKind.Multishot
+
+  private lazy val multishotOpEffects: Set[SymbolId] = LinearEffects.multishotEffectsOf(declaredContracts)
+
+  def effectHasMultishotOp(effect: SymbolId): Boolean = multishotOpEffects.contains(effect)
 
   /** Whether a handler clause was verified linear (`spec/effects.md` Rule E3.5). */
   def clauseVerified(c: Trees.OperationClause): Boolean = Option(verified.get(c)).exists(_.booleanValue)
 
   /** Whether operation `op` of this effect instance has a verified linear contract. */
   def operationLinear(effect: SymbolId, argsKey: String, op: String): Boolean =
-    declaredLinear.contains(effect) || inferredOps.contains((effect, argsKey, op))
+    declaredLinear.contains(effect) ||
+      isOperationDeclaredLinear(effect, op) ||
+      inferredOps.contains((effect, argsKey, op))
 
 /** What a clause body does to its continuation (Rule Q5.11): how often it may use it on one path,
   * whether a capture of it can escape the clause, and whether it creates or uses a capturing
@@ -96,23 +119,27 @@ object QuantityPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     if unit.typing.isEmpty then unit
     else
-      val walk = Quantities(unit)
+      val declaredMultishot = LinearEffects.declaredMultishot(unit, unit.symbols)
+      val contracts = LinearEffects.declaredContracts(unit, unit.symbols)
+      val walk = Quantities(unit, contracts)
       val diags = walk.run()
       val linear = LinearCheck.run(unit, unit.symbols, unit.typing.get)
-      val (ownership, owned) = Ownership.run(unit)
+      val (ownership, owned) = Ownership.run(unit, Some(walk.handlersTable))
       val table = QuantityTable(
         walk.handlersTable,
         linear.declaredLinear,
         linear.inferredOps,
         linear.verifiedClauses,
-        ownership
+        ownership,
+        declaredMultishot,
+        contracts
       )
       unit.copy(quantities = Some(table)).report(diags ++ linear.diags ++ owned)
 
 /** One walk per round; rounds repeat until no parameter quantity changes (recursion, Rule Q5.2).
   * Every quantity only grows, and the lattice has height 3, so this terminates.
   */
-final private class Quantities(unit: CompilationUnit):
+final private class Quantities(unit: CompilationUnit, contracts: Map[(SymbolId, String), ResumptionKind]):
   import Quantity.*
 
   private enum Bound:
@@ -314,34 +341,47 @@ final private class Quantities(unit: CompilationUnit):
     }
     Usage.joinAll(uses)
 
+  final private case class ClauseInfo(abortive: Boolean, multishot: Boolean)
+
+  /** Resolve a clause's effect, operation and contract once: `multishot` lets `resume` run at ω (Rule Q5.11). */
+  private def clauseInfo(c: Trees.OperationClause): ClauseInfo =
+    val info = unit.typing.flatMap(_.types.clauseOf(c))
+    val effect = info.map(_.effect).orElse(scope.get(c.effect))
+    val op = info.map(_.op).getOrElse(c.op)
+    val abortive = effect.exists(Members.abortive(symbols, _, op))
+    val multishot = !abortive && effect.exists(e => contracts.get((e, op)).contains(ResumptionKind.Multishot))
+    ClauseInfo(abortive, multishot)
+
   /** Clauses that resume may run once per operation performed, so they scale by ω (Rules Q5.7,
     * Q7.4). Abortive clauses and the return clause are exclusive: at most one of them runs.
     */
   private def handle(h: Trees.HandleExpr, env: Env): Usage =
-    val (abortive, resuming) = h.operationClauses.partition(abortiveOp)
-    val resumingFlows = resuming.map(c => c -> continuation(c.body))
-    val abortiveFlows = abortive.map(c => c -> continuation(c.body))
+    val resolved = h.operationClauses.map(c => (c, clauseInfo(c), continuation(c.body)))
+    val (abortive, resuming) = resolved.partition((_, i, _) => i.abortive)
     val retFlows = h.returnClause.toList.map(r => r -> continuation(r.body))
-    val _ = handlers.put(h, HandlerKind.of(resuming.map(_.body), resumingFlows.map(_._2), directResumes))
+    val _ = handlers.put(h, HandlerKind.of(resuming.map(_._1.body), resuming.map(_._3), directResumes))
     expr(h.subject, env) +
-      Usage.joinAll(resumingFlows.map((c, f) => clause(c.params, c.body, env, f))).scale(Many) +
+      Usage.joinAll(resuming.map((c, i, f) => clause(c.params, c.body, env, f, i.multishot))).scale(Many) +
       Usage.joinAll(
-        abortiveFlows.map((c, f) => clause(c.params, c.body, env, f)) ++
+        abortive.map((c, _, f) => clause(c.params, c.body, env, f)) ++
           retFlows.map((r, f) => clause(List(r.param), r.body, env, f))
       )
 
-  private def clause(params: List[Tree], body: Tree, env: Env, flow: ContinuationFlow): Usage =
+  private def clause(
+      params: List[Tree],
+      body: Tree,
+      env: Env,
+      flow: ContinuationFlow,
+      multishot: Boolean = false
+  ): Usage =
     val bs = params.flatMap(binderPats)
-    if !inPrelude.value && (flow.uses == Many || flow.escapes) then
+    if !inPrelude.value && !multishot && (flow.uses == Many || flow.escapes) then
       val why =
         if flow.escapes then
           "a continuation capture escapes, so its single use cannot be established (Rule Q5.11.a)"
         else "`resume` may run twice on one path (Rule Q5.11)"
       diags += Diagnostic(Severity.Error, DiagCode.E072, body.span, why)
     record(bs, expr(body, env ++ locals(bs)))
-
-  private def abortiveOp(c: Trees.OperationClause): Boolean =
-    scope.get(c.effect).exists(Members.abortive(symbols, _, c.op))
 
   /** What `body` does to the clause's continuation (Rules Q5.11, Q5.11.a). */
   private def continuation(body: Tree): ContinuationFlow = flow(body, Map.empty, direct = true)

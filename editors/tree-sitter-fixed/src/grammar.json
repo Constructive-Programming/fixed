@@ -455,8 +455,8 @@
           "type": "CHOICE",
           "members": [
             {
-              "type": "STRING",
-              "value": "linear"
+              "type": "SYMBOL",
+              "name": "_resumption"
             },
             {
               "type": "BLANK"
@@ -880,6 +880,18 @@
             "members": [
               {
                 "type": "SYMBOL",
+                "name": "_resumption"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
                 "name": "fip_modifier"
               },
               {
@@ -1042,6 +1054,18 @@
             {
               "type": "STRING",
               "value": "pub"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_resumption"
             },
             {
               "type": "BLANK"
@@ -1413,6 +1437,23 @@
           }
         ]
       }
+    },
+    "_resumption": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "linear"
+        },
+        {
+          "type": "STRING",
+          "value": "affine"
+        },
+        {
+          "type": "STRING",
+          "value": "multishot"
+        }
+      ]
     },
     "fip_modifier": {
       "type": "SEQ",

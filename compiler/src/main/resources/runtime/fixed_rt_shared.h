@@ -995,68 +995,14 @@ static void failure_end(fx_header *f) {
     fx_drop(f);
 }
 
-/* The current handlers (`spec/effects.md` Rule E7.8): the evidence a function value reads for the operations its row
-   names, whoever calls it. An entry holds one operation's clause closure; `next` is the entry looked at after it, and
-   `rest` what was current when its call was entered, which is what the row variable beside the named effects stands
-   for. A call that gives a function value other handlers than the current ones is between `fx_ev_enter` and
-   `fx_ev_leave`. An abort skips the leave, and the `Catch` that ends it restores (`fx_ev_depth`). An index is one more
-   than an entry's position: 0 is no handler. */
-typedef struct {
-    int64_t effect, op;
-    fx_header *clause;
-    int64_t next, rest;
-} fx_evidence;
-static DEVICE fx_evidence *evidence;
-static DEVICE int64_t evidence_len, evidence_cap, evidence_now;
-
-int64_t fx_ev_now(void) { return evidence_now; }
-
-/* What `fx_ev_leave` restores: the current handlers and the number of entries. */
-int64_t fx_ev_depth(void) { return evidence_len << 32 | evidence_now; }
-
-int64_t fx_ev_enter(int64_t rest) {
-    int64_t saved = fx_ev_depth();
-    evidence_now = rest;
-    return saved;
-}
-
-void fx_ev_put(int64_t effect, int64_t op, fx_header *clause, int64_t rest) {
-    if (evidence_len == evidence_cap) {
-        fx_evidence *old = evidence;
-        evidence_cap = evidence_cap ? 2 * evidence_cap : 16;
-        evidence = (fx_evidence *)room(evidence_cap * (int64_t)sizeof *evidence);
-        bytes_copy(evidence, old, evidence_len * (int64_t)sizeof *evidence);
-        room_end(old);
-    }
-    evidence[evidence_len++] = (fx_evidence){effect, op, clause, evidence_now, rest};
-    evidence_now = evidence_len;
-}
-
-void fx_ev_leave(int64_t saved) {
-    while (evidence_len > saved >> 32) fx_drop(evidence[--evidence_len].clause);
-    evidence_now = saved & 0xffffffff;
-}
-
-static fx_evidence *evidence_of(int64_t effect, int64_t op) {
-    for (int64_t i = evidence_now; i; i = evidence[i - 1].next) {
-        fx_evidence *e = &evidence[i - 1];
-        bool tagged = (uint64_t)e->effect >> 32 && (uint64_t)effect >> 32;
-        if (e->op == op && (tagged ? e->effect == effect : (e->effect & 0xffffffff) == (effect & 0xffffffff))) return e;
-    }
-    fx_die("internal error: a function value performs an effect that no handler around its call handles", 103);
-    return 0;
-}
-
-fx_header *fx_ev_get(int64_t effect, int64_t op) {
-    fx_header *clause = evidence_of(effect, op)->clause;
-    fx_dup(clause);
-    return clause;
-}
-
-/* The handlers `known` stands for, less those of the call that gave the one of this operation. */
-int64_t fx_ev_rest(int64_t known, int64_t effect, int64_t op) {
-    int64_t rest = evidence_of(effect, op)->rest;
-    return rest < known ? rest : known;
+/* `v`, under witness `from`, as a value under witness `to`: where `to` has room for fewer words than `from`, a
+   reference to a cell of those words (the boxed form of a flat multi-word value in a reference slot). Where `from`
+   already fits, `v` itself. */
+int64_t fx_slot_fit(int64_t v, const fx_witness *from, const fx_witness *to) {
+    if (from->size.count <= to->size.count) return v;
+    fx_header *h = (fx_header *)fx_alloc(0, (uint32_t)from->size.map, 8 * from->size.count);
+    fx_slot_store((int64_t *)(h + 1), v, from);
+    return (int64_t)(intptr_t)h;
 }
 
 /* Whether a catch of `effect` takes a failure of `failed`. An effect id holds the effect's symbol in its low 32 bits

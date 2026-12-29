@@ -26,6 +26,21 @@ library, that proves properties of small models of Fixed.
   that memory keeps it valid, scales captures by the closure's use and
   erases unused pure arguments.
 
+- **Resuming handlers.** A direct delimited-continuation semantics and a
+  yield-bubbling semantics agree on every expression and observation
+  (`bubble_equiv`). A direct tail `resume` runs in place with no yield
+  and no continuation frame (`tail_resume_equiv`). Multi-shot handlers
+  return the expected values and nested tree, and their captured
+  continuation chain is immutable across shots (`multishot_equiv`). An
+  abort in a resumed shot unwinds without building frames and is caught
+  by an inner reinstalled or enclosing handler
+  (`abort_interacts_cleanly`). On one prompt, linear, multishot and
+  abortive operations follow their own contracts, and the optimized
+  mixed machine agrees with the uniform direct and yield-bubbling
+  semantics (`mixed_ops_equiv`). Together with the ten continuation-cell
+  and local `fx_kframe` theorems below, all 15 continuation theorems are
+  audited for custom axioms in `formal/Fixed/Audit.lean`.
+
 - **The runtime heap.** A model of the compiler's C runtime, function by
   function: moved fields, static and frame cells, fields filled after their
   cell is built, cells rebuilt in place. Whatever a program does within the
@@ -39,7 +54,25 @@ library, that proves properties of small models of Fixed.
   functions it calls directly, for a cell that is in the result on every path;
   one rebuilt in place is on the heap for now. A
   builder that fails part-way frees what it built. During cleanup
-  every release is attempted once and no failure is lost.
+  every release is attempted once and no failure is lost. A multi-shot
+  continuation is a normal counted cell whose slot 0 is the inner
+  continuation and whose other slots are the live references of the
+  yield point, with a `refs` bitmask. Capturing a frame moves those
+  references into a fresh cell; preparing another shot duplicates only
+  the head cell; resuming a unique shot (`rc == 1`) takes the cell apart
+  zero-copy, resuming a shared shot (`rc > 1`) duplicates the moved
+  children and decrements the head, and dropping an unresumed chain
+  releases it without leak or dangling reference (`capture_ok`,
+  `dup_shot_ok`, `resume_unique_ok`, `resume_shared_ok`,
+  `drop_unresumed_ok`). Exclusive reuse of a value live across a yield
+  is rejected as unsound (`excl_reuse_unsound`), guarded reuse works on
+  both shots (`guarded_reuse_ok`), a `Frame` cell live across a
+  reset dangles while a promoted `Heap` cell stays valid
+  (`frame_across_yield_unsound`), a local `fx_kframe` frame survives
+  deeper scope resets and is freed at the outer reset without counted
+  leak (`local_kframe_reset_ok`), and a local frame cell holding a
+  counted heap reference makes reset invalid while `Heap` promotion
+  stays valid (`kframe_heap_ref_requires_heap`).
 
 - **Parallel lanes.** The compiler computes the elements of a large array, and
   the subtrees of a tree, in parallel, and the arguments of a call after `par`. The model came before the code. A lane
@@ -64,6 +97,40 @@ library, that proves properties of small models of Fixed.
   where `A` has fewer values than its bits can tell apart. The counts stay exact
   when such a value is shared, dropped or stored, and code that passes the
   address of a value does what code that passes the value does.
+
+- **Bounded recursive inlining.** Over a first-order call-by-value ANF model
+  with deterministic pure and trapping operations and fueled evaluation
+  (`formal/Fixed/RecursiveInline.lean`): ANF splicing (`splice_equiv`),
+  continuation splitting across `if` (`split_equiv`), once-only self-inlining
+  (`inline_call_equiv`), and replacing a later self-call with the result of a
+  dominating pure deterministic call on the same argument
+  (`share_dominating_equiv`) preserve values, traps, and divergence identically
+  for duplicable values. Modular `BitVec w` affine identities
+  (`affine_add_assoc`, `affine_add_sub_cancel`, `affine_fib_overlap`) justify
+  symbolic offset matching, while counterexamples (`saturating_not_affine`,
+  `effectful_share_differs`, `linear_resource_share_differs`,
+  `trap_reorder_differs`) exhibit why saturating arithmetic, observable effects,
+  linear/affine resources, and trap reordering are excluded. As with the other
+  proofs, this verifies the modeled ANF rewrites rather than a verified
+  translation of the Scala compiler or LLVM code generation.
+
+- **Fixed-width bit manipulation.** Over `BitVec w` (`formal/Fixed/BitOps.lean`):
+  poison-free safe-count LLVM shift lowering agrees with total `u64`-distance
+  shifts (`safeShl_eq_total`, `safeLShr_eq_total`, `safeAShr_eq_total`,
+  `safeDist_trunc_exact`); built-in unsigned mask and shift range facts
+  (`and_le_left`, `and_le_right`, `and_255_bound`, `totalLShr_le_self`,
+  `totalLShr_const_bound`) and bit-count bounds hold; `bitIndex` lowering agrees
+  with zero-based lookup returning `false` at or above width (`bitIndexLowered_eq_spec`);
+  lowest-set-bit extraction (`x &&& (-x)`) and clearing (`x ^^^ bit = x &&& (x - 1)`)
+  disjointly partition any nonzero word, strictly decrease `countOnes` by one and
+  advance bit positions strictly, so bounded `W`-step `foldSetBits` terminates
+  without truncation, reconstructs the word under `or` and visits exactly
+  `countOnes` bits (`foldSetBitsBounded_fuel_indep`, `foldSetBits_reconstructs`,
+  `foldSetBits_visits_countOnes`); and rotations satisfy modulo-`W` reduction,
+  exact `u64`-to-`iW` funnel-shift truncation (`rot_trunc_mod_exact`),
+  shift-and-OR constant evaluation, round-trip inverses and population
+  preservation (`rotr_rotl`, `rotl_rotr`, `popcount_rotl`, `popcount_rotr`). All
+  35 theorems are audited for custom axioms in `formal/Fixed/Audit.lean`.
 
 - **How features meet.** A check may go where its condition is known, and after a
   call one may rely on what holds where the call returns. A lane may rely only
@@ -97,9 +164,12 @@ is tested: random small programs, most of them with a fault, run on the model
 of the runtime's heap, and no program that breaks a rule there may pass the
 checker. The machine that runs the small core still
 uses an older, simpler heap: counts on every cell, children built before
-their parents, and a cell for every closure. Values never built and
-resuming handlers are in no model, and of immediates and witnesses only the
-sizes are.
+their parents, and a cell for every closure. Values never built are in
+no model, and of immediates and witnesses only the sizes are. The
+compiler's lowering of general resuming clauses is not modeled; the
+continuation runtime, its cells, the local `fx_kframe` area and the
+yield-point memory barriers of `spec/memory_management.md` Rule PR9.4
+are modeled (15 audited Lean 4 continuation theorems).
 [`formal/Memory.md`](https://github.com/Constructive-Programming/fixed/blob/main/formal/Memory.md)
 lists each gap with its rule of the specification.
 

@@ -6,7 +6,7 @@ The diagrams show the design specified in:
 - [`spec/memory_management.md`](../../spec/memory_management.md) (lifetime classes, regions, data stacks, the Perceus heap, destinations, FBIP reuse)
 - [`spec/quantities.md`](../../spec/quantities.md) (quantities, demands, exclusive ownership, borrowing)
 - [`spec/compilation_model.md`](../../spec/compilation_model.md) (immediates, Rule CM3.5)
-- [`spec/effects.md`](../../spec/effects.md) (evidence vectors and fiber stacks)
+- [`spec/effects.md`](../../spec/effects.md) (handler evidence cells and yield-bubbling continuations)
 
 Each diagram also says what the compiler builds today. The statements were checked against the compiler at `7a6e07b`. In the flowcharts, a solid box is built, and a dashed grey box is specified and not built; a box that is built in part says what is missing. Decisions cited as F1 to F6 are in [`docs/decisions/P6-resolution-round-2026-11-20.md`](../decisions/P6-resolution-round-2026-11-20.md), "Frame allocation: design points (2026-11-23)"; "round of 2026-11-24" refers to the last section of the same file. What each phase builds is tracked in [`docs/plans/implementation-plan.md`](../plans/implementation-plan.md), Phase 4.2.
 
@@ -180,7 +180,7 @@ Static constants carry a count word holding the immortal sentinel. The runtime (
 flowchart TB
     %% Legend: solid boxes are built (compiler and runtime at 7a6e07b); dashed grey boxes are
     %% specified and not built.
-    subgraph ExecutionLane["One thread (fibers and lanes: not built)"]
+    subgraph ExecutionLane["One thread (lanes built; yield state and fx_kframe thread-local)"]
         direction TB
 
         subgraph Slots["0. Registers and 64-bit slots"]
@@ -354,44 +354,40 @@ flowchart TD
 
 ---
 
-## 6. Algebraic Effects: Evidence Vectors and Fiber Stacks
+## 6. Algebraic Effects: Evidence Cells and Yield-Bubbling Continuations
 
-Specified (`spec/effects.md` §7, `spec/memory_management.md` §14): effects compile to a hidden evidence vector; a tail-resumptive handler runs in place on the current scratch stack, and a fiber stack of small chunks is created only when a continuation escapes. None of this is built. Built today: runtime effects such as `Console` are direct calls into the runtime; an abortive operation records its effect and payload and every caller tests a flag after the call, up to the `handle`; checked integer arithmetic ends the program with status `101`, or aborts to a `handle` of the arithmetic effect. A resumable operation of a program's own effect is `B002`.
+Built (`spec/effects.md` §7, `spec/memory_management.md` §14, `backend/Handlers.scala`, `backend/Yields.scala`, `backend/DirectEvidence.scala`, `fixed_rt_continuation.h`): effects dispatch through persistent linked-list handler evidence cells (`fx_header`, 6 slots: `effect`, `op`, `clause`, `next`, `rest`, `seq`) held in the thread-local current-handlers register; a snapshot is one counted reference to the head (`fx_ev_snapshot`/`fx_ev_restore`, O(1)), and evidence brackets are statically gated and stripped when unused (`DirectEvidence`, `stripUnusedEvidence`). A verified direct tail resume (or linear clause) runs in place direct-style. A capturing or multi-shot clause yields through thread-local yield state (`fx_yield_start_op` for a 0/1-argument scalar operation, zero heap allocation, or `fx_yield_start` for a general payload); each crossed frame builds a continuation cell (`fx_header` with `refs` bitmask: slot 0 the inner continuation, other slots the live references of the yield point) in the Perceus heap, dispatched by a per-site monomorphic `fx.resume.<site>` (whole-program) or a link-tagged closure (`ClosureLink`, package mode). When the capturing handler is local (`HandlerKind.CapturingLocal`), whole-program, its subject's escaping yields are contained (`escaping(subject) ⊆ {S}`) and its live values are scalars only, the frames live in the thread-local LIFO `fx_kframe` bump area, marked on entry and reset at every return (including abort paths) and on lane abort (`lane_try`). Parallel lanes are built and each has its own yield state and `fx_kframe` area, so a lane may install and handle its own local capturing or multi-shot handlers (`tabulate`, `par`); only an unhandled resuming effect escaping a lane is `E113`.
 
 ```mermaid
 flowchart LR
-    %% Dashed grey boxes: specified (spec/effects.md §7, spec/memory_management.md §14), not built.
     subgraph Call["Function with 'with Console + State'"]
         HiddenArg["Hidden argument: evidence vector"]
     end
 
-    subgraph EvVec["Evidence vector (not built)"]
-        E0["Slot 0: Console -> [ handler table | environment ]"]
-        E1["Slot 1: State -> [ handler table | environment ]"]
+    subgraph EvVec["Current handlers (built): persistent 6-slot fx_header cells"]
+        E0["slots 0-2: effect, op, clause"]
+        E1["slots 3-5: next, rest, seq"]
+        Snap["fx_ev_snapshot: dup head (O(1))"]
     end
 
-    subgraph Dispatch["Execution path (not built)"]
-        TailRes["Tail-resumptive handler:\nruns in place on the current scratch stack"]
-        FiberStack["Escaping continuation:\na fiber stack of small chunks (4 KiB first)"]
+    subgraph Dispatch["Dispatch (built)"]
+        TailRes["Direct tail / linear resume:\nruns in place, no continuation cell"]
+        Continuation["Capturing / multishot:\nfx_yield_start_op or fx_yield_start;\nyield-bubbling continuation frames\n(Perceus cells or local fx_kframe);\nfx.resume.<site> or ClosureLink"]
     end
 
-    Call --> HiddenArg
-    HiddenArg --> EvVec
+    Call --> HiddenArg --> EvVec
     EvVec --> TailRes
-    EvVec --> FiberStack
+    EvVec --> Continuation
+    EvVec --> Snap
 
-    subgraph Built["Built today (backend/Handlers.scala, backend/Aborts.scala)"]
+    subgraph Built["Also built (backend/Handlers.scala, backend/Aborts.scala)"]
         RtEff["Runtime effect (Console):\na direct call into the runtime"]
         Abortive["Abortive operation:\nfx_abort makes one cell of effect and payload;\nevery caller tests fx_aborting after the call\nand returns, so drops still run"]
         Catch["handle: the subject runs as its own function;\neach clause tests which effect aborted it"]
         Arith["Checked arithmetic (Overflow, DivideByZero):\nfx_panic_arith, status 101 with the position;\nfx_abort_arith where the program handles the effect"]
-        Unsup["A resumable operation of a program's effect: B002"]
         Abortive --> Catch
         Arith --> Catch
     end
-
-    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
-    class HiddenArg,E0,E1,TailRes,FiberStack notBuilt
 ```
 
 ---

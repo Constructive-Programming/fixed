@@ -19,6 +19,18 @@ shape works, not that all do.
 number, and a test keeps those numbers equal to the list below. `WasmSuite` and `GpuSuite` run the programs of cuts 1, 4, 6 and 11
 that build once more and compare them with the host's run; the GPU tests run only where `FIXED_GPU_TESTS=1` asks for them, so not in CI.
 
+**Status after 2026-12-29.** The front end accepts `linear`, `affine` and `multishot` resumption modifiers on effects and operations
+(uniform `affine effect`/`multishot effect`/`linear effect` and mixed plain effects, with `E083` consistency checks), QTT and ownership
+enforce `multishot` `resume` at ω and the multi-shot resource ownership barrier (Rule Q7.6.d), package interfaces export the modifier,
+per-operation contracts and `nonMultishotRowVars`. Both runtimes share persistent linked-list handler evidence cells (`fx_header`, 6
+slots: `effect`, `op`, `clause`, `next`, `rest`, `seq`) with O(1) counted snapshots, yield-bubbling continuation cells and a local LIFO
+`fx_kframe` area, modeled in `formal/Fixed/Continuation.lean` and `formal/Fixed/Memory/Runtime/Continuation.lean` (15 audited Lean 4
+theorems). General yielding, capturing and multi-shot clauses are implemented in the backend, including lowering through yield-bubbling
+frames, direct scalar operation dispatch (`fx_yield_start_op`/`fx_yield_start`), per-site monomorphic `fx.resume.<site>` dispatchers
+(and link-tagged closures in package mode), host/WASI/GPU runtime parity, cross-package linking, and lane-local capturing handlers in
+`tabulate` and `par` (`compiler/src/test/fixed/matrix/contracts.matrix` rows 287–299 report `yes`). This matrix was not re-measured, so
+its other cells report the 2026-12-26 compiler.
+
 | Mark | Meaning |
 |---|---|
 | yes | works, or the check or the count is gone |
@@ -40,7 +52,7 @@ that build once more and compare them with the host's run; the GPU tests run onl
 | Generics | known type, clone, shared version with witnesses, table of members |
 | Memory | immediate, frame, heap, reuse in place, borrowed, packed array |
 | Effect | none, arithmetic, abortive, handled inside, resuming, `Console`, `Diverge`, cleanup |
-| Contract | `par`, `fip`, a refinement, `linear`, `consume` |
+| Contract | `par`, `fip`, a refinement, `linear`/`affine`/`multishot`, `consume` |
 | Build | default, `--no-specialise`, a package, WebAssembly, GPU |
 | Trust | proved, assumed, open |
 | Lanes at run time | one, many |
@@ -199,7 +211,7 @@ Rule Q5.13.c promises the result of the sequential program, and rests on Rule Q5
 | resource, made there | `E113` | · | yes | `B005` | · |
 | effect that resumes, handled outside | `E113` | · | · | · | · |
 | effect that resumes, handled inside | yes | · | · | · | · |
-| clause that works on after `resume` | `B002` | · | · | · | · |
+| clause that works on after `resume` | yes | · | · | · | · |
 | polymorphic recursion | yes | yes | · | · | · |
 
 `fip` and `par` exclude each other on one function: `fip` has to own its argument to reuse it, and a lane may only borrow. A `fip`
@@ -454,11 +466,15 @@ Suggestions:
 | counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |
 | counts × lanes that keep a value | `Runtime.Fork.keep_ok`, `Fork.Ok.unseen` | plain counts are enough where the parent makes the references before the fork |
 | effects × reuse, `race` × `par` | `Runtime.abort_drop_ok`, `Concurrent.quiet_unique` | an abort part-way frees what was built; `Concurrent` may not enter a lane |
+| resumption semantics × contracts | `Continuation.bubble_equiv`, `tail_resume_equiv`, `multishot_equiv`, `abort_interacts_cleanly`, `mixed_ops_equiv` | direct delimited and yield-bubbling agree; tail resume runs in place; multi-shot chains are immutable; aborts interact cleanly; mixed operations follow their per-operation contracts |
+| continuation cells × counts | `Runtime.capture_ok`, `dup_shot_ok`, `resume_unique_ok`, `resume_shared_ok`, `drop_unresumed_ok` | capturing, duplicating for another shot, resuming uniquely or shared, and dropping an unresumed chain preserve exact counts and leak nothing |
+| yield points × reuse and frames | `Runtime.excl_reuse_unsound`, `guarded_reuse_ok`, `frame_across_yield_unsound` | a value live across a yield needs guarded reuse; a `Frame` cell live across a reset must be promoted to `Heap` |
 
 Not in any model: `fip` together with lanes and lanes that take apart a shared value (gaps 14 and 17), which need a proof that a lane may
-*own* a part of the parent's value; resources in lanes; handlers that resume; loads from what a lane borrows; floats; the depth of the stack;
-WebAssembly and the GPU; wrap-around in the prover's integers. `Concurrent.lean` lets a `par` end by its first abort also where a later side
-never ends, which the runtime does not: it waits.
+*own* a part of the parent's value; resources in lanes; the compiler's lowering of general resuming handlers and the yield-point memory
+barriers of Rule PR9.4; loads from what a lane borrows; floats; the depth of the stack; WebAssembly and the GPU; wrap-around in the
+prover's integers. `Concurrent.lean` lets a `par` end by its first abort also where a later side never ends, which the runtime does not:
+it waits.
 
 ## Axes that were easy to miss
 
@@ -480,5 +496,5 @@ never ends, which the runtime does not: it waits.
 - Time and code size: how clones, prover steps and closures of one type grow together.
 - Peak memory with lanes.
 - The falsifier with generics and effects.
-- `linear` across packages, and P10, indexed types, which will meet all of cut 3.
+- resumption contracts (`linear`, `affine`, `multishot`) across packages, and P10, indexed types, which will meet all of cut 3.
 - Triples in general: these cuts cover most pairs of the first six axes, and few triples outside them.

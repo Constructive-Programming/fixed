@@ -63,7 +63,22 @@ object RuntimeCalls:
       "fx_array_new" -> builds("array", "`tabulate`"),
       Arrays.Own -> builds("array", "`set`", Set(0)),
       Arrays.Alone -> builds("array", "`set`", Set(0)),
-      "fx_ev_get" -> builds("handler clause")
+      "fx_ev_get" -> builds("handler clause"),
+      "fx_ev_snapshot" -> builds("evidence snapshot"),
+      "fx_ev_restore" -> reads(),
+      "fx_prompt_next" -> reads(),
+      "fx_yield_start" -> takes(1),
+      "fx_yield_start_op" -> reads(),
+      "fx_yield_op" -> reads(),
+      "fx_yield_arg" -> reads(),
+      "fx_yield_put" -> takes(0),
+      "fx_yield_take" -> builds("continuation"),
+      "fx_yield_clause" -> builds("handler clause"),
+      "fx_yielding" -> reads(),
+      "fx_yield_catch" -> reads(),
+      "fx_kframe_mark" -> reads(),
+      "fx_kframe_alloc" -> takes(0, "a continuation frame"),
+      "fx_kframe_reset" -> reads()
     ) ++
       Arrays.accesses.map(_ -> reads()) ++
       List(
@@ -78,8 +93,12 @@ object RuntimeCalls:
         "fx_clone",
         "fx_panic_message"
       ).map(_ -> takes(0)) ++
-      List("fx_ev_put" -> takes(2), Cleanups.resume -> takes(0)) ++
-      Map(FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""), FlatValues.word -> reads()) ++
+      List("fx_ev_put" -> takes(2), "fx_ev_leave" -> takes(0), Cleanups.resume -> takes(0)) ++
+      Map(
+        FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""),
+        FlatValues.word -> reads(),
+        "fx_slot_fit" -> builds("value", owns = Set(0))
+      ) ++
       Variants.operations.map(_ -> reads()) ++
       Map(
         Accessors.build -> builds("value", owns = (2 to 1024).toSet),
@@ -127,9 +146,7 @@ object RuntimeCalls:
         "fx_abort_suspend",
         "fx_abort_rejoin",
         "fx_ev_now",
-        "fx_ev_depth",
         "fx_ev_enter",
-        "fx_ev_leave",
         "fx_ev_rest",
         "fx_abort_caught_end",
         "fx_abort_suppressed",

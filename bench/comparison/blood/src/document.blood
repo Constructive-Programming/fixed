@@ -1,0 +1,11 @@
+namespace suite.document
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let user = std.json.Value.parse("{\"name\":\"Alice\",\"age\":30,\"active\":true,\"tags\":[\"admin\",\"user\"],\"address\":null}")?
+        std.sys.Stdio.write_out("${std.json.encode_pretty(user)}\n")?
+        let line = try { "Tags: ${std.json.encode_pretty(user.get("tags")?)}" } catch { _ => "No tags found" }
+        std.sys.Stdio.write_out("$line\n")?
+        0
+    } catch { _ => 1 }
+}

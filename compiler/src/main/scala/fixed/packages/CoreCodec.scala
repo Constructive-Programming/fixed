@@ -138,10 +138,11 @@ private[packages] object CoreCodec:
         "overflow" -> Value.Bool(ov),
         "zero" -> Value.Bool(z)
       )
+    case PrimOp.Exact(inner) =>
+      tagged("exact", "op" -> encodePrimOp(inner))
     case PrimOp.Saturating(inner, at) =>
       tagged("saturating", "op" -> encodePrimOp(inner), "at" -> Value.Str(at))
-    case PrimOp.Exact(inner) => tagged("exact", "op" -> encodePrimOp(inner))
-    case plain               => tagged(plain.toString)
+    case plain => tagged(plain.toString)
 
   /** The operations without parts, by name. */
   private val simpleOps: Map[String, PrimOp] =
@@ -150,6 +151,18 @@ private[packages] object CoreCodec:
       Abs,
       Add,
       Bits,
+      BitAnd,
+      BitOr,
+      BitXor,
+      BitNot,
+      Shl,
+      LShr,
+      AShr,
+      Ctpop,
+      Ctlz,
+      Cttz,
+      Rotl,
+      Rotr,
       Convert,
       Cos,
       Div,
@@ -182,10 +195,10 @@ private[packages] object CoreCodec:
             op <- fs.get("op").flatMap(decodePrimOp); at <- str(fs, "at"); ov <- bool(fs, "overflow");
             z <- bool(fs, "zero")
           yield PrimOp.Checked(op, at, ov, z)
+        case "exact"      => fs.get("op").flatMap(decodePrimOp).map(PrimOp.Exact(_))
         case "saturating" =>
           for op <- fs.get("op").flatMap(decodePrimOp); at <- str(fs, "at") yield PrimOp.Saturating(op, at)
-        case "exact" => fs.get("op").flatMap(decodePrimOp).map(PrimOp.Exact(_))
-        case name    => simpleOps.get(name)
+        case name => simpleOps.get(name)
       }
     }
 

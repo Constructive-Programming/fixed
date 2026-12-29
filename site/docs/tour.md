@@ -33,7 +33,29 @@ fn main() -> () with Console + Overflow =
 `+` may overflow, and the type says so: `with Overflow`. A program that
 may fail in a way its type does not name is refused. No number type is
 named here, nor in the rest of this tour: each function asks for the
-capability it needs, such as `Numeric`, `Integral` or `Ord`.
+capability it needs, such as `Numeric`, `Integral` or `Ord`. If you ask for
+more than you use, a [warning](cookbook/capabilities-not-data.md#asking-only-for-what-a-function-needs-w119)
+suggests the wider signature.
+
+Whole numbers offer their bits in the same way. `free` works on a number of
+any width, and `foldSetBits` visits each bit that is set:
+
+```fixed
+use std.io.Console
+
+fn free(tracks: Tracks is Bits, taken: Tracks) -> Tracks = tracks.and(taken.not())
+
+fn main() -> () with Console =
+    let open = free(15, 5)
+    Console.printLine(open.countOnes().show())
+    let names = open.foldSetBits("tracks", (text, track) -> s"$text ${track.trailingZeros()}")
+    Console.printLine(names)
+```
+
+```text
+2
+tracks 1 3
+```
 
 More: [Capabilities, not data](cookbook/capabilities-not-data.md).
 
@@ -383,16 +405,17 @@ and [Facts in a signature](cookbook/properties.md#facts-in-a-signature).
 ## Effects are linear
 
 An operation hands control to its handler, and the handler gives it back
-**at most once**. `resume` is that one use. How often it happens makes
-three kinds of effect:
+with `resume`: **at most once**, unless the effect says otherwise. How often
+it may happen is part of the declaration:
 
 | Kind | Declared as | The handler resumes |
 |---|---|---|
 | Abortive | `effect`, with the result `!` | never: its value is that of the whole `handle` |
 | Linear | `linear effect` | exactly once, as its last step |
-| Ordinary | `effect`, with any other result | once or not at all |
+| Affine | `effect`, with any other result | once or not at all |
+| Multi-shot | `multishot effect` | as often as it likes |
 
-A train that drives past a signal uses all three:
+A train that drives past a signal uses the first three:
 
 ```fixed
 use std.io.Console
@@ -430,8 +453,8 @@ stopped before the station
 ```
 
 An operation may still be performed many times: each time has its own
-`resume`. What is counted is how often one call returns, and it can never
-return twice:
+`resume`. What is counted is how often one call returns, and an affine one
+cannot return twice:
 
 ```fixed
 effect Staff:
@@ -463,21 +486,48 @@ fn journey(place: String) -> String =
 ```
 
 ```text
-error[E083]: linear effect `Signal.clear`: does not end in a direct `resume`
+error[E083]: linear operation `Signal.clear`: does not end in a direct `resume`
 ```
 
-The promise pays for itself in the machine code:
+A `multishot effect` lifts the limit. This handler answers each question both
+ways, and so finds every route:
+
+```fixed
+use std.io.Console
+
+multishot effect Points:
+    fn straight -> bool
+
+fn route() -> String with Points =
+    let first = if Points.straight(): "Mill" else: "Quarry"
+    let second = if Points.straight(): "Harbour" else: "Airport"
+    s"$first to $second"
+
+fn main() -> () with Console =
+    let routes = handle route():
+        Points.straight() => s"${resume(true)}, ${resume(false)}"
+    Console.printLine(routes)
+```
+
+```text
+Mill to Harbour, Mill to Airport, Quarry to Harbour, Quarry to Airport
+```
+
+The rest of `route` runs once for each answer. A file or another resource
+cannot stay open across such an operation, since it would be closed twice.
+
+The stricter promises pay for themselves in the machine code:
 
 - An abortive operation is a direct call and a test. What the abandoned
   code owned is released on the way out.
 - A linear operation is an ordinary call that returns. No continuation is
   ever stored.
-- An ordinary operation gets the same code where the compiler can infer
+- An affine operation gets the same code where the compiler can infer
   that its handler is linear, as for `Staff` above.
-- Work that runs on several threads may perform only effects that abort.
-
-An ordinary handler that does more, such as printing before it resumes, is
-specified and **not built** yet: `fixed ship` refuses it.
+- Any other handler, such as one that prints before it resumes, gets the
+  rest of the computation as a value, stored and freed like any other.
+- Work that runs on several threads handles such effects within the thread.
+  Only an effect that aborts may leave it.
 
 More: [Handlers that resume](cookbook/effects-and-handlers.md#handlers-that-resume).
 
@@ -687,11 +737,8 @@ More: [Compilation targets](compiler/compilation-targets.md).
 
 ## What is not here yet
 
-- Handlers that keep working after they resume, or before it with other
-  effects.
 - Choosing a representation across packages that are already compiled.
 - `fixed falsify`, which will search for counterexamples to open laws.
-- Bit operations on integers.
 - Cost contracts.
 
 The [implementation plan](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)

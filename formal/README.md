@@ -13,7 +13,7 @@ construction, scoped roots, heap ownership, borrows, scope cleanup, immutable
 heap fields, and recursive drops. It also refines concrete reference-count
 headers to the owned-field graph. The frame and ticket machines compose with
 synchronized scope exit. A model of the runtime heap follows `fixed_rt.c` function by
-function, holes and in-place reuse included, and its runs are repeated against that
+function, holes, in-place reuse and multi-shot continuation cells included, and its runs are repeated against that
 file ([below](#the-runtime-heap-and-its-replay)). A resource-aware machine connects RC headers, frames,
 closures, and recursive drops to the modeled core evaluator; neither machine is
 connected to compiler lowering.
@@ -65,6 +65,16 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Concurrent.lean`: `par` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
   `race` has one result. `race_differs`: with it there may be two. `leftFirst_ends`: a handler that runs
   the left side only gives a result the program may have.
+- `Continuation.lean`: multi-prompt delimited continuations with mixed per-operation contracts
+  (`spec/effects.md` Rules E3.5, E6.4, E7.4; `spec/quantities.md` Rule Q5.11). `bubble_equiv`:
+  direct delimited semantics and yield-bubbling agree on every expression and observation.
+  `tail_resume_equiv`: a direct tail `resume(f arg)` runs in place with no yield and no continuation-frame
+  allocation. `multishot_equiv`: two-shot and nested multi-shot handlers return the expected trees and
+  leaves, and the captured chain is immutable across shots. `abort_interacts_cleanly`: an abort in a
+  resumed shot unwinds without building frames and is caught by an inner reinstalled or outer handler.
+  `mixed_ops_equiv`: on one prompt, linear, multishot and abortive operations dispatch by contract; the
+  linear operation runs in place, the multishot one bubbles and resumes twice, the abortive one aborts
+  without frames, and the optimized mixed machine agrees with the uniform direct and yield semantics.
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
@@ -86,6 +96,31 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
   `unsigned_same` for a checked sum of unsigned numbers; `signed_differs`: for signed numbers the overflow moves.
+- `RecursiveInline.lean`: bounded self-inlining and dominating pure-call sharing (`backend/RecursiveInline.scala`,
+  `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
+  operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing
+  and continuation splitting across `if` preserve exact outcomes; `inline_call_equiv` proves once-only ANF
+  self-inlining preserves values, traps, and divergence; `share_dominating_equiv` proves replacing a later
+  self-call with the result of a dominating pure deterministic call on the same argument preserves values, traps,
+  and divergence for duplicable values; `affine_add_assoc`, `affine_add_sub_cancel`, and `affine_fib_overlap`
+  verify modular `BitVec w` affine identities; `saturating_not_affine`, `effectful_share_differs`,
+  `linear_resource_share_differs`, and `trap_reorder_differs` exhibit why saturating arithmetic, observable
+  effects, linear/affine resources, and trap reordering are excluded. Scope: proves soundness of the modeled
+- `BitOps.lean`: fixed-width bit manipulation over `BitVec w` (`spec/stdlib.md` Rule S4.9.m,
+  `docs/plans/bit-manipulation.md`). Proves poison-free safe-count shift lowering agrees with total `u64`
+  shifts (`safeZeroDist_lt`, `safeClampDist_lt`, `safeDist_trunc_exact`, `safeShl_eq_total`,
+  `safeLShr_eq_total`, `safeAShr_eq_total`), built-in unsigned range facts (`and_le_left`, `and_le_right`,
+  `and_255_bound`, `totalLShr_le_self`, `totalLShr_const_bound`), `bitIndex` lowering and count bounds
+  (`bitIndexLowered_eq_spec`, `popcount_le_width`, `popcount_not_add`, `leadingZeros_le_width`,
+  `trailingZeros_le_width`, `leading_add_trailing_lt`), lowest-set-bit partition, strict ordering and
+  bounded `foldSetBits` termination/reconstruction (`lowestBit_eq_oneHot`, `lowestBit_disjoint_clear`,
+  `lowestBit_or_clear`, `clearLowest_eq_and_sub`, `popcount_clearLowest`, `trailingZeros_clearLowest_gt`,
+  `foldSetBitsBounded_fuel_indep`, `foldSetBits_reconstructs`, `foldSetBits_visits_countOnes`), and
+  rotation laws including LLVM funnel-shift truncation (`rotl_mod_width`, `rotr_mod_width`,
+  `rot_trunc_mod_exact`, `rotateLeft_eq_shift_or`, `rotateRight_eq_shift_or`, `rotr_rotl`, `rotl_rotr`,
+  `popcount_rotl`, `popcount_rotr`). All 35 theorems are audited in `Fixed/Audit.lean`.
+  ANF rewrites under explicit purity, determinism, and duplicability assumptions, not a verified translation
+  from the Scala pass or LLVM code generation.
 - `Measure.lean`: the measures of `spec/type_system.md` Rule 7.4.h. `remove`: a measure that rises at no call takes away the calls at which it
   falls, and if the others end, all do. `fill_ends`, `kids_end`: two recursions the compiler refuses that do end.
 - `Packages.lean`: `export_needs_witness`, `at_instance` and `all_released`: what an interface must carry about witnesses and releases.
@@ -238,6 +273,25 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   a `drop` need not know the variant. `build_ok`: a new cell
   takes over their references. `refill_ok`: a dead cell with as many words can be filled with others. The sizes are those of
   `Fixed/Layout.lean`, below.
+- `Continuation.lean` (`Memory/Runtime/Continuation.lean`): multi-shot continuation cells
+  (`spec/effects.md` Rule E7.4; `spec/memory_management.md` §14). A continuation frame is an
+  ordinary counted `Heap` cell whose slot 0 is the inner cell (or a word) and whose other slots are
+  the live references of the yield point, with a `refs` bitmask. `capture_ok`: allocating a cell
+  moves those references in, keeping exact counts, no dangling reference and no cycle (`Ok`).
+  `dup_shot_ok`: preparing another shot does one `dup` of the head cell only. `resume_unique_ok`:
+  `rc == 1` takes the cell apart with `dropMoved` zero-copy, frees it, and leaves no counted leak.
+  `resume_shared_ok`: `rc > 1` duplicates each moved child, decrements the head count and leaves the
+  cell live for the remaining shots. `drop_unresumed_ok`: dropping an unresumed chain releases the
+  unshared frames and decrements a shared outer cell with no leak. `excl_reuse_unsound`: unconditional
+  exclusive reuse of a live-across-yield variable with `rc == 2` is rejected by the runtime;
+  `guarded_reuse_ok`: guarded `reuse` copies on the shared shot and reuses in place on the unique
+  final shot. `frame_across_yield_unsound`: a `Frame` cell live across a reset dangles (no `Valid`),
+  while the same cell promoted to `Heap` survives the reset legally. `local_kframe_reset_ok`: two-shot
+  LIFO execution keeps a continuation frame in the local `fx_kframe` area valid across deeper scope
+  resets and frees it at the outer reset with no counted leak. `kframe_heap_ref_requires_heap`: a local
+  frame cell holding a counted heap reference makes scope reset invalid, while counted `Heap` promotion
+  preserves `Ok` and legal reset. These make 15 audited Lean 4 continuation theorems in all (5 in
+  `Continuation.lean` and 10 in `Memory/Runtime/Continuation.lean`), each axiom-guarded in `Audit.lean`.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -276,8 +330,11 @@ A change to a heap function of either runtime needs the same change in
 `Memory/Runtime/Model.lean`; the replay fails until both agree.
 
 Not covered: that the code generator emits only legal programs (for what `Rc.scala`
-places, see the next section); strings, closures and tables; bare frame
-cells; the release of payloads. For lanes: the allocator of each lane, loads from what a lane
+places, see the next section); strings, closures and tables; bare frame cells; the release of payloads;
+the compiler's lowering of general resuming clauses (the models cover the runtime semantics,
+continuation cells and local `fx_kframe` area, while the yield-point memory barriers of
+`spec/memory_management.md` Rule PR9.4 are modeled by `excl_reuse_unsound`, `guarded_reuse_ok`,
+`frame_across_yield_unsound` and `kframe_heap_ref_requires_heap`). For lanes: the allocator of each lane, loads from what a lane
 borrows (only that those cells do not change), scalar elements, the pool that runs them. `Parallel.lean`
 takes an element for a function of its index; that the heap calls of a lane compute one is not stated.
 

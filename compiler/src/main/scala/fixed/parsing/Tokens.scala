@@ -13,9 +13,9 @@ import fixed.util.Span
   * See the `KEYWORDS` comment of `spec/syntax_grammar.ebnf` for the reserved words.
   */
 enum TokenKind:
-  case KwAs, KwCap, KwData, KwDo, KwEffect, KwElse, KwExtends, KwFalse,
+  case KwAffine, KwAs, KwCap, KwData, KwDo, KwEffect, KwElse, KwExtends, KwFalse,
     KwFip, KwFn, KwForall, KwHandle, KwIf, KwImplies, KwImpossible, KwIn, KwIs,
-    KwLet, KwLinear, KwMatch, KwMod, KwOf, KwPar, KwPart, KwProp, KwPub,
+    KwLet, KwLinear, KwMatch, KwMod, KwMultishot, KwOf, KwPar, KwPart, KwProp, KwPub,
     KwResume, KwReturn, KwSatisfies, KwSelf, KwSelfLower, KwSuchThat,
     KwTrue, KwType, KwUnreachable, KwUse, KwUsing, KwWith
 
@@ -100,6 +100,7 @@ object Tokens:
 
   /** Keyword spelling -> its token kind. */
   val keywords: Map[String, TokenKind] = Map(
+    "affine" -> TokenKind.KwAffine,
     "as" -> TokenKind.KwAs,
     "cap" -> TokenKind.KwCap,
     "data" -> TokenKind.KwData,
@@ -108,6 +109,7 @@ object Tokens:
     "else" -> TokenKind.KwElse,
     "extends" -> TokenKind.KwExtends,
     "false" -> TokenKind.KwFalse,
+    "fip" -> TokenKind.KwFip,
     "fn" -> TokenKind.KwFn,
     "forall" -> TokenKind.KwForall,
     "handle" -> TokenKind.KwHandle,
@@ -118,9 +120,9 @@ object Tokens:
     "is" -> TokenKind.KwIs,
     "let" -> TokenKind.KwLet,
     "linear" -> TokenKind.KwLinear,
-    "fip" -> TokenKind.KwFip,
     "match" -> TokenKind.KwMatch,
     "mod" -> TokenKind.KwMod,
+    "multishot" -> TokenKind.KwMultishot,
     "of" -> TokenKind.KwOf,
     "par" -> TokenKind.KwPar,
     "Part" -> TokenKind.KwPart,

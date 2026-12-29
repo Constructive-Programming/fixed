@@ -3,6 +3,7 @@ package fixed.cli
 import java.nio.file.Path
 
 import fixed.backend.{Constants, Mode}
+import fixed.typer.SpecificityMode
 
 /** Output format for commands and reports (`--format text|json`). */
 enum OutputFormat:
@@ -28,7 +29,8 @@ final case class CommonOptions(
     requireProved: Boolean = false,
     noPropCache: Boolean = false,
     format: OutputFormat = OutputFormat.Text,
-    selectionArgs: List[String] = Nil
+    selectionArgs: List[String] = Nil,
+    parameterSpecificity: SpecificityMode = SpecificityMode.Default
 )
 
 /** The action requested of `fixed compile`. */

@@ -46,9 +46,10 @@ class BaselineSuite extends munit.FunSuite:
     * reaches `fibIter` and its `Nat` pair, not fused because its step's `k - 1` on `N` performs
     * `Overflow` (`spec/effects.md` Rule E3.6.c; Rule 7.4.b.1, condition 4), and `arithmeticOrNone`, which the
     * `checked…` entries of its table of `Numeric` call (`spec/stdlib.md` §4.9); `printFibs`' pair is fused. `04_json` does not reach the `Nat` pair of the prelude's `repeatStr`; `nat_loop` and
-    * `list_pipeline` reach no `Nat` pair. In `records`
-    * and `fail_chain` the function folding its parameter is inlined at its call, whose argument is
-    * a fresh `unfold`, and fused too, so they reach none of theirs; `bintrees` keeps its tree (two
+    * `list_pipeline` reach no `Nat` pair.
+    * With specialisation off, `records` and `fail_chain` reach their generic consumers and list
+    * operations as well. The producer and consumer do not fuse across those baseline calls.
+    * `bintrees` keeps its tree (two
     * folds read it) and reaches `Tree`'s `fold`; its `unfold`'s step is inlined into a function of
     * its own ([[Fusion]]), so `Tree`'s `unfold` is not reached. Every benchmark reaches `Parsed`'s
     * `fold`, through which `readSize` reads its sizes, and the two generic helpers of the prelude's integer `parse`. What shows a
@@ -66,8 +67,8 @@ class BaselineSuite extends munit.FunSuite:
     "bench/runtime/bintrees" -> 4,
     "bench/runtime/nat_loop" -> 3,
     "bench/runtime/list_pipeline" -> 3,
-    "bench/runtime/records" -> 3,
-    "bench/runtime/fail_chain" -> 3
+    "bench/runtime/records" -> 8,
+    "bench/runtime/fail_chain" -> 7
   )
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):

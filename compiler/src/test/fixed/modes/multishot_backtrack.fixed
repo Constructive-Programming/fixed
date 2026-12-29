@@ -1,0 +1,16 @@
+// Multishot backtracking through yield-bubbling frames, in every mode and on the counted-core check.
+use std.io.Console
+
+multishot effect Choose:
+    fn flip() -> bool
+
+rec fn count(d: u64) -> u64 with Choose =
+    if d == 0:
+        1
+    else:
+        if Choose.flip(): count(d - 1) else: count(d - 1)
+
+fn main() -> () with Console =
+    let r = handle count(3):
+        Choose.flip() => resume(true).wrappingAdd(resume(false))
+    Console.printLine(r.show())

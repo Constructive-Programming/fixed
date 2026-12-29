@@ -148,6 +148,8 @@ private[backend] object Forks:
   def standing(f: Fn): Set[Int] =
     if Regions.origin(f.name) == f.name && !hole(f) && forks(f) then f.params.indices.toSet else Set.empty
 
+  private[backend] def hasSelfFork(f: Fn): Boolean = forks(f)
+
   private def forks(f: Fn): Boolean = sited(f, Map(f.name -> f))(g => g == f.name).nonEmpty
 
   /** The lanes of each `par` in `f` that are calls one after another. */

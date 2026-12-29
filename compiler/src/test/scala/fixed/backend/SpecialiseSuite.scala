@@ -186,11 +186,15 @@ class SpecialiseSuite extends fixed.SlowTests:
       assertEquals(listed.sorted, present.map(_._2).sorted, s"$path at $budget")
       val family = (f: String) => a.typeClones.get(f).fold(f)(_._1)
       val ownership = a.fns.filter(_.name.contains("#x[")).map(f => family(f.instance))
-      (present.map(_._2._1) ++ ownership).groupMapReduce(identity)(_ => 1)(_ + _).foreach { (f, n) =>
+      val uncharged = a.candidates.toList.flatMap((f, cs) =>
+        cs.filter(c => c.reason.isEmpty && !c.charged && !c.key.contains(":")).map(c => f -> c.key)
+      ).toSet
+      val charged = present.filterNot((_, k) => uncharged(k))
+      (charged.map(_._2._1) ++ ownership).groupMapReduce(identity)(_ => 1)(_ + _).foreach { (f, n) =>
         val charge = n * Core.lets(byName(f).body).size
         assert(charge <= budget, s"$path at $budget: $f has $n clones, $charge lets")
       }
-      if budget == 0 then assertEquals(present, Nil, s"$path: a clone with no budget")
+      if budget == 0 then assertEquals(charged, Nil, s"$path: a clone with no budget")
       if budget == Versions.budget && path.endsWith("records") then assert(present.nonEmpty, s"$path: no clone")
 
   /** The code a `Mode` builds is a function of the mode, so `--budget 0` builds the code of `--no-specialise`
@@ -216,7 +220,7 @@ class SpecialiseSuite extends fixed.SlowTests:
         .map(Steps.origin).distinct.sorted
     val (map, fold) = ("Tree of u64.map[u64]", "Tree of u64.fold[u64]")
     val (read, parsed) = ("$parsed[u64,u64,Parsed of (ParseError, u64)]", "Parsed of (ParseError, u64).fold[u64]")
-    val shown = List(read, "Array of u8.tabulate", "Array of u8.tabulateLoop", parsed, fold)
+    val shown = List(read, "Array of u8.tabulate", "Array of u8.tabulateLoop", parsed, "Tree of A.fold[R]", fold)
     val sizes = Specialise(unit, Versions.budget).fold(ds => fail(s"$ds"), _.fns)
       .filter(f => f.name == map || f.name == fold).map(f => f.name -> Core.lets(f.body).size).toMap
     assertEquals(sizes, Map(map -> 17, fold -> 8))

@@ -65,8 +65,7 @@ private[backend] trait Methods:
               )
             expr(m.receiver, sc)(r => bind(Layout.read(r, at(index)), m, sc)(k))
           case None => unsupported(m.span, s"field `${m.method}` of ${symbols.render(recvType)}", k)
-      case Some(Resolution.DerivedFold(_, form)) =>
-        generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(derivedFold(_, _, _, m.span, form))(k)
+      case Some(Resolution.DerivedFold(_, form)) => derivedFoldCall(recvType, m, sc, form)(k)
       case Some(Resolution.CapMember(_, member)) if openRelease(member, m.receiver) =>
         releaseByCleanup(m, sc)(k)
       case Some(Resolution.CapMember(_, member)) if isImportedRelease(member, recvType) =>
@@ -125,22 +124,24 @@ private[backend] trait Methods:
               case PrimOp.Checked(op, _, _, _) if inRange(m, sc)          => op
               case PrimOp.ToFloat                                         => belowSign(PrimOp.ToFloat, m, sc)
               case op                                                     => op
-            expr(m.receiver, sc)(r => bind(Rhs.Prim(op, List(r)), m, sc)(k))
+            primCall(m, op, Nil, sc)(k)
           case (c, name, List(arg)) if Scalars.scalar(recvType).isDefined && Tables.scalarBinary.contains((c, name)) =>
             val op = Tables.scalarBinary((c, name))
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Prim(checked(op, m, List(r, a), sc), List(r, a)), m, sc)(k))
             )
+          case _ if bitMethod(m, recvType, member, args, sc)(k).isDefined =>
+            bitMethod(m, recvType, member, args, sc)(k).get
           case ("Folding", "fold", List(_, _)) if listLike =>
             generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(foldLeft(_, _, _, m.span))(k)
           case (_, "fold", _) if inPrelude.value && foldsInPlace(recvType, args) =>
             mappedFold(cap, recvType, args.size).fold(noMember(m, "fold", recvType, k))(foldInPlace(m, _, sc)(k))
           case (_, "fold", _) if mappedFold(cap, recvType, args.size).isDefined =>
-            val order = mappedFold(cap, recvType, args.size)
-            generatedCall(recvType, m, sc, Some(typeOf(m, sc)), order)(derivedFold(_, _, _, m.span))(k)
-          case ("Functor", "map", List(_)) if dataOf(recvType).isDefined =>
+            derivedFoldCall(recvType, m, sc, fixed.typer.Paras.Form.Fold, mappedFold(cap, recvType, args.size))(k)
+          case ("Functor", "map", List(arg)) if dataOf(recvType).isDefined =>
             val newElem = dataOf(typeOf(m, sc)).flatMap(_._2.lastOption).getOrElse(Type.UnitType)
-            generatedCall(recvType, m, sc, Some(newElem))(derivedMap(_, _, _, m.span))(k)
+            val noHoles = rowMayCapture(arg, sc)
+            generatedCall(recvType, m, sc, Some(newElem))(derivedMap(_, _, _, m.span, noHoles))(k)
           case ("Sized", "size", Nil) if listLike =>
             generatedCall(recvType, m, sc)((d, a, _) => listSize(d, a, typeOf(m, sc), m.span))(k)
           case ("Sized", "size", Nil) if isBytesType(recvType) =>
@@ -167,6 +168,38 @@ private[backend] trait Methods:
           ) =>
         unsupported(m.span, s"member `${m.method}`", k)
 
+  private def primCall(m: Trees.MethodCall, op: PrimOp, extra: List[fixed.ast.Tree], sc: Scope)(k: K): Expr =
+    all(m.receiver :: extra, sc)(as => bind(Rhs.Prim(op, as), m, sc)(k))
+
+  /** Lower a built-in integer bit operation (`Bits`, `SignedBits`, `BitSize`, `BitComposition`, `BitRotation`),
+    * matched by the prelude capability that declared `member` and a built-in integer receiver type.
+    */
+  private def bitMethod(
+      m: Trees.MethodCall,
+      recvType: Type,
+      member: SymbolId,
+      args: List[fixed.ast.Tree],
+      sc: Scope
+  )(k: K): Option[Expr] =
+    Scalars.scalar(recvType).collect { case c: CType.Int => c }.flatMap { c =>
+      val key = (symbols.preludeName(symbols(member).owner), symbols(member).name)
+      (key, args) match
+        case (("Bits", "not"), Nil)        => Some(primCall(m, PrimOp.BitNot, Nil, sc)(k))
+        case (("BitSize", "bitSize"), Nil) =>
+          Some(expr(m.receiver, sc)(_ => bind(Rhs.Move(Atom.IntC(c.bits, Instructions.u64)), m, sc)(k)))
+        case (k0, Nil) if Tables.bitCount.contains(k0)   => Some(primCall(m, Tables.bitCount(k0), Nil, sc)(k))
+        case (("BitComposition", "bitIndex"), List(arg)) =>
+          Some(expr(m.receiver, sc)(r =>
+            expr(arg, sc)(a => Tables.bitIndexExpr(r, a, c, fresh)(bind(_, m, sc)(k)))
+          ))
+        case (k0, List(arg)) =>
+          Tables.bitBinary
+            .get(k0)
+            .orElse(Tables.bitDistance.get(k0).filter(_ => k0._1 != "SignedBits" || c.signed))
+            .map(primCall(m, _, List(arg), sc)(k))
+        case _ => None
+    }
+
   /** `m`, an explicit `release` on `T is Resource of E` with an open `E` ([[openRelease]]), by the function's
     * `Cleanup of T` evidence at `T`'s type here: the baseline version's closure and a clone's are the same evidence,
     * built by the caller with its own handlers for the satisfaction's row.
@@ -187,10 +220,10 @@ private[backend] trait Methods:
     val d = symbols(member)
     val own = symbols.typeParamsOf(member)
     val solved = ownTypeArgs(member, args.map(typeOf(_, sc)), typeOf(m, sc))
-    own.find(!solved.contains(_)) match
+    own.find(q => !TypeOps.rowVariable(symbols, q) && !solved.contains(q)) match
       case Some(q) => unsupported(m.span, s"`${m.method}` whose `${symbols(q).name}` the call does not determine", k)
       case None    =>
-        hiddenArgs(memberTypes(member).zip(own.map(solved))) match
+        hiddenArgs(memberTypes(member).zip(own.map(q => solved.getOrElse(q, Type.UnitType)))) match
           case Left(why)     => unsupported(m.span, why, k)
           case Right(hidden) =>
             /** A `release` entry takes the evidence of its row after them, as the body it adapts does. */
@@ -344,6 +377,16 @@ private[backend] trait Methods:
     * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order
     * `order` gives (the argument handling each variant) if any.
     */
+  private def derivedFoldCall(
+      recvType: Type,
+      m: Trees.MethodCall,
+      sc: Scope,
+      form: fixed.typer.Paras.Form,
+      order: Option[List[Int]] = None
+  )(k: K): Expr =
+    val noHoles = m.args.getOrElse(Nil).exists(a => rowMayCapture(rowOf(a), sc))
+    generatedCall(recvType, m, sc, Some(typeOf(m, sc)), order)(derivedFold(_, _, _, m.span, form, noHoles))(k)
+
   private def generatedCall(
       recvType: Type,
       m: Trees.MethodCall,
@@ -417,8 +460,9 @@ private[backend] trait Methods:
             val how = Unfolding.layered(m).getOrElse(sys.error(s"no unfold `$m`"))
             val seed = args.lift(how.step - 1).fold(Type.UnitType)(typeOf(_, sc))
             all(args, sc) { as =>
+              val noHoles = args.lift(how.step).exists(rowMayCapture(_, sc))
               val (f, ws) = member(data, dataOf(typeOf(s, sc)).fold(Nil)(_._2), Some(seed))((dargs, sd) =>
-                derivedUnfold(data, dargs, sd, how, s.span)
+                derivedUnfold(data, dargs, sd, how, s.span, noHoles)
               )
               val unproved = !how.bounded && unit.resolutionOf(s).contains(Resolution.UnprovedUnfold)
               if unproved then diverging += f

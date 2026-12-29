@@ -2,6 +2,8 @@ package fixed.backend
 
 import java.nio.file.Path
 
+import fixed.core.{SymbolId, Type}
+
 /** Fusion (Rule 7.4.b.1) through generic consumers and transformers, whole pipeline. */
 class FusionSuite extends munit.FunSuite, EmitHarness:
 
@@ -29,6 +31,15 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
     modes.foreach(m => assertEquals(cells(only(m)), 13L, m))
     assertEquals(cells(only(unfused)), 141L)
     modes.foreach(m => assertEquals(cells(all(m)) - cells(only(m)), 18L, m))
+
+  test("tailOnly treats a variant with a nested recursive field as recursive, not a leaf"):
+    val rose = SymbolId(100)
+    val list = SymbolId(101)
+    val self = Type.TypeRef(rose, Nil)
+    val children = Type.TypeRef(list, List(self))
+    val fields = List(List(Type.PrimType("u32"), children), Nil)
+    assert(!Fusion.leafVariant(fields, self, rose, 0))
+    assert(Fusion.leafVariant(fields, self, rose, 1))
 
   test("a fused unfold allocates no list; a list used twice or kept is built (Rule 7.4.b.1)"):
     val upto = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
@@ -304,6 +315,28 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
       "    List.unfoldN(2, 0, List.Nil, (i, build) -> List.Cons(walk(xs, (x) -> x), build(i)))" +
       ".fold((), (_, x) -> Console.printLine(x.show()))\n"
     val _ = check("grow_walk_captures", src, "0\n0\n", in = List(Mode.Default, unfused))
+
+  test("an effectful tail-only unfold crossing a handler bracket does not hoist past a between binding"):
+    val src = header +
+      "multishot effect Choice:\n    fn choose -> bool\n\n" +
+      "data Branches:\n    Answer(value: u32)\n    Split(left: Branches, right: Branches)\n\n" +
+      "fn compute(x: u32) -> u32 = x.wrappingMul(3) % 1000\n\n" +
+      "fn branches(n: u64, x: u32) -> u32 with Overflow + Choice =\n" +
+      "    let xs = Branches.unfoldN(n, x, Branches.Answer(0), (state, build) ->\n" +
+      "        if state == 0: Branches.Answer(0)\n" +
+      "        else:\n" +
+      "            if Choice.choose(): build(state - 1)\n" +
+      "            else: Branches.Answer(state + 1)\n" +
+      "    )\n" +
+      "    let z = compute(x)\n" +
+      "    xs.fold((v) -> v + z, (a, b) -> a + b)\n\n" +
+      "fn main() -> () with Console + Overflow =\n" +
+      "    let answer = handle branches(4, 2 is u32):\n" +
+      "        Choice.choose() => resume(true) + resume(false)\n" +
+      "    Console.printLine(answer.show())\n"
+    val _ = check("fusion_crosses_leave_capture", src, "23\n", in = modes :+ unfused)
+    val text = ir("fusion_crosses_leave_capture", src, Mode.Default)
+    assert(text.contains("Branches.fold"), "the fold site crossing the bracket and reading `z` must not fuse")
 
   test("an impossible constructor mapping panics at runtime, directly or through a capability table"):
     val src =

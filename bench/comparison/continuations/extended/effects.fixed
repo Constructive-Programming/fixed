@@ -1,0 +1,151 @@
+use std.io.Console
+
+type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
+
+effect Stop:
+    fn stop(x: u64) -> !
+
+affine effect Stream:
+    fn emit(x: u32) -> ()
+
+affine effect Pause:
+    fn suspend(x: u32) -> u32
+
+multishot effect Index:
+    fn index -> u32
+
+multishot effect Choice:
+    fn choose -> bool
+
+linear effect Inner:
+    fn advance(x: u32) -> u32
+
+linear effect Outer:
+    fn advance(x: u32) -> u32
+
+fn step(x: u32) -> u32 =
+    x.wrappingMul(25173).wrappingAdd(13849) % 65521
+
+rec fn fib(n: u32) -> u32 =
+    if n < 2: n
+    else: fib(n - 1).wrappingAdd(fib(n - 2))
+
+rec fn abortLoop(n: u32, x: u32) -> u32 with Overflow + Stop =
+    if n == 0: Stop.stop(x.toU64())
+    else: step(abortLoop(n - 1, step(x)))
+
+rec fn generate(n: u32, x: u32) -> u32 with Overflow + Stream =
+    if n == 0: x
+    else:
+        Stream.emit(x)
+        generate(n - 1, step(x))
+
+rec fn unwind(depth: u32, x: u32) -> u32 with Overflow + Pause =
+    if depth == 0: Pause.suspend(x)
+    else: (step(unwind(depth - 1, step(x))) + x) % 65521
+
+fn repeated(x: u32) -> u32 with Overflow + Index =
+    step((x + Index.index()) % 65521)
+
+rec fn nested(n: u32, x: u32) -> u32 with Overflow + Inner + Outer =
+    if n == 0: x
+    else: nested(n - 1, Outer.advance(Inner.advance(x)))
+
+fn innerLoop(x: u32) -> u32 with Overflow + Outer =
+    handle nested(64, x):
+        Inner.advance(v) => resume(step(v))
+
+fn batch(mode: u32, depth: u32, x: u32) -> u32 with Overflow =
+    match mode:
+        2 =>
+            handle abortLoop(16, x):
+                Stop.stop(v) => v.toU32()
+        3 =>
+            handle generate(128, x):
+                Stream.emit(v) => (v + resume(())) % 65521
+        4 =>
+            handle unwind(depth, x):
+                Pause.suspend(v) => step(resume(step(v)))
+        5 =>
+            handle repeated(x):
+                Index.index() =>
+                    let a = resume(0) + resume(1) + resume(2) + resume(3)
+                    let b = resume(4) + resume(5) + resume(6) + resume(7)
+                    (a + b) % 65521
+        _ =>
+            handle innerLoop(x):
+                Outer.advance(v) => resume(step(v.wrappingAdd(1) % 65521))
+
+rec fn loop(n: u32, mode: u32, depth: u32, x: u32, i: u32) -> u32 with Overflow =
+    if n == 0: x
+    else: loop(n - 1, mode, depth, (batch(mode, depth, x) + i) % 65521, i + 1)
+
+// Choose an occupied slot or an empty slot in the preorder encoding.
+rec fn trees(fuel: u32, keys: u32, slots: u32) -> u32 with Overflow + Choice =
+    if keys == 0: 1
+    else:
+        if slots == 0 || fuel == 0: 0
+        else:
+            if Choice.choose(): trees(fuel - 1, keys - 1, slots + 1)
+            else: trees(fuel - 1, keys, slots - 1)
+
+fn countTrees(n: u32) -> u32 with Overflow =
+    handle trees(34, n, 1):
+        Choice.choose() => resume(true) + resume(false)
+
+rec fn queens(fuel: u32, rows: u32, cols: u32, l: u32, r: u32, b: u32) -> u32 with Arithmetic + Choice =
+    if rows == 0: 1
+    else:
+        if b == 8192 || fuel == 0: 0
+        else:
+            let available = (cols / b) % 2 == 0 && (l / b) % 2 == 0 && (r / b) % 2 == 0
+            if available && Choice.choose(): queens(fuel - 1, rows - 1, cols + b, (l + b) * 2, (r + b) / 2, 1)
+            else: queens(fuel - 1, rows, cols, l, r, b * 2)
+
+fn column(b: u32) -> u32 with Arithmetic =
+    handle queens(170, 12, b, b * 2, b / 2, 1):
+        Choice.choose() => resume(true) + resume(false)
+
+rec fn shard(n: u32, b: u32, first: u32, stride: u32) -> u32 with Arithmetic =
+    if n == 0: 0
+    else:
+        let count = if (13 - n) % stride == first: column(b) else: 0
+        count + shard(n - 1, b * 2, first, stride)
+
+rec fn power(n: u32, x: u64) -> u64 with Overflow =
+    if n == 0: x else: power(n - 1, x * 2)
+
+rec fn digest(a: is RandomAccess of (u32, u64), n: u64, h: u32) -> u32 with Overflow + OutOfBounds =
+    if n == 0: h
+    else: digest(a, n - 1, (step(h) + a.at(a.size() - n)) % 65521)
+
+fn branch(a: Words, k: u32, write: bool) -> u32 with Overflow + OutOfBounds =
+    let index = a.size() / 2 + k.toU64()
+    let b = if write: (if index < a.size(): a.set(index, k) else: OutOfBounds.outOfBounds()) else: a
+    digest(b, b.size(), k)
+
+fn allocate(n: u64) -> Words with Overflow =
+    Updating.tabulate(n, (i) -> step(i.toU32() % 65521))
+
+// Allocate before the choice so every resume starts with the same array.
+fn captured(n: u64, write: bool) -> u32 with Overflow + OutOfBounds + Index =
+    let a = allocate(n)
+    let k = Index.index()
+    branch(a, k, write)
+
+fn capture(n: u64, write: bool) -> u32 with Overflow + OutOfBounds =
+    handle captured(n, write):
+        Index.index() => resume(1) + resume(2) + resume(3) + resume(4)
+
+fn run(mode: u32, n: u32) -> u32 with Arithmetic + OutOfBounds =
+    match mode:
+        1 => fib(n)
+        7 => countTrees(n)
+        8 => shard(13, 1, n / 100, n % 100)
+        9 => capture(power(n, 1), false)
+        10 => capture(power(n, 1), true)
+        _ => loop(if mode == 4: 32768 else: n, mode, n, 17, 1)
+
+fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+    let input = u32.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
+    Console.printLine(run(input % 100, input / 100).show())

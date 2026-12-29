@@ -195,7 +195,7 @@ def sections():
             own = " bench-own" if l == "fixed" else ""
             bars.append(f'<div class="bench-row{own}"><span>{name}</span><span class="bench-track">'
                         f'<span class="bench-bar" style="width:{100 * cpu[w][l] / top:.1f}%"></span></span>'
-                        f"<span>{cpu[w][l]:.0f} ms</span></div>")
+                        f"<span>{f'{cpu[w][l]:.0f}' if cpu[w][l] >= 1 else '&lt;1'} ms</span></div>")
         bars.append("</div>")
     bars.append("</div>")
     times = lambda names: list(table("CPU time, ms", ((WORKLOADS[w][0], [f"{v:.1f}" for v in cpu[w].values()])

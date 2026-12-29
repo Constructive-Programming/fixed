@@ -2,6 +2,8 @@ package fixed.parsing
 
 import scala.annotation.tailrec
 
+import fixed.ast.ResumptionKind
+
 import Parser.*
 
 /** Declarations: top-level items, fn-like signatures and parameters, blocks, and data / cap / effect / satisfies / type-alias bodies. */
@@ -22,14 +24,14 @@ private[parsing] object DeclParsers:
       tree match
         case c: Trees.CapDecl => (next, c.copy(isSingular = true, span = span(s.current.span, c.span)))
         case _                => (next, tree)
-    case TokenKind.KwUse      => parseUseDecl(s)
-    case TokenKind.KwFn       => parseFnLike(s, FnKind.Free)
-    case TokenKind.KwFip      => parseFipFn(s)
-    case TokenKind.KwLet      => parseConstant(s)
-    case TokenKind.KwCap      => s.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest)
-    case TokenKind.KwData     => parseDataDecl(s)
-    case TokenKind.KwEffect   => parseEffectDecl(s)
-    case TokenKind.KwLinear   => parseEffectDecl(s)
+    case TokenKind.KwUse  => parseUseDecl(s)
+    case TokenKind.KwFn   => parseFnLike(s, FnKind.Free)
+    case TokenKind.KwFip  => parseFipFn(s)
+    case TokenKind.KwLet  => parseConstant(s)
+    case TokenKind.KwCap  => s.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest)
+    case TokenKind.KwData => parseDataDecl(s)
+    case TokenKind.KwEffect | TokenKind.KwLinear | TokenKind.KwAffine | TokenKind.KwMultishot =>
+      parseEffectDecl(s)
     case TokenKind.KwType     => parseTypeAlias(s)
     case TokenKind.KwMod      => unsupported(s, "`mod` declaration")
     case TokenKind.KwUsing    => (skipUsing(s, list = true), Trees.Error(Nil, s.current.span))
@@ -53,7 +55,9 @@ private[parsing] object DeclParsers:
         DiagCode.P002,
         startSpan,
         s"unexpected token at top level: ${s.current.kind}${describeLexeme(s.current)}",
-        Some("expected `use`, `fn`, `let`, `cap`, `data`, `effect`, `type`, `prop`, `mod`, or `<TypeName> satisfies …`")
+        Some(
+          "expected `use`, `fn`, `let`, `cap`, `data`, `effect`, `linear effect`, `affine effect`, `multishot effect`, `type`, `prop`, `mod`, or `<TypeName> satisfies …`"
+        )
       )
 
       /** syncToAnchors stops at the next anchor (top-level keyword or EOF)
@@ -80,22 +84,23 @@ private[parsing] object DeclParsers:
     lead(s1) match
       case TokenKind.LowerIdent if s1.current.lexeme == "singular" && s1.peek(1).kind == TokenKind.KwCap =>
         mark(parseTopItem(s1))
-      case TokenKind.KwFn                          => mark(parseFnLike(s1, FnKind.Free))
-      case TokenKind.KwFip                         => mark(parseFipFn(s1))
-      case TokenKind.KwLet                         => mark(parseConstant(s1))
-      case TokenKind.KwCap                         => mark(s1.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest))
-      case TokenKind.KwData                        => mark(parseDataDecl(s1))
-      case TokenKind.KwEffect | TokenKind.KwLinear => mark(parseEffectDecl(s1))
-      case TokenKind.KwType                        => mark(parseTypeAlias(s1))
-      case TokenKind.UpperIdent                    => mark(parseSatisfiesDecl(s1))
+      case TokenKind.KwFn   => mark(parseFnLike(s1, FnKind.Free))
+      case TokenKind.KwFip  => mark(parseFipFn(s1))
+      case TokenKind.KwLet  => mark(parseConstant(s1))
+      case TokenKind.KwCap  => mark(s1.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest))
+      case TokenKind.KwData => mark(parseDataDecl(s1))
+      case TokenKind.KwEffect | TokenKind.KwLinear | TokenKind.KwAffine | TokenKind.KwMultishot =>
+        mark(parseEffectDecl(s1))
+      case TokenKind.KwType                                                 => mark(parseTypeAlias(s1))
+      case TokenKind.UpperIdent                                             => mark(parseSatisfiesDecl(s1))
       case TokenKind.LowerIdent if s1.peek(1).kind == TokenKind.KwSatisfies => mark(parseSatisfiesDecl(s1))
       case _                                                                =>
         reporter.error(
           DiagCode.P002,
           pubTok.span,
-          s"`pub` cannot precede ${s1.current.kind}${describeLexeme(s1.current)}",
+          s"`pub` cannot precede ${s1.current.kind}${describeLexeme(s1.current)}; expected `fn`, `fip fn`, `let`, `data`, `cap`, `effect`, `linear effect`, `affine effect`, `multishot effect`, `type`, or `<Type> satisfies`",
           Some(
-            "`pub` may precede `fn`, `rec fn`, `fip fn`, `let`, `data`, `cap`, `effect`, `linear effect`, `type`, or `<Type> satisfies`"
+            "`pub` may precede `fn`, `rec fn`, `fip fn`, `let`, `data`, `cap`, `effect`, `linear effect`, `affine effect`, `multishot effect`, `type`, or `<Type> satisfies`"
           )
         )
         (s1, Trees.Error(Nil, pubTok.span))
@@ -178,7 +183,7 @@ private[parsing] object DeclParsers:
       val build: (Trees.FnSig, Span) => Trees.FnLike
   ):
     case Free extends FnKind("function name", (sig, at) => Trees.FnDecl(sig, at))
-    case Instance extends FnKind("method name", Trees.InstanceMethod.apply)
+    case Instance extends FnKind("method name", (sig, at) => Trees.InstanceMethod(sig, at))
     case Static extends FnKind("static method name", Trees.StaticMethod.apply)
 
     /** The leading keyword(s): `fn`, or `Self . fn` for statics. Returns the first token, for the span. */
@@ -697,31 +702,72 @@ private[parsing] object DeclParsers:
         Some("items are `Variant as ctor`, `impossible as ctor`, `fn ...`, `Self.fn ...`, or `prop ...`")
       )
 
-  /** EffectDecl ::= "linear"? "effect" UPPER_IDENT OfClause? (":" (EffectMember | INDENT EffectMember+ DEDENT))?
-    *   EffectMember ::= "fn" LOWER_IDENT FnParamList? ("->" TypeExpr)? WithClause?
+  /** EffectDecl ::= ("linear" | "affine" | "multishot")? "effect" UPPER_IDENT OfClause? (":" (EffectMember | INDENT EffectMember+ DEDENT))?
+    *   EffectMember ::= ("linear" | "affine" | "multishot")? "fn" LOWER_IDENT FnParamList? ("->" TypeExpr)? WithClause?
     * (Effect ops never have bodies; their semantics are supplied by handlers.)
     */
   private[parsing] def parseEffectDecl(s0: ParserState)(using Reporter): Parsed[Tree] =
-    val (s1, linOpt) = accept(s0, TokenKind.KwLinear)
-    val isLinear = linOpt.isDefined
+    val (s1, modifier) = parseResumptionModifiers(s0, "effect")
     val (s2, _) = expect(s1, TokenKind.KwEffect, "`effect`")
     val (s3, nameTok) = expect(s2, TokenKind.UpperIdent, "effect name")
     val (s4, ofParams) = parseOptionalDataOfClause(s3)
     val (s5, members) = s4.optionalOrEmpty(TokenKind.Colon)(parseEffectMembers)
-    (s5, Trees.EffectDecl(isLinear, nameTok.lexeme, ofParams, members, span(s0.current.span, s5.current.span)))
+    (s5, Trees.EffectDecl(modifier, nameTok.lexeme, ofParams, members, span(s0.current.span, s5.current.span)))
+
+  private def modifierOf(k: TokenKind): Option[ResumptionKind] = k match
+    case TokenKind.KwLinear    => Some(ResumptionKind.Linear)
+    case TokenKind.KwAffine    => Some(ResumptionKind.Affine)
+    case TokenKind.KwMultishot => Some(ResumptionKind.Multishot)
+    case _                     => None
+
+  /** Consume zero or more resumption modifiers before `what`; stacked conflicting modifiers are `P002`. */
+  private def parseResumptionModifiers(
+      s0: ParserState,
+      what: String
+  )(using reporter: Reporter): (ParserState, Option[ResumptionKind]) =
+    modifierOf(s0.current.kind) match
+      case None        => (s0, None)
+      case Some(first) =>
+        val (s1, firstTok) = consume(s0)
+        @tailrec
+        def loop(
+            st: ParserState,
+            kinds: List[ResumptionKind],
+            last: Token
+        ): (ParserState, List[ResumptionKind], Token) =
+          modifierOf(st.current.kind) match
+            case None    => (st, kinds, last)
+            case Some(k) =>
+              val (next, tok) = consume(st)
+              loop(next, kinds :+ k, tok)
+        val (sEnd, kinds, lastTok) = loop(s1, List(first), firstTok)
+        if kinds.size > 1 then
+          reporter.error(
+            DiagCode.P002,
+            span(firstTok.span, lastTok.span),
+            s"an $what cannot be both `${kinds.head.word}` and `${kinds(1).word}`",
+            Some("write at most one of `linear`, `affine`, or `multishot`")
+          )
+          (sEnd, None)
+        else (sEnd, Some(first))
 
   private[parsing] def parseEffectMembers(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
     s0.memberList { state =>
-      if state.current.kind == TokenKind.KwFn then
-        val (st1, m) = parseFnLike(state, FnKind.Instance); (st1, Some(m))
+      val (s1, resumption) = parseResumptionModifiers(state, "operation")
+      if s1.current.kind == TokenKind.KwFn then
+        val (st1, m) = parseFnLike(s1, FnKind.Instance)
+        val member = m match
+          case im: Trees.InstanceMethod => im.copy(resumption = resumption)
+          case other                    => other
+        (st1, Some(member))
       else
         reportExpected(
-          state,
+          s1,
           DiagCode.P017,
-          "an effect op (`fn name(...) -> T`)",
+          "an effect op (`linear`, `affine`, or `multishot` `fn name(...) -> T`)",
           Some("each effect op is declared like an instance method, without a body")
         )
-        (syncToAnchors(state), None)
+        (syncToAnchors(s1), None)
     }
 
 end DeclParsers

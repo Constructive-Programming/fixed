@@ -1,0 +1,104 @@
+namespace suite.extended
+
+fn step(x: u32) -> u32 { (x * 25173 + 13849) % 65521 }
+
+fn fib(n: u32) -> u32 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn trees(keys: u32, slots: u32) -> u32 {
+    if keys == 0 { 1u32 }
+    else if slots == 0 { 0u32 }
+    else { trees(keys - 1, slots + 1) + trees(keys, slots - 1) }
+}
+
+fn queens(rows: u32, cols: u32, left: u32, right: u32) -> u32 {
+    if rows == 0 { return 1 }
+    let b = 1u32
+    let total = 0u32
+    for _ in 0..13u32 {
+        if ((cols | left | right) & b) == 0 {
+            total += queens(rows - 1, cols + b, (left + b) * 2, (right + b) / 2)
+        }
+        b *= 2
+    }
+    total
+}
+
+fn unwind(d: u32, x: u32) -> u32 {
+    if d == 0 { step(x) }
+    else { (step(unwind(d - 1, step(x))) + x) % 65521 }
+}
+
+fn digest(a: [u32], seed: u32) -> u32 {
+    let h = seed
+    for v in a { h = (step(h) + v) % 65521 }
+    h
+}
+
+fn capture(log: u32, write: bool) -> u32 {
+    let len = 1u64 << log.to_u64()
+    let base: Vec<u32> = Vec.with_capacity(len)
+    for i in 0..len { base.push(step(i.to_u32() % 65521)) }
+    let total = 0u32
+    for k in 1..5u32 {
+        if write {
+            let branch = base.clone()
+            branch[len / 2 + k.to_u64()] = k
+            total += digest(branch.view_of(), k)
+        } else {
+            total += digest(base.view_of(), k)
+        }
+    }
+    total
+}
+
+fn run(input: u32) -> u32 {
+    let mode = input % 100
+    let n = input / 100
+    if mode == 1 { return fib(n) }
+    if mode == 7 { return trees(n, 1) }
+    if mode == 8 {
+        let b = 1u32
+        let total = 0u32
+        for i in 0..13u32 {
+            if i % (n % 100) == n / 100 { total += queens(12, b, b * 2, b / 2) }
+            b *= 2
+        }
+        return total
+    }
+    if mode >= 9 { return capture(n, mode == 10) }
+    let count = if mode == 4 { 32768u32 } else { n }
+    let x = 17u32
+    for i in 0..count {
+        if mode == 2 {
+            for _ in 0..16u32 { x = step(x) }
+        } else if mode == 3 {
+            let sum = 0u32
+            for _ in 0..128u32 {
+                sum = (sum + x) % 65521
+                x = step(x)
+            }
+            x = (sum + x) % 65521
+        } else if mode == 4 {
+            x = step(unwind(n, x))
+        } else if mode == 5 {
+            let sum = 0u32
+            for j in 0..8u32 { sum += step((x + j) % 65521) }
+            x = sum % 65521
+        } else {
+            for _ in 0..64u32 { x = step((step(x) + 1) % 65521) }
+        }
+        x = (x + i + 1) % 65521
+    }
+    x
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let bytes = std.sys.Stdio.read_all_bytes(32)?
+        let input = std.num.parse_u64(std.text.from_utf8_lossy(bytes.view_of()).trim())?
+        std.sys.Stdio.write_out("${run(input.to_u32())}\n")?
+        0
+    } catch { _ => 1 }
+}

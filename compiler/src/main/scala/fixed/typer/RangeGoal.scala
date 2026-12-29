@@ -32,7 +32,7 @@ import fixed.util.Span
   */
 final private[typer] class RangeGoal(
     s: TyperState,
-    ctx: Context,
+    val ctx: Context,
     assumed: Option[(Int, VarType)],
     site: Span,
     accepted: Span => Boolean = _ => true,
@@ -40,8 +40,8 @@ final private[typer] class RangeGoal(
     branches: Boolean = false,
     receiver: Option[Tree] = None
 ):
-  private val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
-  private val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
+  val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
+  val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
   private val opaque = Iterator.from(1)
   private val instances = Iterator.from(1)
 
@@ -51,7 +51,7 @@ final private[typer] class RangeGoal(
     * equality ([[premise]]).
     */
   private val naming = scala.collection.mutable.Stack[SymbolId => String](spelled(s, _))
-  private def name(id: SymbolId): String = ctx.paths.get(id).fold(alias(id).getOrElse(naming.top(id))) { (d, suffix) =>
+  def name(id: SymbolId): String = ctx.paths.get(id).fold(alias(id).getOrElse(naming.top(id))) { (d, suffix) =>
     val root = name(d)
     if typed(s.symbols(d).info).isEmpty then premise(d)
     invariants(root, s.symbols(d).info, suffix)
@@ -110,6 +110,7 @@ final private[typer] class RangeGoal(
       s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach(v =>
         hyps += Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)
       )
+      UnfoldBounds.assumeSeed(this, id)
 
   /** What the call that initialises binding `id`, not an integer, states of its result: an integer's is stated with its
     * term ([[called]]).
@@ -296,6 +297,9 @@ final private[typer] class RangeGoal(
         }
       case m @ Trees.MethodCall(a, op, None | Some(Nil), _) if member(m, "ToInteger", op) =>
         term(a, scope, sure).map(ranged).orElse(intType(m).map(fresh))
+      case m: Trees.MethodCall if BitRanges.handles(s, m) =>
+        BitRanges.term(s, m, scope, sure, intType, term, fresh, f => { hyps += f })
+          .orElse(intType(m).map(rangeOnly(m, scope, _)))
       case m @ Trees.MethodCall(u, op @ ("truncateToI64" | "truncateToU64" | "truncateToU8"), None | Some(Nil), _)
           if sure && arrays && member(m, "Float", op) =>
         intType(m).map(truncated(u, scope, _))

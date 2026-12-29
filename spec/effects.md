@@ -2,9 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.57
+**Status:** Draft v0.3.59
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.58.** Sections 3.6, 6.4, 7.1–7.4, 7.7–7.8 and "Lanes": bounded-unfold seed invariants (`UnfoldBounds`, Rule E3.6.d); handler evidence entries are persistent 6-slot `fx_header` linked-list cells (`effect`, `op`, `clause`, `next`, `rest`, `seq`) with O(1) counted snapshots (`fx_ev_snapshot`/`fx_ev_restore`), no stack handler frame and no prompt field, statically gated and stripped when unused (`DirectEvidence`, `stripUnusedEvidence`); capturing clauses dispatch with `fx_yield_start_op` (direct scalar operation dispatch, zero heap allocation for 0/1 scalar args) or `fx_yield_start`, and `Yields` splits yielding functions into continuation frames dispatched by per-site monomorphic `fx.resume.<site>` (whole-program) or link-tagged closures (`ClosureLink`, package mode); a lane may install and handle its own local capturing/multi-shot handlers (`tabulate`, `par`) because yield and `fx_kframe` state are thread-local and reset on lane abort (`lane_try`), while only unhandled resuming effects escaping a lane are `E113`.
+
+**Changes from v0.3.57.** Sections 3.1, 3.5, 6.4 and 7.4–7.8: three resumption contracts, `linear`, `affine` (the default for an unmarked resumable operation) and `multishot`, both per operation in a plain mixed effect and as enforced uniform effect contracts; declaration consistency rules are `E083`. A declared contract is part of the package ABI (Rule CM7.1); a locally inferred direct tail resume lowers direct-style without strengthening it. Multi-shot continuations use lazy yield-bubbling into Perceus continuation cells (`fx_prompt_next`, `fx_yield_*`, `fx.resume`, lazy `fx_ev_snapshot`/`fx_ev_restore`, prompt-indexed nested handlers), with zero overhead in non-yielding functions. Closes OQ-E1.
 
 **Changes from v0.3.56.** Rules E3.6.e.1 and E3.6.g: the number of elements is `Sized.size`, which declares no `Overflow` (`spec/stdlib.md` Rule S4.14.a); `Sequencing.length`, which did, is gone, and a `List` is no exception any more.
 
@@ -123,17 +127,17 @@ This document specifies Fixed's algebraic effect system end-to-end: declarations
 It does **not** specify:
 
 - The base type system or capability machinery — see `spec/type_system.md`.
-- Resume's quantity (single-shot vs multi-shot) beyond a brief recap — see `spec/quantities.md` Rule Q5.11.
-- Memory of handler-captured continuations, abort resets and fiber stacks — see `spec/memory_management.md` §14.
+- Resume's quantity and resumption contracts beyond a brief recap — see `spec/quantities.md` Rule Q5.11 and §3.5 here.
+- Memory of handler-captured continuations, abort resets and continuation cells — see `spec/memory_management.md` §14.
 - How `!` (the never type) is typed beyond the effect-relevant rules — see `spec/type_system.md` §5.6.
 
 ## 2. Dependencies and theoretical basis
 
-- `spec/syntax_grammar.ebnf` v0.4.4 — `EffectDecl`, `EffectMember`, `WithClause`, `EffectRow`, `EffectBound`, `HandleExpr`, `HandlerClause`, `resume` keyword.
+- `spec/syntax_grammar.ebnf` v0.4.29 — `EffectDecl`, `EffectMember`, `WithClause`, `EffectRow`, `EffectBound`, `HandleExpr`, `HandlerClause`, `resume` keyword.
 - `spec/type_system.md` v0.4.x — Rule 4.1 (typevar introduction), §5.6 (`!` type), §9 (brief reference forwarding to this doc).
-- `spec/quantities.md` v0.6 — Rule Q5.11 (resume single-shot), Rule Q7.4 (handler invocation and capture quantities).
+- `spec/quantities.md` v0.6.33 — Rule Q5.11 (`resume` quantity by resumption contract), Rule Q7.4 (handler invocation and capture quantities), Rule Q7.6 (multi-shot resource ownership barrier).
 - `spec/compilation_model.md` — evidence as a hidden parameter (Rule CM4.3), clone keys (Rule CM5.1).
-- `spec/memory_management.md` v0.5 — Rule MM4.1 (regions), §14 (handler memory), §20.1 (escape sets).
+- `spec/memory_management.md` v0.5.74 — Rule MM4.1 (regions), §14 (handler memory and continuation cells), §20.1 (escape sets).
 - `spec/diagnostics.md` — `inspect` and `trace`, which are not effects (Rule E4.6).
 - Plotkin & Pretnar, *"Handlers of Algebraic Effects"*, ESOP 2009. The model.
 - Leijen, *"Type Directed Compilation of Row-Typed Algebraic Effects"*, POPL 2017. The evidence-passing compilation strategy Fixed adopts.
@@ -144,13 +148,13 @@ It does **not** specify:
 ### 3.1 Syntactic form (recap)
 
 ```fixed
-effect E [of OfArgs]:
-    fn op1(args) -> T1 [with EffectRow]
-    fn op2(args) -> T2
+("linear" | "affine" | "multishot")? effect E [of OfArgs]:
+    ("linear" | "affine" | "multishot")? fn op1(args) -> T1 [with EffectRow]
+    ("linear" | "affine" | "multishot")? fn op2(args) -> T2
     ...
 ```
 
-Per the grammar, `EffectMember` has the same shape as `InstanceMethodDecl` (since v0.4): each operation may carry `TypeParamsHint?`, `FnParamList?`, a return type via `->`, and an optional `WithClause?`. Effect members are abstract — they declare what operations exist; the *handler* supplies the actual implementation.
+Per the grammar (v0.4.29, `EffectModifier`, `EffectDecl` and `EffectMember`), an effect and each of its operations may carry an optional resumption modifier: `linear`, `affine` or `multishot`. A uniform effect modifier applies to every operation of the effect; in a plain `effect` each operation declares its own contract. Per the grammar (since v0.4), each operation also has the shape of `InstanceMethodDecl`: it may carry `TypeParamsHint?`, `FnParamList?`, a return type via `->`, and an optional `WithClause?`. Effect members are abstract — they declare what operations exist; the *handler* supplies the actual implementation. Section 3.5 defines the three contracts, the consistency rules (`E083`), and the difference between a declared contract and a locally inferred direct tail resume.
 
 ### 3.2 Operation typing (Rule E3.2)
 
@@ -212,9 +216,39 @@ effect Channel of A:
 
 `Fail of String` and `Fail of i64` are **distinct effects** for inference and handling purposes. Identity is by name × `of` arguments (§4.2).
 
-### 3.5 Linear effects (Rule E3.5)
+### 3.5 Resumption contracts: linear, affine and multishot (Rule E3.5)
 
-A `linear effect` promises that each invocation of each operation resumes its caller exactly once in tail position. A computation may invoke an operation zero, one or many times. Effect rows remain sets (Rule E4.1). Two occurrences of the same effect in a sequence require just one row entry.
+Every non-abortive operation has one of three **declared resumption contracts**:
+
+| Contract | `resume` may run | Clause and continuation rules | Quantity of `resume` |
+|---|---|---|---|
+| `linear` | exactly once, as the direct tail action, on every feasible path | no continuation capture; checked by Rule E3.5.a–c; `E083` | 1 (Rule Q5.11) |
+| `affine` | zero or one time on every path | capturing closure allowed only where the compiler establishes at most one local invocation; escape or second use is `E072` (Rule Q5.11.a) | 1 (Rule Q5.11) |
+| `multishot` | zero, one or many times | captures may be called repeatedly and may escape; continuation cells are shared Perceus cells (`spec/memory_management.md` §14) | ω (Rule Q5.11) |
+
+Abortive operations (`-> !`, §3.3) have no resumption contract and `resume` is never legal in their clauses.
+
+**Where a contract is written.** A plain `effect` may give each operation its own modifier: `linear fn`, `affine fn`, `multishot fn`, or none. An unmarked resumable operation defaults to `affine`; an unmarked `-> !` operation remains abortive. A uniform `linear effect`, `affine effect` or `multishot effect` applies its contract to every operation and is enforced:
+
+- A written operation modifier that matches the uniform effect modifier is redundant and allowed.
+- A written operation modifier that differs from the uniform effect modifier is `E083`.
+- An explicit `linear`, `affine` or `multishot` modifier on an abortive `-> !` operation is `E083`.
+- An unmarked `-> !` operation is allowed in a plain, `affine` and `multishot` effect and is `E083` in a `linear effect`.
+- Stacking two modifiers on one effect or operation is a parse error, `P002` (grammar).
+
+A computation may invoke an operation zero, one or many times. Effect rows remain sets (Rule E4.1); two occurrences of the same effect in a sequence require one row entry. A mixed effect carries all three resumption contracts and abortive operations at once:
+
+```fixed
+effect Search:
+    linear fn visited(node: u64) -> ()
+    multishot fn choose() -> bool
+    affine fn hint() -> u64
+    fn prune -> !
+```
+
+`Search.visited` must resume exactly once in direct tail position (`E083` otherwise); `Search.choose` may resume any number of times and may capture or escape its continuation; `Search.hint` and any unmarked resumable operation are affine at most once per path (`E072` otherwise); `Search.prune` is abortive and never resumes. In one handler, each operation is checked against its own declared contract.
+
+A linear contract promises that each invocation of a linear operation resumes its caller exactly once in tail position. A computation may invoke the operation zero, one or many times; each invocation has its own clause and continuation.
 
 ```fixed
 linear effect Tick:
@@ -229,17 +263,19 @@ fn run() -> () =
         Tick.tick() => resume(())
 ```
 
-The clause runs twice, each time with a fresh continuation. The contract starts at dispatch, after the operation's arguments have been evaluated, and ends when control returns to that call site. It imposes no termination requirement on the remaining subject. The normal-completion `return` clause has its own row (Rule E6.6) and no resumption obligation. In a mixed handler, check each operation against its own declaration.
+The clause runs twice, each time with a fresh continuation. The contract starts at dispatch, after the operation's arguments have been evaluated, and ends when control returns to that call site. It imposes no termination requirement on the remaining subject. The normal-completion `return` clause has its own row (Rule E6.6) and no resumption obligation.
 
-**Rule E3.5.a (Checking a declaration and its handlers).** Every operation of a declared linear effect must return a value. An abortive result (`!`) is `E083`. Check every handler, even if the operation is never called. On every feasible path the last action of its clause must be a direct `resume(v)` targeting that invocation. Check both arms of an `if`, all reachable `match` bodies and guard fall-through, and the final expression of a block. Earlier expressions, conditions, guards and the evaluation of `v` must satisfy Rule E3.5.b and must not resume this invocation. A nested handler's resume belongs to its own clause. Returning without resuming, doing work after resuming, or capturing the continuation even in a locally called closure violates this contract. Ordinary single-shot errors still use `E072` (Rule Q5.11.a). Report `E083` for the additional contract failures, without duplicating an `E072` for the same use.
+**Declared contract versus locally inferred implementation.** The declared operation contract (or the uniform effect contract) is part of an effect's package ABI: it travels in the interface JSON as the effect `modifier` and per-operation `resumption`, participates in the declaration's SHA-256 identity, and a caller or handler in another package may rely on it (Rule CM7.1). Separately, the compiler infers whether a particular handler clause is a direct tail resume, including for an `affine` or `multishot` operation whose clause happens to be `resume(v)` in tail position. A known handler installation or specialized callback with a verified direct tail-resume clause is lowered direct-style (Rule PR9.2) and allocates no continuation cell or handler snapshot; that inferred fact applies only to the implementation and evidence checked and never strengthens the operation's public contract. An `affine` or `multishot` operation remains resumable at its declared contract at every indirect or unknown call site.
+
+**Rule E3.5.a (Checking a linear declaration and its handlers).** Every operation of a declared `linear effect` or declared `linear fn` must return a value; a uniform `linear effect` with an unmarked or explicitly modified abortive operation is `E083` (above). Check every handler, even if the operation is never called. On every feasible path the last action of its clause must be a direct `resume(v)` targeting that invocation. Check both arms of an `if`, all reachable `match` bodies and guard fall-through, and the final expression of a block. Earlier expressions, conditions, guards and the evaluation of `v` must satisfy Rule E3.5.b and must not resume this invocation. A nested handler's resume belongs to its own clause. Returning without resuming, zero resumptions, doing work after resuming, or capturing the continuation even in a locally called closure violates this contract. Ordinary single-shot errors on an `affine` or unmarked operation still use `E072` (Rule Q5.11.a). Report `E083` for contract failures of a declared linear operation, without duplicating an `E072` for the same use.
 
 **Rule E3.5.b (Control before resumption).** The compiler must establish that evaluation reaches the tail resume without suspending, transferring control out of the clause, diverging or panicking. Check the transitive computation, including calls, operations' own additional effects, invoked callbacks and implicit checks. Pure total work and operations with verified linear contracts qualify. Reject residual abortive effects, `Diverge`, possible language panics and unresolved general effects. Only established facts may exclude a path or discharge a check. A locally handled computation qualifies only when its whole evaluation is proved to return normally without capturing or suspending control. Row subtraction alone proves neither property.
 
 Use instantiated rows and verified summaries at calls. An unknown callback or open row needs evidence sufficient for this guarantee. A latent effect of a returned function counts when invoked. Creating the function still obeys the continuation-capture restriction. Compute recursive summaries conservatively, with independent termination evidence. Failure to establish the guarantee for a required clause is `E083`. The usual language assumptions about trusted declarations and the host apply.
 
-**Rule E3.5.c (Inference and scope).** Infer the same property for ordinary clauses wherever the evidence permits, including known handler installations and specialized callbacks. Failure to infer it leaves an ordinary clause general and carries no diagnostic. The inferred fact applies only to the implementation and evidence checked. A caller that cannot see the handler may rely on a declared linear effect across package boundaries (Rule CM7.1). An inferred fact never strengthens an ordinary effect's public contract. Handler classification alone (Rule MM14.1) is insufficient.
+**Rule E3.5.c (Inference and scope).** Infer the same direct tail-resume property for ordinary clauses and for `affine` or `multishot` clauses wherever the evidence permits, including known handler installations and specialized callbacks. Failure to infer it leaves the clause general and carries no diagnostic (unless a declared linear contract requires it). The inferred fact applies only to the implementation and evidence checked. A caller that cannot see the handler may rely on a declared contract across package boundaries (Rule CM7.1). An inferred fact never strengthens an operation's or effect's public contract. Handler classification alone (Rule MM14.1) is insufficient.
 
-Verified invocations use direct-style lowering (Rule PR9.2). They retain the effect's observable ordering and handler selection. Linearity grants no permission to erase, duplicate, reorder, fuse or parallelize an effectful operation. Resource ownership and clause invocation counts are independent (Rule Q7.4).
+Verified invocations use direct-style lowering (Rule PR9.2). They retain the effect's observable ordering and handler selection. A resumption contract grants no permission to erase, duplicate, reorder, fuse or parallelize an effectful operation. Resource ownership and clause invocation counts are independent (Rule Q7.4); a `multishot` operation additionally imposes the resource barrier of Rule Q7.6.d.
 
 ### 3.6 Arithmetic effects (Rule E3.6)
 
@@ -298,6 +334,7 @@ This is the simplest sound rule: the row of a generic body does not depend on it
 2. **Proved range.** The static prover (`spec/properties.md` Rule P7.1) proves that the mathematical result lies in the range of the type; for `/` and `%`, that the divisor is not zero (for `DivideByZero`) and that the operands are not the most negative value and `-1` (for `Overflow`). Its premises are the conditions of the enclosing `if` branches and `match` guards, and that of a `match` on a condition (`match i < n: true => …; false => …` states in each case what an `if` states in each branch), the guards of the earlier cases of an enclosing `match` (below), the refinements of the operands' types (item 3), what the equality of two data values among these conditions states of their fields (`spec/properties.md` Rule P3.2.b), the data invariants (`spec/properties.md` Rule P3.2) of the values the operands were read from, and the props of the operands' bounds, each with its status. The static members `min` and `max` of an integer type (`u64.max`, `spec/stdlib.md` Rule S4.9.a) are their values there. **A callback of the derived `fold` or `para`** (`spec/type_system.md` Rule 7.4.a; owner's decision of 2026-12-27): a lambda written as the callback for a variant takes the fields of a value of that variant, so its parameters are read as that value's fields, and the value's invariants are premises in its body, as in a case of a `match`. A parameter that stands for what a recursive field was folded to, or for the function that folds it, is not that field, and has no premise. **An earlier case's guard** (owner's decision of 2026-11-30, item 8): a later case of a `match` holds that each earlier guarded case's pattern did not match or its guard was false, the earlier case's binders read as paths of the scrutinee: `match d: E(v) if v == 0 => 0; E(v) => 10 / v` performs no `DivideByZero`. As built, the premise is written where it is sound and the compiler can state it: the earlier pattern is a wildcard or a binder (the binder is the scrutinee), a literal (`scrutinee != lit || !guard`), or a variant whose fields are binders or wildcards, and the later pattern is that variant or the type has one variant (each field binder is that variant's field of the scrutinee, one variable for every case that binds it and, for a type of one variant, for the field read `d.k`). The binders are paths only where the scrutinee is a binding (a parameter, a `let`, a `forall` binder, a lambda parameter or an enclosing case's binder); on a binding typed only by bounds (`let r = u8.parse(s)`), each variant pattern is read as the data type it names (`Parsed.Ok(v)`), whatever type represents the value (`spec/stdlib.md` Rule S4.9.d), and a later pattern is the earlier one's variant only if it names the same variant of the same type (patterns of two data types at one place are `E097`, `spec/pattern_matching.md` Rule M6.1); a literal case's guard joins the literal it excludes, and any scrutinee may have one; a guard's other names keep the bindings they had at the guard, so a binder that shadows a name is not the name. An earlier pattern of any other form (nested, a tuple, an or-pattern, a struct pattern) gives no premise *(author's choice)*. A guard that calls a function or reads a value the prover does not know constrains only that call's term; a guard that performs an effect that aborts leaves no later case to run. **Data invariants, as built** (`spec/properties.md` Rule P3.2.a). Where a goal names a field of a value of a data type, a field read `d.k` of a binding or a `match` binder read as a path of the scrutinee (above), each invariant of the type is a premise over the value's fields of integer types and `bool`, of the variant the path names (`d/V.k` in a case of `V`, the type's one variant for `d.k`), its `of` parameters substituted. The value may be a parameter, a `let` (a function's result bound by `let` too), or a `match` binding; a field read of another expression (`mk().k`) gives none, nor does an invariant outside the reading of Rule P3.2.a or with a further binder *(author's choice)*. The premise holds because every site that builds a value is checked (Rule P3.2.a), and an `assume prop` is the program's own word: `fn f(d: Pos) -> u8 = 10 / d.k` performs nothing where `data Pos` has `prop pos: self.k > 0`. **Products of variables, as built.** The prover decides linear arithmetic. In a goal or a premise that multiplies two variables, each product is one unknown integer, products of equal factors being the same one, and what multiplication makes true of the products named is added, as instances of the prelude's props `signed`, `squares`, `ordered` and `nonNegative` (`spec/stdlib.md` Rule S4.9.k.1): for `a * c` and `b * c` with `c >= 0`, `a < b` gives `a * c + c <= b * c`, `a == b` gives equal products, and the same with `0` for `b`. So `a < n && b < n` gives `a * n + b < n * n`. For a square, `a < 2` or `2 * a <= a * a`, so where `n * n` fits its type and `a < n`, `a + n` fits it too. A variable that a premise equates with a constant is a factor as any other, and its product is also known to be that constant times the other factor: so `z == 2 && z < depth && y < height` gives `z * height + y < depth * height`, as it does without `z == 2`. A constant written in the product itself (`2 * height`) is no such factor *(state of the implementation)*. At most 8 products of two variables have such premises, and one goal has at most 24 of them; products of three or more variables have at most 24 more, in which a factor may stand for a product that the goal or a premise names (`w * h` in `w * h * d`) *(author's choice)*. A prop at the top level can say more: where a goal stays unproved, it is tried again with the instances of the props in scope that match its operations (`spec/properties.md` Rule P7.2.c). An unknown need not be a product, so a counterexample of this goal is not one of the program's, and the goal is then open. **Division by a variable.** `x / y` and `x % y` that ran have `y != 0`, `x == (x / y) * y + x % y`, and a remainder nearer zero than `y` and of the sign of `x`, as the laws of division of `Integral` say (`spec/stdlib.md` Rule S4.9.k); so `i < n * m` gives `i / n < m`, and `a / b * b` performs no `Overflow`. The same holds of a quotient or a remainder that a premise writes, as an invariant does (`spec/stdlib.md` Rule S4.16.f): where its divisor is not zero, it is related to its operands so, and where the divisor is zero nothing is known of it.
 3. **Refinement.** A refinement capability on an operand's type (`spec/type_system.md` §6.3: `u64 is between(0, 1000000)`, `N is boundedPositive(1, 10)`) is a premise of item 2. A divisor whose type is refined to exclude zero (`u64 is positive()`) does not perform `DivideByZero`.
 4. **Element premise** *(author's choice, confirmed by the owner on 2026-11-24: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 6, which adds that across packages the facts come from the exported table of item 9)*. Where the compiler sees how a `List` is built, the element parameter of a lambda passed as its `map` function (`xs.map((x) -> …)`) or its left fold's step (the `x` of `xs.fold(init, (acc, x) -> …)`, `spec/stdlib.md` §4.7) is a premise of item 2: `x` is a value of the expression that made the element, where the premises of that expression held. The compiler sees the elements of: `List.unfold(seed, step)` with a lambda `step` whose results are `List.Nil`, expressions of type `!`, `build(s)` alone, and `List.Cons(h, build(s))` written once (the element is `h`, under the conditions of the `if` branches and `match` arms around it); `xs.map(f)` with a lambda `f` (the element is `f`'s body, with `f`'s own element premise); a `let` binding of such a list; and a call `b(args)` of a `fn` whose body ends in such a list (a builder, Rule 7.4.b.1), whose parameters then equal `args`. The bindings of the expression that made an element are the element's own, distinct for each element and each call of a builder; only the bindings in scope at the lambda are shared with it. A call of a builder that calls, directly or through other calls, the function the call is in, is within a cycle, and gives no premise; its members' own elements are seen as before (round of 2026-11-24, item 7, as built: the facts of a builder come from the round before, Rule E3.6.e, and a cycle would feed them forever). So, with `fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))`, `upto(n).map((x) -> x + 1)` performs nothing (`x < n`), and `upto(n).map((x) -> x * 3)` performs `Overflow` unless a condition around it bounds `n` (`if n > 18446744073709551615 / 3: Overflow.overflow() else: …`). The elements of a parameter, a field, or any other list are not seen: a `map` over a parameter keeps the effect. These facts are the "facts of the result" of the effect summary table (Rule E3.6.e.4).
+5. **Bounded-unfold seed invariant** (`UnfoldBounds`; owner's decision of 2026-12-28). A bounded `unfoldN` step that keeps an integer component of its seed under the step-depth bound derives premises for item 2 without changing the checked arithmetic or effect ordering: when every recursive seed moves a component by an exact, checked `+` or `-` with a constant delta, resets it to a constant, or multiplies it by a constant `c >= 1`, the component stays bounded by its initial value plus `delta * (limit - 1)` (with the constant-limit and symbolic-limit forms of `typer/UnfoldBounds.scala`). A positive multiplicative or additive step from a positive constant keeps a divisor at least 1, discharging `DivideByZero` while the operation remains checked and its effect ordering is unchanged. Any other transition gives no invariant for that component.
 
 ```fixed
 fn mean(xs: is Folding of u64, n: u64) -> u64 with Arithmetic =
@@ -759,11 +796,15 @@ Without a `return` clause, normal completion passes through unchanged.
 
 ### 6.4 Resume (Rule E6.4)
 
-`resume(v)` resumes the captured continuation with value `v`, where `v: T` and `T` is the declared return type of the matching operation.
+`resume(v)` resumes the captured continuation with value `v`, where `v: T` and `T` is the declared return type of the matching operation. What the clause may do with the continuation follows the operation's declared resumption contract (§3.5, `spec/quantities.md` Rule Q5.11):
 
-For an ordinary resumable operation, Rule Q5.11 permits zero or one resumption per path. A closure capturing it is allowed only where the compiler establishes at most one local invocation (Rule Q5.11.a). Escape or a second use is `E072`. Declared linear operations additionally require a direct tail resume on every path (Rule E3.5). Multi-shot resume is deferred (OQ-Q1 and OQ-E1).
+- **`linear`**: on every feasible path the clause must reach a direct tail `resume(v)` targeting this invocation (Rule E3.5.a–c); returning without resuming, resuming twice on a path, resuming before the tail, or capturing the continuation is `E083`.
+- **`affine`** (the default for an unmarked resumable operation): Rule Q5.11 permits zero or one resumption per path. A closure capturing it is allowed only where the compiler establishes at most one local invocation (Rule Q5.11.a). Escape or a second use is `E072`.
+- **`multishot`**: `resume` runs at quantity ω (Rule Q5.11): zero, one or many times on a path, and a capturing closure may be invoked repeatedly or escape. The captured continuation is a chain of shared Perceus cells (`spec/memory_management.md` §14.3–§14.4); each resumed shot starts from the same immutable chain. Lexical resource safety still applies: an owned resource cannot be live across a multishot operation (Rule Q7.6.d), and an escaping continuation that captures a borrowed resource is `E085`.
 
 For abortive operations (`-> !`), `resume` is never present in the clause — the typer rejects it as a compile error.
+
+A locally verified direct tail resume of an `affine` or `multishot` operation is lowered direct-style, and creates no continuation cell; that is an implementation fact and does not change the operation's declared contract (§3.5, Rule E3.5.c).
 
 ### 6.5 Nested handlers (Rule E6.5)
 
@@ -798,41 +839,42 @@ SUBJECT's value type is not a source. Returning a function with an explicit late
 
 Fixed compiles handlers via the **evidence-passing** strategy of Leijen 2017 / Xie–Leijen 2021 (the Koka model). High-level summary:
 
-### 7.1 Evidence vectors
+### 7.1 Evidence entries
 
-Each operation of each effect is compiled to an indirect call through a per-handler **evidence vector**. The evidence vector contains, for each operation:
+Each operation is dispatched through the **current handlers**, a persistent singly linked list of standard 6-slot `fx_header` heap cells shared by the Native, WASI and GPU runtimes (`fixed_rt_continuation.h`). A cell holds `effect` (slot 0), `op` (slot 1), `clause` (slot 2, counted), `next` (slot 3, counted: the head it replaced), `rest` (slot 4, counted: the handlers of the row variable beside the effect) and `seq` (slot 5: its creation order). The list head is a thread-local (GPU work-item-local) register `evidence_now`. A snapshot is one counted reference to the head cell: `fx_ev_snapshot` is one `fx_dup`, and `fx_ev_restore` reinstalls the saved head with `fx_ev_enter`, so both are O(1) and preserve narrowed or outer links exactly.
 
-- A function pointer to the clause body.
-- The handler installation's **marker** (Rule E7.8). The handler frame, which holds the continuation root, is found through it. Every entry has this one layout, whether a function takes it as a hidden parameter or a function value looks it up (Rule E7.8).
-- Nothing about the types of arguments and results: they are passed as 64-bit slots, an immediate in the slot and anything wider behind a pointer (`spec/compilation_model.md` Rule CM3.3), so an entry needs no boxing information. By Rule CM3.9 of that document a value of several words is passed to an entry by the address of its words, and the entry gets the address where the words of its result go; the witness says how many there are.
+There is no stack handler frame and no prompt field in evidence entries. Evidence slots for a signature follow the canonical order of its effect row; nothing about argument or result types is stored: values travel as 64-bit slots, an immediate in the slot and anything wider behind a pointer (`spec/compilation_model.md` Rules CM3.3, CM3.9). Where handler evidence is statically unused or a fused loop can take its clauses as direct parameters, the compiler gates and strips the plumbing (`DirectEvidence`, `stripUnusedEvidence`).
 
 ### 7.2 Operation dispatch (Rule E7.2)
 
 A call `E.op(args)` compiles to:
 
-1. Look up the current evidence for `E` from the caller's evidence-vector argument or, inside the body of a function value, from the current handlers (Rule E7.8).
-2. Indirectly call the operation's pointer with `args` and the entry's marker; the clause reaches its handler frame through the marker.
+1. Look up the current entry for the effect instance and operation from the caller's evidence vector (hidden parameters, `spec/compilation_model.md` Rule CM4.3) or, inside the body of a function value, in the current handlers (`fx_ev_get`; `fx_ev_rest` for the handlers of a row variable beside the effect, Rule E7.8).
+2. Call the operation's clause: directly where the handler is known (a specialised clone or a direct parameter promoted by `DirectEvidence`), or indirectly through the evidence slot in baseline code. No handler frame pointer is passed; the clause closure holds its captures and, for a capturing clause, the prompt id.
 3. Receive a result value (for non-abortive ops) or transfer control (for abortive ops).
 
 ### 7.3 Handler installation (Rule E7.3)
 
 `handle SUBJECT: clauses` compiles to:
 
-1. Allocate a handler frame on the stack (or arena), containing the clause-body pointers and a continuation root.
-2. Install the frame into the calling function's evidence vector for the handled effects.
-3. Invoke SUBJECT (which now sees the new evidence).
-4. On normal completion: pop the frame and run the `return` clause (if present).
-5. On operation interception: the clause body runs with access to `resume`, which restores the continuation root.
+1. Obtain a unique prompt id from `fx_prompt_next` for a capturing handler, push one persistent evidence cell per handled operation with `fx_ev_put` (effect, operation, clause, rest; the cell shares the previous head by reference count), and invoke SUBJECT.
+2. On normal completion, restore the saved head with `fx_ev_leave(saved)` (dropping the handlers now installed) and run the `return` clause (if present). An abort skips the leave; the handler that ends the abort restores the chain.
+3. On operation interception: an abortive operation passes its instance and payload to the matching handler; a verified direct tail resume or linear clause runs in place; a capturing or multi-shot clause yields (Rule E7.4). A clause that evaluates its resume value and calls `resume` in tail position is lowered direct-style (Rule E7.5).
 
 ### 7.4 Continuation capture (Rule E7.4)
 
-For non-abortive operations that require capture, the continuation up to the handler frame is captured **lazily**: the runtime preserves the stack between the operation call and the handler frame, and `resume(v)` restarts execution from the suspended point.
+For non-abortive operations whose clause is not a verified direct tail resume, the continuation up to the matching handler is captured by **lazy yield-bubbling** into Perceus continuation cells:
 
-Rules Q5.11 and Q5.11.a permit at most one use of a captured continuation. Release it after use or on discard. Verified linear operations never allocate a continuation.
+1. Each `handle` install with a capturing clause obtains a unique nonzero prompt id from `fx_prompt_next`; the capturing clause closure captures that prompt id. Nested handlers have distinct, prompt-scoped ids. Evidence entries carry no prompt field (§7.1).
+2. At a resumable operation that must capture, the performer starts a yield: `fx_yield_start_op(prompt, op, arg)` for a 0- or 1-argument scalar operation (direct scalar operation dispatch, zero heap allocation and no runner closure) or `fx_yield_start(prompt, runner)` for a general payload. `Yields` splits yielding functions into continuation frames, dispatched by a per-site monomorphic `fx.resume.<site>` in whole-program code or by link-tagged closures (`ClosureLink`) in package mode. Frames from the operation up to the matching prompt unwind; each takes the continuation chain with `fx_yield_take`, allocates a standard `fx_header` continuation cell whose reference bitmask covers the live references of the suspended frame, and puts the new head back with `fx_yield_put`. An unrelated inner handler whose prompt differs wraps a prompt frame instead of catching the yield. Where the capturing handler is local (`HandlerKind.CapturingLocal`), whole-program and its live values are scalars, its continuation frames live in the thread-local LIFO `fx_kframe` area instead of the heap (`spec/memory_management.md` §14.3).
+3. The matching handler tests `fx_yield_catch(prompt)`, takes the clause with `fx_yield_clause` (or `fx_yield_op`/`fx_yield_arg` for a direct scalar operation), and runs it. `resume(v)` calls the monomorphic per-site dispatcher (or the link-tagged closure in a package), not a closure allocated per capture; it reinstalls the captured chain and resumes from the suspended point. The captured chain is immutable: each shot starts from the same chain, an additional shot `fx_dup`s only the head cell, and a final or unique shot consumes it with `fx_drop_moved`.
+4. The handler chain active at a yield point is preserved lazily for Rule E7.8: `fx_ev_snapshot` is an O(1) `fx_dup` of the current head, taken only when a yield actually reaches a frame with installed evidence; `fx_ev_restore` reinstalls the saved head with `fx_ev_enter`. No snapshot is allocated on a path that does not yield, and evidence plumbing with no live handler is stripped (`stripUnusedEvidence`).
+
+A clause that recurses through an `affine` or `multishot` operation may see more than one continuation cell or a shared chain; a `linear` clause always uses the direct-style call of Rule E7.5 and allocates neither cells nor a snapshot. Continuation cells are ordinary counted heap cells, so a chain that is resumed or dropped releases exactly its references (Rule MM14.3, Rule PR9.1). The mechanism is target-portable: it uses no stack switching or address-space trick and runs unchanged on native, WASI and AMD GPU targets (each thread or GPU work item has its own yield state and `fx_kframe` area). A function whose instantiated row has no operation that can yield carries no yield test and no snapshot: zero overhead in non-yielding functions.
 
 ### 7.5 Tail resume optimization (Rule E7.5)
 
-Verified linear operations must use direct-style calls under Rule PR9.2. For other operations, when a clause body's only use of `resume` is a tail call — `resume(expr)` as the final expression of the body — the compiler may emit a *tail-resume* that avoids capturing and restoring the stack:
+Verified linear operations must use direct-style calls under Rule PR9.2. For any other resumable operation — `affine` or `multishot`, including a clause of a mixed effect — when a clause body's only use of `resume` is a direct tail call (`resume(expr)` as the final expression of the body, with safe evaluation before it and no capture), the compiler emits a *tail-resume* that runs the operation in place with no continuation cell, no snapshot and no yield bubbling. This is also the locally inferred direct tail resume of Rule E3.5.c; it does not change the declared contract:
 
 ```fixed
 handle f():
@@ -849,10 +891,13 @@ A function that is called by name receives the evidence of its row as hidden par
 
 Where a call site knows the handler, the specialiser may build a clone of the callee for that handler, in which the lookup and the indirect call become a direct call or inline code. A known handler is one component of a clone key, charged to the same budget and chosen by the same score as any other (`spec/compilation_model.md` Rules CM5.1, CM5.3, CM5.4). With `--no-specialise` no such clone is built.
 
+When a yield crosses a function call, the frame that returns control carries the live references of its suspension point in its continuation cell and leaves its installed evidence in place for the matching prompt. If the call had installed handler entries (Rule E7.8), it takes a lazy `fx_ev_snapshot` of the current handlers at the yield point; on resume `fx_ev_restore` reinstalls that exact entry chain before the suspended computation continues. A function that cannot yield in the row it is instantiated with does neither and carries no yield check.
+
 ### 7.7 What an operation call hands over (Rule E7.7)
 
 - **Arguments.** The performer cannot see the clause, so it cannot know the clause's demands. It passes every argument under demand `own`. (A call through a capability table does not: it follows the convention of `spec/compilation_model.md` Rule CM4.6.) A clone for a known handler uses the clause's inferred demands.
-- **Evidence is not a witness.** Both are hidden parameters that hold code pointers. Evidence is dynamically scoped: each `handle` installs an entry and may shadow an outer one (Rule E6.5), and an entry refers to a handler frame. A witness is static and the same throughout a link unit.
+- **Captured state.** For an operation that yields, each frame between the call and the matching prompt moves the references it keeps live around the yield point into its continuation cell (with the cell's `refs` bitmask) and lets `resume` reinstate them. A temporary strictly before or after the yield need not be captured. A `multishot` operation also carries the shared continuation chain; handler entries are restored from a lazy `fx_ev_snapshot` (Rule E7.4, Rule E7.8).
+- **Evidence is not a witness.** Both are hidden parameters that hold code pointers. Evidence is dynamically scoped: each `handle` pushes a persistent 6-slot `fx_header` cell (`effect`, `op`, `clause`, `next`, `rest`, `seq`) and may shadow an outer one (Rule E6.5); there is no stack handler frame pointer, and a capturing clause closure holds its prompt id. A witness is static and the same throughout a link unit.
 - **Order.** The entries of an evidence vector for a signature follow the canonical order of its effect row, so that a caller and a callee in different packages agree. How row variables and the library entry points of Rule E5.4 are laid out is open (`spec/compilation_model.md` OQ-CM9).
 - **Cost.** The cost of performing an operation is that of the clause, which the performer cannot see; in a cost bound it is a symbolic term until a `handle` supplies the clause (`spec/cost.md` Rule CT5.3).
 
@@ -860,18 +905,20 @@ Where a call site knows the handler, the specialiser may build a clone of the ca
 
 A function value is called in one way whatever its row. Where its type has fewer effects than the type it meets, or a row variable in place of them, it is the same value: it is not wrapped, and it keeps no handler. It finds the handlers of its effects when it is called.
 
-**The current handlers.** Each thread has one register that refers to a chain of entries. An entry has the effect instance, the operation, the clause and a reference to the next entry.
+**The current handlers.** Each thread (each GPU work item included) has one register (`evidence_now`) that refers to a persistent linked list of 6-slot `fx_header` cells. A cell holds the effect instance, the operation, the counted clause reference, the counted next cell it replaced (`next`), the counted handlers of the row variable beside the effect (`rest`), and its creation sequence (`seq`). It has no prompt field and no stack handler frame.
 
-1. **Who sets it.** A call sets the register where the row of what it calls has an operation that resumes, and what it calls is a function value, or a function or member with a row variable that stands for the effect. The effects of a `Cleanup of X` that the variable stands for (Rule E8.4.b) are among them. It puts an entry for each such operation before the chain, and restores the register when the call returns. An abort skips the restoration, and the handler that ends the abort makes it. Every other call leaves the register alone, and so do the generated members (`fold`, `map` and their kin): a callback finds what the caller of `fold` set.
+1. **Who sets it.** A call sets the register where the row of what it calls has an operation that resumes, and what it calls is a function value, or a function or member with a row variable that stands for the effect. The effects of a `Cleanup of X` that the variable stands for (Rule E8.4.b) are among them. It pushes a persistent cell for each such operation before the chain, and restores the register when the call returns. An abort skips the restoration, and the handler that ends the abort makes it. Every other call leaves the register alone, and so do the generated members (`fold`, `map` and their kin): a callback finds what the caller of `fold` set.
 2. **Who reads it.** A function value whose own row has an operation that resumes looks its entries up when it starts, by effect instance and operation, and holds the clauses for the rest of its body. A function value without such an effect does not read the register.
 3. **A handler never serves an effect of a row variable by accident.** `fn f(g: () -> u64) -> u64` that handles `Ask` around `g()` does not handle the `Ask` of its caller's `g`, which its type does not name. To call `g`, or to pass it on, `f` sets the register to the chain it had when it started, without its own entry. Where a row names `Ask` and has a row variable besides (`with Ask + E`), the value finds its `Ask` in the first entries, and the handlers of `E` are the chain after them.
-4. **Life of an entry.** An entry lives until the call it was made for returns. It needs no reference count and is not on the heap.
+4. **Life of an entry.** A cell is an ordinary counted `fx_header` heap cell (its `refs` mask covers `clause`, `next` and `rest`). It lives while any live chain or snapshot references it; a snapshot is one counted reference to the head cell, so `fx_ev_snapshot`/`fx_ev_restore` are O(1) and copy nothing. A suspended chain remains valid across shots. Where a program has no live handler lookup, the evidence plumbing is stripped (`stripUnusedEvidence`), and where a fused loop takes its clauses as direct parameters, `DirectEvidence` removes the bracket.
+
+**Yield-bubbling and prompt-indexed handlers (Rule E7.4, Rule E7.8).** A `handle` install with a capturing clause assigns its prompt from `fx_prompt_next`; the capturing clause closure captures the prompt id and starts a yield with `fx_yield_start_op` (direct scalar operation dispatch, zero heap allocation for 0/1 scalar arguments) or `fx_yield_start` (general payload). `Yields` splits yielding functions into continuation frames dispatched by a per-site monomorphic `fx.resume.<site>` (whole-program) or link-tagged closures (`ClosureLink`, package mode). An inner handler with another prompt wraps a `prompt` frame in the continuation chain, so it is reinstalled under its own prompt when the chain resumes; the matching handler catches the yield at its prompt with `fx_yield_catch` and runs the clause. The current handler chain is snapshotted lazily with `fx_ev_snapshot` (an O(1) `dup` of the head cell) only if a yield actually reaches a frame with installed evidence and restored with `fx_ev_restore`, preserving narrowed or outer links exactly; a call that cannot yield pays no snapshot. Functions whose instantiated row has no yielding operation have no yield check, so the mechanism adds zero overhead to non-yielding functions.
 
 A function value whose own row is a row variable, given where the expected row names a resumable effect besides (`both(f)` with `fn both(g: (u64) -> u64 with Log + E)`, and `f` a parameter of the enclosing function), cannot tell which entry of `Log` is its own. The compiler gives a closure that sets the register for it. That is the one case in which a value is wrapped; it is possible only where the value itself is at hand, and Rule E8.7 refuses the rest.
 
 **Aborts.** An abortive operation needs no entry: the failure passes from call to call, with its instance, to a handler. *(State of the implementation: it is taken by the nearest installed handler of its instance, also where item 3 asks for an outer one. A function that handles `Fail of String` and calls a parameter that performs the caller's `Fail of String` handles that failure too.)*
 
-**Lanes.** The register belongs to one thread, and a lane starts with none. A lane has only effects that abort (`spec/quantities.md` Rule Q5.13.a.1), so nothing in it reads the register. Where the row of a lane has a row variable, the functions that reach the lane decide, once they are known; one that performs an operation that resumes is `E113`.
+**Lanes.** The register, the yield state, the prompt sequence and the local `fx_kframe` area belong to one thread (one GPU work item), and a lane starts with none. A lane may install and handle its own local capturing or multi-shot handlers (`tabulate`, `par`), because the yield and `fx_kframe` state are thread-local (`LANE`) and `lane_try` resets them on lane abort; an effect the lane handles itself is not in its lane row (`spec/quantities.md` Rule Q5.13.a.1). Only an unhandled resuming effect escaping a lane is `E113`. Where the row of a lane has a row variable, the functions that reach the lane decide, once they are known; one that performs an unhandled operation that resumes is `E113`.
 
 **Cost.** A program whose function values have no operation that resumes is compiled as if the register did not exist. *(Measured when it was built: the machine code of each of the 31 programs in `bench/` is the same, byte by byte.)*
 
@@ -969,10 +1016,13 @@ The functions in `gs` may perform the `Ask` of the caller of `f`, and the second
 
 - **OQ-E6 — Effect aliasing.** Resolved → §4.5. `type X = E1 + E2 + ...` introduces an effect-row alias; the typer detects effect-vs-cap kind from RHS contents.
 
+**Resolved in v0.3.53:**
+
+- **OQ-E1 — Multi-shot handlers.** Resolved 2026-12-28 together with `spec/quantities.md` OQ-Q1: per-operation and uniform resumption contracts `linear`, `affine` and `multishot` (§3.5, Rule E6.4); `multishot` gives `resume` quantity ω (Rule Q5.11), and continuations use immutable shared Perceus cells built by lazy yield-bubbling with lazy handler snapshots (§7.4, `spec/memory_management.md` §14). The resource barrier of Rule Q7.6.d and the Lean models in `formal/Fixed/Continuation.lean` and `formal/Fixed/Memory/Runtime/Continuation.lean` accompany it.
+
 **Deferred decisions (revisit when motivated by examples):**
 
 - **OQ-E5 — Resolved 2026-12-18.** Rule E3.5 guarantees exactly one tail resumption per invocation. OQ-Q5 is closed.
-- **OQ-E1 — Multi-shot handlers (deferred to v0.5+).** Linked to `spec/quantities.md` OQ-Q1. v0.4.4 keeps `resume` at quantity 1 per Rule Q5.11 and Rule E6.4. Multi-shot would require continuation copying or persistent continuation representation, both with significant memory overhead.
 - **OQ-E3 — Effect inheritance (deferred).** No `extends` for effects in v0.4.4. Adding `effect MyConsole extends Console: ...` is straightforward if stdlib needs it.
 - **OQ-E8 — Row-polymorphic data (deferred).** A data type cannot take a row variable, so a structure that stores callbacks (a task queue) fixes their row: `List of (() -> () with Async)`. A callback with an extra rigid row variable cannot be stored in it. `examples/08_effects_handlers.fixed`'s `runScheduler` hits this case and keeps one `E080` until it is resolved.
 - **OQ-E9 — Parameterised effect aliases.** Rule E4.5.b: the grammar gives aliases value parameters only. An alias over an effect's `of` argument needs a type parameter on `TypeAlias` and a use form (`with AppEffect of String` would parse as an `EffectBound`).
@@ -1042,8 +1092,8 @@ rec fn sequence(list: is List of (M is Monad of A)) -> M of (is List of A) =
 | [`spec/type_system.md`](type_system.md) | Effect declarations as type-level constructs (§9 forwards here); `!` typing (§5.6) |
 | [`spec/stdlib.md`](stdlib.md) | §4.9: the rows of `Numeric`'s requirements and the members without effects; §4.13: `Overflow`, `DivideByZero`, `Arithmetic`, the handlers and `widen` (Rule E3.6) |
 | [`spec/compilation_model.md`](compilation_model.md) | Evidence as a hidden parameter (Rule CM4.3), and the handlers of a function value (Rule E7.8); a known handler as a clone key component (Rule CM5.1); the convention of Rule E7.7 |
-| [`spec/quantities.md`](quantities.md) | Rule Q5.11 (`resume` quantity 1); OQ-Q1 ↔ OQ-E1; Rule Q9.2 fixes the order in which argument effects are performed (left to right); fork sites need lane rows (Rule Q5.13.a.1), which `Concurrent` (Rule E4.7) is never in |
-| [`spec/memory_management.md`](memory_management.md) | §14: handler kinds, abort resets, fiber stacks for capturing handlers, continuation memory |
+| [`spec/quantities.md`](quantities.md) | Rule Q5.11 (`resume` quantity by resumption contract: 1 for `affine`/`linear`, ω for `multishot`); Rule Q7.6.d (multi-shot resource barrier); Rule Q9.2 fixes the order in which argument effects are performed (left to right); fork sites need lane rows (Rule Q5.13.a.1), which `Concurrent` (Rule E4.7) is never in |
+| [`spec/memory_management.md`](memory_management.md) | §14: handler kinds, abort resets, Perceus continuation cells for capturing handlers, lazy handler snapshots, continuation memory and yield-point barriers |
 | [`spec/diagnostics.md`](diagnostics.md) | `inspect` and `trace`, which are not effects (Rule E4.6) |
 | [`spec/properties.md`](properties.md) | Effects in `prop` bodies are forbidden, except the arithmetic effects (Rule E3.6.g); removing an arithmetic effect is a facts-lane decision (Rules E3.6.e, P7.8.a). Prop bodies are quantity 0 and excluded from the compiled artifact (`spec/quantities.md` Rule Q5.5) |
 | [`spec/pattern_matching.md`](pattern_matching.md) | Handler clauses reuse pattern syntax; coverage is Rule M6.4 |

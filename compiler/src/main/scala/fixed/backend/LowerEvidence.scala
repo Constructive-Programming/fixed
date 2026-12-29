@@ -4,7 +4,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.backend.CurrentHandlers.runtime
 import fixed.core.{EffectRow, SymKind, SymbolId, Type}
 import fixed.qtt.LinearEffects
-import fixed.typer.{Members, Resources}
+import fixed.typer.{ClauseInfo, Members, Resources}
 import fixed.util.{DiagCode, Span}
 
 /** Evidence parameters and the current handlers, for linear and ordinary effects (`spec/effects.md`
@@ -22,13 +22,14 @@ private[backend] trait LowerEvidence:
   private def ruleEffect(effect: SymbolId): Boolean =
     symbols(effect).kind != SymKind.Effect || runtimeEffect(effect)
 
+  private def nonAbortiveOps(effect: SymbolId) =
+    symbols.membersOf(effect).filter(d => d.kind == SymKind.Operation && !Members.abortive(symbols, effect, d.name))
+
   /** The non-abortive operations of `effect` that take evidence parameters. */
   private[backend] def evidenceOperations(effect: SymbolId): List[String] =
     if isCleanupEffect(effect) then List("cleanup")
     else if ruleEffect(effect) then Nil
-    else
-      symbols.membersOf(effect).filter(_.kind == SymKind.Operation)
-        .filterNot(d => Members.abortive(symbols, effect, d.name)).map(_.name).toList
+    else nonAbortiveOps(effect).map(_.name).toList
 
   /** The evidence slots of a row at `sc`'s type substitution, in canonical row and operation order. */
   private[backend] def evidenceSlots(fx: fixed.core.EffectRow, sc: Scope): List[EvidenceSlot] =
@@ -52,7 +53,7 @@ private[backend] trait LowerEvidence:
         problems += problem(
           DiagCode.B002,
           at,
-          s"`${symbols(slot.effect).name}.${slot.op}`: no handler evidence is available for a verified linear operation"
+          s"`${symbols(slot.effect).name}.${slot.op}`: no handler evidence is available for an operation that needs it"
         )
         Atom.UnitC
 
@@ -90,6 +91,7 @@ private[backend] trait LowerEvidence:
           val params = Members.params(actual.lhs).map(p => typed(fresh("arg", ctype(p, t.span)), p, t.span))
           val rt = ctype(actual.rhs, t.span)
           val r = typed(fresh("result", rt), actual.rhs, t.span)
+          if rowMayCaptureNamed(actual.fx, sc) || rowMayCaptureNamed(expected, sc) then markYieldClosure(a)
           val body = withCleanupEvidence(actual.fx, entry.scope(sc), t.span) { bound =>
             val args = own ++ taken.map(slot => evidenceAt(slot, slot.key, bound, t.span)) ++ params
             def call(k1: K) = Expr.Let(r, Rhs.CallClosure(a, args), k1(r))
@@ -115,6 +117,86 @@ private[backend] trait LowerEvidence:
     EffectRow(row.effects.filter(e => isCleanupEffect(e.sym)))
 
   private[backend] def isRowVariable(e: fixed.core.EffectBound): Boolean = symbols(e.sym).kind == SymKind.TypeParam
+
+  /** Whether any function value's effect row needs evidence of a handler installed at run time. False in programs
+    * whose function values only perform abortive or linear operations, so capturing handlers need no evidence stack. */
+  private[backend] lazy val evidenceNeeded: Boolean =
+    def effectNeeds(e: fixed.core.EffectBound): Boolean =
+      if isRowVariable(e) then true
+      else
+        val effect = e.sym
+        !ruleEffect(effect) && !isCleanupEffect(effect) && nonAbortiveOps(effect).nonEmpty
+    def typeNeeds(t: Type): Boolean =
+      t match
+        case Type.ArrowType(lhs, res, fx) =>
+          fx.effects.exists(effectNeeds) || typeNeeds(lhs) || typeNeeds(res)
+        case Type.TupleType(ts)     => ts.exists(typeNeeds)
+        case Type.TypeRef(_, args)  => args.exists(typeNeeds)
+        case Type.Generic(_, _, fn) => typeNeeds(fn)
+        case Type.Layer(_, args, _) => args.exists(typeNeeds)
+        case _                      => false
+    def walk(t: Tree, value: Boolean): Boolean = t match
+      case f: Trees.FnDecl =>
+        unit.typeOf(f).exists(typeNeeds) || f.body.exists(walk(_, value = true))
+      case l: Trees.LambdaExpr => unit.typeOf(l).exists(typeNeeds) || walk(l.body, value = true)
+      case a: Trees.Apply      => walk(a.fn, value = false) || a.args.exists(walk(_, value = true))
+      case p: Trees.Pipe       => walk(p.lhs, value = true) || walk(p.rhs, value = false)
+      case m: Trees.MethodCall => walk(m.receiver, value = true) || m.args.getOrElse(Nil).exists(walk(_, value = true))
+      case s: Trees.StaticCall => s.args.getOrElse(Nil).exists(walk(_, value = true))
+      case id: Trees.Ident     =>
+        (value && fnNamed(id.name).isEmpty && unit.typeOf(id).exists(typeNeeds)) ||
+        Trees.children(id).exists(walk(_, value = true))
+      case other =>
+        (value && unit.typeOf(other).exists(typeNeeds)) || Trees.children(other).exists(walk(_, value = true))
+    unit.tree.exists {
+      case f: Trees.FnDecl => f.body.exists(walk(_, value = true))
+      case t               => walk(t, value = true)
+    }
+
+  /** Whether this program has any handler clause that lowers through a yield. */
+  private[backend] lazy val anyCapturingClause: Boolean =
+    unit.tree.exists(t =>
+      Trees.subtrees(t).exists {
+        case c: Trees.OperationClause =>
+          val (_, effect) = clauseEffect(c)
+          !Members.abortive(symbols, effect, c.op) && !verifiedLinearClause(c)
+        case _ => false
+      }
+    )
+
+  /** Whether the typer verified clause `c` as a linear tail resume. */
+  private[backend] def verifiedLinearClause(c: Trees.OperationClause): Boolean =
+    unit.quantities.exists(_.clauseVerified(c))
+
+  /** The typer information and resolved effect of an operation clause. */
+  private[backend] def clauseEffect(c: Trees.OperationClause): (Option[ClauseInfo], SymbolId) =
+    val info = unit.typing.flatMap(_.types.clauseOf(c))
+    (info, info.map(_.effect).orElse(globals.get(c.effect)).getOrElse(SymbolId.Root))
+
+  /** Whether the callback `t`'s effect row may perform a non-abortive operation that is not verified linear, so
+    * that a derived `map` or `unfold` must not keep holes live across its call. An open row variable counts when
+    * the program has a capturing clause at all (otherwise no pass lowers a yield and the generated code is unchanged).
+    */
+  private[backend] def rowMayCapture(t: Tree, sc: Scope): Boolean = rowMayCapture(rowOf(t), sc)
+
+  /** Whether an effect row `row`, read at `sc`'s types, may perform a capturing operation. */
+  private[backend] def rowMayCapture(row0: EffectRow, sc: Scope): Boolean =
+    val row = row0.map(x => typeAt(x, sc))
+    row.effects.exists { e =>
+      if isRowVariable(e) then unit.packageName.nonEmpty || anyCapturingClause
+      else namedMayCapture(e)
+    }
+
+  /** Whether a named effect in `row` may perform a capturing operation; row variables are not counted. */
+  private[backend] def rowMayCaptureNamed(row0: EffectRow, sc: Scope): Boolean =
+    row0.map(x => typeAt(x, sc)).effects.exists(e => !isRowVariable(e) && namedMayCapture(e))
+
+  private def namedMayCapture(e: fixed.core.EffectBound): Boolean =
+    val effect = e.sym
+    if ruleEffect(effect) || isCleanupEffect(effect) then false
+    else
+      val ak = LinearEffects.argsKey(symbols, e.args)
+      nonAbortiveOps(effect).exists(d => !unit.quantities.exists(_.operationLinear(effect, ak, d.name)))
 
   /** The effects the row variables of `row`, not yet at `sc`'s types, stand for here, with those of each cleanup, and
     * whether a variable of the enclosing function is left. What that one stands for is not among them, also where `sc`
@@ -153,7 +235,7 @@ private[backend] trait LowerEvidence:
     val op = evidenceOperations(slot.effect).indexOf(slot.op)
     List(instanceId(slot.effect, slot.args), Atom.IntC(BigInt(op), CType.Int(64, signed = true)))
 
-  private val handlers = CType.Int(64, signed = true)
+  private val handlers = CType.Boxed
 
   /** `call`, of a callee of row `row` at the call's types, with the current handlers set to those the callee looks
     * up: those of the effects its row variables stand for, which the function values it calls perform, and, for a

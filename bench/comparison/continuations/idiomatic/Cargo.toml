@@ -1,0 +1,15 @@
+[package]
+name = "fixed-idioms"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rayon = "=1.12.0"
+
+[profile.release]
+overflow-checks = true
+
+[[bin]]
+name = "queens"
+path = "queens.rs"

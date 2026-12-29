@@ -339,6 +339,8 @@ object Parser:
       TokenKind.KwData,
       TokenKind.KwEffect,
       TokenKind.KwLinear,
+      TokenKind.KwAffine,
+      TokenKind.KwMultishot,
       TokenKind.KwType,
       TokenKind.KwMod,
       TokenKind.KwPub,

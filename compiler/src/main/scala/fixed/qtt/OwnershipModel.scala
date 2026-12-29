@@ -41,7 +41,11 @@ final case class FnSummary(
     /** Failure instances with a mandatory payload that may be suppressed on a failure leaving the function, with their
       * payload types: what a clause receiving such a failure may have to release (Rule Q7.6.b), through calls.
       */
-    suppresses: List[(EffectBound, Type)] = Nil
+    suppresses: List[(EffectBound, Type)] = Nil,
+    /** Rigid row variables of this function across which an owned resource is live and may not be instantiated with a
+      * multi-shot effect (`E072` at call sites).
+      */
+    nonMultishotRowVars: Set[SymbolId] = Set.empty
 ):
   def cleanupTypeParamNames(symbols: SymbolTable): List[String] = cleanupTypeParams.map(symbols(_).name)
 
@@ -112,7 +116,8 @@ final case class ImportedContract(
     modes: List[(String, ParamMode, Boolean)],
     cleanupTypeParams: List[String],
     projects: List[String] = Nil,
-    suppresses: List[(PortableType.Ref, PortableType)] = Nil
+    suppresses: List[(PortableType.Ref, PortableType)] = Nil,
+    nonMultishotRowVars: List[String] = Nil
 )
 
 object ImportedContract:

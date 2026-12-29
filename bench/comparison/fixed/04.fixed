@@ -1,0 +1,71 @@
+use std.io.Console
+
+data Document:
+    Null
+    Bool(value: bool)
+    Number(value: BigDecimal)
+    String(value: String)
+    Array(elements: List of Document)
+    Object(fields: List of (Tuple of (String, Document)))
+
+fn block(left: String, parts: List of String, right: String, i: u64) -> String =
+    if parts.size == 0:
+        left.concat(right)
+    else:
+        let pad = repeatStr(" ", i)
+        let line = "\n".concat(pad).concat("  ")
+        left.concat(line).concat(join(parts, ",".concat(line))).concat("\n").concat(pad).concat(right)
+
+fn pretty(json: Document, indent: u64) -> String with Overflow =
+    json.fold(
+        () -> (_) -> "null",
+        (b) -> (_) -> b.show(),
+        (n) -> (_) -> n.show(),
+        (s) -> (_) -> "\"".concat(s).concat("\""),
+        (elements: List of (u64 -> String)) ->
+            (i: u64) ->
+                let parts = elements.map((p: u64 -> String) -> p(i + 2))
+                block("[", parts, "]", i),
+        (fields: List of (Tuple of (String, u64 -> String))) ->
+            (i: u64) ->
+                let parts = fields.map((kv) ->
+                    let render = kv.second
+                    "\"".concat(kv.first).concat("\": ").concat(render(i + 2))
+                )
+                block("{", parts, "}", i),
+    )(indent)
+
+fn mapOptional(opt: is Optional of A, f: A -> B) -> is Optional of B =
+    opt.fold((value) -> Optional.some(f(value)), () -> Optional.none)
+
+fn getField(json: Document, key: String) -> is Optional of Document =
+    match json:
+        Document.Object(fields) =>
+            fields.find((pair) -> pair.first == key)
+                |> mapOptional((pair) -> pair.second)
+        _ => Optional.none
+
+fn navigate(json: Document, path: is Folding of String) -> is Optional of Document =
+    path.fold(Optional.some(json), (acc, key) ->
+        acc.fold(
+            (current) -> getField(current, key),
+            () -> Optional.none,
+        )
+    )
+
+fn main() -> () with Console + Overflow =
+    let user = Document.Object([
+        ("name", Document.String("Alice")),
+        ("age", Document.Number(BigDecimal.fromI64(30))),
+        ("active", Document.Bool(true)),
+        ("tags", Document.Array([
+            Document.String("admin"),
+            Document.String("user"),
+        ])),
+        ("address", Document.Null),
+    ])
+    Console.printLine(pretty(user, 0))
+    navigate(user, ["tags"]).fold(
+        (tags) -> Console.printLine("Tags: ".concat(pretty(tags, 0))),
+        () -> Console.printLine("No tags found"),
+    )

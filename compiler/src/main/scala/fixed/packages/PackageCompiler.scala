@@ -7,6 +7,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.backend.{Analysed, Backend, Constants, Mode}
 import fixed.parsing.Parser
 import fixed.prover.{PropsLock, Prover}
+import fixed.typer.SpecificityMode
 import fixed.util.{ArtifactJson, DiagCode, Diagnostic, Severity, SourceFile, Span}
 import fixed.{CompilationUnit, Compiler, Main}
 
@@ -32,7 +33,8 @@ object PackageCompiler:
       mode: Mode = Mode.Default,
       emitLlvm: Boolean = true,
       prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = Prover.prove,
-      constantSteps: Int = Constants.defaultSteps
+      constantSteps: Int = Constants.defaultSteps,
+      parameterSpecificity: SpecificityMode = SpecificityMode.Default
   ): Either[PackageError, CompiledPackage] =
     for
       manifest <- PackageCodec.readManifest(manifestPath)
@@ -53,7 +55,8 @@ object PackageCompiler:
         lock = Some(lock),
         prover = prover,
         externalModules = extModules,
-        externalNeeds = deps.flatMap(d => d.exports.fns.map(f => s"${d.name}.${f.name}" -> f.needs)).toMap
+        externalNeeds = deps.flatMap(d => d.exports.fns.map(f => s"${d.name}.${f.name}" -> f.needs)).toMap,
+        parameterSpecificity = parameterSpecificity
       )
 
       /** Run phases after ParserPhase (sources are already parsed and merged). */
@@ -138,7 +141,8 @@ object PackageCompiler:
         scalar = mode.scalar,
         steps = mode.steps,
         roots = roots,
-        flat = mode.flat
+        flat = mode.flat,
+        recursiveInline = mode.recursiveInline
       ) match
         case Left(ds) => Left(PackageError.CompilationFailed(ds, Main.exitCode(ds)))
         case Right(a) =>

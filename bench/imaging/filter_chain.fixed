@@ -29,7 +29,7 @@ fn gradient(n: u64) -> Image with Arithmetic =
     Updating.tabulate(n * n, (i) -> ((i % n * 3 + i / n * 5 + (i % n) * (i / n) / 64) % 256).toF32())
 
 // The sum of the 5×5 neighbourhood of pixel i, each weighed by `w` at its place.
-fn weighed(img: Image, w: Image, n: u64, i: u64) -> f32 with Arithmetic + OutOfBounds =
+fn weighed(img: is RandomAccess of (f32, u64), w: is RandomAccess of (f32, u64), n: u64, i: u64) -> f32 with Arithmetic + OutOfBounds =
     let x = i % n
     let y = i / n
     upto(5).fold(0.0, (acc, dy) ->
@@ -45,11 +45,11 @@ fn gaussian() -> Image with OutOfBounds =
 fn line(a: f32, b: f32, c: f32) -> Image =
     Updating.tabulate(5, (i) -> if i == 2: c else if i == 1 || i == 3: b else: a)
 
-fn blur(img: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+fn blur(img: is RandomAccess of (f32, u64), n: u64) -> Image with Arithmetic + OutOfBounds =
     let w = gaussian()
     Updating.tabulate(n * n, (i) -> weighed(img, w, n, i))
 
-fn sobel(img: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+fn sobel(img: is RandomAccess of (f32, u64), n: u64) -> Image with Arithmetic + OutOfBounds =
     Updating.tabulate(n * n, (i) ->
         let (x, y) = (i % n, i / n)
         let (l, r) = (near(x, 1, n), near(x, 3, n))
@@ -62,12 +62,12 @@ fn sobel(img: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
         (gx * gx + gy * gy).sqrt()
     )
 
-fn greatest(img: Image) -> f32 with OutOfBounds =
+fn greatest(img: is RandomAccess of (f32, u64)) -> f32 with OutOfBounds =
     upto(img.size()).fold(0.0, (m, i) -> if m.ieeeLt(img.at(i)): img.at(i) else: m)
 
 fn level(v: f32, scale: f32) -> u64 with Overflow = (v * scale).truncateToU64()
 
-fn histogram(img: Image, scale: f32) -> Counts with Overflow + OutOfBounds =
+fn histogram(img: is RandomAccess of (f32, u64), scale: f32) -> Counts with Overflow + OutOfBounds =
     upto(img.size()).fold(zeros(), (h, i) ->
         let b = level(img.at(i), scale)
         let c = h.at(b)
@@ -83,16 +83,16 @@ fn cumulative(h: Counts) -> Counts with Overflow + OutOfBounds =
         c.set(i + 1, next)
     )
 
-fn equalised(img: Image) -> Image with Overflow + OutOfBounds =
+fn equalised(img: is RandomAccess of (f32, u64)) -> Image with Overflow + OutOfBounds =
     let scale = 255.0 / greatest(img)
     let cdf = cumulative(histogram(img, scale))
     let total = img.size().toF32()
     Updating.tabulate(img.size(), (i) -> cdf.at(level(img.at(i), scale)).toF32() * 255.0 / total)
 
-fn checksum(img: Image) -> f64 with OutOfBounds =
+fn checksum(img: is RandomAccess of (f32, u64)) -> f64 with OutOfBounds =
     upto(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
 
-fn writePgm(img: Image, n: u64) -> () with Console + Overflow + OutOfBounds =
+fn writePgm(img: is RandomAccess of (f32, u64), n: u64) -> () with Console + Overflow + OutOfBounds =
     Console.printLine("P5")
     Console.printLine(n.show().concat(" ").concat(n.show()))
     Console.printLine("255")

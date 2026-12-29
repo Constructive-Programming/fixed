@@ -51,13 +51,13 @@ capabilities combine:
 | Reflection: make two variables one | `N is Numeric` used for two parameters |
 | Composition: join predicates | `extends`, and `+` in a bound |
 
-This is the tagless final encoding, used for a whole language: a program is
+This is choosing tagless final encoding for a whole language: a program is
 written against interfaces, and the compiler is the interpreter that gives
 them a meaning.
 
-`data` stays, for the case where the shape is the point: a closed set of
-variants that you want to match on. It declares variants and fields, never a
-layout.
+`data` stays, as the mechanism to teach the compiler new ways of representing
+intent. With it, you provide a shape (GADT) of how parts interrelate. It
+declares variants and fields, never a layout.
 
 More: [Capabilities, not data](cookbook/capabilities-not-data.md).
 
@@ -129,17 +129,16 @@ lists them, a handler takes them away, and there are no monads to stack.
 - **Overflow is an effect too.** It neither wraps in silence nor stops the
   program behind your back. Where the prover shows that a result fits, the
   effect is gone. Where you want to wrap, you write `wrappingAdd`.
-- **A handler resumes at most once.** Then an effect can compile to a call that
-  returns or a jump out, and nothing that is owned gets owned twice.
+- **An effect says how often its handler may resume.** At most once is the
+  default. Then an effect can compile to a call that returns or a jump out,
+  and nothing that is owned gets owned twice. A search that tries every answer
+  asks for more, with `multishot`, and pays for it.
 - **A list of effects is an ordinary part of a type.** A function that takes a
   function performs what that one performs, so `map` needs no second version.
 
 The price: a generic function over `Numeric` says `with Overflow` even when
 you call it with floats, which cannot overflow. Its type must not depend on
 who calls it.
-
-*Today* handlers that abort, and handlers that resume as their last step, are
-built. Handlers that keep a continuation are specified and not built.
 
 More: [Effects and handlers](cookbook/effects-and-handlers.md).
 
@@ -190,8 +189,8 @@ body, so a new body does not break its callers. If your users know a value only
 by its capability, you may change how it is stored.
 
 Generic code always exists in one version that works for every type. Faster
-copies for the types that matter come on top, within a budget. They change
-the speed and never the layout or the result.
+copies for the types that matter come on top, within a budget. They may change
+the speed or layout but never the result.
 
 More: [Compilation model](compilation_model.md).
 
@@ -238,8 +237,8 @@ There are no statements, no semicolons, no references and no layouts.
 - **Layouts in the source.** You ask for capabilities, and check the report.
 - **Compiling the whole program at once.**
 - **A built-in scheduler, `async` and `await`.** Tasks and channels are to be
-  effects, with handlers written in Fixed. They need the handlers that are not
-  built yet.
+  effects, with handlers written in Fixed. The handlers are built; a scheduler
+  that uses them is not.
 - **Compiler plug-ins.** Tools read the interfaces and the reports.
 - **Guessing.** Where two readings give different results, we stop.
 
@@ -262,7 +261,6 @@ There are no statements, no semicolons, no references and no layouts.
 These are decided, and not built or only in part:
 
 - choosing a representation across packages that are already compiled;
-- handlers that keep a continuation;
 - `using`, to choose between two ways to satisfy a capability;
 - `fixed falsify`, `fixed test`, `fixed bench` and `fixed release`;
 - contracts on cost, by which a capability can promise a constant-time `get`.

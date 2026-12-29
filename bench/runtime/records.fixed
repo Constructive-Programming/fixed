@@ -31,7 +31,7 @@ fn orders(n: u64) -> List of Order =
 fn discount(o: Order) -> Order =
     Order.Order(o.id, if o.qty > 3: o.price * 0.9 else: o.price, o.qty, o.note)
 
-fn total(os: List of Order) -> f64 =
+fn total(os: is Folding of Order) -> f64 =
     os.fold(0.0, (acc, o) -> acc + o.price * 2.0)
 
 fn round(n: u64) -> f64 =

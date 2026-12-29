@@ -3,6 +3,7 @@ package fixed.packages
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, StandardCopyOption}
 
+import fixed.ast.ResumptionKind
 import fixed.qtt.PortableType
 import fixed.util.ArtifactJson
 import fixed.util.ArtifactJson.*
@@ -338,7 +339,8 @@ object PackageCodec:
       "projects" -> strArr(c.projects),
       "suppresses" -> Value.Arr(c.suppresses.map(sp =>
         obj("effect" -> encodePortable(sp.effect), "payload" -> encodePortable(sp.payload))
-      ))
+      )),
+      "nonMultishotRowVars" -> strArr(c.nonMultishotRowVars)
     )
 
   private def encodePortable(t: PortableType): Value = t match
@@ -384,7 +386,12 @@ object PackageCodec:
         for sfs <- asObj(sv); e <- sfs.get("effect").flatMap(decodeRef); p <- sfs.get("payload").flatMap(decodePortable)
         yield SuppressedPayload(e, p)
       )
-    yield OwnershipContract(ps, ro, ctp, ce, pr, sp)
+      nrv <- fs.get("nonMultishotRowVars") match
+        case None                => Some(Nil)
+        case Some(Value.Arr(xs)) =>
+          traverse(xs) { case Value.Str(s) => Some(s); case _ => None }
+        case _ => None
+    yield OwnershipContract(ps, ro, ctp, ce, pr, sp, nrv)
 
   /** `"ownership"`: absent or `null` means no summary was exported. */
   private def optOwnership(fs: Map[String, Value]): Option[Option[OwnershipContract]] = fs.get("ownership") match
@@ -631,33 +638,65 @@ object PackageCodec:
       ps <- listField(fs, "props")(decodeProp); sg <- optBool(fs, "singular")
     yield ExportedCap(name, tps, ext, ms, ps, ch, sg)
 
-  private def encodeEffectExport(e: ExportedEffect): Value =
-    obj(
+  /** The canonical fields of an exported effect, shared by interface encoding and its content hash. */
+  private[packages] def effectFields(e: ExportedEffect): List[(String, Value)] =
+    List[(String, Value)](
       "name" -> Value.Str(e.name),
-      "linear" -> Value.Bool(e.linear),
+      "modifier" -> optStr(e.modifier.map(_.word)),
       "typeParams" -> strArr(e.typeParams),
       "operations" -> Value.Arr(e.operations.map(op =>
         obj(
           "name" -> Value.Str(op.name),
           "params" -> Value.Arr(op.params.map(encodeParam)),
           "returnType" -> Value.Str(op.returnType),
-          "effects" -> strArr(op.effects)
+          "effects" -> strArr(op.effects),
+          "resumption" -> optStr(op.resumption.map(_.word))
         )
-      )),
-      "contentHash" -> Value.Str(e.contentHash)
+      ))
     )
+
+  private def encodeEffectExport(e: ExportedEffect): Value =
+    Value.Obj(effectFields(e) :+ ("contentHash" -> Value.Str(e.contentHash)))
+
+  private def optKind(fs: Map[String, Value], key: String): Option[Option[ResumptionKind]] =
+    fs.get(key) match
+      case None | Some(Value.Null) => Some(None)
+      case Some(Value.Str(s))      => ResumptionKind.fromWord(s).map(Some(_))
+      case _                       => None
+
+  /** Legacy interfaces wrote a `linear` boolean and no `modifier`; an absent field means a plain effect. */
+  private def effectModifierOf(fs: Map[String, Value]): Option[Option[ResumptionKind]] =
+    optKind(fs, "modifier").flatMap {
+      case some @ Some(_) => Some(some)
+      case None           =>
+        bool(fs, "linear") match
+          case Some(true) => Some(Some(ResumptionKind.Linear))
+          case _          => Some(None)
+    }
+
+  private def opResumptionOf(
+      fs: Map[String, Value],
+      returnType: String,
+      effectModifier: Option[ResumptionKind]
+  ): Option[Option[ResumptionKind]] =
+    optKind(fs, "resumption").map {
+      case some @ Some(_) => some
+      case None           =>
+        if returnType == "!" then None else Some(effectModifier.getOrElse(ResumptionKind.Affine))
+    }
 
   private def decodeEffectExport(v: Value): Option[ExportedEffect] =
     for
       (fs, name, tps, ch) <- decodeDeclHeader(v)
-      lin <- bool(fs, "linear")
+      mod <- effectModifierOf(fs)
       ops <- listField(fs, "operations")(ov =>
         for
           ofs <- asObj(ov); on <- str(ofs, "name"); ops <- listField(ofs, "params")(decodeParam);
-          ort <- str(ofs, "returnType"); ofx <- strListField(ofs, "effects")
-        yield ExportedEffectOp(on, ops, ort, ofx)
+          ort <- str(ofs, "returnType"); ofx <- strListField(ofs, "effects");
+          res <- opResumptionOf(ofs, ort, mod)
+        yield ExportedEffectOp(on, ops, ort, ofx, res)
       )
-    yield ExportedEffect(name, lin, tps, ops, ch)
+    yield ExportedEffect(name, mod, tps, ops, ch)
 
   private def encodeAliasExport(a: ExportedTypeAlias): Value =
     obj("name" -> Value.Str(a.name), "rhs" -> Value.Str(a.rhs), "contentHash" -> Value.Str(a.contentHash))

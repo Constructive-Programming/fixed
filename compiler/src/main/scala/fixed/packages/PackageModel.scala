@@ -2,6 +2,7 @@ package fixed.packages
 
 import java.nio.file.Path
 
+import fixed.ast.ResumptionKind
 import fixed.backend.Fn
 import fixed.util.{ArtifactJson, Diagnostic}
 
@@ -75,7 +76,8 @@ final case class OwnershipContract(
     cleanupTypeParams: List[String],
     cleanupEffects: List[String],
     projects: List[String] = Nil,
-    suppresses: List[SuppressedPayload] = Nil
+    suppresses: List[SuppressedPayload] = Nil,
+    nonMultishotRowVars: List[String] = Nil
 )
 
 object OwnershipContract:
@@ -165,11 +167,17 @@ final case class ExportedCap(
     singular: Boolean = false
 )
 
-final case class ExportedEffectOp(name: String, params: List[ParamSpec], returnType: String, effects: List[String])
+final case class ExportedEffectOp(
+    name: String,
+    params: List[ParamSpec],
+    returnType: String,
+    effects: List[String],
+    resumption: Option[ResumptionKind]
+)
 
 final case class ExportedEffect(
     name: String,
-    linear: Boolean,
+    modifier: Option[ResumptionKind],
     typeParams: List[String],
     operations: List[ExportedEffectOp],
     contentHash: String

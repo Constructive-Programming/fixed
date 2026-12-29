@@ -17,6 +17,7 @@ class KeywordSuite extends FunSuite with ParserTestSupport:
     val grammar = Files.readString(Path.of("spec", "syntax_grammar.ebnf"))
     val start = grammar.indexOf("(* KEYWORDS:") + "(* KEYWORDS:".length
     val listed = grammar.substring(start, grammar.indexOf("*)", start)).split("\\s+").filter(_.nonEmpty).toSet
+
     assertEquals(Tokens.keywords.keySet, listed)
 
   test("using, par, Part and self are refused as names"):

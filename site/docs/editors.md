@@ -90,6 +90,16 @@ The site itself uses `project/FixedSyntax.scala` through
 `SyntaxHighlighting.withSyntax(FixedSyntax)`. No separate install is needed;
 `sbt docs/tlSite` builds the highlighted documentation.
 
+## Machine-readable diagnostic edits
+
+Running `fixed <file> --format json` (or `fixed compile`/`ship` with
+`--format json`) includes a `warnings` array on each file entry when warnings
+are emitted. Advisory warnings with verified fixes, such as `W119` (overly
+specific parameter types), attach an `edits` array of non-overlapping source
+replacements (`file`, `start`, `end`, `line`, `column`, `end_line`,
+`end_column`, `replacement`) that editors and automated tools can apply
+directly.
+
 ## Upstream status
 
 | Target | Status |

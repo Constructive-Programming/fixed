@@ -1,0 +1,115 @@
+use std.io.Console
+data Locked:
+    Locked
+data Unlocked:
+    Unlocked
+data Open:
+    Open
+cap Door of (State):
+    Self.fn new(name: String) -> Self
+    fn name -> String
+
+fn unlock(door: is Door of Locked) -> is Door of Unlocked =
+    Door.new(door.name)
+
+fn lock(door: is Door of Unlocked) -> is Door of Locked =
+    Door.new(door.name)
+
+fn open(door: is Door of Unlocked) -> is Door of Open =
+    Door.new(door.name)
+
+fn close(door: is Door of Open) -> is Door of Unlocked =
+    Door.new(door.name)
+
+fn describe(door: is Door of S) -> String =
+    "Door: ".concat(door.name)
+data Closed:
+    Closed
+data Listening:
+    Listening
+data Established:
+    Established
+cap TcpSocket of (State):
+    Self.fn new(port: u16) -> Self
+    fn port -> u16
+
+fn bind(socket: is TcpSocket of Closed) -> is TcpSocket of Listening =
+    TcpSocket.new(socket.port)
+
+fn accept(socket: is TcpSocket of Listening) -> is TcpSocket of Established =
+    TcpSocket.new(socket.port)
+
+fn send(socket: is TcpSocket of Established, payload: String) -> () with Console =
+    Console.printLine("Sending on port ".concat(socket.port.show()).concat(": ").concat(payload))
+
+fn disconnect(socket: is TcpSocket of Established) -> is TcpSocket of Closed =
+    TcpSocket.new(socket.port)
+data Meters:
+    Meters
+data Seconds:
+    Seconds
+data MetersPerSecond:
+    MetersPerSecond
+data MetersPerSecondSq:
+    MetersPerSecondSq
+data Kilograms:
+    Kilograms
+data Newtons:
+    Newtons
+cap Quantity of (Unit):
+    Self.fn new(value: f64) -> Self
+    fn value -> f64
+
+fn add(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U =
+    Quantity.new(a.value + b.value)
+
+fn divideUnits(
+    distance: is Quantity of Meters,
+    time: is Quantity of Seconds,
+) -> is Quantity of MetersPerSecond =
+    Quantity.new(distance.value / time.value)
+
+fn force(
+    mass: is Quantity of Kilograms,
+    accel: is Quantity of MetersPerSecondSq,
+) -> is Quantity of Newtons =
+    Quantity.new(mass.value * accel.value)
+
+fn showQuantity(q: is Quantity of U, unitName: String) -> String =
+    q.value.show().concat(" ").concat(unitName)
+
+fn kinematicDistance(
+    v0: is Quantity of MetersPerSecond,
+    a: is Quantity of MetersPerSecondSq,
+    t: is Quantity of Seconds,
+) -> is Quantity of Meters =
+    let v0t = Quantity.new(v0.value * t.value)
+    let at2 = Quantity.new(0.5 * a.value * t.value * t.value)
+    add(v0t, at2)
+
+fn main() -> () with Console =
+    let door = Door.new("front") |> unlock() |> open() |> close() |> lock()
+    Console.printLine(describe(door))
+    let socket = TcpSocket.new(8080)
+    let listener = bind(socket)
+    let conn = accept(listener)
+    send(conn, "Hello, client!")
+    let closed = disconnect(conn)
+    Console.printLine("Connection on port ".concat(closed.port.show()).concat(" closed"))
+    let distance = Quantity.new(100.0)
+    let time = Quantity.new(9.58)
+    let speed = divideUnits(distance, time)
+    Console.printLine("Speed: ".concat(showQuantity(speed, "m/s")))
+    let d1 = Quantity.new(50.0)
+    let d2 = Quantity.new(30.0)
+    let total = add(d1, d2)
+    Console.printLine("Total distance: ".concat(showQuantity(total, "m")))
+    let mass = Quantity.new(70.0)
+    let accel = Quantity.new(9.81)
+    let weight = force(mass, accel)
+    Console.printLine("Weight: ".concat(showQuantity(weight, "N")))
+    let v0 = Quantity.new(10.0)
+    let a = Quantity.new(2.0)
+    let t = Quantity.new(5.0)
+    let d = kinematicDistance(v0, a, t)
+    Console.printLine("Distance traveled: ".concat(showQuantity(d, "m")))

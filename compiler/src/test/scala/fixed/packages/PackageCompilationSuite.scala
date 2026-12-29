@@ -3,6 +3,7 @@ package fixed.packages
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
+import fixed.ast.ResumptionKind
 import fixed.prover.{PropsLock, Prover}
 import fixed.util.{ArtifactJson, DiagCode, SourceFile}
 import fixed.{Main, backend}
@@ -226,7 +227,10 @@ class PackageCompilationSuite extends munit.FunSuite:
       assert(!loadedA.interface.exports.fns.exists(_.name == "hiddenDouble"))
       assertEquals(loadedA.interface.exports.dataTypes.map(_.name), List("Meter"))
       assertEquals(loadedA.interface.exports.dataTypes.head.props.map(_.name), List("refl"))
-      assertEquals(loadedA.interface.exports.effects.map(e => (e.name, e.linear)), List(("Audit", true)))
+      assertEquals(
+        loadedA.interface.exports.effects.map(e => (e.name, e.modifier.contains(ResumptionKind.Linear))),
+        List(("Audit", true))
+      )
       assert(loadedA.body.isDefined)
       assert(loadedA.body.get.bodies.exists(_.name == "addOne"))
 

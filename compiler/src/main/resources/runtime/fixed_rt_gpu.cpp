@@ -227,6 +227,7 @@ typedef struct fx_area {
 extern "C" {
 DEVICE fx_area fx_frame_a;
 DEVICE fx_area fx_frame_b;
+static DEVICE fx_area fx_kframe;
 }
 
 extern "C" fx_area *fx_frame_own(fx_area *dest) { return dest == &fx_frame_a ? &fx_frame_b : &fx_frame_a; }
@@ -302,6 +303,10 @@ extern "C" void fx_frame_reset(fx_area *a, char *mark) {
     while (!in_chunk(a->chunk, mark)) a->chunk = a->chunk->prev;
     a->top = mark;
     a->limit = a->chunk->limit;
+}
+
+extern "C" {
+#include "fixed_rt_continuation.h"
 }
 
 extern "C" double fx_u64_to_f64(u64 n) { return (double)n; }
@@ -393,6 +398,7 @@ extern "C" __attribute__((global)) void fx_kernel(char *out, i64 out_cap, i64 *o
     fx_out_len_p = out_len;
     frame_next(&fx_frame_a, 0);
     frame_next(&fx_frame_b, 0);
+    frame_next(&fx_kframe, 0);
     fx_u_main();
     failure_at_end();
     stop(0);
