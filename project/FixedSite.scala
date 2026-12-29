@@ -25,7 +25,7 @@ object FixedSite {
   }
 
   private val landing: Seq[Page] =
-    Seq(Page("index.md", "Fixed"), Page("getting-started.md", "Getting started"))
+    Seq(Page("index.md", "Fixed"), Page("tour.md", "Tour"), Page("getting-started.md", "Getting started"))
 
   private val languageSpecifications: Seq[Page] = Seq(
     Page("type_system.md", "Type system"),

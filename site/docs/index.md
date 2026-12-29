@@ -4,102 +4,14 @@ laika.excludeFromNavigation = false
 
 # Fixed
 
-A purely functional programming language that works at the
-**capability** (typeclass) level. It applies the tagless final
-encoding, in the style of Quine's
-[predicate functor logic](https://en.wikipedia.org/wiki/Predicate_functor_logic),
-to the whole language.
+**A purely functional language that proves what it can, frees memory
+without a garbage collector, and compiles to native code.**
 
-[Build your first program](getting-started.md) · [Browse recipes](cookbook/README.md) · [Check implementation status](#status)
+You say what a value can do. The compiler works out how to store it, which
+checks it can leave out, what it can update in place and what it can run
+on several cores.
 
-## Capabilities, not data
-
-Most functional languages ask you to commit early to concrete data
-representations: `List`, `Vec`, `HashMap`, `Either`. Fixed programs
-declare *capabilities*: what values can do, not which container holds
-them. The compiler is to pick the representation.
-
-```fixed
-fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =
-    numbers.fold(0, (acc, x) -> acc + x)
-```
-
-`sum` works on any collection that can be folded. Integer `+` performs
-the effect `Overflow` when the result leaves the range of the type
-([`effects.md` §3.6](effects.md)), so generic code over `N is Numeric`
-declares it.
-
-Request `Sequencing + Folding`? The compiler might choose a linked
-list. Add `RandomAccess + Sized`? Now it *should* use a contiguous
-array. The capability set narrows the representation space.
-Representation selection is built in part: source builds and package
-linking can apply chosen representations, while full rebinding in
-precompiled packages, link-time type tables, release clones and
-source-level cost inference remain open.
-
-## Effects, quantities, ownership
-
-- **Algebraic effect handlers**: effects are declared, tracked in
-  types, and handled with handlers. A function lists its effects in
-  its type; there are no monads and no monad transformers.
-- **QTT**: Quantitative Type Theory tracks how often each binding is
-  used: 0 (erased, type-level only), 1 or ω (many). Erasure is what
-  makes dependent types sound with reference counting. In-place update
-  (FBIP) and the Perceus counts follow a separate inferred fact,
-  ownership: a value owned exclusively is updated in place, a shared
-  one only after a run-time `rc == 1` test. A `map` over a list that
-  its caller still uses goes to a copy of `map` that borrows the list
-  and builds a new one, with no test and no count for its cells.
-  Using a binding once does not make its value exclusively owned. A
-  function declared `fip fn`,
-  whether `main` calls it or not, is refused (`E110`) unless it, and
-  every function it calls,
-  allocates nothing on the heap and performs no `dup` or `drop` at any
-  type: each value it owns is used once, or taken apart by a `match`
-  that moves every counted field out of the cell it frees or reuses.
-  A `fip fn` takes a value its caller gives up: a caller that uses
-  the value again after the call is refused at that call, for
-  instance `` error[E110]: fip contract of `bump` violated: shared
-  value at a call (Rule MM18.3): `twice` still holds `xs`, a value of
-  type `L`, after it gives it to `bump`, which reuses it in place; a
-  `fip fn` takes no copy: give it a value nothing else holds ``. A
-  caller that must keep the value gives `bump` a copy it makes with a
-  function that is not `fip`. The one exception is a top-level
-  `fip fn` that only reads the value: it has a borrowing copy, so
-  `g(l) + g(l)` compiles when `g` only reads `l`
-  ([`spec/memory_management.md` §18](memory_management.md)).
-- **Evidence passing**: effects compile to evidence-vector lookups,
-  not full delimited continuations. Abortive operations compile as
-  direct calls and checked aborts; verified linear and locally
-  inferred tail-resume clauses lower direct-style, while general
-  resumption is specified and not built.
-
-Several of these features come from
-[Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus
-reference counting, FBIP, and algebraic effects compiled by evidence
-passing. The compilation target of Fixed is LLVM IR.
-
-## Targets
-
-The compiler emits LLVM IR with no target triple, so the same program builds for any target
-`clang` supports. `fixed ship` builds natively by default; a WebAssembly target goes through
-[wasi-sdk](https://github.com/WebAssembly/wasi-sdk), and an AMD GPU through HIP:
-
-```sh
-fixed ship hello.fixed -o hello                 # native executable
-WASI_SDK_PATH=/opt/wasi-sdk fixed ship hello.fixed -o hello.wasm --target=wasm32-wasip1
-wasmtime hello.wasm                             # or Node's node:wasi
-fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
-./hello.gpu
-```
-
-`--cpu=<name>` lets a build use the instructions of a newer processor (`x86-64-v3`, `native`).
-`--sysroot=<dir>` and `--clang=<path>` override the paths `WASI_SDK_PATH` gives; `--gpu-arch`
-names the GPU's ISA (`rocminfo` supplies the first one when absent) and `--hipcc` the host
-compiler. See [Compilation targets](compiler/compilation-targets.md) for the layout rules the IR
-keeps on every target and what a WASI or GPU build needs.
-
-## Hello, world
+[Take the tour](tour.md) · [Build your first program](getting-started.md) · [See the benchmarks](benchmarks.md)
 
 ```fixed
 use std.io.Console
@@ -113,9 +25,86 @@ fn main() -> () with Console + Decode =
     greet(name)
 ```
 
-With `Ada` as input it prints `What is your name?` and `Hello, Ada!`.
-`with Console` declares output; `Console.readLine` also performs
-`Decode` when its input is not valid UTF-8, so `main` declares both.
+`with Console` is part of the type: a function that prints says so.
+`Console.readLine` also performs `Decode`, since its input may not be
+valid UTF-8.
+
+## What you get
+
+**[Capabilities instead of containers](tour.md#ask-for-what-you-need).**
+A function asks for `is Folding of u64`, not for a `List`. It works on
+anything that can be folded. The whole language is built this way, by the
+tagless final encoding in the style of Quine's
+[predicate functor logic](https://en.wikipedia.org/wiki/Predicate_functor_logic).
+
+**[Laws the compiler proves](tour.md#state-a-law-and-have-it-proved).**
+State that merging two sorted lists gives a sorted list, beside the code
+that merges. The compiler proves it by induction, or shows you values that
+break it.
+
+**[Checks that cost nothing](tour.md#checks-that-leave-no-code-behind).**
+Overflow, division by zero and array bounds are checked. Where the prover
+shows that a check cannot fail, it is gone from the program.
+
+**[Effects in the type](tour.md#effects-in-the-type).**
+Input, output and failure are declared, inferred and handled. There are no
+monads to stack.
+
+**[Memory without a collector](tour.md#update-in-place-without-mutation).**
+Reference counts are placed by the compiler and mostly removed again. A
+value that nobody else holds is updated in place, and files and handles
+close where their owner ends.
+
+**[Several cores without asking](tour.md#several-cores-same-result).**
+Independent work runs on several threads, with the result of the
+sequential program.
+
+**[Three targets](tour.md#one-program-three-kinds-of-machine).**
+Native executables, WebAssembly and AMD GPUs, from one source.
+
+## How fast is it?
+
+CPU time of four of the [nine workloads](benchmarks.md#compared-with-other-languages),
+in milliseconds. Less is better:
+
+<!-- languages:short -->
+
+| CPU time, ms | Fixed | C | Rust | Goose | Blood | Bend |
+|---|---:|---:|---:|---:|---:|---:|
+| Generator | 131.3 | 121.1 | 121.5 | 122.3 | 121.5 | 170.7 |
+| Array snapshots | 75.6 | 75.8 | 76.0 | 83.0 | 76.0 | 77.0 |
+| Binary trees | 91.2 | 254.5 | 264.2 | 33.2 | 107.5 | 93.2 |
+| 13 queens | 299.3 | 50.9 | 61.3 | 53.4 | 53.1 | 81.4 |
+
+<!-- /languages:short -->
+
+Loops and arrays run at the speed of C, and trees take a third of the time
+that `malloc` needs. Searches that work on single bits are slow, because
+Fixed has no bit operations yet. On ten of eleven [imaging
+kernels](benchmarks.md#imaging-kernels), Fixed takes 0.9 to 1.1 times the
+cycles of C, CT reconstruction included. The exception is an MRI
+reconstruction, at 1.7 times.
+
+## Where it stands
+
+Fixed is under development. There is no release yet: you [build the compiler from source](getting-started.md). Every
+program in the tour runs today. Handlers that resume more than once and
+the choice of a representation across compiled packages are specified and
+not built. The [implementation plan][plan] tracks each phase, and the
+[feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md)
+shows which features have been tested together.
+
+## Go deeper
+
+- [Cookbook](cookbook/README.md): recipes for errors, recursion, JSON,
+  state machines, effects and properties.
+- [Compilation targets](compiler/compilation-targets.md) and [editor
+  support](editors.md).
+- [Lean proofs](proofs.md) of the memory model and of parallel execution.
+- [References](references/README.md): the research that Fixed builds on,
+  first of all [Koka](https://koka-lang.github.io/koka/doc/index.html).
+- [Source and tests](https://github.com/Constructive-Programming/fixed) on
+  GitHub.
 
 ## The specification
 
@@ -133,43 +122,5 @@ The language is specified in these documents, served from `spec/`:
 - [Cost contracts](cost.md) (planned for a future release)
 - [Reports](reports.md)
 - [Diagnostics](diagnostics.md)
-
-## Cookbook
-
-[Recipes](cookbook/README.md) for common questions: capability
-bounds, error handling with effects, recursion schemes, JSON,
-phantom-typed state machines, effects and handlers, properties. Each
-page distinguishes what the compiler builds from what is **specified,
-not built**.
-
-## Status
-
-The [implementation plan][plan] tracks milestones and the status of each
-example. The [feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md)
-shows which combinations the compiler has been tested on. For design decisions
-and measurements, see the [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
-
-## Where to go next
-
-- [Getting started](getting-started.md) — build the compiler, check a
-  program, compile it to LLVM IR, and ship a native executable.
-- [Cookbook](cookbook/README.md) — worked recipes, one page per
-  feature cluster, with the example program and spec section each
-  recipe draws on.
-- [Language Specifications](type_system.md) — start with the type
-  system; every other spec page cross-references it.
-- [Compiler Details](compilation_model.md) — the compilation model,
-  [compilation targets](compiler/compilation-targets.md),
-  [cost contracts](cost.md), [diagnostics](diagnostics.md),
-  [reports](reports.md), [benchmarks](benchmarks.md) and
-  [Lean proofs](proofs.md).
-- [Ecosystem](stdlib.md) — the standard library and [editor
-  support](editors.md).
-- [References](references/README.md) — assumptions, the bibliography and
-  the projects Fixed learns from.
-- [Source, tests and quality gates](https://github.com/Constructive-Programming/fixed)
-  — the README documents the toolchain (scalafmt, scalafix, CPD,
-  JMH) and how to run it.
-- [Implementation plan][plan] — phases, milestones and open questions.
 
 [plan]: https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md

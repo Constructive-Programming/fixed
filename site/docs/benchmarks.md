@@ -4,149 +4,254 @@ laika.excludeFromNavigation = true
 
 # Benchmarks
 
-Three suites, all reproducible from the repository:
+How fast are programs written in Fixed, and how much memory do they take?
+This page compares them with the same programs in five other languages,
+then with C on two larger suites. Every number comes from a program in the
+repository, and [Reproducing](#reproducing) says how to run it.
 
-1. **[Runtime baseline](#runtime-baseline)**: 19 Fixed programs under
-   `bench/runtime`, compiled to native code, and the same algorithms
-   in C. The report of each run gives, per program, wall time, peak
-   RSS, instructions, cycles, and the runtime's allocation, reuse,
-   `dup` and `drop` counters. The [baseline index](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/README.md) links each run to the change it measures.
-2. **[Imaging kernels](#imaging-kernels)**: twelve programs over numeric
-   arrays under `bench/imaging`, measured the same way.
-3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
-   own scanner, parser, namer and typer, one op = one pass over the
-   `examples/` files.
+## Compared with other languages
 
-Absolute numbers vary by hardware. The allocation counts are
-deterministic: every run of a program gives the same allocations,
-reuses, `dup`s and `drop`s.
+Nine small workloads, each written in Fixed, C, Rust,
+[Goose](https://github.com/aardappel/goose),
+[Blood](https://github.com/anomalyco/blood) and
+[Bend 2](https://github.com/bendlang/bend). The bars are CPU time on one
+core: shorter is better.
+
+<!-- languages:bars -->
+
+<div class="bench-grid">
+<div class="bench"><p class="bench-title">Integer recurrence</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:80.2%"></span></span><span>150 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:80.0%"></span></span><span>150 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:80.0%"></span></span><span>150 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>188 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:80.1%"></span></span><span>150 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:80.2%"></span></span><span>150 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Euclid's gcd</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>125 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:92.1%"></span></span><span>115 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:91.1%"></span></span><span>113 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:97.2%"></span></span><span>121 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:91.3%"></span></span><span>114 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:83.8%"></span></span><span>104 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Format and parse</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:67.6%"></span></span><span>168 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:81.8%"></span></span><span>204 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>249 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:50.2%"></span></span><span>125 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:43.3%"></span></span><span>108 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:55.0%"></span></span><span>137 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Generator</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:76.9%"></span></span><span>131 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:71.0%"></span></span><span>121 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:71.2%"></span></span><span>121 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:71.6%"></span></span><span>122 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:71.2%"></span></span><span>122 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>171 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Array snapshots</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:91.1%"></span></span><span>76 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:91.4%"></span></span><span>76 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:91.7%"></span></span><span>76 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>83 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:91.6%"></span></span><span>76 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:92.8%"></span></span><span>77 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Binary trees</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:34.5%"></span></span><span>91 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:96.3%"></span></span><span>254 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>264 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:12.6%"></span></span><span>33 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:40.7%"></span></span><span>107 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:35.3%"></span></span><span>93 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Fibonacci</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:57.7%"></span></span><span>173 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:57.3%"></span></span><span>172 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>300 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:14.9%"></span></span><span>45 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:61.1%"></span></span><span>183 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:96.4%"></span></span><span>289 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">Search-tree shapes</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:87.1%"></span></span><span>96 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:50.9%"></span></span><span>56 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:88.1%"></span></span><span>97 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:11.4%"></span></span><span>13 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:88.4%"></span></span><span>97 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>110 ms</span></div>
+</div>
+<div class="bench"><p class="bench-title">13 queens</p>
+<div class="bench-row bench-own"><span>Fixed</span><span class="bench-track"><span class="bench-bar" style="width:100.0%"></span></span><span>299 ms</span></div>
+<div class="bench-row"><span>C</span><span class="bench-track"><span class="bench-bar" style="width:17.0%"></span></span><span>51 ms</span></div>
+<div class="bench-row"><span>Rust</span><span class="bench-track"><span class="bench-bar" style="width:20.5%"></span></span><span>61 ms</span></div>
+<div class="bench-row"><span>Goose</span><span class="bench-track"><span class="bench-bar" style="width:17.8%"></span></span><span>53 ms</span></div>
+<div class="bench-row"><span>Blood</span><span class="bench-track"><span class="bench-bar" style="width:17.7%"></span></span><span>53 ms</span></div>
+<div class="bench-row"><span>Bend</span><span class="bench-track"><span class="bench-bar" style="width:27.2%"></span></span><span>81 ms</span></div>
+</div>
+</div>
+
+<!-- /languages:bars -->
+
+What they show:
+
+- **Loops and arrays run at the speed of C.** The recurrence, the copied
+  arrays and Fibonacci are within 1% of it; gcd and the generator take 8 to
+  9% more. The loops are written as a `fold` over a list that is never
+  built.
+- **Trees are cheap.** Fixed takes about a third of the time of C with
+  `malloc` and of Rust with `Box`. Goose, which frees a whole tree at once,
+  is almost three times as fast again.
+- **13 queens is the weak spot**, at six times C. Fixed has no bit
+  operations yet, so it reads each bit of the board with a division.
+- **The search-tree shapes take 1.7 times the time of C**, and the same as
+  Rust and Blood.
+- **Goose wins the two pure recursions**, Fibonacci and the tree shapes. It
+  builds through GCC, which expands a recursive function into itself
+  several levels deep. The C programs here are built with `clang`, as Fixed
+  builds on LLVM too; built with GCC they take about half the time or less
+  on these two.
+
+| Workload | What one run does |
+|---|---|
+| Integer recurrence | 64 million steps of `(x * 25173 + 13849) % 65521`, each from the last |
+| Euclid's gcd | 4 million pairs of numbers |
+| Format and parse | 8 million numbers to decimal text, a `1` put before it, and back |
+| Generator | 400,000 sequences of 128 numbers, produced and summed |
+| Array snapshots | an array of 16 MiB; four versions, each with one element changed, read whole |
+| Binary trees | 15 million nodes in short-lived trees, each tree read twice |
+| Fibonacci | `fib(40)` by the two-way recursion |
+| Search-tree shapes | counts the 35 million ordered trees of 16 keys |
+| 13 queens | counts the 73,712 solutions, trying each square of a row |
+
+<!-- languages:times -->
+
+| CPU time, ms | Fixed | C | Rust | Goose | Blood | Bend |
+|---|---:|---:|---:|---:|---:|---:|
+| Integer recurrence | 150.4 | 150.1 | 150.0 | 187.6 | 150.2 | 150.4 |
+| Euclid's gcd | 124.6 | 114.7 | 113.5 | 121.1 | 113.8 | 104.5 |
+| Format and parse | 168.1 | 203.6 | 248.8 | 124.8 | 107.8 | 136.9 |
+| Generator | 131.3 | 121.1 | 121.5 | 122.3 | 121.5 | 170.7 |
+| Array snapshots | 75.6 | 75.8 | 76.0 | 83.0 | 76.0 | 77.0 |
+| Binary trees | 91.2 | 254.5 | 264.2 | 33.2 | 107.5 | 93.2 |
+| Fibonacci | 173.2 | 172.0 | 300.0 | 44.7 | 183.4 | 289.2 |
+| Search-tree shapes | 95.6 | 55.9 | 96.7 | 12.5 | 97.0 | 109.8 |
+| 13 queens | 299.3 | 50.9 | 61.3 | 53.4 | 53.1 | 81.4 |
+
+<!-- /languages:times -->
+
+### On several threads
+
+13 queens again, split into 256 independent parts, by elapsed time. The
+Fixed program is a plain `tabulate`: the compiler finds that its elements
+are independent and spreads them. The other five ask for threads in the
+source.
+
+<!-- languages:parallel -->
+
+| Elapsed time, ms | 1 thread | 2 threads | 4 threads | 8 threads | 16 threads | Best speedup |
+|---|---:|---:|---:|---:|---:|---:|
+| Fixed | 288.2 | 149.8 | 81.9 | 46.0 | 36.1 | 8.0× |
+| C | 25.2 | 13.9 | 7.2 | 4.3 | 3.5 | 7.2× |
+| Rust | 23.9 | 12.8 | 7.0 | 4.4 | 4.3 | 5.6× |
+| Goose | 24.5 | 13.5 | 7.6 | 5.0 | 5.8 | 4.9× |
+| Blood | 24.8 | 13.7 | 8.1 | 5.8 | 4.9 | 5.1× |
+| Bend | 36.6 | 19.8 | 11.2 | 7.0 | 6.3 | 5.8× |
+
+<!-- /languages:parallel -->
+
+Fixed gains as much from more threads as the others do, from a start that
+is twelve times slower. These programs jump from one free square to the
+next with bit operations, where the Fixed one tries every square, so the
+gap here is wider than in the table above.
+
+### Memory
+
+Peak resident memory of the whole process, its runtime included:
+
+<!-- languages:memory -->
+
+| Peak memory, MiB | Fixed | C | Rust | Goose | Blood | Bend |
+|---|---:|---:|---:|---:|---:|---:|
+| Integer recurrence | 4.3 | 1.6 | 1.9 | 1.9 | 1.9 | 6.3 |
+| Euclid's gcd | 4.3 | 1.6 | 1.9 | 1.9 | 1.9 | 6.2 |
+| Format and parse | 4.3 | 1.6 | 2.0 | 1.9 | 1.9 | 6.3 |
+| Generator | 4.1 | 1.6 | 1.9 | 1.9 | 1.9 | 6.1 |
+| Array snapshots | 36.1 | 33.7 | 34.1 | 37.1 | 33.9 | 40.3 |
+| Binary trees | 12.3 | 9.6 | 10.0 | 7.1 | 5.7 | 14.1 |
+| Fibonacci | 4.1 | 1.6 | 2.0 | 1.9 | 1.9 | 6.3 |
+| Search-tree shapes | 4.3 | 1.6 | 2.0 | 2.0 | 1.9 | 6.3 |
+| 13 queens | 4.1 | 1.6 | 1.9 | 2.0 | 1.9 | 6.3 |
+
+<!-- /languages:memory -->
+
+### How to read these numbers
+
+- They are nine small programs. They do not rank languages, and say nothing
+  about large programs, compile times or libraries.
+- Every program computes the same answer, which the runner compares with
+  one it computes itself in another way. The algorithm is the same too,
+  written as each language would have it.
+- Fixed and Rust stop on integer overflow in these builds, and C, Goose,
+  Blood and Bend were built with their release defaults. C uses `snprintf`
+  and `strtoul` for the text, which do more than this workload needs.
+- The Fixed searches (Fibonacci, the tree shapes and the queens) are `rec
+  fn`, which the compiler accepts with a warning. Written as an `unfold`
+  and a `fold`, the last two are not fused today: the tree of calls is
+  built, which takes many times the time and, for the tree shapes, 2.6 GiB.
+- Binary trees are read twice on purpose. Read once, the Fixed version is
+  fused and allocates nothing.
+- Medians of 9 runs in random order, start of the process included, on an
+  AMD Ryzen AI MAX+ 395 on 2026-12-29. The machine had other light work.
+  The runs of one program differ by about 1%, by a few percent for the
+  slowest cases. Fixed is at `5469326e`; the versions of the others are in
+  [`bench/languages`](https://github.com/Constructive-Programming/fixed/tree/main/bench/languages).
 
 ## Runtime baseline
 
-This section summarises the run at commit `645863b`, after lists were
-built in order and trees node first; that run measured 18 programs
-(the suite has 19 since `generic_chain` was added). Its full tables, and
-the cache misses before and after, are in
-[`docs/baselines/runtime-2026-11-25-holes.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-holes.md).
-The machine was loaded during that run: cycles carry some noise.
+Nineteen small programs that each stress one part of the runtime: lists,
+trees, closures, records, text and failure. Each has a C version of the
+same algorithm. The numbers are Fixed over C, so below 1 is faster than C:
 
-What is measured:
+| Program | Cycles, ×C | Instructions, ×C | Time (ms) |
+|---|---:|---:|---:|
+| `acc_loop` | 0.94 | 1.00 | 6.7 |
+| `bintrees` | 0.34 | 0.26 | 8.8 |
+| `closures` | 0.98 | 1.02 | 5.8 |
+| `fail_chain` | 0.89 | 1.32 | 2.8 |
+| `fresh_map` | 1.00 | 1.21 | 6.7 |
+| `generic_chain` | 0.90 | 0.91 | 6.7 |
+| `generic_sum` | 0.98 | 1.09 | 7.0 |
+| `inversions` | 1.04 | 1.18 | 11.1 |
+| `list_pipeline` | 1.03 | 1.06 | 6.4 |
+| `nat_loop` | 1.27 | 1.39 | 6.6 |
+| `pairs` | 0.24 | 0.14 | 2.8 |
+| `points` | 0.17 | 0.12 | 2.0 |
+| `rbset` | 1.31 | 1.73 | 55.1 |
+| `records` | 0.94 | 1.08 | 0.7 |
+| `scratch_tree` | 0.41 | 0.30 | 7.5 |
+| `shared_map` | 0.41 | 0.13 | 8.4 |
+| `strings` | 0.68 | 0.65 | 16.7 |
+| `temps` | 1.21 | 1.80 | 1.7 |
+| `tree_twice` | 0.25 | 0.22 | 11.8 |
 
-- The 18 programs of that run under `bench/runtime`, and the same
-  algorithms in C (`bench/runtime/c`). Both sides are built with `clang -O2`
-  (clang 23.1.6) on an AMD RYZEN AI MAX+ 395.
-- Each Fixed program is built in two modes. `default` is the normal
-  build. `no-specialise` builds only the mandatory versions of each
-  function (`spec/compilation_model.md` Rule CM5.7).
-- Each program reads its sizes from standard input
-  (`<program>.input`).
-- Wall time: the best of 5 runs, from the start of `main` to its end.
-- Instructions and cycles: user space, the whole process, the least of
-  5 runs, by `perf`.
-- Peak RSS: the peak resident set of the fastest of those runs.
-- Allocations, reuses, `dup`s, `drop`s and witness calls: from a build
-  with `--stats`, run once. Since 2026-11-25 a witness call is counted
-  only for a reference: an immediate's `dup` and `drop` are not called.
-  Since 2026-12-15 a `dup` or `drop` that reaches a static or frame
-  cell, whose count it does not change, is not counted, and a cell a
-  `match` took apart is freed with its fields moved out of it, which
-  counts a free and no `dup` or `drop` (`memory_management.md` Rules
-  PR3.2.a, PR6.1.a).
+In 14 of the 19, Fixed takes as many cycles as C or fewer (to within 1%).
 
-Headline, default mode: the cycles of the Fixed program over the
-cycles of the C program.
+- **The large wins are structures that are never built.** `points`,
+  `pairs`, `bintrees`, `tree_twice` and `scratch_tree` describe a list or
+  a tree and then read it. The compiler joins the two steps; the C version
+  allocates, as its source says.
+- **`rbset` is the furthest behind**, at 1.31. It inserts into a red-black
+  tree, updates its nodes in place and pays for the reference counts that
+  allow it.
+- **`nat_loop` and `temps`** are loops of a few instructions, where each
+  extra one shows. `temps` runs for less than 2 ms.
 
-- Fewer cycles than C in 7 programs: `points` 0.31, `pairs` 0.42,
-  `shared_map` 0.44, `scratch_tree` 0.55, `bintrees` 0.61,
-  `tree_twice` 0.71, `fail_chain` 0.77.
-- About the same as C (0.94 to 1.03) in 4 programs: `acc_loop` 0.94,
-  `generic_sum` 0.99, `fresh_map` 1.00, `list_pipeline` 1.03.
-- 1.2 to 1.5 times the cycles of C in 4 programs: `closures` 1.21,
-  `nat_loop` 1.27, `inversions` 1.35, `strings` 1.43.
-- More than 1.5 times in 3 programs: `rbset` 1.73 (1.63 in the run
-  before, with the same instructions: most likely load noise), `temps` 2.33,
-  `records` 3.64.
-- The median ratio is 1.00.
-
-Since that run, a value that its function only reads is no longer
-built (`spec/memory_management.md` Rule MM3.4). Two programs change;
-every other one keeps its instructions and counters
-([`docs/baselines/runtime-2026-11-25-scalar.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-scalar.md)):
-`records` goes from 3.64 to 0.92 (no `Order` cell, no count traffic on
-its string), and `temps` from 2.33 to 1.19 (no `Box3` frame cell; what
-is left is mostly checked arithmetic).
-
-Since then, a builder proved unable to abort no longer writes the
-marker of a hole it fills later (`spec/memory_management.md` §7.1).
-No counter moves; instructions fall by 0.8% to 1.8% in the six
-programs that build through holes (`shared_map` the most)
-([`docs/baselines/runtime-2026-11-25-hole-markers.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-hole-markers.md)).
-
-Since then, a baseline version holds a small value of a parameterised
-type (`Maybe of A`) as an immediate too, laid out by the witnesses of
-its arguments (`spec/compilation_model.md` Rule CM3.7), instead of
-making every such value a heap cell as soon as one baseline version
-is reached. The default mode does not move. With `--no-specialise`,
-`pairs` runs 40% fewer instructions and allocates 1,010,006 cells
-instead of 1,872,006; `generic_sum` runs 9.8% more, because its two
-instantiations now pass two different witnesses and `clang` no longer
-removes their witness calls
-([`docs/baselines/runtime-2026-11-25-width.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-width.md)).
-A `dup` or `drop` through a witness now tests whether the value is an
-immediate and then makes no call: `generic_sum` with `--no-specialise`
-comes back to 512.3 M instructions (488.3 M before the width witnesses);
-no other program's instructions move, and witness calls, now counted
-for references only, fall to 1 or 2 in most programs.
-
-Since then, `generic_chain` has been added: the generic counterpart
-of `fresh_map`, a fresh list mapped by a chain of two generic
-transformers into a generic consumer, each a separate function. Their
-clones are fused with the `unfold` in both modes (Rule 7.4.b.1;
-`spec/compilation_model.md` Rule CM5.5): 5 allocations and 60.2 M
-instructions in each, against 2,000,205 and 420.4 M by default and
-4,000,405 and 540.4 M with `no-specialise` before; C runs 66.2 M.
-No other program changed
-([`docs/baselines/runtime-2026-11-25-generic-fusion.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-generic-fusion.md)).
-
-Where a C program allocates, glibc's `malloc` and `free` dominate its
-instructions. So the instruction ratio flatters Fixed. Read the cycle
-ratio, as above, and the wall ratio in the full tables.
-
-The C version of `rbset` changed on 2026-11-24: one balance function
-now serves the left and the right side. It now runs 299.1 M
-instructions in the same cycles, so the cycle ratio it had then,
-1.63, still held.
-
-The latest run is round 7 (2026-12-15, commit `5caa42b`, 19 programs:
-[`docs/baselines/runtime-2026-12-15-round7.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-12-15-round7.md)),
-after fields were moved out of a cell that a `match` takes apart
-(`memory_management.md` Rule PR6.1.a). Against the run before it
-(round 6, 2026-11-26), instructions in default mode:
-
-- 7 programs run a fifth to a third fewer: `rbset` −36%,
-  `scratch_tree` −26%, `points` −25%, `shared_map`, `bintrees` and
-  `tree_twice` −24%, `pairs` −20%. `bintrees`, `rbset` and
-  `scratch_tree` are left with no `dup`.
-- `inversions` runs 9% more, and `generic_sum` 10% more with
-  `--no-specialise`: a walk of a shared list now tests each cell's
-  count at its end.
-- The other programs keep their instructions (`strings` −2%).
-
-In cycles over C, default mode, that run has 9 programs under C
-(`points` 0.26 to `records` 0.93), 4 about the same (0.94 to 1.03) and
-6 above (`temps` 1.20 to `inversions` 1.44). The machine was loaded
-during the run, so the cycles carry noise. The first run of the round
-found two regressions, one from the moved fields and one from a
-handler in unused prelude code; the baseline's notes say what they
-were and how they were corrected.
-
-Since that run, a closure of a program is a cell of its captures, and
-its call a branch on the cell's tag with a direct call behind it
-(`memory_management.md` Rule PR5.6.a), where it was a call through a
-code pointer. In default mode `closures` runs 69.8 M instructions
-instead of 151.6 M (C runs 68.2 M) and changes 35 counts instead of
-6,400,035; its time falls by about a fifth. The other programs keep
-their instructions (`bintrees` −1%).
+The report also counts allocations, reuses and reference-count operations:
+[`runtime-2026-12-29-site.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-12-29-site.md).
 
 ## Imaging kernels
 
@@ -189,135 +294,70 @@ Twelve programs over the packed array of numbers, each with a C version
   120 projections of 243 × 192, back to a volume of 100³, and the
   signal-to-noise ratio against the data set's own reconstruction.
 
-Each gives the result of its C version, and none copies an array:
-`filter_chain` writes its histogram in place. Over C in default mode, on
-a loaded machine (AMD Ryzen Threadripper PRO 3955WX, 2026-12-28,
-[`docs/baselines/imaging-2026-12-28-rows.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-28-rows.md)):
+Each gives the result of its C version, and none copies an array. Fixed
+over C, on one thread:
 
-| Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
+| Program | Cycles, ×C | Instructions, ×C | Time (ms) |
 |---|---:|---:|---:|
-| `beer_lambert` | 0.99 | 0.99 | 1.00 |
-| `components` | 0.80 | 1.10 | 1.03 |
-| `filter_chain` | 0.87 | 1.03 | 1.01 |
-| `filter_grid` | 0.86 | 0.99 | 0.98 |
-| `lodopab_fbp` | 1.00 | 1.13 | 0.96 |
-| `median_filter` | 0.98 | 1.04 | 0.95 |
-| `mri_sense` | 1.95 | 3.39 | 0.99 |
-| `phantom_cone` | 1.04 | 1.21 | 0.95 |
-| `phantom_fbp` | 0.93 | 1.07 | 0.93 |
-| `registration` | 1.08 | 1.17 | 0.96 |
-| `sirt` | 0.92 | 1.12 | 1.07 |
-| `walnut_fdk` | 1.08 | 1.15 | 0.96 |
+| `beer_lambert` | 1.00 | 0.99 | 20.5 |
+| `components` | 1.03 | 1.09 | 24.8 |
+| `filter_chain` | 0.90 | 1.03 | 13.3 |
+| `filter_grid` | 0.88 | 0.99 | 12.5 |
+| `lodopab_fbp` | 1.01 | 1.13 | 389.4 |
+| `median_filter` | 0.91 | 1.04 | 73.1 |
+| `mri_sense` | 1.70 | 3.39 | 198.9 |
+| `phantom_cone` | 1.00 | 1.21 | 182.9 |
+| `phantom_fbp` | 0.97 | 1.07 | 125.8 |
+| `registration` | 1.13 | 1.17 | 74.6 |
+| `sirt` | 0.96 | 1.12 | 164.6 |
 
-The five reconstruction kernels in the table (`lodopab_fbp`,
-`phantom_cone`, `phantom_fbp`, `sirt`, `walnut_fdk`) convert between
-`u64` and `f64` at each step. The C versions do so by `int64_t`, one
-instruction on x86-64, where a `u64` takes about five. Where the prover
-shows that a `u64` is below 2^63, as a position in a `tabulate` is,
-Fixed uses the signed instruction too; elsewhere it tests the sign
-first.
+`walnut_fdk` was not part of this run, since its data was not on the
+machine. The [run of 2026-12-28](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-28-rows.md),
+on an AMD Ryzen Threadripper PRO 3955WX, has it at 1.08 times the cycles
+of C.
 
-An array of an image is flat, so a `tabulate` over it takes each position
-apart into a column and a line. The loop that fills the array counts both:
-it divides once, where it starts, and what depends on the line alone is
-computed once for a row. That holds for `Grid.tabulate` and for a program
-that writes `i % n` and `i / n` itself. It took 40 % off the cycles of
-`mri_sense`, 27 % off those of `components` and 1 to 13 % off the others
-but `beer_lambert`, which has no such loop. The C versions are written the
-same way, as one loop over the pixels, and `clang` keeps their divisions:
-where a ratio is well below 1, that is why, and C written with two loops
-would not divide either.
+**Why they are close to C.** Most of these checks and cells are in the
+source and not in the program:
 
-`mri_sense` is the furthest from C. Its loops carry a record of two
-images. That record was a cell, which each round took apart and built
-again, and the kernel took 9.2 times the cycles of C. Since 2026-12-27 a
-record of up to eight words is its fields, in registers, and has no cell,
-and so is a `Maybe` or a `Result` of that size, in generic code too
-([the plan for flat values](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/flat-values.md)
-has the numbers). A loop that owns the array it writes does not test, for
-each element, whether the array has another holder.
+- The bounds test of a read goes where the prover shows the index in
+  range, also from [what a signature says](cookbook/properties.md#facts-in-a-signature).
+  The overflow checks of index arithmetic go the same way, and LLVM is
+  told which operations cannot overflow.
+- An array that nobody else holds is written in place.
+- A record of up to eight words is its fields, in registers, and has no
+  cell.
+- A `tabulate` over an image counts its column and its line, where the C
+  versions divide each position by the width. That is part of why
+  `filter_chain` and `filter_grid` are below 1. C written with two loops
+  would not divide either.
 
-These numbers are for one thread, as the C versions have. On several
-threads the kernels fill their arrays in parallel, with the same result
-(the same day; other numbers of threads are in
-[`docs/baselines/lanes-2026-12-25.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/lanes-2026-12-25.md)):
+**Where they are not.** `mri_sense` takes 1.70 times the cycles of C and
+3.39 times the instructions. The rest are within 13%.
 
-| Program | 1 thread (ms) | 16 threads (ms) |
-|---|---:|---:|
-| `beer_lambert` | 40.0 | 14.5 |
-| `components` | 61.7 | 43.7 |
-| `filter_chain` | 28.3 | 8.7 |
-| `filter_grid` | 29.2 | 9.0 |
-| `lodopab_fbp` | 656.9 | 59.5 |
-| `median_filter` | 107.9 | 14.9 |
-| `mri_sense` | 333.0 | 191.7 |
-| `phantom_cone` | 278.3 | 42.0 |
-| `phantom_fbp` | 197.8 | 23.1 |
-| `registration` | 132.5 | 58.9 |
-| `sirt` | 270.5 | 40.8 |
-| `walnut_fdk` | 2272.5 | 237.7 |
+On several threads the kernels fill their arrays in parallel, with the
+same result and no change to the source:
+
+| Program | 1 thread (ms) | 16 threads (ms) | Speedup |
+|---|---:|---:|---:|
+| `beer_lambert` | 20.5 | 7.8 | 2.6× |
+| `components` | 24.8 | 21.5 | 1.2× |
+| `filter_chain` | 13.3 | 5.5 | 2.4× |
+| `filter_grid` | 12.5 | 6.3 | 2.0× |
+| `lodopab_fbp` | 389.4 | 34.2 | 11.4× |
+| `median_filter` | 73.1 | 6.8 | 10.8× |
+| `mri_sense` | 198.9 | 89.3 | 2.2× |
+| `phantom_cone` | 182.9 | 15.8 | 11.6× |
+| `phantom_fbp` | 125.8 | 10.6 | 11.9× |
+| `registration` | 74.6 | 24.3 | 3.1× |
+| `sirt` | 164.6 | 16.6 | 9.9× |
 
 The programs that gain least spend their time in what stays sequential:
 reading the input, or a loop that writes one array over and over.
-`registration` asks for six costs at a time, so six threads are all it uses.
+`registration` asks for six costs at a time, so six threads are all it
+uses.
 
-Where the code does not own the array, it tests that the array is held
-alone, without a call at each write. That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off
-`filter_chain` and `filter_grid`.
-
-The two cone-beam programs read a volume, a type each program declares
-over one flat array. Both say in the types of their functions which
-positions are in range
-([Facts in a signature](cookbook/properties.md#facts-in-a-signature)),
-and their projections and reconstructions run without a check. Before it
-did, `walnut_fdk` took 1.46 times the cycles of C and 2.32 times the
-instructions. `phantom_cone` lost 26% of its instructions and 5% of its
-cycles by it. Tables for what its loops computed again at each step, in
-both versions, took a third more off its cycles.
-
-The compiler removes the bounds test of an array read where it proves
-the index in range, also from what a caller knows. Before it did
-([`imaging-2026-12-22-s4.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s4.md)),
-the tests took 21% of `filter_chain`'s cycles and 5% of `phantom_fbp`'s,
-and `filter_chain` took 1.88 times the cycles of C. The overflow checks
-of the index arithmetic go the same way, and a fold over a small constant
-range is unrolled: that took `filter_chain` from 1.45 to 1.15.
-
-A read that keeps its test is `at` as the prelude writes it, `get` and
-then an abort for an absent value, in the place of the call. No
-`Optional` is built, and it runs as fast as the runtime function it
-replaced.
-
-A write is never tested: `set` takes a position that the compiler was
-shown. In `components` the functions that walk the labels take and return
-positions in their types, so the walk reads with no test either, and the
-labels keep their size from step to step of the scan, so no step tests
-its pixel. The two remove 10% of the kernel's instructions.
-
-A small function that is called from two or three places is compiled in
-the place of each call. That removes 18% of the instructions of
-`phantom_cone` and 4% of those of `components`.
-
-The two reconstructions compute a pixel position as a float, compare it
-with the first and the last position, and truncate it to an index. Those
-comparisons prove the truncation, the index and its neighbour in range,
-so none of them is checked: that took `phantom_fbp` from 1.07 to 1.00 and
-`lodopab_fbp` from 1.07 to 1.04.
-
-LLVM is also told which operations are proved not to overflow, and an
-element's address is counted in elements. It then simplifies the indices
-of a neighbourhood as it does in C, which took `filter_chain` from 1.15
-to 1.00.
-
-`filter_grid` took 1.28 times the cycles of C before two changes: the
-prelude's `Grid.tabulate` tests its width once and not for each cell, and
-the compiler knows that a position `tabulate` passes is below 2^63, the
-limit of an array's size.
-
-`beer_lambert` took 1.09 to 1.15 times the cycles of C. Its little-endian
-reads are now proved in range as other reads are, `Console.readAll` reads
-into the array it returns, and a new array is not zeroed before
-`tabulate` fills it.
+How each number was reached, change by change, is in the dated reports
+under [`docs/baselines`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/README.md).
 
 ## Front-end suite
 
@@ -347,10 +387,16 @@ test failure.
 ## Reproducing
 
 ```sh
+python3 bench/languages/run.py       # the six languages
 bench/runtime/run.sh [RUNS]          # runtime baseline (default 5 runs)
 SUITE=imaging bench/runtime/run.sh   # imaging kernels
 sbt "bench/Jmh/run -prof gc"         # front-end suite
 ```
+
+`bench/languages/run.py` needs the toolchains of the six languages:
+[`bench/languages/README.md`](https://github.com/Constructive-Programming/fixed/blob/main/bench/languages/README.md)
+lists the versions and the variables that name them. It checks every
+result, measures, and writes the tables and bars of this page.
 
 `bench/runtime/run.sh` builds every `bench/runtime/<program>.fixed`
 with `sbt` twice per mode: plain (`fixed ship`, timed) and with
