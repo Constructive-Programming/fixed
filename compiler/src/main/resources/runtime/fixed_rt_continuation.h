@@ -166,6 +166,7 @@ bool fx_yielding(void) { return yielding; }
 fx_header *fx_yield_take(void) {
 #ifdef FX_CHECK_FREE
     if (!yielding) fx_die("internal error: a yield continuation was taken while not yielding", 103);
+    if (failure) fx_die("internal error: a yield continuation was taken while a failure is pending", 103);
 #endif
     fx_header *k = yield_k;
     yield_k = 0;

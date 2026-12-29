@@ -54,6 +54,12 @@ def Facts.got (f : Facts) (to : Place) (area : Bool) : Facts :=
   | .own => { free := f.free || f.dest, lasting := f.lasting, long := f.lasting, outlives := f.lasting }
   | .dest => { f with free := f.free || f.dest && area, outlives := f.long }
 
+/-- What a test asked: whether an abort is pending, whether the handler caught one, which ends it, or whether the
+    program yields to a handler (`fx_yielding`). It never does while an abort is pending: a yield starts with none,
+    and an abort clears one (`spec/memory_management.md` §14, "Abort across a yield"). -/
+inductive Test where
+  | aborting | caught | yielding
+
 structure State where
   /-- The references owned, by the variable that names each, as often as it owns one. -/
   own : List Var := []
@@ -81,8 +87,8 @@ structure State where
   pending : Pending := .no
   /-- Aborts set aside by `fx_abort_suspend`. -/
   kept : List Pending := []
-  /-- A test's result: if true, an abort was pending; whether it still is. -/
-  tests : List (Var × Bool) := []
+  /-- The variables that hold the result of a test. -/
+  tests : List (Var × Test) := []
   deriving Inhabited
 
 /-- What the checker assumes of a function until it finds otherwise. -/
@@ -416,8 +422,9 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
     if isPanic f || f == "fx_unreachable" then return none
     match f, as with
     | "fx_hole", _ => return some { s with own := x :: s.own, markers := x :: s.markers }
-    | "fx_aborting", _ => return some { s with tests := (x, true) :: s.tests }
-    | "fx_abort_catch", _ => return some { s with tests := (x, false) :: s.tests }
+    | "fx_aborting", _ => return some { s with tests := (x, .aborting) :: s.tests }
+    | "fx_abort_catch", _ => return some { s with tests := (x, .caught) :: s.tests }
+    | "fx_yielding", _ => return some { s with tests := (x, .yielding) :: s.tests }
     | "fx_abort_suspend", _ => return some { s.aborted with kept := s.pending :: s.kept, pending := .no, tests := [] }
     | "fx_abort_resume", _ =>
       match s.kept with
@@ -465,7 +472,9 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
     | .bool b => branches s x c last [(s, if b then t else e)]
     | .var y _ =>
       match s.tests.lookup y with
-      | some still =>
+      | some .yielding => branches s x c last [({ s with pending := .no, unsure := [] }, t), (s, e)]
+      | some test =>
+        let still := test matches .aborting
         let zeros := match s.pending with | .maybe zs => zs.map s.root | _ => []
         let gone := { s with free := zeros ++ s.free, own := s.own.filter (!zeros.contains ·) }
         let yes := { gone.aborted with pending := if still then .yes else .no }
