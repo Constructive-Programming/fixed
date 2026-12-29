@@ -45,7 +45,7 @@ The language design is explored through 11 example programs covering:
 
 - [`docs/README.md`](docs/README.md) — index of implementation plans, decisions, baselines, reports and the [feature matrix](docs/feature-matrix.md).
 - [`docs/specification.md`](docs/specification.md) — guide to the formal specification, the source of truth for language rules.
-- Published guides at [fixed.constructive.dev](https://fixed.constructive.dev/): [Getting started](https://fixed.constructive.dev/getting-started.html), [Cookbook](https://fixed.constructive.dev/cookbook/), [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html), [Editor support](https://fixed.constructive.dev/editors.html), [Benchmarks](https://fixed.constructive.dev/benchmarks.html), [Lean proofs](https://fixed.constructive.dev/proofs.html), and [References bibliography](https://fixed.constructive.dev/references/bibliography.html).
+- Published guides at [fixed.constructive.dev](https://fixed.constructive.dev/): [Getting started](https://fixed.constructive.dev/getting-started.html), [Design Manifesto](https://fixed.constructive.dev/manifesto.html), [Cookbook](https://fixed.constructive.dev/cookbook/), [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html), [Editor support](https://fixed.constructive.dev/editors.html), [Benchmarks](https://fixed.constructive.dev/benchmarks.html), [Lean proofs](https://fixed.constructive.dev/proofs.html), and [References bibliography](https://fixed.constructive.dev/references/bibliography.html).
 
 ## Running the compiler
 

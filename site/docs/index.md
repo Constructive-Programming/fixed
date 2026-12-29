@@ -105,6 +105,8 @@ shows which features have been tested together.
 
 ## Go deeper
 
+- [Design Manifesto](manifesto.md): what Fixed aims for, the decisions that
+  follow, and what they cost.
 - [Cookbook](cookbook/README.md): recipes for errors, recursion, JSON,
   state machines, effects and properties.
 - [Compilation targets](compiler/compilation-targets.md) and [editor
