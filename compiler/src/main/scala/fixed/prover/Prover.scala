@@ -63,10 +63,11 @@ import dev.constructive.eo.optics.Plated
   * A premise is instantiated at the goal's ground terms ([[premise]]).
   */
 object Prover:
-  /** The library's version and this translation's (the number after `+`; raise it when the translation or what a status means
-    * changes); part of the key of a recorded status (Rule P7.1.b).
+  /** The library's version and this translation's (the number after `+`; raise it when the translation, the forms in which
+    * a range goal is asked ([[Products]], [[Laws]], `GoalProof`) or what a status means changes); part of the key of a
+    * recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+31"
+  val version: String = "princess-2026-05-20+32"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000

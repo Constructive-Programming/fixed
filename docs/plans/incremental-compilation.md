@@ -1,6 +1,6 @@
 # Incremental compilation
 
-**Status: agreed, 2026-12-29. Nothing here is built. The owner took all eight decisions in the table below. Steps 1 to 4 are to be built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
+**Status: agreed, 2026-12-29. Step 1 is built. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
 
 **In short.** For the programs we have, the wait is not work repeated from the last compile. It is the JVM warming up, a proof's question built again although its answer is on disk, and `clang`. Steps 1 to 3 remove these. They make every compile faster and reuse nothing between two versions of a program. Steps 4 to 6 are the incremental part: packages, then bodies, then machine code.
 
@@ -65,15 +65,31 @@ Not read: the Zig team's article of July 2026 (the site refused the request).
 
 ## The steps
 
-### Step 1. A proved goal costs a lookup
+### Step 1. A proved goal costs a lookup (built, 2026-12-29)
 
-The answer to a goal is recorded under the obligation as the typer states it, before `Products` and `Laws` rewrite it, with its variables named by the order in which they appear. Then an answer is found without building the question the prover is asked, and an edit does not rename the goals below it. Since the rewriting uses the lemmas of the prelude, and laws of the program where the goal needs them, their hash is part of the key.
+The answer to a goal is recorded under the obligation as the typer states it, before `Products` and `Laws` rewrite it, with its variables named by the order in which they appear. Then an answer is found without building the question the prover is asked, and an edit does not rename the goals below it (`spec/properties.md` Rule P7.1.b, *Keys of range goals*). Since the rewriting uses the lemmas of the prelude, and laws of the program where the goal needs them, their hash is part of the key.
 
-It makes `props.lock` survive an edit, which it does not today, halves a large check, helps the JVM form as much as the native one, and needs nothing else on this page. The keys of `props.lock` change: each file proves its goals once more. The prover is given the new names too, since its step count can depend on names; the verdicts of the corpus are compared before and after.
+It makes `props.lock` survive an edit, which it did not, halves a large check, helps the JVM form as much as the native one, and needs nothing else on this page. The keys of `props.lock` change: each file proves its goals once more. The prover is given the new names too, since its step count can depend on names; the verdicts of the corpus are compared before and after.
 
-**The lock is read once per check, and only the records of the file being checked are parsed.** One lock serves a directory, and today a check reads all of it several times, verifies every record and writes it again. With 8,488 records of other files beside it, a file of two lines takes 811 ms in place of 71. The lines of other files are kept as text, and the lock is written only if something changed. An index inside the lock was considered and left out: a check needs all the goals of its file, a merge makes offsets stale, and a stale index could hide a counterexample.
+**The lock is read once per check, and only the records of the file being checked are parsed.** One lock serves a directory, and a check read all of it several times, verified every record and wrote it again. With 8,488 records of other files beside it, a file of two lines took 811 ms in place of 71. The lines of other files are kept as text, and the lock is written only if something changed. An index inside the lock was considered and left out: a check needs all the goals of its file, a merge makes offsets stale, and a stale index could hide a counterexample.
 
-The step ends with a performance review: the measurements of this page again, and an edit of `mri_sense` that shows how many of its goals survive.
+**Performance review, 2026-12-29.** A check in milliseconds by a native image with the typed prelude in it, before (`05ffc135`) and after, the best of five (of three for 4,001 lines), 16 cores with other work on them:
+
+| Check | Before | After |
+|---|---:|---:|
+| 2 lines | 49 | 43 |
+| 2 lines, 8,488 records of other files in the lock | 829 | **51** |
+| `mri_sense`, with its lock | 4,106 | **1,323** |
+| `mri_sense`, first check, no lock | 4,810 | 1,739 |
+| `mri_sense`, after a function of two lines is added near its top | 4,970 | **1,325** |
+| 1,001 lines, with its lock | 1,472 | **553** |
+| 1,001 lines, no lock | 4,710 | 924 |
+| 4,001 lines, with its lock | 6,001 | **2,379** |
+
+- After that edit all 79 recorded goals of `mri_sense` are found again; before, none of 242. There are fewer records because goals that differ only in names are one, and because the forms that the prover is asked are no longer recorded.
+- The 263 programs of the corpus give the same messages from no lock and with their lock, and the 255 that compile give the same LLVM IR, byte for byte.
+- **`mri_sense` misses its target of 0.5 s, and not because of proofs.** On 2026-12-28 it was written with nested folds in place of recursion (`05ffc135`), and its check went from 0.4 s to 4.1 s. Its goals are now asked for 6,801 times, of which 559 are different; one line inside three folds is asked about 600 times for 18 goals. So the typer types the same lambda about 33 times. A likely cause is `Typer.choose`, which types the arguments once per candidate and once more for the winner, at each level of nesting. **TODO:** find it and type each lambda once or twice, before step 2.
+- An open goal with products may ask the prover for a form again that it was asked for on the last compile, where another form ran out of budget. No program of the corpus has such a goal.
 
 ### Step 2. The compiler as a native image, with the typed prelude in it
 

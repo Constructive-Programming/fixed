@@ -5,7 +5,7 @@ import fixed.core.{SymbolTable, Type}
 import fixed.typer.TyperState
 import fixed.util.{Diagnostic, SourceFile}
 
-/** Per-source phase results, prover settings and diagnostics in emission order. */
+/** Per-source phase results, prover settings, the `props.lock` once read, and diagnostics in emission order. */
 final case class CompilationUnit(
     source: SourceFile,
     tree: Option[Tree] = None,
@@ -16,6 +16,7 @@ final case class CompilationUnit(
     constantSteps: Int = fixed.backend.Constants.defaultSteps,
     requireProved: Boolean = false,
     noPropCache: Boolean = false,
+    lock: Option[fixed.prover.PropsLock.Snapshot] = None,
     props: List[fixed.prover.PropVerdict] = Nil,
     prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = fixed.prover.Prover.prove,
     goals: List[(String, fixed.prover.Result)] = Nil,

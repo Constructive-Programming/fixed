@@ -64,8 +64,10 @@ operation stays in its type's range, so that it performs no
 it, else the lock's value is kept (per exact filename), else 100 000 steps. The compiler
 reads back every record of an unchanged file with no failed prop, so
 it does not call the prover for it (a failed prop proves the file
-again, so its error is reported each time); malformed or duplicate
-records are never reused, updates are serialized under a sibling
+again, so its error is reported each time). A range goal is found by what it
+states, with its variables numbered, so an edit of one function leaves
+the records of the others' goals valid. Malformed or duplicate
+records are never reused, the lines of other files are kept as they are, updates are serialized under a sibling
 `props.lock.lock` and written atomically.
 
 Each record ends with `check`, a hash of its other fields. A record

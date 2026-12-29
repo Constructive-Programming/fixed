@@ -418,13 +418,45 @@ class PropsLockSuite extends munit.FunSuite:
     val wrong = List("prop wrong: false")
     assertEquals(compile(a, wrong).diagnostics.map(_.code), List(DiagCode.E102))
     val _ = Files.writeString(lock, Files.readString(lock).replace(refuted, refuted.replace("failed", "proved")))
+    val edited = Files.readAllLines(lock).asScala.filter(_.contains(""""file":"a.fixed""""))
     val _ = compile(b, List(fits))
-    assert(!records(lock, "prop").exists(p => str(p, "file").contains("a.fixed")), Files.readString(lock))
+    assertEquals(Files.readAllLines(lock).asScala.filter(_.contains(""""file":"a.fixed"""")), edited, "as it was")
     val again = compile(a, wrong)
     assertEquals(
       (recorded(again), again.diagnostics.map(_.code)),
       (List("Checked.wrong" -> false), List(DiagCode.E102))
     )
+
+  test("Rule P7.1.b: a compile keeps the lines of other files as they are, and writes no lock that says it already"):
+    val d = dir("others")
+    val (a, b, lock) = (d.resolve("a.fixed"), d.resolve("b.fixed"), d.resolve("props.lock"))
+    val _ = compile(a, List(fits))
+    val _ = compile(b, List(fits))
+    val twice =
+      Files.readAllLines(lock).asScala.flatMap(l => if l.contains(""""file":"b.fixed"""") then List(l, l) else List(l))
+    val _ = Files.writeString(lock, twice.mkString("", "\n", "\n"))
+    def written = Files.readAttributes(lock, classOf[java.nio.file.attribute.BasicFileAttributes]).fileKey
+    val before = written
+    val _ = compile(a, List(fits))
+    assertEquals((Files.readAllLines(lock).asScala, written), (twice, before))
+    val _ = compile(a, List(small))
+    val others = Files.readAllLines(lock).asScala.filter(_.contains(""""file":"b.fixed""""))
+    assertEquals(others, twice.filter(_.contains(""""file":"b.fixed"""")))
+    assert(compile(b, List(fits)).props.forall(!_.recorded), "neither copy of a record is taken")
+    assert(compile(b, List(fits)).props.forall(_.recorded))
+
+  test("Rule P7.1.b: an edit elsewhere in a file leaves its range goals, and one of a prop those that need none"):
+    val file = dir("survive").resolve("a.fixed")
+    val law = "prop within: forall (a: u64, b: u64, c: u64) -> a < b && b <= c implies a < c\n"
+    val code = "fn f(x: u64, n: u64) -> u64 = if x < n: x + 1 else: 0\n" +
+      "fn g(x: u8) -> u8 with Overflow = x + 1\nfn main() -> () = ()\n"
+    val (first, calls) = compileCounting(file, law + code)
+    assert(calls > 0 && first.goals.nonEmpty)
+    val (moved, none) = compileCounting(file, "fn above(z: bool) -> bool = z\n" + law + code)
+    assertEquals((none, moved.goals.map(_._1)), (0, first.goals.map(_._1)), "though their variables have other ids")
+    val (edited, some) = compileCounting(file, law.replace("within", "inside") + code)
+    assert(some < calls, s"$some of $calls")
+    assert(edited.goals.map(_._1).toSet.intersect(first.goals.map(_._1).toSet).nonEmpty, edited.goals)
 
   test("Rule P7.6: `--no-prop-cache` finds a forged prop and a forged range goal, and rewrites both"):
     val file = dir("forged").resolve("a.fixed")
@@ -533,7 +565,7 @@ class PropsLockSuite extends munit.FunSuite:
     assert(goals.forall(_.get("file").contains(PropsLockJson.Value.Str("a.fixed"))), text)
     assert(goals.exists(g => str(g, "status") == Some("proved")), text)
     assert(goals.exists(g => str(g, "status") == Some("refuted")), text)
-    assert(goals.exists(g => str(g, "reason") == Some("product of two variables")), text)
+    assert(goals.exists(g => str(g, "reason") == Some(Prover.unchecked)), text)
     assertEquals(
       records(lock, "budget").map(b => (str(b, "file"), num(b, "budget"))),
       List((Some("a.fixed"), Some(100000L)))
@@ -553,15 +585,16 @@ class PropsLockSuite extends munit.FunSuite:
     val declared = arithmetic.replace("-> u8 =", "-> u8 with Overflow =")
     val source = SourceFile.fromPath(Files.writeString(file, declared).toString)
     assertEquals(PropsLock.budget(source, None), Prover.defaultBudget, "no lock")
-    val _ = compileCounting(file, declared, steps = 1)
-    assertEquals(PropsLock.budget(source, None), 1L, "the lock's")
+    val (_, all) = compileCounting(file, declared, steps = 2)
+    assertEquals(PropsLock.budget(source, None), 2L, "the lock's")
     assertEquals(PropsLock.budget(source, Some(7)), 7L, "the flag's")
     val lock = file.resolveSibling("props.lock")
     val goals = records(lock, "goal")
     val exhausted = goals.count(g => str(g, "status") == Some("open") && str(g, "reason") == Some("budget exhausted"))
     assert(exhausted > 0)
     assert(exhausted < goals.size, "some goals are taken")
-    assertEquals(compileCounting(file, declared, steps = 1)._2, exhausted, "a failed goal is never reused")
+    val again = compileCounting(file, declared, steps = 2)._2
+    assert(exhausted <= again && again < all, s"$again of $all: a failed goal is never reused, the others are")
 
   test("an undeclared effect whose goal ran out of a budget smaller than the lock's says so"):
     val file = dir("note").resolve("a.fixed")
@@ -574,7 +607,11 @@ class PropsLockSuite extends munit.FunSuite:
           Some("the range goal was not proved within the budget of 1 steps; props.lock recorded a budget of 100000")
       )
     )
-    assertEquals(PropsLock.recordedBudget(SourceFile.fromPath(file.toString)), Some(100000L), "a unit with errors")
+    assertEquals(
+      PropsLock.recordedBudget(CompilationUnit(SourceFile.fromPath(file.toString))),
+      Some(100000L),
+      "a unit with errors"
+    )
     val low = dir("low").resolve("a.fixed")
     val _ = compileCounting(low, arithmetic.replace("-> u8 =", "-> u8 with Overflow ="), steps = 1)
     val (same, _) = compileCounting(low, arithmetic, steps = 1)

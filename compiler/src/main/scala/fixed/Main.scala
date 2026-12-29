@@ -128,10 +128,12 @@ object Main:
   private[fixed] def props(unit: CompilationUnit): String = CliOutput.propsLine(unit)
 
   private def load(src: SourceFile, opts: CommonOptions): CompilationUnit =
+    val lock = PropsLock.read(src)
     val unit = CompilationUnit(
       src,
-      proverSteps = PropsLock.budget(src, opts.proverSteps),
+      proverSteps = PropsLock.budget(lock, opts.proverSteps, None),
       constantSteps = opts.constantSteps,
+      lock = Some(lock),
       requireProved = opts.requireProved,
       noPropCache = opts.noPropCache
     )

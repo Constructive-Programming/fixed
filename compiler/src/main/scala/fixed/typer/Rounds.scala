@@ -62,14 +62,20 @@ final class RangeGoals(
   private val known = mutable.HashMap.from(recorded)
   private val round = mutable.TreeMap.empty[String, Result]
   private val exhausted = mutable.Set.empty[(Span, String)]
+  private val answers = mutable.HashMap.empty[Obligation, Result]
 
   /** What the prover finds of the goal `ob` of the operation at `at`, which removes `effect` (or establishes a
-    * refinement, Rule E3.6.e); recorded.
+    * refinement, Rule E3.6.e); recorded under `ob` as it is stated, its variables named by their order
+    * ([[Obligation.numbered]]), so that a result is found without `search`, and an edit elsewhere renames no goal.
+    * `search` asks the prover for `ob`, so named, in one or more forms; `way` names all it reads besides `ob`.
     */
-  def decide(ob: Obligation, at: Span, effect: String): Result =
-    val key = PropsLock.key(ob)
+  def decide(ob: Obligation, at: Span, effect: String, way: String = "")(
+      search: (Obligation, Obligation => Result) => Result = (goal, asks) => asks(goal)
+  ): Result =
+    val (goal, names) = Obligation.numbered(ob)
+    val key = PropsLock.hash(s"$way\n$goal")
     val result = known.get(key).filter(holds).getOrElse {
-      val r = prove(ob, budget)
+      val r = searched(goal, search)
       known(key) = r
       r
     }
@@ -77,7 +83,28 @@ final class RangeGoals(
     result match
       case Result.Open(Prover.exhausted, _) => exhausted += at -> effect
       case _                                => ()
-    result
+    result match
+      case Result.Refuted(values, n, data) =>
+        val old = names.map(_.swap)
+        def back[A](found: Map[String, A]) = found.map((v, a) => old.getOrElse(v, v) -> a)
+        Result.Refuted(back(values), n, back(data))
+      case other => other
+
+  /** The result of `search`. An open one is worth its weakest answer, and took the steps of its longest: another budget
+    * may change it where it changes one of them.
+    */
+  private def searched(goal: Obligation, search: (Obligation, Obligation => Result) => Result): Result =
+    val had = mutable.ListBuffer.empty[Result]
+    search(
+      goal,
+      o =>
+        val r = answers.getOrElseUpdate(o, prove(o, budget))
+        had += r
+        r
+    ) match
+      case Result.Open(why, n) =>
+        had.find(!PropsLock.settled(_)).getOrElse(Result.Open(why, had.map(_.steps).maxOption.getOrElse(n)))
+      case decided => decided
 
   /** Whether `found`, which the lock may record from a larger budget, is what the prover gives within this one. */
   private def holds(found: Result): Boolean = found match

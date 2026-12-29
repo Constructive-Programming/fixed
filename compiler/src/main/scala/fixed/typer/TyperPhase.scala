@@ -11,8 +11,9 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   */
 object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
+    val read = unit.copy(lock = unit.lock.orElse(Some(PropsLock.read(unit.source))))
     unit.tree.fold(unit)(written =>
-      typed(unit, FieldFolds(PartFolds(ConstantUses(written, unit.externalModules, unit.computed))))
+      typed(read, FieldFolds(PartFolds(ConstantUses(written, unit.externalModules, unit.computed))))
     )
 
   /** `written` typed with each `unfold` in the form that `choices` leaves it ([[Unfolding]]), and again where its types
@@ -29,7 +30,7 @@ object TyperPhase extends Phase:
     val symbols = if tree eq written then named else Namer.index(tree, source.externalModules)._1
     val unit = source.copy(tree = Some(tree))
     val recorded = PropsLock.recordedGoals(unit)
-    val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.source))
+    val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit))
     val state = rounds(tree, symbols, goals, Some(prelude), Some(unit), choices.rows)
     val needed = Unfolding.revised(choices, tree, state)
     if needed != choices then typed(source, written, needed)
@@ -251,7 +252,7 @@ object TyperPhase extends Phase:
     * `props.lock` keeps the result. A result that took more than `budget` is none.
     */
   private def asked(s: TyperState)(ob: Obligation, budget: Long): Result =
-    val found = s.goals.decide(ob, Span.NoSpan, "prop")
+    val found = s.goals.decide(ob, Span.NoSpan, "prop")()
     if found.steps <= budget then found else Result.Open(Prover.exhausted, budget)
 
   /** The types a satisfaction gives a body of `Eq.eq`, written or a program's capability's default, among the program's

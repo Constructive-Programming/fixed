@@ -150,7 +150,7 @@ object Invariants:
         val fields = fieldValues(si.symbols, v.id, Nil, fresh)
         val known = claimed(si, p, data, v.name -> fields, fresh).map { f =>
           val ob = fresh.claim(if p.assumed then Formula.Not(f) else f)
-          (if ob.vars.isEmpty then Ranges.closed(ob.goal) else si.goals.decide(ob, m.span, "E111"), Nil)
+          (if ob.vars.isEmpty then Ranges.closed(ob.goal) else si.goals.decide(ob, m.span, "E111")(), Nil)
         }
         (known, fields)
       }
