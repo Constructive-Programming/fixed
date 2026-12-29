@@ -76,7 +76,9 @@ private[typer] object SpecificityVerify:
         externalNeeds = orig.externalNeeds,
         parameterSpecificity = SpecificityMode.Off
       )
-      val trial = List(StagedConstants, TyperPhase, Props, QuantityPhase, EffectfulConstants).foldLeft(start)((u, p) => if u.hasErrors then u else p.run(u))
+      val trial = List(StagedConstants, TyperPhase, Props, QuantityPhase, EffectfulConstants).foldLeft(start)((u, p) =>
+        if u.hasErrors then u else p.run(u)
+      )
       !trial.hasErrors && checkEquivalence(orig, trial, fn.name)
     }
 
