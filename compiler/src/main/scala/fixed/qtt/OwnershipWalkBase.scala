@@ -401,28 +401,40 @@ abstract private[qtt] class WalkBase(
       running
     case _ => true
 
-  /** The type parameters of this function at which it projects a payload ([[FnSummary.projects]]). */
+  /** The type parameters of this function that may stand for no owner ([[FnSummary.projects]]). */
   protected val projected = mutable.LinkedHashSet.empty[SymbolId]
 
   /** `e.payload()` at a type that mentions a type parameter of the function and no concrete owner: record those
     * parameters, for the instantiations to check (`E085` at an owner).
     */
   protected def genericProjection(m: Trees.MethodCall): Unit =
-    if intrinsic(m).contains("payload") then
-      typeOf(m).filter(t => types.tracked(t) && !types.concrete(t)).foreach { t =>
-        projected ++= t.folded[List[SymbolId]] { case TypeF.TypeRefF(p, Nil) if tparams.contains(p) => List(p) }
-      }
+    if intrinsic(m).contains("payload") then typeOf(m).foreach(unowed)
 
-  /** A call of a function that projects payloads at its type parameters ([[FnSummary.projects]]): `E085` where one
-    * is instantiated at a type with an obligation.
+  /** `t` may carry no obligation: record the type parameters of this function it mentions, unless it is known. */
+  private def unowed(t: Type): Unit =
+    if types.tracked(t) && !types.concrete(t) then
+      projected ++= t.folded[List[SymbolId]] { case TypeF.TypeRefF(p, Nil) if tparams.contains(p) => List(p) }
+
+  /** A value of type `t`: an array copies what it reads and releases no element, so its elements own nothing. The backend
+    * refuses a known owner (`B005`).
+    */
+  protected def elements(t: Type): Unit =
+    t match
+      case Type.TypeRef(a, List(e)) if symbols.prelude.get("Array").contains(a) => unowed(e)
+      case _                                                                    => ()
+
+  /** A call of a function that takes no owner at some of its type parameters ([[FnSummary.projects]]): `E085` where one
+    * is instantiated at a type with an obligation. At a type parameter of this function, the same holds of that.
     */
   protected def projectingCall(sym: Option[SymbolId], s: FnSummary, inst: Option[Type], at: Tree): Unit =
-    s.projects.flatMap(instantiationAt(sym, inst).get).filter(types.concrete).foreach { t =>
-      report(
-        DiagCode.E085,
-        at.span,
-        s"`${s.name}` projects a suppressed payload at `${symbols.render(t)}`, which carries an obligation: the projection borrows from a receiving clause it cannot prove live"
-      )
+    s.projects.flatMap(instantiationAt(sym, inst).get).foreach { t =>
+      unowed(t)
+      if types.concrete(t) then
+        report(
+          DiagCode.E085,
+          at.span,
+          s"`${s.name}` takes no `${symbols.render(t)}`, which carries an obligation: it keeps one in an array, which releases no element, or projects a suppressed payload, which borrows from a receiving clause it cannot prove live"
+        )
     }
 
   /** Bind the binders of `p`, matched against `t`, as snapshot entries or as borrows when `t` is one. */

@@ -35,7 +35,8 @@ final case class FnSummary(
     cleanupTypeParams: List[SymbolId],
     cleanupEffects: List[EffectBound],
     /** Type parameters `T` at which the function projects `e.payload()` (a `Maybe of T`) without a live receiving
-      * clause: sound only while `T` carries no obligation, so an instantiation at an owner is `E085` (Rule Q7.6.b).
+      * clause, or has an `Array of T`, itself or through a call: sound only while `T` carries no obligation, so an
+      * instantiation at an owner is `E085` (Rule Q7.6.b).
       */
     projects: List[SymbolId] = Nil,
     /** Failure instances with a mandatory payload that may be suppressed on a failure leaving the function, with their

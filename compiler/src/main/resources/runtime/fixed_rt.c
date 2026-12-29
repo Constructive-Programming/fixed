@@ -247,6 +247,9 @@ static void room_end(void *p) { free(p); }
 static void bytes_copy(void *to, const void *from, int64_t n) {
     if (n) memcpy(to, from, (size_t)n);
 }
+static void bytes_clear(void *to, int64_t n) {
+    if (n) memset(to, 0, (size_t)n);
+}
 static int bytes_cmp(const void *a, const void *b, int64_t n) { return n ? memcmp(a, b, (size_t)n) : 0; }
 
 /* Bump through a new chunk from now on. */

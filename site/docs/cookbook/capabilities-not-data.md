@@ -86,9 +86,10 @@ cost props are planned for a future release. The example above declares
 its own `RandomAccess`, which hides the prelude's.
 
 The prelude's built-in packed array satisfies `RandomAccess` and
-`Updating` for elements that fit a machine word: integers, floats, `bool`,
-`char` and small data types such as an enumeration. So a bound of the two
-selects it ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
+`Updating` for elements of every type but a resource: numbers, records,
+strings, other arrays. A record lies in the array itself, not behind a
+pointer, so a loop over its fields reads memory in order. A bound of the two
+selects the array ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
 
 ```fixed
 fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =

@@ -183,6 +183,33 @@ theorem JunkHeld.exclusive (val : Exact h (p :: rs)) (j : JunkHeld h kept)
     simp only [references, edges] at this
     omega
 
+/-- Other fields for a cell held with a count of 1: what the builder reaches is as it was. -/
+theorem JunkHeld.put (val : Exact h (p :: rs)) (j : JunkHeld h kept) (sub : ∀ p ∈ kept, p ∈ rs)
+    (hp : h.cells p = some ⟨.counted 1, ss⟩) (whole : .junk ∉ ss') :
+    JunkHeld (h.put p (some ⟨.counted 1, ss'⟩)) kept := by
+  have one := val.counts p 1 ss hp
+  simp only [references, List.count_cons_self] at one
+  intro q c hq hm
+  by_cases e : q = p
+  · subst e; rw [put_same] at hq; cases hq; exact absurd hm whole
+  · rw [put_other e] at hq
+    have held := j q c hq hm
+    clear hq hm e
+    induction held with
+    | root hk => exact .root hk
+    | @field r t d hr hc hq ih =>
+      refine .field ih ?_ hq
+      rw [put_other]; exact hc
+      rintro rfl
+      have noRoot : r ∉ rs := List.count_eq_zero.mp (by omega)
+      cases hr with
+      | root hk => exact noRoot (sub _ hk)
+      | @field u _ c' _ hc' hq' =>
+        have h1 := out_pos hc' hq'
+        have h2 := le_sumTo (f := fun r' => out (h.cells r') r) (val.fresh u c' hc')
+        simp only [edges] at one
+        omega
+
 /-- `reclaim_but`: the token, the moved fields, and everything else as it was. -/
 theorem reclaim_ok (val : Valid h (p :: rs)) (j : JunkHeld h kept) (sub : ∀ p ∈ kept, p ∈ rs)
     (hp : h.cells p = some ⟨.counted 1, ss⟩) :
@@ -210,27 +237,7 @@ theorem reclaim_ok (val : Valid h (p :: rs)) (j : JunkHeld h kept) (sub : ∀ p 
       · exact ⟨_, hp⟩
       · exact child q (part q (.inl hq))
       · exact val.live q (by simp [hq])
-  have j1 : JunkHeld h1 kept := by
-    intro q c hq hm
-    by_cases e : q = p
-    · subst e; rw [put_same] at hq; cases hq; exact absurd hm emptied_junk
-    · rw [put_other e] at hq
-      have held := j q c hq hm
-      clear hq hm e
-      induction held with
-      | root hk => exact .root hk
-      | @field r t d hr hc hq ih =>
-        refine .field ih ?_ hq
-        rw [put_other]; exact hc
-        rintro rfl
-        have noRoot : r ∉ rs := List.count_eq_zero.mp (by omega)
-        cases hr with
-        | root hk => exact noRoot (sub _ hk)
-        | @field u _ c' _ hc' hq' =>
-          have h1 := out_pos hc' hq'
-          have h2 := le_sumTo (f := fun r' => out (h.cells r') r) (val.fresh u c' hc')
-          simp only [edges] at one
-          omega
+  have j1 : JunkHeld h1 kept := j.put val.toExact sub hp emptied_junk
   obtain ⟨h2, hd, v2, j2, s2⟩ := dropSlots_ok (kept := kept)
     (fun q hq => by simp [sub q hq]) (split mask ss).2 v1 j1
     fun hm => nj (split_mem mask ss _ (.inr hm))

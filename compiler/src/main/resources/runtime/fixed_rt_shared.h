@@ -6,7 +6,7 @@
    DEVICE, the storage of a global that changes (each thread's own on the host), and GLOBAL, that of one the program names
    (empty on the host); fx_header and fx_string; fx_die, which stops the program; STAT, which counts or does nothing;
    LIST_WORDS, MIN_WORDS, free_list, block_new and block_free, the memory of cells; room, memory of any other use, and
-   room_end, its end, which the device ignores; bytes_copy and bytes_cmp. A checked build (FX_CHECK_FRAME, FX_CHECK_FREE)
+   room_end, its end, which the device ignores; bytes_copy, bytes_clear and bytes_cmp. A checked build (FX_CHECK_FRAME, FX_CHECK_FREE)
    is the host's only, with what it names. After it the runtime defines fx_read_bytes.
    The device includes this file inside `extern "C"`, which makes its fx_ functions its exports. */
 
@@ -106,7 +106,7 @@ void fx_dup(fx_header *h);
    bits are read and truncated to a pointer. FX_CHECK_FREE (test builds) stops on a slot whose bits
    are not a zero-extended pointer, which only a 32-bit target can hold: a reference stored with its
    upper half left unset. */
-static inline fx_header *slot_at(fx_header *h, uint32_t i) {
+static inline fx_header *slot_at(fx_header *h, int64_t i) {
     int64_t v = ((const int64_t *)(h + 1))[i];
 #ifdef FX_CHECK_FREE
     if ((uint64_t)v > UINTPTR_MAX) fx_die("internal error: a reference slot whose upper half is not zero", 103);
@@ -271,24 +271,41 @@ static inline bool release(fx_header *h) {
     return --h->rc == 0;
 }
 
+/* The tag of an array whose elements hold references: its `refs` is no map but what one element is (`fx_w_element`). */
+#define ARRAY_TAG 0xFFFF
+
 /* Cells whose count reached zero, waiting for free_cell, linked through their dead count words.
    Empty whenever free_cell returns, and free_cell never re-enters, so it can be static (saves a
    register across `block_free`). */
 static DEVICE fx_header *pending;
 
+/* `c`, if nothing else holds it, waits on `pending`. */
+static inline void release_later(fx_header *c) {
+    if (!c || !release(c)) return;
+    c->rc = (int64_t)(intptr_t)pending;
+    pending = c;
+}
+
+/* The same bits are set for each element of an array (formal/Fixed/Memory/Runtime/Arrays.lean, `array_bit`). */
+static __attribute__((noinline)) void release_elements(fx_header *h) {
+    int64_t words = (h->refs & 255) / 8, len = *(const int64_t *)(h + 1);
+    for (int64_t i = 0; i < len; i++)
+        for (uint32_t map = h->refs >> 8; map; map &= map - 1)
+            release_later(slot_at(h, 1 + i * words + __builtin_ctz(map)));
+}
+
 /* Release the children of the dead cell `h` but the one in its highest marked slot, which it
-   returns (NULL if it has none): each other child whose count reaches zero waits on `pending`. */
+   returns (NULL if it has none, and for an array): each other child whose count reaches zero waits on `pending`. */
 static inline fx_header *release_children_but_last(fx_header *h) {
     uint32_t refs = h->refs;
     if (!refs) return 0;
+    if (__builtin_expect(h->tag == ARRAY_TAG, 0)) {
+        release_elements(h);
+        return 0;
+    }
     uint32_t hi = 31 - (uint32_t)__builtin_clz(refs);
     fx_header *last = slot_at(h, hi);
-    for (refs &= ~(1u << hi); refs; refs &= refs - 1) {
-        fx_header *c = slot_at(h, __builtin_ctz(refs));
-        if (!c || !release(c)) continue;
-        c->rc = (int64_t)(intptr_t)pending;
-        pending = c;
-    }
+    for (refs &= ~(1u << hi); refs; refs &= refs - 1) release_later(slot_at(h, __builtin_ctz(refs)));
     return last;
 }
 
@@ -1160,8 +1177,11 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
 
 /* ---- the packed array (Array of A, docs/plans/phase-5.1-numeric-arrays.md §4.2) ----
 
-   A cell with no counted child: `len` elements, packed at their width (1, 2, 4 or 8 bytes, from the
-   element type, or from its witness where the code does not know it) and little-endian from offset 24, followed by a zero byte. It is laid out as `fx_string` is, so an
+   `len` elements from offset 24 on, followed by a zero byte: immediates packed at their width (1, 2, 4 or 8 bytes), little-endian,
+   and any other element as its words, 8 bytes each. What one element is, from its type or, where the code does not know
+   that, from its witness (`fx_w_element`), is a number: its bytes, and above bit 8 the map of the references among its
+   words. An array whose elements have some keeps that number in its header, for `fx_drop`, and is cleared when it is made,
+   so that it can be dropped before it is full. It is laid out as `fx_string` is, so an
    `Array of u8` is a byte string: `Bytes` (spec/stdlib.md Rule S3.7.a), `fx_bytes_*`, `fx_str_eq`, `fx_str_cmp` and
    `fx_str_from_utf8` take it as it is. Reads borrow the array; a write takes it
    from `fx_array_own`, which gives it back where its count is 1 and else copies it once, then puts the element. The
@@ -1169,36 +1189,53 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
 
 typedef fx_string fx_array;
 
-/* A new array whose elements are not set: the caller writes each before any is read (`tabulate`'s loop, `own`). */
-fx_array *fx_array_new(int64_t len, int64_t width) {
-    if (width > 8) fx_die("an array of references is not supported yet", 103);
+/* What an element of `w`'s type is. */
+int64_t fx_w_element(const fx_witness *w) {
+    return w->size.bytes ? w->size.bytes : 8 * w->size.count | w->size.map << 8;
+}
+
+static fx_array *array_room(int64_t len, int64_t element) {
+    int64_t width = element & 255, map = element >> 8;
     if ((uint64_t)len > (uint64_t)(INT64_MAX - 64) / (uint64_t)width) fx_die("out of memory", 102);
-    fx_array *a = (fx_array *)fx_alloc(0, 0, 8 + len * width + 1);
+    fx_array *a = (fx_array *)fx_alloc(map ? ARRAY_TAG : 0, map ? (uint32_t)element : 0, 8 + len * width + 1);
     a->bytes[len * width] = 0;
     a->len = len;
     return a;
 }
 
+/* A new array whose elements are not set: the caller writes each before any is read (`tabulate`'s loop). References are
+   null until then. */
+fx_array *fx_array_new(int64_t len, int64_t element) {
+    fx_array *a = array_room(len, element);
+    if (element >> 8) bytes_clear(a->bytes, len * (element & 255));
+    return a;
+}
+
 /* A copy of `a`, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough to be
    inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
-static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t width) {
+static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t element) {
     STAT(count.test_fail++);
-    fx_array *c = fx_array_new(a->len, width);
-    bytes_copy(c->bytes, a->bytes, (a->len * width));
+    int64_t width = element & 255;
+    fx_array *c = array_room(a->len, element);
+    bytes_copy(c->bytes, a->bytes, a->len * width);
+    if (element >> 8)
+        for (int64_t i = 0; i < a->len; i++)
+            for (uint32_t map = (uint32_t)(element >> 8); map; map &= map - 1)
+                fx_dup(slot_at(&a->h, 1 + i * (width / 8) + __builtin_ctz(map)));
     fx_drop(&a->h);
     return c;
 }
 
 /* `a` held alone, for a write: itself where its count is 1, else a copy, the caller's share of `a` released. */
-fx_array *fx_array_own(fx_array *a, int64_t width) {
-    if (__builtin_expect(a->h.rc != 1, 0)) return array_copy(a, width);
+fx_array *fx_array_own(fx_array *a, int64_t element) {
+    if (__builtin_expect(a->h.rc != 1, 0)) return array_copy(a, element);
     STAT(count.test_pass++);
     return a;
 }
 
 /* The same for an array the compiler proved held alone: no test. FX_CHECK_EXCL (test builds) verifies the claim. */
-fx_array *fx_array_alone(fx_array *a, int64_t width) {
-    (void)width;
+fx_array *fx_array_alone(fx_array *a, int64_t element) {
+    (void)element;
 #ifdef FX_CHECK_EXCL
     if (a->h.rc != 1) fx_die("internal error: wrote to an array that is not exclusively owned", 103);
 #endif
@@ -1207,13 +1244,27 @@ fx_array *fx_array_alone(fx_array *a, int64_t width) {
 }
 
 /* Emitted code reads and writes an element of a type it knows by itself (EmitArrays.scala). One whose type it does not
-   know is here: in its slot, at the width its witness gives (`fx_w_size`), zero-extended, as a slot of unknown type is
-   (spec/compilation_model.md Rule CM3.3). */
-uint64_t fx_array_get_slot(fx_array *a, int64_t i, int64_t width) {
+   know is here, in its slot: an immediate at the width its witness gives, zero-extended, as a slot of unknown type is
+   (spec/compilation_model.md Rule CM3.3), or its words, copied to `to`, which has room for MOST_WORDS. What is read is
+   borrowed; what is written is taken over, and what was there is dropped, once the other is in its place. */
+int64_t fx_array_get_slot(const fx_array *a, int64_t i, const fx_witness *w, int64_t *to) {
+    int64_t n = w->size.bytes;
     uint64_t v = 0;
-    bytes_copy(&v, a->bytes + i * width, width);
-    return v;
+    if (!n) return fx_slot_load((const int64_t *)a->bytes + i * w->size.count, w, to);
+    bytes_copy(&v, a->bytes + i * n, n);
+    return (int64_t)v;
 }
-void fx_array_put_slot(fx_array *a, int64_t i, uint64_t v, int64_t width) {
-    bytes_copy(a->bytes + i * width, &v, width);
+void fx_array_put_slot(fx_array *a, int64_t i, int64_t v, const fx_witness *w) {
+    int64_t n = w->size.bytes;
+    if (n) {
+        bytes_copy(a->bytes + i * n, &v, n);
+        return;
+    }
+    int64_t *at = (int64_t *)a->bytes + i * w->size.count, old[MOST_WORDS];
+    int64_t before = fx_slot_load(at, w, old);
+    fx_slot_store(at, v, w);
+    if (w->kind) fx_slot_drop(before, w);
 }
+
+/* How many bytes `u16Le` and `f32Le` may read of an array: none of one that holds references. */
+int64_t fx_array_storage(const fx_array *a, int64_t element) { return element >> 8 ? 0 : a->len * element; }

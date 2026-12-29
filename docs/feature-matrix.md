@@ -64,8 +64,8 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 |---|---|---|---|---|
 | computes an immediate | yes / seq | yes / test | yes | yes / test |
 | reads a shared string | yes / seq | yes | yes / seq | yes / seq |
-| keeps a shared string | `B005` | seq | yes, if only read there | yes |
-| makes a string and returns it | `B005` | yes | yes | yes |
+| keeps a shared string | seq | seq | yes, if only read there | yes |
+| makes a string and returns it | yes / seq | yes | yes | yes |
 | calls a closure it was given | yes | yes | yes | yes |
 | calls a member of a capability | yes / seq | yes | yes / seq | yes / seq |
 | may abort, arithmetic or `Fail` | yes | yes | yes | yes |
@@ -76,7 +76,7 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 - The abortive rows are the strongest part: every form keeps the first failure in order, and it is the same with one lane and eight.
 - "Keeps a shared string" is the one row where the memory model alone keeps calls in order (Rule MM17.3). A lane of a `par` may pass the
   string on: the parent makes the reference before the fork (Rule MM17.1.a, 2026-12-27).
-- `tabulate` has no strings to return, as an array holds values of one word without references (`B005`).
+- Since 2026-12-29 an array holds strings and records, so a `tabulate` can return them; it was `B005`.
 - The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table.
 - **Position of the step.** The second column holds where the step comes after both calls. With an `if`, a `match`, a call
   or a closure *between* them the function is no fork site, and the report does not say so. This is the order in which one
@@ -425,7 +425,8 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 8 | An array holds immediates only (numbers, `bool`, `char`, small data types): no strings, larger records, arrays or resources | refused | 1, 6 |
+| 8 | An array holds no resource, as it runs no release: `B005`, or `E085` where generic code would keep one | refused | 6 |
+| 32 | `Sequencing`, `Eq`, `Ord` and `Show` of an array of anything but `u8`: `B005` | refused | 6 |
 | 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
 | 23 | In WebAssembly a recursion too deep for the stack ends with the engine's `RangeError`, at about 1 MiB in Node; the builds for the host and the GPU say what happened | crash | 8 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |

@@ -203,6 +203,7 @@ final private[qtt] class Walk(
 
   /** A value in a taking position hands its obligation on (the backend protects it until the receiver has it). */
   private def expr(t: Tree, pos: Pos, env: Env): Unit =
+    typeOf(t).foreach(elements)
     if pos != Pos.Borrow && typeOf(t).exists(types.tracked) then { val _ = round.transfers.put(t, t) }
     unit.typing.flatMap(_.types.expanded(t)).getOrElse(t) match
       case i @ Trees.Ident(n, _) =>

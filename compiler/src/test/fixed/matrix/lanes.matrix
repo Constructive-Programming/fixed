@@ -146,7 +146,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> B005 (gap 8) | in order (gap 17) | in order (gap 17) | lanes | lanes
+=> in order (gap 17) | in order (gap 17) | in order (gap 17) | lanes | lanes
 
 ## row makes a string
 @params k: u64
@@ -160,7 +160,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> B005 (gap 8) | lanes | silent (gap 5) | lanes | lanes
+=> lanes | lanes | silent (gap 5) | lanes | lanes
 
 ## row calls a closure
 @params k: u64 -> u64

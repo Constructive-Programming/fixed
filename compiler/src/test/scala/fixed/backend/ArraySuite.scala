@@ -1,10 +1,11 @@
 package fixed.backend
 
-import fixed.util.DiagCode
+import fixed.util.{DiagCode, SourceFile}
+import fixed.{CompilationUnit, Compiler}
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `set` writes in place on an array held
-  * alone and copies a shared one once, with no test; a read past the end aborts with `OutOfBounds` (Rule S4.16.b); an element
-  * the array does not hold is `B005`. `modes/array_basic` runs the members in every mode.
+  * alone and copies a shared one once, with no test; a read past the end aborts with `OutOfBounds` (Rule S4.16.b); an array of a
+  * resource is refused. `modes/array_basic` runs the members in every mode.
   */
 class ArraySuite extends munit.FunSuite, EmitHarness:
 
@@ -304,19 +305,42 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     List("third", "corner").foreach(f => assertEquals(versions(f), List("!0,1,2,3,4"), f))
     List("past", "beyond").foreach(f => assert(!versions(f).exists(_.contains("2")), s"$f: ${versions(f)}"))
 
-  test("a data type over an array of an element the array does not hold is B005, found through generic code"):
-    val grid = "fn names() -> is Grid of String with Overflow = Grid.tabulate(2, 2, (x, _y) -> x.show())\n\n" +
-      "fn main() -> () with Console + Overflow + OutOfBounds = Console.printLine(names().at(0, 0))\n"
-    val hidden =
-      "fn many(x: A) -> is RandomAccess of (A, u64) + Updating of (A, u64) = Updating.tabulate(3, (_i) -> x)\n\n" +
-        "fn first(x: A) -> A with OutOfBounds =\n    let t = many(x)\n    t.at(0)\n\n" +
-        "fn main() -> () with Console + OutOfBounds = Console.printLine(first(\"a\"))\n"
-    List(grid, hidden).foreach { src =>
-      val ds = lowered("array_strings", header + src).fold(identity, _ => fail("lowered"))
-      assert(
-        ds.exists(d => d.code == DiagCode.B005 && d.message.contains("`Array of String` is not supported yet")),
-        ds
-      )
+  /** A resource with its release, for the arrays that would have to run it. */
+  private val res = header + "data Res:\n    Res(n: u64)\n\nRes satisfies Resource of Console:\n" +
+    "    fn release = Console.printLine(self.n.show())\n\n"
+
+  test("an array of a resource is refused: B005 where the element is known, also inside a data type"):
+    val direct = "Array of Res" -> "Updating.tabulate(3, (i) -> Res.Res(i))"
+    val inside = "Array of Maybe of Res" -> "Updating.tabulate(3, (i) -> Maybe.Just(Res.Res(i)))"
+    List(direct, inside).foreach { (t, made) =>
+      val src = res + s"fn go() -> $t with Console = $made\n\n" +
+        "fn main() -> () with Console = Console.printLine(go().size().show())\n"
+      val ds = lowered("array_resource", src).fold(identity, _ => fail("lowered"))
+      assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains(s"`$t` is not supported yet")), ds)
+    }
+
+  test("an array of a resource is refused: E085 where generic code makes it, through a call and a function value too"):
+    val generic = "fn made(f: () -> A) -> Array of A = Updating.tabulate(2, (_i) -> f())\n\n" +
+      "fn count(f: () -> A) -> u64 = made(f).size()\n\n"
+    val plain = "fn main() -> () with Console =\n"
+    List(
+      "    Console.printLine(made(() -> Res.Res(2)).size().show())\n",
+      "    Console.printLine(count(() -> Res.Res(2)).show())\n"
+    ).foreach { call =>
+      val source = SourceFile.fromString("array_hidden.fixed", res + generic + plain + call)
+      val errors = Compiler.compile(CompilationUnit(source)).diagnostics.filter(_.isError)
+      assertEquals(errors.map(_.code).distinct, List(DiagCode.E085), errors)
+    }
+    val _ = check("array_hidden", res + generic + plain + "    Console.printLine(count(() -> \"a\").show())\n", "2\n")
+
+  test("a member that no array but one of u8 has yet is B005, also for a field of a data type"):
+    val made = header + "data Box:\n    Box(a: Array of u64)\n\n" +
+      "fn made(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)\n\nfn main() -> () with Console =\n"
+    List("(made(3) == made(3)).show()", "made(3).show()", "(Box.Box(made(3)) == Box.Box(made(3))).show()").foreach {
+      e =>
+        val ds =
+          lowered("array_members", made + s"    Console.printLine($e)\n").fold(identity, _ => fail(s"lowered: $e"))
+        assertEquals(ds.filter(_.isError).map(_.code).distinct, List(DiagCode.B005), s"$e: $ds")
     }
 
   test("Rule S4.16.c: an array of bool has one byte for each element"):
@@ -325,12 +349,27 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "    let m = mask(3)\n    Console.printLine(m.at(2).show())\n    Console.printLine(m.u16Le(1).show())\n"
     val _ = check("array_bool_bytes", src, "true\n256\n")
 
-  test("an array of an element it does not hold is B005"):
-    val src = header + "fn names(n: u64) -> is RandomAccess of (String, u64) + Updating of (String, u64) = " +
-      "Updating.tabulate(n, (i) -> i.show())\n\nfn main() -> () with Console =\n" +
-      "    Console.printLine(names(2).size().show())\n"
-    val ds = lowered("array_string", src).fold(identity, _ => fail("lowered"))
-    assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains("`Array of String` is not supported yet")), ds)
+  test("Rule S4.16.d: an array whose elements hold references has no bytes to read, known or in generic code"):
+    val head = header + "fn names(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())\n\n" +
+      "fn word(a: Array of A, i: u64) -> u16 with OutOfBounds = a.u16Le(i)\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n    let a = names(20)\n"
+    List("a.u16Le(0)", "word(a, 0)").foreach { read =>
+      val src = head + s"    if a.size > 3: Console.printLine($read.show()) else: Console.printLine(\"short\")\n"
+      modes.foreach { mode =>
+        val (code, out, err) = run("array_no_bytes", src, "", mode)
+        assertEquals((code, out), (101, ""), s"$mode $read: $err")
+        assert(err.contains("fixed: panic: index out of bounds"), s"$mode $read: $err")
+      }
+    }
+
+  test("an array of strings: a write drops the element before it, a copy counts each element once more"):
+    val src = header + "fn names(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n    let a = names(4)\n" +
+      "    let b = if a.size > 1: a.set(1, \"x\".concat(\"y\")) else: a\n" +
+      "    let c = if b.size > 2: b.set(2, \"z\") else: b\n" +
+      "    Console.printLine(b.at(1).concat(b.at(2)).concat(c.at(1)).concat(c.at(2)))\n"
+    val counts = unshown(check("array_names", src, "xy2xyz\n"), 0)
+    counts.foreach((m, c) => assertEquals(c("allocs"), c("frees"), m))
 
   test("Console.readAll reads binary standard input as Bytes; LittleEndian reads u16 and f32 at a byte offset"):
     val src = header +

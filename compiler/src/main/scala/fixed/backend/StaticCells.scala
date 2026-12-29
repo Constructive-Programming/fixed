@@ -10,8 +10,8 @@ enum Static:
   case Bits(slot: Long)
   case Text(value: String)
 
-  /** An array: the bits of its elements, each `width` bytes long. */
-  case Packed(width: Int, elements: Vector[Long])
+  /** An array of `size` elements: the bits of its words, each `width` bytes long; an element is one of them or several. */
+  case Packed(width: Int, elements: Vector[Long], size: Int)
 
   /** A small variant's number in the place of a reference ([[Variants.mark]]). */
   case Mark(number: Int)
@@ -39,7 +39,7 @@ final private[backend] class StaticCells(text: String => String):
   private def array(a: Static.Packed): String =
     val element = s"i${8 * a.width}"
     val all = s"[${a.elements.size} x $element]"
-    s"<{ i64, i16, i16, i32, i64, $all, i8 }> <{ i64 -1, i16 0, i16 0, i32 0, i64 ${a.elements.size}, " +
+    s"<{ i64, i16, i16, i32, i64, $all, i8 }> <{ i64 -1, i16 0, i16 0, i32 0, i64 ${a.size}, " +
       s"$all [${a.elements.map(e => s"$element $e").mkString(", ")}], i8 0 }>"
 
   private def cell(cell: Static.Cell): String =
