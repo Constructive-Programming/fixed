@@ -87,8 +87,13 @@ def clang(source, *flags):
     return lambda exe: subprocess.run(["clang", *(flags or CFLAGS), "-o", exe, source, "-lm"], check=True)
 
 
+def peer(language, source):
+    """A Blood source is named by its module in the package `blood`."""
+    return lambda exe: compile_native(language, source, source.stem, exe, None)
+
+
 def rust(source):
-    return lambda exe: compile_native("rust", source, "", exe, None)
+    return peer("rust", source)
 
 
 def rayon_queens(exe):
@@ -114,6 +119,20 @@ def rust_trees(kind):
             memory.replace_once(source, "MAXDEPTH: i64 = 15", "MAXDEPTH: i64 = 17"))
         rust(work / "main.rs")(exe)
     return build
+
+
+def goose_trees(exe):
+    source = exe.with_suffix(".goose")
+    source.write_text(memory.upstream(memory.GOOSE + "goose/bintrees.goose"))
+    peer("goose", source)(exe)
+
+
+def bend_histogram(exe):
+    """2^24 keys once, in 2^11 blocks that its threads share."""
+    text = memory.upstream(memory.BEND + "histogram/main.bend")
+    source = exe.with_suffix(".bend")
+    source.write_text(memory.replace_once(text, "def rounds() -> Nat:\n  128n", "def rounds() -> Nat:\n  1n"))
+    peer("bend", source)(exe)
 
 
 def generated(source):
@@ -149,45 +168,52 @@ def answer(n):
     return f"{n}\n".encode()
 
 
-def number_suite(suite, module, sources, cases, reference_impls):
+def number_suite(suite, module, sources, cases):
     """Programs that read `10 * count + mode` and print one number."""
-    builds = {impl: Fixed(path) if path.suffix == ".fixed" else rust(path) for impl, path in sources.items()}
+    builds = {impl: Fixed(path) if path.suffix == ".fixed" else peer(impl, path) for impl, path in sources.items()}
     for mode, name, n in cases:
         def expected(mode=mode, n=n):
             return answer(module.reference(mode, {n})[n])
         for impl, build in builds.items():
-            yield Case(suite, name, impl, build, answer(10 * n + mode), expected, impl in reference_impls)
+            yield Case(suite, name, impl, build, answer(10 * n + mode), expected,
+                       not isinstance(build, Fixed))
 
 
 def all_cases():
     yield from c_suite("runtime", 0.0)
     yield from c_suite("imaging", 1e-9)  # the C maths library is not the same everywhere (bench/runtime/run.sh)
 
-    sources = {"fixed": scale.SOURCES["fixed"], "rust": scale.SOURCES["rust"]}
     # No iterations: what a process costs before it computes, which every time here includes.
     cases = [(1, "startup", 0), *((mode, *case) for mode, case in scale.CASES.items())]
-    yield from number_suite("scale", scale, sources, cases, {"rust"})
+    yield from number_suite("scale", scale, scale.SOURCES, cases)
 
     sources = {"fixed-direct": continuations.DIR / "direct.fixed",
-               "fixed-effects": continuations.DIR / "effects.fixed", "rust": continuations.PEERS["rust"]}
+               "fixed-effects": continuations.DIR / "effects.fixed", **continuations.PEERS}
     cases = [(mode, *case) for mode, case in continuations.CASES.items()]
-    yield from number_suite("continuations", continuations, sources, cases, {"rust"})
+    yield from number_suite("continuations", continuations, sources, cases)
 
     trees = b"".join(map(answer, memory.tree_answers()))
     yield Case("memory", "trees", "fixed", Fixed(memory.DIR / "trees.fixed"), b"", trees)
     for kind in ("box", "arena"):
         yield Case("memory", "trees", f"rust-{kind}", rust_trees(kind), b"", trees, True)
 
+    yield Case("memory", "trees", "goose", goose_trees, b"", trees, True)
+
     bitops = HERE / "bitops"
     keys = answer(multicore.ANSWERS[24])
     yield Case("bitops", "histogram", "fixed", Fixed(bitops / "histogram/histogram_native.fixed",
                ("generate(4194304)", "generate(16777216)")), b"", keys, parallel=True)
     yield Case("bitops", "histogram", "c", histogram_c, b"", keys, True)
+    yield Case("bitops", "histogram", "bend", bend_histogram, b"", keys, True, True)
     for style in ("plain", "foldsetbits", "handlers"):
         yield Case("bitops", "queens-13", f"fixed-{style}",
                    Fixed(bitops / f"queens/queens_lowbit_{style}_tabulate.fixed"),
                    b"13\n", b"73712\n", parallel=True)
     yield Case("bitops", "queens-13", "rust-rayon", rayon_queens, b"13\n", b"73712\n", True, True)
+    idiomatic = continuations.DIR / "idiomatic"
+    for language, source in (("bend", idiomatic / "queens.bend"), ("goose", idiomatic / "queens.goose"),
+                             ("blood", HERE / "blood/src/queens.blood")):
+        yield Case("bitops", "queens-13", language, peer(language, source), b"13\n", b"73712\n", True, True)
     # The answers of bitops/fold_set_bits/samples.csv, on which three implementations agree.
     for name, mode, words, digest in (("set-bits-sparse", 0, 20_000_000, 318691936213),
                                       ("set-bits-dense", 1, 2_000_000, 5008711193084634028)):
@@ -201,7 +227,8 @@ def all_cases():
 def configure(cpus, lanes):
     """The last CPUs: the first one usually serves the machine's interrupts."""
     os.sched_setaffinity(0, cpus[-lanes:])
-    os.environ.update(FIXED_RT_LANES=str(lanes), RAYON_NUM_THREADS=str(lanes))
+    os.environ.update(FIXED_RT_LANES=str(lanes), RAYON_NUM_THREADS=str(lanes), GOOSE_THREADS=str(lanes),
+                      BLOOD_THREADS=str(lanes), BENDRTS=f"--threads {lanes} --gpu off")
 
 
 def trial(measure, exe, stdin, case, expected):
@@ -366,7 +393,10 @@ def metadata():
                    "memory_mib": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") >> 20,
                    "load_average": os.getloadavg()},
         "toolchain": {"java": output("java", "-version"), "clang": output("clang", "--version"),
-                      "rustc": output("rustc", "--version"), "python": platform.python_version(),
+                      "rustc": output("rustc", "--version"), "cc": output("cc", "--version"),
+                      "bend": env("BEND_VERSION"),  # peers.sh sets it: bend does not print one
+                      "goose": output("goose", "--version"), "blood": output("blood", "--version"),
+                      "python": platform.python_version(),
                       "sbt": build.partition("sbt.version=")[2].strip()},
     }
 
@@ -385,7 +415,7 @@ def heading(title, meta):
             f"- Commit {commit}, {meta['started']}",
             f"- {runner['cpu']}, {runner['cpus']} CPUs, {runner['memory_mib']} MiB, "
             f"{runner['environment']} ({image}), Linux {runner['kernel']}",
-            "- " + " · ".join(str(tools[t]) for t in ("clang", "rustc", "java"))]
+            "- " + " · ".join(f"{t}: {tools[t]}" for t in tools if tools[t])]
 
 
 def markdown(result):
@@ -407,19 +437,20 @@ def markdown(result):
             means.append(f"| {suite} | {len(found)} | {geometric_mean(found):.2f} |")
     if means:
         lines += ["| Suite | Programs | Fixed / C, geometric mean |", "|---|---:|---:|", *means, ""]
-    lines += ["| Program | Fixed version | CPUs | Fixed ms (± MAD) | Compared with | ms | Ratio | Allocations |",
-              "|---|---|---:|---:|---|---:|---:|---:|"]
-    at = {(r["suite"], r["case"], r["impl"], r["lanes"]): r for r in rows}
-    for r in rows:
-        if r["reference"]:
-            continue
-        name = f"{r['suite']}/{r['case']}"
-        allocations = result["counters"].get(f"{name}/{r['impl']}", {}).get("allocs", "")
-        start = f"| `{name}` | {r['impl']} | {r['lanes']} | {r['wall_ms']:.2f} ± {r['wall_mad_ms']:.2f}"
-        for other, q in r["ratios"].items() or [("", None)]:
-            theirs = f"{at[r['suite'], r['case'], other, r['lanes']]['wall_ms']:.2f}" if q else ""
-            ratio = f"{q['median']:.2f} [{q['q1']:.2f}, {q['q3']:.2f}]" if q else ""
-            lines.append(f"{start} | {other} | {theirs} | {ratio} | {allocations} |")
+    for suite in dict.fromkeys(r["suite"] for r in rows):
+        own = [r for r in rows if r["suite"] == suite and not r["reference"]]
+        others = sorted({other for r in own for other in r["ratios"]})
+        lines += [f"### {suite}", "",
+                  "| Program | Fixed version | CPUs | Fixed ms (± MAD) | "
+                  + "".join(f"Fixed / {other} | " for other in others) + "Allocations |",
+                  "|---|---|---:|---:|" + "---:|" * (len(others) + 1)]
+        for r in own:
+            ratios = [f"{q['median']:.2f} [{q['q1']:.2f}, {q['q3']:.2f}]" if q else ""
+                      for q in map(r["ratios"].get, others)]
+            count = result["counters"].get(f"{suite}/{r['case']}/{r['impl']}", {}).get("allocs", "")
+            lines.append(" | ".join([f"| `{r['case']}`", r["impl"], str(r["lanes"]),
+                                     f"{r['wall_ms']:.2f} ± {r['wall_mad_ms']:.2f}", *ratios, f"{count} |"]))
+        lines.append("")
     return "\n".join(lines) + "\n"
 
 

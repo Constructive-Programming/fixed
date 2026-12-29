@@ -94,17 +94,17 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 |---|---|---|
 | `native` | `runtime`: the 19 programs of `bench/runtime` | C, `clang -O2` |
 | | `imaging`: ten kernels of `bench/imaging` | C, `clang -O2` |
-| | `scale`: startup, recurrence, gcd, decimal text | Rust, `-O` with overflow checks |
-| | `continuations`: five workloads, by direct calls and by effect handlers | Rust, the same |
-| | `memory/trees`: binary trees | Rust with `Box` and with an arena |
-| | `bitops/histogram`: 2^24 keys, on one CPU and on all | C, `clang -O3`, on one CPU |
-| | `bitops/queens-13`: three styles, on one CPU and on all | Rust with rayon, on the same CPUs |
+| | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
+| | `continuations`: five workloads, by direct calls and by effect handlers | direct calls in Rust, Bend, Goose and Blood |
+| | `memory/trees`: binary trees | Goose; Rust with `Box` and with an arena |
+| | `bitops/histogram`: 2^24 keys, on one CPU and on all | Bend on the same CPUs; C, `clang -O3`, on one CPU |
+| | `bitops/queens-13`: three styles, on one CPU and on all | Rust with rayon, Bend, Goose and Blood, on the same CPUs |
 | | `bitops/set-bits-*`: `foldSetBits` | the same loop written by hand in Fixed |
 | `front-end` | JMH over the scanner, parser, namer and typer | nothing |
 
 **How `native` measures.** [`ci.py`](ci.py) builds everything first. It then runs one warm-up round and 21 timed rounds, each with all programs in a new order from a fixed seed. Each run is a fresh process. [`memory/measure.c`](memory/measure.c) takes its wall time, CPU time and peak memory, start-up included. A program on one CPU is pinned to it. Every run's output is checked, the warm-up's too. A program that does not build, fails or answers wrongly is named in the summary, loses all its samples, and fails the job after the others are measured. The runtime's counters (allocations, reuses, `dup`s and `drop`s) come from a separate `--stats` build that is not timed.
 
-`results.json` holds the metadata (commit, local changes, link to the run, runner image and its version, kernel, CPU, memory, load, versions of clang, rustc, Java, Python and sbt), the summary rows, the counters, the failures and every sample. For `front-end` it holds the metadata and JMH's own output.
+`results.json` holds the metadata (commit, local changes, link to the run, runner image and its version, kernel, CPU, memory, load, versions of every compiler, Java, Python and sbt), the summary rows, the counters, the failures and every sample. For `front-end` it holds the metadata and JMH's own output.
 
 **What the numbers can say.**
 
@@ -115,12 +115,14 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 * The CPUs of a runner are hardware threads, and may share cores. The rows on all CPUs show that programs run in parallel, not how they scale.
 * There are no instruction or cycle counts: the runners do not offer the hardware counters. Use `bench/runtime/run.sh` on a machine that has them.
 * The answers of the front-end job are not checked. The test suite does that.
-* Bend, Goose and Blood are absent. They would need toolchains built from source or downloaded at each run. The studies above compare them on one machine. The two imaging kernels on measured data are absent too, since the data is not in the repository.
+* Bend, Goose and Blood stay at the versions of the studies above, which [`peers.sh`](peers.sh) pins by commit and SHA-256. A newer release may do better. They run only the programs that already have a port: no Blood or Bend trees, and no Goose or Blood histogram. The runtime programs and imaging kernels have C versions alone.
+* The two imaging kernels on measured data are absent, since the data is not in the repository.
 * Nothing compares a run with the one before or raises an alarm. Weeks without a change to the compiler show how much noise such an alarm would have to ignore.
 
-**On your machine.** The same runner works on any Linux machine with the build environment of Fixed, clang, Rust 1.99.1 and network access (four upstream sources are fetched and checked by SHA-256, and cargo fetches rayon):
+**On your machine.** The same runner works on any Linux machine with the build environment of Fixed, clang, Rust 1.99.1 and network access (six upstream sources are fetched and checked by SHA-256, and cargo fetches rayon). `peers.sh` installs Bend, Goose and Blood in a new directory, on x86-64, and takes a few minutes:
 
 ```sh
+bench/comparison/peers.sh /var/tmp/peers > /var/tmp/peers.env && . /var/tmp/peers.env
 python3 bench/comparison/ci.py native /var/tmp/results --rounds 5 --filter '^bitops/'
 (cd bench/comparison && python3 -m unittest test_ci)
 ```

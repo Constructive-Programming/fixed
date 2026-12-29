@@ -100,7 +100,7 @@ class ReportTests(unittest.TestCase):
                   "summary": ci.summarize([sample("fixed", 0, 1, False)])}
         text = ci.markdown(result)
         self.assertIn("`s/q/fixed`: wrong answer", text)
-        self.assertIn("| `s/p` | fixed | 1 | 1.00 ± 0.00 |", text)
+        self.assertIn("| `p` | fixed | 1 | 1.00 ± 0.00 |", text)
 
     def test_the_front_end_table(self):
         text = ci.jmh_markdown(ci.metadata(), [
