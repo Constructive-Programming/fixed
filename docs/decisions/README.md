@@ -18,7 +18,7 @@ parts of P1–P5, and [P12](P12-effect-rows.md) replaces P6 D14.
 | Record | Question | Where to follow it |
 |---|---|---|
 | [P1 · Package ABI](P1-package-abi.md) | What crosses a package boundary? P6 revises coherence and binding. | [Compilation model](../../spec/compilation_model.md), §§6–7 |
-| [P2 · Baseline and clones](P2-baseline-and-clones.md) | How does generic code acquire specialized versions? Read the reversal of decision 2 for layouts. | [Specialiser plan](../plans/phase-4.1-baseline-specialiser.md) and [flat values](../plans/flat-values.md) |
+| [P2 · Baseline and clones](P2-baseline-and-clones.md) | How does generic code acquire specialized versions? Read the reversal of decision 2 and the change of decision 3 for layouts. | [Specialiser plan](../plans/phase-4.1-baseline-specialiser.md) and [flat values](../plans/flat-values.md) |
 | [P3 · Cost contracts](P3-cost-contracts.md) | How can capabilities constrain steps and allocations? Cost properties were deferred. | [Cost rules](../../spec/cost.md) |
 | [P4 · Interface and body tiers](P4-interface-and-body-tiers.md) | Which parts of a package must ship? | [Compilation model](../../spec/compilation_model.md), §7 |
 | [P5 · Reports and tools](P5-reports-and-tools.md) | How do coverage and cardinality reports work? P8 revises the testing decisions. | [Reports](../../spec/reports.md) and [JSON examples](../json-reports.md) |

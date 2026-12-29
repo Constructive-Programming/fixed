@@ -1149,7 +1149,7 @@ Profile-guided optimization for representation selection and specialisation. Sup
 | **Supply-side benchmark runner (`fixed bench`)** | Controlled size-sweep benchmarks recording per-method costs and machine facts into the profile file, plus `W120` growth warnings |
 | **Instrumented mode** | Compiler flag that inserts profiling counters into generated LLVM IR (or delegates to LLVM's built-in PGO instrumentation pass), for a production profile |
 | **Profile reader** | Reads the profile file and feeds it to the application link and the specialiser |
-| **Representation optimizer** | Selection at link scores candidates by usage × cost, both measured where data exists (`spec/compilation_model.md` Rule CM8.4). A representation change driven by a profile goes through selection, never through code cloning (Rule CM3.4) |
+| **Representation optimizer** | Selection at link scores candidates by usage × cost, both measured where data exists (`spec/compilation_model.md` Rule CM8.4). A representation change driven by a profile goes through selection, never through code cloning; a clone may only lay out its private values in its own way (Rule CM3.4) |
 | **Profile-weighted specialiser** | Measured request counts replace the static weight in the clone score, and the clone budget is multiplied for functions the profile shows to be hot (`spec/compilation_model.md` Rules CM5.3, CM5.4) |
 | **Hot-path specializer** | Inline frequently-called closures, eliminate dynamic dispatch on hot paths. Covers only what Phase 4's guaranteed fold specialization does not: closures passed to user-defined higher-order functions and calls whose target is known only from a profile |
 

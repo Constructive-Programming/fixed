@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.85
+**Status:** Draft v0.5.86
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.85.** §16 and OQ-MM7 agree with `spec/compilation_model.md` Rule CM3.4 (owner's decision of 2026-12-29): a clone may lay out a private value as it likes.
 
 **Changes from v0.5.84.** §5.3, §14.3, §14.4, §14.7 and §19: continuation frames are ordinary counted `Heap` cells unless the capturing handler is local (`HandlerKind.CapturingLocal`), whole-program, has `escaping(subject) ⊆ {S}` and only scalar live values, in which case `Yields` places them in the thread-local LIFO `fx_kframe` area, marked on entry and reset at every return (including escaping aborts) and on lane abort; evidence cells are persistent 6-slot `fx_header` cells with O(1) counted snapshots and no prompt field; lanes may install and handle their own local capturing/multi-shot handlers; Rule PR9.4 barrier 5 updated; §19 names unproved `Overflow`/`DivideByZero` sites.
 
@@ -1033,7 +1035,7 @@ Drop functions for SCC members are emitted as a mutually recursive group with ta
 
 ## 16. Packed aggregates
 
-The compiler never changes the layout of a declared data type: each type has one cell layout (Rule PR3.1), and narrow fields inside a cell are not packed. Density comes from selection instead. A packed or dense representation is a satisfier of a capability (a packed array, a packed tree), and the selector picks it at application link when usage favours it (`spec/compilation_model.md` Rule CM8.4). The compiler does not repack the cells of another type.
+The compiler never changes the layout of a declared data type, except for private values (`spec/compilation_model.md` Rule CM3.4): each type has one cell layout (Rule PR3.1), and narrow fields inside a cell are not packed. Density comes from selection instead. A packed or dense representation is a satisfier of a capability (a packed array, a packed tree), and the selector picks it at application link when usage favours it (`spec/compilation_model.md` Rule CM8.4). The compiler does not repack the cells of another type.
 
 ### 16.1 Blobs (Rule MM16.1)
 
@@ -1348,7 +1350,7 @@ In Rule E3.5's `run`, the same `Tick` handler serves both operations. Each `resu
 - **OQ-MM4 — Cohesive-group detection.** Rule MM5.4 states the conditions; how far M10 searches for groups (one function, one call tree, across modules) is open.
 - **OQ-MM5 — Region and witness facts across packages.** What the interface carries is settled (`spec/compilation_model.md` Rule CM7.1). Its on-disk encoding is open there (OQ-CM2).
 - **OQ-MM6 — Descriptors of flat containers.** A flat container (Rule MM16.3) must stay self-describing for `drop`, `copy` and `inspect`, but its element count is not bounded by the 32 slots of a reference map. A length field and a flag "every element is a reference" in the descriptor would do; it is not decided.
-- **OQ-MM7 — Descriptors outside the heap (the rule is decided; an optimisation is open).** Rule PR3.1 puts a descriptor on every cell, including `Frame` and `Region` cells, because a type-independent `ref` witness must read it. That is a word per cell that the Goose-style regions of v0.2 did not pay; the owner accepted it. A clone cannot omit it, because cloning never changes a layout (`spec/compilation_model.md` Rule CM3.4). What stays open is whether a cell that provably never reaches code that does not know its type may be allocated without one. That needs an escape-like fact per allocation site and a measured cost (§21) before it is designed. **Status (2026-11-23).** The descriptor: still open; every cell has one. The count word, which Rule MM3.1 leaves out of a `Frame` cell: left out only for a frame cell that only code compiled for its layout reaches; any other frame cell keeps a count word holding the sentinel, because code that does not know its class tests it, so Rule MM3.1 is met as written only for the first kind (condition and measurement: `docs/baselines/runtime-2026-11-23-frames.md`, third round).
+- **OQ-MM7 — Descriptors outside the heap (the rule is decided; an optimisation is open).** Rule PR3.1 puts a descriptor on every cell, including `Frame` and `Region` cells, because a type-independent `ref` witness must read it. That is a word per cell that the Goose-style regions of v0.2 did not pay; the owner accepted it. A clone may omit it for a private cell, one that provably never reaches code that does not know its layout (`spec/compilation_model.md` Rule CM3.4, as changed 2026-12-29). What stays open is whether that pays. It needs an escape-like fact per allocation site and a measured cost (§21) before it is designed. **Status (2026-11-23).** The descriptor: still open; every cell has one. The count word, which Rule MM3.1 leaves out of a `Frame` cell: left out only for a frame cell that only code compiled for its layout reaches; any other frame cell keeps a count word holding the sentinel, because code that does not know its class tests it, so Rule MM3.1 is met as written only for the first kind (condition and measurement: `docs/baselines/runtime-2026-11-23-frames.md`, third round).
 
 ## 24. Cross-references
 

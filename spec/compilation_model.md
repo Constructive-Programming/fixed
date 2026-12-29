@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.43
+**Status:** Draft v0.3.44
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.43.** Rule CM3.4 (owner's decision of 2026-12-29, which changes item 3 of P2): a clone may use a layout of its own for a private value, one that never leaves code compiled for that layout. Rule CM3.6 agrees.
 
 **Changes from v0.3.42.** Rules CM5.5 and CM5.7, as built: bounded self-inlining and dominating pure-call sharing for small deterministic scalar-returning self-recursive functions (ordinary recursion and fused `unfold`/`fold` recurrences alike), turned off with `--no-recursive-inline` for differential testing and measurement.
 
@@ -85,7 +87,7 @@
 This document specifies:
 
 - The baseline version and its roots (§3).
-- The travel form, immediates, the rest form, accessors, and the rule that cloning never changes a layout (§3.3–§3.7).
+- The travel form, immediates, the rest form, accessors, and the rule that a clone changes the layout of private values only (§3.3–§3.7).
 - Witnesses: value witnesses, capability tables, hidden parameters, result witnesses, the convention of calls through a table (§4).
 - Specialisation: what a clone is, the budget, the score, mandatory specialisations, build modes (§5).
 - Packages: visibility and the public surface, floor entries, exported versions, symbol names, satisfactions in a link unit, what is and is not an ABI change (§6).
@@ -169,11 +171,17 @@ The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then imme
 
 **The runtime's data and the target.** The IR names the runtime's globals it reads (the first scratch stack's area `fx_frame_a`, the witnesses `fx_w_imm1` to `fx_w_imm8` and `fx_w_ref`) in the generic address space. The stack's area is thread-local, one for each lane; a build for `amdgcn`, which runs one lane, names it as an ordinary global. On `amdgcn` the device runtime defines them in device address spaces, and `llvm-link` casts the IR's references, so the same IR text serves that target too. That target (`fixed ship --target=amdgcn`) runs one work item with a device arena, buffers `Console` output for the host, and builds every program the host builds; it refuses only `--stats` and checked builds, with `B004` (`spec/memory_management.md` Rule MM16.4).
 
-### 3.4 Cloning never changes a layout (Rule CM3.4)
+### 3.4 A clone changes the layout of private values only (Rule CM3.4)
 
-A specialised version of a function (§5) uses the same memory layout for every value as the baseline version does. Layout changes only through **representation selection** (`spec/type_system.md` §6.5, §8 of this document), and the selected representation of a value is identified by its witness (§4).
+*(Changed by the owner's decision of 2026-12-29, `docs/decisions/P2-baseline-and-clones.md`, "Decision 3 changed". The rule had said that cloning never changes a layout.)*
 
-Consequences:
+A value that code of another version can meet has one memory layout, the same in the baseline version and in every specialised version of a function (§5). The layout of a type changes only through **representation selection** (`spec/type_system.md` §6.5, §8 of this document), and the selected representation of a value is identified by its witness (§4).
+
+A value is **private** to a specialised version, or to a group of them, if the compiler has proved that only code compiled for its layout ever reaches it: it is not passed to or returned from any other code, not stored in a value that other code can reach, and not handled through a witness, a table or a closure's generic entry. A specialised version may lay out a private value as it likes, or not store it at all. Where the proof fails, the value has the layout of its type. This is a permission: no program can count on it or observe it, except in its cost.
+
+As built, one thing uses it: a `Frame` cell that only code compiled for its layout reaches has no count word (`spec/memory_management.md` Rule MM3.1).
+
+Consequences, for a value that is not private:
 
 - A value built by a clone can be passed to a baseline version, and the reverse, with no conversion. The decision to clone one function never forces a decision about its callers or callees.
 - A clone may keep an immediate of known type in a narrower register and widen it when it stores the value in a slot. That is not a layout change.
@@ -229,7 +237,7 @@ A data cell is not a flat container: its payload fields are slots (`spec/memory_
 
 By Rule CM3.9 an element of several words takes them all, one after the other; an array of such elements is the last step of `docs/plans/flat-values.md`.
 
-**Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type, so a value needs no conversion when it passes between code that knows its type and code that does not.
+**Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type for every value that is not private (Rule CM3.4), so a value needs no conversion when it passes between code that knows its type and code that does not.
 
 ### 3.7 Accessors for layouts not known at package compile (Rule CM3.7)
 

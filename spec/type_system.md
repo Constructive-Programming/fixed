@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.50
+**Status:** Draft v0.5.51
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.50.** Rule 6.5.0 agrees with `spec/compilation_model.md` Rule CM3.4 (owner's decision of 2026-12-29).
 
 **Changes from v0.5.49.** New Rule 10.2.1: a primitive type that is expected of a generic call reaches its arguments. §6.6: the linked list satisfies `Sized` (`spec/stdlib.md` Rule S4.14.a).
 
@@ -994,7 +996,7 @@ The representation-selection pass decides each **choice point** (Rule 5.1.1, ite
 
 Selection is **staged**. A choice point whose values never leave the package is decided when the package is compiled (Rule 5.1.1, item 3). Every other choice point is decided when the application is linked, from the summaries of every package (`spec/compilation_model.md` Rules CM8.3, CM8.4). The linker then binds the choice (Rule CM8.2). A package is compiled once, to code that works for every choice, and nothing is recompiled when a choice changes. The procedure below is the same at both stages; where they differ, the text says so.
 
-**Where a representation is chosen (Rule 6.5.0).** Each choice point is decided once, for every value it covers: all results of one function with an anonymous result type, all values of one data type for a field-local variable, all values built by one abstract constructor call with an anonymous type. Code that knows the choice uses the layout directly. All other code (a baseline version, `spec/compilation_model.md` Rule CM3.1; another package) uses the value through its witness, or through per-type accessors when the layout of a data type depends on the choice (Rule CM3.7). Selection never changes because a function was cloned, and cloning never changes a layout (Rule CM3.4). A type parameter is never selected: its user supplies it (Rule 5.1.1, item 1).
+**Where a representation is chosen (Rule 6.5.0).** Each choice point is decided once, for every value it covers: all results of one function with an anonymous result type, all values of one data type for a field-local variable, all values built by one abstract constructor call with an anonymous type. Code that knows the choice uses the layout directly. All other code (a baseline version, `spec/compilation_model.md` Rule CM3.1; another package) uses the value through its witness, or through per-type accessors when the layout of a data type depends on the choice (Rule CM3.7). Selection never changes because a function was cloned, and a clone changes the layout of private values only, which no other code can meet (Rule CM3.4). A type parameter is never selected: its user supplies it (Rule 5.1.1, item 1).
 
 #### 6.5.1 Inputs
 
