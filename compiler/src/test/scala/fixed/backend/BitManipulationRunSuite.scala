@@ -12,8 +12,9 @@ import fixed.{CompilationUnit, Compiler}
   */
 class BitManipulationRunSuite extends munit.FunSuite, EmitHarness:
 
+  /** The test of all eight widths builds one large program in three modes: 162 s on a slow CI runner. */
   override val munitTimeout: scala.concurrent.duration.Duration =
-    scala.concurrent.duration.Duration(120, "s")
+    scala.concurrent.duration.Duration(300, "s")
 
   private val u64Mask = (BigInt(1) << 64) - 1
 
