@@ -6,6 +6,7 @@ import scala.annotation.tailrec
 
 import dev.constructive.eo.edit.*
 import fixed.backend.{Mode, Steps}
+import fixed.typer.SpecificityMode
 
 /** Pure command-line parser and validator for `fixed`.
   *
@@ -41,10 +42,23 @@ object CliParser:
     Set("--explain-memory", "--explain-effects", "--explain-cardinality", "--explain-selection")
 
   private val knownBoolFlags: Set[String] =
-    boolModeFlags ++ explainFlags ++ Set("--require-proved", "--no-prop-cache", "--stats", "--help", "-h")
+    boolModeFlags ++ explainFlags ++ Set(
+      "--require-proved",
+      "--no-prop-cache",
+      "--no-warn-parameter-specificity",
+      "--stats",
+      "--help",
+      "-h"
+    )
 
   private val knownEqualsFlags: Set[String] =
-    equalsShipFlags ++ Set("--prover-steps", "--max-step-inline-size", "--format", "--budget")
+    equalsShipFlags ++ Set(
+      "--prover-steps",
+      "--max-step-inline-size",
+      "--format",
+      "--budget",
+      "--warn-parameter-specificity"
+    )
 
   private val knownSpaceFlags: Set[String] = Set("-o", "--format", "--budget")
 
@@ -63,6 +77,7 @@ object CliParser:
       proverSteps: Option[Long] = None,
       requireProved: Boolean = false,
       noPropCache: Boolean = false,
+      parameterSpecificity: Option[SpecificityMode] = None,
       format: Option[OutputFormat] = None,
       out: Option[Path] = None,
       explainMemory: Boolean = false,
@@ -94,7 +109,8 @@ object CliParser:
         requireProved = requireProved,
         noPropCache = noPropCache,
         format = format.getOrElse(OutputFormat.Text),
-        selectionArgs = selectionArgs
+        selectionArgs = selectionArgs,
+        parameterSpecificity = parameterSpecificity.getOrElse(SpecificityMode.Default)
       )
 
     def hasShipOnly: Option[String] =
@@ -141,6 +157,8 @@ object CliParser:
           |  --prover-steps=<n>      Static prover step budget per prop
           |  --require-proved        Treat open or assumed props as error E106
           |  --no-prop-cache         Prove again; take no result from props.lock
+          |  --warn-parameter-specificity=<off|default|all>  Control W119 warnings
+          |  --no-warn-parameter-specificity                 Disable W119 warnings
           |  --no-specialise         Build only mandatory versions
           |  --budget <n>            Clone budget (also --budget=<n>)
           |  --no-ownership-clones   Disable non-fip ownership clones
@@ -171,6 +189,7 @@ object CliParser:
           |  --prover-steps=<n>      Static prover step budget per prop
           |  --require-proved        Treat open or assumed props as error E106
           |  --no-prop-cache         Prove again; take no result from props.lock
+          |  --warn-parameter-specificity=<off|default|all>, --no-warn-parameter-specificity
           |  --no-specialise, --budget <n>, --no-ownership-clones, --no-frames,
           |  --no-fusion, --no-scalar, --max-step-inline-size=<n>, --no-step-copies,
           |  --no-recursive-inline, --no-parallel
@@ -204,6 +223,8 @@ object CliParser:
           |  --prover-steps=<n>      Static prover step budget per prop
           |  --require-proved        Treat open or assumed props as error E106
           |  --no-prop-cache         Prove again; take no result from props.lock
+          |  --warn-parameter-specificity=<off|default|all>  Control W119 warnings
+          |  --no-warn-parameter-specificity                 Disable W119 warnings
           |  --no-specialise         Build only mandatory versions
           |  --budget <n>            Clone budget (also --budget=<n>)
           |  --no-ownership-clones, --no-frames, --no-fusion, --no-scalar,
@@ -278,10 +299,18 @@ object CliParser:
   /** Parse common options accepted by both `link` and standard commands. */
   private def parseShared(rem: List[String], flags: RawFlags): Option[Either[CliError, (RawFlags, List[String])]] =
     rem match
-      case "--require-proved" :: tail => Some(Right((flags.copy(requireProved = true), tail)))
-      case "--no-prop-cache" :: tail  => Some(Right((flags.copy(noPropCache = true), tail)))
-      case "--format" :: Nil          => Some(Left(CliError("flag '--format' requires a value ('text' or 'json')")))
-      case "--format" :: v :: tail    => Some(parseFormat(v, flags).map(_ -> tail))
+      case "--require-proved" :: tail                => Some(Right((flags.copy(requireProved = true), tail)))
+      case "--no-prop-cache" :: tail                 => Some(Right((flags.copy(noPropCache = true), tail)))
+      case "--no-warn-parameter-specificity" :: tail =>
+        Some(parseSpecificity(SpecificityMode.Off, flags).map(_ -> tail))
+      case h :: tail if h.startsWith("--warn-parameter-specificity=") =>
+        Some(
+          parseSpecificityWord(h.stripPrefix("--warn-parameter-specificity="))
+            .flatMap(parseSpecificity(_, flags))
+            .map(_ -> tail)
+        )
+      case "--format" :: Nil       => Some(Left(CliError("flag '--format' requires a value ('text' or 'json')")))
+      case "--format" :: v :: tail => Some(parseFormat(v, flags).map(_ -> tail))
       case h :: tail if h.startsWith("--format=") =>
         Some(parseFormat(h.stripPrefix("--format="), flags).map(_ -> tail))
       case h :: tail if h.startsWith("--prover-steps=") =>
@@ -470,6 +499,21 @@ object CliParser:
       case None      =>
         if files.isEmpty then Left(CliError("missing input file"))
         else Right(Command.Check(files, flags.common))
+
+  private def parseSpecificityWord(raw: String): Either[CliError, SpecificityMode] =
+    raw match
+      case "off"     => Right(SpecificityMode.Off)
+      case "default" => Right(SpecificityMode.Default)
+      case "all"     => Right(SpecificityMode.All)
+      case ""    => Left(CliError("flag '--warn-parameter-specificity' requires a value ('off', 'default' or 'all')"))
+      case other =>
+        Left(CliError(s"unknown mode '$other' for '--warn-parameter-specificity': expected 'off', 'default' or 'all'"))
+
+  private def parseSpecificity(mode: SpecificityMode, flags: RawFlags): Either[CliError, RawFlags] =
+    flags.parameterSpecificity match
+      case Some(prev) if prev != mode =>
+        Left(CliError("conflicting '--warn-parameter-specificity' flags"))
+      case _ => Right(flags.copy(parameterSpecificity = Some(mode)))
 
   private def parseFormat(raw: String, flags: RawFlags): Either[CliError, RawFlags] =
     val parsed = raw match

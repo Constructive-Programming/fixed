@@ -6,6 +6,7 @@ import fixed.Main
 import fixed.backend.Mode
 import fixed.cli.{CommonOptions, OutputFormat}
 import fixed.prover.PropReport
+import fixed.typer.SpecificityMode
 import fixed.util.{Diagnostic, Reporter, SourceFile}
 
 /** Isolated CLI entry point for package compilation so `Main.scala` stays minimal for CLI-worker coordination. */
@@ -19,7 +20,8 @@ object PackageCli:
       opts.requireProved,
       opts.mode,
       opts.format,
-      opts.noPropCache
+      opts.noPropCache,
+      opts.parameterSpecificity
     )
 
   /** True if `arg` refers to a `fixed.json` manifest file or a directory containing `fixed.json`. */
@@ -36,7 +38,8 @@ object PackageCli:
       requireProved: Boolean,
       mode: Mode,
       format: OutputFormat = OutputFormat.Text,
-      noPropCache: Boolean = false
+      noPropCache: Boolean = false,
+      parameterSpecificity: SpecificityMode = SpecificityMode.Default
   ): Int =
     PackageCompiler.compile(
       manifestPath = Path.of(target),
@@ -44,7 +47,8 @@ object PackageCli:
       cliProverSteps = cliProverSteps,
       requireProved = requireProved,
       noPropCache = noPropCache,
-      mode = mode
+      mode = mode,
+      parameterSpecificity = parameterSpecificity
     ) match
       case Right(res) =>
         printDiagnostics(res.unit.source, res.warnings)
