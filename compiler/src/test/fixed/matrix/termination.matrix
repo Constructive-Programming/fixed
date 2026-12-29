@@ -90,6 +90,31 @@ fn fill(a: Array of u64, i: u64) -> Array of u64 = if i < a.size(): fill(a.set(i
 @more
 => T027 (gap 13) | T027 (gap 13)
 
+## row an unfold of a record taken apart
+@code
+data At:
+    At(k: u64, v: u64)
+
+fn made(n: u64) -> List of u64 =
+    List.unfold(At.At(n, 1), (at, build) ->
+        match at:
+            At.At(k, v) => if k == 0: List.Nil else: List.Cons(v, build(At.At(k - 1, v))))
+@call made(3).fold(0, (s, x) -> s.wrappingAdd(x))
+@more
+=> yes | yes
+
+## row an unfold of a record read by its fields
+@code
+data At:
+    At(k: u64, v: u64)
+
+fn made(n: u64) -> List of u64 =
+    List.unfold(At.At(n, 1), (at, build) ->
+        if at.k == 0: List.Nil else: List.Cons(at.v, build(At.At(at.k - 1, at.v))))
+@call made(3).fold(0, (s, x) -> s.wrappingAdd(x))
+@more
+=> E080 (gap 34) | E080 (gap 34)
+
 ## row through data that holds a function of itself
 @code
 data F:

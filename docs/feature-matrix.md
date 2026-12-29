@@ -88,6 +88,7 @@ Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
 
 - **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Two
   calls on the parts of a tree that the function takes apart do not (gap 17), and neither does a loop or a `fold` that sums (gap 18).
+- **An `unfold` whose step looks at a part it built** runs in order, and the report does not say so (gap 33).
 - **What the prover used does matter, and the fork asks for it.** `y` needs no value of `x` here, but its index is in range only because
   `x` returned, so the two calls run in order:
 
@@ -177,6 +178,8 @@ programs, the pure generic `a.set`, did not type check as written.)
 | through a list of closures, or a member | `T027` | · |
 | through the children of a node, `List of R`, in a `fold` | yes | yes |
 | filling an array, `f(a.set(i, v), i + 1)` | `T027` | · |
+| an `unfold` of a record that a `match` takes apart | yes | yes |
+| the same, the record read by its fields | `E080` (gap 34) | · |
 | through data that holds a function of itself | yes, with no `Diverge` | **gap**: may hang |
 
 The last row is OQ-T5, accepted by the owner until it becomes a problem. With lanes it is one. The left side fails, and a handler
