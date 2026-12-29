@@ -1,0 +1,48 @@
+use std.io.Console
+
+type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
+
+// Arithmetic xor for two words, recursively split into equal-width halves.
+fn xor2(a: u32, b: u32) -> u32 =
+    ((a % 2).wrappingAdd(b % 2) % 2).wrappingAdd(((a / 2).wrappingAdd(b / 2) % 2).wrappingMul(2))
+
+fn xor4(a: u32, b: u32) -> u32 =
+    xor2(a % 4, b % 4).wrappingAdd(xor2(a / 4, b / 4).wrappingMul(4))
+
+fn xor8(a: u32, b: u32) -> u32 =
+    xor4(a % 16, b % 16).wrappingAdd(xor4(a / 16, b / 16).wrappingMul(16))
+
+fn xor16(a: u32, b: u32) -> u32 =
+    xor8(a % 256, b % 256).wrappingAdd(xor8(a / 256, b / 256).wrappingMul(256))
+
+fn xor32(a: u32, b: u32) -> u32 =
+    xor16(a % 65536, b % 65536).wrappingAdd(xor16(a / 65536, b / 65536).wrappingMul(65536))
+
+fn prng(x: u32) -> u32 =
+    let a = xor32(x, x.wrappingMul(8192))
+    let b = xor32(a, a / 131072)
+    xor32(b, b.wrappingMul(32))
+
+fn key(i: u32) -> u32 =
+    prng(prng(i.wrappingAdd(1).wrappingMul(2654435761).wrappingAdd(7))) % 256
+
+fn generate(n: u64) -> Words with Overflow =
+    Updating.tabulate(n, (i) -> key(i.toU32()))
+
+fn zeros() -> Words = Updating.tabulate(256, (_) -> 0)
+
+fn count(keys: Words, bins: Words, n: u64) -> Words with Overflow + OutOfBounds =
+    if n == 0: bins
+    else:
+        let k = keys.at(keys.size() - n).toU64()
+        let next = bins.at(k).wrappingAdd(1)
+        count(keys, bins.set(k, next), n - 1)
+
+fn digest(bins: Words, n: u64, h: u32) -> u32 with Overflow + OutOfBounds =
+    if n == 0: h
+    else: digest(bins, n - 1, xor32(h.wrappingMul(2654435761), bins.at(256 - n)))
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let keys = generate(4194304)
+    let bins = count(keys, zeros(), keys.size())
+    Console.printLine(digest(bins, 256, 0).show())

@@ -1,0 +1,71 @@
+namespace suite.flow
+
+fn step(x: u32) -> u32 { (x * 25173 + 13849) % 65521 }
+
+@derive(Copy, Show)
+struct Stop { value: u32 }
+
+fn descend(depth: u32, x: u32) -> u32 fails { Stop } {
+    if depth == 0 { fail Stop { value: x } }
+    step(descend(depth - 1, step(x))?)
+}
+
+struct Values { value: u32, left: u32 }
+
+impl std.Iter<u32> for Values {
+    fn next(mut s: Values) -> Option<u32> {
+        if s.left == 0 { return .None }
+        let v = s.value
+        s.left -= 1
+        if s.left != 0 { s.value = step(v) }
+        .Some(v)
+    }
+}
+
+fn generator(seed: u32) -> u32 {
+    let values = Values { value: seed, left: 129 }
+    let sum = 0u32
+    for v in values { sum = (sum + v) % 65521 }
+    sum
+}
+
+service Advance {
+    fn next(x: u32) -> u32;
+}
+
+layer Base: Advance {
+    fn next(x: u32) -> u32 { step(x) }
+}
+
+layer Outer: Advance needs { Advance } {
+    fn next(x: u32) -> u32 { step((Advance.next(x) + 1) % 65521) }
+}
+
+fn run(input: u32) -> u32 needs { Advance } {
+    let mode = input % 100
+    let x = 17u32
+    let n = input / 100
+    for i in 0..n {
+        if mode == 2 {
+            x = try { descend(16, x)? } catch { Stop { value } => value }
+        } else if mode == 3 {
+            x = generator(x)
+        } else {
+            for _ in 0..64u32 { x = Advance.next(x) }
+        }
+        x = (x + i + 1) % 65521
+    }
+    x
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { Base, Outer } {
+        try {
+            let bytes = std.sys.Stdio.read_all_bytes(32)?
+            let input = std.num.parse_u64(std.text.from_utf8_lossy(bytes.view_of()).trim())?
+            let result = run(input.to_u32())
+            std.sys.Stdio.write_out("${result}\n")?
+            0
+        } catch { _ => 1 }
+    }
+}

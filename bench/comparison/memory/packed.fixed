@@ -1,0 +1,19 @@
+use std.io.Console
+
+type Words = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+fn reserve(n: u64) -> Words = Updating.tabulate(n, (_) -> 0)
+
+fn push(stack: Words, left: u64) -> Words with Overflow + OutOfBounds =
+    if left == 0: stack
+    else:
+        let i = stack.size() - left
+        push(stack.set(i, i), left - 1)
+
+fn pop(stack: Words, n: u64, total: u64) -> u64 with Overflow + OutOfBounds =
+    if n == 0: total
+    else: pop(stack, n - 1, total.wrappingAdd(stack.at(n - 1)))
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let stack = push(reserve(4000000), 4000000)
+    Console.printLine(pop(stack, stack.size(), 0).show())

@@ -1,0 +1,16 @@
+use std.io.Console
+
+fn fib(i: u64, a: u64, b: u64, left: u64) -> () with Console + Overflow =
+    if left == 0:
+        ()
+    else:
+        Console.printLine("fib(".concat(i.show()).concat(") = ").concat(a.show()))
+        fib(i + 1, b, a + b, left - 1)
+
+fn main() -> () with Console + Decode + Overflow =
+    Console.printLine("What is your name?")
+    let name = Console.readLine()
+    Console.printLine("Hello, ".concat(name).concat("!"))
+    Console.printLine("")
+    Console.printLine("First 20 Fibonacci numbers:")
+    fib(0, 0, 1, 20)

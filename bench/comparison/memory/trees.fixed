@@ -1,0 +1,33 @@
+use std.io.Console
+
+data Tree:
+    Leaf
+    Branch(left: Tree, right: Tree)
+
+fn make(depth: u64) -> Tree with Overflow =
+    if depth == 0: Tree.Leaf
+    else: Tree.Branch(make(depth - 1), make(depth - 1))
+
+fn check(tree: Tree) -> u64 with Overflow =
+    match tree:
+        Tree.Leaf => 1
+        Tree.Branch(l, r) => 1 + check(l) + check(r)
+
+fn repeat(n: u64, depth: u64, total: u64) -> u64 with Overflow =
+    if n == 0: total
+    else: repeat(n - 1, depth, total + check(make(depth)))
+
+fn levels(n: u64, d: u64, iterations: u64) -> () with Console + Overflow =
+    if n == 0:
+        ()
+    else:
+        Console.printLine(iterations.show())
+        Console.printLine(d.show())
+        Console.printLine(repeat(iterations, d, 0).show())
+        levels(n - 1, d + 2, iterations / 4)
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(check(make(18)).show())
+    let retained = make(17)
+    levels(7, 4, 131072)
+    Console.printLine(check(retained).show())
