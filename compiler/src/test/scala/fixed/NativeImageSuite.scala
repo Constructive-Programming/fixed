@@ -94,6 +94,12 @@ class NativeImageSuite extends munit.FunSuite:
       Case(s"$i", Map("p.fixed" -> Files.readString(path)), works = false, commands)
     })
 
+  test("the image runs with glibc 2.34 (2021) and later"):
+    val needed = image.toList.flatMap { file =>
+      "GLIBC_2\\.(\\d+)".r.findAllMatchIn(String(Files.readAllBytes(file), "ISO-8859-1")).map(_.group(1).toInt)
+    }
+    assert(needed.maxOption.exists(_ <= 34), needed.maxOption)
+
   test("executables, a WebAssembly module, packages and usage errors"):
     val source = Files.readString(Path.of("examples", "01_basics.fixed"))
     val ship = List("ship", "@p.fixed", "-o", "@p")

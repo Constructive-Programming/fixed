@@ -46,8 +46,11 @@ sbt nativeImage
 
 This writes `target/native/fixed`, an executable that takes the same arguments
 and gives the same results. It needs no JVM and checks a small file in 0.05
-seconds, where `target/fixed` takes about 2. CI builds and tests it on Linux
-x86-64 only.
+seconds, where `target/fixed` takes about 2. It runs on every x86-64 processor,
+with glibc 2.34 (2021) or later. CI builds and tests it on Linux x86-64 only.
+
+The executable contains libraries of others. If you pass it on, give the files in
+`target/native/licenses` with it.
 
 ## Check a program
 
@@ -120,13 +123,13 @@ recursion may need more stack than in a normal build (`FIXED_RT_STACK`, below).
 where that is set. You can delete the directory at any time: the next `ship` compiles
 the runtime again, which takes about 0.3 s.
 
-A program uses several threads where there is enough work, without being asked:
-
-- for the elements of a large array (`tabulate`);
 `ship` writes nothing else beside the executable. To look at what `clang` gets, add
 `--save-temps`: the LLVM IR (`hello.ll`), the runtime's source and its bitcode
 (`hello.rt.bc`) are then beside it.
 
+A program uses several threads where there is enough work, without being asked:
+
+- for the elements of a large array (`tabulate`);
 - for the subtrees of a tree that a `fold` reads, or that an `unfold` or a `map` builds;
 - for a function of your own that calls itself more than once, where no call needs
   the result of another.
