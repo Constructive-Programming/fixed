@@ -2,6 +2,8 @@
 
 **29 December 2026** · [Combined compiler results across five languages](continuations/integrated/README.md)
 
+[Parameter specificity and W119](parameter-specificity/README.md) compares 34 edits with specialization enabled and disabled, including allocation counters and a five-language rerun.
+
 See the [three-way Fixed comparison and language gaps](continuations/styles/README.md) for the recursion-free variants.
 
 See the [Fixed continuation results and full benchmark rerun](continuations/FIXED-RESULTS.md).

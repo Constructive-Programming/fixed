@@ -38,9 +38,9 @@ I tested the signature changes (applied on this branch in commit `ed77bb9d`) in 
 | [Runtime](../../bench/runtime) | 7 | Five consumers can accept `Folding`. In `tree_twice`, keep the tree shape while making the label numeric for `sum` and unconstrained for `count`. |
 | [Imaging](../../bench/imaging) | 19 | Eighteen readers can drop update capability on one or more inputs. In `registration`, use `fn greater(a: N is Float, b: N) -> N` to retain the common type and IEEE comparison. |
 
-**Validation.** Twenty native programs passed 22 checks, including immutable and mutable capture in both extended programs and 73,712 solutions for each of the two Queens builds that share the changed fragment. The PGM output path of `filter_chain` also matched the original executable byte for byte on a 16×16 input. Four representative programs passed with `--no-specialise` (JSON, closures, records and registration). For the six runtime programs and registration, all recorded allocation, frame, reuse, reference-count and witness counters matched the earlier instrumented builds. These checks do not establish equal timing or equivalence for all possible providers.
+**[Measured results](../../bench/comparison/parameter-specificity/README.md).** The paired run checked 22 workloads with specialization enabled and disabled. All answers matched, including both 16 MiB captures and 73,712 solutions in both Queens builds. Default-build counters matched across all 22 workloads. With specialization disabled, five manually generalized list consumers allocated more and ran 1.35–11.45 times as long. Keep these cases outside automatic W119 suggestions until the compiler can account for fusion costs.
 
-The generic mixer also type-checked with the proposed `Bits` declaration in a standalone fixture. Built-in integer execution and code generation for it belong to the separate bit-operations implementation.
+The generic mixer also type-checked with the built-in bit operations in a temporary build combining both branches. The compiler suggested `fn mix(x: N is Bits) -> N` and the suggestion disappeared after applying it.
 
 ### Counterexamples that should shape the warning
 
@@ -90,7 +90,7 @@ Implemented in [ParameterSpecificity.scala](../../compiler/src/main/scala/fixed/
 - **Delivered (Stages 1–2):**
   - Unused capability removal from intersections (including transitive alias expansion, rewriting only the use site, preserving marker/cost capabilities such as `RandomAccess`, `Resource` obligations, and parameter/return refinements such as `within(parent)`), covering both nonrecursive functions and single self-recursive functions whose candidate parameter is passed identically unchanged.
   - Primitive generalization for parameters used solely through capability members, preserving shared receiver/parameter/result types via a fresh non-capturing type variable (`N`, `T`, …) or an anonymous bound when independent, and resolving inherited methods to their declaring capability.
-  - Isolated in-memory verification through parsing, typing, totality, props, quantities and ownership with read-only goal lookup, bounded cache and per-unit work cap, zero `props.lock` writes and zero effect on typing, LLVM IR or package interface hashes.
+  - Isolated in-memory verification through parsing, typing, totality, props, quantities and ownership with read-only goal lookup, a bounded cache for standalone files and a per-unit work cap, zero `props.lock` writes and zero effect on typing, LLVM IR or package interface hashes.
   - Machine-readable `edits` in `--format json` output (`warnings` array in [PropReport.scala](../../compiler/src/main/scala/fixed/prover/PropReport.scala)).
   - CLI control: `--warn-parameter-specificity=<off|default|all>` (default `default`) and `--no-warn-parameter-specificity`. Explicit type ascription (`let x = x is u32`) retains an intentional concrete representation in source.
 - **Deferred (Stage 3):**
