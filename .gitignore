@@ -35,3 +35,6 @@ Thumbs.db
 
 # Local secrets
 .envrc
+
+# Python
+__pycache__/

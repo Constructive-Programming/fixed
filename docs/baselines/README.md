@@ -8,7 +8,8 @@ records. The tables preserve the historical measurements, including runs with lo
 
 ## Where to start
 
-* [Runtime round 7](runtime-2026-12-15-round7.md) compares Fixed programs and their C counterparts.
+* [Runtime, 2026-12-29](runtime-2026-12-29-site.md) compares Fixed programs and their C counterparts.
+* [Imaging kernels, 2026-12-29](imaging-2026-12-29-site.md) is the latest imaging record.
 * [Image registration](imaging-2026-12-26-registration.md) follows the [numeric arrays plan](../plans/phase-5.1-numeric-arrays.md).
 * [Parallel lanes](lanes-2026-12-25.md) accompanies the [CPU execution plan](../plans/parallel-lanes.md).
 * [Compiler measurements](compiler-2026-11-25-cats-eo.md) include the December follow-ups on compiler implementation choices.
@@ -49,10 +50,11 @@ These records measure `bench/runtime` programs in default and `--no-specialise` 
 | [runtime-2026-11-26-closure-slots.md](runtime-2026-11-26-closure-slots.md) | Closure code pointers returned to payload slots 0 and 1; pointer slots zero-extended on 32-bit; [P6](../decisions/P6-resolution-round-2026-11-20.md); [compilation_model.md](../../spec/compilation_model.md) CM3.3 |
 | [runtime-2026-11-26-round6.md](runtime-2026-11-26-round6.md) | Runtime benchmarks in each mode vs C |
 | [runtime-2026-12-15-round7.md](runtime-2026-12-15-round7.md) | Equality round and `fip` work: fields moved out of decomposed cells, branch borrowing, static values uncounted, runtime skips counts to static/frame; compares with round6; [P6](../decisions/P6-resolution-round-2026-11-20.md) 2026-12-16/2026-12-22 records; [implementation-plan.md](../plans/implementation-plan.md) Phase 4.2 |
+| [runtime-2026-12-29-site.md](runtime-2026-12-29-site.md) | Default mode at `5469326e`, for the [benchmarks page](../../site/docs/benchmarks.md); its local changes are the site and `bench/languages`, not the compiler; compare ratios with older records, not times: another machine |
 
 ## Imaging
 
-All imaging baselines compare `bench/imaging` kernels with C twins. The latest is registration.
+All imaging baselines compare `bench/imaging` kernels with C twins. The latest is [imaging-2026-12-29-site.md](imaging-2026-12-29-site.md).
 
 | Record | What changed |
 |---|---|
@@ -70,6 +72,8 @@ All imaging baselines compare `bench/imaging` kernels with C twins. The latest i
 | [imaging-2026-12-26-signed-c.md](imaging-2026-12-26-signed-c.md) | C twins changed to `int64_t` conversions; Fixed programs are those of `imaging-2026-12-26.md`; [phase-5.1-numeric-arrays.md](../plans/phase-5.1-numeric-arrays.md) |
 | [imaging-2026-12-26-signed-u64.md](imaging-2026-12-26-signed-u64.md) | After slice S13: `u64`/float conversions as signed after sign test or proof below 2^63; [effects.md](../../spec/effects.md) E3.6.e.10; [phase-5.1-numeric-arrays.md](../plans/phase-5.1-numeric-arrays.md) |
 | [imaging-2026-12-26-registration.md](imaging-2026-12-26-registration.md) | First run with `registration`, all eleven kernels on this machine; compare ratios, not times; [phase-5.1-numeric-arrays.md](../plans/phase-5.1-numeric-arrays.md) |
+| [imaging-2026-12-29-site.md](imaging-2026-12-29-site.md) | Eleven kernels at `5469326e` on one thread, without `walnut_fdk` (no data on this machine); for the [benchmarks page](../../site/docs/benchmarks.md) |
+| [imaging-2026-12-29-site-lanes16.md](imaging-2026-12-29-site-lanes16.md) | The same with `LANES=16`; [parallel-lanes.md](../plans/parallel-lanes.md) |
 
 ## Parallel lanes
 

@@ -408,7 +408,7 @@ docs/               Implementation plan, phase plans, decisions, baselines, repo
 docs/diagrams/      Mermaid diagrams of memory layouts and value flow
 compiler/           Compiler front end and backend (Scala 3)
 scalafix/           Custom Scalafix rules + testkit harness
-bench/              JMH benchmarks for the front end; bench/runtime/: 19 runtime benchmarks with C versions
+bench/              JMH benchmarks for the front end; bench/runtime/: 19 runtime benchmarks with C versions; bench/languages/: nine workloads in six languages
 site/               Laika + Helium sources for fixed.constructive.dev
 ```
 
@@ -463,9 +463,13 @@ Runtime benchmarks (`bench/runtime/`): 19 programs, each with its input, its exp
 a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
 them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
 `docs/baselines/` instead, to keep a milestone baseline. The latest runtime report is
-[`docs/baselines/runtime-2026-12-15-round7.md`](docs/baselines/runtime-2026-12-15-round7.md),
-measured at commit `5caa42b`; the [benchmarks guide](https://fixed.constructive.dev/benchmarks.html)
+[`docs/baselines/runtime-2026-12-29-site.md`](docs/baselines/runtime-2026-12-29-site.md),
+measured at commit `5469326e`; the [benchmarks guide](https://fixed.constructive.dev/benchmarks.html)
 summarises the results.
+
+Language comparison ([`bench/languages/`](bench/languages/README.md)): nine workloads in Fixed, C, Rust,
+Goose, Blood and Bend. `bench/languages/run.py` checks every result, measures, and writes the tables of the
+benchmarks guide and of the landing page; `--check` tests that the pages agree with the recorded runs.
 
 ## Lean formalization
 
