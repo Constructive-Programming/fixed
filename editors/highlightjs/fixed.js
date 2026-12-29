@@ -1,6 +1,6 @@
 /*
  * highlight.js language definition for Fixed.
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: MIT
  *
  * Usage:
  *   const hljs = require("highlight.js");

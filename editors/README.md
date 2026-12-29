@@ -7,9 +7,9 @@ the [VS Code changelog](vscode/CHANGELOG.md) for extension changes and the
 Use the [syntax grammar](../spec/syntax_grammar.ebnf) to check reserved words,
 literal syntax and contextual keywords when updating an integration.
 
-All of `editors/` is under the Apache License 2.0 (`LICENSE` in each artifact),
+All of `editors/` is under the MIT licence of Fixed (`LICENSE` in each artifact),
 except the three headers in `tree-sitter-fixed/src/tree_sitter/`, which are
-tree-sitter's, under its MIT licence (`LICENSE` beside them).
+tree-sitter's, under its own MIT licence (`LICENSE` beside them).
 
 | Artifact | Ecosystem | Entry point |
 |---|---|---|
