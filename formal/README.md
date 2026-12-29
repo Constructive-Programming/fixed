@@ -455,7 +455,9 @@ on a frame, and needs no `drop`. The checker accepts
 - *an abort:* after a call that may have aborted before it filled a hole, the cell is not read
   or handed on before a test says that no abort is pending. A handler tests at once whether
   it caught one. The words of a call's result may be taken before the test: an aborted call
-  returns zeros.
+  returns zeros;
+- *a yield:* where `fx_yielding` says that the program yields, no abort is pending. A yield
+  starts with none, and an abort clears one.
 
 ### How the checker is tested
 
