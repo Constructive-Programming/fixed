@@ -173,7 +173,7 @@ abstract private[qtt] class WalkMoves(
   protected def operands(ts: List[Tree])(each: (Tree, Int) => Unit)(run: => Unit): Unit =
     val waiting = ts.zipWithIndex.flatMap { (t, i) =>
       each(t, i)
-      val dropped = round.discards.containsKey(t)
+      val dropped = round.discards.containsKey(Trees.bare(t))
       typeOf(t).filter(tp => types.tracked(tp) && (dropped || round.transfers.containsKey(t))).map { tp =>
         val b = Binder(t, "", tp, depth)
         val _ = bind(b, Map.empty)

@@ -77,9 +77,18 @@ private[backend] object Forks:
   def lanes(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
     val check = Lanes.Check(p)
     val byName = p.counted.map(f => f.name -> f).toMap
+
+    /** The lanes that the body of `g` calls. */
+    def asks(g: Fn) = Regions.calls(g.body).collect { case (x, g, _) if lane(g) => (x, g) }
+
+    /** Those after it that wait behind a boundary, for the release of what an earlier lane made ([[CleanupPlacement.inTurn]]). */
+    def behind(g: Fn): List[(String, String)] =
+      Core.lets(g.body).collect { case (_, Rhs.Catch(h, _)) => h }.flatMap(byName.get).flatMap(h =>
+        asks(h) ++ behind(h)
+      )
     p.counted.map { f =>
-      val asked = Regions.calls(f.body).collect { case (x, g, _) if lane(g) => (x, g) }
-      val alone = asked.groupBy((_, g) => par(g)).filter(_._2.sizeIs < 2).keySet
+      val asked = asks(f)
+      val alone = (asked ++ behind(f)).groupBy((_, g) => par(g)).filter(_._2.sizeIs < 2).keySet
       val found = pars(f, byName).flatMap(_.map(s => s.x.name -> s)).toMap
       f.name -> asked.filter((_, g) => steps(g) || !alone(par(g))).map((x, g) =>
         if steps(g) then Lanes.Site(f.name, x, g, filling(g, byName, check))

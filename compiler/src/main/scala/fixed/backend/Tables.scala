@@ -368,7 +368,7 @@ private[backend] trait Tables extends Satisfied:
       }
 
   /** An entry over generated member `g`, built at the data type's own parameters `own`. It takes
-    * the table, the member's own witnesses, the receiver, then `g`'s callbacks in the capability's
+    * the table, the member's own witnesses, its evidence, the receiver, then `g`'s callbacks in the capability's
     * order, where `variantOrder(v)` is the capability position of `g`'s callback `v` (identity if
     * empty). `g` gets the static witness and tables of each of `args` for its parameter in `own`.
     */
@@ -387,14 +387,13 @@ private[backend] trait Tables extends Satisfied:
       val fixedAt = movedHidden.zip(hiddenAt(movedHidden, moved.map(_._1), moved.map(_._2)))
       val fixed = fixedAt.toMap
       val (entries, captured) = capturing.value
-      val callbacks = params.drop(1)
+      val (leading, callbacks) = params.splitAt(cleanupCount(g) + 1)
       val inCapOrder =
         if variantOrder.isEmpty then callbacks
         else callbacks.indices.map(i => callbacks(variantOrder.indexOf(i))).toList
       val result: Atom.Var = Atom.Var("r", fn.ret)
       val call = Rhs.Call(g, ws ++ params, runtime = false)
-      val entryParams = table :: ws.filterNot(w => fixed.contains(w) || captured.contains(w)) ++ params.take(1) ++
-        inCapOrder
+      val entryParams = table :: ws.filterNot(w => fixed.contains(w) || captured.contains(w)) ++ leading ++ inCapOrder
 
       /** The fixed witnesses are bound by name, so that the layout witnesses computed from them are too ([[Accessors]]). */
       val bound = fixedAt.foldRight(Expr.Let(result, call, Expr.Ret(result)))((wa, body) =>

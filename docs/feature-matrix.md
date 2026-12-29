@@ -212,6 +212,7 @@ Rule Q5.13.c promises the result of the sequential program, and rests on Rule Q5
 |---|---|---|---|---|---|
 | `fip` | `E110` + `E113` | `E110` for any `A` that may be counted | yes | · | · |
 | resource, lent | yes | yes | yes, released once | `B005` | yes, released once |
+| resource, in a type given for a bound | · | released twice where a member hands on a part (gap 34) | · | · | · |
 | resource, made there | `E113` | · | yes | `B005` | · |
 | effect that resumes, handled outside | `E113` | · | · | · | · |
 | effect that resumes, handled inside | yes | · | · | · | · |
@@ -249,7 +250,7 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | result chosen by the compiler, `-> is Folding of u64` | `B005` in the library, also if it is an argument given back; in one program, yes (2026-12-29) (gap 22) |
 | `parMap`, `parFoldMap` with a lambda, of an array, also through a bound `is Parallel of u64` | yes |
 | a recursive `pub data` of the library with `pub Tree satisfies Folding`, folded by the importer | yes; before 2026-12-29 the linked program did not end |
-| `pub Tree satisfies Parallel`, or a `map` of its own in `pub Tree satisfies Functor`: a member that builds a `Tree of B` for a `B` of the member | `B005` in the library (gap 33) |
+| `pub Tree satisfies Parallel`, or a `map` of its own in `pub Tree satisfies Functor`: a member that builds a `Tree of B` for a `B` of the member | yes (2026-12-29), a resource as `B` too |
 | `par` over a value that holds the library's recursive type, whose `fold` is the library's | `E113` (gap 16) |
 
 Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
@@ -401,6 +402,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
+| 34 | A resource inside a type given for a bound, `rest(xs)` with `fn rest(xs: C is Sequencing of H) -> C = xs.tail()`: the call through the bound does not show that the member hands on a part of `xs`, so the part is released twice. The same call on a `List of H` is `E072` | wrong result | 6 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
@@ -441,7 +443,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
-| 33 | A member that has a type parameter of its own and rebuilds a recursive type with it, such as `parMap` in `pub Tree satisfies Parallel`: `B005`, no `Cleanup of B`. The table of the satisfaction has no place for that evidence. A `pub rec fn` with the same body works, and so does a derived `map`. Where the type is not recursive, or with `--no-specialise`, the member compiles, and an abort in it loses the results it has made: no release, no error. A derived `map` loses them in every build | leak | 7 |
 | 22 | A type the compiler chooses, `-> is Folding of u64`: `B005` for a `pub fn` or `pub let` of a package, and for a field, an element of a list, the result of a member and that of a nested `fn`, unless it is the type the compiler takes for the bound; the result of a top-level `fn` and a constant work in one program (2026-12-29) | refused | 7 |
 
 Suggestions:

@@ -235,7 +235,7 @@ fn sum(numbers: is Folding of (N is Numeric)) -> N: ...
 // Cap method type variables introduced by free UPPER_IDENT, no explicit
 // `<R>` needed (the bare `R` is a fresh type variable per Rule 4.1):
 cap Folding:
-    fn fold(init: R, f: (R, Part) -> R) -> R   // R introduced once at first use
+    fn fold(consume init: R, f: (R, Part) -> R) -> R   // R introduced once at first use
 ```
 
 **Non-example.** The following is rejected:
@@ -437,7 +437,7 @@ Inside a `cap` body, the bare identifier `Part` refers to the cap's element-type
 
 ```fixed
 cap Folding:                                   // no `of` — Part is the implicit element type
-    fn fold(init: R, f: (R, Part) -> R) -> R
+    fn fold(consume init: R, f: (R, Part) -> R) -> R
 
 cap Sized of (Part, Size is Numeric):          // Part named explicitly in `of`
     fn size -> Size

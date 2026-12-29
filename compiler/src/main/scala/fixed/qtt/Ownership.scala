@@ -5,8 +5,8 @@ import java.util.concurrent.atomic.AtomicReference
 import scala.collection.mutable
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.core.{EffectBound, SymbolId, SymbolTable, Type}
-import fixed.typer.{MemberTables, Stdlib}
+import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
+import fixed.typer.{MemberTables, Members, Satisfaction, Stdlib}
 import fixed.util.Diagnostic
 
 /** The analysis results, keyed by tree identity. */
@@ -177,6 +177,27 @@ final private[qtt] class Analysis(
       of <- cap.flatMap(symbols.scope.get).flatMap(symbols.capability).toList
       entry <- typing.members.definedBy(of, MemberTables.kindOf(m), m.name).take(1)
     yield (m, id, entry.member.id)
+
+  /** The member that each body of [[members]] is of. */
+  val memberOf: Map[SymbolId, SymbolId] = members.map((_, body, member) => body -> member).toMap
+
+  val holding = Holding(symbols)
+
+  private val standings = mutable.HashMap.empty[Type, List[Type]]
+
+  /** The types that a value of type `t` may have: `t` itself, or for a result `is C` the data types that satisfy `C`. */
+  def standing(t: Type): List[Type] = standings.getOrElseUpdate(
+    t,
+    t match
+      case _: (Type.IsBound | Type.CapRef) =>
+        val caps = Members.expandAliases(symbols, List(t)).collect { case Type.CapRef(c, _, _) => c }
+        symbols.denotations.filter(_.kind == SymKind.Data).map(d => Type.TypeRef(d.id, Nil))
+          .filter(d =>
+            caps.forall(c => unit.typing.exists(s => Satisfaction.boundsReach(s, symbols.satisfactionsOf(d), c)))
+          )
+          .toList
+      case _ => List(t)
+  )
 
   /** Whether satisfaction `s` is of `Resource` or of a capability extending it (`cap Closeable extends Resource of E`). */
   private def releasing(s: Trees.SatisfiesDecl): Boolean =

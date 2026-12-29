@@ -91,7 +91,9 @@ class OwnershipSuite extends munit.FunSuite:
     val twice = "fn f(w: W, h: Handle) -> (Handle, Handle) = (w.m(h), h)\n"
     assertEquals(member("(consume h: Handle) -> Handle", "h", twice), List(DiagCode.E072))
 
-  test("a member that hands on a part of a generic `self` takes no owner, and none cleans up a type parameter"):
+  test(
+    "a member that hands on a part of a generic `self` takes no owner, and none cleans up a type parameter of another"
+  ):
     val get = "cap Get of A:\n    fn get -> A\nBox satisfies Get of A:\n    fn get = self.v\n"
     assertEquals(errors(compile(get + "fn f(b: Box of u64) -> u64 = b.get()\n")), Nil)
     assertEquals(errors(compile(get + "fn f(b: Box of Handle) -> Handle = b.get()\n")), List(DiagCode.E072))
@@ -530,9 +532,59 @@ class OwnershipSuite extends munit.FunSuite:
     for n <- List("both", "named") do assert(cleanups(u, n).contains("B"), n)
     assert(!cleanups(u, "once").contains("B"))
 
-    /** A member takes no evidence, so an own `map` is no error in a program with a resource. */
-    val member = "Two satisfies Functor:\n    fn map(f: Part -> B) = Two.Two(f(self.a), f(self.b))\n"
-    assertEquals(errors(compile(two + member)), Nil)
+    /** A member is given `Cleanup` for each type parameter of its own, so an own `map` holds results as a function does. */
+    val mapped = "Two satisfies Functor:\n    fn map(f: Part -> B) = Two.Two(f(self.a), f(self.b))\n"
+    def map(row: String, f: String) =
+      errors(compile(two + mapped + s"fn g(t: Two of u64) -> Two of Handle$row = t.map((i) -> $f)\n"))
+    assertEquals(map(aborts, "open(i)"), List(DiagCode.E080))
+    assertEquals(map(s"$aborts + Console", "open(i)"), Nil)
+
+    /** As at a call of a function, the evidence is asked for though this `f` does not abort. */
+    assertEquals(map("", "Handle.Handle(i)"), List(DiagCode.E080))
+    assertEquals(map(" with Console", "Handle.Handle(i)"), Nil)
+
+  test("a member that the compiler makes needs the cleanup of the results it holds while its function can abort"):
+    val open = "fn open(n: u64) -> Handle with Fail of String = if n == 3: Fail.fail(\"no\") else: Handle.Handle(n)\n"
+    def calls(result: String, value: String) =
+      List(" with Fail of String", " with Fail of String + Console").map(row =>
+        errors(compile(open + s"fn f(xs: List of u64) -> $result$row = $value\n"))
+      )
+    for (result, value) <- List(
+        "List of Handle" -> "xs.map((i) -> open(i))",
+        "List of Handle" -> "List.unfold(4, (i, build) -> if i == 0: List.Nil else: List.Cons(open(i), build(i - 1)))"
+      )
+    do assertEquals(calls(result, value), List(List(DiagCode.E080), Nil), value)
+
+    /** One result at a time is never held while the function runs again. */
+    assertEquals(
+      calls("Maybe of Handle", "xs.head().fold((i) -> Maybe.Just(open(i)), () -> Maybe.Nothing)"),
+      List(Nil, Nil)
+    )
+    assertEquals(calls("Maybe of Handle", "Maybe.Just(3).map((i) -> open(i))"), List(Nil, Nil))
+
+  test("a member of the prelude that may hand on a part of what it borrows takes no owner"):
+    def of(value: String) = errors(compile(
+      s"fn f(consume xs: List of Handle, consume m: Maybe of Handle) -> () with Console =\n    let _x = $value\n"
+    ))
+    for value <- List("xs.head()", "xs.tail()", "m.orElse(Maybe.Nothing)", "xs.head().fold((h) -> h.n, () -> 0)") do
+      assertEquals(of(value).distinct, List(DiagCode.E072), value)
+    assertEquals(of("m.fold((h) -> h, () -> Handle.Handle(3))"), Nil)
+    assertEquals(errors(compile("fn f(xs: List of u64) -> List of u64 = xs.tail()\n")), Nil)
+
+  test("a fold takes over the value it starts from"):
+    val both = "fn f(xs: List of u64) -> Handle =\n    let h = Handle.Handle(1)\n" +
+      "    let _n = xs.fold(h, (a, _) -> a)\n    h\n"
+    assertEquals(errors(compile(both.replace("-> Handle", "-> Handle with Console"))), List(DiagCode.E072))
+
+  test("an unfoldN takes no owner as its seed or as the value at its limit"):
+    def grown(seed: String, end: String, first: String) = errors(compile(
+      s"fn f() -> List of Handle with Console =\n    List.unfoldN(4, $seed, $end, (s, build) -> List.Cons($first, build(s)))\n"
+    ))
+    assertEquals(grown("1", "List.Nil", "Handle.Handle(s)"), Nil)
+    assertEquals(grown("1", "List.Cons(Handle.Handle(2), List.Nil)", "Handle.Handle(s)"), List(DiagCode.E072))
+    val seeded = "fn f() -> List of u64 with Console =\n" +
+      "    List.unfoldN(4, Handle.Handle(1), List.Nil, (s, build) -> List.Cons(1, build(s)))\n"
+    assertEquals(errors(compile(seeded)), List(DiagCode.E072))
 
   test("an abortive clause owns its payload: a transfer at `Fail.fail`, cleaned unless moved, moved once"):
     val run = "fn run() -> () with Fail of Handle = Fail.fail(Handle.Handle(9))\n"

@@ -344,7 +344,7 @@ What the first programs with such members showed, all repaired:
   call, and now walks that of the receiver's type.
 - A generic type's member that calls itself on a field was not found to be recursive (`spec/type_system.md` Rule 7.4.h.2).
 
-Not repaired: a package cannot export `pub Tree satisfies Parallel` (gap 33 of `docs/feature-matrix.md`).
+A package can export `pub Tree satisfies Parallel` since members take `Cleanup of T` for their own type parameters (2026-12-29).
 
 ## Numbered refusals
 

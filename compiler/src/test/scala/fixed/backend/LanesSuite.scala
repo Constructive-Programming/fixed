@@ -248,6 +248,27 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, call)), found)
     }
 
+  test("Rule Q5.13.e.1: a lane whose result a later lane's abort would have to release is E113"):
+    val owners =
+      "data H: H(n: u64)\nH satisfies Resource of Console:\n    fn release = Console.printLine(self.n.show())\n" +
+        "fn open(n: u64) -> H with Fail of String = if n == 3: Fail.fail(\"no\") else: H.H(n)\n" +
+        "data Two of A: Two(a: A, b: A)\nTwo satisfies Parallel\n"
+    def go(value: String) = asked(
+      "handle go():\n        Fail.fail(e) => e\n        return(n) => n.show()",
+      owners + s"fn go() -> u64 with Console + Fail of String =\n    let t = $value\n    t.a.n\n"
+    )
+    List("par Two.Two(open(1), open(3))", "Two.Two(1, 3).parMap((i) -> open(i))").foreach { value =>
+      val found = go(value)
+      assert(found.nonEmpty && found.forall(_._1 == DiagCode.E113), s"$value: $found")
+      assert(found.exists(_._2.contains("something must run between the lanes")), s"$value: $found")
+    }
+
+    /** Nothing waits where no result needs a release, or where no later lane can abort. */
+    assertEquals(go("par Two.Two(H.H(1), H.H(2))"), Nil)
+    val num = "fn num(n: u64) -> u64 with Fail of String = if n == 3: Fail.fail(\"no\") else: n\n"
+    val sum = "handle (par num(1).wrappingAdd(num(3))):\n        Fail.fail(e) => e\n        return(n) => n.show()"
+    assertEquals(asked(sum, num), Nil)
+
   test("Rule CM5.5 item 5: every build runs the lanes of each `par` that the program reaches"):
     val programs = Path.of("compiler", "src", "test", "fixed", "modes")
     val asking = corpus(programs).map(n => n -> Files.readString(programs.resolve(s"$n.fixed")))

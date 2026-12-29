@@ -1,0 +1,10 @@
+// A function whose result is `C of T`, for a `C` and a `T` that the call gives: each part has the form of its own type.
+use std.io.Console
+fn each(xs: C is Functor of u64, f: u64 -> T) -> C of T = xs.map(f)
+fn main() -> () with Console =
+    let hs = each([1, 2, 3], (i) -> s"<$i>")
+    Console.printLine(hs.fold("", (n: String, h) -> n.concat(h)))
+    let fs = each([1, 2, 3], (i) -> i.toF64() * 1.5)
+    Console.printLine(fs.fold(0.0, (n: f64, h) -> n + h).show())
+    let ps = each([1, 2, 3], (i) -> (i, i.show()))
+    Console.printLine(ps.fold("", (n: String, h) -> n.concat(h.show())))

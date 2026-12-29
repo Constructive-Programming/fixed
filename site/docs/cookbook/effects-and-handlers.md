@@ -316,7 +316,14 @@ the callback runs.
 A value that waits for the next argument counts as well. In
 `Two.Two(open(1), open(3))` the first handle is released when the second
 `open` fails, so the row of the function names the effects of that release
-(Rule Q7.6.0).
+(Rule Q7.6.0). The same holds of a call that builds several values with
+your function: `xs.map((i) -> open(i))` releases the handles it has made
+when a later `open` fails (Rule Q7.6.c.1). A `par` cannot release between
+its lanes, so `par Two.Two(open(1), open(3))` is `E113`.
+
+`tail`, `head` and `orElse` may return a part of a value that they only
+borrow, so they take no value that holds a resource (`E072`). Use a
+`match` there.
 
 You can require one effect and let the caller supply the rest.
 

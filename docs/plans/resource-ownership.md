@@ -177,13 +177,16 @@ The bodies of all members of capabilities are walked since 2026-12-28 (`Walk.mem
 
 Operands that wait are owners since 2026-12-29 (`WalkMoves.operands`; `spec/quantities.md` Rule Q7.6.0; `modes/resource_waiting.fixed`). Before, the backend cleaned such a value where it could, and nothing said where it could not: a build with `--no-specialise` and a function of a package lost it without an error, the row did not name the effects of its release, and a `multishot` operation released it twice. The backend holds a value now only where the analysis finds an abort after it (`OwnershipTable.waits`).
 
+A member takes `Cleanup of T` for each type parameter of its own since 2026-12-29 (owner's decision; `Cleanups.memberCleanups`, `Walk.cleansFor`, `qtt/Holding.scala`; `spec/quantities.md` Rules Q7.6.c, item 4, and Q7.6.c.1; `modes/resource_members.fixed`). So the results that a member holds are cleaned at an abort, also in a `map`, `unfold` or `fold` that the compiler makes. The programs that tested it showed more faults, closed in the same work: a `fold` released its `init` twice where that was an owner; `foldMap` lost what it had combined; a derived `map` lost the owned parts that it does not map; `head`, `tail` and `orElse` handed on a part that they only borrowed; `par`, `parMap` and `parFoldMap` lost the results of earlier lanes, or ran in order without a word (now `E113`); a temporary under a type ascription was not released.
+
 What the analysis still does not see:
 
-- The results that a member's own body holds when it aborts, in code that serves all types: a member takes no `Cleanup of B` for a type parameter of its own (gap 33 of `docs/feature-matrix.md`), and nothing reports it. The same holds of the `map` that the compiler makes, in every build.
 - The bodies of the prelude's members: what they do with an owner is known by name (`Walk.partsTo`). An `Array` of resources is not built: `B005` where the element is known, `E085` at a call that gives a resource to a type parameter which the function, or one it calls, keeps in an array (2026-12-29, also across packages; before, such a program compiled with `--no-specialise` and never released them).
 - A value of type `Self` in a default body, which is one of a type parameter in effect: a resource that satisfies the capability is not released there.
-- A type argument that has an obligation, given to a function whose bound has a member that hands on a part of `self`: the call through the table borrows.
-- A package without a `Resource` of its own, with a member's body that drops a value of a type parameter: a program that gives it a resource for that parameter gets no error.
+- A type argument that has an obligation, given to a function whose bound has a member that hands on a part of `self`: the call through the table borrows, and the part is released twice (gap 34 of `docs/feature-matrix.md`).
+- A result that a bound names, `is Optional of H`: its own type is not known, so what it holds is not tracked.
+- `par` with a result that needs a release, before a lane that can abort: refused (`E113`), as a fork has no release after its lanes have joined.
+- A package without a `Resource` of its own, with a member's body that drops a value of a parameter of its type: a program that gives it a resource for that parameter gets no error.
 
 Remaining work also includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter and resumable operation parameters. A call in a member's body passes the cleanup evidence that its callee takes (`Cleanups.callRow`; `modes/resource_parse.fixed`).
 

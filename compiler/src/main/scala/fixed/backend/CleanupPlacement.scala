@@ -155,14 +155,12 @@ private[backend] trait CleanupPlacement:
       Trees.subtrees(t).foreach(inside.add)
       val (moving, others) = sc.pending.partition(_.sites.exists(inside.contains))
       val live = others.filter(remaining(_, t.span.start).nonEmpty)
-      val (quiet, structural, call) = Trees.bare(t) match
-        case _: Trees.Ident | _: Trees.IntLit | _: Trees.FloatLit | _: Trees.BoolLit | _: Trees.CharLit |
-            _: Trees.StringLit | _: Trees.UnitLit | _: Trees.LambdaExpr => (true, false, false)
-        case _: Trees.Block | _: Trees.IfExpr | _: Trees.MatchExpr => (false, true, false)
-        case m: Trees.MethodCall if selectsField(m)                => (false, false, false)
+      val (structural, call) = Trees.bare(t) match
+        case _: Trees.Block | _: Trees.IfExpr | _: Trees.MatchExpr => (true, false)
+        case m: Trees.MethodCall if selectsField(m)                => (false, false)
         case _: Trees.Apply | _: Trees.Pipe | _: Trees.StaticCall | _: Trees.MethodCall | _: Trees.BinOp =>
-          (false, false, true)
-        case _ => (false, false, false)
+          (false, true)
+        case _ => (false, false)
 
       /** Inner boundaries clean first. To keep reverse acquisition order, an owner live across `t` but acquired after
         * one `t` moves goes down with it, into the parts of `t`. A block, `if` or `match` aborts nowhere but in its
@@ -176,11 +174,17 @@ private[backend] trait CleanupPlacement:
       val rt = ctype(typeOf(t, sc), t.span)
       val atCall = Option.when(call && down.nonEmpty)(Cleanups.AtCall(down, rt, t.span))
       val inner = sc.copy(pending = (moving ++ down).sortBy(_.binder.span.start), atCall = atCall)
-      if (here.isEmpty || quiet) && atCall.isEmpty then lower(inner, k)
+      if (here.isEmpty || quiet(t)) && atCall.isEmpty then lower(inner, k)
       else
         caught(rt)(ret => lower(inner, ret))(r =>
           cleanedOnAbort(parts(here, t.span.start, t.span), sc, t.span)(k(r))
         )
+
+  /** Whether evaluating `t` runs no code that may abort: a name, a literal or a function. */
+  private def quiet(t: Tree): Boolean = Trees.bare(t) match
+    case _: Trees.Ident | _: Trees.IntLit | _: Trees.FloatLit | _: Trees.BoolLit | _: Trees.CharLit |
+        _: Trees.StringLit | _: Trees.UnitLit | _: Trees.LambdaExpr => true
+    case _ => false
 
   /** The root identifier of a move site: `p` of `p.h.g`, or the identifier itself. */
   private def rootOf(site: Tree): Tree = Trees.bare(site) match
@@ -340,7 +344,7 @@ private[backend] trait CleanupPlacement:
   private[backend] def discarded(e: Tree, sc: Scope, statement: Boolean): Boolean =
     releaseMember.isDefined &&
       (ownershipTable match
-        case Some(t) => t.discardCleanups(e).nonEmpty && cleanable(typeOf(e, sc), sc)
+        case Some(t) => t.discardCleanups(Trees.bare(e)).nonEmpty && cleanable(typeOf(e, sc), sc)
         case None    => statement && cleanable(typeOf(e, sc), sc))
 
   /** The arguments of a call that are owned temporaries in a borrowing position, with their values: cleaned after it. */
@@ -410,39 +414,32 @@ private[backend] trait CleanupPlacement:
             case m: Trees.MethodCall => !selectsField(m)
             case _                   => false)
 
-  /** One type for several values: a pair of the first and the others, as a tuple has two parts. */
-  private def paired(types: List[Type]): Type = types.reduceRight((t, rest) => Type.TupleType(List(t, rest)))
+  /** Make the values of `steps` in order, for a receiver that takes them all. Until it does, nobody else releases those
+    * already made, nor the values `waiting` before them: a step that may abort beside one runs as its own function under
+    * `Catch`, and an abort there cleans what waits, last first, once `closing` has run, and goes on.
+    */
+  private[backend] def inTurn(
+      steps: List[Cleanups.Step],
+      sc: Scope,
+      waiting: List[(Atom, Type)] = Nil,
+      closing: Expr => Expr = identity
+  )(k: List[Atom] => Expr): Expr =
+    steps match
+      case Nil          => k(Nil)
+      case step :: more =>
+        val others = waiting.filterNot((a, _) => step.takes.contains(a))
+        val next = (a: Atom) =>
+          inTurn(more, sc, others ++ Option.when(step.waits)(a -> step.tpe), closing)(as => k(a :: as))
+        if others.isEmpty || step.quiet then step.make(next)
+        else
+          caught(ctype(step.tpe, step.at))(step.make)(r =>
+            cleanedOnAbort(held => closing(held(others)), sc, step.at)(next(r))
+          )
 
-  /** The values `as`, of `types`, as one of type [[paired]]. */
-  private def packed(as: List[Atom], types: List[Type], at: Span)(k: K): Expr =
-    as match
-      case a :: (more @ (_ :: _)) =>
-        packed(more, types.tail, at) { rest =>
-          val t = paired(types)
-          val tup = typed(fresh("args", ctype(t, at)), t, at)
-          Expr.Let(tup, Rhs.Con(0, List(a, rest)), k(tup))
-        }
-      case _ => k(as.head)
-
-  /** The values of `types` that `r` holds ([[packed]]). */
-  private def unpacked(r: Atom, types: List[Type], at: Span)(k: List[Atom] => Expr): Expr =
-    types match
-      case t :: (more @ (_ :: _)) =>
-        val parts = List(t, paired(more))
-        val List(x, rest) = parts.map(p => typed(fresh("arg", ctype(p, at)), p, at)): @unchecked
-        val slots = Layout.fieldsOf(ctype(paired(types), at), parts.map(ctype(_, at)), 0, flat)
-        Expr.Let(
-          x,
-          Layout.read(r, slots.head),
-          Expr.Let(rest, Layout.read(r, slots(1)), unpacked(rest, more, at)(as => k(x :: as)))
-        )
-      case _ => k(List(r))
-
-  /** Evaluate `ts` (call arguments, elements) left to right. Once an owned value ([[ownedArgument]]) is held, and what
-    * follows may abort by the analysis ([[OwnershipTable.waits]]), the rest are evaluated as their own function under `Catch`: an abort there cleans the held values, last first, and goes on
-    * aborting. The receiver takes them only when all are evaluated, so an abort inside the callee cleans nothing here.
-    * Without an owned value before the last, this is plain left-to-right evaluation. The call boundary of the tree
-    * these are the operands of ([[untilMoved]]) goes around the call alone, once.
+  /** Evaluate `ts` (call arguments, elements) left to right ([[inTurn]]). An owned value ([[ownedArgument]]) waits where
+    * what follows may abort by the analysis ([[OwnershipTable.waits]]). The receiver takes the values only when all are
+    * evaluated, so an abort inside the callee cleans nothing here. The call boundary of the tree these are the operands
+    * of ([[untilMoved]]) goes around the call alone, once.
     */
   private[backend] def protectedArgs(ts: List[Tree], sc: Scope)(k0: List[Atom] => Expr): Expr =
     val k = sc.atCall.filterNot(placedCalls.contains) match
@@ -451,22 +448,11 @@ private[backend] trait CleanupPlacement:
         val _ = placedCalls.add(c)
         (as: List[Atom]) =>
           caught(c.rt)(_ => k0(as))(r => cleanedOnAbort(parts(c.late, c.at.start, c.at), sc, c.at)(Expr.Ret(r)))
-    def go(ts: List[Tree], held: List[(Atom, Type)])(k: List[Atom] => Expr): Expr =
-      ts match
-        case Nil                => k(Nil)
-        case _ if held.nonEmpty =>
-          val at = ts.head.span
-          val types = ts.map(typeOf(_, sc))
-          caught(ctype(paired(types), at))(ret => go(ts, Nil)(as => packed(as, types, at)(ret))) { r =>
-            cleanedOnAbort(_(held), sc, at)(unpacked(r, types, at)(k))
-          }
-        case t :: more =>
-          expr(t, sc)(a =>
-            val waits = more.nonEmpty && ownershipTable.forall(_.waits(t)) && ownedArgument(t, sc)
-            val keep = if waits then List(a -> typeOf(t, sc)) else Nil
-            go(more, keep)(as => k(a :: as))
-          )
-    go(ts, Nil)(k)
+    val steps = ts.zipWithIndex.map { (t, i) =>
+      lazy val waits = i < ts.size - 1 && ownershipTable.forall(_.waits(t)) && ownedArgument(t, sc)
+      Cleanups.Step(typeOf(t, sc), t.span, expr(t, sc), waits, quiet(t))
+    }
+    inTurn(steps, sc)(k)
 
   /** Whether wildcard `pat`, matching a part of type `t`, drops an owned part, by the analysis. */
   private[backend] def dropsPart(pat: Tree, t: Type, sc: Scope): Boolean =

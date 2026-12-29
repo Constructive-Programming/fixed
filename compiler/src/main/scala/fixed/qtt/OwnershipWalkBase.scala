@@ -65,7 +65,9 @@ abstract private[qtt] class WalkBase(
   protected val symbols: fixed.core.SymbolTable = analysis.symbols
   protected val types: Types = analysis.types
   protected val scope: Map[String, SymbolId] = symbols.scopeFor(inPrelude)
-  protected val tparams: List[SymbolId] = symbols.typeParamsOf(owner)
+
+  /** The type parameters that a caller gives, with their `Cleanup`: those of the function, or of the member's own. */
+  protected val tparams: List[SymbolId] = symbols.typeParamsOf(analysis.memberOf.getOrElse(owner, owner))
 
   /** Whether this is a member's body: its row is the member's, and `self` is a parameter of it. */
   protected val isMember: Boolean = symbols(owner).kind == SymKind.Method
@@ -294,7 +296,7 @@ abstract private[qtt] class WalkBase(
     info.map(_.effect).orElse(scope.get(c.effect))
 
   /** The row variables in a function/type signature, including those of its parameter function types. */
-  private def rowVarsOf(id: SymbolId): Set[SymbolId] =
+  protected def rowVarsOf(id: SymbolId): Set[SymbolId] =
     def all(t: Type): List[EffectBound] = t match
       case Type.ArrowType(l, r, fx) => fx.effects ++ all(l) ++ all(r)
       case Type.Generic(_, _, fn)   => all(fn)
@@ -579,11 +581,7 @@ abstract private[qtt] class WalkBase(
       if !cleaned(b) && !skip(b) then
         binders.get(b).foreach { x =>
           val it = item(x)
-
-          /** A member is given no `Cleanup of T`, so what waits in its body at a type parameter needs none (gap 33). */
-          val unmet = isMember && x.name.isEmpty && !types.concrete(x.tpe)
-          if it.plan != TypeCleanup.NoCleanup && !unmet then
-            require(it.plan, span, s"${shown(x)} on an abort before it moves")
+          if it.plan != TypeCleanup.NoCleanup then require(it.plan, span, s"${shown(x)} on an abort before it moves")
         }
     }
 

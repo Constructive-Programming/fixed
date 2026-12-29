@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.57
+**Status:** Draft v0.3.58
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.57.** §4.18 and Rule S4.9.m: `fold`, `foldRight` and `foldSetBits` declare `init` as `consume` (`spec/quantities.md` Rule Q7.6.c.1). A satisfaction that writes them needs no change. `foldMap` cleans what it has combined where its function aborts.
 
 **Changes from v0.3.56.** Rule S4.18.c (owner's decision of 2026-12-29): a type of the program whose shape can be shared out writes `Tree satisfies Parallel` and no bodies (`spec/type_system.md` Rule 7.4.m).
 
@@ -843,7 +845,7 @@ pub cap BitComposition extends BitSize:
     fn leadingZeros -> u64
     fn trailingZeros -> u64
     fn bitIndex(i: u64) -> bool
-    fn foldSetBits(init: R, f: (R, Self) -> R with E) -> R with E
+    fn foldSetBits(consume init: R, f: (R, Self) -> R with E) -> R with E
 
 pub cap BitRotation:
     fn rotateLeft(distance: u64) -> Self
@@ -1460,11 +1462,14 @@ cap Monoid extends Eq:
     prop zeroRight: forall (a: Self) -> a.combine(Self.zero) == a
 
 cap Folding:
-    fn fold(init: R, f: (R, Part) -> R) -> R
-    fn foldRight(init: R, f: (Part, R) -> R) -> R
+    fn fold(consume init: R, f: (R, Part) -> R) -> R
+    fn foldRight(consume init: R, f: (Part, R) -> R) -> R
     fn find(pred: Part -> bool) -> is Optional of Part =
         self.fold(Optional.none, (found, x) -> found.fold((_) -> found, () -> if pred(x): Optional.some(x) else: found))
-    fn foldMap(f: Part -> (M is Monoid)) -> M = self.fold(M.zero, (acc, x) -> acc.combine(f(x)))
+    fn foldMap(f: Part -> (M is Monoid)) -> M = $combined(self, f)
+
+fn $combined(parts: C is Folding of A, f: A -> (M is Monoid)) -> M =
+    parts.fold(M.zero, (acc, x) -> acc.combine(f(x)))
 ```
 
 **Rule S4.18.a (`foldMap`).** `foldMap(f)` combines `f` of each part, in order, from `zero`. The effects of `f` are those of the call. The program chooses the way to combine by the type that `f` returns: `words.foldMap((w) -> w.show())` joins text.
