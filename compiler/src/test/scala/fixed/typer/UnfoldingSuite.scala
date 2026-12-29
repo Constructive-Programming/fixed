@@ -36,6 +36,53 @@ class UnfoldingSuite extends FunSuite:
     val rest = List("build(k)", "List.Cons(k, build(k).map((x) -> x))", "[k - 1].fold([], (_, x) -> build(x))")
     rest.foreach(b => assertEquals(errors(of(b)).map(_._1), List(DiagCode.E080), b))
 
+  test("a remainder by the counter is smaller, where the counter is unsigned and not 0"):
+    def of(ty: String, body: String) =
+      s"""fn f(a: $ty, b: $ty) -> List of $ty with DivideByZero + Overflow =
+         |    List.unfold((a, b), (pair, build) ->
+         |        let (x, y) = pair
+         |        $body)
+         |""".stripMargin
+    accepted(of("u32", "if y == 0: [] else: List.Cons(y, build((y, x % y)))"))
+    accepted(of("u64", "if y > 0: (if x > 9: build((y, x % y)) else: build((x, y / 2))) else: []"))
+    val endless = List(
+      of("u32", "List.Cons(y, build((y, x % y)))"),
+      of("u32", "if x == 0: [] else: build((y, x % y))"),
+      of("u32", "if y == 0: [] else: build((x, y % x))"),
+      of("u32", "if y == 0: [] else: build((y, x % 7))"),
+      of("u32", "if y == 0: [] else: build((y, (x % y) + 1))"),
+      of("i32", "if y == 0: [] else: build((y, x % y))")
+    )
+    endless.foreach(p => assertEquals(errors(p).map(_._1), List(DiagCode.E080), p))
+
+  /** Refused: the same value again, a test of something else, a name bound again after the test, and both directions. */
+  test("a seed that its guard states to be past the counter is, whatever it is made of"):
+    def of(ty: String, body: String) =
+      s"""fn t(f: $ty -> $ty, s: $ty) -> List of $ty =
+         |    List.unfold(s, (i, build) ->
+         |        let p = f(i)
+         |        $body)
+         |""".stripMargin
+    val ending = List(
+      "if p < i: List.Cons(i, build(p)) else: []",
+      "if p > i && i != 7: List.Cons(i, build(p)) else: []",
+      "if p >= i: [] else: List.Cons(i, build(p))",
+      "if i <= p || i == 7: [] else: List.Cons(i, build(p))",
+      "let q = p\n        if i > p: List.Cons(i, build(q)) else: []"
+    )
+    val endless = List(
+      "if p <= i: List.Cons(i, build(p)) else: []",
+      "if p < s: List.Cons(i, build(p)) else: []",
+      "if p < i || i == 7: List.Cons(i, build(p)) else: []",
+      "if p < i: List.Cons(i, build(f(p))) else: []",
+      "if p < i:\n            let p = f(p)\n            List.Cons(i, build(p))\n        else: []",
+      "if p < i: List.Cons(i, build(p)) else: if p > i: List.Cons(i, build(p)) else: []"
+    )
+    List("u64", "i32").foreach { ty =>
+      ending.foreach(b => accepted(of(ty, b)))
+      endless.foreach(b => assertEquals(errors(of(ty, b)).map(_._1), List(DiagCode.E080), b))
+    }
+
   test("`build` passed on, or a step that is not in view, performs `Diverge`, in the rows of both"):
     val header = "fn give(b: (u64) -> List of u64, k: u64) -> List of u64 = b(k)\n\n"
     val passed = (row: String) =>

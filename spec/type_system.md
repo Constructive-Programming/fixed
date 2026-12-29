@@ -2,9 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.54
+**Status:** Draft v0.5.56
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.55.** Rule 7.4.i, shape 1 (owner's request of 2026-12-29): a counter may also go to any value that the guard compares with it, `let p = e` and `if p < i`, so a walk whose next position is read from memory ends without `Diverge`.
+
+**Changes from v0.5.54.** Rule 7.4.i, shape 1 (owner's request of 2026-12-29): an unsigned counter may also go to a remainder of itself, `x % c`, so Euclid's algorithm written with `unfold` ends without `Diverge`.
 
 **Changes from v0.5.53.** New Rule 7.4.m (owner's decision of 2026-12-29): a data type that asks for `Parallel`, and whose shape can be shared out, gets `parMap` and `parFoldMap`. Before, it was `T010`. Rule 7.4.l: a satisfaction of `Parallel` asks for `Folding` too. Rule 7.4.h.2, as built: a member of a generic type that calls itself on a field needs its mark; before, a missing `rec` was not found there and a written one was `W118`.
 
@@ -1563,7 +1567,7 @@ Rule 7.4.h still says which recursion is accepted. A function that it refuses is
 
 The program states no measure (owner's decision, fourth round of P6: shapes now, an explicit measure later). The static check establishes termination, with the status `proved`, for the steps of these shapes, and for no other:
 
-1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))` or `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`.
+1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), taking a remainder by the counter itself (`x % c`, which is below `c`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))`, `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`, or `(pair, build) -> let (x, y) = pair; if y == 0: Nil else: Cons(y, build((y, x % y)))`. The guard may also state the move itself, whatever the next value is made of: with `let p = e`, a call `build(p)` under `p < i` moves down and one under `p > i` moves up, and an integer type has finitely many values on either side. The guard and the seed must name one `let`, since a name bound again may have another value: `(i, build) -> let p = parent.at(i); if p < i: Up(build(p)) else: First(i)`.
 2. **A structure.** Every new recursive seed is a strict sub-value of the seed, in the sense of Rule 7.4.h: a step that matches the seed `xs` and returns `Nil` for `Nil` and `Cons(f(h), build(t))` for `Cons(h, t)`.
 
 A step of another shape leaves traversal-induced `Diverge` in the row; the program declares it, uses `unfoldN` below, or assumes a prop (`assume prop`, `spec/properties.md`). A way to state a measure in the program is open (OQ-T4).
