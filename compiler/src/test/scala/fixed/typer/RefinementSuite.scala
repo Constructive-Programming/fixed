@@ -79,6 +79,88 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
         "refinement between(0, 9) + positive() on u64 is not proved here: counterexample: the argument may be 0")
     )
 
+  test("a refinement among the bounds of a type parameter is established at each call, as one of a known type is"):
+    val age = between + "fn age(a: N is Numeric + between(0, 1000)) -> N = a\n" +
+      "fn fare(a: Distance is between(0, 1000)) -> Distance = a\nfn any(a: is Show + between(0, 1000)) -> String = a.show()\n"
+    val bad = "is not proved here: counterexample: the argument may be 2999"
+    assertEquals(
+      refinementErrors(age + "fn f() -> u64 = age(2999)\nfn g() -> u64 = fare(2999)\nfn h() -> String = any(2999)\n"),
+      List(
+        "2999" -> s"refinement between(0, 1000) on N $bad",
+        "2999" -> s"refinement between(0, 1000) on Distance $bad",
+        "2999" -> s"refinement between(0, 1000) on is Show + between(0, 1000) $bad"
+      )
+    )
+    val good = List(
+      "fn f() -> u64 = age(29)\n",
+      "fn f(m: u64) -> u64 = if m <= 1000: fare(m) else: 0\n",
+      "fn f() -> String =\n    let m = 29\n    any(m)\n",
+      "fn f(m: u8 is between(0, 9)) -> u8 = age(m)\n",
+      "fn f(m: N is Numeric + between(0, 1000)) -> N = age(m)\n"
+    )
+    good.foreach(c => assertEquals(diags(age + c), Nil, c))
+    val open = List(
+      "fn f() -> String =\n    let m = 2999\n    any(m)\n",
+      "fn f(m: N is Numeric) -> N = age(m)\n",
+      "fn f(m: N is Numeric + between(0, 2000)) -> N = age(m)\n",
+      "fn f(m: N is Numeric + between(0, 1000), n: N) -> N = age(n)\n",
+      "fn f() -> f64 = age(29.5)\n",
+      "fn f(m: f64) -> f64 = age(m)\n",
+      "fn f() -> String = any(\"x\")\n",
+      "fn f(ms: List of u64) -> List of u64 = ms.map(age)\n"
+    )
+    open.foreach(c => assertEquals(refinementErrors(age + c).size, 1, c))
+
+  test("E107: an integer literal of a data type, which has an order of its own, is no number for the prover"):
+    def members(names: String, sig: String) = names.split(" ").map(n => s"    fn $n$sig = self\n").mkString
+    val m =
+      "data M:\n    M(n: i64)\n\nM satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" +
+        members("add sub mul", "(other: M) -> M with Overflow") +
+        members("div rem", "(other: M) -> M with Arithmetic") +
+        members("negate", " -> M with Overflow") + members("wrappingNegate saturatingNegate", " -> M") +
+        members("wrappingAdd wrappingSub wrappingMul saturatingAdd saturatingSub saturatingMul", "(other: M) -> M") +
+        members("wrappingDiv wrappingRem saturatingDiv", "(other: M) -> M with DivideByZero") +
+        "\nM satisfies Ord:\n    fn compare(other: M) -> is Ordering = other.n.compare(self.n)\n\n" +
+        "cap C:\n    fn put(a: N is Numeric + between(0, 9)) -> N\n\n" +
+        "fn age(a: N is Numeric + between(0, 9)) -> N = a\nfn eat(m: M) -> M = m\n"
+    val calls = List("age(5 is M)", "eat(age(5))", "c.put(5 is M)")
+    calls.foreach { call =>
+      val found = diags(between + m + s"fn f(c: is C) -> M with Overflow = $call\n").filter(_.isError)
+      assertEquals(found.map(_.code), List(DiagCode.E107), s"$call: $found")
+    }
+
+  test("a type parameter keeps a refinement that names another parameter only if the call passes that one too"):
+    val above = "fn above(lo: N is Ord) -> cap of N =\n    prop above: lo < Self\n" +
+      "fn g(lo: N is Integral, x: N is above(lo)) -> N = x\n"
+    def f(call: String) = refinementErrors(above + s"fn f(lo: N is Integral, x: N is above(lo)) -> N = $call\n").size
+    assertEquals(List("g(lo, x)", "g(x, x)", "g(5, x)", "f(5, x)", "f(lo, x)").map(f), List(0, 1, 1, 1, 0))
+
+  test("E107: a refinement of a type parameter where nothing establishes it"):
+    val places = List(
+      "fn f(xs: is Folding of (N is Numeric + between(0, 9))) -> u64 = 3\n",
+      "fn f(g: (N is Show + between(0, 9)) -> String, x: N) -> String = g(x)\n",
+      "fn f(a: N is Show + between(0, 9) = 3) -> String = a.show()\n",
+      "fn f() -> String =\n    fn g(a: N is Show + between(0, 9)) -> String = a.show()\n    g(3)\n",
+      "fn f() -> String = ((a: is Show + between(0, 9)) -> a.show())(3)\n",
+      "data D of (N is Show + between(0, 9)):\n    D(x: N)\n",
+      "cap C of (N is Numeric + between(0, 9)):\n    fn m -> N\n",
+      "cap C:\n    Self.fn m(a: N is Show + between(0, 9)) -> String\n",
+      "cap C extends between(0, 9):\n    fn m -> u64\n",
+      "effect E:\n    fn op(a: N is Show + between(0, 9)) -> String\n",
+      "type Small = Show + between(0, 9)\nfn f(a: N is Small) -> String = a.show()\n",
+      "prop p: forall (n: N is Integral + between(0, 9)) -> n == n\n"
+    )
+    places.foreach { c =>
+      val found = refinementErrors(between + c).map(_._2)
+      assert(found.sizeIs == 1 && found.head.contains(" on a type parameter is not proved here: "), s"$c: $found")
+    }
+
+  test("a refined anonymous result is proved of the body's value"):
+    def f(value: String) =
+      refinementErrors(between +
+        s"fn f() -> is Show + between(0, 9) = $value\nlet a: is Show + between(0, 9) = $value\n")
+    assertEquals((f("5").size, f("2999").size), (0, 2))
+
   test("the diagnostics are those of the last round: an element premise a later round finds proves the call"):
     /** `e` is typed before its builder `upto`, so the first round has no element premise for `x`. */
     val code = between + "fn e(n: u64) -> List of u64 = if n <= 1001: upto(n).map((x) -> f(x)) else: List.Nil\n" +

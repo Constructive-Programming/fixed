@@ -111,9 +111,9 @@ private[backend] trait Nested:
     unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => symbols(id) } match
       case Some(d) =>
         val ps = symbols.membersOf(d.id).filter(_.kind == SymKind.ValueParam).toList
-        val ret = d.info match
-          case Type.ArrowType(_, r, _) => concrete(r, sc.sigma, sc.bounds)
-          case _                       => Type.UnitType
+        val written = TypeOps.signature(d.info)._2
+        val ret = concrete(written, sc.sigma, sc.bounds)
+        returned(f.body, written, sc)
         val hidden = symbols.typeParamsOf(d.id).flatMap(p => hiddenOf(Type.TypeRef(p, Nil)))
         val fx = inferredRow(effectRow(d.info), d.id)
         val entry = Entry(fx, sc)

@@ -336,7 +336,7 @@ object Namer:
     val written = fn.returnType.map(t => refinedType(c1, t).filter(_ => refinable).getOrElse(Refined(t, Nil)))
     val (c2, ret) = written.fold((c1, Type.UnitType)) { r =>
       val (ci, rs) = refinements(c1, r)
-      typeOf(if rs.isEmpty then ci else ci.copy(table = ci.table.refined(c.owner, rs)), r.base)
+      refinedBase(if rs.isEmpty then ci else ci.copy(table = ci.table.refined(c.owner, rs)), r, rs)
     }
     val (c3, result) = ret match
       case Type.ArrowType(lhs, r, fx) =>
@@ -386,8 +386,9 @@ object Namer:
     else
       refinedType(c, p.typeAnn).map { r =>
         val (c1, rs) = refinements(c, r)
-        val (c2, t) = typeOf(c1, r.base)
-        val (c3, id) = param(c2, p, t)
+        val (c2, written) = refinedBase(c1, r, rs)
+        val (ca, t) = anonymous(c2, written, p.span)
+        val (c3, id) = param(ca, p, t)
         (c3.copy(table = c3.table.refined(id, rs)), t)
       }.orElse(if c.table(c.owner).kind == SymKind.Fn then refinedInputs(c, p) else None)
 
@@ -396,7 +397,7 @@ object Namer:
       val written = a.lhs match
         case Trees.TupleArrowLhs(types, _) => types
         case single                        => List(single)
-      val split = written.map(t => refinedType(c, t).filterNot(_.elements).getOrElse(Refined(t, Nil)))
+      val split = written.map(t => refinedType(c, t).filterNot(r => r.elements || r.open).getOrElse(Refined(t, Nil)))
       Option.when(split.exists(_.calls.nonEmpty)) {
         val (c1, t) = typeOf(c, a.copy(lhs = Trees.TupleArrowLhs(split.map(_.base), a.lhs.span)))
         val (c2, f) = param(c1, p, t)
@@ -415,22 +416,41 @@ object Namer:
       }
     case _ => None
 
-  /** A type written with refinement calls: the type without them, and whether they are of its elements. */
-  final private case class Refined(base: Tree, calls: List[Tree], elements: Boolean = false)
+  /** A type written with refinement calls: the type without them, whether they are of its elements, and whether it is
+    * `open`, a type parameter that each call says the type of.
+    */
+  final private case class Refined(base: Tree, calls: List[Tree], elements: Boolean = false, open: Boolean = false)
+
+  /** The type `r` is without its refinements `rs`; a type parameter keeps them among its bounds, as written. */
+  private def refinedBase(c: Ctx, r: Refined, rs: List[Type.RefinementType]): (Ctx, Type) =
+    typeOf(c, r.base) match
+      case (c1, t @ Type.TypeRef(id, _)) if r.open && c1.table(id).kind == SymKind.TypeParam =>
+        val own = c1.table(id).info match
+          case Type.IsBound(bs) => bs
+          case _                => Nil
+        (c1.copy(table = c1.table.refine(id, Type.IsBound(own ++ rs))), t)
+      case (c1, Type.IsBound(bs)) if r.open => (c1, Type.IsBound(bs ++ rs))
+      case other                            => other
 
   /** `t`, an integer type, an array of one or a data type in scope with refinement calls only, as that type and the calls
-    * (`spec/type_system.md` Rule 6.3.0, "What may stand before `is`").
+    * (`spec/type_system.md` Rule 6.3.0, "What may stand before `is`"); or a type parameter, named or not, whose bounds
+    * have refinement calls among them (`N is Numeric + between(0, 150)`).
     */
   private def refinedType(c: Ctx, t: Tree): Option[Refined] =
+    def open(caps: List[Tree])(base: List[Tree] => Tree) =
+      val (calls, others) = caps.partition(refines)
+      Option.unless(caps.exists(primitive))(Refined(base(others), calls, open = true))
     val split = t match
       case Trees.IsBound((n: Trees.PrimitiveType) :: calls, _) if integer(n.name) => Some(Refined(n, calls))
       case Trees.TypeRef("Array", Some(of), span) if c.lookup("Array") == c.table.prelude.get("Array") =>
         refinedType(c, of).collect:
-          case Refined(n: Trees.PrimitiveType, calls, _) =>
+          case Refined(n: Trees.PrimitiveType, calls, _, _) =>
             Refined(Trees.TypeRef("Array", Some(n), span), calls, elements = true)
       case Trees.NamedAlias(name, calls, span) if c.lookup(name).exists(id => refinable(c, c.table(id).kind)) =>
         Some(Refined(Trees.TypeRef(name, None, span), calls))
-      case _ => None
+      case Trees.NamedAlias(name, caps, span) => open(caps)(Trees.NamedAlias(name, _, span))
+      case Trees.IsBound(caps, span)          => open(caps)(Trees.IsBound(_, span))
+      case _                                  => None
     split.filter { r =>
       r.calls.nonEmpty && r.calls.forall { case _: Trees.RefinementCall => true; case _ => false }
     }
@@ -459,7 +479,8 @@ object Namer:
   private def capSignature(c: Ctx, cap: Trees.CapDecl): (Ctx, Type) =
     val (c1, _) = ofParams(c, cap.ofParams)
     val (c2, _) = mapAccum(c1, cap.valueParams)(valueParam(_, _))
-    val (c3, supers) = capBounds(noMerge(c2, cap.extendsList), cap.extendsList.map(withoutMerges))
+    val (ce, supers) = capBounds(noMerge(c2, cap.extendsList), cap.extendsList.map(withoutMerges))
+    val c3 = unestablished(ce, supers, cap.span)
     val c4 = cap.body.foldLeft(c3.copy(table = c3.table.refine(c.owner, Type.IsBound(supers)))) { (ci, item) =>
       item match
         case m: Trees.InstanceMethod => withDefault(member(ci, m, SymKind.Method), m)
@@ -561,6 +582,10 @@ object Namer:
     }
     (c2.copy(table = c2.table.refine(id, info)), id)
 
+  private def primitive(t: Tree): Boolean = t match
+    case _: Trees.PrimitiveType => true
+    case _                      => false
+
   private def refines(t: Tree): Boolean = t match
     case _: Trees.RefinementCall => true
     case _                       => false
@@ -615,7 +640,7 @@ object Namer:
           case None                   =>
             val (c2, id) = introduce(c1, name, Nil, span)
             (c2, Type.TypeRef(id, args))
-      case a: Trees.NamedAlias if refinedType(c, a).isDefined =>
+      case a: Trees.NamedAlias if refinedType(c, a).exists(!_.open) =>
         val (c1, rs) = refinements(c, Refined(a, a.caps))
         val (c2, t) = typeOf(c1, Trees.TypeRef(a.name, None, a.span))
         (rs.headOption.fold(c2)(notEstablished(c2, _, a.name, a.span)), t)
@@ -787,20 +812,26 @@ object Namer:
       case (ci, _) => ci
     }
 
-  /** `E107` for a refinement of an integer type where none is established yet ([[notEstablished]]). */
+  /** `E107` for a refinement of an integer type where none is established yet ([[notEstablished]]); one of a type
+    * parameter, its own or an alias's, is left to the typer to report ([[SymbolTable.unestablished]]).
+    */
   private def unestablished(c: Ctx, bounds: List[Type], span: Span): Ctx =
     val prim = bounds.collectFirst { case Type.PrimType(n) if integer(n) => n }
-    bounds.collectFirst { case r: Type.RefinementType => r }.zip(prim).fold(c)((r, n) => notEstablished(c, r, n, span))
+    Members.expandAliases(c.table, bounds).collectFirst { case r: Type.RefinementType => r }.fold(c)(r =>
+      prim.fold(c.copy(table = c.table.unestablished(r, span)))(notEstablished(c, r, _, span))
+    )
 
   /** `E107` for refinement `r` of the type `on`: only the parameters and the result of a top-level `fn` and of a capability's
     * method, and the parameters of a `fn`'s function types have a refinement proved where a value meets it
     * ([[refinedParam]]); elsewhere it would be taken on trust.
     */
   private def notEstablished(c: Ctx, r: Type.RefinementType, on: String, span: Span): Ctx =
-    val msg = s"refinement ${c.table.render(r)} on $on is not proved here: the compiler establishes a refinement " +
-      "by generator calls only on a parameter of a top-level fn or of a capability's method, without a default, on a " +
-      "parameter of a top-level fn's function type, and on the result of either, so far"
-    c.error(DiagCode.E107, span, msg)
+    c.error(DiagCode.E107, span, s"refinement ${c.table.render(r)} on $on is not proved here: $places")
+
+  /** Where a refinement is established. */
+  private[typer] val places = "the compiler establishes a refinement by generator calls only on a parameter of a " +
+    "top-level fn or of a capability's method, without a default, on a parameter of a top-level fn's function type, " +
+    "and on the result of either, so far"
 
   /** A refinement-call argument as a symbolic term. */
   private def symbolicTerm(c: Ctx, tree: Tree): (Ctx, Option[SymbolicTerm]) =

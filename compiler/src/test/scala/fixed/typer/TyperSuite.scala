@@ -668,7 +668,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
   test("3.1.M5: refinement calls are stripped before resolving (spec 8.5.1)"):
     val s = typedUnit(optSat +
       "fn between(lo: N is Ord, hi: N) -> cap of N\nfn wrap(x: u64) -> is Opt of u64 + between(1, 99) = Opt.some(x)\n")
-    assertEquals(s.diags, Nil)
+    assertEquals(codes(s), List(DiagCode.E107), "resolved, and the refinement is not proved of the value")
     assertEquals(programConstructors(s).size, 1)
 
   test("3.1.M5: two satisfying constructors are ambiguous (T011); none in scope stays abstract"):

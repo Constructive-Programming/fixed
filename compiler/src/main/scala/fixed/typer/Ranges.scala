@@ -436,7 +436,7 @@ object Ranges:
     s
 
   /** The expressions whose value is `b`'s. */
-  private[typer] def tails(b: Tree): List[Tree] = b match
+  private[fixed] def tails(b: Tree): List[Tree] = b match
     case Trees.IfExpr(_, a, c, _)                => tails(a) ++ tails(c)
     case Trees.Block(stmts, _) if stmts.nonEmpty => tails(stmts.last)
     case Trees.MatchExpr(_, cases, _)            => cases.flatMap(c => tails(c.body))
@@ -571,7 +571,12 @@ object Ranges:
     if ctx.erased then s
     else
       args.foldLeft(s) { case (si, (p, a, _)) =>
-        establish(si, Met(s.symbols.refinementsOf(p), args), s.symbols(p).info, a)
+        establish(
+          si,
+          Met(s.symbols.refinementsOf(p).filterNot(TypeParamRefinements.stands(s, _, args, a)), args),
+          s.symbols(p).info,
+          a
+        )
       }
 
   /** The context of what runs after `t`: each read `a.at(i)` that `t` certainly ran has passed. */
@@ -663,11 +668,16 @@ object Ranges:
       ctx: Context
   ): TyperState =
     val on = s"${named(s, m)} on ${s.symbols.render(ty)}"
+    val open = TypeParamRefinements.open(s, ty, arg)
+    val number = TypeParamRefinements.number(s, ty, arg, open.nonEmpty)
     def asked(arrays: Boolean) =
       val g =
-        RangeGoal(s, ctx, None, arg.span, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
+        RangeGoal(s, ctx, open, arg.span, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
       val self = g.operand(arg, ctx.local)
-      val claims = if self == Invariants.Value.Unknown then Left(unread) else g.claim(m, self)
+      val claims = self match
+        case Invariants.Value.Unknown           => Left(unread)
+        case _: Invariants.Value.Num if !number => Left(unread)
+        case _                                  => g.claim(m, self)
       val found = claims.map { cs =>
         g.assumeFacts()
         if arrays then g.positions()
@@ -685,7 +695,7 @@ object Ranges:
           case Right((Result.Proved(_), _))          => None
           case Right((Result.Refuted(vs, _, _), ob)) => Some(counterexample(vs, self) -> ob.hypotheses)
           case Right((Result.Open(reason, _), ob))   => Some(openReason(s, reason) -> ob.hypotheses)
-        why.fold(s) { (w, used) =>
+        why.fold(open.fold(s)(_ => TypeParamRefinements.later(s, arg, value(s, arg).isRight, on))) { (w, used) =>
           val hint =
             s"${Refinements.knownHere(used)}test the argument with an `if` whose condition the prover reads"
           unproved(s, arg.span, s"$on is not proved here: $w", Some(hint))
@@ -707,8 +717,9 @@ object Ranges:
   def checkArrays(s: TyperState): TyperState =
     s.onArrays.filterNot((call, _) => s.typeOf(call).exists(t => isArray(s, t) || isOwn(s, t, "Raster"))).map(
       _._2
-    ).distinct
-      .foldLeft(s)((si, d) => unproved(si, d.span, d.message, d.suggestion))
+    ).distinct.foldLeft(s)(unproved)
+
+  private[typer] def unproved(s: TyperState, d: Diagnostic): TyperState = unproved(s, d.span, d.message, d.suggestion)
 
   /** Why a goal is open, as a diagnostic says it: the budget where it ran out. */
   private[typer] def openReason(s: TyperState, reason: String): String =

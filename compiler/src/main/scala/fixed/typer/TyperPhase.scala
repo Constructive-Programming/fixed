@@ -46,7 +46,31 @@ object TyperPhase extends Phase:
     if needed != choices then typed(source, written, needed)
     else
       val recursion = if state.errors == 0 then Totality.check(tree, state) else Nil
-      unit.copy(typing = Some(state), goals = goals.decided).report(namerDiags ++ state.diags ++ recursion)
+      val decided = goals.decided
+      val known = settled(tree, symbols, state)(rounds(tree, _, goals, Some(prelude), Some(unit), choices.rows))
+      val wrong = if known eq state then Nil else known.diags.filter(_.isError)
+      unit.copy(typing = Some(known), goals = decided).report(namerDiags ++ state.diags ++ recursion ++ wrong)
+
+  /** `state`, where it has no error, typed again until each anonymous result that a body fixes to a concrete type has it
+    * ([[Results]]). An error then is one that the bounds hid: the values that a body returns have two types. Then the
+    * same for the results that are of a type parameter of their `fn`, which each call says the type of: that a value has
+    * a type only later in the caller can lose a proof, and then such results stay bounds.
+    *
+    * ponytail: one result that loses a proof keeps all of the second kind bounds, `B005` where the backend needs the
+    * type; settle them one by one if a program meets it.
+    */
+  @scala.annotation.tailrec
+  private def settled(tree: Tree, table: SymbolTable, state: TyperState)(typed: SymbolTable => TyperState): TyperState =
+    def found(params: Boolean) = if state.errors == 0 then Results.settled(state, itemsOf(tree), params) else Map.empty
+    val concrete = found(false)
+    val results = if concrete.isEmpty then found(true) else concrete
+    val next = Results.in(table, results)
+    val again = if results.isEmpty then state else typed(next)
+    if results.isEmpty || concrete.isEmpty && again.errors > 0 then state
+    else
+      val written =
+        results.map((id, _) => id -> state.symbols(id).info).collect { case (id, a: Type.ArrowType) => id -> a.rhs }
+      settled(tree, next, again.copy(written = written ++ state.written))(typed)
 
   /** Type every top-level `fn` body and check the declarations, the program's in its scope and the
     * prelude's in the prelude's; returns the finished state of the last round (`spec/effects.md`
@@ -93,6 +117,7 @@ object TyperPhase extends Phase:
       consulted = Set.empty,
       openOps = Nil,
       onArrays = Nil,
+      openArgs = Nil,
       decoded = Nil,
       widened = Nil
     )

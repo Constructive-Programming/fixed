@@ -139,7 +139,7 @@ pattern, and the refined parameter of a lambda.
 | condition at the call, operation in the callee | yes | · | **gap** |
 | division by a constant argument | yes | · | **gap** |
 | refined argument | yes | yes | yes |
-| refined result, then `+ 1` | yes | · | **gap** |
+| refined result, then `+ 1` | yes | **gap**: `E107`, the condition in its body proves no refinement (2026-12-29; it was accepted unproved) | **gap** |
 | a count up to a bound ends | yes | **gap** (`T027`) | · |
 | law of the program's own capability, `area() < 100` | yes, by the member's body | yes, where every satisfaction upholds it | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
@@ -242,7 +242,7 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | `pub data` | yes |
 | `pub data` with an invariant | yes (2026-12-28) |
 | closure in a lane, member in a lane | `E113` |
-| result chosen by the compiler, `-> is Folding of u64` | `B005`, in one program too; if it is an argument given back, `B005` in the library (gap 22) |
+| result chosen by the compiler, `-> is Folding of u64` | `B005` in the library, also if it is an argument given back; in one program, yes (2026-12-29) (gap 22) |
 
 Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
 should be. The border was the axis with most holes. The test
@@ -432,7 +432,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 23 | In WebAssembly a recursion too deep for the stack ends with the engine's `RangeError`, at about 1 MiB in Node; the builds for the host and the GPU say what happened | crash | 8 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
-| 22 | A member called on a result the compiler chooses, `-> is Folding of u64`: `B005` | refused | 7 |
+| 22 | A type the compiler chooses, `-> is Folding of u64`: `B005` for a `pub fn` or `pub let` of a package, and for a field, an element of a list, the result of a member and that of a nested `fn`, unless it is the type the compiler takes for the bound; the result of a top-level `fn` and a constant work in one program (2026-12-29) | refused | 7 |
 
 Suggestions:
 

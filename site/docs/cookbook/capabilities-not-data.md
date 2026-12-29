@@ -218,6 +218,9 @@ executable as read-only data: `total` allocates nothing, and lanes read
 the table without copying it. If the compiler cannot compute a
 constant, `W115` says why, and each use computes it.
 
+The type may be any bound: `let limit: is Show = 120` is a number that
+the program may only show. The value decides what it is.
+
 The value may come from code that can overflow, divide by zero, read out
 of bounds or run forever: the compiler runs it, so it sees whether that
 happens. If it does, the program does not compile (`E114`), and using

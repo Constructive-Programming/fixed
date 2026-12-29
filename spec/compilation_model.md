@@ -2,11 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.44
+**Status:** Draft v0.3.45
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
 
-**Changes from v0.3.43.** Rule CM3.4 (owner's decision of 2026-12-29, which changes item 3 of P2): a clone may use a layout of its own for a private value, one that never leaves code compiled for that layout. Rule CM3.6 agrees.
+**Changes from v0.3.44.** Rule CM3.4 (owner's decision of 2026-12-29, which changes item 3 of P2): a clone may use a layout of its own for a private value, one that never leaves code compiled for that layout. Rule CM3.6 agrees.
+
+**Changes from v0.3.43.** Rule CM4.5, as built: the body of a top-level `fn` or a constant fixes its choice point; a value of another type than the one taken for a bound is `B005`.
 
 **Changes from v0.3.42.** Rules CM5.5 and CM5.7, as built: bounded self-inlining and dominating pure-call sharing for small deterministic scalar-returning self-recursive functions (ordinary recursion and fused `unfold`/`fold` recurrences alike), turned off with `--no-recursive-inline` for differential testing and measurement.
 
@@ -491,6 +493,8 @@ This also settles `spec/type_system.md` §8.5 against its Rule 8.1.a: an abstrac
 The convention is read from the signature, so it is part of the interface tier (Rule CM7.1) and changes only with the signature (Rule CM6.7). A clone, or an importer that holds the body (§7.3), that knows the concrete type of an anonymous result uses the value at that type.
 
 The reason: a convention inferred from the body made a body change an ABI change, and made the choice depend on whether the callee happened to see a constructor. A choice point is made once for the program, at link, where the uses are known (§8).
+
+**As built.** A bound that nothing fixes is given one data type, chosen from the bound alone. The body of a top-level `fn`, and the value of a constant (Rule CM5.9), fix theirs: the typer puts the type of the returned values in the signature before code is made (`typer/Results.scala`). A type parameter that the body returns, `fn f(x: T is Show) -> is Show = x`, fixes it as the type each call has for `T`, unless a proof of the program needs the bound. Every other place that has a bound as its type keeps the chosen type: a field, an element of a list, the result of a capability's member or of a nested `fn`, and the result of a `fn` or constant that a package exports, whose importer reads only the bound. A value of another type there is `B005`, ``a value of type u64 where the type is `is Show` is not supported by the backend slice yet: write `u64` as the type``. It never becomes code that reads the value as what it is not.
 
 ### 4.6 Calls through a table (Rule CM4.6)
 

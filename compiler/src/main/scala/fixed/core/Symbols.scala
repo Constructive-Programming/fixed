@@ -62,7 +62,8 @@ final case class SymbolTable(
     refinements: IntMap[List[Type.RefinementType]] = IntMap.empty,
     generators: IntMap[List[fixed.ast.Trees.PropDecl]] = IntMap.empty,
     publicSymbols: BitSet = BitSet.empty,
-    packageOf: IntMap[String] = IntMap.empty
+    packageOf: IntMap[String] = IntMap.empty,
+    trusted: List[(Type.RefinementType, Span)] = Nil
 ):
 
   def apply(id: SymbolId): Denotation = entries(id.toInt - SymbolTable.firstId)
@@ -165,6 +166,9 @@ final case class SymbolTable(
     copy(refinements = refinements.updated(id.toInt, rs))
 
   def refinementsOf(id: SymbolId): List[Type.RefinementType] = refinements.getOrElse(id.toInt, Nil)
+
+  /** Record that refinement `r`, written at `span`, stands where nothing establishes it, which the typer reports. */
+  def unestablished(r: Type.RefinementType, span: Span): SymbolTable = copy(trusted = (r, span) :: trusted)
 
   /** Record the `prop` declarations of the cap-generating function `id` (`fn between(lo, hi) -> cap of N = prop …`). */
   def generator(id: SymbolId, props: List[fixed.ast.Trees.PropDecl]): SymbolTable =

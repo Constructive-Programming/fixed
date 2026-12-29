@@ -50,7 +50,7 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     protected val flat: Boolean = false
-) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Handlers, Fusion, Arith, Operators,
+) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, Fusion, Arith, Operators,
       ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
   private[backend] type Env = Map[String, Var]
@@ -412,6 +412,9 @@ final class Lower(
   ): Fn =
     val (id, decl) = fn
     val (paramTypes, ret) = TypeOps.signature(symbols(id).info)
+
+    /** An importer reads the result as it is written, so the bound must say to it what the body says here. */
+    if exported(symbols(id).name) then unit.typing.flatMap(_.written.get(id)).foreach(fits(ret, _, outer, decl.span))
     decl.fip.filter(_ => decl.body.isDefined).foreach(fips(name) = _)
     diagNames(name) = s"${symbols(id).name} @ ${diagLocation(decl.span)}"
     val fx = inferredRow(effectRow(symbols(id).info), id)
@@ -446,6 +449,7 @@ final class Lower(
       case (p, v) if exiting(p.name) =>
         (body.params.find(_.name == p.name).getOrElse(body), v, concrete(p.tpe, outer.sigma, outer.bounds))
     }
+    returned(body.body, sig.ret, sc)
     val lowered = body.body.fold(Expr.Ret(Atom.UnitC): Expr)(b =>
       withExitCleanup(owned, sc, body.span, rt, concrete(sig.ret, outer.sigma, outer.bounds))((s, ret) =>
         expr(b, s)(ret)
@@ -492,7 +496,9 @@ final class Lower(
       case b @ Trees.Block(stmts, _)           => block(stmts, sc, Some(b))(k)
       case b: Trees.BinOp                      => binOp(b, sc)(k)
       case Trees.Ascribed(e, l: Trees.Lane, _) => lane(e, l, sc)(k)
-      case Trees.Ascribed(e, _, _)             => expr(e, sc)(k)
+      case Trees.Ascribed(e, _, _)             =>
+        unit.typeOf(t).foreach(fits(typeOf(e, sc), _, sc, t.span))
+        expr(e, sc)(k)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0 => intLit(-l.value, l, sc)(k)
       case u: Trees.UnaryOp                                                           => unaryOp(u, sc)(k)
       case i: Trees.IfExpr if taken(i)                                                => expr(i.thenBranch, sc)(k)
@@ -513,6 +519,9 @@ final class Lower(
       case a: Trees.Apply                                                      => application(a, sc)(k)
       case Trees.ListExpr(elems, _)                                            =>
         val listType = typeOf(t, sc)
+        unit.typeOf(t).collect { case Type.TypeRef(_, List(e)) => e }.foreach(e =>
+          elems.foreach(x => fits(typeOf(x, sc), e, sc, x.span))
+        )
         all(elems, sc)(as => listOf(as, listType, t)(k))
       case p: Trees.Pipe                                           => application(p, sc)(k)
       case l: Trees.LambdaExpr                                     => lambda(l, sc)(k)
