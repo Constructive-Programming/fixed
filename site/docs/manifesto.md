@@ -99,17 +99,23 @@ mean. (The syntax for it, `using`, is specified and not built.)
 
 ## Structure instead of recursion
 
-A function returns, unless its type says `with Diverge`. A type that is silent
-about running forever would make every other promise in it weaker.
+Every function returns, unless its type says `with Diverge`. A type that hid a
+possible endless loop would weaken every other promise it makes.
 
 The compiler derives `fold`, `para` and `unfold` from the shape of your data.
-A fold ends by its form, runs in bounded stack on a list, fuses with what
-builds the list, and is one step for the prover. Recursion can do all that
-only if someone shows it each time. So a function that calls itself is marked
-`rec fn` and gets a warning, and a future version may not allow it at all.
+A fold follows that shape, so it always ends. On a list it runs in bounded
+stack and fuses with the code that builds the list, and the prover handles it
+in one step. A recursive function has to earn each of these on its own.
 
-Two things must be solved before that. Folds do not say well how to walk two
-structures in turn, nor how to walk by an integer that carries a proof.
+So we steer you towards folds. A recursive function must be marked `rec fn`,
+and the compiler warns about it. A future version may not allow recursion at
+all.
+
+Two cases stand in the way, because folds still express them poorly:
+
+- two structures that shrink in turn, as when you merge two sorted lists;
+- a walk by an integer that carries a proof, as when you follow the parent
+  links of a tree stored in an array.
 
 More: [Recursion schemes](cookbook/recursion-schemes.md).
 
