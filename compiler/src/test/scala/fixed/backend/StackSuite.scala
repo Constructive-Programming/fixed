@@ -5,7 +5,7 @@ package fixed.backend
   */
 class StackSuite extends munit.FunSuite, EmitHarness:
 
-  private val deep = "fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)\n\n"
+  private val deep = "rec fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)\n\n"
 
   private def ended(name: String, body: String, stack: String): (Int, String, String) =
     val ir = lowered(name, header + deep + s"fn main() -> () with Console =\n$body")

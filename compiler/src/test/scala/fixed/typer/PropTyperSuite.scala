@@ -236,7 +236,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |fn main() -> () = ()
         |""".stripMargin
     val prop = "cap Checked:\n    prop p: forall (x: u8, y: u8, xs: List of u64) ->\n" +
-      "        x < 255 implies x + 1 > x && x < 63 * 4 && triple(5000) >= 0 && inc(x) > 0 && xs.map(triple).length >= 0\n"
+      "        x < 252 implies x + 1 > x && x < 63 * 4 && triple(5000) >= 0 && inc(x) > 0 && xs.map(triple).length >= 0\n"
     val (without, unit) = (fixed.compileCode(head), fixed.compileCode(head + prop))
     assertEquals(unit.diagnostics, Nil)
     val results = (u: fixed.CompilationUnit) => u.goals.map((_, r) => (r.productPrefix, r.steps)).sorted

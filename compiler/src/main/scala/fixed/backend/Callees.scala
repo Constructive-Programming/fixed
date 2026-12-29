@@ -108,7 +108,7 @@ private[backend] trait Callees:
   private[backend] def call(name: String, t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
     val (ref, args) = callParts(t)
     withCallee(name, ref, args.map(typeOf(_, sc)), typeOf(t, sc), t, sc, atCall = true)(k) { (callee, ws) =>
-      callEvidenceWith(ref, args, t, sc, genericCallee(callee, ref, sc))(k)(as =>
+      callEvidenceWith(ref, args, t, sc, genericCallee(callee, ref, sc), callee = decls.get(name).map(_._1))(k)(as =>
         Rhs.Call(callee, ws ++ as, runtime = false)
       )
     }

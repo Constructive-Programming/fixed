@@ -1,0 +1,52 @@
+// Rule 7.4.g: a recursive field is folded only where the callback calls its function. A search takes one path of
+// the tree, a walk of a list of 20,000 elements stops at the first match or runs to the end, and an effect of a field
+// that is not folded is not performed.
+use std.io.Console
+
+data Set:
+    E
+    N(l: Set, k: u64, r: Set)
+
+data Rose:
+    Rose(label: u64, kids: List of Rose)
+
+fn set(lo: u64, hi: u64) -> Set with Diverge + Arithmetic =
+    Set.unfold((lo, hi), (at, build) ->
+        let (a, b) = at
+        if a >= b: Set.E else: Set.N(build((a, (a + b) / 2)), (a + b) / 2, build(((a + b) / 2 + 1, b))))
+
+fn has(t: Set, x: u64) -> bool = t.para(() -> false, (_, inLeft, k, _, inRight) ->
+    if x < k: inLeft() else: if x > k: inRight() else: true)
+
+// Every key on the path is printed, and no other.
+fn path(t: Set, x: u64) -> bool with Console = t.para(() -> false, (_, inLeft, k, _, inRight) ->
+    Console.printLine(k.show())
+    if x < k: inLeft() else: if x > k: inRight() else: true)
+
+fn insert(t: Set, x: u64) -> Set = t.para(() -> Set.N(Set.E, x, Set.E), (l, left, k, r, right) ->
+    if x < k: Set.N(left(), k, r) else: if x > k: Set.N(l, k, right()) else: Set.N(l, k, r))
+
+fn any(xs: List of A, p: A -> bool) -> bool = xs.para((h, _, rest) -> p(h) || rest(), () -> false)
+
+fn dropTo(xs: List of u64, x: u64) -> List of u64 =
+    xs.para((h, t, rest) -> if h == x: List.Cons(h, t) else: rest(), () -> List.Nil)
+
+fn first(r: Rose, n: u64) -> u64 with Overflow = r.para((v, kids, sums) ->
+    if v == n: 0 else: 1 + sums().fold(0, (a, b) -> a + b))
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+fn main() -> () with Console + Diverge + Arithmetic =
+    let t = set(0, 1000000)
+    Console.printLine(has(t, 777777).show())
+    Console.printLine(has(t, 1000000).show())
+    Console.printLine(path(set(0, 100), 30).show())
+    let small = insert(insert(set(0, 3), 9), 4)
+    Console.printLine(small.show())
+    let xs = upto(20000)
+    Console.printLine(any(xs, (x) -> x == 3).show())
+    Console.printLine(any(xs, (x) -> x > 20000).show())
+    Console.printLine(dropTo(xs, 19998).show())
+    Console.printLine(any(["a", "b"], (s) -> s == "b").show())
+    let leaf = (n: u64) -> Rose.Rose(n, [])
+    Console.printLine(first(Rose.Rose(0, [leaf(1), Rose.Rose(2, [leaf(3), leaf(4)])]), 2).show())

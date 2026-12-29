@@ -23,7 +23,7 @@ fn extract(i: u32, n: u64) -> Small with Overflow =
     let big = mkBig(i, n)
     if weigh(big) > 0: Small.Small(big.s.b, big.s.a) else: big.s
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => weigh(h) + total(t)
         L.E => 0

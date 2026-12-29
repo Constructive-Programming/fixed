@@ -11,30 +11,30 @@ data T:
     Leaf
     N(l: T, v: u64, r: T)
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0
 
 fn totalFold(xs: L) -> u64 with Overflow = xs.fold(() -> 0, (h, t) -> h + t)
 
-fn insert(x: u64, xs: L) -> L =
+rec fn insert(x: u64, xs: L) -> L =
     match xs:
         L.C(h, t) => if x <= h: L.C(x, L.C(h, t)) else: L.C(h, insert(x, t))
         L.E => L.C(x, L.E)
 
 fn insertPara(x: u64, xs: L) -> L =
-    xs.para(() -> L.C(x, L.E), (h, t, rest) -> if x <= h: L.C(x, L.C(h, t)) else: L.C(h, rest))
+    xs.para(() -> L.C(x, L.E), (h, t, rest) -> if x <= h: L.C(x, L.C(h, t)) else: L.C(h, rest()))
 
-fn place(x: u64, t: T) -> T =
+rec fn place(x: u64, t: T) -> T =
     match t:
         T.N(l, v, r) => if x < v: T.N(place(x, l), v, r) else: T.N(l, v, place(x, r))
         T.Leaf => T.N(T.Leaf, x, T.Leaf)
 
 fn placePara(x: u64, t: T) -> T =
-    t.para(() -> T.N(T.Leaf, x, T.Leaf), (l, lr, v, r, rr) -> if x < v: T.N(lr, v, r) else: T.N(l, v, rr))
+    t.para(() -> T.N(T.Leaf, x, T.Leaf), (l, lr, v, r, rr) -> if x < v: T.N(lr(), v, r) else: T.N(l, v, rr()))
 
-fn sum(t: T) -> u64 with Overflow =
+rec fn sum(t: T) -> u64 with Overflow =
     match t:
         T.N(l, v, r) => sum(l) + v + sum(r)
         T.Leaf => 0

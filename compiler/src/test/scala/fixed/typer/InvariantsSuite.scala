@@ -119,23 +119,34 @@ class InvariantsSuite extends munit.FunSuite:
       "data E:\n    V\n    X\n    prop noX: forall (d: Self) -> match d:\n        E.X => false\n        _ => true\n"
     assertEquals(errors(code + "fn f() -> E = E.X\nfn g() -> E = E.V\n").map(_._1), List("E.X"))
 
-  test("Rule S4.15.a: a program cannot build a `BigDecimal.Large`; the prelude's builders are trusted"):
-    val src = "fn big() -> BigDecimal = BigDecimal.Large(false, [1, 5], 30)\nfn main() -> () = ()\n"
-    val diags = compileCode(src).diagnostics.filter(_.isError)
-    assertEquals(diags.map(_.code), List(DiagCode.E111))
-    assert(diags.head.message.contains("`BigDecimal.largeCanonical`") && diags.head.message.contains("a call"), diags)
-    assert(diags.head.suggestion.exists(_.contains("`parse`")), diags)
-    assertEquals(errors("fn f() -> BigDecimal = BigDecimal.fromI64(3)\n"), Nil, "a conversion is no site")
-    assertEquals(errors("fn f() -> BigDecimal = BigDecimal.SimpleInt(5)\n"), Nil, "the other variants hold it at once")
-
-  test("the prelude's invariant: a program's `BigDecimal.Split` against `splitCanonical` is E111, a canonical one not"):
+  test("Rule S4.15.a: a program builds a `BigDecimal` only in its canonical variant"):
+    val split = (c: String, e: String) => s"fn f() -> BigDecimal = BigDecimal.Split($c, $e)\n"
+    assertEquals(errors(split("15", "-1") + split("1", "19").replace("f()", "g()")), Nil)
+    List("150" -> "-2", "0" -> "3", "15" -> "17", "-92" -> "17").foreach { (c, e) =>
+      assertEquals(
+        errors(split(c, e)).map(_._2),
+        List(
+          s"prop BigDecimal.splitCanonical does not hold for this value: counterexample: coefficient = $c, exponent = $e"
+        )
+      )
+    }
+    val large = (body: String) => s"fn big(ds: Array of u8, e: i64) -> BigDecimal = $body\n"
+    val made = "BigDecimal.Large(false, ds, e)"
+    assertEquals(errors(large(s"if largeCanonical(false, ds, e): $made else: BigDecimal.fromI64(3)")), Nil)
     assertEquals(
-      errors("fn bad() -> BigDecimal = BigDecimal.Split(150, -2)\nfn ok() -> BigDecimal = BigDecimal.Split(15, -1)\n"),
+      errors(large(made)),
       List(
-        "BigDecimal.Split(150, -2)" ->
-          "prop BigDecimal.splitCanonical does not hold for this value: counterexample: coefficient = 150, exponent = -2"
+        made ->
+          ("the prover does not show that `BigDecimal.largeCanonical` holds for this value: " +
+            "nothing known here says what `largeCanonical` gives for its fields")
       )
     )
+    assertEquals(
+      errors(large(s"if largeCanonical(true, ds, e): $made else: BigDecimal.SimpleInt(5)")).map(_._1),
+      List(made)
+    )
+    val hint = compileCode(large(made) + "fn main() -> () = ()\n").diagnostics.filter(_.isError).flatMap(_.suggestion)
+    assert(hint.exists(_.contains("`parse`")), hint)
 
   test("`Variant as ctor` is a site: the invariant must hold of every value of the fields"):
     val code = (a: String, body: String) =>
@@ -168,6 +179,88 @@ class InvariantsSuite extends munit.FunSuite:
         assertEquals(msg, "prop Out.good is not shown of the values the compiler builds through Result's `ok`")
       case other => fail(s"one E111 expected: $other")
     assertEquals(undeclared(out("assume ") + f), Nil, "the premise that would be false without the error: 10 / k")
+
+  test("Rule P3.2.c: a call of a predicate in an invariant is its body, or one answer for each list of arguments"):
+    val bodied = "fn odd(n: i64, big: bool) -> bool = n % 2 != 0 && (big || n < 9)\n" +
+      "data Odd:\n    Odd(n: i64, big: bool)\n    prop odd: forall (d: Self) -> odd(d.n, d.big)\n"
+    val outside =
+      "fn low(ds: List of u8, n: i64) -> bool = ds.fold((d, rest) -> d < 9 && rest, () -> true) && n != 0\n" +
+        "data Low:\n    Low(ds: List of u8, n: i64)\n    prop low: forall (d: Self) -> match d:\n" +
+        "        Low.Low(ds, n) => low(ds, n)\n"
+    val built = (cond: String, made: String) =>
+      outside + s"fn f(xs: List of u8, ys: List of u8, n: i64) -> Low = if $cond: $made else: Low.Low([], 1)\n"
+    assertEquals(
+      errors(bodied + "fn f() -> Odd = Odd.Odd(7, false)\nfn g() -> Odd = Odd.Odd(9, false)\n").map(_._1),
+      List("Odd.Odd(9, false)")
+    )
+    assertEquals(
+      errors(bodied + "fn f(n: i64) -> Odd = if odd(n, true): Odd.Odd(n, true) else: Odd.Odd(1, true)\n"),
+      Nil
+    )
+    val unknown = "Low.Low([], 1)"
+    assertEquals(errors(built("low(xs, n)", "Low.Low(xs, n)")).map(_._1), List(unknown), "a call that no `if` made")
+    List(
+      "low(xs, n)" -> "Low.Low(ys, n)",
+      "low(xs, 2)" -> "Low.Low(xs, n)",
+      "!low(xs, n)" -> "Low.Low(xs, n)"
+    ).foreach {
+      (cond, made) => assertEquals(errors(built(cond, made)).map(_._1).toSet, Set(made, unknown), cond)
+    }
+    val again = outside + "fn f(d: Low) -> Low = match d:\n    Low.Low(ds, n) => Low.Low(ds, n)\n"
+    assertEquals(
+      errors(again),
+      List("Low.Low(ds, n)" ->
+        ("the prover does not show that `Low.low` holds for this value: " +
+          "nothing known here says what `low` gives for its fields")),
+      "the binders of a pattern are other names than the fields of `d`"
+    )
+    val closure = outside + "fn f(low: (List of u8, i64) -> bool, xs: List of u8) -> Maybe of Low =\n" +
+      "    if low(xs, 1): Maybe.Just(Low.Low(xs, 1)) else: Maybe.Nothing\n"
+    assertEquals(errors(closure).map(_._1), List("Low.Low(xs, 1)"), "a parameter with the name of the predicate")
+
+  test("Rule P3.2.c: an answer at one type says nothing at another, nor does a program's own `toI8` or `size`"):
+    val narrow = "cap Narrow:\n    fn narrow -> bool\nu8 satisfies Narrow:\n    fn narrow = true\n" +
+      "u64 satisfies Narrow:\n    fn narrow = false\nfn small(x: is Narrow) -> bool = x.narrow()\n" +
+      "data Tiny:\n    Tiny(v: u64)\n    prop tiny: forall (d: Self) -> small(d.v)\n" +
+      "fn f(c: u8) -> Maybe of Tiny = if small(c): Maybe.Just(Tiny.Tiny(c.toU64())) else: Maybe.Nothing\n"
+    assertEquals(errors(narrow).map(_._1), List("Tiny.Tiny(c.toU64())"))
+    val weird = List(
+      "cap Weird:\n    fn toI8 -> u64\n",
+      "u64 satisfies Weird:\n    fn toI8 = 0\n",
+      "fn small(x: is Weird) -> bool = x.toI8() < 4\n",
+      "fn f(v: u64) -> u64 = if small(v): 3 - v else: 9\n"
+    )
+    val long = List(
+      "cap Weird:\n    fn size -> u64\n",
+      "Array satisfies Weird:\n    fn size = 100\n",
+      "fn long(x: is Weird) -> bool = x.size() > 50\n",
+      "fn f(xs: Array of u64) -> u64 = if long(xs): Sized.size(xs) - 40 else: 9\n"
+    )
+    for code <- List(weird, long); decls <- List(code, code.reverse) do
+      assertEquals(undeclared(decls.mkString).size, 1, decls.mkString)
+    val sized = long.drop(2).mkString.replace("is Weird", "is Sized").replace("Sized.size(xs)", "xs.size()")
+    assertEquals(undeclared(sized), Nil, "the prelude's own is read")
+
+  test("Rule P3.2.c: an argument that is not evaluated is no premise"):
+    val odd = "fn odd(n: u64) -> bool = n.wrappingMul(1) % 2 == 1\n"
+    val built = (cond: String) =>
+      errors(odd + "data Big:\n    Big(n: u64)\n    prop big: self.n >= 10\n" +
+        s"fn f(c: bool, x: u64) -> Big with Overflow = if $cond: Big.Big(x) else: Big.Big(10)\n").size
+    assertEquals(built("odd(x - 10)"), 0, "`x - 10` ran: x is at least 10")
+    assertEquals(List("c || odd(x - 10)", "!(c && odd(x - 10))").map(built), List(1, 1))
+
+  test("Rule P3.2.c: predicates that call each other are read a few levels deep, not along every path"):
+    val states = (0 until 9).map { i =>
+      val next = (0 until 8).map(j => s"if n % 9 == $j: s$j(n / 2) else: ").mkString
+      s"rec fn s$i(n: u64) -> bool = if n == 0: true else: ${next}s8(n / 2)\n"
+    }.mkString
+    assertEquals(undeclared(states + "fn less(x: u64) -> u64 = if s0(x) && x > 0: x - 1 else: 0\n"), Nil)
+
+  test("Rule P3.2.c: a predicate that calls itself is read once"):
+    val self = "fn even(n: u64) -> bool = if n < 2: n == 0 else: even(n - 2)\ndata Even:\n    Even(n: u64)\n" +
+      "    prop even: forall (d: Self) -> even(d.n)\nfn f() -> Even = Even.Even(0)\n" +
+      "fn g(n: u64) -> Even = if even(n): Even.Even(n) else: Even.Even(1)\n"
+    assertEquals(errors(self).map(_._1), List("Even.Even(1)"))
 
   test("a prop of a data body that names no value of the type is an ordinary prop, checked at no site"):
     val code = "fn g(x: u8) -> u8 = x\ndata O:\n    O(k: u8)\n    prop plain: forall (x: u8) -> g(x) > 0\n" +

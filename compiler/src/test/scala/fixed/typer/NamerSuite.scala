@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.{SymKind, SymbolTable, Type, render}
 import fixed.util.{DiagCode, Diagnostic, SourceFile}
 
 class NamerSuite extends munit.FunSuite, TyperTestSupport:
@@ -9,9 +9,7 @@ class NamerSuite extends munit.FunSuite, TyperTestSupport:
 
   /** Every symbol outside the stdlib as `(name, kind, signature)`, in entry order. */
   private def triples(table: SymbolTable): List[(String, SymKind, String)] =
-    def stdlib(owner: SymbolId): Boolean =
-      owner == SymbolId.Prelude || (owner != SymbolId.Root && stdlib(table(owner).owner))
-    table.denotations.filterNot(d => stdlib(d.owner)).map(d => (d.name, d.kind, table.render(d.info)))
+    table.denotations.drop(indexString("")._1.denotations.size).map(d => (d.name, d.kind, table.render(d.info))).toList
 
   private def indexString(code: String) = index(SourceFile.fromString("<test>", code))
 

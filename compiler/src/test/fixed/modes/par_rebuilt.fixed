@@ -27,7 +27,7 @@ fn moved(p: Pose, d: u64) -> Pose = Pose.Pose(p.x.wrappingAdd(d), p.y, "moved")
 
 fn read(p: Pose, n: u64) -> u64 = upto(n).fold(mix(p.x, if p.name == "moved": 1 else: 2), (s, i) -> mix(s, i.wrappingMul(p.y)))
 
-fn again(p: Pose, ds: List of u64) -> u64 =
+rec fn again(p: Pose, ds: List of u64) -> u64 =
     match ds:
         List.Nil => read(p, 3)
         List.Cons(d, t) => again(moved(p, d), t)
@@ -36,7 +36,7 @@ fn both(p: Pose) -> u64 = par mix(read(moved(p, 1), 50), again(p, upto(50)))
 
 fn line(p: Pose, n: u64) -> Line = Updating.tabulate(n, (i) -> read(moved(p, i), 5))
 
-fn weigh(t: Tree, p: Pose) -> u64 =
+rec fn weigh(t: Tree, p: Pose) -> u64 =
     match t:
         Tree.Leaf => read(p, 2)
         Tree.Node(l, v, r) =>
@@ -45,14 +45,14 @@ fn weigh(t: Tree, p: Pose) -> u64 =
             mix(mix(a, b), read(moved(p, v), 2))
 
 // Reads the tree it recurses on, and gives a part of it to a function that takes the part apart.
-fn each(ps: Poses, d: u64) -> u64 =
+rec fn each(ps: Poses, d: u64) -> u64 =
     match ps:
         Poses.One(p) => read(moved(p, d), 3)
         Poses.Two(l, r) => par mix(each(l, d), each(r, d))
 
 // The first round only reads the shared string; each other one owns its own.
 fn weight(s: String, n: u64) -> u64 = upto(n).fold(if s == "n5": 1 else: 2, (t, i) -> mix(t, i))
-fn round(s: String, ds: List of u64, t: u64) -> u64 =
+rec fn round(s: String, ds: List of u64, t: u64) -> u64 =
     match ds:
         List.Nil => t
         List.Cons(d, rest) => round(d.show(), rest, mix(t, weight(s, d)))

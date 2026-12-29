@@ -15,7 +15,7 @@ import fixed.cli.CommonOptions
   * types of one name in two packages get two ids. The other tests call exported functions (Rules CM6.3,
   * CM8.8.a and Q4.1.b).
   */
-class EffectInstanceLinkSuite extends munit.FunSuite:
+class EffectInstanceLinkSuite extends fixed.SlowTests:
 
   private def withTempDir[A](prefix: String)(f: Path => A): A =
     val dir = Files.createTempDirectory(prefix)
@@ -220,8 +220,8 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
           |    B(a: u64, b: u64, c: u64)
           |pub data P:
           |    P(x: B, y: B)
-          |pub fn mk(n: u64, k: u64) -> B with Diverge = if n == 0: B.B(k, 2, 3) else: mk(n - 1, k)
-          |pub fn sum(b: B, n: u64) -> u64 with Diverge + Overflow =
+          |pub rec fn mk(n: u64, k: u64) -> B with Diverge = if n == 0: B.B(k, 2, 3) else: mk(n - 1, k)
+          |pub rec fn sum(b: B, n: u64) -> u64 with Diverge + Overflow =
           |    if n == 0: b.a + b.b + b.c else: sum(mk(n, n), n - 1)
           |pub fn ap(f: B -> B, b: B) -> B = f(b)
           |pub fn left(p: P) -> B = p.x
@@ -271,7 +271,7 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
         "lib",
         """pub data B:
           |    B(a: u64, b: u64, c: u64)
-          |pub fn mk(n: u64, k: u64) -> B with Diverge = if n == 0: B.B(k, 2, 3) else: mk(n - 1, k)
+          |pub rec fn mk(n: u64, k: u64) -> B with Diverge = if n == 0: B.B(k, 2, 3) else: mk(n - 1, k)
           |pub fn skip(_b: B, n: u64) -> u64 with Overflow = n + 1
           |pub fn sum(b: B) -> u64 with Overflow = b.a + b.b + b.c
           |pub fn twice(b: B) -> u64 with Overflow = sum(b) + sum(b)
@@ -309,7 +309,7 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
           |pub fn applied(s: S, x: u64) -> u64 with Overflow =
           |    match s:
           |        S.S(f) => f(x)
-          |pub fn many(f: u64 -> u64, n: u64, x: u64) -> u64 with Diverge + Overflow =
+          |pub rec fn many(f: u64 -> u64, n: u64, x: u64) -> u64 with Diverge + Overflow =
           |    if n == 0: x else: many(f, n - 1, f(x))
           |""".stripMargin
       )

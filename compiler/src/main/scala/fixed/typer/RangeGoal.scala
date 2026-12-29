@@ -2,12 +2,11 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
-import fixed.prover.{CmpOp, Formula, Laws, Obligation, Products, Props, Prover, Result, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Obligation, Products, Props, Prover, Result, Term, VarType}
 import fixed.typer.RangeGoal.{maxBranches, maxBranchings, reading, zeroC}
 import fixed.typer.Ranges.{
   bounded,
   bounds,
-  closed,
   conjuncts,
   dataType,
   isArray,
@@ -107,7 +106,7 @@ final private[typer] class RangeGoal(
     */
   private def premise(id: SymbolId): Unit =
     if premised.add(id -> name(id)) then
-      (Met(s.symbols.refinementsOf(id), Nil) :: ctx.met.get(id).toList ++ returnedTo(id)).foreach(stated(_, bound(id)))
+      (Elements.declared(s, id)(using ctx) ++ returnedTo(id)).foreach(stated(_, bound(id)))
       s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach(v =>
         hyps += Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)
       )
@@ -300,7 +299,8 @@ final private[typer] class RangeGoal(
       case m @ Trees.MethodCall(u, op @ ("truncateToI64" | "truncateToU64" | "truncateToU8"), None | Some(Nil), _)
           if sure && arrays && member(m, "Float", op) =>
         intType(m).map(truncated(u, scope, _))
-      case m @ Trees.MethodCall(a, _, None | Some(Nil), _) if measured(m).isDefined =>
+      case m @ Trees.MethodCall(a, _, None | Some(Nil), _)
+          if measured(m).isDefined && (sure || path(a, scope).isDefined) =>
         intType(m).flatMap(vt =>
           measured(m).flatMap(size(a, _, scope, vt)).orElse(Some(rangeOnly(m, scope, vt)))
         )
@@ -643,13 +643,16 @@ final private[typer] class RangeGoal(
     }
     ReadGoal(if open then unasked(goal) else left(goal, reading), relied.toList)
 
-  /** `t` as what a constructor's field reads of it ([[siteKnows]]). */
-  def value(t: Tree, scope: Map[String, SymbolId]): Invariants.Value =
+  /** `t` as what a constructor's field or a predicate reads of it ([[siteKnows]]); `sure` as in [[formula]]. Nothing says
+    * what a `bool` is, so not that the right operand of its `&&` or `||` was evaluated.
+    */
+  def value(t: Tree, scope: Map[String, SymbolId], sure: Boolean = true): Invariants.Value =
     val bool = s.types.get(t).flatMap(typed).contains(VarType.Bool)
-    if bool then formula(t, scope, true, true).fold(Invariants.Value.Unknown)(Invariants.Value.Bool(_))
-    else if s.typeOf(t).exists(isArray(s, _)) then
-      size(t, sizeOf, scope, VarType.U64).fold(Invariants.Value.Unknown)(Invariants.Value.Sized(_))
-    else term(t, scope).fold(Invariants.Value.Unknown)(Invariants.Value.Num(_))
+    import Invariants.Value.*
+    if bool then formula(t, scope, false, true).fold(Unknown)(Bool(_))
+    else if s.typeOf(t).exists(isArray(s, _)) && (sure || path(t, scope).isDefined) then
+      size(t, sizeOf, scope, VarType.U64).fold(Unknown)(Sized(_, path(t, scope)))
+    else term(t, scope, sure).map(Num(_)).orElse(path(t, scope).map(Named(_))).getOrElse(Unknown)
 
   /** The terms of the calls that [[callName]] names, so that each is one term wherever it is written. */
   private val calls = scala.collection.mutable.Map.empty[String, Term]
@@ -735,6 +738,10 @@ final private[typer] class RangeGoal(
           vars(name) = vt
           Formula.BoolVar(name)
         }
+      case Trees.Apply(Trees.Ident(f, _), args, _) if !scope.contains(f) =>
+        val says = Invariants.applied(s, ctx.global, f, args.map(value(_, scope, sure)))
+        vars ++= says.toList.flatMap(Invariants.calls)
+        says
       case _ => None
 
   /** Each conjunct of each condition known to hold that lies in the fragment is a premise, and what the refined
@@ -752,7 +759,7 @@ final private[typer] class RangeGoal(
         for v <- DataEquality.variants(s, ty); (x, y) <- whole(a, ty, v, scope).zip(whole(b, ty, v, scope)) do
           hyps ++= DataEquality.same(x, y)
         for e <- DataEquality.written(s, ctx, ty) if accepted(e.prop) do
-          hyps ++= Invariants.read(e.says, Map(e.a -> operand(a, scope), e.b -> operand(b, scope))).toOption
+          hyps ++= Invariants.read(s.symbols, e.says, Map(e.a -> operand(a, scope), e.b -> operand(b, scope))).toOption
       if receiver.nonEmpty then Ranges.reads(t).foreach(ran(_, scope))
     }
 
@@ -849,55 +856,9 @@ final private[typer] class RangeGoal(
     */
   def proves(goal: Formula, effect: String): Boolean = left(goal, effect).isEmpty
 
-  /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone). One with
-    * products of variables is decided without the premises that have them, whose counterexample then says nothing, and
-    * where that does not settle it, with the lemmas for products ([[Products]]). One whose own goal has them takes the
-    * lemmas first, since the solver may spend its budget on a quotient it reads itself; that of a read, which no
-    * message explains, takes the lemmas alone.
-    */
+  /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone): [[GoalProof]]. */
   def decide(goal: Formula, effect: String): (Result, Obligation) =
-    def asked(ob: Obligation) = s.goals.decide(ob, site, effect, s.inPrelude)
-    entry(goal).fold((closed(goal), Obligation(Nil, Nil, goal))) { ob =>
-      val (plain, products) = (Products.without(ob), Products.in(ob))
-
-      /** [[Products.linear]] leaves out a premise it cannot read, so a counterexample of its result is none of `ob`. */
-      lazy val linear = asked(Products.linear(ob)) match
-        case Result.Refuted(_, steps, _) => Result.Open(Prover.unchecked, steps)
-        case other                       => other
-      val result =
-        if products && (effect == reading || (plain == ob && proved(linear))) then linear
-        else
-          asked(plain) match
-            case proved: Result.Proved                  => proved
-            case refuted: Result.Refuted if plain == ob => refuted
-            case _ if products                          => linear
-            case open                                   => open
-      (if proved(result) then result else lawful(ob, asked).orElse(byMembers(goal, asked)).getOrElse(result), ob)
-    }
-
-  /** The proof of `goal` with what the laws of the members it reads say of their values ([[MemberLaws]]). */
-  private def byMembers(goal: Formula, asked: Obligation => Result): Option[Result] =
-    val (made, stated) = members.instances(vars.contains)
-    val before = hyps.size
-    vars ++= made
-    hyps ++= stated
-    val ob = entry(goal).filter(_ => stated.nonEmpty)
-    hyps.takeInPlace(before)
-    ob.map(o => asked(Products.linear(o))).filter(proved)
-
-  /** The proof of `ob`, which nothing else proves, with the instances of the props at the top level that it matches
-    * (`spec/properties.md` Rule P7.2.c): of all of them, else of each alone, so that a prop takes no proof from
-    * another by the instances it adds. The prelude's goals have none, so that its rows do not depend on a program.
-    */
-  private def lawful(ob: Obligation, asked: Obligation => Result): Option[Result] =
-    val laws = if s.inPrelude then Nil else s.laws
-    lazy val read = Products.divided(ob, divisions.toMap, written = laws.exists(_.divides))
-    (laws :: laws.filter(_ => laws.sizeIs > 1).map(List(_))).iterator
-      .flatMap(Laws.applied(_, read)).map((matched, _) => asked(Products.linear(matched))).find(proved)
-
-  private def proved(r: Result): Boolean = r match
-    case _: Result.Proved => true
-    case _                => false
+    GoalProof(s, site, effect, vars.toList, hyps.toVector, divisions.toMap)(goal, members.instances(vars.contains))
 
   /** `None` where `goal`, which removes `effect`, is proved; else the obligation left, an entry of a table. */
   def left(goal: Formula, effect: String): Option[Obligation] =
@@ -986,9 +947,7 @@ final private[typer] class RangeGoal(
 
 private[typer] object RangeGoal:
   private[typer] val zeroC = Term.Const(0)
-
-  /** The label of the range goal of a read. */
-  private val reading = "OutOfBounds"
+  private[typer] val reading = "OutOfBounds"
 
   /** The most branches of one `if` or `match` whose values are premises, and the most of them in one goal: the premises
     * of a branch are read anew for each.

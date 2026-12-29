@@ -17,7 +17,7 @@ fn main() -> () with Console$more = Console.printLine($use)
 
 ## row on a part
 @code
-fn sum(xs: List of u64) -> u64 =
+rec fn sum(xs: List of u64) -> u64 =
     match xs:
         List.Nil => 0
         List.Cons(h, t) => h.wrappingAdd(sum(t))
@@ -27,21 +27,21 @@ fn sum(xs: List of u64) -> u64 =
 
 ## row by a measure
 @code
-fn up(i: u64, n: u64) -> u64 = if i < n: up(i + 1, n) else: i
+rec fn up(i: u64, n: u64) -> u64 = if i < n: up(i + 1, n) else: i
 @call up(0, 5)
 @more
 => yes | yes
 
 ## row with Diverge
 @code
-fn spin(i: u64) -> u64 with Diverge = if i < 9: i else: spin(i / 2)
+rec fn spin(i: u64) -> u64 with Diverge = if i < 9: i else: spin(i / 2)
 @call spin(5)
 @more  + Diverge
 => yes | E113
 
 ## row with a function argument
 @code
-fn times(n: u64, f: u64 -> u64) -> u64 = if n == 0: f(0) else: times(n - 1, f)
+rec fn times(n: u64, f: u64 -> u64) -> u64 = if n == 0: f(0) else: times(n - 1, f)
 @call times(3, (x) -> x)
 @more
 => yes | yes
@@ -76,7 +76,7 @@ fn f(x: T is S, n: u64) -> u64 = x.s(n)
 data R:
     R(v: u64, kids: List of R)
 
-fn sum(t: R) -> u64 =
+rec fn sum(t: R) -> u64 =
     match t:
         R.R(v, ks) => ks.fold(v, (s, k) -> s.wrappingAdd(sum(k)))
 @call sum(R.R(1, [R.R(2, [])]))

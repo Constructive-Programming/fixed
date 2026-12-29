@@ -6,18 +6,20 @@ import fixed.util.DiagCode
 /** Props of members that return data values, which the prover reads by their bodies (`spec/properties.md` Rule P4.2.b),
   * on the laws of `Monoid` (`spec/stdlib.md` Rule S4.18.b).
   */
-class MonoidSuite extends munit.FunSuite:
+class MonoidSuite extends fixed.SlowTests:
   private val sum = "data Sum:\n    Sum(n: u64)\nSum satisfies Monoid:\n    Self.fn zero = Sum.Sum(0)\n" +
     "    fn combine(o: Sum) = Sum.Sum(self.n.wrappingAdd(o.n))\n"
 
   /** A monoid on the data type `name` declared with `variants`. */
   private def monoid(name: String, variants: String, zero: String, combine: String): String =
-    s"data $name:\n    $variants\n$name satisfies Monoid:\n    Self.fn zero = $zero\n    fn combine(o: $name) = $combine\n"
+    s"data $name:\n    $variants\n$name satisfies Monoid:\n    Self.fn zero = $zero\n    ${
+        if combine.contains(".combine(o)") then "rec " else ""
+      }fn combine(o: $name) = $combine\n"
 
   /** The status of each law of the monoid `name` in `code`: `associates`, `zeroLeft`, `zeroRight`. */
   private def laws(name: String, code: String): List[PropStatus] =
     val unit = compileCode(code + "fn main() -> () = ()\n")
-    val expected = Set(DiagCode.E102, DiagCode.E112)
+    val expected = Set(DiagCode.E102, DiagCode.E112, DiagCode.W117)
     assertEquals(unit.diagnostics.filterNot(d => expected(d.code)), Nil, code)
     List("associates", "zeroLeft", "zeroRight").map(l => unit.props.find(_.name == s"$name.Monoid.$l").get.status)
 
@@ -53,9 +55,18 @@ class MonoidSuite extends munit.FunSuite:
     val mean = monoid("A", "A(n: i32)", "A.A(0)", "A.A(self.n / 2 + o.n / 2)")
     assertEquals(laws("A", mean), List(failed, failed, failed))
 
-  test("a law stays open where a body calls itself or a member that no law speaks of"):
-    val rows = "match self:\n        W.N => o\n        W.C(h, t) => W.C(h, t.combine(o))"
-    assertEquals(laws("W", monoid("W", "N\n    C(h: u8, t: W)", "W.N", rows)), List(open, open, open))
+  test("a body that calls itself has its laws by induction"):
+    def list(rest: String) = monoid(
+      "W",
+      "N\n    C(h: u8, t: W)",
+      "W.N",
+      s"match self:\n        W.N => o\n        W.C(h, t) => W.C(h, $rest)"
+    )
+    assertEquals(laws("W", list("t.combine(o)")), List(proved, proved, proved))
+    assertEquals(laws("W", list("t")), List(proved, proved, proved), "the first list that is not empty")
+    assertEquals(laws("W", list("o")), List(failed, proved, failed), "the rest is lost")
+
+  test("a law stays open where a body calls a member that no law speaks of"):
     assertEquals(laws("Sum", sum.replace("wrappingAdd", "wrappingSub")), List(open, open, open))
 
   test("a body is that of the member itself, whatever name a capability gives it"):

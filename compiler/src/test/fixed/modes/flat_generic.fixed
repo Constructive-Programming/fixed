@@ -12,10 +12,10 @@ data Nine:
 data Task of (A, B):
     Task(seed: A, run: A -> B)
 
-fn slow(n: u64, s: u64) -> u64 = if n == 0: s else: slow(n - 1, (s % 1000003).wrappingMul(7).wrappingAdd(n))
+rec fn slow(n: u64, s: u64) -> u64 = if n == 0: s else: slow(n - 1, (s % 1000003).wrappingMul(7).wrappingAdd(n))
 
 // Both halves on lanes of their own; what a half gives back has the size its witness says.
-fn joined(depth: u64, leaf: u64 -> A, f: (A, A) -> A, at: u64) -> A =
+rec fn joined(depth: u64, leaf: u64 -> A, f: (A, A) -> A, at: u64) -> A =
     if depth == 0: leaf(at) else:
         let i = at.wrappingAdd(at)
         let (a, b) = par (joined(depth - 1, leaf, f, i), joined(depth - 1, leaf, f, i.wrappingAdd(1)))
@@ -25,7 +25,7 @@ fn done(t: Task of (A, B)) -> B =
     match t:
         Task.Task(s, f) => f(s)
 
-fn again(t: Task of (A, A), n: u64) -> A =
+rec fn again(t: Task of (A, A), n: u64) -> A =
     if n == 0: t.seed else: again(Task.Task(done(t), t.run), n - 1)
 
 fn orElse(x: Maybe of A, y: A) -> A =

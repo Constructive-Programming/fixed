@@ -25,16 +25,97 @@ object Invariants:
     case Num(t: Term)
     case Bool(f: Formula)
     case Data(variant: String, fields: List[(String, Value)])
-    case Sized(size: Term)
+    case Sized(size: Term, name: Option[String] = None)
+
+    /** A value of any other type that has a name: a binding, or a field of one. */
+    case Named(name: String)
     case Unknown
 
-  /** The props of each data type among the program's `items` and the prelude's that has any. */
-  def of(symbols: SymbolTable, items: List[Tree]): Map[SymbolId, List[PropDecl]] =
-    def decls(ts: List[Tree], scope: Map[String, SymbolId]) = ts.collect {
-      case d: Trees.DataDecl if d.props.nonEmpty =>
-        scope.get(d.name).filter(symbols(_).kind == SymKind.Data).map(_ -> d.props)
-    }.flatten
-    (decls(Stdlib.prelude, symbols.prelude) ++ decls(items, symbols.scope)).toMap
+  /** Declarations, each list with the scope its code is read in. */
+  type Declared = List[(List[Tree], Map[String, SymbolId])]
+
+  /** The declarations a program builds on, each with the scope its code is read in: the prelude's, those of each package
+    * it imports (`packages`) and its own `items`.
+    */
+  def declared(symbols: SymbolTable, packages: Map[String, List[Tree]], items: List[Tree]): Declared =
+    ((Stdlib.prelude -> symbols.prelude) :: packages.toList.map((p, ts) => ts -> ofPackage(symbols, p))) :+
+      (items -> symbols.scope)
+
+  private def ofPackage(symbols: SymbolTable, name: String): Map[String, SymbolId] =
+    symbols.prelude ++ symbols.modules.getOrElse(name, Map.empty)
+
+  /** The props of each data type that has any. */
+  def of(symbols: SymbolTable, declared: Declared): Map[SymbolId, List[PropDecl]] =
+    declared.flatMap((ts, scope) =>
+      ts.collect {
+        case d: Trees.DataDecl if d.props.nonEmpty =>
+          scope.get(d.name).filter(symbols(_).kind == SymKind.Data).map(_ -> d.props)
+      }.flatten
+    ).toMap
+
+  /** A predicate: a top-level `fn` that gives a `bool` and performs nothing, so that two calls with equal arguments give
+    * one answer. `scope` is the one its body is read in.
+    */
+  final case class Predicate(params: List[String], body: Option[Tree], scope: Map[String, SymbolId])
+
+  /** The predicates a program may call or meet in a prop. That of a package has no body here. */
+  def predicates(symbols: SymbolTable, declared: Declared): Map[SymbolId, Predicate] =
+    declared.flatMap((ts, scope) =>
+      for
+        case f: Trees.FnDecl <- ts
+        id <- scope.get(f.name).toList
+        case Type.ArrowType(_, Type.PrimType("bool"), fx) <- List(symbols(id).info) if fx.effects.isEmpty
+      yield id -> Predicate(f.params.map(_.name), f.body, scope)
+    ).toMap
+
+  /** What a call of the `fn` that `scope` names `f` says of `args`, where it is a predicate: its body, where that is in
+    * the fragment, else a variable of its own for each list of arguments. So an `if` on the call proves an invariant that
+    * is the same call (`spec/properties.md` Rule P3.2.c). `within`: the predicates whose bodies are being read.
+    */
+  def applied(
+      s: TyperState,
+      scope: Map[String, SymbolId],
+      f: String,
+      args: List[Value],
+      within: Set[SymbolId] = Set.empty
+  )
+      : Option[Formula] =
+    for
+      id <- scope.get(f)
+      p <- s.predicates.get(id) if p.params.size == args.size
+      says <- p.body.filterNot(_ => within(id) || within.size >= maxNested).flatMap(
+        Reading(applied(s, p.scope, _, _, within + id), s.runs).formula(_, p.params.zip(args).toMap).toOption
+      ).orElse(called(s.symbols, id, args))
+    yield says
+
+  /** The variable of a call of the predicate `id`. A conversion keeps an integer's term, so one passed where the parameter's
+    * type is not written as an integer type leaves open which instance of a generic `fn` answers: outside.
+    */
+  private def called(symbols: SymbolTable, id: SymbolId, args: List[Value]): Option[Formula] =
+    val owner = symbols.ownerPackage(id).orElse(Option.when(symbols(id).owner == SymbolId.Prelude)("prelude"))
+    val names = args.zip(Members.paramTypes(symbols(id).info)).map {
+      case (Value.Num(t), Type.PrimType(_)) => Some(Obligation.show(t, identity))
+      case (Value.Bool(f), _)               => Some(Obligation.show(f))
+      case (Value.Named(n), _)              => Some(n)
+      case (Value.Sized(_, n), _)           => n
+      case _                                => None
+    }
+    Option.when(names.forall(_.isDefined))(Formula.BoolVar(names.flatten.mkString(
+      s"$predicate${owner.fold("")(_ + "::")}${symbols(id).name}(",
+      ", ",
+      ")"
+    )))
+
+  private val predicate = "call~"
+
+  /** How deep [[applied]] reads a predicate's body within another's: predicates that call each other twice would
+    * double the formula at each level.
+    */
+  private val maxNested = 4
+
+  /** The variables of `f` that stand for calls of predicates ([[applied]]), with their type. */
+  def calls(f: Formula): List[(String, VarType)] =
+    Obligation.names(f).filter(_.startsWith(predicate)).toList.sorted.map(_ -> VarType.Bool)
 
   /** Call `t` on `owner`: where it builds a variant of a data type with props (`T.V(args)`, `T.V`), each prop of the
     * value is proved at the call from what the caller knows (`Ranges.siteKnows`), or the call is `E111`. For an
@@ -49,9 +130,7 @@ object Invariants:
           val fresh = Fresh()
           Ranges.siteKnows(si, t) { vals =>
             val fields = fieldValues(si.symbols, v.id, vals, fresh)
-            formula(p, si.symbols(data).name, Value.Data(v.name, fields), Some(fresh)).map(f =>
-              (fresh.claim(goal(f)), fields)
-            )
+            claimed(si, p, data, v.name -> fields, fresh).map(f => (fresh.claim(goal(f)), fields))
           }
         val known = attempt(identity) match
           case Right((_: Result.Refuted, _, _)) if p.assumed => attempt(Formula.Not(_))
@@ -69,9 +148,9 @@ object Invariants:
     s.symbols.dataNamed(typeName).fold(s) { data =>
       each(s, Built(data, m.variant, m.span)) { (si, p, v, fresh) =>
         val fields = fieldValues(si.symbols, v.id, Nil, fresh)
-        val known = formula(p, typeName, Value.Data(v.name, fields), Some(fresh)).map { f =>
+        val known = claimed(si, p, data, v.name -> fields, fresh).map { f =>
           val ob = fresh.claim(if p.assumed then Formula.Not(f) else f)
-          (if ob.vars.isEmpty then Ranges.closed(ob.goal) else si.goals.decide(ob, m.span, "E111", si.inPrelude), Nil)
+          (if ob.vars.isEmpty then Ranges.closed(ob.goal) else si.goals.decide(ob, m.span, "E111"), Nil)
         }
         (known, fields)
       }
@@ -111,12 +190,16 @@ object Invariants:
     s.symbols.variantsOf(b.data).find(_.name == b.variant).zip(s.invariants.get(b.data)).fold(s) { (v, props) =>
       props.filter(ofValue(_, name)).foldLeft(s) { (si, p) =>
         val (k, fields) = known(si, p, v, Fresh())
-        val prelude = si.symbols(b.data).owner == SymbolId.Prelude
-        reported(si, Checked(b.span, s"$name.${p.name}", p, fields, prelude), k)
+        val library = si.symbols(b.data).owner == SymbolId.Prelude
+        reported(si, Checked(b.span, s"$name.${p.name}", p, fields, library), k)
       }
     }
 
   private type Fields = List[(String, Value)]
+
+  /** Prop `p` of a value being built: its variant and fields. */
+  private def claimed(s: TyperState, p: PropDecl, data: SymbolId, built: (String, Fields), fresh: Fresh) =
+    formula(s, p, data, Value.Data(built._1, built._2), Some(fresh))
 
   /** Fresh variables of a claim, named apart from the caller's: one for each further binder and each missing field. */
   final private class Fresh:
@@ -128,12 +211,12 @@ object Invariants:
       valueOf(n, vt)
 
     /** The obligation that `f` holds for every value of these variables. */
-    def claim(f: Formula): Obligation = Obligation(vars.toList, Nil, f)
+    def claim(f: Formula): Obligation = Obligation(vars.toList ++ calls(f), Nil, f)
 
   /** A site or mapping being checked: where, the prop's qualified name, the prop, the fields of the value, and whether
-    * the data type is the prelude's, whose props a program cannot assume.
+    * the data type is the prelude's or a package's, whose props a program cannot assume.
     */
-  final private case class Checked(span: Span, name: String, prop: PropDecl, fields: Fields, prelude: Boolean)
+  final private case class Checked(span: Span, name: String, prop: PropDecl, fields: Fields, library: Boolean)
 
   /** The fields of variant `v` given `args`: an argument where the field's declared type is an integer, `bool` or a
     * type parameter (a layer's recursive field holds a seed, not the field's value), a fresh value for a missing
@@ -148,10 +231,10 @@ object Invariants:
         case Type.TypeRef(id, Nil) => symbols(id).kind == SymKind.TypeParam
         case _                     => false
       val value = args.lift(i) match
-        case Some(a) if prim.isDefined || param => a
-        case Some(a: Value.Sized)               => a
-        case None                               => prim.fold(Value.Unknown)(fresh.of)
-        case _                                  => Value.Unknown
+        case Some(a) if prim.isDefined || param   => a
+        case Some(a: (Value.Sized | Value.Named)) => a
+        case None                                 => prim.fold(Value.Unknown)(fresh.of)
+        case _                                    => Value.Unknown
       f.name -> value
     }
 
@@ -165,7 +248,13 @@ object Invariants:
       known match
         case Right((Result.Proved(_), _))            => s
         case Right((Result.Refuted(vs, _, _), used)) =>
-          failed(s, c, s"prop ${c.name} does not hold for this value: ${counterexample(vs, c.fields)}", used)
+          val message = vs.keys.toList.sorted.find(_.startsWith(predicate)).fold(
+            s"prop ${c.name} does not hold for this value: ${counterexample(vs, c.fields)}"
+          ) { v =>
+            val fn = v.takeWhile(_ != '(').stripPrefix(predicate).split("::").last
+            notShown(c, s"nothing known here says what `$fn` gives for its fields")
+          }
+          failed(s, c, message, used)
         case Left(reason)                          => failed(s, c, notShown(c, reason), Nil)
         case Right((Result.Open(reason, _), used)) => failed(s, c, notShown(c, Ranges.openReason(s, reason)), used)
 
@@ -180,8 +269,9 @@ object Invariants:
   /** `E111` with `message` for an invariant refuted or not shown at a site, with a hint and the premises `used`. */
   private def failed(s: TyperState, c: Checked, message: String, used: List[Formula]): TyperState =
     val hint =
-      if c.prelude then
-        "build the prelude's value with the members the prelude provides (`parse`, `Grid.tabulate`, the conversions)"
+      if c.library then
+        "build the value with what its library provides (the prelude's `parse`, `Grid.tabulate`, the conversions), or " +
+          "state the invariant in an enclosing `if`"
       else
         s"${Refinements.knownHere(used)}state the condition in an enclosing `if` or `match` guard, refine the " +
           s"parameter the value comes from, or write `assume prop ${c.prop.name}` on the data type"
@@ -225,7 +315,8 @@ object Invariants:
         value(s, t, prefix, suffix).fold((Nil, Nil)) { (vars, v) =>
           val name = s.symbols(data).name
           val props = s.invariants(data).filter(p => ofValue(p, name) && accepted(p.span))
-          (vars, props.flatMap(formula(_, name, v, None).toOption))
+          val says = props.flatMap(formula(s, _, data, v, None).toOption)
+          (vars ++ says.flatMap(calls), says)
         }
       case _ => (Nil, Nil)
 
@@ -271,18 +362,28 @@ object Invariants:
     case Type.PrimType(p)          => for vt <- VarType.named(p) yield (name, vt, valueOf(name, vt))
     case a if Ranges.isArray(s, a) =>
       val size = s"$name.${Ranges.sizeOf}"
-      Some((size, VarType.U64, Value.Sized(Term.Var(size))))
+      Some((size, VarType.U64, Value.Sized(Term.Var(size), Some(name))))
     case _ => None
 
   /** The variable `n` of type `vt` as a value. */
   private def valueOf(n: String, vt: VarType): Value =
     if vt == VarType.Bool then Value.Bool(Formula.BoolVar(n)) else Value.Num(Term.Var(n))
 
-  /** Prop `p` of the data type `dataName`, read of the value `v`: with `fresh`, a further binder of an integer type or
+  /** Prop `p` of the data type `data`, read of the value `v`: with `fresh`, a further binder of an integer type or
     * `bool` is a fresh value (a site's goal holds for every one); without, such a binder is outside. `Left` with why it
     * is outside the fragment.
     */
-  private def formula(p: PropDecl, dataName: String, v: Value.Data, fresh: Option[Fresh]): Either[String, Formula] =
+  private def formula(
+      s: TyperState,
+      p: PropDecl,
+      data: SymbolId,
+      v: Value.Data,
+      fresh: Option[Fresh]
+  ): Either[String, Formula] =
+    val dataName = s.symbols(data).name.stripPrefix("prelude.")
+    val scope = s.symbols.ownerPackage(data).map(ofPackage(s.symbols, _))
+      .getOrElse(s.symbols.scopeFor(s.symbols(data).owner == SymbolId.Prelude))
+    val reading = Reading(applied(s, scope, _, _), s.runs)
     p.body match
       case Trees.ForallExpr(binders, suchThat, body, _) =>
         val (self, others) = binders.span(b => !isSelf(b.typeAnn, dataName)) match
@@ -291,13 +392,14 @@ object Invariants:
         for
           env <- Prover.all(others.map(b => binder(b, fresh).map(b.name -> _)))
           scope = env.toMap ++ self.map(_ -> v)
-          f <- Reading.formula(body, scope)
-          cond <- suchThat.fold(Right(None))(c => Reading.formula(c, scope).map(Some(_)))
+          f <- reading.formula(body, scope)
+          cond <- suchThat.fold(Right(None))(c => reading.formula(c, scope).map(Some(_)))
         yield cond.fold(f)(Formula.Implies(_, f))
-      case body => Reading.formula(body, Map("self" -> v))
+      case body => reading.formula(body, Map("self" -> v))
 
   /** Prop body `t` as a formula of the values `env` names. */
-  def read(t: Tree, env: Map[String, Value]): Either[String, Formula] = Reading.formula(t, env)
+  def read(symbols: SymbolTable, t: Tree, env: Map[String, Value]): Either[String, Formula] =
+    Reading((_, _) => None, (_, _, name) => symbols.onlyPrelude(name)).formula(t, env)
 
   private def isSelf(t: Tree, dataName: String): Boolean = t match
     case _: Trees.SelfType         => true
@@ -320,10 +422,15 @@ object Invariants:
     case other                                        => leaf(other)
 
   /** The reading of a prop body. A `match` none of whose cases is taken, which totality excludes (`E091`), is false;
-    * a fact is the very formula a site proved, so it is never stronger than what was proved.
+    * a fact is the very formula a site proved, so it is never stronger than what was proved. `predicate` reads a call of
+    * a `fn` by its name and arguments ([[applied]]), `runs` whether a member call is that of a prelude capability by a
+    * name ([[TyperState.runs]]): a program's own `size` or `toI8` says nothing here.
     */
-  private object Reading:
-    type Env = Map[String, Value]
+  final private class Reading(
+      predicate: (String, List[Value]) => Option[Formula],
+      runs: (Tree, String, String) => Boolean
+  ):
+    private type Env = Map[String, Value]
 
     def formula(t: Tree, env: Env): Either[String, Formula] = logical(t)(other(_, env))
 
@@ -341,7 +448,7 @@ object Invariants:
             Right(if op == Trees.BinOperator.Eq then same else Formula.Not(same))
           case _ => Left(outside(t))
         }
-      case _: Trees.Ident | _: Trees.MethodCall | _: Trees.StaticCall =>
+      case _: Trees.Ident | _: Trees.MethodCall | _: Trees.StaticCall | _: Trees.Apply =>
         value(t, env).flatMap {
           case Value.Bool(f) => Right(f)
           case _             => Left(outside(t))
@@ -361,14 +468,14 @@ object Invariants:
         case Trees.Ident(n, _)                                            => known(env.get(n), t)
         case Trees.StaticCall("Self", f, args @ (None | Some(Nil)), span) =>
           value(Trees.MethodCall(Trees.Ident("Self", span), Trees.Selection(f, args), span), env)
-        case Trees.MethodCall(recv, f, None | Some(Nil), _) =>
+        case m @ Trees.MethodCall(recv, f, None | Some(Nil), _) =>
           value(recv, env).flatMap {
-            case Value.Data(_, fields)         => known(fields.toMap.get(f), t)
-            case Value.Sized(n) if f == "size" => Right(Value.Num(n))
+            case Value.Data(_, fields)                                   => known(fields.toMap.get(f), t)
+            case Value.Sized(n, _) if f == "size" && runs(m, "Sized", f) => Right(Value.Num(n))
 
-            /** A conversion of `ToInteger`, the one capability with such a member on an integer, keeps the value. */
-            case Value.Num(n) if VarType.target(f).isDefined => Right(Value.Num(n))
-            case _                                           => Left(outside(t))
+            /** A conversion of `ToInteger` keeps the value. */
+            case Value.Num(n) if VarType.target(f).isDefined && runs(m, "ToInteger", f) => Right(Value.Num(n))
+            case _                                                                      => Left(outside(t))
           }
         case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) =>
           term(a, env).map(x => Value.Num(Term.Sub(Term.Const(0), x)))
@@ -381,6 +488,9 @@ object Invariants:
               case Div => Term.Div(x, y)
               case _   => Term.Mod(x, y)
           }.map(Value.Num(_))
+        case a @ Trees.Apply(Trees.Ident(f, _), args, _) if !env.contains(f) =>
+          val vals = args.map(value(_, env).getOrElse(Value.Unknown))
+          predicate(f, vals).map(Value.Bool(_)).toRight(outside(a))
         case m: Trees.MemberCall => Left(outside(m))
         case _                   => formula(t, env).map(Value.Bool(_))
 

@@ -132,11 +132,12 @@ extension (rhs: Rhs)
   * its behaviour is undefined. `Checked` keeps the checks of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`),
   * aborting at position `at`, or, empty, at its last argument's (a table entry's position, [[Tables.at]]).
   * `Saturating` gives the nearest bound instead of overflowing; on `Div` it checks the divisor. `Sqrt` to `Floor` are
-  * on floats (`spec/stdlib.md` Rules S4.9.h, S4.9.i); `ToFloat` and `Truncate` convert (Rule S4.9.j).
+  * on floats (`spec/stdlib.md` Rules S4.9.h, S4.9.i); `ToFloat` and `Truncate` convert (Rule S4.9.j),
+  * and `Bits` keeps the bits.
   */
 enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert, Sqrt, Abs
-  case Sin, Cos, Exp, Log, Floor, ToFloat, Truncate
+  case Sin, Cos, Exp, Log, Floor, ToFloat, Truncate, Bits
   case Checked(op: PrimOp, at: String, overflow: Boolean, zero: Boolean)
   case Exact(op: PrimOp)
   case Saturating(op: PrimOp, at: String)
@@ -271,6 +272,9 @@ object Core:
     val next = f(a)
     if next == a then a else fix(next)(f)
 
+  def calls(fns: List[Fn], runtime: String): Boolean =
+    fns.exists(f => lets(f.body).exists { case (_, Rhs.Call(`runtime`, _, true)) => true; case _ => false })
+
   /** Every `let` of `e`, branches included, in order. */
   def lets(e: Expr): List[(Atom.Var, Rhs)] =
     e match
@@ -396,6 +400,11 @@ object Core:
       case _                            => Nil
     }.toSet
 
+  /** The functions of `fns` that run: those `main` reaches, or all where there is no `main`. */
+  def running(fns: List[Fn]): Set[String] =
+    val byName = fns.map(f => f.name -> f).toMap
+    if byName.contains("main") then reach(Set("main"), byName) else byName.keySet
+
   /** Every function reachable from `from`, closures' code included. */
   def reach(from: Set[String], byName: collection.Map[String, Fn]): Set[String] =
     val next = from ++ from.flatMap(f => byName.get(f).toList.flatMap(g => callees(g.body)))
@@ -507,22 +516,12 @@ object Layout:
       case (m, _) => m
     }
 
-/** The Core types of the typer's scalar types, and the runtime functions that show them. */
+/** The Core types of the typer's scalar types, and their sizes. */
 object Scalars:
   import fixed.core.Type
 
   private val ints =
     Map("i8" -> 8, "i16" -> 16, "i32" -> 32, "i64" -> 64, "u8" -> 8, "u16" -> 16, "u32" -> 32, "u64" -> 64)
-
-  /** The runtime function that shows a scalar of Core type `t` (a `char` if `char`), and the type it takes. */
-  def formatter(t: CType, char: Boolean): Option[(String, CType)] =
-    t match
-      case _ if char          => Some(("fx_show_char", t))
-      case CType.Int(_, true) => Some(("fx_show_i64", CType.Int(64, signed = true)))
-      case CType.Int(_, _)    => Some(("fx_show_u64", CType.Int(64, signed = false)))
-      case CType.Float(_)     => Some(("fx_show_f64", CType.Float(64)))
-      case CType.Bool         => Some(("fx_show_bool", CType.Bool))
-      case _                  => None
 
   /** The Core type of a scalar typer type. */
   def scalar(t: Type): Option[CType] =

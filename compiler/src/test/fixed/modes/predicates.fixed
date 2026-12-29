@@ -1,0 +1,30 @@
+use std.io.Console
+
+fn whole(n: bool, ds: List of u8, e: i64) -> bool = ds.fold((d, rest) -> d <= 9 && rest, () -> true) && (n || e != 0)
+
+data Large:
+    Large(negative: bool, digits: List of u8, exponent: i64)
+    prop canonical: forall (d: Self) -> match d:
+        Large.Large(n, ds, e) => whole(n, ds, e)
+
+fn far(c: i64, e: i32) -> bool = c % 10 != 0 && match e:
+    1 => c > 922337203685477580 || c < -922337203685477580
+    2 => c > 92233720368547758 || c < -92233720368547758
+    _ => e < 0 || e >= 19
+
+data Split:
+    Split(coefficient: i64, exponent: i32)
+    prop canonical: forall (d: Self) -> match d:
+        Split.Split(c, e) => far(c, e)
+
+fn large(n: bool, ds: List of u8, e: i64) -> Maybe of Large =
+    if whole(n, ds, e): Maybe.Just(Large.Large(n, ds, e)) else: Maybe.Nothing
+
+fn split(c: i64, e: i32) -> Maybe of Split =
+    if far(c, e): Maybe.Just(Split.Split(c, e)) else: Maybe.Nothing
+
+fn main() -> () with Console =
+    Console.printLine(split(15, -1).fold((d) -> d.coefficient.show(), () -> "none"))
+    Console.printLine(split(150, -1).fold((d) -> d.coefficient.show(), () -> "none"))
+    Console.printLine(Split.Split(15, -1).coefficient.show())
+    Console.printLine(large(true, [1, 2], 3).fold((d) -> d.exponent.show(), () -> "none"))

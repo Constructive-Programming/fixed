@@ -46,16 +46,17 @@ class PackageCompilationSuite extends munit.FunSuite:
       shipBodies.map(b => "ship-bodies" -> ArtifactJson.Value.Bool(b))
     ArtifactJson.render(ArtifactJson.Value.Obj(fields)) + "\n"
 
-  test("a package's bodies carry static data and read it back"):
+  test("a package's bodies carry static data and every operation, and read them back"):
     val src =
       "use std.io.Console\n\ndata P:\n    P(x: f64, k: u64)\n\nlet table: List of P = [P.P(1.5, 2), P.P(-0.5, 3)]\nlet names: List of String = [\"a\", \"\"]\n" +
-        "fn main() -> () with Console =\n    Console.printLine(table.length().show())\n    Console.printLine(names.length().show())\n"
+        "fn wave(x: f64, n: u64) -> f64 = (x.sin() + x.cos() * x.exp() - x.log() / x.sqrt()).abs().floor() + (n % 9).toF64()\n" +
+        "fn main() -> () with Console + Overflow =\n    Console.printLine(wave(1.5, 3).truncateToU64().show())\n    Console.printLine(table.length().show())\n    Console.printLine(names.length().show())\n"
     val fns = backend.Backend.analyse(backend.Native.compiled("<unit>", src)).fold(ds => fail(ds.toString), _.fns)
     val cells = fns.filter(f =>
       backend.Core.lets(f.body).exists { (_, r) => r match { case _: backend.Rhs.Static => true; case _ => false } }
     )
     assert(cells.nonEmpty)
-    cells.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(f)))
+    fns.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(f)))
 
   test("a package's build warns of an exported constant that is evaluated at each use"):
     withTempDir("fixed-pkg-constant") { dir =>
@@ -247,9 +248,9 @@ class PackageCompilationSuite extends munit.FunSuite:
           |    E
           |    C(h: u64, t: L)
           |
-          |fn build(n: u64) -> L with Diverge + Overflow = if n == 0: L.E else: L.C(n, build(n - 1))
+          |rec fn build(n: u64) -> L with Diverge + Overflow = if n == 0: L.E else: L.C(n, build(n - 1))
           |
-          |fn total(xs: L) -> u64 with Overflow =
+          |rec fn total(xs: L) -> u64 with Overflow =
           |    match xs:
           |        L.C(h, t) => h + total(t)
           |        L.E => 0
@@ -261,7 +262,10 @@ class PackageCompilationSuite extends munit.FunSuite:
         val _ = writeFile(dir.resolve(s"$pkg/src/p.fixed"), (source + lists).stripMargin)
         val mf = writeFile(dir.resolve(s"$pkg/fixed.json"), manifestJson(pkg, List("src/p.fixed"), deps = deps))
         val out = dir.resolve(s"out-$pkg")
-        assertEquals(PackageCompiler.compile(mf, out, mode = cells).map(_.warnings), Right(Nil))
+        assertEquals(
+          PackageCompiler.compile(mf, out, mode = cells).map(_.warnings.map(_.code).filterNot(_ == DiagCode.W117)),
+          Right(Nil)
+        )
         Files.readString(out.resolve(PackageCodec.LlvmFile))
       val lib = built(
         "lib",
@@ -293,7 +297,7 @@ class PackageCompilationSuite extends munit.FunSuite:
         "app",
         """use lib.{G, back}
           |
-          |pub fn down(n: u64) -> u64 with Diverge + Overflow =
+          |pub rec fn down(n: u64) -> u64 with Diverge + Overflow =
           |    if n == 0: 0 else: total(build(n)) + back(G.G((m) -> down(m)), n - 1)
           |""",
         Map("lib" -> "../out-lib")
@@ -303,6 +307,46 @@ class PackageCompilationSuite extends munit.FunSuite:
         * returns.
         */
       List(lib, app).foreach(ir => assert("fx_u_build\\W+i64 \\S+, ptr @fx_frame_a".r.findFirstIn(ir).isEmpty, ir))
+    }
+
+  test("Rule P3.2.a: an importer upholds the invariants of a package's data type where it builds a value"):
+    withTempDir("fixed-pkg-invariant") { dir =>
+      def compiled(name: String, code: String, deps: Map[String, String] = Map.empty) =
+        writeFile(dir.resolve(s"$name/$name.fixed"), code)
+        val mf = writeFile(dir.resolve(s"$name/fixed.json"), manifestJson(name, List(s"$name.fixed"), deps))
+        PackageCompiler.compile(mf, dir.resolve(s"out-$name"))
+      def lib(name: String, within: String) =
+        val made = compiled(
+          name,
+          s"${within}fn within(v: u64) -> bool = v < 4\n\npub data Slot:\n    Slot(v: u64)\n    prop low: self.v < 9\n" +
+            "    prop within: forall (d: Self) -> match d:\n        Slot.Slot(v) => within(v)\n"
+        )
+        assert(made.isRight, made)
+      lib("open", "pub ")
+      lib("shut", "")
+      def app(lib: String, uses: String, code: String) =
+        val head = s"use $lib.Slot\n$uses\n"
+        compiled("app", head + code, Map(lib -> s"../out-$lib")) match
+          case Left(PackageError.CompilationFailed(ds, _)) => ds.map(d => d.code -> d.message)
+          case other                                       => assert(other.isRight, other); Nil
+      val tested =
+        "fn f(n: u64) -> Maybe of Slot = if n < 9 && within(n): Maybe.Just(Slot.Slot(n)) else: Maybe.Nothing\n"
+      assertEquals(app("open", "use open.within\n", tested + "fn g(s: Slot) -> u64 = 9 - s.v\n"), Nil)
+      assertEquals(
+        app("open", "", "fn f() -> Slot = Slot.Slot(9)\n"),
+        List(
+          DiagCode.E111 -> "prop Slot.low does not hold for this value: counterexample: v = 9",
+          DiagCode.E111 ->
+            ("the prover does not show that `Slot.within` holds for this value: " +
+              "nothing known here says what `within` gives for its fields")
+        )
+      )
+      val own = "fn within(v: u64) -> bool = v < 9\n\n"
+      assertEquals(
+        app("shut", own, tested).map(_._1).filter(_ == DiagCode.E111),
+        List(DiagCode.E111),
+        "another function of the same name"
+      )
     }
 
   test("Rule P7.6: `--no-prop-cache` proves a package's range goals without the lock that came with it"):

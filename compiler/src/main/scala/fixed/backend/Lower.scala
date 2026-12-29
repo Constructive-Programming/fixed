@@ -38,7 +38,7 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     protected val flat: Boolean = false
-) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators,
+) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Handlers, Fusion, Arith, Operators,
       ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
   private[backend] type Env = Map[String, Var]
@@ -54,7 +54,8 @@ final class Lower(
       pending: List[Cleanups.Pending] = Nil,
       atCall: Option[Cleanups.AtCall] = None,
       rest: Option[Var] = None,
-      fields: Map[String, K => Expr] = Map.empty
+      fields: Map[String, K => Expr] = Map.empty,
+      done: List[(Tree, Atom)] = Nil
   ):
     def bind(name: String, v: Var): Scope = copy(env = env.updated(name, v))
 
@@ -249,7 +250,7 @@ final class Lower(
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 
   /** Every function instance reachable from `main` (or from `roots` in a library package), or the problems found. */
-  def program: Either[List[Diagnostic], List[Fn]] =
+  def program: Either[List[Diagnostic], List[Fn]] = fixed.util.Deep.run {
     if !decls.contains("main") && roots.isEmpty then
       Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else
@@ -264,6 +265,7 @@ final class Lower(
       fns.mapValuesInPlace((_, f) => f.copy(body = same(f.body)))
       val all = functions
       if problems.isEmpty then Right(all) else Left(problems.toList.distinct)
+  }
 
   /** Extra root `r` of the `fip` check, after `main`; what it adds meets the reference-map limit inside its [[attempt]],
     * so that a construct lowering refuses skips `r` and refuses nothing else.
@@ -433,7 +435,9 @@ final class Lower(
     )(k)
 
   private def rawExpr(t: Tree, sc: Scope)(k: K): Expr =
-    writtenOut(t).fold(written(t, sc)(k))(expr(_, sc)(k))
+    sc.done.collectFirst { case (d, a) if d eq t => a } match
+      case Some(a) => k(a)
+      case None    => writtenOut(t).fold(withTemporaries(t, sc)(written(t, _)(_))(k))(expr(_, sc)(k))
 
   /** The lambda that the typer writes function `t` out as, where one generic otherwise is needed (Rule 5.1.4). */
   private def writtenOut(t: Tree): Option[Tree] = unit.typing.flatMap(_.types.expanded(t))
@@ -492,7 +496,7 @@ final class Lower(
       case h: Trees.HandleExpr                                     => handle(h, sc)(k)
       case u: Trees.Unreachable                                    =>
         u.message match
-          case Some(lit) => interpolatedPanic(u, lit, sc)(k)
+          case Some(lit) => panicMessage(u, lit, sc)(k)
           case None      => panic(s"unreachable at ${position(u.span)}", u, sc)(k)
       case Trees.Resume(v, span) =>
         if inLinearClause.value then expr(v.getOrElse(Trees.UnitLit(span)), sc)(k)
@@ -532,6 +536,11 @@ final class Lower(
           case _         => unsupported(t.span, "`trace` without one message", k)
       case _ =>
         fn match
+          case Trees.Ident("$text" | "$bytes" | "$code", _) =>
+            all(args, sc)(as => bind(Rhs.Move(as.head), t, sc)(k))
+          case Trees.Ident("$slice", _) =>
+            all(args, sc)(as => bind(Rhs.Call("fx_bytes_slice", as, runtime = true), t, sc)(k))
+          case Trees.Ident("$bits" | "$float", _) => all(args, sc)(as => bind(Rhs.Prim(PrimOp.Bits, as), t, sc)(k))
           case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
             nestedCall(sc.env(name), t, sc)(k)
           case Trees.Ident(name, _) if sc.env.get(name).exists(selfCalled) => selfCall(sc, sc.env(name))(t, k)
@@ -777,7 +786,7 @@ final class Lower(
       case Type.Layer(d, args, _) => Some(d -> args)
       case _                      => None
 
-  /** A `SuppressedFailure`: an opaque cell the runtime builds and reads (`fx_suppressed_entry`), no data type. */
+  /** A `SuppressedFailure`: an opaque cell the runtime builds and reads (`fx_abort`), no data type. */
   private[backend] def isSuppressedEntry(t: Type): Boolean = t match
     case Type.TypeRef(id, Nil) => symbols.prelude.get("SuppressedFailure").contains(id)
     case _                     => false

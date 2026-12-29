@@ -124,6 +124,11 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
     modes("hole_aborts", Mode.Default)
     modes("hole_aborts", Mode.NoSpecialise)
 
+  test("what a failure carries, a number of 64 bits among it, on wasm32 as natively, in both modes"):
+    needTools()
+    modes("fail_payloads", Mode.Default)
+    modes("fail_payloads", Mode.NoSpecialise)
+
   sameRows(needTools)((name, src, mode) => sameAsNative(SourceFile.fromString(s"$name.fixed", src), mode): Unit)
 
   rows("stack", Some("wasm")) { (_, src) =>
@@ -147,7 +152,7 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
         |
         |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
         |
-        |fn sum(xs: List of u64) -> u64 with Overflow =
+        |rec fn sum(xs: List of u64) -> u64 with Overflow =
         |    match xs:
         |        List.Cons(x, r) => x + sum(r)
         |        List.Nil => 0

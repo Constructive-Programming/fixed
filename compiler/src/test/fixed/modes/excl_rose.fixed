@@ -7,11 +7,11 @@ use std.io.Console
 data Rose:
     R(v: u64, kids: List of Rose)
 
-fn bump(r: Rose) -> Rose with Diverge + Overflow =
+rec fn bump(r: Rose) -> Rose with Diverge + Overflow =
     match r:
         Rose.R(v, ks) => Rose.R(v + 1, ks.map((k) -> bump(k)))
 
-fn sum(r: Rose) -> u64 with Diverge + Overflow =
+rec fn sum(r: Rose) -> u64 with Diverge + Overflow =
     match r:
         Rose.R(v, ks) => ks.fold(v, (n, k) -> n + sum(k))
 

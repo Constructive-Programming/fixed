@@ -173,7 +173,16 @@ Selection moves only the selected part. Using the whole owner afterwards, leavin
 
 The compiler follows `extends` when checking ownership and choosing a release body. A type satisfying only `Closeable` inherits the obligations of `Resource of Console` when `Closeable` extends it. Explicit and inherited paths may share a release implementation. Conflicting arguments, competing bodies and attempts to add a singular satisfaction to a foreign type give `E066`, including through a child capability.
 
-Remaining work includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter, capability members other than `release` and resumable operation parameters.
+The bodies of all members of capabilities are walked since 2026-12-28 (`Walk.member`; `spec/quantities.md` Rule Q7.6.c; `modes/resource_members.fixed`, `modes/resource_members_abort.fixed`). Before, only `release` was: a resource that another member's body acquired was never released, and nothing reported it. The same work closed two more faults. A temporary that a member's call, an operator, a field selection or a `match` borrowed was never released (`CleanupPlacement.withTemporaries`). The elements of a container that a `fold` or a `map` gave to a function were released twice: by the function and with the container.
+
+What the analysis still does not see:
+
+- The bodies of the prelude's members: what they do with an owner is known by name (`Walk.partsTo`). An `Array` of resources is not built (`B005`).
+- A value of type `Self` in a default body, which is one of a type parameter in effect: a resource that satisfies the capability is not released there.
+- A type argument that has an obligation, given to a function whose bound has a member that hands on a part of `self`: the call through the table borrows.
+- A package without a `Resource` of its own, with a member's body that drops a value of a type parameter: a program that gives it a resource for that parameter gets no error.
+
+Remaining work also includes automatic cleanup of leftover fields, owning and run-once closures, polymorphic values without a tracked source parameter and resumable operation parameters. A call in a member's body passes the cleanup evidence that its callee takes (`Cleanups.callRow`; `modes/resource_parse.fixed`).
 
 ## State of the implementation (packages)
 
@@ -227,15 +236,15 @@ The receiving clause owns a caught abortive payload. An explicit `return(p)` cla
 
 **Implemented 2026-12-21.** If the body raises `Fail.fail(H.H(1))` and a release raises `Fail.fail(H.H(2))`, the receiving clause owns the first handle and the compiler retains the second. When both remain live at clause exit, release 2 precedes release 1. `SuppressedPayloadRunSuite` checks actual releases with and without lookup and on abortive exits.
 
-`Handlers.owe` transfers obligations to the runtime stack before the caught record is released. `Cleanups.releaseObligations` pops each entry before attempting cleanup. An abort during cleanup preserves an existing primary failure and protects any result awaiting delivery. Rule 7.4.h.1 covers dependencies on further releases, including mutual cycles. The current checker assumes no structural decrease for implicit edges.
+`Handlers.taken` takes the suppressed failures out of the caught one before that is freed. `Cleanups.releaseObligations` walks them, the last first, and attempts the cleanup of each payload once. An abort during cleanup preserves an existing primary failure and protects any result awaiting delivery. Rule 7.4.h.1 covers dependencies on further releases, including mutual cycles. The current checker assumes no structural decrease for implicit edges.
 
-`fx_abort` carries the effect instance, payload and value witness. A reference witness keeps a dynamic payload alive. Immediate bits, arithmetic failures and decode offsets need no reference release. `fx_abort_suspend` and `fx_abort_resume` preserve the first failure and append later failures in occurrence order, including nested failures. `fx_abort_rejoin` propagates a pending abort past the scope's continuation.
+`fx_abort` takes the effect instance, payload and value witness, and makes one counted cell of them (`spec/memory_management.md` Rule MM14.2). The witness says whether the payload is a reference, which the cell then owns. Immediate bits, arithmetic failures and decode offsets need no reference release. `fx_abort_suspend` and `fx_abort_resume` preserve the first failure and attach later failures to it, including nested failures; the cell's chain has the last first, and a clause reads them in occurrence order. `fx_abort_rejoin` propagates a pending abort past the scope's continuation.
 
-**Inspection.** When a receiving clause uses `Fail.suppressed()`, `Handlers.suppressedSnapshot` builds one owned list before `fx_abort_caught_end` releases the caught record at clause entry. Each entry holds a witness-managed share of the payload and the tagged effect instance. Repeated reads share the snapshot. A nested clause gets its own snapshot, and either list can outlive its clause. The runtime can therefore release the record before the body runs, even if the body aborts.
+**Inspection.** When a receiving clause uses `Fail.suppressed()`, `Handlers.suppressedSnapshot` builds one owned list before `fx_abort_caught_end` frees the caught failure at clause entry. Each entry is the suppressed failure's own cell, shared, with its payload and tagged effect instance; it keeps the failures suppressed before it. Repeated reads share the snapshot. A nested clause gets its own snapshot, and either list can outlive its clause. The caught failure can therefore go before the body runs, even if the body aborts.
 
 `effectName()` uses the program's table of known instance names. `payload()` compares exact instance tags before sharing the payload. An untagged failure of the requested effect exits with status 104. Reading suppressed failures forces concrete versions of generic `Fail of T` perform sites. A projection without a lowerable instance gives `B005`. See Rule E3.3.a, `SuppressedLookupSuite`, `SuppressedLookupRunSuite` and the two `SuppressedFailure` suites.
 
-The device runtime supports 32 nested cleanups or clauses and eight suppressed failures per record. Forwarding or re-raising suppressed failures and `Show` or `Eq` for entries remain open.
+Forwarding or re-raising suppressed failures and `Show` or `Eq` for entries remain open.
 
 ### Suppression across boundaries
 

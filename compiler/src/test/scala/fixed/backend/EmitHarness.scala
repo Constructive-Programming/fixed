@@ -9,8 +9,7 @@ import scala.concurrent.{Await, Future}
 /** Building and running programs through the whole slice pipeline, for [[EmitSuite]] and
   * [[ArithmeticRunSuite]]. The tests need `clang` and fail, not skip, without it.
   */
-trait EmitHarness:
-  this: munit.FunSuite =>
+trait EmitHarness extends fixed.SlowTests:
 
   /** One directory for each suite: suites run side by side, and some use the same program names. */
   protected val dir = Path.of("target", "emit-tests", getClass.getSimpleName)
@@ -88,6 +87,14 @@ trait EmitHarness:
       assertEquals((plainCode, plainOut), (0, expected), s"$mode, plain build")
       mode -> counts
     }.toMap
+
+  /** `counts` without the writes of the `digits` digits that `show` makes in place ([[check]]'s programs print
+    * integers): tested ones in a build with no clones, or a budget too small for one.
+    */
+  protected def unshown(counts: Map[Mode, Map[String, Long]], digits: Int): Map[Mode, Map[String, Long]] =
+    counts.map((m, c) =>
+      m -> c.updatedWith(if m.budget <= 2 then "reuse_test_pass" else "reuse_excl")(_.map(_ - digits))
+    )
 
   /** The programs kept as files in `dir`, each beside its committed result, by name. */
   protected def corpus(dir: Path): List[String] =

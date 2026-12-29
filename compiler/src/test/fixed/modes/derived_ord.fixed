@@ -32,13 +32,13 @@ data L:
     C(h: u64, t: L)
     N
 
-fn build(n: u64, acc: L) -> L with Diverge = if n == 0: acc else: build(n - 1, L.C(n, acc))
+rec fn build(n: u64, acc: L) -> L with Diverge = if n == 0: acc else: build(n - 1, L.C(n, acc))
 
 fn max(a: T is Ord, b: T) -> T = if a > b: a else: b
 
 fn sign(a: T is Ord, b: T) -> u64 = a.compare(b).fold(() -> 0, () -> 1, () -> 2)
 
-fn deep(p: T is Ord, q: T, n: u64) -> bool with Diverge =
+rec fn deep(p: T is Ord, q: T, n: u64) -> bool with Diverge =
     if n == 0: p < q
     else: deep(Box.Box(p, n), Box.Box(q, n), n - 1)
 

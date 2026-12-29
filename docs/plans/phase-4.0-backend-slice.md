@@ -192,8 +192,8 @@ Writing the runtime in C does not make C a compilation target: the compiler emit
 with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`, or `WASI_SYSROOT` for the sysroot alone).
 
 The GPU target has a second runtime, `runtime/fixed_rt_gpu.cpp`: every function of `fixed_rt.c`
-with its contract (a change of the runtime is made in both; `GpuSuite` fails when the host exports
-a function the device runtime lacks), with a 64 MiB arena in device memory instead of `malloc`, Console output in a
+with its contract (what both do alike is written once, in `runtime/fixed_rt_shared.h`; `GpuSuite`
+fails when the host exports a function the device runtime lacks), with a 64 MiB arena in device memory instead of `malloc`, Console output in a
 device buffer the host prints after the kernel, standard input copied to the device, and one work
 item. It has no libc and no `getrusage`. The IR is the text every target gets: it names
 `fx_frame_a` and the witness records without an address space, the device runtime defines them in
@@ -294,10 +294,8 @@ AMD GPU through HIP, like Bend's CUDA artifact but for the machine's GPU:
   `fx_kernel`, writes the Console buffer to standard output, and reports `fixed: <message>` and
   the program's status from the device error buffer.
 - The device runtime is the host runtime, function for function, with an arena and no `snprintf`,
-  `strtod`, `getline`, `malloc` or `getrusage`: float parsing and `show` on `f64` go through an
-  exact decimal (Go's strconv `decimal`, in C, under the BSD notice in
-  `runtime/LICENSE.go-strconv`), checked against glibc on a million doubles and a
-  million decimal texts each for `f64` and `f32` with no difference; `fx_table` takes its
+  `getline`, `malloc` or `getrusage` (its parser and printer of floats, a port of Go's strconv, went on
+  2026-12-28 with step 6 of `docs/plans/runtime-into-fixed.md`: the prelude does both); `fx_table` takes its
   arguments with `va_arg` and interns in the arena. `Gpu.unsupported` refuses with `B004` a program
   that names a runtime function the device runtime does not define (`Gpu.exports` reads the names the
   source defines; none is missing today). `--stats` and checked builds are refused.

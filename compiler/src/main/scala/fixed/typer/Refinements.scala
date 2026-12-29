@@ -32,10 +32,12 @@ object Refinements:
     }
     val props = symbols.propsOf(r.generator).filter(p => accepted(p.span))
     for
+      _ <- Either.cond(!r.elements, (), s"$name is said of the elements")
       _ <- Either.cond(props.nonEmpty, (), s"$name is not a cap-generating function with a prop")
       _ <- Either.cond(params.size == args.size, (), s"$name takes ${params.size} argument(s)")
       env = params.zip(args).toMap + ("Self" -> self)
-      fs <- Prover.all(props.map(p => Invariants.read(p.body, env).left.map(why => s"in a prop of $name, $why")))
+      fs <-
+        Prover.all(props.map(p => Invariants.read(symbols, p.body, env).left.map(why => s"in a prop of $name, $why")))
     yield fs.reduce(Formula.And(_, _))
 
   /** `known here: <premises>; ` for the premises `used` that [[shown]] keeps, or nothing. */

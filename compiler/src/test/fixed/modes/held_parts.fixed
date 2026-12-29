@@ -24,10 +24,10 @@ fn matches(ws: Words, w: String) -> u64 with Overflow = ws.fold(() -> 0, (x, n) 
 fn nodes(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + r + 1)
 
 fn suffixes(ws: Words) -> u64 with Overflow =
-    ws.para(() -> 0, (w, rest, n) -> n + size(rest) + matches(rest, w))
+    ws.para(() -> 0, (w, rest, n) -> n() + size(rest) + matches(rest, w))
 
 fn tails(ws: Words) -> Words =
-    ws.para(() -> Words.Done, (w, rest, out) -> if w == "w3": rest else: Words.Word(w, out))
+    ws.para(() -> Words.Done, (w, rest, out) -> if w == "w3": rest else: Words.Word(w, out()))
 
 fn rest(ws: Words) -> Words =
     match ws:
@@ -65,7 +65,7 @@ fn grandchild(t: Tree, ws: Words) -> u64 with Overflow =
                 Kept.Kept(part, name) => nodes(part) * 100 + size(name) * 10 + matches(ws, "w2")
 
 fn checked(ws: Words, least: u64) -> u64 with Overflow =
-    ws.para(() -> 0, (_, r, n) -> n + (size(r) - least) + 1)
+    ws.para(() -> 0, (_, r, n) -> n() + (size(r) - least) + 1)
 
 fn show(ws: Words) -> String = ws.fold(() -> ".", (w, s) -> w.concat(" ").concat(s))
 

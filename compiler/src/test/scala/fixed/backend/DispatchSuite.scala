@@ -39,7 +39,7 @@ class DispatchSuite extends munit.FunSuite:
     assertEquals(branches(analysed(run + other, s"$two % (apply(some(true), 2) + 1)")).distinct.map(_.size), List(2, 2))
 
   test("a nested function called by its name only, and a closure in code nothing reaches, are in no branch"):
-    val nested = "fn outer(n: u64) -> u64 with Overflow =\n    fn down(x: u64) -> u64 with Overflow =\n" +
+    val nested = "fn outer(n: u64) -> u64 with Overflow =\n    rec fn down(x: u64) -> u64 with Overflow =\n" +
       "        if x == 0: n else: down(x - 1)\n    down(3)\n"
     val unreached = "fn never() -> List of (u64 -> u64) = [(v) -> v % 11]\n"
     assertEquals(branches(analysed(run + nested + unreached, s"$two + outer(4)")).map(_.size), List(2))

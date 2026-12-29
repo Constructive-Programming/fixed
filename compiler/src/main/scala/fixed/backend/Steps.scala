@@ -234,6 +234,24 @@ object Steps:
         (h, k) -> flows
       }.toMap
 
+    /** `to` with the parameters of a function that hand on what they are given to one in it. */
+    private def forwarding(to: Set[(String, Int)]): Set[(String, Int)] =
+      Core.fix(to)(s =>
+        s ++ closureOnlyAll.filter((h, k) => !fip(h) && forwardFlows.getOrElse((h, k), Set.empty).exists(s))
+      )
+
+    /** The parameters of the known callbacks of a derived `para`: each may be the function that folds a field. */
+    private lazy val foldingFields: Set[(String, Int)] =
+      val callbacks = forwarding(closureOnlyAll.filter((g, _) => mandatory(g) && g.contains(".para[")))
+      val codes = baseList.flatMap { f =>
+        val lets = Core.lets(f.body)
+        val built = lets.collect { case (x, Rhs.Closure(code, _, _)) => (x: Atom) -> code }.toMap
+        lets.collect { case (_, Rhs.Call(g, as, false)) =>
+          as.zipWithIndex.collect { case (a, i) if callbacks((g, i)) => built.get(a) }.flatten
+        }.flatten
+      }.toSet
+      closureOnlyAll.filter((c, _) => codes(c))
+
     /** The closure-only parameters whose callers cannot turn off their specialisation: those of a
       * mandatory derived member and of any function that forwards its parameter to one, directly or
       * through a non-escaping wrapper lambda. Copying such a forwarder is mandatory too, so a known
@@ -249,11 +267,7 @@ object Steps:
       val direct = closureOnlyAll.filter((g, k) =>
         mandatory(g) || g.startsWith("handle.") || Forks.lane(g) || evidenceParam(g, k) || hasEvidence(g)
       )
-      Core.fix(direct)((s: Set[(String, Int)]) =>
-        s ++ closureOnlyAll.filter { (h, k) =>
-          !fip(h) && forwardFlows.getOrElse((h, k), Set.empty).exists(s)
-        }
-      )
+      forwarding(direct ++ foldingFields)
 
     /** The closure-only parameters that can be specialised under this run's policy: the greatest
       * set closed under forwarding, with mandatory pairs and the optional copies allowed by size.

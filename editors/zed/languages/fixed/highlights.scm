@@ -24,7 +24,7 @@
 ["is" "of" "with" "as" "extends"] @keyword
 "fn" @keyword
 ["cap" "data" "effect" "type" "prop" "satisfies"] @keyword
-["pub" "singular" "linear" "consume" "fip"] @keyword
+["pub" "singular" "linear" "consume" "fip" "rec"] @keyword
 ["use" "using"] @keyword
 
 ; Declarations

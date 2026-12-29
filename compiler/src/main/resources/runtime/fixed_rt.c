@@ -21,9 +21,6 @@
  * frame cell, which is never counted or freed.
  */
 #define _GNU_SOURCE /* sched_getaffinity */
-#include <errno.h>
-#include <inttypes.h>
-#include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -102,10 +99,21 @@ static LANE struct {
 #endif
 static struct timespec t_start;
 
+/* `v` in base `base` (up to 16) on standard error: the runtime uses no C format (docs/plans/runtime-into-fixed.md). */
+static void err_number(uint64_t v, unsigned base) {
+    char digits[20];
+    size_t i = sizeof digits;
+    do digits[--i] = "0123456789abcdef"[v % base];
+    while (v /= base);
+    fwrite(digits + i, 1, sizeof digits - i, stderr);
+}
+
 static __attribute__((noreturn, cold)) void fx_die(const char *msg, int code) {
     lane_leave();
     fflush(stdout);
-    fprintf(stderr, "fixed: %s\n", msg);
+    fputs("fixed: ", stderr);
+    fputs(msg, stderr);
+    fputc('\n', stderr);
     exit(code);
 }
 
@@ -228,76 +236,22 @@ static LANE fx_header *free_list[LIST_WORDS + 1];
 static LANE char *heap_top, *heap_limit;
 static LANE void *heap_chunks; /* each chunk's first word holds the chunk before it: reachable for leak checkers */
 
-/* Stop on a count operation that reaches a frame cell whose scope was reset, or one without a
-   count word, or a freed heap cell (checked builds). Any other frame cell holds a negative count,
-   which the caller leaves alone. */
-static inline void check_live(const fx_header *h) {
-#ifdef FX_CHECK_FRAME
-    if (on_frame_stack(h)) {
-        int64_t check = ((const int64_t *)h)[-1];
-        if (check <= FRAME_BARE) fx_die("internal error: a count operation on a frame cell without a count word", 103);
-        if (check <= FRAME_DEAD) fx_die("internal error: a frame cell used after its scope ended", 103);
-        return;
-    }
-#endif
-#ifdef FX_CHECK_FREE
-    if (h->rc == FREED) fx_die("internal error: a count operation on a freed cell", 103);
-#endif
-    (void)h;
+static void *room(int64_t bytes) {
+    void *p = malloc((size_t)bytes);
+    if (!p) fx_die("out of memory", 102);
+    return p;
 }
 
-/* ---- holes (spec/memory_management.md §7.1) ----
+static void room_end(void *p) { free(p); }
 
-   A derived member that allocates a cell before some of its fields are known (a list built in
-   order, a tree's node before its children) leaves each such reference field a hole, which fx_fill
-   writes once, later. A hole holds FX_HOLE: NULL, which a drop skips, so a builder that aborts
-   part-way drops what it built and frees no hole. FX_CHECK_FREE (test builds) uses a static
-   sentinel instead, whose negative count no drop touches, and stops on a dup or reuse of it (a read
-   of a hole before its fill) and on a fill of a field that is no longer a hole. */
-#ifdef FX_CHECK_FREE
-static fx_header hole_cell = {-1, 0, 0, 0};
-#define FX_HOLE (&hole_cell)
-#else
-#define FX_HOLE NULL
-#endif
-
-void *fx_hole(void) { return FX_HOLE; }
-
-/* A pointer in slot form (spec/compilation_model.md Rule CM3.3): its address zero-extended to the
-   slot's 64 bits, so that a slot's upper half is zero on a 32-bit target, as emitted code stores it. */
-static inline int64_t slot_of(const void *p) { return (int64_t)(uintptr_t)p; }
-
-void fx_fill(int64_t *hole, void *v) {
-#ifdef FX_CHECK_FREE
-    if (*hole != slot_of(FX_HOLE)) fx_die("internal error: a hole filled twice", 103);
-#endif
-    *hole = slot_of(v);
+static void bytes_copy(void *to, const void *from, int64_t n) {
+    if (n) memcpy(to, from, (size_t)n);
 }
-
-/* Stop on a read of a hole not yet filled (checked builds). */
-static inline void check_filled(const fx_header *h) {
-#ifdef FX_CHECK_FREE
-    if (h == FX_HOLE) fx_die("internal error: a hole read before it is filled", 103);
-#endif
-    (void)h;
-}
-
-static LANE bool aborting; /* below, with the rest of a pending failure */
-
-/* Stop where a cell is made while a failure is pending (checked builds). A call that may abort is
-   tested right after it, and a cleanup sets the failure aside first, so no code that builds runs
-   then. The holes without a marker depend on it (spec/memory_management.md Rule MM7.1): a function
-   proved unable to abort is unable to only where it is entered with none pending. */
-static inline void check_not_aborting(void) {
-#ifdef FX_CHECK_FREE
-    if (aborting) fx_die("internal error: a cell made while a failure is pending", 103);
-#endif
-}
+static int bytes_cmp(const void *a, const void *b, int64_t n) { return n ? memcmp(a, b, (size_t)n) : 0; }
 
 /* Bump through a new chunk from now on. */
 static void heap_chunk_new(void) {
-    char *c = malloc(CHUNK_BYTES);
-    if (!c) fx_die("out of memory", 102);
+    char *c = room(CHUNK_BYTES);
     *(void **)c = heap_chunks;
     heap_chunks = c;
     heap_top = c + 8;
@@ -307,8 +261,7 @@ static void heap_chunk_new(void) {
 /* A new block of `words` words: from the current chunk or a new one, or from `malloc` beyond LIST_WORDS. */
 static __attribute__((noinline)) fx_header *block_new(size_t words) {
     if (words > LIST_WORDS) {
-        fx_header *h = malloc(8 * words);
-        if (!h) fx_die("out of memory", 102);
+        fx_header *h = room((int64_t)(8 * words));
         h->words = 0;
         return h;
     }
@@ -334,262 +287,9 @@ static void block_free(fx_header *h) {
     free_list[words] = h;
 }
 
-void *fx_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
-    check_not_aborting();
-    size_t words = (sizeof(fx_header) + (size_t)payload + 7) / 8;
-    if (words < MIN_WORDS) words = MIN_WORDS;
-    fx_header *h = words <= LIST_WORDS ? free_list[words] : NULL;
-    if (h) {
-#ifdef FX_CHECK_FREE
-        if (h->rc != FREED) fx_die("internal error: a freed cell was counted or written", 103);
-#endif
-        memcpy(&free_list[words], (char *)(h + 1), sizeof(void *)); /* untyped: the slot held a field of another type */
-    } else {
-        h = block_new(words);
-    }
-    h->rc = 1;
-    h->tag = (uint16_t)tag;
-    h->refs = refs;
-    STAT(count.alloc++);
-    return h;
-}
-
-void fx_drop(fx_header *h);
-void fx_dup(fx_header *h);
-
-/* The reference in payload slot `i`: every slot is 8 bytes wide, whatever the target's pointer
-   size (Rule CM3.3), so the walk cannot index the payload as an array of pointers; the slot's 64
-   bits are read and truncated to a pointer. FX_CHECK_FREE (test builds) stops on a slot whose bits
-   are not a zero-extended pointer, which only a 32-bit target can hold: a reference stored with its
-   upper half left unset. */
-static inline fx_header *slot_at(fx_header *h, uint32_t i) {
-    int64_t v = ((const int64_t *)(h + 1))[i];
-#ifdef FX_CHECK_FREE
-    if ((uint64_t)v > UINTPTR_MAX) fx_die("internal error: a reference slot whose upper half is not zero", 103);
-#endif
-    return (fx_header *)(uintptr_t)v;
-}
-
-/* Drop the counted references in `h`'s payload, as its reference map lists them, but the fields
-   moved out of a cell taken apart (spec/memory_management.md Rule PR6.1.a): `moved` marks the
-   payload slots whose references the code read without duplicating them. */
-static void drop_children_but(fx_header *h, uint32_t moved) {
-    for (uint32_t refs = h->refs & ~moved; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
-}
-
-/* The cell is shared after all (or static, or a frame cell): the moved references are duplicated,
-   as the code would have done, and the cell keeps its own. The code read every slot `moved` names
-   as a reference and would have duplicated it whatever the cell's map says, so the map is not
-   read: where the call is inlined, its constant mask leaves one `fx_dup` per moved field. */
-static inline void dup_moved(fx_header *h, uint32_t moved) {
-    for (uint32_t refs = moved; refs; refs &= refs - 1) fx_dup(slot_at(h, __builtin_ctz(refs)));
-}
-
-/* One reference to `h` gone, where its count is not 1: never the last one, so no test for zero
-   and no free (a static or frame cell's negative count is left alone, as `release` leaves it). */
-static inline void release_shared(fx_header *h) {
-    if (h->rc > 1) {
-        STAT(count.drop++);
-        h->rc--;
-    }
-}
-
-/* Reuse (spec/memory_management.md §11), drop guided: the token is taken where the cell would
-   have been dropped. The cell's children are dropped but the moved ones (lowering duplicated the
-   others it read, so those return to the count they had), and the empty cell (refs 0) is the
-   token: a constructor fills it, or, if none does, it is dropped like any value. */
-static fx_header *reclaim_but(fx_header *h, uint32_t moved) {
-    drop_children_but(h, moved);
-    h->refs = 0;
-    return h;
-}
-
-/* Out of line, like `free_cell`: inlined into `fx_drop_moved` it kept that call out of the loops
-   that walk a shared list (docs/baselines/runtime-2026-12-15-round7.md). */
-static __attribute__((noinline)) void free_moved(fx_header *h, uint32_t moved) {
-    drop_children_but(h, moved);
-    block_free(h);
-    STAT(count.free++);
-}
-
-/* The end of a cell taken apart: freed with its other children where it is uniquely held (a free,
-   not a count operation); released where it is shared, and the moved references duplicated. A static or
-   frame cell needs neither: it refers only to static and frame cells (spec/memory_management.md Rule
-   MM4.2, as built), which have nothing to count. A plain build does not even read those. */
-void fx_drop_moved(fx_header *h, uint32_t moved) {
-    check_filled(h);
-    check_live(h);
-    if (h->rc == 1) {
-        free_moved(h, moved);
-        return;
-    }
-    if (h->rc > 1) {
-        release_shared(h);
-        dup_moved(h, moved);
-        return;
-    }
-#ifdef FX_CHECK_FREE
-    for (uint32_t refs = moved; refs; refs &= refs - 1) {
-        fx_header *c = slot_at(h, __builtin_ctz(refs));
-        fx_dup(c); /* stops on a freed cell or an unfilled hole */
-        if (c && c->rc > 0) fx_die("internal error: a static or frame cell refers to a counted cell", 103);
-    }
-#endif
-}
-
-/* Code the compiler proved unreachable (a `match`'s excluded arm, a type with no value): test builds stop
-   with an internal error where the proof was wrong; a plain build is followed by LLVM `unreachable`. */
-void fx_unreachable(void) {
-#ifdef FX_CHECK_EXCL
-    fx_die("internal error: code marked unreachable was entered", 103);
-#endif
-}
-
-/* Exclusively owned: no test. FX_CHECK_EXCL (test builds) verifies the claim. */
-void *fx_reuse_excl(fx_header *h) {
-    check_filled(h);
-    check_live(h);
-#ifdef FX_CHECK_EXCL
-    if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
-#endif
-    STAT(count.reuse_excl++);
-    return reclaim_but(h, 0);
-}
-
-/* `fx_reuse_excl` of a cell whose `moved` references the code took over. */
-void *fx_reuse_excl_moved(fx_header *h, uint32_t moved) {
-    check_filled(h);
-    check_live(h);
-#ifdef FX_CHECK_EXCL
-    if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
-#endif
-    STAT(count.reuse_excl++);
-    return reclaim_but(h, moved);
-}
-
-/* `fx_reuse` of a cell whose `moved` references the code took over: where the test fails, they are
-   duplicated before the cell is released. */
-void *fx_reuse_moved(fx_header *h, uint32_t moved) {
-    check_filled(h);
-    check_live(h);
-    if (h->rc == 1) {
-        STAT(count.test_pass++);
-        return reclaim_but(h, moved);
-    }
-    STAT(count.test_fail++);
-    dup_moved(h, moved);
-    release_shared(h);
-    return NULL;
-}
-
-/* Shared: Koka's path. Reuse when the count says no one else holds it; else release our share. */
-void *fx_reuse(fx_header *h) {
-    check_filled(h);
-    check_live(h);
-    if (h->rc == 1) {
-        STAT(count.test_pass++);
-        return reclaim_but(h, 0);
-    }
-    STAT(count.test_fail++);
-    fx_drop(h);
-    return NULL;
-}
-
-/* A cell for a constructor: the reuse token if there is one, else a fresh allocation. */
-void *fx_alloc_at(void *token, uint32_t tag, uint32_t refs, int64_t payload) {
-    if (!token) return fx_alloc(tag, refs, payload);
-    check_not_aborting();
-    fx_header *h = token;
-    h->rc = 1;
-    h->tag = (uint16_t)tag; /* the block keeps its size */
-    h->refs = refs;
-    return h;
-}
-
-/* The same for a cell whose size only a run knows: that of the token may be too small. */
-void *fx_alloc_fit(void *token, uint32_t tag, uint32_t refs, int64_t payload) {
-    fx_header *h = token;
-    if (h && 8 * (int64_t)h->words < (int64_t)sizeof(fx_header) + payload) {
-        block_free(h);
-        STAT(count.free++);
-        h = NULL;
-    }
-    return fx_alloc_at(h, tag, refs, payload);
-}
-
-void fx_dup(fx_header *h) {
-    if (!h) return; /* the zero result of an aborted call */
-    check_filled(h);
-    check_live(h);
-    if (h->rc > 0) {
-        STAT(count.dup++); /* a static or frame cell's count does not change: no count operation */
-        h->rc++;
-    }
-}
-
-/* `clone` of a cell (spec/memory_management.md Rule MM5.5.a): the cell itself, consumed and
-   returned. The compiler counts the call as a use that keeps its argument, so it never places the
-   receiver on the data stack and the receiver is a heap or static cell, which the result shares.
-   FX_CHECK_FRAME (test builds) stops on a frame cell. */
-void *fx_clone(void *p) {
-#ifdef FX_CHECK_FRAME
-    if (on_frame_stack(p)) fx_die("internal error: clone of a frame cell", 103);
-#endif
-    return p;
-}
-
-/* Count one reference to `h` (not NULL) gone: whether it was the last. A static or frame cell's
-   negative count is left alone, so it is never the last. */
-static inline bool release(fx_header *h) {
-    check_live(h);
-    if (h->rc < 0) return false; /* static or frame: no count operation */
-    STAT(count.drop++);
-    return --h->rc == 0;
-}
-
-/* Cells whose count reached zero, waiting for free_cell, linked through their dead count words.
-   Empty whenever free_cell returns, and free_cell never re-enters, so it can be static (saves a
-   register across `block_free`). */
-static LANE fx_header *pending;
-
-/* Release the children of the dead cell `h` but the one in its highest marked slot, which it
-   returns (NULL if it has none): each other child whose count reaches zero waits on `pending`. */
-static inline fx_header *release_children_but_last(fx_header *h) {
-    uint32_t refs = h->refs;
-    if (!refs) return NULL;
-    uint32_t hi = 31 - (uint32_t)__builtin_clz(refs);
-    fx_header *last = slot_at(h, hi);
-    for (refs &= ~(1u << hi); refs; refs &= refs - 1) {
-        fx_header *c = slot_at(h, __builtin_ctz(refs));
-        if (!c || !release(c)) continue;
-        c->rc = (int64_t)(intptr_t)pending;
-        pending = c;
-    }
-    return last;
-}
-
-/* Free a cell whose count reached zero, and its children, in constant native stack (Rule PR7.3).
-   Continues on the highest marked slot, so a list is freed in a loop; other dead children wait on
-   `pending`. Out of line: inlined into fx_drop it cost 6-8%
-   (docs/baselines/runtime-2026-11-20-phase-4.1.md). */
-static __attribute__((noinline)) void free_cell(fx_header *h) {
-    for (;;) {
-        fx_header *last = release_children_but_last(h);
-        block_free(h);
-        STAT(count.free++);
-        if (last && release(last)) {
-            h = last;
-            continue;
-        }
-        if (!pending) return;
-        h = pending;
-        pending = (fx_header *)(intptr_t)h->rc;
-    }
-}
-
-void fx_drop(fx_header *h) {
-    if (h && release(h)) free_cell(h);
-}
+#define DEVICE LANE
+#define GLOBAL
+#include "fixed_rt_shared.h"
 
 /* ---- arithmetic effects at `main` (spec/effects.md Rule E3.6.j) ----
 
@@ -599,32 +299,8 @@ void fx_drop(fx_header *h) {
    code that `main` reaches installs a handler, the check calls `fx_abort_arith` instead, which
    aborts like `fx_abort`; an abort that reaches the end of `main` ends the program the same way. */
 
-__attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
-    lane_leave();
-    fflush(stdout);
-    static const char *const what[] = {"arithmetic overflow", "integer division by zero", "index out of bounds"};
-    fprintf(stderr, "fixed: panic: %s at %s\n", what[kind], at->bytes);
-    exit(101);
-}
-
-__attribute__((noreturn, cold)) void fx_panic_decode(uint64_t offset) {
-    lane_leave();
-    fflush(stdout);
-    fprintf(stderr, "fixed: panic: invalid UTF-8 at byte offset %" PRIu64 "\n", offset);
-    exit(101);
-}
-
-/** A language panic (`unreachable`, an impossible constructor mapping): `message` is the text after
- *  `fixed: panic: `, a static string. */
-__attribute__((noreturn, cold)) void fx_panic_message(fx_string *message) {
-    lane_leave();
-    fflush(stdout);
-    fprintf(stderr, "fixed: panic: %.*s\n", (int)message->len, message->bytes);
-    exit(101);
-}
-
-/* A formatted panic message (an interpolated `unreachable`): the sink prints the prefix and the
-   pieces, then `fx_panic_end` finishes the line and exits with the same status as any panic. */
+/* A panic message in pieces, as an interpolated `unreachable` prints it: the prefix, what the caller writes, then
+   `fx_panic_end` finishes the line and exits with the status of a panic. */
 void fx_panic_begin(void) {
     lane_leave();
     fflush(stdout);
@@ -635,6 +311,29 @@ __attribute__((noreturn, cold)) void fx_panic_end(void) {
     fputc('\n', stderr);
     fflush(stderr);
     exit(101);
+}
+
+__attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
+    static const char *const what[] = {"arithmetic overflow at ", "integer division by zero at ", "index out of bounds at "};
+    fx_panic_begin();
+    fputs(what[kind], stderr);
+    fputs(at->bytes, stderr);
+    fx_panic_end();
+}
+
+__attribute__((noreturn, cold)) void fx_panic_decode(uint64_t offset) {
+    fx_panic_begin();
+    fputs("invalid UTF-8 at byte offset ", stderr);
+    err_number(offset, 10);
+    fx_panic_end();
+}
+
+/** A language panic (`unreachable`, an impossible constructor mapping): `message` is the text after
+ *  `fixed: panic: `, a static string. */
+__attribute__((noreturn, cold)) void fx_panic_message(fx_string *message) {
+    fx_panic_begin();
+    fwrite(message->bytes, 1, (size_t)message->len, stderr);
+    fx_panic_end();
 }
 
 /* ---- the data stacks (spec/memory_management.md Rules MM6.1, MM6.2) ----
@@ -687,8 +386,7 @@ fx_area *fx_frame_own(fx_area *dest) { return dest == &fx_frame_a ? &fx_frame_b 
 static fx_chunk *chunk_new(fx_chunk *prev, size_t n) {
     size_t size = prev ? 2 * (size_t)(prev->limit - prev->data) : 4096;
     while (size < n) size *= 2;
-    fx_chunk *c = malloc(sizeof *c + size);
-    if (!c) fx_die("out of memory", 102);
+    fx_chunk *c = room((int64_t)(sizeof *c + size));
     c->prev = prev;
     c->next = NULL;
     c->limit = c->data + size;
@@ -849,45 +547,6 @@ static void area_free(const fx_area *a) {
     chunks_free(first);
 }
 
-/* ---- value witnesses and sizes (spec/compilation_model.md Rules CM3.9, CM4.1, spec/memory_management.md
-   Rule MM7.3): fixed_rt_size.h, which the device runtime includes too ---- */
-
-/* An immediate's `dup` and `drop`: emitted code tests `kind` first and does not call it; were it
-   called, the counter would show it. */
-void fx_imm_keep(int64_t v) {
-    (void)v;
-    STAT(count.wop++);
-}
-int64_t fx_imm_copy(int64_t v) { return v; }
-void fx_ref_dup(int64_t v) {
-    STAT(count.wop++);
-    fx_dup((fx_header *)(intptr_t)v);
-}
-void fx_ref_drop(int64_t v) {
-    STAT(count.wop++);
-    fx_drop((fx_header *)(intptr_t)v);
-}
-
-/* A cell's header gives neither its size nor its field types, so one witness for every reference
-   type cannot copy one. Copying needs a witness per type, whose `copy` is that type's copy
-   function; nothing asks for a copy of a value of parameter type yet
-   (docs/plans/phase-4.1-baseline-specialiser.md, 4.1.M5). */
-int64_t fx_ref_copy(int64_t v) {
-    (void)v;
-    fx_die("internal error: no copy of a reference of unknown type", 103);
-    return 0;
-}
-
-static void *room(int64_t bytes) {
-    void *p = malloc((size_t)bytes);
-    if (!p) fx_die("out of memory", 102);
-    return p;
-}
-
-#define DEVICE LANE
-#define GLOBAL
-#include "fixed_rt_size.h"
-
 /* `u64` to a float, to the nearest, and a float in range to `u64`, truncated (spec/stdlib.md Rule S4.9.j). x86-64
    without AVX-512 converts only signed integers in one instruction, and about five replace it for `u64`: a value below
    2^63, which nearly every one is, takes the signed one after a test. A larger one is halved, its lowest bit kept so
@@ -909,479 +568,6 @@ float fx_u64_to_f32(uint64_t n) { FROM_U64(float, n); }
 uint64_t fx_f64_to_u64(double x) { TO_U64(x); }
 uint64_t fx_f32_to_u64(float x) { TO_U64(x); }
 
-/* ---- capability tables built at run time (spec/compilation_model.md Rule CM4.2) ---- */
-
-/* The table of a capability at a type whose arguments are known only at run time (a type that
-   grows under polymorphic recursion, `Pair of (T, T)` in a function generic in `T`): the `entries`
-   code pointer pairs of the static `layout`, then the `n` witnesses and tables of its arguments,
-   which the entries read. Rule CM4.2 builds such a record on the stack of the frame that forms it;
-   here it is interned on the heap instead, because a closure that captures it may outlive that
-   frame, and a record on the stack of a self call that is a loop would grow the stack. Equal
-   contents give the same table, so each type a run reaches has one table, kept until exit: as many
-   as the static tables an enumeration at compile time would need, which cannot be done for a type
-   that grows. The compiler keeps `n` at most 64 (`Tables.maxCaptures`). ponytail: an open-
-   addressing table with linear probing that doubles at half full, never freed; free tables with
-   the frames that form them if a run reaches too many types. */
-typedef struct fx_table_key {
-    const void *layout;
-    int64_t entries, n;
-    void **table;
-} fx_table_key;
-
-static fx_table_key *tables;
-static size_t tables_cap, tables_len;
-
-static size_t table_hash(const void *layout, int64_t n, void *const *args) {
-    size_t h = (size_t)(uintptr_t)layout * 0x9E3779B97F4A7C15u;
-    for (int64_t i = 0; i < n; i++) h = (h ^ (size_t)(uintptr_t)args[i]) * 0x100000001B3u;
-    return h;
-}
-
-/* The witnesses and tables a record holds, after its entries. */
-static void *const *table_args(const fx_table_key *k) { return k->table + 2 * k->entries; }
-
-static bool table_is(const fx_table_key *k, const void *layout, int64_t n, void *const *args) {
-    return k->layout == layout && k->n == n && memcmp(table_args(k), args, (size_t)n * sizeof(void *)) == 0;
-}
-
-/* The slot of the record of `layout` and `args` in `tables`: the one that holds it, else the empty
-   one where it goes. */
-static size_t table_slot(const void *layout, int64_t n, void *const *args) {
-    size_t i = table_hash(layout, n, args) & (tables_cap - 1);
-    while (tables[i].layout && !table_is(&tables[i], layout, n, args)) i = (i + 1) & (tables_cap - 1);
-    return i;
-}
-
-/* Double `tables` (64 slots the first time) and place each record again. */
-static void tables_grow(void) {
-    fx_table_key *old = tables;
-    size_t old_cap = tables_cap;
-    tables_cap = old_cap ? 2 * old_cap : 64;
-    tables = calloc(tables_cap, sizeof *tables);
-    if (!tables) fx_die("out of memory", 102);
-    for (size_t i = 0; i < old_cap; i++)
-        if (old[i].layout) tables[table_slot(old[i].layout, old[i].n, table_args(&old[i]))] = old[i];
-    free(old);
-}
-
-void *fx_table(const void *layout, int64_t entries, int64_t n, ...) {
-    void *args[64];
-    if (n > 64) fx_die("internal error: a table built at run time with more than 64 arguments", 103);
-    va_list ap;
-    va_start(ap, n);
-    for (int64_t i = 0; i < n; i++) args[i] = va_arg(ap, void *);
-    va_end(ap);
-    if (2 * (tables_len + 1) > tables_cap) tables_grow();
-    size_t i = table_slot(layout, n, args);
-    if (tables[i].layout) return tables[i].table;
-    void **t = malloc((size_t)(2 * entries + n) * sizeof(void *));
-    if (!t) fx_die("out of memory", 102);
-    memcpy(t, layout, (size_t)(2 * entries) * sizeof(void *));
-    memcpy(t + 2 * entries, args, (size_t)n * sizeof(void *));
-    tables[i] = (fx_table_key){layout, entries, n, t};
-    tables_len++;
-    return t;
-}
-
-/* ---- checked abort for abortive effect operations (slice §4.6) ----
-
-   A failure is an effect, its payload and how to release the payload: `w`, the payload's value witness (`fx_w_ref`
-   for a heap reference, the witness of a value of parameter type, an immediate witness or NULL for bits that are
-   not a reference: an immediate, a `u64`, a `Decode` offset, an arithmetic failure's NULL). The runtime owns a
-   payload until a handler clause takes it (`fx_abort_payload`) and releases one nobody takes, through `w`. */
-
-typedef struct fx_failure fx_failure;
-typedef struct {
-    fx_failure *items;
-    int64_t len, cap;
-} fx_failures;
-struct fx_failure {
-    bool aborting, is_decode;
-    bool owned; /* the payload has a release (`fx_abort_owned`): only that release, never a free, discharges it */
-    int64_t effect;
-    void *payload;
-    const fx_witness *w;
-    int32_t kind;
-    fx_string *at;
-    uint64_t offset;
-    fx_failures suppressed; /* later failures attached to this one, in occurrence order (flat) */
-};
-
-static LANE int64_t abort_effect;
-static LANE void *abort_payload;
-static LANE const fx_witness *abort_w;
-static LANE int32_t abort_kind;
-static LANE fx_string *abort_at;
-static LANE bool abort_is_decode;
-static LANE bool abort_owned;
-static LANE uint64_t abort_offset;
-static LANE fx_failures abort_suppressed;
-
-static void payload_release(void *p, const fx_witness *w) {
-    if (w && w->kind) w->drop((int64_t)(intptr_t)p);
-}
-
-static void failures_push(fx_failures *l, fx_failure f) {
-    if (l->len == l->cap) {
-        l->cap = l->cap ? 2 * l->cap : 4;
-        l->items = realloc(l->items, (size_t)l->cap * sizeof *l->items);
-        if (!l->items) fx_die("out of memory", 102);
-    }
-    l->items[l->len++] = f;
-}
-
-/* A payload with a release that no clause took on to run (Rule Q7.6.b): freeing it would count a free as a
-   release, and keeping it would leak it, so the program ends. */
-static void owned_orphan(void) {
-    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
-}
-
-static void failures_release(fx_failures *l) {
-    for (int64_t i = 0; i < l->len; i++) {
-        if (l->items[i].owned) owned_orphan();
-        payload_release(l->items[i].payload, l->items[i].w);
-    }
-    free(l->items);
-    *l = (fx_failures){NULL, 0, 0};
-}
-
-/* The current failure, taken out: the runtime no longer holds it. */
-static fx_failure failure_take(void) {
-    fx_failure f = {.aborting = aborting,     .is_decode = abort_is_decode, .owned = abort_owned,
-                    .effect = abort_effect,   .payload = abort_payload,     .w = abort_w,
-                    .kind = abort_kind,       .at = abort_at,               .offset = abort_offset,
-                    .suppressed = abort_suppressed};
-    aborting = false;
-    abort_owned = false;
-    abort_payload = NULL;
-    abort_w = NULL;
-    abort_suppressed = (fx_failures){NULL, 0, 0};
-    return f;
-}
-
-static void failure_put(fx_failure f) {
-    aborting = f.aborting;
-    abort_is_decode = f.is_decode;
-    abort_owned = f.owned;
-    abort_effect = f.effect;
-    abort_payload = f.payload;
-    abort_w = f.w;
-    abort_kind = f.kind;
-    abort_at = f.at;
-    abort_offset = f.offset;
-    abort_suppressed = f.suppressed;
-}
-
-void fx_abort(int64_t effect, void *payload, const fx_witness *w) {
-    aborting = true;
-    abort_is_decode = false;
-    abort_owned = false;
-    abort_effect = effect;
-    abort_payload = payload;
-    abort_w = w;
-}
-
-/* `fx_abort` with a payload whose type has a release (Rule Q7.6.b): suppressed, it must reach a clause that runs it. */
-void fx_abort_owned(int64_t effect, void *payload, const fx_witness *w) {
-    fx_abort(effect, payload, w);
-    abort_owned = true;
-}
-
-bool fx_aborting(void) { return aborting; }
-
-void fx_abort_arith(int64_t effect, int32_t kind, fx_string *at) {
-    fx_abort(effect, NULL, NULL);
-    abort_kind = kind;
-    abort_at = at; /* the position now: unwinding may run other checks */
-}
-
-void fx_abort_decode(int64_t effect, uint64_t offset) {
-    fx_abort(effect, (void *)(uintptr_t)offset, NULL);
-    abort_is_decode = true;
-    abort_offset = offset;
-}
-
-/* Cleanup under a pending abort (resource ownership, docs/plans/resource-ownership.md): `fx_abort_suspend` keeps
-   the pending failure aside and clears it, so that one cleanup runs in full; `fx_abort_resume` brings it back. The
-   first failure wins: a failure the cleanup let escape is attached to the pending one, after the failures already
-   attached to it, followed by those attached to it in turn; with none pending it stays. `fx_abort_rejoin` does
-   nothing; the code generator tests for an abort after it, as after a call. */
-static LANE fx_failure *abort_kept;
-static LANE int64_t abort_kept_len, abort_kept_cap;
-
-void fx_abort_suspend(void) {
-    if (abort_kept_len == abort_kept_cap) {
-        abort_kept_cap = abort_kept_cap ? 2 * abort_kept_cap : 16;
-        abort_kept = realloc(abort_kept, (size_t)abort_kept_cap * sizeof *abort_kept);
-        if (!abort_kept) fx_die("out of memory", 102);
-    }
-    abort_kept[abort_kept_len++] = failure_take();
-}
-
-void fx_abort_resume(void) {
-    fx_failure kept = abort_kept[--abort_kept_len];
-    if (!kept.aborting) return;
-    if (aborting) {
-        fx_failure later = failure_take();
-        fx_failures inner = later.suppressed;
-        later.suppressed = (fx_failures){NULL, 0, 0};
-        failures_push(&kept.suppressed, later);
-        for (int64_t i = 0; i < inner.len; i++) failures_push(&kept.suppressed, inner.items[i]);
-        free(inner.items);
-    }
-    failure_put(kept);
-}
-
-void fx_abort_rejoin(void) {}
-
-/* The current handlers (`spec/effects.md` Rule E7.8): the evidence a function value reads for the operations its row
-   names, whoever calls it. An entry holds one operation's clause closure; `next` is the entry looked at after it, and
-   `rest` what was current when its call was entered, which is what the row variable beside the named effects stands
-   for. A call that gives a function value other handlers than the current ones is between `fx_ev_enter` and
-   `fx_ev_leave`. An abort skips the leave, and the `Catch` that ends it restores (`fx_ev_depth`). An index is one more
-   than an entry's position: 0 is no handler. */
-typedef struct {
-    int64_t effect, op;
-    fx_header *clause;
-    int64_t next, rest;
-} fx_evidence;
-static LANE fx_evidence *evidence;
-static LANE int64_t evidence_len, evidence_cap, evidence_now;
-
-int64_t fx_ev_now(void) { return evidence_now; }
-
-/* What `fx_ev_leave` restores: the current handlers and the number of entries. */
-int64_t fx_ev_depth(void) { return evidence_len << 32 | evidence_now; }
-
-int64_t fx_ev_enter(int64_t rest) {
-    int64_t saved = fx_ev_depth();
-    evidence_now = rest;
-    return saved;
-}
-
-void fx_ev_put(int64_t effect, int64_t op, fx_header *clause, int64_t rest) {
-    if (evidence_len == evidence_cap) {
-        evidence_cap = evidence_cap ? 2 * evidence_cap : 16;
-        evidence = realloc(evidence, (size_t)evidence_cap * sizeof *evidence);
-        if (!evidence) fx_die("out of memory", 102);
-    }
-    evidence[evidence_len++] = (fx_evidence){effect, op, clause, evidence_now, rest};
-    evidence_now = evidence_len;
-}
-
-void fx_ev_leave(int64_t saved) {
-    while (evidence_len > saved >> 32) fx_drop(evidence[--evidence_len].clause);
-    evidence_now = saved & 0xffffffff;
-}
-
-static fx_evidence *evidence_of(int64_t effect, int64_t op) {
-    for (int64_t i = evidence_now; i; i = evidence[i - 1].next) {
-        fx_evidence *e = &evidence[i - 1];
-        bool tagged = (uint64_t)e->effect >> 32 && (uint64_t)effect >> 32;
-        if (e->op == op && (tagged ? e->effect == effect : (e->effect & 0xffffffff) == (effect & 0xffffffff))) return e;
-    }
-    fx_die("internal error: a function value performs an effect that no handler around its call handles", 103);
-}
-
-fx_header *fx_ev_get(int64_t effect, int64_t op) {
-    fx_header *clause = evidence_of(effect, op)->clause;
-    fx_dup(clause);
-    return clause;
-}
-
-/* The handlers `known` stands for, less those of the call that gave the one of this operation. */
-int64_t fx_ev_rest(int64_t known, int64_t effect, int64_t op) {
-    int64_t rest = evidence_of(effect, op)->rest;
-    return rest < known ? rest : known;
-}
-
-/* The failures handler clauses caught and are running, innermost last. A `handle` reads the depth on entry
-   (`fx_abort_caught_depth`); its catch, and its clause once done with the caught failure (`fx_abort_caught_end`),
-   release every caught failure above that depth: those of clauses inside its subject an abort left. */
-static LANE fx_failure *caught;
-static LANE int64_t caught_len, caught_cap;
-
-int64_t fx_abort_caught_depth(void) { return caught_len; }
-
-void fx_abort_caught_end(int64_t depth) {
-    while (caught_len > depth) {
-        fx_failure *f = &caught[--caught_len];
-        payload_release(f->payload, f->w);
-        failures_release(&f->suppressed);
-    }
-}
-
-/* Whether a catch of `effect` takes a failure of `failed`. An effect id holds the effect's symbol in its low 32 bits
-   and its instance's tag in the high 32 (`spec/effects.md` Rule E4.2), 0 where the code generator did not know the
-   instance. An untagged catch takes every instance of its effect; a tagged one its own instance only, and it ends the
-   program on an untagged failure of its effect rather than guess which instance that failure is of. */
-static bool effect_matches(int64_t failed, int64_t effect) {
-    if (((uint64_t)effect >> 32) == 0) return (failed & 0xffffffff) == effect;
-    if (failed == effect) return true;
-    if (((uint64_t)failed >> 32) == 0 && failed == (effect & 0xffffffff))
-        fx_die("a failure whose effect instance is not known reached a handler that tells instances apart", 104);
-    return false;
-}
-
-/* True, and the failure moved to the caught failures, if the program is aborting with `effect`. */
-bool fx_abort_catch(int64_t effect, int64_t depth) {
-    fx_abort_caught_end(depth);
-    if (!aborting || !effect_matches(abort_effect, effect)) return false;
-    if (caught_len == caught_cap) {
-        caught_cap = caught_cap ? 2 * caught_cap : 16;
-        caught = realloc(caught, (size_t)caught_cap * sizeof *caught);
-        if (!caught) fx_die("out of memory", 102);
-    }
-    caught[caught_len++] = failure_take();
-    return true;
-}
-
-/* The caught payload; ownership passes to the handler clause. */
-void *fx_abort_payload(void) {
-    fx_failure *f = &caught[caught_len - 1];
-    void *p = f->payload;
-    f->payload = NULL;
-    f->w = NULL;
-    return p;
-}
-
-/* The failures attached to the one the innermost running clause caught, for `Fail.suppressed()`: their number,
-   and the effect, payload (borrowed: the runtime keeps it until the clause ends; dup it through the witness to keep
-   it) and payload witness of the `i`th, in occurrence order. None outside a clause. */
-int64_t fx_abort_suppressed_count(void) { return caught_len ? caught[caught_len - 1].suppressed.len : 0; }
-
-static fx_failure *suppressed_at(int64_t i) {
-    if (i < 0 || i >= fx_abort_suppressed_count()) fx_die("internal error: no such suppressed failure", 103);
-    return &caught[caught_len - 1].suppressed.items[i];
-}
-
-int64_t fx_abort_suppressed_effect(int64_t i) { return suppressed_at(i)->effect; }
-void *fx_abort_suppressed_payload(int64_t i) { return suppressed_at(i)->payload; }
-const fx_witness *fx_abort_suppressed_witness(int64_t i) { return suppressed_at(i)->w; }
-
-/* `Fail.suppressed()` (docs/plans/resource-ownership.md): the `i`th suppressed failure of the innermost caught record
-   as a cell of its own, an ordinary owned value the clause may keep past its end. Slot 0 holds the payload, shared
-   through its witness (a reference-map bit where the witness is a reference: `ref`, or a slot's own), slot 1 the
-   tagged effect id. Its cell is freed as any cell is, releasing the payload; the record keeps its own share until the
-   clause end releases it. The compiler never reads the cell's slots: only these functions do. */
-void *fx_suppressed_entry(int64_t i) {
-    fx_failure *f = suppressed_at(i);
-    bool ref = f->w && f->w->kind;
-    fx_header *h = fx_alloc(0, ref ? 1u : 0u, 2 * sizeof(int64_t));
-    int64_t *slots = (int64_t *)(h + 1);
-    slots[0] = (int64_t)(intptr_t)f->payload;
-    slots[1] = f->effect;
-    if (ref) f->w->dup(slots[0]);
-    return h;
-}
-
-/* The entry's effect id. */
-int64_t fx_suppressed_effect(fx_header *e) { return ((int64_t *)(e + 1))[1]; }
-
-/* Whether the entry is a failure of the instance `effect` (a tagged id, `e.payload()`): as a tagged catch decides
-   (`effect_matches`), so an entry whose instance is not known ends the program (status 104) rather than answer
-   `Nothing` for a failure that may be of that instance. */
-bool fx_suppressed_is(fx_header *e, int64_t effect) {
-    return effect_matches(((int64_t *)(e + 1))[1], effect);
-}
-
-/* The entry's payload, shared: a reference is counted once more. */
-void *fx_suppressed_payload(fx_header *e) {
-    int64_t p = ((int64_t *)(e + 1))[0];
-    if (e->refs & 1u) fx_dup((fx_header *)(intptr_t)p);
-    return (void *)(intptr_t)p;
-}
-
-/* Suppressed payloads a receiving clause owns (resource ownership, Rule Q7.6.b): on entry the clause moves every
-   suppressed failure of its caught record onto this stack (`fx_abort_obligations`, which returns the stack's height
-   below them), so that releasing the record frees none of them; on exit, normal or by an abort, its generated cleanup
-   pops them, last occurrence first: `fx_obligation_is` tests the top entry's instance as a tagged catch does,
-   `fx_obligation_take` pops it and hands its payload to the caller, which runs its release, and `fx_obligation_drop`
-   pops one that has no release, freeing its payload through its witness. Clauses end in the order they began, so the
-   stack is theirs in turn. */
-static fx_failure *obligations;
-static int64_t obligations_len, obligations_cap;
-
-int64_t fx_abort_obligations(void) {
-    int64_t base = obligations_len;
-    if (!caught_len) return base;
-    fx_failures *l = &caught[caught_len - 1].suppressed;
-    for (int64_t i = 0; i < l->len; i++) {
-        if (obligations_len == obligations_cap) {
-            obligations_cap = obligations_cap ? 2 * obligations_cap : 16;
-            obligations = realloc(obligations, (size_t)obligations_cap * sizeof *obligations);
-            if (!obligations) fx_die("out of memory", 102);
-        }
-        obligations[obligations_len++] = l->items[i];
-    }
-    free(l->items);
-    *l = (fx_failures){NULL, 0, 0};
-    return base;
-}
-
-bool fx_obligation_more(int64_t base) { return obligations_len > base; }
-
-bool fx_obligation_is(int64_t effect) {
-    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
-    return effect_matches(obligations[obligations_len - 1].effect, effect);
-}
-
-void *fx_obligation_take(void) {
-    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
-    return obligations[--obligations_len].payload;
-}
-
-void fx_obligation_drop(void) {
-    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
-    fx_failure *f = &obligations[--obligations_len];
-    if (f->owned) owned_orphan();
-    payload_release(f->payload, f->w);
-}
-
-/* A suppressed payload with a release that the clause receiving it cannot run (its instance is not one the clause's
-   subject can raise): ending the program is the only outcome that neither leaks it nor counts a free as a release. */
-void fx_obligation_orphan(void) {
-    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
-}
-
-/* ---- strings ----
-
-   A function of the runtime borrows what it is given: it neither keeps nor frees it, and the caller frees it after its
-   last use. One that takes an argument over has a reason: the result may be that argument (`fx_str_trim`,
-   `fx_str_from_utf8`), or its memory is reused (`fx_array_own`). `RuntimeCalls.scala` lists which. */
-
-static fx_string *str_new(int64_t len) {
-    fx_string *s = fx_alloc(0, 0, sizeof(int64_t) + (size_t)len + 1);
-    s->len = len;
-    s->bytes[len] = 0;
-    return s;
-}
-
-static fx_string *str_of(const char *c, int64_t len) {
-    fx_string *s = str_new(len);
-    memcpy(s->bytes, c, (size_t)len);
-    return s;
-}
-
-fx_string *fx_str_concat(fx_string *a, fx_string *b) {
-    fx_string *s = str_new(a->len + b->len);
-    memcpy(s->bytes, a->bytes, (size_t)a->len);
-    memcpy(s->bytes + a->len, b->bytes, (size_t)b->len);
-    return s;
-}
-
-bool fx_str_eq(fx_string *a, fx_string *b) {
-    return a->len == b->len && memcmp(a->bytes, b->bytes, (size_t)a->len) == 0;
-}
-
-/* The order of two strings: negative, zero or positive as `a` is before, equal to or after `b`,
- * comparing bytes as unsigned values and a prefix before the longer string. */
-int32_t fx_str_cmp(fx_string *a, fx_string *b) {
-    int64_t n = a->len < b->len ? a->len : b->len;
-    int c = n > 0 ? memcmp(a->bytes, b->bytes, (size_t)n) : 0;
-    return c != 0 ? (c < 0 ? -1 : 1) : (a->len < b->len ? -1 : a->len > b->len ? 1 : 0);
-}
-
 /* ---- console (Rule E5.4 runtime effects) ---- */
 
 void fx_print_line(fx_string *s) {
@@ -1394,49 +580,6 @@ void fx_write_byte(uint8_t b) { fputc(b, stdout); }
 
 static bool is_line_end(char c) { return c == '\n' || c == '\r'; }
 
-/* Validate UTF-8 per RFC 3629 (Unicode scalar values only: no overlongs, no surrogates U+D800..U+DFFF,
-   no values > U+10FFFF, no truncated sequences, no stray continuations; embedded NUL U+0000 is valid).
-   Returns -1 when valid, or the byte offset of the first invalid sequence. */
-static int64_t utf8_first_invalid(const unsigned char *b, int64_t len) {
-    int64_t i = 0;
-    while (i < len) {
-        unsigned char c = b[i];
-        if (c <= 0x7F) {
-            i += 1;
-        } else if (c >= 0xC2 && c <= 0xDF) {
-            if (i + 1 >= len || (b[i + 1] & 0xC0) != 0x80) return i;
-            i += 2;
-        } else if (c == 0xE0) {
-            if (i + 2 >= len || b[i + 1] < 0xA0 || b[i + 1] > 0xBF || (b[i + 2] & 0xC0) != 0x80) return i;
-            i += 3;
-        } else if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF)) {
-            if (i + 2 >= len || (b[i + 1] & 0xC0) != 0x80 || (b[i + 2] & 0xC0) != 0x80) return i;
-            i += 3;
-        } else if (c == 0xED) {
-            if (i + 2 >= len || b[i + 1] < 0x80 || b[i + 1] > 0x9F || (b[i + 2] & 0xC0) != 0x80) return i;
-            i += 3;
-        } else if (c == 0xF0) {
-            if (i + 3 >= len || b[i + 1] < 0x90 || b[i + 1] > 0xBF || (b[i + 2] & 0xC0) != 0x80 ||
-                (b[i + 3] & 0xC0) != 0x80)
-                return i;
-            i += 4;
-        } else if (c >= 0xF1 && c <= 0xF3) {
-            if (i + 3 >= len || (b[i + 1] & 0xC0) != 0x80 || (b[i + 2] & 0xC0) != 0x80 ||
-                (b[i + 3] & 0xC0) != 0x80)
-                return i;
-            i += 4;
-        } else if (c == 0xF4) {
-            if (i + 3 >= len || b[i + 1] < 0x80 || b[i + 1] > 0x8F || (b[i + 2] & 0xC0) != 0x80 ||
-                (b[i + 3] & 0xC0) != 0x80)
-                return i;
-            i += 4;
-        } else {
-            return i;
-        }
-    }
-    return -1;
-}
-
 fx_string *fx_read_bytes(void) {
     char *line = NULL;
     size_t cap = 0;
@@ -1446,6 +589,30 @@ fx_string *fx_read_bytes(void) {
     fx_string *s = str_of(line ? line : "", n);
     free(line);
     return s;
+}
+
+/* `fx_str_concat` that takes `a` over: `b` is added in its cell where no one else holds it, so a text made piece by
+   piece takes time linear in its length. A text too long for a free list then has a block of at most a quarter more than
+   it needs, of (4 + tag % 4) << tag / 4 bytes. Static texts: the empty one followed by another is that other. */
+fx_string *fx_str_append(fx_string *a, fx_string *b) {
+    if (a->len == 0 && a->h.rc < 0 && b->h.rc < 0) return b;
+    size_t need = sizeof(fx_string) + (size_t)(a->len + b->len) + 1;
+    if (a->h.rc != 1 || a == b || (a->h.words && need > 8 * (size_t)a->h.words)) {
+        fx_string *s = fx_str_concat(a, b);
+        fx_drop(&a->h);
+        return s;
+    }
+    if (!a->h.words && need > ((size_t)4 + a->h.tag % 4) << a->h.tag / 4) {
+        int e = 61 - __builtin_clzll((uint64_t)need);
+        size_t quarters = (need >> e) + 1;
+        a = realloc(a, quarters << e);
+        if (!a) fx_die("out of memory", 102);
+        a->h.tag = (uint16_t)(4 * e + (int)quarters - 4);
+    }
+    bytes_copy(a->bytes + a->len, b->bytes, b->len);
+    a->len += b->len;
+    a->bytes[a->len] = 0;
+    return a;
 }
 
 /* `s`, a string cell with room for `cap` bytes, given room for `to`. Such a cell is a block of `malloc`'s (`block_new`):
@@ -1471,425 +638,6 @@ fx_string *fx_read_all(void) {
     return s;
 }
 
-fx_string *fx_str_from_utf8(int64_t decode_effect, fx_string *b) {
-    int64_t bad = utf8_first_invalid((const unsigned char *)b->bytes, b->len);
-    if (bad >= 0) {
-        fx_drop(&b->h);
-        fx_abort_decode(decode_effect, (uint64_t)bad);
-        return NULL;
-    }
-    return b;
-}
-
-fx_string *fx_read_line(int64_t decode_effect) {
-    return fx_str_from_utf8(decode_effect, fx_read_bytes());
-}
-
-/* ---- Bytes sequencing (Rule S3.7.a: flat buffer backing `Bytes satisfies Sequencing of u8`) ---- */
-
-uint64_t fx_bytes_len(fx_string *b) { return (uint64_t)b->len; }
-
-bool fx_bytes_is_empty(fx_string *b) { return b->len == 0; }
-
-uint8_t fx_bytes_head(fx_string *b) { return b->len > 0 ? (uint8_t)b->bytes[0] : 0; }
-
-fx_string *fx_bytes_tail(fx_string *b) {
-    return b->len > 1 ? str_of(b->bytes + 1, b->len - 1) : str_new(0);
-}
-
-fx_string *fx_bytes_empty(void) { return str_new(0); }
-
-fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
-    fx_string *s = str_new(t->len + 1);
-    s->bytes[0] = (char)h;
-    if (t->len > 0) memcpy(s->bytes + 1, t->bytes, (size_t)t->len);
-    return s;
-}
-
-/* ---- the packed array (Array of A, docs/plans/phase-5.1-numeric-arrays.md §4.2) ----
-
-   A cell with no counted child: `len` elements, packed at their width (1, 2, 4 or 8 bytes, from the
-   element type, or from its witness where the code does not know it) and little-endian from offset 24, followed by a zero byte. It is laid out as `fx_string` is, so an
-   `Array of u8` is a byte string: `Bytes` (spec/stdlib.md Rule S3.7.a), `fx_bytes_*`, `fx_str_eq`, `fx_str_cmp` and
-   `fx_str_from_utf8` take it as it is. Reads borrow the array; a write takes it
-   from `fx_array_own`, which gives it back where its count is 1 and else copies it once, then puts the element. The
-   count test is counted as a reuse's is. Neither a get nor a put tests its index: the code that calls it does. */
-
-typedef fx_string fx_array;
-
-/* A new array whose elements are not set: the caller writes each before any is read (`tabulate`'s loop, `own`). */
-fx_array *fx_array_new(int64_t len, int64_t width) {
-    if (width > 8) fx_die("an array of references is not supported yet", 103);
-    if ((uint64_t)len > (uint64_t)(INT64_MAX - 64) / (uint64_t)width) fx_die("out of memory", 102);
-    fx_array *a = fx_alloc(0, 0, 8 + len * width + 1);
-    a->bytes[len * width] = 0;
-    a->len = len;
-    return a;
-}
-
-int64_t fx_array_len(fx_array *a) { return a->len; }
-
-/* A copy of `a`, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough to be
-   inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
-static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t width) {
-    STAT(count.test_fail++);
-    fx_array *c = fx_array_new(a->len, width);
-    memcpy(c->bytes, a->bytes, (size_t)(a->len * width));
-    fx_drop(&a->h);
-    return c;
-}
-
-/* `a` held alone, for a write: itself where its count is 1, else a copy, the caller's share of `a` released. */
-fx_array *fx_array_own(fx_array *a, int64_t width) {
-    if (__builtin_expect(a->h.rc != 1, 0)) return array_copy(a, width);
-    STAT(count.test_pass++);
-    return a;
-}
-
-/* The same for an array the compiler proved held alone: no test. FX_CHECK_EXCL (test builds) verifies the claim. */
-fx_array *fx_array_alone(fx_array *a, int64_t width) {
-    (void)width;
-#ifdef FX_CHECK_EXCL
-    if (a->h.rc != 1) fx_die("internal error: wrote to an array that is not exclusively owned", 103);
-#endif
-    STAT(count.reuse_excl++);
-    return a;
-}
-
-/* The value that starts `at` bytes into the array's storage, little-endian (`LittleEndian`,
-   docs/plans/phase-5.1-numeric-arrays.md §4.4), with no test: of a position proved in range (Rule S4.16.e). */
-uint16_t fx_array_get_u16le(fx_array *a, int64_t at) {
-    uint16_t v;
-    memcpy(&v, a->bytes + at, sizeof v);
-    return v;
-}
-float fx_array_get_f32le(fx_array *a, int64_t at) {
-    float v;
-    memcpy(&v, a->bytes + at, sizeof v);
-    return v;
-}
-
-/* The same reads with a test against the storage's `len * width` bytes, or an `OutOfBounds` abort. */
-static bool fx_array_out_bytes(fx_array *a, int64_t at, int64_t width, int64_t size, int64_t effect, fx_string *pos) {
-    uint64_t total = (uint64_t)(a->len * width);
-    if ((uint64_t)at <= total && total - (uint64_t)at >= (uint64_t)size) return false;
-    fx_abort_arith(effect, 2, pos);
-    return true;
-}
-
-uint16_t fx_array_u16le(fx_array *a, int64_t at, int64_t width, int64_t effect, fx_string *pos) {
-    return fx_array_out_bytes(a, at, width, 2, effect, pos) ? 0 : fx_array_get_u16le(a, at);
-}
-
-float fx_array_f32le(fx_array *a, int64_t at, int64_t width, int64_t effect, fx_string *pos) {
-    return fx_array_out_bytes(a, at, width, 4, effect, pos) ? 0 : fx_array_get_f32le(a, at);
-}
-
-/* Element access at each width, written out so that `RuntimeCalls` and the device runtime can list them. An element's
-   address is counted in elements, not in bytes: LLVM then splits the index of a neighbourhood into its row and its
-   column. `bytes` is aligned to 8. */
-
-uint8_t fx_array_get_8(fx_array *a, int64_t i) {
-    uint8_t v;
-    memcpy(&v, (uint8_t *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_8(fx_array *a, int64_t i, uint8_t v) { memcpy((uint8_t *)(void *)a->bytes + i, &v, sizeof v); }
-
-uint16_t fx_array_get_16(fx_array *a, int64_t i) {
-    uint16_t v;
-    memcpy(&v, (uint16_t *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_16(fx_array *a, int64_t i, uint16_t v) { memcpy((uint16_t *)(void *)a->bytes + i, &v, sizeof v); }
-
-uint32_t fx_array_get_32(fx_array *a, int64_t i) {
-    uint32_t v;
-    memcpy(&v, (uint32_t *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_32(fx_array *a, int64_t i, uint32_t v) { memcpy((uint32_t *)(void *)a->bytes + i, &v, sizeof v); }
-
-uint64_t fx_array_get_64(fx_array *a, int64_t i) {
-    uint64_t v;
-    memcpy(&v, (uint64_t *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_64(fx_array *a, int64_t i, uint64_t v) { memcpy((uint64_t *)(void *)a->bytes + i, &v, sizeof v); }
-
-float fx_array_get_f32(fx_array *a, int64_t i) {
-    float v;
-    memcpy(&v, (float *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_f32(fx_array *a, int64_t i, float v) { memcpy((float *)(void *)a->bytes + i, &v, sizeof v); }
-
-double fx_array_get_f64(fx_array *a, int64_t i) {
-    double v;
-    memcpy(&v, (double *)(void *)a->bytes + i, sizeof v);
-    return v;
-}
-void fx_array_put_f64(fx_array *a, int64_t i, double v) { memcpy((double *)(void *)a->bytes + i, &v, sizeof v); }
-
-bool fx_array_get_bool(fx_array *a, int64_t i) { return fx_array_get_8(a, i) != 0; }
-void fx_array_put_bool(fx_array *a, int64_t i, bool v) { fx_array_put_8(a, i, v); }
-
-/* An element whose type the code does not know, in its slot, at the width its witness gives (`fx_w_size`): zero-extended,
-   as a slot of unknown type is (spec/compilation_model.md Rule CM3.3). */
-
-uint64_t fx_array_get_slot(fx_array *a, int64_t i, int64_t width) {
-    uint64_t v = 0;
-    memcpy(&v, a->bytes + i * width, (size_t)width);
-    return v;
-}
-void fx_array_put_slot(fx_array *a, int64_t i, uint64_t v, int64_t width) {
-    memcpy(a->bytes + i * width, &v, (size_t)width);
-}
-
-/* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) and trim ---- */
-
-/* How the last fx_parse_int, fx_parse_f64 or fx_parse_f32 ended, read by fx_parse_ok and
-   fx_parse_out_of_range right after it (spec/stdlib.md Rule S4.9.e). */
-static enum { PARSE_OK, PARSE_INVALID, PARSE_OUT_OF_RANGE } parse_status;
-
-/* The end of the decimal digits at `p`, at least one, or NULL. */
-static const char *digits(const char *p, const char *end) {
-    const char *q = p;
-    while (q < end && (unsigned char)(*q - '0') <= 9) q++;
-    return q > p ? q : NULL;
-}
-
-/* The value of the decimal digits `d[0..n)`: PARSE_INVALID unless they are one digit or more,
-   PARSE_OUT_OF_RANGE above `limit`. */
-static int decimal(const char *d, int64_t n, uint64_t limit, uint64_t *out) {
-    if (digits(d, d + n) != d + n) return PARSE_INVALID;
-    uint64_t v = 0;
-    for (int64_t i = 0; i < n; i++) {
-        unsigned digit = (unsigned char)d[i] - '0';
-        if (v > (limit - digit) / 10) return PARSE_OUT_OF_RANGE;
-        v = v * 10 + digit;
-    }
-    *out = v;
-    return PARSE_OK;
-}
-
-/* An integer of `bits` bits, `sign`ed or not, from its decimal text (spec/stdlib.md Rule S4.9.b):
-   digits only, the whole string, leading zeros accepted, one leading `-` for a signed type, and a
-   value in the type's range. The value as 64 bits, or 0 where it fails. */
-int64_t fx_parse_int(fx_string *s, int32_t bits, int32_t sign) {
-    bool neg = sign && s->len > 0 && s->bytes[0] == '-';
-    uint64_t top = bits == 64 ? UINT64_MAX : (UINT64_C(1) << bits) - 1;
-    uint64_t limit = sign ? (top >> 1) + neg : top;
-    uint64_t v = 0;
-    parse_status = decimal(s->bytes + neg, s->len - neg, limit, &v);
-    if (parse_status != PARSE_OK) return 0;
-    return neg ? (int64_t)(0 - v) : (int64_t)v;
-}
-
-/* Whether `p`, which may be NULL, is before `end` at one of the bytes `cs`. */
-static bool next_is(const char *p, const char *end, const char *cs) {
-    if (p == NULL || p == end) return false;
-    return memchr(cs, *p, strlen(cs)) != NULL;
-}
-
-/* The same, after an optional `-`. */
-static const char *signed_digits(const char *p, const char *end) { return digits(p + next_is(p, end, "-"), end); }
-
-/* Whether `s` is `-?digits[.digits][(e|E)-?digits]`, the whole string (spec/stdlib.md Rule S4.9.c). */
-static bool float_text(fx_string *s) {
-    const char *end = s->bytes + s->len;
-    const char *p = signed_digits(s->bytes, end);
-    if (next_is(p, end, ".")) p = digits(p + 1, end);
-    if (next_is(p, end, "eE")) p = signed_digits(p + 1, end);
-    return p == end;
-}
-
-/* `f64.parse` and `f32.parse`: the text checked against the grammar first, so `strtod` and `strtof`
-   see only digits, `-`, `.` and `e` (no hexadecimal, `inf`, `nan` or white space) and stop at the
-   string's terminating 0. The runtime never calls `setlocale`, so the C locale holds and `.` is the
-   decimal point. Both round correctly to nearest, `strtof` straight to `float`, so an `f32` is
-   rounded once. A value beyond the largest finite one comes back infinite and fails; a smaller one
-   than the least normal rounds to the nearest subnormal or to zero, as IEEE 754 underflow does. */
-double fx_parse_f64(fx_string *s) {
-    bool valid = float_text(s);
-    double v = valid ? strtod(s->bytes, NULL) : 0;
-    parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
-    return parse_status == PARSE_OK ? v : 0;
-}
-
-float fx_parse_f32(fx_string *s) {
-    bool valid = float_text(s);
-    float v = valid ? strtof(s->bytes, NULL) : 0;
-    parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
-    return parse_status == PARSE_OK ? v : 0;
-}
-
-static bool ascii_space(char c) { return c != 0 && strchr(" \t\n\v\f\r", c) != NULL; }
-
-/* The UTF-8 of the code points with the Unicode property White_Space beyond ASCII: U+0085, U+00A0,
-   U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000. */
-static const char *const wide_spaces[] = {
-    "\xC2\x85",     "\xC2\xA0",     "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82", "\xE2\x80\x83",
-    "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87", "\xE2\x80\x88", "\xE2\x80\x89", "\xE2\x80\x8A",
-    "\xE2\x80\xA8", "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F", "\xE3\x80\x80"};
-
-/* The length of the white space code point that `p[0..n)` starts with, or ends with if `back`, or
-   0. The encodings are matched byte for byte, none is a prefix or a suffix of another, and none
-   matches where a byte is not valid UTF-8, so such a byte is no white space and trimming stops. */
-static int64_t edge_space(const char *p, int64_t n, bool back) {
-    if (n > 0 && ascii_space(back ? p[n - 1] : *p)) return 1;
-    for (size_t i = 0; i < sizeof wide_spaces / sizeof *wide_spaces; i++) {
-        int64_t w = (int64_t)strlen(wide_spaces[i]);
-        if (w <= n && memcmp(back ? p + n - w : p, wide_spaces[i], (size_t)w) == 0) return w;
-    }
-    return 0;
-}
-
-/* `s[lo..hi)`: `s` itself where that is all of it, so text with nothing to trim is not copied. */
-static fx_string *str_slice(fx_string *s, int64_t lo, int64_t hi) {
-    if (lo == 0 && hi == s->len) return s;
-    fx_string *t = str_of(s->bytes + lo, hi - lo);
-    fx_drop(&s->h);
-    return t;
-}
-
-/* `s` without its leading and trailing Unicode white space (spec/stdlib.md Rule S3.7.b). */
-fx_string *fx_str_trim(fx_string *s) {
-    int64_t lo = 0, hi = s->len, k;
-    while ((k = edge_space(s->bytes + lo, hi - lo, false)) > 0) lo += k;
-    while ((k = edge_space(s->bytes + lo, hi - lo, true)) > 0) hi -= k;
-    return str_slice(s, lo, hi);
-}
-
-/* `s` without its leading and trailing ASCII white space (space, tab, line feed, vertical tab, form
-   feed, carriage return), a byte scan; the result is valid UTF-8 as `s` is. */
-fx_string *fx_str_trim_ascii(fx_string *s) {
-    int64_t lo = 0, hi = s->len;
-    while (lo < hi && ascii_space(s->bytes[lo])) lo++;
-    while (hi > lo && ascii_space(s->bytes[hi - 1])) hi--;
-    return str_slice(s, lo, hi);
-}
-
-bool fx_parse_ok(void) { return parse_status == PARSE_OK; }
-
-bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
-
-/* ---- decimals (cap Decimal on data BigDecimal, spec/stdlib.md §4.15): fixed_rt_decimal.h, which
-   the device runtime shares, and its hooks over libc ---- */
-#include "fixed_rt_decimal.h"
-
-static void bd_reserve(bigdec *x, int64_t n) {
-    if (n <= x->cap) return;
-    x->cap = n < 32 ? 32 : 2 * n;
-    x->d = realloc(x->d, (size_t)x->cap);
-    if (!x->d) fx_die("out of memory", 102);
-}
-
-static void bd_set(bool neg, uint64_t mag, int64_t exp) {
-    char buf[24];
-    int n = snprintf(buf, sizeof buf, "%" PRIu64, mag);
-    bd_reserve(&bd, n);
-    memcpy(bd.d, buf, (size_t)n);
-    bd.n = n;
-    bd.neg = neg;
-    bd.exp = exp;
-    bd_trim(&bd);
-}
-
-/* One digit of a Large, most significant first. A digit above 9, which only a program's own
-   construction can make, is pushed as its decimal digits, so the text stays valid. */
-void fx_dec_push(uint8_t digit) {
-    char buf[4];
-    int n = snprintf(buf, sizeof buf, "%u", (unsigned)digit);
-    bd_reserve(&bd, bd.n + n);
-    memcpy(bd.d + bd.n, buf, (size_t)n);
-    bd.n += n;
-}
-
-static void bd_drop_leading(bigdec *x) {
-    int64_t lead = 0;
-    while (lead < x->n && x->d[lead] == '0') lead++;
-    memmove(x->d, x->d + lead, (size_t)(x->n - lead));
-    x->n -= lead;
-}
-
-static int digits_cmp(const char *a, const char *b, int64_t n) { return memcmp(a, b, (size_t)n); }
-
-static char *put(char *o, const char *src, int64_t n, int64_t zeros) {
-    memcpy(o, src, (size_t)n);
-    memset(o + n, '0', (size_t)zeros);
-    return o + n + zeros;
-}
-
-static int exponent_text(int64_t e, int64_t k, char *tail) {
-    int64_t first;
-    if (__builtin_add_overflow(e, k - 1, &first)) snprintf(tail, 32, "e%" PRIu64, (uint64_t)e + (uint64_t)(k - 1));
-    else snprintf(tail, 32, "e%" PRId64, first);
-    return (int)strlen(tail);
-}
-
-/* ---- scalar formatting ---- */
-
-fx_string *fx_show_i64(int64_t v) {
-    char buf[32];
-    return str_of(buf, snprintf(buf, sizeof buf, "%" PRId64, v));
-}
-
-fx_string *fx_show_u64(uint64_t v) {
-    char buf[32];
-    return str_of(buf, snprintf(buf, sizeof buf, "%" PRIu64, v));
-}
-
-fx_string *fx_show_bool(bool v) { return v ? str_of("true", 4) : str_of("false", 5); }
-
-/* The fewest significant digits, up to 17, with which `%e` reads back as `v`; `buf` is left holding
-   that form. */
-static int shortest_e(double v, char *buf, size_t size) {
-    for (int prec = 1;; prec++) {
-        snprintf(buf, size, "%.*e", prec - 1, v);
-        if (prec == 17 || strtod(buf, NULL) == v) return prec;
-    }
-}
-
-/* The shortest decimal that reads back as the same double. Plain notation with at least one
- * decimal (`10.0`, `9.58`, `0.3333333333333333`) for exponents -4..15, scientific otherwise
- * (`1e+300`). The format is the slice's (§7.7); spec/stdlib.md does not state it yet. */
-fx_string *fx_show_f64(double v) {
-    if (isnan(v)) return str_of("NaN", 3);
-    if (isinf(v)) return v > 0 ? str_of("inf", 3) : str_of("-inf", 4);
-    char buf[40];
-    int prec = shortest_e(v, buf, sizeof buf);
-    int exp10 = (int)strtol(strchr(buf, 'e') + 1, NULL, 10);
-    if (exp10 < -4 || exp10 > 15) return str_of(buf, (int64_t)strlen(buf));
-    int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
-    return str_of(buf, snprintf(buf, sizeof buf, "%.*f", decimals, v));
-}
-
-fx_string *fx_show_char(uint32_t c) {
-    char b[4];
-    int n;
-    if (c < 0x80) {
-        b[0] = (char)c;
-        n = 1;
-    } else if (c < 0x800) {
-        b[0] = (char)(0xC0 | c >> 6);
-        b[1] = (char)(0x80 | (c & 0x3F));
-        n = 2;
-    } else if (c < 0x10000) {
-        b[0] = (char)(0xE0 | c >> 12);
-        b[1] = (char)(0x80 | (c >> 6 & 0x3F));
-        b[2] = (char)(0x80 | (c & 0x3F));
-        n = 3;
-    } else {
-        b[0] = (char)(0xF0 | c >> 18);
-        b[1] = (char)(0x80 | (c >> 12 & 0x3F));
-        b[2] = (char)(0x80 | (c >> 6 & 0x3F));
-        b[3] = (char)(0x80 | (c & 0x3F));
-        n = 4;
-    }
-    return str_of(b, n);
-}
-
 /* ---- diagnostic channel (spec/diagnostics.md) ---- */
 
 static void diag_write(const char *p, size_t n) {
@@ -1901,28 +649,25 @@ void fx_diag_text(fx_string *s) {
     diag_write(s->bytes, (size_t)s->len);
 }
 
+/* Write `c` as its escape in a literal between two `quote`s; whether it has one. */
+static bool diag_escaped(uint32_t c, char quote) {
+    char e = c == '\n' ? 'n' : c == '\r' ? 'r' : c == '\t' ? 't' : c == '\\' || c == (uint32_t)quote ? (char)c : 0;
+    if (e) diag_write((char[]){'\\', e}, 2);
+    return e != 0;
+}
+
 void fx_diag_string(fx_string *s) {
     diag_write("\"", 1);
-    for (int64_t i = 0; i < s->len; i++) {
-        unsigned char c = (unsigned char)s->bytes[i];
-        switch (c) {
-            case '\n': diag_write("\\n", 2); break;
-            case '\r': diag_write("\\r", 2); break;
-            case '\t': diag_write("\\t", 2); break;
-            case '\\': diag_write("\\\\", 2); break;
-            case '"': diag_write("\\\"", 2); break;
-            default: diag_write((const char *)&c, 1); break;
-        }
-    }
+    for (int64_t i = 0; i < s->len; i++)
+        if (!diag_escaped((unsigned char)s->bytes[i], '"')) diag_write(s->bytes + i, 1);
     diag_write("\"", 1);
 }
 
 void fx_diag_int(int64_t v, int32_t bits, int32_t signed_value) {
     (void)bits;
-    char buf[32];
-    int n = signed_value ? snprintf(buf, sizeof buf, "%" PRId64, v)
-                         : snprintf(buf, sizeof buf, "%" PRIu64, (uint64_t)v);
-    diag_write(buf, (size_t)n);
+    bool negative = signed_value && v < 0;
+    diag_write("-", negative);
+    err_number(negative ? 0 - (uint64_t)v : (uint64_t)v, 10);
 }
 
 void fx_diag_bool(bool v) {
@@ -1932,43 +677,20 @@ void fx_diag_bool(bool v) {
 
 void fx_diag_char(uint32_t c) {
     diag_write("'", 1);
-    if (c == '\n') diag_write("\\n", 2);
-    else if (c == '\r') diag_write("\\r", 2);
-    else if (c == '\t') diag_write("\\t", 2);
-    else if (c == '\\') diag_write("\\\\", 2);
-    else if (c == '\'') diag_write("\\'", 2);
-    else {
-        char b[4];
-        int n;
-        if (c < 0x80) { b[0] = (char)c; n = 1; }
-        else if (c < 0x800) { b[0] = (char)(0xC0 | c >> 6); b[1] = (char)(0x80 | (c & 0x3F)); n = 2; }
-        else if (c < 0x10000) {
-            b[0] = (char)(0xE0 | c >> 12); b[1] = (char)(0x80 | (c >> 6 & 0x3F)); b[2] = (char)(0x80 | (c & 0x3F)); n = 3;
-        } else {
-            b[0] = (char)(0xF0 | c >> 18); b[1] = (char)(0x80 | (c >> 12 & 0x3F));
-            b[2] = (char)(0x80 | (c >> 6 & 0x3F)); b[3] = (char)(0x80 | (c & 0x3F)); n = 4;
+    if (!diag_escaped(c, '\'')) {
+        int more = c < 0x80 ? 0 : c < 0x800 ? 1 : c < 0x10000 ? 2 : 3; /* the bytes after the first in UTF-8 */
+        for (int i = more; i >= 0; i--) {
+            uint32_t bits = c >> 6 * i;
+            char b = (char)(i < more ? 0x80 | (bits & 0x3F) : more ? 0xFF00 >> (more + 1) | bits : bits);
+            diag_write(&b, 1);
         }
-        diag_write(b, (size_t)n);
     }
     diag_write("'", 1);
 }
 
-void fx_diag_f64(double v) {
-    if (isnan(v)) { diag_write("NaN", 3); return; }
-    if (isinf(v)) { diag_write(v > 0 ? "inf" : "-inf", v > 0 ? 3 : 4); return; }
-    char buf[64];
-    int prec = shortest_e(v, buf, sizeof buf);
-    int exp10 = (int)strtol(strchr(buf, 'e') + 1, NULL, 10);
-    if (exp10 < -4 || exp10 > 15) { diag_write(buf, strlen(buf)); return; }
-    int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
-    int n = snprintf(buf, sizeof buf, "%.*f", decimals, v);
-    diag_write(buf, (size_t)n);
-}
-
 void fx_diag_raw(int64_t v) {
-    char buf[32];
-    int n = snprintf(buf, sizeof buf, "0x%" PRIx64, (uint64_t)v);
-    diag_write(buf, (size_t)n);
+    diag_write("0x", 2);
+    err_number((uint64_t)v, 16);
 }
 
 void fx_diag_witness(int64_t v, const fx_witness *w) {
@@ -2083,7 +805,6 @@ static void count_move(uint64_t *to, uint64_t *from) {
 static bool lane_try(void (*body)(const void *), const void *x) {
     jmp_buf out, *outer = lane_exit;
     char *a = fx_frame_a.top, *b = fx_frame_b.top;
-    int64_t depth = caught_len, kept = abort_kept_len;
     bool left = true; /* by `lane_leave` */
     if (setjmp(out) == 0) {
         lane_exit = &out;
@@ -2091,12 +812,9 @@ static bool lane_try(void (*body)(const void *), const void *x) {
         left = false;
     }
     lane_exit = outer;
-    if (!left && !aborting) return true;
-    fx_failure f = failure_take();
-    payload_release(f.payload, f.w);
-    failures_release(&f.suppressed);
-    fx_abort_caught_end(depth);
-    abort_kept_len = kept;
+    if (!left && !failure) return true;
+    fx_header *f = fx_abort_suspend();
+    if (f) failure_end(f);
     pending = NULL;
     fx_frame_reset(&fx_frame_a, a);
     fx_frame_reset(&fx_frame_b, b);
@@ -2396,7 +1114,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
         for (const fx_split *s = forks.in; s; s = s->outer)
             if (atomic_load_explicit(&s->stopped, memory_order_relaxed)) {
                 memset(fx_forked, 0, sizeof fx_forked);
-                fx_abort(INT64_MIN, NULL, NULL); /* no handler has this effect */
+                fx_abort(INT64_MIN, 0, NULL); /* no handler has this effect */
                 return 1;
             }
     fx_results out;
@@ -2418,7 +1136,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
     for (int64_t t = now_ns(); root.patient && atomic_load(&d->task[base].state) == READY && now_ns() - t < 20000;) sched_yield();
 #endif
     run(env, 0, out, dest ? dest[0] : NULL);
-    for (i = 1; i < n && !aborting; i++) {
+    for (i = 1; i < n && !failure; i++) {
         fx_task *t = &d->task[base + i - 1];
         if (!task_take(t, FREE)) {
             int state;
@@ -2433,7 +1151,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
         }
         run(env, i, out, dest ? dest[i] : NULL);
     }
-    if (aborting) {
+    if (failure) {
         atomic_store(&here.stopped, true);
         forks_settle(base);
         /* The caller drops the first result, as it does where the call after it fails. The others it sees only as far as it
@@ -2539,10 +1257,7 @@ static void *program(void *thread) {
     char *bottom_a = fx_frame_a.top, *bottom_b = fx_frame_b.top;
 #endif
     fx_u_main();
-    if (aborting) {
-        if (abort_is_decode) fx_panic_decode(abort_offset);
-        fx_panic_arith(abort_kind, abort_at);
-    }
+    failure_at_end();
     fflush(stdout);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
     /* Unchecked, a reset does not count cells: every one was released if both areas are back at their bottom. */
@@ -2553,20 +1268,22 @@ static void *program(void *thread) {
         clock_gettime(CLOCK_MONOTONIC, &t_end);
         int64_t peak = peak_kb();
         int64_t wall_ns = (t_end.tv_sec - t_start.tv_sec) * 1000000000LL + (t_end.tv_nsec - t_start.tv_nsec);
+        const struct { const char *name; uint64_t value; } stats[] = {
 #ifdef FX_STATS
-        fprintf(stderr,
-                "{\"allocs\":%" PRIu64 ",\"frees\":%" PRIu64 ",\"dups\":%" PRIu64 ",\"drops\":%" PRIu64
-                ",\"reuse_excl\":%" PRIu64 ",\"reuse_test_pass\":%" PRIu64 ",\"reuse_test_fail\":%" PRIu64
-                ",\"wops\":%" PRIu64 ",\"frame_allocs\":%" PRIu64 ",\"frame_frees\":%" PRIu64
-                ",\"frame_bytes\":%" PRIu64 ",\"peak_rss_kb\":%" PRId64 ",\"wall_ns\":%" PRId64 "}\n",
-                count.alloc, count.free, count.dup, count.drop, count.reuse_excl, count.test_pass, count.test_fail, count.wop, count.frame_alloc,
-                count.frame_free, count.frame_bytes, peak, wall_ns);
+            {"{\"allocs\":", count.alloc}, {",\"frees\":", count.free}, {",\"dups\":", count.dup}, {",\"drops\":", count.drop},
+            {",\"reuse_excl\":", count.reuse_excl}, {",\"reuse_test_pass\":", count.test_pass},
+            {",\"reuse_test_fail\":", count.test_fail}, {",\"wops\":", count.wop}, {",\"frame_allocs\":", count.frame_alloc},
+            {",\"frame_frees\":", count.frame_free}, {",\"frame_bytes\":", count.frame_bytes}, {",\"peak_rss_kb\":", (uint64_t)peak},
 #else
-        fprintf(stderr,
-                "fixed: this binary was built without counters (`fixed ship --stats` builds them in); time and memory only\n"
-                "{\"counters\":false,\"peak_rss_kb\":%" PRId64 ",\"wall_ns\":%" PRId64 "}\n",
-                peak, wall_ns);
+            {"fixed: this binary was built without counters (`fixed ship --stats` builds them in); time and memory only\n"
+             "{\"counters\":false,\"peak_rss_kb\":", (uint64_t)peak},
 #endif
+            {",\"wall_ns\":", (uint64_t)wall_ns}};
+        for (size_t i = 0; i < sizeof stats / sizeof *stats; i++) {
+            fputs(stats[i].name, stderr);
+            err_number(stats[i].value, 10);
+        }
+        fputs("}\n", stderr);
     }
     exit(0);
 }

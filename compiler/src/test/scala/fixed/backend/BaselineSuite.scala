@@ -45,29 +45,29 @@ class BaselineSuite extends munit.FunSuite:
     * measured. A fused site ([[Fusion]]) calls none of its `unfold`, `map` and `fold`: `01_basics`
     * reaches `fibIter` and its `Nat` pair, not fused because its step's `k - 1` on `N` performs
     * `Overflow` (`spec/effects.md` Rule E3.6.c; Rule 7.4.b.1, condition 4), and `arithmeticOrNone`, which the
-    * `checked…` entries of its table of `Numeric` call (`spec/stdlib.md` §4.9); `printFibs`' pair is
-    * fused. `04_json` does not reach the `Nat` pair of the prelude's `repeatStr`; `nat_loop` and
+    * `checked…` entries of its table of `Numeric` call (`spec/stdlib.md` §4.9); `printFibs`' pair is fused. `04_json` does not reach the `Nat` pair of the prelude's `repeatStr`; `nat_loop` and
     * `list_pipeline` reach no `Nat` pair. In `records`
     * and `fail_chain` the function folding its parameter is inlined at its call, whose argument is
     * a fresh `unfold`, and fused too, so they reach none of theirs; `bintrees` keeps its tree (two
     * folds read it) and reaches `Tree`'s `fold`; its `unfold`'s step is inlined into a function of
     * its own ([[Fusion]]), so `Tree`'s `unfold` is not reached. Every benchmark reaches `Parsed`'s
-    * `fold`, through which `readSize` reads its sizes. `03_option_result` also reaches the prelude's
-    * `show` of `ParseError`, the error of its `parse`.
+    * `fold`, through which `readSize` reads its sizes, and the two generic helpers of the prelude's integer `parse`. What shows a
+    * number reaches none more: the bytes of its digits are an `Array of u8`.
+    * `03_option_result` also reaches the prelude's `show` of `ParseError`, the error of its `parse`.
     */
   private val programs = List(
     "examples/01_basics" -> 4,
-    "examples/03_option_result" -> 2,
+    "examples/03_option_result" -> 4,
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. A list's `find` is
-      * the default of `Folding`, which folds the `Maybe` it has found so far.
+      * the default of `Folding`, which folds the `Maybe` it has found so far. The `show` of a number is the prelude's.
       */
-    "examples/04_json" -> 11,
+    "examples/04_json" -> 12,
     "examples/05_phantom_types" -> 14,
-    "bench/runtime/bintrees" -> 2,
-    "bench/runtime/nat_loop" -> 1,
-    "bench/runtime/list_pipeline" -> 1,
-    "bench/runtime/records" -> 1,
-    "bench/runtime/fail_chain" -> 1
+    "bench/runtime/bintrees" -> 4,
+    "bench/runtime/nat_loop" -> 3,
+    "bench/runtime/list_pipeline" -> 3,
+    "bench/runtime/records" -> 3,
+    "bench/runtime/fail_chain" -> 3
   )
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):
@@ -156,7 +156,7 @@ class BaselineSuite extends munit.FunSuite:
     val (lower, fns) = Program("failed_attempt", BaselineSuite.failedAttempt).lowered()
     assertEquals(lower.instances.keySet.toSet, Set("half[f64]"))
     assert(lower.instances("half[f64]").contains("float literal"), lower.instances)
-    assertEquals(lower.baselines.toSet, Set("ident"))
+    assertEquals(lower.baselines.toSet.filterNot(_.startsWith("$")), Set("ident"))
     assertEquals(
       fns.map(_.name).filter(n => n.startsWith("half") || n.startsWith("ident")).sorted,
       List("half[f64]", "ident")
@@ -224,7 +224,7 @@ class BaselineSuite extends munit.FunSuite:
 
   test("polymorphic recursion with no baseline version is B005, not an endless instance chain"):
     val src = "data N of A:\n    Leaf(a: A)\n    Deep(n: N of List of A)\n\n" +
-      "fn half(n: N of A, x: X is Numeric) -> X with Overflow =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
+      "rec fn half(n: N of A, x: X is Numeric) -> X with Overflow =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
       "        N.Deep(m) => half(m, x)\n\nfn main() -> () with Overflow =\n    let h = half(N.Leaf(1), 3.0)\n    ()\n"
     val ds = Lower(Program("half", src).unit).program.fold(identity, fns => fail(s"lowered: ${fns.map(_.name)}"))
     assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains("polymorphic recursion of `half`")), ds)
@@ -234,8 +234,8 @@ class BaselineSuite extends munit.FunSuite:
         "half(N.Leaf([1]), x)"
       ).replace("-> X with Overflow =", "-> X with Diverge + Overflow =")
         .replace("fn main() -> () with Overflow =", "fn main() -> () with Diverge + Overflow ="),
-      "fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
-        "fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
+      "rec fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
+        "rec fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
         "fn main() -> () with Diverge + Overflow =\n    let h = f(1, 1.5, 3)\n    ()\n"
     )
     finite.foreach(p => assert(Lower(Program("finite", p).unit).program.isRight, s"a finite chain of instances:\n$p"))

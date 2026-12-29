@@ -26,6 +26,7 @@ abstract private[qtt] class WalkMoves(
       )
     else if fields.get(b.tree).exists(_.nonEmpty) then
       duplicated(b, at, s"`${b.name}` is used after ${movedNames(b, fields(b.tree))} moved out of it")
+    else if pos != Pos.Borrow && lent(b.tree) then handedOn(b, b.name, at)
     else if pos != Pos.Borrow && !capturedMove(b, at, s"captured owner `${b.name}`") then
       live = live.updated(b.tree, false)
       movedSpan(b.tree) = at.span
@@ -44,6 +45,17 @@ abstract private[qtt] class WalkMoves(
       /** A concrete owner passed to a duplicating parameter is reported at the call. */
       if pos == Pos.Dup && !concrete(b) then
         duplicated(b, at, s"`${b.name}` is passed to a parameter that duplicates it")
+
+  /** A body hands on `name`, which is or is part of `b`, a value it borrows. */
+  private def handedOn(b: Binder, name: String, at: Tree): Unit =
+    duplicated(
+      b,
+      at,
+      s"`${decl.name}` only borrows `$name`, which its caller cleans up, so it cannot hand it on; a capability can declare a parameter `consume`"
+    )
+
+  /** The borrowed owner that `t` names, or names a part of. */
+  protected def lender(t: Tree, env: Env): Option[Binder] = fieldPath(t, env).map(_._1).filter(b => lent(b.tree))
 
   /** A moving use, inside a closure, of `b` captured from outside it: rejected, as the closure may run more than once.
     */
@@ -69,7 +81,7 @@ abstract private[qtt] class WalkMoves(
   /** Mark `t` and the binders it came from as duplicated; whether one of them is a parameter of this function. */
   protected def markDup(t: Tree): Boolean =
     dup += t
-    val fromHere = decl.params.exists(_ eq t)
+    val fromHere = decl.params.exists(_ eq t) || isMember && (t eq decl)
     val up = origins.getOrElse(t, Set.empty).toList.map(markDup)
     fromHere || up.exists(identity)
 
@@ -89,6 +101,7 @@ abstract private[qtt] class WalkMoves(
     if !live.getOrElse(b.tree, true) then use(b, pos, at)
     else if moved.exists(q => q.startsWith(path) || path.startsWith(q)) then
       duplicated(b, at, s"`$name` is used after its ownership moved")
+    else if pos != Pos.Borrow && lent(b.tree) then handedOn(b, name, at)
     else if pos != Pos.Borrow && !capturedMove(b, at, s"`$name` of captured owner `${b.name}`") then
       moveLog += b.tree
       val _ = round.moves.put(at, b.tree)

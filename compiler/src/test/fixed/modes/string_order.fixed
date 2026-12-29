@@ -23,7 +23,7 @@ fn below(a: T is Ord, b: T) -> String =
         if a <= b: "="
         else: ">"
 
-fn pairs(xs: List of String, y: String) -> String =
+rec fn pairs(xs: List of String, y: String) -> String =
     match xs:
         List.Nil => ""
         List.Cons(x, rest) => below(x, y).concat(pairs(rest, y))

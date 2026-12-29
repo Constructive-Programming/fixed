@@ -86,7 +86,7 @@ fn unwrapped(n: u64) -> u64 with Overflow =
     let k = wrapped(n)
     total(k.items) + size(k.items) + k.count
 
-fn turns(n: u64, s: u64) -> u64 with Overflow + Diverge =
+rec fn turns(n: u64, s: u64) -> u64 with Overflow + Diverge =
     if n == 0:
         s
     else:
@@ -166,24 +166,24 @@ fn smalls(n: u64) -> u64 with Overflow =
     let x = weight(small(n))
     x + weight(small(x))
 
-fn onto(n: u64, acc: List of u64) -> List of u64 with Overflow + Diverge =
+rec fn onto(n: u64, acc: List of u64) -> List of u64 with Overflow + Diverge =
     if n == 0: acc else: onto(n - 1, List.Cons(n, acc))
 
 fn counted(n: u64) -> u64 with Overflow + Diverge = twice(onto(n, List.Cons(n, List.Nil)))
 
-fn behind(n: u64, acc: List of u64) -> List of u64 with Overflow + Diverge =
+rec fn behind(n: u64, acc: List of u64) -> List of u64 with Overflow + Diverge =
     if n == 0: acc else: behind(n - 1, List.Cons(n, acc))
 
 fn mixed(n: u64, xs: List of u64) -> u64 with Overflow + Diverge = twice(behind(n, xs)) + twice(behind(n + 1, List.Nil)) + twice(xs)
 
-fn deeper(n: u64) -> u64 with Overflow + Diverge =
+rec fn deeper(n: u64) -> u64 with Overflow + Diverge =
     if n == 0:
         0
     else:
         let s = twice(onto(n, List.Cons(n, List.Nil)))
         s + deeper(n - 1)
 
-fn newest(n: u64, xs: List of u64) -> List of u64 with Overflow + Diverge =
+rec fn newest(n: u64, xs: List of u64) -> List of u64 with Overflow + Diverge =
     if n == 0: xs else: newest(n - 1, upto(n))
 
 fn latest(n: u64) -> u64 with Overflow + Diverge = twice(newest(n, upto(n + 1)))
@@ -193,7 +193,7 @@ fn cutAt(n: u64, bad: u64) -> u64 with Overflow + Fail of String =
     let ys = xs.map((x) -> check(x, bad))
     twice(ys) + twice(xs)
 
-fn cutInside(n: u64, k: u64, s: u64) -> u64 with Overflow + Diverge =
+rec fn cutInside(n: u64, k: u64, s: u64) -> u64 with Overflow + Diverge =
     if k == 0:
         s
     else:
@@ -209,7 +209,7 @@ fn cutNodes(n: u64, bad: u64) -> u64 with Overflow + Fail of String =
     let u = t.map((x) -> check(x, bad))
     whole(u) + whole(t)
 
-fn cutTree(n: u64, k: u64, s: u64) -> u64 with Overflow + Diverge =
+rec fn cutTree(n: u64, k: u64, s: u64) -> u64 with Overflow + Diverge =
     if k == 0:
         s
     else:

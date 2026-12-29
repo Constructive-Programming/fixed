@@ -22,14 +22,16 @@ class DiagnosticsFrontendSuite extends munit.FunSuite:
       assert(result.diagnostics.exists(_.code == DiagCode.P006), result.diagnostics)
     }
     val good = parse(
-      "fn f() -> ! = unreachable\nfn g() -> ! = unreachable(\"custom marker\")\nfn h() -> ! = unreachable(\"x = {x}\")\n"
+      "fn f() -> ! = unreachable\nfn g() -> ! = unreachable(\"custom marker\")\nfn h() -> ! = unreachable\"x = $x\"\n"
     )
     assert(!good.hasErrors, good.diagnostics)
     val messages = (good.tree match
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
-    ).collect { case Trees.FnDecl(_, _, _, _, _, Some(u: Trees.Unreachable), _) => u.message.map(_.value) }
-    assertEquals(messages, List(None, Some("custom marker"), Some("x = {x}")))
+    ).collect { case Trees.FnDecl(_, _, _, _, _, Some(u: Trees.Unreachable), _) =>
+      u.message.map(m => (m.texts, m.args.size))
+    }
+    assertEquals(messages, List(None, Some((List("custom marker"), 0)), Some((List("x = ", ""), 1))))
 
   test("inspect is unbounded and returns its argument's type; it and trace are not effects"):
     val code =
@@ -40,7 +42,7 @@ class DiagnosticsFrontendSuite extends munit.FunSuite:
         |fn main() -> () =
         |    let p = P.P(1, 2)
         |    let q = id(p)
-        |    trace("p = {q}, y = {q.y}")
+        |    trace"p = $q, y = ${q.y}"
         |    ()
         |""".stripMargin
     assertEquals(errors(code), Nil)
@@ -50,11 +52,11 @@ class DiagnosticsFrontendSuite extends munit.FunSuite:
     assert(errors(nonLiteral).exists(_.code == DiagCode.T002), errors(nonLiteral))
     val piped = "fn main() -> () =\n    let s = \"x\"\n    s |> trace\n"
     assert(errors(piped).exists(_.code == DiagCode.T002), errors(piped))
-    val unknownName = "fn main() -> () =\n    trace(\"{missing}\")\n"
+    val unknownName = "fn main() -> () =\n    trace\"$missing\"\n"
     assert(errors(unknownName).exists(_.code == DiagCode.T001), errors(unknownName))
-    val unknownField = "data P(x: i64)\nfn main() -> () =\n    let p = P.P(1)\n    trace(\"{p.nope}\")\n"
+    val unknownField = "data P(x: i64)\nfn main() -> () =\n    let p = P.P(1)\n    trace\"${p.nope}\"\n"
     assert(errors(unknownField).exists(_.code == DiagCode.T001), errors(unknownField))
-    val unreachableUnknown = "fn main() -> () =\n    unreachable(\"{missing}\")\n"
+    val unreachableUnknown = "fn main() -> () =\n    unreachable\"$missing\"\n"
     assert(errors(unreachableUnknown).exists(_.code == DiagCode.T001), errors(unreachableUnknown))
 
   test("a program's own inspect and trace hide the prelude's with W060, and get no sink typing or lowering"):
@@ -72,6 +74,11 @@ class DiagnosticsFrontendSuite extends munit.FunSuite:
     assert(warnings.exists(_.contains("`inspect`")), warnings)
     assert(warnings.exists(_.contains("`trace`")), warnings)
     assertEquals(unit.diagnostics.filter(_.isError), Nil)
+    val literal = "fn trace(s: String) -> i64 = 7\nfn main() -> () =\n    let y = trace\"a $y\"\n    ()\n"
+    assert(
+      errors(literal.replace("$y", "${1 + 1}")).exists(_.message.contains("a `trace` of its own")),
+      errors(literal)
+    )
 
   test("the static prover reads inspect(e) as e and a trace statement as absent (OQ-DG3)"):
     val code =

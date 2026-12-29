@@ -35,7 +35,7 @@ object Folds:
   def taking(s: TyperState, origin: Resolution, of: Type, t: Trees.MethodCall)(using
       ctx: Context
   ): (TyperState, Context) = origin match
-    case Resolution.DerivedFold(data, para) =>
+    case Resolution.DerivedFold(data, form) =>
       val (table, value) = s.symbols.enter("self", ctx.owner, SymKind.Local, of, t.span)
       val variants = s.symbols.variantsOf(data).toList
       val cases = variants.zip(t.args.toList.flatten).map { (v, step) =>
@@ -43,8 +43,8 @@ object Folds:
         val paths = s.symbols.fieldsOf(v.id).toList.flatMap { f =>
           val path = Some(s"$within.${f.name}")
           if Members.foldedSelf(s.symbols, data, f.info, Type.UnitType) == f.info then List(path)
-          else if para then List(path, None)
-          else List(None)
+          else if form == Paras.Form.Fold then List(None)
+          else List(path, None)
         }
         (step, value, paths)
       }

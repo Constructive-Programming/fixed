@@ -86,10 +86,10 @@ object Visibility:
 
   private def referencedSymbols(t: Type): List[SymbolId] =
     val direct = t match
-      case Type.TypeRef(sym, _)        => List(sym)
-      case Type.CapRef(sym, _, _)      => List(sym)
-      case Type.ArrowType(_, _, fx)    => fx.effects.map(_.sym)
-      case Type.RefinementType(gen, _) => List(gen)
-      case Type.Layer(data, _, _)      => List(data)
-      case _                           => Nil
+      case Type.TypeRef(sym, _)           => List(sym)
+      case Type.CapRef(sym, _, _)         => List(sym)
+      case Type.ArrowType(_, _, fx)       => fx.effects.map(_.sym)
+      case Type.RefinementType(gen, _, _) => List(gen)
+      case Type.Layer(data, _, _)         => List(data)
+      case _                              => Nil
     direct ++ t.children.flatMap(referencedSymbols)

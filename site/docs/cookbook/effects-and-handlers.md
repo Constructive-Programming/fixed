@@ -79,7 +79,7 @@ fn work() -> u64 with Log =
 fn main() -> () with Console =
     let n = handle work():
         Log.log(level, msg) =>
-            Console.printLine("[".concat(level).concat("] ").concat(msg))
+            Console.printLine(s"[$level] $msg")
             resume(())
     Console.printLine(n.show())
 ```
@@ -181,6 +181,15 @@ clause. `fn identity(x: T) -> T = x` moves its argument on and needs no
 cleanup, a parameter that is only read is borrowed, and
 `fn duplicate(x: T) -> (T, T) = (x, x)` cannot take a `Handle`. Using a
 handle after it was released or moved is an error (Rule Q7.6).
+
+The body of a capability's member has the same obligations: a handle it
+opens is released where the body ends, and the member's row must name
+the effects. A caller does not see which body runs, so the capability
+says what a member takes. A call `x.m(h)` lends `x` and `h`; declare the
+parameter `consume` in the capability to hand `h` over. A static member
+takes its arguments. A `fold` or a `map` gives each element to your
+function once, which then owns it, so the list itself is used up
+(Rule Q7.6.c).
 
 Package interfaces preserve these rules. If a library exports `discard`
 and a `Handle` whose release uses `Console + Log`, a caller must handle
@@ -288,7 +297,7 @@ fn report(db: Database, path: String) -> u64 with Console =
             1
         Fail.fail(error: IOError) => 2
 
-fn log(es: List of SuppressedFailure) -> () with Console =
+rec fn log(es: List of SuppressedFailure) -> () with Console =
     match es:
         Cons(e, rest) =>
             match asIO(e):

@@ -170,7 +170,7 @@ fn run(n: u64) -> T = if n < 9: par T.T(id(n), id(n + 1)) else: T.T(0, 0)
 
 ## row row variable, a pure callback, recursion
 @code
-fn walk(xs: List of A, f: A -> A with E) -> List of A with E =
+rec fn walk(xs: List of A, f: A -> A with E) -> List of A with E =
     match xs:
         List.Nil => List.Nil
         List.Cons(h, t) => List.Cons(f(h), walk(t, f))
@@ -180,7 +180,7 @@ fn main() -> () with Console = Console.printLine(walk([1, 2], (x: u64) -> x.wrap
 
 ## row row variable, a callback with an effect, recursion
 @code
-fn walk(xs: List of A, f: A -> A with E) -> List of A with E =
+rec fn walk(xs: List of A, f: A -> A with E) -> List of A with E =
     match xs:
         List.Nil => List.Nil
         List.Cons(h, t) => List.Cons(f(h), walk(t, f))

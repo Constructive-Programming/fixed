@@ -311,7 +311,10 @@ object Constants:
         case (PrimOp.Not, List(Whole(a)))                        => truth(a == 0)
         case (PrimOp.Abs, List(Whole(a), _*))                    => Whole(a.abs)
         case (PrimOp.Widen | PrimOp.Convert, List(Whole(a), _*)) => Whole(a)
-        case (PrimOp.ToFloat, List(Whole(a), _*))                =>
+        case (PrimOp.Bits, List(Whole(a)))                       =>
+          Real(java.lang.Double.longBitsToDouble(a.toLong), single = false)
+        case (PrimOp.Bits, List(Real(a, _)))      => Whole(BigInt(java.lang.Double.doubleToRawLongBits(a)))
+        case (PrimOp.ToFloat, List(Whole(a), _*)) =>
           if t == CType.Float(32) then Real(a.toFloat.toDouble, single = true) else Real(a.toDouble, single = false)
         case (PrimOp.Div | PrimOp.Rem, List(_: Whole, Whole(b), _*)) if b == 0 => refuse("it divides by zero")
         case (_, List(Whole(a), Whole(b), _*))                                 =>

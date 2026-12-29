@@ -18,7 +18,7 @@ data Tree:
 
 fn full(d: u64) -> Tree = Tree.unfold(d, (k, build) -> if k == 0: Tree.Leaf else: Tree.Node(build(k - 1), k, build(k - 1)))
 
-fn add(t: Tree) -> u64 =
+rec fn add(t: Tree) -> u64 =
     match t:
         Tree.Leaf => 1
         Tree.Node(l, v, r) => par three(add(l), add(r), v)

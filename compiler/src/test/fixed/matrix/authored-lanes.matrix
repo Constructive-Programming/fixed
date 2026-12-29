@@ -37,7 +37,7 @@ fn run(a: Tr) -> $type = runs(a, a).b
 
 ## row fold, written
 @code
-fn work(t: Tr) -> u64 =
+rec fn work(t: Tr) -> u64 =
     match t:
         Tr.Lf => 1
         Tr.Nd(l, v, r) => v.wrappingAdd(work(l)).wrappingAdd(work(r))
@@ -68,7 +68,7 @@ Tr satisfies Sums:
 
 ## row unfold, written
 @code
-fn work(k: u64) -> Tr = if k == 0: Tr.Lf else: Tr.Nd(work(k - 1), k, work(k - 1))
+rec fn work(k: u64) -> Tr = if k == 0: Tr.Lf else: Tr.Nd(work(k - 1), k, work(k - 1))
 @expr work(total(t) % 8)
 @type Tr
 @shown total(r).show()
@@ -83,7 +83,7 @@ fn work(k: u64) -> Tr = if k == 0: Tr.Lf else: Tr.Nd(work(k - 1), k, work(k - 1)
 
 ## row equality, written
 @code
-fn work(a: Tr, b: Tr) -> bool =
+rec fn work(a: Tr, b: Tr) -> bool =
     match a:
         Tr.Lf =>
             match b:
@@ -110,7 +110,7 @@ fn work(a: Tr, b: Tr) -> bool =
 
 ## row text, written
 @code
-fn work(t: Tr) -> String =
+rec fn work(t: Tr) -> String =
     match t:
         Tr.Lf => "Lf"
         Tr.Nd(l, v, r) =>

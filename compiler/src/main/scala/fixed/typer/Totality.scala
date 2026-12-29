@@ -85,7 +85,8 @@ object Totality:
     * `descent` maps an argument position to the caller's parameter it is a strict sub-value of, `same` to the
     * caller's parameter it passes whole.
     * `call` is false only for the declaration of a nested `fn` by its enclosing function; `table` is
-    * true for a call through the table of `Self` in a default body (Rule 7.4.j).
+    * true for a call through the table of `Self` in a default body (Rule 7.4.j), and `open` for a call whose body the
+    * type of a caller's caller gives: one on a value of a type parameter or a bound, or of a type that is not read.
     */
   final private[typer] case class Edge(
       to: Node,
@@ -94,7 +95,8 @@ object Totality:
       descent: Map[Int, Int],
       same: Map[Int, Int],
       call: Boolean,
-      table: Boolean
+      table: Boolean,
+      open: Boolean
   )
 
   /** Whether `n` is a `release` body, at any head and instantiation. */
@@ -384,27 +386,7 @@ object Totality:
     /** The most levels of a type an instantiation takes, and the most instantiations of one function. */
     protected val (depth, widest) = (4, 32)
 
-    /** The concrete type arguments `t` carries for a `Node.Body` implementing `member`: the data
-      * type's own parameters (from `t = D of args`) and the parameters of the capability defining
-      * `member` (and any capability `t` satisfies that reaches it, so inherited defaults and
-      * `extends`-mapped parameters resolve to concrete types).
-      */
-    protected def bodyArgs(t: Type, member: SymbolId): Map[SymbolId, Type] =
-      val cap = symbols(member).owner
-      val dataMap = t match
-        case Type.TypeRef(d, args) if symbols(d).kind == SymKind.Data && args.nonEmpty =>
-          symbols.typeParamsOf(d).zip(args).toMap
-        case _ => Map.empty[SymbolId, Type]
-      val caps = (cap :: symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _, _) => c }).distinct
-      val capMap = caps.flatMap { c =>
-        val params = symbols.typeParamsOf(c)
-        if params.isEmpty then Nil
-        else
-          Satisfaction.provided(s, t, c).toList match
-            case List((_, as)) if as.size == params.size => params.zip(as)
-            case _                                       => Nil
-      }.toMap
-      dataMap ++ capMap
+    protected def bodyArgs(t: Type, member: SymbolId): Map[SymbolId, Type] = inference.bodyArgs(t, member)
 
     /** Record the type arguments `args` at a call to `base` (a `Body`), returning the specialized
       * instantiation node when all type parameters are closed and within bounds (`depth`/`widest`),
@@ -507,6 +489,7 @@ object Totality:
         table: Boolean = false,
         derived: Option[(Type, SymbolId)] = None,
         result: Option[Tree] = None,
+        open: Boolean = false,
         locals: Map[String, Set[Type]],
         bound: Set[String]
     ): Unit =
@@ -525,7 +508,7 @@ object Totality:
         env.get(n).map(j -> _)
       }.flatten
         .collect { case (j, Origin.Arg(i, false)) => j -> i }.toMap
-      val e = Edge(target, span, args, descent, same, call, table)
+      val e = Edge(target, span, args, descent, same, call, table, open)
       val cur = edges(from.node)
       if !cur.exists(o => o.to == e.to && o.span == e.span && o.table == e.table && o.call == e.call) then
         edges(from.node) = cur :+ e
@@ -745,9 +728,10 @@ object Totality:
           pieces: List[Tree],
           tbl: Boolean = false,
           drv: Option[(Type, SymbolId)] = None,
-          res: Option[Tree] = None
+          res: Option[Tree] = None,
+          open: Boolean = false
       ): Unit =
-        edge(c, to, at, pieces, env, table = tbl, derived = drv, result = res, locals = locals, bound = bound)
+        edge(c, to, at, pieces, env, true, tbl, drv, res, open, locals, bound)
 
       /** `f` applied to `args` (before its own, for a static call) in `call`: an edge when `f` names a function. */
       def applied(f: Tree, args: List[Tree], call: Option[Tree]): Unit =
@@ -788,7 +772,7 @@ object Totality:
                 _,
                 m,
                 mutable.Set.empty
-              )).foreach(link(_, sc.span, all))
+              )).foreach(link(_, sc.span, all, open = inference.builtBy(sc).isEmpty))
             )
         }
 
@@ -799,6 +783,7 @@ object Totality:
       def capMember(member: SymbolId, span: Span, args: List[Tree], callTree: Option[Tree] = None): Unit =
         val unread = inference.unreadable(args.head)
         val static = typeAt(c, args.head)
+        val open = unread || s.typeOf(args.head).exists(abstractType)
         val concrete =
           if static.exists(abstractType) then
             inference.concretePossible(c, args.head, locals, bound).flatMap(through(_, member))
@@ -826,7 +811,7 @@ object Totality:
                 case _                   => false
               }
               if n == c.node && genericBase(n) && strictField then ()
-              else link(n, span, args, drv = Some(t -> member), res = callTree)
+              else link(n, span, args, drv = Some(t -> member), res = callTree, open = open)
             if abstractType(t) then
               /** A program capability's default runs as the copies of its program's satisfactions ([[inherit]]), each
                 * reading the capability's parameters as its satisfaction's arguments, so a cycle back into the
@@ -843,7 +828,8 @@ object Totality:
                 to(specializeBody(n, bodyArgs(t, member)))
               }
         }
-        if unread && known(Node.Default(member)) then link(Node.Default(member), span, args, res = callTree)
+        if unread && known(Node.Default(member)) then
+          link(Node.Default(member), span, args, res = callTree, open = true)
 
       /** `l`, whose parameters hold what `held` says. */
       def lambda(l: Trees.LambdaExpr, held: Env): Unit =

@@ -20,14 +20,12 @@ object Satisfaction:
   val primitives =
     Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "char")
 
-  /** Whether the compiler provides the prelude capability named `cap` on data type `data`: `Decimal`,
-    * `Show` and `Ord` on the prelude's `BigDecimal` (`spec/stdlib.md` §4.15), and on the built-in `Array` positional
+  /** Whether the compiler provides the prelude capability named `cap` on data type `data`: on the built-in `Array` positional
     * access (Rules S4.16.a, S4.16.c), `LittleEndian`, and the sequence, equality, order and copy that `Bytes` needs
     * (Rule S3.7.a).
     */
   def providedOnData(symbols: fixed.core.SymbolTable, data: Option[SymbolId], cap: String): Boolean =
-    data.exists(symbols.prelude.get("BigDecimal").contains) && Set("Decimal", "Show", "Ord")(cap) ||
-      data.exists(symbols.prelude.get("Array").contains) && arrayProvides(cap)
+    data.exists(symbols.prelude.get("Array").contains) && arrayProvides(cap)
 
   /** The prelude capabilities the built-in `Array` satisfies, every member provided by the compiler. */
   val arrayProvides: Set[String] =
@@ -262,7 +260,8 @@ object Satisfaction:
     *   are `T011`.
     * - **None fits, or the expected type is unknown:** `None`, so the call stays abstract until
     *   representation selection. A type the abstract value meets must satisfy the capability
-    *   (`Unifier`): `f(Ordering.gt)` where `f` takes a data type without `Ordering` is `T010`.
+    *   (`Unifier`): `f(Ordering.gt)` where `f` takes a data type without `Ordering` is `T010`. `Parsed` does not fit
+    *   a bound in the prelude's code, which is typed once for all programs: it may give way to a program's type.
     */
   def constructor(s: TyperState, cap: SymbolId, call: Trees.StaticCall, pt: Proto)
       : Option[(TyperState, Type)] =
@@ -274,6 +273,7 @@ object Satisfaction:
     def fits(data: SymbolId): Boolean =
       expected match
         case Some(Type.TypeRef(d, _)) if s.symbols(d).kind == SymKind.Data => d == data
+        case _ if s.inPrelude && parsed(s, data)                           => false
         case Some(Type.IsBound(bs))                                        =>
           val (s1, args) = Members.freshArgs(s, data)
           Members.expandAliases(s.symbols, bs).forall {
@@ -313,9 +313,10 @@ object Satisfaction:
     * way to it (`spec/stdlib.md` Rule S4.9.d), as in the backend's `Representation`.
     */
   private def preferOwn(s: TyperState, fitting: List[(SymbolId, String)]): List[(SymbolId, String)] =
-    val parsed = s.symbols.prelude.get("Parsed")
     if !fitting.exists((data, _) => s.symbols(data).owner == SymbolId.Root) then fitting
-    else fitting.filterNot((data, _) => parsed.contains(data))
+    else fitting.filterNot((data, _) => parsed(s, data))
+
+  private def parsed(s: TyperState, data: SymbolId): Boolean = s.symbols.prelude.get("Parsed").contains(data)
 
   /** An unsolved variable satisfies what its instantiation bound reaches; an unbounded one, anything. */
   private def unsolved(s: TyperState, id: Int, cap: SymbolId): Option[TyperState] =

@@ -194,6 +194,12 @@ final case class SymbolTable(
     val name = apply(id).name.stripPrefix("prelude.")
     if prelude.get(name).contains(id) then name else ""
 
+  /** Whether no capability of the program or of its packages has a method `name`, which the prelude has. The prelude's
+    * own capabilities do not count: `Decimal.toI64` gives an `Optional`, which no condition on a number can mean.
+    */
+  def onlyPrelude(name: String): Boolean =
+    !entries.exists(d => d.name == name && d.kind == SymKind.Method && preludeName(d.owner).isEmpty)
+
   /** Whether `id` is one of the prelude's built-in data types, `String` and `Array` (entered by the Namer):
     * data types with no declared variants, whose cells and members the compiler provides.
     */
@@ -346,10 +352,10 @@ extension (table: SymbolTable)
       case Type.TypeRef(sym, as)       => table(sym).name + args(as)
       case c @ Type.CapRef(sym, as, _) =>
         if c.names.isEmpty then table(sym).name + args(as) else s"{${table(sym).name}${args(as)} ${c.names.shown}}"
-      case Type.SelfType(of)            => of.fold("Self")(o => s"Self of ${render(o)}")
-      case Type.PartType                => "Part"
-      case Type.RefinementType(g, vals) => vals.map(term).mkString(s"${table(g).name}(", ", ", ")")
-      case Type.ValueArg(v)             => term(v)
-      case Type.TypeVar(id)             => s"?$id"
-      case Type.AppliedVar(id, as)      => s"?$id${args(as)}"
-      case Type.Layer(d, as, seed)      => s"${table(d).name}${args(as)} layer over ${render(seed)}"
+      case Type.SelfType(of)               => of.fold("Self")(o => s"Self of ${render(o)}")
+      case Type.PartType                   => "Part"
+      case Type.RefinementType(g, vals, _) => vals.map(term).mkString(s"${table(g).name}(", ", ", ")")
+      case Type.ValueArg(v)                => term(v)
+      case Type.TypeVar(id)                => s"?$id"
+      case Type.AppliedVar(id, as)         => s"?$id${args(as)}"
+      case Type.Layer(d, as, seed)         => s"${table(d).name}${args(as)} layer over ${render(seed)}"

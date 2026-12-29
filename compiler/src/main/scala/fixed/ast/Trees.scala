@@ -86,14 +86,17 @@ object Trees:
     def withClause: Option[Tree] = sig.withClause
     def body: Option[Tree] = sig.body
 
-  /** The fields every `FnLike` shares. `returnType` is `None` when `-> T` is omitted (the typer defaults it to Unit). */
+  /** The fields every `FnLike` shares. `returnType` is `None` when `-> T` is omitted (the typer defaults it to Unit).
+    * `isRec`: written `rec fn` (`spec/type_system.md` Rule 7.4.h.2).
+    */
   final case class FnSig(
       name: String,
       typeParamsHint: List[String],
       params: List[FnParam],
       returnType: Option[Tree],
       withClause: Option[Tree],
-      body: Option[Tree]
+      body: Option[Tree],
+      isRec: Boolean = false
   )
 
   /** Flat extractor over `FnSig`, so `FnLike` nodes match field by field:
@@ -411,6 +414,9 @@ object Trees:
   final case class IntLit(value: BigInt, span: Span) extends Tree
   final case class FloatLit(value: BigDecimal, span: Span) extends Tree
   final case class StringLit(value: String, span: Span) extends Tree
+
+  /** The message of a diagnostic sink, `trace"a $x b"`: its texts, one more than the expressions between them. */
+  final case class Interpolated(texts: List[String], args: List[Tree], span: Span) extends Tree
   final case class CharLit(value: Char, span: Span) extends Tree
   final case class BoolLit(value: Boolean, span: Span) extends Tree
   final case class UnitLit(span: Span) extends Tree
@@ -426,7 +432,7 @@ object Trees:
 
   final case class Resume(value: Option[Tree], span: Span) extends Tree
 
-  final case class Unreachable(message: Option[StringLit], span: Span) extends Tree
+  final case class Unreachable(message: Option[Interpolated], span: Span) extends Tree
 
   final case class ForallExpr(
       binders: List[FnParam],

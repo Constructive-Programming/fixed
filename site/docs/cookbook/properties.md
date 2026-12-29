@@ -10,11 +10,11 @@ not built yet.
 
 What is built: the compiler types every prop body and sends a prop
 to the static prover when its body is integer and `bool` arithmetic
-over `forall` binders of the integer types, `bool`, `Self` and `data`
-types: `+`, `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`,
+over `forall` binders of the integer types, `bool`, `Self`, `data`
+types and functions without effects: `+`, `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`,
 `suchThat`, constructors, fields, `match`, and calls, with arithmetic
 over them. The prover reads the body of a function of the file, and of
-a member that one satisfaction of the file writes for the type: with
+a member that one satisfaction of the file or of the prelude writes for the type: with
 `fn top(a: u64, b: u64) -> u64 = if a < b: b else: a`, the prop
 `forall (a: u64, b: u64) -> a <= top(a, b)` is proved. A call whose
 body it cannot read still has the range of its declared integer type
@@ -77,7 +77,9 @@ the program. Keep the lock under version control and review its
 changes, and use `--no-prop-cache` in CI and for code you did not
 write: it proves every prop and range goal without the lock, then
 rewrites it. A package you depend on is not proved again with yours;
-compile it with the flag too.
+compile it with the flag too. The goals of the prelude are not in
+your lock: their results come with the compiler, whose tests prove
+them again.
 
 The falsifier is not built yet. The compiler is ready for it: a `counterexample` record holds the inputs
 with which `fixed falsify` broke a prop, and every compile of the same code then fails with
@@ -319,7 +321,8 @@ counterexample: a = Rev(0)`. A law the prover can neither
 prove nor refute is `error[E112]` until the satisfaction writes
 `assume prop transitive` for it (`assume prop StrictPartialOrd.transitive`
 where the type discharges the laws of `Eq` too, whose `transitive` has
-the same name). A written `eq` discharges the laws
+the same name). A `compare` may call itself on the parts of a value: the
+prover shows its laws by induction ([Induction](#induction)). A written `eq` discharges the laws
 of `Eq` the same way: `fn eq(other: Odd) = self.n < other.n` is
 refuted as neither reflexive nor symmetric. Once proved or assumed, the laws
 of `Rev` are premises of a prop whose `Self` or binder is a `Rev`, and a
@@ -344,8 +347,8 @@ Ord`, or in a `satisfies StrictPartialOrd` of its own with an empty
 first; writing `le` too is allowed, for a value compared in one pass,
 and then `nonStrict` is checked.
 
-The laws of `BigDecimal`'s order, which the runtime computes, are
-premises too, recorded `assumed` with the runtime as their reason
+The laws of `BigDecimal`'s order, whose `compare` the prover does not
+read, are premises too, recorded `assumed` with that as their reason
 after a test over hostile texts (`modes/decimal_laws`;
 [`stdlib.md`](../stdlib.md) Rule S4.15.d).
 
@@ -377,6 +380,108 @@ bounds of `Limits`, the conversions of `ToInteger` and the members of `Float` ca
 primitive, since the prover, constant folding and the laws of `Ordered`
 read them as what they are: `error[E066]`
 ([`stdlib.md`](../stdlib.md) §5).
+
+## Induction
+
+A prop about a function that calls itself is shown by induction, without
+a word from you. The prover takes one variable, assumes the prop for its
+smaller values, and shows it of the value itself:
+
+```fixed
+data L:
+    N
+    C(h: u64, t: L)
+
+rec fn most(a: L, n: u64) -> bool = match a:
+    L.N => true
+    L.C(h, t) => h <= n && most(t, n)
+
+rec fn even(n: u64) -> bool = if n == 0: true else: !even(n - 1)
+
+prop more: forall (a: L, n: u64, m: u64) -> most(a, n) && n <= m implies most(a, m)
+prop evens: forall (n: u64) -> even(n) == (n % 2 == 0)
+```
+
+Smaller is the tail of a list, a branch of a tree, or an integer nearer
+to an end of its type. The order that a recursive `compare` gives a list
+or a tree is shown to be one in the same way.
+
+So are the laws of a `Monoid` whose `combine` walks a list, and any
+equation of functions that return a list or a tree. A claim that does
+not hold gets a counterexample:
+
+```fixed
+L satisfies Monoid:
+    Self.fn zero = L.N
+    rec fn combine(o: L) = match self:
+        L.N => o
+        L.C(h, t) => L.C(h, t.combine(o))
+
+rec fn back(a: L) -> L = match a:
+    L.N => L.N
+    L.C(h, t) => back(t).combine(L.C(h, L.N))
+
+prop over: forall (a: L, b: L) -> back(a.combine(b)) == back(b).combine(back(a))
+prop twice: forall (a: L) -> back(back(a)) == a
+```
+
+`twice` is proved with the help of `over`: without that line it is open.
+
+Several values may get smaller in turn, as when two sorted lists are
+merged. The prover orders them: the first gets smaller, or it stays and
+the next does. With `lows` as a help, `order` is proved:
+
+```fixed
+rec fn merge(a: L, b: L) -> L = match a:
+    L.N => b
+    L.C(h, t) => match b:
+        L.N => a
+        L.C(k, u) => if h <= k: L.C(h, merge(t, b)) else: L.C(k, merge(a, u))
+
+fn low(a: L, n: u64) -> bool = match a:
+    L.N => true
+    L.C(h, _) => n <= h
+
+rec fn sorted(a: L) -> bool = match a:
+    L.N => true
+    L.C(h, t) => low(t, h) && sorted(t)
+
+prop lows: forall (a: L, b: L, n: u64) -> low(a, n) && low(b, n) implies low(merge(a, b), n)
+prop order: forall (a: L, b: L) -> sorted(a) && sorted(b) implies sorted(merge(a, b))
+```
+
+Where a proof needs another fact, write that fact as a prop of its own.
+With `evens` in the file, a function that counts down by two can be shown
+equal to `even`; without it, the prop stays open
+([`properties.md`](../properties.md) Rule P7.2.d).
+
+### Functions in props
+
+A call may be given a function, also where what it calls is recursive.
+`forall` can bind one: the prop then speaks of every function of that
+type.
+
+```fixed
+data T:
+    Leaf
+    Node(l: T, k: u64, r: T)
+
+fn flip(t: T) -> T = t.fold(() -> T.Leaf, (l, k, r) -> T.Node(r, k, l))
+
+prop flips: forall (t: T) -> flip(flip(t)) == t
+prop fused: forall (a: List of u64, f: u64 -> u64, g: u64 -> u64) ->
+    a.map(f).map(g) == a.map((x) -> g(f(x)))
+```
+
+Both are proved. The derived `fold`, `para` and `map` and the prelude's
+own `fold`, `foldRight` and `map` need no lemma of yours. The bound
+function has no effects: `f: u64 -> u64 with Overflow` is
+`error[E100]`. For the same reason `a.map(f).length == a.length` stays
+open for now: `length` may overflow
+([`properties.md`](../properties.md) Rule P4.2.c, OQ-P11).
+
+A prop of any function also helps to prove props of one function, as a
+lemma.
 
 ## Substitution
 
@@ -499,6 +604,23 @@ a fact wherever a field of a value is
 read: `fn f(d: Pos) -> u8 = 10 / d.k` performs no `DivideByZero`. A `Variant as ctor` mapping is a site
 too: the invariant must hold there for every value of the fields.
 
+An invariant may be a call of a top-level `fn` that gives a `bool` and
+performs nothing ([`properties.md`](../properties.md) Rule P3.2.c). An
+`if` on the same call then proves it, also where the prover cannot read
+the body, as here, where it folds a list:
+
+```fixed
+fn small(ds: List of u8, e: i64) -> bool = ds.fold((d, rest) -> d <= 9 && rest, () -> true) && e >= 0
+
+data Digits:
+    Digits(ds: List of u8, e: i64)
+    prop small: forall (d: Self) -> match d:
+        Digits.Digits(ds, e) => small(ds, e)
+
+fn digitsOf(ds: List of u8, e: i64) -> is Optional of Digits =
+    if small(ds, e): Optional.some(Digits.Digits(ds, e)) else: Optional.none
+```
+
 ## Refined integer parameters
 
 **Built.** A parameter of a top-level function can refine its integer
@@ -549,6 +671,31 @@ fn scaled(n: u64) -> u64 with Overflow =
 
 `n * 3` performs nothing there, and the caller handles or declares
 `Overflow` instead of proving a bound.
+
+## Refined elements of an array
+
+**Built.** `Array of u8 is ascii()` says that each element of the array has
+the refinement ([`effects.md`](../effects.md) Rule E3.6.e.11). The prelude's
+`ascii()` is a `u8` below 128. The compiler proves it where the elements come
+from: what the function of a `tabulate` returns, the value of a `set`, and
+the parameters and results that say so.
+
+Text can so be made of bytes without a test at run time, and without a
+function that trusts its caller: `String.fromUtf8` performs `Decode`, and
+loses it where the bytes are shown to be ASCII
+([`stdlib.md`](../stdlib.md) Rule S3.7.c). `text.bytes()` goes the
+other way: it gives the UTF-8 bytes of a `String` as `Bytes`, without a copy.
+
+```fixed
+fn digit(n: u64) -> u8 is ascii() = 48 + (n % 10).toU8()
+
+fn digits() -> String = String.fromUtf8(Updating.tabulate(10, digit))
+
+fn starred(a: Array of u8 is ascii(), at: u64) -> Array of u8 is ascii() =
+    if at < a.size(): a.set(at, 42) else: a
+
+fn stars() -> String = String.fromUtf8(starred(Updating.tabulate(3, digit), 1))
+```
 
 ## Facts in a signature
 

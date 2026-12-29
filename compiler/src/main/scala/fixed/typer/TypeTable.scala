@@ -11,8 +11,7 @@ import fixed.core.{Elem, SymbolId, Type}
   * same argument trees the winning attempt then re-records, so no stale entry survives a call.
   */
 final class TypeTable private (
-    entries: java.util.IdentityHashMap[Tree, Type],
-    messages: java.util.IdentityHashMap[Tree, List[fixed.core.MessagePart]],
+    private val entries: java.util.IdentityHashMap[Tree, Type],
     resolutions: java.util.IdentityHashMap[Tree, Resolution],
     instances: java.util.IdentityHashMap[Tree, List[Type]],
     qualifieds: java.util.IdentityHashMap[Tree, Trees.MethodCall],
@@ -22,20 +21,20 @@ final class TypeTable private (
     boundElements: java.util.HashMap[Int, Elem],
     selves: java.util.IdentityHashMap[Tree, Type],
     contexts: java.util.IdentityHashMap[Tree, fixed.core.Context],
-    clauses: java.util.IdentityHashMap[Tree, ClauseInfo]
+    clauses: java.util.IdentityHashMap[Tree, ClauseInfo],
+    before: Option[TypeTable] = None
 ):
   def updated(tree: Tree, t: Type): TypeTable =
     val _ = entries.put(tree, t)
     this
 
-  def get(tree: Tree): Option[Type] = Option(entries.get(tree))
+  def get(tree: Tree): Option[Type] = Option(entries.get(tree)).orElse(Option(made.get(tree)))
 
-  /** Record the resolved message plan of a diagnostic sink's string literal. */
-  def withMessage(tree: Tree, parts: List[fixed.core.MessagePart]): TypeTable =
-    val _ = messages.put(tree, parts)
-    this
+  /** The types of the trees that the prover makes ([[fixed.prover.PropFunctions]]), which are not among [[trees]]. */
+  private val made = java.util.IdentityHashMap[Tree, Type]()
 
-  def messageOf(tree: Tree): Option[List[fixed.core.MessagePart]] = Option(messages.get(tree))
+  def make(tree: Tree, t: Type): Unit =
+    val _ = made.put(tree, t)
 
   /** Record the lexical typing context of `tree`, for the path facts an internal analysis reads. */
   def withContext(tree: Tree, ctx: fixed.core.Context): TypeTable =
@@ -176,14 +175,39 @@ final class TypeTable private (
 
   def boundOf(id: SymbolId): Option[Elem] = Option(boundElements.get(id.toInt))
 
-  /** Every typed tree, in no particular order. */
-  def trees: List[Tree] = entries.keySet.toArray(Array.empty[Tree]).toList
+  /** A table that holds what this one does, and grows apart from it. */
+  def copied: TypeTable =
+    def of[K, V](m: java.util.IdentityHashMap[K, V]) = java.util.IdentityHashMap[K, V](m)
+    val table = TypeTable(
+      of(entries),
+      of(resolutions),
+      of(instances),
+      of(qualifieds),
+      of(expansions),
+      of(elements),
+      of(layers),
+      java.util.HashMap(boundElements),
+      of(selves),
+      of(contexts),
+      of(clauses),
+      Some(this)
+    )
+    table.methodSignatures.putAll(methodSignatures)
+    table.tabulates.putAll(tabulates)
+    table.reads.putAll(reads)
+    table.callee.putAll(callee)
+    table.callbackTypes.putAll(callbackTypes)
+    table.openings.putAll(openings)
+    table
+
+  /** Every tree typed since the table was copied, in no particular order. */
+  def trees: List[Tree] =
+    entries.keySet.toArray(Array.empty[Tree]).toList.filterNot(t => before.exists(_.entries.containsKey(t)))
 
 object TypeTable:
   def empty: TypeTable =
     TypeTable(
       java.util.IdentityHashMap[Tree, Type](1024),
-      java.util.IdentityHashMap[Tree, List[fixed.core.MessagePart]](),
       java.util.IdentityHashMap[Tree, Resolution](256),
       java.util.IdentityHashMap[Tree, List[Type]](),
       java.util.IdentityHashMap[Tree, Trees.MethodCall](),

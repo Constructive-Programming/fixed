@@ -1,0 +1,31 @@
+use std.io.Console
+
+// `spec/stdlib.md` Rule S4.10.b: `s"…"` and `raw"…"` through `Show`, and a prefix of the program's own.
+data Item(name: String, size: u64)
+
+data Query(text: String, values: List of u64)
+
+cap Building:
+    fn text(piece: String) -> Self
+    fn value(x: u64) -> Self
+    fn done -> String
+
+Query satisfies Building:
+    fn text(piece: String) = Query.Query(self.text.concat(piece), self.values)
+    fn value(x: u64) = Query.Query(self.text.concat("?"), List.Cons(x, self.values))
+    fn done = s"${self.text} with ${self.values}"
+
+fn query() -> Query = Query.Query("", List.Nil)
+
+rec fn label(x: T is Show, n: u64) -> String =
+    if n == 0: s"$x." else: s"$x, ${label(x, n - 1)}"
+
+fn main() -> () with Console =
+    let part = Item.Item("bolt", 7)
+    let s = 4
+    Console.printLine(s"$s of ${part.name}, ${part.size.wrappingAdd(s)} in all: $part")
+    Console.printLine(s"$$5 {s} ${if s > 3: "a}b" else: "c"}${true} ${-1.5} ${'x'}\t|")
+    Console.printLine(s"<${s"[${s}]"}>")
+    Console.printLine(raw"C:\new\$$ $s")
+    Console.printLine(label(part, 2))
+    Console.printLine(query"select $s, ${part.size} from t")

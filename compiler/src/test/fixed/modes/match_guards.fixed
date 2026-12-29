@@ -67,12 +67,12 @@ data L:
     Nil
 
 // The body rebuilds the scrutinee's cell after a guard that read it.
-fn bump(l: L) -> L with Overflow = match l:
+rec fn bump(l: L) -> L with Overflow = match l:
     L.Cons(h, t) if h > 2 => L.Cons(h + 1, t)
     L.Cons(h, t) => L.Cons(h, bump(t))
     L.Nil => L.Nil
 
-fn sum(l: L) -> u8 with Overflow = match l:
+rec fn sum(l: L) -> u8 with Overflow = match l:
     L.Cons(h, t) => h + sum(t)
     L.Nil => 0
 

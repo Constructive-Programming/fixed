@@ -30,7 +30,8 @@ class BranchKeepSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(viaFail(d, false).show())\n    Console.printLine(first(d).show())\n" +
       "    Console.printLine(viaFail(L.C(2, L.E), true).show())\n" +
       "    Console.printLine(viaFail(L.C(9, L.E), false).show())\n"
-    val counts = check("keep_in_branch", src, "6\n8\n304\n50\n105\n4\n30\n110\n", in = modes ++ cellModes)
+    val out = "6\n8\n304\n50\n105\n4\n30\n110\n"
+    val counts = unshown(check("keep_in_branch", src, out, in = modes ++ cellModes), out.count(_.isDigit))
     val sites = (m: Mode) => List("reuse_excl", "reuse_test_pass", "reuse_test_fail").map(counts(m)(_))
     assertEquals(sites(cellDefault), List(3L, 1L, 3L), "viaIf's, viaGuard's and a fresh list's untested")
     assertEquals(sites(cellPlain), List(0L, 4L, 3L), "--no-specialise: every reuse tested")

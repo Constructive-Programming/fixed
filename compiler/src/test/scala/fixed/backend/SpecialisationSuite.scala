@@ -24,10 +24,12 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
   /** What a call of an unknown closure names. */
   private val unknown = "@\"fx.fn."
 
-  /** The definitions of `ir` reachable from `fx_u_main` by direct calls and function references. */
+  /** The definitions of `ir` reachable from `fx_u_main` by direct calls and function references, but for the prelude's
+    * own helpers (`$natural` of a `show`) and what they call.
+    */
   private def calledFromMain(ir: String): Map[String, String] =
     val defs = Native.definitions(ir)
-    val refs = """@"fx_u_[^"]*"""".r
+    val refs = """@"fx_u_[^"$][^"]*"""".r
     def go(queue: List[String], seen: Map[String, String]): Map[String, String] =
       queue match
         case Nil                                 => seen
@@ -174,7 +176,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
   test("recursive wrapping of a known closure terminates with a bounded number of copies"):
     val depth = Steps.maxCaptureDepth + 4
     val src = header + tree +
-      "fn loop(t: Tree, g: (u64, u64) -> u64, n: u64) -> u64 with Diverge + Overflow =\n" +
+      "rec fn loop(t: Tree, g: (u64, u64) -> u64, n: u64) -> u64 with Diverge + Overflow =\n" +
       "    if n == 0:\n" +
       "        t.fold(() -> 1, g)\n" +
       "    else:\n" +
@@ -311,3 +313,49 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
       val reachable = calledFromMain(packaged("optional_copies", src, m))
       assert(reachable.values.exists(_.contains(unknown)), s"$m: the optional map copy was not turned off")
     }
+
+  private val keys = "data Set:\n    E\n    N(l: Set, k: u64, r: Set)\n" +
+    (1 to 14).map(i => s"    V$i(l: Set, k: u64, r: Set)\n").mkString + "\n"
+
+  /** A search in `keys`: `step` is the callback of `N`, whose function of the left field is `l`. */
+  private def search(step: String, more: String = ""): String =
+    val others = (1 to 14).map(_ => ", (_, _, _, _, _) -> false").mkString
+    header + keys + s"fn has(t: Set, x: u64$more) -> bool =\n    t.para(() -> false, $step$others)\n\n"
+
+  /** A callback above the size limit of the optional copies ([[Steps.defaultSize]]). */
+  private val path =
+    s"(_, l, k, _, r) -> if k${".wrappingMul(3).wrappingAdd(x)" * 20} == 5: false else: if x < k: l() else: if x > k: r() else: true"
+  private val small = "Set.N(Set.N(Set.E, 1, Set.E), 2, Set.E)"
+
+  test("Rule 7.4.g: a search with `para` builds no function and changes no count, whatever the number of variants"):
+    val src = search(path) + "fn main() -> () with Console =\n" +
+      s"    let t = $small\n    Console.printLine(has(t, 1).show().concat(has(t, 3).show()))\n"
+    val _ = check("para_search", src, "truefalse\n", in = mandatoryModes)
+    mandatoryModes.foreach { m =>
+      val run = assertNoCallbackClosure(packaged("para_search", src, m), s"$m")
+      val counting =
+        run.filter((n, b) => (n.contains("Set.para") || n.contains("lambda")) && b.contains("call void @fx_d"))
+      assertEquals(counting.keys.toList, Nil, s"$m")
+    }
+
+  test("§19: the memory report lists each `para` that builds functions, with the reason"):
+    val reason = """form: one function for each recursive field\s+reason: (.*)""".r
+    def paras(src: String): List[String] =
+      val unit = fixed.compileCode(src)
+      val report = MemoryReport.text(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+      reason.findAllMatchIn(report).map(_.group(1)).toList
+    def called(as: String) =
+      s"fn main() -> () with Console =\n    Console.printLine(has($small, 1$as).show())\n"
+    assertEquals(paras(search(path) + called("")), Nil)
+    val kept = "(_, l, k, _, r) -> [l, r].fold(x == k, (b, g) -> if x < k: l() else: if x > k: r() else: b)"
+    assertEquals(
+      paras(search(kept) + called("")),
+      List("a callback does more with the function of a field than call it")
+    )
+    val passed = search("step", ", step: (Set, () -> bool, u64, Set, () -> bool) -> bool")
+    val pick =
+      s"fn main() -> () with Console =\n    let t = $small\n    let x = [1, 2].fold(0, (a, b) -> a.wrappingAdd(b))\n" +
+        "    let one = (_: Set, l: () -> bool, k: u64, _: Set, r: () -> bool) -> k == x || l() || r()\n" +
+        "    let two = (_: Set, l: () -> bool, k: u64, _: Set, r: () -> bool) -> k > x && l() && r()\n" +
+        "    Console.printLine(has(t, 1, if x == 3: one else: two).show())\n"
+    assertEquals(paras(passed + pick), List("the callback for `N` is not known where `para` is called"))

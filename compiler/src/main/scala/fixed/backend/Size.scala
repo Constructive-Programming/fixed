@@ -9,7 +9,7 @@ final case class Spare(at: Int, first: Int, free: Int):
   def less(n: Int): Spare = copy(first = first + n, free = free - n)
 
 /** How many words a value takes and which of them are counted references (`spec/compilation_model.md` Rules CM3.8 and
-  * CM3.9). The runtime computes the same from witnesses (`fixed_rt_size.h`), and `formal/Fixed/Layout.lean` has the
+  * CM3.9). The runtime computes the same from witnesses (`fixed_rt_shared.h`), and `formal/Fixed/Layout.lean` has the
   * reasons and the proofs; `SizeSuite` compares the three.
   */
 enum Size:

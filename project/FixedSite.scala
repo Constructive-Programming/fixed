@@ -57,7 +57,8 @@ object FixedSite {
     Page("cookbook/working-with-json.md", "Working with JSON"),
     Page("cookbook/phantom-types.md", "Phantom types"),
     Page("cookbook/effects-and-handlers.md", "Effects and handlers"),
-    Page("cookbook/properties.md", "Properties")
+    Page("cookbook/properties.md", "Properties"),
+    Page("cookbook/text.md", "Text and interpolation")
   )
 
   private val references: Seq[Page] = Seq(

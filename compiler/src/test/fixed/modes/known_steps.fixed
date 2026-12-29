@@ -15,42 +15,42 @@ data L:
 
 fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
 
-fn incl(xs: L) -> L with Overflow =
+rec fn incl(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, incl(t))
         L.E => L.E
 
-fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
+rec fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
     match xs:
         L.E => acc
         L.C(h, t) => sumTo(t, acc + h)
 
 // Calls `f` per element; copied per closure.
-fn each(xs: L, acc: u64, f: (u64, u64) -> u64) -> u64 =
+rec fn each(xs: L, acc: u64, f: (u64, u64) -> u64) -> u64 =
     match xs:
         L.E => acc
         L.C(h, t) => each(t, f(acc, h), f)
 
 // Hands `f` on to `each` through a second loop.
-fn twice(xs: L, rounds: L, acc: u64, f: (u64, u64) -> u64) -> u64 =
+rec fn twice(xs: L, rounds: L, acc: u64, f: (u64, u64) -> u64) -> u64 =
     match rounds:
         L.E => acc
         L.C(_, r) => twice(xs, r, each(xs, acc, f), f)
 
 // Keeps `f` in a list of functions as well as calling it: not copied.
-fn kept(xs: L, acc: u64, f: u64 -> u64, fs: List of (u64 -> u64)) -> u64 with Overflow =
+rec fn kept(xs: L, acc: u64, f: u64 -> u64, fs: List of (u64 -> u64)) -> u64 with Overflow =
     match xs:
         L.E => fs.fold(acc, (a, g) -> g(a))
         L.C(h, t) => kept(t, f(acc + h), f, List.Cons(f, fs))
 
 // A generic loop: its accumulator and elements are slots.
-fn gfold(xs: List of A, acc: B, f: (B, A) -> B) -> B =
+rec fn gfold(xs: List of A, acc: B, f: (B, A) -> B) -> B =
     match xs:
         List.Nil => acc
         List.Cons(h, t) => gfold(t, f(acc, h), f)
 
 // Swaps its two closures at each step: copied for each order.
-fn swap(xs: L, acc: u64, f: (u64, u64) -> u64, g: (u64, u64) -> u64) -> u64 =
+rec fn swap(xs: L, acc: u64, f: (u64, u64) -> u64, g: (u64, u64) -> u64) -> u64 =
     match xs:
         L.E => acc
         L.C(h, t) => swap(t, f(acc, h), g, f)
@@ -62,7 +62,7 @@ fn m3() -> i8 = -3
 fn half() -> f32 = 0.5
 
 // A parameter named like the variables the copy adds where a slot meets a known type.
-fn stepped(step: u64, xs: List of A, acc: B, f: (B, A, A) -> B) -> u64 with Overflow =
+rec fn stepped(step: u64, xs: List of A, acc: B, f: (B, A, A) -> B) -> u64 with Overflow =
     match xs:
         List.Nil => 0
         List.Cons(h, t) =>

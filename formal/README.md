@@ -72,10 +72,16 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   relies on, so the compiler notes it before it rewrites (`backend/Relied.scala`).
 - `Derived.lean`: the members a declaration gives, on data with an invariant (`docs/feature-matrix.md`, cut 10). `fold_knows`: the function
   given to a derived `fold` may rely on the invariant. `map_keeps`: a `map` keeps it exactly if its function does.
+- `Induction.lean`: the static prover's induction (`spec/properties.md` Rule P7.2.d). `by_parts`, `by_below`, `by_above`: a goal that
+  follows from itself at the smaller values of one variable, whatever the others are, holds of all. Smaller is a part of a finite data
+  value, or an integer nearer to one end of its type. `by_order`: the same for any number of variables in an order, where the first falls,
+  or stays and those after it fall. `passed`: the calls of a function that calls itself with one function given to it are a function that
+  takes none, with its equation (Rule P4.2.c).
 - `Derivation.lean`: the laws of a derived `==`, shown once for its step (`spec/stdlib.md` Rule S4.7.d). `laws`: a step that keeps three
   laws makes an equivalence of every type of a program, recursive and mutual ones too. `sameField_laws`: the prelude's step keeps them.
   `same_fields`: with it, two values of one variant are equal exactly if each field is. `differ_joins`: if two
-  variants can be equal, all their values are.
+  variants can be equal, all their values are. The same for `compare` (Rule S4.8.b): `orders`, from two laws of a step, and
+  `orderField_laws`. `agree`: `compare` gives `Equal` exactly where `==` holds. `ord_laws`: every law of `Ord` follows from these.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
@@ -240,7 +246,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   (an example shows it); checked builds test it.
 - `Failure.cleanup_all`, `cleanup_attempts`, `cleanup_primary` (`Failure.lean`):
   during cleanup every owned value's release is attempted once, in reverse order; no
-  failure is lost or repeated; the first one stays primary.
+  failure is lost or repeated; the first one stays primary. `attach_holds`: in memory, where a
+  failure is a cell linked to those suppressed on it, last first, the three links that
+  `fx_abort_resume` writes give that order.
 - `Examples.lean`: a list built in order, a tree node first, a list rebuilt in place
   and the same list held twice, an abort part-way with and without the marker; a list
   and a tree on a frame, and the heap cell that would leak if a frame's hole took it;

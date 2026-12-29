@@ -222,6 +222,7 @@ private[backend] trait LowerEvidence:
 
   /** Lower a call whose evidence comes from `ref`, prepending it to the call arguments. A call of a generic version
     * (`generic`, [[GenericCallee]]) passes the evidence of that version's own slots ([[genericEvidenceArgs]]).
+    * `callee`: the top-level function that `ref` names.
     */
   private[backend] def callEvidenceWith(
       ref: Tree,
@@ -229,9 +230,10 @@ private[backend] trait LowerEvidence:
       at: Tree,
       sc: Scope,
       generic: Option[GenericCallee] = None,
-      value: Boolean = false
+      value: Boolean = false,
+      callee: Option[SymbolId] = None
   )(k: K)(make: List[Atom] => Rhs): Expr =
-    val called = callRow(arrowOfType(typeOf(ref, sc)).fx, at, sc)
+    val called = callRow(arrowOfType(typeOf(ref, sc)).fx, at, sc, callee.map(_ -> ref))
     val row = generic.fold(called)(_.instantiated)
     withCleanupEvidence(row, sc, at.span) { scc =>
       val taken = if value then cleanupRow else identity[EffectRow]

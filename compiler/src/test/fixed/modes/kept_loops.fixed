@@ -18,32 +18,32 @@ fn upto(n: u64) -> L = L.unfold(n, (i, build) -> if i == 0: L.E else: L.C(i, bui
 
 fn sum(xs: L) -> u64 with Overflow = xs.fold(() -> 0, (h, t) -> h + t)
 
-fn inc(xs: L, by: u64) -> L with Overflow =
+rec fn inc(xs: L, by: u64) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + by, inc(t, by))
         L.E => L.E
 
 fn grid() -> R = R.RC(upto(3), R.RC(L.E, R.RC(upto(4), R.RE)))
 
-fn all(rs: R) -> u64 with Overflow =
+rec fn all(rs: R) -> u64 with Overflow =
     match rs:
         R.RC(h, t) => sum(h) + all(t)
         R.RE => 0
 
 // Its two sources change places on each step: a copy that borrowed one of them alone would drop the other after its
 // call of itself.
-fn mix(xs: L, ys: L, acc: L) -> L with Diverge =
+rec fn mix(xs: L, ys: L, acc: L) -> L with Diverge =
     match xs:
         L.E => acc
         L.C(h, t) =>
             let p = P.P(h, 7)
             mix(ys, t, L.C(look(p, h % 5), acc))
 
-fn look(p: P, n: u64) -> u64 with Diverge =
+rec fn look(p: P, n: u64) -> u64 with Diverge =
     if n > 1: look(p, n / 2) else: if p.a > p.b: p.a else: p.b
 
 // A source that stays in its place.
-fn onto(xs: L, acc: L) -> L with Diverge =
+rec fn onto(xs: L, acc: L) -> L with Diverge =
     match xs:
         L.E => acc
         L.C(h, t) => onto(t, L.C(look(P.P(h, 7), h % 5), acc))
@@ -55,25 +55,25 @@ fn first(xs: L) -> u64 =
 
 // `ping` and `pong` only read their list and call each other last. The copy of `walk` borrows the row it gives to
 // `ping`; if `ping` then borrowed for every caller, `pong` would drop its own list after the call.
-fn ping(xs: L, n: u64) -> u64 with Overflow + Diverge =
+rec fn ping(xs: L, n: u64) -> u64 with Overflow + Diverge =
     if n < 2: first(xs) else: pong(upto(first(xs) % 3 + 1), n - 1)
 
-fn pong(xs: L, n: u64) -> u64 with Overflow + Diverge =
+rec fn pong(xs: L, n: u64) -> u64 with Overflow + Diverge =
     if n < 2: first(xs) + 1 else: ping(upto(first(xs) % 3 + 2), n - 1)
 
-fn walk(rs: R, n: u64) -> R with Overflow + Diverge =
+rec fn walk(rs: R, n: u64) -> R with Overflow + Diverge =
     match rs:
         R.RC(h, t) => R.RC(L.C(ping(h, n), L.E), walk(t, n))
         R.RE => R.RE
 
 // `each` keeps its `xs` and `by` in one call and gives both away in another, whose copy or original must borrow `by`
 // alike: `there` and `back` call each other last, and one that owned `by` would drop it after the call.
-fn there(xs: L, acc: L, by: L) -> L with Overflow + Diverge =
+rec fn there(xs: L, acc: L, by: L) -> L with Overflow + Diverge =
     match xs:
         L.C(h, t) => back(t, L.C(h + first(by), acc), by)
         L.E => acc
 
-fn back(xs: L, acc: L, by: L) -> L with Overflow + Diverge =
+rec fn back(xs: L, acc: L, by: L) -> L with Overflow + Diverge =
     match xs:
         L.C(h, t) => there(t, L.C(h + first(by), acc), L.E)
         L.E => acc
@@ -85,19 +85,19 @@ fn each(xs: L) -> u64 with Overflow + Diverge =
 
 // `size` gives its list to a `fip fn`, which owns it (Rule MM18.3): `size` must not borrow it.
 fn size(h: L) -> u64 with Overflow =
-    fip fn len(xs: L) -> u64 with Overflow =
+    fip rec fn len(xs: L) -> u64 with Overflow =
         match xs:
             L.C(_, t) => 1 + len(t)
             L.E => 0
     len(h)
 
-fn sizes(rs: R) -> R with Overflow =
+rec fn sizes(rs: R) -> R with Overflow =
     match rs:
         R.RC(h, t) => R.RC(L.C(size(h), L.E), sizes(t))
         R.RE => R.RE
 
 // `_old` is never read, so no call passes it (Rule Q6.1.3): each round changes the cells of `xs` in place.
-fn rounds(xs: L, _old: L, n: u64) -> L with Overflow + Diverge =
+rec fn rounds(xs: L, _old: L, n: u64) -> L with Overflow + Diverge =
     if n == 0: xs else: rounds(inc(xs, 1), xs, n - 1)
 
 fn main() -> () with Console + Overflow + Diverge =

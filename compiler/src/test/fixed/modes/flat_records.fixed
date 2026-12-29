@@ -18,7 +18,7 @@ fn shown(p: P) -> String = p.s.concat(" ").concat(p.a.show()).concat(" ").concat
 
 fn made(n: u64) -> P = P.P(n, n.wrappingMul(2), "p".concat(n.show()))
 
-fn turned(p: P, n: u64) -> P = if n == 0: p else: turned(P.P(p.b, p.a.wrappingAdd(1), p.s), n - 1)
+rec fn turned(p: P, n: u64) -> P = if n == 0: p else: turned(P.P(p.b, p.a.wrappingAdd(1), p.s), n - 1)
 
 fn either(p: P, q: P, n: u64) -> P =
     let r = if n % 2 == 0: p else: P.P(q.a, n, q.s)

@@ -25,7 +25,7 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, build(i + 1))
     )
 
-// What an abort carries: the checksum so far (a scalar payload is not built yet).
+// What an abort carries: the checksum so far.
 data Stop:
     Stop(at: u64)
 

@@ -13,7 +13,7 @@ data P:
 data Q:
     Q(a: u64, b: u64)
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0

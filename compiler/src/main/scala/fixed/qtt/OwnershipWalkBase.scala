@@ -50,7 +50,18 @@ abstract private[qtt] class WalkBase(
   protected val types: Types = analysis.types
   protected val scope: Map[String, SymbolId] = symbols.scopeFor(inPrelude)
   protected val tparams: List[SymbolId] = symbols.typeParamsOf(owner)
-  protected val (declared, writtenCleanup) = analysis.written(decl, scope, tparams)
+
+  /** Whether this is a member's body: its row is the member's, and `self` is a parameter of it. */
+  protected val isMember: Boolean = symbols(owner).kind == SymKind.Method
+
+  protected val (declared, writtenCleanup) =
+    if isMember then (symbols(owner).info.row.map(_.sym).toSet, Set.empty[SymbolId])
+    else analysis.written(decl, scope, tparams)
+
+  /** Whether `t` introduces a parameter of this function: a `FnParam`, or the body itself for a member's `self`. */
+  protected def parameter(t: Tree): Boolean = t match
+    case _: Trees.FnParam => true
+    case _                => isMember && (t eq decl)
 
   /** A `release` declares its effects in the row of its `Resource` satisfaction: the cleanups in its body may
     * perform them.
@@ -66,6 +77,11 @@ abstract private[qtt] class WalkBase(
   protected def live: Map[Tree, Boolean] = liveCell.get
 
   protected def live_=(state: Map[Tree, Boolean]): Unit = liveCell.set(state)
+
+  /** The parameters of a member's body that its caller cleans, whatever the body does with them, and the names it
+    * gives to parts of them.
+    */
+  protected val lent = mutable.Set.empty[Tree]
 
   protected val partial = mutable.Set.empty[Tree]
   protected val dup = mutable.Set.empty[Tree]
@@ -389,7 +405,7 @@ abstract private[qtt] class WalkBase(
       value: => Option[Type]
   ): Unit =
     val it = item(b)
-    if it.plan != TypeCleanup.NoCleanup then
+    if it.plan != TypeCleanup.NoCleanup && !lent(b.tree) then
       round.add(table, key, it)
       cleaned += b.tree
       require(it.plan, span, s"`${b.name}`")

@@ -156,7 +156,7 @@ fn part(h: Held) -> u64 = 100 / h.i
 fn main() -> () with Console = Console.printLine(part(held(5)).show())
 @out
 20
-=> bad package (gap 11) | yes
+=> yes | yes
 
 ## row constants: a literal, one made of another, a table of records
 @lib

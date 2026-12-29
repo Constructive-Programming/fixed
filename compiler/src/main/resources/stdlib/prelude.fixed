@@ -246,8 +246,22 @@ cap Ord extends PartialOrd:
     prop total: forall (a: Self, b: Self) -> a <= b || b <= a
     prop consistent: forall (a: Self, b: Self) -> a.compare(b).fold(() -> a < b, () -> a == b, () -> b < a)
 
+// The step of `compare` over the fields of a value (spec/stdlib.md Rule S4.8.b). By induction over the fields the
+// first two props of one step give every data type the laws of `Ord`; the last says that the first field that is not
+// equal decides.
 fn orderField(a: F is Ord, b: F, rest: () -> Order) -> Order =
     a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)
+prop orderReversed: forall (a: F is Ord, b: F, r: Order, s: Order) ->
+    s == r.fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less) implies
+    orderField(b, a, () -> s) ==
+        orderField(a, b, () -> r).fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less)
+prop orderTransitive: forall (a: F is Ord, b: F, c: F, r: Order, s: Order, t: Order) ->
+    (r == Order.Greater || s == Order.Greater || t == r.fold(() -> Order.Less, () -> s, () -> Order.Greater)) &&
+    orderField(a, b, () -> r) != Order.Greater && orderField(b, c, () -> s) != Order.Greater implies
+    orderField(a, c, () -> t) ==
+        orderField(a, b, () -> r).fold(() -> Order.Less, () -> orderField(b, c, () -> s), () -> Order.Greater)
+prop orderEach: forall (a: F is Ord, b: F, r: Order) ->
+    orderField(a, b, () -> r) == (if a < b: Order.Less else: if a == b: r else: Order.Greater)
 
 // Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends nothing. The
 // integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.
@@ -273,8 +287,7 @@ cap Numeric:
     fn saturatingNegate -> Self
     fn saturatingDiv(other: Self) -> Self with DivideByZero
     // The operation's value, or `none` where it would perform `Overflow` or `DivideByZero`
-    // (spec/stdlib.md §4.9): a default body for a program's type; the primitive types below
-    // write the same bodies.
+    // (spec/stdlib.md §4.9): default bodies.
     fn checkedAdd(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.add(other))
     fn checkedSub(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.sub(other))
     fn checkedMul(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.mul(other))
@@ -373,6 +386,17 @@ cap ToInteger:
 data Ordered of (F is Float):
     Ordered(value: F)
 
+// The text of a float with `places` digits after the point, and that with one digit before it, `places` after it and an
+// exponent (spec/stdlib.md Rule S4.10.c): the exact value rounded to the nearest, of two as near to the one whose last
+// digit is even.
+cap Rounded:
+    fn fixed(places: u64) -> String
+    fn scientific(places: u64) -> String
+
+// The digits of an integer in base 16; of a negative one, those of its two's complement (spec/stdlib.md Rule S4.10.c).
+cap Hexadecimal:
+    fn hex -> String
+
 // The least and greatest value of an integer type (`u64.max`, spec/stdlib.md §4.9). The compiler
 // provides them on the integer types.
 cap Limits:
@@ -381,16 +405,145 @@ cap Limits:
 
 // A number read from its decimal text (spec/stdlib.md §4.9), the whole string: for an integer type
 // digits only, leading zeros accepted, one leading `-` for a signed type; for `f32` and `f64`
-// `-?digits[.digits][(e|E)-?digits]`, rounded to nearest. The compiler provides it on the numeric
-// types.
+// `-?digits[.digits][(e|E)-?digits]`, rounded to nearest.
 cap Parseable:
     Self.fn parse(text: String) -> is Result of (ParseError, Self)
 
-// `trim`: the text without its leading and trailing Unicode white space; `trimAscii`: without its
-// leading and trailing ASCII white space. Provided on `String`.
+// A byte below 128, a character of ASCII: its own encoding in UTF-8. `String.fromUtf8` performs no `Decode` on an array
+// whose elements are shown to be such bytes (spec/stdlib.md Rule S3.7.c).
+fn ascii() -> cap of u8 =
+    prop inside: Self < 128
+
+// `bytes`: the text's UTF-8, without a copy. `trim`: the text without its leading and trailing Unicode white space; `trimAscii`: without its
+// leading and trailing ASCII white space (spec/stdlib.md Rules S3.7.a, S3.7.b, S3.7.c). `padLeft` and `padRight`: the
+// text after or before as many `fill` as make it `width` characters long (Rule S4.10.c).
 cap Text:
+    fn bytes -> Bytes
     fn trim -> Self
     fn trimAscii -> Self
+    fn padLeft(width: u64, fill: char) -> Self
+    fn padRight(width: u64, fill: char) -> Self
+
+// The same value as another type, by the compiler. `$text` tests nothing: only the prelude can write
+// it, of bytes that are UTF-8.
+fn $text(utf8: Array of u8) -> String
+fn $bytes(text: String) -> Array of u8
+fn $code(c: char) -> u32
+// The bytes of `b` from `lo` up to `hi`, by the runtime: none past its end.
+fn $slice(b: Array of u8, lo: u64, hi: u64) -> Array of u8
+// The bits of a float and the float of these bits.
+fn $bits(x: f64) -> u64
+fn $float(bits: u64) -> f64
+fn $finite(x: f64) -> bool = $bits(x) / 4503599627370496 % 2048 != 2047
+
+// The byte of `b` at `i`, or 0 past its end.
+fn $byte(b: Array of u8, i: u64) -> u8 = b.get(i).fold((c) -> c, () -> 0)
+
+// The bytes that the white space at `i` takes, or 0: one of ASCII, or if `wide` any of the 25 code points
+// with the property White_Space.
+fn $space(b: Array of u8, i: u64, wide: bool) -> u64 =
+    let c = $byte(b, i)
+    if c == 32 || 9 <= c && c <= 13: 1
+    else: if !wide || c < 194: 0
+    else:
+        let d = $byte(b, i.wrappingAdd(1))
+        let e = $byte(b, i.wrappingAdd(2))
+        if c == 194 && (d == 133 || d == 160): 2
+        else: if c == 225 && d == 154 && e == 128 || c == 226 && d == 129 && e == 159 || c == 227 && d == 128 && e == 128: 3
+        else: if c == 226 && d == 128 && (128 <= e && e <= 138 || e == 168 || e == 169 || e == 175): 3
+        else: 0
+
+// The bytes that the white space ending before `hi` takes, or 0.
+fn $spaceBefore(b: Array of u8, hi: u64, wide: bool) -> u64 =
+    if $space(b, hi.wrappingSub(1), wide) == 1: 1
+    else: if $space(b, hi.wrappingSub(2), wide) == 2: 2
+    else: if $space(b, hi.wrappingSub(3), wide) == 3: 3
+    else: 0
+
+// Where the white space that begins `left` bytes before the end is over, and where that before `hi` begins.
+fn $spaceEnd(b: Array of u8, left: u64, wide: bool) -> u64 =
+    let i = b.size().wrappingSub(left)
+    let n = $space(b, i, wide)
+    if n == 0 || left < n: i else: $spaceEnd(b, left - n, wide)
+fn $spaceStart(b: Array of u8, lo: u64, hi: u64, wide: bool) -> u64 =
+    let n = $spaceBefore(b, hi, wide)
+    if n == 0 || hi <= lo || hi < n: hi else: $spaceStart(b, lo, hi - n, wide)
+
+fn $trimmed(text: String, wide: bool) -> String =
+    let b = $bytes(text)
+    let lo = $spaceEnd(b, b.size(), wide)
+    let hi = $spaceStart(b, lo, b.size(), wide)
+    if hi.wrappingSub(lo) == b.size(): text
+    else: $text($slice(b, lo, hi))
+
+// `n` and how many of the last `left` bytes of `b` begin a character.
+fn $characters(b: Array of u8, left: u64, n: u64) -> u64 =
+    if left == 0: n
+    else:
+        let c = $byte(b, b.size().wrappingSub(left))
+        $characters(b, left - 1, if c < 128 || 192 <= c: n.wrappingAdd(1) else: n)
+
+// `text` and `left` times `unit`.
+fn $repeated(text: String, unit: String, left: u64) -> String =
+    if left == 0: text else: $repeated(text.concat(unit), unit, left - 1)
+fn $padded(text: String, width: u64, fill: char, after: bool) -> String =
+    let b = $bytes(text)
+    let n = $characters(b, b.size(), 0)
+    if width <= n: text
+    else: if after: $repeated(text, fill.show(), width - n)
+    else: $repeated("", fill.show(), width - n).concat(text)
+
+// The text of a number with zeros after its sign, `width` characters long; one that is no number, with spaces before it.
+fn $zeroed(text: String, width: u64) -> String =
+    let b = $bytes(text)
+    let gap = width.wrappingSub(b.size())
+    let first = if $byte(b, 0) == 45: 1 else: 0
+    if width <= b.size(): text
+    else: if $digit(b, 1) == 30 || $digit(b, 2) == 62: $padded(text, width, ' ', false)
+    else: $text(Updating.tabulate(width, (i) ->
+        if i < first: 45 else: if i.wrappingSub(first) < gap: 48 else: $byte(b, i.wrappingSub(gap))))
+
+// The digit `left` bytes before the end of `b`: above 9 where the byte is none.
+fn $digit(b: Array of u8, left: u64) -> u8 = $byte(b, b.size().wrappingSub(left)).wrappingSub(48)
+
+// A number too large, whose last `left` bytes are digits or it is no number.
+fn $beyond(b: Array of u8, left: u64) -> Parsed of T =
+    if left == 0: Parsed.Err(ParseError.OutOfRange)
+    else: if $digit(b, left) > 9: Parsed.Err(ParseError.Invalid)
+    else: $beyond(b, left - 1)
+
+// The number that the digits of `b` from the last `left` on make after `n`. `Invalid` where a byte is no digit, and
+// else `OutOfRange` where the number is above the greatest `u64`.
+fn $above(b: Array of u8, left: u64, n: u64) -> Parsed of u64 =
+    if left == 0: Parsed.Ok(n)
+    else:
+        let d = $digit(b, left)
+        if d > 9: Parsed.Err(ParseError.Invalid)
+        else: if n > 1844674407370955161 || n == 1844674407370955161 && d > 5: $beyond(b, left - 1)
+        else: $above(b, left - 1, n.wrappingMul(10).wrappingAdd(d.toU64()))
+
+fn $unsigned(text: String) -> Parsed of u64 =
+    let b = $bytes(text)
+    if b.size() == 0: Parsed.Err(ParseError.Invalid) else: $above(b, b.size(), 0)
+
+// The integer with the bits of `n`.
+fn $toSigned(n: u64) -> i64 =
+    if n <= 9223372036854775807: n.toI64() else: -1 - (18446744073709551615 - n).toI64()
+
+fn $signed(text: String) -> Parsed of i64 =
+    let b = $bytes(text)
+    let negative = $byte(b, 0) == 45
+    let size = if negative: b.size().wrappingSub(1) else: b.size()
+    let most = if negative: 9223372036854775808 else: 9223372036854775807
+    if size == 0: Parsed.Err(ParseError.Invalid)
+    else: $above(b, size, 0).fold((n) -> if n > most: Parsed.Err(ParseError.OutOfRange) else: Parsed.Ok($toSigned(if negative: 0.wrappingSub(n) else: n)), (e) -> Parsed.Err(e))
+
+// The result of `parse`: the number read, where the type has it.
+fn $parsed(read: Parsed of W, narrow: (W) -> Maybe of N) -> is Result of (ParseError, N) = match read:
+    Parsed.Ok(n) => match narrow(n):
+        Maybe.Just(v) => Result.ok(v)
+        Maybe.Nothing => Result.err(ParseError.OutOfRange)
+    Parsed.Err(e) => Result.err(e)
 
 cap Show:
     fn show -> String =
@@ -402,7 +555,7 @@ fn showField(i: u64, name: String, a: F is Show, rest: () -> String) -> String =
 
 // A decimal number of any precision, read from and shown as ECMA-404 text (spec/stdlib.md §4.15):
 // no arithmetic and no effects, a value equal only to itself. `BigDecimal` is the prelude's one
-// satisfier, whose members the compiler provides.
+// satisfier.
 cap Decimal:
     Self.fn parse(text: String) -> is Result of (ParseError, Self)
     Self.fn fromI64(n: i64) -> Self
@@ -413,11 +566,45 @@ cap Decimal:
     fn toF64 -> is Optional of f64
     fn isInteger -> bool
 
-// Whether a `Large` of these fields is canonical: its digits are 0 to 9, the first and the last not 0,
-// and its value is one the other variants cannot hold (spec/stdlib.md Rule S4.15.a). It has no body and
-// never runs: the prover takes it as an uninterpreted function, so no program shows it of a value it
-// builds (`E109`, spec/properties.md Rule P3.2.a), while the runtime's builders are trusted.
-fn largeCanonical(negative: bool, digits: is Sequencing of u8 + Eq, exponent: i64) -> bool
+// The number of the digits of `ds` from the last `left` on after `c`, below zero; exact where it is an `i64`.
+fn $coefficient(ds: Array of u8, left: u64, c: i64) -> i64 =
+    if left == 0: c
+    else: $coefficient(ds, left - 1, c.wrappingMul(10).wrappingSub($byte(ds, ds.size().wrappingSub(left)).toI64()))
+
+fn $eachDigit(ds: Array of u8, left: u64) -> bool =
+    if left == 0: true else: $byte(ds, left - 1) <= 9 && $eachDigit(ds, left - 1)
+
+// Whether a `Split` of these fields is canonical: the coefficient has no trailing zero (so it is not zero), and
+// the value is not an `i64`: for an exponent from 1 to 18, the coefficient is beyond `i64`'s bound divided by
+// ten to it.
+fn splitCanonical(coefficient: i64, exponent: i32) -> bool = coefficient % 10 != 0 && match exponent:
+    1 => coefficient > 922337203685477580 || coefficient < -922337203685477580
+    2 => coefficient > 92233720368547758 || coefficient < -92233720368547758
+    3 => coefficient > 9223372036854775 || coefficient < -9223372036854775
+    4 => coefficient > 922337203685477 || coefficient < -922337203685477
+    5 => coefficient > 92233720368547 || coefficient < -92233720368547
+    6 => coefficient > 9223372036854 || coefficient < -9223372036854
+    7 => coefficient > 922337203685 || coefficient < -922337203685
+    8 => coefficient > 92233720368 || coefficient < -92233720368
+    9 => coefficient > 9223372036 || coefficient < -9223372036
+    10 => coefficient > 922337203 || coefficient < -922337203
+    11 => coefficient > 92233720 || coefficient < -92233720
+    12 => coefficient > 9223372 || coefficient < -9223372
+    13 => coefficient > 922337 || coefficient < -922337
+    14 => coefficient > 92233 || coefficient < -92233
+    15 => coefficient > 9223 || coefficient < -9223
+    16 => coefficient > 922 || coefficient < -922
+    17 => coefficient > 92 || coefficient < -92
+    18 => coefficient > 9 || coefficient < -9
+    _ => exponent < 0 || exponent >= 19
+
+// Whether a `Large` of these fields is canonical: a coefficient beyond `i64` or an exponent beyond `i32`, the
+// digits from 0 to 9, and the first and the last not 0 (spec/stdlib.md Rule S4.15.a).
+fn largeCanonical(negative: bool, digits: Array of u8, exponent: i64) -> bool =
+    let k = digits.size()
+    let c = $coefficient(digits, k, 0)
+    (exponent < -2147483648 || exponent > 2147483647 || k > 19 || k == 19 && (c >= 0 || c < -9223372036854775807 && !negative)) &&
+        $byte(digits, 0) != 0 && $byte(digits, k.wrappingSub(1)) != 0 && $eachDigit(digits, k)
 
 // The value of a `Large` is its digits read as an integer, times ten to its exponent, as for `Split`.
 // A value takes the first variant that can hold it, so each value has one representation and the
@@ -425,38 +612,429 @@ fn largeCanonical(negative: bool, digits: is Sequencing of u8 + Eq, exponent: i6
 data BigDecimal:
     SimpleInt(value: i64)
     Split(coefficient: i64, exponent: i32)
-    Large(negative: bool, digits: is Sequencing of u8 + Eq + Substitutive, exponent: i64)
+    Large(negative: bool, digits: Array of u8, exponent: i64)
 
-    // `Split`'s coefficient has no trailing zero (so it is not zero), and its value is not an `i64`:
-    // for an exponent from 1 to 18, the coefficient is beyond `i64`'s bound divided by ten to it.
     prop splitCanonical: forall (d: Self) -> match d:
-        BigDecimal.Split(c, _) if c % 10 == 0 => false
-        BigDecimal.Split(c, e) => match e:
-            1 => c > 922337203685477580 || c < -922337203685477580
-            2 => c > 92233720368547758 || c < -92233720368547758
-            3 => c > 9223372036854775 || c < -9223372036854775
-            4 => c > 922337203685477 || c < -922337203685477
-            5 => c > 92233720368547 || c < -92233720368547
-            6 => c > 9223372036854 || c < -9223372036854
-            7 => c > 922337203685 || c < -922337203685
-            8 => c > 92233720368 || c < -92233720368
-            9 => c > 9223372036 || c < -9223372036
-            10 => c > 922337203 || c < -922337203
-            11 => c > 92233720 || c < -92233720
-            12 => c > 9223372 || c < -9223372
-            13 => c > 922337 || c < -922337
-            14 => c > 92233 || c < -92233
-            15 => c > 9223 || c < -9223
-            16 => c > 922 || c < -922
-            17 => c > 92 || c < -92
-            18 => c > 9 || c < -9
-            _ => e < 0 || e >= 19
+        BigDecimal.Split(c, e) => splitCanonical(c, e)
         _ => true
-
-    // `Large`'s invariants, through `largeCanonical`: a program cannot build a `Large`.
     prop largeCanonical: forall (d: Self) -> match d:
         BigDecimal.Large(n, ds, e) => largeCanonical(n, ds, e)
         _ => true
+
+// The digits of `n` before place `i` of `a`, from the last back; what is before them stays.
+fn $filled(a: Array of u8 is ascii(), i: u64, n: u64, text: bool) -> Array of u8 is ascii() =
+    if i == 0: a
+    else: if i - 1 < a.size():
+        let d = (n % 10).toU8()
+        let b = a.set(i - 1, if text: 48 + d else: d)
+        if n < 10: b else: $filled(b, i - 1, n / 10, text)
+    else: a
+fn $width(n: u64, k: u64) -> u64 = if n < 10: k else: $width(n / 10, k.wrappingAdd(1))
+
+// The digits of `n`, the first at 0.
+fn $digits(n: u64) -> Array of u8 =
+    let k = $width(n, 1)
+    $filled(Updating.tabulate(k, (_i) -> 0), k, n, false)
+
+fn $figure(d: u8) -> u8 is ascii() = if d <= 9: 48 + d else: 48
+
+fn $magnitude(n: i64) -> u64 = if n >= 0: n.toU64() else: (-1 - n).toU64() + 1
+
+// The text of `n`, after a `-` if `negative`.
+fn $natural(n: u64, negative: bool) -> String =
+    let k = $width(n, if negative: 2 else: 1)
+    String.fromUtf8($filled(Updating.tabulate(k, (_i) -> 45), k, n, true))
+fn $integer(n: i64) -> String = $natural($magnitude(n), n < 0)
+
+// The digits of `n` in base 16.
+fn $nibble(d: u64) -> u8 is ascii() =
+    if d < 10: 48 + d.toU8() else: if d < 16: 87 + d.toU8() else: 48
+fn $nibbles(a: Array of u8 is ascii(), i: u64, n: u64) -> Array of u8 is ascii() =
+    if i == 0: a
+    else: if i - 1 < a.size(): $nibbles(a.set(i - 1, $nibble(n % 16)), i - 1, n / 16)
+    else: a
+fn $hexWidth(n: u64, k: u64) -> u64 = if n < 16: k else: $hexWidth(n / 16, k.wrappingAdd(1))
+fn $hex(n: u64) -> String =
+    let k = $hexWidth(n, 1)
+    String.fromUtf8($nibbles(Updating.tabulate(k, (_i) -> 48), k, n))
+fn $wrapped(n: i64) -> u64 = if n >= 0: n.toU64() else: 0.wrappingSub($magnitude(n))
+
+// The UTF-8 of the code point `c`: in the bytes after the first, six bits each.
+fn $character(c: u32) -> String =
+    let k = if c < 128: 1 else: if c < 2048: 2 else: if c < 65536: 3 else: 4
+    let lead = if k == 1: 0 else: if k == 2: 192 else: if k == 3: 224 else: 240
+    $text(Updating.tabulate(k, (i) ->
+        let after = k.wrappingSub(i)
+        let rest = if after == 1: c else: if after == 2: c / 64 else: if after == 3: c / 4096 else: c / 262144
+        ((if i == 0: rest.wrappingAdd(lead) else: rest % 64 + 128) % 256).toU8()
+    ))
+
+fn $tens(c: i64, e: i32) -> i64 = if e <= 0: c else: $tens(c.wrappingMul(10), e - 1)
+
+// The decimal of these digits, the first and the last not 0, in the variant that holds it.
+fn $decimal(negative: bool, digits: Array of u8, exponent: i64) -> BigDecimal =
+    if largeCanonical(negative, digits, exponent): BigDecimal.Large(negative, digits, exponent)
+    else:
+        let below = $coefficient(digits, digits.size(), 0)
+        let c = if negative: below else: 0.wrappingSub(below)
+        let e = if -2147483648 <= exponent && exponent <= 2147483647: exponent.toI32() else: 0
+        if splitCanonical(c, e): BigDecimal.Split(c, e) else: BigDecimal.SimpleInt($tens(c, e))
+
+// How many of the first `n` digits there are up to the last that is not 0, and how many 0 are before the first
+// that is not, of which `left` are not read.
+fn $upTo(n: u64, digit: (u64) -> u8) -> u64 =
+    if n == 0: 0 else: if digit(n - 1) != 0: n else: $upTo(n - 1, digit)
+fn $zeros(n: u64, left: u64, digit: (u64) -> u8) -> u64 =
+    if left == 0 || digit(n.wrappingSub(left)) != 0: n.wrappingSub(left) else: $zeros(n, left - 1, digit)
+
+// The decimal of `n` digits, the last `places` of them after the point, times ten to `m`, or to minus `m` if `down`.
+fn $scaled(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, down: bool) -> Parsed of BigDecimal =
+    let last = $upTo(n, digit)
+    let zeros = $zeros(last, last, digit)
+    let base = n.wrappingSub(last).wrappingSub(places)
+    if last == 0: Parsed.Ok(BigDecimal.SimpleInt(0))
+    else: if m > (if down: base.wrappingAdd(9223372036854775808) else: 9223372036854775807.wrappingSub(base)):
+        Parsed.Err(ParseError.OutOfRange)
+    else:
+        let digits = Updating.tabulate(last.wrappingSub(zeros), (i) -> digit(i.wrappingAdd(zeros)))
+        Parsed.Ok($decimal(negative, digits, $toSigned(if down: base.wrappingSub(m) else: base.wrappingAdd(m))))
+
+// How many bytes are left after the digits that begin `left` bytes before the end of `b`.
+fn $afterDigits(b: Array of u8, left: u64) -> u64 =
+    if left == 0 || $digit(b, left) > 9: left else: $afterDigits(b, left - 1)
+
+// What `build` makes of the number that `text` is: of its sign, the count of its digits, each digit by its place, how
+// many are after the point, and the exponent with its sign. As `json`, the number is one of ECMA-404 (spec/stdlib.md
+// Rule S4.15.b); else it may begin with zeros, and its exponent has no `+` (Rule S4.9.c). A place in the text is the
+// count of the bytes left: where the integer part begins, where it ends, where the digits after the point begin, and
+// where they end.
+fn $number(text: String, json: bool, build: (bool, u64, (u64) -> u8, u64, u64, bool) -> Parsed of T) -> Parsed of T =
+    let b = $bytes(text)
+    let negative = $byte(b, 0) == 45
+    let begin = if negative: b.size().wrappingSub(1) else: b.size()
+    let end = if json && $digit(b, begin) == 0: begin.wrappingSub(1) else: $afterDigits(b, begin)
+    let point = $digit(b, end) == 254
+    let part = if point: end.wrappingSub(1) else: end
+    let rest = if point: $afterDigits(b, part) else: end
+    let whole = begin.wrappingSub(end)
+    let places = part.wrappingSub(rest)
+    let digit = (i: u64) -> $digit(b, if i < whole: begin.wrappingSub(i) else: part.wrappingSub(i.wrappingSub(whole)))
+    let mark = $digit(b, rest)
+    let sign = $digit(b, rest.wrappingSub(1))
+    let down = sign == 253
+    // An exponent beyond `u64` is as good as the greatest.
+    let power = if down || json && sign == 251: rest.wrappingSub(2) else: rest.wrappingSub(1)
+    if whole == 0 || point && places == 0: Parsed.Err(ParseError.Invalid)
+    else: if rest == 0: build(negative, whole.wrappingAdd(places), digit, places, 0, false)
+    else: if mark != 53 && mark != 21 || power == 0 || $afterDigits(b, power) != 0: Parsed.Err(ParseError.Invalid)
+    else: build(negative, whole.wrappingAdd(places), digit, places, $above(b, power, 0).fold((n) -> n, (_) -> 18446744073709551615), down)
+
+fn $parsedDecimal(text: String) -> Parsed of BigDecimal = $number(text, true, $scaled)
+
+// The digits of `u64` beyond `i64`, without the zeros at its end.
+fn $decimalOf(n: u64, e: i64) -> BigDecimal =
+    if n != 0 && n % 10 == 0: $decimalOf(n / 10, e.wrappingAdd(1)) else: $decimal(false, $digits(n), e)
+
+// The sign, digits and exponent of a decimal: the digits of an integer keep the zeros at its end.
+fn $sign(d: BigDecimal) -> i64 = match d:
+    BigDecimal.SimpleInt(v) => if v < 0: -1 else: if v == 0: 0 else: 1
+    BigDecimal.Split(c, _) => if c < 0: -1 else: 1
+    BigDecimal.Large(n, _, _) => if n: -1 else: 1
+fn $digitsOf(d: BigDecimal) -> Array of u8 = match d:
+    BigDecimal.SimpleInt(v) => $digits($magnitude(v))
+    BigDecimal.Split(c, _) => $digits($magnitude(c))
+    BigDecimal.Large(_, ds, _) => ds
+fn $exponent(d: BigDecimal) -> i64 = match d:
+    BigDecimal.SimpleInt(_) => 0
+    BigDecimal.Split(_, e) => e.toI64()
+    BigDecimal.Large(_, _, e) => e
+
+// The order of the magnitudes of two decimals that are not zero: the place of the first digit, then the digits.
+fn $order(a: BigDecimal, b: BigDecimal) -> is Ordering =
+    let (x, y) = ($digitsOf(a), $digitsOf(b))
+    let (d, e) = ($exponent(a), $exponent(b))
+    let more = $toSigned(y.size().wrappingSub(x.size()))
+    let places = d.checkedSub(e).fold((gap) -> gap.compare(more), () -> d.compare(e))
+    places.fold(() -> Ordering.lt, () -> x.compare(y), () -> Ordering.gt)
+
+// The digits `ds` after `zeros` zeros, `n` in all with zeros at the end, a point after the first `point` of them if
+// there are more.
+fn $pointed(negative: bool, ds: Array of u8, zeros: u64, n: u64, point: u64) -> String =
+    let first = if negative: 1 else: 0
+    let size = if n > point: n.wrappingAdd(1) else: n
+    String.fromUtf8(Updating.tabulate(size.wrappingAdd(first), (i) ->
+        let at = i.wrappingSub(first)
+        if i < first: 45
+        else: if at == point: 46
+        else: $figure($byte(ds, (if at < point: at else: at.wrappingSub(1)).wrappingSub(zeros)))
+    ))
+
+// The text of these digits with the point after `n` of them, and at least `places` digits after it: written out where
+// `n` is above `low` and at most `high`, else with an exponent, whose text is `power`.
+fn $written(negative: bool, ds: Array of u8, n: i64, low: i64, high: i64, places: u64, power: () -> String) -> String =
+    let k = ds.size()
+    if 0 < n && n <= high:
+        let point = n.toU64()
+        let end = point.wrappingAdd(places)
+        $pointed(negative, ds, 0, if k < end: end else: k, point)
+    else: if low < n && n <= 0:
+        let zeros = $magnitude(n).wrappingAdd(1)
+        $pointed(negative, ds, zeros, zeros.wrappingAdd(k), 1)
+    else: $pointed(negative, ds, 0, k, 1).concat("e").concat(power())
+
+// The canonical text (spec/stdlib.md Rule S4.15.c).
+fn $shownDecimal(negative: bool, ds: Array of u8, e: i64) -> String =
+    let k = ds.size()
+    let n = e.wrappingAdd($toSigned(k))
+    $written(negative, ds, n, -6, 21, 0, () ->
+        if e > 0: e.toU64().wrappingAdd(k).wrappingSub(1).show() else: n.wrappingSub(1).show())
+
+// Natural numbers of any size, for the text of floats: limbs of 32 bits, the least first, in an array whose size is
+// known to be enough before the first step. A step goes over the last `left` limbs, from the least on.
+fn $limb(a: Array of u64, i: u64) -> u64 = a.get(i).fold((x) -> x, () -> 0)
+fn $power(base: u64, n: u64, x: u64) -> u64 = if n == 0: x else: $power(base, n - 1, x.wrappingMul(base))
+
+// `m` times 2 to `shift`, in `n` limbs.
+fn $placed(n: u64, m: u64, shift: u64) -> Array of u64 =
+    let unit = $power(2, shift % 32, 1)
+    let low = (m % 4294967296).wrappingMul(unit)
+    let high = (m / 4294967296).wrappingMul(unit)
+    Updating.tabulate(n, (i) ->
+        let at = i.wrappingSub(shift / 32)
+        if at == 0: low % 4294967296
+        else: if at == 1: (low / 4294967296).wrappingAdd(high % 4294967296)
+        else: if at == 2: high / 4294967296
+        else: 0
+    )
+
+// `a` times `k`, and `c`.
+fn $times(a: Array of u64, k: u64, left: u64, c: u64) -> Array of u64 =
+    let i = a.size().wrappingSub(left)
+    if left == 0: a
+    else: if i < a.size():
+        let w = $limb(a, i).wrappingMul(k).wrappingAdd(c)
+        $times(a.set(i, w % 4294967296), k, left - 1, w / 4294967296)
+    else: a
+
+// `a` times 5 to `q`, and the length of 5 to `q` in bits (exact up to 3,528).
+fn $fives(a: Array of u64, q: u64, left: u64) -> Array of u64 =
+    if q == 0: a
+    else: if q < 13: $times(a, $power(5, q, 1), left, 0)
+    else: $fives($times(a, 1220703125, left, 0), q - 13, left)
+fn $fiveLength(q: u64) -> u64 = (q.wrappingMul(1217359) / 524288).wrappingAdd(1)
+
+// `k` times `a` less `q` times `b`, which is not greater. The carry `c` of a limb may be below 0: it is kept with 2^31
+// added, which the first one is.
+fn $less(a: Array of u64, k: u64, b: Array of u64, q: u64, left: u64, c: u64) -> Array of u64 =
+    let i = a.size().wrappingSub(left)
+    if left == 0: a
+    else: if i < a.size():
+        let w = $limb(a, i).wrappingMul(k).wrappingAdd(9223372034707292160).wrappingAdd(c).wrappingSub($limb(b, i).wrappingMul(q))
+        $less(a.set(i, w % 4294967296), k, b, q, left - 1, w / 4294967296)
+    else: a
+
+// The sign of `a` and `j` times `b`, less `k` times `s`, with the factor `h` of `a`; `c` as in `$less`, and `none`
+// where every limb before is 0.
+fn $signed3(a: Array of u64, h: u64, b: Array of u64, j: u64, s: Array of u64, k: u64, left: u64, c: u64, none: bool) -> i64 =
+    if left == 0: if c < 2147483648: -1 else: if none && c == 2147483648: 0 else: 1
+    else:
+        let i = s.size().wrappingSub(left)
+        let sum = $limb(a, i).wrappingMul(h).wrappingAdd($limb(b, i).wrappingMul(j))
+        let w = sum.wrappingAdd(9223372034707292160).wrappingAdd(c).wrappingSub($limb(s, i).wrappingMul(k))
+        $signed3(a, h, b, j, s, k, left - 1, w / 4294967296, none && w % 4294967296 == 0)
+fn $balance(a: Array of u64, h: u64, b: Array of u64, j: u64, s: Array of u64, k: u64) -> i64 =
+    $signed3(a, h, b, j, s, k, s.size(), 2147483648, true)
+
+// How many times `s` is in `r` times `k`, and the rest. The last limb of `s` has 12 bits, `r` times `k` is below 2^20
+// times `s`, and the two last limbs of each give the count or one less.
+fn $part(r: Array of u64, k: u64, s: Array of u64) -> Tuple of (u64, Array of u64) =
+    let n = s.size()
+    let (i, j) = (n.wrappingSub(1), n.wrappingSub(2))
+    let y = $limb(s, i).wrappingMul(4294967296).wrappingAdd($limb(s, j)).wrappingAdd(1)
+    let x = $limb(r, i).wrappingMul(4294967296).wrappingAdd($limb(r, j))
+    let q = if y == 0: 0 else: x.wrappingMul(k) / y
+    let rest = $less(r, k, s, q, n, 2147483648)
+    if $limb(rest, i) >= $limb(s, i) && $balance(rest, 1, s, 0, s, 1) >= 0:
+        (q.wrappingAdd(1), $less(rest, 1, s, 1, n, 2147483648))
+    else: (q, rest)
+
+fn $length(n: u64, k: u64) -> u64 = if n == 0: k else: $length(n / 2, k.wrappingAdd(1))
+
+// The digits after `n` of `r / s`, up to the first where the nearest decimal of so many digits reads back as the float:
+// where it is no farther than half the distance to the next float, `gap / s` times `low` below and times 2 above, or
+// nearer if the float is not `even`. `k` is 10, or 1 where the first digit is before the point.
+fn $shortest(r: Array of u64, gap: Array of u64, s: Array of u64, k: u64, low: u64, even: bool, left: u64, n: u64) -> u64 =
+    let (q, rest) = $part(r, k, s)
+    let next = if k == 1: gap else: $times(gap, k, s.size(), 0)
+    let d = n.wrappingMul(10).wrappingAdd(q)
+    let half = $balance(rest, 2, s, 0, s, 1)
+    let up = half > 0 || half == 0 && q % 2 == 1
+    let over = if up: $balance(rest, 1, next, 2, s, 1) else: $balance(rest, 1, s, 0, next, low)
+    let near = over == 0 && even || (if up: over > 0 else: over < 0)
+    if left == 0 || near: if up: d.wrappingAdd(1) else: d
+    else: $shortest(rest, next, s, 10, low, even, left - 1, d)
+
+// The text of the digits `d`, the point after `n` of them. Ten is the digit 9 of a subnormal rounded up.
+fn $floatText(negative: bool, d: u64, n: i64) -> String =
+    let point = if d == 10: n.wrappingAdd(1) else: n
+    $written(negative, $digits(if d == 10: 1 else: d), point, -4, 16, 1, () -> $exponentText(point.wrappingSub(1)))
+fn $exponentText(power: i64) -> String =
+    (if power < 0: "-" else: "+").concat(if -10 < power && power < 10: "0" else: "").concat($magnitude(power).show())
+
+// The text of `m` times 2 to `e`, which is below 10 to `k`, or to `k + 1` where it is not `small`. Both sides of the
+// division have the factor 4, so that a half and a quarter of the last bit of `m` are whole. The text has the fewest digits,
+// with `low` as in `$shortest`, or where `low` is 0 those that `$placedText` asks for.
+fn $finiteText(negative: bool, m: u64, e: i64, low: u64, places: u64, scientific: bool) -> String =
+    let top = e.wrappingAdd($toSigned($length(m, 0)))
+    let k = (top.wrappingMul(1292913986).wrappingAdd(1716694004414) / 4294967296).wrappingSub(399)
+    let (up, down) = if k > 0: (k.toU64(), 0) else: (0, $magnitude(k))
+    let two = e.wrappingSub(k)
+    let long = $fiveLength(up)
+    let n = (long.wrappingAdd(if two < 2: $magnitude(two.wrappingSub(2)) else: 0) / 32).wrappingAdd(2)
+    let room = n.wrappingMul(32).wrappingSub(20).wrappingSub(long)
+    let place = $toSigned(room).wrappingAdd(two).wrappingSub(2)
+    let scaled = (a: u64) -> $fives($placed(n, a, $magnitude(place)), down, n)
+    let s = $fives($placed(n, 1, room), up, n)
+    let r = scaled(m.wrappingMul(4))
+    let small = $balance(r, 1, s, 0, s, 1) < 0
+    let first = if small: 10 else: 1
+    let point = if small: k else: k.wrappingAdd(1)
+    if low != 0: $floatText(negative, $shortest(r, scaled(1), s, first, low, m % 2 == 0, 16, 0), point)
+    else:
+        let wanted = $toSigned(places).wrappingAdd(if scientific: 1 else: point)
+        let none = Updating.tabulate((if wanted > 0: wanted.toU64() else: 0).wrappingAdd(1), (_i) -> 0)
+        let figures = if wanted < 0: none else: $exact(none, r, s, first, wanted.toU64())
+        $laid(negative, figures, point, places, scientific)
+
+// The text of a float (spec/stdlib.md Rule S4.10.a). The float below a power of two is half as far as the one above.
+fn $shownFloat(x: f64) -> String =
+    let magnitude = $bits(x) % 9223372036854775808
+    let negative = $bits(x) != magnitude
+    let exponent = magnitude / 4503599627370496
+    let fraction = magnitude % 4503599627370496
+    if exponent == 2047: if fraction != 0: "NaN" else: if negative: "-inf" else: "inf"
+    else: if magnitude == 0: if negative: "-0.0" else: "0.0"
+    else: if exponent == 0: $finiteText(negative, fraction, -1074, 2, 0, false)
+    else:
+        let low = if fraction == 0 && exponent > 1: 1 else: 2
+        $finiteText(negative, fraction.wrappingAdd(4503599627370496), $toSigned(exponent).wrappingSub(1075), low, 0, false)
+
+// The digits before place `i` of `a` and one more at their end.
+fn $raised(a: Array of u8, i: u64) -> Array of u8 =
+    if i == 0: a
+    else: if i - 1 < a.size():
+        if $byte(a, i - 1) == 9: $raised(a.set(i - 1, 0), i - 1) else: a.set(i - 1, $byte(a, i - 1).wrappingAdd(1))
+    else: a
+
+// `a` with the next digits of `r / s` in its last `left` places, rounded to the nearest, or to even; `k` is as in
+// `$shortest`. Its first place is for the carry.
+fn $exact(a: Array of u8, r: Array of u64, s: Array of u64, k: u64, left: u64) -> Array of u8 =
+    let i = a.size().wrappingSub(left)
+    if left == 0:
+        let half = $balance(r, k.wrappingMul(2), s, 0, s, 10)
+        if half > 0 || half == 0 && $byte(a, i.wrappingSub(1)) % 2 == 1: $raised(a, i) else: a
+    else: if i < a.size():
+        let (q, rest) = $part(r, k, s)
+        $exact(a.set(i, (q % 256).toU8()), rest, s, 10, left - 1)
+    else: a
+
+// The text of a float with `places` digits after the point, and with an exponent if `scientific` (spec/stdlib.md Rule
+// S4.10.c): `figures` holds a carry and the digits, the point after `point` of these.
+fn $laid(negative: bool, figures: Array of u8, point: i64, places: u64, scientific: bool) -> String =
+    let carried = $byte(figures, 0) != 0
+    let whole = places.wrappingAdd(1)
+    if scientific:
+        $pointed(negative, figures, if carried: 0 else: 0.wrappingSub(1), whole, 1).concat("e")
+            .concat($exponentText(if carried: point else: point.wrappingSub(1)))
+    else:
+        let used = if carried: figures.size() else: figures.size().wrappingSub(1)
+        let n = if used < whole: whole else: used
+        $pointed(negative, figures, n.wrappingSub(figures.size()), n, n.wrappingSub(places))
+fn $placedText(x: f64, places: u64, scientific: bool) -> String =
+    let magnitude = $bits(x) % 9223372036854775808
+    let negative = $bits(x) != magnitude
+    let exponent = magnitude / 4503599627370496
+    let fraction = magnitude % 4503599627370496
+    if exponent == 2047: $shownFloat(x)
+    else: if magnitude == 0:
+        $laid(negative, Updating.tabulate(places.wrappingAdd(2), (_i) -> 0), 1, places, scientific)
+    else:
+        let m = if exponent == 0: fraction else: fraction.wrappingAdd(4503599627370496)
+        let e = $toSigned(if exponent == 0: 1 else: exponent).wrappingSub(1075)
+        $finiteText(negative, m, e, 0, places, scientific)
+
+// The digits from `i` to `end` after `n`.
+fn $joined(digit: (u64) -> u64, end: u64, left: u64, n: u64) -> u64 =
+    if left == 0: n else: $joined(digit, end, left - 1, n.wrappingMul(10).wrappingAdd(digit(end.wrappingSub(left))))
+// `a` and the last `left` digits before `end` behind it, 9 at a time. `unit`: the last digit's, below 2^32.
+fn $appended(a: Array of u64, digit: (u64) -> u64, end: u64, left: u64, unit: u64, limbs: u64) -> Array of u64 =
+    if left < 9: $times(a, $power(10, left, 1), limbs, $joined(digit, end, left, 0).wrappingMul(unit))
+    else:
+        let nine = $joined(digit, end.wrappingSub(left).wrappingAdd(9), 9, 0)
+        $appended($times(a, 1000000000, limbs, nine.wrappingMul(unit)), digit, end, left - 9, unit, limbs)
+
+fn $tenTo(n: u64, x: f64) -> f64 = if n == 0: x else: $tenTo(n - 1, x * 10.0)
+
+// The first 64 bits after the point of `r / s`, the last of them 1 if there are more.
+fn $quotient(r: Array of u64, s: Array of u64, left: u64, n: u64) -> u64 =
+    if left == 0: if n % 2 == 0 && $balance(r, 1, s, 0, s, 0) > 0: n.wrappingAdd(1) else: n
+    else:
+        let (q, rest) = $part(r, 65536, s)
+        $quotient(rest, s, left - 1, n.wrappingMul(65536).wrappingAdd(q))
+
+// The float nearest to `n` times 2 to `e`, whose significand has `bits` bits and whose last bit is at least 2 to
+// `least`: of two as near, the one whose last bit is 0. `n` is not below 2^57, and infinity is beyond the last float.
+fn $rounded(n: u64, e: i64, bits: u64, least: i64) -> f64 =
+    let near = e.wrappingAdd($toSigned($length(n, 0).wrappingSub(bits)))
+    let last = if near < least: least else: near
+    let cut = last.wrappingSub(e)
+    let half = if 0 < cut && cut <= 64: $power(2, cut.toU64().wrappingSub(1), 1) else: 0
+    if last > 971: $float(9218868437227405312)
+    else: if half == 0: 0.0
+    else:
+        let twice = n / half
+        let m = (twice / 2).wrappingAdd(if twice % 2 == 1 && (n % half != 0 || twice % 4 == 3): 1 else: 0)
+        if bits == 53: $float($magnitude(last.wrappingSub(least)).wrappingMul(4503599627370496).wrappingAdd(m))
+        else: m.toF64() * $float($magnitude(last.wrappingAdd(1023)).wrappingMul(4503599627370496))
+
+// The float nearest to `size` digits times 10 to `e`, of which `first` holds the first `head`.
+fn $divided(digit: (u64) -> u64, first: u64, head: u64, size: u64, e: i64, bits: u64, least: i64) -> f64 =
+    let (over, under) = if e < 0: (0, $magnitude(e)) else: ($magnitude(e), 0)
+    let long = (if size == head: $length(first, 0) else: size.wrappingMul(1701) / 512 + 1).wrappingAdd($fiveLength(over))
+    let short = $fiveLength(under)
+    let n = ((if long < short: short else: long.wrappingAdd(1)) / 32).wrappingAdd(2)
+    let room = n.wrappingMul(32).wrappingSub(20)
+    let shift = room.wrappingSub(1).wrappingSub(long)
+    let left = n.wrappingSub(shift / 32)
+    let s = $fives($placed(n, 1, room.wrappingSub(short)), under, n)
+    let digits = $appended($placed(n, first, shift), digit, size, size.wrappingSub(head), $power(2, shift % 32, 1), left)
+    let two = $toSigned(room.wrappingSub(short).wrappingSub(shift).wrappingSub(64))
+    $rounded($quotient($fives(digits, over, left), s, 4, 0), e.wrappingAdd(two), bits, least)
+
+// The float of these digits, infinite where it is beyond the last (Rule S4.9.c): of more than 800 digits, the rest
+// counts as a 1. Where the digits and the power of ten are floats, one operation on them is rounded as it should be.
+fn $nearest(negative: bool, n: u64, digit: (u64) -> u8, places: u64, m: u64, down: bool, bits: u64, least: i64) -> f64 =
+    let last = $upTo(n, digit)
+    let zeros = $zeros(last, last, digit)
+    let count = last.wrappingSub(zeros)
+    let size = if count > 800: 801 else: count
+    let far = $toSigned(if m > 1000000000000000: 1000000000000000 else: m)
+    let base = $toSigned(n.wrappingSub(zeros).wrappingSub(size).wrappingSub(places))
+    let e = if down: base.wrappingSub(far) else: base.wrappingAdd(far)
+    let top = e.wrappingAdd($toSigned(size))
+    let figure = (i: u64) -> if i == 800: 1 else: digit(i.wrappingAdd(zeros)).toU64()
+    let head = if size < 19: size else: 19
+    let first = $joined(figure, head, head, 0)
+    let (whole, tens) = if bits == 53: (9007199254740992, 22) else: (16777216, 10)
+    let x = if last == 0 || top < -330: 0.0
+    else: if top > 310: $float(9218868437227405312)
+    else: if size == head && first <= whole && $magnitude(e) <= tens:
+        let ten = $tenTo($magnitude(e), 1.0)
+        if e < 0: first.toF64() / ten else: first.toF64() * ten
+    else: $divided(figure, first, head, size, e, bits, least)
+    if negative: -x else: x
+fn $real(text: String, bits: u64, least: i64) -> Parsed of f64 =
+    $number(text, false, (negative, n, digit, places, m, down) -> Parsed.Ok($nearest(negative, n, digit, places, m, down, bits, least)))
 
 cap Clone:
     fn clone -> Self
@@ -485,6 +1063,12 @@ fn repeatStr(s: String, times: u64) -> String =
         else:
             Nat.Succ(k - 1)
     ).fold(() -> "", (acc) -> acc.concat(s))
+
+// The pieces of `s"…"` (spec/stdlib.md Rule S4.10.b): the first value where no text is before it, and `x` after `text`.
+fn $shown(x: T is Show) -> String = x.show()
+fn $piece(text: String, x: T is Show) -> String = text.concat(x.show())
+// A value that `f"…"` writes with `%d`.
+fn $whole(n: N is Integral + Show) -> String = n.show()
 
 fn join(parts: is Folding of String, separator: String) -> String =
     parts.fold(("", true), (acc, part) ->
@@ -600,10 +1184,26 @@ Maybe satisfies Folding:
         Maybe.Nothing => init
 Json satisfies Show
 Json satisfies Eq
-BigDecimal satisfies Decimal
-BigDecimal satisfies Show
+BigDecimal satisfies Decimal:
+    Self.fn parse(text: String) = $parsed($parsedDecimal(text), (d) -> Maybe.Just(d))
+    Self.fn fromI64(n: i64) = BigDecimal.SimpleInt(n)
+    Self.fn fromU64(n: u64) = if n <= 9223372036854775807: BigDecimal.SimpleInt(n.toI64()) else: $decimalOf(n, 0)
+    Self.fn fromF64(x: f64) = $parsedDecimal(x.show()).fold((d) -> Optional.some(d), (_) -> Optional.none)
+    fn toI64 = match self:
+        BigDecimal.SimpleInt(n) => Optional.some(n)
+        _ => Optional.none
+    fn toU64 = $unsigned(self.show()).fold((n) -> Optional.some(n), (_) -> Optional.none)
+    fn toF64 = f64.parse(self.show()).fold((x) -> Optional.some(x), (_) -> Optional.none)
+    fn isInteger = $exponent(self) >= 0
+BigDecimal satisfies Show:
+    fn show = match self:
+        BigDecimal.SimpleInt(n) => n.show()
+        _ => $shownDecimal($sign(self) < 0, $digitsOf(self), $exponent(self))
 BigDecimal satisfies Eq
-BigDecimal satisfies Ord
+BigDecimal satisfies Ord:
+    fn compare(other: BigDecimal) =
+        let (a, b) = ($sign(self), $sign(other))
+        if a != b || a == 0: a.compare(b) else: if a < 0: $order(other, self) else: $order(self, other)
 String satisfies Clone
 List satisfies Clone
 Maybe satisfies Clone
@@ -628,21 +1228,33 @@ bool satisfies Boolean:
     Self as yes
     Self as no
     fn not = !self
-bool satisfies Show
+bool satisfies Show:
+    fn show = if self: "true" else: "false"
 bool satisfies Eq
-char satisfies Show
+char satisfies Show:
+    fn show = $character($code(self))
 char satisfies Eq
 char satisfies Ord
-i8 satisfies Show
-i16 satisfies Show
-i32 satisfies Show
-i64 satisfies Show
-u8 satisfies Show
-u16 satisfies Show
-u32 satisfies Show
-u64 satisfies Show
-f32 satisfies Show
-f64 satisfies Show
+i8 satisfies Show:
+    fn show = $integer(self.toI64())
+i16 satisfies Show:
+    fn show = $integer(self.toI64())
+i32 satisfies Show:
+    fn show = $integer(self.toI64())
+i64 satisfies Show:
+    fn show = $integer(self)
+u8 satisfies Show:
+    fn show = $natural(self.toU64(), false)
+u16 satisfies Show:
+    fn show = $natural(self.toU64(), false)
+u32 satisfies Show:
+    fn show = $natural(self.toU64(), false)
+u64 satisfies Show:
+    fn show = $natural(self, false)
+f32 satisfies Show:
+    fn show = $shownFloat(self.toF64())
+f64 satisfies Show:
+    fn show = $shownFloat(self)
 // IEEE `<` is irreflexive and transitive, NaN and -0.0 included (spec/stdlib.md Rule S4.9.f): a plain
 // float has `<` and `>` and nothing above them.
 f32 satisfies StrictPartialOrd
@@ -675,76 +1287,16 @@ bool satisfies Substitutive
 char satisfies Substitutive
 String satisfies Substitutive
 Ordered satisfies Substitutive
-i8 satisfies Numeric:
-    fn checkedAdd(other: i8) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: i8) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: i8) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: i8) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: i8) = arithmeticOrNone(() -> self.rem(other))
-i16 satisfies Numeric:
-    fn checkedAdd(other: i16) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: i16) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: i16) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: i16) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: i16) = arithmeticOrNone(() -> self.rem(other))
-i32 satisfies Numeric:
-    fn checkedAdd(other: i32) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: i32) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: i32) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: i32) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: i32) = arithmeticOrNone(() -> self.rem(other))
-i64 satisfies Numeric:
-    fn checkedAdd(other: i64) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: i64) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: i64) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: i64) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: i64) = arithmeticOrNone(() -> self.rem(other))
-u8 satisfies Numeric:
-    fn checkedAdd(other: u8) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: u8) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: u8) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: u8) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: u8) = arithmeticOrNone(() -> self.rem(other))
-u16 satisfies Numeric:
-    fn checkedAdd(other: u16) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: u16) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: u16) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: u16) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: u16) = arithmeticOrNone(() -> self.rem(other))
-u32 satisfies Numeric:
-    fn checkedAdd(other: u32) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: u32) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: u32) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: u32) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: u32) = arithmeticOrNone(() -> self.rem(other))
-u64 satisfies Numeric:
-    fn checkedAdd(other: u64) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: u64) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: u64) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: u64) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: u64) = arithmeticOrNone(() -> self.rem(other))
-f32 satisfies Numeric:
-    fn checkedAdd(other: f32) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: f32) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: f32) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: f32) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: f32) = arithmeticOrNone(() -> self.rem(other))
-f64 satisfies Numeric:
-    fn checkedAdd(other: f64) = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: f64) = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: f64) = arithmeticOrNone(() -> self.mul(other))
-    fn checkedNegate = arithmeticOrNone(() -> self.negate)
-    fn checkedDiv(other: f64) = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: f64) = arithmeticOrNone(() -> self.rem(other))
+i8 satisfies Numeric
+i16 satisfies Numeric
+i32 satisfies Numeric
+i64 satisfies Numeric
+u8 satisfies Numeric
+u16 satisfies Numeric
+u32 satisfies Numeric
+u64 satisfies Numeric
+f32 satisfies Numeric
+f64 satisfies Numeric
 i8 satisfies Limits
 i16 satisfies Limits
 i32 satisfies Limits
@@ -771,16 +1323,48 @@ u8 satisfies ToInteger
 u16 satisfies ToInteger
 u32 satisfies ToInteger
 u64 satisfies ToInteger
-i8 satisfies Parseable
-i16 satisfies Parseable
-i32 satisfies Parseable
-i64 satisfies Parseable
-u8 satisfies Parseable
-u16 satisfies Parseable
-u32 satisfies Parseable
-u64 satisfies Parseable
-f32 satisfies Parseable
-f64 satisfies Parseable
+f32 satisfies Rounded:
+    fn fixed(places: u64) = $placedText(self.toF64(), places, false)
+    fn scientific(places: u64) = $placedText(self.toF64(), places, true)
+f64 satisfies Rounded:
+    fn fixed(places: u64) = $placedText(self, places, false)
+    fn scientific(places: u64) = $placedText(self, places, true)
+i8 satisfies Hexadecimal:
+    fn hex = $hex($wrapped(self.toI64()) % 256)
+i16 satisfies Hexadecimal:
+    fn hex = $hex($wrapped(self.toI64()) % 65536)
+i32 satisfies Hexadecimal:
+    fn hex = $hex($wrapped(self.toI64()) % 4294967296)
+i64 satisfies Hexadecimal:
+    fn hex = $hex($wrapped(self))
+u8 satisfies Hexadecimal:
+    fn hex = $hex(self.toU64())
+u16 satisfies Hexadecimal:
+    fn hex = $hex(self.toU64())
+u32 satisfies Hexadecimal:
+    fn hex = $hex(self.toU64())
+u64 satisfies Hexadecimal:
+    fn hex = $hex(self)
+i8 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($signed(text), (n) -> if -128 <= n && n <= 127: Maybe.Just(n.toI8()) else: Maybe.Nothing)
+i16 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($signed(text), (n) -> if -32768 <= n && n <= 32767: Maybe.Just(n.toI16()) else: Maybe.Nothing)
+i32 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($signed(text), (n) -> if -2147483648 <= n && n <= 2147483647: Maybe.Just(n.toI32()) else: Maybe.Nothing)
+i64 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($signed(text), (n) -> Maybe.Just(n))
+u8 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($unsigned(text), (n) -> if n <= 255: Maybe.Just(n.toU8()) else: Maybe.Nothing)
+u16 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($unsigned(text), (n) -> if n <= 65535: Maybe.Just(n.toU16()) else: Maybe.Nothing)
+u32 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($unsigned(text), (n) -> if n <= 4294967295: Maybe.Just(n.toU32()) else: Maybe.Nothing)
+u64 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($unsigned(text), (n) -> Maybe.Just(n))
+f32 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($real(text, 24, -149), (x) -> if $finite(x.toF32().toF64()): Maybe.Just(x.toF32()) else: Maybe.Nothing)
+f64 satisfies Parseable:
+    Self.fn parse(text: String) = $parsed($real(text, 53, -1074), (x) -> if $finite(x): Maybe.Just(x) else: Maybe.Nothing)
 f32 satisfies Float:
     fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 / self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
 f64 satisfies Float:
@@ -792,7 +1376,12 @@ Ordered satisfies PartialOrd:
     fn le(other: Ordered of F) = self.value.ieeeLe(other.value)
 Ordered satisfies Ord:
     fn compare(other: Ordered of F) = if self.value.ieeeLt(other.value): Order.Less else: if self.value.ieeeEq(other.value): Order.Equal else: Order.Greater
-String satisfies Text
+String satisfies Text:
+    fn bytes = $bytes(self)
+    fn trim = $trimmed(self, true)
+    fn trimAscii = $trimmed(self, false)
+    fn padLeft(width: u64, fill: char) = $padded(self, width, fill, false)
+    fn padRight(width: u64, fill: char) = $padded(self, width, fill, true)
 String satisfies Monoid:
     Self.fn zero = ""
     fn combine(other: String) = self.concat(other)

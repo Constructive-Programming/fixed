@@ -1,0 +1,47 @@
+// An abort in a member, in its arguments and after it takes one: each resource is released once, the last acquired first
+// (spec/quantities.md Rule Q7.6.c).
+use std.io.Console
+
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("released ".concat(self.n.show()))
+
+cap Works:
+    fn check(a: H, b: u64) -> u64 with Fail of String
+    fn eats(consume a: H, b: H) -> u64 with Console + Fail of String
+    fn deep(n: u64) -> u64 with Console
+
+data W:
+    W(k: u64)
+
+W satisfies Works:
+    fn check(a: H, b: u64) = if a.n > b: Fail.fail("check") else: a.n
+    fn eats(a: H, b: H) =
+        let c = H.H(a.n.wrappingAdd(100))
+        if a.n > b.n: Fail.fail("eats") else: c.n
+    fn deep(n: u64) =
+        let h = H.H(n)
+        let f = (x: u64) -> x.wrappingAdd(h.n)
+        match (if n > 3: Maybe.Just(H.H(n.wrappingAdd(50))) else: Maybe.Nothing):
+            Maybe.Just(j) => f(j.n)
+            Maybe.Nothing => f(0)
+
+fn risky(n: u64) -> u64 with Fail of String = if n == 0: Fail.fail("arg") else: n
+
+fn run(w: W, i: u64) -> u64 with Console =
+    handle w.check(H.H(i), risky(i.wrappingSub(2))).wrappingAdd(w.eats(H.H(i), H.H(9))):
+        Fail.fail(m) =>
+            Console.printLine(m)
+            0
+
+fn main() -> () with Console =
+    let w = W.W(1)
+    Console.printLine(run(w, 2).show())
+    Console.printLine(run(w, 3).show())
+    Console.printLine(run(w, 1).show())
+    Console.printLine(handle w.eats(H.H(20), H.H(10)).show():
+        Fail.fail(m) => m)
+    Console.printLine(w.deep(2).show())
+    Console.printLine(w.deep(4).show())

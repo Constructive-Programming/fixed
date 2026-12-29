@@ -61,6 +61,60 @@ class OwnershipSuite extends munit.FunSuite:
     assertEquals(errors(run("", "()")), List(DiagCode.E080))
     assertEquals(errors(run(" with Console", "()")), Nil)
 
+  /** `W satisfies Works`, whose member `m` has the signature `sig` after its name and the body `body`. */
+  private def member(sig: String, body: String, more: String = "", static: Boolean = false): List[DiagCode] =
+    val fn = if static then "Self.fn" else "fn"
+    val written = sig.takeWhile(_ != '>').stripSuffix(" -").replace("consume ", "")
+    errors(compile(
+      s"cap Works:\n    $fn m$sig\ndata W:\n    W(h: Handle)\nW satisfies Works:\n    $fn m$written = $body\n$more"
+    ))
+
+  test("the body of a capability's member releases what it acquires, and what a static member or `consume` takes"):
+    val acquires = "\n        let h = Handle.Handle(self.h.n)\n        h.n"
+    assertEquals(member(" -> u64", acquires), List(DiagCode.E080))
+    assertEquals(member(" -> u64 with Console", acquires), Nil)
+    assertEquals(member("(h: Handle) -> u64", "h.n", static = true), List(DiagCode.E080))
+    assertEquals(member("(h: Handle) -> u64 with Console", "h.n", static = true), Nil)
+    assertEquals(member("(consume h: Handle) -> u64", "h.n"), List(DiagCode.E080))
+    assertEquals(member("(h: Handle) -> u64", "h.n"), Nil)
+    val default = "cap D:\n    fn n -> u64\n    fn m -> u64 =\n        let h = Handle.Handle(self.n())\n        h.n\n"
+    assertEquals(errors(compile(default)), List(DiagCode.E080))
+
+  test("a member's body does not hand on what it borrows, but a parameter the capability declares `consume`"):
+    assertEquals(member("(h: Handle) -> Handle", "h"), List(DiagCode.E072))
+    assertEquals(member(" -> Handle", "self.h"), List(DiagCode.E072))
+    assertEquals(member("(consume h: Handle) -> Handle", "h"), Nil)
+    assertEquals(member(" -> u64", "match self: W.W(h) => h.n"), Nil)
+    assertEquals(member(" -> u64", "\n        let h = self.h\n        h.n"), Nil)
+    assertEquals(member(" -> Handle", "match self: W.W(h) => h"), List(DiagCode.E072))
+    assertEquals(member("(h: Handle) -> Handle", "h", static = true), Nil)
+    val twice = "fn f(w: W, h: Handle) -> (Handle, Handle) = (w.m(h), h)\n"
+    assertEquals(member("(consume h: Handle) -> Handle", "h", twice), List(DiagCode.E072))
+
+  test("a member that hands on a part of a generic `self` takes no owner, and none cleans up a type parameter"):
+    val get = "cap Get of A:\n    fn get -> A\nBox satisfies Get of A:\n    fn get = self.v\n"
+    assertEquals(errors(compile(get + "fn f(b: Box of u64) -> u64 = b.get()\n")), Nil)
+    assertEquals(errors(compile(get + "fn f(b: Box of Handle) -> Handle = b.get()\n")), List(DiagCode.E072))
+    val drops = "cap Run of A:\n    fn run(f: A -> A) -> u64\n" +
+      "Box satisfies Run of A:\n    fn run(f: A -> A) =\n        let _x = f(self.v)\n        3\n"
+    assertEquals(errors(compile(drops)), Nil)
+    assertEquals(
+      errors(compile(drops + "fn f(b: Box of Handle) -> u64 = b.run((h) -> h)\n")).distinct,
+      List(DiagCode.E072)
+    )
+    assertEquals(
+      errors(compile(drops.replace("f(self.v)", "f").replace("f: A -> A", "f: () -> A").replace("= f\n", "= f()\n"))),
+      List(DiagCode.E080)
+    )
+
+  test("a fold or a map hands over each owned part once, so its receiver moves; other such members take no owner"):
+    def over(body: String) =
+      errors(compile(s"fn f(consume xs: List of Handle, m: List of Handle) -> u64 with Console =\n    $body\n"))
+    val sum = "xs.fold(0, (acc, h) -> acc.wrappingAdd(h.n))"
+    assertEquals(over(sum), Nil)
+    assertEquals(over(s"$sum.wrappingAdd($sum)"), List(DiagCode.E072))
+    assertEquals(over("xs.filter((h) -> h.n > 3).fold(0, (acc, h) -> acc.wrappingAdd(h.n))"), List(DiagCode.E072))
+
   test("a disposed pair needs cleanup for its stored components, while a transferred pair needs none"):
     val u = compile(
       "fn dropPair(consume p: (A, (B, A))) -> () = ()\n" +
@@ -559,9 +613,9 @@ class OwnershipSuite extends munit.FunSuite:
         "fn work() -> () with Fail of H + Fail of String =\n    let r = R.R(2)\n    Fail.fail(\"p\")\n" +
         /** Catches `Fail of H` only: a `String` failure leaves with the `H` suppressed on it. */
         "fn inner() -> () with Fail of String + Fail of Code =\n    handle work():\n        Fail.fail(h: H) => ()\n" +
-        "fn fwd(n: u64) -> () with Fail of String + Fail of Code + Diverge =\n" +
+        "rec fn fwd(n: u64) -> () with Fail of String + Fail of Code + Diverge =\n" +
         "    if n == 0:\n        inner()\n    else:\n        back(n - 1)\n" +
-        "fn back(n: u64) -> () with Fail of String + Fail of Code + Diverge = fwd(n)\n" +
+        "rec fn back(n: u64) -> () with Fail of String + Fail of Code + Diverge = fwd(n)\n" +
         /** Catches both: nothing suppressed leaves it. */
         "fn total() -> () with Fail of Code =\n    handle work():\n        Fail.fail(h: H) => ()\n        Fail.fail(s: String) => ()\n" +
         "fn plain() -> () with Fail of String + Fail of Code =\n    total()\n    Fail.fail(\"q\")\n" +
@@ -612,7 +666,7 @@ class OwnershipSuite extends munit.FunSuite:
     assertEquals(errors(compile(src + "fn r() -> () = recvG(H.H(1))\n")), List(DiagCode.E080))
 
     /** Polymorphic recursion that grows the payload type: the summaries settle at a bounded depth. */
-    val grow = "fn grow(consume x: T, n: u64) -> () with Fail of String + Diverge =\n" +
+    val grow = "rec fn grow(consume x: T, n: u64) -> () with Fail of String + Diverge =\n" +
       "    if n == 0:\n        innerG(x)\n    else:\n        grow(Holder.Holder(x), n - 1)\n"
     val g = compile(src + grow)
     assert(!g.diagnostics.exists(d => d.isError && d.code.toString.startsWith("E")), g.diagnostics)

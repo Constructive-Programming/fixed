@@ -140,27 +140,39 @@ private[packages] object CoreCodec:
       )
     case PrimOp.Saturating(inner, at) =>
       tagged("saturating", "op" -> encodePrimOp(inner), "at" -> Value.Str(at))
-    case plain => tagged(plain.toString)
+    case PrimOp.Exact(inner) => tagged("exact", "op" -> encodePrimOp(inner))
+    case plain               => tagged(plain.toString)
 
-  private val simpleOps: Map[String, PrimOp] = Map(
-    "Add" -> PrimOp.Add,
-    "Sub" -> PrimOp.Sub,
-    "Mul" -> PrimOp.Mul,
-    "Div" -> PrimOp.Div,
-    "Rem" -> PrimOp.Rem,
-    "Eq" -> PrimOp.Eq,
-    "Ne" -> PrimOp.Ne,
-    "Lt" -> PrimOp.Lt,
-    "Le" -> PrimOp.Le,
-    "Gt" -> PrimOp.Gt,
-    "Ge" -> PrimOp.Ge,
-    "Neg" -> PrimOp.Neg,
-    "Not" -> PrimOp.Not,
-    "Widen" -> PrimOp.Widen,
-    "Convert" -> PrimOp.Convert,
-    "Sqrt" -> PrimOp.Sqrt,
-    "Abs" -> PrimOp.Abs
-  )
+  /** The operations without parts, by name. */
+  private val simpleOps: Map[String, PrimOp] =
+    import PrimOp.*
+    List(
+      Abs,
+      Add,
+      Bits,
+      Convert,
+      Cos,
+      Div,
+      Eq,
+      Exp,
+      Floor,
+      Ge,
+      Gt,
+      Le,
+      Log,
+      Lt,
+      Mul,
+      Ne,
+      Neg,
+      Not,
+      Rem,
+      Sin,
+      Sqrt,
+      Sub,
+      ToFloat,
+      Truncate,
+      Widen
+    ).map(op => op.toString -> op).toMap
 
   private def decodePrimOp(v: Value): Option[PrimOp] =
     asObj(v).flatMap { fs =>
@@ -172,7 +184,8 @@ private[packages] object CoreCodec:
           yield PrimOp.Checked(op, at, ov, z)
         case "saturating" =>
           for op <- fs.get("op").flatMap(decodePrimOp); at <- str(fs, "at") yield PrimOp.Saturating(op, at)
-        case name => simpleOps.get(name)
+        case "exact" => fs.get("op").flatMap(decodePrimOp).map(PrimOp.Exact(_))
+        case name    => simpleOps.get(name)
       }
     }
 

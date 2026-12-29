@@ -4,7 +4,7 @@ import fixed.compileCode
 import fixed.util.DiagCode
 
 /** The bodies of the functions and members that a prop calls (`spec/properties.md` Rule P4.2.b). */
-class PropBodiesSuite extends munit.FunSuite:
+class PropBodiesSuite extends fixed.SlowTests:
   private def statuses(code: String): Map[String, PropStatus] =
     val unit = compileCode(s"$code\nfn main() -> () = ()\n")
     assertEquals(unit.diagnostics.filter(d => d.isError && !d.message.startsWith("prop failed")).map(_.message), Nil)
@@ -48,7 +48,7 @@ class PropBodiesSuite extends munit.FunSuite:
       """data L:
         |    N
         |    C(h: u64, t: L)
-        |fn has(l: L, x: u64) -> bool = match l:
+        |rec fn has(l: L, x: u64) -> bool = match l:
         |    L.N => false
         |    L.C(h, t) => h == x || has(t, x)
         |fn front(l: L, x: u64) -> L = L.C(x, l)
@@ -116,16 +116,69 @@ class PropBodiesSuite extends munit.FunSuite:
         |""".stripMargin
     assertEquals(compileCode(code).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
 
+  /** The prelude's step `name` of a derivation, and which of its `laws` hold with another `body`, that of `step`. */
+  private def step(name: String, body: String, laws: List[String]): String => List[String] =
+    val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.replace(name, "step")
+    val written = text.substring(text.indexOf("fn step("), text.indexOf("\n\n", text.indexOf("fn step(")))
+    assert(written.contains(body), written)
+    are(written)(laws*)()()
+    other =>
+      val held = statuses(written.replace(body, other)).collect { case (n, PropStatus.Proved) => n }
+      laws.filterNot(held.toSet)
+
   /** The induction from these props to the laws of `Eq` on every data type is `formal/Fixed/Derivation.lean`. */
   test("the prover shows the laws of the prelude's step of `==`, and not those of a wrong step (Rule S4.7.d)"):
-    val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.replace("sameField", "step")
-    val written = text.substring(text.indexOf("fn step("), text.indexOf("\n\n", text.indexOf("fn step(")))
     val laws = List("sameReflexive", "sameSymmetric", "sameTransitive", "sameEach")
-    are(written)(laws*)()()
-    def broken(body: String) =
-      val held =
-        statuses(written.replace("if a == b: rest() else: false", body)).collect { case (n, PropStatus.Proved) => n }
-      laws.filterNot(held.toSet)
+    val broken = step("sameField", "if a == b: rest() else: false", laws)
     assertEquals(broken("if a == b: false else: rest()"), List("sameReflexive", "sameTransitive", "sameEach"))
     assertEquals(broken("if a == b: true else: rest()"), List("sameTransitive", "sameEach"))
     assertEquals(broken("a == b"), List("sameEach"), "an equivalence that forgets the other fields")
+
+  private val orderLaws = List("orderReversed", "orderTransitive", "orderEach")
+
+  private def brokenOrder: String => List[String] =
+    step("orderField", "a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)", orderLaws)
+
+  test("the prover shows the laws of the prelude's step of `compare`, and not those of a wrong step (Rule S4.8.b)"):
+    val broken = brokenOrder
+    assertEquals(broken("a.compare(b).fold(() -> Order.Less, () -> rest(), () -> rest())"), orderLaws)
+    assertEquals(
+      broken("a.compare(b).fold(() -> Order.Less, () -> Order.Less, () -> Order.Greater)"),
+      List("orderReversed", "orderEach")
+    )
+    assertEquals(broken("if a == b: rest() else: Order.Less"), orderLaws)
+
+  test("a step of `compare` that orders in another way has the laws of an order, and not that of each field"):
+    val broken = brokenOrder
+    val orders = List(
+      "a.compare(b).fold(() -> Order.Greater, () -> rest(), () -> Order.Less)" -> "the largest first",
+      "rest().fold(() -> Order.Less, () -> a.compare(b), () -> Order.Greater)" -> "the last field first",
+      "a.compare(b)" -> "the first field alone"
+    )
+    orders.foreach((body, what) => assertEquals(broken(body), List("orderEach"), what))
+
+  test("a value of `Order` is folded by its variants, at `bool`, an integer and `Order`; a type of the program is not"):
+    are(
+      """fn back(o: Order) -> Order = o.fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less)
+        |fn sign(o: Order) -> i64 = o.fold(() -> -1, () -> 0, () -> 1)
+        |prop twice: forall (o: Order) -> back(back(o)) == o
+        |prop signs: forall (o: Order) -> (sign(o) == 1) == (o == Order.Greater)
+        |prop least: forall (o: Order) -> o.fold(() -> true, () -> false, () -> false) == (o == Order.Less)
+        |prop compared: forall (a: u64, b: u64) -> back(a.compare(b)) == back(back(b.compare(a)))
+        |prop turned: forall (o: Order) -> (sign(back(o)) == 1) == (sign(o) == -1)
+        |prop ways: forall (a: u64, b: u64) -> sign(a.compare(b)) == sign(back(b.compare(a)))
+        |prop above: forall (a: u64, b: u64) -> (sign(a.compare(b)) == 1) == (a > b)
+        |prop kept: forall (o: Order) -> sign(back(o)) == sign(o)
+        |prop same: forall (o: Order) -> back(o) == o""".stripMargin
+    )("twice", "signs", "least", "compared", "turned", "ways", "above")("same", "kept")()
+    are(
+      """data Way:
+        |    Less
+        |    Equal
+        |    Greater
+        |Way satisfies Ordering:
+        |    Greater as lt
+        |    Equal as eq
+        |    Less as gt
+        |prop swapped: forall (w: Way) -> w.fold(() -> true, () -> false, () -> false) == (w == Way.Less)""".stripMargin
+    )()()("swapped")

@@ -1,6 +1,6 @@
 package fixed.backend
 
-/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_decimal.h`, `fixed_rt_size.h`): which of its arguments
+/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_shared.h`): which of its arguments
   * it takes over (`owns`), and whether it builds a fresh heap value (`fresh`: a string, a table). It borrows every other
   * argument (`spec/memory_management.md` Rule PR8.2.b), as a compiled function borrows what it only reads: it neither
   * keeps nor releases it, and the caller releases it after its last use. One it owns has a reason: the result may be that
@@ -10,6 +10,9 @@ package fixed.backend
   */
 object RuntimeCalls:
 
+  /** `fx_str_concat` that takes its first text over, and adds the second in that one's cell where no one else holds it. */
+  val append: String = "fx_str_append"
+
   /** `what` the call builds, if `fresh`; the arguments it `owns`; and `by`, the operation as a program writes it. */
   final case class Call(fresh: Boolean, owns: Set[Int], what: String, by: String):
     /** The value it builds, as a message names it. */
@@ -18,21 +21,14 @@ object RuntimeCalls:
   /** The runtime functions with no effect and no shared state; any other, a new one included, is impure. */
   val pure: Set[String] =
     Set(
-      "fx_show_bool",
-      "fx_show_char",
-      "fx_show_f64",
-      "fx_show_i64",
-      "fx_show_u64",
       "fx_str_cmp",
       "fx_str_concat",
+      append,
       "fx_str_eq",
       "fx_bytes_empty",
       "fx_bytes_cons",
-      "fx_bytes_tail",
-      "fx_bytes_len",
-      "fx_bytes_is_empty",
-      "fx_bytes_head"
-    ) ++ Accessors.runtime ++ Variants.operations
+      "fx_bytes_slice"
+    ) ++ EmitArrays.reads ++ Accessors.runtime ++ Variants.operations
 
   private def builds(what: String, by: String = "", owns: Set[Int] = Set.empty) = Call(fresh = true, owns, what, by)
   private def reads(by: String = "") = Call(fresh = false, Set.empty, "", by)
@@ -42,57 +38,34 @@ object RuntimeCalls:
     * frame's, are the code generator's and [[Rc]]'s, which the two halves of the check read where they are made.
     */
   val table: Map[String, Call] =
-    List("fx_show_i64", "fx_show_u64", "fx_show_bool", "fx_show_f64", "fx_show_char", "fx_dec_show")
-      .map(_ -> builds("string", "`show`")).toMap ++
-      Map(
-        "fx_read_line" -> builds("string", "`readLine`"),
-        "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
-        "fx_read_all" -> builds("byte buffer", "`readAll`"),
-        "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
-        "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
-        "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
-        "fx_bytes_tail" -> builds("byte buffer", "`Bytes.tail`"),
-        "fx_bytes_len" -> reads("`Bytes.length`"),
-        "fx_bytes_is_empty" -> reads("`Bytes.head`"),
-        "fx_bytes_head" -> reads("`Bytes.head`"),
-        "fx_table" -> builds("capability table"),
-        "fx_alloc" -> builds("cell"),
-        "fx_alloc_at" -> builds("cell"),
-        "fx_alloc_fit" -> builds("cell"),
-        "fx_dest_alloc" -> builds("cell"),
-        "fx_str_concat" -> builds("string", "`concat`"),
-        "fx_str_trim" -> builds("string", "`trim`", Set(0)),
-        "fx_str_trim_ascii" -> builds("string", "`trimAscii`", Set(0)),
-        "fx_str_eq" -> reads("`==` on strings"),
-        "fx_str_cmp" -> reads("the order of strings"),
-        "fx_print_line" -> reads("`printLine`"),
-        "fx_write_byte" -> reads(),
-        "fx_parse_int" -> reads("`parse`"),
-        "fx_parse_f64" -> reads("`parse`"),
-        "fx_parse_f32" -> reads("`parse`"),
-        "fx_dec_parse" -> reads("`parse`"),
-        "fx_dec_compare" -> reads("the order of decimals"),
-        "fx_dec_is_integer" -> reads("a decimal's test for an integer"),
-        "fx_suppressed_entry" -> builds("suppressed failure", "`Fail.suppressed()`"),
-        "fx_suppressed_effect" -> reads("`effect` of a suppressed failure"),
-        "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
-        "fx_suppressed_payload" -> reads("`payload` of a suppressed failure"),
-        "fx_array_new" -> builds("array", "`tabulate`"),
-        Arrays.Own -> builds("array", "`set`", Set(0)),
-        Arrays.Alone -> builds("array", "`set`", Set(0)),
-        "fx_array_len" -> reads(),
-        "fx_array_u16le" -> reads(),
-        "fx_array_f32le" -> reads(),
-        "fx_ev_get" -> builds("handler clause"),
-        "fx_array_get_u16le" -> reads(),
-        "fx_array_get_f32le" -> reads()
-      ) ++
-      Arrays.suffixes.flatMap(s =>
-        List(
-          s"fx_array_get_$s" -> reads(),
-          s"fx_array_put_$s" -> reads()
-        )
-      ) ++
+    Map(
+      "fx_read_line" -> builds("string", "`readLine`"),
+      "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
+      "fx_read_all" -> builds("byte buffer", "`readAll`"),
+      "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
+      "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
+      "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
+      "fx_bytes_slice" -> builds("byte buffer", "`Bytes.tail`"),
+      "fx_table" -> builds("capability table"),
+      "fx_alloc" -> builds("cell"),
+      "fx_alloc_at" -> builds("cell"),
+      "fx_alloc_fit" -> builds("cell"),
+      "fx_dest_alloc" -> builds("cell"),
+      "fx_str_concat" -> builds("string", "`concat`"),
+      append -> builds("string", "`concat`", Set(0)),
+      "fx_str_eq" -> reads("`==` on strings"),
+      "fx_str_cmp" -> reads("the order of strings"),
+      "fx_print_line" -> reads("`printLine`"),
+      "fx_write_byte" -> reads(),
+      "fx_suppressed_effect" -> reads("`effect` of a suppressed failure"),
+      "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
+      "fx_suppressed_payload" -> reads("`payload` of a suppressed failure"),
+      "fx_array_new" -> builds("array", "`tabulate`"),
+      Arrays.Own -> builds("array", "`set`", Set(0)),
+      Arrays.Alone -> builds("array", "`set`", Set(0)),
+      "fx_ev_get" -> builds("handler clause")
+    ) ++
+      Arrays.accesses.map(_ -> reads()) ++
       List(
         "fx_drop_moved",
         "fx_reuse",
@@ -105,7 +78,7 @@ object RuntimeCalls:
         "fx_clone",
         "fx_panic_message"
       ).map(_ -> takes(0)) ++
-      List("fx_ev_put" -> takes(2)) ++
+      List("fx_ev_put" -> takes(2), Cleanups.resume -> takes(0)) ++
       Map(FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""), FlatValues.word -> reads()) ++
       Variants.operations.map(_ -> reads()) ++
       Map(
@@ -144,38 +117,28 @@ object RuntimeCalls:
         "fx_data_get",
         "fx_data_tag",
         "fx_imm_keep",
-        "fx_imm_copy",
         "fx_many_dup",
         "fx_many_drop",
-        "fx_many_copy",
         "fx_aborting",
         "fx_abort_arith",
         "fx_abort_decode",
         "fx_abort_catch",
         "fx_abort_payload",
         "fx_abort_suspend",
-        "fx_abort_resume",
         "fx_abort_rejoin",
         "fx_ev_now",
         "fx_ev_depth",
         "fx_ev_enter",
         "fx_ev_leave",
         "fx_ev_rest",
-        "fx_abort_caught_depth",
         "fx_abort_caught_end",
-        "fx_abort_suppressed_count",
-        "fx_abort_suppressed_effect",
-        "fx_abort_suppressed_payload",
-        "fx_abort_suppressed_witness",
-        "fx_abort_obligations",
-        "fx_obligation_more",
-        "fx_obligation_is",
-        "fx_obligation_take",
-        "fx_obligation_drop",
-        "fx_obligation_orphan",
+        "fx_abort_suppressed",
+        "fx_suppressed_any",
+        "fx_suppressed_next",
+        "fx_suppressed_plain",
+        "fx_suppressed_orphan",
         "fx_ref_dup",
         "fx_ref_drop",
-        "fx_ref_copy",
         "fx_panic_begin",
         "fx_panic_end",
         "fx_diag_text",
@@ -183,22 +146,9 @@ object RuntimeCalls:
         "fx_diag_int",
         "fx_diag_bool",
         "fx_diag_char",
-        "fx_diag_f64",
         "fx_diag_raw",
         "fx_diag_witness",
-        "fx_diag_closure",
-        "fx_parse_ok",
-        "fx_parse_out_of_range",
-        "fx_dec_push",
-        "fx_dec_load_int",
-        "fx_dec_load_split",
-        "fx_dec_load_large",
-        "fx_dec_kind",
-        "fx_dec_value",
-        "fx_dec_exponent",
-        "fx_dec_negative",
-        "fx_dec_count",
-        "fx_dec_digit"
+        "fx_diag_closure"
       ).map(_ -> reads())
 
   /** What a call of runtime function `f` with `args`, whose result is `result`, does. */

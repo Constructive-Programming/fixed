@@ -101,7 +101,7 @@ private[backend] trait CleanupPlacement:
   )(k: K): Expr =
     if owned.isEmpty then region(sc, k)
     else if sc.pending.isEmpty then scoped(owned.map(p => p.v -> p.t), rt, sc, at, result)(ret => region(sc, ret))(k)
-    else joinPending(owned, result, sc, at)(region)(r => runAbortHook(Cleanups.rejoin)(k(r)))
+    else joinPending(owned, result, sc, at)(region)(r => rejoin(k(r)))
 
   /** `region` with `owned` pending among the owners of `sc`, so that one set of boundaries cleans both in reverse
     * acquisition order on an abort; on a normal end, `owned` cleaned and the result protected until delivered
@@ -309,7 +309,7 @@ private[backend] trait CleanupPlacement:
       region: K => Expr
   )(k: K): Expr =
     caught(rt)(region)(r =>
-      delivering(r, result, sc, at, caught = true)(cleanupGuarded(owned, sc, at))(runAbortHook(Cleanups.rejoin)(k(r)))
+      delivering(r, result, sc, at, caught = true)(cleanupGuarded(owned, sc, at))(rejoin(k(r)))
     )
 
   /** What a block does with `let pat = init` (later statements `rest`): `Left(true)` cleans the value at once (a
@@ -367,6 +367,32 @@ private[backend] trait CleanupPlacement:
     else
       val tt = typeOf(at, sc)
       scoped(temps, ctype(tt, at.span), sc, at.span, Some(tt))(call)(k)
+
+  /** `t` lowered by `lower`, then the owned temporaries that it only borrows cleaned, also when it aborts
+    * ([[scoped]]): the receiver and the arguments of a member's call, the operands of an operator, the value a `match`
+    * reads. Where there is one, those operands are evaluated first, in order, and `lower` finds them done. A name or a
+    * function needs no evaluation, and `lower` may have to see it as written.
+    */
+  private[backend] def withTemporaries(t: Tree, sc: Scope)(lower: (Scope, K) => Expr)(k: K): Expr =
+    val operands = if releaseMember.isEmpty then Nil
+    else
+      t match
+        case m: Trees.MethodCall => m.receiver :: m.args.getOrElse(Nil)
+        case Trees.BinOp(op, l, r, _) if op != Trees.BinOperator.And && op != Trees.BinOperator.Or => List(l, r)
+        case u: Trees.UnaryOp                                                                      => List(u.operand)
+        case m: Trees.MatchExpr                                                                    => List(m.scrutinee)
+        case _                                                                                     => Nil
+    if !operands.exists(discarded(_, sc, statement = false)) then lower(sc, k)
+    else
+      val ts = operands.filter {
+        case _: Trees.Ident | _: Trees.LambdaExpr => false
+        case _                                    => true
+      }
+      protectedArgs(ts, sc) { as =>
+        val tt = typeOf(t, sc)
+        val inner = sc.copy(done = ts.zip(as) ++ sc.done)
+        scoped(borrowedTemporaries(ts, as, sc), ctype(tt, t.span), sc, t.span, Some(tt))(lower(inner, _))(k)
+      }
 
   /** Whether `t`, a call argument or an element just evaluated, yields a value nobody else cleans until its receiver
     * (callee, tuple, list) takes it: one whose obligation the analysis transfers there (a fresh owner, a moved binder

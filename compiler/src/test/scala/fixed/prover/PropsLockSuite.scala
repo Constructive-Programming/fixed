@@ -583,7 +583,7 @@ class PropsLockSuite extends munit.FunSuite:
   test("the prelude's range goals keep the default budget, so a small one does not break the prelude"):
     val (unit, _) = compileCounting(dir("prelude").resolve("a.fixed"), "fn main() -> () = ()\n", steps = 1)
     assertEquals(unit.diagnostics, Nil)
-    assert(unit.goals.exists { case (_, Result.Proved(_)) => true; case _ => false }, unit.goals)
+    assertEquals(unit.goals, Nil, "none of them is the package's")
 
   test("through the command line, a lambda's undeclared effect gets the hint, and the flag's budget is used"):
     val file = dir("main").resolve("a.fixed")

@@ -90,7 +90,8 @@ class WitnessSuite extends munit.FunSuite:
             slot("c", wi) -> call("roundtrip", wi, slot("b", wi)),
             v("n", CType.Int(8, signed = true)) -> Rhs.Move(slot("c", wi)),
             v("m", i64) -> Rhs.Prim(PrimOp.Widen, List(v("n", CType.Int(8, signed = true)))),
-            v("s", CType.Boxed) -> rt("fx_show_i64", v("m", i64)),
+            v("same", CType.Bool) -> Rhs.Prim(PrimOp.Eq, List(v("m", i64), IntC(-5, i64))),
+            v("s", CType.Boxed) -> Rhs.If(v("same", CType.Bool), Expr.Ret(StrC("-5")), Expr.Ret(StrC("not -5"))),
             print(v("s", CType.Boxed)),
             v("h", CType.Boxed) -> fresh("hello"),
             slot("r", wr) -> Rhs.Move(v("h", CType.Boxed)),
@@ -263,7 +264,7 @@ class WitnessSuite extends munit.FunSuite:
 
   /** The static table of `cap` at `t` that `lower` builds. */
   private def tableOf(lower: Lower, t: fixed.core.Type, cap: String): Table =
-    Table(lower.table(t, symbols.scope(cap)).fold(fail(_), identity), symbols.scope(cap))
+    Table(fixed.util.Deep.run(lower.table(t, symbols.scope(cap))).fold(fail(_), identity), symbols.scope(cap))
 
   /** Closure code `name`: the closure, then `params`; `lets`, then `result`, which gives its type. */
   private def code(name: String, params: List[Var])(lets: (Var, Rhs)*)(result: Atom): Fn =

@@ -1,0 +1,37 @@
+// A number's `parse` and a program's own static member where the program has a resource: the generic function that their
+// bodies call takes the hidden cleanup of its type parameters (spec/effects.md Rule E8.4.b).
+use std.io.Console
+
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("released ".concat(self.n.show()))
+
+data Read of A:
+    Good(value: A)
+    Bad(error: String)
+
+fn opened(read: Read of W, narrow: (W) -> Maybe of N) -> Read of N = match read:
+    Read.Good(n) => match narrow(n):
+        Maybe.Just(v) => Read.Good(v)
+        Maybe.Nothing => Read.Bad("range")
+    Read.Bad(e) => Read.Bad(e)
+
+cap Reads:
+    Self.fn reads(n: u64) -> Read of Self
+
+u8 satisfies Reads:
+    Self.fn reads(n: u64) = opened(Read.Good(n), (n) -> if n < 256: Maybe.Just(n.toU8()) else: Maybe.Nothing)
+
+fn shown(r: Read of u8) -> String = match r:
+    Read.Good(n) => n.show()
+    Read.Bad(e) => e
+
+fn main() -> () with Console =
+    let h = H.H(1)
+    Console.printLine(u64.parse("12").fold((v) -> v, (_) -> 0).show())
+    Console.printLine(i8.parse("-129").fold((v) -> v.show(), (e) -> e.show()))
+    Console.printLine(f64.parse("0.1").fold((v) -> v, (_) -> 0.0).show())
+    Console.printLine(BigDecimal.parse("1.50").fold((v) -> v.show(), (e) -> e.show()))
+    Console.printLine(shown(u8.reads(7)).concat(" ").concat(shown(u8.reads(256))))

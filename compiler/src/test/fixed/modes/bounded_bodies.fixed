@@ -49,11 +49,11 @@ Rev satisfies Ord:
 
 fn say(x: T is Show) -> String = x.show()
 
-fn deep(x: T is Show, n: u64) -> String with Diverge =
+rec fn deep(x: T is Show, n: u64) -> String with Diverge =
     if n == 0: x.show()
     else: deep(Box.Box(x), n - 1)
 
-fn least(x: T is Ord, y: T, n: u64) -> bool with Diverge =
+rec fn least(x: T is Ord, y: T, n: u64) -> bool with Diverge =
     if n == 0: x < y
     else: least(Pair.Pair(x, n), Pair.Pair(y, n), n - 1)
 

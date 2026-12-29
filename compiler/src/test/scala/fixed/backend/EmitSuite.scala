@@ -67,9 +67,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * value folds the list).
     * `points` and `pairs`: the same, 200 × 5,000 failed tests with `--no-specialise`, and `tree_twice`, whose `map`
     * copies the shared tree, one per node, 1,000,000.
-    * `strings` and `acc_loop`: the accumulator of each step is a record, its words (Rule CM3.9). `rbset`: the cells rebuilt on each insertion path (a red node in `ins`, the cells
-    * `balL` and `balR` rebuild from the ones they match, the root in `black`), 6,283,039 in all,
-    * of which n − 1 are taken without a test by default.
+    * `strings` and `acc_loop`: the accumulator of each step is a record, its words (Rule CM3.9). `rbset`: a cell in each call of
+    * `balL` and `balR`, 2,497,983, a second one where they rotate, and the root in `black`: 2,875,720, all tested. `para`
+    * releases a node before its callback runs, so `ins` rebuilds none in place: its cell comes back from the free list,
+    * which takes fewer instructions than the test.
     */
   private val reuseSites = Map(
     "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
@@ -88,7 +89,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "pairs" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
-    "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 0L)),
+    "rbset" -> (List(0L, 2875720L, 0L, 0L), List(0L, 2875720L, 0L, 0L)),
     "strings" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "tree_twice" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L))
   )
@@ -112,9 +113,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * ([[Kept]]); without them each cell mapped costs a `dup` and a `drop`, and in `pairs` each cell summed too.
     */
   private val traffic = Map(
-    "generic_sum" -> ((0L, 9L), (8000001L, 8020810L)),
-    "rbset" -> ((0L, 2697985L), (0L, 2697985L)),
-    "bintrees" -> ((0L, 5L), (0L, 5L)),
+    "generic_sum" -> ((0L, 7L), (8000001L, 8020808L)),
+    "rbset" -> ((6340195L, 6540197L), (6340195L, 6540197L)),
+    "bintrees" -> ((0L, 4L), (0L, 4L)),
     "shared_map" -> ((0L, 3L), (2000001L, 2000004L)),
     "pairs" -> ((0L, 3L), (2000000L, 2005003L)),
     "closures" -> ((0L, 35L), (3200016L, 3200051L)),
@@ -143,31 +144,32 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `pairs`: its list, 2 × 5,000, and per round the fresh list of `map`,
     * 200 × 5,000: by default a `Tuple of (u32, u32)` and a `Maybe of u32` are immediates
     * ([[Immediates]]: no function `main` reaches takes a witness), as `points`' `P` is. `rbset`: per key its new
-    * cell, and a cell for each black node an insertion passes (`balL` and `balR` build theirs after
-    * `ins` released the node), 2,497,983: counted, by instrumenting `ins` in `c/rbset.c`, which
-    * builds the same tree (a count of its calls on a black node whose key differs). `strings`:
+    * cell, and a cell for each node an insertion passes, which `para` released: 2,497,983 black ones, counted by
+    * instrumenting `ins` in `c/rbset.c`, which builds the same tree (a count of its calls on a black node whose key
+    * differs), and 909,336 red ones. `strings`:
     * per key the number's string and the concatenation. `tree_twice`: per
     * node a cell (its step is inlined: no layer, no closure), and per node the copy `map` makes; 4 strings.
+    * `records`: the text of its float takes four arrays. `fail_chain`: a cell for each failure.
     */
   private val allocations = Map(
     "nat_loop" -> 3L,
     "list_pipeline" -> 3L,
     "points" -> (2L * 5000 + 200L * 5000 + 3),
     "acc_loop" -> 2L,
-    "bintrees" -> (((1L << 20) - 1) + 4 + 1),
+    "bintrees" -> (((1L << 20) - 1) + 4),
     "scratch_tree" -> (20000L * 63 + 3),
-    "records" -> 3L,
-    "fail_chain" -> 3L,
+    "records" -> (3L + 4),
+    "fail_chain" -> (3L + 100000),
     "shared_map" -> (2L * 10000 + 200L * 10000 + 3),
     "fresh_map" -> 3L,
     "generic_chain" -> 3L,
     "closures" -> (3L * 16 + 3),
-    "generic_sum" -> 40009L,
+    "generic_sum" -> 40007L,
     "inversions" -> (10001L + 5000L + 1L),
     "pairs" -> (2L * 5000 + 200L * 5000 + 3),
-    "rbset" -> (200000L + 2497983 + 2),
+    "rbset" -> (200000L + 2497983 + 909336 + 2),
     "strings" -> (2L * 1000000 + 2),
-    "tree_twice" -> (1000000L + 1000000 + 4 + 1),
+    "tree_twice" -> (1000000L + 1000000 + 4),
     "temps" -> 2L
   )
 
@@ -200,10 +202,17 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "tree_twice" -> (2L * 1000000, 0L)
   )
 
+  /** The digits of integers shown, where they are not those printed: `strings` shows each number below 1,000,000, and
+    * `records` a float, whose text takes 115 writes of digits and limbs.
+    */
+  private val digits = Map("strings" -> (5888890 + 5), "records" -> 115)
+
   corpus(runtime).foreach { name =>
     test(s"$runtime/$name prints its expected result"):
       val input = java.nio.file.Files.readString(runtime.resolve(s"$name.input"))
-      val counts = checkFile(runtime, name, input)
+      val shown =
+        digits.getOrElse(name, java.nio.file.Files.readString(runtime.resolve(s"$name.expected")).count(_.isDigit))
+      val counts = unshown(checkFile(runtime, name, input), shown)
       val (default, plain) = reuseSites(name)
       assertEquals(sites(counts(Mode.Default)), default, "default")
       assertEquals(sites(counts(Mode.NoSpecialise)), plain, "--no-specialise")
@@ -240,7 +249,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   /** `modes/lone_unfold`: its trees are kept, so built, each node one cell: 1,023 + 3 + 100 + 20,
     * and 18 before the step of node 13 fails (a node's cell is built before its subtrees: nodes 0,
-    * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 28 strings. Unfused, each step
+    * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 23 strings and the failure. Unfused, each step
     * that returns a node also allocates its layer, one per node built; the known step's captures
     * are explicit, so no closure is built. Those layers are frame cells: the step's copy bumps
     * them in the loop's frame ([[Steps]]). So are the nodes, in the frame of the function that folds the tree
@@ -254,7 +263,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val counts = check("lone_unfold", src, expected, in = in)
     val nodes = 1023L + 3 + 100 + 20 + 18
     in.foreach { m =>
-      assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (28L, if m.fusion then nodes else 2 * nodes), m)
+      assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (24L, if m.fusion then nodes else 2 * nodes), m)
     }
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
@@ -268,7 +277,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       * owns it alone), after one with `--no-specialise`; no list, so no witness call.
       */
     val celled = modes.map(_.copy(flat = false))
-    val counts = check("fusion_record", src, "500501\n", in = (modes :+ unfused) ++ celled)
+    val counts = unshown(check("fusion_record", src, "500501\n", in = (modes :+ unfused) ++ celled), 6)
     modes.foreach(m => assertEquals(counts(m)("allocs"), 1L, m))
     celled.foreach(m => assertEquals(counts(m)("allocs"), 2L, m))
     assertEquals(sites(counts(celled(0))), List(1000L, 0L, 0L, 0L))
@@ -476,7 +485,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val src = Native.list +
       "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n    let b = bump(a)\n" +
       "    Console.printLine(first(a).show())\n    Console.printLine(first(b).show())\n"
-    val counts = check("shared_bump", src, "1\n2\n", in = modes ++ cellModes)
+    val counts = unshown(check("shared_bump", src, "1\n2\n", in = modes ++ cellModes), 2)
     cellModes.foreach(m => assertEquals(sites(counts(m)).init, List(0L, 0L, 1L), m))
 
     /** With the pass, `bump` and `first` are inlined into `main` and `a` is only read: no cell to reuse. */
@@ -503,7 +512,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assertEquals(threes(tight), List(true, true, true, false, false))
 
   test("a value a program keeps reaches a fip function as a copy it makes itself, and the copy is freed (Rule MM18.3)"):
-    val cp = "fn cp(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, cp(t))\n\n"
+    val cp = "rec fn cp(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, cp(t))\n\n"
     val src = Native.listData + "fip " + Native.bump + Native.first + cp +
       "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n" +
       "    Console.printLine(first(bump(cp(a))).show())\n    Console.printLine(first(a).show())\n"
@@ -530,7 +539,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "    let r = Pair.P(\"c\".concat(\"d\"), 8)\n    if \"x\".concat(\"y\") == \"xy\":\n" +
       "        match r:\n            Pair.P(s, n) => Console.printLine(s)\n    else:\n        Console.printLine(\"no\")\n" +
       "    let t = Pair.P(\"e\".concat(\"f\"), 9)\n    match t:\n        Pair.P(s, n) => Console.printLine(s)\n"
-    val counts = check("reuse_after_branch", src, "ab7\ncd\nef\n", in = modes ++ cellModes)
+    val counts = unshown(check("reuse_after_branch", src, "ab7\ncd\nef\n", in = modes ++ cellModes), 1)
     assertEquals(
       sites(counts(cellDefault)),
       List(1L, 0L, 0L, 0L),
@@ -625,11 +634,13 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       * reuses the cells of the fresh list: without a test in its clone (see VersionSuite, records),
       * after a passing test in a build that has no clones.
       */
-    val counts = check("map_reuse", src, "12\n", in = List(kept, keptPlain))
+    val counts = unshown(check("map_reuse", src, "12\n", in = List(kept, keptPlain)), 2)
     assertEquals(sites(counts(kept)).init, List(4L, 0L, 0L))
     assertEquals(sites(counts(keptPlain)).init, List(0L, 4L, 0L))
 
-    /** Ownership clones off (and fusion): the clone of the type axis stays, so no witness call; every reuse tests. */
+    /** Ownership clones off (and fusion): the clone of the type axis stays, so no witness call; every reuse tests, as
+      * the writes of the two digits shown do.
+      */
     val typeOnly = kept.copy(ownership = false)
     val off = ir("map_reuse", src, typeOnly)
     assert(
@@ -638,7 +649,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     )
     val (code, out, err) = run("map_reuse_typeonly", src, "", typeOnly)
     assertEquals((code, out), (0, "12\n"), err)
-    assertEquals(sites(Native.counters(err)), List(0L, 4L, 0L, 0L))
+    assertEquals(sites(Native.counters(err)), List(0L, 4L + 2, 0L, 0L))
 
   /** Every cell is a heap cell, so the derived `clone` returns its receiver with its count raised
     * (`spec/stdlib.md` §4.11): a list of 1,000,000 cells is cloned in one step, directly and, with
@@ -741,8 +752,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   test("a recursive generic function passes its own witness and table to itself (4.1.M7d)"):
     val src = header +
-      "fn rep(x: A, n: u64) -> A with Diverge =\n    if n == 0:\n        x\n    else:\n        rep(x, n - 1)\n\n" +
-      "fn spin(d: is Door of Locked, n: u64) -> is Door of Locked with Diverge =\n    if n == 0:\n        Door.new(d.name)\n" +
+      "rec fn rep(x: A, n: u64) -> A with Diverge =\n    if n == 0:\n        x\n    else:\n        rep(x, n - 1)\n\n" +
+      "rec fn spin(d: is Door of Locked, n: u64) -> is Door of Locked with Diverge =\n    if n == 0:\n        Door.new(d.name)\n" +
       "    else:\n        spin(d, n - 1)\n\ncap Locked\n\ncap Door of (State):\n    Self.fn new(name: String) -> Self\n" +
       "    fn name -> String\n\nfn main() -> () with Console + Diverge =\n" +
       "    Console.printLine(rep(\"a\".concat(\"b\"), 3))\n    Console.printLine(rep(7, 2).show())\n" +

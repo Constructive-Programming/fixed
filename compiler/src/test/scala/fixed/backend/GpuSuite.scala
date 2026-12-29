@@ -52,7 +52,7 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     val _ = Files.createDirectories(dir)
 
   /** LLVM IR of `src` in `mode`. */
-  private def ir(src: SourceFile, mode: Mode = Mode.Default): String =
+  private def ir(src: SourceFile, mode: Mode = Mode.Default.on(target)): String =
     val unit = Compiler.compile(CompilationUnit(src))
     assert(!unit.hasErrors, unit.diagnostics)
     Backend.compile(unit, mode).fold(ds => fail(s"lowering failed: $ds"), identity)
@@ -111,7 +111,15 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
 
   /** The programs the device tests run, under `modes`. */
   private val programs =
-    List("parse_int", "parse_bare", "parse_float", "trim_text", "numeric_convert", "param_imm_generic") ++
+    List(
+      "text_layout",
+      "parse_int",
+      "parse_bare",
+      "parse_float",
+      "trim_text",
+      "numeric_convert",
+      "param_imm_generic"
+    ) ++
       List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion", "growing_tables")
 
   test("every function and global the host runtime exports, the device runtime defines"):
@@ -120,7 +128,10 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
       for
         name <- programs
         mode <- List(Mode.Default, Mode.NoSpecialise)
-        n <- "@(fx_\\w+)".r.findAllMatchIn(ir(SourceFile.fromPath(s"compiler/src/test/fixed/modes/$name.fixed"), mode))
+        n <- "@(fx_\\w+)".r.findAllMatchIn(ir(
+          SourceFile.fromPath(s"compiler/src/test/fixed/modes/$name.fixed"),
+          mode.on(target)
+        ))
         if !n.group(1).startsWith("fx_u_") && !n.group(1).startsWith("fx_t_")
       yield n.group(1)
     assertEquals(emitted.toSet -- host, Set.empty[String], "a runtime name the IR uses that the host does not export")
@@ -286,7 +297,7 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
         |
         |fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
         |
-        |fn sum(xs: List of u64) -> u64 with Overflow =
+        |rec fn sum(xs: List of u64) -> u64 with Overflow =
         |    match xs:
         |        List.Cons(x, r) => x + sum(r)
         |        List.Nil => 0
@@ -300,15 +311,8 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep"), gpu = false), "")._1, 0, "the host build first ends")
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep.gpu"), gpu = true), ""), (102, "", "fixed: stack overflow\n"))
 
-  /** The frames of 1000 calls that each hold a handler do not fit the 64 KiB the device has: it stops and says so. */
-  private val tooDeep = "memory-handles-a-failure-.*-rebuild-a-list"
-
   sameRows(needDevice) { (name, src, mode) =>
-    val file = SourceFile.fromString(s"$name.fixed", src)
-    if name.matches(tooDeep) then
-      val gpu = ship(ir(file, mode.on(target)), dir.resolve(s"$name.gpu"), gpu = true)
-      assertEquals(run(gpu, ""), (102, "", "fixed: stack overflow\n"), name)
-    else sameAsNative(file, mode): Unit
+    sameAsNative(SourceFile.fromString(s"$name.fixed", src), mode): Unit
   }
 
   rows("stack", Some("gpu")) { (_, src) =>

@@ -44,7 +44,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |
         |fn main() -> () with Console =
         |    let p = Point.Point(3, 4)
-        |    trace("p = {p}, y = {p.y}, {{ok}}")
+        |    trace"p = $p, y = ${p.y}, {ok}"
         |    let q = inspect(p)
         |    let s = inspect("hi")
         |    let xs = inspect([1, 2])
@@ -146,8 +146,8 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |        V.V0 => 1
         |        V.V1(a, _) => a
         |
-        |fn walk(x: A, y: C, n: u64) -> u64 with Diverge + Overflow =
-        |    trace("{x}")
+        |rec fn walk(x: A, y: C, n: u64) -> u64 with Diverge + Overflow =
+        |    trace"$x"
         |    if n == 0: 0 else: walk(x, P.P(y, y), n - 1) + 1
         |
         |fn main() -> () with Diverge + Overflow =
@@ -178,7 +178,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
     val interpolated =
       """fn main() -> () =
         |    let a = 42
-        |    unreachable("a = {a}")
+        |    unreachable"a = $a"
         |""".stripMargin
     val panicModes = List(Mode.Default, Mode.NoSpecialise, Mode.Default.copy(fusion = false), cellDefault)
     panicModes.foreach { mode =>
@@ -208,7 +208,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
     val base = common +
       "fn main() -> () with Console =\n    let l = L.C(1, L.E)\n    Console.printLine(first(l).show())\n    ()\n"
     val withSinks = common +
-      "fn main() -> () with Console =\n    let l = L.C(1, L.E)\n    trace(\"l = {l}\")\n" +
+      "fn main() -> () with Console =\n    let l = L.C(1, L.E)\n    trace\"l = $l\"\n" +
       "    Console.printLine(first(inspect(l)).show())\n    ()\n"
     List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
       val (bc, bo, be) = run(s"${name}_base", base, "", mode)
@@ -232,11 +232,11 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |data Wrap(value: L)
         |
         |fip fn idl(xs: L) -> L =
-        |    trace("xs = {xs}")
+        |    trace"xs = $xs"
         |    inspect(xs)
         |
         |fip fn idw(w: Wrap) -> Wrap =
-        |    trace("w = {w.value}")
+        |    trace"w = ${w.value}"
         |    w
         |
         |fn first(xs: L) -> u64 =
@@ -248,7 +248,7 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
         |    let xs = L.C(3, L.E)
         |    let ys = idl(xs)
         |    let ws = idw(Wrap.Wrap(L.C(4, L.E)))
-        |    trace("ys = {ys}, w = {ws.value}")
+        |    trace"ys = $ys, w = ${ws.value}"
         |    Console.printLine(first(ys).show())
         |    ()
         |""".stripMargin
@@ -259,6 +259,51 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
       diagnostics(err),
       List("xs = C(3, E)", "C(3, E)", "w = C(4, E)", "ys = C(3, E), w = C(4, E)")
     )
+
+  test("a printed number is written by Fixed code: a fip function may print one"):
+    val name = "diag_numbers"
+    val src =
+      """data Wave(re: f64, im: f32, n: i64)
+        |
+        |fip fn seen(w: Wave) -> Wave =
+        |    trace"${w.re} ${w.im} ${w.n}"
+        |    inspect(w)
+        |
+        |fn same(x: u64) -> u64 = inspect(x)
+        |
+        |fn main() -> () =
+        |    let _a = seen(Wave.Wave(0.1, 0.5, -9223372036854775808))
+        |    let _b = seen(Wave.Wave(-1.5, 1.0, 0))
+        |    let _c = inspect(123456789012345678.0)
+        |    let _d = same(18446744073709551615)
+        |    ()
+        |""".stripMargin
+    exercisedModes.foreach { mode =>
+      val (code, _, err) = run(name, src, "", mode)
+      assertEquals(
+        (code, diagnostics(err)),
+        (
+          0,
+          List(
+            "0.1 0.5 -9223372036854775808",
+            "Wave(re: 0.1, im: 0.5, n: -9223372036854775808)",
+            "-1.5 1.0 0",
+            "Wave(re: -1.5, im: 1.0, n: 0)",
+            "1.2345678901234568e+17",
+            "18446744073709551615"
+          )
+        ),
+        s"$mode"
+      )
+      val counts = Native.counters(err)
+      assertEquals(counts("allocs"), counts("frees"), s"$mode")
+    }
+
+  test("the runtimes and the GPU launcher use no format or number parser of C"):
+    val banned = "\\b(\\w*printf|\\w*scanf|strto\\w+|atof)\\s*\\(".r
+    val sources = List("fixed_rt.c", "fixed_rt_gpu.cpp", "fixed_rt_shared.h").map(Backend.runtimeText) :+
+      Gpu.hostSource(Array.emptyByteArray)
+    assertEquals(sources.flatMap(banned.findAllIn(_).toList), Nil)
 
   test("a program's own inspect and trace are ordinary functions and write nothing to stderr"):
     val name = "diag_shadow"

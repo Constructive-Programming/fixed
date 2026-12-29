@@ -33,6 +33,8 @@ private[prover] object PropBody:
 
   /** The binders, the `let` bindings and the `match` binders of a data or opaque value in scope, with the unit whose
     * types are read and what `Self` stands for. `reading`: the members whose bodies are being read ([[PropValues]]).
+    * `prelude`: whether the names are those of the prelude's code. `chosen`: the functions that those that a
+    * `forall` binds are taken to be. `found`: what the calls with functions stand for.
     */
   final private[prover] case class Env(
       unit: CompilationUnit,
@@ -41,10 +43,30 @@ private[prover] object PropBody:
       conds: Map[String, Formula] = Map.empty,
       nums: Map[String, Local] = Map.empty,
       values: Map[String, (Sort, Term)] = Map.empty,
-      functions: Map[String, (Trees.LambdaExpr, Env)] = Map.empty,
+      functions: Map[String, Passed] = Map.empty,
       bodies: Boolean = false,
-      reading: Set[(Type, SymbolId)] = Set.empty
+      reading: Set[(Type, SymbolId)] = Set.empty,
+      prelude: Boolean = false,
+      chosen: Map[String, Passed] = Map.empty,
+      found: PropFunctions.Found = PropFunctions.Found()
   ):
+    /** `this` with nothing in scope. */
+    def bare: Env = Env(unit, ambient, prelude = prelude, found = found)
+
+    /** `this` with the functions `fs` in scope. */
+    def passing(fs: List[(String, Passed)]): Env =
+      hiding(fs.map(_._1).toSet)(e => e.copy(functions = e.functions ++ fs))
+
+    /** The type the typer recorded for `e`, with `Self` and the type parameters resolved. */
+    def typed(e: Tree): Option[Type] = unit.typeOf(e).map(ambient.resolve)
+
+    /** The value of `n`, that is no function, with its sort. */
+    def held(n: String): Either[String, (Sort, Term)] =
+      nums.get(
+        n
+      ).map(l => l.t -> l.num).orElse(conds.get(n).map(c => VarType.Bool -> PropValues.number(c))).orElse(values.get(n))
+        .orElse(binders.findLast(_._1 == n).map((_, s) => s -> Term.Var(n))).toRight(s"`$n` is outside the fragment")
+
     /** `this` with `names` bound by `f`, hiding any other binding of those names. */
     def hiding(names: Set[String])(f: Env => Env): Env =
       f(copy(
@@ -60,7 +82,7 @@ private[prover] object PropBody:
 
     /** The sort the typer recorded for `e`, with `Self` resolved. */
     def sortOfTree(e: Tree): Option[Sort] =
-      unit.typeOf(e).map(ambient.resolve).flatMap(PropData.sortOf(unit, _).toOption)
+      typed(e).flatMap(PropData.sortOf(unit, _).toOption)
 
   /** `body` read in `unit`, with `Self` as `ambient` says; `Left` with the reason outside the fragment. In the prop of
     * an equivalence (`bodies`), a qualified call names the body its qualifier labels ([[bodyName]]).
@@ -70,9 +92,11 @@ private[prover] object PropBody:
       body: Tree,
       ambient: Ambient,
       bodies: Boolean = false,
-      free: List[(String, Sort)] = Nil
+      free: List[(String, Sort)] = Nil,
+      found: PropFunctions.Found = PropFunctions.Found(),
+      chosen: Map[String, Passed] = Map.empty
   ): Either[String, Prop] =
-    prop(body, Env(unit, ambient, free, bodies = bodies))
+    prop(body, Env(unit, ambient, free, bodies = bodies, chosen = chosen, found = found))
 
   /** The function of the body that `C.m(…)` names in the prop of an equivalence (`spec/type_system.md` Rule 6.2.h):
     * apart from the member's own function, since a type may give one member two bodies (Rule 6.2.c), and the prop
@@ -111,7 +135,7 @@ private[prover] object PropBody:
         case Term.App(fn, _, range) => Right(Term.App(fn, names.map(Term.Var(_)), range))
         case other                  => Left(s"$other is not a call")
       value <- (lhs, env.sortOfTree(call)) match
-        case (Term.App(_, _, Some(t)), _) => num(code, t, inner).map(Formula.Cmp(CmpOp.Eq, lhs, _))
+        case (Term.App(_, _, Some(t: VarType)), _) => num(code, t, inner).map(Formula.Cmp(CmpOp.Eq, lhs, _))
         case (_, Some(VarType.Bool)) => cond(code, inner).map(Formula.Iff(Formula.Cmp(CmpOp.Eq, lhs, Term.Const(1)), _))
         case _                       => Left("a result outside the fragment")
       shapes <- PropData.shapes(env.unit, code, env.ambient)
@@ -130,28 +154,34 @@ private[prover] object PropBody:
   private def holds(name: String, args: List[Term]): Formula =
     Formula.Cmp(CmpOp.Eq, Term.App(name, args), Term.Const(1))
 
+  /** That a call which returns a `bool`, and is one of `cs`, gives true. */
+  private def holds(cs: PropValues.Cases): Formula =
+    PropValues.chosen(cs.map((c, t) => c -> Formula.Cmp(CmpOp.Eq, t, Term.Const(1))))(choice)
+
   /** The definition of `eq`, `lt` or `le` (`op` is `==`, `<` or `<=`) of a type of sort `sort` (`spec/properties.md`
     * Rule P7.2, `spec/stdlib.md` §4.8): `forall (self: T, other: T) -> (self op other) == <the body>`, the body of its
-    * written member `f`; where `f` is its `compare`, `<` is its being `Less` and `<=` its not being `Greater`. That
-    * body is what the operator runs, and its row is empty, so it is true.
+    * written member `f`; where `f` is its `compare`, `<` is its being `Less` and `<=` its being `Less` or `Equal`
+    * ([[compareDefinition]]). That body is what the operator runs, and its row is empty, so it is true.
     */
   def bodyDefinition(unit: CompilationUnit, b: MemberBody, sort: Sort, op: CmpOp): Either[String, Formula] =
-    operatorDefinition(unit, b, sort, operator(sort, op)) { (code, env) =>
-      if b.member != "compare" then cond(code, env)
-      else if op == CmpOp.Lt then ordered(code, "Less", env)
-      else ordered(code, "Greater", env).map(Formula.Not(_))
-    }
+    if b.member != "compare" then operatorDefinition(unit, b, sort, operator(sort, op))(cond)
+    else
+      val is = (v: String) => holds(ordering(sort, v), selfAndOther)
+      val value = if op == CmpOp.Lt then is("Less") else Formula.Or(is("Less"), is("Equal"))
+      compareDefinition(unit, b, sort, "Less").map(_ => related(sort, holds(operator(sort, op), selfAndOther), value))
+
+  private val selfAndOther = List(Term.Var("self"), Term.Var("other"))
+
+  /** `forall (self: T, other: T) -> is == value`. */
+  private def related(sort: Sort, is: Formula, value: Formula): Formula =
+    Formula.All(List("self" -> sort, "other" -> sort), Formula.Iff(is, value))
 
   /** The derived `le` of a type of sort `sort` that writes `lt` and no `le` (`spec/stdlib.md` §4.8): `forall (self: T,
     * other: T) -> (self <= other) == (self == other || self < other)`, what the code runs.
     */
   def derivedLe(sort: Sort): Formula =
-    val args = List(Term.Var("self"), Term.Var("other"))
-    val is = (op: CmpOp) => holds(operator(sort, op), args)
-    Formula.All(
-      List("self" -> sort, "other" -> sort),
-      Formula.Iff(is(CmpOp.Le), Formula.Or(is(CmpOp.Eq), is(CmpOp.Lt)))
-    )
+    val is = (op: CmpOp) => holds(operator(sort, op), selfAndOther)
+    related(sort, is(CmpOp.Le), Formula.Or(is(CmpOp.Eq), is(CmpOp.Lt)))
 
   /** The definition of `compare`'s giving the variant `v` (`Less` or `Equal`) on a type of sort `sort` by its written
     * `compare` `f`: `forall (self: T, other: T) -> T.compare.v(self, other) == <the body gives v>`.
@@ -174,35 +204,17 @@ private[prover] object PropBody:
       v <- value(code, env)
     yield Formula.All(names.map(_ -> sort), Formula.Iff(holds(name, names.map(Term.Var(_))), v))
 
-  /** That `e`, the body of a `compare`, gives the variant `v` of the prelude's `Order`: a variant, an `if`, a `match`,
-    * or the prelude's `compare` of two integers (`Less` where the first is less, as the code runs it).
-    */
+  /** That `e`, an `Order` of the prelude, is the variant `v`. */
   private def ordered(e: Tree, v: String, env: Env): Either[String, Formula] =
-    Trees.bare(e) match
-      case Trees.Block(List(only), _) => ordered(only, v, env)
-      case i: Trees.IfExpr            =>
-        ifElse(i, env)(ordered(_, v, env))(choice)
-      case m: Trees.MatchExpr => PropMatch.cond(m, env)(ordered(_, v, _))
-      case c: Trees.StaticCall if isOrder(c, env) && sign.contains(c.method) && c.args.forall(_.isEmpty) =>
-        Right(Formula.Lit(c.method == v))
-      case m @ Trees.MethodCall(a, "compare", Some(List(b)), _) if preludeCompare(m, env) =>
-        intOrdering(a, b, env).map(_(v))
-      case _ => Left(outside(e))
+    PropValues.cases(e, env).map(PropMatch.isVariant("Order", _, v))
 
-  /** `a.compare(b).fold(() -> x, () -> y, () -> z)`, the cases taking no parameter: `a`, `b` and the cases' bodies. */
-  private object Folded:
-    def unapply(e: Tree): Option[(Tree, Tree, List[Tree])] = e match
-      case Trees.MethodCall(Trees.MethodCall(a, "compare", Some(List(b)), _), "fold", Some(cases @ List(_, _, _)), _) =>
-        Option.when(cases.forall {
-          case l: Trees.LambdaExpr => l.params.isEmpty
-          case _                   => false
-        })((a, b, cases.collect { case l: Trees.LambdaExpr => l.body }))
+  /** `x.fold(() -> a, () -> b, () -> c)` by the prelude's `Ordering.fold`: `x`, an `Order`, and the cases' bodies. */
+  final private[prover] class Folded(env: Env):
+    def unapply(e: Tree): Option[(Tree, List[Tree])] = e match
+      case m @ Trees.MethodCall(x, "fold", Some(cases @ List(_, _, _)), _) if ownedBy(m, "Ordering", env) =>
+        val bodies = cases.collect { case l: Trees.LambdaExpr if l.params.isEmpty => l.body }
+        Option.when(bodies.sizeIs == 3 && (compared(x, env).isDefined || isOrder(x, env)))(x -> bodies)
       case _ => None
-
-  /** Whether `e` folds the prelude's `Ord.compare` by the prelude's `Ordering.fold`. */
-  private def preludeOrdering(e: Tree, env: Env): Boolean = e match
-    case m @ Trees.MethodCall(c: Trees.MethodCall, _, _, _) => preludeCompare(c, env) && ownedBy(m, "Ordering", env)
-    case _                                                  => false
 
   /** Whether the call `m` resolves to a member of the prelude's capability `cap`. */
   private def ownedBy(m: Trees.MethodCall, cap: String, env: Env): Boolean =
@@ -219,31 +231,43 @@ private[prover] object PropBody:
       case None    => Left(outside(a))
     }
 
-  /** `a.compare(b)` folded into `cases` (`Less`, `Equal`, `Greater`): an integer's by its order, any other sort's by
-    * the uninterpreted predicates [[ordering]] of `Less` and `Equal` (`spec/stdlib.md` §4.8, the law `consistent`).
+  /** `a.compare(b)` by the prelude's `Ord.compare`. */
+  private def compared(e: Tree, env: Env): Option[(Tree, Tree)] = e match
+    case m @ Trees.MethodCall(a, "compare", Some(List(b)), _) if preludeCompare(m, env) => Some(a -> b)
+    case _                                                                              => None
+
+  /** When `a.compare(b)` is `Less` and `Equal`: of integers by their order, of any other sort by the uninterpreted
+    * predicates [[ordering]] (`spec/stdlib.md` §4.8, the law `consistent`). None where `e` is no such call.
     */
-  private def folded(a: Tree, b: Tree, cases: List[Tree], env: Env): Either[String, Formula] =
-    val variant: Either[String, String => Formula] = abstractSort(a, env) match
-      case Some(sort) =>
-        for x <- raw(a, env); y <- raw(b, env) yield (v: String) => holds(ordering(sort, v), List(x, y))
-      case None => intOrdering(a, b, env)
-    for is <- variant; bodies <- Prover.all(cases.map(cond(_, env)))
-    yield choice(is("Less"), bodies(0), choice(is("Equal"), bodies(1), bodies(2)))
+  private[prover] def comparing(e: Tree, env: Env): Option[Either[String, String => Formula]] =
+    compared(e, env).map((a, b) =>
+      abstractSort(a, env) match
+        case Some(sort) =>
+          for x <- raw(a, env); y <- raw(b, env) yield (v: String) => holds(ordering(sort, v), List(x, y))
+        case None => intOrdering(a, b, env)
+    )
+
+  /** `x` folded into `cases` (`Less`, `Equal`, `Greater`), each read by `read`. */
+  private[prover] def folded[A](x: Tree, cases: List[Tree], env: Env, join: (Formula, A, A) => A)(
+      read: Tree => Either[String, A]
+  ): Either[String, A] =
+    for
+      is <- comparing(x, env).getOrElse(PropValues.cases(x, env).map(cs => PropMatch.isVariant("Order", cs, _)))
+      bodies <- Prover.all(cases.map(read))
+    yield join(is("Less"), bodies(0), join(is("Equal"), bodies(1), bodies(2)))
 
   /** The relation of two integers that the prelude's `compare` gives each variant of `Order` for. */
   private val sign = Map("Less" -> CmpOp.Lt, "Equal" -> CmpOp.Eq, "Greater" -> CmpOp.Gt)
 
   /** Whether the typer recorded `e` as a float (`spec/stdlib.md` Rule S4.9.f). */
   private def isFloat(e: Tree, env: Env): Boolean =
-    env.unit.typeOf(e).map(env.ambient.resolve).exists(fixed.typer.Unifier.isFloat)
+    env.typed(e).exists(fixed.typer.Unifier.isFloat)
 
-  /** Whether `c` builds a value of the prelude's `Order`, not a static call. */
-  private def isOrder(c: Trees.StaticCall, env: Env): Boolean =
-    val order = env.unit.symbols.prelude.get("Order")
-    env.unit.qualified(c).isEmpty && env.unit.typeOf(c).exists {
-      case fixed.core.Type.TypeRef(id, _) => order.contains(id)
-      case _                              => false
-    }
+  /** Whether `e` is a value of the prelude's `Order`. */
+  private def isOrder(e: Tree, env: Env): Boolean = env.typed(e).exists {
+    case Type.TypeRef(id, _) => env.unit.symbols.prelude.get("Order").contains(id)
+    case _                   => false
+  }
 
   /** Whether `m` calls the prelude's `Ord.compare`. */
   private def preludeCompare(m: Trees.MethodCall, env: Env): Boolean = ownedBy(m, "Ord", env)
@@ -252,8 +276,10 @@ private[prover] object PropBody:
     case Trees.Block(stmts, _)                        => scoped(stmts, env).flatMap(prop(_, _))
     case Trees.ForallExpr(binders, suchThat, body, _) =>
       for
-        bound <- Prover.all(binders.map(binder(_, env)))
-        inner = binding(env, bound)
+        (functions, values) = binders.partition(b => env.typed(b).exists(PropCalls.arrow))
+        bound <- Prover.all(values.map(binder(_, env)))
+        unknown <- Prover.all(functions.map(unknown(_, env)))
+        inner = binding(env, bound).passing(unknown)
         result <- prop(body, inner)
         guarded <- suchThat.fold(Right(result))(c => cond(c, inner).map(antecedent(_, result)))
         _ <- usedOpaque(bound, guarded)
@@ -299,7 +325,9 @@ private[prover] object PropBody:
 
   /** The local binding of `let name = init`. */
   private def let(name: String, init: Tree, env: Env): Either[String, Env] =
-    if isBool(init, env) then
+    if env.typed(init).exists(PropCalls.arrow) then
+      PropCalls.function(init, env).toRight(outside(init)).map(f => env.passing(List(name -> f)))
+    else if isBool(init, env) then
       cond(init, env).map(c => env.hiding(Set(name))(e => e.copy(conds = e.conds.updated(name, c))))
     else
       intType(init, env).flatMap {
@@ -325,6 +353,13 @@ private[prover] object PropBody:
     env.sortOfTree(
       p
     ).filter(_ => p.default.isEmpty).map(p.name -> _).toRight(s"binder ${p.name} of a type outside the fragment")
+
+  /** The function that a binder of a function type stands for: the chosen one, or any one, whose name no program has. */
+  private def unknown(p: Trees.FnParam, env: Env): Either[String, (String, Passed)] =
+    env.chosen.get(p.name).map(f => Right(p.name -> f)).getOrElse(
+      env.typed(p).toRight(outside(p)).flatMap(PropFunctions.spelled(env.unit, _))
+        .map(t => p.name -> Passed.Unknown(s"${p.name}: $t"))
+    )
 
   private[prover] def outside(e: Tree): String = e match
     case Trees.Ident(n, _) => s"`$n` is outside the fragment"
@@ -418,6 +453,7 @@ private[prover] object PropBody:
     def join(a: Tree, b: Tree)(value: (Formula, Formula) => Formula) =
       for x <- cond(a, env); y <- cond(b, env) yield value(x, y)
 
+    val fold = Folded(env)
     Trees.bare(e) match
       case Trees.BoolLit(b, _) => Right(Formula.Lit(b))
       case Trees.Ident(n, _)   =>
@@ -432,11 +468,11 @@ private[prover] object PropBody:
         Left("a comparison of floats: the compiler's or the program's members, which the prover does not model")
       case Trees.BinOp(op, a, b, _) if comparison.contains(op) => compare(op, a, b, env)
       case Call(app) if PropCalls.takesFunction(app, env)      =>
-        PropCalls.inlined(app, env)(cond)(choice)
-      case m: Trees.MatchExpr                                         => PropMatch.cond(m, env)()
-      case Folded(a, b, cases) if preludeOrdering(Trees.bare(e), env) => folded(a, b, cases, env)
-      case Trees.Block(ss, _)                                         => scoped(ss, env).flatMap(cond(_, _))
-      case i: Trees.IfExpr                                            =>
+        PropCalls.term(app, env).map(_.map(holds(_))).getOrElse(PropCalls.inlined(app, env)(cond)(choice))
+      case m: Trees.MatchExpr => PropMatch.cond(m, env)()
+      case fold(x, cases)     => folded(x, cases, env, choice)(cond(_, env))
+      case Trees.Block(ss, _) => scoped(ss, env).flatMap(cond(_, _))
+      case i: Trees.IfExpr    =>
         ifElse(i, env)(cond(_, env))(choice)
       case Call(app) => uninterpreted(app, env).map(v => Formula.Cmp(CmpOp.Eq, v, Term.Const(1)))
       case _         => Left(outside(e))
@@ -516,32 +552,39 @@ private[prover] object PropBody:
     case call: Trees.MethodCall => PropMatch.field(call, env).getOrElse(application(call, env))
     case _                      => application(e, env)
 
+  /** The call `e`, which takes or calls a function, as a term: a call that stays one, or its body by `read`. */
+  private def taking(e: Tree, env: Env)(read: (Tree, Env) => Either[String, Term]): Either[String, Term] =
+    PropCalls.term(e, env).map(_.map(PropValues.chosen(_)(either))).getOrElse(PropCalls.inlined(e, env)(read)(either))
+
   /** `f(args)` or `x.method(args)` as an application of an uninterpreted function; a member is named after its
     * receiver's sort, so that the members of two types never share a function. A call whose result is a data value is
     * read by its body ([[PropValues]]): an uninterpreted function has an integer result, not one of the data type's values.
     */
   private def application(e: Tree, env: Env, named: Option[String] = None): Either[String, Term] =
     env.sortOfTree(e) match
-      case Some(_: Sort.Data) => PropValues.one(e, env)
-      case _                  =>
+      case Some(_: Sort.Data)                   => PropValues.one(e, env)
+      case _ if PropCalls.takesFunction(e, env) =>
+        taking(e, env)(raw)
+      case _ =>
         val args = e match
           case Trees.Apply(_, as, _)         => as
           case Trees.MethodCall(r, _, as, _) => r :: as.getOrElse(Nil)
           case _                             => Nil
-        for xs <- Prover.all(args.map(operand(_, env))); (fn, range) <- function(e, env, named)
-        yield Term.App(fn, xs, range)
+        for xs <- PropValues.together(args.map(operand(_, env))); (fn, range) <- function(e, env, named)
+        yield PropValues.chosen(xs.map((c, ts) => c -> Term.App(fn, ts, range)))(either)
 
-  /** An argument: an operation or an `if` of an integer type or of `bool` by its value, anything else as [[raw]] reads
-    * it.
+  /** An argument: an operation or an `if` of an integer type or of `bool` by its value, a data value by its cases,
+    * anything else as [[raw]] reads it.
     */
-  private def operand(e: Tree, env: Env): Either[String, Term] = (Trees.bare(e), env.sortOfTree(e)) match
+  private def operand(e: Tree, env: Env): Either[String, PropValues.Cases] = (Trees.bare(e), env.sortOfTree(e)) match
     case (_: (Trees.BinOp | Trees.UnaryOp | Trees.IfExpr), Some(t: VarType)) =>
-      if t == VarType.Bool then cond(e, env).map(Term.Ite(_, Term.Const(1), Term.Const(0))) else num(e, t, env)
-    case _ => raw(e, env)
+      (if t == VarType.Bool then cond(e, env).map(PropValues.number) else num(e, t, env))
+        .map(PropValues.single)
+    case _ => PropValues.read(e, env)
 
   /** The uninterpreted function of the call `e`, and the range of its result. */
   def function(e: Tree, env: Env, named: Option[String] = None): Either[String, (String, Option[VarType])] = (e match
-    case Trees.Apply(Callee(fn), args, _) => Right(fn + atTypes(e, args, env))
+    case Trees.Apply(Callee(fn), args, _) if !env.prelude => Right(fn + atTypes(e, args, env))
     case c: Trees.StaticCall => env.unit.qualified(c).toRight(outside(c)).flatMap(function(_, env)).map(_._1)
     case Trees.MethodCall(receiver, method, args, _) =>
       receiverSort(receiver, env).map(sort =>
@@ -606,6 +649,8 @@ private[prover] object PropBody:
   private[prover] def num(e: Tree, t: IntSort, env: Env): Either[String, Term] =
     inspectArg(e, env).fold(numBare(e, t, env))(num(_, t, env))
 
+  private val either: (Formula, Term, Term) => Term = Term.Ite(_, _, _)
+
   private def numBare(e: Tree, t: IntSort, env: Env): Either[String, Term] =
     import Trees.BinOperator as B
     def op(a: Tree, b: Tree)(f: (Term, Term) => Term) =
@@ -615,8 +660,10 @@ private[prover] object PropBody:
       yield
         val v = f(x, y)
         Obligation.constant(v).fold(v)(Term.Const(_))
+    val fold = Folded(env)
     Trees.bare(e) match
       case IntLiteral(v)                             => literal(v, t)
+      case fold(x, cases)                            => folded(x, cases, env, either)(num(_, t, env))
       case Trees.Ident(n, _) if env.nums.contains(n) =>
         val local = env.nums(n)
         Either.cond(local.t == t, local.num, s"`$n` has type ${local.t.spelling}, not ${t.spelling}")
@@ -628,9 +675,9 @@ private[prover] object PropBody:
       case Trees.BinOp(B.Mod, a, b, _) => op(a, b)(Term.Mod(_, _))
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if signed(t) => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))
       case Call(c) if PropCalls.takesFunction(c, env)                =>
-        PropCalls.inlined(c, env)(num(_, t, _))(Term.Ite(_, _, _))
+        taking(c, env)(num(_, t, _))
       case Call(app)          => called(app, env)
-      case i: Trees.IfExpr    => ifElse(i, env)(num(_, t, env))(Term.Ite(_, _, _))
+      case i: Trees.IfExpr    => ifElse(i, env)(num(_, t, env))(either)
       case m: Trees.MatchExpr => PropMatch.num(m, t, env)
       case Trees.Block(ss, _) => scoped(ss, env).flatMap(num(_, t, _))
       case _                  => Left(outside(e))

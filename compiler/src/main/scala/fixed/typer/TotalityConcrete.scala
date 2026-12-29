@@ -264,3 +264,25 @@ final private[typer] class TotalityConcrete(
       case Trees.BinderPat(n, _) => List(n)
       case _                     => Nil
     }.toSet
+
+  /** The concrete type arguments `t` carries for a `Node.Body` implementing `member`: the data
+    * type's own parameters (from `t = D of args`) and the parameters of the capability defining
+    * `member` (and any capability `t` satisfies that reaches it, so inherited defaults and
+    * `extends`-mapped parameters resolve to concrete types).
+    */
+  def bodyArgs(t: Type, member: SymbolId): Map[SymbolId, Type] =
+    val cap = symbols(member).owner
+    val dataMap = t match
+      case Type.TypeRef(d, args) if symbols(d).kind == SymKind.Data && args.nonEmpty =>
+        symbols.typeParamsOf(d).zip(args).toMap
+      case _ => Map.empty[SymbolId, Type]
+    val caps = (cap :: symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _, _) => c }).distinct
+    val capMap = caps.flatMap { c =>
+      val params = symbols.typeParamsOf(c)
+      if params.isEmpty then Nil
+      else
+        Satisfaction.provided(s, t, c).toList match
+          case List((_, as)) if as.size == params.size => params.zip(as)
+          case _                                       => Nil
+    }.toMap
+    dataMap ++ capMap

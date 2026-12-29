@@ -66,7 +66,7 @@ object Prover:
   /** The library's version and this translation's (the number after `+`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+23"
+  val version: String = "princess-2026-05-20+31"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -105,17 +105,25 @@ object Prover:
 
   /** Proves `ob` within `budget` steps. A budget that runs out, an obligation outside the fragment (a product of two
     * variables, a variable not declared or declared twice, a data type without a representable shape) and a failure of
-    * the library are all `Open`, never an exception. A counterexample of data values is searched for first
+    * the library are all `Open`, never an exception. A goal that is a hypothesis takes no step
+    * ([[Obligation.assumed]]). A counterexample of data values is searched for first
     * ([[witness]]). What the solver leaves open over a small finite domain,
     * enumeration decides within the rest of the budget, or leaves open as out of budget, never as outside the
     * fragment, so that `props.lock` does not keep it (Rule P7.3). One call at a time: Princess's simplifier cache is
     * global.
     */
-  def prove(ob: Obligation, budget: Long): Result = synchronized {
+  def prove(ob: Obligation, budget: Long): Result = synchronized { primed; decided(ob, budget) }
+
+  private def decided(ob: Obligation, budget: Long): Result =
     val safe = budget max 0
     failSafe(prepare(ob, safe)) {
-      case Left(reason) => Result.Open(reason, 0)
-      case Right(g)     =>
+      case Left(reason) =>
+        witness(ob, safe).fold(Result.Open(reason, 0)) {
+          case Result.Open(_, spent) => Result.Open(reason, spent)
+          case found                 => found
+        }
+      case Right(_) if Obligation.assumed(ob) => Result.Proved(0)
+      case Right(g)                           =>
         witness(ob, safe) match
           case Some(refuted: Result.Refuted) => refuted
           case tried                         =>
@@ -124,7 +132,6 @@ object Prover:
               case open @ Result.Open(_, spent) => enumerate(ob, safe - first - spent).fold(open)(after(spent))
               case other                        => other)
     }
-  }
 
   /** `f(a)`, or `Open` with no step if the translation throws: the prover never fails the compile. */
   private def failSafe[A](a: => A)(f: A => Result): Result =
@@ -135,6 +142,7 @@ object Prover:
     * that could not be translated, rather than leave the whole prop open.
     */
   def translates(ob: Obligation): Either[String, Unit] = synchronized {
+    primed
     try prepare(ob, 0).flatMap(g => claim(ob, g.tr).map(_ => ()))
     catch case NonFatal(e) => Left(s"prover failure: ${e.getMessage}")
   }
@@ -144,10 +152,12 @@ object Prover:
     */
   private def prepare(ob: Obligation, budget: Long): Either[String, Goal] =
     val named = ob.vars.map(_._1)
-    val undeclared = Obligation.mentioned(ob) -- named
-    if undeclared.nonEmpty then Left(s"undeclared variable ${undeclared.toList.sorted.mkString(", ")}")
-    else if named.distinct.size < named.size then Left("a variable declared twice")
-    else
+    val undeclared = (Obligation.mentioned(ob) -- named).toList.sorted
+    val refused = (ob.goal :: ob.hypotheses).flatMap(formulaTerms).collectFirst {
+      case a: Term.App if Obligation.returnsData(a) => s"`${a.fn}` calls itself"
+    }.orElse(Option.when(undeclared.nonEmpty)(s"undeclared variable ${undeclared.mkString(", ")}"))
+      .orElse(Option.when(named.distinct.size < named.size)("a variable declared twice"))
+    refused.toLeft(()).flatMap { _ =>
       val consts = ob.vars.collect { case (n, s) if !isData(s) => n -> new ConstantTerm(n) }
       val data = ob.vars.collect { case (n, Sort.Data(name)) => (n, name) }
       dataTable(ob.data).flatMap { table =>
@@ -158,6 +168,7 @@ object Prover:
           Goal(ob, consts, Translation(env.toMap, functionTable(ob), table), budget)
         }
       }
+    }
 
   private def isData(s: Sort): Boolean = s match
     case Sort.Data(_) => true
@@ -240,7 +251,7 @@ object Prover:
     */
   private def withCallRanges(ob: Obligation): List[Formula] =
     val agreed = (ob.goal :: ob.hypotheses).flatMap(formulaTerms).collect { case a: Term.App =>
-      (a.fn, a.args.size) -> a.range
+      (a.fn, a.args.size) -> a.result.collect { case t: VarType => t }
     }.groupMapReduce(_._1)(_._2)((x, y) => if x == y then x else None)
     def ranges(f: Formula): List[Formula] =
       for
@@ -333,9 +344,9 @@ object Prover:
 
   /** Whether `a` is a value of the field sort `f`: a constant in its range, or a value whose sort lies within it. */
   private def fits(ob: Obligation, a: Term, f: Sort): Boolean = (a, f) match
-    case (Term.Const(k), ft: VarType)         => ft.contains(k)
-    case (Term.App(_, _, range), ft: VarType) => range.exists(ft.holds)
-    case (_, ft: VarType)                     =>
+    case (Term.Const(k), ft: VarType)                    => ft.contains(k)
+    case (Term.App(_, _, Some(t: VarType)), ft: VarType) => ft.holds(t)
+    case (_, ft: VarType)                                =>
       isValue(ob, a) && sortOf(ob, a).exists { case vt: VarType => ft.lo <= vt.lo && vt.hi <= ft.hi; case _ => false }
     case _ => isValue(ob, a) && sortOf(ob, a).contains(f)
 
@@ -612,10 +623,10 @@ object Prover:
     ).take(12)
 
   /** Princess computes static data in class initialisers, once per process, on the thread that first needs it; those
-    * steps would count against that obligation alone. Proving these at start-up, with no budget, keeps them out of every
-    * count, the theories' initialisers included.
+    * steps would count against that obligation alone. Proving these before the first obligation, with no budget, keeps them out
+    * of every count, the theories' initialisers included. A compile that asks the prover nothing does without them.
     */
-  locally {
+  private lazy val primed: Unit = {
     val (x, b) = (Term.Var("x"), Formula.BoolVar("b"))
     val vars = List("x" -> VarType.I64, "b" -> VarType.Bool)
     val small = Formula.Cmp(CmpOp.Lt, Term.Mul(Term.Const(2), x), Term.Const(5))
@@ -624,7 +635,7 @@ object Prover:
     val choose = Formula.Cmp(CmpOp.Eq, abs, abs)
     val call = Formula.Cmp(CmpOp.Eq, Term.App("f", List(x)), Term.App("f", List(x)))
     List(Formula.Or(b, Formula.Not(b)), Formula.Or(b, small), half, choose, call).foreach(g =>
-      prove(Obligation(vars, Nil, g), Long.MaxValue)
+      decided(Obligation(vars, Nil, g), Long.MaxValue)
     )
     val shape = DataSort(
       "primed",
@@ -632,5 +643,5 @@ object Prover:
     )
     val cons = Term.Ctor("primed", "Cons", List(x, Term.Ctor("primed", "Nil", Nil)))
     val field = Formula.Cmp(CmpOp.Eq, Term.Field("primed", "Cons", "head", cons), x)
-    prove(Obligation(List("x" -> VarType.I64), Nil, field, List(shape)), Long.MaxValue)
+    val _ = decided(Obligation(List("x" -> VarType.I64), Nil, field, List(shape)), Long.MaxValue)
   }

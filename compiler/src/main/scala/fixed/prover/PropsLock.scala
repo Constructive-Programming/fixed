@@ -185,8 +185,16 @@ object PropsLock:
       }.toMap
 
   /** The results of `unit`'s range goals the lock records and a compile may take, by key. */
-  def recordedGoals(unit: CompilationUnit): Map[String, Result] =
-    reusable(unit).flatMap {
+  def recordedGoals(unit: CompilationUnit): Map[String, Result] = results(reusable(unit))
+
+  /** The results of the range goals that `text`, written by [[goalsText]], records. */
+  def goalsIn(text: String): Map[String, Result] = results(readJson(text.linesIterator.toList).records)
+
+  /** The goals `decided` of `file` alone, as a lock has them. */
+  def goalsText(file: String, decided: List[(String, Result)]): String = render(decided.map(goalRecord(file, _, _)))
+
+  private def results(records: List[Record]): Map[String, Result] =
+    records.flatMap {
       case g: GoalRecord if g.prover == Prover.version =>
         goalResult(g.status, g.steps, g.reason.getOrElse("")).map(g.key -> _)
       case _ => None
@@ -239,14 +247,7 @@ object PropsLock:
           if status == "failed" then Nil else v.premises
         )
       }
-      val goals = unit.goals.map { (key, raw) =>
-        val result = normalised(raw)
-        val (status, reason) = result match
-          case _: Result.Proved    => ("proved", None)
-          case _: Result.Refuted   => ("refuted", None)
-          case Result.Open(why, _) => ("open", Some(why))
-        GoalRecord(file, key, status, result.steps, Prover.version, reason)
-      }
+      val goals = unit.goals.map(goalRecord(file, _, _))
       val budget = BudgetRecord(file, unit.proverSteps)
       try
         withLock(target) {
@@ -264,6 +265,14 @@ object PropsLock:
       catch case NonFatal(e) => Console.err.println(s"warning: cannot write $target: $e")
     }
     unit
+
+  private def goalRecord(file: String, key: String, raw: Result): GoalRecord =
+    val result = normalised(raw)
+    val (status, reason) = result match
+      case _: Result.Proved    => ("proved", None)
+      case _: Result.Refuted   => ("refuted", None)
+      case Result.Open(why, _) => ("open", Some(why))
+    GoalRecord(file, key, status, result.steps, Prover.version, reason)
 
   /** The record's identity: kind, file and name, key or budget; a counterexample's code too, so that those two
     * branches found for one prop both stay.

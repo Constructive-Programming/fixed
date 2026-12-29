@@ -94,10 +94,10 @@ enum Term:
   /** `if cond then thenBranch else elseBranch` over integers. */
   case Ite(cond: Formula, thenBranch: Term, elseBranch: Term)
 
-  /** An uninterpreted function application (`size(s)`, `hash(a)`), with the range of its declared integer result
-    * type, if it has one.
+  /** An uninterpreted function application (`size(s)`, `hash(a)`), with its declared integer result type, whose range
+    * its value has, or the data type it returns ([[Obligation.returnsData]]), if it has one of these.
     */
-  case App(fn: String, args: List[Term], range: Option[VarType] = None)
+  case App(fn: String, args: List[Term], result: Option[Sort] = None)
 
   /** A data value built by the constructor `variant` of the data type `data`. */
   case Ctor(data: String, variant: String, args: List[Term])
@@ -178,6 +178,46 @@ final case class Obligation(
       Obligation.evalFormula(goal, values).contains(false)
 
 object Obligation:
+
+  /** Whether the goal of `ob` is among its hypotheses, by its form, each part of a conjunction for itself: a value
+    * built under a test of its invariant's own predicate asks for no more, however large the predicate.
+    */
+  def assumed(ob: Obligation): Boolean =
+    def parts(f: Formula): List[Formula] = f match
+      case Formula.And(l, r) => parts(l) ++ parts(r)
+      case Formula.Lit(true) => Nil
+      case other             => List(other)
+    parts(folded(ob.goal)).forall(ob.hypotheses.flatMap(h => parts(folded(h))).toSet)
+
+  /** `f` without the literals in it, but where it is one. */
+  private[prover] def folded(f: Formula): Formula = f match
+    case Formula.Not(g) =>
+      folded(g) match
+        case Formula.Lit(b) => Formula.Lit(!b)
+        case other          => Formula.Not(other)
+    case Formula.And(l, r)     => joined(l, r, unit = true)(Formula.And(_, _))
+    case Formula.Or(l, r)      => joined(l, r, unit = false)(Formula.Or(_, _))
+    case Formula.Implies(l, r) => joined(Formula.Not(l), r, unit = false)((_, g) => Formula.Implies(folded(l), g))
+    case Formula.Iff(l, r)     =>
+      List(folded(l), folded(r)).partition(f => f == Formula.Lit(true) || f == Formula.Lit(false)) match
+        case (List(b, c), _)    => Formula.Lit(b == c)
+        case (List(b), List(g)) => if b == Formula.Lit(true) then g else folded(Formula.Not(g))
+        case (_, sides) => if sides.distinct.sizeIs == 1 then Formula.Lit(true) else Formula.Iff(sides(0), sides(1))
+    case other => other
+
+  /** `l` and `r` under an operation that a literal `unit` leaves as they are and the other literal decides. */
+  private def joined(l: Formula, r: Formula, unit: Boolean)(op: (Formula, Formula) => Formula): Formula =
+    val sides = List(folded(l), folded(r)).filter(_ != Formula.Lit(unit))
+    if sides.contains(Formula.Lit(!unit)) then Formula.Lit(!unit)
+    else sides.reduceOption(op).getOrElse(Formula.Lit(unit))
+
+  /** Whether `t` is a call that returns a data value, which has no translation for the solver: only [[Induction]] reads
+    * one.
+    */
+  def returnsData(t: Term): Boolean = t match
+    case Term.App(_, _, Some(_: Sort.Data)) => true
+    case _                                  => false
+
   /** The value of `t`, when every variable of `t` has a value and every operation is defined; a call and a data
     * value have none.
     */

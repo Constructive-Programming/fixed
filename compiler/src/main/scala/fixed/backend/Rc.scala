@@ -63,7 +63,21 @@ object Rc:
     reused(taken).filterNot(token).foreach(c =>
       sys.error(s"internal: `${fn.name}` reuses the cell of `${c.name}`, which does not end before it")
     )
-    fn.copy(body = moved(taken, Set.empty, Map.empty))
+    fn.copy(body = appended(moved(taken, Set.empty, Map.empty)))
+
+  /** `e` with each concatenation right after which its first text ends as one that takes that text over
+    * ([[RuntimeCalls.append]]). One whose first text is borrowed stays: a lane may read a text made outside it, and
+    * counts nothing of it.
+    */
+  private def appended(e: Expr): Expr =
+    e match
+      case Let(s, Rhs.Call("fx_str_concat", as @ List(a: Var, b), true), rest)
+          if a != b && undropped(rest, a) != rest =>
+        Let(s, Rhs.Call(RuntimeCalls.append, as, runtime = true), appended(undropped(rest, a)))
+      case Let(x, rhs, b) => Let(x, rhs.mapBranches(appended), appended(b))
+      case Dup(x, b)      => Dup(x, appended(b))
+      case Drop(x, b)     => Drop(x, appended(b))
+      case Ret(_)         => e
 
   /** `e` without the drop of a `handle` subject's result where its dispatch ([[Handlers.handle]]) found the subject
     * aborted: a clause that caught the abort, or the way out of one it did not catch. The result there is the zero an
@@ -95,10 +109,10 @@ object Rc:
   /** `e` without the drop of `v` among the count operations it starts with. */
   private def undropped(e: Expr, v: Var): Expr =
     e match
-      case Drop(`v`, b) => b
-      case Drop(x, b)   => Drop(x, undropped(b, v))
-      case Dup(x, b)    => Dup(x, undropped(b, v))
-      case _            => e
+      case Drop(`v`, b)        => b
+      case Drop(x, b)          => Drop(x, undropped(b, v))
+      case Dup(x, b) if x != v => Dup(x, undropped(b, v))
+      case _                   => e
 
   /** The variables bound to a static object, a nullary variant, a closure with no captures or a constant's cell
     * (Rule PR3.2.a), and to what is read out of a constant: no count operation, as their count never changes. A

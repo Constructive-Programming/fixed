@@ -53,17 +53,16 @@ fn balR(l: Set, k: u64, r: Set) -> Set =
             else: Set.N(false, l, k, Set.N(c, a, x, b))
 
 fn ins(t: Set, x: u64) -> Set =
-    match t:
-        Set.E => Set.N(true, Set.E, x, Set.E)
-        Set.N(c, l, k, r) =>
-            if x < k: (if c: Set.N(true, ins(l, x), k, r) else: balL(ins(l, x), k, r))
-            else: if x > k: (if c: Set.N(true, l, k, ins(r, x)) else: balR(l, k, ins(r, x)))
+    t.para(
+        () -> Set.N(true, Set.E, x, Set.E),
+        (c, l, left, k, r, right) ->
+            if x < k: (if c: Set.N(true, left(), k, r) else: balL(left(), k, r))
+            else: if x > k: (if c: Set.N(true, l, k, right()) else: balR(l, k, right()))
             else: Set.N(c, l, k, r)
+    )
 
 fn has(t: Set, x: u64) -> bool =
-    match t:
-        Set.E => false
-        Set.N(_, l, k, r) => if x < k: has(l, x) else: if x > k: has(r, x) else: true
+    t.para(() -> false, (_, _, inLeft, k, _, inRight) -> if x < k: inLeft() else: if x > k: inRight() else: true)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 

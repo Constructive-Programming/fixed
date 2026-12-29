@@ -55,7 +55,7 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
     assertEquals(fns.keys.count(f => f.contains("lambda") && ways(f) == List(0, 1)), 1, "a program's own `tabulate`")
 
   test("Rule S4.16.h: an index read once is tested once, in the same array only"):
-    val calls = List("br i1 %in[.]", "call [^@]*@fx_array_get", "call [^@]*@fx_array_(own|alone)")
+    val calls = List("br i1 %in[.]", "%array.get_64[.]\\d+ =", "call [^@]*@fx_array_(own|alone)")
     def counts(f: String) = calls.map(count(f, _))
     assertEquals(counts("bump[Array of u64]"), List(1, 2, 1))
     assertEquals(counts("bump[Array of u64]!0,1"), List(0, 2, 1))
@@ -71,6 +71,14 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
     val hinted = (bound: String) =>
       "!llvm\\.loop !(\\d+)".r.findAllIn(ir(s"unroll_$bound", upto.replace("BOUND", bound), Mode.Default)).toList
     assertEquals(List("5", "8", "9", "n").map(hinted(_).size), List(1, 1, 0, 0))
+
+  test("a loop that takes its position apart by a width divides once, where it starts, and its step does not"):
+    val fns = code("rows.fixed")
+    val divisions = fns.map((n, f) => n -> "= u(rem|div) ".r.findAllIn(f).size)
+    val (loops, others) =
+      divisions.filter((n, _) => n.contains("lambda")).partition((n, _) => fns(n).contains("\nrows:\n"))
+    assertEquals(loops.values.toList, List(2, 2, 2, 2), "one remainder and one quotient, for a lane's first position")
+    assertEquals(others.values.toList.sorted.reverse.take(2), List(2, 0), "`cube` takes the line apart again")
 
   test("the loop that fills a new array is told that no other name reaches it"):
     val fills = fns.filter((n, _) => n.contains(".tabulateLoop"))

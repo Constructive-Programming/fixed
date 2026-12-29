@@ -7,7 +7,7 @@ import java.nio.file.{Files, Path}
   * counters, the checked build's poison), and what [[Frames]] places on it, in both build modes,
   * with every cell built ([[ScalarReplace]] off, which would remove the cells only read).
   */
-class FrameSuite extends munit.FunSuite:
+class FrameSuite extends fixed.SlowTests:
 
   private val dir = Path.of("target", "frame-tests")
 
@@ -262,12 +262,12 @@ class FrameSuite extends munit.FunSuite:
       assertEquals(caught.map(escapes.area("main", _)), List.fill(2)(Some(Frames.Area.Own)))
       assert(!caught.exists(escapes.frame("main")), escapes.frame("main"))
       val more = placed("frame_more", mode)
-      List("viaTable", "viaPart", "viaNested", "viaFold", "viaPara", "wrapSum").foreach(f =>
-        assert(!places(more, f), f)
-      )
+      List("viaTable", "viaPart", "viaNested", "viaFold", "wrapSum").foreach(f => assert(!places(more, f), f))
 
-      /** Its result only: the box that `inner` builds where `m` has none. */
-      assertEquals(more.areas(version(more, "viaSatisfies")).values.toList, List(Frames.Area.Dest))
+      /** Their results only: the box that `inner` builds where `m` has none, and that of the last callback called. */
+      List("viaSatisfies", "viaPara").foreach(f =>
+        assertEquals(more.areas(version(more, f)).values.toList, List(Frames.Area.Dest), f)
+      )
       val adv = placed("frame_adv", mode)
       assert(!places(adv, "viaCall"), adv.areas)
 

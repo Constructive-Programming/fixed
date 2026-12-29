@@ -157,21 +157,17 @@ partial def program (n : Nat) (st : State) : Random Unit := do
   let op ← pick (← pick kinds)
   program (n - 1) (← run st op)
 
-/-- Failures: `20 n` records one, `21` suspends, `22` resumes, `23` gives the outcome in order. At
-    most 9 failures and 32 suspended cleanups, which is what `fixed_rt_gpu.cpp` has room for. -/
+/-- Failures: `20 n` records one, `21` suspends, `22` resumes, `23` gives the outcome in order. -/
 partial def failures (n : Nat) (r : Failure.Record Nat) : Random Unit := do
   if n = 0 then
     match r.kept with
     | [] => println! "23 {(Failure.Failure.all r.pending).length} {" ".intercalate ((Failure.Failure.all r.pending).map toString)}"
     | _ :: _ => next .resume
   else match ← below 3 with
-    | 0 => next (if r.pending.isNone ∧ recorded r < 9 then .abort n else suspend)
-    | 1 => next suspend
+    | 0 => next (if r.pending.isNone then .abort n else .suspend)
+    | 1 => next .suspend
     | _ => next (if r.kept.isEmpty then .suspend else .resume)
 where
-  recorded (r : Failure.Record Nat) : Nat :=
-    ((r.pending :: r.kept).map fun f => (Failure.Failure.all f).length).sum
-  suspend : Failure.Op Nat := if r.kept.length < 32 then .suspend else .resume
   next (op : Failure.Op Nat) : Random Unit := do
     match op with
     | .abort e => println! "20 {e}"

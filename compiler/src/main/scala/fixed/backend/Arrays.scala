@@ -6,8 +6,8 @@ import fixed.ast.Trees
 import fixed.core.{Type, render}
 import fixed.util.Span
 
-/** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an integer, float or
-  * `bool` `A`, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
+/** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an immediate `A` that
+  * is no resource, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
   * ([[RuntimeCalls]]); `set` consumes it and writes in place when its count is 1, with no test, since the typer
   * proved its index (Rule S4.16.c); an `at` not proved in range is the prelude's body, lowered at the call ([[Satisfied.bodyInPlace]]); `tabulate` is a generated loop. `u16Le` and `f32Le`
   * (Rule S4.16.d) read the storage at a byte offset. The cell is the string cell, so an `Array of u8` is `Bytes`.
@@ -23,8 +23,11 @@ private[backend] trait Arrays:
     case Type.TypeRef(id, List(a)) if symbols.prelude.get("Array").contains(id) => Some(a)
     case _                                                                      => None
 
+  /** An array copies what `at` reads and releases no element. */
+  private lazy val singular = fixed.qtt.Ownership.ownershipTracked(symbols)
+
   /** The runtime's name for the element type of array type `t` and what gives the element's width in bytes, or `B005`
-    * for an element the array does not hold (`char`, a counted value). Where the element is a type parameter,
+    * for an element the array does not hold (a counted value, one of several words, a resource). Where the element is a type parameter,
     * a baseline version reads and writes it in a slot, at the width its witness gives (`spec/compilation_model.md`
     * Rule CM3.6).
     */
@@ -34,6 +37,7 @@ private[backend] trait Arrays:
         case CType.Int(b, _) if Set(8, 16, 32, 64)(b) => Some(Access(b.toString, Right(b / 8)))
         case CType.Float(b)                           => Some(Access(s"f$b", Right(b / 8)))
         case CType.Bool                               => Some(Access("bool", Right(1)))
+        case CType.Imm(w, _) if !singular(e)          => Some(Access((8 * w).toString, Right(w)))
         case CType.Slot(w) if isTypeParam(e)          => Some(Access(Arrays.slot, Left(Atom.Var(w, CType.Witness))))
         case _                                        => None
       access match
@@ -96,9 +100,25 @@ private[backend] trait Arrays:
         case (le @ ("u16Le" | "f32Le"), List(i)) =>
           val f = le.toLowerCase
           if inRange(m, sc) then indexed(i)((r, iv) => runtime(s"fx_array_get_$f", List(r, iv)))
-          else indexed(i)((r, iv) => access.sized(w => runtime(s"fx_array_$f", List(r, iv, w, outOfBounds, at))))
+          else indexed(i)((r, iv) => access.sized(w => littleEndian(f, r, iv, w, at)(bind(_, m, sc)(k))))
         case _ => None
     }
+
+  /** The value of `f` at byte `i` of `r`, whose elements take `width` bytes, or an `OutOfBounds` abort at `pos` where its
+    * last byte is past the storage.
+    */
+  private def littleEndian(f: String, r: Atom, i: Atom, width: Atom, pos: Atom)(k: Rhs => Expr): Expr =
+    val (value, size) = if f == "u16le" then (CType.Int(16, signed = false), 2) else (CType.Float(32), 4)
+    val (len, bytes, end) = (fresh("len", i.tpe), fresh("bytes", i.tpe), fresh("end", i.tpe))
+    val (in, v, abort) = (fresh("in", CType.Bool), fresh("v", value), fresh("abort", CType.Unit))
+    val read = Expr.Let(v, Rhs.Call(s"fx_array_get_$f", List(r, i), runtime = true), Expr.Ret(v))
+    val failed = Rhs.Call("fx_abort_arith", List(outOfBounds, Atom.IntC(2, CType.Int(32, signed = true)), pos), true)
+    List(
+      len -> Rhs.Call("fx_array_len", List(r), runtime = true),
+      bytes -> Rhs.Prim(PrimOp.Exact(PrimOp.Mul), List(len, width)),
+      end -> Rhs.Prim(PrimOp.Saturating(PrimOp.Sub, ""), List(bytes, Atom.IntC(size - 1, i.tpe))),
+      in -> Rhs.Prim(PrimOp.Lt, List(i, end))
+    ).foldRight(k(Rhs.If(in, read, Expr.Let(abort, failed, Expr.Ret(Atom.UnitC)))))((l, b) => Expr.Let(l._1, l._2, b))
 
   /** `a`, consumed, with `v` at `i`, which the typer proved in range: written in place where `a` is held alone. */
   private def arrayPut(a: Atom, i: Atom, v: Atom, access: Access)(k: Atom => Expr): Expr =
@@ -111,10 +131,19 @@ private[backend] trait Arrays:
       )
     )
 
-  /** `get(i)`: `some` of the element where `i` is below the size, else `none`, built with the constructors the
+  /** The access to an array of bytes. */
+  protected val oneByte = Access("8", Right(1))
+
+  /** `Bytes.tail` of `bytes`. */
+  protected def byteTail(bytes: Atom): Rhs =
+    val (one, all) =
+      (Atom.IntC(1, CType.Int(64, signed = false)), Atom.IntC(Long.MaxValue, CType.Int(64, signed = false)))
+    Rhs.Call("fx_bytes_slice", List(bytes, one, all), runtime = true)
+
+  /** `get(i)`, and `head()` of `Bytes` with 0: `some` of the element where `i` is below the size, else `none`, built with the constructors the
     * result's representation maps them to.
     */
-  private def arrayGet(m: Trees.MethodCall, r: Atom, i: Atom, access: Access, sc: Scope)(k: K): Expr =
+  protected def arrayGet(m: Trees.MethodCall, r: Atom, i: Atom, access: Access, sc: Scope)(k: K): Expr =
     val result = typeOf(m, sc)
     val optional = capOf(m).orElse(symbols.prelude.get("Optional"))
     (optional.flatMap(capVariant(_, "some", result)), optional.flatMap(capVariant(_, "none", result))) match
@@ -126,7 +155,14 @@ private[backend] trait Arrays:
   /** The element of `r` at `i`, of Core type `elem`, in variant `some` of a value of type `rt` where `i` is below the
     * size, else that value's variant `none`.
     */
-  private def tested(r: Atom, i: Atom, access: Access, elem: CType, tags: (Int, Int), rt: CType)(k: Rhs => Expr): Expr =
+  protected def tested(
+      r: Atom,
+      i: Atom,
+      access: Access,
+      elem: CType,
+      tags: (Int, Int),
+      rt: CType
+  )(k: Rhs => Expr): Expr =
     val (len, in, v, yes, no) =
       (fresh("len", i.tpe), fresh("in", CType.Bool), fresh("elem", elem), fresh("some", rt), fresh("none", rt))
     val found = access.call("get", List(r, i))(got =>
@@ -225,10 +261,6 @@ private[backend] object Arrays:
     */
   val positional: Set[String] = Set("Indexed", "Sized", "DenseIndexed", "RandomAccess", "Updating", "LittleEndian")
 
-  /** The array's runtime functions that may record an `OutOfBounds` abort. */
-  def aborts(f: String): Boolean =
-    f == "fx_array_u16le" || f == "fx_array_f32le"
-
   /** The suffix of the access functions for an element in a slot, whose width they take last. */
   val slot: String = "slot"
 
@@ -247,5 +279,5 @@ private[backend] object Arrays:
   /** The same for an array this code owns ([[Versions]]): no test. */
   val Alone: String = "fx_array_alone"
 
-  /** Element suffixes of the runtime's access functions. */
-  val suffixes: List[String] = List("8", "16", "32", "64", "f32", "f64", "bool", slot)
+  /** Every read and write: those emitted as a load or a store, and the runtime's of an element in a slot. */
+  val accesses: Set[String] = EmitArrays.accesses.keySet ++ Set(s"fx_array_get_$slot", s"fx_array_put_$slot")

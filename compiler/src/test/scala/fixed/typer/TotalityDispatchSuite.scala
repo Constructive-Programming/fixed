@@ -9,7 +9,7 @@ class TotalityDispatchSuite extends munit.FunSuite:
   import TotalitySuite.{accepted, rejected}
 
   private val box =
-    "data Box of (A is Sz):\n    Box(a: A)\n\nBox satisfies Sz:\n    fn sz = match self:\n        Box.Box(a) => a.sz()\n\n"
+    "data Box of (A is Sz):\n    Box(a: A)\n\nBox satisfies Sz:\n    rec fn sz = match self:\n        Box.Box(a) => a.sz()\n\n"
 
   private val sz = "cap Sz:\n    fn sz -> u64\n\ndata W:\n    W(n: u64)\n\nfn size(x: T is Sz) -> u64 = x.sz()\n\n"
 
@@ -31,13 +31,13 @@ class TotalityDispatchSuite extends munit.FunSuite:
     )
     accepted(
       sz +
-        "data Box2 of (A is Sz):\n    Empty\n    Hold(a: A, rest: Box2 of A)\n\nBox2 satisfies Sz:\n    fn sz = match self:\n" +
+        "data Box2 of (A is Sz):\n    Empty\n    Hold(a: A, rest: Box2 of A)\n\nBox2 satisfies Sz:\n    rec fn sz = match self:\n" +
         "        Box2.Empty => 0\n        Box2.Hold(a, r) => a.sz().wrappingAdd(r.sz())\n\n" +
         "W satisfies Sz:\n    fn sz = self.n\n\nfn useBox(b: Box2 of W) -> u64 = b.sz()\n"
     )
     accepted(
       sz + box + "data Nest of (A is Sz):\n    Done\n    Wrap(inner: Nest of (Box of A))\n\n" +
-        "Nest satisfies Sz:\n    fn sz = match self:\n        Nest.Done => 0\n        Nest.Wrap(inner) => inner.sz()\n\n" +
+        "Nest satisfies Sz:\n    rec fn sz = match self:\n        Nest.Done => 0\n        Nest.Wrap(inner) => inner.sz()\n\n" +
         "W satisfies Sz:\n    fn sz = self.n\n\nfn useNest(n: Nest of W) -> u64 = n.sz()\n"
     )
     val badCases = List(
@@ -46,8 +46,8 @@ class TotalityDispatchSuite extends munit.FunSuite:
         (sz + "data Grow of (A is Sz):\n    Grow(a: A)\n\nGrow satisfies Sz:\n    fn sz = Grow.Grow(self).sz()\n"),
       "mutualBox" ->
         (sz + "data P of (A is Sz):\n    P(a: A)\n\ndata Q of (A is Sz):\n    Q(a: A)\n\n" +
-          "P satisfies Sz:\n    fn sz = match self:\n        P.P(a) => Q.Q(a).sz()\n\n" +
-          "Q satisfies Sz:\n    fn sz = match self:\n        Q.Q(a) => P.P(a).sz()\n\nW satisfies Sz:\n    fn sz = P.P(self).sz()\n"),
+          "P satisfies Sz:\n    rec fn sz = match self:\n        P.P(a) => Q.Q(a).sz()\n\n" +
+          "Q satisfies Sz:\n    rec fn sz = match self:\n        Q.Q(a) => P.P(a).sz()\n\nW satisfies Sz:\n    fn sz = P.P(self).sz()\n"),
       "capParamLoop" ->
         (sz + evalCap +
           "Runner satisfies Eval of W:\n    fn run(x: W) -> u64 = x.sz()\n\nW satisfies Sz:\n    fn sz = Runner.R.run(self)\n"),
@@ -58,7 +58,7 @@ class TotalityDispatchSuite extends munit.FunSuite:
         (sz + evalCap + "Runner satisfies Eval of W\n\nW satisfies Sz:\n    fn sz = Runner.R.run(self)\n"),
       "methodParamLoop" -> (sz + appCap + "W satisfies Sz:\n    fn sz = App.A.apply(self)\n"),
       "polyRecLoop" ->
-        (sz + box + "data Nest of (A is Sz):\n    Wrap(a: A)\n\nNest satisfies Sz:\n    fn sz = match self:\n" +
+        (sz + box + "data Nest of (A is Sz):\n    Wrap(a: A)\n\nNest satisfies Sz:\n    rec fn sz = match self:\n" +
           "        Nest.Wrap(a) => Nest.Wrap(Box.Box(a)).sz()\n\nW satisfies Sz:\n    fn sz = self.n\n\nfn useNest(n: Nest of W) -> u64 = n.sz()\n"),
       "nestedIndirect" ->
         (sz + box.replace("a.sz()", "via(a)") +
@@ -119,7 +119,7 @@ class TotalityDispatchSuite extends munit.FunSuite:
       "    fn compare(other: P of A) = other.a.compare(self.a)\n" +
       "    assume prop irreflexive\n    assume prop transitive\n    assume prop nonStrict\n" +
       "    assume prop congruent\n    assume prop congruentRight\n    assume prop total\n\n" +
-      "fn grow(x: T is Ord, n: u64) -> bool with Diverge =\n" +
+      "rec fn grow(x: T is Ord, n: u64) -> bool with Diverge =\n" +
       "    if n == 0: x < x\n    else: grow(P.P(x), n - 1)\n"
     accepted(pair)
 

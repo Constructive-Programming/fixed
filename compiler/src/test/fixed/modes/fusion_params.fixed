@@ -59,7 +59,7 @@ fn pair(xs: List of u64) -> u64 with Overflow =
 fn twice(xs: List of u64) -> u64 with Overflow =
     xs.fold(0, (acc, x) -> acc + x) * 100 + xs.fold(0, (acc, _) -> acc + 1)
 
-fn again(xs: List of u64, n: u64) -> u64 with Diverge + Overflow =
+rec fn again(xs: List of u64, n: u64) -> u64 with Diverge + Overflow =
     xs.fold(0, (acc, x) -> acc * 2 + x) + (if n == 0: 0 else: again(upto(n), 0))
 
 // A consumer whose fold aborts part way.

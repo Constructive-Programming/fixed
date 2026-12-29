@@ -2,9 +2,29 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.41
+**Status:** Draft v0.3.51
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-28
+
+**Changes from v0.3.50.** Rule S4.8.b (new; `docs/decisions/P11-metaprogramming.md`, §7): the three props of `orderField`, the step of `compare` over the fields of a value.
+
+**Changes from v0.3.49.** Rule S3.7.c (owner's decisions of 2026-12-28, which replace D2): `Ascii` and `String.fromAscii` are gone. `String.fromUtf8` performs no `Decode` where the prover shows that its bytes are `ascii()`, or where they are the bytes of a `String`.
+
+**Changes from v0.3.48.** Rule S4.10.c (new; owner's decisions of 2026-12-28): `f"…"` with the layouts of C, and the members that it calls: `fixed` and `scientific` of `cap Rounded`, `hex` of `cap Hexadecimal`, `padLeft` and `padRight` of `cap Text`.
+
+**Changes from v0.3.47.** Rule S4.10.b (new; owner's request and decision of 2026-12-28): string interpolation, `s"…"`, `raw"…"` and a program's own prefixes. §5: the message of `trace` and `unreachable` with values is `trace"…"`.
+
+**Changes from v0.3.46.** Rule S4.7.e, item 3 (owner's request of 2026-12-28): the derived `show` adds each part to the text so far, so its time is linear in the length of the text.
+
+**Changes from v0.3.45.** §4.9 and §4.10 (`docs/plans/runtime-into-fixed.md`, step 6): the prelude parses and shows floats in Fixed, one text for every target. Rule S4.10.a (new) states the text of a float, which programs already got. No result changes.
+
+**Changes from v0.3.44.** §4.10 (`docs/plans/runtime-into-fixed.md`, step 5): the prelude writes the `show` of the integers, `bool` and `char` in Fixed; only that of the floats is provided by the compiler and the runtime. No result changes.
+
+**Changes from v0.3.43.** §4.15 (`docs/plans/runtime-into-fixed.md`, step 4): the members of `BigDecimal` are written in Fixed in the prelude, and no longer provided by the compiler and the runtime. The digits of a `Large` are an `Array of u8`. A program can build a `Large` where it tests `largeCanonical` first (Rule S4.15.a). No result changes.
+
+**Changes from v0.3.42.** Rule S3.7.c (new; owner's decisions of 2026-12-28, `docs/plans/runtime-into-fixed.md`, D1 and D2): `text.bytes()` reads a string's bytes without a copy, and `String.fromAscii` makes a string of `Ascii` values without a test. `trim`, `trimAscii` and the parsing of integers are written in Fixed in the prelude. No result changes.
+
+**Changes from v0.3.41.** Rule S4.16.c: the built-in array holds `char` and every data type that is an immediate, such as an enumeration or `Maybe of u8`. Before, it was `B005`.
 
 **Changes from v0.3.40.** Rule S4.7.e (new; owner's decision of 2026-12-28, `docs/decisions/P11-metaprogramming.md`, §7): the derived `==`, `compare` and `show` are default bodies of the prelude. No program changes its result.
 
@@ -192,9 +212,11 @@ It does **not** specify:
 | `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h); `sin`, `cos`, `exp`, `log`, `floor` (Rule S4.9.i); `truncateToI64`, `truncateToU64`, `truncateToU8` (Rule S4.9.j) |
 | `ToFloat`     | cap  | A number as a float, `toF64`, `toF32` (Rule S4.9.j); every numeric type satisfies it |
 | `ToInteger`   | cap  | An integer in another integer type, its value unchanged, `toU16`, `toI64` (Rule S4.9.l); every integer type satisfies it |
+| `Rounded`     | cap  | The text of a float with a given count of digits after the point, `fixed`, `scientific` (Rule S4.10.c) |
+| `Hexadecimal` | cap  | The digits of an integer in base 16, `hex` (Rule S4.10.c); every integer type satisfies it |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
-| `Text`        | cap  | Members of `String` that are not operators: `trim`, `trimAscii` (§3.7)   |
+| `Text`        | cap  | Members of `String` that are not operators: `bytes`, `trim`, `trimAscii` (§3.7), `padLeft`, `padRight` (Rule S4.10.c) |
 | `Show`        | cap  | `.show -> String` (§4.10)                                                |
 | `Clone`       | cap  | Explicit `.clone()`: an equal value on the heap, for a value the program knows is long-lived (§4.11) |
 | `Decimal`     | cap  | A decimal number of any precision, read and shown as ECMA-404 text; no arithmetic (§4.15) |
@@ -313,6 +335,30 @@ The effect is named `Decode` and has the one operation above; later decoders add
 Where nothing is trimmed, either is `s` itself: no string is allocated *(author's choice)*.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 28.
+
+**Rule S3.7.c (`bytes`, and text without `Decode`).** (Owner's decisions of 2026-12-28, `docs/plans/runtime-into-fixed.md`, D1 and D2.)
+
+```fixed
+pub fn ascii() -> cap of u8 =
+    prop inside: Self < 128
+
+pub cap Text:
+    fn bytes -> Bytes
+    …
+```
+
+- `s.bytes()` is the UTF-8 of `s` as a `Bytes` (Rule S3.7.a). It copies nothing: a `String` and an `Array of u8` are the same cell in memory, and the result shares it.
+- `String.fromUtf8(b)` performs no `Decode` and tests nothing at run time in two cases:
+  1. **Each element of `b` is shown to be `ascii()`.** A byte below 128 is its own encoding in UTF-8. The static prover shows it where the elements come from: a `tabulate`, a `set`, or a parameter or a result of type `Array of u8 is ascii()` (`spec/effects.md` Rule E3.6.e.11).
+  2. **`b` is `s.bytes()` of a `String`**, itself or through a `let` or the branches of an `if` or a `match`. A `set` on it is not such a value.
+
+```fixed
+fn digit(n: u64) -> u8 is ascii() = 48 + (n % 10).toU8()
+
+fn digits() -> String = String.fromUtf8(Updating.tabulate(10, digit))
+```
+
+Anywhere else the effect stays, also where the bytes are valid and the prover does not show it: text beyond ASCII that a program writes byte by byte is tested. No function makes a `String` on the caller's word. Where the compiler can write the array in place, the text is that array and nothing is copied (Rule S4.16.c).
 
 ## 4. Capability declarations (normative shape)
 
@@ -472,7 +518,7 @@ fn showField(i: u64, name: String, a: F is Show, rest: () -> String) -> String =
 
 1. **Who has them.** Unlike a derivation of a program, no type asks for them: each data type has the member where its fields have it (`spec/type_system.md` Rule 7.4), a type of the prelude too. A generic type needs no bound in its declaration. The bound is needed at the use, where the arguments are known.
 2. **What they cost.** The compiler writes the body out for each type that a program uses the member at, with the step in the place of each field. There is no closure and no call of the step. The first difference ends `==` and `compare`, and the last field is a call in tail position: two lists are compared in bounded native stack.
-3. **`show`** joins its text from left to right, whatever the order of the body says, since concatenation is associative; so a field is not copied once more for each field before it. It uses the built-in `concat`, also where a program has replaced that of `String` (§5).
+3. **`show`** adds each part to the text so far, from left to right, whatever the order of the body says, since concatenation is associative. A field of a data type with a derived `show` adds its own parts to that text (`spec/memory_management.md` Rule PR8.2.b), so no text of a part is made and copied: the time is linear in the length of the text. The text that a `show` of the program or of a type parameter's table gives is made first and copied once. A type whose variants have no fields gives a static text and allocates nothing. The native stack still grows with the depth of the value, since `)` follows the last field. `show` uses the built-in `concat`, also where a program has replaced that of `String` (§5).
 4. **What stays the compiler's:** the three members on primitive types and `String`, and `compare` and `show` of `BigDecimal` (§4.15).
 
 ### 4.8 `cap StrictPartialOrd`, `cap PartialOrd` and `cap Ord`
@@ -540,6 +586,30 @@ cap T:
 ```
 
 `P` satisfies `PartialOrd` with every law proved (`P.StrictPartialOrd.irreflexive` … `P.PartialOrd.congruentRight`, and `Eq`'s), has no `Ord`, so `a.compare(b)` on it is `error[T010]: P does not satisfy Ord`, and `T.total` is `error[E102]: prop failed: T.total; counterexample: a = P(0, 1), b = P(1, 0)` (`LawsSuite`; `modes/partial_ord` runs such an order).
+
+**Rule S4.8.b (The step of `compare`).** *(Owner's decision of 2026-12-28, as Rule S4.7.d for `==`.)* The laws of a derived `compare` are shown once, for its step:
+
+```fixed
+fn orderField(a: F is Ord, b: F, rest: () -> Order) -> Order =
+    a.compare(b).fold(() -> Order.Less, () -> rest(), () -> Order.Greater)
+prop orderReversed: forall (a: F is Ord, b: F, r: Order, s: Order) ->
+    s == r.fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less) implies
+    orderField(b, a, () -> s) ==
+        orderField(a, b, () -> r).fold(() -> Order.Greater, () -> Order.Equal, () -> Order.Less)
+prop orderTransitive: forall (a: F is Ord, b: F, c: F, r: Order, s: Order, t: Order) ->
+    (r == Order.Greater || s == Order.Greater || t == r.fold(() -> Order.Less, () -> s, () -> Order.Greater)) &&
+    orderField(a, b, () -> r) != Order.Greater && orderField(b, c, () -> s) != Order.Greater implies
+    orderField(a, c, () -> t) ==
+        orderField(a, b, () -> r).fold(() -> Order.Less, () -> orderField(b, c, () -> s), () -> Order.Greater)
+prop orderEach: forall (a: F is Ord, b: F, r: Order) ->
+    orderField(a, b, () -> r) == (if a < b: Order.Less else: if a == b: r else: Order.Greater)
+```
+
+The unknowns `r`, `s` and `t` are what the fields left give. The first prop: two values the other way round give the reverse. The second: of three values in order, the first and the last compare as the first of the two comparisons that is not `Equal`. A step that keeps both, with `Order.Equal` at the end and the order of the variants for two variants, gives every data type an order, a recursive one too. `compare` then gives `Equal` exactly where `==` holds, and every law of `StrictPartialOrd`, `PartialOrd` and `Ord` follows.
+
+The two laws do not say which order it is. They hold too of a step that puts the largest first, of one that compares the last field first, and of one that forgets the fields left. `orderEach` says it: the first field that is not equal decides.
+
+The prover shows the three from the body, in the compiler's tests. The induction, the agreement with `==` and the laws of `Ord` are proofs in Lean (`formal/Fixed/Derivation.lean`), of a model of data types and not of the compiler.
 
 ### 4.9 `cap Numeric`
 
@@ -843,7 +913,40 @@ pub cap Show:
 
 Convert a value to a human-readable `String`. `Show` is a lawful capability: `show` on a value of a type parameter needs `T is Show` (`spec/type_system.md` Rule 5.1.3). It is not the diagnostic mechanism. `inspect` and `trace` print a value of any type with no bound (`spec/diagnostics.md`). Auto-derived for `data` types whose every field type satisfies `Show` (component-wise concat with constructor name and parens).
 
-All primitive types (`bool`, integer types, `f32`, `f64`, `String`, `char`, `()`) satisfy `Show` via compiler-built-in formatters.
+All primitive types (`bool`, integer types, `f32`, `f64`, `String`, `char`, `()`) satisfy `Show`. The prelude writes the `show` of the integers (decimal digits, after a `-` where the value is below zero), of `bool` (`true`, `false`) and of `char` (the character itself).
+
+**Rule S4.10.a (The text of a float).** `show` of a finite `f64` gives the fewest significant digits, at most 17, that `f64.parse` reads back as the same value: for each count of digits, the decimal nearest to the value (the even last digit where two are as near), and of these the first that reads back. The digits are written out with at least one after the point where the value is at least 10⁻⁴ and below 10¹⁶ (`"10.0"`, `"0.30000000000000004"`), and otherwise as `d.ddde±xx`, with a sign and at least two digits in the exponent (`"1e+300"`, `"5e-324"`). Zero is `"0.0"`, or `"-0.0"`; the others are `"NaN"`, `"inf"` and `"-inf"`. An `f32` is shown as the `f64` of the same value. `parse` reads no `+`, so it does not read the text of a value from 10¹⁶ on.
+
+**Rule S4.10.b (String interpolation).** (Owner's request and decisions of 2026-12-28, after Scala's.) A name that touches the opening quote of a string literal makes it an interpolated one (`spec/syntax_grammar.ebnf`, `INTERPOLATED_LITERAL`). Its value holds expressions between its texts:
+
+```fixed
+s"Hi $name, ${a + b} left, $$5"        // a String, each value as its `show` gives it
+raw"C:\new\$file"                      // the same, and `\` is an ordinary character
+sql"select * from t where id = $id"    // what the program's `sql` makes of it
+```
+
+- *`s` and `raw`* give a `String`. The type of each value satisfies `Show`; a type parameter needs the bound (`T022` otherwise). Each piece is added to the text so far (`spec/memory_management.md` Rule PR8.2.b), so the time is linear in the length of the result. Where a value comes first, its own text is the one that grows: `s"$text$n"` adds to `text` in place where nothing else uses it.
+- *Any other prefix* is a function of the program without parameters. `sql"select $x, ${y} from t"` is `sql().text("select ").value(x).text(", ").value(y).text(" from t").done()`. A text without characters is left out. These are ordinary calls: `text` takes the source's characters, escapes not read, `value` states what it takes by its own bound, and `done` gives the result, which need not be a `String`.
+- *Evaluation* is from left to right, and the effects of an expression are those of the code around the literal.
+- `s`, `raw` and `f` (Rule S4.10.c) are not names: a variable `s` is no obstacle to `s"…"`, and a program cannot give them another meaning. `trace"…"` and `unreachable"…"` are the diagnostic sinks (`spec/diagnostics.md` Rule DG3.2).
+
+Scala passes all texts and all values to one method. Fixed has no argument list of values of different types, hence one call for each piece.
+
+**Rule S4.10.c (Layouts, `f"…"`).** (Owner's decisions of 2026-12-28, after Scala's `f` and C's `printf`.) `f"…"` is `s"…"`, but a value may have a layout right after it: `%`, a flag, a width, a point with a precision, and a conversion. The compiler reads the layout and replaces it with a call of the prelude; nothing reads a layout at run time.
+
+| Layout | Text | The value |
+|---|---|---|
+| `$n%d` | `n.show()` | satisfies `Integral` and `Show` |
+| `$n%x` | `n.hex()` | satisfies `Hexadecimal`, as each integer type does |
+| `$x%.2f` | `x.fixed(2)`; without a precision, 6 | satisfies `Rounded`, as `f32` and `f64` do |
+| `$x%.2e` | `x.scientific(2)`; without a precision, 6 | satisfies `Rounded` |
+| `$a%s`, `$a` | `a.show()` | satisfies `Show` |
+
+- *Width and flag.* `%5d` puts spaces before a text of fewer than 5 characters, `%-5d` puts them after it, and `%05d` puts zeros after the sign: `f"${-42}%05d"` is `-0042`. A width counts code points. A flag needs a width, `0` does not go with `s`, and a precision goes with `f` and `e` only.
+- *`%%`* is one `%`. Any other `%` that is no layout after a value is `E006`, as is a layout that is none of these. A value of a type that its layout does not take is an error at the value.
+- *`x.fixed(n)`* has `n` digits after the point, and no point where `n` is 0. *`x.scientific(n)`* has one digit before the point, `n` after it, and an exponent of at least two digits: `1.235e+04`. Both round the exact value of the float to the nearest, and of two texts as near take the one whose last digit is even, as C does: `(2.5).fixed(0)` is `2`, and `(2.675).fixed(2)` is `2.67`, since the float is below 2.675. The sign stays where all digits are 0: `-0.00`. What is no finite number has its `show`, and `%06.1f` puts spaces before that and not zeros.
+- *`n.hex()`* has small letters and no prefix. A negative integer gives its two's complement in the size of its type: `ff` for the `i8` -1.
+- *`text.padLeft(w, c)`* and *`text.padRight(w, c)`* give a text of at least `w` characters, with as many `c` before or after `text` as that takes.
 
 ### 4.11 `cap Clone`
 
@@ -976,15 +1079,15 @@ pub cap Decimal:
 pub data BigDecimal:
     SimpleInt(value: i64)
     Split(coefficient: i64, exponent: i32)
-    Large(negative: bool, digits: is Sequencing of u8 + Eq + Substitutive, exponent: i64)
+    Large(negative: bool, digits: Array of u8, exponent: i64)
 
-pub BigDecimal satisfies Decimal    // the compiler provides every member
-pub BigDecimal satisfies Show       // the compiler provides `show`: the canonical text
+pub BigDecimal satisfies Decimal
+pub BigDecimal satisfies Show       // the canonical text
 pub BigDecimal satisfies Eq         // derived: equality of values, by Rule S4.15.a
-pub BigDecimal satisfies Ord        // the compiler provides `compare`: by value; `lt` and `le` from it
+pub BigDecimal satisfies Ord        // `compare` is by value; `lt` and `le` from it
 ```
 
-`BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive` (the digits carry it, so that a representation of them with a declared `Eq` cannot be chosen): it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values, the only ones a program can build (Rule S4.15.a, `E111` otherwise); Rule S4.15.d makes them premises.
+`BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive`: it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values, the only ones a program can build (Rule S4.15.a, `E111` otherwise); Rule S4.15.d makes them premises.
 
 No member performs an effect. `BigDecimal` is the prelude's one satisfier of `Decimal`, so a choice
 point bounded by `Decimal` (`Json.Number`, §3.2) is represented by it.
@@ -997,23 +1100,23 @@ and whose coefficient without trailing zeros fits `i64` and whose exponent fits 
 everything else, a coefficient beyond `i64` or an exponent beyond `i32`, the digits from 0 to 9, the
 first and the last not zero. `1`, `1.0`, `10e-1` and `0.1e1` are `SimpleInt(1)`; `1.5` is
 `Split(15, -1)`; `1e19` is `Split(1, 19)`; `9223372036854775808` (one beyond `i64`) and
-`1e2147483648` are `Large`. So the derived `Eq`, field by field, is equality of values. The
-invariant of `Split` is a prop of the data type, `splitCanonical` (the coefficient has no trailing
-zero, and for an exponent from 1 to 18 the coefficient times ten to it leaves `i64`). Those of
-`Large` (its digits, and a value the other variants cannot hold) are the prop `largeCanonical`,
-stated through the prelude's function `largeCanonical(negative, digits, exponent) -> bool`, which
-has no body and an empty row: the prover takes it as an uninterpreted function, since a prop cannot
-yet speak of the elements of a sequence *(author's choice)*. The constructors the compiler and runtime
-provide (`parse`, `fromI64`, `fromU64`, `fromF64`) build every `BigDecimal` they return in its
-canonical variant and are trusted (`spec/properties.md` Rule P3.2.a). The
-owner's bound `u8 + between(0, 9)` on the digits is not built: a refinement is not yet a type
-argument (`E107`), so the digits are `u8` and their range is part of the invariant. The digits carry
-`+ Eq + Substitutive` so that `Eq` and `Substitutive` are derived *(author's choice, as `Json`'s fields carry `Show + Eq`, §3.2)*. Every
-`BigDecimal` that `parse` and the conversions build is canonical, and so is every one a program
-builds: each invariant is checked where a value is built (`spec/properties.md` Rule P3.2.a), so a
-program's `BigDecimal.Split(150, -2)` is `E111` (refuted), and a program cannot build a `Large` at
-all (`E111`: the prover does not show `largeCanonical`); its own `Split(15, -1)` is `1.5`. So `Ord`,
-`Eq` and `Substitutive` agree on every value a program can build (owner's decision of 2026-12-01).
+`1e2147483648` are `Large`. So the derived `Eq`, field by field, is equality of values. Both
+invariants are props of the data type, `splitCanonical` and `largeCanonical`, each a call of a
+predicate of the same name that the prelude writes (`spec/properties.md` Rule P3.2.c):
+`splitCanonical(coefficient, exponent)` holds where the coefficient has no trailing zero and, for an
+exponent from 1 to 18, the coefficient times ten to it leaves `i64`; `largeCanonical(negative,
+digits, exponent)` holds where the coefficient leaves `i64` or the exponent leaves `i32`, each digit
+is from 0 to 9, and the first and the last are not zero. The prover reads the first and takes the
+second as an unknown truth value, since a prop cannot yet speak of the elements of an array
+*(author's choice)*. The owner's bound `u8 + between(0, 9)` on the digits is not built: a refinement
+is not yet a type argument (`E107`), so the digits are `u8` and their range is part of the invariant.
+
+Each invariant is checked where a value is built (`spec/properties.md` Rule P3.2.a), in the
+prelude's code as in a program's; nothing is trusted. So a program's `BigDecimal.Split(150, -2)` is
+`E111` (refuted), its `Split(15, -1)` is `1.5`, and it may build a `Large` in the branch of an `if`
+that calls `largeCanonical` on the same three fields, else `E111`. `parse` and the conversions build
+every value in the variant given above. So `Ord`, `Eq` and `Substitutive` agree on every value there
+is (owner's decision of 2026-12-01).
 
 **Rule S4.15.b (`parse`).** `BigDecimal.parse(text)` (or `Decimal.parse`, or `D.parse` for `D is Decimal`) reads the whole string as
 an ECMA-404 number and nothing more: `-?`, then `0` or a digit 1-9 and digits, then optionally `.`
@@ -1035,7 +1138,7 @@ and `n - k` zeros (`100000000000000000000`); where `0 < n <= 21`, the digits wit
 a point and the others if any, `e`, a `-` if negative, and `n - 1` (`1e21`, `1.5e-7`), never a
 `+`. The notation is not kept: `1.0` and `10e-1` print as `1`. Every `i64` prints as its `show`.
 
-**Rule S4.15.d (Order).** `compare` is by value: `-1e30 < -1e29`, `1.25 < 1.5`, `1` equals `1.0`. Its laws (§4.8) are premises wherever a prop names `BigDecimal`, as `BigDecimal.StrictPartialOrd.transitive` and the rest, `assumed` without an `assume` in the program (the one exception to Rule S4.8.a's `E112`), trusted from the runtime: `props.lock` writes them `assumed` with the reason `trusted: the runtime's compare and == (fixed_rt.c), checked by modes/decimal_laws` (owner's decision of 2026-12-01, evening, item 7). The test `modes/decimal_laws` checks, over hostile texts (`1`, `1.0`, `10e-1`, `-0`, the ends of `i64` and one past each, `1e19`, exponents past `i32`, long digit runs differing in the last digit, one value as `Split` and as `Large` candidates), that `a == b` exactly where `compare` gives `Equal`, that `compare` is antisymmetric in sign, and transitivity over every triple. For the prover a `BigDecimal` is an opaque value, its comparisons uninterpreted, since its shape holds a choice point; a type whose derived order rests on it offers no laws.
+**Rule S4.15.d (Order).** `compare` is by value: `-1e30 < -1e29`, `1.25 < 1.5`, `1` equals `1.0`. Its laws (§4.8) are premises wherever a prop names `BigDecimal`, as `BigDecimal.StrictPartialOrd.transitive` and the rest, `assumed` without an `assume` in the program (the one exception to Rule S4.8.a's `E112`), trusted: `props.lock` writes them `assumed` with the reason `trusted: the prelude's compare and ==, checked by modes/decimal_laws` (owner's decision of 2026-12-01, evening, item 7). The test `modes/decimal_laws` checks, over hostile texts (`1`, `1.0`, `10e-1`, `-0`, the ends of `i64` and one past each, `1e19`, exponents past `i32`, long digit runs differing in the last digit, one value as `Split` and as `Large` candidates), that `a == b` exactly where `compare` gives `Equal`, that `compare` is antisymmetric in sign, and transitivity over every triple. For the prover a `BigDecimal` is an opaque value, its comparisons uninterpreted, since it does not read the body of `compare`; a type whose derived order rests on it offers no laws.
 
 **Rule S4.15.e (Conversions).** `fromI64` is `SimpleInt`, and `fromU64` is exact and total.
 `fromF64(x)` is the shortest decimal that reads back to `x`, the digits `x.show()` prints (§4.10):
@@ -1045,22 +1148,13 @@ and `-1` as `u64` are `none`). `toF64` is `f64.parse(d.show())` (Rule S4.9.c): t
 ties to even, `none` above the largest finite value, zero (of the value's sign) below half the least
 subnormal. `isInteger` holds for an integer, zero among them.
 
-**Why the compiler provides the members.** `BigDecimal`'s members are provided by the compiler
-and the runtime, not written in Fixed, for two reasons of the present state: the prelude has no
-access to a `String`'s bytes (no member reads a character, and `Bytes`, Rule S3.7.a, is not built),
-so `parse` cannot be written; and the backend compiles no static (`Self.fn`) bodies of a
-satisfaction, which `parse`, `fromU64` and `fromF64` are. The surface above is the contract; a
-later version written in Fixed replaces the inside without changing it.
-
-**As built.** The compiler provides the members on the prelude's `BigDecimal` (`backend/Decimals.scala`;
-runtime `fx_dec_…`): the backend moves a value into the runtime's decimal register, field by field
-and digit by digit, and builds one from it in the variant Rule S4.15.a gives; `show` is the
-runtime's text of the register, and `compare`, `toF64` (`fx_parse_f64`), `toI64` and `toU64`
-(`fx_parse_int`: an integer that fits 64 bits shows as its digits) and `isInteger` read that text, `fromU64` and `fromF64` parse the text of the number. A program's own data type that satisfies
-`Decimal` writes its bodies, as for any capability. Not built: `Decimal` through a capability table
-(a value of a type parameter bounded by `Decimal`), and `Ord` and `Substitutive` in `Json.Number`'s
-bound, which wait for the equality work. State: `docs/plans/implementation-plan.md`, Phase 4.2,
-item 39.
+**As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`). `parse` reads the
+bytes of the text (Rule S3.7.c) and copies the digits once, into the array of a `Large` or a
+temporary one; `show` writes bytes that are `ascii()`. `compare` compares the exponents and the arrays of
+digits, not texts. `toU64` and `toF64` read the text that `show` gives, and `fromF64` the text of the
+number. A program's own data type that satisfies `Decimal` writes its bodies in the same way. Not
+built: `Ord` and `Substitutive` in `Json.Number`'s bound, which wait for the equality work. State:
+`docs/plans/implementation-plan.md`, Phase 4.2, item 39.
 
 ### 4.16 `cap Indexed` and `type Map`
 
@@ -1131,7 +1225,7 @@ cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     prop ended: forall (c: Self, i: I) -> i < 0 || c.size() <= i implies c.get(i).fold((_) -> false, () -> true)
 ```
 
-`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer, float or `bool` `A` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width, a `bool` in one byte, 0 or 1; `set` writes in place when the array is held alone and copies it once otherwise.
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an immediate `A` (`spec/compilation_model.md` Rule CM3.5): an integer, a float, `bool`, `char`, or a data type of at most 8 bytes that holds no reference and is no resource, such as an enumeration, `Maybe of u8` or a record of three `u8` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width, a `bool` in one byte, 0 or 1, and a data type in 1, 2, 4 or 8; `set` writes in place when the array is held alone and copies it once otherwise.
 
 `set` has no failure to report: the index is refined (owner's decision of 2026-12-24), so each call proves `0 <= i && i < a.size()` or is `E107` at the index (`spec/effects.md` Rule E3.6.e, "A parameter of a capability's method"). What proves it:
 
@@ -1307,7 +1401,7 @@ cap Folding:
 - A type that does not write `find` gets the one above. It calls `pred` on the parts in order, up to the first that `pred` accepts, and on none after it. A list also stops there.
 - A type of a program that satisfies `Folding` need not write `fold` and `foldRight` (`spec/type_system.md` Rule 7.4.l).
 
-**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; so are a `combine` that calls itself, as the append of a list does, and one over `wrappingSub`, of which no law speaks.
+**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; so is a `combine` over `wrappingSub`, of which no law speaks. The laws of a `combine` that calls itself, as the append of a list does, are shown by induction (`spec/properties.md` Rule P7.2.d).
 
 **`cap Parallel`** is *specified, not built* (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
 
@@ -1412,7 +1506,7 @@ pub fn inspect(x: T) -> T = ...           // body supplied by the compiler
 pub fn trace(message: String) -> () = ... // body supplied by the compiler
 ```
 
-Being a sink is a property of these two declarations (`spec/diagnostics.md` Rules DG3.1, DG3.2): `inspect` takes a value of any type with no bound, and the argument of `trace` must be a string literal, whose names in braces are interpolated. A program that declares its own `inspect` or `trace` hides the prelude's (`warning[W060]`, `spec/type_system.md` Rule 4.3.a) and gets an ordinary function.
+Being a sink is a property of these two declarations (`spec/diagnostics.md` Rules DG3.1, DG3.2): `inspect` takes a value of any type with no bound, and the message of `trace` must be a string literal, `trace("…")` or, with values, `trace"…$x…"`. A program that declares its own `inspect` or `trace` hides the prelude's (`warning[W060]`, `spec/type_system.md` Rule 4.3.a) and gets an ordinary function.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 5.
 

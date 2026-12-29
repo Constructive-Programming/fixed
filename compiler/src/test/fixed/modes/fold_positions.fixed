@@ -18,7 +18,7 @@ data K:
     Later(f: u64 -> K)
     Wrapped(q: Q of K)
 
-fn total(k: K) -> u64 with Diverge + Overflow =
+rec fn total(k: K) -> u64 with Diverge + Overflow =
     k.fold(
         () -> 1,
         (p) -> match p:

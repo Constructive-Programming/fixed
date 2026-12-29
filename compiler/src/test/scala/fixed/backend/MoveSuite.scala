@@ -11,10 +11,10 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
     modes.foreach { m =>
       val code = ir("fip_moves", src, m)
       val fns = Native.definitions(code)
-      val body = (f: String) => fns.collectFirst { case (n, d) if n.startsWith(s"@\"fx_u_$f") => d._2 }.get
       val ops = (f: String) =>
         "@(fx_(?:dup|drop|drop_moved|reuse_excl_moved|reuse_moved|reuse_excl|reuse))\\(ptr %[^,)]+(?:, i32 (\\d+))?".r
-          .findAllMatchIn(body(f)).map(x => Option(x.group(2)).fold(x.group(1))(n => s"${x.group(1)} $n")).toList
+          .findAllMatchIn(fns.collect { case (n, d) if n.startsWith(s"@\"fx_u_$f") => d._2 }.mkString)
+          .map(x => Option(x.group(2)).fold(x.group(1))(n => s"${x.group(1)} $n")).toList
       assertEquals(ops("bump"), List("fx_drop_moved 0", "fx_reuse_excl_moved 2"), s"$m: reused in place")
       assertEquals(ops("T.fold[u64]"), List("fx_drop_moved 0", "fx_drop_moved 5"), s"$m: freed, both subtrees moved")
       assertEquals(ops("again"), List("fx_drop"), s"$m: the match borrows a scrutinee live after it")
@@ -27,10 +27,10 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
     */
   test("a callee that consumes stays owned where only the owner of its argument lives on"):
     val src = "use std.io.Console\n\ndata S:\n    SE\n    SC(h: String, t: S)\n\ndata Z:\n    ZE\n" +
-      "    ZC(h: String, n: u64, t: Z)\n\nfn cat(xs: S, n: u64) -> Z =\n    match xs:\n" +
+      "    ZC(h: String, n: u64, t: Z)\n\nrec fn cat(xs: S, n: u64) -> Z =\n    match xs:\n" +
       "        S.SC(h, t) => Z.ZC(h, n, cat(t, n))\n        S.SE => Z.ZE\n\n" +
-      "fn len(xs: S) -> u64 with Overflow =\n    match xs:\n        S.SC(_, t) => 1 + len(t)\n        S.SE => 0\n\n" +
-      "fn size(z: Z) -> u64 with Overflow =\n    match z:\n        Z.ZC(_, n, t) => n + size(t)\n        Z.ZE => 0\n\n" +
+      "rec fn len(xs: S) -> u64 with Overflow =\n    match xs:\n        S.SC(_, t) => 1 + len(t)\n        S.SE => 0\n\n" +
+      "rec fn size(z: Z) -> u64 with Overflow =\n    match z:\n        Z.ZC(_, n, t) => n + size(t)\n        Z.ZE => 0\n\n" +
       "fn tailThenAll(xs: S) -> u64 with Overflow =\n    match xs:\n" +
       "        S.SC(_, t) => len(t) + size(cat(t, 2)) + size(cat(xs, 3))\n        S.SE => 0\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(tailThenAll(S.SC(\"a\".concat(\"b\"), S.SE)).show())\n"
@@ -49,7 +49,7 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
     */
   test("a field used before its cell ends is borrowed from it"):
     val src = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" +
+      "rec fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" +
       "fn both(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(_, t) => sum(t) + sum(xs)\n" +
       "        L.E => 0\n\nfn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(both(L.C(1, L.C(2, L.E))).show())\n"

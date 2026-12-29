@@ -2,9 +2,19 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.43
-**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.28.
+**Status:** Draft v0.5.48
+**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-28
+
+**Changes from v0.5.47.** Rule 7.4.b.2: the guarantee is for `para` too. Rule 7.4.g: when a call of `para` builds functions.
+
+**Changes from v0.5.46.** New Rule 7.4.h.2 (owner's decision of 2026-12-28, `docs/decisions/P13-recursion.md`): a recursive function is written `rec fn`, and the compiler warns of each.
+
+**Changes from v0.5.45.** Rule 7.4.g (owner's decision of 2026-12-28): a callback of `para` takes, beside each recursive field, a function that folds it. Before, it took the folded result, so that a search visited every node. Rule 7.4.b.3: when the `para` of linear data runs in bounded native stack.
+
+**Changes from v0.5.44.** Rule 6.3.0, "What may stand before `is`": a refinement of the elements of an array is built (`spec/effects.md` Rule E3.6.e.11).
+
+**Changes from v0.5.43.** Rule 7.4.b.3 (owner's request of 2026-12-28): the derived `show` of a type whose last field is of the type itself runs in bounded native stack.
 
 **Changes from v0.5.42.** Rule 7.4.k, item 4 (owner's decision of 2026-12-28): the automatic `==`, `compare` and `show` are default bodies of the prelude. No program changes its result.
 
@@ -368,7 +378,7 @@ fn label(x: T) -> String = x.show               // ERROR: T has no bound Show
 fn label(x: T is Show) -> String = x.show       // allowed
 ```
 
-Diagnostics have their own mechanism. `inspect(x)` and `trace("…{x}…")` accept a value of any type, with no bound. They write to the diagnostic channel, and their text never becomes a value the program holds (`spec/diagnostics.md`, Rules DG3.1–DG3.6). `Show` stays a lawful capability and is not the diagnostic mechanism.
+Diagnostics have their own mechanism. `inspect(x)` and `trace"…$x…"` accept a value of any type, with no bound. They write to the diagnostic channel, and their text never becomes a value the program holds (`spec/diagnostics.md`, Rules DG3.1–DG3.6). `Show` stays a lawful capability and is not the diagnostic mechanism.
 
 Reason: a function of type `T -> T` has one implementation only if it cannot inspect `T`. Baseline code has no table to call for an unbounded `T` (`spec/compilation_model.md` Rule CM4.3).
 
@@ -841,7 +851,7 @@ fn validateAge(age: u8 is between(0, 150)) -> u8 = age
 
 Per the grammar (`syntax_grammar.ebnf` §10 — `CapBound = CapRef | RefinementCall | PrimitiveType`), a `RefinementCall` is exactly `LOWER_IDENT "(" ArgList? ")"` — the lowercase generator name applied to value-args. The result is a refinement cap that the typer treats as if it were a Marker-classified cap with the generator's prop body as obligation.
 
-**What may stand before `is`** (owner's decision, fourth round of P6). A refinement applies to any type that is already known, not only to a type parameter: a primitive type (`u8 is between(0, 150)`), a declared type (`Bytes is validUtf8()`), an applied type in parentheses (`(List of u8) is nonEmpty()`); grammar `RefinedType`. Where the name before `is` is a type in scope and every bound of the chain is a refinement call, the form refines that type and binds no name, so Rule 4.3.d (`T004`) does not apply to it. Without parentheses an `is` after `of` belongs to the argument: `List of u8 is positive()` refines the element. (Both readings confirmed by the owner.) As built, the parser reads a primitive type before `is` (`u64 is between(0, 150)`, the same tree as `is u64 + between(0, 150)`), and a data type in scope before `is` and refinement calls (`Volume is sized(w, h, d)`), not yet a parenthesised type; where a refinement is established, `spec/effects.md` Rule E3.6.e ("Where a refinement is established", as built).
+**What may stand before `is`** (owner's decision, fourth round of P6). A refinement applies to any type that is already known, not only to a type parameter: a primitive type (`u8 is between(0, 150)`), a declared type (`Bytes is validUtf8()`), an applied type in parentheses (`(List of u8) is nonEmpty()`); grammar `RefinedType`. Where the name before `is` is a type in scope and every bound of the chain is a refinement call, the form refines that type and binds no name, so Rule 4.3.d (`T004`) does not apply to it. Without parentheses an `is` after `of` belongs to the argument: `List of u8 is positive()` refines the element. (Both readings confirmed by the owner.) As built, the parser reads a primitive type before `is` (`u64 is between(0, 150)`, the same tree as `is u64 + between(0, 150)`), and a data type in scope before `is` and refinement calls (`Volume is sized(w, h, d)`), not yet a parenthesised type; of the refinements of an element, those of an `Array` of integers are built (`Array of u8 is ascii()`, `spec/effects.md` Rule E3.6.e.11); where a refinement is established, `spec/effects.md` Rule E3.6.e ("Where a refinement is established", as built).
 
 **Two spellings** (owner's decision, fourth round of P6). A chain that starts with a known type and continues with refinement calls only means the same refinement: `String + minLength(3) + maxLength(32)` is `String is minLength(3) + maxLength(32)`. Both are accepted, in a signature and on the right of a `type` alias (`type Username = String is minLength(3) + maxLength(32)`). The alias names the refined type: it has every member of `String`, a `Username` passes where a `String` is wanted, and a `String` passes where a `Username` is wanted once the props are `proved` or `assumed` (§8.5.1). A chain that mixes a type with a capability (`String + Show`) stays an error: `+` otherwise joins capabilities only. No capability stands in for `String` (`spec/stdlib.md` OQ-S3).
 
@@ -1320,15 +1330,17 @@ The report's open questions are decided: effects by condition 4; panics by an in
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4, and Phase 4, "Fold specializer"; Phase 4.2, item 39. The internal may-panic analysis (`backend/Panics.scala`) covers `unfold`, `unfoldN`, builders, chains of transformers, known callbacks and transitive calls; `unreachable` and `impossible` constructor mappings lower to runtime panics (`backend/Lower.scala`), with facts-lane discharge and a panic entry in capability tables (`spec/type_system.md` Rule 8.2). Unknown callbacks and indirect table calls are conservative; a panic site outside those forms is not proven safe.
 
-**Rule 7.4.b.2 (Guaranteed specialisation).** When an argument of an auto-derived `fold` (including the prelude `Folding` left fold of a list), `unfold` or `unfoldN` of a statically known data type is a lambda or a statically known function, the compiler **must** compile the call with that argument inlined or passed explicitly to a specialised direct helper: no callback closure allocation and no indirect call per step at the site. The guarantee holds for each known argument individually, even where another callback argument is unknown; the known code and its captures are propagated through aliases, forwarded parameters, recursive loops, concrete clones and other higher-order sites where the code is statically known, and a statically known top-level function is called directly without a wrapper closure. Propagation also passes through a non-escaping wrapper lambda that captures a known closure, including a wrapper body that does more than call the capture and a captured closure with known captures of its own; the nested code structure is part of the helper and copy keys, and nesting is bounded (a repeated code on the nesting path or the implementation's finite depth bound stops it and passes the nested closure opaquely, keeping the program correct). A closure that escapes or is reached through a data structure is still built where it is used, and its call remains dynamic. The mandatory specialisation ignores the optional general copy controls (`--max-step-inline-size`, `--no-step-copies`) and runs in every build mode, with fusion on or off.
+**Rule 7.4.b.2 (Guaranteed specialisation).** When an argument of an auto-derived `fold` (including the prelude `Folding` left fold of a list), `para`, `unfold` or `unfoldN` of a statically known data type is a lambda or a statically known function, the compiler **must** compile the call with that argument inlined or passed explicitly to a specialised direct helper: no callback closure allocation and no indirect call per step at the site. The guarantee holds for each known argument individually, even where another callback argument is unknown; the known code and its captures are propagated through aliases, forwarded parameters, recursive loops, concrete clones and other higher-order sites where the code is statically known, and a statically known top-level function is called directly without a wrapper closure. Propagation also passes through a non-escaping wrapper lambda that captures a known closure, including a wrapper body that does more than call the capture and a captured closure with known captures of its own; the nested code structure is part of the helper and copy keys, and nesting is bounded (a repeated code on the nesting path or the implementation's finite depth bound stops it and passes the nested closure opaquely, keeping the program correct). A closure that escapes or is reached through a data structure is still built where it is used, and its call remains dynamic. The mandatory specialisation ignores the optional general copy controls (`--max-step-inline-size`, `--no-step-copies`) and runs in every build mode, with fusion on or off.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4, and Phase 4, "Fold specializer"; Phase 4.2, item 37. `backend/Steps.scala` builds copies `g@k:code,…` that take captures explicitly and direct helpers `code@explicit` (named `code@explicit({nested})` when a capture propagates), propagates captures through non-escaping wrapper lambdas up to `Steps.maxCaptureDepth` levels or until a code repeats, inlines named-function wrappers and eliminates a non-escaping closure construction; copies of forwarders that feed a mandatory derived callback are mandatory too.
 
 These two guarantees are **mandatory specialisations** (`spec/compilation_model.md` Rule CM5.5). They are part of code generation, not of profile-guided optimisation: they are not charged to the clone budget and hold in every build mode, including `--no-specialise`. In a baseline version whose data type is a type parameter, the data type is not statically known and neither guarantee applies; in a clone of it for a known type both apply again. The same holds for a call of a generic builder, consumer or transformer in a baseline version whose type arguments mention the version's own type parameters (Rule 7.4.b.1).
 
-**Rule 7.4.b.3 (Native stack of derived members).** The derived `fold` (Rule 7.4.a), `para` (Rule 7.4.g), `unfold` (Rule 7.4.b, with a step of the first three forms in its table) and `map` (Rule 7.4.c) of **linear data** run in bounded native stack, whatever the length of the value. Data is linear when it has a variant without fields and a variant with a field of type `Self`, each variant's field of type `Self` is its last field, and no other field mentions the data type: `List` and `Nat` are linear. The result is the one the recursive definition gives; the method is the implementation's. `unfold` and `map` build the cells in order in a loop. `fold` combines from the last cell (Rule 7.4.a); the form adopted reverses the spine and then folds from the end in a loop. The reversal is in place only where the spine is exclusively owned; a shared spine is reversed into a copy, which is not `fip` (Rule MM18.1), since `fold` only borrows `self` (`spec/compilation_model.md` Rule CM4.6). `para` also runs in a loop, and keeps every original sub-value alive for its callbacks on a stack of frames: one allocation per cell, and no reuse in place.
+**Rule 7.4.b.3 (Native stack of derived members).** The derived `fold` (Rule 7.4.a), `para` (Rule 7.4.g), `unfold` (Rule 7.4.b, with a step of the first three forms in its table) and `map` (Rule 7.4.c) of **linear data** run in bounded native stack, whatever the length of the value. Data is linear when it has a variant without fields and a variant with a field of type `Self`, each variant's field of type `Self` is its last field, and no other field mentions the data type: `List` and `Nat` are linear. The result is the one the recursive definition gives; the method is the implementation's. `unfold` and `map` build the cells in order in a loop. `fold` combines from the last cell (Rule 7.4.a); the form adopted reverses the spine and then folds from the end in a loop. The reversal is in place only where the spine is exclusively owned; a shared spine is reversed into a copy, which is not `fip` (Rule MM18.1), since `fold` only borrows `self` (`spec/compilation_model.md` Rule CM4.6). `para` also runs in a loop where every callback is a lambda that calls the function of its recursive field on every path, uses that function for nothing else, and performs no effect but the arithmetic ones and `Diverge`. It then keeps every original sub-value alive for its callbacks on a stack of frames: one allocation per cell, and no reuse in place. Any other `para` calls itself where the callback calls the function: one native frame per level that is folded. As built, a call of the function in tail position takes none where the call of `para` has a version of its own for its callbacks, and one frame with `--no-specialise`.
 
-The derived members of other recursive data (trees, rose trees, snoc lists; a mutually recursive group derives none, Rule 7.5.a) take one native frame per level of the value; a level that a step skips takes none. Bounded native stack for them is not specified yet (`spec/memory_management.md` OQ-PR5).
+The derived `show` runs as a loop over the last field where a variant's last field is of the type itself, also if other fields are of it. It counts the levels and adds their closing parentheses at the end. So a list takes no native stack for its length, and a tree takes a frame only for each level to the left.
+
+The other derived members of other recursive data (trees, rose trees, snoc lists; a mutually recursive group derives none, Rule 7.5.a) take one native frame per level of the value; a level that a step skips takes none. Bounded native stack for them is not specified yet (`spec/memory_management.md` OQ-PR5).
 
 The loop form of `fold` is adopted by the owner (P6, fourth round, decision 3).
 
@@ -1366,7 +1378,7 @@ These accessors are auto-implemented and require no `satisfies` declaration.
 
 **Rule 7.4.e (Marker / refinement caps are never auto-derived).** Marker caps (no methods) and refinement caps generated by `fn -> cap` impose `prop` obligations only; they are never auto-derived. Satisfaction is by static verification (see `spec/properties.md`), not by code synthesis.
 
-**Rule 7.4.g (Paramorphism — `para`).** Every recursive `data` declaration (any variant has at least one field of type `Self`, transitively) gets an auto-derived `para<R>` method (paramorphism). The `para` shape mirrors `fold` (Rule 7.4.a) one callback per variant, recursive positions pre-folded to `R` — *plus* each recursive field's original subtree is also passed to the callback alongside the folded result.
+**Rule 7.4.g (Paramorphism — `para`).** Every recursive `data` declaration (any variant has at least one field of type `Self`, transitively) gets an auto-derived `para<R>` method (paramorphism). The `para` shape mirrors `fold` (Rule 7.4.a): one callback per variant. For each recursive field the callback takes two arguments: the original subtree, then a function without parameters that folds the subtree and gives its result.
 
 ```fixed
 data Tree of A:
@@ -1377,14 +1389,29 @@ data Tree of A:
 // Auto-derived:
 //   fn para<R>(
 //       onLeaf:   (value: A) -> R,
-//       onBranch: (leftOrig: Tree of A, leftFolded: R,
+//       onBranch: (left: Tree of A, leftResult: () -> R with E,
 //                    value: A,
-//                    rightOrig: Tree of A, rightFolded: R) -> R,
-//       onEmpty:  () -> R,
-//   ) -> R
+//                    right: Tree of A, rightResult: () -> R with E) -> R with E,
+//       onEmpty:  () -> R with E,
+//   ) -> R with E
+
+fn has(t: Tree of u64, x: u64) -> bool =      // takes one path of the tree
+    t.para((v) -> v == x,
+        (_, inLeft, v, _, inRight) -> if x < v: inLeft() else: if x > v: inRight() else: true,
+        () -> false)
 ```
 
-Paramorphism subsumes catamorphism (the original-subtree arguments may simply be ignored) but enables structural decisions that depend on the *original* shape, not just the folded result. Canonical use: peephole optimizers that rewrite based on local subtree shape (`Neg(Neg(x))` → `x`), or BST `insert` where one subtree is rebuilt and the other is preserved verbatim.
+A subtree is folded where the callback calls its function, and not before:
+
+- A subtree whose function is not called is not folded, and the effects of its callbacks are not performed. So `has` above takes as many steps as the tree is deep, and `xs.para((h, _, rest) -> p(h) || rest(), () -> false)` stops at the first element that `p` accepts.
+- The effects of a subtree happen at the call. Two calls of one function fold the subtree twice: bind the result with `let` where it is used twice.
+- The function is an ordinary value. A callback may pass it on (`par sum(left(), right())` runs both folds at once) or return it.
+
+Where every callback calls its functions on every path, the compiler may fold the subtrees first and pass the results (Rule 7.4.b.3). No program can tell the difference, since it does so only where no callback has an effect that shows the order.
+
+Where every callback is known at the call (Rule 7.4.b.2) and does no more with the functions than call them, no function is built: each call of one is a direct call. Else the call builds a function for each recursive field of each value it folds, which costs several times what a `fold` does. The memory report lists such a call with the reason (`spec/memory_management.md` §19). It is not a warning.
+
+Paramorphism subsumes catamorphism (the original-subtree arguments may simply be ignored) but enables structural decisions that depend on the *original* shape, not just the folded result, and a walk that ends early. Canonical use: peephole optimizers that rewrite based on local subtree shape (`Neg(Neg(x))` → `x`), or BST `insert` where one subtree is rebuilt and the other is preserved verbatim.
 
 Fixed's auto-derived `para` is sound for any total-recursion `data` declaration; it produces no infinite descent because it dispatches on one constructor layer per call and the recursion is driven by the data's structure (just like `fold`).
 
@@ -1455,26 +1482,26 @@ A recursive function that is neither is `error[T027]: <f> calls itself` (or `<f>
 - `with Diverge`, when the recursion is not on a sub-value at all. Where a call passes an integer, the diagnostic first says what the prover does not show, with the first distance it read, and suggests an `if` that tests it (with `<` or `>=`, where the program tests `==`).
 
 ```fixed
-fn total(xs: L) -> u64 with Overflow =      // accepted: structural on xs
+rec fn total(xs: L) -> u64 with Overflow =      // accepted: structural on xs
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0
 fn total(xs: L) -> u64 with Overflow =      // the same with fold; runs in bounded stack (Rule 7.4.b.3)
     xs.fold((h, rest) -> h + rest, () -> 0)
 
-fn size(m: M of (A, B)) -> u64 with Overflow = // accepted: structural, at other type arguments
+rec fn size(m: M of (A, B)) -> u64 with Overflow = // accepted: structural, at other type arguments
     match m:
         M.Leaf(a, b) => 1
         M.Flip(r) => 1 + size(r)
 
-fn deep(p: T is Show, n: u64) -> String =   // accepted: `n - 1` is from 0 up to `n`, since `n` is not 0
+rec fn deep(p: T is Show, n: u64) -> String =   // accepted: `n - 1` is from 0 up to `n`, since `n` is not 0
     if n == 0: p.show() else: deep(Pair.Pair(p, p), n - 1)
-fn upTo(i: u64, n: u64) -> u64 with Overflow =   // accepted: `n - i` is at least 0 and falls
+rec fn upTo(i: u64, n: u64) -> u64 with Overflow =   // accepted: `n - i` is at least 0 and falls
     if i >= n: i else: upTo(i + 1, n)
-fn meet(i: u64, n: u64) -> u64 with Overflow =   // ERROR T027: `i` may start above `n`, and never meet it
+rec fn meet(i: u64, n: u64) -> u64 with Overflow =   // ERROR T027: `i` may start above `n`, and never meet it
     if i == n: i else: meet(i + 1, n)
-fn meet(i: u64, n: u64) -> u64 with Diverge + Overflow = …   // accepted
-fn deep(p: T is Show, n: Nat) -> String =   // accepted: structural on n
+rec fn meet(i: u64, n: u64) -> u64 with Diverge + Overflow = …   // accepted
+rec fn deep(p: T is Show, n: Nat) -> String =   // accepted: structural on n
     match n:
         Nat.Zero => p.show()
         Nat.Succ(k) => deep(Pair.Pair(p, p), k)
@@ -1487,6 +1514,27 @@ fn deep(p: T is Show, n: Nat) -> String =   // accepted: structural on n
 Use the same termination criterion as for explicit calls. Traversing a strict stored subvalue can establish descent. Constructing a fresh resource, removing an entry from a queue that may grow, or moving an owner into a failure establishes no decrease by itself. For example, a release of `H` that can fail with a newly constructed `H` can start an unbounded chain even when no source call names `release`. Check mutual cycles the same way. An acyclic chain adds no `Diverge` merely because cleanup can fail.
 
 When termination of a reachable cycle cannot be established, require `Diverge` under Rule 7.4.h (`T027` for undeclared recursion). A release declares it in the effect row of its `Resource` satisfaction. Propagate this effect through cleanup requirements and check callers under Rule E5.2. Unknown dispatch must retain possible cleanup edges. A compiler analysis limit cannot establish termination. The check applies before specialization, including when no handler inspects suppressed failures.
+
+**Rule 7.4.h.2 (`rec fn`).** A function that calls itself, alone or through other functions, is written `rec fn`: a top-level or a nested function, a member of a `satisfies` block, a default body of a capability (`rec Self.fn` for a static member). Without the mark it is `error[T035]`, one for each function of the cycle. A `rec fn` that nothing leads back to is `warning[W118]`.
+
+Each cycle of `rec fn`s is `warning[W117]`, at its first function: recursion is discouraged in Fixed, and a future version may not allow recursive calls at all. The hint shows how to write the function with `fold`, `para` or `unfold`. The warning is given whether the recursion is structural, counts, or is under `Diverge`.
+
+```fixed
+rec fn total(xs: L) -> u64 with Overflow =     // WARNING W117: write it with `fold`
+    match xs:
+        L.C(h, t) => h + total(t)
+        L.E => 0
+fn total(xs: L) -> u64 with Overflow = xs.fold((h, rest) -> h + rest, () -> 0)
+```
+
+What counts is a call that the program writes and that says what it calls. Not counted, so without a mark and a warning:
+
+- the functions of the prelude, and a member that the compiler makes (Rule 7.4.l);
+- a call through a bound, `a.same(b)` with `a: F is Same`: the type of a caller gives its body. A member made of the fields of each type (Rule 7.4.k) needs no mark, and its recursion is that of the data;
+- a default body that a type inherits. The member that the type writes is marked, where the default calls it and it calls the default;
+- a cleanup that the compiler adds (Rule 7.4.h.1).
+
+Rule 7.4.h still says which recursion is accepted. A function that it refuses is `T027` or `T028` alone.
 
 **Rule 7.4.i (Termination of `unfold`).** A derived `unfold` produces a finite value only if every chain of `build` calls ends. An `unfold` whose termination is established adds no traversal-induced `Diverge` to its row; any effects performed by `step` itself (including `Diverge`) still pass through per `spec/effects.md` Rule E5.5.a. An `unfold` whose termination is not established performs `Diverge` (in addition to `step`'s own effects), like a recursive function under Rule 7.4.h; the rows of `step` and of `build` then include it too, since a call of `build` may not end. The check reads the **recursive seeds**: the arguments of the calls of `build` in the step, wherever they stand. Where `build` is passed to another function, or the step is not a lambda at the call, they are not in view, and termination is not established. Termination is established by a shape the static check proves or by a prop about the step that is `proved` or `assumed` (a facts-lane decision, `spec/properties.md` Rule P7.8.a); an open or failed prop does not remove the effect. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 24.
 

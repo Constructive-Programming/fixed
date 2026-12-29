@@ -10,10 +10,7 @@ import fixed.util.DiagCode
 /** The `fip` contract and the memory report (`docs/plans/phase-3.4-qtt.md` 3.4.M5,
   * `spec/memory_management.md` §18–§19).
   */
-class FipSuite extends munit.FunSuite:
-
-  /** The clones test compiles a body of 300 `let`s four times: 3.5 s alone, and 43 s once on CI when it took 6. */
-  override val munitTimeout = scala.concurrent.duration.Duration(120, "s")
+class FipSuite extends fixed.SlowTests:
 
   private val list = Native.listData + "data P:\n    P(a: u64, b: u64)\n\n" + Native.first
 
@@ -116,7 +113,7 @@ class FipSuite extends munit.FunSuite:
     assertEquals(whys(guarded), whys(plain))
 
   test("a recursive function that allocates scratch on every call breaks fip; one that does not recurse meets it"):
-    val walk = "fn walk(xs: L) -> u64 with Overflow =\n    match xs:\n" +
+    val walk = "rec fn walk(xs: L) -> u64 with Overflow =\n    match xs:\n" +
       "        L.C(h, t) =>\n            let p = P.P(h, h)\n            p.a + walk(t)\n        L.E => 0\n\n"
     assertEquals(violations(list + "fip " + walk, "walk(L.C(1, L.E))"), List("Rule MM18.1(5)"))
     val once = "fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
@@ -142,7 +139,7 @@ class FipSuite extends munit.FunSuite:
           "nothing else holds"
       )
     )
-    val cp = "fn cp(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, cp(t))\n\n"
+    val cp = "rec fn cp(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, cp(t))\n\n"
     val copied = "fn twice(xs: L) -> u64 with Overflow = first(bump(cp(xs))) + first(xs)\n\n"
     val (warnings, ir) = built(list + "fip " + bump + cp + copied, "twice(L.C(1, L.E)).show()")
     assertEquals(warnings, Nil)
@@ -155,7 +152,7 @@ class FipSuite extends munit.FunSuite:
   test("refusals read by type, once per call; a field of a value held alone reaches a fip fn"):
     val tl = "fn tl(xs: L) -> L with Overflow =\n    match xs:\n        L.C(_, t) => bump(t)\n        L.E => L.E\n\n"
     val inc =
-      "fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h + 1, inc(t))\n\n"
+      "rec fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h + 1, inc(t))\n\n"
     assertEquals(built(list + "fip " + bump + tl + inc, "first(tl(inc(L.C(1, L.C(5, L.E))))).show()")._1, Nil)
     val kept = "fn kept(l: L) -> u64 with Overflow = first(tl(l)) + first(l)\n\n"
     val notAlone = (f: String, v: String) =>
@@ -181,7 +178,7 @@ class FipSuite extends munit.FunSuite:
       List(notAlone("tl", "t")),
       "a tail a second list holds"
     )
-    val walk = "data P2:\n    N\n    B(l: L, r: P2)\n\nfn walk(p: P2) -> u64 with Overflow =\n    match p:\n" +
+    val walk = "data P2:\n    N\n    B(l: L, r: P2)\n\nrec fn walk(p: P2) -> u64 with Overflow =\n    match p:\n" +
       "        P2.N => 0\n        P2.B(l, r) => first(bump(l)) + walk(r)\n\n"
     assertEquals(
       built(list + "fip " + bump + inc + walk, "walk(P2.B(inc(L.C(1, L.E)), P2.N)).show()")._1.map(_._2),
@@ -295,7 +292,7 @@ class FipSuite extends munit.FunSuite:
     )
 
   private val sz =
-    "fn sz(xs: L) -> u64 with Overflow =\n    match xs:\n        L.E => 0\n        L.C(h, t) => h + sz(t)\n\n"
+    "rec fn sz(xs: L) -> u64 with Overflow =\n    match xs:\n        L.E => 0\n        L.C(h, t) => h + sz(t)\n\n"
 
   /** The code of function `f` in `ir`. */
   private def code(ir: String, f: String): String =
@@ -323,7 +320,7 @@ class FipSuite extends munit.FunSuite:
     val h = "fn h(l: L) -> u64 with Overflow = sz(tl2(l))\n\n"
     assertEquals(built(Native.listData + sz + tl2 + h, "h(L.C(1, L.E)).show()")._1, Nil, "a last use")
     val inc =
-      "fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n        L.C(n, t) => L.C(n + 1, inc(t))\n\n"
+      "rec fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n        L.C(n, t) => L.C(n + 1, inc(t))\n\n"
     val hh = "fn hh(l: L) -> u64 with Overflow = h(l) + h(l)\n\n"
     assertEquals(
       built(Native.listData + sz + tl2 + h + inc + hh, "hh(inc(L.C(1, L.E))).show()")._1.map(_._2),
@@ -374,8 +371,9 @@ class FipSuite extends munit.FunSuite:
     /** `other` gives `wrap` a cell of the heap, which `w` never does. */
     val wrap = "data W:\n    W(p: P, q: P)\n\nfn wrap(p: P) -> W = W.W(p, P.P(1, 2))\n\n" +
       "fip fn w(n: u64) -> u64 with Overflow = wrap(P.P(n, 1)).p.a\n\n"
-    val other = "data Ps:\n    PN\n    PC(p: P, t: Ps)\n\nfn other(ps: Ps) -> u64 with Overflow =\n    match ps:\n" +
-      "        Ps.PN => 0\n        Ps.PC(p, t) => wrap(p).p.a + other(t)\n\n"
+    val other =
+      "data Ps:\n    PN\n    PC(p: P, t: Ps)\n\nrec fn other(ps: Ps) -> u64 with Overflow =\n    match ps:\n" +
+        "        Ps.PN => 0\n        Ps.PC(p, t) => wrap(p).p.a + other(t)\n\n"
     val verdict = built(list + wrap, "w(3).show()")._1.map(_._2)
     assert(verdict.exists(_.contains("builds the constructor `W.W` on the heap for it")), verdict)
     assertEquals(built(list + wrap + other, "(w(3) + other(Ps.PC(P.P(2, 3), Ps.PN))).show()")._1.map(_._2), verdict)
@@ -384,7 +382,7 @@ class FipSuite extends munit.FunSuite:
     * reason the source shows; elsewhere the memory report lists the copy, and what it borrows as read.
     */
   test("a source kept in a fip fn has no borrowing copy (Rule PR8.2.a); elsewhere the report lists it"):
-    val inc = "fn inc(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h / 2, inc(t))\n        L.E => L.E\n\n"
+    val inc = "rec fn inc(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h / 2, inc(t))\n        L.E => L.E\n\n"
     val both = "fn both(xs: L) -> u64 with Overflow = first(inc(xs)) + first(xs)\n\n"
     val refused = counted(list + inc + "fip " + both, "both(L.C(4, L.E))")
     assert(refused.exists(_.contains("`both` calls `inc`, which reuses only after a count test")), refused)
@@ -408,7 +406,7 @@ class FipSuite extends munit.FunSuite:
       val next = lists.map(j => if j == i then s"t$i" else if j == (i + 1) % 5 then "L.E" else s"x$j").mkString(", ")
       s"\n${pad}match x$i:\n$pad    L.C(h$i, t$i) => L.C(h$i / 2, f($next))\n$pad    L.E => $rest"
     )
-    val u = unit(list + s"fn f(${lists.map(i => s"x$i: L").mkString(", ")}) -> L with Diverge =$body\n\n" +
+    val u = unit(list + s"rec fn f(${lists.map(i => s"x$i: L").mkString(", ")}) -> L with Diverge =$body\n\n" +
       "fn main() -> () with Console + Diverge =\n    let y = L.C(4, L.E)\n" +
       s"    Console.printLine((first(f(${lists.map(_ => "y").mkString(", ")})) / 2 + first(y) / 2).show())\n")
     def copies(ownership: Boolean) = Backend.analyse(u, ownership = ownership).fold(ds => fail(s"$ds"), _.fns)
@@ -420,7 +418,7 @@ class FipSuite extends munit.FunSuite:
     * parts of `ys`, which a copy that borrows both parameters would take.
     */
   test("a copy for a kept source calls itself in tail position, not another copy (Rules PR7.3.a and PR8.2.a)"):
-    val turns = "fn turns(xs: L, ys: L, acc: L) -> L with Diverge =\n    match xs:\n        L.E =>\n" +
+    val turns = "rec fn turns(xs: L, ys: L, acc: L) -> L with Diverge =\n    match xs:\n        L.E =>\n" +
       "            match ys:\n                L.E => acc\n                L.C(h, t) => turns(t, t, L.C(h, acc))\n" +
       "        L.C(_, t) => turns(t, ys, acc)\n\n"
     val u = unit(list + turns + "fn main() -> () with Console + Diverge =\n    let y = L.C(4, L.E)\n" +
@@ -432,8 +430,9 @@ class FipSuite extends munit.FunSuite:
   test("the clones a function a fip fn reaches needs are mandatory: calls from outside do not take them (Rule CM5.5)"):
     val pad = (1 to 300).map(i => s"            let n$i = n${i - 1} + 1").mkString("\n")
     val ch = "data Ch of A:\n    End\n    Link(v: A, rest: Ch of A)\n\n"
-    val bump = "fn bump(xs: Ch of A, n0: u64) -> Ch of A with Overflow =\n    match xs:\n        Ch.End => Ch.End\n" +
-      s"        Ch.Link(v, r) =>\n$pad\n            Ch.Link(v, bump(r, n300 % 7))\n\n"
+    val bump =
+      "rec fn bump(xs: Ch of A, n0: u64) -> Ch of A with Overflow =\n    match xs:\n        Ch.End => Ch.End\n" +
+        s"        Ch.Link(v, r) =>\n$pad\n            Ch.Link(v, bump(r, n300 % 7))\n\n"
     val g = "fn mid(xs: Ch of u64) -> Ch of u64 with Overflow = bump(xs, 0)\n\n" +
       "fip fn g(xs: Ch of u64) -> Ch of u64 with Overflow = mid(xs)\n\n" +
       "fn n(xs: Ch of A) -> u64 =\n    match xs:\n        Ch.End => 0\n        Ch.Link(_, _) => 1\n\n"
@@ -442,7 +441,7 @@ class FipSuite extends munit.FunSuite:
     assertEquals(built(Native.listData + ch + bump + g, s"(n(g(Ch.Link(5, Ch.End))) + $outside).show()")._1, Nil)
 
   test("what the way out of an abort releases is not counted: a handler elsewhere does not change the verdict"):
-    val inc = "fip fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n" +
+    val inc = "fip rec fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n" +
       "        L.C(h, t) => L.C(h + 1, inc(t))\n\n"
     val safe = "fn safe(n: u64) -> u64 =\n    handle n + 1:\n        Overflow.overflow() => 0\n\n"
     val thrower = "fn thrower(xs: L) -> u64 with Fail of L = Fail.fail(xs)\n\n" +
@@ -487,13 +486,15 @@ class FipSuite extends munit.FunSuite:
     assertEquals(built(fields), Nil, "`both` owns no count of a cell on its caller's frame, so it drops none")
 
   /** The coordinator's queue, item 68: what the runtime builds or drops counts against `fip`. */
-  test("a string the runtime builds is a heap allocation; a string given to `==` or `printLine` is dropped"):
+  test(
+    "a string `show` builds is a heap allocation, said once at the call; a string given to `==` or `printLine` is dropped"
+  ):
     val show = "fip fn g(x: u64) -> bool = x.show() == \"3\"\n\n"
     assertEquals(
       built(Native.listData + show, "if g(3): \"y\" else: \"n\"")._1.map(_._2),
       List(
-        "fip contract of `g` violated: heap allocation (Rule MM18.1(1)): `g` builds a string with `show`",
-        "fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `g` drops a string with `show` " +
+        "fip contract of `g` violated: `g` calls the prelude's `show`, which allocates or counts references (Rule MM18.1)",
+        "fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `g` drops a value of type `String` " +
           "after `==` on strings, its last use"
       )
     )
@@ -509,9 +510,14 @@ class FipSuite extends munit.FunSuite:
     val name = "fip fn name(x: u64) -> String = x.show()\n\n"
     assertEquals(
       built(Native.listData + name, "name(3)")._1.map(_._2),
-      List("fip contract of `name` violated: heap allocation (Rule MM18.1(1)): `name` builds a string with `show`"),
+      List(
+        "fip contract of `name` violated: `name` calls the prelude's `show`, which allocates or counts references " +
+          "(Rule MM18.1)"
+      ),
       "never written into a caller's destination"
     )
+    val branch = "fip fn name(x: u64) -> String = if x > 3: x.show() else: \"b\"\n\n"
+    assertEquals(built(Native.listData + branch, "name(3)")._1.size, 1, "said once in a branch too")
 
   test("every function the runtime exports is classified for the fip check (RuntimeCalls)"):
     val data =
@@ -521,15 +527,16 @@ class FipSuite extends munit.FunSuite:
     assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
     assertEquals(
       RuntimeCalls.table.keySet -- exported,
-      Set(Accessors.openGet, FlatValues.join, FlatValues.word) ++ Variants.operations,
-      "only the accessor, the words of a value and its mark are emitted inline"
+      Set(Accessors.openGet, FlatValues.join, FlatValues.word) ++ Variants.operations ++ EmitArrays.accesses.keySet,
+      "only the accessor, the words of a value, its mark and the accesses of an array are emitted inline"
     )
 
   /** The coordinator's queue, item 67: a `handle` inside a `fip fn`. */
   test("a handle in a fip fn drops nothing of a subject that aborted; a clause's own drops are E110, named"):
-    val pick = "fip fn pick(xs: L, ys: L) -> L with Fail of L =\n    match xs:\n        L.E => Fail.fail(ys)\n" +
+    val pick = "fip rec fn pick(xs: L, ys: L) -> L with Fail of L =\n    match xs:\n        L.E => Fail.fail(ys)\n" +
       "        L.C(h, t) => L.C(h, pick(t, ys))\n\n"
-    val keep = "fn keep(a: L, b: L) -> L =\n    match a:\n        L.E => b\n        L.C(h, t) => L.C(h, keep(t, b))\n\n"
+    val keep =
+      "rec fn keep(a: L, b: L) -> L =\n    match a:\n        L.E => b\n        L.C(h, t) => L.C(h, keep(t, b))\n\n"
     val c = (arg: String, caught: String, ret: String) =>
       s"fip fn c(xs: L, ys: L) -> L =\n    handle pick(xs, $arg):\n        Fail.fail(p) => $caught\n" +
         s"        return(v) => $ret\n\n"
@@ -559,7 +566,7 @@ class FipSuite extends munit.FunSuite:
     */
   test("a guarded match in a fip fn counts nothing of its own; a guard that consumes a field is E110"):
     val empty = "fn isEmpty(xs: L) -> bool =\n    match xs:\n        L.E => true\n        L.C(_, _) => false\n\n"
-    val guarded = "fip fn big(xs: L) -> L with Overflow =\n    match xs:\n" +
+    val guarded = "fip rec fn big(xs: L) -> L with Overflow =\n    match xs:\n" +
       "        L.C(h, t) if h > 10 => L.C(h + 1, big(t))\n        L.C(h, t) if isEmpty(t) => L.C(h, t)\n" +
       "        L.C(h, L.C(k, t)) if k < h => L.C(k, L.C(h, t))\n        L.C(h, t) => L.C(h, big(t))\n        L.E => L.E\n\n"
     assertEquals(counted(list + empty + guarded, "first(big(L.C(1, L.E)))"), Nil)
@@ -578,10 +585,10 @@ class FipSuite extends munit.FunSuite:
     */
   test("fip accepts an accumulator built in reused cells and refuses one that allocates"):
     val rev =
-      "fn rev(xs: L, acc: L) -> L =\n    match xs:\n        L.C(h, t) => rev(t, L.C(h, acc))\n        L.E => acc\n\n"
+      "rec fn rev(xs: L, acc: L) -> L =\n    match xs:\n        L.C(h, t) => rev(t, L.C(h, acc))\n        L.E => acc\n\n"
     assertEquals(violations(list + "fip " + rev, "first(rev(L.C(1, L.E), L.E))"), Nil)
     assertEquals(violations(list + "fip(strict) " + rev, "first(rev(L.C(1, L.E), L.E))"), Nil)
-    val two = "fip fn two(xs: L, acc: L) -> L =\n    match xs:\n" +
+    val two = "fip rec fn two(xs: L, acc: L) -> L =\n    match xs:\n" +
       "        L.C(h, t) => two(t, L.C(h, L.C(h, acc)))\n        L.E => acc\n\n"
     assertEquals(violations(list + two, "first(two(L.C(1, L.E), L.E))"), List("Rule MM18.1(1)"))
     val shared =
@@ -619,7 +626,7 @@ class FipSuite extends munit.FunSuite:
     assertEquals(built(Native.listData + forget)._1, reachedForget)
 
   test("an unreached fip fn that meets the contract is accepted and adds nothing to the program built"):
-    val rev = "fip fn rev(xs: L, acc: L) -> L =\n    match xs:\n" +
+    val rev = "fip rec fn rev(xs: L, acc: L) -> L =\n    match xs:\n" +
       "        L.C(h, t) => rev(t, L.C(h, acc))\n        L.E => acc\n\n"
     val (warnings, ir) = built(Native.listData + rev)
     assertEquals(warnings, Nil)
@@ -720,7 +727,7 @@ class FipSuite extends munit.FunSuite:
   /** The owner's decision of 2026-12-16 ("1c: A"): a nested function calls itself directly. */
   test("a self-recursive nested fip fn gets its top-level twin's verdict, in every build mode"):
     val go = (step: String) =>
-      "fn reverse(ys: L) -> L =\n    fip fn go(xs: L, acc: L) -> L =\n        match xs:\n" +
+      "fn reverse(ys: L) -> L =\n    fip rec fn go(xs: L, acc: L) -> L =\n        match xs:\n" +
         s"            L.E => acc\n            L.C(h, t) => go(t, $step)\n    go(ys, L.E)\n\n"
     val body = "first(reverse(L.C(1, L.C(2, L.E)))).show()"
     List(Mode.Default, Mode.NoSpecialise, Mode.Default.copy(frames = false), Mode.Default.copy(steps = None))
@@ -750,7 +757,7 @@ class FipSuite extends munit.FunSuite:
     */
   test("a fip fn with a nested recursive helper that is not fip is checked, not a compiler fault"):
     val nrec = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fip fn g(xs: L) -> L with Overflow =\n    fn go(ys: L) -> L with Overflow =\n        match ys:\n" +
+      "fip fn g(xs: L) -> L with Overflow =\n    rec fn go(ys: L) -> L with Overflow =\n        match ys:\n" +
       "            L.E => L.E\n            L.C(h, t) => L.C(h + 1, go(t))\n    go(xs)\n\n" +
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.E => 0\n        L.C(h, _) => h\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(first(g(L.C(1, L.E))).show())\n"

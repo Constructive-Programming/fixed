@@ -191,22 +191,23 @@ Twelve programs over the packed array of numbers, each with a C version
 
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
-a loaded machine (AMD Ryzen Threadripper PRO 3955WX, 2026-12-26,
-[`docs/baselines/imaging-2026-12-26-registration.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26-registration.md)):
+a loaded machine (AMD Ryzen Threadripper PRO 3955WX, 2026-12-28,
+[`docs/baselines/imaging-2026-12-28-rows.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-28-rows.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `beer_lambert` | 0.99 | 0.99 | 0.99 |
-| `components` | 1.18 | 1.21 | 1.02 |
-| `filter_chain` | 0.99 | 0.99 | 0.97 |
-| `filter_grid` | 1.00 | 1.03 | 0.98 |
-| `lodopab_fbp` | 1.11 | 1.13 | 0.96 |
-| `median_filter` | 1.09 | 1.22 | 0.96 |
-| `phantom_cone` | 1.12 | 1.30 | 0.94 |
-| `phantom_fbp` | 0.96 | 1.09 | 0.97 |
-| `registration` | 1.08 | 1.25 | 0.97 |
-| `sirt` | 0.98 | 1.03 | 0.93 |
-| `walnut_fdk` | 1.14 | 1.14 | 0.96 |
+| `beer_lambert` | 0.99 | 0.99 | 1.00 |
+| `components` | 0.80 | 1.10 | 1.03 |
+| `filter_chain` | 0.87 | 1.03 | 1.01 |
+| `filter_grid` | 0.86 | 0.99 | 0.98 |
+| `lodopab_fbp` | 1.00 | 1.13 | 0.96 |
+| `median_filter` | 0.98 | 1.04 | 0.95 |
+| `mri_sense` | 1.95 | 3.39 | 0.99 |
+| `phantom_cone` | 1.04 | 1.21 | 0.95 |
+| `phantom_fbp` | 0.93 | 1.07 | 0.93 |
+| `registration` | 1.08 | 1.17 | 0.96 |
+| `sirt` | 0.92 | 1.12 | 1.07 |
+| `walnut_fdk` | 1.08 | 1.15 | 0.96 |
 
 The five reconstruction kernels in the table (`lodopab_fbp`,
 `phantom_cone`, `phantom_fbp`, `sirt`, `walnut_fdk`) convert between
@@ -216,37 +217,45 @@ shows that a `u64` is below 2^63, as a position in a `tabulate` is,
 Fixed uses the signed instruction too; elsewhere it tests the sign
 first.
 
-`mri_sense` came a day later and is not in the table: it took 3.9 times
-the cycles of C then. Its loops carry a record of two images. That record was
-a cell, which each round took apart and built again, and the kernel took
-9.2 times the cycles of C. Since 2026-12-27 a record of up to eight
-words is its fields, in registers, and has no cell, and so is a
-`Maybe` or a `Result` of that size, in generic code too. Of the other
-programs most did not change; none runs more than 3 % more instructions
+An array of an image is flat, so a `tabulate` over it takes each position
+apart into a column and a line. The loop that fills the array counts both:
+it divides once, where it starts, and what depends on the line alone is
+computed once for a row. That holds for `Grid.tabulate` and for a program
+that writes `i % n` and `i / n` itself. It took 40 % off the cycles of
+`mri_sense`, 27 % off those of `components` and 1 to 13 % off the others
+but `beer_lambert`, which has no such loop. The C versions are written the
+same way, as one loop over the pixels, and `clang` keeps their divisions:
+where a ratio is well below 1, that is why, and C written with two loops
+would not divide either.
+
+`mri_sense` is the furthest from C. Its loops carry a record of two
+images. That record was a cell, which each round took apart and built
+again, and the kernel took 9.2 times the cycles of C. Since 2026-12-27 a
+record of up to eight words is its fields, in registers, and has no cell,
+and so is a `Maybe` or a `Result` of that size, in generic code too
 ([the plan for flat values](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/flat-values.md)
-has the numbers). Since 2026-12-28 a loop that owns the array it writes
-no longer tests, for each element, whether the array has another holder:
-`mri_sense` takes 17 % fewer cycles for it, which is 3.2 times those of C,
-and `median_filter` 11 %. The table is from before that.
+has the numbers). A loop that owns the array it writes does not test, for
+each element, whether the array has another holder.
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result
-(the same run; other numbers of threads are in
+(the same day; other numbers of threads are in
 [`docs/baselines/lanes-2026-12-25.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/lanes-2026-12-25.md)):
 
 | Program | 1 thread (ms) | 16 threads (ms) |
 |---|---:|---:|
-| `beer_lambert` | 40.8 | 14.1 |
-| `components` | 73.4 | 46.2 |
-| `filter_chain` | 30.5 | 8.6 |
-| `filter_grid` | 31.0 | 8.5 |
-| `lodopab_fbp` | 745.6 | 59.3 |
-| `median_filter` | 123.0 | 13.3 |
-| `phantom_cone` | 311.0 | 27.8 |
-| `phantom_fbp` | 214.7 | 17.8 |
-| `registration` | 136.9 | 41.6 |
-| `sirt` | 294.1 | 28.5 |
-| `walnut_fdk` | 2419.7 | 210.5 |
+| `beer_lambert` | 40.0 | 14.5 |
+| `components` | 61.7 | 43.7 |
+| `filter_chain` | 28.3 | 8.7 |
+| `filter_grid` | 29.2 | 9.0 |
+| `lodopab_fbp` | 656.9 | 59.5 |
+| `median_filter` | 107.9 | 14.9 |
+| `mri_sense` | 333.0 | 191.7 |
+| `phantom_cone` | 278.3 | 42.0 |
+| `phantom_fbp` | 197.8 | 23.1 |
+| `registration` | 132.5 | 58.9 |
+| `sirt` | 270.5 | 40.8 |
+| `walnut_fdk` | 2272.5 | 237.7 |
 
 The programs that gain least spend their time in what stays sequential:
 reading the input, or a loop that writes one array over and over.

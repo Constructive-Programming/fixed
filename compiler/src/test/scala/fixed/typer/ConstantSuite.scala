@@ -58,7 +58,7 @@ class ConstantSuite extends munit.FunSuite:
     List(
       "fn row(x: u64) -> Row = Row.Row(x % width)\n",
       "fn part(x: u64) -> u64 = if x < 256: cell(x / width) else: 0\n",
-      "fn down(n: u64) -> u64 = if n == none: 0 else: down(n - one)\n"
+      "rec fn down(n: u64) -> u64 = if n == none: 0 else: down(n - one)\n"
     ).foreach(f => assertEquals(errors(code + f), Nil, f))
     assertEquals(errors(code + "fn row(x: u64) -> Row = Row.Row(x % 17)\n").map(_._1), List(DiagCode.E111))
     val verdicts = checked(code).props.filter(_.name == "inside").map(_.status)

@@ -15,17 +15,17 @@ cap Rightmost:
     fn right -> u64
 
 // `left` passes `self` whole to `via`; `via` calls `left` on a strict sub-value.
-fn via(t: Tr) -> u64 = match t:
+rec fn via(t: Tr) -> u64 = match t:
     Tr.Leaf => 7
     Tr.Node(l, _r) => l.left()
 
 Tr satisfies Leftmost:
-    fn left = via(self)
+    rec fn left = via(self)
 
 // The same with the helper nested in the member.
 Tr satisfies Rightmost:
-    fn right =
-        fn down(t: Tr) -> u64 = match t:
+    rec fn right =
+        rec fn down(t: Tr) -> u64 = match t:
             Tr.Leaf => 3
             Tr.Node(_l, r) => r.right()
         down(self)
@@ -35,9 +35,9 @@ data L:
     C(h: u64, t: L)
 
 // Two functions: `f` passes its list whole, `g` passes the tail.
-fn f(xs: L) -> u64 = g(xs)
+rec fn f(xs: L) -> u64 = g(xs)
 
-fn g(xs: L) -> u64 = match xs:
+rec fn g(xs: L) -> u64 = match xs:
     L.C(h, t) => if h == 0: f(t) else: h
     L.E => 9
 

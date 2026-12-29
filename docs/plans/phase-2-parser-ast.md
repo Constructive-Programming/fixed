@@ -501,7 +501,7 @@ Minimum: every grammar production is exercised by at least one example or test. 
 
 - **Indentation rules under nested parens**: when a line continuation crosses multiple paren levels, the indent stack must track paren nesting separately from block indent. Plan: parens-stack and block-indent-stack as two independent stacks; INDENT/DEDENT only emitted at the block-indent level, ignored inside parens.
 - **Tab-vs-space confusion**: forbid tab characters mid-line in indentation contexts. Spec §3 of grammar header expects this; lexer enforces.
-- **String-literal escapes**: `\n`, `\t`, `\\`, `\"`, `\0`. **No interpolation** (`"hello $name"` style) in v0.4.5 — defer to v0.5.
+- **String-literal escapes**: `\n`, `\t`, `\\`, `\"`, `\0`. **No interpolation** (`"hello $name"` style) in v0.4.5 — defer to v0.5. (Built 2026-12-28: `spec/stdlib.md` Rule S4.10.a, `parsing/Interpolations.scala`.)
 
 ### 9.2 Parser risks
 

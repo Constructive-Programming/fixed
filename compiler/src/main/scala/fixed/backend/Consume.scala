@@ -37,27 +37,38 @@ object Consume:
     val whole =
       a.fns.map(f => f.name -> reads(f.name).filter(needs(f)(_).parts.valuesIterator.forall(_ != Demand.Own))).toMap
 
-    /** Borrowed (original) indices, grown to a fixpoint from none. A [[Kept]] copy borrows its source, which does not
+    val growing = this.growing(a.fns)
+    val none = a.fns.map(_.name -> Set.empty[Int]).toMap
+
+    /** Borrowed (original) indices, grown to a fixpoint from none, without the `owned` ones. What the fixpoint gives and
+      * [[Jumps]] refuses is owned from the start of the next: a loop of several functions borrows a value only once each
+      * of them does, so to ask after each step would refuse the first. A [[Kept]] copy borrows its source, which does not
       * count as kept where it passes it on, and what its function borrows, decided from the calls of both.
       */
     @annotation.tailrec
-    def grow(lent: Borrowed): Borrowed =
+    def grow(lent: Borrowed, owned: Borrowed): Borrowed =
       val kept = a.fns.flatMap { f =>
         val vars = lentVars(f, lent(f.name) -- Kept.borrows(f.name))
         liveAfter(f.body, vars) ++
           liveAfter(f.body, Rc.held(f.body, vars)).filter((_, g, i) => whole.get(g).exists(_(i)))
       }.map((_, g, i) => (Kept.origin(g), i)).toSet
-      val next = jumps(a.fns.map(f =>
-        f.name -> (
-          if DiagnosticRuntime.isPrinter(f.name) then reads(f.name)
-          else if lending(f.name) then reads(f.name)
-          else
-            Kept.borrows(f.name) ++ (if Forks.lane(f.name) then f.params.indices.toSet else Set.empty) ++
-              reads(f.name).filter(i => kept((Kept.origin(f.name), i)) || standing(f.name)(i))
-        )
-      ).toMap)
-      if next == lent then lent else grow(next)
-    val lent = grow(a.fns.map(_.name -> Set.empty[Int]).toMap)
+      val next = a.fns.map(f =>
+        f.name ->
+          ((
+            if DiagnosticRuntime.isPrinter(f.name) then reads(f.name)
+            else if lending(f.name) then reads(f.name)
+            else
+              Kept.borrows(f.name) ++ (if Forks.lane(f.name) then f.params.indices.toSet else Set.empty) ++
+                reads(f.name).filter(i =>
+                  kept((Kept.origin(f.name), i)) && !growing((f.name, i)) || standing(f.name)(i)
+                )
+          ) -- owned(f.name))
+      ).toMap
+      if next != lent then grow(next, owned)
+      else
+        val jumping = jumps(lent)
+        if jumping == lent then lent else grow(none, owned.map((f, at) => f -> (at ++ (lent(f) -- jumping(f)))))
+    val lent = grow(none, none)
     val borrowed = a.fns.map { f =>
       val kept = f.params.indices.filterNot(erased(f.name))
       f.name -> kept.zipWithIndex.collect { case (i, j) if lent(f.name)(i) => j }.toSet
@@ -69,6 +80,38 @@ object Consume:
       f.copy(params = params, body = unread(calls(f.body, drop), f.params.toSet -- params))
     }
     (fns, borrowed)
+
+  /** The parameters, by function and index, that a text ends in as the first of a concatenation, directly or in a
+    * function that it is handed to: owned, though they are only read, since the text may grow in place
+    * ([[RuntimeCalls.append]]).
+    */
+  private def growing(fns: List[Fn]): Set[(String, Int)] =
+    val concat = ("fx_str_concat", 0)
+
+    /** Where each variable that `e` does not use again is handed to. */
+    def ends(e: Expr, after: Set[Atom]): List[(Atom, (String, Int))] =
+      e match
+        case Expr.Let(x, rhs, rest) =>
+          val live = after ++ rest.freeVars - x
+          val here = rhs match
+            case Rhs.Call(g, as, runtime) if !runtime || g == concat._1 => as.zipWithIndex.map((a, i) => (a, (g, i)))
+            case _                                                      => Nil
+          here.filterNot((a, _) => live(a)) ++ Core.branches(rhs).flatMap(ends(_, live)) ++ ends(rest, after)
+        case Expr.Dup(_, b)  => ends(b, after)
+        case Expr.Drop(_, b) => ends(b, after)
+        case Expr.Ret(_)     => Nil
+    val handed =
+      for
+        f <-
+          if Core.calls(fns, concat._1) then fns else Nil
+        (a, to) <- ends(f.body, Set.empty)
+        i = f.params.indexOf(a) if i >= 0
+      yield (f.name, i) -> to
+    @annotation.tailrec
+    def go(found: Set[(String, Int)]): Set[(String, Int)] =
+      val next = found ++ handed.collect { case (p, to) if found(to) => p }
+      if next == found then found else go(next)
+    go(Set(concat))
 
   /** The parameters erased from each of `fns` and from its calls: those of demand `0`, but not where it is called
     * indirectly.

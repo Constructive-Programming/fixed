@@ -6,12 +6,12 @@ data T:
     Leaf
     N(l: T, v: u64, r: T)
 
-fn inc(t: T) -> T with Overflow =
+rec fn inc(t: T) -> T with Overflow =
     match t:
         T.N(l, v, r) => T.N(inc(l), v + 1, inc(r))
         T.Leaf => T.Leaf
 
-fn sum(t: T) -> u64 with Overflow =
+rec fn sum(t: T) -> u64 with Overflow =
     match t:
         T.N(l, v, r) => sum(l) + v + sum(r)
         T.Leaf => 0

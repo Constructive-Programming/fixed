@@ -8,7 +8,7 @@ import fixed.{CompilationUnit, Main}
   * ownership axis (`spec/compilation_model.md` Rules CM5.3 to CM5.6, CM5.8), read from the Core of
   * the default mode, which also holds every baseline version, and from its report.
   */
-class SpecialiseSuite extends munit.FunSuite:
+class SpecialiseSuite extends fixed.SlowTests:
 
   /** A program under test, compiled. */
   final private case class Program(source: String):
@@ -139,7 +139,7 @@ class SpecialiseSuite extends munit.FunSuite:
   test("polymorphic recursion below a fip fn forces one clone, not one per depth; the check reports the rest"):
     val a = Program(
       Native.listData + "data W of A:\n    W(a: A)\n\n" +
-        "fn grow(x: A, n: L) -> L =\n    match n:\n        L.E => n\n        L.C(_, t) => grow(W.W(x), t)\n\n" +
+        "rec fn grow(x: A, n: L) -> L =\n    match n:\n        L.E => n\n        L.C(_, t) => grow(W.W(x), t)\n\n" +
         "fip fn outer(xs: L) -> L = grow(xs, xs)\n\n" +
         "fn main() -> () with Console =\n    Console.printLine(match outer(L.E):\n" +
         "        L.C(h, _) => h.show()\n        L.E => \"e\")\n"
@@ -215,13 +215,18 @@ class SpecialiseSuite extends munit.FunSuite:
         .filter(n => n.contains("@") && !n.contains("@direct") && !n.contains("@explicit"))
         .map(Steps.origin).distinct.sorted
     val (map, fold) = ("Tree of u64.map[u64]", "Tree of u64.fold[u64]")
-    val parsed = "Parsed of (ParseError, u64).fold[u64]"
+    val (read, parsed) = ("$parsed[u64,u64,Parsed of (ParseError, u64)]", "Parsed of (ParseError, u64).fold[u64]")
+    val shown = List(read, "Array of u8.tabulate", "Array of u8.tabulateLoop", parsed, fold)
     val sizes = Specialise(unit, Versions.budget).fold(ds => fail(s"$ds"), _.fns)
       .filter(f => f.name == map || f.name == fold).map(f => f.name -> Core.lets(f.body).size).toMap
     assertEquals(sizes, Map(map -> 17, fold -> 8))
-    assertEquals(copied(Some(Steps.defaultSize)), List(parsed, fold, map))
-    assertEquals(copied(Some(17)), List(parsed, fold, map))
-    assertEquals(copied(Some(16)), List(parsed, fold), "map, of 17 lets, is optional; derived folds are mandatory")
+    assertEquals(copied(Some(Steps.defaultSize)), shown :+ map)
+    assertEquals(copied(Some(17)), shown :+ map)
+    assertEquals(
+      copied(Some(16)),
+      shown,
+      "map, of 17 lets, is optional; derived folds are mandatory"
+    )
     assertEquals(copied(Some(0)), List(parsed, fold))
     assertEquals(copied(None), List(parsed, fold))
 

@@ -30,6 +30,8 @@ records the exact status. Each page says what is built and what is
    built).
 7. **[Properties](properties.md)**: `prop`, `forall` and `suchThat`,
    and refinement types through functions that return a capability.
+8. **[Text and interpolation](text.md)**: `s"…"`, `f"…"`, `raw"…"`, a prefix of
+   your own, and `trace"…"`.
 
 If you start from a task rather than a feature:
 
@@ -42,6 +44,7 @@ If you start from a task rather than a feature:
 | traverse a recursive structure | [Fold it](recursion-schemes.md#fold-catamorphism) |
 | build a structure from a seed | [Unfold it](recursion-schemes.md#unfold-anamorphism) |
 | rebuild one path of a tree, keep the rest | [Use a paramorphism](recursion-schemes.md#para-paramorphism) |
+| put values in a text | [Text and interpolation](text.md) |
 | parse or pretty-print a nested format | [Working with JSON](working-with-json.md) |
 | make an illegal state unrepresentable | [Track state in the type](phantom-types.md#state-machines-in-the-type) |
 | stop meters being added to seconds | [Tag units](phantom-types.md#unit-safe-arithmetic) |

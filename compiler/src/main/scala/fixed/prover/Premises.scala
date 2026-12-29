@@ -146,17 +146,24 @@ private[fixed] object Premises:
     * written `compare` read as `Less` and as not `Greater` (`PropBody.bodyDefinition`). The members are matched by
     * identity in a block of any capability, a program's capability's default among them ([[bodiesGiven]]): a capability's
     * own member of the name is not the operator's; a member two blocks write, or two defaults give, has none. Only a body in the fragment: true, since it is what the operator runs and
-    * its row is empty.
+    * its row is empty. The functions of the file that such a body calls and that call themselves come with their own
+    * ([[PropCalls.definitions]]).
     */
   def definitions(unit: CompilationUnit, t: Type): List[Premise] =
-    for
-      case Type.TypeRef(id, _) <- List(t) if PropData.isData(unit, id)
-      sort <- PropData.sortOf(unit, t).toOption.toList
-      name = unit.symbols(id).name
-      Body(member, b, formula, defines) <- bodies(unit, name, sort)
-      data = PropData.shapes(unit, b.f.body.get, b.ambient).toOption.toList.flatMap(_.values)
-      if Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data)).isRight
-    yield Premise(s"$name.$member#body", formula, data, law = true, Some(defines))
+    val found =
+      for
+        case Type.TypeRef(id, _) <- List(t) if PropData.isData(unit, id)
+        sort <- PropData.sortOf(unit, t).toOption.toList
+        name = unit.symbols(id).name
+        Body(member, b, formula, defines) <- bodies(unit, name, sort)
+        data = PropData.shapes(unit, b.f.body.get, b.ambient).toOption.toList.flatMap(_.values)
+        if readable(formula, data).isRight
+      yield Premise(s"$name.$member#body", formula, data, law = true, Some(defines)) -> b
+    val runs = found.map(_._2).distinct.flatMap(b => PropCalls.definitions(unit, b.f.body.get, b.ambient))
+    val named = (found.map(_._1) ++ runs).flatMap(q => Prover.formulaTerms(q.formula)).collect { case a: Term.App =>
+      a.fn
+    }
+    (found.map(_._1) ++ runs.filter(_.defines.exists(named.toSet))).distinctBy(_.name)
 
   /** A definition by a body: its member, the body, the formula, and the predicate it defines. */
   final private case class Body(member: String, b: MemberBody, formula: Formula, defines: String)
@@ -448,10 +455,11 @@ private[fixed] object Premises:
     * bound, a data type whose order is derived), the laws read with `Self` as that type, named after it, `proved`. A
     * data type with a declared one discharges its laws as props of its own ([[discharges]]) and offers those, by their
     * names (`T.StrictPartialOrd.transitive`), with the status each has ([[declaredLaws]]), and so does a type whose order
-    * the runtime provides ([[trusted]]); a type whose derived order rests on such a type offers none.
+    * is trusted ([[trusted]]); a type whose derived order rests on such a type offers none.
     */
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
-    val declared = declaredOrders(unit).collect { case (Type.TypeRef(id, _), _) => id }.toSet ++ provided(unit)
+    val declared = declaredOrders(unit).collect { case (Type.TypeRef(id, _), _) => id }.toSet ++
+      unit.symbols.prelude.values.filter(PropData.trustedOrder(unit, _))
 
     /** Whether `t`'s laws hold by construction: all of them, or `Eq`'s alone where only its order is declared. */
     def lawful(t: Type, rest: Set[SymbolId]) = named(own, t) && !restsOnDeclared(unit, t, rest) &&
@@ -533,32 +541,24 @@ private[fixed] object Premises:
   def ofLaw(unit: CompilationUnit, self: Type): List[Premise] =
     definitions(unit, self) ++ substitutive(unit, self)
 
-  /** The data types whose order the runtime provides (`BigDecimal`, `spec/stdlib.md` Rule S4.15.d): their laws are
-    * trusted ([[trusted]]), checked against `==` over hostile texts by `modes/decimal_laws` (owner's decision of
-    * 2026-12-01, evening, item 7); a value a program builds is checked against the invariants at its constructor.
-    */
-  private def provided(unit: CompilationUnit): Set[SymbolId] =
-    unit.symbols.prelude.values.filter(id =>
-      fixed.typer.Satisfaction.providedOnData(unit.symbols, Some(id), "Ord")
-    ).toSet
-
-  /** The laws of each type whose order the runtime provides, where a prop of `unit` names the type: a home
-    * `BigDecimal.StrictPartialOrd`, `BigDecimal.PartialOrd` or `BigDecimal.Ord` whose laws are `assumed`, the reason naming the runtime, and never sent
-    * to the prover, which does not see the runtime's `compare` (`spec/stdlib.md` Rule S4.15.d).
+  /** The laws of each type whose order is trusted ([[PropData.trustedOrder]]), where a prop of `unit` names the type: a home
+    * `BigDecimal.StrictPartialOrd`, `BigDecimal.PartialOrd` or `BigDecimal.Ord` whose laws are `assumed` and never sent
+    * to the prover, which does not read these bodies of `compare`. `modes/decimal_laws` checks them against `==` over
+    * hostile texts (`spec/stdlib.md` Rule S4.15.d; owner's decision of 2026-12-01, evening, item 7).
     */
   def trusted(unit: CompilationUnit): List[Home] =
     val named = Props.homes(unit.items).flatMap(_._3).flatMap(p => Trees.subtrees(Props.body(unit, p)))
       .flatMap(unit.typeOf).flatMap(PropData.dataTypesOf(unit, _)).toSet
     for
-      id <- provided(unit).toList.filter(named).sortBy(_.toInt)
+      id <- named.toList.filter(PropData.trustedOrder(unit, _)).sortBy(_.toInt)
       self = Members.declaredSelf(unit.symbols, id)
       l <- lawHomes(unit) if l.name != "Eq" && l.declares.exists(satisfies(unit, self, _))
     yield
       val name = unit.symbols(id).name
-      Home(s"$name.${l.name}", l.props.map(_.copy(assumed = true)), Some(self), Nil, None, l.self, Some(runtimeReason))
+      Home(s"$name.${l.name}", l.props.map(_.copy(assumed = true)), Some(self), Nil, None, l.self, Some(trustedReason))
 
-  /** Why the laws of a type the runtime orders are `assumed`. */
-  val runtimeReason = "trusted: the runtime's compare and == (fixed_rt.c), checked by modes/decimal_laws"
+  /** Why the laws of a trusted order are `assumed`. */
+  val trustedReason = "trusted: the prelude's compare and ==, checked by modes/decimal_laws"
 
   /** Whether `t` is a data type, not a type parameter or a bound. */
   private[prover] def concrete(unit: CompilationUnit, t: Type): Boolean = t match
@@ -576,32 +576,41 @@ private[fixed] object Premises:
       case _: Type.TypeRef => true
       case _               => false)
 
-  /** `q` read under `ambient` as a hypothesis named `name`, where the prover can translate it; a free `self` of sort
-    * `self`, where given, is quantified with the body's binders.
+  /** `q` read under `ambient` as a hypothesis named `name`, where the prover can translate it, with the functions it
+    * binds as `functions`; the variables `free` are quantified with the body's binders.
     */
   private def translated(
       unit: CompilationUnit,
       name: String,
       q: Trees.PropDecl,
       ambient: Ambient,
-      self: Option[Sort] = None
+      free: List[(String, Sort)] = Nil,
+      functions: Map[String, Passed] = Map.empty
   ): Option[Premise] =
     val tree = Props.body(unit, q)
     val premise =
       for
-        body <- PropBody.lowered(unit, tree, ambient, free = self.map("self" -> _).toList)
-        premise <- stated(unit, name, tree, ambient, Formula.All(body.vars, body.value))
+        body <- PropBody.lowered(unit, tree, ambient, free = free, chosen = functions)
+        premise <- stated(unit, name, List(tree -> ambient), Formula.All(body.vars, body.value))
       yield premise
     premise.toOption
 
-  /** The premise `name` that `formula` is, read of `tree`, where the prover can translate it. */
-  private[prover] def stated(unit: CompilationUnit, name: String, tree: Tree, ambient: Ambient, formula: Formula)
+  /** The premise `name` that `formula` is, read of `trees`, where the prover can translate it. */
+  private[prover] def stated(unit: CompilationUnit, name: String, trees: List[(Tree, Ambient)], formula: Formula)
       : Either[String, Premise] =
     for
-      shapes <- PropData.shapes(unit, tree, ambient)
-      data = shapes.values.toList.sortBy(_.name)
-      _ <- Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
+      shapes <- Prover.all(trees.map(PropData.shapes(unit, _, _)))
+      data = shapes.flatMap(_.values).distinctBy(_.name).sortBy(_.name)
+      _ <- readable(formula, data)
     yield Premise(name, formula, data)
+
+  /** Whether the prover can translate `formula`, or [[Induction]] read it. */
+  private def readable(formula: Formula, data: List[DataSort]): Either[String, Unit] =
+    if returnsData(formula) then Right(())
+    else Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
+
+  /** Whether `f` has a call that returns a data value ([[Obligation.returnsData]]). */
+  def returnsData(f: Formula): Boolean = Prover.formulaTerms(f).exists(Obligation.returnsData)
 
   /** The sort of `self` where `q` is an invariant of the data type `h` declares, written with `self` (`prop pos:
     * self.k > 0`): it holds of every value of the type, as `forall (d: Self) -> d.k > 0` does (Rule P3.2), so `self`
@@ -633,8 +642,28 @@ private[fixed] object Premises:
       ).flatMap {
         (h, q) =>
           val ambient = Ambient(h.self, if h.declares.exists(own.caps.contains) then own.self else h.self)
-          translated(unit, s"${h.name}.${q.name}", q, ambient, invariantSelf(unit, h, q))
+          translated(unit, s"${h.name}.${q.name}", q, ambient, invariantSelf(unit, h, q).map("self" -> _).toList)
       } ++ bound
+
+  /** The props whose statements a proof of `p` by induction may use beside its premises (Rule P7.2.d): the other laws
+    * that the satisfactions of its type, or of the types of its binders, discharge, and the other props at the top
+    * level, those that bind functions once for each choice of the functions that the calls of `p` are given (`found`).
+    */
+  def beside(
+      unit: CompilationUnit,
+      all: List[Home],
+      own: Home,
+      p: Trees.PropDecl,
+      found: PropFunctions.Found
+  ): List[Premise] =
+    val of = if own.law then own.self.toList else binderTypes(unit, p)
+    for
+      h <- all.filter(h => h.law && h.self.exists(of.contains) || h.name.isEmpty)
+      q <- h.props if !(q eq p) && (h != own || q.name != p.name)
+      ambient = Ambient(h.typedSelf, h.self)
+      (functions, more) <- PropFunctions.choices(Props.body(unit, q), PropBody.Env(unit, ambient, found = found))
+      premise <- translated(unit, Props.named(h.name, q), q, ambient, more, functions)
+    yield premise
 
   /** The types of the binders of every `forall` in `p`'s body. */
   private def binderTypes(unit: CompilationUnit, p: Trees.PropDecl): List[Type] =

@@ -120,7 +120,7 @@ object Props extends Phase:
         val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
         val before = if h.name.isEmpty then laws.takeWhile(_._1.span.start < p.span.start) else laws
         val ob = h.runtime.fold(obligation(unit, h, p, homes, bodies).map(_.matching(before.map(_._2))))(Left(_))
-        Pending(qualified(h.name, p), p, ob, h.law && h.requireDischarge, invariant, h.shown(p.name))
+        Pending(named(h.name, p), p, ob, h.law && h.requireDischarge, invariant, h.shown(p.name))
       }
     }
 
@@ -141,7 +141,7 @@ object Props extends Phase:
       Some(
         (if cap == "Integral" then "the operators of a data type are outside the prover's fragment: "
          else if cap == "Monoid" then
-           "bring the bodies of `zero` and `combine` into the prover's fragment (they do not call themselves), or "
+           "bring the bodies of `zero` and `combine` into the prover's fragment, or "
          else if Set("Updating", "Grid")(cap) then
            "write the bodies over an `Updating` or `Grid` field, or with the sizes the prover reads, or "
          else
@@ -210,15 +210,59 @@ object Props extends Phase:
       case Result.Open(_, n) if shown || invariant && !decl.assumed => Result.Proved(n)
       case other                                                    => other
 
-  /** A prop's obligation without premises and its candidate premises (Rule P7.2). */
-  final private case class Lowered(plain: Obligation, premises: List[Premises.Premise]):
+  /** A prop's obligation without premises and its candidate premises (Rule P7.2). `unread`: those that only a proof by
+    * induction may use, since they name a call that returns a data value. `beside`: the props whose statements a
+    * proof by induction may use beside those ([[Induction]]), none where no body is read.
+    */
+  final private case class Lowered(
+      plain: Obligation,
+      premises: List[Premises.Premise],
+      unread: List[Premises.Premise],
+      beside: Option[() => List[Premises.Premise]]
+  ):
+    /** The prop alone, with the shapes that its premises name. */
+    private lazy val shaped: Obligation = plain.copy(data = shapes(premises ++ unread))
+
+    private def shapes(of: List[Premises.Premise])
+        : List[DataSort] = (plain.data ++ of.flatMap(_.data)).distinctBy(_.name).sortBy(_.name)
+
+    /** The calls of the prop as the definitions of the bodies read them. */
+    private lazy val unfolding: Unfolding =
+      val defining = plain.hypotheses ++ plain.definitions ++ premises.filter(_.defines.nonEmpty).map(_.formula)
+      Unfolding(Witness.definitions(defining.distinct), shaped)
+
+    /** Whether the prop is one that induction may show. */
+    lazy val recurs: Boolean = beside.nonEmpty && unfolding.reaches(plain.goal)
+
+    lazy val lemmas: List[Premises.Premise] =
+      if recurs then
+        ((premises ++ unread).filter(_.defines.isEmpty) ++ beside.toList.flatMap(_())).distinctBy(q =>
+          q.name -> q.formula
+        )
+      else Nil
+
+    /** The names of everything that a proof may rest on. */
+    def candidates: List[String] = (premises ++ lemmas).map(_.name).distinct
+
+    /** The definitions that a proof by induction rests on. */
+    def defining: List[String] =
+      val used = unfolding.uses(plain.goal)
+      (premises ++ unread).filter(_.defines.exists(used)).map(_.name)
+
+    /** The proofs by induction to try, with those of [[lemmas]] that `names` holds. */
+    def inductions(names: Set[String]): LazyList[Induction.Attempt] =
+      Induction.attempts(
+        shaped,
+        unfolding,
+        lemmas.filter(q => names(q.name)).flatMap(q => Laws.stated(q.name, q.formula))
+      )
+
     /** The obligation with the candidates `names`. */
     def withPremises(names: Set[String]): Obligation =
       val taken = premises.filter(q => names.contains(q.name))
-      val data = (plain.data ++ taken.flatMap(_.data)).distinctBy(_.name).sortBy(_.name)
       val definitions = plain.definitions ++ taken.filter(_.defines.nonEmpty).map(_.formula)
       val hypotheses = plain.hypotheses ++ taken.filter(_.matched.isEmpty).map(_.formula)
-      val ob = plain.copy(hypotheses = hypotheses, data = data, definitions = definitions)
+      val ob = plain.copy(hypotheses = hypotheses, data = shapes(taken), definitions = definitions)
       val (defining, laws) = taken.partition(_.defines.nonEmpty)
       val unfolded = (1 to depth).foldLeft(ob)((o, _) => instanced(defining, o))
       instanced(laws, unfolded)
@@ -237,10 +281,14 @@ object Props extends Phase:
       val held = Laws.ofIntegers(plain)
       val laws = props ++ held
       val named = Laws.applied(laws, plain).fold(Nil)(_._2)
-      copy(premises =
-        premises ++ laws.filter(l => named.contains(l.name)).map(l =>
-          Premises.Premise(l.name, Formula.All(l.binders, l.body), Nil, law = held.contains(l), matched = Some(l))
-        )
+      def stated(l: Law, law: Boolean) =
+        Premises.Premise(l.name, Formula.All(l.binders, l.body), Nil, law, matched = Some(l))
+      val defined = plain.copy(hypotheses = (premises ++ unread).filter(_.defines.nonEmpty).map(_.formula).collect {
+        case Formula.All(_, body) => body
+      })
+      copy(
+        premises = premises ++ laws.filter(l => named.contains(l.name)).map(l => stated(l, held.contains(l))),
+        unread = unread ++ Laws.ofIntegers(defined).filterNot(l => named.contains(l.name)).map(stated(_, true))
       )
 
     /** The hash of its obligation with every candidate. */
@@ -282,14 +330,10 @@ object Props extends Phase:
       case Left(why) => Decided("-", false, pp.atSites(Result.Open(why, 0)), Nil)
       case Right(l)  =>
         val key = keys(pp.name)
-        known.fold(Decided(
-          key,
-          false,
-          pp.atSites(prove(unit, l.plain, unit.proverSteps)),
-          Nil
-        ))(k =>
-          Decided(key, true, k.result, k.used)
-        )
+        known.fold {
+          val (result, used) = orInduct(unit, l, Set.empty)(prove(unit, l.plain, unit.proverSteps))
+          Decided(key, false, pp.atSites(result), used)
+        }(k => Decided(key, true, k.result, k.used))
 
   /** `ob` decided by the unit's prover; one with products of variables that it leaves open is tried again, in the rest of
     * the budget, with the lemmas for them ([[Products]]), as a range goal is. A counterexample of the lemmas' obligation
@@ -302,6 +346,33 @@ object Props extends Phase:
           case r: Result.Refuted if !ob.refutedBy(r.values) => Result.Open(Prover.unchecked, r.steps)
           case other                                        => other)
       case decided => decided
+
+  /** The proof of `l` by induction with the lemmas `names`, within `budget`: the first attempt whose cases are all proved,
+    * with what it rests on; else the steps spent. Each attempt has an equal share of what is left.
+    */
+  private def induct(unit: CompilationUnit, l: Lowered, names: Set[String], budget: Long): (Result, List[String]) =
+    @annotation.tailrec
+    def from(todo: List[Induction.Attempt], spent: Long): (Result, List[String]) = todo match
+      case Nil       => Result.Open("", spent) -> Nil
+      case a :: rest =>
+        val share = (budget - spent) / todo.size
+        val tried = a.cases.foldLeft[Result](Result.Proved(0)) {
+          case (Result.Proved(n), c) => Prover.after(n)(prove(unit, c, share - n))
+          case (failed, _)           => failed
+        }
+        tried match
+          case Result.Proved(n) => Result.Proved(spent + n) -> (l.defining ++ a.lemmas).distinct
+          case other            => from(rest, spent + other.steps)
+    if l.recurs then from(l.inductions(names).toList, 0) else Result.Open("", 0) -> Nil
+
+  /** `r`, or a proof by induction in half of the budget that it left ([[induct]]). */
+  private def orInduct(unit: CompilationUnit, l: Lowered, names: Set[String])(r: Result): (Result, List[String]) =
+    r match
+      case Result.Open(why, spent) =>
+        induct(unit, l, names, (unit.proverSteps - spent) / 2) match
+          case (p: Result.Proved, used) => Prover.after(spent)(p) -> used
+          case (other, _)               => Result.Open(why, spent + other.steps) -> Nil
+      case _ => r -> Nil
 
   /** Rounds of attempts with premises: an open prop not read from `props.lock` is tried again, in the rest of its
     * budget, with the candidates that are `proved` or `assumed` so far, whenever that set has grown (the `proved` ones
@@ -333,13 +404,24 @@ object Props extends Phase:
   /** `pp` tried again with the candidates `offerable` gives a status for. */
   private def retry(unit: CompilationUnit, pp: Pending, d: Decided, offerable: String => Option[PropStatus]): Decided =
     (pp.ob, d.result) match
-      case (Right(l), Result.Open(_, spent)) if !d.recorded =>
-        val statuses = l.premises.map(_.name).flatMap(n => offerable(n).map(n -> _))
+      case (Right(l), Result.Open(_, _)) if !d.recorded =>
+        val statuses = l.candidates.flatMap(n => offerable(n).map(n -> _))
         val offered = statuses.map(_._1)
         if offered.isEmpty || offered == d.tried then d
         else
           val proved = statuses.collect { case (n, PropStatus.Proved) => n }
-          val (result, used) = search(unit, l, List(proved, offered).filter(_.nonEmpty).distinct, spent)
+          val sets = List(proved, offered).filter(_.nonEmpty).distinct
+          val lemmas = sets.map(_.toSet.intersect(l.lemmas.map(_.name).toSet)).filter(_.nonEmpty).distinct
+          val inductive = lemmas.foldLeft(d.result -> List.empty[String]) { case ((r, used), names) =>
+            r match
+              case _: Result.Open => orInduct(unit, l, names)(r)
+              case _              => r -> used
+          }
+          val (result, used) = inductive match
+            case (Result.Open(_, n), _) =>
+              val premises = sets.map(_.intersect(l.premises.map(_.name))).filter(_.nonEmpty).distinct
+              if premises.isEmpty then inductive else search(unit, l, premises, n)
+            case shown => shown
           d.copy(result = result, used = used, tried = offered)
       case _ => d
 
@@ -370,13 +452,15 @@ object Props extends Phase:
 
   /** The statuses of `props`, and of the laws of bounds among their premises, `proved` for every type (Rule P7.2). */
   private def weaken(props: List[Pending], ds: List[Decided]): Map[String, PropStatus] =
-    val laws = props.flatMap(_.ob.toOption.toList.flatMap(_.premises)).filter(_.law).map(_.name -> PropStatus.Proved)
+    val laws = props.flatMap(_.ob.toOption.toList.flatMap(l => l.premises ++ l.unread)).filter(_.law).map(_.name ->
+      PropStatus.Proved)
     Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)), laws.toMap)
 
   /** Whether the prover shows `p`, typed in `unit` with `self` as its `Self`, by the bodies its calls run. */
   private[fixed] def shows(unit: CompilationUnit, p: Trees.PropDecl, self: Type): Boolean =
     obligation(unit, Premises.Home(p.name, List(p), Some(self), Nil, None), p, Nil).map(_.matching(Nil)).exists { l =>
-      prove(unit, l.withPremises(l.premises.filter(_.law).map(_.name).toSet), unit.proverSteps) match
+      val found = prove(unit, l.withPremises(l.premises.filter(_.law).map(_.name).toSet), unit.proverSteps)
+      orInduct(unit, l, Set.empty)(found)._1 match
         case _: Result.Proved => true
         case _                => false
     }
@@ -394,28 +478,34 @@ object Props extends Phase:
   ): Either[String, Lowered] =
     val ambient = Ambient(own.typedSelf, own.self)
     val tree = body(unit, p)
+    val found = PropFunctions.Found()
     val equivalence = unit.typing.exists(_.equivalences.exists(_.prop.contains(p.span)))
     val defs =
       if equivalence then PropBody.definitions(unit, tree, ambient)(bodyOf(unit, own))
       else if own.law then own.self.toList.flatMap(Premises.ofLaw(unit, _)).map(q => (q.formula, q.data))
       else Nil
     for
-      lowered <- PropBody.lowered(unit, tree, ambient, equivalence)
+      lowered <- PropBody.lowered(unit, tree, ambient, equivalence, found = found)
       shapes <- PropData.shapes(unit, tree, ambient)
       data = (shapes.values.toList ++ defs.flatMap(_._2)).distinctBy(_.name).sortBy(_.name)
       calls = bodies && Prover.formulaTerms(lowered.value).exists(Laws.isCall)
-      premises = Premises.of(unit, own, p, homes) ++
-        (if calls then PropCalls.definitions(unit, tree, ambient) else Nil)
+      all = Premises.of(unit, own, p, homes) ++
+        (if calls then PropCalls.definitions(unit, tree, ambient, found) else Nil)
+      (unread, premises) = all.partition(q => Premises.returnsData(q.formula))
+      (recursive, hypotheses) = defs.map(_._1).partition(Premises.returnsData)
+      evaluated = hypotheses ++ recursive ++ unread.map(_.formula)
     yield Lowered(
       Obligation(
         lowered.vars,
-        defs.map(_._1),
+        hypotheses,
         lowered.value,
         data,
-        !(data ++ premises.flatMap(_.data)).exists(_.guarded),
-        defs.map(_._1).filter(Witness.defined(_).nonEmpty)
+        !(data ++ all.flatMap(_.data)).exists(_.guarded),
+        evaluated.filter(Witness.defined(_).nonEmpty)
       ),
-      premises
+      premises,
+      unread,
+      Option.when(bodies)(() => Premises.beside(unit, homes, own, p, found))
     )
 
   /** A prop's body: the written-out form of the short form of an equivalence (`spec/type_system.md` Rule 6.2.h). */
@@ -431,10 +521,10 @@ object Props extends Phase:
     * body (`fn -> cap`). The typer reports every other prop as `E100`.
     */
   def declared(items: List[Tree]): List[(String, Trees.PropDecl)] =
-    homes(items).flatMap((_, owner, props) => props.map(p => qualified(owner, p) -> p))
+    homes(items).flatMap((_, owner, props) => props.map(p => named(owner, p) -> p))
 
   /** The name of `p` declared in `owner`, empty at the top level. */
-  private def qualified(owner: String, p: Trees.PropDecl): String =
+  private[prover] def named(owner: String, p: Trees.PropDecl): String =
     if owner.isEmpty then p.name else s"$owner.${p.name}"
 
   /** The declarations among `items` that are a prop's home, each with the name that qualifies its props and its props. */

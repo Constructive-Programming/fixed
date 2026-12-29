@@ -192,6 +192,9 @@ private[backend] trait Satisfied extends Generated:
     satisfier(t).exists(s => bodyOf(s, member).exists(_.prelude == fromPrelude)) &&
       (!fromPrelude || !builtIn(t, member))
 
+  /** Whether `t` has a `satisfies` body for `member`, the program's or the prelude's. */
+  private def written(t: Type, member: SymbolId): Boolean = List(false, true).exists(hasBody(t, member, _))
+
   /** A call of `member`'s body on a value of type `t` that does not go through a generated member
     * ([[member]]): on a scalar type, of a static member, or for a member with several type parameters of its own, which
     * the call's argument and result types fix. Returns the function and its hidden arguments.
@@ -223,14 +226,15 @@ private[backend] trait Satisfied extends Generated:
 
   private val comparisons = Map("eq" -> "Eq", "lt" -> "StrictPartialOrd", "le" -> "PartialOrd")
 
-  /** The program's body of the prelude's member `cap.name` on a scalar or `String` `t`, which replaces the compiler's
-    * on every path (owner's decision of 2026-12-01, evening, item 12), with its hidden arguments; a member without
+  /** The body of the prelude's member `cap.name` on a scalar or `String` `t`, with its hidden arguments: the program's,
+    * which replaces the built-in one on every path (owner's decision of 2026-12-01, evening, item 12), else the
+    * prelude's where the compiler has none; a member without
     * type parameters of its own, as `show` and the comparisons are.
     */
   private def ownMember(t: Type, cap: String, name: String) =
     for
       c <- symbols.prelude.get(cap)
-      m <- symbols.membersOf(c).find(_.name == name) if hasBody(t, m.id, fromPrelude = false)
+      m <- symbols.membersOf(c).find(_.name == name) if written(t, m.id)
       r <- directBody(t, m.id, Nil, Type.UnitType)
     yield r
 
@@ -266,24 +270,19 @@ private[backend] trait Satisfied extends Generated:
   protected def derived(t: Type, gen: (SymbolId, List[Type]) => String): Option[(String, List[Atom.Var])] =
     dataOf(t).map((data, args) => gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf))
 
-  /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): by the program's `show` where it replaces the compiler's on a
-    * scalar or `String`, else a scalar by the runtime, `()` as `"()"`, a `String` as it is, a data type by its
-    * `satisfies Show` body or else its derived `show`; anything else is a problem (`B005`).
+  /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): a scalar by its `show`, the program's or the
+    * prelude's, `()` as `"()"`, a `String` as it is, a data type by its
+    * `satisfies Show` body or else the derived `show` that `gen` makes; anything else is a problem (`B005`).
     */
-  private[backend] def showValue(t: Type, v: Atom)(k: K): Expr =
-    val s = fresh("s", CType.Boxed)
-    def call(f: String, a: Atom) = Expr.Let(s, Rhs.Call(f, List(a), runtime = true), k(s))
+  private[backend] def showValue(t: Type, v: Atom, gen: (SymbolId, List[Type]) => String = derivedShow)(k: K): Expr =
+    val s = typed(fresh("s", CType.Boxed), Type.TypeRef(symbols.prelude("String"), Nil), Span.NoSpan)
     def body(f: String, ws: List[Atom]) = Expr.Let(s, Rhs.Call(f, ws :+ v, runtime = false), k(s))
-    (ownMember(t, "Show", "show"), Scalars.formatter(v.tpe, t == Type.PrimType("char"))) match
-      case (Some((f, ws)), _)                => body(f, ws)
-      case (_, Some((f, to))) if to == v.tpe => call(f, v)
-      case (_, Some((f, to)))                =>
-        val w = fresh("w", to)
-        Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(v)), call(f, w))
+    ownMember(t, "Show", "show") match
+      case Some((f, ws))            => body(f, ws)
       case _ if v.tpe == CType.Unit => k(Atom.StrC("()"))
       case _ if isStringType(t)     => k(v)
       case _                        =>
-        bodyOrDerived(t, "Show", "show", derivedShow) match
+        bodyOrDerived(t, "Show", "show", gen) match
           case Some((f, ws)) => body(f, ws)
           case None          =>
             boundTable(t, "Show", "show").map(callEntry(_, List(v), CType.Boxed)(k)).getOrElse {
@@ -300,7 +299,7 @@ private[backend] trait Satisfied extends Generated:
   /** The program's or the prelude's `satisfies` body of member `cap.name` for data type `t`, with its hidden arguments. */
   private def bodyOf(t: Type, cap: String, name: String): Option[(String, List[Atom])] =
     val m = symbols.preludeMember(cap, name)
-    m.filter(m => List(false, true).exists(hasBody(t, m.id, _))).flatMap(m =>
+    m.filter(m => written(t, m.id)).flatMap(m =>
       dataOf(t).map((data, args) => member(data, args, None)(dataBody(m.id)(data, _, _)))
     )
 
@@ -346,13 +345,13 @@ private[backend] trait Satisfied extends Generated:
   protected def dataBody(member: SymbolId, proved: Boolean = false)(d: SymbolId, args: List[Type], r: Type): String =
     satisfactionBody(Type.TypeRef(d, Nil), member, args, List(r), proved).get
 
-  /** The `compare` of values of data type `t` and its hidden arguments: the program's `satisfies
-    * Ord` body, else the derived one ([[derivedCompare]]). Its result is the prelude's `Order` (P6 D17).
+  /** The `compare` of values of data type `t` and its hidden arguments: the `satisfies
+    * Ord` body of the program or the prelude, else the derived one ([[derivedCompare]]). Its result is the prelude's `Order` (P6 D17).
     */
   protected def compareOf(t: Type): Option[(String, List[Atom.Var])] =
     val compare = symbols.preludeMember("Ord", "compare").map(_.id)
     dataOf(t).flatMap((data, args) =>
-      compare.filter(hasBody(t, _, fromPrelude = false)) match
+      compare.filter(written(t, _)) match
         case Some(c) => satisfactionBody(Type.TypeRef(data, Nil), c, args, Nil).map(_ -> bodyHidden(args))
         case None    => derived(t, derivedCompare)
     )
@@ -387,7 +386,7 @@ private[backend] trait Satisfied extends Generated:
     val lt = symbols.preludeMember("StrictPartialOrd", "lt").map(_.id)
     for
       (data, args) <- dataOf(t)
-      m <- lt.filter(hasBody(t, _, fromPrelude = false))
+      m <- lt.filter(written(t, _))
       f <- satisfactionBody(Type.TypeRef(data, Nil), m, args, Nil)
     yield
       val ws = bodyHidden(args)

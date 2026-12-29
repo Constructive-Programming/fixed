@@ -1,3 +1,4 @@
+import Fixed.Induction
 import Fixed.Examples
 import Fixed.Indexed.Examples
 import Fixed.Memory.Examples
@@ -295,6 +296,10 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Failure.cleanup_all
 
+/-- info: 'Fixed.Memory.Runtime.Failure.attach_holds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Failure.attach_holds
+
 /-- info: 'Fixed.Memory.Runtime.Failure.cleanup_attempts' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Failure.cleanup_attempts
@@ -535,6 +540,22 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Derivation.differ_joins
 
+/-- info: 'Fixed.Derivation.orders' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.orders
+
+/-- info: 'Fixed.Derivation.orderField_laws' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.orderField_laws
+
+/-- info: 'Fixed.Derivation.agree' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.agree
+
+/-- info: 'Fixed.Derivation.ord_laws' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.ord_laws
+
 /-- info: 'Fixed.Layout.size_subst' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Layout.size_subst
@@ -630,3 +651,23 @@ import Fixed.Packages
 /-- info: 'Fixed.Address.address_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Address.address_ok
+
+/-- info: 'Fixed.Induction.by_parts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Induction.by_parts
+
+/-- info: 'Fixed.Induction.by_below' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Induction.by_below
+
+/-- info: 'Fixed.Induction.by_above' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Induction.by_above
+
+/-- info: 'Fixed.Induction.by_order' depends on axioms: [Classical.choice] -/
+#guard_msgs in
+#print axioms Fixed.Induction.by_order
+
+/-- info: 'Fixed.Induction.passed' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Induction.passed

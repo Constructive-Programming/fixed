@@ -137,7 +137,7 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
       "fn corner(n: u64) -> u64 with Overflow + OutOfBounds = if n > 0: cell(ramp(n), n, n - 1, n - 1) else: 0\n" +
       "fn past(n: u64) -> u64 with Overflow + OutOfBounds = if n > 0: cell(ramp(n), n, n, n - 1) else: 0\n" +
       "fn on(b: Image, i: u64) -> u64 with Overflow + OutOfBounds = cell(b, 1, i, 0)\n" +
-      "fn loop(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = a.at(i) + loop(a, i + 1)\n" +
+      "rec fn loop(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = a.at(i) + loop(a, i + 1)\n" +
       "fn main() -> () = ()\n"
     val unit = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("t.fixed", code)))
     assertEquals(unit.diagnostics.filter(_.isError), Nil)

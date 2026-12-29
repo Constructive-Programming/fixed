@@ -19,6 +19,10 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val done = s.finish
     (done, tree, done.symbols.render(done.typeOf(tree).get))
 
+  /** The capability constructors `s` resolves outside the prelude's bodies, as the data type and the variant. */
+  private def own(s: TyperState): List[(String, String)] =
+    s.constructors.diff(TyperPhase.prelude.constructors).map((_, d, v) => s.symbols(d).name -> v)
+
   test("M3: 1 + 2 * 3 is i64 at every node"):
     val (s, tree, t) = typed("1 + 2 * 3")
     assertEquals(t, "i64")
@@ -383,7 +387,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
   test("M5: overloaded fold picks the candidate whose arguments fit"):
     val s = typedUnit(
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (acc, x) -> acc + x)\n" +
-        "fn len(xs: List of u64) -> u64 with Overflow = xs.fold((h, t) -> t + 1, () -> 0)\n"
+        "rec fn len(xs: List of u64) -> u64 with Overflow = xs.fold((h, t) -> t + 1, () -> 0)\n"
     )
     assertEquals(s.diags, Nil)
     val bad = "fn bad(xs: List of u64) -> u64 = xs.fold(\"x\")\n"
@@ -594,12 +598,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(s.diags, Nil)
 
-    /** The prelude's own `satisfies` bodies resolve `Optional.some`/`none` to `Maybe` and `decodeOrError` to `Decoded`. */
     assertEquals(
-      s.constructors
-        .map((_, d, v) => s"${s.symbols(d).name}.$v")
-        .filterNot(Set("Maybe.Just", "Maybe.Nothing", "Decoded.Ok", "Decoded.Err"))
-        .sorted,
+      own(s).map((d, v) => s"$d.$v").sorted,
       List("Order.Equal", "Order.Greater", "Order.Less")
     )
 
@@ -607,10 +607,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val cmp = "data Cmp:\n    Lo\n    Mid\n    Hi\nCmp satisfies Ordering:\n    Lo as lt\n    Mid as eq\n    Hi as gt\n"
     assertEquals(codes(typedUnit(cmp + "fn f() -> is Ordering = Ordering.gt\n")), List(DiagCode.T011))
     val c = typedUnit(cmp + "fn g() -> Cmp = Ordering.gt\n")
-    assertEquals(
-      (c.diags, c.constructors.collect { case (_, d, v) if !Set("Maybe", "Decoded")(c.symbols(d).name) => v }),
-      (Nil, List("Hi"))
-    )
+    assertEquals((c.diags, own(c)), (Nil, List("Cmp" -> "Hi")))
 
   test("P6 D17: Json's fields carry Show + Eq, and Json satisfies Show and Eq"):
     val typed = typedUnit(
@@ -624,7 +621,10 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
 
   test("3.1.M3: the prelude passes the declaration checks (its satisfies and capability default bodies)"):
     val (table, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
-    val state = TyperState(table).copy(inPrelude = true, invariants = Invariants.of(table, Nil))
+    val state = TyperState(table).copy(
+      inPrelude = true,
+      invariants = Invariants.of(table, Invariants.declared(table, Map.empty, Nil))
+    )
     assertEquals(Declarations.check(state, Stdlib.prelude).finish.diags, Nil)
 
   test("3.1.M4: satisfies method bodies are typed against the member they implement"):
@@ -723,10 +723,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(withDefault).diags, Nil)
     val resolved = typedUnit(withDefault + "fn make() -> Simple = Queue.empty\n")
     assertEquals(resolved.diags, Nil)
-    assertEquals(
-      resolved.constructors.collect { case (_, d, v) if !Set("Maybe", "Decoded")(resolved.symbols(d).name) => v },
-      List("Simple")
-    )
+    assertEquals(own(resolved), List("Simple" -> "Simple"))
     val noDefault = cap +
       "data Simple(tasks: List of u64)\nSimple satisfies Queue:\n    Simple as empty\n    fn size = 0\n"
     assertEquals(codes(typedUnit(noDefault)), List(DiagCode.T010))

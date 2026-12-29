@@ -1,0 +1,60 @@
+// Resources in the bodies of capability members: what a body acquires, or a static member takes, is released there, on an
+// abort too; a value that a call, an operator or a `match` only borrows is released after it; a fold hands over each part
+// once (spec/quantities.md Rule Q7.6).
+use std.io.Console
+
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("released ".concat(self.n.show()))
+
+H satisfies Eq:
+    fn eq(other: Self) = self.n == other.n
+
+cap Works:
+    fn id -> u64
+    fn peek(h: H) -> u64
+    fn swallow(consume h: H) -> u64 with Console
+    fn keep(consume h: H) -> H
+    fn risky(n: u64) -> u64 with Console + Fail of String
+    fn twice -> u64 with Console =
+        let h = H.H(self.id())
+        h.n.wrappingAdd(h.n)
+    Self.fn take(h: H) -> u64 with Console
+
+data W:
+    W(k: u64)
+
+W satisfies Works:
+    fn id = self.k
+    fn peek(h: H) = h.n
+    fn swallow(h: H) = h.n
+    fn keep(h: H) = h
+    fn risky(n: u64) =
+        let h = H.H(n)
+        if n > 5: Fail.fail("big") else: h.n
+    Self.fn take(h: H) = h.n
+
+fn both(w: T is Works) -> u64 with Console =
+    let a = w.twice()
+    let b = handle w.risky(a):
+        Fail.fail(m) => if m == "big": 100 else: 200
+    a.wrappingAdd(b)
+
+fn main() -> () with Console =
+    let w = W.W(1)
+    Console.printLine(W.take(H.H(10)).show())
+    Console.printLine(w.peek(H.H(11)).show())
+    Console.printLine(w.swallow(H.H(12)).show())
+    let k = w.keep(H.H(13))
+    Console.printLine(H.H(14).n.show())
+    Console.printLine((match H.H(15): H.H(n) => n).show())
+    Console.printLine(if H.H(16) == H.H(17): "same" else: "other")
+    Console.printLine(both(W.W(2)).show())
+    Console.printLine(both(W.W(3)).show())
+    let xs = [H.H(18), H.H(19)]
+    let ys = xs.map((h) -> H.H(h.n.wrappingAdd(10)))
+    Console.printLine(ys.fold(0, (acc, h) -> acc.wrappingAdd(h.n)).show())
+    Console.printLine(Maybe.Just(H.H(20)).fold((h) -> h.n, () -> 0).show())
+    Console.printLine("end")

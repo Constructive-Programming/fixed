@@ -31,7 +31,7 @@ fn many(n: u64) -> Many of Wide = six(wide(n))
 
 fn linked(n: u64) -> Chain of Wide = chain(wide(n))
 
-fn total(xs: Chain of u64) -> u64 =
+rec fn total(xs: Chain of u64) -> u64 =
     match xs:
         Chain.End => 0
         Chain.Link(x, rest) => x.wrappingAdd(total(rest))

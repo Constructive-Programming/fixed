@@ -1,0 +1,164 @@
+# Incremental compilation
+
+**Status: agreed, 2026-12-29. Nothing here is built. The owner took all eight decisions in the table below. Steps 1 to 4 are to be built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
+
+**In short.** For the programs we have, the wait is not work repeated from the last compile. It is the JVM warming up, a proof's question built again although its answer is on disk, and `clang`. Steps 1 to 3 remove these. They make every compile faster and reuse nothing between two versions of a program. Steps 4 to 6 are the incremental part: packages, then bodies, then machine code.
+
+## The problem, measured
+
+One file is compiled from nothing each time: the JVM starts, the prelude is parsed and typed, every body of the program is typed, the whole program is lowered and specialised, `clang` compiles the C runtime and then the program.
+
+Wall time in milliseconds, 16 cores with other work on them, the best of three, `38af010c`, with a `props.lock` from an earlier check. `warm` is a JVM that has compiled the same file several times, so its `ship` leaves out the runtime, which the process keeps.
+
+| Command | JVM | JVM, archive and one compiler (`sbt launcher`) | JVM 25 AOT cache | JVM, warm | Native image | Native image with the typed prelude in it |
+|---|---:|---:|---:|---:|---:|---:|
+| check, 2 lines | 3,023 | 1,885 | 2,041 | 70 | 233 | **42** |
+| ship, 2 lines | 3,613 | 2,324 | 2,550 | 150 | 613 | **425** |
+| check, `mri_sense`, 251 lines | 4,027 | 3,291 | 2,851 | 490 | 687 | **403** |
+| the same, first check, no `props.lock` | 6,119 | | | | | **1,263** |
+| ship, `mri_sense` | 8,534 | 8,458 | 6,611 | 2,420 | 3,005 | **2,828** |
+| check, 1,001 lines | | | | 1,218 | | **1,446** |
+| check, 4,001 lines | | | | 4,625 | | **6,187** |
+
+The last two programs are `mri_sense` repeated 4 and 16 times with other names. The copies do not call each other, so they say how cost grows with size and little about a real package of that size, which would have deeper calls and more rounds.
+
+1. **Most of a small compile is the JVM warming up.** The prelude is about 0.2 s of it once the code is compiled.
+2. **Most of a large check is goals that are already proved.** At 1,001 and 4,001 lines, 53 % and 67 % of a warm check goes to range goals whose results are in `props.lock`: the obligation is collected, rewritten for products (`Products.linear`, 36 % and 43 % alone) and printed, only to compute the key under which the answer is found. A prototype that remembers the answer by the obligation *before* the rewriting takes 0.6 s in place of 1.2 s, and 2.1 s in place of 4.6 s.
+3. **A `ship` of `mri_sense` (2.8 s) is 0.5 s of checking, 0.95 s of our back end, 1.05 s of `clang` on the program and 0.3 s of `clang` on the runtime.**
+4. **The level of `clang` on the program**, with the runtime at `-O2` and already compiled (step 3), `ship` in ms:
+
+   | | Today | Runtime kept, `-O2` | `-O1` | `-O0` |
+   |---|---:|---:|---:|---:|
+   | `rbset` | 718 | 407 | 381 | **264** |
+   | `registration` | 1,694 | 1,379 | 1,304 | **1,053** |
+   | `mri_sense` | 2,967 | 2,659 | 2,434 | **1,783** |
+
+   All 31 benchmarks give the right result at each level. Of those that run longer than 20 ms, the median runs 4.1 times longer at `-O0` (at most 15 times, `mri_sense`) and 1.02 times at `-O1` (at most 1.4).
+
+   A build without clones (`--no-specialise`) is slower to make, not faster: 3.8 s against 2.9 s for `mri_sense`.
+
+## What others do
+
+| | Unit | What we take | What we leave |
+|---|---|---|---|
+| **Rust** | a query (the type of this item, that body) [R1] | the stop where a result comes out unchanged; stable names in place of indices; positions kept out of what is compared | a graph of all queries: its fingerprints are "the main reason why incremental compilation can be slower than non-incremental" [R1] |
+| **Rust, "relink, don't rebuild"** (a proposal) | a crate, by the hash of its public interface [R3] | the goal, for our packages (step 4) | |
+| **Zig** (from a forum thread [Z1]) | a declaration, or the body of a function, by the hash of its source | the body as a unit apart from its signature | patching the executable in place |
+| **Unison** | a definition, by the hash of its tree with each name replaced by the hash of what it names; a cycle is hashed as one [U1] | results kept by content; a cycle as one unit | hashes that contain hashes: any change then reaches everything above it, so an unchanged result stops nothing [B1] |
+| **Blood** (anomalyco) | not documented; its site says a changed body leaves callers alone and a changed signature rechecks direct callers [L1] | the standard library comes processed, inside the compiler [L2] | the 0.2 s for a one-line change in 3.6 million lines [L4], which has no machine or method |
+| **Blood** (jkindrix), another language of that name | a definition, by content | its lesson: hashes built on internal positions "change when an unrelated definition is added to the file" [L5] | |
+| **Lean 4** | a file | a prelude mapped into memory in the form it is used in [N1] | |
+| **OCaml** | a module | a development build that does not look into other modules, and a release build that does [O1] | |
+| **Scala (Zinc), Swift** | a file [S1], [W1] | explicit types at the edge of a unit, which Fixed has; "be conservative" about dependencies | |
+
+Not read: the Zig team's article of July 2026 (the site refused the request).
+
+## What stands in the way of reuse
+
+- **Bodies speak to their callers.** The parameter and result types of a function are as written. Its row is not quite: a private function loses the declared effects its body cannot perform (`spec/effects.md` Rule E3.6.e.3). Typing also learns the summary of a builder, the table of effects and the sizes a type keeps, and it uses laws that hold only if the bodies of all satisfactions uphold them (`BuilderFacts`).
+- **Names are numbers.** Symbols are numbered in order of declaration, positions are offsets in the file, types are held by the identity of the tree. An added `let` renumbers what follows it, and the variables of a range goal are spelled with that number, so an edit renames the goals after it. **A function of two lines added near the top of `mri_sense` leaves none of its 265 recorded goals usable**: the next check costs 1,263 ms, not 403.
+- **Phases read more than their input.** `props.lock` is read while typing; the ownership contracts of dependencies come through a dynamic variable; Princess keeps global caches.
+- **The phases after typing walk the typed tree of every body**: totality, props, quantities, linearity, ownership.
+- **An error anywhere hides messages elsewhere**, since a compile stops at the first phase with errors.
+- **The interface of a package changes with every edit of it.** Its hash covers the sources, the bodies and the LLVM IR, although Rule CM6.7 says that a changed body is not an ABI change, except for an importer that cloned it.
+- **The back end reads the whole program**: demands, closures by where they can flow, fusion, clones under one budget.
+
+## The steps
+
+### Step 1. A proved goal costs a lookup
+
+The answer to a goal is recorded under the obligation as the typer states it, before `Products` and `Laws` rewrite it, with its variables named by the order in which they appear. Then an answer is found without building the question the prover is asked, and an edit does not rename the goals below it. Since the rewriting uses the lemmas of the prelude, and laws of the program where the goal needs them, their hash is part of the key.
+
+It makes `props.lock` survive an edit, which it does not today, halves a large check, helps the JVM form as much as the native one, and needs nothing else on this page. The keys of `props.lock` change: each file proves its goals once more. The prover is given the new names too, since its step count can depend on names; the verdicts of the corpus are compared before and after.
+
+**The lock is read once per check, and only the records of the file being checked are parsed.** One lock serves a directory, and today a check reads all of it several times, verifies every record and writes it again. With 8,488 records of other files beside it, a file of two lines takes 811 ms in place of 71. The lines of other files are kept as text, and the lock is written only if something changed. An index inside the lock was considered and left out: a check needs all the goals of its file, a merge makes offsets stale, and a stale index could hide a counterexample.
+
+The step ends with a performance review: the measurements of this page again, and an edit of `mri_sense` that shows how many of its goals survive.
+
+### Step 2. The compiler as a native image, with the typed prelude in it
+
+GraalVM's `native-image` compiles the compiler ahead of time and stores the objects made while building it in the executable. If the build runs `TyperPhase.prelude`, the typed prelude is in the executable, as Lean's `.olean` files are mapped into memory. This is the stored prelude, without a format, a reader, or a question of when it is stale.
+
+Tried: 58 MB, built in about two minutes on this machine. **Checked from no lock on 261 programs (`modes/` of the corpus, the benchmarks and the examples), it gives the JVM's messages, exit codes and `props.lock` byte for byte**, 6,341 records with their step counts. The first image did not: one reflective call was not registered, every proof failed, and programs were refused that the JVM accepts. A comparison with a lock already in place had not shown it.
+
+- That call (`Prover.clearCaches`) becomes a cast, so that a missing entry cannot come back. The list of fields behind Scala's lazy values is generated by the build.
+- CI builds the image and makes the same comparison, from no lock, plus `ship`, packages, `link`, the reports and WebAssembly, which are not compared yet.
+- Before an executable is published: a processor level (the default asks for x86-64-v3), the oldest C library it runs on, and a check of the licences of everything linked in.
+
+**A process that stays alive** is the alternative. It is faster on large checks (4.6 s against 6.2 s at 4,001 lines) and slower to first use, and it brings a protocol, a lifetime, and a compiler that can be older than the one on disk. An editor will want one later; nothing here is in its way.
+
+### Step 3. A cheaper `ship`
+
+- **The runtime's bitcode is kept** in `~/.cache/fixed/<hash>.bc`: 0.3 s less on every `ship`. The hash is over the preprocessed runtime (`clang -E`, 30 ms, which covers the system headers), the version of `clang` and the flags. A build for `--cpu=native` is not kept, since that flag means another processor on another machine. The file is written under another name and renamed. It is always safe to delete, and nothing else goes into the directory.
+- **TODO (owner, 2026-12-28): a better place for the other intermediate files.** `ship` writes `<out>.ll`, `<out>.rt.bc`, the runtime's source and its header beside the output.
+- **`ship --dev`** compiles the program with `-O0`: 24 to 35 % less than with the runtime kept alone, for programs that run about 4 times slower, 15 at worst. The default stays `-O2`.
+
+Both together bring `ship` of `mri_sense` from 3.0 s to 1.8 s.
+
+### Step 4. An importer stays valid until what it reads changes
+
+Today a comment added to a library makes `link` refuse every package compiled against it (`L001`), although Rule CM6.7 says that such a package need not be compiled again. The interface gets a second hash, over what the compile of an importer reads: the exports, with the facts taken from bodies that are part of them (ownership contracts, effects), and nothing of the sources, the bodies or the code. An importer records that hash, and staleness compares it. `link` reads the code of every package, as today, so it always takes the current bodies.
+
+The compile of an importer reads no bodies today. Once it clones one (Rule CM7.3), it records the hash of that body too.
+
+This is the first step that reuses work after an edit. It saves little time now, since a small package compiles in 50 ms; what it removes is the need to compile every importer again, in the right order.
+
+### Step 5. Bodies checked once
+
+For a package too large to check at once. The outline, so that nothing before it goes the wrong way:
+
+- **The unit is a group of functions that call each other** (a strongly connected part of the call graph), checked after the groups it calls. A cycle is always solved from the start, never from old facts.
+- **Its key** is the hash of its bodies with relative positions, one hash for the whole package, and the facts of the groups it calls. The hash for the package covers all signatures as written, constants, predicates, props, and the facts that belong to no single function (laws, equalities, own sizes). The prover's version and budget are in it too.
+- **The calls of a group are known only after typing it**, so the list from the last check is kept with the entry and tested first.
+- **The result** is messages by phase, facts, goals for `props.lock`, and for each later phase what it needs of the body.
+- An edited signature checks the whole package again. Splitting the package's hash by name can come later.
+
+**Starts when** a real package takes more than a second to check after steps 1 and 2. None does. It needs its own plan.
+
+### Step 6. Machine code per definition, for development builds
+
+A development build would compile each function once, against the fixed convention that Rule CM6.3 gives public functions, and link. A changed body is then one function compiled and one link. It gives up inlining across functions, the runtime's fast paths included, so its programs may be slower than those of `-O0`, which still have clones.
+
+It does not wait for step 5, since `ship` is already the longer wait. **Starts when** `ship --dev` is too slow for a program someone works on. It needs its own plan.
+
+### Not proposed
+
+- **Keeping the output of whole commands.** After step 2 a repeated check costs 0.05 to 0.4 s, and a key would have to name every input of a command: `props.lock`, the paths, the tools, the environment. A forgotten one gives a wrong answer. `a + b` can pass the checked program from stage to stage in one process.
+- **A graph of queries** as in Rust, and **patching the executable** as in Zig.
+
+## How it stays right
+
+- What is kept is found by the hash of all that made it, or not found. No step has entries to invalidate.
+- `props.lock` stays the only record of proofs, and `--no-prop-cache` still proves everything again.
+- For each input in a key there is a test that changes it alone.
+
+Each step changes its documents with it: step 1 the key in `spec/properties.md`; step 2 README and *Getting started*; step 3 the README's flags; step 4 `spec/compilation_model.md` §6 and §7.
+
+## Decisions
+
+| # | Question | Recommendation |
+|---|---|---|
+| D1 | What is fast enough? | A small file checked in 0.1 s, `mri_sense` in 0.5 s, and shipped for development in 2 s. No target for large packages until there is one. **Agreed, 2026-12-28** |
+| D2 | Are goals recorded by the obligation as stated, at the price of proving each file once more? | Yes, first, with the lock read once and for one file. **Agreed, 2026-12-28**, with a performance review when it is done |
+| D3 | Native image or a process that stays alive, and who gets it? | Native image; Linux x86-64 first; the JVM form stays supported everywhere else. **Agreed, 2026-12-28**: GraalVM; Scala Native was considered, and Princess has no build for it |
+| D4 | Is the runtime's bitcode kept in `~/.cache/fixed`? | Yes, and nothing else. **Agreed, 2026-12-28** |
+| D5 | Is there a development `ship`, and at which level? | `ship --dev`, `-O0`; the default stays `-O2`. **Agreed, 2026-12-28** |
+| D6 | Do packages get a hash of their public surface? | Yes, after steps 1 to 3. **Agreed, 2026-12-29** |
+| D7 | Is the outline of step 5 right, and does it wait for a package that takes a second? | Yes to both. **Agreed, 2026-12-29** |
+| D8 | Does machine code per definition wait for `ship --dev` to be too slow? | Yes. **Agreed, 2026-12-29** |
+
+## Sources
+
+- [R1] <https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation.html>
+- [R3] <https://goals.rust-lang.org/2025h2/relink-dont-rebuild.html>
+- [Z1] <https://ziggit.dev/t/how-zig-incremental-compilation-is-implemented-internally/3543>
+- [U1] <https://www.unison-lang.org/docs/language-reference/hashes/>
+- [B1] Mokhov, Mitchell, Peyton Jones, *Build Systems à la Carte*, §4.2.4, <https://www.microsoft.com/en-us/research/wp-content/uploads/2018/03/build-systems.pdf>
+- [L1] <https://blood-lang.org/>
+- [L2] <https://raw.githubusercontent.com/anomalyco/blood/dev/docs/blood-defaults.md>
+- [L4] <https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/README.md>
+- [L5] <https://raw.githubusercontent.com/jkindrix/blood/main/docs/KNOWN_LIMITATIONS.md>
+- [N1] <https://lean-lang.org/doc/api/Lean/CompactedRegion.html>
+- [O1] <https://ocaml.org/manual/native.html>, <https://dune.readthedocs.io/en/stable/reference/dune-workspace/profile.html>
+- [S1] <https://www.scala-sbt.org/1.x/docs/Understanding-Recompilation.html>
+- [W1] <https://github.com/swiftlang/swift/blob/main/docs/DependencyAnalysis.md>

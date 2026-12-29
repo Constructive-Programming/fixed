@@ -36,7 +36,7 @@ data Nat:
 fn rep(x: u8, n: Nat) -> String = "top"
 
 fn deep(v: L) -> String =
-    fn rep(x: R is Show, n: Nat) -> String =
+    rec fn rep(x: R is Show, n: Nat) -> String =
         match n:
             Nat.Zero => x.show()
             Nat.Succ(m) => x.show().concat(rep(true, m))

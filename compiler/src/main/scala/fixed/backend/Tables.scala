@@ -511,21 +511,18 @@ private[backend] trait Tables extends Satisfied:
         Some((List(self, other), orderType, compareValues(at, self, other)(Expr.Ret(_))))
       case ("concat", CType.Boxed)                 => Some(runtime("fx_str_concat", List(self, other)))
       case ("length", CType.Boxed) if t == "Bytes" =>
-        Some(of(List(self), Rhs.Call("fx_bytes_len", List(self), runtime = true), CType.Int(64, signed = false)))
+        Some(of(List(self), Rhs.Call("fx_array_len", List(self), runtime = true), CType.Int(64, signed = false)))
       case ("tail", CType.Boxed) if t == "Bytes" =>
-        Some(runtime("fx_bytes_tail", List(self)))
+        Some(of(List(self), byteTail(self), CType.Boxed))
       case ("head", CType.Boxed) if t == "Bytes" =>
         val maybe = optionalU8Type
         val mt = ctype(maybe, Span.NoSpan)
         val opt = symbols.prelude("Optional")
         val out = fresh("out", mt)
-        val body = bytesHead(
-          self,
-          mt,
-          capVariant(opt, "some", maybe).getOrElse(0),
-          capVariant(opt, "none", maybe).getOrElse(1),
-          rhs => Expr.Let(out, rhs, Expr.Ret(out))
-        )
+        val tags = (capVariant(opt, "some", maybe).getOrElse(0), capVariant(opt, "none", maybe).getOrElse(1))
+        val (u64, u8) = (CType.Int(64, signed = false), CType.Int(8, signed = false))
+        val body =
+          tested(self, Atom.IntC(0, u64), oneByte, u8, tags, mt)(rhs => Expr.Let(out, rhs, Expr.Ret(out)))
         Some((List(self), mt, body))
       case ("empty", CType.Boxed) if t == "Bytes" =>
         Some(of(Nil, Rhs.Call("fx_bytes_empty", Nil, runtime = true), CType.Boxed))
@@ -537,15 +534,7 @@ private[backend] trait Tables extends Satisfied:
         Some(of(List(h, other), Rhs.Call("fx_bytes_cons", List(h, other), runtime = true), CType.Boxed))
       case ("show", CType.Boxed) => Some((List(self), c, Expr.Ret(self)))
       case ("clone", _)          => Some((List(self), c, Expr.Ret(self)))
-      case ("show", _)           =>
-        Scalars.formatter(c, t == "char").map { (f, to) =>
-          if to == c then runtime(f, List(self))
-          else
-            val w: Atom.Var = Atom.Var("w", to)
-            val (_, rt, call) = runtime(f, List(w))
-            (List(self), rt, Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(self)), call))
-        }
-      case _ => None
+      case _                     => None
 
 object Tables:
 

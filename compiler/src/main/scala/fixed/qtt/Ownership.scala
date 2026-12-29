@@ -6,7 +6,7 @@ import scala.collection.mutable
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymbolId, SymbolTable, Type}
-import fixed.typer.Stdlib
+import fixed.typer.{MemberTables, Stdlib}
 import fixed.util.Diagnostic
 
 /** The analysis results, keyed by tree identity. */
@@ -119,12 +119,18 @@ final private[qtt] class Analysis(
   val preludeTrees = java.util.IdentityHashMap[Tree, Unit]()
   Stdlib.prelude.foreach(t => preludeTrees.put(t, ()))
 
-  /** Every effect operation's `consume` flags, by effect and operation name. */
-  val opConsumes: Map[(String, String), List[Boolean]] =
+  /** The `consume` flags of every effect's operation and capability's member, by the names of the two. */
+  val consumeFlags: Map[(String, String), List[Boolean]] =
     (Stdlib.prelude ++ Stdlib.modules.values.flatten ++ unit.externalModules.values.flatten ++ unit.items).collect {
-      case e: Trees.EffectDecl =>
-        e.members.collect { case m: Trees.FnLike => (e.name, m.name) -> m.params.map(_.binding.isConsume) }
-    }.flatten.toMap
+      case e: Trees.EffectDecl => e.name -> e.members
+      case c: Trees.CapDecl    => c.name -> c.body
+    }.flatMap((of, ms) =>
+      ms.collect { case m: Trees.FnLike => (of, m.name) -> m.params.map(_.binding.isConsume) }
+    ).toMap
+
+  /** Which arguments a call of `member` through a value hands over: those its capability declares `consume`. */
+  def consumes(member: SymbolId): List[Boolean] =
+    consumeFlags.getOrElse(symbols(symbols(member).owner).name -> symbols(member).name, Nil)
 
   /** The `release` implementations of the unit: method, satisfying data type. */
   val releases: List[(Trees.InstanceMethod, SymbolId)] =
@@ -134,6 +140,23 @@ final private[qtt] class Analysis(
           s.mappings.collect { case m: Trees.InstanceMethod if m.name == "release" && m.body.isDefined => m -> d }
         )
     }.flatten
+
+  /** The other bodies of the unit's members, a capability's default ones included: each with its symbol
+    * ([[fixed.typer.MemberBodies]]) and the member it is of.
+    */
+  val members: List[(Trees.FnLike, SymbolId, SymbolId)] =
+    for
+      typing <- unit.typing.toList
+      (cap, body) <- unit.items.collect {
+        case s: Trees.SatisfiesDecl => capName(s.capRef) -> s.mappings
+        case c: Trees.CapDecl       => Some(c.name) -> c.body
+      }
+      case m: Trees.FnLike <- body
+      if m.body.isDefined && !releases.exists(_._1 eq m)
+      id <- typing.bodies.symbolOf.get(m.span).toList
+      of <- cap.flatMap(symbols.scope.get).flatMap(symbols.capability).toList
+      entry <- typing.members.definedBy(of, MemberTables.kindOf(m), m.name).take(1)
+    yield (m, id, entry.member.id)
 
   /** Whether satisfaction `s` is of `Resource` or of a capability extending it (`cap Closeable extends Resource of E`). */
   private def releasing(s: Trees.SatisfiesDecl): Boolean =
@@ -266,6 +289,9 @@ final private[qtt] class Round(
   def all(): Unit =
     tops.foreach((s, d) => if !summaries.contains(s) then fnTop(s, d))
     analysis.releases.foreach((m, d) => release(m, d))
+    analysis.members.foreach((m, id, of) =>
+      keep(m, id, Walk(this, m, id, inPrelude = false, Map.empty, None, 0).member(of))
+    )
 
   def add[A](m: java.util.IdentityHashMap[Tree, List[A]], k: Tree, a: A): Unit =
     val _ = m.put(k, Option(m.get(k)).getOrElse(Nil) :+ a)
@@ -284,9 +310,15 @@ final private[qtt] class Round(
   private def fnTop(s: SymbolId, d: Trees.FnDecl): Unit =
     progress += s
     val summary = Walk(this, d, s, preludeTrees.containsKey(d), Map.empty, None, 0).fn()
+    keep(d, s, summary)
+    progress -= s
+
+  private def keep(d: Tree, s: SymbolId, summary: FnSummary): Unit =
     current.set(summaries.updated(s, summary))
     val _ = byTree.put(d, summary)
-    progress -= s
+
+  /** The summary of the member's body `s`, this round's if walked. */
+  def ofBody(s: SymbolId): Option[FnSummary] = summaries.get(s).orElse(previous.get(s))
 
   private def release(m: Trees.InstanceMethod, data: SymbolId): Unit =
     val summary = Walk(this, m, data, inPrelude = false, Map.empty, None, 0).release(data)

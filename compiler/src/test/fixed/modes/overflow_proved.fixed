@@ -26,7 +26,7 @@ fn wrapped(x: u64) -> u64 = if x < 5: x.wrappingSub(5).wrappingMul(3) else: x.wr
 
 fn signed(x: i64) -> i64 with Overflow = if x > -100 && x < 100: x * 2 - 1 else: 0
 
-fn loops(n: u64, a: u64) -> u64 with Overflow + Diverge = if n == 0: a else: loops(n - 1, a + a)
+rec fn loops(n: u64, a: u64) -> u64 with Overflow + Diverge = if n == 0: a else: loops(n - 1, a + a)
 
 fn zeros() -> Counts = Updating.tabulate(4, (_i) -> 0)
 

@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
-import fixed.core.{MessageValue, Phase, SymKind, SymbolId}
+import fixed.core.{Phase, SymKind, SymbolId}
 import fixed.typer.{Members, Patterns, Resolution, Stdlib, Unfolding}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
@@ -227,7 +227,8 @@ final private class Quantities(unit: CompilationUnit):
       case h: Trees.HandleExpr           => handle(h, env)
       case l: Trees.LambdaExpr           => lambda(l, env).scale(Many)
       case Trees.Unreachable(message, _) =>
-        messageUsage(message.flatMap(lit => unit.typing.flatMap(_.types.messageOf(lit))), env)
+        message.fold(Usage.none)(expr(_, env))
+      case Trees.Interpolated(_, args, _)          => Usage.sum(args.map(arg(_, Quantity.One, env)))
       case Trees.Apply(f, args, _)                 => application(f, args, env)
       case Trees.Pipe(l, Trees.Apply(f, as, _), _) => application(f, l :: as, env)
       case Trees.Pipe(l, f, _)                     => application(f, List(l), env)
@@ -503,13 +504,8 @@ final private class Quantities(unit: CompilationUnit):
         ).map(_ => n)
       case _ => None
     preludeSink match
-      case Some("inspect") => Usage.sum(args.map(arg(_, Quantity.One, env)))
-      case Some("trace")   =>
-        args match
-          case List(lit: Trees.StringLit) =>
-            messageUsage(unit.typing.flatMap(_.types.messageOf(lit)), env)
-          case other => Usage.sum(other.map(arg(_, Quantity.One, env)))
-      case _ =>
+      case Some(_) => Usage.sum(args.map(arg(_, Quantity.One, env)))
+      case _       =>
         val callee = Trees.bare(f) match
           case Trees.Ident(n, _) =>
             env.get(n) match
@@ -526,12 +522,6 @@ final private class Quantities(unit: CompilationUnit):
     env.get(n) match
       case Some(Bound.Local(b)) => Usage.one(id(b))
       case _                    => Usage.none
-
-  /** A use of a value in a diagnostic message, once per interpolated path. */
-  private def messageUsage(parts: Option[List[fixed.core.MessagePart]], env: Env): Usage =
-    parts.fold(Usage.none) { ps =>
-      Usage.sum(ps.collect { case MessageValue(name, _, _, _, _) => localUse(name, env) })
-    }
 
   /** An argument passed at quantity `q` (§9). Evaluation is strict: a composite argument is
     * computed once, so only a binder passed as itself, or captured by a lambda argument, is

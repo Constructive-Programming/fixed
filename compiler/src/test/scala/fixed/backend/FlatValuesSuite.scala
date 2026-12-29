@@ -40,7 +40,7 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
   private val wave = "data Wave:\n    Wave(re: f64, im: f64)\n\n"
 
   test("Rule CM3.9: a record of two numbers is never a cell"):
-    val turn = "fn turn(w: Wave, n: u64) -> Wave = if n == 0: w else: turn(Wave.Wave(w.im, w.re), n - 1)\n\n"
+    val turn = "rec fn turn(w: Wave, n: u64) -> Wave = if n == 0: w else: turn(Wave.Wave(w.im, w.re), n - 1)\n\n"
     val main = "fn main() -> () with Console = Console.printLine(turn(Wave.Wave(1.5, 2.5), 7).re.show())\n"
     val src = "use std.io.Console\n\n" + wave + turn + main
     val text = (mode: Mode) => ir("flat_wave", src, mode)
@@ -68,7 +68,7 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
   /** Code that knows no type gets the record in a slot, whose witness counts its words. */
   List(
     "in polymorphic recursion" -> "Two(Two(2, 2), Two(2, 2))" ->
-      ("data Two of A:\n    Two(a: A, b: A)\n\nfn deep(x: T is Show, n: u64) -> String with Diverge =\n" +
+      ("data Two of A:\n    Two(a: A, b: A)\n\nrec fn deep(x: T is Show, n: u64) -> String with Diverge =\n" +
         "    if n == 0: x.show() else: deep(Two.Two(x, x), n - 1)\n\n" +
         "fn main() -> () with Console + Diverge = Console.printLine(deep(2, 2))\n"),
     "in a closure with a type parameter of its own" -> "3" ->
@@ -79,11 +79,11 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
         "        Chain.Done => 0\n        Chain.Link(p, rest) => p.n\n" +
         "    Console.printLine(first(Chain.Link(Pair.Pair(true, 3), Chain.Done)).show())\n"),
     "in a list a baseline version takes" -> "3" ->
-      ("fn last(xs: Chain of (Pair of T), n: u64) -> u64 =\n    match xs:\n        Chain.Done => n\n" +
+      ("rec fn last(xs: Chain of (Pair of T), n: u64) -> u64 =\n    match xs:\n        Chain.Done => n\n" +
         "        Chain.Link(p, rest) => last(rest, p.n)\n\nfn main() -> () with Console =\n" +
         "    Console.printLine(last(Chain.Link(Pair.Pair(1.5, 3), Chain.Done), 0).show())\n"),
     "in the argument of a function a baseline version takes" -> "7" ->
-      ("fn feed(x: T, n: u64, f: (Pair of T) -> u64) -> u64 with Diverge =\n" +
+      ("rec fn feed(x: T, n: u64, f: (Pair of T) -> u64) -> u64 with Diverge =\n" +
         "    if n == 0: f(Pair.Pair(x, 7)) else: feed(x, n - 1, f)\n\nfn main() -> () with Console + Diverge =\n" +
         "    Console.printLine(feed(1.5, 3, (p) -> p.n).show())\n")
   ).zipWithIndex.foreach { case (((where, out), src), i) =>

@@ -30,7 +30,7 @@ object InstanceIds:
         else s"${pkg.getOrElse("")}::$name")
 
   /** The canonical spelling of a closed type: every symbol package-qualified, a parameterless alias as the type it
-    * names (Rule E4.5), an arrow's effects in one order. None for a form with no portable spelling (a refinement, a
+    * names (Rule E4.5), an arrow's effects in one order, without the variable of an unnamed row, which only a signature has. None for a form with no portable spelling (a refinement, a
     * bound, a layer, an unsolved variable), which a package must not give an instance id from module-local symbols.
     */
   def canonical(symbols: SymbolTable, pkg: Option[String])(t: Type): Option[String] =
@@ -51,7 +51,7 @@ object InstanceIds:
       case Type.ArrowType(l, r, fx)                                         =>
         for
           ls <- go(l); rs <- go(r)
-          es <- fx.effects.foldRight(Option(List.empty[String]))((e, acc) =>
+          es <- symbols.writtenRow(fx).foldRight(Option(List.empty[String]))((e, acc) =>
             acc.flatMap(r => named(e.sym, e.args).map(_ :: r))
           )
         yield s"($ls->$rs with ${es.sorted.distinct.mkString("{", ",", "}")})"

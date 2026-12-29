@@ -122,16 +122,19 @@ object Ranges:
     }
     s.assumed.foldLeft(props) { case (si, (t, div)) =>
       val generic = si.typeOf(t).exists(requirement(si, _))
-      val within = si.rowChecks.filter(_.span.encloses(t.span)).minByOption(_.span.length)
-      within.filter(_ => generic).fold(si) { c =>
-        val fx = (effect(si, "Overflow").toList ++ effect(si, "DivideByZero").filter(_ => div)).map(_ -> t.span)
-        val updated = c.copy(performed = fx ++ c.performed)
-        si.copy(
-          types = si.types.resolved(t, Resolution.Arith(true, div)),
-          rowChecks = si.rowChecks.map(r => if r eq c then updated else r),
-          tables = EffectTables.unstated(si, t.span, fx.map(_._1.sym))
-        )
-      }
+      val fx = effect(si, "Overflow").toList ++ effect(si, "DivideByZero").filter(_ => div)
+      val row = late(si, t.span, if generic then fx else Nil)
+      if row eq si then si else row.copy(types = row.types.resolved(t, Resolution.Arith(true, div)))
+    }
+
+  /** The innermost body around `at` whose row is checked performs `fx` there after all. */
+  private[typer] def late(s: TyperState, at: Span, fx: List[EffectBound]): TyperState =
+    s.rowChecks.filter(_.span.encloses(at)).minByOption(_.span.length).filter(_ => fx.nonEmpty).fold(s) { c =>
+      val updated = c.copy(performed = fx.map(_ -> at) ++ c.performed)
+      s.copy(
+        rowChecks = s.rowChecks.map(r => if r eq c then updated else r),
+        tables = EffectTables.unstated(s, at, fx.map(_.sym))
+      )
     }
 
   /** Member call `t` on a receiver of type `recv` performs its requirement's row,
@@ -193,7 +196,7 @@ object Ranges:
       Map("wrappingDiv" -> Div, "wrappingRem" -> Mod, "saturatingDiv" -> Div)
 
   /** `s` without the prelude's effects `names` at `at`. */
-  private def dropped(s: TyperState, at: Span, names: List[String]): TyperState =
+  private[typer] def dropped(s: TyperState, at: Span, names: List[String]): TyperState =
     val gone = names.flatMap(s.symbols.prelude.get)
     if gone.isEmpty then s else s.copy(row = s.row.filterNot((e, sp) => sp == at && gone.contains(e.sym)))
 
@@ -445,9 +448,10 @@ object Ranges:
     val byName = EffectTables.arithmetic.exists(s.symbols.prelude.get(_).contains(owner))
     (t.method, t.args) match
       case _ if byName => EffectTables.enter(s, t.span, owner, RangeGoal(s, ctx, None, t.span).unreachable().toList)
-      case _ if !s.symbols.prelude.get("List").contains(owner) => s
-      case ("Cons", Some(List(h, _)))                          => s.copy(types = s.types.withLayer(t, Elem(h, ctx)))
-      case (m, Some(args)) if Unfolding.layered(m).isDefined   =>
+      case ("fromUtf8", _) if s.symbols.prelude.get("String").contains(owner) => Elements.text(s, t)
+      case _ if !s.symbols.prelude.get("List").contains(owner)                => s
+      case ("Cons", Some(List(h, _)))                        => s.copy(types = s.types.withLayer(t, Elem(h, ctx)))
+      case (m, Some(args)) if Unfolding.layered(m).isDefined =>
         args.drop(if Unfolding.layered(m).exists(_.bounded) then 2 else 1) match
           case (step: Trees.LambdaExpr) :: end if end.forall(empty) => unfoldElements(s, t, step)
           case _                                                    => s
@@ -625,10 +629,19 @@ object Ranges:
     * passes among it. The types of those calls may not be known yet, so they are checked when the unit's are
     * ([[checkArrays]]).
     */
-  private[typer] def establish(s: TyperState, m: Met, ty: Type, arg: Tree, receiver: Option[Tree] = None)(using
+  private[typer] def establish(s: TyperState, met: Met, ty: Type, arg: Tree, receiver: Option[Tree] = None)(using
+      Context
+  ): TyperState =
+    val (elements, own) = met.refinements.partition(_.elements)
+    valued(Elements.establish(s, met.copy(refinements = elements), arg), met.copy(refinements = own), ty, arg, receiver)
+
+  def named(s: TyperState, m: Met): String = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")}"
+
+  /** [[establish]] for the refinements of the value itself. */
+  private def valued(s: TyperState, m: Met, ty: Type, arg: Tree, receiver: Option[Tree])(using
       ctx: Context
   ): TyperState =
-    val on = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")} on ${s.symbols.render(ty)}"
+    val on = s"${named(s, m)} on ${s.symbols.render(ty)}"
     def asked(arrays: Boolean) =
       val g =
         RangeGoal(s, ctx, None, arg.span, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))

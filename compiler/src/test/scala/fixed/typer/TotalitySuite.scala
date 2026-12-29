@@ -31,35 +31,35 @@ class TotalitySuite extends munit.FunSuite:
 
   test("structural recursion is accepted: on a field, through a nested match, at other type arguments"):
     accepted(list +
-      "fn total(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + total(t)\n        L.E => 0\n")
+      "rec fn total(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + total(t)\n        L.E => 0\n")
     accepted(list +
-      "fn pairs(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) =>\n            match t:\n" +
+      "rec fn pairs(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) =>\n            match t:\n" +
       "                L.C(_, u) => h + pairs(u)\n                L.E => h\n        L.E => 0\n")
     accepted(
       "data M of (A, B):\n    Leaf(a: A, b: B)\n    Flip(r: M of (B, A))\n\n" +
-        "fn size(m: M of (A, B)) -> u64 with Overflow =\n    match m:\n        M.Leaf(a, b) => 1\n        M.Flip(r) => 1 + size(r)\n"
+        "rec fn size(m: M of (A, B)) -> u64 with Overflow =\n    match m:\n        M.Leaf(a, b) => 1\n        M.Flip(r) => 1 + size(r)\n"
     )
-    accepted("fn deep(p: T is Show, n: Nat) -> String =\n    match n:\n        Nat.Zero => p.show()\n" +
+    accepted("rec fn deep(p: T is Show, n: Nat) -> String =\n    match n:\n        Nat.Zero => p.show()\n" +
       "        Nat.Succ(k) => deep(Tuple.Tuple(p, p), k)\n")
 
   test("Rule 5.11: an ascribed argument or callee descends as the plain one does"):
     val total =
-      "fn total(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + total(t)\n        L.E => 0\n"
+      "rec fn total(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + total(t)\n        L.E => 0\n"
     accepted(list + total.replace("total(t)", "total(t is L)"))
     accepted(list + total.replace("total(t)", "(total is L -> u64)(t)"))
     val whole = list + total.replace("total(t)", "(total is L -> u64)(xs)")
     assertEquals(rejected(whole).map(_.code), List(DiagCode.T027), "an ascribed callee on the whole value")
     accepted(list + total.replace("match xs:", "match xs is L:"))
-    accepted(list + "fn f(xs: L) -> u64 with Overflow = g(xs is L)\n" +
+    accepted(list + "rec fn f(xs: L) -> u64 with Overflow = g(xs is L)\n" +
       total.replace("total", "g").replace("g(t)", "f(t)"))
 
   test("a structural cycle, and a satisfies body that recurses on a field of self, are accepted"):
     accepted(
       "data A:\n    End\n    A1(x: u64, b: B)\n\ndata B:\n    B1(y: u64, a: A)\n\n" +
-        "fn suma(a: A) -> u64 with Overflow =\n    match a:\n        A.A1(x, b) => x + sumb(b)\n        A.End => 0\n\n" +
-        "fn sumb(b: B) -> u64 with Overflow =\n    match b:\n        B.B1(y, a) => y + suma(a)\n"
+        "rec fn suma(a: A) -> u64 with Overflow =\n    match a:\n        A.A1(x, b) => x + sumb(b)\n        A.End => 0\n\n" +
+        "rec fn sumb(b: B) -> u64 with Overflow =\n    match b:\n        B.B1(y, a) => y + suma(a)\n"
     )
-    accepted("data T:\n    Leaf\n    N(l: T, v: u64)\n\nT satisfies Show:\n    fn show() = match self:\n" +
+    accepted("data T:\n    Leaf\n    N(l: T, v: u64)\n\nT satisfies Show:\n    rec fn show() = match self:\n" +
       "        T.N(l, v) => l.show().concat(v.show())\n        T.Leaf => \"\"\n")
 
   test("a cycle of functions with many parameters is read along each line, with no limit of their number"):
@@ -67,54 +67,54 @@ class TotalitySuite extends munit.FunSuite:
       val ps = (1 to 40).map(i => s"p$i: u64").mkString(", ")
       val as = (1 to 40).map(i => s"p$i").mkString(", ")
       List("fa" -> "fb", "fb" -> "fc", "fc" -> "fd", "fd" -> "fa").map((me, other) =>
-        s"fn $me($ps, xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + $other($as, $last)\n" +
+        s"rec fn $me($ps, xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + $other($as, $last)\n" +
           "        L.E => 0\n"
       ).mkString(list, "\n", "")
     accepted(cycle("t"))
     assertEquals(rejected(cycle("xs")).map(_.message), List("`fa`, `fb`, `fc` and `fd` call each other"))
 
   test("a count up a u64 is T027 with a test and `with Diverge` first; the Diverge, u64 and Nat twins pass"):
-    val src = "fn sum(n: u64, acc: u64) -> u64 with Overflow = if n == 9: acc else: sum(n + 1, acc + n)\n"
+    val src = "rec fn sum(n: u64, acc: u64) -> u64 with Overflow = if n == 9: acc else: sum(n + 1, acc + n)\n"
     val List(d) = rejected(src): @unchecked
     assertEquals((d.message, d.span.start), ("`sum` calls itself", at(src, "sum(n + 1")))
     assert(first(d).startsWith(notBelow("sum")), d)
     accepted(src.replace("n == 9", "n == 0").replace("n + 1", "n - 1"))
     accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
     accepted(
-      "fn sum(n: Nat, acc: u64) -> u64 with Overflow =\n    match n:\n        Nat.Zero => acc\n        Nat.Succ(k) => sum(k, acc + 1)\n"
+      "rec fn sum(n: Nat, acc: u64) -> u64 with Overflow =\n    match n:\n        Nat.Zero => acc\n        Nat.Succ(k) => sum(k, acc + 1)\n"
     )
 
   test("Diverge propagates: a caller without it is E080, `main` may declare it"):
-    val src = "fn spin(n: u64) -> u64 with Diverge + Overflow = spin(n + 1)\n"
+    val src = "rec fn spin(n: u64) -> u64 with Diverge + Overflow = spin(n + 1)\n"
     val ds = compileCode(src + "fn user() -> u64 with Overflow = spin(0)\n").diagnostics.filter(_.isError)
     assertEquals(ds.map(_.code), List(DiagCode.E080))
     accepted(src + "fn main() -> () with Diverge + Overflow =\n    let _x = spin(0)\n    ()\n")
 
   test("a `-> !` function that calls itself needs Diverge"):
-    val src = "fn spin(n: u64) -> ! with Overflow = spin(n + 1)\n"
+    val src = "rec fn spin(n: u64) -> ! with Overflow = spin(n + 1)\n"
     val List(d) = rejected(src): @unchecked
     assert(first(d).startsWith(notBelow("spin")), d)
     accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
 
   test("a call on the whole parameter is not structural"):
     val src = list +
-      "fn loop(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + loop(xs)\n        L.E => 0\n"
+      "rec fn loop(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + loop(xs)\n        L.E => 0\n"
     val List(d) = rejected(src): @unchecked
     assertEquals(d.span.start, at(src, "loop(xs)"))
     assert(first(d).startsWith(divergeFirst("loop")), d)
 
   test("Rule 7.4.h: a cycle descends when every way round has a smaller call and no unknown one, along one line"):
     val tr = "data Tr:\n    Leaf\n    Node(l: Tr, r: Tr)\n\ncap Leftmost:\n    fn left -> u64\n\n"
-    val via = "fn via(t: Tr) -> u64 = match t:\n    Tr.Leaf => 7\n    Tr.Node(l, _r) => l.left()\n"
-    accepted(tr + via + "Tr satisfies Leftmost:\n    fn left = via(self)\n")
-    val nested = "Tr satisfies Leftmost:\n    fn left =\n        " + via.replace("\n", "\n        ") + "via(self)\n"
+    val via = "rec fn via(t: Tr) -> u64 = match t:\n    Tr.Leaf => 7\n    Tr.Node(l, _r) => l.left()\n"
+    accepted(tr + via + "Tr satisfies Leftmost:\n    rec fn left = via(self)\n")
+    val nested = "Tr satisfies Leftmost:\n    rec fn left =\n        " + via.replace("\n", "\n        ") + "via(self)\n"
     accepted(tr + nested)
-    val whole = tr + via.replace("l.left()", "t.left()") + "Tr satisfies Leftmost:\n    fn left = via(self)\n"
+    val whole = tr + via.replace("l.left()", "t.left()") + "Tr satisfies Leftmost:\n    rec fn left = via(self)\n"
     assertEquals(rejected(whole).map(_.code), List(DiagCode.T027), "equal calls all the way round")
-    val unknown = tr + via + "Tr satisfies Leftmost:\n    fn left = via(Tr.Node(self, self))\n"
+    val unknown = tr + via + "Tr satisfies Leftmost:\n    rec fn left = via(Tr.Node(self, self))\n"
     assertEquals(rejected(unknown).map(_.code), List(DiagCode.T027), "an unknown call on the way round")
     val inner =
-      "fn f(xs: L) -> u64 = g(xs)\nfn g(xs: L) -> u64 = match xs:\n    L.C(_, t) => if f(t) == 0: h(xs) else: 1\n" +
+      "rec fn f(xs: L) -> u64 = g(xs)\nrec fn g(xs: L) -> u64 = match xs:\n    L.C(_, t) => if f(t) == 0: h(xs) else: 1\n" +
         "    L.E => 0\nfn h(xs: L) -> u64 = g(xs)\n"
     assertEquals(rejected(list + inner).map(_.code), List(DiagCode.T027), "a way round of equal calls alone")
     val lines = "fn p(a: L, b: L) -> u64 = match a:\n    L.C(_, t) => q(b, t)\n    L.E => 0\n" +
@@ -122,7 +122,7 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(list + lines).map(_.code), List(DiagCode.T027), "sizes that swap lines are not one line")
 
   private val box =
-    "data Box of (A is Sz):\n    Box(a: A)\n\nBox satisfies Sz:\n    fn sz = match self:\n        Box.Box(a) => a.sz()\n\n"
+    "data Box of (A is Sz):\n    Box(a: A)\n\nBox satisfies Sz:\n    rec fn sz = match self:\n        Box.Box(a) => a.sz()\n\n"
 
   private val sz = "cap Sz:\n    fn sz -> u64\n\ndata W:\n    W(n: u64)\n\nfn size(x: T is Sz) -> u64 = x.sz()\n\n"
 
@@ -342,11 +342,11 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(default).map(_.message), List("`M.foo` and `h` call each other"))
 
   test("Rule 7.4.h: the types at a bound are followed through calls that wrap them or pass them round, and end"):
-    val deep = list + "fn deep(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => deep(Box.Box(x), t)\n" +
+    val deep = list + "rec fn deep(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => deep(Box.Box(x), t)\n" +
       "    L.E => x.sz()\n\nfn main() -> u64 = deep(W.W(1), L.C(0, L.E))\n"
     accepted(sz + box + "W satisfies Sz:\n    fn sz = self.n\n" + deep)
-    val round = list + "fn f(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => g(x, t)\n    L.E => x.sz()\n\n" +
-      "fn g(y: U is Sz, n: L) -> u64 = f(y, n)\n\n"
+    val round = list + "rec fn f(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => g(x, t)\n    L.E => x.sz()\n\n" +
+      "rec fn g(y: U is Sz, n: L) -> u64 = f(y, n)\n\n"
     accepted(sz + round + "W satisfies Sz:\n    fn sz = self.n\n\nfn main() -> u64 = g(W.W(1), L.E)\n")
     assertEquals(
       rejected(sz + round + "W satisfies Sz:\n    fn sz = g(self, L.E)\n").map(_.message),
@@ -360,14 +360,14 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(list + walk).map(_.code), List(DiagCode.T027), "m(x) calls n(C(0, x)), which calls m(x)")
     val piped = walk.replace("D.n(L.C(0, x))(x)", "x |> D.n(L.C(0, x))")
     assertEquals(rejected(list + piped).map(_.code), List(DiagCode.T027), "the pipe's left side is the result's")
-    val inner = "fn f(xs: L) -> u64 = match xs:\n    L.C(_, t) =>\n        fn go(ys: L) -> u64 = f(ys)\n" +
+    val inner = "rec fn f(xs: L) -> u64 = match xs:\n    L.C(_, t) =>\n        rec fn go(ys: L) -> u64 = f(ys)\n" +
       "        go(t)\n    L.E => 0\n"
     accepted(list + inner)
     assertEquals(rejected(list + inner.replace("go(t)", "go(xs)")).map(_.code), List(DiagCode.T027))
 
   test("Rule 7.4.h: sub-values in different positions descend where no call sets one back"):
     val src = list +
-      "fn zip(a: L, b: L) -> u64 with Overflow =\n    match a:\n        L.C(h, t) =>\n            match b:\n" +
+      "rec fn zip(a: L, b: L) -> u64 with Overflow =\n    match a:\n        L.C(h, t) =>\n            match b:\n" +
       "                L.C(k, u) => zip(t, b) + zip(a, u)\n                L.E => h\n        L.E => 0\n"
     accepted(src)
     accepted(src.replace("zip(t, b)", "zip(t, L.C(k, b))"))
@@ -376,39 +376,39 @@ class TotalitySuite extends munit.FunSuite:
 
   test("a cycle with no smaller call on some way round is T027, naming the functions"):
     val src = list +
-      "fn f(xs: L) -> u64 = g(xs)\n\nfn g(xs: L) -> u64 =\n    match xs:\n        L.C(_, t) => f(xs)\n        L.E => 0\n"
+      "rec fn f(xs: L) -> u64 = g(xs)\n\nrec fn g(xs: L) -> u64 =\n    match xs:\n        L.C(_, t) => f(xs)\n        L.E => 0\n"
     val List(d) = rejected(src): @unchecked
     assertEquals((d.message, d.span.start), ("`f` and `g` call each other", at(src, "g(xs)")))
     accepted(src.replace("f(xs)", "f(t)"))
-    val three = "fn f(n: u64) -> u64 = if n == 0: 0 else: g(n)\n" +
-      "fn g(n: u64) -> u64 = h(n)\nfn h(n: u64) -> u64 = f(n)\nfn k(n: u64) -> u64 = f(n)\n"
+    val three = "rec fn f(n: u64) -> u64 = if n == 0: 0 else: g(n)\n" +
+      "rec fn g(n: u64) -> u64 = h(n)\nrec fn h(n: u64) -> u64 = f(n)\nfn k(n: u64) -> u64 = f(n)\n"
     assertEquals(rejected(three).map(_.message), List("`f`, `g` and `h` call each other"))
     accepted(three.replace("else: g(n)", "else: g(n - 1)"))
 
   test("Rule 7.4.h: a call is smaller where the prover shows its integer at least 0 and below the parameter"):
     List(
-      "fn gcd(a: u64, b: u64) -> u64 = if b == 0: a else: gcd(b, a % b)\n",
-      "fn aborts(n: u64) -> u64 with Overflow = aborts(n - 1)\n",
-      "fn halves(n: u64) -> u64 = if n < 2: 0 else: halves(n / 2)\n",
-      "fn half(n: u64) -> u64 with Overflow = if n < 2: 0 else: half((n + 1) / 2)\n",
-      "fn signed(n: i64) -> i64 = if n <= 0: 0 else: signed(n - 1)\n",
-      "fn arm(n: u64) -> u64 =\n    match n:\n        0 => 0\n        k => arm(k - 1)\n",
-      "fn named(n: u64) -> u64 =\n    let m = n / 3\n    if m == 0: n else: named(m)\n",
-      "fn hop(n: u64) -> u64 = step(n)\nfn step(n: u64) -> u64 = if n < 3: n else: hop(n - 3)\n",
-      "fn deep(p: T is Show, n: u64) -> String = if n == 0: p.show() else: deep((p, p), n - 1)\n",
-      "fn each(n: u64) -> u64 with Overflow = if n == 0: 1 else: [1, 2].fold(0, (s, _) -> s + each(n - 1))\n",
-      "fn root(p: RandomAccess of (u64, u64), i: u64 is within(p)) -> u64 with OutOfBounds =\n" +
+      "rec fn gcd(a: u64, b: u64) -> u64 = if b == 0: a else: gcd(b, a % b)\n",
+      "rec fn aborts(n: u64) -> u64 with Overflow = aborts(n - 1)\n",
+      "rec fn halves(n: u64) -> u64 = if n < 2: 0 else: halves(n / 2)\n",
+      "rec fn half(n: u64) -> u64 with Overflow = if n < 2: 0 else: half((n + 1) / 2)\n",
+      "rec fn signed(n: i64) -> i64 = if n <= 0: 0 else: signed(n - 1)\n",
+      "rec fn arm(n: u64) -> u64 =\n    match n:\n        0 => 0\n        k => arm(k - 1)\n",
+      "rec fn named(n: u64) -> u64 =\n    let m = n / 3\n    if m == 0: n else: named(m)\n",
+      "rec fn hop(n: u64) -> u64 = step(n)\nrec fn step(n: u64) -> u64 = if n < 3: n else: hop(n - 3)\n",
+      "rec fn deep(p: T is Show, n: u64) -> String = if n == 0: p.show() else: deep((p, p), n - 1)\n",
+      "rec fn each(n: u64) -> u64 with Overflow = if n == 0: 1 else: [1, 2].fold(0, (s, _) -> s + each(n - 1))\n",
+      "rec fn root(p: RandomAccess of (u64, u64), i: u64 is within(p)) -> u64 with OutOfBounds =\n" +
         "    let q = p.at(i)\n    if q < i: root(p, q) else: i\n"
     ).foreach(accepted)
 
   test("Rule 7.4.h: a call whose integer is not shown to be from 0 up to the parameter is T027"):
     List(
-      "fn f(n: i64) -> i64 with Overflow = if n == 0: 0 else: f(n - 1)\n",
-      "fn f(n: u64) -> u64 = if n == 0: 0 else: f(n)\n",
-      "fn f(a: u64, b: u64) -> u64 = if a == 0: b else: f(b, a - 1)\n",
-      "fn f(n: u64) -> u64 =\n    let k = n\n    let n = 10\n    if n == 0: k else: f(n - 1)\n",
-      "fn f(n: u64) -> u64 = f(n.wrappingSub(1))\n",
-      "fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: f((n + 1) / 2)\n",
+      "rec fn f(n: i64) -> i64 with Overflow = if n == 0: 0 else: f(n - 1)\n",
+      "rec fn f(n: u64) -> u64 = if n == 0: 0 else: f(n)\n",
+      "rec fn f(a: u64, b: u64) -> u64 = if a == 0: b else: f(b, a - 1)\n",
+      "rec fn f(n: u64) -> u64 =\n    let k = n\n    let n = 10\n    if n == 0: k else: f(n - 1)\n",
+      "rec fn f(n: u64) -> u64 = f(n.wrappingSub(1))\n",
+      "rec fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: f((n + 1) / 2)\n",
       "fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: [n - 1].map(f).fold(0, (a, b) -> a + b)\n"
     ).foreach(src => assertEquals(rejected(src).map(_.message), List("`f` calls itself"), src))
     val round = "fn p(n: u64) -> u64 with Overflow = if n == 0: 0 else: q(n - 1)\n" +
@@ -420,7 +420,7 @@ class TotalitySuite extends munit.FunSuite:
 
   test("a member of a list gives its callback the parts of the list, and nothing else counts as one"):
     def size(over: String, on: String) =
-      "data Rose of A:\n    R(v: A, kids: List of Rose of A)\n\nfn size(r: Rose of A) -> u64 = match r:\n" +
+      "data Rose of A:\n    R(v: A, kids: List of Rose of A)\n\nrec fn size(r: Rose of A) -> u64 = match r:\n" +
         s"    Rose.R(_, ks) => $over.fold(1, (n, k) -> n.wrappingAdd(size($on)))\n"
     accepted(size("ks", "k"))
     accepted(size("ks", "k").replace(".fold(1, (n, k) ->", ".foldRight(1, (k, n) ->"))
@@ -434,7 +434,7 @@ class TotalitySuite extends munit.FunSuite:
   test("recursion through a lambda over a field: `fold` first, and its twin"):
     val rose = seq + "data Rose of A:\n    R(v: A, kids: Seq of Rose of A)\n\nRose satisfies Functor\n\n"
     val src = rose +
-      "fn sum(r: Rose of u64) -> u64 with Overflow =\n    match r:\n        Rose.R(v, ks) => ks.fold(v, (n, k) -> n + sum(k))\n"
+      "rec fn sum(r: Rose of u64) -> u64 with Overflow =\n    match r:\n        Rose.R(v, ks) => ks.fold(v, (n, k) -> n + sum(k))\n"
     val List(d) = rejected(src): @unchecked
     assertEquals(d.span.start, at(src, "sum(k)"))
     assert(first(d).contains("with `fold`") && d.suggestion.exists(_.contains("r.fold((v, ks) -> …)")), d)
@@ -443,24 +443,24 @@ class TotalitySuite extends munit.FunSuite:
   test("a field used as it is beside the call through a lambda: `para` first"):
     val rose = seq + "data Rose:\n    R(v: u64, kids: Seq of Rose)\n\n"
     val src = rose +
-      "fn f(r: Rose) -> u64 with Overflow =\n    match r:\n        Rose.R(v, ks) => ks.fold(v, (n, k) -> n + f(k)) + ks.fold(0, (n, _) -> n + 1)\n"
+      "rec fn f(r: Rose) -> u64 with Overflow =\n    match r:\n        Rose.R(v, ks) => ks.fold(v, (n, k) -> n + f(k)) + ks.fold(0, (n, _) -> n + 1)\n"
     val List(d) = rejected(src): @unchecked
     assert(first(d).contains("with `para`"), d)
     accepted(
       rose +
-        "fn f(r: Rose) -> u64 with Overflow = r.para((v, ks, sums) -> sums.fold(v, (n, s) -> n + s) + ks.fold(0, (n, _) -> n + 1))\n"
+        "fn f(r: Rose) -> u64 with Overflow = r.para((v, ks, sums) -> sums().fold(v, (n, s) -> n + s) + ks.fold(0, (n, _) -> n + 1))\n"
     )
 
   test("a call on a member of the parameter: a `match` on the parameter first"):
     val src =
-      "fn len(xs: List of u64) -> u64 with Overflow =\n    match xs:\n        List.Cons(_, _) => 1 + len(xs.tail())\n" +
+      "rec fn len(xs: List of u64) -> u64 with Overflow =\n    match xs:\n        List.Cons(_, _) => 1 + len(xs.tail())\n" +
         "        List.Nil => 0\n"
     val List(d) = rejected(src): @unchecked
     assert(first(d).contains("match on the parameter"), d)
     accepted(src.replace("List.Cons(_, _) => 1 + len(xs.tail())", "List.Cons(_, t) => 1 + len(t)"))
 
   test("a function that builds data from a seed: `unfold` first"):
-    val src = list + "fn upto(i: u64, n: u64) -> L with Overflow = if i == n: L.E else: L.C(i, upto(i + 1, n))\n"
+    val src = list + "rec fn upto(i: u64, n: u64) -> L with Overflow = if i == n: L.E else: L.C(i, upto(i + 1, n))\n"
     val List(d) = rejected(src): @unchecked
     assertEquals(d.span.start, at(src, "upto(i + 1"))
     assert(first(d).contains("with `unfold`"), d)
@@ -470,17 +470,17 @@ class TotalitySuite extends munit.FunSuite:
   test("a nested fn, a lambda, a value use, a satisfies body and a default body are all edges"):
     val nested = "fn f(n: u64) -> u64 =\n    fn go(i: u64) -> u64 = if i == 0: 0 else: go(i)\n    go(n)\n"
     assertEquals(rejected(nested).map(_.message), List("`go` calls itself"))
-    val outer = "fn f(n: u64) -> u64 =\n    fn go(i: u64) -> u64 = if i == 0: 0 else: f(i)\n    go(n)\n"
+    val outer = "rec fn f(n: u64) -> u64 =\n    fn go(i: u64) -> u64 = if i == 0: 0 else: f(i)\n    go(n)\n"
     val List(o) = rejected(outer): @unchecked
     assertEquals((o.message, o.span.start), ("`f` and `go` call each other", at(outer, "go(n)")))
-    val lambda = "fn f(n: u64) -> u64 =\n    let g = (i: u64) -> if i == 0: 0 else: f(i)\n    g(n)\n"
+    val lambda = "rec fn f(n: u64) -> u64 =\n    let g = (i: u64) -> if i == 0: 0 else: f(i)\n    g(n)\n"
     assertEquals(rejected(lambda).map(_.message), List("`f` calls itself"))
     val value = "fn apply(g: u64 -> u64, n: u64) -> u64 = g(n)\nfn f(n: u64) -> u64 = apply(f, n)\n"
     val List(v) = rejected(value): @unchecked
     assertEquals((v.message, v.span.start), ("`f` calls itself", at(value, "f, n)")))
     val tree = "data T:\n    Leaf\n    N(l: T, v: u64)\n\n"
     val show = tree +
-      "T satisfies Show:\n    fn show() = match self:\n        T.N(l, v) => self.show()\n        T.Leaf => \"\"\n"
+      "T satisfies Show:\n    rec fn show() = match self:\n        T.N(l, v) => self.show()\n        T.Leaf => \"\"\n"
     val List(d) = rejected(show): @unchecked
     assertEquals((d.message, d.span.start), ("`T.show` calls itself", at(show, "self.show()")))
     val eq = tree + "T satisfies Eq:\n    fn eq(other: T) = self == other\n"
@@ -490,19 +490,21 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(default).map(_.message), List("`Sz.sz` and `count` call each other"))
 
   test("a closure received, or a local of the same name, is no edge"):
-    accepted("fn twice(twice: u64 -> u64, x: u64) -> u64 = twice(twice(x))\n")
-    accepted("fn f(n: u64) -> u64 with Overflow =\n    let f = (i: u64) -> i + 1\n    f(n)\n")
+    accepted("rec fn twice(twice: u64 -> u64, x: u64) -> u64 = twice(twice(x))\n")
+    accepted("rec fn f(n: u64) -> u64 with Overflow =\n    let f = (i: u64) -> i + 1\n    f(n)\n")
 
   test("a pipe passes its left side first; an or-pattern binds a sub-value only if both sides do"):
-    accepted(list +
-      "fn total(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + (t |> total)\n        L.E => 0\n")
+    accepted(
+      list +
+        "rec fn total(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + (t |> total)\n        L.E => 0\n"
+    )
     val swapped = list +
-      "fn f(a: L, b: L) -> u64 =\n    match a:\n        L.C(h, t) => L.C(1, b) |> f(t)\n        L.E => 0\n"
+      "rec fn f(a: L, b: L) -> u64 =\n    match a:\n        L.C(h, t) => L.C(1, b) |> f(t)\n        L.E => 0\n"
     assertEquals(rejected(swapped).map(_.message), List("`f` calls itself"))
-    val or = list + "fn f(a: L) -> u64 =\n    match a:\n        L.C(_, t) | t => f(t)\n"
+    val or = list + "rec fn f(a: L) -> u64 =\n    match a:\n        L.C(_, t) | t => f(t)\n"
     assertEquals(rejected(or).map(_.message), List("`f` calls itself"))
     accepted(
-      "data A:\n    X(t: A)\n    Y(t: A)\n    Z\n\nfn f(a: A) -> u64 =\n    match a:\n        A.X(t) | A.Y(t) => f(t)\n        A.Z => 0\n"
+      "data A:\n    X(t: A)\n    Y(t: A)\n    Z\n\nrec fn f(a: A) -> u64 =\n    match a:\n        A.X(t) | A.Y(t) => f(t)\n        A.Z => 0\n"
     )
 
   test("a static satisfies body that calls itself is an edge"):
@@ -513,14 +515,14 @@ class TotalitySuite extends munit.FunSuite:
 
   test("a call inside a callback of the parameter's own fold: a `match` on the parameter first"):
     val src = "data K:\n    Leaf\n    Wrap(p: Tuple of (K, u64))\n\n" +
-      "fn total(k: K) -> u64 with Overflow =\n    k.fold(\n        () -> 1,\n        (p) -> match p:\n" +
+      "rec fn total(k: K) -> u64 with Overflow =\n    k.fold(\n        () -> 1,\n        (p) -> match p:\n" +
       "            Tuple.Tuple(inner, n) => total(inner) * n\n    )\n"
     val List(d) = rejected(src): @unchecked
     assert(first(d).contains("match on the parameter"), d)
     accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
 
   test("`>` compares its right side with its left: a call on `self` is not structural"):
-    val tree = "data T:\n    Leaf\n    N(l: T)\n\nT satisfies Ord:\n    fn compare(other: T) = match self:\n"
+    val tree = "data T:\n    Leaf\n    N(l: T)\n\nT satisfies Ord:\n    rec fn compare(other: T) = match self:\n"
     val loop = tree + "        T.N(l) => if l > self: Order.Less else: Order.Greater\n        T.Leaf => Order.Equal\n"
     assertEquals(rejected(loop).map(_.message), List("`T.compare` calls itself"))
     val structural = compileCode(loop.replace("l > self", "self > l")).diagnostics.filter(_.isError)
@@ -651,13 +653,13 @@ class TotalitySuite extends munit.FunSuite:
       "cap Sz extends Base:\n    fn a() -> u64 = 1\n    fn s() -> u64 = self.c()\n")
 
   test("a structurally smaller argument does not admit a cycle through `self`"):
-    val src = "cap Sz:\n    fn sz(n: Nat) -> u64 =\n        match n:\n            Nat.Succ(k) => self.sz(k)\n" +
+    val src = "cap Sz:\n    rec fn sz(n: Nat) -> u64 =\n        match n:\n            Nat.Succ(k) => self.sz(k)\n" +
       "            Nat.Zero => 0\n"
     val List(d) = throughSelf(src): @unchecked
     assertEquals(d.span.start, at(src, "self.sz(k)"))
     leaveWithout(d, "Sz.sz")
     accepted(
-      "fn sz(n: Nat) -> u64 =\n    match n:\n        Nat.Succ(k) => sz(k)\n        Nat.Zero => 0\n"
+      "rec fn sz(n: Nat) -> u64 =\n    match n:\n        Nat.Succ(k) => sz(k)\n        Nat.Zero => 0\n"
     )
 
   test("an operator on `Self` in a default body is a call through the table"):
@@ -758,7 +760,7 @@ class TotalitySuite extends munit.FunSuite:
 
   test("a derived call on a constructor or a tuple of strict sub-values descends; a mix is the cycle"):
     val list = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
-      "L satisfies Show:\n    fn show -> String = match self:\n        L.Nil => \"n\"\n        L.Cons(h, t) => "
+      "L satisfies Show:\n    rec fn show -> String = match self:\n        L.Nil => \"n\"\n        L.Cons(h, t) => "
     List("W.W(t).show()", "(t, t).show()", "W.W(W.W(t)).show()", "(W.W(t), h).show()").foreach(b =>
       accepted(list + b + "\n")
     )
@@ -766,7 +768,7 @@ class TotalitySuite extends munit.FunSuite:
       assertEquals(rejected(list + b + "\n").map(_.message), List("`L.show` calls itself"), b)
     )
     val ord = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
-      "L satisfies Ord:\n    fn compare(other: L) -> is Ordering = match self:\n        L.Nil => Order.Less\n" +
+      "L satisfies Ord:\n    rec fn compare(other: L) -> is Ordering = match self:\n        L.Nil => Order.Less\n" +
       "        L.Cons(h, t) => match other:\n            L.Nil => Order.Greater\n            L.Cons(h2, t2) => if "
     def typeErrors(cond: String) =
       compileCode(ord + cond + ": Order.Less else: Order.Greater\n").diagnostics.filter(_.isError).map(_.code)
@@ -778,7 +780,7 @@ class TotalitySuite extends munit.FunSuite:
 
   test("a derived call on a struct literal, which the typer leaves untyped, is read as on a constructor"):
     val list = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
-      "L satisfies Show:\n    fn show -> String = match self:\n        L.Nil => \"n\"\n        L.Cons(h, t) => "
+      "L satisfies Show:\n    rec fn show -> String = match self:\n        L.Nil => \"n\"\n        L.Cons(h, t) => "
     List("W { a: t }.show()", "W { a: W { a: t } }.show()", "(W { a: t }, h).show()", "W.W(W { a: t }).show()")
       .foreach(b => accepted(list + b + "\n"))
     List(
@@ -795,7 +797,7 @@ class TotalitySuite extends munit.FunSuite:
       List("`M.show` and `L.show` call each other")
     )
     val ord = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
-      "L satisfies Ord:\n    fn compare(other: L) -> is Ordering = match self:\n        L.Nil => Order.Less\n" +
+      "L satisfies Ord:\n    rec fn compare(other: L) -> is Ordering = match self:\n        L.Nil => Order.Less\n" +
       "        L.Cons(h, t) => match other:\n            L.Nil => Order.Greater\n            L.Cons(h2, t2) => if "
     val t027 = (cond: String) =>
       compileCode(ord + cond + ": Order.Less else: Order.Greater\n").diagnostics.count(_.code == DiagCode.T027)
@@ -896,7 +898,7 @@ class TotalitySuite extends munit.FunSuite:
   test(
     "Rules 7.4.i & 7.4.i.1: termination proof and unfoldN remove only traversal Diverge, preserving callback effects"
   ):
-    val spin = "fn spin(n: u64) -> u64 with Diverge = spin(n)\n\n"
+    val spin = "rec fn spin(n: u64) -> u64 with Diverge = spin(n)\n\n"
     val log = "effect Log:\n    fn write(n: u64) -> ()\n\n"
     val provedWithDiv = spin +
       "fn f(n: u64) -> List of u64 =\n" +
@@ -973,7 +975,7 @@ class TotalitySuite extends munit.FunSuite:
     val p = "data P of (A is C):\n    P(a: A)\n\nP satisfies C:\n    fn c = self.a.c()\n\n"
     val r = "data R of (A is C):\n    R(a: A)\n\nR satisfies C:\n    fn c = self.a.c()\n\n"
     val w = "data W:\n    W(n: u64)\n\nW satisfies C:\n    fn c = self.n\n\n"
-    val grow = "fn growing(x: T is C, n: u64) -> u64 with Diverge =\n" +
+    val grow = "rec fn growing(x: T is C, n: u64) -> u64 with Diverge =\n" +
       "    if n == 0: x.c()\n    else: growing(P.P(x), n - 1)\n"
     accepted(cap + p + r + w + grow + "fn main() -> u64 with Diverge = growing(R.R(W.W(1)), 3)\n")
     val real = cap + p + "data W:\n    W(n: u64)\n\nW satisfies C:\n    fn c = P.P(self).c()\n"

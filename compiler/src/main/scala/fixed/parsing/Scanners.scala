@@ -252,7 +252,7 @@ object Scanner:
     @tailrec def loop(i: Int): Int = if i < len && p(content.charAt(i)) then loop(i + 1) else i
     loop(i0)
 
-  private inline def isIdentPart(c: Char): Boolean = c.isLetterOrDigit || c == '_'
+  private[parsing] def isIdentPart(c: Char): Boolean = c.isLetterOrDigit || c == '_'
 
   private def scanToken(
       state: ScannerState,
@@ -268,12 +268,16 @@ object Scanner:
       case '{'                                               => openBracket(state, '{', TokenKind.LBrace)
       case '}'                                               => closeBracket(state, TokenKind.RBrace, '{', reporter)
       case '_' if !isIdentStart(peekChar(source, start + 1)) => single(state, TokenKind.Underscore)
-      case ch if isIdentStart(ch)                            => scanIdent(state, source)
-      case '$' if source.library                             => scanIdent(state, source)
-      case ch if ch.isDigit                                  => scanNumber(state, source)
-      case '"'                                               => scanQuoted(state, source, Quote.Str, reporter)
-      case '\''                                              => scanQuoted(state, source, Quote.Chr, reporter)
-      case _                                                 => scanOperator(state, source, reporter)
+      case ch if isIdentStart(ch)                            =>
+        val name = scanIdent(state, source)
+        val prefix = name._2.kind == TokenKind.LowerIdent || name._2.kind == TokenKind.KwUnreachable
+        if prefix && peekChar(source, name._1.pos) == '"' then interpolated(source, state, name._1.pos, reporter)
+        else name
+      case '$' if source.library => scanIdent(state, source)
+      case ch if ch.isDigit      => scanNumber(state, source)
+      case '"'                   => scanQuoted(state, source, Quote.Str, reporter)
+      case '\''                  => scanQuoted(state, source, Quote.Chr, reporter)
+      case _                     => scanOperator(state, source, reporter)
 
   /** Punctuation and operators. Split out of `scanToken` to keep that method
     * small enough for the JIT to compile and inline it well.
@@ -423,6 +427,37 @@ object Scanner:
         Token(sp, if text.charAt(0).isUpper then TokenKind.UpperIdent else TokenKind.LowerIdent, text)
     (state.copy(pos = end, lastKind = tok.kind), tok)
 
+  /** `prefix"…"`, whose quote is at `quote`: one token, its text the source's. */
+  private def interpolated(source: SourceFile, state: ScannerState, quote: Int, errors: Reporter) =
+    val end = Interpolations.end(source.content, quote + 1, List('$'))
+    val span = Span(state.pos, end.abs)
+    val tok =
+      if end >= 0 then Token(span, TokenKind.InterpolatedLit, source.slice(state.pos, end))
+      else
+        errors.error(Quote.Str.code, span, Quote.Str.lineMessage, Quote.Str.lineSuggestion)
+        Token(span, TokenKind.StringLit)
+    (state.copy(pos = end.abs, lastKind = tok.kind), tok)
+
+  /** The tokens from `from` until `until`, a part of one line, and an EOF. */
+  private[parsing] def region(source: SourceFile, from: Int, until: Int, reporter: Reporter): Array[Token] =
+    val part = SourceFile(source.path, source.slice(0, until), source.library, source.invalid, source.tagged)
+    inFile(source, tokens(initialState.copy(pos = from), part, reporter).toArray)
+
+  private def tokens(from: ScannerState, source: SourceFile, reporter: Reporter): Iterator[Token] =
+    Iterator.unfold(from) { st =>
+      if st.lastKind == TokenKind.Eof then None
+      else
+        val (next, tok) = step(st, source, reporter)
+        Some((tok, next))
+    }
+
+  /** The tokens of a library's or a tagged multi-file package's source carry it in their spans. */
+  private def inFile(source: SourceFile, tokens: Array[Token]): Array[Token] =
+    if source.library || source.tagged then
+      val file = Some(source)
+      tokens.mapInPlace(t => t.edit(_.span.file := file))
+    else tokens
+
   private def scanNumber(state: ScannerState, source: SourceFile): (ScannerState, Token) =
     val start = state.pos
     val intEnd = skipWhile(source.content, start, source.length)(_.isDigit)
@@ -462,9 +497,7 @@ object Scanner:
           QuotedBody(i + 1, buf.toString, closed = true)
         else if c == '\\' && i + 1 < source.length then
           val esc = source.content.charAt(i + 1)
-          val translated = stdEscapes.get(esc)
-          if translated.isEmpty then reporter.error(DiagCode.E006, Span(i, i + 2), s"unknown escape sequence `\\$esc`")
-          buf += translated.getOrElse(esc)
+          buf += escape(esc, i, reporter)
           loop(i + 2, buf)
         else if c == '\n' then
           reporter.error(q.code, Span(start, i), q.lineMessage, q.lineSuggestion)
@@ -473,6 +506,11 @@ object Scanner:
           buf += c
           loop(i + 1, buf)
     loop(start + 1, new StringBuilder)
+
+  /** The character that `\c`, at `at`, stands for. */
+  private[parsing] def escape(c: Char, at: Int, reporter: Reporter): Char =
+    if !stdEscapes.contains(c) then reporter.error(DiagCode.E006, Span(at, at + 2), s"unknown escape sequence `\\$c`")
+    stdEscapes.getOrElse(c, c)
 
   /** The character each standard escape `\c` stands for. */
   private val stdEscapes: Map[Char, Char] =
@@ -524,7 +562,7 @@ end Scanner
   * `triviaTable` a shared source of truth.
   */
 final class Scanner(val source: SourceFile, val reporter: Reporter):
-  import Scanner.{ScannerState, initialState, step}
+  import Scanner.initialState
 
   /** Bytes that are not UTF-8 (`SourceFile.fromPath`), each one `E004` where it stands; `step` skips them. */
   source.invalid.foreach(at => reporter.error(DiagCode.E004, Span(at, at + 1), "bytes that are not UTF-8"))
@@ -543,21 +581,8 @@ final class Scanner(val source: SourceFile, val reporter: Reporter):
       */
     val buf = Array.newBuilder[Token]
     buf.sizeHint(source.length / 5 + 16)
-    Iterator
-      .unfold[Token, ScannerState](initialState) { st =>
-        if st.lastKind == TokenKind.Eof then None
-        else
-          val (next, tok) = step(st, source, reporter)
-          Some((tok, next))
-      }
-      .foreach(buf.addOne)
-    val scanned = buf.result()
-
-    /** A library or tagged multi-file package source's tokens carry it in their spans. */
-    if source.library || source.tagged then
-      val file = Some(source)
-      scanned.mapInPlace(t => t.edit(_.span.file := file))
-    else scanned
+    Scanner.tokens(initialState, source, reporter).foreach(buf.addOne)
+    Scanner.inFile(source, buf.result())
 
   def tokenize(): Seq[Token] = scala.collection.immutable.ArraySeq.unsafeWrapArray(tokens)
 

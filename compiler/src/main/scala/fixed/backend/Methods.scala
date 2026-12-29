@@ -65,8 +65,8 @@ private[backend] trait Methods:
               )
             expr(m.receiver, sc)(r => bind(Layout.read(r, at(index)), m, sc)(k))
           case None => unsupported(m.span, s"field `${m.method}` of ${symbols.render(recvType)}", k)
-      case Some(Resolution.DerivedFold(_, para)) =>
-        generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(derivedFold(_, _, _, m.span, para))(k)
+      case Some(Resolution.DerivedFold(_, form)) =>
+        generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(derivedFold(_, _, _, m.span, form))(k)
       case Some(Resolution.CapMember(_, member)) if openRelease(member, m.receiver) =>
         releaseByCleanup(m, sc)(k)
       case Some(Resolution.CapMember(_, member)) if isImportedRelease(member, recvType) =>
@@ -89,15 +89,13 @@ private[backend] trait Methods:
                 (Arrays.positional(c) || (name == "length" && !isBytesType(recvType))) =>
             arrayMember(m, recvType, name, sc)(k)
               .getOrElse(noMember(m, s"$c.$name", recvType, k))
-          case ("Text", trim @ ("trim" | "trimAscii"), Nil) =>
-            val f = if trim == "trim" then "fx_str_trim" else "fx_str_trim_ascii"
-            expr(m.receiver, sc)(r => bind(Rhs.Call(f, List(r), runtime = true), m, sc)(k))
           case ("Concat", "concat", List(arg)) =>
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
             )
-          case ("Decimal", name, _) if dataOf(recvType).exists((d, _) => isDecimal(d)) => decimalMember(m, name, sc)(k)
-          case ("Show", "show", Nil) if known         => expr(m.receiver, sc)(r => showValue(recvType, r)(k))
+          case ("Show", "show", Nil) if known =>
+            val gen = if sc.fields.nonEmpty then derivedShowTo else derivedShow
+            expr(m.receiver, sc)(r => showValue(recvType, r, gen)(k))
           case ("Clone", "clone", Nil) if known       => expr(m.receiver, sc)(k)
           case ("Ord", "compare", List(arg)) if known =>
             expr(m.receiver, sc)(r => expr(arg, sc)(a => compareValues(recvType, r, a)(k)))
@@ -146,24 +144,11 @@ private[backend] trait Methods:
           case ("Sequencing", "length", Nil) if listLike =>
             generatedCall(recvType, m, sc)((d, a, _) => length(d, a, typeOf(m, sc), m.span))(k)
           case ("Sequencing", op @ ("length" | "tail"), Nil) if isBytesType(recvType) =>
-            val rtFn = if op == "length" then "fx_bytes_len" else "fx_bytes_tail"
-            expr(m.receiver, sc)(r => bind(Rhs.Call(rtFn, List(r), runtime = true), m, sc)(k))
+            expr(m.receiver, sc)(r =>
+              bind(if op == "tail" then byteTail(r) else Rhs.Call("fx_array_len", List(r), runtime = true), m, sc)(k)
+            )
           case ("Sequencing", "head", Nil) if isBytesType(recvType) =>
-            val result = typeOf(m, sc)
-            val optCap = capOf(m).orElse(symbols.prelude.get("Optional"))
-            (dataOf(result), optCap) match
-              case (Some(_), Some(cap)) =>
-                val rt = ctype(result, m.span)
-                expr(m.receiver, sc)(r =>
-                  bytesHead(
-                    r,
-                    rt,
-                    capVariant(cap, "some", result).getOrElse(0),
-                    capVariant(cap, "none", result).getOrElse(1),
-                    bind(_, m, sc)(k)
-                  )
-                )
-              case _ => unsupported(m.span, "`head` on Bytes with this result", k)
+            expr(m.receiver, sc)(r => arrayGet(m, r, Atom.IntC(0, CType.Int(64, signed = false)), oneByte, sc)(k))
           case ("Folding", "find", List(_)) if listLike =>
             capOf(m) match
               case Some(opt) =>
@@ -295,7 +280,7 @@ private[backend] trait Methods:
         }
 
   /** A static member of a numeric type: `u64.max`, `i8.min` (`Limits`), the constant;
-    * `u64.parse(text)`, `f64.parse(text)` (`Parseable`), the runtime parses.
+    * `u64.parse(text)`, `f64.parse(text)` (`Parseable`), the prelude's code.
     */
   private def primStatic(p: String, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
     ownStaticCall(Type.PrimType(p), m, sc)(k).getOrElse(builtInStatic(p, m, sc)(k))
@@ -350,72 +335,10 @@ private[backend] trait Methods:
       case (Some(r), "max" | "min", Nil) =>
         val v = if m.method == "max" then r.hi else r.lo
         bind(Rhs.Move(Atom.IntC(v, ctype(typeOf(m, sc), m.span))), m, sc)(k)
-      case (_, "parse", List(_))                      => parse(ctype(Type.PrimType(p), m.span), m, sc)(k)
       case (_, "pi", Nil) if p == "f32" || p == "f64" =>
         val c = ctype(Type.PrimType(p), m.span)
         bind(Rhs.Move(Atom.FloatC(Tables.pi, c)), m, sc)(k)
       case _ => unsupported(m.span, s"`$p.${m.method}`", k)
-
-  /** The result of `parse`, built with the constructors that `ok` and `err` of its capability (a
-    * `Result`) map to on the representing data type, from the runtime's bits and its success flag;
-    * the error is the `ParseError` the runtime reports ([[parseError]]).
-    */
-  private def parse(number: CType, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
-    val result = typeOf(m, sc)
-    (dataOf(result), capOf(m), number) match
-      case (Some(_), Some(cap), CType.Int(_, _) | CType.Float(_)) =>
-        val tagOf = (ctor: String) => capVariant(cap, ctor, result).getOrElse(0)
-        all(m.args.getOrElse(Nil), sc) { as =>
-          val (v, ok) = (fresh("n", number), fresh("ok", CType.Bool))
-          val (yes, no) = (fresh("yes", ctype(result, m.span)), fresh("no", ctype(result, m.span)))
-          parsed(number, as, v)(
-            Expr.Let(
-              ok,
-              Rhs.Call("fx_parse_ok", Nil, runtime = true),
-              bind(
-                Rhs.If(
-                  ok,
-                  Expr.Let(yes, Rhs.Con(tagOf("ok"), List(v)), Expr.Ret(yes)),
-                  parseError(e => Expr.Let(no, Rhs.Con(tagOf("err"), List(e)), Expr.Ret(no)))
-                ),
-                m,
-                sc
-              )(k)
-            )
-          )
-        }
-      case _ => unsupported(m.span, s"`${m.method}` with this result", k)
-
-  /** `k` given the prelude's `ParseError` that the runtime reports for the failed parse (Rule S4.9.e). */
-  protected def parseError(k: K): Expr =
-    val data = symbols.prelude("ParseError")
-    val t = ctype(Type.TypeRef(data, Nil), Span.NoSpan)
-    val tag = (v: String) => symbols.variantsOf(data).indexWhere(_.name == v)
-    val (range, e) = (fresh("range", CType.Bool), fresh("perr", t))
-    val variant = (v: String) => { val x = fresh("perr", t); Expr.Let(x, Rhs.Con(tag(v), Nil), Expr.Ret(x)) }
-    Expr.Let(
-      range,
-      Rhs.Call("fx_parse_out_of_range", Nil, runtime = true),
-      Expr.Let(e, Rhs.If(range, variant("OutOfRange"), variant("Invalid")), k(e))
-    )
-
-  /** `v`, the number the runtime reads from the text `as`, then `rest`: a float straight from
-    * `fx_parse_f32` or `fx_parse_f64`, an integer from `fx_parse_int` as 64 bits, converted.
-    */
-  private def parsed(number: CType, as: List[Atom], v: Atom.Var)(rest: Expr): Expr =
-    number match
-      case CType.Int(bits, signed) =>
-        val int32 = (n: Int) => Atom.IntC(BigInt(n), CType.Int(32, signed = true))
-        val raw = fresh("raw", CType.Int(64, signed = true))
-        val flags = List(int32(bits), int32(if signed then 1 else 0))
-        Expr.Let(
-          raw,
-          Rhs.Call("fx_parse_int", as ++ flags, runtime = true),
-          Expr.Let(v, Rhs.Prim(PrimOp.Convert, List(raw)), rest)
-        )
-      case _ =>
-        val f = if number == CType.Float(32) then "fx_parse_f32" else "fx_parse_f64"
-        Expr.Let(v, Rhs.Call(f, as, runtime = true), rest)
 
   /** Call the member `gen` generates for the receiver's data type ([[member]]), whose own type
     * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order
@@ -472,7 +395,9 @@ private[backend] trait Methods:
       case (false, "fromUtf8", List(arg)) if owner.exists(symbols.prelude.get("String").contains) =>
         expr(arg, sc)(a =>
           inBuffer(a, typeOf(arg, sc), s.span)(b =>
-            bind(Rhs.Call("fx_str_from_utf8", List(decodeId, b), runtime = true), s, sc)(k)
+            val made =
+              if inRange(s, sc) then Rhs.Move(b) else Rhs.Call("fx_str_from_utf8", List(decodeId, b), runtime = true)
+            bind(made, s, sc)(k)
           )
         )
       case (false, "empty", Nil)
@@ -513,7 +438,7 @@ private[backend] trait Methods:
             val byType = owner.forall(symbols(_).kind != SymKind.Cap)
             val written =
               unit.typing.flatMap(_.staticSelf(s)).filter(_ => byType).flatMap(t => staticOn(typeAt(t, sc), s, sc)(k))
-            written.orElse(decimalStatic(s, sc)(k)).getOrElse(owner.map(symbols(_)) match
+            written.getOrElse(owner.map(symbols(_)) match
               case Some(cap) if cap.kind == SymKind.Cap && isTypeParam(result) =>
                 tableStatic(result -> cap.id, s, sc)(k)
               case Some(cap) if cap.kind == SymKind.Cap && capVariant(cap.id, s.method, result).isDefined =>
@@ -557,26 +482,6 @@ private[backend] trait Methods:
     all(s.args.getOrElse(Nil), sc)(as => bind(Rhs.Con(tag, as), s, sc)(k))
 
   private def hasVariant(data: SymbolId, name: String): Boolean = symbols.variantsOf(data).exists(_.name == name)
-
-  /** Lower `Bytes.head()` into `if fx_bytes_is_empty(r) then noneTag else someTag(fx_bytes_head(r))`. */
-  protected def bytesHead(r: Atom, rt: CType, someTag: Int, noneTag: Int, wrap: Rhs => Expr): Expr =
-    val (empty, b, yes, no) =
-      (fresh("empty", CType.Bool), fresh("byte", CType.Int(8, signed = false)), fresh("some", rt), fresh("none", rt))
-    Expr.Let(
-      empty,
-      Rhs.Call("fx_bytes_is_empty", List(r), runtime = true),
-      wrap(
-        Rhs.If(
-          empty,
-          Expr.Let(no, Rhs.Con(noneTag, Nil), Expr.Ret(no)),
-          Expr.Let(
-            b,
-            Rhs.Call("fx_bytes_head", List(r), runtime = true),
-            Expr.Let(yes, Rhs.Con(someTag, List(b)), Expr.Ret(yes))
-          )
-        )
-      )
-    )
 
 private[backend] object Methods:
   /** The runtime's `clone` of a cell: the cell itself, which a checked build tests is not a frame cell. */

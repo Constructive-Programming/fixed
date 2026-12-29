@@ -25,12 +25,12 @@ fn nsum(n: N of u64) -> u64 with Overflow = n.fold((a) -> a * 1000, () -> 0, (a,
 
 fn lsum(l: L of u64) -> u64 with Overflow = l.fold(() -> 0, (a, r) -> a + r * 10, (a, b, r) -> a * 3 + b + r * 10)
 
-fn npara(n: N of u64) -> u64 with Overflow = n.para((a) -> a * 1000, () -> 0, (a, r, acc) -> a + acc * 10 + nsum(r))
+fn npara(n: N of u64) -> u64 with Overflow = n.para((a) -> a * 1000, () -> 0, (a, r, acc) -> a + acc() * 10 + nsum(r))
 
 fn lpara(l: L of u64) -> u64 with Overflow =
-    l.para(() -> 0, (a, r, acc) -> a + acc * 10 + lsum(r), (a, b, r, acc) -> a * 3 + b + acc * 10 + lsum(r))
+    l.para(() -> 0, (a, r, acc) -> a + acc() * 10 + lsum(r), (a, b, r, acc) -> a * 3 + b + acc() * 10 + lsum(r))
 
-fn gcount(xs: List of A) -> u64 with Overflow = xs.para((_, _, acc) -> acc + 1, () -> 0)
+fn gcount(xs: List of A) -> u64 with Overflow = xs.para((_, _, acc) -> acc() + 1, () -> 0)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 

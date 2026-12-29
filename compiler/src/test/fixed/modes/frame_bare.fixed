@@ -35,7 +35,7 @@ fn apart(i: u64) -> u64 with Overflow =
     match h:
         Holder.Holder(x, y) => x.a * 1000 + y.b
 
-fn weight(t: T) -> u64 with Overflow =
+rec fn weight(t: T) -> u64 with Overflow =
     match t:
         T.Leaf(v) => v
         T.Node(l, r) => weight(l) * 2 + weight(r)

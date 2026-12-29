@@ -1,0 +1,53 @@
+// What a failure carries, by how the value is held: a number that needs all 64 bits of its slot,
+// narrow and floating ones, a variant without fields, a reference, a record of one word and one of more, and a value of a
+// parameter's type, which a function shared by its instances (`--no-specialise`) knows by witness only.
+use std.io.Console
+
+data Colour:
+    Red
+    Green
+    Blue
+
+data Name: Name(text: String)
+
+data Wide: Wide(left: String, n: u64, right: String)
+
+fn number(n: u64) -> u64 with Fail of u64 = if n > 2: Fail.fail(1234567890123456789) else: n
+
+fn narrow(n: u64) -> u64 with Fail of i8 = if n > 2: Fail.fail(0 - 5) else: n
+
+fn half(n: u64) -> u64 with Fail of f32 = if n > 2: Fail.fail(0.5) else: n
+
+fn colour(n: u64) -> u64 with Fail of Colour = if n > 2: Fail.fail(Colour.Blue) else: n
+
+fn text(n: u64) -> u64 with Fail of String = if n > 2: Fail.fail("at ".concat(n.show())) else: n
+
+fn name(n: u64) -> u64 with Fail of Name = if n > 2: Fail.fail(Name.Name("n".concat(n.show()))) else: n
+
+fn wide(n: u64) -> u64 with Fail of Wide =
+    if n > 2: Fail.fail(Wide.Wide("l".concat(n.show()), n, "r".concat(n.show()))) else: n
+
+fn any(n: u64, a: A) -> u64 with Fail of A = if n > 2: Fail.fail(a) else: n
+
+fn shown(c: Colour) -> String =
+    match c:
+        Colour.Red => "red"
+        Colour.Green => "green"
+        Colour.Blue => "blue"
+
+fn joined(w: Wide) -> String = w.left.concat(w.n.show()).concat(w.right)
+
+fn main() -> () with Console =
+    Console.printLine(handle number(5).show(): Fail.fail(e) => e.show())
+    Console.printLine(handle narrow(5).show(): Fail.fail(e) => e.show())
+    Console.printLine(handle half(5).show(): Fail.fail(e) => e.show())
+    Console.printLine(handle colour(5).show(): Fail.fail(e) => shown(e))
+    Console.printLine(handle text(5).show(): Fail.fail(e) => e)
+    Console.printLine(handle name(5).show(): Fail.fail(e) => e.text)
+    Console.printLine(handle wide(5).show(): Fail.fail(e) => joined(e))
+    Console.printLine(handle wide(5).show(): Fail.fail(_) => "dropped")
+    Console.printLine(handle any(5, 0 - 1234567890123456789).show(): Fail.fail(e) => e.show())
+    Console.printLine(handle any(5, 2.25).show(): Fail.fail(e) => e.show())
+    Console.printLine(handle any(5, "s".concat("t")).show(): Fail.fail(e) => e)
+    Console.printLine(handle any(5, Wide.Wide("a", 7, "b".concat("c"))).show(): Fail.fail(e) => joined(e))
+    Console.printLine(handle any(1, Wide.Wide("a", 7, "b".concat("c"))).show(): Fail.fail(e) => joined(e))

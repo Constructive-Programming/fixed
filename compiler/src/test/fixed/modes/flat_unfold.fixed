@@ -13,7 +13,7 @@ data Twin of A:
     One(n: A)
     Two(a: A, b: A)
 
-fn total(r: Rose) -> u64 = match r:
+rec fn total(r: Rose) -> u64 = match r:
     Rose.Leaf(n) => n
     Rose.Node(p, m) => match p:
         Both.Both(k, x) => match m:

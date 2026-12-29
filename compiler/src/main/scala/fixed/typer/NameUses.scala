@@ -50,3 +50,9 @@ private[typer] object NameUses:
       case f: Trees.FnLike => Some(f.name)
       case b: Trees.Binder => Some(b.name)
       case _               => None
+
+  /** `t` with `to` for each use of `name`. */
+  def renamed(t: Tree, name: String, to: String): Tree =
+    val uses = new NameUses:
+      protected def replacement(n: String, at: Span): Option[Tree] = Option.when(n == name)(Trees.Ident(to, at))
+    uses.in(t, Set.empty)

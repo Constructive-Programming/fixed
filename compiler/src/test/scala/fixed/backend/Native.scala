@@ -71,10 +71,10 @@ object Native:
   private val definition = "(?s)(?:internal )?(\\{[^}]*\\}|\\S+) (@\"[^\"]*\")(.*)".r
 
   /** The functions `ir` defines, whatever their linkage: by quoted name (`@"fx_u_main"`), the
-    * result type and the text from the parameters' `(` to the next definition. A name defined twice
-    * fails.
+    * result type and the text from the parameters' `(` to the next definition; not a lane's own, whose name has no
+    * quotes. A name defined twice fails.
     */
   def definitions(ir: String): Map[String, (String, String)] =
-    val defs = ir.split("\ndefine ").toList.tail.map { case definition(ret, name, rest) => name -> (ret, rest) }
+    val defs = ir.split("\ndefine ").toList.tail.collect { case definition(ret, name, rest) => name -> (ret, rest) }
     assert(defs.map(_._1).distinct.size == defs.size, s"a function defined twice:\n$ir")
     defs.toMap

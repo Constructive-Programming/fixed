@@ -21,7 +21,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       s"fn main() -> () with Console${if effects.isEmpty then "" else s" + $effects"} =\n" +
       "    Console.printLine(row(20, Q.Q(1, 2), L.C(Q.Q(3, 4), L.E)).size().show())\n"
     val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
-    Lanes.calls(Lending(a, frames = true, Backend.rc)).values.flatten.map(_.refused).toList.distinct match
+    val own = Lanes.calls(Lending(a, frames = true, Backend.rc)).filterNot((f, _) => f.startsWith("$"))
+    own.values.flatten.map(_.refused).toList.distinct match
       case List(why) => why
       case whys      => fail(s"one loop expected: $whys")
 
@@ -40,7 +41,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule PR8.2.a: what lanes share is lent to a function that rebuilds it, in every build mode"):
     val walk = types + moved + "fn read(q: Q, d: u64) -> u64 = q.a.wrappingMul(d).wrappingAdd(q.b)\n\n" +
-      "fn again(q: Q, ds: List of u64) -> u64 =\n    match ds:\n        List.Nil => q.a\n" +
+      "rec fn again(q: Q, ds: List of u64) -> u64 =\n    match ds:\n        List.Nil => q.a\n" +
       "        List.Cons(d, t) => again(moved(q, d), t)\n\n"
     def program(lane: String) = walk + s"fn two(q: Q) -> u64 = par $lane.wrappingAdd(read(moved(q, 2), 3))\n\n" +
       "fn main() -> () with Console = Console.printLine(two(Q.Q(1, 2)).show())\n"
@@ -54,9 +55,10 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       assertEquals(lanes("read(kept(q, 1), 3)"), if flat then 0 else 1, "a flat `q` is its words: no count changes")
 
   test("Rule Q5.13.a: a step that may diverge, writes, or counts a shared value stays sequential, with the reason"):
-    val spin = "fn spin(n: u64) -> u64 with Diverge = if n == 7000: spin(n) else: n\n\n"
+    val spin = "rec fn spin(n: u64) -> u64 with Diverge = if n == 7000: spin(n) else: n\n\n"
     val say = "fn say(n: u64) -> u64 with Console =\n    Console.printLine(\"x\")\n    n\n\n"
-    val keep = "fn len(xs: L) -> u64 =\n    match xs:\n        L.C(_, t) => 1.wrappingAdd(len(t))\n        L.E => 0\n\n"
+    val keep =
+      "rec fn len(xs: L) -> u64 =\n    match xs:\n        L.C(_, t) => 1.wrappingAdd(len(t))\n        L.E => 0\n\n"
     List(
       refused("spin(i)", spin, "Diverge") -> "may diverge",
       refused("say(i)", say, "Console") -> "`printLine`, which is not for lanes",
@@ -72,7 +74,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     */
   private def walk(node: String, effects: String = "", ret: String = "u64", leaf: String = "n"): List[Option[String]] =
     val row = if effects.isEmpty then "" else s" with $effects"
-    val src = tree + s"fn f(t: T, n: u64) -> $ret$row =\n    match t:\n        T.E => $leaf\n" +
+    val src = tree + s"rec fn f(t: T, n: u64) -> $ret$row =\n    match t:\n        T.E => $leaf\n" +
       s"        T.N(l, v, r) =>\n${node.linesIterator.map("            " + _).mkString("\n")}\n\n" +
       s"fn main() -> () with Console${if effects.isEmpty then "" else s" + $effects"} =\n" +
       s"    let t = make(4)\n    let x = f(t, 1)\n    Console.printLine(${
@@ -99,7 +101,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test("Rule PR8.2.a: calls of itself share what they only hand on to a function that rebuilds it"):
     val src = tree +
       "data P:\n    P(x: u64, y: u64)\n\nfn moved(p: P, d: u64) -> P = P.P(p.x.wrappingAdd(d), p.y)\n\n" +
-      "fn f(t: T, p: P) -> u64 =\n    match t:\n        T.E => p.y\n" +
+      "rec fn f(t: T, p: P) -> u64 =\n    match t:\n        T.E => p.y\n" +
       "        T.N(l, v, r) => f(l, p).wrappingAdd(f(r, p)).wrappingAdd(moved(p, v).x)\n\n" +
       "fn main() -> () with Console = Console.printLine(f(make(4), P.P(1, 2)).show())\n"
     val a =
@@ -109,9 +111,9 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule Q5.13.a: generic code forks as other code does, but where a lane would count a value of an unknown type"):
     val src = header + "data T of A:\n    E\n    N(l: T of A, v: A, r: T of A)\n\n" +
-      "fn size(t: T of A) -> u64 =\n    match t:\n        T.E => 1\n" +
+      "rec fn size(t: T of A) -> u64 =\n    match t:\n        T.E => 1\n" +
       "        T.N(l, _, r) => size(l).wrappingAdd(size(r))\n\n" +
-      "fn last(t: T of A, or: A) -> A =\n    match t:\n        T.E => or\n" +
+      "rec fn last(t: T of A, or: A) -> A =\n    match t:\n        T.E => or\n" +
       "        T.N(l, v, r) =>\n            let a = last(l, v)\n            last(r, a)\n\n" +
       "fn find(t: T of A, or: A) -> A = t.fold(() -> or, (_, v, _) -> v)\n\n" +
       "fn main() -> () with Console =\n    let t = T.N(T.E, 1, T.E)\n    let s = T.N(T.E, \"a\", T.E)\n" +
@@ -231,7 +233,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     )
 
   test("Rule Q5.13.e.1: only a `par` whose lanes do not lead back to it wakes other threads at once"):
-    val src = asking + "fn walk(n: u64, d: List of u64) -> u64 =\n    match d:\n        List.Nil => n\n" +
+    val src = asking + "rec fn walk(n: u64, d: List of u64) -> u64 =\n    match d:\n        List.Nil => n\n" +
       "        List.Cons(x, t) => par walk(n, t).wrappingAdd(walk(x, t))\n\nfn main() -> () with Console =\n" +
       "    Console.printLine(upto(9).fold(1, (s, i) -> par total(upto(i)).wrappingAdd(total(upto(s % 9)))).show())\n" +
       "    Console.printLine(walk(1, upto(5)).show())\n"
@@ -260,7 +262,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test("a panic in a side is the program's: that of the first side in order, status 101"):
     val src = slow + "data T:\n    E\n    N(l: T, v: u64, r: T)\n\n" +
       "fn make(n: u64) -> T with Overflow = T.unfold(0, (i, build) -> if i >= n: T.E else: T.N(build(2 * i + 1), i, build(2 * i + 2)))\n\n" +
-      "fn f(t: T) -> u64 with Overflow + DivideByZero =\n    match t:\n        T.E => 1\n        T.N(l, v, r) =>\n" +
+      "rec fn f(t: T) -> u64 with Overflow + DivideByZero =\n    match t:\n        T.E => 1\n        T.N(l, v, r) =>\n" +
       "            let a = f(l)\n            let b = f(r)\n            let s = slow(v).wrappingAdd(a).wrappingAdd(b)\n" +
       "            if v == 40: 5 / (v - 40) else: if v > 40: 40 - v else: s\n\n" +
       "fn main() -> () with Console + Overflow + DivideByZero =\n    Console.printLine(f(make(80)).show())\n"

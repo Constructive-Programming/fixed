@@ -168,7 +168,7 @@ class CardinalityReportSuite extends munit.FunSuite:
         |    match m:
         |        Opt.None => fallback
         |        Opt.Some(v) => v
-        |fn idDiv(x: T) -> T with Diverge = idDiv(x)
+        |rec fn idDiv(x: T) -> T with Diverge = idDiv(x)
         |fn idConsole(x: T) -> T with Console =
         |    Console.printLine("x")
         |    x

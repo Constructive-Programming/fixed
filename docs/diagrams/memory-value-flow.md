@@ -382,7 +382,7 @@ flowchart LR
 
     subgraph Built["Built today (backend/Handlers.scala, backend/Aborts.scala)"]
         RtEff["Runtime effect (Console):\na direct call into the runtime"]
-        Abortive["Abortive operation:\nfx_abort records effect and payload;\nevery caller tests fx_aborting after the call\nand returns, so drops still run"]
+        Abortive["Abortive operation:\nfx_abort makes one cell of effect and payload;\nevery caller tests fx_aborting after the call\nand returns, so drops still run"]
         Catch["handle: the subject runs as its own function;\neach clause tests which effect aborted it"]
         Arith["Checked arithmetic (Overflow, DivideByZero):\nfx_panic_arith, status 101 with the position;\nfx_abort_arith where the program handles the effect"]
         Unsup["A resumable operation of a program's effect: B002"]

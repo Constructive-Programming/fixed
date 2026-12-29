@@ -39,6 +39,10 @@ private[prover] object PropMatch:
     case Term.Ctor(_, v, _) => Formula.Lit(v == variant)
     case _                  => Formula.Test(data, variant, t)
 
+  /** Whether a value of the data type `data` that is one of `cs` is the variant `v`. */
+  def isVariant(data: String, cs: PropValues.Cases, v: String): Formula =
+    PropValues.chosen(cs.map((c, t) => c -> tested(data, v, t)))(Props.choice)
+
   /** `l == r` at `t`, of the sort `sort`: where the compiler derives it and one side is a constructor, that the other is
     * the same variant with equal fields (`spec/stdlib.md` §4.7); else the predicate of the type's `==`.
     */
@@ -126,12 +130,19 @@ private[prover] object PropMatch:
 
   /** `env` with the binder `n` for `term`, a value of type `t`. */
   def bind(n: String, t: Type, term: Term, env: Env): Either[String, Env] =
-    PropData.sortOf(env.unit, t).map {
+    PropData.sortOf(env.unit, t).map(hold(n, _, term, env))
+
+  /** `env` with `n` for `term`, a value of the sort `sort`. */
+  def hold(n: String, sort: Sort, term: Term, env: Env): Env = env.hiding(Set(n))(e =>
+    sort match
       case VarType.Bool =>
-        env.hiding(Set(n))(e => e.copy(conds = e.conds.updated(n, Formula.Cmp(CmpOp.Eq, term, Term.Const(1)))))
-      case i: IntSort => env.hiding(Set(n))(e => e.copy(nums = e.nums.updated(n, Local(i, term))))
-      case other      => env.hiding(Set(n))(e => e.copy(values = e.values.updated(n, (other, term))))
-    }
+        val holds = term match
+          case Term.Var(v) => Formula.BoolVar(v)
+          case _           => Formula.Cmp(CmpOp.Eq, term, Term.Const(1))
+        e.copy(conds = e.conds.updated(n, holds))
+      case i: IntSort => e.copy(nums = e.nums.updated(n, Local(i, term)))
+      case other      => e.copy(values = e.values.updated(n, (other, term)))
+  )
 
   /** `V(p1, …)` against `term` of the data type `t`: the variant's tester, and each field's pattern on its selector. */
   private def variantPattern(term: Term, pat: Trees.DataVariantPat, t: Type, env: Env): Either[String, (Formula, Env)] =

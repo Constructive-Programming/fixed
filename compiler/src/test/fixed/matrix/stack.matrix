@@ -30,23 +30,23 @@ $code
 
 ## row own call, last
 @code
-fn run(n: u64, s: u64) -> u64 = if n == 0: s else: run(n - 1, s.wrappingAdd(n))
+rec fn run(n: u64, s: u64) -> u64 = if n == 0: s else: run(n - 1, s.wrappingAdd(n))
 
 fn main() -> () with Console = Console.printLine(run($depth, 0).show())
 => yes | yes | yes | yes | yes | yes | yes
 
 ## row own call, not last
 @code
-fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)
+rec fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)
 
 fn main() -> () with Console = Console.printLine(deep($depth).show())
 => yes | yes | stack overflow | yes | host error (gap 23) | yes | stack overflow
 
 ## row two functions, last
 @code
-fn even(n: u64) -> bool = if n == 0: true else: odd(n - 1)
+rec fn even(n: u64) -> bool = if n == 0: true else: odd(n - 1)
 
-fn odd(n: u64) -> bool = if n == 0: false else: even(n - 1)
+rec fn odd(n: u64) -> bool = if n == 0: false else: even(n - 1)
 
 fn main() -> () with Console = Console.printLine(even($depth).show())
 => yes | yes | yes | yes | yes | yes | yes
@@ -72,7 +72,7 @@ fn main() -> () with Console = Console.printLine(bump(upto($depth)).fold(0, (s, 
 @code
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn sum(xs: List of u64) -> u64 =
+rec fn sum(xs: List of u64) -> u64 =
     match xs:
         List.Nil => 0
         List.Cons(h, t) => h.wrappingAdd(sum(t))
@@ -84,7 +84,7 @@ fn main() -> () with Console = Console.printLine(sum(upto($depth)).show())
 @code
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn inc(xs: List of u64) -> List of u64 =
+rec fn inc(xs: List of u64) -> List of u64 =
     match xs:
         List.Nil => List.Nil
         List.Cons(h, t) => List.Cons(h.wrappingAdd(1), inc(t))
@@ -120,18 +120,18 @@ fn main() -> () with Console = Console.printLine(grow($depth).fold(() -> 0, (l, 
 data Two:
     Two(a: u64, b: u64)
 
-fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)
+rec fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)
 
 fn both(n: u64) -> Two = par Two.Two(deep(n), deep(n.wrappingAdd(1)))
 
-fn many(k: u64, n: u64, s: u64) -> u64 = if k == 0: s else: many(k - 1, n, s.wrappingAdd(both(n).b))
+rec fn many(k: u64, n: u64, s: u64) -> u64 = if k == 0: s else: many(k - 1, n, s.wrappingAdd(both(n).b))
 
 fn main() -> () with Console = Console.printLine(many(20, $depth, 0).show())
 => yes | yes | stack overflow | yes | host error (gap 23) | yes | stack overflow
 
 ## row abort from the deepest call
 @code
-fn deep(n: u64) -> u64 with Fail of u64 = if n == 0: Fail.fail(7) else: deep(n - 1).wrappingAdd(n)
+rec fn deep(n: u64) -> u64 with Fail of u64 = if n == 0: Fail.fail(7) else: deep(n - 1).wrappingAdd(n)
 
 fn got(n: u64) -> u64 =
     handle deep(n):
@@ -143,7 +143,7 @@ fn main() -> () with Console = Console.printLine(got($depth).show())
 
 ## row closures that call closures
 @code
-fn chain(n: u64, f: u64 -> u64) -> u64 = if n == 0: f(1) else: chain(n - 1, (x) -> f(x).wrappingAdd(1))
+rec fn chain(n: u64, f: u64 -> u64) -> u64 = if n == 0: f(1) else: chain(n - 1, (x) -> f(x).wrappingAdd(1))
 
 fn main() -> () with Console = Console.printLine(chain($depth, (x) -> x).show())
 => yes | yes | yes | yes | yes | yes | yes
@@ -164,9 +164,17 @@ fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Ni
 fn main() -> () with Console = Console.printLine((upto($depth) <= upto($depth)).show())
 => yes | yes | yes | yes | yes | yes | yes
 
+## row derived show of a list
+@code
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+
+fn main() -> () with Console = Console.printLine((s"${upto($depth)}" == "").show())
+=> yes | yes | yes | yes | yes | yes | yes
+
 ## row own call, not last, generic
 @code
-fn deep(n: u64, x: A is Show) -> String = if n == 0: x.show() else: deep(n - 1, x).concat("")
+rec fn deep(n: u64, x: A is Show) -> String = if n == 0: x.show() else: deep(n - 1, x).concat("")
 
 fn main() -> () with Console = Console.printLine(deep($depth, 3).show())
 => yes | yes | stack overflow | yes | host error (gap 23) | yes | stack overflow

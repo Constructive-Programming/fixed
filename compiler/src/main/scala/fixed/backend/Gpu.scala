@@ -146,7 +146,7 @@ object Gpu:
     * it, writes the Console buffer (at most 64 MiB) to standard output, and on a stop prints
     * `fixed: <message>` to the standard error and exits with its status.
     */
-  private def hostSource(bytes: Array[Byte]): String =
+  private[backend] def hostSource(bytes: Array[Byte]): String =
     val hex = bytes.grouped(16).map(_.map(b => f"0x${b & 0xff}%02x").mkString(", ")).mkString(",\n  ")
     """#include <hip/hip_runtime.h>
       |#include <cstdio>
@@ -159,7 +159,7 @@ object Gpu:
       |
       |static void ck(hipError_t e, const char *what) {
       |    if (e != hipSuccess) {
-      |        std::fprintf(stderr, "fixed: %s: %s\n", what, hipGetErrorString(e));
+      |        for (const char *s : {"fixed: ", what, ": ", hipGetErrorString(e), "\n"}) std::fputs(s, stderr);
       |        std::exit(1);
       |    }
       |}
@@ -199,7 +199,7 @@ object Gpu:
       |    std::vector<char> msg((size_t)err_cap);
       |    ck(hipMemcpy(msg.data(), err, (size_t)err_cap, hipMemcpyDeviceToHost), "hipMemcpy");
       |    msg[(size_t)err_cap - 1] = 0;
-      |    std::fprintf(stderr, "fixed: %s\n", msg.data());
+      |    for (const char *s : {"fixed: ", (const char *)msg.data(), "\n"}) std::fputs(s, stderr);
       |    return (int)code;
       |}
       |""".stripMargin

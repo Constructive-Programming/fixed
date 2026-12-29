@@ -31,7 +31,7 @@ fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i + 2)
 
 fn same(b: Box3) -> Box3 = b
 
-fn total(xs: L) -> u64 with Overflow =
+rec fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => sum(h) + total(t)
         L.E => 0
@@ -78,7 +78,7 @@ fn viaWrap(i: u64) -> u64 with Overflow =
     sum(h.first) + sum(h.second)
 
 // A result cell built by a recursive function.
-fn deep(n: u64) -> Box3 with Diverge + Overflow =
+rec fn deep(n: u64) -> Box3 with Diverge + Overflow =
     if n == 0:
         Box3.Box3(1, 1, 1)
     else:
@@ -95,12 +95,12 @@ fn viaWrap2(i: u64) -> u64 with Overflow =
     let h = wrap(make(i))
     h.first.a + h.second.c
 
-fn len(t: T) -> u64 with Overflow =
+rec fn len(t: T) -> u64 with Overflow =
     match t:
         T.S(_, r) => 1 + len(r)
         T.Z => 0
 
-fn build(n: u64) -> T with Diverge = if n == 0: T.Z else: T.S(n, build(n - 1))
+rec fn build(n: u64) -> T with Diverge = if n == 0: T.Z else: T.S(n, build(n - 1))
 
 // A join that holds its own cell or a parameter on the heap.
 fn pickJoin(b: bool, p: T) -> T with Overflow =

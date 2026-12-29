@@ -35,7 +35,8 @@ private[backend] object LoopHints:
     val from = starts.groupMap(_._1)(_._2)
     fns.map(_.name).filter(g => from.get(g).exists(_.forall(steps(_, counted(g))))).zip(LazyList.from(1)).toMap
 
-  private def started(r: Rhs): Option[(String, List[Atom])] = r match
+  /** The function that `r` calls by its name, and the arguments. */
+  def started(r: Rhs): Option[(String, List[Atom])] = r match
     case Rhs.Call(g, as, false) => Some(g -> as)
     case Rhs.Catch(g, as)       => Some(g -> as)
     case _                      => None

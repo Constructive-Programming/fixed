@@ -7,7 +7,7 @@ data M of (A, B):
     X(a: A, r: M of (B, A))
     Y(b: B, s: M of (A, B))
 
-fn size(m: M of (A, B)) -> u64 with Overflow =
+rec fn size(m: M of (A, B)) -> u64 with Overflow =
     match m:
         M.Nil => 0
         M.X(a, r) => 1 + size(r)

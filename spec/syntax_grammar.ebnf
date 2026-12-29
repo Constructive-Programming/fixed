@@ -3,9 +3,27 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.28
+   Status:        DRAFT v0.4.31
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-27
+   Last revised:  2026-12-28
+
+   Refinements in v0.4.31
+   ----------------------
+   RecModifier: a recursive function is written `rec fn` (owner's decision
+   of 2026-12-28; spec/type_system.md Rule 7.4.h.2).
+
+   Refinements in v0.4.30
+   ----------------------
+   INTERPOLATED_LITERAL: after `f`, a layout may follow a hole (owner's
+   decisions of 2026-12-28; spec/stdlib.md Rule S4.10.c).
+
+   Refinements in v0.4.29
+   ----------------------
+   INTERPOLATED_LITERAL: a name that touches the opening quote of a
+   string makes it an interpolated one, after Scala's (owner's request
+   and decision of 2026-12-28; spec/stdlib.md Rule S4.10.b). It is also
+   how a sink's message holds values: `{x}` in a plain literal is three
+   characters everywhere (spec/diagnostics.md Rule DG3.2).
 
    Refinements in v0.4.28
    ----------------------
@@ -518,16 +536,22 @@ UPPER_IDENT     = (* [A-Z][a-zA-Z0-9_]*   *) ;
 INT_LITERAL     = (* digits, optional `_` as visual separator *) ;
 FLOAT_LITERAL   = (* digits "." digits ( ("e"|"E") ("+"|"-")? digits )? *) ;
 STRING_LITERAL  = (* '"' { strchar | escape } '"' *) ;
-(* Interpolation is not lexical. `{` and `}` are ordinary characters in
-   every string literal (examples/04_json.fixed writes "{}"). When a
-   string literal is the message of a diagnostic sink — the argument of
-   `trace` or the message of `unreachable` (spec/diagnostics.md Rule
-   DG3.2) — the compiler reads
-   `{ LOWER_IDENT ( "." LOWER_IDENT )* }` inside it as an interpolated
-   name or field path, and `{{` and `}}` as literal braces. Only a path
-   is admitted, not a general Expr, so that a string literal never
-   needs nested lexing. There is no other string interpolation: in any
-   other string literal `{x}` is three characters. *)
+INTERPOLATED_LITERAL
+                = (* ( LOWER_IDENT | "unreachable" ) '"' { ichar | iescape | hole } '"',
+                     no space before the quote and no line end inside *) ;
+(* A hole is `$` LOWER_IDENT (or `$self`), or `${` Expr `}`. The
+   expression may hold strings, interpolated ones too, and braces; the
+   `}` that ends it is the first that is not in one of these. `$$` is
+   one `$`; any other `$` is `E006`. After `s`, `f`, `trace`
+   and `unreachable` the texts have the escapes of a STRING_LITERAL.
+   After `f` a hole may have a layout: `%`, then `-` or `0`, a width, `.`
+   with a precision, each of these optional, and one of `d`, `x`, `f`,
+   `e` and `s`; `%%` is one `%`, and any other `%` is `E006`. After
+   `raw` and after a program's own prefix a `\` is an ordinary
+   character, and `\"` and `\\`, which do not end the literal, keep both
+   of theirs. What the literal stands for: spec/stdlib.md Rule S4.10.b
+   and spec/diagnostics.md Rule DG3.2. In a STRING_LITERAL `$`, `{` and
+   `}` are ordinary characters. *)
 CHAR_LITERAL    = (* "'" ( char | escape ) "'"  *) ;
 BOOL_LITERAL    = "true" | "false" ;
 UNIT_LITERAL    = "(" ")" ;
@@ -698,11 +722,11 @@ CapMember
    *extension method* on every type satisfying the cap; satisfying
    types may override it via an explicit `satisfies`-block method. *)
 InstanceMethodDecl
-    = FipModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause? ( "=" BlockTail )?
+    = FipModifier? RecModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause? ( "=" BlockTail )?
     ;
 
 StaticMethodDecl
-    = FipModifier? "Self" "." "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause? ( "=" BlockTail )?
+    = FipModifier? RecModifier? "Self" "." "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause? ( "=" BlockTail )?
     ;
 
 TypeParamsHint
@@ -804,7 +828,7 @@ TypeAliasRhs
    ============================================================ *)
 
 FnDecl
-    = FipModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList "->" FnReturnType WithClause? FnBody
+    = FipModifier? RecModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList "->" FnReturnType WithClause? FnBody
     ;
 
 (* Checked in-place contract (v0.4.9); see spec/memory_management.md §18.
@@ -813,6 +837,12 @@ FnDecl
    capability method requirement and a `satisfies` method (v0.4.10). *)
 FipModifier
     = "fip" ( "(" ( "strict" | INT_LITERAL ) ")" )?
+    ;
+
+(* `rec` (contextual: an identifier elsewhere) stands before `fn`, or before the `Self` of
+   `Self.fn`, of a function with a body that calls itself (spec/type_system.md Rule 7.4.h.2). *)
+RecModifier
+    = "rec"
     ;
 
 FnParamList
@@ -902,7 +932,7 @@ SatisfiesLhs
    `fn` keyword position; return type is optional (inferred from the
    cap method declaration when omitted). *)
 InstanceMethodDef
-    = FipModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? ( "->" TypeExpr )? WithClause? "=" BlockTail
+    = FipModifier? RecModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? ( "->" TypeExpr )? WithClause? "=" BlockTail
     ;
 
 
@@ -1359,6 +1389,7 @@ AtomExpr
     | UNIT_LITERAL
     | "Self"
     | "self"
+    | INTERPOLATED_LITERAL
     | "unreachable" ( "(" STRING_LITERAL ")" )?
     | "resume" "(" Expr? ")"
     | LOWER_IDENT

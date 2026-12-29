@@ -11,6 +11,7 @@ import TotalityReport.Shape
 
 /** The report of Rule 7.4.h and Rule 7.4.j ([[Totality]]): each cycle of the call graph of `codes` along `edges`,
   * accepted when its functions diverge or a position decreases around it, else `T027` (or `T028` through `Self`).
+  * The functions of an accepted cycle are written `rec fn` (Rule 7.4.h.2).
   */
 final private[typer] class TotalityReport(
     s: TyperState,
@@ -21,9 +22,9 @@ final private[typer] class TotalityReport(
   private val symbols = s.symbols
   private val ranking = Ranking(s)
 
-  private def reach(from: Node): Set[Node] =
+  private def reach(from: Node, along: Edge => Boolean = _ => true): Set[Node] =
     val seen = mutable.Set.empty[Node]
-    def visit(n: Node): Unit = edges(n).foreach(e => if seen.add(e.to) then visit(e.to))
+    def visit(n: Node): Unit = edges(n).filter(along).foreach(e => if seen.add(e.to) then visit(e.to))
     visit(from)
     seen.toSet
 
@@ -53,27 +54,74 @@ final private[typer] class TotalityReport(
 
     /** An instantiation in its function's place, so that a cycle is named and reported as the declarations go. */
     val ordered = codes.toList.sortBy(c => codes.indexWhere(o => (o.fn eq c.fn) && o.name == c.name))
-    ordered.flatMap { c =>
-      if done(c.node) || !reaches(c.node)(c.node) then None
+    val cycles = ordered.flatMap { c =>
+      if done(c.node) || !reaches(c.node)(c.node) then Nil
       else
         val cycle = ordered.filter(o => reaches(c.node)(o.node) && reaches(o.node)(c.node))
         done ++= cycle.map(_.node)
         val inCycle = cycle.map(_.node).toSet
         val throughSelf = cycle.exists(o => edges(o.node).exists(e => e.table && inCycle(e.to)))
-        if cycle.forall(o => copied(o).isDefined && defaultOf(o).forall(d => reaches.get(d).exists(_(d)))) then None
-        else if throughSelf then Some(selfCycle(cycle, inCycle))
-        else if cycle.forall(diverges) || ranking.ends(inside(cycle)) then None
+        if cycle.forall(o => copied(o).isDefined && defaultOf(o).forall(d => reaches.get(d).exists(_(d)))) then Nil
+        else if throughSelf then List(selfCycle(cycle, inCycle))
+        else if cycle.forall(diverges) || ranking.ends(inside(cycle)) then marks(cycle)
         else
           val calls = edges(c.node).filter(e => inCycle(e.to))
           val at = calls.find(_.call).getOrElse(calls.head).span
-          Some(Diagnostic(
+          List(Diagnostic(
             Severity.Error,
             DiagCode.T027,
             at,
             naming(cycle, ""),
             Some(constant(cycle).getOrElse(Shape(s, c, calls, ranking.tried(inside(cycle))).hint))
           ))
-    }.distinct
+    }
+    val recursive = ordered.filter(c => reaches(c.node)(c.node)).map(_.fn.span).toSet
+    val needless = ordered.filter(c => c.fn.sig.isRec && !c.prelude && !recursive(c.fn.span)).map(c =>
+      Diagnostic(
+        Severity.Warning,
+        DiagCode.W118,
+        c.fn.span,
+        s"`${c.name}` does not call itself, so it needs no `rec`",
+        Some("remove `rec`")
+      )
+    )
+    (cycles ++ needless).distinct
+
+  /** `T035` for each function of the program that `cycle` runs and that is not written `rec fn`, and `W117` for the cycle
+    * (Rule 7.4.h.2). A member that the compiler `made` stands whole where the program asks for it. A default body that a type
+    * inherits is not written for the type, a cleanup is not written at all, and a call that
+    * is `open` does not say that it comes back.
+    */
+  private def marks(cycle: List[Code]): List[Diagnostic] =
+    def made(c: Code) = c.fn.body.exists(_.span == c.fn.span)
+    def seen(e: Edge) = !e.open && (e.args.nonEmpty || !Totality.isRelease(symbols, e.to))
+    val written = cycle.filter(c =>
+      !c.prelude && !made(c) && copied(c).isEmpty && reach(c.node, seen)(c.node)
+    ).distinctBy(_.fn.span)
+    val unmarked = written.filterNot(_.fn.sig.isRec).map { c =>
+      val fn = c.fn match
+        case _: Trees.StaticMethod => "Self.fn"
+        case _                     => "fn"
+      Diagnostic(
+        Severity.Error,
+        DiagCode.T035,
+        c.fn.span,
+        s"`${c.name}` calls itself${
+            if written.sizeIs > 1 then " through other functions" else ""
+          }, and is not marked `rec`",
+        Some(s"write `rec $fn ${c.fn.name}`")
+      )
+    }
+    unmarked ++ written.headOption.map { c =>
+      val calls = edges(c.node).filter(e => cycle.exists(_.node == e.to))
+      Diagnostic(
+        Severity.Warning,
+        DiagCode.W117,
+        c.fn.span,
+        naming(cycle, ": recursion is discouraged in Fixed, and a future version may not allow recursive calls at all"),
+        Some(Shape(s, c, calls, None).instead)
+      )
+    }
 
   /** The default body `c` is a copy of: a cycle of copies alone is the defaults' own, reported by them, unless a
     * default does not reach itself, as where a copy reads its capability's parameters as its satisfaction's
@@ -165,7 +213,19 @@ object TotalityReport:
 
     /** The way out that fits first, then the others. */
     def hint: String =
-      val (first, text) = recursedOn match
+      val (first, text) = fitting
+      s"$text. Other ways out: ${List(fold, para, matching, unfold, diverge).filterNot(_ == first).mkString(", ")}"
+
+    /** The way to write `c` without recursion. */
+    def instead: String =
+      val (first, text) = fitting
+      if first == matching || first == diverge then
+        "write it with `fold` or `para` of the data it reads, or with `unfold` for the data it builds; a loop over " +
+          "numbers is a `fold` of the list that `unfold` makes of them, which builds no list"
+      else text
+
+    private def fitting: (String, String) =
+      recursedOn match
         case Some(on) =>
           val uses = (n: String) => body.count { case Trees.Ident(`n`, _) => true; case _ => false }
           val asArgs = (n: String) => calls.count(_.args.exists { case Trees.Ident(`n`, _) => true; case _ => false })
@@ -214,7 +274,6 @@ object TotalityReport:
                 s"`${c.fn.name}` does not recurse on a part of a parameter$counts declare `with Diverge` $where if " +
                   "it may not return"
               )
-      s"$text. Other ways out: ${List(fold, para, matching, unfold, diverge).filterNot(_ == first).mkString(", ")}"
 
     /** Whether call `e` passes a member of a parameter or of a value matched from one (`t.rest`, `xs.tail()`). */
     private def computed(e: Edge): Boolean =
@@ -258,7 +317,7 @@ object TotalityReport:
             }
             val fs = symbols.fieldsOf(v.id).toList.zipWithIndex.flatMap { (f, i) =>
               val n = written.flatMap(_.lift(i)).collect { case Trees.BinderPat(b, _) => b }.getOrElse(f.name)
-              if keep && recursive(d, f) then List(n, s"${n}Folded") else List(n)
+              if keep && recursive(d, f) then List(n, s"${n}Result") else List(n)
             }
             s"(${fs.mkString(", ")}) -> …"
           }
@@ -266,7 +325,7 @@ object TotalityReport:
       val why =
         if keep then
           "the body also uses the value it recurses on, and `para` passes each recursive field as it is and " +
-            "then folded"
+            "then a function whose call folds it"
         else "every recursive call is on a field of the matched value and only its result is used"
       s"$why: write `${c.fn.name}` with `$member`, each recursive field folded by the callbacks: " +
         s"`$p.$member(${callbacks.mkString(", ")})`"

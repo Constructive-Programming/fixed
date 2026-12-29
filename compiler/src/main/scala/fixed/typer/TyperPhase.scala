@@ -28,7 +28,7 @@ object TyperPhase extends Phase:
     val unit = source.copy(tree = Some(tree))
     val recorded = PropsLock.recordedGoals(unit)
     val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.source))
-    val state = rounds(tree, symbols, goals, preludeFacts, Some(unit), choices.rows)
+    val state = rounds(tree, symbols, goals, Some(prelude), Some(unit), choices.rows)
     val needed = Unfolding.revised(choices, tree, state)
     if needed != choices then typed(source, written, needed)
     else
@@ -51,28 +51,52 @@ object TyperPhase extends Phase:
     * more. Between two removals the effect summary tables are stable after one round more than the
     * `fn`s are ([[EffectTables]]). Hence the bound below.
     *
-    * The prelude's builders' facts, the same in every unit, are found once ([[preludeFacts]]). A
+    * The prelude's bodies, the same in every unit, are typed once ([[prelude]]). A
     * round where every call took the summary the round found ends the rounds ([[Ranges.settled]]).
     */
   def typeBodies(tree: Tree, symbols: SymbolTable, goals: RangeGoals = RangeGoals()): TyperState =
-    rounds(tree, symbols, goals, preludeFacts)
+    rounds(tree, symbols, goals, Some(prelude))
 
-  /** The facts of the prelude's builders at their fixpoint, from the rounds of an empty program. */
-  private lazy val preludeFacts: BuilderFacts =
-    val empty = Trees.CompilationUnit(Nil, Span.NoSpan)
-    Ranges.facts(rounds(empty, Namer.index(empty)._1, RangeGoals(), BuilderFacts.empty))
+  /** The prelude's bodies, typed and checked: the last round of an empty program, less what only the checks that end a
+    * unit read ([[TyperState.finish]]). No program changes them, so each round of a program starts from this state.
+    * Their goals have the default budget, so that the prelude's rows do not depend on a package's (`spec/effects.md`
+    * Rule E3.6.e). Their results come with the compiler ([[Stdlib.goals]]).
+    */
+  private[fixed] lazy val prelude: TyperState = prelude(Stdlib.goals)
 
-  /** The rounds of `tree` from the facts `start`; the last state. A round whose call took a premise in a cycle, or a
-    * table the round did not find, removes no effect: a table [[Ranges.settle]] made weaker could have removed it.
+  /** The typed prelude, with the goals that are not `recorded` decided by the prover. */
+  private[fixed] def prelude(recorded: Map[String, fixed.prover.Result]): TyperState =
+    val s = rounds(Trees.CompilationUnit(Nil, Span.NoSpan), Namer.bare, RangeGoals(recorded = recorded), None)
+    s.copy(
+      known = Ranges.facts(s),
+      obligations = Nil,
+      rowChecks = Nil,
+      boundChecks = Nil,
+      lanes = Nil,
+      folded = Nil,
+      assumed = Nil,
+      propOps = Nil,
+      unused = Nil,
+      consulted = Set.empty,
+      openOps = Nil,
+      onArrays = Nil,
+      decoded = Nil,
+      widened = Nil
+    )
+
+  /** The rounds of `tree` from the typed prelude `base`, or of the prelude itself where there is none; the last state.
+    * A round whose call took a premise in a cycle, or a table the round did not find, removes no effect: a table
+    * [[Ranges.settle]] made weaker could have removed it.
     */
   private def rounds(
       tree: Tree,
       named: SymbolTable,
       goals: RangeGoals,
-      start: BuilderFacts,
+      base: Option[TyperState],
       source: Option[CompilationUnit] = None,
       stepRows: Map[Span, EffectRow] = Map.empty
   ): TyperState =
+    val start = base.fold(BuilderFacts.empty)(_.known)
     val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
     val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
@@ -89,7 +113,7 @@ object TyperPhase extends Phase:
       val typed =
         typeOnce(
           tree,
-          TyperState(table)
+          base.fold(TyperState(table))(_.on(table))
             .copy(
               removed = removed,
               known = known,
@@ -98,6 +122,7 @@ object TyperPhase extends Phase:
               bodies = bodies,
               stepRows = stepRows
             ),
+          base.isEmpty,
           resourceUnit,
           source
         )
@@ -177,28 +202,33 @@ object TyperPhase extends Phase:
   private def typeOnce(
       tree: Tree,
       start: TyperState,
+      ofPrelude: Boolean,
       source: Option[CompilationUnit],
       unit: Option[CompilationUnit]
   ): TyperState =
     val items = itemsOf(tree)
-    val eq = declaredEq(start.symbols, items, preludeSatisfactions) ++
-      importedEq(unit.fold(Map.empty)(_.externalModules), start)
+    val packages = unit.fold(Map.empty)(_.externalModules)
+    val declared = Invariants.declared(start.symbols, packages, items)
+    val eq = declaredEq(start.symbols, items, preludeSatisfactions) ++ importedEq(packages, start)
     val stated =
       PropTyper.topLevel(
         start.copy(
           declaredEq = eq,
-          invariants = Invariants.of(start.symbols, items),
+          invariants = Invariants.of(start.symbols, declared),
+          predicates = Invariants.predicates(start.symbols, declared),
           ownAt = OwnSizes.reading(start.symbols, items)
         ),
         items
       )
     val laws = unit.toList.flatMap(u => fixed.prover.Props.laws(u.copy(typing = Some(stated), prover = asked(stated))))
     val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(stated.copy(laws = laws))(typeFnBody)
-    val withPrelude = inPrelude(bodies) { s =>
-      val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
-      val laws = preludeLaws.filterNot(preludeDefaults.contains)
-      laws.foldLeft(Declarations.check(fns, preludeSatisfactions ++ preludeDefaults))(PropTyper.capProps)
-    }
+    val withPrelude = if !ofPrelude then bodies
+    else
+      inPrelude(bodies) { s =>
+        val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
+        val laws = preludeLaws.filterNot(preludeDefaults.contains)
+        laws.foldLeft(Declarations.check(fns, preludeSatisfactions ++ preludeDefaults))(PropTyper.capProps)
+      }
     val (s0, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
     val s1 = Declarations.singular(s0, items)
     Visibility.check(
@@ -219,7 +249,7 @@ object TyperPhase extends Phase:
     * `props.lock` keeps the result. A result that took more than `budget` is none.
     */
   private def asked(s: TyperState)(ob: Obligation, budget: Long): Result =
-    val found = s.goals.decide(ob, Span.NoSpan, "prop", prelude = false)
+    val found = s.goals.decide(ob, Span.NoSpan, "prop")
     if found.steps <= budget then found else Result.Open(Prover.exhausted, budget)
 
   /** The types a satisfaction gives a body of `Eq.eq`, written or a program's capability's default, among the program's
@@ -267,7 +297,7 @@ object TyperPhase extends Phase:
 
   /** The prelude's props at the top level and those of `Integral`, typed: no goal of them asks the prover. */
   private lazy val integralUnit: CompilationUnit =
-    val empty = TyperState(Namer.index(Trees.CompilationUnit(Nil, Span.NoSpan))._1)
+    val empty = TyperState(Namer.bare)
     val typed = inPrelude(empty)(s => PropTyper.topLevel(integral.foldLeft(s)(PropTyper.capProps), Stdlib.prelude))
     val tree = Trees.CompilationUnit(Stdlib.prelude, Span.NoSpan)
     val unit = CompilationUnit(fixed.util.SourceFile.fromString("prelude.fixed", ""))

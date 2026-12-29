@@ -23,24 +23,24 @@ data Wide:
 
 fn upto(n: u64) -> L = L.unfold(n, (i, build) -> if i == 0: L.E else: L.C(i, build(i - 1)))
 
-fn inc(xs: L, by: u64) -> L with Overflow =
+rec fn inc(xs: L, by: u64) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + by, inc(t, by))
         L.E => L.E
 
-fn sum(xs: L) -> u64 with Overflow =
+rec fn sum(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + sum(t)
         L.E => 0
 
 // Reads every cell of a list whose sum is too large.
-fn digits(xs: L) -> u64 with Overflow =
+rec fn digits(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h % 10 + digits(t)
         L.E => 0
 
 // Walks `xs` and rebuilds `ys` in place where it can: the two may be one list, or `ys` a part of `xs`.
-fn weave(xs: L, ys: L) -> L with Overflow =
+rec fn weave(xs: L, ys: L) -> L with Overflow =
     match xs:
         L.E => ys
         L.C(x, t) =>
@@ -49,7 +49,7 @@ fn weave(xs: L, ys: L) -> L with Overflow =
                 L.C(y, u) => L.C(x * 10 + y, weave(t, u))
 
 // Only reads `by`, which one call keeps with `xs` and another gives away: that borrows it for both, and for `sum`.
-fn more(xs: L, by: Wide) -> L with Overflow =
+rec fn more(xs: L, by: Wide) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + sum(by.items), more(t, by))
         L.E => L.E
@@ -60,13 +60,13 @@ fn tail(xs: L) -> L =
         L.E => L.E
 
 // Each row is taken apart and rebuilt: a row of a kept list is kept.
-fn rows(rs: R) -> R with Overflow =
+rec fn rows(rs: R) -> R with Overflow =
     match rs:
         R.RC(h, t) => R.RC(inc(h, 1), rows(t))
         R.RE => R.RE
 
 // The result shares every row but the empty ones with the source, and outlives it.
-fn full(rs: R) -> R =
+rec fn full(rs: R) -> R =
     match rs:
         R.RC(h, t) =>
             match h:
@@ -74,14 +74,14 @@ fn full(rs: R) -> R =
                 L.C(_, _) => R.RC(h, full(t))
         R.RE => R.RE
 
-fn all(rs: R) -> u64 with Overflow =
+rec fn all(rs: R) -> u64 with Overflow =
     match rs:
         R.RC(h, t) => sum(h) + all(t)
         R.RE => 0
 
 fn grid() -> R = R.RC(upto(3), R.RC(L.E, R.RC(upto(4), R.RE)))
 
-fn insert(t: T, k: u64) -> T =
+rec fn insert(t: T, k: u64) -> T =
     match t:
         T.Lf => T.Nd(T.Lf, k, T.Lf)
         T.Nd(l, v, r) => if k < v: T.Nd(insert(l, k), v, r) else: T.Nd(l, v, insert(r, k))
@@ -91,7 +91,7 @@ fn weigh(t: T) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
 // A row moves into a `fip fn`, which takes no duplicate (Rule MM18.3): this walk has no copy.
 fip fn same(h: L) -> L = h
 
-fn each(rs: R) -> R =
+rec fn each(rs: R) -> R =
     match rs:
         R.RC(h, t) => R.RC(same(h), each(t))
         R.RE => R.RE
@@ -106,7 +106,7 @@ fn selfish(xs: L) -> u64 with Overflow =
     let add = (y: u64) -> y + sum(xs)
     sum(apply(xs, add))
 
-fn apply(xs: L, f: u64 -> u64) -> L =
+rec fn apply(xs: L, f: u64 -> u64) -> L =
     match xs:
         L.C(h, t) => L.C(f(h), apply(t, f))
         L.E => L.E
@@ -126,7 +126,7 @@ fn scaled(xs: List of u64, k: u64) -> u64 =
 fn twice(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x) + xs.fold(1, (a, x) -> a * x)
 
 // One caller keeps its list, the others do not: those still free it as `len` reads it, with no `drop` for each cell.
-fn len(xs: L) -> u64 with Overflow =
+rec fn len(xs: L) -> u64 with Overflow =
     match xs:
         L.C(_, t) => 1 + len(t)
         L.E => 0

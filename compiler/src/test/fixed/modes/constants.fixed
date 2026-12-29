@@ -55,7 +55,7 @@ fn cell(i: u64 is below(size)) -> u64 = i % width
 fn changed(xs: List of u64) -> List of u64 = xs.map((x) -> x.wrappingAdd(1))
 fn digits(xs: List of u64) -> u64 = xs.fold(0, (a, b) -> a.wrappingMul(10).wrappingAdd(b))
 
-fn tree(d: u64, k: u64) -> u64 =
+rec fn tree(d: u64, k: u64) -> u64 =
     if d == 0: spots.fold(k, (a, s) -> a.wrappingMul(31).wrappingAdd(s.x)) % 1000003
     else:
         let (a, b) = par (tree(d - 1, k), tree(d - 1, k.wrappingAdd(1)))

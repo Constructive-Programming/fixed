@@ -581,7 +581,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
   private def isBuiltinType(t: Type): Boolean = zonk(t) match
     case Type.PrimType(n)    => Satisfaction.primitives(n)
     case Type.TypeRef(id, _) =>
-      symbols.builtinData(id) || symbols.prelude.get("BigDecimal").contains(id)
+      symbols.builtinData(id)
     case Type.UnitType => true
     case _             => false
 
@@ -665,10 +665,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
     def failure(reason: String): List[Issue] = List(Issue(at, s"$named $reason"))
     tz match
       case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data =>
-        val builtin =
-          symbols.prelude.get("BigDecimal").contains(id) && Set("Decimal", "Show", "Ord")(capName) ||
-            symbols.prelude.get("Array").contains(id) && fixed.typer.Satisfaction.arrayProvides(capName)
-        if builtin then Nil
+        if fixed.typer.Satisfaction.providedOnData(symbols, Some(id), capName) then Nil
         else if dataFieldCaps(capName) then derivedFieldIssues(tz, capId, memberId, ctx, at, Set.empty)
         else if abstractCaps(capName) then Nil
         else failure(s"on ${symbols.render(tz)} through an implementation that cannot be verified")
@@ -819,6 +816,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
       case _ => Nil
     val decodeIssues =
       if isData && s.qualifier == "String" && s.method == "fromUtf8" &&
+        !unit.typing.exists(_.types.readOf(s).isDefined) &&
         !preludeFn("Decode").exists(ctx.abortive.contains)
       then List(Issue(s.span, "has residual abortive effect `Decode`"))
       else Nil

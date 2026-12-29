@@ -203,17 +203,26 @@ object Products:
     * variable `n` as `bool(n)`.
     */
   private[fixed] def replaced(f: Formula, term: Term => Term, bool: String => Formula = Formula.BoolVar(_)): Formula =
-    def in(g: Formula) = replaced(g, term, bool)
-    f match
+    rewritten(f) {
       case Formula.BoolVar(n)    => bool(n)
       case Formula.Cmp(op, l, r) => Formula.Cmp(op, term(l), term(r))
       case Formula.Test(d, v, t) => Formula.Test(d, v, term(t))
-      case Formula.Not(g)        => Formula.Not(in(g))
-      case Formula.And(l, r)     => Formula.And(in(l), in(r))
-      case Formula.Or(l, r)      => Formula.Or(in(l), in(r))
-      case Formula.Implies(l, r) => Formula.Implies(in(l), in(r))
-      case Formula.Iff(l, r)     => Formula.Iff(in(l), in(r))
-      case other                 => other
+    }
+
+  /** `f` with each part that `at` is defined at as its value there, the outermost first; not inside a premise. */
+  private[prover] def rewritten(f: Formula)(at: PartialFunction[Formula, Formula]): Formula =
+    def in(g: Formula) = rewritten(g)(at)
+    at.applyOrElse(
+      f,
+      {
+        case Formula.Not(g)        => Formula.Not(in(g))
+        case Formula.And(l, r)     => Formula.And(in(l), in(r))
+        case Formula.Or(l, r)      => Formula.Or(in(l), in(r))
+        case Formula.Implies(l, r) => Formula.Implies(in(l), in(r))
+        case Formula.Iff(l, r)     => Formula.Iff(in(l), in(r))
+        case other                 => other
+      }
+    )
 
   private def sum(p: Poly): Term =
     p.toList.sortBy(_._1.mkString("*")).map {
@@ -231,6 +240,7 @@ object Products:
 
   /** The operands of the comparisons in `f`, outside a premise's binders. */
   private[fixed] def terms(f: Formula): List[Term] = f match
-    case Formula.Cmp(_, l, r) => List(l, r)
-    case Formula.Not(g)       => terms(g)
-    case other                => Obligation.operands(other).fold(Nil)((l, r) => terms(l) ++ terms(r))
+    case Formula.Cmp(_, l, r)  => List(l, r)
+    case Formula.Test(_, _, t) => List(t)
+    case Formula.Not(g)        => terms(g)
+    case other                 => Obligation.operands(other).fold(Nil)((l, r) => terms(l) ++ terms(r))

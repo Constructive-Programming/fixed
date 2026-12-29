@@ -24,14 +24,24 @@ git clone https://github.com/Constructive-Programming/fixed.git
 cd fixed
 ```
 
-## Check a program
-
-The root `run` task delegates to the compiler. With no mode it checks the
-file, prints its diagnostics, and exits with the smallest error class among
-them:
+## Build the compiler
 
 ```sh
-sbt "run -- examples/01_basics.fixed"
+sbt launcher
+```
+
+This writes `target/fixed`, a script that runs the compiler from any
+directory, without sbt. Run `sbt launcher` again after you change or update
+the source. While you work on the compiler itself, `sbt "run -- <arguments>"`
+does both steps in one.
+
+## Check a program
+
+With no mode the compiler checks the file, prints its diagnostics, and exits
+with the smallest error class among them:
+
+```sh
+target/fixed examples/01_basics.fixed
 ```
 
 Exit code `0` means no errors. A parse error is `4`, a type error `6`; the
@@ -54,7 +64,7 @@ fn main() -> () with Console =
 Check it:
 
 ```sh
-sbt "run -- hello.fixed"
+target/fixed hello.fixed
 ```
 
 `with Console` is not decoration: `Console.printLine` performs the `Console`
@@ -70,7 +80,7 @@ The exit code is `8`, the class of effect errors.
 ## Compile to LLVM IR
 
 ```sh
-sbt "run -- compile hello.fixed -o hello.ll"
+target/fixed compile hello.fixed -o hello.ll
 ```
 
 The output is textual LLVM IR. The compiler does not invoke a linker in this
@@ -79,7 +89,7 @@ mode.
 ## Build and run a native executable
 
 ```sh
-sbt "run -- ship hello.fixed -o hello"
+target/fixed ship hello.fixed -o hello
 ./hello
 ```
 
@@ -130,7 +140,7 @@ Calls shorter than about 100 µs mostly run on one thread.
 ## Look at the memory story
 
 ```sh
-sbt "run -- compile examples/01_basics.fixed --explain-memory"
+target/fixed compile examples/01_basics.fixed --explain-memory
 ```
 
 The report gives every function's demands, allocations, fork-site facts and
