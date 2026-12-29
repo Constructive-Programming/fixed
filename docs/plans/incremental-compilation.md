@@ -1,6 +1,6 @@
 # Incremental compilation
 
-**Status: agreed, 2026-12-29. Steps 1 to 3 are built. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
+**Status: agreed, 2026-12-29. Steps 1 to 4 are built. The owner took all eight decisions in the table below. Steps 1 to 4 are built in order; steps 5 and 6 wait for the conditions they name.** The owner asked for a design of incremental compilation as a whole, of which a stored typed prelude is one part. Reviewed once for unneeded complexity, coherence, feasibility, scope and hidden assumptions; the findings are worked in.
 
 **In short.** For the programs we have, the wait is not work repeated from the last compile. It is the JVM warming up, a proof's question built again although its answer is on disk, and `clang`. Steps 1 to 3 remove these. They make every compile faster and reuse nothing between two versions of a program. Steps 4 to 6 are the incremental part: packages, then bodies, then machine code.
 
@@ -140,12 +140,12 @@ Both together bring `ship` of `mri_sense` from 3.0 s to 1.8 s.
 
 | | Nothing kept | Runtime kept | `--dev` |
 |---|---:|---:|---:|
-| 20 lines | 570 | 186 | **166** |
-| `rbset` | 806 | 445 | **258** |
-| `registration` | 1,730 | 1,400 | **953** |
-| `mri_sense` | 4,391 | 3,765 | **2,833** |
+| 20 lines | 587 | 201 | **165** |
+| `rbset` | 820 | 437 | **274** |
+| `registration` | 1,812 | 1,371 | **924** |
+| `mri_sense` | 3,509 | 3,313 | **2,165** |
 
-- **`mri_sense` takes longer than when the plan was written**, since it is now written with nested folds. 2.3 s of it is our back end, against 0.3 s for the check. A profile puts 18 % of the whole compile under `Lower.wordTypes`, which computes the layout of the same types again at each use. That is the next thing to look at for large programs; `--dev` does not help it.
+- **`mri_sense` takes longer than when the plan was written**, since it is now written with nested folds. Most of it was our back end, which `--dev` does not help. The back end computed the type of the same field, and the type that satisfies the same bounds, again at each use. It now computes each once: `compile` of `mri_sense` went from 2.9 s to 1.4 s and that of `registration` from 0.88 s to 0.69 s, with the same code for all 262 programs of the corpus. What is left in the profile is spread evenly. The table has the times after this change. `mri_sense` is still over the target of 2 s (D1).
 - **Functions that call each other last took a frame for each call at `-O0`.** Three programs of the corpus stopped with a stack overflow. Only `clang`'s optimiser had made these calls jumps. The compiler now emits them so that they are jumps at every level (`spec/memory_management.md` Rule MM6.5). At `-O2` 30 of the 31 benchmarks are the same file byte for byte, and the other runs the same number of instructions.
 - **One program of the corpus still behaves differently.** Of the 255 that ship, 254 give the same output and exit code with `--dev`. `frame_calls` has a recursion of 3,000,000 levels that is not in tail position. `clang -O2` happens to turn it into a loop; with `--dev` it needs `FIXED_RT_STACK=512`.
 
@@ -156,6 +156,16 @@ Today a comment added to a library makes `link` refuse every package compiled ag
 The compile of an importer reads no bodies today. Once it clones one (Rule CM7.3), it records the hash of that body too.
 
 This is the first step that reuses work after an edit. It saves little time now, since a small package compiles in 50 ms; what it removes is the need to compile every importer again, in the right order.
+
+**Built, 2026-12-29** (Rule CM7.1.a). The importer is given a copy of the interface without what comes from sources and bodies, and the hashes are computed from that copy. So it cannot read something the hashes miss, and nobody keeps a list in step by hand.
+
+There is one hash for each public declaration, and an importer records those of all of them. So one more declaration makes nobody stale, and the message names the one that changed. An importer does not record which declarations it uses: a change to one that it never names still makes it stale.
+
+- **Two additions do make importers stale**, because an old importer would be wrong. One is a satisfaction of a capability from elsewhere for a type they know: they derived `show` themselves, or do not release the value. The other is a public type that takes a name an existing signature uses.
+- **Some changes to a body make importers stale**, as they must: one that changes which arguments the function keeps, or which members of a bound it needs, since the caller does its part of both.
+- **Packages compiled before this** are refused and must be compiled once more: the record has a new form.
+
+`ImportHashSuite` changes 28 items one at a time that make an importer stale and 13 that do not. It links an old importer with a new body, with a library that has more of everything, and with a new layout. All programs of the package matrix also ran with an application compiled before its library got more types, capabilities and functions; that check was done once.
 
 ### Step 5. Bodies checked once
 

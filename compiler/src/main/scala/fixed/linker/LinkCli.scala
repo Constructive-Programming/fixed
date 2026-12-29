@@ -8,6 +8,7 @@ import scala.annotation.tailrec
 import fixed.backend.{Backend, ClosureLink, InstanceIds, Mode}
 import fixed.cli.{CommonOptions, ShipConfig}
 import fixed.linker.LinkModel.PackageArtifact
+import fixed.packages.InterfaceTier
 import fixed.prover.PropsLock
 import fixed.util.{DiagCode, Diagnostic, Reporter, Severity, SourceFile, Span}
 import fixed.{CompilationUnit, Compiler}
@@ -228,15 +229,20 @@ object LinkCli:
           }
         }
         .flatMap { packages =>
-          val byName = packages.map(p => p.name -> p.interfaceHash).toMap
-          val stale = packages.flatMap(_.dependencyHashes).find { (dep, hash) =>
-            !byName.get(dep).flatten.contains(hash)
-          }
+          val byName = packages.map(p => p.name -> p.declarations).toMap
+          val stale = packages.flatMap(p => p.dependencyHashes.toList.map(p.name -> _)).flatMap {
+            case (importer, (dep, recorded)) =>
+              byName.get(dep).fold(Some(s"missing dependency $dep"))(now =>
+                InterfaceTier.changed(recorded, now).map(d =>
+                  s"stale dependency $dep: `$d` has changed since $importer was compiled"
+                )
+              )
+          }.headOption
           if byName.size != packages.size then Left(linkError("duplicate package name"))
           else
             stale match
-              case Some((dep, _)) => Left(linkError(s"missing or stale dependency $dep"))
-              case None           => Right(packages -> None)
+              case Some(why) => Left(linkError(why))
+              case None      => Right(packages -> None)
         }
 
   private def compileSource(file: String, ctx: RunCtx): Either[Int, CompilationUnit] =

@@ -167,7 +167,7 @@ hold. Neither answer is written in your program, not even at the edge of a
 package. There is no garbage collector. Memory is freed on a stack where
 possible, and by reference counts where not.
 
-When you depend on it, say so and the compiler holds you both to it. A `fip`
+When you depend on it, say so, and the compiler checks it or refuses. A `fip`
 function that would allocate does not compile, and neither does a `par` call
 that cannot be split.
 

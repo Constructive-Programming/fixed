@@ -11,63 +11,63 @@ import fixed.util.SourceFile
   */
 private[packages] object InterfaceLoader:
 
-  /** Load all direct dependencies of `manifest`, validate names/cycles/staleness, and order topologically. */
+  /** Load all direct dependencies of `manifest`, validate names/cycles/staleness, and order topologically. The result has
+    * only what an importer may read of each ([[InterfaceTier.forImporters]]).
+    */
   def loadDependencies(manifest: PackageManifest): Either[PackageError, List[InterfaceTier]] =
-    val loaded = manifest.dependencies.toList.sortBy(_._1).foldLeft[Either[PackageError, Map[String, InterfaceTier]]](
-      Right(Map.empty)
-    ) { case (acc, (depKey, depPath)) =>
-      acc.flatMap { m =>
-        PackageCodec.readInterface(depPath).flatMap(PackageOwnership.validateInterface(depPath, _)).flatMap { iface =>
-          if iface.name != depKey then
-            Left(
-              PackageError.StaleArtifact(
-                depPath,
-                s"dependency `$depKey` points to interface for `${iface.name}`"
+    type Loaded = Map[String, (Map[String, Map[String, String]], InterfaceTier)]
+    val pathOf = (n: String) => manifest.dependencies.getOrElse(n, manifest.manifestPath)
+    val loaded = manifest.dependencies.toList.sortBy(_._1).foldLeft[Either[PackageError, Loaded]](Right(Map.empty)) {
+      case (acc, (depKey, depPath)) =>
+        for
+          m <- acc
+          iface <- PackageCodec.readInterface(depPath)
+          _ <-
+            if iface.name != depKey then
+              Left(
+                PackageError.StaleArtifact(
+                  depPath,
+                  s"dependency `$depKey` points to interface for `${iface.name}`"
+                )
               )
-            )
-          else if iface.dependencyHashes.contains(manifest.name) then
-            Left(PackageError.CyclicDependency(List(manifest.name, depKey, manifest.name)))
-          else Right(m.updated(depKey, iface))
-        }
-      }
+            else if iface.dependencyHashes.contains(manifest.name) then
+              Left(PackageError.CyclicDependency(List(manifest.name, depKey, manifest.name)))
+            else Right(())
+          read <- PackageOwnership.validateInterface(depPath, iface.forImporters)
+        yield m.updated(depKey, (iface.dependencyHashes, read))
     }
-    loaded.flatMap { byName =>
-      validateTransitiveHashes(manifest.manifestPath, byName)
-        .flatMap(_ =>
-          PackageOwnership.validateSuppressions(byName, n => manifest.dependencies.getOrElse(n, manifest.manifestPath))
-        )
-        .flatMap(_ => topoOrder(byName))
-    }
+    for
+      all <- loaded
+      byName = all.view.mapValues(_._2).toMap
+      _ <- validateTransitiveHashes(manifest.manifestPath, all.view.mapValues(_._1).toMap, byName)
+      _ <- PackageOwnership.validateSuppressions(byName, pathOf)
+      ordered <- topoOrder(byName)
+    yield ordered
 
   /** Detect stale dependency graphs: if dep B was compiled against an older hash of dep A (or two deps
-    * disagree on a shared transitive dependency's hash), fail deterministically with `StaleArtifact`.
+    * disagree on a shared transitive dependency's hash), fail deterministically with `StaleArtifact`. `recorded` has,
+    * for each dependency, the hashes of its own dependencies when it was compiled.
     */
   private def validateTransitiveHashes(
       at: Path,
+      recorded: Map[String, Map[String, Map[String, String]]],
       byName: Map[String, InterfaceTier]
   ): Either[PackageError, Unit] =
-    val directMismatch = byName.values.toList.sortBy(_.name).flatMap { iface =>
-      iface.dependencyHashes.toList.sortBy(_._1).flatMap { case (tName, recordedHash) =>
-        byName.get(tName).filter(_.contentHash != recordedHash).map { actual =>
-          PackageError.StaleArtifact(
-            at,
-            s"dependency `${iface.name}` was compiled against stale `$tName` ($recordedHash != ${actual.contentHash})"
-          )
-        }
-      }
+    val entries = recorded.toList.sortBy(_._1).flatMap((owner, all) =>
+      all.toList.sortBy(_._1).map((name, hashes) => (name, hashes, owner))
+    )
+    val stale = entries.flatMap { (name, hashes, owner) =>
+      byName.get(name).flatMap(now => InterfaceTier.changed(hashes, now.declarations)).map(d =>
+        s"dependency `$owner` was compiled against stale `$name`: `$d` has changed"
+      )
     }
-    directMismatch.headOption match
-      case Some(err) => Left(err)
-      case None      =>
-        val allTransitive = byName.values.toList.flatMap(i => i.dependencyHashes.toList.map((k, h) => (k, h, i.name)))
-        val conflict = allTransitive.groupBy(_._1).toList.sortBy(_._1).flatMap { case (tName, entries) =>
-          val distinct = entries.map(_._2).distinct
-          Option.when(distinct.size > 1) {
-            val owners = entries.map((_, h, o) => s"$o->$h").distinct.sorted.mkString(", ")
-            PackageError.StaleArtifact(at, s"conflicting transitive hashes for `$tName`: $owners")
-          }
-        }
-        conflict.headOption.toLeft(())
+    val conflicts =
+      for
+        (name, one, a) <- entries
+        (other, two, b) <- entries if name == other && a < b
+        d <- InterfaceTier.changed(one.filter((d, _) => two.contains(d)), two)
+      yield s"`$a` and `$b` were compiled against different versions of `$d` of `$name`"
+    (stale ++ conflicts).headOption.map(PackageError.StaleArtifact(at, _)).toLeft(())
 
   /** Topological sort of direct dependencies based on `dependencyHashes` edges among them. */
   private def topoOrder(byName: Map[String, InterfaceTier]): Either[PackageError, List[InterfaceTier]] =

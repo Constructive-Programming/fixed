@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.39
+**Status:** Draft v0.3.40
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.39.** New Rule CM7.1.a (decision D6 of `docs/plans/incremental-compilation.md`, 2026-12-29): a compiled importer is stale when what it reads of an interface has changed, and not when a source or a body has. Rule CM6.7: adding a satisfaction to a type that importers know is an ABI change, unless its capability is of the same package.
 
 **Changes from v0.3.38.** Rule CM5.9 (owner's decision of 2026-12-27): a constant that may diverge or abort is computed or an error; arrays are computed; `--constant-steps`; a limit on nested calls. Rule CM7.1: the interface has the value of every computed constant that is an integer or a truth value. The size of a `List` takes no position, since it performs nothing (`spec/stdlib.md` Rule S4.14.a).
 
@@ -748,10 +750,11 @@ Not an ABI change (importers need not be recompiled, and keep their meaning):
 - for packages that only **use** a capability: adding a default-bodied method at its end;
 - turning off the shipping of bodies (Rule CM7.3): importers then use floor entries and exported versions.
 
-Adding a satisfaction is not an ABI change either, but it can change what an importer means when it is next compiled or linked: a second satisfaction of a pair that a site sees without `using` makes that site an error when the importer is next compiled (Rule CM6.6); at link it takes that type out of the pool of a choice point whose creating site does not decide between the two (Rule CM8.4), which can leave the choice point without a viable candidate. A satisfaction for another type adds a candidate to selection at link; that may change a choice point's choice, which shows as a diff of the lock file (Rule CM8.5) and never halts the build.
+Adding a satisfaction is not an ABI change either if its type is new, or if its capability and all that this one extends are of the same package, but it can change what an importer means when it is next compiled or linked: a second satisfaction of a pair that a site sees without `using` makes that site an error when the importer is next compiled (Rule CM6.6); at link it takes that type out of the pool of a choice point whose creating site does not decide between the two (Rule CM8.4), which can leave the choice point without a viable candidate. A satisfaction for another type adds a candidate to selection at link; that may change a choice point's choice, which shows as a diff of the lock file (Rule CM8.5) and never halts the build.
 
 An ABI change:
 
+- adding any other satisfaction to a type that was public before: importers derived the members it gives, or do not release the value (Rule CM7.1.a);
 - removing or renaming a public declaration, or making it private; renaming a satisfaction that importers name in `using`; changing a signature's types, effect row or `of` parameters (this includes turning `-> is C` into `-> R is C` or back, Rule CM4.5, and changing a requirement's signature, which changes its convention, Rule CM4.6);
 - weakening a declared contract: removing `fip`, or loosening a cost bound (`spec/cost.md` Rule CT7.1). Tightening one is compatible;
 - adding a requirement without a default body to a capability, or reordering a capability's members (the table layout of Rule CM4.2);
@@ -760,6 +763,8 @@ An ABI change:
 - changing a body that is in the body tier (§7.3), for importers that built clones of it into their own object code at package compile. Clones built at the application link are rebuilt from the current body (Rule CM8.7).
 
 The interface tier is sufficient to detect each of these by comparing two versions of it.
+
+*As built*, the compiler and the link compare one hash for each public declaration (Rule CM7.1.a). It is stricter than the list of harmless changes in one way: a changed body makes importers stale if it changes the function's ownership contract or the entries of its capability tables that it may call (Rule CM7.1).
 
 ## 7. The interface tier and the body tier
 
@@ -789,6 +794,21 @@ And for the package as a whole:
 - its **choice points** that the package's compilation did not decide (Rule CM8.1): the identity of each, its bound set, and the symbols its object code leaves undefined for it (Rule CM8.2);
 - its **usage summaries** (Rule CM8.3): a usage vector per choice point, and per parameter of a public function a usage vector with the edges to other packages' functions;
 - optionally, a **reference cost table**: measured costs of its satisfactions' members per size class and target (Rule CM8.6).
+
+**Rule CM7.1.a (When an importer is stale).** *(Owner's decision of 2026-12-29.)* The compile of an importer is given a part of each interface it imports: the public declarations with their signatures, effect rows, ownership contracts, table entries, literals of constants, props and satisfactions, the modules of the effects in scope, and the names of the packages it was compiled against. It is not given what the interface has besides: the hashes of sources and bodies, the version label, demands and exported versions, choice points and usage summaries, reference costs, and the statuses of props.
+
+The **import hash** of a declaration is the hash of what is given of it, and of which package or module each name in it comes from. A compiled package records, for each package it was compiled against, the import hashes of all its public declarations. It is stale when one of these declarations is gone or has another import hash now. The link reports that as `L001`, the compile of a package that imports both as a stale artifact, and both name the declaration.
+
+Any other change leaves the importer valid, a comment, a body or one more declaration included. The link reads the code of every package as it is now, so the program has the new body.
+
+A satisfaction that is added is not always one more declaration:
+
+- Where its capability, and every capability that one extends, is of the same package, it has an import hash of its own, and adding it leaves importers valid.
+- Otherwise it is part of its type. An importer compiled without it derived the member itself (`Show`), or releases nothing (`Resource`), so adding it to a type that importers know makes them stale. A satisfaction for a type of another package is part of the package as a whole.
+
+A new type can take a name that a signature already uses, such as `List`. The signature is written as before and means another type. That is why the import hash has where each name comes from.
+
+An importer that builds clones of a body into its own code (Rule CM7.3) also records the hash of that body. No compile of a package does so yet.
 
 ### 7.2 Props travel as typed expressions (Rule CM7.2)
 

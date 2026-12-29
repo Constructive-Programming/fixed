@@ -1,5 +1,7 @@
 package fixed.backend
 
+import scala.collection.mutable
+
 import fixed.CompilationUnit
 import fixed.core.{Denotation, SymKind, SymbolId, Type}
 import fixed.typer.{Members, Merges, Satisfaction}
@@ -34,7 +36,11 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
       case g: Type.Generic          => g.copy(fn = apply(g.fn))
       case other                    => other.mapChildren(apply)
 
-  private def caps(bounds: List[Type]): Option[Type] =
+  private val represented = mutable.HashMap.empty[List[Type], Option[Type]]
+
+  private def caps(bounds: List[Type]): Option[Type] = represented.getOrElseUpdate(bounds, satisfying(bounds))
+
+  private def satisfying(bounds: List[Type]): Option[Type] =
     val wanted = Members.expandAliases(symbols, bounds).collect { case Type.CapRef(c, args, _) => (c, args.map(apply)) }
 
     /** `d` at the arguments its satisfactions bind from the bounds' ([[bound]]), else at the arguments the bounds give

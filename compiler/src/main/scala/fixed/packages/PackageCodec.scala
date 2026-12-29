@@ -230,7 +230,7 @@ object PackageCodec:
       "name" -> Value.Str(i.name),
       "versionLabel" -> Value.Str(i.versionLabel),
       "sourceHashes" -> encodeMap(i.sourceHashes)(Value.Str(_)),
-      "dependencyHashes" -> encodeMap(i.dependencyHashes)(Value.Str(_)),
+      "dependencyHashes" -> encodeMap(i.dependencyHashes)(encodeMap(_)(Value.Str(_))),
       "shipBodies" -> Value.Bool(i.shipBodies),
       "bodyHash" -> optStr(i.bodyHash),
       "llvmIr" -> optStr(i.llvmIr),
@@ -254,7 +254,7 @@ object PackageCodec:
       versionLabel <- str(fs, "versionLabel")
       contentHash <- str(fs, "contentHash")
       sourceHashes <- strMap(fs, "sourceHashes")
-      depHashes <- strMap(fs, "dependencyHashes")
+      depHashes <- mapField(fs, "dependencyHashes")(v => strMap(Map("of" -> v), "of"))
       shipBodies <- bool(fs, "shipBodies")
       bodyHash <- optStrField(fs, "bodyHash")
       llvmIr <- optStrField(fs, "llvmIr")
@@ -284,6 +284,8 @@ object PackageCodec:
       PropCounts(proved.toInt, assumed.toInt, open.toInt, failed.toInt),
       imports
     )
+
+  private[packages] def exportsJson(e: PackageExports): String = render(encodeExports(e))
 
   private def encodeExports(e: PackageExports): Value =
     obj(

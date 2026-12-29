@@ -960,7 +960,7 @@ class LinkerSuite extends munit.FunSuite:
       assert(Files.isExecutable(exe), "linked multi-package binary must exist and be executable")
       assertEquals(Process(Seq(exe.toString)).!!.trim, "42")
       val args = Array("link", appDir.toString, libDir.toString, "--explain-selection", "--lock", lock.toString)
-      val _ = Files.writeString(libSrc.resolve("ops.fixed"), "pub fn get(x: i64) -> i64 = 0\n")
+      val _ = Files.writeString(libSrc.resolve("ops.fixed"), "pub fn get(x: i64) -> bool = true\n")
       compile(libSrc, libDir)
       assertEquals(captureOut(Main.run(args))._1, 17)
       val iface = libDir.resolve("interface.json")

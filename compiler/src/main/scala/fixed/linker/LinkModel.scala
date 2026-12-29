@@ -178,8 +178,8 @@ object LinkModel:
       assumedProps: List[String] = Nil,
       llvmIrPath: Option[Path] = None,
       bodyPath: Option[Path] = None,
-      interfaceHash: Option[String] = None,
-      dependencyHashes: Map[String, String] = Map.empty
+      declarations: Map[String, String] = Map.empty,
+      dependencyHashes: Map[String, Map[String, String]] = Map.empty
   )
 
   /** Default target triple string used when `--target` is not explicitly supplied. */

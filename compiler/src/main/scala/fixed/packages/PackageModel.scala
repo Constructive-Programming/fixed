@@ -3,7 +3,7 @@ package fixed.packages
 import java.nio.file.Path
 
 import fixed.backend.Fn
-import fixed.util.Diagnostic
+import fixed.util.{ArtifactJson, Diagnostic}
 
 /** Structured errors from manifest loading, artifact decoding, staleness checks, and package compilation. */
 enum PackageError:
@@ -241,7 +241,7 @@ final case class InterfaceTier(
     versionLabel: String,
     contentHash: String,
     sourceHashes: Map[String, String],
-    dependencyHashes: Map[String, String],
+    dependencyHashes: Map[String, Map[String, String]],
     shipBodies: Boolean,
     bodyHash: Option[String],
     llvmIr: Option[String],
@@ -251,7 +251,79 @@ final case class InterfaceTier(
     referenceCosts: List[ReferenceCostEntry],
     propCounts: PropCounts,
     effectImports: Map[String, String] = Map.empty
-)
+):
+
+  /** The part of this interface that the compile of an importer is given (`spec/compilation_model.md` Rule CM7.1.a). It
+    * leaves out what comes from sources and bodies. The `contentHash` of each declaration is the hash of what is left of
+    * it. An importer that needs more of the interface must get it here, and then the hashes cover it.
+    */
+  def forImporters: InterfaceTier =
+    val nothing = ExportedVersion("", "", Nil, classPolymorphic = false, "", "")
+    val none = PackageExports(Nil, Nil, Nil, Nil, Nil, Nil)
+    def stated(props: List[TypedProp]) = props.map(_.copy(status = ""))
+    val types = exports.dataTypes.map(_.name) ++ exports.caps.map(_.name) ++ exports.effects.map(_.name) ++
+      exports.typeAliases.map(_.name)
+    val typeNames = types.map(_ -> name) ++ effectImports
+    val names = typeNames ++ exports.fns.map(_.name -> name)
+
+    /** The hash of the declaration `one`, with where the names in it come from: a new type may take the name of another. */
+    def hash(one: PackageExports, scope: List[(String, String)]): String =
+      val text = PackageCodec.exportsJson(one)
+      val words = "(?U)\\w+".r.findAllIn(text).toSet
+      ArtifactJson.sha256(text + scope.filter((n, _) => words(n)).distinct.sorted.mkString)
+    copy(
+      versionLabel = "",
+      contentHash = "",
+      sourceHashes = Map.empty,
+      dependencyHashes = dependencyHashes.map((name, _) => name -> Map.empty[String, String]),
+      shipBodies = false,
+      bodyHash = None,
+      llvmIr = None,
+      exports = PackageExports(
+        exports.fns.map(_.copy(floor = nothing, versions = Nil, contentHash = ""))
+          .map(f => f.copy(contentHash = hash(none.copy(fns = List(f)), typeNames))),
+        exports.dataTypes.map(d => d.copy(representation = "", props = stated(d.props), contentHash = ""))
+          .map(d => d.copy(contentHash = hash(none.copy(dataTypes = List(d)), names))),
+        exports.caps.map(c => c.copy(props = stated(c.props), contentHash = ""))
+          .map(c => c.copy(contentHash = hash(none.copy(caps = List(c)), names))),
+        exports.effects.map(_.copy(contentHash = ""))
+          .map(e => e.copy(contentHash = hash(none.copy(effects = List(e)), typeNames))),
+        exports.typeAliases.map(_.copy(contentHash = ""))
+          .map(a => a.copy(contentHash = hash(none.copy(typeAliases = List(a)), typeNames))),
+        exports.satisfies.map(_.copy(propStatuses = Map.empty, contentHash = ""))
+          .map(s => s.copy(contentHash = hash(none.copy(satisfies = List(s)), typeNames)))
+      ),
+      choicePoints = Nil,
+      usageSummaries = UsageSummaries(Nil, Nil),
+      referenceCosts = Nil,
+      propCounts = PropCounts(0, 0, 0, 0)
+    )
+
+  /** What an importer records of this package, given [[forImporters]]: the hash of each declaration. A satisfaction counts
+    * as part of its type, since an importer without it derives members and releases nothing. It counts on its own only
+    * if its capability and all parents of that are of this package: then nothing is derived where it is absent.
+    */
+  def declarations: Map[String, String] =
+    val parents = exports.caps.map(c => c.name -> c.extendsCaps.map(_.takeWhile(ch => ch.isLetterOrDigit || ch == '_')))
+      .toMap
+    def own(cap: String, seen: Set[String]): Boolean =
+      seen(cap) || parents.get(cap).exists(_.forall(own(_, seen + cap)))
+    val (free, bound) = exports.satisfies.partition(s => own(s.capName, Set.empty))
+    val types = exports.dataTypes.map(_.name).toSet
+    def of(which: ExportedSatisfies => Boolean) = bound.filter(which).map(_.contentHash).sorted.mkString
+    (exports.fns.map(f => s"fn ${f.name}" -> f.contentHash) ++
+      exports.dataTypes.map(d => s"data ${d.name}" -> ArtifactJson.sha256(d.contentHash + of(_.typeName == d.name))) ++
+      exports.caps.map(c => s"cap ${c.name}" -> c.contentHash) ++
+      exports.effects.map(e => s"effect ${e.name}" -> e.contentHash) ++
+      exports.typeAliases.map(a => s"type ${a.name}" -> a.contentHash) ++
+      free.map(s => s"${s.typeName} satisfies ${(s.capName :: s.capArgs).mkString(" ")}" -> s.contentHash) :+
+      ("satisfactions of other types" -> ArtifactJson.sha256(of(s => !types(s.typeName))))).toMap
+
+object InterfaceTier:
+
+  /** The first declaration that an importer `recorded` and that is not in `current` as it was. One more is no change. */
+  def changed(recorded: Map[String, String], current: Map[String, String]): Option[String] =
+    recorded.toList.sorted.collectFirst { case (d, hash) if !current.get(d).contains(hash) => d }
 
 /** One function in the optional body tier (Rule CM7.3), keyed by `bodyHash` for link-time clone caching (CM8.7). */
 final case class ShippedBody(name: String, symbol: String, isPublic: Boolean, bodyHash: String, fn: Fn)
