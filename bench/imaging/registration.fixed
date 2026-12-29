@@ -122,7 +122,7 @@ fn pairs(a: Image, b: Image, t: Pose) -> Counts with Overflow + OutOfBounds =
 fn sums(f: u64 -> u64 with Arithmetic + OutOfBounds) -> Counts with Arithmetic + OutOfBounds = Updating.tabulate(32, f)
 
 // The mutual information of the two levels of a pair, in nats.
-fn information(counts: Counts) -> f64 with Arithmetic + OutOfBounds =
+fn information(counts: is RandomAccess of (u64, u64)) -> f64 with Arithmetic + OutOfBounds =
     let rows = sums((r) -> upto(32).fold(0, (s, c) -> s + counts.at(r * 32 + c)))
     let columns = sums((c) -> upto(32).fold(0, (s, r) -> s + counts.at(r * 32 + c)))
     let all = upto(32).fold(0, (s, r) -> s + rows.at(r)).toF64()
@@ -173,7 +173,7 @@ fn apart(t: Pose, u: Pose, px: f64, py: f64) -> f64 =
     let dy = px * (t.angle.sin() - u.angle.sin()) + py * (t.angle.cos() - u.angle.cos()) + t.y - u.y
     (dx * dx + dy * dy).sqrt()
 
-fn greater(a: f64, b: f64) -> f64 = if a.ieeeLt(b): b else: a
+fn greater(a: N is Float, b: N) -> N = if a.ieeeLt(b): b else: a
 
 fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
     let n = readSize()

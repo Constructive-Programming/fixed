@@ -32,7 +32,7 @@ fn through(xs: List of A, f: A -> A) -> List of A = xs.map(f)
 fn twice(xs: List of A, f: A -> A) -> List of A = through(through(xs, f), f)
 
 // A checksum, not a sum: clang replaces a fused loop that only adds by its closed form.
-fn checksum(xs: List of N is Numeric, start: N) -> N with Overflow + DivideByZero =
+fn checksum(xs: is Folding of (N is Numeric), start: N) -> N with Overflow + DivideByZero =
     xs.fold(start, (a, x) -> (a * N.fromI64(31) + x) % N.fromI64(1000003))
 
 fn main() -> () with Console + Decode + Overflow + DivideByZero =

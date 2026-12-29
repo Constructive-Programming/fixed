@@ -134,7 +134,8 @@ object Main:
       src,
       proverSteps = PropsLock.budget(src, opts.proverSteps),
       requireProved = opts.requireProved,
-      noPropCache = opts.noPropCache
+      noPropCache = opts.noPropCache,
+      parameterSpecificity = opts.parameterSpecificity
     )
     PropsLock.record(Compiler.compile(unit))
 

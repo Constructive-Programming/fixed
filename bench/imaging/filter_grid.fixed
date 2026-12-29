@@ -29,7 +29,7 @@ fn gradient(n: u64) -> Image with Overflow =
     Grid.tabulate(n, n, (x, y) -> ((x * 3 + y * 5 + x * y / 64) % 256).toF32())
 
 // The sum of the 5×5 neighbourhood of pixel (x, y), each weighed by `w` at its place.
-fn weighed(img: Image, w: Line, x: u64, y: u64) -> f32 with Overflow + OutOfBounds =
+fn weighed(img: Image, w: is RandomAccess of (f32, u64), x: u64, y: u64) -> f32 with Overflow + OutOfBounds =
     upto(5).fold(0.0, (acc, dy) ->
         let row = near(y, dy, img.height)
         upto(5).fold(acc, (a, dx) -> a + img.at(near(x, dx, img.width), row) * w.at(dy * 5 + dx))
@@ -85,7 +85,7 @@ fn equalised(img: RandomAccess of (f32, u64)) -> Line with Overflow + OutOfBound
     let total = img.size().toF32()
     Updating.tabulate(img.size(), (i) -> cdf.at(level(img.at(i), scale)).toF32() * 255.0 / total)
 
-fn checksum(img: Line) -> f64 with OutOfBounds =
+fn checksum(img: is RandomAccess of (f32, u64)) -> f64 with OutOfBounds =
     upto(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
 
 fn main() -> () with Console + Decode + Overflow + OutOfBounds =

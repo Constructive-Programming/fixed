@@ -7,6 +7,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.backend.{Analysed, Backend, Constants, Mode}
 import fixed.parsing.Parser
 import fixed.prover.{PropsLock, Prover}
+import fixed.typer.SpecificityMode
 import fixed.util.{ArtifactJson, DiagCode, Diagnostic, Severity, SourceFile, Span}
 import fixed.{CompilationUnit, Compiler, Main}
 
@@ -31,7 +32,8 @@ object PackageCompiler:
       noPropCache: Boolean = false,
       mode: Mode = Mode.Default,
       emitLlvm: Boolean = true,
-      prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = Prover.prove
+      prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = Prover.prove,
+      parameterSpecificity: SpecificityMode = SpecificityMode.Default
   ): Either[PackageError, CompiledPackage] =
     for
       manifest <- PackageCodec.readManifest(manifestPath)
@@ -49,7 +51,8 @@ object PackageCompiler:
         noPropCache = noPropCache,
         prover = prover,
         externalModules = extModules,
-        externalNeeds = deps.flatMap(d => d.exports.fns.map(f => s"${d.name}.${f.name}" -> f.needs)).toMap
+        externalNeeds = deps.flatMap(d => d.exports.fns.map(f => s"${d.name}.${f.name}" -> f.needs)).toMap,
+        parameterSpecificity = parameterSpecificity
       )
 
       /** Run phases after ParserPhase (sources are already parsed and merged). */

@@ -45,7 +45,7 @@ fn getField(json: Document, key: String) -> is Optional of Document =
                 |> mapOptional((pair) -> pair.second)
         _ => Optional.none
 
-fn navigate(json: Document, path: List of String) -> is Optional of Document =
+fn navigate(json: Document, path: is Folding of String) -> is Optional of Document =
     path.fold(Optional.some(json), (acc, key) ->
         acc.fold(
             (current) -> getField(current, key),

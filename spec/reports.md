@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.38
+**Status:** Draft v0.2.39
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-29
+
+**Changes from v0.2.38.** Rule RP5.5: `W119`, an advisory warning when a parameter fixes a concrete type or capability intersection more tightly than the function needs, with verified suggested signatures and machine-readable `edits` in `--format json` output (`warnings`); controlled by `--warn-parameter-specificity=<off|default|all>` and `--no-warn-parameter-specificity` (`docs/plans/parameter-specificity.md`).
 
 **Changes from v0.2.37.** §5.4: `--explain-memory` names each unproved arithmetic site that blocks fold fusion as `unproved Overflow at line:col` or `unproved DivideByZero at line:col` (`spec/memory_management.md` §19).
 
@@ -435,6 +437,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W114` | a `fip fn` the `fip` check has no code to read, so it is not checked: generic with no instance, refused by lowering for a reason that is not the contract (the reason is given), nested in a function nothing calls, or generic and nested; at its declaration, at build | — | `spec/memory_management.md` Rule MM18.1.a |
 | `W115` | a constant the program uses whose value the compiler could not compute, with the reason; each use computes it; at its declaration, at build | — | `spec/compilation_model.md` Rule CM5.9 |
 | `W116` | a satisfaction for which the prover does not show a prop of its capability: the prop is open, and a call on a value known only by a bound does not use it; at the satisfaction | — | `spec/properties.md` Rule P3.1.a |
+| `W119` | a parameter whose type fixes an unused capability in an intersection (expanding aliases for analysis only) or fixes a primitive used solely through capability members where a verified more general signature preserves typing, inferred caller types (including literals), selected members, effects, totality, refinements, props, quantities and ownership; advisory, with suggested signature and machine-readable `edits` in `--format json` (`warnings`). Enabled by default for high-confidence private functions (`--warn-parameter-specificity=default`); `--no-warn-parameter-specificity` or `--warn-parameter-specificity=off` disables it; `--warn-parameter-specificity=all` enables opt-in review of `pub` functions, uncalled private helpers, and conversion/formatting capabilities. An explicit type ascription in the body (e.g. `let x = x is u32`) retains an intentional concrete representation. | — | `docs/plans/parameter-specificity.md` |
 
 The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 

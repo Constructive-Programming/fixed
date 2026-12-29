@@ -26,7 +26,8 @@ final case class CompilationUnit(
     /** For function `f` of dependency package `p`, as `p.f`: the entries its code may call of the capability tables it
       * is passed, each with the place of the table among its parameters.
       */
-    externalNeeds: Map[String, List[(Int, Int)]] = Map.empty
+    externalNeeds: Map[String, List[(Int, Int)]] = Map.empty,
+    parameterSpecificity: fixed.typer.SpecificityMode = fixed.typer.SpecificityMode.Default
 ):
   def hasErrors: Boolean = diagnostics.exists(_.isError)
 

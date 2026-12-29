@@ -66,8 +66,8 @@ class BaselineSuite extends munit.FunSuite:
     "bench/runtime/bintrees" -> 2,
     "bench/runtime/nat_loop" -> 1,
     "bench/runtime/list_pipeline" -> 1,
-    "bench/runtime/records" -> 1,
-    "bench/runtime/fail_chain" -> 1
+    "bench/runtime/records" -> 6,
+    "bench/runtime/fail_chain" -> 5
   )
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):

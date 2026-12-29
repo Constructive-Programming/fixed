@@ -75,7 +75,7 @@ fn bilinear(img: Image, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
         0.0
 
 // Row k, column d: the integral along the line at distance `centre(d, n)` from the centre, at angle k.
-fn radon(img: Image, cs: Line, sn: Line) -> Image with Overflow + OutOfBounds =
+fn radon(img: Image, cs: is RandomAccess of (f64, u64), sn: is RandomAccess of (f64, u64)) -> Image with Overflow + OutOfBounds =
     let n = img.width
     let half = n.toF64() / 2.0
     let step = 2.0 / n.toF64()
@@ -106,7 +106,7 @@ fn filtered(sino: Image) -> Image with Overflow + OutOfBounds =
         upto(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
     )
 
-fn backProjected(q: Image, cs: Line, sn: Line) -> Image with Overflow + OutOfBounds =
+fn backProjected(q: Image, cs: is RandomAccess of (f64, u64), sn: is RandomAccess of (f64, u64)) -> Image with Overflow + OutOfBounds =
     let n = q.width
     let half = n.toF64() / 2.0
     let last = (n - 1).toF64()

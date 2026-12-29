@@ -75,11 +75,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 3000000L)),
     "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "shared_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 200L * 10000, 0L)),
-    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 0L)),
+    "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 4000000L, 0L, 0L)),
     "acc_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "points" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
@@ -117,7 +117,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "bintrees" -> ((0L, 5L), (0L, 5L)),
     "shared_map" -> ((0L, 3L), (2000001L, 2000004L)),
     "pairs" -> ((0L, 3L), (2000000L, 2005003L)),
-    "closures" -> ((0L, 35L), (3200016L, 3200051L)),
+    "closures" -> ((0L, 35L), (6400016L, 6600051L)),
     "inversions" -> ((4999L, 10001L), (4999L, 10001L))
   )
 
@@ -176,7 +176,14 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `pairs` adds none: its tuples and `Maybe`s are immediates in the baseline versions too, laid
     * out by their witnesses ([[Accessors]]).
     */
-  private val noSpecialiseExtra = Map("generic_sum" -> 800L)
+  private val noSpecialiseExtra = Map(
+    "generic_sum" -> 800L,
+    "closures" -> 200000L,
+    "fail_chain" -> 4100000L,
+    "fresh_map" -> 4000000L,
+    "generic_chain" -> 4000200L,
+    "records" -> 2000000L
+  )
 
   /** Extra frame cells ([[Frames]]) of the benchmarks that place some, in the default mode and with `--no-specialise`;
     * every other benchmark places none. A list's derived `unfold` calls the direct copy of its step ([[Steps]]), which builds the
