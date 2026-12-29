@@ -6,6 +6,7 @@ import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+import scala.collection.mutable
 import scala.util.control.NonFatal
 
 import ap.Signature
@@ -439,8 +440,8 @@ object Prover:
     cache.setAccessible(true)
     val backend = classOf[LRUCache[?, ?]].getDeclaredField("backend")
     backend.setAccessible(true)
-    val map = backend.get(cache.get(ConstraintSimplifier.FAIR_SIMPLIFIER))
-    val _ = map.getClass.getMethod("clear").invoke(map)
+    backend.get(cache.get(ConstraintSimplifier.FAIR_SIMPLIFIER)) match
+      case map: mutable.Map[?, ?] => map.clear()
 
   private val walker = StackWalker.getInstance()
 

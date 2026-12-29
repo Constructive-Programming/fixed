@@ -337,6 +337,8 @@ Source builds can apply the chosen representation during lowering. Compiled pack
 
 `sbt launcher` packages the compiler and writes `target/fixed`, which runs it without sbt and with the JVM options that suit a short run; it takes the same arguments from any directory. Run it again after a change to the compiler. `sbt "run -- <arguments>"` compiles what changed and runs the compiler inside the build.
 
+`sbt nativeImage` builds the compiler ahead of time with [GraalVM](https://www.graalvm.org/) for JDK 25, with the standard library already checked inside it. It writes `target/native/fixed`, one executable that takes the same arguments, gives the same results and needs no JVM: a small file is checked in 0.05 s, not 2 s. Set `GRAALVM_HOME`, or have `native-image` on `PATH`. CI builds it on Linux x86-64 and compares it with the compiler on the JVM; elsewhere it is not tested. The build takes about two minutes on 16 cores and 5 GB of memory.
+
 ```
 target/fixed examples/01_basics.fixed                          # check; prints diagnostics, exit code by error class
 target/fixed compile examples/01_basics.fixed -o 01.ll         # LLVM IR
