@@ -17,16 +17,18 @@ yet. The rules themselves are in the [specification](type_system.md).
 1. **Say what a value can do, not what it is.** The program names
    capabilities. The compiler chooses how to represent your intentions.
    Layouts, ownership, borrowing, and threads are the compiler's work.
-2. **Proved pragmatically.** Our prover guides performance as much as it guides
+2. **Avoid the boilerplate.** The compiler is responsible for the bookkeeping,
+   and for everything that can be derived from the structure of your data.
+3. **Proved pragmatically.** Our prover guides performance as much as it guides
    correctness. A check that cannot fail should leave no trace, and a check that
    can fail should be visible in the type. We may choose to restrict the
    language so that the compiler and prover can make better decisions instead.
-3. **General purpose, at its best in huge codebases.** Packages compile once,
+4. **General purpose, at its best in huge codebases.** Packages compile once,
    and code that asks only for capabilities does not change when a
    representation does. The programs should still compete cycle for cycle with
    those of systems programming languages. The [benchmarks](benchmarks.md) show
    where they do today, and where they do not.
-4. **Agents at the forefront.** An agent reads the output that you read.
+5. **Agents at the forefront.** An agent reads the output that you read.
 
 ## Capabilities come before data
 
@@ -193,17 +195,27 @@ the speed and never the layout or the result.
 
 More: [Compilation model](compilation_model.md).
 
-## Derive it, or write it in Fixed
+## Avoid the boilerplate
 
-What follows from the shape of a type, you should not have to write. What does
-not should be an ordinary function that you can read. Our order is: derive a
-member, else write it in Fixed, and use the runtime only for what Fixed cannot
-say. Printing and comparing are already written in the language's own prelude.
-What the standard library cannot say in Fixed, you could not say either, so
-this is also how we test the language.
+The compiler is responsible for the bookkeeping, and for everything that can be
+derived from the structure of your data. You write only what it cannot know.
 
-Syntax macros are not ruled out. They come after everything that can be done
-without them.
+- **Bookkeeping is inferred.** Your program does not say how a value is laid
+  out, who owns it, or when its memory is freed.
+- **Structure is derived.** Declare the shape of a type, and you get the
+  functions that build it, take it apart and change its elements (`unfold`,
+  `fold`, `para` and `map`), as well as `==`, `compare` and `show`.
+- **You can add derivations of your own.** Write a member once over the fields
+  of a type, such as a printer or a hash. Each data type whose fields have it
+  can then have it too.
+
+What cannot be derived is an ordinary function that you can read. The standard
+library follows the same order: derive a member, else write it in Fixed, and
+use the runtime only for what Fixed cannot say. Syntax macros are not ruled
+out, but they come after everything that can be done without them.
+
+More: [Derivations over the
+fields](cookbook/recursion-schemes.md#derivations-over-the-fields).
 
 ## The compiler is a partner
 
