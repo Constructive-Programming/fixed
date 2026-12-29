@@ -12,7 +12,9 @@ import fixed.util.Span
   * recursive seed expression of the step is a constructor of the unfolded layer whose recursive fields are seeds, or a
   * call of `skip`; a branch that finishes without recursing contributes no transition. Each component `c` starts at
   * its value in the initial seed and moves at every recursive call by `c + k` (with an exact, checked `+` or `-`), by
-  * a constant reset, or by `c * k`; any other expression gives no bound for that component. The bounds hold by
+  * a constant reset, by `c * k`, or to a remainder `e % k` of any `e`; any other expression gives no bound for that
+  * component. What a remainder is within is proved from the props of the prelude's `Integral`, `remainsBelow` and
+  * `remainsPositive` ([[remains]]). The bounds hold by
   * induction on the depth: with a constant limit `L >= 1` the step runs at most `L - 1` times, and with a symbolic
   * limit `L` a non-increasing component stays below its initial value. Positive multiplication or addition from a
   * positive constant keeps a component at least 1, which proves a divisor nonzero without proving any real overflow
@@ -43,7 +45,7 @@ object UnfoldBounds:
 
   private enum Trans:
     case Add(delta: BigInt)
-    case Reset(value: BigInt)
+    case Reset(low: BigInt, high: BigInt)
     case Mul(factor: BigInt)
     case Other
 
@@ -121,8 +123,9 @@ object UnfoldBounds:
       case Some(f) if f.bounds.nonEmpty => s.copy(unfoldBounds = s.unfoldBounds.updated(t.span, f))
       case _                            => s
 
-  private def facts(s: TyperState, owner: SymbolId, t: Trees.StaticCall, caller: Map[String, SymbolId])
-      : Option[SeedFacts] =
+  private def facts(s: TyperState, owner: SymbolId, t: Trees.StaticCall, caller: Map[String, SymbolId])(using
+      Context
+  ): Option[SeedFacts] =
     if s.symbols(owner).kind != SymKind.Data then None
     else
       for
@@ -293,7 +296,7 @@ object UnfoldBounds:
       how: Unfolding.Layered,
       args: List[Tree],
       caller: Map[String, SymbolId]
-  ): Option[List[SeedBound]] =
+  )(using Context): Option[List[SeedBound]] =
     val lim =
       if !how.bounded then Lim.Unbounded
       else
@@ -309,7 +312,9 @@ object UnfoldBounds:
         val projections =
           collectAll(seeds, { case (seedExpr, env) => project(s, shape, comp, seedExpr, env).map(expr => (expr, env)) })
         projections.map { sites =>
-          val transitions = sites.map { (expr, env) => transOf(expr, comp.path, env) }
+          val transitions = sites.map { (expr, env) =>
+            transOf(expr, comp.path, env)(remains(s, comp.vt, expr.span, _))
+          }
           boundOfComp(s, comp, transitions, lim, caller)
         }
       }
@@ -333,20 +338,20 @@ object UnfoldBounds:
         case Left(c)  => (Some(c + offset), None)
         case Right(b) => (None, Some(SeedTerm(b, caller, offset)))
     val addOrReset = transitions.nonEmpty && transitions.forall {
-      case Trans.Add(_) | Trans.Reset(_) => true
-      case _                             => false
+      case Trans.Add(_) | Trans.Reset(_, _) => true
+      case _                                => false
     }
     val initConst = constInCaller(s, comp.init, caller)
     val rules: (Option[BigInt], Option[BigInt], Option[SeedTerm], Option[SeedTerm], Option[SeedStep]) =
       if !addOrReset then (None, None, None, None, None)
       else
         val deltas = transitions.collect { case Trans.Add(k) => k }
-        val resets = transitions.collect { case Trans.Reset(v) => v }
+        val resets = transitions.collect { case r: Trans.Reset => r }
         val (deltaMax, gammaMax) = ((BigInt(0) +: deltas).max, (BigInt(0) +: deltas.map(-_)).max)
-        def origin(pick: (BigInt, BigInt) => BigInt): Option[Either[BigInt, Tree]] =
+        def origin(pick: (BigInt, BigInt) => BigInt, end: Trans.Reset => BigInt): Option[Either[BigInt, Tree]] =
           if resets.isEmpty then initConst.map(Left(_)).orElse(Some(Right(comp.init)))
-          else initConst.map(c => Left(resets.foldLeft(c)(pick)))
-        val (u0, l0) = (origin(_.max(_)), origin(_.min(_)))
+          else initConst.map(c => Left(resets.map(end).foldLeft(c)(pick)))
+        val (u0, l0) = (origin(_.max(_), _.high), origin(_.min(_), _.low))
         val up = u0.map { base =>
           lim match
             case Lim.Unbounded =>
@@ -376,10 +381,10 @@ object UnfoldBounds:
     val (rulesLower, rulesUpper, rulesLowerFrom, rulesUpperFrom, rulesStep) = rules
     val positive =
       constInCaller(s, comp.init, caller).exists(_ >= 1) && transitions.nonEmpty && transitions.forall {
-        case Trans.Reset(v) => v >= 1
-        case Trans.Add(k)   => k >= 0
-        case Trans.Mul(k)   => k >= 1
-        case Trans.Other    => false
+        case Trans.Reset(low, _) => low >= 1
+        case Trans.Add(k)        => k >= 0
+        case Trans.Mul(k)        => k >= 1
+        case Trans.Other         => false
       }
     val lower = if positive then Some(rulesLower.fold(BigInt(1))(_.max(BigInt(1)))) else rulesLower
     val bound =
@@ -389,10 +394,24 @@ object UnfoldBounds:
         bound.step.isDefined
     )(bound)
 
-  private def transOf(expr: Tree, path: String, env: Map[String, Value]): Trans =
+  /** The least and the greatest `x % k`, for `x` of type `vt` and a constant `k`, where the prover shows them from what
+    * the props of `Integral` say of a remainder ([[Products.division]]).
+    */
+  private def remains(s: TyperState, vt: VarType, site: Span, k: BigInt)(using ctx: Context): Option[Trans] =
+    val goal = RangeGoal(s, ctx, None, site)
+    val List(x, q, r) = List("x", "q", "r").map { n =>
+      goal.vars(n) = vt
+      Term.Var(n)
+    }: @unchecked
+    goal.hyps ++= Products.division(x, Term.Const(k), if vt.lo >= 0 then goal.vars.keySet.toSet else Set.empty)(q, r)
+    val (low, high) = (if vt.lo >= 0 then BigInt(0) else 1 - k, k - 1)
+    val within = Formula.And(Formula.Cmp(CmpOp.Ge, r, Term.Const(low)), Formula.Cmp(CmpOp.Le, r, Term.Const(high)))
+    Option.when(k > 0 && goal.proves(within, "Overflow"))(Trans.Reset(low, high))
+
+  private def transOf(expr: Tree, path: String, env: Map[String, Value])(remains: BigInt => Option[Trans]): Trans =
     val (u, ev) = deref(expr, env)
     constOf(u, ev) match
-      case Some(v)                     => Trans.Reset(v)
+      case Some(v)                     => Trans.Reset(v, v)
       case None if isComp(u, path, ev) => Trans.Add(0)
       case None                        =>
         def bySide(l: Tree, r: Tree, make: BigInt => Trans): Trans =
@@ -406,6 +425,7 @@ object UnfoldBounds:
             op match
               case Trees.BinOperator.Add => bySide(l, r, Trans.Add(_))
               case Trees.BinOperator.Mul => bySide(l, r, Trans.Mul(_))
+              case Trees.BinOperator.Mod => constOf(r, ev).flatMap(remains).getOrElse(Trans.Other)
               case Trees.BinOperator.Sub =>
                 if isComp(l, path, ev) then constOf(r, ev).fold[Trans](Trans.Other)(k => Trans.Add(-k))
                 else Trans.Other

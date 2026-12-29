@@ -1,8 +1,8 @@
 use std.io.Console
 
 // The first `n` numbers of a linear congruential generator, from the seed 17.
-fn randoms(n: u32) -> List of u32 with Overflow =
-    List.unfoldN(n.toU64(), 17, List.Nil, (x, build) ->
+fn randoms(n: u32) -> List of u32 =
+    List.unfoldN(n.toU64(), 17 is u32, List.Nil, (x, build) ->
         let next = (x * 25173 + 13849) % 65521
         List.Cons(next, build(next))
     )
@@ -16,7 +16,7 @@ fn remainders(a: u32, b: u32) -> List of u32 =
 
 fn gcd(a: u32, b: u32) -> u32 = remainders(a, b).fold(a, (_, r) -> r)
 
-fn recurrence(n: u32) -> u32 with Overflow =
+fn recurrence(n: u32) -> u32 =
     randoms(n).fold(17, (_, x) -> x)
 
 fn pairs(n: u32) -> u32 with Overflow =

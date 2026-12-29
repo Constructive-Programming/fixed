@@ -145,6 +145,30 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
       "                else: Moves.Forced(build(skip(s)))\n" +
       "    ).fold((v) -> v, (v) -> v, (a, b) -> a.wrappingAdd(b))\n"
 
+  test("a seed that goes to a remainder stays below the divisor, by the laws of `Integral`"):
+    def randoms(ty: String, first: String, next: String) =
+      s"""fn randoms(n: u64, start: $ty) -> List of $ty =
+         |    List.unfoldN(n, $first is $ty, List.Nil, (x, build) ->
+         |        let next = $next
+         |        List.Cons(next, build(next)))
+         |""".stripMargin
+    val fits = List(
+      randoms("u32", "17", "(x * 25173 + 13849) % 65521"),
+      randoms("i32", "17", "(x * 25173 + 13849) % 65521"),
+      randoms("i32", "17", "(x * 25173 - 13849) % 65521")
+    )
+    fits.foreach(p => assertEquals(errors(p), Nil, p))
+    val may = List(
+      randoms("u32", "17", "(x * 65600 + 13849) % 65521"),
+      randoms("u32", "4000000000", "(x * 25173 + 13849) % 65521"),
+      randoms("u32", "start", "(x * 25173 + 13849) % 65521"),
+      randoms("u32", "17", "(x * 25173 + 13849) % 65521 + x"),
+      randoms("u32", "17", "(x - 1) % 65521")
+    )
+    may.foreach(p =>
+      assert(errors(p).exists((code, m) => code == DiagCode.E080 && m.contains("Overflow")), s"$p ${errors(p)}")
+    )
+
   test("bounded unfoldN: a data seed keeps s.bit >= 1, discharging available's DivideByZero"):
     assertEquals(errors(queens(" with Overflow")), Nil)
 

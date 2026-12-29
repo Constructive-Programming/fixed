@@ -4,15 +4,15 @@ These three workloads measure how native execution time grows with input size. T
 
 ## Results
 
-The table was measured with an earlier Fixed program, of four recursive functions. The [present one](main.fixed) has none: it folds over the list of the generator's numbers, and `gcd` folds over the remainders of Euclid's algorithm. On 29 December 2026 it took these user-space cycles, in millions, the least of six runs in random order. The peak is of resident memory.
+The table was measured with an earlier Fixed program, of four recursive functions. The [present one](main.fixed) has none: it folds over the list of the generator's numbers, and `gcd` folds over the remainders of Euclid's algorithm. On 29 December 2026 it took these user-space cycles, in millions, the least of eight runs in random order.
 
-| Workload | Items | Recursive | Folds | Peak, recursive | Peak, folds |
-|---|---:|---:|---:|---:|---:|
-| Recurrence | 16M | 193 | 510 | 13 MB | 502 MB |
-| GCD | 1M | 166 | 185 | 13 MB | 33 MB |
-| Decimal | 2M | 262 | 294 | 13 MB | 64 MB |
+| Workload | Items | Recursive | Folds |
+|---|---:|---:|---:|
+| Recurrence | 16M | 193 | 193 |
+| GCD | 1M | 166 | 170 |
+| Decimal | 2M | 263 | 259 |
 
-The remainders are never built, as that `unfold` fuses with its `fold`. The generator's numbers are: its checked arithmetic cannot overflow, but the compiler does not derive that `% 65521` bounds the next number, and it does not fuse a step that may abort.
+No list is built: each `unfold` fuses with its `fold`, and both programs peak at 13 MB. The compiler proves with the props of `Integral` that `% 65521` bounds the next number, so the generator cannot overflow. It also sees that Euclid's algorithm ends, since a remainder is below its divisor.
 
 Median CPU time fitted across all four input sizes, in nanoseconds per item. Lower is better.
 
