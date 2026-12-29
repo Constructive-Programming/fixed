@@ -2,6 +2,142 @@
 
 A purely functional programming language that operates at the capability (typeclass) level — taking everything possible from [Koka](https://koka-lang.github.io/koka/doc/index.html) but pushing the entire language to work in the style of tagless final encoding and Quine's predicate functor logic.
 
+**Start here:** [Quick start](#quick-start) · [Status](#status) · [Documentation](#documentation) · [Commands and reports](#available-commands-and-reports) · [Language tour](#quick-tour)
+
+## Quick start
+
+Prerequisites: a JDK (CI uses Temurin 25), sbt 1.12 or later, and `clang` on `PATH` for native builds. [Getting started](https://fixed.constructive.dev/getting-started.html) covers installation and the first program.
+
+From a checkout of this repository, check and run an existing example:
+
+```sh
+sbt launcher
+target/fixed examples/01_basics.fixed         # check: diagnostics, exit code by error class
+target/fixed ship examples/01_basics.fixed -o 01
+./01
+```
+
+`examples/01_basics.fixed` prompts for your name and prints the first 20 Fibonacci numbers. Examples `01`, `03`, `04` and `05` compile and run end to end; the [cookbook](https://fixed.constructive.dev/cookbook/) walks through the language, and [Running the compiler](#running-the-compiler) lists every command.
+
+## Status
+
+**Built today.** The compiler checks files, emits LLVM IR, compiles multi-file packages, links compiled packages (`fixed link`), and builds native, WebAssembly through WASI and AMD GPU targets (`fixed ship`). It implements algebraic effects with handlers that abort, resume once or resume several times, runs the static prover over a small fragment, and reports memory, effects, cardinality and representation selection. Examples `01`, `03`, `04` and `05` compile and run end to end; the other examples exercise specified or partially built features.
+
+**Specified or planned, not built today.** Representation selection beyond source lowering and package linking (full rebinding in precompiled packages, link-time type tables, release clones, source-level cost inference), named satisfactions and `using`, refinements outside the built sites, properties outside the prover fragment, `fixed release`, `fixed falsify`, `fixed test`, `fixed bench`, and composed commands (`a + b`). The samples under [Specified, not built](#specified-not-built) follow the grammar and cited rules but are not implemented.
+
+**Effects and multi-shot continuations.** Per-operation and uniform resumption contracts (`linear`, `affine`, `multishot`) are parsed and checked (`E083`), carried in package interfaces and SHA-256 identities, and tracked by QTT and ownership, including multishot `resume` at quantity ω and the multi-shot resource barrier (`E072`). Both runtimes share persistent linked-list handler evidence cells (`fx_header`, 6 slots) with O(1) counted snapshots, yield-bubbling continuation frames and a local LIFO `fx_kframe` area for Native, WASI and AMD GPU, and Lean models prove direct/yield equivalence, Perceus cell and kframe safety, and multi-shot semantics (`formal/Fixed/Continuation.lean`, `formal/Fixed/Memory/Runtime/Continuation.lean`, 15 audited theorems). Verified direct tail resumes lower direct-style; general yielding and multishot clauses lower through yield-bubbling continuation frames, direct scalar operation dispatch (`fx_yield_start_op`/`fx_yield_start`), per-site monomorphic `fx.resume.<site>` dispatchers (link-tagged closures in package mode), and the yield-point memory barriers of Rule PR9.4.
+
+The [phase status table](docs/plans/implementation-plan.md#phase-status) tracks compiler milestones and examples. The [feature matrix](docs/feature-matrix.md) records which combinations have been tested.
+
+The language design is explored through 11 example programs covering:
+
+- Basic I/O, numeric polymorphism, named/anonymous capability aliases
+- Capability-driven collections (Sequencing, Functor, Folding, RandomAccess, etc.)
+- Optional/Result, error handling, the `Fail` effect, `satisfies` bridge
+- JSON parsing with recursive data types and deep pattern matching
+- Phantom-typed state machines and unit-safe arithmetic
+- Higher-kinded types, Monad, do-notation
+- Recursive data types, BST operations, recursion schemes (catamorphism, anamorphism, hylomorphism, paramorphism)
+- Multiple effect composition, handler nesting, channel-based concurrency as effects
+- A mini interpreter with fold-based eval on capabilities
+- Geometry with type aliases and data declarations
+- Property-based invariants (`prop`, `forall`, `implies`) and dependent types (`fn -> cap`, refinement types)
+
+## Documentation
+
+- [`docs/README.md`](docs/README.md) — index of implementation plans, decisions, baselines, reports and the [feature matrix](docs/feature-matrix.md).
+- [`docs/specification.md`](docs/specification.md) — guide to the formal specification, the source of truth for language rules.
+- Published guides at [fixed.constructive.dev](https://fixed.constructive.dev/): [Getting started](https://fixed.constructive.dev/getting-started.html), [Design Manifesto](https://fixed.constructive.dev/manifesto.html), [Cookbook](https://fixed.constructive.dev/cookbook/), [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html), [Editor support](https://fixed.constructive.dev/editors.html), [Benchmarks](https://fixed.constructive.dev/benchmarks.html), [Lean proofs](https://fixed.constructive.dev/proofs.html), and [References bibliography](https://fixed.constructive.dev/references/bibliography.html).
+
+## Running the compiler
+
+### Available commands and reports
+
+A check handles each input independently. `compile` takes one source file or a package directory; reports take one source file. The examples below run `target/fixed`, a script that `sbt launcher` writes (see [Examples](#examples)).
+
+| Command | Standard output on success |
+|---|---|
+| `fixed <file>...` | One summary per file, including property counts |
+| `fixed compile <package-dir> -o <out-dir>` | Compile the sources listed in `fixed.json` and write a package directory. |
+| `fixed compile <file> -o <out.ll>` | Property counts. Writes LLVM IR to the output file. |
+| `fixed link <app-dir or file.fixed> [<dependency-dir>...] [-o <out>]` | Link compiled package directories or source files into an executable, or write LLVM IR when `<out>` ends in `.ll`. Updates the application lock and prints the selection report when `--explain-selection` is given. |
+| `fixed compile <file> --explain-selection [--format text\|json]` | Report representation choices and update the application lock. |
+| `fixed ship <file> -o <out>` | Property counts. Builds the executable or target module. |
+| `fixed compile <file> --explain-memory [--format text\|json]` | Memory and specialization report. |
+| `fixed compile <file> --explain-cardinality [--format text\|json]` | State counts for data declarations and implementation counts for function signatures |
+| `fixed compile <file> --explain-effects [--format text\|json]` | Effect summaries. The file summary goes to standard error. |
+
+Diagnostics go to standard error. Check the exit code before consuming a report. `--format json` or `--format=json` selects [property verdicts and effect summaries](docs/json-reports.md), and JSON memory, cardinality and selection reports; text is the default. A check emits one verdict document across all input files, including when a property fails. Failed builds, usage errors and input/output errors leave standard output empty. Coverage reports (`fixed test --coverage`) are still planned.
+
+Run `fixed --help` or `fixed help [compile|ship|link]` for usage. A planned command such as `fixed falsify` exits with code 2. To check a file named `link`, pass `./link`.
+
+When a check or build reaches the prover, it updates `props.lock` beside the source. This JSON Lines file records proof results, range goals and per-file budgets. It will also hold the counterexamples `fixed falsify` finds; the compiler already rejects a property with a recorded counterexample until the code changes. The application linker records representation choices separately in `fixed.lock`. The compiler takes the budget from `--prover-steps=N`, then the manifest’s `prover-steps` for packages, then the recorded budget, then the default of 100,000 steps. Use `--require-proved` to reject open or assumed properties. Each record carries a hash, so the compiler finds a record edited or merged by accident and proves it again. A deliberate forgery can include the right hash: compile code you did not write, and CI builds, with `--no-prop-cache`, which proves everything without the lock.
+
+The exit code is the smallest error class among the errors of the run (`spec/reports.md` Rule RP5.5): `0` no error, `4` a parse error, `6` a type error, `18` when a toolchain command fails, `99` for a form the compiler does not support yet, and so on; `2` is a usage error.
+
+### Compiling packages
+
+Pass a directory or its `fixed.json` to `fixed compile`. The provisional v1 manifest resolves paths relative to its directory.
+
+```json
+{
+  "format": "fixed-package-manifest",
+  "version": 1,
+  "name": "math.core",
+  "sources": ["types.fixed", "ops.fixed"],
+  "ship-bodies": false
+}
+```
+
+Compile dependencies first. For example, after `fixed compile lib -o out/lib`, an application in `app/` can declare `"dependencies": {"math.core": "../out/lib"}` and import public functions with `use math.core.{get}`. Declarations are private by default. The output contains `interface.json`, LLVM code in `package.ll` when emitted, and by default a `body.json` file with Core bodies. Setting `ship-bodies` to false omits the Core file and keeps the compiled public entry points.
+
+After an edit that leaves the public declarations of a library as they were, or adds one, compile only the library and link again: the packages that import it stay valid. If a declaration they were compiled against has changed, the link stops with `L001`, names it, and they must be compiled again ([Rule CM7.1.a](spec/compilation_model.md#71-interface-tier-rule-cm71)).
+
+### Linking and representation selection
+
+```sh
+fixed compile lib -o out/lib
+fixed compile app -o out/app
+fixed link out/app out/lib -o out/program --explain-selection --format json
+```
+
+List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. Combining multiple modules into a single `.ll` file requires `llvm-link`.
+
+For a single source, try `fixed ship app.fixed -o app --profile profile.json --objective energy --explain-selection`. The built-in objectives are `cycles` (default), `elapsed-time`, `energy` and `average-power`. Use `--cost-fn <file.json>` for a declarative objective. The [linker tests](compiler/src/test/scala/fixed/linker/LinkerSuite.scala) include a complete example that divides total energy by elapsed time. The v1 profile, objective and lock formats are provisional.
+
+Source builds can apply the chosen representation during lowering. Compiled packages support ordinary public calls. Full representation rebinding in precompiled code, link-time type tables, release clones and source-level cost inference remain open. The compiler can analyze usage for some abstract results that it cannot lower yet. A package build reports B005 if a public LLVM definition would be missing.
+
+### Examples
+
+`sbt launcher` packages the compiler and writes `target/fixed`, which runs it without sbt and with the JVM options that suit a short run; it takes the same arguments from any directory. Run it again after a change to the compiler. `sbt "run -- <arguments>"` compiles what changed and runs the compiler inside the build.
+
+`sbt nativeImage` builds the compiler ahead of time with [GraalVM](https://www.graalvm.org/) for JDK 25, with the standard library already checked inside it. It writes `target/native/fixed`, one executable that takes the same arguments, gives the same results and needs no JVM: a small file is checked in 0.05 s, not 2 s. Set `GRAALVM_HOME`, or have `native-image` on `PATH`. CI builds it on Linux x86-64 and compares it with the compiler on the JVM; elsewhere it is not tested. The build takes about two minutes on 16 cores and 5 GB of memory.
+
+```
+target/fixed examples/01_basics.fixed                          # check; prints diagnostics, exit code by error class
+target/fixed compile examples/01_basics.fixed -o 01.ll         # LLVM IR
+target/fixed ship examples/01_basics.fixed -o 01               # native executable, via clang
+target/fixed ship examples/01_basics.fixed -o 01 --dev         # the same program, built sooner and slower to run
+target/fixed ship examples/01_basics.fixed -o 01 --cpu=native  # with the instructions of this machine's processor
+target/fixed ship examples/01_basics.fixed -o 01.wasm --target=wasm32-wasip1 # WASI module
+target/fixed ship examples/01_basics.fixed -o 01.gpu --target=amdgcn --gpu-arch=gfx1151 # AMD GPU executable
+target/fixed compile examples/01_basics.fixed --explain-memory # memory and clone report
+target/fixed compile examples/01_basics.fixed --explain-memory --format json
+target/fixed compile examples/01_basics.fixed --explain-effects --format json
+target/fixed compile examples/01_basics.fixed --explain-cardinality --format json
+target/fixed examples/01_basics.fixed --format json
+```
+
+A WebAssembly target needs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): set `WASI_SDK_PATH`, or pass `--sysroot=<dir>` and `--clang=<path>` (`WASI_SYSROOT` gives the sysroot alone). Run the module with `wasmtime 01.wasm` or Node's `node:wasi`.
+
+A GPU target needs ROCm (`hipcc`, `llvm-link`, `opt`, `llc`, `ld.lld`) and a `gfx` target; `--gpu-arch` names it (`rocminfo` supplies the first one when absent) and `--hipcc` overrides the host compiler. The program runs as one work item with a device arena and gives the output and exit status of its native build; `--stats` and checked builds are refused with `error[B004]`. See [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html).
+
+`--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `--constant-steps=N` limits the steps that the compiler runs to compute one constant (5,000,000 by default). `ship --dev` compiles the program without optimisation, for the time while you work on it: a build takes 60 to 75 % of the time, and the program runs about four times slower. `ship` keeps the compiled C runtime in `~/.cache/fixed` (`$XDG_CACHE_HOME/fixed` where that is set), which is safe to delete at any time. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). An executable computes the elements of a large array (`tabulate`) on several threads, with the result of the sequential loop: `--no-parallel` builds one that never does, and `FIXED_RT_LANES=n` sets the number of threads of a run. A program has a native stack of 16 MiB; for a deeper recursion `FIXED_RT_STACK=n` makes it `n` MiB, and 0 leaves it on the stack the system gives. `--budget <n>`, `--no-ownership-clones`, `--no-flat-values` (a record or variant of 65 to 512 bits is then a cell and not plain values), `--no-frames`, `--no-fusion` and `--no-scalar` are for measurement. `--max-step-inline-size=N` bounds optional copies for known closures to functions of at most N Core lets (32 by default), and `--no-step-copies` turns those optional copies off; known callbacks on derived `fold`, `unfold` and `unfoldN` of a statically known data type are still specialised without a closure or indirect call in every mode.
+
+### Planned commands
+
+The following commands are specified as proposals and are not built yet: `fixed release` (the release executable: clones built at link, `inspect` and `trace` stripped unless `--keep-diagnostics`; `fixed ship` stays the development build, and there is no `--release` flag), the runners `fixed falsify` (property-based testing: derived and composed generators, `suchThat` hints, shrinking), `fixed test` (effectful tests and coverage), and `fixed bench` (size-sweep measurement into the profile file), plus composed commands `a + b`. The [implementation plan](docs/plans/implementation-plan.md) tracks their specified flags.
+
 ## Motivation
 
 ### The problem with data
@@ -25,7 +161,7 @@ Capabilities *are* predicate functors over the type universe. Cropping = existen
 - **QTT** — Quantitative Type Theory tracks how often each binding is used: 0 (erased, type-level only), 1 or ω (many). Erasure is what makes dependent types sound with reference counting. In-place update (**FBIP, Functional But In-Place**) and the Perceus counts follow a separate inferred fact, ownership: a value owned exclusively is updated in place, a shared one only after a run-time `rc == 1` test. Using a binding once does not make its value exclusively owned.
 - **Evidence passing** — effects compile to evidence-vector lookups. Every effect and operation declares a resumption contract — `linear` (exactly one direct tail resume), `affine` (the default: at most one) or `multishot` (any number, `resume` at quantity ω) — per operation or uniformly on the effect. Verified direct tail resumes lower direct-style; general and multi-shot continuations lower through lazy yield-bubbling continuation frames in Perceus cells, direct scalar operation dispatch (`fx_yield_start_op`/`fx_yield_start`), per-site monomorphic `fx.resume.<site>` dispatchers (link-tagged closures in package mode), and a local LIFO `fx_kframe` area for lane-local capturing handlers, with 15 audited Lean 4 continuation theorems.
 
-Several of these features come from [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus reference counting, FBIP, and algebraic effects compiled by evidence passing. The compilation target of Fixed is LLVM IR — native, or WebAssembly through WASI.
+Several of these features come from [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus reference counting, FBIP, and algebraic effects compiled by evidence passing. The compilation target of Fixed is LLVM IR — native, WebAssembly through WASI, or AMD GPU through HIP.
 
 #### What Fixed changes
 
@@ -46,7 +182,7 @@ This is the tagless final encoding applied to an entire language: programs are w
 
 ## Quick tour
 
-Every sample in this tour is one of two kinds. A sample without a mark was compiled and run with the compiler in this repository, and the output shown is what it printed. A sample marked **Specified, not built** follows the grammar (`spec/syntax_grammar.ebnf`) and the rule it names, and the compiler does not implement that rule yet. Longer working programs are in `examples/`; examples `01`, `03`, `04` and `05` compile and run.
+Every sample below was compiled and run with the compiler in this repository and the output shown is what it printed, unless it is marked **Specified, not built** or **Built in part**. Samples with no built implementation are grouped under [Specified, not built](#specified-not-built). Longer working programs are in `examples/`; examples `01`, `03`, `04` and `05` compile and run.
 
 The compiled samples use no integer arithmetic. An integer operation that is not proved to stay in range performs the effect `Overflow` (`spec/effects.md` §3.6), and a function that does such arithmetic declares it. Arithmetic on `f64` follows IEEE 754 and performs no effect.
 
@@ -58,13 +194,17 @@ use std.io.Console
 fn greet(name: String) -> () with Console =
     Console.printLine("Hello, ".concat(name).concat("!"))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Decode =
     Console.printLine("What is your name?")
     let name = Console.readLine()
     greet(name)
 ```
 
-With `Ada` as input it prints `What is your name?` and `Hello, Ada!`. `with Console` declares the effect: a function that does input or output says so in its type. A body follows `=`, on the same line or indented below it, and the last expression of a block is its value. The specification makes every `String` valid UTF-8 (`spec/stdlib.md` Rule S3.7). Under Rule S3.7.a, which is specified and not built, `Console.readLine` performs the effect `Decode` when its input is not valid UTF-8, and this `main` will then declare `with Console + Decode`. Today `readLine` passes its input through unchecked.
+With `Ada` as input the program prints `What is your name?` and `Hello, Ada!`.
+The `greet` function declares `Console` for output. In `main`, `Console.readLine`
+can also perform `Decode` on invalid UTF-8, so the signature declares both
+effects ([Rule S3.7.a](spec/stdlib.md)). A function body follows `=`, on the
+same line or indented below it. The last expression of a block is its value.
 
 ### Capabilities, not types
 
@@ -171,7 +311,7 @@ fn main() -> () with Console =
 
 It prints `ratio: 0.75` and `error: division by zero`. `Fail` is declared in the prelude, and its operation `fail` returns `!`: it never returns, so the handler clause gives the value of the whole `handle`. An effect that is not handled before `main` is a compile error: a `main` that calls `ratio` without a handler is rejected with `error[E080]: effect Fail of String is not declared by main`. The runtime handles a few effects at `main` itself, such as `Console`. `Diverge`, the effect of a function that may not return, has no handler. Abortive operations like `fail` compile as direct calls and checked aborts; a resumable operation whose clause is a verified direct tail resume also lowers direct-style. General and multi-shot resumptions lower through yield-bubbling continuation frames in Perceus cells (with a local LIFO `fx_kframe` area for lane-local capturing handlers), direct scalar dispatch via `fx_yield_start_op` or `fx_yield_start`, and per-site monomorphic `fx.resume.<site>` dispatchers; the yield-point memory barriers, runtime primitives and 15 audited Lean 4 continuation theorems are built.
 
-**Integer overflow and division by zero.** **Built in part** (not built: `widen`, the `checked…` members, removal at a call, and refinements other than on integer parameters of top-level functions) (`spec/effects.md` §3.6, Rules E3.6.b, E3.6.c and E3.6.h):
+**Integer overflow and division by zero.** **Built in part** (not built: `widen`, removal at a call beyond calls of a `fn` by name, and refinements outside the built sites of `spec/effects.md` §3.6) (`spec/effects.md` §3.6, Rules E3.6.b–E3.6.i):
 
 ```fixed
 fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =
@@ -184,7 +324,11 @@ fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
     widen(() -> a * b / c)
 ```
 
-Integer `+`, `-`, `*` and negation perform the effect `Overflow` when the result leaves the range of the type, and so do `MIN / -1`, `MIN % -1` and a conversion to a narrower type. `/` and `%` perform `DivideByZero` when the divisor is zero. `Arithmetic` names both. Nothing wraps silently. The effect is absent from an operation's type where the static prover or a refinement shows the result in range, or where every operand is a constant. Generic code over `N is Numeric` always declares `Overflow`, even when it is called at `f64`. The prelude handles the effect into an optional value (`arithmeticOrNone`) or a result (`arithmeticOrError`), and `widen` computes a block at the next wider integer type and narrows once at the end. Unhandled at `main`, the program stops with the position of the operation and exit status `101`. The `wrapping…` and `saturating…` members of `Numeric` (`a.wrappingAdd(b)`, Rule E3.6.i) perform no `Overflow`. The compiler builds this except `widen` (today `error[T001]: not found: widen`), the `checked…` members, removal at a call (Rule E3.6.e.1) and refinements as premises of the static prover (`spec/effects.md` §3.6, "Built today").
+Integer `+`, `-`, `*` and negation perform the effect `Overflow` when the result leaves the range of the type, and so do `MIN / -1`, `MIN % -1` and a conversion to a narrower type. `/` and `%` perform `DivideByZero` when the divisor is zero. `Arithmetic` names both. Nothing wraps silently. The effect is absent from an operation's type where the static prover or a refinement shows the result in range, or where every operand is a constant. Generic code over `N is Numeric` always declares `Overflow`, even when it is called at `f64`. The prelude handles the effect into an optional value (`arithmeticOrNone`) or a result (`arithmeticOrError`), and `widen` computes a block at the next wider integer type and narrows once at the end. Unhandled at `main`, the program stops with the position of the operation and exit status `101`. The `wrapping…` and `saturating…` members of `Numeric` (`a.wrappingAdd(b)`, Rule E3.6.i) perform no `Overflow`. The compiler builds the `wrapping…`, `saturating…` and `checked…` members and conversions between integer types, but not `widen` (planned `T026`; today `error[T001]: not found: widen`), removal at a call beyond calls of a `fn` by name, or refinements outside the built sites of `spec/effects.md` §3.6 ("Built today").
+
+## Specified, not built
+
+The samples below state language rules the compiler does not implement yet. Each says what part, if any, is built today; treat them as specification and proposals, not current behavior.
 
 ### Properties: lightweight theorem proving
 
@@ -267,102 +411,19 @@ Quine's five predicate functor operations map directly onto Fixed's capability c
 ```
 examples/           11 example programs exercising the language design
 spec/               Formal specification (type system, grammar, effects, memory, ...)
-docs/               Implementation plan, phase plans, decisions, baselines
+docs/               Implementation plan, phase plans, decisions, baselines, reports and feature matrix
 docs/diagrams/      Mermaid diagrams of memory layouts and value flow
 compiler/           Compiler front end and backend (Scala 3)
 scalafix/           Custom Scalafix rules + testkit harness
-bench/              JMH benchmarks for the front end; bench/runtime/: 18 runtime benchmarks with C versions
+bench/              JMH benchmarks for the front end; bench/runtime/: 19 runtime benchmarks with C versions; bench/languages/: nine workloads in six languages
 site/               Laika + Helium sources for fixed.constructive.dev
 ```
 
-Editor and highlighter artifacts are documented in `editors/README.md`; the
+Start with [`docs/README.md`](docs/README.md) for the implementation material and
+[`docs/specification.md`](docs/specification.md) for the specification; published
+guides are at [fixed.constructive.dev](https://fixed.constructive.dev/). Editor and
+highlighter artifacts are documented in `editors/README.md`; the
 site has an [editor support page](https://fixed.constructive.dev/editors.html).
-
-## Running the compiler
-
-### Available commands and reports
-
-The current compiler checks each input independently. Building or requesting a report takes one source file. The examples below run `target/fixed`, a script that `sbt launcher` writes (see [Examples](#examples)).
-
-| Command | Standard output on success |
-|---|---|
-| `fixed <file>...` | One summary per file, including property counts |
-| `fixed compile <package-dir> -o <out-dir>` | Compile the sources listed in `fixed.json` and write a package directory. |
-| `fixed compile <file> -o <out.ll>` | Property counts. Writes LLVM IR to the output file. |
-| `fixed link <app-dir> [<dependency-dir>...] -o <out>` | Link compiled package directories into a native executable. |
-| `fixed compile <file> --explain-selection [--format json]` | Report representation choices and update the application lock. |
-| `fixed ship <file> -o <out>` | Property counts. Builds the executable or target module. |
-| `fixed compile <file> --explain-memory` | Memory and specialization report in text |
-| `fixed compile <file> --explain-memory --format json` | One JSON document containing the memory report |
-| `fixed compile <file> --explain-cardinality [--format json]` | State counts for data declarations and implementation counts for function signatures |
-| `fixed compile <file> --explain-effects` | Effect summaries in text. The file summary goes to standard error. |
-
-Diagnostics go to standard error. Check the exit code before consuming a report. Use `--format json` or `--format=json` for [property verdicts and effect summaries](docs/json-reports.md) or the memory and cardinality reports. A check emits one verdict document across all input files, including when a property fails. Failed builds, usage errors and input/output errors leave standard output empty. Selection and coverage reports are still planned.
-
-Run `fixed --help` for usage. A planned command such as `fixed falsify` exits with code 2. To check a file named `link`, pass `./link`.
-
-When a check or build reaches the prover, it updates `props.lock` beside the source. This JSON Lines file records proof results, range goals and per-file budgets. It will also hold the counterexamples `fixed falsify` finds; the compiler already rejects a property with a recorded counterexample until the code changes. The application linker records representation choices separately in `fixed.lock`. The compiler takes the budget from `--prover-steps=N`, then the manifest’s `prover-steps` for packages, then the recorded budget, then the default of 100,000 steps. Use `--require-proved` to reject open or assumed properties. Each record carries a hash, so the compiler finds a record edited or merged by accident and proves it again. A deliberate forgery can include the right hash: compile code you did not write, and CI builds, with `--no-prop-cache`, which proves everything without the lock.
-
-### Compiling packages
-
-Pass a directory or its `fixed.json` to `fixed compile`. The provisional v1 manifest resolves paths relative to its directory.
-
-```json
-{
-  "format": "fixed-package-manifest",
-  "version": 1,
-  "name": "math.core",
-  "sources": ["types.fixed", "ops.fixed"],
-  "ship-bodies": false
-}
-```
-
-Compile dependencies first. For example, after `fixed compile lib -o out/lib`, an application in `app/` can declare `"dependencies": {"math.core": "../out/lib"}` and import public functions with `use math.core.{get}`. Declarations are private by default. The output contains `interface.json`, LLVM code in `package.ll` when emitted, and by default a `body.json` file with Core bodies. Setting `ship-bodies` to false omits the Core file and keeps the compiled public entry points.
-
-After an edit that leaves the public declarations of a library as they were, or adds one, compile only the library and link again: the packages that import it stay valid. If a declaration they were compiled against has changed, the link stops with `L001`, names it, and they must be compiled again ([Rule CM7.1.a](spec/compilation_model.md#71-interface-tier-rule-cm71)).
-
-### Linking and representation selection
-
-```sh
-fixed compile lib -o out/lib
-fixed compile app -o out/app
-fixed link out/app out/lib -o out/program --explain-selection --format json
-```
-
-List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. Combining multiple modules into a single `.ll` file requires `llvm-link`.
-
-For a single source, try `fixed ship app.fixed -o app --profile profile.json --objective energy --explain-selection`. The built-in objectives are `cycles` (default), `elapsed-time`, `energy` and `average-power`. Use `--cost-fn <file.json>` for a declarative objective. The [linker tests](compiler/src/test/scala/fixed/linker/LinkerSuite.scala) include a complete example that divides total energy by elapsed time. The v1 profile, objective and lock formats are provisional.
-
-Source builds can apply the chosen representation during lowering. Compiled packages support ordinary public calls. Full representation rebinding in precompiled code, link-time type tables, release clones and source-level cost inference remain open. The compiler can analyze usage for some abstract results that it cannot lower yet. A package build reports B005 if a public LLVM definition would be missing.
-
-### Examples
-
-`sbt launcher` packages the compiler and writes `target/fixed`, which runs it without sbt and with the JVM options that suit a short run; it takes the same arguments from any directory. Run it again after a change to the compiler. `sbt "run -- <arguments>"` compiles what changed and runs the compiler inside the build.
-
-`sbt nativeImage` builds the compiler ahead of time with [GraalVM](https://www.graalvm.org/) for JDK 25, with the standard library already checked inside it. It writes `target/native/fixed`, one executable that takes the same arguments, gives the same results and needs no JVM: a small file is checked in 0.05 s, not 2 s. Set `GRAALVM_HOME`, or have `native-image` on `PATH`. CI builds it on Linux x86-64 and compares it with the compiler on the JVM; elsewhere it is not tested. The build takes about two minutes on 16 cores and 5 GB of memory.
-
-```
-target/fixed examples/01_basics.fixed                          # check; prints diagnostics, exit code by error class
-target/fixed compile examples/01_basics.fixed -o 01.ll         # LLVM IR
-target/fixed ship examples/01_basics.fixed -o 01               # native executable, via clang
-target/fixed ship examples/01_basics.fixed -o 01 --dev         # the same program, built sooner and slower to run
-target/fixed ship examples/01_basics.fixed -o 01 --cpu=native  # with the instructions of this machine's processor
-target/fixed ship examples/01_basics.fixed -o 01.wasm --target=wasm32-wasip1 # WASI module
-target/fixed ship examples/01_basics.fixed -o 01.gpu --target=amdgcn --gpu-arch=gfx1151 # AMD GPU executable
-target/fixed compile examples/01_basics.fixed --explain-memory # memory and clone report
-target/fixed compile examples/01_basics.fixed --explain-memory --format json
-target/fixed compile examples/01_basics.fixed --explain-effects --format json
-target/fixed compile examples/01_basics.fixed --explain-cardinality --format json
-target/fixed examples/01_basics.fixed --format json
-```
-
-A WebAssembly target needs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): set `WASI_SDK_PATH`, or pass `--sysroot=<dir>` and `--clang=<path>`. Run the module with `wasmtime 01.wasm` or Node's `node:wasi`.
-
-A GPU target needs ROCm (`hipcc`, `llvm-link`, `opt`, `llc`, `ld.lld`) and a `gfx` target; `--gpu-arch` names it (`rocminfo` supplies the first one when absent) and `--hipcc` overrides the host compiler. The program runs as one work item with a device arena and gives the output and exit status of its native build; `--stats` and checked builds are refused with `error[B004]`. See [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html).
-
-`--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `--constant-steps=N` limits the steps that the compiler runs to compute one constant (5,000,000 by default). `ship --dev` compiles the program without optimisation, for the time while you work on it: a build takes 60 to 75 % of the time, and the program runs about four times slower. `ship` keeps the compiled C runtime in `~/.cache/fixed` (`$XDG_CACHE_HOME/fixed` where that is set), which is safe to delete at any time. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). An executable computes the elements of a large array (`tabulate`) on several threads, with the result of the sequential loop: `--no-parallel` builds one that never does, and `FIXED_RT_LANES=n` sets the number of threads of a run. A program has a native stack of 16 MiB; for a deeper recursion `FIXED_RT_STACK=n` makes it `n` MiB, and 0 leaves it on the stack the system gives. `--format json` after `--explain-memory` prints the report as JSON. `--budget <n>`, `--no-ownership-clones`, `--no-flat-values` (a record or variant of 65 to 512 bits is then a cell and not plain values), `--no-frames`, `--no-fusion` and `--no-scalar` are for measurement. `--max-step-inline-size=N` bounds optional copies for known closures to functions of at most N Core lets (32 by default), and `--no-step-copies` turns those optional copies off; known callbacks on derived `fold`, `unfold` and `unfoldN` of a statically known data type are still specialised without a closure or indirect call in every mode. The compiler has no separate application link step yet.
-
-Remaining planned commands include `fixed release` (the release executable: clones built at link, `inspect` and `trace` stripped unless `--keep-diagnostics`; `fixed ship` stays the development build, and there is no `--release` flag), the runners `fixed falsify` (property-based testing: derived and composed generators, `suchThat` hints, shrinking), `fixed test` (effectful tests and coverage), and `fixed bench` (size-sweep measurement into the profile file), and composed commands `a + b`. The exit code is the smallest error class among the errors of the run (`spec/reports.md` Rule RP5.5): `4` for a parse error, `6` for a type error, `18` when `clang` fails, `99` for a form the compiler does not support yet, and so on; `2` is a usage error.
 
 ## Quality checks
 
@@ -373,7 +434,8 @@ sbt fix     # apply scalafix rewrites and scalafmt formatting
 
 `sbt check` runs as a **pre-commit hook** (`.githooks/pre-commit`; loading the sbt build sets
 `git config core.hooksPath .githooks` automatically). **CI** (`.github/workflows/ci.yml`, on
-pushes to `main` and on pull requests) runs `sbt check test`. The tests take three to five minutes,
+pushes to `main` and on pull requests) validates commit messages, runs `sbt check test`, and
+runs the Lean and counted-code jobs below. The tests take several minutes,
 so the hook leaves them to CI: run `sbt test` before you push.
 
 ### Commit messages
@@ -407,30 +469,20 @@ time of the scanner, the parser, the namer and the typer over `examples/`, with 
 Runtime benchmarks (`bench/runtime/`): 19 programs, each with its input, its expected output and
 a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
 them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
-`docs/baselines/` instead, to keep a milestone baseline. The latest report is
-`docs/baselines/runtime-2026-11-23-round3.md`, measured at commit `ed7a759`.
+`docs/baselines/` instead, to keep a milestone baseline. The latest runtime report is
+[`docs/baselines/runtime-2026-12-29-site.md`](docs/baselines/runtime-2026-12-29-site.md),
+measured at commit `5469326e`; the [benchmarks guide](https://fixed.constructive.dev/benchmarks.html)
+summarises the results.
 
-## Status
+Language comparison ([`bench/languages/`](bench/languages/README.md)): nine workloads in Fixed, C, Rust,
+Goose, Blood and Bend. `bench/languages/run.py` checks every result, measures, and writes the tables of the
+benchmarks guide and of the landing page; `--check` tests that the pages agree with the recorded runs.
 
-The state of every phase, of the examples and of each specified rule is in one place: [`docs/plans/implementation-plan.md`](docs/plans/implementation-plan.md), "Phase status" and Phase 4.2.
-
-**Effects and multi-shot continuations.** Per-operation and uniform resumption contracts (`linear`, `affine`, `multishot`) are parsed and checked (`E083`), carried in package interfaces and SHA-256 identities, and tracked by QTT and ownership, including multishot `resume` at quantity ω and the multi-shot resource barrier (`E072`). Both runtimes share persistent linked-list handler evidence cells (`fx_header`, 6 slots) with O(1) counted snapshots, yield-bubbling continuation frames and a local LIFO `fx_kframe` area for Native, WASI and AMD GPU, and Lean models prove direct/yield equivalence, Perceus cell and kframe safety, and multi-shot semantics (`formal/Fixed/Continuation.lean`, `formal/Fixed/Memory/Runtime/Continuation.lean`, 15 audited theorems). Verified direct tail resumes lower direct-style; general yielding and multishot clauses lower through yield-bubbling continuation frames, direct scalar operation dispatch (`fx_yield_start_op`/`fx_yield_start`), per-site monomorphic `fx.resume.<site>` dispatchers (link-tagged closures in package mode), and the yield-point memory barriers of Rule PR9.4.
-
-The language design is explored through 11 example programs covering:
-
-- Basic I/O, numeric polymorphism, named/anonymous capability aliases
-- Capability-driven collections (Sequencing, Functor, Folding, RandomAccess, etc.)
-- Optional/Result, error handling, the `Fail` effect, `satisfies` bridge
-- JSON parsing with recursive data types and deep pattern matching
-- Phantom-typed state machines and unit-safe arithmetic
-- Higher-kinded types, Monad, do-notation
-- Recursive data types, BST operations, recursion schemes (catamorphism, anamorphism, hylomorphism, paramorphism)
-- Multiple effect composition, handler nesting, channel-based concurrency as effects
-- A mini interpreter with fold-based eval on capabilities
-- Geometry with type aliases and data declarations
-- Property-based invariants (`prop`, `forall`, `implies`) and dependent types (`fn -> cap`, refinement types)
-
-See [`docs/plans/implementation-plan.md`](docs/plans/implementation-plan.md) for the full roadmap.
+Continuous benchmarks (`.github/workflows/benchmarks.yml`): every Monday and on demand
+(`gh workflow run benchmarks.yml`), a GitHub-hosted runner measures Fixed against C, Rust, Bend, Goose
+and Blood, and the front end, and checks every answer of the native programs. It publishes a summary and a
+`results.json` with all samples. What the numbers can and cannot say is in
+[`bench/comparison/README.md`](bench/comparison/README.md#continuous-benchmarks).
 
 ## Lean formalization
 

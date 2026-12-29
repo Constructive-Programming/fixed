@@ -25,7 +25,12 @@ object FixedSite {
   }
 
   private val landing: Seq[Page] =
-    Seq(Page("index.md", "Fixed"), Page("getting-started.md", "Getting started"))
+    Seq(
+      Page("index.md", "Fixed"),
+      Page("tour.md", "Tour"),
+      Page("getting-started.md", "Getting started"),
+      Page("manifesto.md", "Design Manifesto")
+    )
 
   private val languageSpecifications: Seq[Page] = Seq(
     Page("type_system.md", "Type system"),
@@ -86,7 +91,7 @@ object FixedSite {
 
   /** The linear order used by the previous/next links at the end of each page. */
   val readingOrder: Seq[Page] =
-    landing ++ languageSpecifications ++ compilerDetails ++ ecosystem ++ cookbook ++ references
+    landing ++ cookbook ++ languageSpecifications ++ compilerDetails ++ ecosystem ++ references
 
   private val grammar: TextLink =
     TextLink.external("https://fixed.constructive.dev/syntax_grammar.ebnf", "Syntax grammar (EBNF)")
@@ -95,13 +100,13 @@ object FixedSite {
     ThemeNavigationSection(title, links.head, links.tail: _*)
 
   val navigation: Seq[ThemeNavigationSection] = Seq(
+    section("Cookbook", cookbook.map(_.link)),
     section(
       "Language Specifications",
       languageSpecifications.head.link +: grammar +: languageSpecifications.tail.map(_.link)
     ),
     section("Compiler Details", compilerDetails.map(_.link)),
     section("Ecosystem", ecosystem.map(_.link)),
-    section("Cookbook", cookbook.map(_.link)),
     section("References", references.map(_.link))
   )
 

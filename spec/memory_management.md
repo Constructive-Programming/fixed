@@ -1,8 +1,12 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.87
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
+**Status:** Draft v0.5.88
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.87.** §16 and OQ-MM7 agree with `spec/compilation_model.md` Rule CM3.4 (owner's decision of 2026-12-29): a clone may lay out a private value as it likes.
 
 **Changes from v0.5.86.** Rule MM7.1, "Trees": an `unfold` or `map` whose callback may capture a continuation builds each node after its children, with no hole. The compiler already did so for a derived member; it now does so where `Fusion` inlines the step. No result changes; before, a program could leak cells and share a half-filled one.
 
@@ -206,7 +210,7 @@ Theoretical basis and prior art (facts checked against the sources in November 2
 - Lorenzen, Leijen, Swierstra, *FP²: Fully in-Place Functional Programming*, ICFP 2023 — `fip` means no (de)allocation and constant stack; `fbip` relaxes stack and deallocation; Koka checks uniqueness at runtime (§18).
 - Ullrich, de Moura, *Counting Immutable Beans*, IFL 2019 — borrow inference, reset/reuse, persistent objects with no RC, multi-threaded marking (§3, §13, §17).
 - Tofte, Talpin and the MLKit retrospective (Tofte, Birkedal, Elsman, Hallenberg, HOSC 2004); Hallenberg, Elsman, Tofte, *Combining Region Inference and Garbage Collection*, PLDI 2002 — the region leak in tail-recursive loops that Rule MM5.2(b) is designed to avoid, and the case for a collector behind regions.
-- van Oortmerssen, Goose (`docs/goose_spec.md`, v4 draft) — data stacks, roots, destination construction, one growable on top, `return … from`.
+- van Oortmerssen, Goose ([specification](https://aardappel.github.io/goose/docs/goose_spec.html), v4 draft) — data stacks, roots, destination construction, one growable on top, `return … from`.
 - Vollmer et al., Gibbon (ECOOP 2017) and LoCal (PLDI 2019); Koparkar et al., parallel Gibbon (arXiv 2107.00522) — location calculus, chunked regions that double, per-region reference counts with outsets, indirections for sharing (§6, §16).
 - vekatze, Neut — types compiled to closed resource functions `exp(selector, v)`; the model for value witnesses (§7.3).
 - Jane Street OxCaml locality — separate locals stack, regions per function and loop body, `exclave_`, a tail call closes the region (§5.1).
@@ -1035,7 +1039,7 @@ Drop functions for SCC members are emitted as a mutually recursive group with ta
 
 ## 16. Packed aggregates
 
-The compiler never changes the layout of a declared data type: each type has one cell layout (Rule PR3.1), and narrow fields inside a cell are not packed. Density comes from selection instead. A packed or dense representation is a satisfier of a capability (a packed array, a packed tree), and the selector picks it at application link when usage favours it (`spec/compilation_model.md` Rule CM8.4). The compiler does not repack the cells of another type.
+The compiler never changes the layout of a declared data type, except for private values (`spec/compilation_model.md` Rule CM3.4): each type has one cell layout (Rule PR3.1), and narrow fields inside a cell are not packed. Density comes from selection instead. A packed or dense representation is a satisfier of a capability (a packed array, a packed tree), and the selector picks it at application link when usage favours it (`spec/compilation_model.md` Rule CM8.4). The compiler does not repack the cells of another type.
 
 ### 16.1 Blobs (Rule MM16.1)
 
@@ -1353,21 +1357,21 @@ In Rule E3.5's `run`, the same `Tick` handler serves both operations. Each `resu
 - **OQ-MM4 — Cohesive-group detection.** Rule MM5.4 states the conditions; how far M10 searches for groups (one function, one call tree, across modules) is open.
 - **OQ-MM5 — Region and witness facts across packages.** What the interface carries is settled (`spec/compilation_model.md` Rule CM7.1). Its on-disk encoding is open there (OQ-CM2).
 - **OQ-MM6 — Descriptors of flat containers (decided for `drop` and `copy`, 2026-12-29).** The descriptor describes one element, and the length is in the cell (Rule MM16.3). A flag "every element is a reference" would not do, since an element may have several words of which some are references. Open: `inspect` of a container without references, whose descriptor does not say how wide an element is; the type table's row will.
-- **OQ-MM7 — Descriptors outside the heap (the rule is decided; an optimisation is open).** Rule PR3.1 puts a descriptor on every cell, including `Frame` and `Region` cells, because a type-independent `ref` witness must read it. That is a word per cell that the Goose-style regions of v0.2 did not pay; the owner accepted it. A clone cannot omit it, because cloning never changes a layout (`spec/compilation_model.md` Rule CM3.4). What stays open is whether a cell that provably never reaches code that does not know its type may be allocated without one. That needs an escape-like fact per allocation site and a measured cost (§21) before it is designed. **Status (2026-11-23).** The descriptor: still open; every cell has one. The count word, which Rule MM3.1 leaves out of a `Frame` cell: left out only for a frame cell that only code compiled for its layout reaches; any other frame cell keeps a count word holding the sentinel, because code that does not know its class tests it, so Rule MM3.1 is met as written only for the first kind (condition and measurement: `docs/baselines/runtime-2026-11-23-frames.md`, third round).
+- **OQ-MM7 — Descriptors outside the heap (the rule is decided; an optimisation is open).** Rule PR3.1 puts a descriptor on every cell, including `Frame` and `Region` cells, because a type-independent `ref` witness must read it. That is a word per cell that the Goose-style regions of v0.2 did not pay; the owner accepted it. A clone may omit it for a private cell, one that provably never reaches code that does not know its layout (`spec/compilation_model.md` Rule CM3.4, as changed 2026-12-29). What stays open is whether that pays. It needs an escape-like fact per allocation site and a measured cost (§21) before it is designed. **Status (2026-11-23).** The descriptor: still open; every cell has one. The count word, which Rule MM3.1 leaves out of a `Frame` cell: left out only for a frame cell that only code compiled for its layout reaches; any other frame cell keeps a count word holding the sentinel, because code that does not know its class tests it, so Rule MM3.1 is met as written only for the first kind (condition and measurement: `docs/baselines/runtime-2026-11-23-frames.md`, third round).
 
 ## 24. Cross-references
 
 | Document | Relationship |
 |---|---|
-| `spec/syntax_grammar.ebnf` | `FipModifier` on functions, method requirements and `satisfies` methods; otherwise this pass runs on lowered IR |
-| `spec/compilation_model.md` | The baseline version and its witnesses (§7.3), clones (§7.4), `fip` entries (§18), the interface tier built on §20.2 |
-| `spec/cost.md` | `fip` is the zero case of the allocation contract; §19 carries the cost report |
-| `spec/type_system.md` | §6.5 consumes quantity and escape facts and decides `Inline`; §6.5.4 scoring uses class eligibility and copy-out volume; §7.5 SCCs (§15) |
-| `spec/quantities.md` | Demands and exclusive ownership (§4.1) drive §9–§11; shared and exclusive versions (Rule Q9.3); evaluation order (Rule Q9.2); the multi-shot barrier is Rule Q7.6.d; M10 also computes the facts in §20; the parallel composition rule underlies §17 |
-| `spec/effects.md` | §6 and §7 drive §14; Rules E3.5 and E7.4 drive §14.3–§14.6; §7.5 drives §14.6 |
-| `spec/pattern_matching.md` | §8 decision trees are the input to §10 |
-| `spec/properties.md` | The facts lane (Rule P7.8): `proved` and `assumed` props inform reuse and bounds-check elision; external measurement (`fixed bench`, `fixed test`, PGO; Rule P7.9) feeds only the measurement lane |
-| `spec/diagnostics.md` | `inspect` and `trace` read the cell tag and the type table (Rule PR3.1) |
-| `spec/stdlib.md` | `.clone()` is the explicit copy; borrow inference (§13) is the implicit mechanism |
-| `docs/plans/implementation-plan.md` | Phase 4 deliverables (`perceus/PerceusInserter.scala`, region and witness emission); Phase 6 PGO witness specialization |
-| `docs/plans/phase-3-typer.md` | M10 (§5.7) computes §20 |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | `FipModifier` on functions, method requirements and `satisfies` methods; otherwise this pass runs on lowered IR |
+| [`spec/compilation_model.md`](compilation_model.md) | The baseline version and its witnesses (§7.3), clones (§7.4), `fip` entries (§18), the interface tier built on §20.2 |
+| [`spec/cost.md`](cost.md) | `fip` is the zero case of the allocation contract; §19 carries the cost report |
+| [`spec/type_system.md`](type_system.md) | §6.5 consumes quantity and escape facts and decides `Inline`; §6.5.4 scoring uses class eligibility and copy-out volume; §7.5 SCCs (§15) |
+| [`spec/quantities.md`](quantities.md) | Demands and exclusive ownership (§4.1) drive §9–§11; shared and exclusive versions (Rule Q9.3); evaluation order (Rule Q9.2); the multi-shot barrier is Rule Q7.6.d; M10 also computes the facts in §20; the parallel composition rule underlies §17 |
+| [`spec/effects.md`](effects.md) | §6 and §7 drive §14; Rules E3.5 and E7.4 drive §14.3–§14.6; §7.5 drives §14.6 |
+| [`spec/pattern_matching.md`](pattern_matching.md) | §8 decision trees are the input to §10 |
+| [`spec/properties.md`](properties.md) | The facts lane (Rule P7.8): `proved` and `assumed` props inform reuse and bounds-check elision; external measurement (`fixed bench`, `fixed test`, PGO; Rule P7.9) feeds only the measurement lane |
+| [`spec/diagnostics.md`](diagnostics.md) | `inspect` and `trace` read the cell tag and the type table (Rule PR3.1) |
+| [`spec/stdlib.md`](stdlib.md) | `.clone()` is the explicit copy; borrow inference (§13) is the implicit mechanism |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase 4 deliverables (`perceus/PerceusInserter.scala`, region and witness emission); Phase 6 PGO witness specialization |
+| [`docs/plans/phase-3-typer.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/phase-3-typer.md) | M10 (§5.7) computes §20 |

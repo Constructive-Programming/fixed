@@ -74,6 +74,8 @@ object FixedSyntax extends SyntaxHighlighter {
         "using",
         "pub",
         "linear",
+        "affine",
+        "multishot",
         "fip",
         "Self",
         "self",

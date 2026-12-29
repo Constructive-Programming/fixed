@@ -1,0 +1,34 @@
+namespace suite.histogram
+
+// 2^24 keys written in parallel, then counted by one thread, as bitops/histogram/histogram_native.fixed.
+const KEYS: u64 = 16777216
+const CHUNK: u64 = 65536
+
+fn mix(x: u32) -> u32 {
+    let a = x ^ (x << 13)
+    let b = a ^ (a >> 17)
+    b ^ (b << 5)
+}
+
+fn key(i: u64) -> u32 {
+    mix(mix((i.to_u32() + 1).wrapping_mul(2654435761).wrapping_add(7))) & 255
+}
+
+fn generate() -> Vec<u32> needs { std.tasks.Tasks } {
+    let keys = Vec.filled<u32>(KEYS, 0)
+    std.tasks.par_for_chunks_mut(mut keys.view_of_mut(), CHUNK, |c: u64, mut chunk: [u32]| -> () {
+        for i in 0..chunk.len { chunk[i] = key(c * CHUNK + i) }
+    })
+    keys
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { std.tasks.PoolTasks } {
+        let keys = generate()
+        let bins = Vec.filled<u32>(256, 0)
+        for k in keys.view_of() { bins[k.to_u64()] += 1 }
+        let h = 0u32
+        for n in bins.view_of() { h = h.wrapping_mul(2654435761) ^ n }
+        try { std.sys.Stdio.write_out("${h}\n")?; 0 } catch { _ => 1 }
+    }
+}

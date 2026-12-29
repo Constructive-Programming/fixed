@@ -118,15 +118,18 @@ def histogram(simple):
     return h
 
 
-def cases():
+def tree_answers():
     tree = [(1 << 19) - 1]
     for depth in range(4, 18, 2):
         iterations = 1 << (21 - depth)
         tree.extend([iterations, depth, iterations * ((1 << (depth + 1)) - 1)])
-    tree.append((1 << 18) - 1)
+    return [*tree, (1 << 18) - 1]
+
+
+def cases():
     total = [4_000_000 * 3_999_999 // 2]
     groups = [
-        ("trees", tree, ["fixed_trees", "goose_tree", "rust_box", "rust_arena"]),
+        ("trees", tree_answers(), ["fixed_trees", "goose_tree", "rust_box", "rust_arena"]),
         ("range", total, ["fixed_range", "rust_range"]),
         ("stack", total, ["fixed_stack", "fixed_packed", "blood_stack"]),
         ("histogram", [histogram(False)], ["fixed_histogram", "bend_hist"]),

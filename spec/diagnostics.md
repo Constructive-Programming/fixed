@@ -1,5 +1,7 @@
 # Fixed Diagnostics: `inspect`, `trace` and Printing Values
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.1.11
 **Specifies:** the diagnostic channel, the two prelude declarations that write to it (`inspect`, `trace`), interpolation of values into a diagnostic message, what a printed value looks like, how build modes treat diagnostics, and where the printer gets the names it prints.
 **Last revised:** 2026-12-28
@@ -151,12 +153,12 @@ The table is built at link, the time when the tags are assigned (Rule CM8.8). A 
 
 | Document | Relationship |
 |---|---|
-| `spec/type_system.md` | §5.6 `unreachable`, whose message is a sink; D10's type errors for `show`, `==`, `clone` without a bound |
-| `spec/effects.md` | Diagnostics are not effects and do not appear in rows |
-| `spec/properties.md` | Rule P8.4 prints counterexamples by Rule DG3.4; the static prover ignores diagnostics |
-| `spec/compilation_model.md` | Rule CM3.5 immediates; Rule CM8.1 choice points; Rule CM8.8 tags and the type table |
-| `spec/memory_management.md` | Rule PR3.1 the descriptor the printer reads |
-| `spec/cost.md` | Rule CT3.5: diagnostics are not steps and build no counted cell |
-| `spec/syntax_grammar.ebnf` | `INTERPOLATED_LITERAL`, a sink's message with values; the message of `unreachable` (`AtomExpr`) |
-| `spec/stdlib.md` | §5: the prelude declares `inspect` and `trace` |
-| `docs/decisions/P6-resolution-round-2026-11-20.md` | D10 and D11 |
+| [`spec/type_system.md`](type_system.md) | §5.6 `unreachable`, whose message is a sink; D10's type errors for `show`, `==`, `clone` without a bound |
+| [`spec/effects.md`](effects.md) | Diagnostics are not effects and do not appear in rows |
+| [`spec/properties.md`](properties.md) | Rule P8.4 prints counterexamples by Rule DG3.4; the static prover ignores diagnostics |
+| [`spec/compilation_model.md`](compilation_model.md) | Rule CM3.5 immediates; Rule CM8.1 choice points; Rule CM8.8 tags and the type table |
+| [`spec/memory_management.md`](memory_management.md) | Rule PR3.1 the descriptor the printer reads |
+| [`spec/cost.md`](cost.md) | Rule CT3.5: diagnostics are not steps and build no counted cell |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | `INTERPOLATED_LITERAL`, a sink's message with values; the message of `unreachable` (`AtomExpr`) |
+| [`spec/stdlib.md`](stdlib.md) | §5: the prelude declares `inspect` and `trace` |
+| [`docs/decisions/P6-resolution-round-2026-11-20.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P6-resolution-round-2026-11-20.md) | D10 and D11 |

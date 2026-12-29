@@ -3,8 +3,11 @@
 Functions in Fixed declare what their arguments can *do*, not which
 container holds them. The signature names capabilities, and the
 compiler is to choose the representation
-([`type_system.md` §6](../type_system.md)). Representation selection
-is specified and not built yet.
+([`type_system.md` §6](../type_system.md)). Representation selection is
+built in part: source builds and package linking can apply selected
+representations; full rebinding in precompiled packages, link-time type
+tables, release clones and source-level cost inference remain open
+([README, Status](https://github.com/Constructive-Programming/fixed/blob/main/README.md#status)).
 
 ## Ask for the capability
 
@@ -75,8 +78,9 @@ In that example, `binarySearch` takes `sorted: C is ArrayLike of (A is Ord)`.
 The specification lets the capability set narrow the representation:
 with `Sequencing + Folding` the compiler may choose a linked list, and
 with `RandomAccess + Sized` it should choose a contiguous array
-([`type_system.md` §6.5](../type_system.md)). This is specified and
-not built. The weakest bound admits the most representations.
+([`type_system.md` §6.5](../type_system.md)). Source lowering and
+package linking apply part of this; the full general selector remains
+open. The weakest bound admits the most representations.
 
 The prelude's `RandomAccess of (A, I)` adds no member to
 `DenseIndexed of (A, I)`. It is a promise that `get` takes constant time

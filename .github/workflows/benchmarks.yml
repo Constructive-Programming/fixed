@@ -1,0 +1,98 @@
+name: Benchmarks
+
+# Performance numbers from a machine that anyone can rent again, instead of a personal one.
+# It is separate from ci.yml and gates nothing. bench/comparison/README.md, "Continuous
+# benchmarks", says what is measured and how to read it.
+#
+# There is no pull_request trigger: only code of someone who may push to this repository runs
+# here. The token can only read, and the results leave as a summary and an artifact.
+
+on:
+  schedule:
+    - cron: "43 3 * * 1" # Mondays, 03:43 UTC, away from the busy top of the hour
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: "Timed runs of each native program"
+        default: "21"
+      filter:
+        description: "Regular expression on <suite>/<program>, such as ^bitops/ (empty: all)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native:
+    name: native programs
+    env:
+      RUSTUP_TOOLCHAIN: "1.101.0"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: sbt/setup-sbt@v1
+      - uses: coursier/cache-action@v9
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      # Compilers of others, at pinned commits and checksums; Goose is built from source.
+      - name: install Bend, Goose and Blood
+        run: bench/comparison/peers.sh "$RUNNER_TEMP/peers" > "$RUNNER_TEMP/peers.env"
+      - name: test the runner
+        working-directory: bench/comparison
+        run: python3 -m unittest test_ci
+      - name: measure
+        env:
+          ROUNDS: ${{ inputs.rounds || '21' }}
+          FILTER: ${{ inputs.filter }}
+        run: |
+          . "$RUNNER_TEMP/peers.env"
+          python3 bench/comparison/ci.py native "$RUNNER_TEMP/results" --rounds "$ROUNDS" --filter="$FILTER"
+      # A wrong answer fails the step above; what was measured is still shown and kept.
+      - name: summary
+        if: always()
+        run: cat "$RUNNER_TEMP/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: benchmarks-native
+          path: ${{ runner.temp }}/results
+          retention-days: 90
+          if-no-files-found: error
+
+  front-end:
+    name: compiler front end
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: sbt/setup-sbt@v1
+      - uses: coursier/cache-action@v9
+      # Two forks of five warm-up and five measured iterations, set in FrontEndBench.scala.
+      - name: measure
+        run: sbt "bench/Jmh/run -foe true -prof gc -rf json -rff $RUNNER_TEMP/jmh.json fixed.bench.FrontEndBench"
+      - name: summary
+        run: |
+          python3 bench/comparison/ci.py jmh "$RUNNER_TEMP/jmh.json" "$RUNNER_TEMP/results"
+          cat "$RUNNER_TEMP/results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: benchmarks-front-end
+          path: ${{ runner.temp }}/results
+          retention-days: 90
+          if-no-files-found: error
