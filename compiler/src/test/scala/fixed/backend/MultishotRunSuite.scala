@@ -39,6 +39,25 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
         |""".stripMargin
     check("multishot_basic", src, "30\n4\n", in = builds)
 
+  test("a tree's unfold whose step captures builds each node after its children"):
+    val src = header + choice +
+      """data Branches:
+        |    Answer(value: u64)
+        |    Split(left: Branches, right: Branches)
+        |
+        |fn low(n: u64) -> u64 with Choose + Overflow =
+        |    Branches.unfoldN(17, n, Branches.Answer(0), (s, build) ->
+        |        if s == 0: Branches.Answer(1)
+        |        else: if Choose.flip(): build(s - 1) else: Branches.Split(build(s - 1), build(s - 1))
+        |    ).fold((v) -> v, (a, b) -> a + b)
+        |
+        |fn main() -> () with Console + Overflow =
+        |    let r = handle low(2):
+        |        Choose.flip() => resume(true) + resume(false)
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    check("multishot_tree", src, "15\n", in = builds)
+
   test("bounded search prunes with an abortive operation and sums the solutions"):
     val src = header + choice +
       """effect Stop:

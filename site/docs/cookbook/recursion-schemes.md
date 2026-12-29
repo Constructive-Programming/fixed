@@ -279,7 +279,9 @@ step of your own: the compiler reads its body to prove them.
 
 The derived `==`, `compare` and `show` are written this way too, in the
 prelude ([Rule S4.7.e](../stdlib.md)). You need not ask for those: a type
-has them where its fields do.
+has them where its fields do. The elements of an array are its fields, so an
+`Array of A` has them where `A` does ([Rule S4.7.f](../stdlib.md)). Its `show`
+is `Array(1, 2, 3)`, and an array comes before a longer one that it begins.
 
 Text that grows at its end is cheap: `s.concat(x)` adds to `s` in place when
 nothing else holds `s`, so a loop that hands on `s.concat(x)` is linear. A step

@@ -333,15 +333,29 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     }
     val _ = check("array_hidden", res + generic + plain + "    Console.printLine(count(() -> \"a\").show())\n", "2\n")
 
-  test("a member that no array but one of u8 has yet is B005, also for a field of a data type"):
+  test("a member of Sequencing that no array but one of u8 has yet is B005, also for a field of a data type"):
     val made = header + "data Box:\n    Box(a: Array of u64)\n\n" +
       "fn made(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)\n\nfn main() -> () with Console =\n"
-    List("(made(3) == made(3)).show()", "made(3).show()", "(Box.Box(made(3)) == Box.Box(made(3))).show()").foreach {
-      e =>
-        val ds =
-          lowered("array_members", made + s"    Console.printLine($e)\n").fold(identity, _ => fail(s"lowered: $e"))
-        assertEquals(ds.filter(_.isError).map(_.code).distinct, List(DiagCode.B005), s"$e: $ds")
+    List("made(3).tail().show()", "Box.Box(made(3)).a.tail().show()").foreach { e =>
+      val ds = lowered("array_members", made + s"    Console.printLine($e)\n").fold(identity, _ => fail(s"lowered: $e"))
+      assertEquals(ds.filter(_.isError).map(_.code).distinct, List(DiagCode.B005), s"$e: $ds")
     }
+
+  test("Rule S4.7.f: an array has ==, an order and show only where its elements have them, also inside a data type"):
+    def refused(body: String, element: String = "f64", value: String = "i.toF64()"): List[String] =
+      fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString(
+        "array_lacks.fixed",
+        "data Box:\n    Box(a: Array of f64)\n\n" +
+          s"fn a(n: u64) -> Array of ($element) = Updating.tabulate(n, (i) -> $value)\n\n$body\n\nfn main() -> () = ()\n"
+      ))).diagnostics.filter(_.isError).map(_.message.takeWhile(_ != '\n'))
+    assertEquals(refused("fn f() -> String = a(2).show()"), Nil)
+    assertEquals(refused("fn f() -> bool = a(2) == a(2)"), List("Array of f64 does not satisfy Eq"))
+    assertEquals(refused("fn f() -> bool = a(2) < a(2)"), List("Array of f64 does not satisfy StrictPartialOrd"))
+    assertEquals(refused("fn f() -> bool = Box.Box(a(2)) == Box.Box(a(2))"), List("Box does not satisfy Eq"))
+    assertEquals(
+      refused("fn f() -> String = a(2).show()", "u64 -> u64", "(x) -> x.wrappingAdd(i)"),
+      List("Array of u64 -> u64 does not satisfy Show")
+    )
 
   test("Rule S4.16.c: an array of bool has one byte for each element"):
     val src = header + "fn mask(n: u64) -> is RandomAccess of (bool, u64) + LittleEndian + Updating of (bool, u64) = " +

@@ -92,6 +92,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `same_fields`: with it, two values of one variant are equal exactly if each field is. `differ_joins`: if two
   variants can be equal, all their values are. The same for `compare` (Rule S4.8.b): `orders`, from two laws of a step, and
   `orderField_laws`. `agree`: `compare` gives `Equal` exactly where `==` holds. `ord_laws`: every law of `Ord` follows from these.
+  `array_laws` and `array_orders`: the same for arrays, whose elements are their fields (Rule S4.7.f). `same_by_position` and
+  `compare_by_position`: the loop over positions, with the sizes first or last, computes the derived members.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;

@@ -1,0 +1,67 @@
+// The elements of an array are its fields (spec/stdlib.md Rule S4.7.f): `==`, `compare` and `show` are those of
+// a data type. An array is before one that it begins. The large ones take no native stack for each element.
+use std.io.Console
+
+data P:
+    P(a: u64, b: String)
+
+data Tree:
+    Node(v: u64, kids: Array of Tree)
+
+data Angle:
+    Angle(degrees: u64)
+
+data Row of A:
+    Row(cells: Array of A, name: String)
+
+Angle satisfies Eq:
+    fn eq(other: Angle) = self.degrees % 360 == other.degrees % 360
+
+fn nums(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
+fn from(n: u64, k: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i.wrappingAdd(k))
+fn bytes(n: u64) -> Array of u8 = Updating.tabulate(n, (_i) -> 7)
+fn flags(n: u64) -> Array of bool = Updating.tabulate(n, (i) -> i == 1)
+fn floats(n: u64) -> Array of f64 = Updating.tabulate(n, (i) -> i.toF64() / 2.0)
+fn texts(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
+fn recs(n: u64) -> Array of P = Updating.tabulate(n, (i) -> P.P(i, i.show()))
+fn maybes(n: u64) -> Array of (Maybe of u64) = Updating.tabulate(n, (i) -> if i == 1: Maybe.Nothing else: Maybe.Just(i))
+fn grid(n: u64) -> Array of (Array of u64) = Updating.tabulate(n, (i) -> nums(i))
+fn angles(n: u64, k: u64) -> Array of Angle = Updating.tabulate(n, (i) -> Angle.Angle(i.wrappingAdd(k)))
+rec fn tree(d: u64) -> Tree = if d == 0: Tree.Node(0, Updating.tabulate(0, (_i) -> Tree.Node(9, noKids()))) else: Tree.Node(d, twice(tree(d - 1)))
+fn noKids() -> Array of Tree = Updating.tabulate(0, (_i) -> leaf())
+fn leaf() -> Tree = Tree.Node(1, Updating.tabulate(0, (_i) -> unreachable("none")))
+fn twice(t: Tree) -> Array of Tree = Updating.tabulate(2, (_i) -> t)
+
+fn same(a: A is Eq, b: A) -> bool = a == b
+fn text(a: is Show) -> String = "<".concat(a.show()).concat(">")
+fn first(a: A is Ord, b: A) -> A = if a <= b: a else: b
+
+fn order(o: is Ordering) -> String = o.fold(() -> "lt", () -> "eq", () -> "gt")
+
+fn row(n: u64, f: u64 -> A) -> Row of A = Row.Row(Updating.tabulate(n, (i) -> f(i)), "r")
+
+fn main() -> () with Console =
+    Console.printLine(nums(3).show().concat(nums(0).show()).concat(nums(1).show()))
+    Console.printLine(bytes(2).show())
+    Console.printLine(flags(3).show())
+    Console.printLine(floats(3).show())
+    Console.printLine(texts(3).show())
+    Console.printLine(recs(2).show())
+    Console.printLine(maybes(3).show())
+    Console.printLine(grid(3).show())
+    Console.printLine(tree(2).show())
+    Console.printLine((nums(3) == nums(3)).show().concat((nums(3) == nums(4)).show()).concat((nums(3) == from(3, 1)).show()))
+    Console.printLine((texts(3) == texts(3)).show().concat((recs(3) == recs(3)).show()).concat((grid(3) == grid(4)).show()))
+    Console.printLine((angles(3, 0) == angles(3, 360)).show().concat((angles(3, 0) == angles(3, 1)).show()))
+    Console.printLine((tree(3) == tree(3)).show().concat((tree(3) == tree(2)).show()))
+    Console.printLine(order(nums(3).compare(nums(3))).concat(order(nums(2).compare(nums(3)))).concat(order(nums(3).compare(nums(2)))))
+    Console.printLine(order(from(1, 9).compare(from(2, 1))).concat(order(texts(3).compare(texts(4)))).concat(order(recs(3).compare(recs(1)))))
+    Console.printLine((nums(2) < nums(3)).show().concat((nums(3) >= from(3, 1)).show()).concat((grid(2) <= grid(2)).show()))
+    Console.printLine(same(nums(3), nums(3)).show().concat(same(texts(2), texts(3)).show()).concat(text(recs(1))).concat(text(floats(1))))
+    Console.printLine(first(from(2, 5), from(2, 4)).show().concat(first(bytes(3), bytes(2)).show()))
+    let r = row(2, (i) -> i)
+    Console.printLine(r.show().concat((r == row(2, (i) -> i)).show()).concat((r < row(3, (i) -> i)).show()))
+    Console.printLine(text(row(2, (i) -> i.show())).concat(same(row(2, (i) -> i.show()), row(1, (i) -> i.show())).show()))
+    let (n, t) = (nums(300000), texts(300000))
+    Console.printLine((n == nums(300000)).show().concat((n < nums(300001)).show()).concat((t == texts(300000)).show()))
+    Console.printLine((n.show() == nums(300000).show()).show().concat((t.show() == n.show()).show()))
