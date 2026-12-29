@@ -12,10 +12,11 @@ guide; the mark means the rule is decided and
 the compiler does not implement it yet, not that the rule is provisional.
 
 This page does not list which rules are built: that changes with every
-change to the compiler, and it is recorded in one place, the
+change to the compiler. The
+[implementation plan](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)
+(Phase status) records it, and the README's
 [status section](https://github.com/Constructive-Programming/fixed#status)
-of the README and the
-[implementation plan](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md).
+summarises it.
 
 ## The runtime
 
@@ -35,5 +36,6 @@ host.
 
 `examples/` is the living corpus the test suite checks. An example may
 type-check while the backend does not compile it. The pinned outputs under
-`examples/golden/` say which examples are expected to run and what they
-print; a change to the memory story also shows up there as a diff.
+`examples/golden/` say which examples are expected to compile and run, and what
+they print; a change to the memory story also shows up there as a diff. See
+[Which examples run](../getting-started.md#which-examples-run).

@@ -124,6 +124,20 @@ private[backend] trait EmitSlots extends EmitWords:
         case None => line(s"  %${x.name}.s = load i64, ptr $from")
       narrow(x, s"%${x.name}.s")
 
+  /** `x = f(as)`, a read or a write of an array's element in a slot ([[Arrays.inSlot]]): one read is copied, as [[load]]
+    * copies a cell's field.
+    */
+  protected def slotInArray(x: Var, f: String, as: List[Atom]): Unit =
+    def typed(a: Atom) =
+      if pointer(a.tpe) then s"ptr ${operand(a)}" else slotted(operand(a), a.tpe, ids.next().toString)
+    val args = as.map(typed).mkString(", ")
+    if x.ctype == CType.Unit then
+      line(s"  call void @$f($args)")
+      aliases(x.name) = "0"
+    else
+      line(s"  %${x.name}.s = call i64 @$f($args, ptr ${if flat then reserved(Size.most) else "null"})")
+      narrow(x, s"%${x.name}.s")
+
   /** The storage for a result of type `t` from code that may not know the type: none is needed for one word. */
   protected def placeFor(t: CType): String =
     t match
@@ -392,6 +406,8 @@ private[backend] object EmitSlots:
 
   val declarations: List[String] = List(
     "declare i64 @fx_slot_load(ptr, ptr, ptr)",
+    "declare i64 @fx_array_get_slot(ptr, i64, ptr, ptr)",
+    "declare void @fx_array_put_slot(ptr, i64, i64, ptr)",
     "declare void @fx_slot_store(ptr, i64, ptr)",
     "declare i64 @fx_slot_copy(i64, ptr, ptr)",
     "declare void @fx_slot_dup(i64, ptr)",

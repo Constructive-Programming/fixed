@@ -1,6 +1,6 @@
 # Bit manipulation in Fixed
 
-**Proposal · 29 December 2026** · [Benchmark findings](benchmark-opportunities.md#1-native-word-operations) · [Combined measurements](../../bench/comparison/continuations/integrated/RESULTS.md) · Follow-up: [Sets of small numbers](bit-set.md)
+**Proposal · 29 December 2026** · [Benchmark findings](benchmark-opportunities.md#1-native-word-operations) · [Combined measurements](../../bench/comparison/continuations/integrated/RESULTS.md) · Follow-up: [Sets of small numbers](bit-set.md), whose first stage is built
 
 Give fixed-width integers named bit operations, width queries, bit inspection, set-bit folds and rotations. All primitives are pure. A fold carries its callback’s effects. Keep the existing meanings of arithmetic, Boolean operators and integer conversions.
 

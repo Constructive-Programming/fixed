@@ -1,6 +1,6 @@
 # Flat values
 
-**Status: steps 1 to 3 done 2026-12-27, the ownership of arrays (step 4) 2026-12-28.** Every value has the size its type has, in code for one type, in generic code and across packages. This is the default (owner's decision of 2026-12-27); `--no-flat-values` turns it off for measurement. Open: arrays of records (step 4), and the TODO below.
+**Status: steps 1 to 3 done 2026-12-27, the ownership of arrays 2026-12-28, arrays of any element (step 4) 2026-12-29.** Every value has the size its type has, in code for one type, in generic code and across packages. This is the default (owner's decision of 2026-12-27); `--no-flat-values` turns it off for measurement. Open: the TODO below.
 
 **Spec:** `spec/compilation_model.md` Rules CM3.8 (every value has a known size) and CM3.9 (flat values); `spec/memory_management.md` Rules MM3.1, MM7.3, PR3.1 and PR6.2. **Decision:** `docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed". **Model:** `formal/Fixed/Layout.lean`, `formal/Fixed/Address.lean`, `formal/Fixed/Memory/Runtime/Flat.lean`.
 
@@ -38,7 +38,7 @@ Measured on `bench/imaging/mri_sense.fixed`, `n` = 256, one thread, million user
    - **2b. Known types.** Done: a pass (`FlatValues.scala`) gives each word of a known flat value a variable, so that the later passes see only what they know. `Variants.scala` writes and reads which variant a value is, and `EmitWords.scala` has the IR of words that travel together.
    - **2c. Generic code.** Done: a value of unknown size is a slot or the address of its words (`EmitSlots.scala`), an instance of a data type at a type parameter is built and read by the runtime from its witness (`fx_w_data`, `fx_data_*`), closures and tables get the place for their result, and packages pass such values to each other.
 3. **Known types.** Done and measured, below: one variable for each word, for arguments, results and loop variables.
-4. **No test for an array that the code owns.** Done 2026-12-28, below. Then arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`): open.
+4. **No test for an array that the code owns.** Done 2026-12-28, below. Arrays of records (D8, step 3, of `phase-5.1-numeric-arrays.md`): done 2026-12-29, for every element type but a resource. An element of several words takes 8 bytes for each; one with references is described once, in the array's header (`spec/memory_management.md` Rule MM16.3). `FlatValues` makes one access for each word, so a loop over an `Array of V3` has no record in it, and a `tabulate` of records or strings runs in lanes. Generic code reads and writes through the element's witness. Narrow fields of such an element are not packed: a record of an `f64` and a `u8` takes 16 bytes. That could change by a measurement. Model: `formal/Fixed/Memory/Runtime/Arrays.lean`.
 
 Apart from these: `Grid.tabulate` by rows and columns, with no division for each element. Done 2026-12-28, for every array whose step takes its position apart ("Rows and columns" in `phase-5.1-numeric-arrays.md`): `mri_sense` takes 40 % fewer cycles for it, 1.95 times those of C.
 

@@ -80,7 +80,7 @@ object RuntimeCalls:
       "fx_kframe_alloc" -> takes(0, "a continuation frame"),
       "fx_kframe_reset" -> reads()
     ) ++
-      Arrays.accesses.map(_ -> reads()) ++
+      Arrays.accesses.map(f => f -> (if Arrays.writes(f) then takes(2) else reads())) ++
       List(
         "fx_drop_moved",
         "fx_reuse",
@@ -118,6 +118,8 @@ object RuntimeCalls:
         "fx_frame_reset",
         "fx_frame_own",
         "fx_w_size",
+        Arrays.Element,
+        Arrays.Storage,
         "fx_max",
         "fx_u64_to_f64",
         "fx_u64_to_f32",

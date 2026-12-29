@@ -56,7 +56,7 @@ class DemandSuite extends munit.FunSuite:
       "        L.E => 0\n    y + first(xs)\n\n"
     assertEquals(roots(demands(code, "after(L.E)"), "after"), List("own"))
 
-  test("derived map: exclusive on the cell and the recursive slot, own on the element"):
+  test("derived map: exclusive on the cell and the recursive slot, read on the element, a number"):
     val code = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
       "    List.unfold(0, (i, build) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
       "            List.Cons(i, build(i + 1))\n    )\n\n"
@@ -69,7 +69,7 @@ class DemandSuite extends munit.FunSuite:
     val t = Backend.analyse(unit, fusion = false).fold(ds => fail(s"lowering failed: $ds"), _.demands)
     val map = t.params.get("List of u64.map[u64]").map(_.head).getOrElse(fail(s"${t.params.keys}"))
     assertEquals(map.root, Demand.Excl)
-    assertEquals(map.parts, Map(("List of u64", 0) -> Demand.Own, ("List of u64", 1) -> Demand.Excl))
+    assertEquals(map.parts, Map(("List of u64", 0) -> Demand.Read, ("List of u64", 1) -> Demand.Excl))
 
   test("a single-variant value rebuilt after its fields are read is reused without a match"):
     val code = "use std.io.Console\n\ndata P:\n    P(a: u64, b: String)\n\n" +

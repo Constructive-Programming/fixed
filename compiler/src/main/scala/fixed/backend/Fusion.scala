@@ -54,6 +54,11 @@ private[backend] trait Fusion:
   /** The derived unfolds whose step may return `build(seed)` itself: the next seed in the layer's place. */
   private[backend] val skipping = mutable.Set.empty[String]
 
+  /** The derived unfolds whose step may capture: a node is built after its children, never with a hole
+    * (`spec/memory_management.md` Rule MM7.1, "Trees").
+    */
+  private[backend] val holeless = mutable.Set.empty[String]
+
   /** The code of each lambda whose effect row is empty. */
   private[backend] val pureCode = mutable.Set.empty[String]
 
@@ -110,7 +115,8 @@ private[backend] trait Fusion:
       dropped: Set[String],
       prefix: List[(Var, Rhs)],
       bound: Option[(Atom, Atom)] = None,
-      skips: Boolean = false
+      skips: Boolean = false,
+      holeless: Boolean = false
   )
 
   final private case class Site(
@@ -129,7 +135,8 @@ private[backend] trait Fusion:
       unfolded: String,
       dropped: Set[String],
       prefix: List[(Var, Rhs)],
-      skips: Boolean
+      skips: Boolean,
+      holeless: Boolean
   ):
     def rt: CType = fold.ctype
     def bounds: List[Bound] = step :: stages ++ consumer
@@ -301,17 +308,17 @@ private[backend] trait Fusion:
         derivedKinds.get(g).flatMap {
           case (Kind.Unfold, d) if branching(d) =>
             as.takeRight(2) match
-              case List(seed, step) => Some((d, seed, step, None, skipping(g)))
+              case List(seed, step) => Some((d, seed, step, None, g))
               case _                => None
           case (Kind.UnfoldN, d) if branching(d) =>
             as.takeRight(4) match
-              case List(lim, seed, step, end) => Some((d, seed, step, Some((lim, end)), skipping(g)))
+              case List(lim, seed, step, end) => Some((d, seed, step, Some((lim, end)), g))
               case _                          => None
           case _ => None
         }
       case _ => None
-    tree.flatMap { (data, seed, step, bound, skips) =>
-      val p = Producer(seed, step, r, Nil, Set.empty, Nil, bound = bound, skips = skips)
+    tree.flatMap { (data, seed, step, bound, g) =>
+      val p = Producer(seed, step, r, Nil, Set.empty, Nil, bound, skipping(g), holeless(g))
       val kind = if bound.isDefined then Kind.UnfoldN else Kind.Unfold
       assemble(FoldCall(r, kind, data, Nil), p, view).filter(_.step.code.isDefined)
     }
@@ -441,7 +448,8 @@ private[backend] trait Fusion:
         p.unfolded.name,
         p.dropped ++ dead.filter(n => view.uses.get(n).contains(1) && !p.prefix.exists((_, q) => reads(q, n))),
         p.prefix.filterNot((x, _) => dead.contains(x.name)),
-        p.skips
+        p.skips,
+        p.holeless
       )
     }
 
@@ -836,18 +844,23 @@ private[backend] trait Fusion:
       case _ =>
         val ps = boundParams ++ ((seed -> s.seed) :: caps)
         val self = declaredSelf(s.data)
+        val lone = s.kind == Kind.Unfold || s.kind == Kind.UnfoldN
+        val node = Type.TypeRef(s.data, s.args)
         def foldBranch(tag: Int, fs: List[Atom], child: Atom => K => Expr): Expr =
           val declared = fs.zip(declaredFields(s.data)(tag))
           def go(rest: List[(Atom, Type)], done: List[Atom]): Expr =
             rest match
+              case Nil if lone =>
+                val r = typed(fresh("r", s.rt), node, Span.NoSpan)
+                Expr.Let(r, Rhs.Con(tag, done.reverse), Expr.Ret(r))
               case Nil                 => apply(s.consumer(tag), done.reverse, s.rt)(value(_)(Expr.Ret(_)))
               case (a, `self`) :: more => child(a)(r => go(more, r :: done))
               case (a, _) :: more      => go(more, a :: done)
-          if s.kind == Kind.Unfold || s.kind == Kind.UnfoldN then
+          if lone && !s.holeless then
             nodeFirst(
               tag,
               declared.map((a, d) => if d == self then Right(child(a)) else Left(a)),
-              Type.TypeRef(s.data, s.args)
+              node
             )
           else go(declared, Nil)
         def zeroBranch: Expr = s.endLeaf match

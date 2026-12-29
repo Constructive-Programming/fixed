@@ -257,7 +257,8 @@ object TyperPhase extends Phase:
           declaredEq = eq,
           invariants = Invariants.of(start.symbols, declared),
           predicates = Invariants.predicates(start.symbols, declared),
-          ownAt = OwnSizes.reading(start.symbols, items)
+          ownAt = OwnSizes.reading(start.symbols, items),
+          imported = Imports.laws(start, packages, items)
         ),
         items
       )
@@ -276,7 +277,7 @@ object TyperPhase extends Phase:
         laws.foldLeft(Declarations.check(fns, preludeSatisfactions ++ preludeDefaults))(PropTyper.capProps)
       }
     val (s0, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
-    val s1 = Declarations.singular(s0, items)
+    val s1 = Imports.typed(Declarations.singular(s0, items))
     Visibility.check(
       Hiding.check(
         PropLiterals.check(

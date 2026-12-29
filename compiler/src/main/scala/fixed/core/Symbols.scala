@@ -131,6 +131,15 @@ final case class SymbolTable(
   /** A variant's fields, in declaration order. */
   def fieldsOf(variant: SymbolId): Iterator[Denotation] = membersOf(variant).filter(_.kind == SymKind.Field)
 
+  /** The types of what a derived member of data type `data` at `args` reads (`spec/type_system.md` Rule 7.4): the
+    * fields of every variant, or the elements of the built-in array.
+    */
+  def partsOf(data: SymbolId, args: List[Type]): List[Type] =
+    if prelude.get("Array").contains(data) then args
+    else
+      val sigma = typeParamsOf(data).zip(args).toMap
+      variantsOf(data).toList.flatMap(v => fieldsOf(v.id).map(_.info.substituted(sigma)))
+
   /** Record applied type `t`, written at `span`. */
   def recordWritten(t: Type, span: Span): SymbolTable = copy(written = (t, span) :: written)
 

@@ -1,12 +1,13 @@
-// The number of ways to put n queens on an n × n board, n up to 31, so that none attacks another.
+// The number of ways to put n queens on an n × n board so that none attacks another. A set of
+// places is one `u64` word where the board has at most 64 rows, and an array of words where it has more.
 // Input: n (13)
 use std.io.Console
 
 type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
 // The rows left, the columns and diagonals attacked in the next one, and its places not tried yet.
-data Board:
-    Board(rows: u64, cols: u32, left: u32, right: u32, free: u32)
+data Board of S:
+    Board(rows: u64, cols: S, left: S, right: S, free: S)
 
 // The lowest free place gets a queen, or is passed over.
 data Search:
@@ -14,34 +15,34 @@ data Search:
     Stuck
     Try(take: Search, pass: Search)
 
-// `b` with a queen at `bit`, seen from the next row.
-fn place(full: u32, rows: u64, b: Board, bit: u32) -> Board =
-    let cols = b.cols.or(bit)
-    let left = b.left.or(bit).shiftLeft(1)
-    let right = b.right.or(bit).shiftRightLogical(1)
-    Board.Board(rows, cols, left, right, full.and(cols.or(left).or(right).not()))
+// The board with one more queen, seen from the next row.
+fn place(all: S is BitSet, rows: u64, cols: S, left: S, right: S, queen: S) -> Board of S =
+    let c = cols.union(queen)
+    let l = left.union(queen).up(all)
+    let r = right.union(queen).down()
+    Board.Board(rows, c, l, r, all.minus(c).minus(l).minus(r))
 
 // Each step decides one square, so `squares` bounds the depth.
-fn solutions(full: u32, squares: u64, start: Board) -> u64 with Overflow =
+fn solutions(all: S is BitSet, squares: u64, start: Board of S) -> u64 with Overflow =
     Search.unfoldN(squares, start, Search.Stuck, (b, build) ->
-        if b.rows == 0: Search.Solved
-        else: if b.free == 0: Search.Stuck
+        let Board.Board(rows, cols, left, right, free) = b
+        if rows == 0: Search.Solved
+        else: if free.isEmpty(): Search.Stuck
         else:
-            let bit = b.free.and(b.free.wrappingNegate())
-            let passed = Board.Board(b.rows, b.cols, b.left, b.right, b.free.xor(bit))
-            Search.Try(build(place(full, b.rows - 1, b, bit)), build(passed))
+            let queen = free.lowest()
+            let passed = Board.Board(rows, cols, left, right, free.minus(queen))
+            Search.Try(build(place(all, rows - 1, cols, left, right, queen)), build(passed))
     ).fold(() -> 1, () -> 0, (take, pass) -> take + pass)
 
 fn indices(n: u64) -> List of u64 =
     List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-// The solutions with the first queen in each column, counted in parallel.
-fn counts(n: u64) -> Counts with Overflow =
-    let full = (1 is u32).shiftLeft(n) - 1
-    let empty = Board.Board(n, 0, 0, 0, full)
-    Updating.tabulate(n, (i) -> solutions(full, n * n, place(full, n - 1, empty, (1 is u32).shiftLeft(i))))
+// The solutions with the first queen in each column, counted in parallel. `all` has the n places of a row.
+fn counts(n: u64, all: S is BitSet) -> Counts with Overflow =
+    let none = all.minus(all)
+    Updating.tabulate(n, (i) -> solutions(all, n * n, place(all, n - 1, none, none, none, S.single(i))))
 
 fn main() -> () with Console + Decode + Overflow + OutOfBounds =
     let n = u64.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
-    let found = counts(n)
+    let found = if n <= 64: counts(n, u64.upTo(n)) else: counts(n, BitArray.upTo(n))
     Console.printLine(indices(found.size()).fold(0 is u64, (sum, i) -> sum + found.at(i)).show())

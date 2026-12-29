@@ -121,8 +121,7 @@ object MatrixTests:
   /** How a run ended, given its exit code, standard output and standard error, as `stack.matrix` says it. */
   def ended(run: (Int, String, String)): String =
     run match
-      case (0, _, _)                                         => "yes"
-      case (102, _, err) if err.contains("fixed: ")          => err.stripPrefix("fixed: ").takeWhile(_ != '(').trim
-      case (_, _, err) if err.contains("Maximum call stack") => "host error"
-      case (code, _, "") if code > 128                       => "crash"
-      case other                                             => other.toString
+      case (0, _, _)                                => "yes"
+      case (102, _, err) if err.contains("fixed: ") => err.stripPrefix("fixed: ").takeWhile(_ != '(').trim
+      case (code, _, "") if code > 128              => "crash"
+      case other                                    => other.toString

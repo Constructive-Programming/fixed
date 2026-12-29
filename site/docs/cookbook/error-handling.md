@@ -5,7 +5,7 @@ commit to up front. The `Fail` effect propagates a failure without
 threading a result type through every signature
 ([`effects.md` §3](../effects.md)).
 
-Every sample on this page is taken from
+Most samples on this page are taken from
 `examples/03_option_result.fixed`, which compiles and runs (it prints
 `Result: 28`).
 
@@ -134,8 +134,10 @@ fn requireUserAge(users: is Map of (String, u64), name: String)
     )
 ```
 
-Only operations that abort, like `fail`, are built. An operation that
-returns to its caller through `resume` is specified and not built; see
+Abortive operations like `fail` compile as direct calls and checked
+aborts. A resuming operation compiles when its clause is a verified
+linear tail resume, or one inferred locally; a general resuming clause
+is rejected by the backend. See
 [Effects and handlers](effects-and-handlers.md).
 
 > Source: [`examples/03_option_result.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/03_option_result.fixed)

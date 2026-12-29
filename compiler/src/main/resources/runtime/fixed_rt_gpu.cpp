@@ -82,6 +82,9 @@ extern "C" DEVICE i8 fx_u_main(void);
 static void bytes_copy(void *to, const void *from, i64 n) {
     for (i64 i = 0; i < n; i++) ((char *)to)[i] = ((const char *)from)[i];
 }
+static void bytes_clear(void *to, i64 n) {
+    for (i64 i = 0; i < n; i++) ((char *)to)[i] = 0;
+}
 
 static int bytes_cmp(const void *a, const void *b, i64 n) {
     int c = 0;

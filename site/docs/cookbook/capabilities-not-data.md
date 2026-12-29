@@ -3,8 +3,11 @@
 Functions in Fixed declare what their arguments can *do*, not which
 container holds them. The signature names capabilities, and the
 compiler is to choose the representation
-([`type_system.md` §6](../type_system.md)). Representation selection
-is specified and not built yet.
+([`type_system.md` §6](../type_system.md)). Representation selection is
+built in part: source builds and package linking can apply selected
+representations; full rebinding in precompiled packages, link-time type
+tables, release clones and source-level cost inference remain open
+([README, Status](https://github.com/Constructive-Programming/fixed/blob/main/README.md#status)).
 
 ## Ask for the capability
 
@@ -75,8 +78,9 @@ In that example, `binarySearch` takes `sorted: C is ArrayLike of (A is Ord)`.
 The specification lets the capability set narrow the representation:
 with `Sequencing + Folding` the compiler may choose a linked list, and
 with `RandomAccess + Sized` it should choose a contiguous array
-([`type_system.md` §6.5](../type_system.md)). This is specified and
-not built. The weakest bound admits the most representations.
+([`type_system.md` §6.5](../type_system.md)). Source lowering and
+package linking apply part of this; the full general selector remains
+open. The weakest bound admits the most representations.
 
 The prelude's `RandomAccess of (A, I)` adds no member to
 `DenseIndexed of (A, I)`. It is a promise that `get` takes constant time
@@ -86,9 +90,10 @@ cost props are planned for a future release. The example above declares
 its own `RandomAccess`, which hides the prelude's.
 
 The prelude's built-in packed array satisfies `RandomAccess` and
-`Updating` for elements that fit a machine word: integers, floats, `bool`,
-`char` and small data types such as an enumeration. So a bound of the two
-selects it ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
+`Updating` for elements of every type but a resource: numbers, records,
+strings, other arrays. A record lies in the array itself, not behind a
+pointer, so a loop over its fields reads memory in order. A bound of the two
+selects the array ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
 
 ```fixed
 fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
@@ -125,7 +130,12 @@ Boxed satisfies Updating of (u64, u64):
     fn get(i: u64) = self.cells.get(i)
     Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f))
     fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))
+    assume prop validIndex
 ```
+
+`validIndex` is the law of `DenseIndexed`: `get` has a value at every
+position below the size. The compiler cannot prove it, so a type that does
+not state it gets `warning[W116]`. State it where you have checked it.
 
 `at` aborts with `OutOfBounds` when the position is outside the array.
 Where the compiler proves that it is inside, the packed array reads
@@ -183,6 +193,38 @@ it is passed to, or a member called on it: after
 the argument itself: `doubled(Updating.tabulate(3, (i) -> i.toF32()))`
 needs no `let`
 ([`type_system.md` §6.5.1](../type_system.md)).
+
+## Sets of small numbers
+
+A set such as the columns that queens attack fits in a word, with a bit for
+each place. `BitSet` lets the program speak of places, and name the word
+only where it makes the first set:
+
+```fixed
+// The squares of the next row that no queen attacks.
+fn free(all: S is BitSet, cols: S, left: S, right: S, queen: S) -> S =
+    let c = cols.union(queen)
+    let l = left.union(queen).up(all)
+    let r = right.union(queen).down()
+    all.minus(c).minus(l).minus(r)
+
+fn afterCorner(n: u64) -> u32 with Overflow =
+    let all = u32.upTo(n)
+    let none = all.minus(all)
+    free(all, none, none, none, u32.single(0))
+```
+
+`u32` has 32 places, `u64` has 64, and `BitArray`, an array of words, has
+any number, at the cost of an array for each new set. All give the same
+answers. `u32.upTo(40)` performs `Overflow`: a set that does not fit never
+loses a place. `up` takes the set to stay within, and there is no complement,
+because the width of the word would show in both
+([`stdlib.md`](../stdlib.md) Rule S4.9.n).
+
+A type of your own can satisfy `BitSet`. The compiler checks its bodies
+against the six laws: one that breaks a law is an error with the values that
+show it, and a law the compiler cannot decide is `warning[W116]`
+([properties](properties.md)).
 
 ## Tables that never change
 

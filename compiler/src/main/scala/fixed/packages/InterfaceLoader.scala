@@ -204,7 +204,7 @@ private[packages] object InterfaceLoader:
     case TypedPropExpr.BinOp(op, l, r, _) => s"(${renderPropExpr(l)} $op ${renderPropExpr(r)})"
     case TypedPropExpr.UnaryOp(op, o, _)  => s"($op${renderPropExpr(o)})"
     case TypedPropExpr.If(c, t, f, _)     =>
-      s"(if ${renderPropExpr(c)} then ${renderPropExpr(t)} else ${renderPropExpr(f)})"
+      s"(if ${renderPropExpr(c)}: ${renderPropExpr(t)} else: ${renderPropExpr(f)})"
     case TypedPropExpr.Call(c, as, _)       => s"$c(${as.map(renderPropExpr).mkString(", ")})"
     case TypedPropExpr.Method(r, m, as, _)  => s"${renderPropExpr(r)}.$m(${as.map(renderPropExpr).mkString(", ")})"
     case TypedPropExpr.Field(r, f, _)       => s"${renderPropExpr(r)}.$f"
@@ -212,5 +212,7 @@ private[packages] object InterfaceLoader:
       val bStr = bs.map(b => s"${b.name}: ${b.tpe}").mkString(", ")
       val stStr = st.fold("")(s => s" suchThat ${renderPropExpr(s)}")
       s"forall ($bStr)$stStr -> ${renderPropExpr(b)}"
-    case TypedPropExpr.Implies(a, c, _) => s"(${renderPropExpr(a)} implies ${renderPropExpr(c)})"
+
+    /** The grammar takes no parentheses around `implies`, which binds less than any operator. */
+    case TypedPropExpr.Implies(a, c, _) => s"${renderPropExpr(a)} implies ${renderPropExpr(c)}"
     case TypedPropExpr.Raw(src, _)      => src

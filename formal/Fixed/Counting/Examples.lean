@@ -48,6 +48,14 @@ def worded (from' : String) :=
 #guard problems 2 (made ++ worded "ov") = some []
 #guard problems 2 (made ++ worded "oz") = some ["f: fx_word makes a value while an abort may be pending"]
 
+/-- A frame for a yield is made only where the program yields, and then no abort is pending. -/
+def yielded (yes no : String) :=
+  s!"fn f 0 L ov c made 0 L oy r fx_yielding 0 0 0 0 L oz i oy {yes} {no} R _"
+/-- The frame, put as the continuation. -/
+def frame := "L bk r fx_yield_take 0 0 0 0 L bf k 0 1 bk L ou r fx_yield_put 0 0 0 1 bf R _"
+#guard problems 2 (made ++ yielded frame "R _") = some []
+#guard problems 2 (made ++ yielded "R _" frame) = some ["f: fx_yield_take makes a value while an abort may be pending"]
+
 /-- A cell `bx` with a hole, whose address is `hx`. -/
 def holed := "L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 "
 
@@ -244,6 +252,13 @@ def written (place : Nat) (rest : String) := s!"fn main 0 {value place} L bw r f
   some (["main: bv is dropped, but it is not owned"], some "drops a freed cell")
 #guard both 1 (written 1 "X bw") =
   some (["main: bv, which may be on a frame, is passed to fx_array_alone"], some "takes a frame cell without a test")
+-- An element is read as a part of its array: owned from a `dup` on, and gone with the array before that.
+def element (rest : String) := s!"fn main 0 {value 0} L bx r fx_array_get_ref 0 3 0 2 bv _ {rest} R _"
+#guard problems 1 (element "X bv") = some []
+#guard problems 1 (element "D bx X bv X bx") = some []
+#guard problems 1 (element "D bx X bv") = some ["main: ends still owning [bx]"]
+#guard problems 1 (element "X bx X bv") = some ["main: bx is dropped, but it is not owned"]
+#guard problems 1 (element "X bv D bx X bx") = some ["main: bx is duplicated after its last reference is gone"]
 
 -- A borrowed frame cell whose hole its callee leaves open, though in a cell of its own, or fills with a holed one; one read, or handed on, with the
 -- hole that an aborted call left.

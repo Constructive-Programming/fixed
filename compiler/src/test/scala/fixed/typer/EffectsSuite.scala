@@ -188,10 +188,12 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
         |    fn get(i: u64) = if i < self.n: Optional.some(200) else: Optional.none
         |Mine satisfies Sized of (u8, u64):
         |    fn size = self.n
-        |Mine satisfies DenseIndexed of (u8, u64)
+        |Mine satisfies DenseIndexed of (u8, u64):
+        |    assume prop validIndex
         |Mine satisfies Updating of (u8, u64):
         |    Self.fn tabulate(size: u64, f: u64 -> u8) = Mine.Mine(size)
         |    fn set(index: u64, value: u8) = self
+        |    assume prop validIndex
         |fn f() -> String = String.fromUtf8(Updating.tabulate(3, (_i) -> 65))
         |""".stripMargin
     )

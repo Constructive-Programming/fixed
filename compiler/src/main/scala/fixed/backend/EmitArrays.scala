@@ -19,6 +19,7 @@ private[backend] trait EmitArrays:
     val (ty, unit) = EmitArrays.accesses(f)
     val at = s"%array.$access.${ids.next()}"
     def typed(a: Atom, t: CType) = argument(a, t, EmitLLVM.llType)
+    def inSlot(v: Atom) = slotted(operand(v), v.tpe, s"$access.${ids.next()}")
     as match
       case List(a)     => line(s"  $at = getelementptr inbounds i8, ${typed(a, CType.Boxed)}, i64 16")
       case a :: i :: _ =>
@@ -27,17 +28,26 @@ private[backend] trait EmitArrays:
       case Nil => sys.error(s"internal: `$f` of nothing")
     val align = if unit == ty then "" else ", align 1"
     as.lift(2) match
+      case Some(v) if access == "put_ref" =>
+        line(s"  $at.old = load ptr, ptr $at")
+        line(s"  store ${inSlot(v)}, ptr $at")
+        line(s"  call void @fx_drop(ptr $at.old)")
+        aliases(x.name) = "0"
       case Some(v) =>
         val stored = v.tpe match
-          case CType.Bool =>
+          case CType.Bool if ty == "i8" =>
             line(s"  $at.v = zext i1 ${operand(v)} to i8")
             s"$at.v"
+          case _ if access == "put_word"   => inSlot(v).stripPrefix("i64 ")
           case _: CType.Imm if ty != "i64" =>
             line(s"  $at.v = trunc i64 ${operand(v)} to $ty")
             s"$at.v"
           case _ => zeroIfUnit(operand(v), v.tpe)
         line(s"  store $ty $stored, ptr $at$align")
         aliases(x.name) = "0"
+      case None if access == "get_word" =>
+        line(s"  $at.v = load i64, ptr $at")
+        narrow(x, s"$at.v")
       case None if x.ctype == CType.Bool =>
         line(s"  $at.v = load i8, ptr $at")
         line(s"  %${x.name} = icmp ne i8 $at.v, 0")
@@ -48,6 +58,15 @@ private[backend] trait EmitArrays:
           case _ => line(s"  %${x.name} = load $ty, ptr $at$align")
 
 private[backend] object EmitArrays:
+
+  /** The suffix of the access functions for a word of type `t` of an element that has several: it is stored as in a
+    * cell's slot, zero-extended.
+    */
+  def word(t: CType): String =
+    t match
+      case CType.Float(64) => "f64"
+      case CType.Boxed     => "ref"
+      case _               => "word"
 
   /** Each access emitted here, with the type it loads or stores and the type its index counts: the elements of a type
     * the code knows, and the little-endian values at any byte. An element in a slot, whose width a witness gives, is
@@ -61,7 +80,9 @@ private[backend] object EmitArrays:
       "64" -> "i64",
       "f32" -> "float",
       "f64" -> "double",
-      "bool" -> "i8"
+      "bool" -> "i8",
+      "word" -> "i64",
+      "ref" -> "ptr"
     )
     elements.flatMap((s, t) => List(s"fx_array_get_$s" -> (t, t), s"fx_array_put_$s" -> (t, t))).toMap ++
       Map(

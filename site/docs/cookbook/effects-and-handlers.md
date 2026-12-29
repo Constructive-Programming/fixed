@@ -292,9 +292,8 @@ function once, which then owns it, so the list itself is used up
 Package interfaces preserve these rules. If a library exports `discard`
 and a `Handle` whose release uses `Console + Log`, a caller must handle
 or declare both effects even when the library ships no function bodies.
-Moving one field leaves its siblings available. Discharge all owned
-parts before leaving scope, since automatic cleanup of leftover fields
-is still pending.
+Moving one field leaves its siblings owned; discharge them before leaving
+scope, since automatic cleanup of leftover fields is still pending.
 
 A value still owned when its scope ends is
 released there, the last acquired first, also when an abortive effect

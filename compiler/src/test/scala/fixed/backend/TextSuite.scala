@@ -336,7 +336,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "    rec fn size = match self:\n        Mine.Done => 0\n        Mine.More(_, t) => t.size().wrappingAdd(1)\n" +
       "    rec fn get(key: u64) = match self:\n        Mine.Done => Optional.none\n" +
       "        Mine.More(h, t) => if key == 0: Optional.some(h) else: t.get(key - 1)\n" +
-      "Mine satisfies Eq\nMine satisfies Ord\n" +
+      "    assume prop validIndex\nMine satisfies Eq\nMine satisfies Ord\n" +
       "Mine satisfies LittleEndian:\n    fn u16Le(at: u64) -> u16 with OutOfBounds = 0\n" +
       "    fn f32Le(at: u64) -> f32 with OutOfBounds = 0.0\n" +
       "fn text(b: B is Bytes) -> String with Decode = String.fromUtf8(b)\n" +

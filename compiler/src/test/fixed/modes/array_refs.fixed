@@ -1,0 +1,69 @@
+// Arrays whose elements hold references (spec/memory_management.md Rule MM16.3): strings, lists, functions, arrays,
+// records with some, and `Maybe` of these; shared, written over, given up before they are full, and filled by lanes.
+use std.io.Console
+
+data Named:
+    Named(name: String, k: u64)
+
+fn named(n: u64) -> Array of Named = Updating.tabulate(n, (i) -> Named.Named(i.show().concat("!"), i))
+fn filled(n: u64, x: A) -> Array of A = Updating.tabulate(n, (_i) -> x)
+fn ends(n: u64, x: A) -> Array of Maybe of A =
+    Updating.tabulate(n, (i) -> if i > 1: Maybe.Just(x) else: Maybe.Nothing)
+fn read(a: Array of A, i: u64) -> A with OutOfBounds = a.at(i)
+fn put(a: Array of A, i: u64, x: A) -> Array of A = if i < a.size: a.set(i, x) else: a
+fn or(a: Array of A, i: u64, d: A) -> A = a.get(i).fold((x) -> x, () -> d)
+fn swap(a: C is Updating of (A, u64), i: u64, j: u64) -> C with OutOfBounds =
+    let x = a.at(i)
+    let y = a.at(j)
+    a.set(i, y).set(j, x)
+
+fn text(p: Named) -> String = match p:
+    Named.Named(s, k) => s.concat(" ").concat(k.show())
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))
+
+fn applied(f: u64 -> u64, x: u64) -> u64 = f(x)
+
+// One row of the grid with one more in it; the other rows are the same cells as before.
+fn bumped(g: Array of Array of u64, y: u64, x: u64) -> Array of Array of u64 with OutOfBounds =
+    let row = g.at(y)
+    g.set(y, row.set(x, row.at(x).wrappingAdd(1)))
+
+// The step fails at `at`, when the first elements are there.
+fn upTo(n: u64, at: u64) -> Array of String with Fail of String =
+    Updating.tabulate(n, (i) -> if i == at: Fail.fail("at ".concat(i.show())) else: i.show().concat("."))
+
+fn tried(n: u64, at: u64) -> String with OutOfBounds =
+    handle upTo(n, at):
+        Fail.fail(e) => e
+        return(a) => a.at(a.size.wrappingSub(1))
+
+fn steps(n: u64) -> Array of (u64 -> u64) = Updating.tabulate(n, (i) -> (x: u64) -> x.wrappingMul(i))
+
+// Long enough for lanes; each element is a list of its own.
+fn lists(n: u64) -> Array of List of u64 = Updating.tabulate(n, (i) -> upto(i % 5))
+
+fn main() -> () with Console + OutOfBounds =
+    let a = named(5)
+    let b = put(a, 1, Named.Named("new".concat("est"), 77))
+    Console.printLine(text(a.at(1)))
+    Console.printLine(text(b.at(1)))
+    let c = b.set(1, Named.Named("other".concat("s"), 78)).set(2, a.at(4))
+    Console.printLine(text(c.at(1)).concat(", ").concat(text(c.at(2))))
+    Console.printLine(text(or(c, 9, a.at(0))))
+    Console.printLine(text(swap(c, 0, 1).at(0)))
+    let g = filled(3, "str".concat("ing"))
+    Console.printLine(read(put(g, 0, "zero".concat("th")), 0).concat(read(g, 0)))
+    let m = filled(3, Maybe.Just("some".concat("one")))
+    Console.printLine(read(put(m, 0, Maybe.Nothing), 0).show().concat(read(m, 2).show()))
+    let o = ends(4, "o".concat("pen"))
+    Console.printLine(read(o, 0).show().concat(read(o, 3).show()))
+    let grid = filled(3, filled(2, 5))
+    let next = bumped(bumped(grid, 1, 0), 1, 0)
+    Console.printLine(next.at(1).at(0).show().concat(next.at(0).at(0).show()).concat(grid.at(1).at(0).show()))
+    let fs = steps(3)
+    Console.printLine(applied(fs.at(2), 21).show())
+    Console.printLine(tried(6, 9).concat(tried(6, 4)).concat(tried(2000, 1999)).concat(tried(2000, 0)))
+    let all = lists(3000)
+    Console.printLine(upto(3000).fold(0, (s: u64, i) -> s.wrappingMul(3).wrappingAdd(total(all.at(i)))).show())

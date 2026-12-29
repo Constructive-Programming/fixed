@@ -180,6 +180,15 @@ static void thread_begin(void) {
     sigaction(SIGSEGV, &act, NULL);
     sigaction(SIGBUS, &act, NULL);
 }
+#else
+/* The calls of a WebAssembly module are on the engine's stack. Where it ends the engine throws, and no code of the module
+   sees that, a `catch_all` neither. So the host catches it, calls this and exits with the status it returns. */
+__attribute__((export_name("fixed_stack_overflow"))) int fixed_stack_overflow(void) {
+    static const char msg[] = "fixed: stack overflow (the host sets its size, as `node --stack-size=n` to n KiB)\n";
+    fflush(stdout);
+    fputs(msg, stderr);
+    return 102;
+}
 #endif
 
 /* Checked builds put a check word in front of every frame cell (the data stack below): minus the
@@ -246,6 +255,9 @@ static void room_end(void *p) { free(p); }
 
 static void bytes_copy(void *to, const void *from, int64_t n) {
     if (n) memcpy(to, from, (size_t)n);
+}
+static void bytes_clear(void *to, int64_t n) {
+    if (n) memset(to, 0, (size_t)n);
 }
 static int bytes_cmp(const void *a, const void *b, int64_t n) { return n ? memcmp(a, b, (size_t)n) : 0; }
 

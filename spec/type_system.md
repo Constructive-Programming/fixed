@@ -1,8 +1,12 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.52
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
+**Status:** Draft v0.5.53
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.52.** Rule 6.5.0 agrees with `spec/compilation_model.md` Rule CM3.4 (owner's decision of 2026-12-29).
 
 **Changes from v0.5.51.** Rule 6.3.0, "What may stand before `is`", as built: a refinement among the bounds of a type parameter, `N is Numeric + between(0, 150)`, is established at each call as one of a known type is. Before, nothing checked it.
 
@@ -998,7 +1002,7 @@ The representation-selection pass decides each **choice point** (Rule 5.1.1, ite
 
 Selection is **staged**. A choice point whose values never leave the package is decided when the package is compiled (Rule 5.1.1, item 3). Every other choice point is decided when the application is linked, from the summaries of every package (`spec/compilation_model.md` Rules CM8.3, CM8.4). The linker then binds the choice (Rule CM8.2). A package is compiled once, to code that works for every choice, and nothing is recompiled when a choice changes. The procedure below is the same at both stages; where they differ, the text says so.
 
-**Where a representation is chosen (Rule 6.5.0).** Each choice point is decided once, for every value it covers: all results of one function with an anonymous result type, all values of one data type for a field-local variable, all values built by one abstract constructor call with an anonymous type. Code that knows the choice uses the layout directly. All other code (a baseline version, `spec/compilation_model.md` Rule CM3.1; another package) uses the value through its witness, or through per-type accessors when the layout of a data type depends on the choice (Rule CM3.7). Selection never changes because a function was cloned, and cloning never changes a layout (Rule CM3.4). A type parameter is never selected: its user supplies it (Rule 5.1.1, item 1).
+**Where a representation is chosen (Rule 6.5.0).** Each choice point is decided once, for every value it covers: all results of one function with an anonymous result type, all values of one data type for a field-local variable, all values built by one abstract constructor call with an anonymous type. Code that knows the choice uses the layout directly. All other code (a baseline version, `spec/compilation_model.md` Rule CM3.1; another package) uses the value through its witness, or through per-type accessors when the layout of a data type depends on the choice (Rule CM3.7). Selection never changes because a function was cloned, and a clone changes the layout of private values only, which no other code can meet (Rule CM3.4). A type parameter is never selected: its user supplies it (Rule 5.1.1, item 1).
 
 #### 6.5.1 Inputs
 
@@ -2054,13 +2058,13 @@ Subtyping in Fixed is intentionally narrow:
 
 | Document | What it adds |
 |---|---|
-| `spec/syntax_grammar.ebnf` | All syntactic forms cited above |
-| `spec/quantities.md` | QTT inference, erasure, linearity, FBIP |
-| `spec/effects.md` | Effect rows, evidence passing, handler semantics |
-| `spec/properties.md` | `prop` semantics, static verification, the falsifier `fixed falsify`, `forall`/`implies` |
-| `spec/pattern_matching.md` | `match → fold` desugaring, exhaustiveness |
-| `spec/memory_management.md` | Lifetime classes, regions, Perceus RC insertion, drop specialization; consumes §6.5 output |
-| `spec/compilation_model.md` | Witnesses, choice points, binding at link, lock file, packages; consumes §5.1.1, §6.5, §8.4 |
-| `spec/diagnostics.md` | `inspect`, `trace`, interpolation in diagnostic sinks (Rule 5.1.3) |
-| `docs/references/scala3-compiler-reference.md` | Reference patterns from dotc — bidirectional typing, Recheck pattern |
-| `docs/plans/implementation-plan.md` | Phase plan, open design questions migrated above |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | All syntactic forms cited above |
+| [`spec/quantities.md`](quantities.md) | QTT inference, erasure, linearity, FBIP |
+| [`spec/effects.md`](effects.md) | Effect rows, evidence passing, handler semantics |
+| [`spec/properties.md`](properties.md) | `prop` semantics, static verification, the falsifier `fixed falsify`, `forall`/`implies` |
+| [`spec/pattern_matching.md`](pattern_matching.md) | `match → fold` desugaring, exhaustiveness |
+| [`spec/memory_management.md`](memory_management.md) | Lifetime classes, regions, Perceus RC insertion, drop specialization; consumes §6.5 output |
+| [`spec/compilation_model.md`](compilation_model.md) | Witnesses, choice points, binding at link, lock file, packages; consumes §5.1.1, §6.5, §8.4 |
+| [`spec/diagnostics.md`](diagnostics.md) | `inspect`, `trace`, interpolation in diagnostic sinks (Rule 5.1.3) |
+| [`docs/references/scala3-compiler-reference.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/references/scala3-compiler-reference.md) | Reference patterns from dotc — bidirectional typing, Recheck pattern |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase plan, open design questions migrated above |

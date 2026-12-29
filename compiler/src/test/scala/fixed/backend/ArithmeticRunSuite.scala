@@ -59,8 +59,8 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule S4.16.b: an unhandled OutOfBounds from `at` ends the program with status 101"):
     val src = header + "data One:\n    One(value: u64)\n\nOne satisfies DenseIndexed of (u64, u64):\n" +
-      "    fn size = 1\n    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none\n\n" +
-      "fn main() -> () with Console + OutOfBounds =\n    Console.printLine(One.One(5).at(0).show())\n" +
+      "    fn size = 1\n    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none\n" +
+      "    assume prop validIndex\n\nfn main() -> () with Console + OutOfBounds =\n    Console.printLine(One.One(5).at(0).show())\n" +
       "    Console.printLine(One.One(5).at(1).show())\n"
     modes.foreach { mode =>
       val (code, out, err) = run("bounds", src, "", mode, false)

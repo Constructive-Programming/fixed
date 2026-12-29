@@ -11,3 +11,46 @@
 .prev-next a {
   font-weight: 600;
 }
+
+/* Bars of the language comparison (bench/languages/run.py writes the markup into benchmarks.md). */
+.bench-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1.5rem 2rem;
+  margin: 1.5rem 0;
+}
+
+.bench p.bench-title {
+  margin: 0 0 0.4rem;
+  font-weight: 600;
+}
+
+.bench-row {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr 4rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.bench-row > span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-own {
+  font-weight: 700;
+}
+
+.bench-bar {
+  display: block;
+  height: 0.6rem;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: #8a919c;
+}
+
+.bench-own .bench-bar {
+  background: var(--primary-color);
+}

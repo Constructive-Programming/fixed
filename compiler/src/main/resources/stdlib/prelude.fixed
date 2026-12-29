@@ -429,6 +429,34 @@ cap BitRotation:
     fn rotateLeft(distance: u64) -> Self
     fn rotateRight(distance: u64) -> Self
 
+// A set of places 0, 1, 2 and so on (spec/stdlib.md Rule S4.9.n). `upTo` and `single` perform `Overflow` where the
+// provider has no such place. The other members are pure, so that a search step that uses them can fuse. The laws
+// compare two sets by what one has and the other has not, since a provider owes no `Eq`.
+cap BitSet:
+    // The places below `size`.
+    Self.fn upTo(size: u64) -> Self with Overflow
+    Self.fn single(place: u64) -> Self with Overflow
+    fn isEmpty -> bool
+    fn union(other: Self) -> Self
+    fn minus(other: Self) -> Self
+    // The set of the least place alone; empty for an empty set.
+    fn lowest -> Self
+    // Each place one higher, those in `within` kept.
+    fn up(within: Self) -> Self
+    // Each place one lower, 0 dropped.
+    fn down -> Self
+    prop unites: forall (a: Self, b: Self) ->
+        a.minus(a.union(b)).isEmpty() && b.minus(a.union(b)).isEmpty() && a.union(b).minus(a).minus(b).isEmpty()
+    prop removes: forall (a: Self, b: Self) ->
+        a.minus(b).minus(a).isEmpty() && b.minus(b.minus(a.minus(b))).isEmpty() && a.minus(a.minus(b).union(b)).isEmpty()
+    prop least: forall (s: Self) -> s.lowest().isEmpty() == s.isEmpty() && s.lowest().minus(s).isEmpty()
+    // With `least`: the least place and the rest are parts of the set that share none and leave none out.
+    prop partitions: forall (s: Self) -> s.minus(s.lowest().union(s.minus(s.lowest()))).isEmpty()
+    prop staysWithin: forall (s: Self, within: Self) -> s.up(within).minus(within).isEmpty()
+    // `up` then `down` gives back each place that was kept, and no other.
+    prop restores: forall (s: Self, within: Self) ->
+        s.up(within).down().minus(s).isEmpty() && s.minus(s.up(within).down()).up(within).isEmpty()
+
 // A number read from its decimal text (spec/stdlib.md §4.9), the whole string: for an integer type
 // digits only, leading zeros accepted, one leading `-` for a signed type; for `f32` and `f64`
 // `-?digits[.digits][(e|E)-?digits]`, rounded to nearest.
@@ -1141,6 +1169,18 @@ data Raster of A:
         if r.width == 0: r.cells.size() == 0
         else: r.cells.size() / r.width == r.height && r.cells.size() % r.width == 0
 
+// The provider of `BitSet` for any number of places (spec/stdlib.md Rule S4.9.n): 64 in each word, the lowest first. A
+// word past the end is empty, so sets of different lengths combine.
+data BitArray:
+    BitArray(words: Array of u64)
+
+fn $word(s: BitArray, i: u64) -> u64 = s.words.get(i).fold((w) -> w, () -> 0)
+
+// The position of the first word that is not empty among the last `left`, or the number of words.
+fn $firstWord(s: BitArray, left: u64) -> u64 =
+    let i = s.words.size().wrappingSub(left)
+    if left == 0 || $word(s, i) != 0: i else: $firstWord(s, left - 1)
+
 // Rule 7.4.h: a function whose row has `Diverge` may recurse without restriction (it may not
 // return). It has no operations, and no handler removes it.
 effect Diverge
@@ -1154,10 +1194,7 @@ Array satisfies RandomAccess of (A, u64)
 Array satisfies Updating of (A, u64)
 Array satisfies LittleEndian
 Array satisfies Sequencing of A
-Array satisfies Eq
-Array satisfies Ord
 Array satisfies Clone
-Array satisfies Substitutive
 // The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) =
@@ -1423,6 +1460,47 @@ u64 satisfies BitComposition:
                 let bit = rem.and(rem.wrappingNegate())
                 List.Cons(bit, rem.xor(bit))
         , List.Nil).fold(init, f)
+u32 satisfies BitSet:
+    Self.fn upTo(size: u64) = if size > 32: Overflow.overflow() else: u32.max.shiftLeft(size).not()
+    Self.fn single(place: u64) = if place >= 32: Overflow.overflow() else: (1 is u32).shiftLeft(place)
+    fn isEmpty = self == 0
+    fn union(other: u32) = self.or(other)
+    fn minus(other: u32) = self.and(other.not())
+    fn lowest = self.and(self.wrappingNegate())
+    fn up(within: u32) = self.shiftLeft(1).and(within)
+    fn down = self.shiftRightLogical(1)
+u64 satisfies BitSet:
+    Self.fn upTo(size: u64) = if size > 64: Overflow.overflow() else: u64.max.shiftLeft(size).not()
+    Self.fn single(place: u64) = if place >= 64: Overflow.overflow() else: (1 is u64).shiftLeft(place)
+    fn isEmpty = self == 0
+    fn union(other: u64) = self.or(other)
+    fn minus(other: u64) = self.and(other.not())
+    fn lowest = self.and(self.wrappingNegate())
+    fn up(within: u64) = self.shiftLeft(1).and(within)
+    fn down = self.shiftRightLogical(1)
+BitArray satisfies BitSet:
+    Self.fn upTo(size: u64) = BitArray.BitArray(Updating.tabulate(size / 64 + 1, (i) ->
+        if i < size / 64: u64.max else: u64.max.shiftLeft(size % 64).not()))
+    Self.fn single(place: u64) = BitArray.BitArray(Updating.tabulate(place / 64 + 1, (i) ->
+        if i < place / 64: 0 else: (1 is u64).shiftLeft(place % 64)))
+    fn isEmpty = $firstWord(self, self.words.size()) == self.words.size()
+    fn union(other: BitArray) =
+        let size = if self.words.size() < other.words.size(): other.words.size() else: self.words.size()
+        BitArray.BitArray(Updating.tabulate(size, (i) -> $word(self, i).or($word(other, i))))
+    fn minus(other: BitArray) =
+        BitArray.BitArray(Updating.tabulate(self.words.size(), (i) -> $word(self, i).minus($word(other, i))))
+    fn lowest =
+        let first = $firstWord(self, self.words.size())
+        BitArray.BitArray(Updating.tabulate(self.words.size(), (i) -> if i == first: $word(self, i).lowest() else: 0))
+    // As long as `within`, which may have a word more than `self`.
+    fn up(within: BitArray) = BitArray.BitArray(Updating.tabulate(within.words.size(), (i) ->
+        let carried = if i == 0: 0 else: $word(self, i - 1).shiftRightLogical(63)
+        $word(self, i).shiftLeft(1).or(carried).and($word(within, i))))
+    fn down = BitArray.BitArray(Updating.tabulate(self.words.size(), (i) ->
+        $word(self, i).shiftRightLogical(1).or($word(self, i.wrappingAdd(1)).shiftLeft(63))))
+// Equal where the places are, whatever the number of words.
+BitArray satisfies Eq:
+    fn eq(other: BitArray) = self.minus(other).isEmpty() && other.minus(self).isEmpty()
 i8 satisfies BitRotation
 i16 satisfies BitRotation
 i32 satisfies BitRotation

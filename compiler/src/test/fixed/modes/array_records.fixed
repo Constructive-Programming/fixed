@@ -1,0 +1,51 @@
+// Arrays of values of several words with no reference among them (spec/compilation_model.md Rule CM3.6): written and read
+// in code that knows the element, in generic code, from lanes, and as a constant's cell.
+use std.io.Console
+
+data Cell:
+    Cell(x: f64, k: u64, on: bool, y: f32)
+
+type Cells = RandomAccess of (Cell, u64) + Updating of (Cell, u64)
+
+let table: Array of Cell = cells(6)
+
+fn cells(n: u64) -> Array of Cell = Updating.tabulate(n, (i) -> Cell.Cell(i.toF64(), i, i > 2, 1.5))
+fn bounded(n: u64) -> Cells = Updating.tabulate(n, (i) -> Cell.Cell(0.5, i, true, -2.5))
+fn filled(n: u64, x: A) -> Array of A = Updating.tabulate(n, (_i) -> x)
+fn read(a: Array of A, i: u64) -> A with OutOfBounds = a.at(i)
+fn put(a: Array of A, i: u64, x: A) -> Array of A = if i < a.size: a.set(i, x) else: a
+fn swap(a: C is Updating of (A, u64), i: u64, j: u64) -> C with OutOfBounds =
+    let x = a.at(i)
+    let y = a.at(j)
+    a.set(i, y).set(j, x)
+
+fn text(c: Cell) -> String = match c:
+    Cell.Cell(x, k, on, y) => x.show().concat(" ").concat(k.show()).concat(" ").concat(on.show()).concat(" ").concat(y.show())
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+// Long enough for lanes.
+fn total(n: u64) -> u64 with OutOfBounds =
+    let all = cells(n)
+    upto(n).fold(0, (s: u64, i) -> s.wrappingMul(3).wrappingAdd(all.at(i).k))
+
+fn main() -> () with Console + OutOfBounds =
+    let a = cells(5)
+    let b = a.set(1, Cell.Cell(9.5, 77, true, 2.5)).set(4, a.at(3))
+    Console.printLine(text(a.at(1)))
+    Console.printLine(text(b.at(1)))
+    Console.printLine(text(b.at(4)))
+    Console.printLine(b.size.show())
+    Console.printLine(text(swap(bounded(3), 0, 2).at(0)))
+    let g = filled(4, Cell.Cell(0.5, 5, false, 0.25))
+    let h = put(g, 2, Cell.Cell(8.5, 6, true, 0.75))
+    Console.printLine(text(read(g, 2)))
+    Console.printLine(text(read(h, 2)))
+    Console.printLine(h.get(3).fold((c) -> text(c), () -> "none"))
+    Console.printLine(h.get(4).fold((c) -> text(c), () -> "none"))
+    let m = filled(3, Maybe.Just(4))
+    Console.printLine(read(put(m, 0, Maybe.Nothing), 0).show())
+    Console.printLine(read(m, 2).show())
+    Console.printLine(text(table.at(4)))
+    Console.printLine(table.size.show())
+    Console.printLine(total(3000).show())

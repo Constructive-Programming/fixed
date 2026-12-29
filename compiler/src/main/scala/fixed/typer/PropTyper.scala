@@ -258,11 +258,12 @@ object PropTyper:
     )
 
   /** The laws a satisfaction of `cap` by `self` discharges (`spec/stdlib.md` §4.7, Rule S4.8.a), as capability and law
-    * names: those of `StrictPartialOrd`, `PartialOrd` and `Ord` that `cap` reaches, and `Eq`'s where `self` declares its `eq`.
+    * names: those of the prelude's and the imported packages' capabilities that `cap` reaches, `Eq`'s only where `self`
+    * declares its `eq`.
     */
   def discharged(s: TyperState, cap: SymbolId, self: Type): List[(String, String)] =
-    lawsReached(s, cap).filter(d => d.name != "Eq" || declaresEq(s, self)).flatMap(d =>
-      Props.declaredIn(d.body).map(d.name -> _.name)
+    lawsReached(s, cap).filter((name, _) => name != "Eq" || declaresEq(s, self)).flatMap((name, props) =>
+      props.map(name -> _.name)
     )
 
   /** Whether the data type `self` declares its `eq` (whatever its arguments), or a program's satisfaction writes the
@@ -288,11 +289,12 @@ object PropTyper:
         val named = many.map((c, n) => s"`assume prop $c.$n`").mkString(" or ")
         Left((DiagCode.E067, s"`assume prop ${l.name}` names a law of several capabilities: write $named"))
 
-  /** The prelude's capabilities with laws (`Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord`) that `cap` reaches. */
-  private def lawsReached(s: TyperState, cap: SymbolId): List[Trees.CapDecl] =
-    TyperPhase.preludeLaws.filter(d =>
-      s.symbols.prelude.get(d.name).exists(c => s.members.closure(cap).contains(c.toInt))
-    )
+  /** The prelude's capabilities with laws, and those of the packages imported, that `cap` reaches, each with them. */
+  private def lawsReached(s: TyperState, cap: SymbolId): List[(String, List[Trees.PropDecl])] =
+    val reached = s.members.closure(cap)
+    TyperPhase.preludeLaws.filter(d => s.symbols.prelude.get(d.name).exists(c => reached.contains(c.toInt)))
+      .map(d => d.name -> Props.declaredIn(d.body)) ++
+      s.imported.filter(l => reached.contains(l.cap.toInt)).map(l => l.decl.name -> l.props)
 
   /** `T003` for a prop of a satisfaction of `cap` by `self` with the qualified name of a law the type discharges
     * (`Rev satisfies PartialOrd` with `prop transitive` is `Rev.PartialOrd.transitive`, `spec/stdlib.md` Rule S4.8.a),

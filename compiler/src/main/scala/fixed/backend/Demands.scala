@@ -152,20 +152,26 @@ final class Demands(
         val branches = Option.when(Core.branches(rhs).nonEmpty)(right(rhs, Need.zero, atRhs, fn))
         val inBranches = reuses(fn).collect { case (y, v) if !before(y) => v }
         val inner = walk(body, forward(x, rhs, live, ctx).copy(paired = ctx.paired ++ reused ++ inBranches), fn)
-        val xNeed = inner.getOrElse(x.name, Need.zero)
+        val need = inner.getOrElse(x.name, Need.zero)
+
+        /** A copy without references leaves what it was read out of as it was, however it is used. */
+        val xNeed = if x.ctype.refs || need.root == Demand.Zero then need else Need.read
         val here = branches.getOrElse(right(rhs, xNeed, atRhs, fn))
         join(join(here, inner - x.name), reused.map(_ -> Need.excl).toMap)
       case Expr.Dup(_, b)  => walk(b, ctx, fn)
       case Expr.Drop(_, b) => walk(b, ctx, fn)
 
-  /** `ctx` after `let x = rhs`: `x`'s path and type, and the paths `rhs` keeps while they stay live. */
+  /** `ctx` after `let x = rhs`: `x`'s path and type, and the paths `rhs` keeps while they stay live. An `x` without
+    * references is a copy: it holds nothing of what it was read out of.
+    */
   private[backend] def forward(x: Atom.Var, rhs: Rhs, live: Set[String], ctx: Ctx): Ctx =
-    val (path, key) = rhs match
+    val (from, key) = rhs match
       case Accessors.Read(o: Atom.Var, slot) =>
         (ctx.path(o.name).below(slot), ctx.keys.get(o.name).flatMap(slotKey(_, slot)))
       case Rhs.Move(v: Atom.Var)             => (ctx.path(v.name), ctx.keys.get(v.name))
       case FlatValues.Word(all: Atom.Var, i) => (ctx.path(all.name).below(i), typeKey(x.name))
       case _                                 => (Path(x.name, Nil), typeKey(x.name))
+    val path = if x.ctype.refs then from else Path(x.name, Nil)
 
     /** A counted `If` or `Switch` result may be any value its branches use, or a part of one. A keep
       * inside a branch reaches past it only through such a result: a heap cell it builds that is not

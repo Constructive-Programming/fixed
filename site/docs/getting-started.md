@@ -5,9 +5,9 @@ laika.excludeFromNavigation = false
 # Getting started
 
 Build the compiler from source with sbt, then use it to check, compile and
-ship Fixed programs. What the compiler builds today is recorded in one place,
-the [status section of the README][readme] and the
-[implementation plan][plan]; this page does not repeat it.
+ship Fixed programs. What the compiler builds today is recorded in the
+[implementation plan][plan] (Phase status and Examples); the README's
+[status section][readme] summarises it. This page does not repeat it.
 
 ## Prerequisites
 
@@ -46,8 +46,11 @@ sbt nativeImage
 
 This writes `target/native/fixed`, an executable that takes the same arguments
 and gives the same results. It needs no JVM and checks a small file in 0.05
-seconds, where `target/fixed` takes about 2. CI builds and tests it on Linux
-x86-64 only.
+seconds, where `target/fixed` takes about 2. It runs on every x86-64 processor,
+with glibc 2.34 (2021) or later. CI builds and tests it on Linux x86-64 only.
+
+The executable contains libraries of others. If you pass it on, give the files in
+`target/native/licenses` with it.
 
 ## Check a program
 
@@ -120,6 +123,10 @@ recursion may need more stack than in a normal build (`FIXED_RT_STACK`, below).
 where that is set. You can delete the directory at any time: the next `ship` compiles
 the runtime again, which takes about 0.3 s.
 
+`ship` writes nothing else beside the executable. To look at what `clang` gets, add
+`--save-temps`: the LLVM IR (`hello.ll`), the runtime's source and its bitcode
+(`hello.rt.bc`) are then beside it.
+
 A program uses several threads where there is enough work, without being asked:
 
 - for the elements of a large array (`tabulate`);
@@ -127,7 +134,10 @@ A program uses several threads where there is enough work, without being asked:
 - for a function of your own that calls itself more than once, where no call needs
   the result of another.
 
-This holds in generic code too, also where it is not specialised for the type.
+This holds in baseline generic code too, where a function is not specialised
+for the type, except where a lane would `dup`, `drop` or store a shared value
+whose witness says it is a reference, or the call goes through a capability
+table ([`quantities.md`](quantities.md) Rule Q5.13).
 
 The result is that of the sequential program: if several parts fail, the failure
 that comes first in that order is the one you see. `FIXED_RT_LANES=4` runs the
@@ -171,21 +181,17 @@ copies; `--format json` gives the same facts in the form of the checked-in
 
 The examples that compile and run are pinned by their output under
 `examples/golden/`; which parts of the language are built, and which
-examples compile, is in the [README][readme] and the
-[implementation plan][plan].
+examples compile, is in the [implementation plan][plan] (Phase status
+and Examples).
 
 ## Where to go next
 
-- [Language Specifications](type_system.md) — start with the type system;
-  every other spec page cross-references it.
-- [Cookbook](cookbook/README.md) — runnable recipes for capability bounds,
-  error handling, recursion schemes, phantom types, effects and properties.
-- [Compiler Details](compilation_model.md) — the compilation model, cost
-  contracts, diagnostics and reports.
-- [Editor support](editors.md) — VS Code, Zed, Neovim/Helix, Pygments,
-  highlight.js and Shiki.
-- [References](references/README.md) — assumptions, the bibliography and the
-  projects Fixed learns from.
+- Try [a cookbook recipe](cookbook/README.md) or [set up your editor](editors.md).
+- To build for WebAssembly or an AMD GPU, see [compilation targets](compiler/compilation-targets.md).
+- To inspect the compiler’s decisions, read about [reports](reports.md) and [benchmarks](benchmarks.md).
+- For language rules, start with the [type system](type_system.md). The
+  [specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md)
+  maps rule numbers to chapters.
 
 [readme]: https://github.com/Constructive-Programming/fixed/blob/main/README.md#status
 [plan]: https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md

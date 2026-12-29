@@ -273,6 +273,17 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
       case (Rhs.Call(Accessors.openGet, _, true), t: CType.Flat) if t.words.sizeIs > 1 =>
         val (all, ws) = (joined(x, t), split(x, t))
         inSlot(t, rhs)(s => Let(all, Rhs.Move(s), taking(all, ws)(is(ws))))
+      case (Rhs.Call(`read`, List(a, i), true), t: CType.Flat) =>
+        elements(i, t)(at =>
+          bound(at.zip(t.words).map((j, w) => access("get", w, List(one(a, env), j))), t)
+        )
+      case (Rhs.Call(`write`, List(a, i, v), true), _) =>
+        val t = v.tpe
+        val ws = as(v, t, env)
+        elements(i, t)(at =>
+          val puts = at.zip(ws).map((j, w) => access("put", w.tpe, List(one(a, env), j, w)))
+          puts.init.foldRight(Let(x, puts.last, k(env)))(Let(lower.fresh("put", CType.Unit), _, _))
+        )
       case (Rhs.Call(note, _, true), _) if Relied.note(rhs).isDefined =>
         val read = Relied.note(rhs).toList.flatten.map {
           case v @ Var(_, t: CType.Flat) if t.words.sizeIs != 1 => joined(v, t)
@@ -303,6 +314,22 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
         val w = split(x, t).head
         right(rhs, t, env)(r => Let(w, r, is(List(w))))
       case (_, t) => right(rhs, t, env)(r => Let(x, r, k(env)))
+
+  /** The places of the words of element `i` of an array whose elements are of type `t`, in words, for `k`. */
+  private def elements(i: Atom, t: CType)(k: List[Atom] => Expr): Expr =
+    val n = t.words.size
+    def number(v: Int) = Atom.IntC(v, i.tpe)
+    val first = lower.fresh("at", i.tpe)
+    val rest = (1 until n).map(j => lower.fresh("at", i.tpe) -> j).toList
+    if n == 1 then k(List(i))
+    else
+      val all = rest.foldRight(k(first :: rest.map(_._1))) { case ((at, j), b) =>
+        Let(at, Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(first, number(j))), b)
+      }
+      Let(first, Rhs.Prim(PrimOp.Exact(PrimOp.Mul), List(i, number(n))), all)
+
+  private def access(what: String, word: CType, as: List[Atom]): Rhs =
+    Rhs.Call(s"fx_array_${what}_${EmitArrays.word(word)}", as, runtime = true)
 
   /** `rhs`, which gives a value of type `t`, on words, for `k`. */
   private def right(rhs: Rhs, t: CType, env: Env)(k: Rhs => Expr): Expr =
@@ -348,6 +375,10 @@ object FlatValues:
     */
   val join = "fx_words"
   val word = "fx_word"
+
+  /** The read and the write of an array's element of a flat type ([[Arrays.flat]]). */
+  private val read = s"fx_array_get_${Arrays.flat}"
+  private val write = s"fx_array_put_${Arrays.flat}"
 
   /** What the name of a static witness begins with that is no witness of the runtime's: the numbers of a size follow. */
   val witness = "flat:"

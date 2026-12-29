@@ -1,8 +1,14 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.53
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
+**Status:** Draft v0.4.55
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-29
+
+**Changes from v0.4.54.** Rules P3.1.b and P7.7.a, as built: the props of a capability of another package are obligations of a satisfaction, as those of the prelude are. Before, a satisfaction that broke one compiled without a report.
+
+**Changes from v0.4.53.** Rule P3.1.b (new; owner's decision of 2026-12-29): the laws of every capability of the prelude are obligations of a program's type that satisfies it, and one that stays open is `W116`.
 
 **Changes from v0.4.52.** OQ-P11 is decided (owner, 2026-12-29): a call in a prop is shown to return, as before. Rule P4.2.c: `size` of a `List` is in the fragment. Rule P4.2: a call whose result is a type parameter of the callee's capability, as `size` is, has the range of the type at the call.
 
@@ -214,6 +220,16 @@ The prover alone says nothing of `big`: for it, `mk` is a function it does not k
 - **Use.** A range goal that reads a call of a member takes the instances of the props that name the call: `share` performs nothing. On a value of a known type, a prop counts where that type upholds it, whatever the others do. On a value known only by a bound, it counts where the program has a satisfaction, every one of them upholds it, and the capability is not `pub`, since another package could satisfy it with other bodies. A capability that no type satisfies has no such fact: a false prop of it would else hide the `E103` of its other props. As at the top level (Rule P7.2.c), nothing is named where the prop is used.
 - **No circle.** What a body of the member may run takes nothing from the prop, by the names that the bodies mention: the proof for a satisfaction would else rest on itself. *(Author's choice.)*
 - **Limits, as built.** The binders are of `Self`, of integer types, or of types that the prop only passes on or asks the size of. A prop that reads a field, compares two values with `==`, or calls another function is no fact of a call.
+
+**Rule P3.1.b (A program's satisfaction of a capability of the prelude).** *(Owner's decision of 2026-12-29.)* Each prop that a capability of the prelude states is an obligation of every satisfaction in the program that reaches the capability, directly or through `extends`. It is read with `Self` as the type, takes the definitions of the bodies the satisfaction gives (Rule P4.2.b), and has a status of its own, under the name `T.Cap.prop`:
+
+- **Refuted** is `error[E102]` with the counterexample, at the satisfaction.
+- **Open** is `warning[W116]` at the satisfaction, one for each law. `assume prop <name>` in the satisfaction trusts it; the status is then `assumed`. A type with two satisfactions that reach the capability owes the law at each.
+- **Open is refused** for the laws that code relies on: those of `Integral` (`spec/stdlib.md` Rule S4.9.k), `Monoid` (Rule S4.18.b), `Updating` and `Grid` (Rule S4.16.i), and of `Eq` and the orders (Rules S4.7 and S4.8.a). They are `error[E112]` until proved or, where their rules allow it, assumed.
+
+The satisfactions that the prelude itself writes are the prelude's to keep, and report nothing in a program that uses them.
+
+The props of a capability of another package are obligations in the same way (Rule P7.7.a), and one that stays open is never refused. A prop that the capability writes with `assume` is trusted for every type, and no obligation. A prop that names what its package does not export cannot be read by the importer, so it is open. As built, such a prop is no fact of a call in the importer (Rule P3.1.a), whatever its status.
 
 ### 3.2 Data members (Rule P3.2)
 
@@ -668,11 +684,11 @@ A status answers two separate questions. **May the compiler rely on the prop?** 
 
 **Rule P7.7.a (inheritance and satisfactions).** A prop inherited through `extends` (§10) is verified per satisfaction (`spec/type_system.md` Rule 8.4), so its status is recorded per `(prop, satisfaction)` pair. A link unit may hold several satisfactions of one `(type, capability)`; each is its own pair. A child's prop with the name of a parent's is a prop of its own (§10.2) and has its own status; the parent's prop is verified for the same satisfaction as any other.
 
-The pair is verified in the package that declares the satisfaction, which may not be the package that declares the capability. The status is recorded in that package's interface (`spec/compilation_model.md` Rule CM7.1). An importer takes a recorded status as it stands and does not verify the prop again.
+The pair is verified in the package that declares the satisfaction, which may not be the package that declares the capability. The status is recorded in that package's interface (`spec/compilation_model.md` Rule CM7.1). An importer takes a recorded status as it stands and does not verify the prop again. A prop that is refuted or open is reported by that package's compile (Rule P3.1.b).
 
 `--require-proved` applies to the props verified in the package being built; the verdict line of Rule P7.7.b counts the statuses recorded by dependencies separately.
 
-**Implementation status for Rules P7.1.a and P7.7.** The [current CLI](../README.md#available-commands-and-reports) reports per-file totals in text and [per-property JSON verdicts](../docs/json-reports.md). Package builds honor manifest budgets under Rule P7.1.a. Dependency totals remain planned. The JSON Lines records in `props.lock` serve the proof cache.
+**Implementation status for Rules P7.1.a and P7.7.** The [current CLI](https://github.com/Constructive-Programming/fixed/blob/main/README.md#available-commands-and-reports) reports per-file totals in text and [per-property JSON verdicts](https://github.com/Constructive-Programming/fixed/blob/main/docs/json-reports.md). Package builds honor manifest budgets under Rule P7.1.a. Dependency totals remain planned. The JSON Lines records in `props.lock` serve the proof cache.
 
 **Rule P7.7.b (verdict).** `fixed compile` reports one verdict line giving the count of each status and of open/failed props:
 
@@ -939,17 +955,17 @@ fn parsePort(s: String) -> N is PortRange(1024, 49151) with Fail of String =
 
 | Document | Relationship |
 |---|---|
-| `spec/syntax_grammar.ebnf` | `PropDecl`, `PropExpr`, `ForallExpr`, `ImpliesExpr` syntax |
-| `spec/type_system.md` | §5.3 (`Part`), §5.4 (`Self`), §6.4 (Marker class — refinement caps), §7.4.a (auto-derived `fold`); Rule 8.4 (satisfactions and `using`) behind Rules P5.3.b and P7.7.a; Rule 6.5.5 (the lock file's hysteresis) behind Rule P7.9.e; OQ7 deferred per §3.3 |
-| `spec/quantities.md` | Rule Q5.5 (prop bodies at quantity 0), Q5.9 / Q5.10 (semiring usage); fork sites (Rule Q5.13.a) are facts-lane decisions (Rule P7.8.a) |
-| `spec/cost.md` | Cost props (Rule P3.5): the contract language, inference, the statuses an asymptotic bound can have, and their lane (Rule CT6.5); measured costs in selection (Rule CT8.2) |
-| `spec/compilation_model.md` | Prop bodies in the interface tier (Rule CM7.2); the content hash (Rule CM7.1) behind Rule P7.4; Rule CM5.2 behind Rule P5.3.c; choice points and their binding at link (Rules CM8.1, CM8.4) behind Rule P7.4; summaries (Rule CM8.3); the profile file (Rule CM8.6) behind Rule P7.9; clones at link (Rule CM8.7) behind Rule P7.8.c |
-| `spec/reports.md` | Coverage statuses built on Rule P7.7; finite enumeration (Rule P7.3) uses the cardinality count; counters (Rule RP3.3) are the demand side of Rule P7.9; the lock file and the profile file (Rule RP5.3); the link report (Rule RP5.4) |
-| `spec/diagnostics.md` | The failure report of a prop is a diagnostic sink (Rule DG3.2) and prints by Rule DG3.4; the prover ignores diagnostics (Rule DG3.3) |
-| `spec/effects.md` | Effects forbidden in props (§4.2 here); linear resumption (§3.5 there) is independent of OQ-P6 |
-| `spec/pattern_matching.md` | Rule M6.2 (refinement-aided exhaustiveness) shares prop-evidence machinery |
-| `spec/memory_management.md` | Props in the facts lane (Rule P7.8) inform reuse decisions and bounds-check elision |
-| `docs/decisions/P8-pbt-repositioning.md` | The repositioning of PBT as the owner amended it: `tested` retired, the falsifier `fixed falsify`, enumeration in the prover, the split commands |
-| `docs/decisions/P7-stratified-verification.md` | Proposed quantity-0 proofs (OQ-P4) |
-| `docs/references/scala3-compiler-reference.md` | Phase-indexed denotations (§4.4) — verified props annotate symbols |
-| `docs/plans/implementation-plan.md` | Phase 3 deliverable: `caps/PropVerifier.scala`; structured error reporting per the project-wide CLI guidelines |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | `PropDecl`, `PropExpr`, `ForallExpr`, `ImpliesExpr` syntax |
+| [`spec/type_system.md`](type_system.md) | §5.3 (`Part`), §5.4 (`Self`), §6.4 (Marker class — refinement caps), §7.4.a (auto-derived `fold`); Rule 8.4 (satisfactions and `using`) behind Rules P5.3.b and P7.7.a; Rule 6.5.5 (the lock file's hysteresis) behind Rule P7.9.e; OQ7 deferred per §3.3 |
+| [`spec/quantities.md`](quantities.md) | Rule Q5.5 (prop bodies at quantity 0), Q5.9 / Q5.10 (semiring usage); fork sites (Rule Q5.13.a) are facts-lane decisions (Rule P7.8.a) |
+| [`spec/cost.md`](cost.md) | Cost props (Rule P3.5): the contract language, inference, the statuses an asymptotic bound can have, and their lane (Rule CT6.5); measured costs in selection (Rule CT8.2) |
+| [`spec/compilation_model.md`](compilation_model.md) | Prop bodies in the interface tier (Rule CM7.2); the content hash (Rule CM7.1) behind Rule P7.4; Rule CM5.2 behind Rule P5.3.c; choice points and their binding at link (Rules CM8.1, CM8.4) behind Rule P7.4; summaries (Rule CM8.3); the profile file (Rule CM8.6) behind Rule P7.9; clones at link (Rule CM8.7) behind Rule P7.8.c |
+| [`spec/reports.md`](reports.md) | Coverage statuses built on Rule P7.7; finite enumeration (Rule P7.3) uses the cardinality count; counters (Rule RP3.3) are the demand side of Rule P7.9; the lock file and the profile file (Rule RP5.3); the link report (Rule RP5.4) |
+| [`spec/diagnostics.md`](diagnostics.md) | The failure report of a prop is a diagnostic sink (Rule DG3.2) and prints by Rule DG3.4; the prover ignores diagnostics (Rule DG3.3) |
+| [`spec/effects.md`](effects.md) | Effects forbidden in props (§4.2 here); linear resumption (§3.5 there) is independent of OQ-P6 |
+| [`spec/pattern_matching.md`](pattern_matching.md) | Rule M6.2 (refinement-aided exhaustiveness) shares prop-evidence machinery |
+| [`spec/memory_management.md`](memory_management.md) | Props in the facts lane (Rule P7.8) inform reuse decisions and bounds-check elision |
+| [`docs/decisions/P8-pbt-repositioning.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P8-pbt-repositioning.md) | The repositioning of PBT as the owner amended it: `tested` retired, the falsifier `fixed falsify`, enumeration in the prover, the split commands |
+| [`docs/decisions/P7-stratified-verification.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P7-stratified-verification.md) | Proposed quantity-0 proofs (OQ-P4) |
+| [`docs/references/scala3-compiler-reference.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/references/scala3-compiler-reference.md) | Phase-indexed denotations (§4.4) — verified props annotate symbols |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase 3 deliverable: `caps/PropVerifier.scala`; structured error reporting per the project-wide CLI guidelines |

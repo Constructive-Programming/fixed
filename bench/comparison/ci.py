@@ -382,8 +382,9 @@ def summarize(samples):
 
 def output(*command):
     try:
-        text = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, check=True).stdout.strip()
+        proc = subprocess.run(command, cwd=ROOT, text=True, capture_output=True, check=True)
+        # rustup logs installation progress on stderr. java -version uses stderr for its version.
+        text = proc.stdout.strip() or proc.stderr.strip()
         # The JVM may first say which options it takes from the environment.
         return next((line for line in text.splitlines() if not line.startswith("Picked up")), "")
     except (OSError, subprocess.SubprocessError):
