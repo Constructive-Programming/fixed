@@ -229,6 +229,17 @@ last section maps those citations back to the pages here.
   effects with evidence passing, Perceus reference counting, FBIP and reuse.
   Fixed adopts the model wholesale and pushes the representation choice into
   the compiler.
+- [Bend](https://github.com/bendlang/bend) — a parallel functional language.
+  Its [runtime paper](https://github.com/bendlang/bend/blob/main/paper/BendRT.pdf)
+  is the source of two versions of a fork, parallel near the root and
+  sequential in the leaves. Fixed does not take its forks into equal parts,
+  nor marks in the source as the only way to run in parallel.
+- [ParLang](https://github.com/vansweej/parlang) — a small ML-like language
+  whose [abstract machine](https://github.com/vansweej/parlang/blob/main/docs/adr/0008-core-cek-machine.md)
+  holds functions as data (Reynolds' defunctionalisation), and whose
+  [kernel check](https://github.com/vansweej/parlang/blob/main/docs/adr/0010-kernel-eligibility-predicate.md)
+  numbers the reasons for which it refuses a function. Fixed compiles calls of
+  closures the first way; numbered refusals are planned.
 - [eo](https://eo.constructive.dev/) — existential optics for Scala 3, and the
   source of the site pipeline.
 - [Cardinality](https://cardinality.constructive.dev/) — the sister

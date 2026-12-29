@@ -270,11 +270,23 @@ These are decided, and not built or only in part:
 The [implementation plan](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)
 follows each of them.
 
-## Whose shoulders
+## References and Inspirations
 
-Effects compiled by evidence, precise reference counts and reuse in place come
-from [Koka](https://koka-lang.github.io/koka/doc/index.html). Quantities come
-from Quantitative Type Theory, by way of Idris 2. The data stacks follow Goose,
-and generic code that learns a type's size at run time follows Neut. The
-[bibliography](references/bibliography.md) names the papers and says what Fixed
-takes from each.
+Fixed takes ideas from other languages, and owes a debt to each:
+
+- [Koka](https://koka-lang.github.io/koka/doc/index.html): effects compiled by
+  evidence passing, precise reference counts, and reuse in place. It is the
+  base that Fixed builds on.
+- [Idris 2](https://www.idris-lang.org/): quantities, from Quantitative Type
+  Theory.
+- [Goose](https://github.com/aardappel/goose): data stacks, which free memory
+  without counting.
+- [Neut](https://vekatze.github.io/neut/): generic code that learns the size of
+  a type at run time.
+- [Bend](https://github.com/bendlang/bend): work split near the root of a tree
+  until every core is busy, and plain sequential code in the leaves.
+- [ParLang](https://github.com/vansweej/parlang): closures treated as data, so
+  that a call becomes a choice between known functions.
+
+The [bibliography](references/bibliography.md) names the papers behind these
+and other ideas, and says what Fixed takes from each.
