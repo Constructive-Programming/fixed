@@ -4,7 +4,7 @@ import fixed.parsing.Parser.*
 
 /** What `par` makes of the call after it (`spec/quantities.md` Rule Q5.13.e.1): the same call, each argument that takes
   * something to compute marked as a lane ([[Trees.Lane]]). An operator gets here only in parentheses: without them it is
-  * read after the `par`.
+  * read after the `par`. A `tabulate` is one lane as a whole, and its steps are what runs in parallel.
   */
 private[parsing] object Lanes:
 
@@ -36,8 +36,9 @@ private[parsing] object Lanes:
         )
       call
     marked match
-      case None    => refused("and there is no call here")
-      case Some(t) =>
+      case Some(_) if Trees.tabulates(call) => Trees.Ascribed(call, Trees.Lane(par, call.span), call.span)
+      case None                             => refused("and there is no call here")
+      case Some(t)                          =>
         val n = Trees.children(t).count {
           case Trees.Ascribed(_, Trees.Lane(`par`, _), _) => true
           case _                                          => false

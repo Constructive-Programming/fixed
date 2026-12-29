@@ -76,6 +76,8 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 | `Console` | seq | seq | seq | `E113` |
 
 - The abortive rows are the strongest part: every form keeps the first failure in order, and it is the same with one lane and eight.
+- `parMap` and `parFoldMap` (`spec/stdlib.md` §4.18) have the column of `par`, but for "keeps a shared string": one reference for each
+  element is more than the parent can make before the fork, so that is `E113` (gap 17).
 - "Keeps a shared string" is the one row where the memory model alone keeps calls in order (Rule MM17.3). A lane of a `par` may pass the
   string on: the parent makes the reference before the fork (Rule MM17.1.a, 2026-12-27).
 - Since 2026-12-29 an array holds strings and records, so a `tabulate` can return them; it was `B005`.
@@ -243,6 +245,8 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | `pub data` with an invariant | yes (2026-12-28) |
 | closure in a lane, member in a lane | `E113` |
 | result chosen by the compiler, `-> is Folding of u64` | `B005` in the library, also if it is an argument given back; in one program, yes (2026-12-29) (gap 22) |
+| `parMap`, `parFoldMap` with a lambda, of a list or an array | yes |
+| the same through a bound, `is Parallel of u64`, given a `List` | `B002`, `B005` (gap 32) |
 
 Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
 should be. The border was the axis with most holes. The test
@@ -312,7 +316,7 @@ failure, and 64 KiB for 1,000 calls is 65 bytes a call. A pending failure is one
 | No shared writes (disentanglement: MPL) | · | plain counts, no atomics | yes | yes |
 | Witness tables (Swift) | hides facts | seq behind a table | is the form | yes |
 | Refinements (Liquid Haskell) | is the form | yes | yes | `E107` |
-| Classes with laws (Haskell) | is a form | `Parallel` not built | is the form | · |
+| Classes with laws (Haskell) | is a form | `Parallel`: `Monoid` owes its laws | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
 | Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes |
 | Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
@@ -419,8 +423,8 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 5 | A step (`if`, `match`, a call, a closure) between two own calls: no lanes, and no word in the report | silent | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
-| 16 | In a package, a lane may not call a closure or a member | refused | 7 |
-| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds | in order, or refused | 1 |
+| 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
+| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
 | 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
 | 19 | The shared version of generic code: `tabulate` does not test the witness, and no form looks through a table | in order | 1 |
 
@@ -433,6 +437,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
+| 32 | A function of a package that asks for `is Parallel of u64`, called with a `List`: `B002`. The shared version of the member drops elements of a type it does not know, for which it has no `Cleanup` | refused | 7 |
 | 22 | A type the compiler chooses, `-> is Folding of u64`: `B005` for a `pub fn` or `pub let` of a package, and for a field, an element of a list, the result of a member and that of a nested `fn`, unless it is the type the compiler takes for the bound; the result of a top-level `fn` and a constant work in one program (2026-12-29) | refused | 7 |
 
 Suggestions:

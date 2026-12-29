@@ -80,8 +80,8 @@ bound on the number of terms. A *type* can say it, since a type chooses its oper
    takes is the oldest offer of another, so the largest. Generic code forks as well: a witness is static data, and its
    `kind`, read before the fork, tells whether a lane would change a count. Left: calls through a capability table,
    which need the row the capability declares.
-6. **Done:** `par f(a(x), b(y), …)`, on the same runtime call (below). `cap Monoid`: done. Then `cap Parallel`; then integer
-   sums (OQ-Q6).
+6. **Done:** `par f(a(x), b(y), …)`, on the same runtime call (below). `cap Monoid`: done. `cap Parallel`: done
+   ("`cap Parallel`" below). Left: integer sums (OQ-Q6).
 7. **Done.** Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
    stack, which two lanes cannot both push on. A side that another thread runs builds in an area of its own, whose
    chunks the parent links into its area at the join (`area_link`; `formal/Fixed/Memory/Runtime/Splice.lean`).
@@ -285,6 +285,29 @@ analysis left out: none did in the 190 test programs of `modes`, and one did aft
 
   This needs a tag that a jump table can use, a small number in place of the two code pointers; a chain of comparisons of
   pointers would grow with the number of closures.
+
+## `cap Parallel` (built 2026-12-29)
+
+`parMap` and `parFoldMap` are prelude code over `par` (`spec/stdlib.md` Rule S4.18.c). The runtime did not change. The compiler
+got one form, `par` before a `tabulate` (`spec/quantities.md` Rule Q5.13.e.2), and puts `E113` at the program's call.
+
+- **A list has to be cut first.** Lanes that skip along one list each keep a counted rest of it, which is refused. So the
+  parts go into a balanced tree, built in one walk as a binary counter is, and the lanes take its halves.
+- **An array is cut by position**, with no copy: `parFoldMap` halves the range down to one element. A site times its own
+  short calls, so the leaves run in order.
+- **A text that grows was not lent.** `parFoldMap((x) -> x.concat("!"))` was `E113`, since a parameter in which a text grows was
+  taken to be only read, and so got no copy that borrows it (`Kept.settled`, `Consume.growing`).
+
+Measured on 8 lanes, a list and an array of cells that each need some work: 57 ms on one lane, 12 ms on eight. With
+`--no-specialise` nothing is gained: the lanes of shared code are refused for a witness they read or a count they change (gap 19 of `docs/feature-matrix.md`). Two million elements, sum of squares:
+
+| | `foldMap` | `parFoldMap`, 1 lane | `parFoldMap`, 8 lanes |
+|---|---|---|---|
+| `Array of u64` | 3.1 ms | 5.5 ms | 4.2 ms |
+| `List of u64` | 9.8 ms | 84 ms | 71 ms |
+
+So `parFoldMap` over a list is for an `f` that costs more than the cells of the tree. Not built: leaves of more than one part,
+which would make the tree smaller by that factor. They come when a program has a long list with little work for each part.
 
 ## Numbered refusals
 

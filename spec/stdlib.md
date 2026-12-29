@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.55
+**Status:** Draft v0.3.56
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.55.** §4.18: `cap Parallel` is built. `parFoldMap` has a default body, so a type that satisfies `Folding` and `Functor` writes `parMap` only. `List` and the built-in array satisfy `Parallel`, and with it the array satisfies `Folding` and `Functor`. New Rule S4.18.c: how the parts are shared out, and what that costs.
 
 **Changes from v0.3.54.** New Rule S4.7.f (owner's request of 2026-12-29): `==`, the order and `show` of the built-in array are derived from its elements, for an element of any type. Before, they were `B005` for another element than `u8`, and `Array of f64` was said to have an `==`, which was `B005` at its use; it is `T010` now. `Array of u8` has a `show`; the bound `Bytes` does not name it (`Bytes + Show`). Rule S4.16.c follows.
 
@@ -1472,20 +1474,38 @@ cap Folding:
 
 **Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; so is a `combine` over `wrappingSub`, of which no law speaks. The laws of a `combine` that calls itself, as the append of a list does, are shown by induction (`spec/properties.md` Rule P7.2.d).
 
-**`cap Parallel`** is *specified, not built* (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
+**`cap Parallel`** (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
 
-```text
+```fixed
 cap Parallel extends Functor + Folding:
-    fn parMap(f: Part -> B with E) -> Self of B with E
-    fn parFoldMap(f: Part -> (M is Monoid) with E) -> M with E
+    fn parMap(f: Part -> B) -> Self of B
+    fn parFoldMap(f: Part -> (M is Monoid)) -> M = ...
 ```
 
-**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, and `parFoldMap(f)` equals `foldMap(f)`, aborts included. `E` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is an error at the call.
+**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, and `parFoldMap(f)` equals `foldMap(f)`, aborts included. The row of `f` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is `E113` at the call.
 
 - Computations that are not the same function over many parts are for `par`, which is syntax and no member: `par f(a(x), b(y))`. It has no function form, since a tuple has two elements (`spec/type_system.md` Rule 5.12), so a function could return the results of two sides at most.
-- `parFoldMap` needs the props of `Monoid` `proved` or `assumed`. Floating-point `+` is not associative, so such a satisfaction has to `assume` them, and its result may then differ from the sequential one.
+- `parFoldMap` needs the props of `Monoid` `proved` or `assumed`, which Rule S4.18.b asks of every satisfaction. Where one is assumed and does not hold, the result may differ from the sequential one.
+- `f` may not keep a counted part of its argument, nor a counted value made outside it, in its result: `words.parMap((w) -> Entry.Entry(w, 1))` is `E113` (`spec/memory_management.md` Rule MM17.3). It may read them, and build a new value from them, as `w.concat("!")` does.
 - There are no task handles. A `fork` whose `join` comes later could be joined twice, or never, and its value would cross threads outside a fork.
 - `race` is not one of these: its result depends on timing, so it performs `Concurrent` (`spec/effects.md` Rule E4.7).
+
+**Rule S4.18.c (Sharing out the parts).** The prelude writes both members in Fixed, over `par` (`spec/quantities.md` Rule Q5.13.e).
+
+- **By default**, `parFoldMap` folds its receiver into a balanced binary tree with a part in each leaf, and combines the halves of that tree in lanes. The tree costs one walk and a cell for each part, which the calling thread pays. It is worth its cost where `f` does some work: for a sum of squares over a `List`, `foldMap` is several times faster.
+- **`List`** does the same for `parMap`, and then links the results in order.
+- **The built-in array** needs no tree. `parFoldMap` halves the range of positions, and `parMap` is `par Updating.tabulate(…)` (Rule Q5.13.e.2 there).
+- **A type of the program's own** that satisfies `Folding` and `Functor` writes `parMap`, and takes the default `parFoldMap` or writes a better one. `parMap` has no default: all that `Functor` gives to build a `Self of B` is `map`, which visits the parts in order. For a tree it is one line:
+
+```text
+Tree satisfies Parallel:
+    rec fn parMap(f: Part -> B) =
+        match self:
+            Tree.Leaf => Tree.Leaf
+            Tree.Node(l, x, r) => par Tree.Node(l.parMap(f), f(x), r.parMap(f))
+```
+
+A program that only asks for `is Parallel of A` leaves the choice between these to the compiler.
 
 Planned after these: `parFind(pred)`, which equals `find(pred)`: the lowest position wins, not the first in time.
 
@@ -1504,6 +1524,16 @@ pub List satisfies Sized of (A, u64):
 pub List satisfies Folding              // auto-derived from variants (Rule 7.4.a)
 pub List satisfies Functor              // auto-derived per Rule 7.4.c; the active type
                                         // parameter is `A` (List has only one)
+pub List satisfies Parallel:            // `parMap` in the prelude; `parFoldMap` by default
+    fn parMap(f: Part -> B) = ...       // (Rule S4.18.c)
+pub Array satisfies Folding:            // the built-in array: by position, from the first
+    fn fold(init: R, f: (R, Part) -> R) = ...
+    fn foldRight(init: R, f: (Part, R) -> R) = ...
+pub Array satisfies Functor:            // `Updating.tabulate` over the positions
+    fn map(f: Part -> B) = ...
+pub Array satisfies Parallel:           // both members (Rule S4.18.c)
+    fn parMap(f: Part -> B) = ...
+    fn parFoldMap(f: Part -> (M is Monoid)) = ...
 pub List satisfies Filtering:           // not auto-derived: §7.4 derives no `Filtering`
     fn filter(pred: Part -> bool) -> Self = ...
 

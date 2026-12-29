@@ -483,6 +483,42 @@ fn main() -> () with Console = Console.printLine(f(P.P(1), P.P(2)).show())
 3
 => E113 (gap 16) | yes
 
+## row `parMap` and `parFoldMap` of a list and an array
+@lib
+pub fn f(xs: List of u64) -> String = xs.parMap((x) -> x.wrappingMul(2)).parFoldMap((x) -> x.show())
+pub fn g(n: u64) -> String =
+    let a = Updating.tabulate(n, (i) -> i) is Array of u64
+    a.parMap((x) -> x.wrappingMul(3)).parFoldMap((x) -> x.show())
+@app
+use std.io.Console
+use lib.{f, g}
+fn main() -> () with Console = Console.printLine(f([1, 2, 3]).concat(g(4)))
+@out
+2460369
+=> yes | yes
+
+## row `parFoldMap` through a bound
+@lib
+pub fn f(xs: is Parallel of u64) -> String = xs.parFoldMap((x) -> x.show())
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f([1, 2, 3]))
+@out
+123
+=> B002 B005 (gap 32) | yes
+
+## row `parFoldMap`, calls a closure
+@lib
+pub fn f(xs: List of u64, g: u64 -> String) -> String = xs.parFoldMap(g)
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f([1, 2, 3], (x) -> x.show()))
+@out
+123
+=> E113 (gap 16) | yes
+
 ## row Overflow the caller could remove
 @lib
 pub fn f(x: u64) -> u64 with Overflow = x + 1

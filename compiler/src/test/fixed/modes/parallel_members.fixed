@@ -1,0 +1,56 @@
+// Rules S4.18 and Q5.13.e.2: `parMap`, `parFoldMap` and `par C.tabulate(…)` give what `map`, `foldMap` and
+// `tabulate` give, in order, for a list, an array, a raster and a type of the program's own.
+use std.io.Console
+
+data Sum: Sum(v: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Self) = Sum.Sum(self.v.wrappingAdd(other.v))
+
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+Tree satisfies Folding
+Tree satisfies Functor
+Tree satisfies Parallel:
+    rec fn parMap(f: Part -> B) =
+        match self:
+            Tree.Leaf => Tree.Leaf
+            Tree.Node(l, x, r) => par Tree.Node(l.parMap(f), f(x), r.parMap(f))
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+fn row(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
+fn tree(depth: u64) -> Tree of u64 =
+    Tree.unfold(depth, (d, build) -> if d == 0: Tree.Leaf else: Tree.Node(build(d - 1), d, build(d - 1)))
+fn text(c: is Parallel of u64) -> String = c.parFoldMap((x) -> x.show())
+fn same(n: u64) -> bool =
+    let xs = upto(n)
+    let a = row(n)
+    let f = (x: u64) -> x.wrappingMul(x)
+    let lists = xs.parMap(f) == xs.map(f) && xs.parFoldMap((x) -> x.show()) == xs.foldMap((x) -> x.show())
+    let maps = a.parMap(f).foldMap((x) -> x.show()) == xs.map(f).foldMap((x) -> x.show())
+    lists && maps && a.parFoldMap((x) -> x.show()) == xs.foldMap((x) -> x.show())
+fn sums(n: u64) -> (u64, u64) =
+    (upto(n).parFoldMap((x) -> Sum.Sum(x)).v, row(n).parFoldMap((x) -> Sum.Sum(x)).v)
+fn risky(n: u64) -> u64 with Overflow =
+    let k = 18446744073709551610
+    upto(n).parMap((x) -> x + k).fold(0, (s, x) -> s.wrappingAdd(x))
+fn told(n: u64) -> String =
+    handle risky(n).show():
+        Overflow.overflow() => "overflow"
+
+fn main() -> () with Console + OutOfBounds + Overflow =
+    upto(20).fold((), (_, n) -> if same(n): () else: Console.printLine(n.show()))
+    Console.printLine(same(5000).show())
+    Console.printLine(sums(30000).show())
+    Console.printLine(["a", "b", "c"].parFoldMap((x) -> x.concat("!")))
+    Console.printLine(["a", "b", "c"].parMap((x) -> x.concat("!")).show())
+    Console.printLine(text([1, 2, 3]).concat(text(row(4))))
+    Console.printLine(tree(3).parFoldMap((x) -> x.show()))
+    Console.printLine(tree(3).parMap((x) -> x.wrappingMul(7)).foldMap((x) -> x.show()))
+    Console.printLine(told(6).concat(" ").concat(told(7)))
+    let k = upto(9).foldMap((x) -> Sum.Sum(x)).v
+    let a = par Updating.tabulate(2000, (i) -> i.wrappingMul(k)) is Array of u64
+    let g = par Grid.tabulate(30, 20, (x, y) -> x.wrappingMul(100).wrappingAdd(y)) is Raster of u64
+    Console.printLine((a.at(1999), g.at(29, 19)).show())

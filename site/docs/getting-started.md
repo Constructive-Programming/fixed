@@ -166,6 +166,19 @@ part of it, such as the tail of a list. It may build a new value from the parts:
 work(moved(p, 2)))` compiles where `moved` returns a changed copy of `p`.
 Calls shorter than about 100 µs mostly run on one thread.
 
+For the same work on every part of a value, ask with a member of `Parallel`, or write `par`
+before a `tabulate`:
+
+```fixed
+let scores = readings.parMap((r) -> score(r))
+let report = readings.parFoldMap((r) -> summary(r))
+let image = par Grid.tabulate(w, h, (x, y) -> shade(x, y)) is Raster of f32
+```
+
+`parMap` and `parFoldMap` give what `map` and `foldMap` give, in the same order, or do not
+compile. A `List` is first cut into a tree of its parts, so use them where the work on one
+part costs more than that.
+
 ## Look at the memory story
 
 ```sh

@@ -60,6 +60,10 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(decls + inside + "fn g() -> u64 = par two(told(), two(1, 2))\n"), Nil)
     val outside = decls + "fn g() -> u64 =\n    handle par two(asks(), two(1, 2)):\n        Ask.ask(p) => resume(1)\n"
     assertEquals(codes(outside), List(DiagCode.E113), "the handler is outside the lane")
+    val filled = (step: String) =>
+      codes(decls + s"fn g() -> Array of u64 with Stop + Ask = par Updating.tabulate(stops(), (i) -> $step)\n")
+    assertEquals(filled("stops()").filter(_ == DiagCode.E113), Nil)
+    assertEquals(filled("asks()"), List(DiagCode.E113), "Rule Q5.13.e.2: the steps are in the lanes")
 
   test("handle removes the effects its clauses name, and passes the rest"):
     val decls = ask + "effect Other:\n    fn other -> u64\n"

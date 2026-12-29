@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.35
+**Status:** Draft v0.6.36
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-29
+
+**Changes from v0.6.35.** Rule Q5.13.e: the members of `Parallel` are built, and their errors stand at the program's call. New Rule Q5.13.e.2: `par` before a `tabulate` asks for lanes for its steps. It was `P020`, or made lanes of the arguments.
 
 **Changes from v0.6.34.** Rule Q4.1.a: a part without references is at most `read`. Rule Q7.6.b: a type parameter whose values a function keeps in an array takes no resource (`E085`), also through calls and across packages; the same now holds through calls for a payload that a generic helper projects.
 
@@ -397,7 +399,7 @@ If a satisfying type provides an explicit `satisfies`-block override (an `Instan
 
 ### 5.13 Parallel composition (Rule Q5.13)
 
-The compiler finds the places for parallelism; a program that wants a promise asks for it, with `par` before a call or with the members of `Parallel` (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1, 2 and 4, a program's own recursions of the same shape, and `par` (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
+The compiler finds the places for parallelism; a program that wants a promise asks for it, with `par` before a call or with the members of `Parallel` (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1, 2 and 4, a program's own recursions of the same shape, `par` and the members of `Parallel` (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
 
 **Rule Q5.13.a (fork sites).** A parallel composition may be introduced only at one of these sites:
 
@@ -454,7 +456,7 @@ Proved for the model (`formal/Fixed/Parallel.lean`, `same_result`): any order of
 
 The test build offers the first calls of each site to other threads at once, and waits a little for one to take them.
 
-**Rule Q5.13.e (asking for lanes).** `par` and the members of `Parallel` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a `par` or a call of `parMap` or `parFoldMap` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call.
+**Rule Q5.13.e (asking for lanes).** `par` and the members of `Parallel` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a `par` or a call of `parMap` or `parFoldMap` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call. The members of `Parallel` are Fixed code that uses `par`; where a lane inside the prelude is refused, the error stands at each call in the program that leads there, and says "a lane of this call". What is judged is the default build. In shared code, where the types come at run time (`--no-specialise`, a call through a capability table), the same `par` may run in order: the count of a value may then be one that the lanes share.
 
 **Rule Q5.13.e.1 (`par`).** `par f(e1, …, en)` computes the arguments in lanes and then calls `f`. Type, row, quantities and result are those of `f(e1, …, en)`.
 
@@ -471,6 +473,17 @@ let s = par ((a: String, b: String, c: String) -> a.concat(b).concat(c))(f(x), g
 5. **Aborts.** The first argument in order that aborts gives the outcome (Rule Q5.13.c), and `f` is not called.
 
 *What is built.* Each lane is a function of its own, and the lanes are the sides of a fork at the place of the `par`, as in Rule Q5.13.d. If a lane may call the function with the `par` again, that function has a second version, as one that calls itself has. If none does, other threads wake at once and not after 10 µs: no later moment to look comes before the first lane ends. The 100 µs below which a site mostly runs on one thread hold here too, and so does the comparison of short calls. On WebAssembly and the GPU the lanes run one after another. `--explain-memory` lists each lane, with the reason if it is refused.
+
+**Rule Q5.13.e.2 (`par` before a `tabulate`).** In `par C.tabulate(n, f)` the steps are what runs in lanes, not the arguments. It is the call of site 4 (Rule Q5.13.a) with a promise: each loop that the call runs to fill an array must be one that may fork, or it is `E113` at the `tabulate` with the reason.
+
+```text
+let squares = par Updating.tabulate(n, (i) -> i * i) is Array of u64
+let image = par Grid.tabulate(w, h, (x, y) -> shade(x, y)) is Raster of f32
+```
+
+1. It applies to a static call of the name `tabulate` on any capability, with any number of arguments. Rule Q5.13.e.1(3) does not apply.
+2. The arguments are computed in order, by the parent. They and `f` have a lane row, since the call as a whole stands in the place of a lane: an effect that does not abort in an argument is `E113` too, so a program computes such an argument before.
+3. A `tabulate` that fills no array in one loop, as that of a type of the program's own that builds a list, is `E113`.
 
 Proved for the model: `par_same` in `formal/Fixed/Parallel.lean`, for arguments of any types, and `quiet_unique` in `formal/Fixed/Concurrent.lean`. The arguments may be for different places, one for the result of the caller and one for its own frame: `join_on` and `join_reset` in `formal/Fixed/Memory/Runtime/Splice.lean`.
 
