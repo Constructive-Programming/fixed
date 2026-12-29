@@ -41,27 +41,31 @@ The order reflects evidence and implementation risk. Documentation, diagnostics 
 
 ## 1. Native word operations
 
+The [bit manipulation plan](bit-manipulation.md) specifies the proposed capabilities, shift semantics, compiler changes and experiments for histogram and Queens.
+
 **Finding.** [The Fixed histogram](../../bench/comparison/memory/histogram.fixed) builds XOR from arithmetic on progressively smaller halves. Multiplication and division by powers of two express the shifts. Bend's native code uses scalar shifts and XOR instructions. On 16,777,216 keys, replacing only the body of Fixed's XOR helper in temporary LLVM reduced one-worker elapsed time by **27.2×**. At 16 workers the time fell from 160.74 to 31.85 ms. The checksum, histogram, array operations and runtime stayed the same.
 
-**Language proposal.** Add a capability for fixed-width word operations. Start with named members so precedence and grammar can be decided later. Keep the capability separate from Numeric. Decimal and arbitrary-precision providers should need no artificial word width.
+**Language proposal.** Separate fixed-width operations into five named capabilities. Keep them independent of `Numeric` so decimal and arbitrary-precision providers need no artificial word width.
 
 | Proposed operation | Contract to specify |
 |---|---|
-| `bitXor`, `bitAnd`, `bitOr`, `bitNot` | Same-width operands and result, with complement confined to that width |
-| `shiftLeft`, `shiftRightLogical` | Unsigned distance, discard shifted-out bits, zero-fill, return zero at or beyond the width |
-| `shiftRightArithmetic` | Signed input, sign extension, all sign bits at or beyond the width |
-| `rotateLeft`, `rotateRight` | Optional follow-up, distance modulo width |
+| `Bits` — `and`, `or`, `xor`, `not` | Same-width operands and result, with complement confined to that width |
+| `Bits` — `shiftLeft`, `shiftRightLogical` | Unsigned distance, discard shifted-out bits, zero-fill, return zero at or beyond the width |
+| `SignedBits extends Bits` — `shiftRightArithmetic` | Signed input, sign extension, all sign bits at or beyond the width |
+| `BitSize` — `bitSize` | Full representation width |
+| `BitComposition extends BitSize` — `countOnes`, `leadingZeros`, `trailingZeros`, `bitIndex`, `foldSetBits` | Inspect bits from position zero at the low end and fold single-bit masks in ascending order |
+| `BitRotation` — `rotateLeft`, `rotateRight` | Distance modulo width |
 
 **Sketch** of the whole xorshift step after introducing those members.
 
 ```text
-fn mix(x: u32) -> u32 =
-    let a = x.bitXor(x.shiftLeft(13))
-    let b = a.bitXor(a.shiftRightLogical(17))
-    b.bitXor(b.shiftLeft(5))
+fn mix(x: N is Bits) -> N =
+    let a = x.xor(x.shiftLeft(13))
+    let b = a.xor(a.shiftRightLogical(17))
+    b.xor(b.shiftLeft(5))
 ```
 
-Specify pure operations. Keep checked arithmetic and wrapping arithmetic distinct. Guard oversized shifts before emitting LLVM shifts, which do not themselves implement the proposed total semantics. Use direct primitive instructions for known widths and preserve ordinary capability dispatch for abstract callers.
+Keep the primitives pure and propagate callback effects through `foldSetBits`. Keep checked arithmetic and wrapping arithmetic distinct. Guard oversized shifts before emitting LLVM shifts, which do not themselves implement the proposed total semantics. Use direct primitive instructions for known widths and preserve ordinary capability dispatch for abstract callers.
 
 **Acceptance.** Exhaustively test byte operands. For larger widths include zero, all ones, the high bit, alternating bits and shift counts of zero, width minus one, width and width plus one. Check constant evaluation against native execution. Compare supported backends against the same vectors. Confirm that optimized hot loops contain native word operations and pass both [histogram checksums](../../bench/comparison/multicore/samples.csv). The 27.2× result applies to this emulated XOR workload only.
 
