@@ -14,6 +14,7 @@ import Fixed.Memory.Runtime.Lanes
 import Fixed.Memory.Runtime.Gifts
 import Fixed.Memory.Runtime.Splice
 import Fixed.Memory.Runtime.Borrow
+import Fixed.Memory.Runtime.Framed
 import Fixed.Layout
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
@@ -1024,3 +1025,43 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.Borrow.Examples.fork_differs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Borrow.Examples.fork_differs
+
+/-- info: 'Fixed.Memory.Runtime.Framed.framed_fixed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.framed_fixed
+
+/-- info: 'Fixed.Memory.Runtime.Framed.framed_most' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.framed_most
+
+/-- info: 'Fixed.Memory.Runtime.Framed.framed_not' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.framed_not
+
+/-- info: 'Fixed.Memory.Runtime.Framed.step_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.step_sound
+
+/-- info: 'Fixed.Memory.Runtime.Framed.step_rests' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.step_rests
+
+/-- info: 'Fixed.Memory.Runtime.Framed.runs_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.runs_ok
+
+/-- info: 'Fixed.Memory.Runtime.Framed.framed_lands' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.framed_lands
+
+/-- info: 'Fixed.Memory.Runtime.Framed.onFrames_adds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.onFrames_adds
+
+/-- info: 'Fixed.Memory.Runtime.Framed.framed_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.framed_free
+
+/-- info: 'Fixed.Memory.Runtime.Framed.lent_shared' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Framed.lent_shared

@@ -274,6 +274,14 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   has no open hole (`Whole`). `check_borrows`: all of it for the checked count of a tree, with no assumption on
   its counts. `Examples` shows what breaks without each hypothesis, and why the two calls stay in order: `fork_hangs`,
   `fork_differs`.
+- `Framed.lean`: which parameters surely get a value on a frame (`Frames.framed`, the condition of Rule PR8.2.c).
+  `framed_fixed`, `framed_most`: the compiler's repeated removal ends at the greatest set that agrees with itself;
+  `framed_not`: one argument that may be on the heap, or of unknown origin, keeps a parameter out. `framed_lands`: at
+  every direct call, in any legal run of the program, a parameter in the set gets a cell of an open frame or a static
+  one, because no call in between can free or change the class of a cell on a caller's frame (`step_rests`, `runs_ok`).
+  `framed_free`: so owning code would free nothing there and end alike. `onFrames_adds`: the rule adds only such
+  parameters. `lent_shared`: a heap cell that is borrowed and given on needs a `dup` and is then shared, which is why
+  callers of a `fip fn` and texts that grow are left out. The origins of each argument are an input.
 - `Gifts.lean`: references that the parent makes for its lanes (Rule MM17.1.a). `give_ok`: any number of them, before the
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that

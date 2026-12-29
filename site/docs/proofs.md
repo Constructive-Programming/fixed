@@ -94,7 +94,9 @@ library, that proves properties of small models of Fixed.
   it lies decides the cost: a tree on a frame is freed with the frame in any case,
   while one on the heap lives longer when it is borrowed. The two calls must stay in order. So
   the compiler lends a tree to such a function where every call passes one that is
-  on a frame.
+  on a frame. How it finds these functions is proved too, given where each argument
+  comes from: at every direct call the value is on an open frame or static
+  (`framed_lands`), so owning it would free nothing (`framed_free`).
 
 - **Values of several words.** The compiler and the runtimes compute the size of a
   type as the model does, and are tested against it.

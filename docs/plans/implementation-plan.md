@@ -1202,7 +1202,8 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   between its calls of itself: same end, no freed read, same heap after the caller's drop. Where the tree lies decides the
   cost, not the safety. The calls stay in order. `Frames` does not read what `Consume` lends, so there is no cycle:
   `Lending` places the cells, then adds the parameters that get a frame cell at every call (`Consume.onFrames`), then `Rc`
-  counts. Measured: `docs/baselines/frame-lent-2026-12-29.md`.
+  counts. Measured: `docs/baselines/frame-lent-2026-12-29.md`. `Memory/Runtime/Framed.lean` proves the choice of these
+  parameters right (`framed_lands`) and the largest possible (`framed_most`), given the origins of each argument.
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
   closure); values never built are in no model, and of immediates and witnesses only the sizes are, and the heap machine runs no value of several words. Each gap with its rule:

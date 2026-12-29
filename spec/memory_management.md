@@ -931,7 +931,7 @@ Clones built for other reasons (`spec/compilation_model.md` §5) have copies as 
 - Not in a function that code outside the program's direct calls may call (`main`, the code of a closure, a table entry, an exported function), nor in one that a `fip fn` reaches or that calls a `fip fn` (Rule MM18.3). Not where a jump of a loop would have to drop the argument after the call (Rule PR8.2).
 - *Order.* Which cells are on a frame does not depend on what is borrowed, only on how values are used. So the compiler decides Rule PR8.2, places the cells (Rule MM7.1), adds the parameters of this rule, and then inserts the counts.
 
-Proved for the model, in `formal/Fixed/Memory/Runtime/Borrow.lean`: the borrowing walk ends as the owning one does (`same_end`), touches no freed cell and leaves the same heap (`lent_safe`, `same_heap`), wherever the value lies, and on a frame the owning walk frees nothing (`frame_free`).
+Proved for the model, in `formal/Fixed/Memory/Runtime/Borrow.lean`: the borrowing walk ends as the owning one does (`same_end`), touches no freed cell and leaves the same heap (`lent_safe`, `same_heap`), wherever the value lies, and on a frame the owning walk frees nothing (`frame_free`). In `Framed.lean`: given where each argument comes from, the parameters found are the most that every call surely gives a value on a frame or a static one (`framed_lands`, `framed_most`).
 
 ### 13.3 Borrows and regions (Rule MM13.3)
 
