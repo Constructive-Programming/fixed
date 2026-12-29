@@ -285,7 +285,7 @@ object Backend:
     yield
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
-      val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet)
+      val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet, unit.constantSteps)
       val copied = Steps(evaluated, lower.fips.contains, steps, Some(lower)).map(Retests(_))
       val closures = Dispatch.closures(copied, versionRoots)
       val called =

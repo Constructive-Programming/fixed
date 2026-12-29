@@ -335,13 +335,21 @@ use std.io.Console
 let width: u64 = 64 * 4
 let pixels: u64 = width * width
 
+rec fn gcd(a: u64, b: u64) -> u64 with Diverge + DivideByZero =
+    if b == 0: a else: gcd(b, a % b)
+
+let step: u64 = gcd(pixels, 1000)
+
 fn main() -> () with Console =
-    Console.printLine(pixels.show())
+    Console.printLine(s"$pixels pixels in steps of $step")
 ```
 
 ```text
-65536
+65536 pixels in steps of 8
 ```
+
+`gcd` may divide by zero or run forever, and `main` need not say so: the
+compiler has run it. A constant that fails does not compile.
 
 More: [Tables that never change](cookbook/capabilities-not-data.md#tables-that-never-change).
 

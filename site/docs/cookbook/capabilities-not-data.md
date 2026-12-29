@@ -212,15 +212,30 @@ let pixels: u64 = width * width
 fn total() -> f64 = head.fold(0.0, (sum, e) -> sum + e.value)
 ```
 
-You write the type, and the value may have no effect. The compiler
+You write the type. The compiler
 computes it, the cosines included, and puts the result in the
 executable as read-only data: `total` allocates nothing, and lanes read
 the table without copying it. If the compiler cannot compute a
 constant, `W115` says why, and each use computes it.
 
-A constant that is a number is that number to the prover too:
-`fn cell(i: u64 is below(width)) -> u64` works, with `below` a generator
-of your own. `pub let` exports a constant from a package
+The value may come from code that can overflow, divide by zero, read out
+of bounds or run forever: the compiler runs it, so it sees whether that
+happens. If it does, the program does not compile (`E114`), and using
+the constant performs no effect:
+
+```fixed
+rec fn gcd(a: u64, b: u64) -> u64 with Diverge + DivideByZero =
+    if b == 0: a else: gcd(b, a % b)
+
+let step: u64 = gcd(48, 36)
+```
+
+It stops after 5,000,000 steps; `--constant-steps=N` changes that. Any
+other effect, such as `Console`, is an error.
+
+A constant that is a number is that number to the prover too, however it
+was computed: `fn cell(i: u64 is below(step)) -> u64` works, with
+`below` a generator of your own. `pub let` exports a constant from a package
 ([`type_system.md` Rule 5.13](../type_system.md),
 [`compilation_model.md` Rule CM5.9](../compilation_model.md)).
 

@@ -46,7 +46,8 @@ final case class ClauseInfo(
   * laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may
   * know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once
   * found it ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call
-  * ([[Invariants]]).
+  * ([[Invariants]]). `effectful`: the constants whose value performs an effect that ends with the evaluation of it
+  * (`spec/type_system.md` Rule 5.13, item 2).
   */
 final case class TyperState(
     types: TypeTable,
@@ -96,7 +97,8 @@ final case class TyperState(
     ownSizes: OwnSizes.Table = Map.empty,
     shown: Set[(Span, String)] = Set.empty,
     bodies: MemberBodies = MemberBodies.empty,
-    stepRows: Map[Span, EffectRow] = Map.empty
+    stepRows: Map[Span, EffectRow] = Map.empty,
+    effectful: Set[String] = Set.empty
 ):
   /** This state with the table `next`, which extends its own, and a type table of its own. */
   def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))

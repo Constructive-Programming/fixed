@@ -48,15 +48,40 @@ class PackageCompilationSuite extends munit.FunSuite:
 
   test("a package's bodies carry static data and every operation, and read them back"):
     val src =
-      "use std.io.Console\n\ndata P:\n    P(x: f64, k: u64)\n\nlet table: List of P = [P.P(1.5, 2), P.P(-0.5, 3)]\nlet names: List of String = [\"a\", \"\"]\n" +
+      "use std.io.Console\n\ndata P:\n    P(x: f64, k: u64)\n\nlet table: List of P = [P.P(1.5, 2), P.P(-0.5, 3)]\nlet names: List of String = [\"a\", \"\"]\nlet odd: Array of u16 = Updating.tabulate(3, (i) -> if i == 1: 65535 else: 2)\n" +
         "fn wave(x: f64, n: u64) -> f64 = (x.sin() + x.cos() * x.exp() - x.log() / x.sqrt()).abs().floor() + (n % 9).toF64()\n" +
-        "fn main() -> () with Console + Overflow =\n    Console.printLine(wave(1.5, 3).truncateToU64().show())\n    Console.printLine(table.length().show())\n    Console.printLine(names.length().show())\n"
+        "fn main() -> () with Console + Overflow =\n    Console.printLine(wave(1.5, 3).truncateToU64().show())\n    Console.printLine(table.length().show())\n    Console.printLine(names.length().show())\n    Console.printLine(odd.size().show())\n"
     val fns = backend.Backend.analyse(backend.Native.compiled("<unit>", src)).fold(ds => fail(ds.toString), _.fns)
     val cells = fns.filter(f =>
       backend.Core.lets(f.body).exists { (_, r) => r match { case _: backend.Rhs.Static => true; case _ => false } }
     )
     assert(cells.nonEmpty)
     fns.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(f)))
+
+  test("a computed constant is a literal in the interface, and an importer proves with it"):
+    withTempDir("fixed-pkg-computed") { dir =>
+      val gcd = "rec fn gcd(a: u64, b: u64) -> u64 with Diverge + DivideByZero = if b == 0: a else: gcd(b, a % b)\n"
+      def lib(constant: String, out: String) =
+        writeFile(dir.resolve("a/a.fixed"), gcd + constant)
+        writeFile(dir.resolve("a/fixed.json"), manifestJson("a", List("a.fixed")))
+        PackageCompiler.compile(dir.resolve("a"), dir.resolve(out))
+      def errors(r: Either[PackageError, CompiledPackage]) = r match
+        case Left(PackageError.CompilationFailed(ds, _)) => ds.filter(_.isError).map(_.code)
+        case other                                       => other.fold(e => fail(e.message), _ => Nil)
+      val step = "pub let step: u64 = gcd(48, 36)\npub let table: Array of u64 = Updating.tabulate(3, (i) -> i)\n"
+      assertEquals(errors(lib(step, "out-a")), Nil)
+      assertEquals(errors(lib("pub let step: u64 = gcd(48, 36) / gcd(0, 0)\n", "out-bad")), List(DiagCode.E114))
+      def user(at: Int) =
+        writeFile(
+          dir.resolve("b/b.fixed"),
+          "use a.step\nfn low(n: u64) -> cap of u64 =\n    prop small: Self < n\n" +
+            s"fn f(x: u64 is low(step)) -> u64 = x\npub fn g() -> u64 = f($at)\n"
+        )
+        writeFile(dir.resolve("b/fixed.json"), manifestJson("b", List("b.fixed"), deps = Map("a" -> "../out-a")))
+        errors(PackageCompiler.compile(dir.resolve("b"), dir.resolve("out-b")))
+      assertEquals(user(11), Nil)
+      assertEquals(user(12), List(DiagCode.E107))
+    }
 
   test("a package's build warns of an exported constant that is evaluated at each use"):
     withTempDir("fixed-pkg-constant") { dir =>

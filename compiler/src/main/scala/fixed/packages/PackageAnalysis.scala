@@ -122,7 +122,7 @@ private[packages] object PackageAnalysis:
           }
         val needs = analysed.flatMap(_.needs.get(f.name)).getOrElse(Nil)
         val card = idOpt.flatMap(id => Cardinality.ofType(symbols, symbols(id).info)).fold("symbolic")(_.render)
-        val constant = Option.when(f.isConstant)(ConstantUses.written(f).getOrElse(""))
+        val constant = Option.when(f.isConstant)(ConstantUses.written(f, unit.computed).getOrElse(""))
         val raw = s"fn:$symName:${tps.mkString(",")}:${paramSpecs.mkString(",")}:$retType:${effects.mkString("+")}:" +
           s"$fipStr:$ownership:$needs${constant.fold("")(":" + _)}"
         ExportedFn(

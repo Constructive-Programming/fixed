@@ -131,6 +131,7 @@ object Main:
     val unit = CompilationUnit(
       src,
       proverSteps = PropsLock.budget(src, opts.proverSteps),
+      constantSteps = opts.constantSteps,
       requireProved = opts.requireProved,
       noPropCache = opts.noPropCache
     )

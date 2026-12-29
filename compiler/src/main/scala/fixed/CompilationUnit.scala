@@ -13,12 +13,15 @@ final case class CompilationUnit(
     typing: Option[TyperState] = None,
     quantities: Option[fixed.qtt.QuantityTable] = None,
     proverSteps: Long = fixed.prover.Prover.defaultBudget,
+    constantSteps: Int = fixed.backend.Constants.defaultSteps,
     requireProved: Boolean = false,
     noPropCache: Boolean = false,
     props: List[fixed.prover.PropVerdict] = Nil,
     prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = fixed.prover.Prover.prove,
     goals: List[(String, fixed.prover.Result)] = Nil,
     externalModules: Map[String, List[Tree]] = Map.empty,
+    /** The literal that each constant is whose code the compiler ran before the types were checked. */
+    computed: Map[String, Tree] = Map.empty,
     /** The package being compiled, if it is one: it qualifies its own names where modules compiled apart must agree
       * on them (`fixed.backend.InstanceIds`).
       */

@@ -85,6 +85,7 @@ object Trees:
     def returnType: Option[Tree] = sig.returnType
     def withClause: Option[Tree] = sig.withClause
     def body: Option[Tree] = sig.body
+    def isConstant: Boolean = false
 
   /** The fields every `FnLike` shares. `returnType` is `None` when `-> T` is omitted (the typer defaults it to Unit).
     * `isRec`: written `rec fn` (`spec/type_system.md` Rule 7.4.h.2).
@@ -118,7 +119,7 @@ object Trees:
       span: Span,
       fip: Option[Fip] = None,
       isPublic: Boolean = false,
-      isConstant: Boolean = false
+      override val isConstant: Boolean = false
   ) extends FnLike
   object FnDecl extends FnLikeCompanion[FnDecl]
 

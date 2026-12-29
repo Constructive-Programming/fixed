@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.38
+**Status:** Draft v0.3.39
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-28
+**Last revised:** 2026-12-29
+
+**Changes from v0.3.38.** Rule CM5.9 (owner's decision of 2026-12-27): a constant that may diverge or abort is computed or an error; arrays are computed; `--constant-steps`; a limit on nested calls. Rule CM7.1: the interface has the value of every computed constant that is an integer or a truth value.
 
 **Changes from v0.3.37.** Rule CM5.5, item 1: the mandatory copies for known callbacks are made for `para` too, whatever the number of variants of its type.
 
@@ -642,20 +644,26 @@ A constant (`spec/type_system.md` Rule 5.13) is lowered as the function without 
 
 **The result is what the program would compute.** Integers wrap at the width of their type, a float operation is rounded to its type, and NaN, infinities and the sign of zero are kept. `sin`, `cos`, `exp` and `log` are those of the compiler's library (`StrictMath`), which may differ in the last place from the target's, as two targets may from each other (`spec/stdlib.md` Rule S4.9.i). A program that has both, `cos` of a number in a constant and of the same number at run time, may see that difference.
 
-**A constant that cannot be computed** stays a function that each use calls. The program prints the same and is slower, so the compiler says so: `W115` at the constant, with the reason. A constant that no code uses has no warning. The reasons, as built:
+**A constant that cannot be computed.** If its body performs `Diverge`, `Overflow`, `DivideByZero` or `OutOfBounds` (`spec/type_system.md` Rule 5.13, item 2), that is `E114` at the constant, with the reason, whether code uses it or not. Else it stays a function that each use calls. The program prints the same and is slower, so the compiler says so: `W115` at the constant, with the reason. A constant that no code uses has no warning. The reasons, as built:
 
-- it needs a function of the runtime: text is joined or cut, a number is written or parsed, an array is made;
+- it needs a function of the runtime: text is joined or cut, a number is written or parsed;
+- it calls a function whose code is not here: one of another package;
+- its arithmetic overflows, it divides by zero, or it reads outside an array (`E114` only);
 - it is a function that captures a value, or has a function in a field;
 - its value is a float that is NaN, infinite or `-0.0` by itself; as a field of a cell each of them is fine;
-- it takes more than 5,000,000 steps of evaluation, some tenths of a second. A step is a binding or a branch;
+- it takes more than 5,000,000 steps of evaluation, some tenths of a second. A step is a binding or a branch. `--constant-steps=<n>` sets another limit, for every constant of the compile. Steps are counted before versions are made, so no other flag changes their number; another version of the compiler may;
+- its calls are nested more than 100,000 deep. A call in tail position is not nested;
+- it makes an array of more than 1,048,576 bytes;
 - it has more than 10,000 cells, a shared cell counted at each place that holds it: `clang` recurses along a chain of globals, and overflows an 8 MiB stack after some 35,000;
 - it ends in a panic, or installs a handler.
 
-*(Author's choices: the warning in place of an error, since the meaning is the same; the two limits.)*
+*(Author's choices: the warning in place of an error for a constant without effects, since the meaning is the same; the limits.)*
 
-An exported constant keeps its function, `pkg::name`, which gives the static cell. An importer calls it, or has its literal (Rule CM7.1). Its value is not in the interface, so changing it is no change of the interface's hash, unless it is a literal constant.
+**An array** of numbers or truth values is computed as any value is, and is static data with the layout that the runtime gives an array.
 
-State of the implementation: built (`backend/Constants.scala`, `backend/StaticCells.scala`).
+An exported constant keeps its function, `pkg::name`, which gives the static cell. An importer calls it, or has its literal (Rule CM7.1). Its value is not in the interface, so changing it is no change of the interface's hash, unless it is a literal constant, which every computed integer and truth value is.
+
+State of the implementation: built (`backend/Constants.scala`, `backend/ConstantPhases.scala`, `backend/StaticCells.scala`).
 
 ## 6. Packages
 
@@ -765,7 +773,7 @@ A satisfaction of `Resource` by a public type, private or not and including one 
 
 Always present. For every public declaration:
 
-- its signature: types, the bounds of each type parameter (written where the signature first names it; a `data` or `cap` writes them in its `of` clause), effect row, `of` parameters; for a constant, that it is one, and the value of a literal constant that is a number or a truth value, which signatures may use as a capability-generator argument (`spec/type_system.md` Rules 5.13 and 6.3.3);
+- its signature: types, the bounds of each type parameter (written where the signature first names it; a `data` or `cap` writes them in its `of` clause), effect row, `of` parameters; for a constant, that it is one, and the value of a literal constant that is a number or a truth value (every computed constant of an integer type or `bool` is one), which signatures may use as a capability-generator argument (`spec/type_system.md` Rules 5.13 and 6.3.3);
 - for each public function with type parameters, the entries of its capability tables that its code may call (Rule CM6.3);
 - each parameter's written `consume` flag and each public function's ownership contract (Rule Q7.6). The contract records the borrow, transfer, dispose or duplicate mode per parameter, any affine-only restrictions, whether the result carries ownership, the type parameters requiring cleanup evidence and concrete cleanup effects. Include inferred `Cleanup of T` entries in the exported row. Separately record the effect instances and payload types whose obligations can accompany an escaping failure, and the type parameters at which the function projects a payload without proof of a live clause. Preserve the defining identities and substitute the caller’s actual arguments before checking cleanup and projection. An instance carried only by suppression adds no catchable effect to the exported row (Rule E3.3.a). Importers validate and apply the contract even when bodies are unavailable. Capabilities carry their `singular` flag. These facts and the defining modules of imported effects participate in interface identity. Reconstruct the defining scope for cleanup rows without re-exporting its imports.
 - the signature facts of `spec/memory_management.md` Rule MM20.2, for the floor entry and for each exported version: demand per part, escape, class-polymorphic or fixed, result destination and result witness (Rule CM4.5), stack demand, `fip` level, key and symbol;

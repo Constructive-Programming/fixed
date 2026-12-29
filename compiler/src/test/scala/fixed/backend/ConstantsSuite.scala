@@ -79,3 +79,58 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
     val pairs = out.linesIterator.grouped(2).toList
     assertEquals(pairs.size, cases.size)
     pairs.zip(cases).foreach((lines, c) => assertEquals(lines.head, lines.last, c.toString))
+
+  test("an array is computed, read, written and kept as static data"):
+    val src = """use std.io.Console
+      |
+      |let squares: Array of u64 = Updating.tabulate(6, (i) -> i.wrappingMul(i))
+      |let sines: Array of f64 = Updating.tabulate(4, (i) -> i.toF64().sin())
+      |let halves: Array of f32 = Updating.tabulate(3, (i) -> i.toF32() / 2.0)
+      |let flags: Array of bool = Updating.tabulate(10, (i) -> i % 3 == 0)
+      |let small: Array of i8 = Updating.tabulate(3, (i) -> if i == 0: -128 else: 7)
+      |let nine: u64 = squares.at(3)
+      |data T:
+      |    T(k: u64, a: Array of u16)
+      |let boxed: T = T.T(4, Updating.tabulate(3, (i) -> if i == 2: 65535 else: 1))
+      |
+      |rec fn cross(a: Array of bool, i: u64, p: u64) -> Array of bool with Diverge + Overflow =
+      |    if i < a.size(): cross(a.set(i, false), i + p, p) else: a
+      |rec fn sieve(a: Array of bool, p: u64) -> Array of bool with Diverge + Overflow + OutOfBounds =
+      |    if p * p >= a.size(): a
+      |    else if a.at(p): sieve(cross(a, p * p, p), p + 1)
+      |    else: sieve(a, p + 1)
+      |rec fn count(a: Array of bool, i: u64, n: u64) -> u64 with Diverge + Overflow + OutOfBounds =
+      |    if i < a.size(): count(a, i + 1, if a.at(i): n + 1 else: n) else: n
+      |let primes: Array of bool = sieve(Updating.tabulate(10000, (i) -> i > 1), 2)
+      |let many: u64 = count(primes, 0, 0)
+      |fn low(n: u64) -> cap of u64 =
+      |    prop small: Self < n
+      |fn cell(i: u64 is low(many)) -> u64 = i
+      |
+      |fn main() -> () with Console + OutOfBounds =
+      |    Console.printLine(squares.at(5).show())
+      |    Console.printLine(sines.at(1).show())
+      |    Console.printLine(halves.at(1).show())
+      |    Console.printLine(flags.at(9).show())
+      |    Console.printLine(flags.at(8).show())
+      |    Console.printLine(small.at(0).show())
+      |    Console.printLine(nine.show())
+      |    Console.printLine(cell(1228).show())
+      |    Console.printLine(primes.at(9973).show())
+      |    Console.printLine(squares.set(1, 77).at(1).show())
+      |    Console.printLine(squares.at(1).show())
+      |    Console.printLine(boxed.a.at(2).show())
+      |""".stripMargin
+    val out = "25\n0.8414709848078965\n0.5\ntrue\nfalse\n-128\n9\n1228\ntrue\n77\n1\n65535\n"
+    val counts = check("constant_arrays", src, out)
+    assertEquals(counts(Mode.Default)("allocs") > 0, true)
+    val text = ir("constant_arrays", src, Mode.Default)
+    assert(text.contains("i64 6, [6 x i64] [i64 0, i64 1, i64 4, i64 9, i64 16, i64 25], i8 0 }>"), "static array")
+
+  test("an array too large for the program's data is left to each use"):
+    val src = "use std.io.Console\nlet a: Array of u64 = Updating.tabulate(200000, (i) -> i)\n" +
+      "fn main() -> () with Console = Console.printLine(a.size().show())\n"
+    assertEquals(
+      Backend.build(Native.compiled("<unit>", src)).fold(ds => fail(ds.toString), _._1).map(_.message),
+      List("`a` is evaluated at each use, not once: it has an array of more than 1048576 bytes")
+    )

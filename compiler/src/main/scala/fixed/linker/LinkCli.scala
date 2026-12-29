@@ -31,7 +31,8 @@ object LinkCli:
       stats: Boolean,
       proverSteps: Option[Long],
       requireProved: Boolean,
-      noPropCache: Boolean
+      noPropCache: Boolean,
+      constantSteps: Int
   )
 
   final private case class ShipCfg(
@@ -101,7 +102,8 @@ object LinkCli:
       common: CommonOptions,
       stats: Boolean
   ): Int =
-    val ctx = RunCtx(common.mode, stats, common.proverSteps, common.requireProved, common.noPropCache)
+    val ctx =
+      RunCtx(common.mode, stats, common.proverSteps, common.requireProved, common.noPropCache, common.constantSteps)
     args match
       case "link" :: tail    => runLink(tail, ctx)
       case "compile" :: tail =>
@@ -260,7 +262,8 @@ object LinkCli:
           sf,
           proverSteps = budget,
           requireProved = ctx.requireProved,
-          noPropCache = ctx.noPropCache
+          noPropCache = ctx.noPropCache,
+          constantSteps = ctx.constantSteps
         ))
       )
       emitDiags(unit.source, unit.diagnostics)

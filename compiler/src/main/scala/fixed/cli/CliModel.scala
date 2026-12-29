@@ -2,7 +2,7 @@ package fixed.cli
 
 import java.nio.file.Path
 
-import fixed.backend.Mode
+import fixed.backend.{Constants, Mode}
 
 /** Output format for commands and reports (`--format text|json`). */
 enum OutputFormat:
@@ -23,6 +23,7 @@ final case class ShipConfig(
 final case class CommonOptions(
     mode: Mode = Mode.Default,
     proverSteps: Option[Long] = None,
+    constantSteps: Int = Constants.defaultSteps,
     requireProved: Boolean = false,
     noPropCache: Boolean = false,
     format: OutputFormat = OutputFormat.Text,

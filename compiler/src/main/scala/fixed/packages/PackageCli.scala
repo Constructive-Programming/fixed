@@ -3,7 +3,7 @@ package fixed.packages
 import java.nio.file.{Files, Path}
 
 import fixed.Main
-import fixed.backend.Mode
+import fixed.backend.{Constants, Mode}
 import fixed.cli.{CommonOptions, OutputFormat}
 import fixed.prover.PropReport
 import fixed.util.{Diagnostic, Reporter, SourceFile}
@@ -19,7 +19,8 @@ object PackageCli:
       opts.requireProved,
       opts.mode,
       opts.format,
-      opts.noPropCache
+      opts.noPropCache,
+      opts.constantSteps
     )
 
   /** True if `arg` refers to a `fixed.json` manifest file or a directory containing `fixed.json`. */
@@ -36,7 +37,8 @@ object PackageCli:
       requireProved: Boolean,
       mode: Mode,
       format: OutputFormat = OutputFormat.Text,
-      noPropCache: Boolean = false
+      noPropCache: Boolean = false,
+      constantSteps: Int = Constants.defaultSteps
   ): Int =
     PackageCompiler.compile(
       manifestPath = Path.of(target),
@@ -44,7 +46,8 @@ object PackageCli:
       cliProverSteps = cliProverSteps,
       requireProved = requireProved,
       noPropCache = noPropCache,
-      mode = mode
+      mode = mode,
+      constantSteps = constantSteps
     ) match
       case Right(res) =>
         printDiagnostics(res.unit.source, res.warnings)
