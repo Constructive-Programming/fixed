@@ -369,3 +369,10 @@ fn main() -> () with Console + Diverge =
     Console.printLine(h(5).wrappingAdd(both(4)).show())
 @out 13
 => E113
+
+## row array of numbers, compared
+@code
+fn go(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
+
+fn main() -> () with Console = Console.printLine((go(3) == go(3)).show())
+=> B005 (gap 32)
