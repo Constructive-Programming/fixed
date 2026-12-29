@@ -94,7 +94,7 @@ Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
 
 - **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Two
   calls on the parts of a tree that the function takes apart do not (gap 17), and neither does a loop or a `fold` that sums (gap 18).
-- **An `unfold` whose step looks at a part it built** runs in order, and the report does not say so (gap 35).
+- **An `unfold` whose step looks at a part it built** forks too, since 2026-12-29.
 - **What the prover used does matter, and the fork asks for it.** `y` needs no value of `x` here, but its index is in range only because
   `x` returned, so the two calls run in order:
 
@@ -438,7 +438,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
 | 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
 | 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
-| 35 | An `unfold` whose step looks at what `build` returned: no lanes, no word of them in the report, and where the seed is a record of several words a closure for each part (found by `octree_cast`, 2026-12-29) | silent | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
 

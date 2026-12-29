@@ -250,4 +250,5 @@ fn run(k: u64) -> Tr =
         match at:
             At.At(k, v) => if k == 0: Tr.Lf(v) else: joined(build(At.At(k - 1, v)), build(At.At(k - 1, v.wrappingAdd(1)))))
 @call run(6).fold((v) -> v, (l, r) -> l.wrappingAdd(r))
-=> silent (gap 35)
+@site lambda
+=> lanes

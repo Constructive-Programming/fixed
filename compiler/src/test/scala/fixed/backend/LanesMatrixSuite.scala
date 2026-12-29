@@ -23,15 +23,17 @@ class LanesMatrixSuite extends munit.FunSuite, EmitHarness, MatrixTests:
           val name = src.hashCode.abs.toString
           val builds = List(mode, mode.copy(parallel = false)).map(_ -> false)
           runs(name, src, "", builds).map((code, out, _) => (code, out)).distinct match
-            case List((0, _)) => verdict(sites)
+            case List((0, _)) => verdict(sites, keys.getOrElse("site", "run"))
             case other        => s"differs $other"
   })
 
-  /** What the report says of `run` in `all`, the sites of one cell: of its clone, if it has one; and of members so named. */
-  private def verdict(all: List[Lanes.Site]): String =
+  /** What the report says of function `site` in `all`, the sites of one cell: of its clone, if it has one; and of members
+    * so named.
+    */
+  private def verdict(all: List[Lanes.Site], site: String): String =
     val of = (name: String) =>
       all.filter(s => List(s.caller, s.loop).exists(n => n.startsWith(name) || n.contains(s": $name")))
-    val sites = if of("run[").nonEmpty then of("run[") else of("run")
+    val sites = if of(s"$site[").nonEmpty then of(s"$site[") else of(site)
     if sites.isEmpty then "silent"
     else if sites.exists(_.refused.isDefined) then "in order"
     else if sites.exists(_.open.isDefined) then "tested"

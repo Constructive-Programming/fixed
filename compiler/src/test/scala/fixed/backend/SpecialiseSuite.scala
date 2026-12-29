@@ -104,6 +104,18 @@ class SpecialiseSuite extends fixed.SlowTests:
       "fn main() -> () with Console =\n    Console.printLine(outer([1, 2], 3).show())\n"
   )
 
+  test("a clone that calls itself with its own `E` calls the clone, not the baseline version"):
+    val a = Program(
+      "use std.io.Console\n\ndata P:\n    P(a: u64, b: u64)\n\n" +
+        "rec fn many(n: u64, seed: S, f: S -> S with E) -> S with E = if n == 0: seed else: many(n - 1, f(seed), f)\n\n" +
+        "fn main() -> () with Console + Overflow =\n" +
+        "    Console.printLine(many(5, P.P(1, 2), (p) -> P.P(p.a + p.b, p.b)).a.show())\n"
+    ).analysed
+    val clones = a.fns.filter(_.name.startsWith("many[P]"))
+    val called = clones.flatMap(f => Core.lets(f.body)).collect { case (_, Rhs.Call(g, _, false)) => g }
+      .filter(_.startsWith("many"))
+    assert(called.nonEmpty && called.forall(_.startsWith("many[P]")), s"${clones.map(_.name)} call $called")
+
   test("a clone calls a clone of its callee if one was built, else the callee's baseline version"):
     val roomy = nested.analysed
     assert(Built(roomy, "inner").size > Built(roomy, "outer").size)

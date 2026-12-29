@@ -3,6 +3,7 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.backend.Atom.Var
+import fixed.typer.Unfolding
 
 /** Specialisation for known closures (Rule 7.4.b.2, Rule CM5.5). A derived `fold`, `foldLeft`,
   * `unfold` or `unfoldN` of a statically known data type is always compiled for each known lambda
@@ -85,7 +86,10 @@ object Steps:
     private val directNames = mutable.HashMap.empty[String, Option[String]]
     private val copies = mutable.LinkedHashMap.empty[(String, List[(Int, String)]), String]
     private val propagatable = mutable.HashMap.empty[(String, Int), Boolean]
-    private val mandatory: Set[String] = lower.map(_.mandatoryDerived.toSet).getOrElse(Set.empty)
+    private val derived: Set[String] = lower.map(_.mandatoryDerived.toSet).getOrElse(Set.empty)
+
+    /** Whether Rule 7.4.b.2 promises a copy of `g` for a known argument: a derived member, or a plain `unfold`. */
+    private def mandatory(g: String): Boolean = derived(g) || Unfolding.plainCall(g)
 
     /** Closure variables whose function type has an open row variable may perform a capturing operation once a
       * caller fixes that row; in a package, mark them as possible yield sources before any copy renames them.
@@ -262,9 +266,13 @@ object Steps:
         s ++ closureOnlyAll.filter((h, k) => !fip(h) && forwardFlows.getOrElse((h, k), Set.empty).exists(s))
       )
 
-    /** The parameters of the known callbacks of a derived `para`: each may be the function that folds a field. */
+    /** The parameters of the known callbacks of a derived `para` and of a plain `unfold` ([[Unfolding]]): each may be the
+      * function that folds a field, or the one that builds a part.
+      */
     private lazy val foldingFields: Set[(String, Int)] =
-      val callbacks = forwarding(closureOnlyAll.filter((g, _) => mandatory(g) && g.contains(".para[")))
+      val callbacks = forwarding(
+        closureOnlyAll.filter((g, _) => mandatory(g) && (g.contains(".para[") || Unfolding.plainCall(g)))
+      )
       val codes = baseList.flatMap { f =>
         val lets = Core.lets(f.body)
         val built = lets.collect { case (x, Rhs.Closure(code, _, _)) => (x: Atom) -> code }.toMap

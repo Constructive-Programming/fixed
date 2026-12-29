@@ -147,6 +147,33 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     val runs = parts.filter(_.contains("void @\"fx::run:T of A.fold"))
     assert(runs.nonEmpty && runs.forall(_.contains("call void @\"fx::slot:drop\"(ptr %a")), "a result no one takes")
 
+  /** The step has more than [[Steps.defaultSize]] operations, takes a record of several words and looks at what `build`
+    * gives, so the prelude's `$unfolded` builds the tree (`spec/type_system.md` Rule 7.4.b).
+    */
+  test("Rule Q5.13.a: an `unfold` whose step looks at the parts it built runs them in lanes, and builds no closure"):
+    def child(dx: String, dy: String) = s"build(Sq.Sq(x.wrappingAdd($dx), y.wrappingAdd($dy), s / 2))"
+    val src = header + "data Q:\n    Same(v: u64)\n    Four(a: Q, b: Q, c: Q, d: Q)\n\n" +
+      "data Sq:\n    Sq(x: u64, y: u64, s: u64)\n\n" +
+      "fn joined(a: Q, b: Q, c: Q, d: Q) -> Q =\n    match a:\n" +
+      "        Q.Same(v) => if v == 0: a else: Q.Four(a, b, c, d)\n" +
+      "        Q.Four(_, _, _, _) => Q.Four(a, b, c, d)\n\n" +
+      "fn make(n: u64, m: u64) -> Q =\n    Q.unfold(Sq.Sq(0, 0, n), (at, build) ->\n        match at:\n" +
+      "            Sq.Sq(x, y, s) =>\n" +
+      "                if s <= 1: Q.Same(x.wrappingMul(y).wrappingAdd(m).wrappingMul(x.wrappingAdd(y).wrappingAdd(3)))\n" +
+      s"                else: joined(${child("0", "0")}, ${child("s / 2", "0")}, ${child("0", "s / 2")}, ${child("s / 2", "s / 2")})\n" +
+      "    )\n\n" +
+      "fn sum(q: Q) -> u64 =\n    q.fold((v) -> v, (a, b, c, d) -> a.wrappingAdd(b).wrappingAdd(c).wrappingAdd(d))\n\n" +
+      "fn main() -> () with Console =\n    let q = make(16, 1)\n    Console.printLine(sum(q).wrappingAdd(sum(q)).show())\n"
+    for steps <- List(Some(Steps.defaultSize), None) do
+      val a =
+        Backend.analyse(
+          Native.compiled("<unit>", src),
+          steps = steps
+        ).fold(ds => fail(s"lowering failed: $ds"), identity)
+      val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList
+      val building = sites.filterNot(_.loop.startsWith("Q.fold")).filterNot(_.loop.contains("tabulate"))
+      assertEquals(building.map(_.refused).distinct, List(None), sites.map(_.loop))
+
   test("Rule MM17.1: a tree built in its reader's frame is built in lanes, each side told its area"):
     val src = tree + "fn sum(t: T) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))\n\n" +
       "fn main() -> () with Console =\n    let t = make(9)\n" +
