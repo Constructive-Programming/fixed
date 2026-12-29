@@ -6,7 +6,7 @@ import java.nio.file.{Files, Path}
 import scala.annotation.tailrec
 
 import fixed.backend.{Backend, ClosureLink, InstanceIds, Mode}
-import fixed.cli.CommonOptions
+import fixed.cli.{CommonOptions, ShipConfig}
 import fixed.linker.LinkModel.PackageArtifact
 import fixed.prover.PropsLock
 import fixed.util.{DiagCode, Diagnostic, Reporter, Severity, SourceFile, Span}
@@ -28,17 +28,11 @@ object LinkCli:
 
   final private case class RunCtx(
       mode: Mode,
-      stats: Boolean,
+      ship: ShipConfig,
       proverSteps: Option[Long],
       requireProved: Boolean,
       noPropCache: Boolean,
       constantSteps: Int
-  )
-
-  final private case class ShipCfg(
-      stats: Boolean,
-      target: Option[String],
-      tools: Map[String, String] = Map.empty
   )
 
   private def optFlag[A](name: String, get: Options => Option[A], parse: String => A, put: (Options, A) => Options) =
@@ -100,10 +94,10 @@ object LinkCli:
   def run(
       args: List[String],
       common: CommonOptions,
-      stats: Boolean
+      ship: ShipConfig
   ): Int =
     val ctx =
-      RunCtx(common.mode, stats, common.proverSteps, common.requireProved, common.noPropCache, common.constantSteps)
+      RunCtx(common.mode, ship, common.proverSteps, common.requireProved, common.noPropCache, common.constantSteps)
     args match
       case "link" :: tail    => runLink(tail, ctx)
       case "compile" :: tail =>
@@ -134,7 +128,7 @@ object LinkCli:
                 executeSelection(packages, target, lockPath, opts) match
                   case Left(code)       => code
                   case Right(selection) =>
-                    val shipCfg = ShipCfg(ctx.stats, opts.target)
+                    val shipCfg = ctx.ship.copy(target = opts.target)
                     val outCode = outOpt match
                       case None      => 0
                       case Some(out) =>
@@ -149,26 +143,23 @@ object LinkCli:
     }
 
   private def runShipWithLinker(tail: List[String], ctx: RunCtx): Int =
-    val (toolMap, afterShip) = extractToolFlags(tail)
-    if toolMap.values.exists(_.isEmpty) then usageError("empty ship tool flag value")
-    else
-      withParsedOptions(afterShip) { (opts, rest) =>
-        rest match
-          case file :: "-o" :: out :: Nil =>
-            selectSourceFile(file, opts, ctx).fold(
-              identity,
-              { (unit, selection) =>
-                val overrides = SourceExtractor.selectionOverrides(unit, selection)
-                val cfg = ShipCfg(ctx.stats, opts.target, toolMap)
-                val code = shipUnit(unit, ctx.mode.copy(selections = overrides), Path.of(out), cfg)
-                if code == 0 then
-                  if opts.explainSelection then printReport(selection, opts.jsonFormat)
-                  else println(if opts.jsonFormat then fixed.prover.PropReport.json(unit) else fixed.Main.props(unit))
-                code
-              }
-            )
-          case _ => usageError("usage: fixed ship <file.fixed> -o <exe> [--explain-selection] ...")
-      }
+    withParsedOptions(tail) { (parsed, rest) =>
+      val opts = parsed.copy(target = ctx.ship.target)
+      rest match
+        case file :: "-o" :: out :: Nil =>
+          selectSourceFile(file, opts, ctx).fold(
+            identity,
+            { (unit, selection) =>
+              val overrides = SourceExtractor.selectionOverrides(unit, selection)
+              val code = shipUnit(unit, ctx.mode.copy(selections = overrides), Path.of(out), ctx.ship)
+              if code == 0 then
+                if opts.explainSelection then printReport(selection, opts.jsonFormat)
+                else println(if opts.jsonFormat then fixed.prover.PropReport.json(unit) else fixed.Main.props(unit))
+              code
+            }
+          )
+        case _ => usageError("usage: fixed ship <file.fixed> -o <exe> [--explain-selection] ...")
+    }
 
   private def selectSourceFile(
       file: String,
@@ -278,7 +269,7 @@ object LinkCli:
       ds.foreach(reporter.add)
       Console.err.println(reporter.formatAll)
 
-  private def shipUnit(unit: CompilationUnit, mode: Mode, out: Path, cfg: ShipCfg): Int =
+  private def shipUnit(unit: CompilationUnit, mode: Mode, out: Path, cfg: ShipConfig): Int =
     Backend.build(unit, mode.on(cfg.target)) match
       case Left(ds) =>
         emitDiags(unit.source, ds)
@@ -295,7 +286,7 @@ object LinkCli:
       packages: List[PackageArtifact],
       selection: Selector.LinkSelection,
       out: Path,
-      cfg: ShipCfg
+      cfg: ShipConfig
   ): Int =
     val llPaths = packages.flatMap(_.llvmIrPath)
     val hasBindings = selection.decisions.exists(_.choicePoint.undefinedSymbols.nonEmpty)
@@ -331,7 +322,7 @@ object LinkCli:
     val cmd = Seq("llvm-link", "-S", "-o", out.toString) ++ inputs.map(_.toString)
     runToolchain("llvm-link", "multi-module `.ll` output requires `llvm-link` on PATH")(run => run(cmd))
 
-  private def writeOrShipIr(ir: String, out: Path, cfg: ShipCfg, others: List[String] = Nil): Int =
+  private def writeOrShipIr(ir: String, out: Path, cfg: ShipConfig, others: List[String] = Nil): Int =
     if out.toString.endsWith(".ll") then
       try
         val _ = Files.writeString(out, ir, UTF_8)
@@ -347,12 +338,13 @@ object LinkCli:
           out = out,
           stats = cfg.stats,
           target = cfg.target,
-          sysroot = cfg.tools.get("--sysroot=").map(Path.of(_)),
-          compiler = cfg.tools.get("--clang="),
-          gpuArch = cfg.tools.get("--gpu-arch="),
-          hipcc = cfg.tools.get("--hipcc="),
-          cpu = cfg.tools.get("--cpu="),
-          others = others
+          sysroot = cfg.sysroot,
+          compiler = cfg.compiler,
+          gpuArch = cfg.gpuArch,
+          hipcc = cfg.hipcc,
+          cpu = cfg.cpu,
+          others = others,
+          dev = cfg.dev
         )
         .fold(d => { Console.err.println(s"error[${d.code}]: ${d.message}"); d.code.errorClass }, _ => 0)
 
@@ -364,12 +356,6 @@ object LinkCli:
       val idx = idxs.head
       if idx + 1 >= args.length then Left("-o requires an output path")
       else Right((Some(Path.of(args(idx + 1))), args.patch(idx, Nil, 2)))
-
-  private def extractToolFlags(args: List[String]): (Map[String, String], List[String]) =
-    val prefixes = List("--sysroot=", "--clang=", "--gpu-arch=", "--hipcc=", "--cpu=")
-    val (matched, others) = args.partition(a => prefixes.exists(a.startsWith))
-    val kv = matched.flatMap(a => prefixes.find(a.startsWith).map(p => p -> a.stripPrefix(p))).toMap
-    (kv, others)
 
   private def defaultLockPath(firstInput: String): Path =
     val p = Path.of(firstInput).toAbsolutePath

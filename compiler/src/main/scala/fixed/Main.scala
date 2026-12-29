@@ -3,7 +3,9 @@ package fixed
 import java.nio.file.{Files, Path}
 
 import fixed.backend.{Backend, Mode, Steps}
-import fixed.cli.{CliError, CliHandlers, CliOutput, CliParser, Command, CommonOptions, CompileAction, OutputFormat}
+import fixed.cli.{
+  CliError, CliHandlers, CliOutput, CliParser, Command, CommonOptions, CompileAction, OutputFormat, ShipConfig
+}
 import fixed.prover.{PropReport, PropsLock}
 import fixed.typer.{EffectReport, EffectTables}
 import fixed.util.{Diagnostic, SourceFile}
@@ -28,14 +30,14 @@ object Main:
     effectsJson = Some(EffectReport.json),
     cardinalityText = Some(CardinalityReport.text),
     cardinalityJson = Some(CardinalityReport.json),
-    link = Some((args, opts) => runLink("link" :: args, opts, false)),
+    link = Some((args, opts) => runLink("link" :: args, opts, ShipConfig())),
     sourceLink = Some(runLink),
     packageCompile = Some(packages.PackageCli.run)
   )
 
-  private def runLink(args: List[String], opts: CommonOptions, stats: Boolean): Int =
+  private def runLink(args: List[String], opts: CommonOptions, ship: ShipConfig): Int =
     val format = if opts.format == OutputFormat.Json then List("--format", "json") else Nil
-    linker.LinkCli.run(args ++ opts.selectionArgs ++ format, opts, stats)
+    linker.LinkCli.run(args ++ opts.selectionArgs ++ format, opts, ship)
 
   /** The command `args` asks for, its output printed; its exit code. */
   private[fixed] def run(args: Array[String]): Int = runWith(args, defaultHandlers)
@@ -188,7 +190,7 @@ object Main:
           case Some(render) =>
             withCompiled(file, opts)(u => explainCardinality(u, render))
       case CompileAction.ExplainSelection if handlers.sourceLink.isDefined =>
-        handlers.sourceLink.get(List("compile", file, "--explain-selection"), opts, false)
+        handlers.sourceLink.get(List("compile", file, "--explain-selection"), opts, ShipConfig())
       case CompileAction.ExplainSelection =>
         handlers.selectionReport match
           case None =>
@@ -199,22 +201,14 @@ object Main:
   private def runShip(
       file: String,
       out: Path,
-      ship: fixed.cli.ShipConfig,
+      ship: ShipConfig,
       explainSel: Boolean,
       opts: CommonOptions,
       handlers: CliHandlers
   ): Int =
     if (explainSel || opts.selectionArgs.nonEmpty) && handlers.sourceLink.isDefined then
-      val args = List("ship", file, "-o", out.toString) ++ List(
-        Option.when(explainSel)("--explain-selection"),
-        ship.target.map("--target=" + _),
-        ship.compiler.map("--clang=" + _),
-        ship.sysroot.map(p => s"--sysroot=$p"),
-        ship.hipcc.map("--hipcc=" + _),
-        ship.gpuArch.map("--gpu-arch=" + _),
-        ship.cpu.map("--cpu=" + _)
-      ).flatten
-      handlers.sourceLink.get(args, opts, ship.stats)
+      val args = List("ship", file, "-o", out.toString) ++ Option.when(explainSel)("--explain-selection")
+      handlers.sourceLink.get(args, opts, ship)
     else if explainSel && handlers.selectionReport.isEmpty then
       CliOutput.usageError(CliError("--explain-selection is not implemented yet"))
     else
@@ -232,7 +226,8 @@ object Main:
                 compiler = ship.compiler,
                 gpuArch = ship.gpuArch,
                 hipcc = ship.hipcc,
-                cpu = ship.cpu
+                cpu = ship.cpu,
+                dev = ship.dev
               )
               .fold(d => { CliOutput.singleDiagnostic(file, d); exitCode(List(d)) }, _ => 0)
             if shipCode == 0 && explainSel then

@@ -8,7 +8,7 @@ import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.Main
 import fixed.backend.{ClosureLink, InstanceIds, Native}
-import fixed.cli.CommonOptions
+import fixed.cli.{CommonOptions, ShipConfig}
 
 /** Effect instance identity across packages compiled apart (`spec/effects.md` Rule E4.2, `spec/compilation_model.md`
   * Rule CM4.3): a package and its importer give one instance one failure id, whatever each meets first, and two
@@ -47,7 +47,7 @@ class EffectInstanceLinkSuite extends fixed.SlowTests:
   private def prints(dir: Path, app: Path, lib: Path, expected: String): String =
     val exe = dir.resolve("app.bin")
     val link = List("link", app.toString, lib.toString, "-o", exe.toString, "--lock", dir.resolve("l").toString)
-    val (code, errors) = quiet(LinkCli.run(link, CommonOptions(), stats = true))
+    val (code, errors) = quiet(LinkCli.run(link, CommonOptions(), ShipConfig(stats = true)))
     assertEquals(code, 0, errors)
     val (status, out, err) = Native.run(exe)
     assertEquals((status, out), (0, expected), err)

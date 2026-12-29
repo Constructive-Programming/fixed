@@ -15,7 +15,7 @@ final case class CliHandlers(
     cardinalityText: Option[CompilationUnit => String] = None,
     cardinalityJson: Option[CompilationUnit => String] = None,
     selectionReport: Option[(CompilationUnit, OutputFormat) => Either[(Int, String), String]] = None,
-    sourceLink: Option[(List[String], CommonOptions, Boolean) => Int] = None,
+    sourceLink: Option[(List[String], CommonOptions, ShipConfig) => Int] = None,
     link: Option[(List[String], CommonOptions) => Int] = None,
     packageCompile: Option[(Path, Path, CommonOptions) => Int] = None
 )

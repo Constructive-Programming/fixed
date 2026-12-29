@@ -40,7 +40,7 @@ object CliParser:
     Set("--explain-memory", "--explain-effects", "--explain-cardinality", "--explain-selection")
 
   private val knownBoolFlags: Set[String] =
-    boolModeFlags ++ explainFlags ++ Set("--require-proved", "--no-prop-cache", "--stats", "--help", "-h")
+    boolModeFlags ++ explainFlags ++ Set("--require-proved", "--no-prop-cache", "--stats", "--dev", "--help", "-h")
 
   private val knownEqualsFlags: Set[String] =
     equalsShipFlags ++ Set("--prover-steps", "--constant-steps", "--max-step-inline-size", "--format", "--budget")
@@ -98,6 +98,7 @@ object CliParser:
 
     def hasShipOnly: Option[String] =
       if ship.stats then Some("--stats")
+      else if ship.dev then Some("--dev")
       else if ship.target.isDefined then Some("--target")
       else if ship.sysroot.isDefined then Some("--sysroot")
       else if ship.compiler.isDefined then Some("--clang")
@@ -156,6 +157,7 @@ object CliParser:
           |
           |Ship options:
           |  -o <out>                Output executable or target module (required)
+          |  --dev                   Build sooner, for a program that runs several times slower
           |  --stats                 Build runtime counters into the executable
           |  --target=<triple>       Cross-compile target (e.g., wasm32-wasip1, amdgcn)
           |  --sysroot=<dir>         Override WASI sysroot directory
@@ -212,7 +214,7 @@ object CliParser:
           |  -h, --help              Show this help message
           |
           |Ship-only options:
-          |  --stats, --target=<triple>, --sysroot=<dir>, --clang=<path>,
+          |  --dev, --stats, --target=<triple>, --sysroot=<dir>, --clang=<path>,
           |  --cpu=<name>, --gpu-arch=<gfx...>, --hipcc=<path>
           |
           |Use '--' to pass filenames starting with '-' or matching a command name
@@ -377,6 +379,7 @@ object CliParser:
       case "--explain-cardinality"                      => Right(flags.copy(explainCardinality = true))
       case "--explain-selection"                        => Right(flags.copy(explainSelection = true))
       case "--stats"                                    => Right(flags.edit(_.ship.stats := true))
+      case "--dev"                                      => Right(flags.edit(_.ship.dev := true))
       case s if s.startsWith("--max-step-inline-size=") =>
         parseNonNegInt("--max-step-inline-size", s.stripPrefix("--max-step-inline-size="))
           .map(n => flags.copy(maxStepInlineSize = Some(n)))

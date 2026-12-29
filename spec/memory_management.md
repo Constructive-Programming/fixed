@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.82
+**Status:** Draft v0.5.83
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.82.** Rule MM6.5: which calls take no stack, whatever the level of optimisation.
 
 **Changes from v0.5.81.** Rule PR3.2.b: an array in a constant is static data.
 
@@ -450,6 +452,8 @@ Retention: one live reference into `r` keeps all of `r` alive. Rule MM5.4(3) and
 
 *(Owner's decision of 2026-12-28.)* On the host the program runs on a native stack of **16 MiB**, and so does each of its lanes (§17). That is address space: the system gives memory for a page when the program first uses it, so a program that does not recurse deeply takes no more memory than before. A recursion that is not a loop (Rule PR7.3.a; `spec/type_system.md` Rule 7.4.b.3) takes a frame for each level, of 32 bytes or more, so it may go about 500,000 levels deep, or fewer where the frames are larger: about 80,000 in a generic function that is not specialised and holds two values of unknown size.
 
+- **A call in tail position takes no stack**, of a known function or through a closure or a capability table, so functions that call each other last may do so without end. The compiler emits such a call as a jump by itself and does not depend on an optimiser for it, so it holds in a development build too (`fixed ship --dev`). *As built,* some calls in tail position of another function still take a frame, unless the optimiser removes the call: one after which the caller's scope has to be closed (§5.1); one that passes on storage of the caller's own (`spec/compilation_model.md` Rule CM3.9); one whose arguments or result need more registers than the processor's calling convention has for them, which on x86-64 is a result of more than three words; one whose result changes its form before it is returned, such as a `bool` from the closure of another package; and every one in WebAssembly.
+- A recursion that is not in tail position is promised no more than its frames. The optimiser may turn one into a loop, as it does with a sum `n.wrappingAdd(f(n - 1))`; a development build does not.
 - The environment variable `FIXED_RT_STACK=n` makes each of these stacks `n` MiB, for a program that recurses deeper. With 0 the program stays on the stack that the system gave it, and a lane has one of the same size.
 - Where the system refuses the size, for example under a limit of the address space, the runtime asks for half of it, and so on.
 - A recursion that outgrows its stack ends the program with `fixed: stack overflow` and **status 102**, in a lane too, as on the GPU (Rule MM16.4). What the program printed before is printed. With `FIXED_RT_STACK=0` that is not so: a signal ends the program.

@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.38
+**Status:** Draft v0.2.39
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-29
+
+**Changes from v0.2.38.** Rule RP5.5: `ship --dev` for a GPU target is `B004`.
 
 **Changes from v0.2.37.** Rule RP5.5: `E114`, a constant without a value, the next free number, class 8.
 
@@ -395,7 +397,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `15` | cost bound not met | package compile: cost checker | `E120` (not reported yet: cost props are deferred to a future release, `spec/cost.md` §1) |
 | `16` | no viable representation | selection, at package compile or application link | `E060` |
 | `17` | link error | application link | none yet: a package or symbol the link unit lacks, a lock file or profile file that cannot be read, or an invalid cost function or result |
-| `18` | toolchain failure | `ship`, `link`: the toolchain, native or cross (`fixed ship --target=<triple>`) | `B004` (`clang` or another tool of the target missing or failed; a runtime function the `amdgcn` device runtime does not define, or `--stats` or a checked build for `amdgcn`; no GPU ISA given or reported by `rocminfo`; or no WASI sysroot for a wasm target: none of `--sysroot=`, `WASI_SDK_PATH`, `WASI_SYSROOT`); an output file that cannot be written |
+| `18` | toolchain failure | `ship`, `link`: the toolchain, native or cross (`fixed ship --target=<triple>`) | `B004` (`clang` or another tool of the target missing or failed; a runtime function the `amdgcn` device runtime does not define, or `--stats`, `--dev` or a checked build for `amdgcn`; no GPU ISA given or reported by `rocminfo`; or no WASI sysroot for a wasm target: none of `--sysroot=`, `WASI_SDK_PATH`, `WASI_SYSROOT`); an output file that cannot be written |
 | `19` | no generator | `fixed falsify` | `E101`, `E101a` |
 | `20` | prop not proved | after the verifiers, under `--require-proved` | `E106` |
 | `99` | not supported yet | package compile: a limit of the compiler, found by the namer, the typer or lowering | `T005` where the namer, or the check of structural recursion (a cycle with more assignments than it tries), reports it as an error; `T026`; `B002`, `B003`, `B005` |

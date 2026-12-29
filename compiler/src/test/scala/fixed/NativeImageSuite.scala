@@ -64,9 +64,11 @@ class NativeImageSuite extends munit.FunSuite:
   /** `dir` and what is under it, a directory before its contents. */
   private def paths(dir: Path): List[Path] = scala.util.Using.resource(Files.walk(dir))(_.iterator.asScala.toList)
 
-  /** The files under `dir` by name, each byte as a character. */
+  /** The files under `dir` by name, each byte as a character. The runtime's bitcode names the directory of the build
+    * that made it, which either compiler may have kept; its source and the executable are compared.
+    */
   private def written(dir: Path): Map[String, String] =
-    paths(dir).filter(Files.isRegularFile(_)).map { p =>
+    paths(dir).filter(p => Files.isRegularFile(p) && !p.toString.endsWith(".rt.bc")).map { p =>
       dir.relativize(p).toString -> String(Files.readAllBytes(p), "ISO-8859-1")
     }.toMap
 
@@ -110,6 +112,7 @@ class NativeImageSuite extends munit.FunSuite:
     same(
       List(
         Case("ship", Map("p.fixed" -> source), works = true, List(ship)),
+        Case("dev", Map("p.fixed" -> source), works = true, List(ship :+ "--dev")),
         Case("wasm", Map("p.fixed" -> source), works = true, wasm),
         Case(
           "packages",

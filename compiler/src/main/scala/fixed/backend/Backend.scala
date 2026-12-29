@@ -2,7 +2,6 @@ package fixed.backend
 
 import java.nio.file.{Files, Path, StandardCopyOption}
 
-import scala.collection.concurrent.TrieMap
 import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.CompilationUnit
@@ -385,8 +384,8 @@ object Backend:
     * launcher instead ([[Gpu.ship]]), without counters or checks. `cpu` names the processor the program may assume
     * ([[cpuFlags]]). `others` are further modules of the program, those of other packages, linked into the same one.
     *
-    * One process compiles the runtime once for each compiler and flags ([[runtimes]]): the tests build hundreds of
-    * programs.
+    * The runtime is compiled once for each compiler and flags ([[KeptRuntime]]). `dev` compiles the program with `-O0`
+    * and links the same runtime: sooner built, and several times slower.
     */
   def ship(
       ir: String,
@@ -399,10 +398,13 @@ object Backend:
       gpuArch: Option[String] = None,
       hipcc: Option[String] = None,
       cpu: Option[String] = None,
-      others: List[String] = Nil
+      others: List[String] = Nil,
+      dev: Boolean = false
   ): Either[Diagnostic, Path] =
     if target.exists(_.startsWith("amdgcn")) && cpu.isDefined then
       Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, "a GPU target takes --gpu-arch, not --cpu"))
+    else if target.exists(_.startsWith("amdgcn")) && dev then
+      Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, "a GPU target takes no --dev"))
     else if target.exists(_.startsWith("amdgcn")) && others.nonEmpty then
       Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, "a GPU target takes one package"))
     else if target.exists(_.startsWith("amdgcn")) then
@@ -430,21 +432,14 @@ object Backend:
           val read = modules.map((module, bitcode) =>
             Seq(cc, "-c", "-emit-llvm", "-Wno-override-module") ++ platform ++ Seq("-o", bitcode, module.toString)
           )
-          val program = Seq(cc, "-O2", "-Wno-override-module") ++ platform ++
+          val program = Seq(cc, if dev then "-O0" else "-O2", "-Wno-override-module") ++ platform ++
             Seq("-o", out.toString, ll.toString) ++
             modules.flatMap((_, bitcode) => Seq("-Xclang", "-mlink-bitcode-file", "-Xclang", bitcode)) ++
             Seq("-Xclang", "-mlink-builtin-bitcode", "-Xclang", bc.toString, "-lm")
           val run = runner(log)
           val code =
             try
-              val compiled = runtimes.get(runtime) match
-                case Some(bitcode) =>
-                  val _ = Files.write(bc, bitcode)
-                  0
-                case None =>
-                  val status = run(runtime ++ Seq("-o", bc.toString, rt.toString))
-                  if status == 0 then runtimes(runtime) = Files.readAllBytes(bc)
-                  status
+              val compiled = KeptRuntime.write(runtime, rt, bc, run)
               (read :+ program).foldLeft(compiled)((status, command) => if status == 0 then run(command) else status)
             catch case _: java.io.IOException => -1
           if code == 0 then Right(out)
@@ -466,9 +461,6 @@ object Backend:
   private def entry(target: Option[String]): String =
     val main = if target.exists(_.startsWith("wasm")) then "__main_void" else "main"
     s"\ndeclare i32 @$main()\n@llvm.used = appending global [1 x ptr] [ptr @$main], section \"llvm.metadata\"\n"
-
-  /** The runtime's bitcode by the command that compiles it, without its files; its source is a resource, always the same. */
-  private val runtimes = TrieMap.empty[Seq[String], Array[Byte]]
 
   /** The directory a build writes beside `out`, created. */
   private[fixed] def outputDir(out: Path): Path =
