@@ -98,6 +98,19 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   verify modular `BitVec w` affine identities; `saturating_not_affine`, `effectful_share_differs`,
   `linear_resource_share_differs`, and `trap_reorder_differs` exhibit why saturating arithmetic, observable
   effects, linear/affine resources, and trap reordering are excluded. Scope: proves soundness of the modeled
+- `BitOps.lean`: fixed-width bit manipulation over `BitVec w` (`spec/stdlib.md` Rule S4.9.m,
+  `docs/plans/bit-manipulation.md`). Proves poison-free safe-count shift lowering agrees with total `u64`
+  shifts (`safeZeroDist_lt`, `safeClampDist_lt`, `safeDist_trunc_exact`, `safeShl_eq_total`,
+  `safeLShr_eq_total`, `safeAShr_eq_total`), built-in unsigned range facts (`and_le_left`, `and_le_right`,
+  `and_255_bound`, `totalLShr_le_self`, `totalLShr_const_bound`), `bitIndex` lowering and count bounds
+  (`bitIndexLowered_eq_spec`, `popcount_le_width`, `popcount_not_add`, `leadingZeros_le_width`,
+  `trailingZeros_le_width`, `leading_add_trailing_lt`), lowest-set-bit partition, strict ordering and
+  bounded `foldSetBits` termination/reconstruction (`lowestBit_eq_oneHot`, `lowestBit_disjoint_clear`,
+  `lowestBit_or_clear`, `clearLowest_eq_and_sub`, `popcount_clearLowest`, `trailingZeros_clearLowest_gt`,
+  `foldSetBitsBounded_fuel_indep`, `foldSetBits_reconstructs`, `foldSetBits_visits_countOnes`), and
+  rotation laws including LLVM funnel-shift truncation (`rotl_mod_width`, `rotr_mod_width`,
+  `rot_trunc_mod_exact`, `rotateLeft_eq_shift_or`, `rotateRight_eq_shift_or`, `rotr_rotl`, `rotl_rotr`,
+  `popcount_rotl`, `popcount_rotr`). All 35 theorems are audited in `Fixed/Audit.lean`.
   ANF rewrites under explicit purity, determinism, and duplicability assumptions, not a verified translation
   from the Scala pass or LLVM code generation.
 - `Measure.lean`: the measures of `spec/type_system.md` Rule 7.4.h. `remove`: a measure that rises at no call takes away the calls at which it

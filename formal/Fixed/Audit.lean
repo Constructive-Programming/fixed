@@ -25,6 +25,7 @@ import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
 import Fixed.RecursiveInline
+import Fixed.BitOps
 import Fixed.Measure
 import Fixed.Packages
 
@@ -733,3 +734,143 @@ import Fixed.Packages
 /-- info: 'Fixed.RecursiveInline.trap_reorder_differs' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.RecursiveInline.trap_reorder_differs
+
+/-- info: 'Fixed.BitOps.safeZeroDist_lt' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.BitOps.safeZeroDist_lt
+
+/-- info: 'Fixed.BitOps.safeClampDist_lt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.safeClampDist_lt
+
+/-- info: 'Fixed.BitOps.safeDist_trunc_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.safeDist_trunc_exact
+
+/-- info: 'Fixed.BitOps.safeShl_eq_total' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.safeShl_eq_total
+
+/-- info: 'Fixed.BitOps.safeLShr_eq_total' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.safeLShr_eq_total
+
+/-- info: 'Fixed.BitOps.safeAShr_eq_total' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.safeAShr_eq_total
+
+/-- info: 'Fixed.BitOps.and_le_left' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.and_le_left
+
+/-- info: 'Fixed.BitOps.and_le_right' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.and_le_right
+
+/-- info: 'Fixed.BitOps.and_255_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.and_255_bound
+
+/-- info: 'Fixed.BitOps.totalLShr_le_self' depends on axioms: [propext, Classical.choice] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.totalLShr_le_self
+
+/-- info: 'Fixed.BitOps.totalLShr_const_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.totalLShr_const_bound
+
+/-- info: 'Fixed.BitOps.bitIndexLowered_eq_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.bitIndexLowered_eq_spec
+
+/-- info: 'Fixed.BitOps.popcount_le_width' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.popcount_le_width
+
+/-- info: 'Fixed.BitOps.popcount_not_add' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.popcount_not_add
+
+/-- info: 'Fixed.BitOps.leadingZeros_le_width' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.leadingZeros_le_width
+
+/-- info: 'Fixed.BitOps.trailingZeros_le_width' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.trailingZeros_le_width
+
+/-- info: 'Fixed.BitOps.leading_add_trailing_lt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.leading_add_trailing_lt
+
+/-- info: 'Fixed.BitOps.lowestBit_eq_oneHot' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.lowestBit_eq_oneHot
+
+/-- info: 'Fixed.BitOps.lowestBit_disjoint_clear' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.lowestBit_disjoint_clear
+
+/-- info: 'Fixed.BitOps.lowestBit_or_clear' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.lowestBit_or_clear
+
+/-- info: 'Fixed.BitOps.clearLowest_eq_and_sub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.clearLowest_eq_and_sub
+
+/-- info: 'Fixed.BitOps.popcount_clearLowest' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.popcount_clearLowest
+
+/-- info: 'Fixed.BitOps.trailingZeros_clearLowest_gt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.trailingZeros_clearLowest_gt
+
+/-- info: 'Fixed.BitOps.foldSetBitsBounded_fuel_indep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.foldSetBitsBounded_fuel_indep
+
+/-- info: 'Fixed.BitOps.foldSetBits_reconstructs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.foldSetBits_reconstructs
+
+/-- info: 'Fixed.BitOps.foldSetBits_visits_countOnes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.foldSetBits_visits_countOnes
+
+/-- info: 'Fixed.BitOps.rotl_mod_width' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.rotl_mod_width
+
+/-- info: 'Fixed.BitOps.rotr_mod_width' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.rotr_mod_width
+
+/-- info: 'Fixed.BitOps.rot_trunc_mod_exact' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.rot_trunc_mod_exact
+
+/-- info: 'Fixed.BitOps.rotateLeft_eq_shift_or' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.rotateLeft_eq_shift_or
+
+/-- info: 'Fixed.BitOps.rotateRight_eq_shift_or' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.rotateRight_eq_shift_or
+
+/-- info: 'Fixed.BitOps.rotr_rotl' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.rotr_rotl
+
+/-- info: 'Fixed.BitOps.rotl_rotr' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.rotl_rotr
+
+/-- info: 'Fixed.BitOps.popcount_rotl' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.popcount_rotl
+
+/-- info: 'Fixed.BitOps.popcount_rotr' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.BitOps.popcount_rotr

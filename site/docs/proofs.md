@@ -114,6 +114,24 @@ library, that proves properties of small models of Fixed.
   proofs, this verifies the modeled ANF rewrites rather than a verified
   translation of the Scala compiler or LLVM code generation.
 
+- **Fixed-width bit manipulation.** Over `BitVec w` (`formal/Fixed/BitOps.lean`):
+  poison-free safe-count LLVM shift lowering agrees with total `u64`-distance
+  shifts (`safeShl_eq_total`, `safeLShr_eq_total`, `safeAShr_eq_total`,
+  `safeDist_trunc_exact`); built-in unsigned mask and shift range facts
+  (`and_le_left`, `and_le_right`, `and_255_bound`, `totalLShr_le_self`,
+  `totalLShr_const_bound`) and bit-count bounds hold; `bitIndex` lowering agrees
+  with zero-based lookup returning `false` at or above width (`bitIndexLowered_eq_spec`);
+  lowest-set-bit extraction (`x &&& (-x)`) and clearing (`x ^^^ bit = x &&& (x - 1)`)
+  disjointly partition any nonzero word, strictly decrease `countOnes` by one and
+  advance bit positions strictly, so bounded `W`-step `foldSetBits` terminates
+  without truncation, reconstructs the word under `or` and visits exactly
+  `countOnes` bits (`foldSetBitsBounded_fuel_indep`, `foldSetBits_reconstructs`,
+  `foldSetBits_visits_countOnes`); and rotations satisfy modulo-`W` reduction,
+  exact `u64`-to-`iW` funnel-shift truncation (`rot_trunc_mod_exact`),
+  shift-and-OR constant evaluation, round-trip inverses and population
+  preservation (`rotr_rotl`, `rotl_rotr`, `popcount_rotl`, `popcount_rotr`). All
+  35 theorems are audited for custom axioms in `formal/Fixed/Audit.lean`.
+
 - **How features meet.** A check may go where its condition is known, and after a
   call one may rely on what holds where the call returns. A lane may rely only
   on what held before it started, or on what it tests itself. Every part has to
