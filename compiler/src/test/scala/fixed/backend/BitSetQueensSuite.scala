@@ -12,10 +12,13 @@ class BitSetQueensSuite extends munit.FunSuite, EmitHarness:
   /** What a run on a word may allocate: the array of the counts and the texts, since the search builds no tree. */
   private val most = 3L
 
-  /** The program with its sets on `provider`, which it names once. */
+  /** Where the program chooses a provider by the size of the board. */
+  private val choice = "if n <= 64: counts(n, u64.upTo(n)) else: counts(n, BitArray.upTo(n))"
+
+  /** The program, or with a `provider` the program with every set on it. */
   private def on(provider: String): String =
-    assertEquals(source.split("u32\\.", -1).length, 2)
-    source.replace("u32.", s"$provider.")
+    assert(source.contains(choice))
+    if provider == "chosen" then source else source.replace(choice, s"counts(n, $provider.upTo(n))")
 
   private def built(provider: String): Path =
     val unit = Native.compiled(s"queens_$provider.fixed", on(provider))
@@ -24,7 +27,7 @@ class BitSetQueensSuite extends munit.FunSuite, EmitHarness:
     Backend.ship(ir(false), dir.resolve(s"queens_$provider"), checks = true, stats = true)
       .fold(d => fail(d.message), identity)
 
-  for provider <- List("u32", "u64", "BitArray") do
+  for provider <- List("chosen", "u32", "u64", "BitArray") do
     test(s"the CI queens count every board on $provider"):
       val exe = built(provider)
       for (n, count) <- answers do

@@ -44,7 +44,7 @@ These are the measurements of the proposal; those of the built version are [belo
 
 | Sets | Places | One CPU |
 |---|---:|---:|
-| `u32` words, as in CI | 32 | 35.0 ms |
+| `u32` words, as in CI then | 32 | 35.0 ms |
 | `BitSet`, as proposed, on `u32` | 32 | 35.2 ms |
 | Prototype on `u64` * | 64 | 35.5 ms |
 | Prototype on a data type of two `u64` * | 128 | 94.7 ms |
@@ -88,13 +88,13 @@ The compiler could write this split, one copy of the code for each word. That ma
 
 No compiler change was needed. The provider of any size is the data type `BitArray`, an `Array of u64`.
 
-The queens program was timed on each provider, by changing the one place that names it. The table has medians in milliseconds of 9 interleaved runs for 13 queens, on a shared 16-core machine, so differences of one or two milliseconds mean nothing. "Before" is the CI program that worked on the bits.
+The queens program was timed on each provider, by naming only that provider. The table has medians in milliseconds of 9 interleaved runs for 13 queens, on a shared 16-core machine, so differences of one or two milliseconds mean nothing. "Before" is the CI program that worked on the bits.
 
 | Sets | One CPU | 16 CPUs | Allocations |
 |---|---:|---:|---:|
 | Before, `u32` | 34.2 | 9.6 | 3 |
-| `BitSet` on `u32`, as in CI | 34.4 | 9.4 | 3 |
-| `BitSet` on `u64` | 35.1 | 9.6 | 3 |
+| `BitSet` on `u32` | 34.4 | 9.4 | 3 |
+| `BitSet` on `u64`, as in CI up to 64 rows | 35.1 | 9.6 | 3 |
 | `BitSet` on `BitArray` | 389.8 | 56.3 | 46,748,882 |
 
 On a word the search builds no tree. All answer alike for boards of 1, 2, 3, 4, 8, 10 and 13. A board of 33 on `u32`, and one of 65 on `u64`, stops with `arithmetic overflow` (`BitSetQueensSuite`).
@@ -105,13 +105,13 @@ On a word the search builds no tree. All answer alike for boards of 1, 2, 3, 4, 
 - **`==` of two `BitArray`s** compares places. The derived one would tell apart two equal sets of different lengths, so the prelude declares it.
 - **`BitSet.upTo(100)` with no type named** is a `BitArray` today, the only candidate that is a data type.
 
-**Larger boards.** The CI program names `u32` once, in `main`, and a board of more than 32 rows stops with `arithmetic overflow`. To allow more, `main` can split on the size as in stage 3. Two branches are enough, since `u64` counts as fast as `u32`:
+**Larger boards** (owner's decision of 29 December 2026). The CI program splits on the size in `main`, as in stage 3. Two branches are enough, since `u64` counts as fast as `u32`:
 
 ```fixed
 let found = if n <= 64: counts(n, u64.upTo(n)) else: counts(n, BitArray.upTo(n))
 ```
 
-The program does not have this split, because no such count ends in practice: each further queen multiplies the time, from 35 ms for 13 queens.
+No board has too many rows, but counts for large ones do not end in practice: each further queen multiplies the time, from 35 ms for 13 queens.
 
 ## Questions for the owner
 
