@@ -123,6 +123,12 @@ object Resources:
   def ownReleaseRow(symbols: SymbolTable, data: SymbolId): Option[Type] =
     releaseRow(symbols, data, symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil)))
 
+  /** The effects among `effects` that the `release` of some data type may perform; a row variable stands for any. */
+  def released(symbols: SymbolTable, effects: List[SymbolId]): Set[SymbolId] =
+    val rows = symbols.entries.iterator.filter(_.kind == SymKind.Data).flatMap(d => ownReleaseRow(symbols, d.id))
+    val syms = rows.flatMap(rowEntries(symbols, _)).map(_.sym).toSet
+    effects.filter(e => syms(e) || syms.exists(symbols(_).kind == SymKind.TypeParam)).toSet
+
   /** The types of the fields of every variant of data type `d`. */
   def fieldTypes(symbols: SymbolTable, d: SymbolId): List[Type] =
     symbols.variantsOf(d).toList.flatMap(v => symbols.fieldsOf(v.id).toList.map(_.info))

@@ -256,11 +256,12 @@ object LinkCli:
           Console.err.println(s"cannot read $file: ${e.getMessage}")
           Left(2)
     src.flatMap { sf =>
-      val budget = PropsLock.budget(sf, ctx.proverSteps)
+      val lock = PropsLock.read(sf)
       val unit = PropsLock.record(
         Compiler.compile(CompilationUnit(
           sf,
-          proverSteps = budget,
+          proverSteps = PropsLock.budget(lock, ctx.proverSteps, None),
+          lock = Some(lock),
           requireProved = ctx.requireProved,
           noPropCache = ctx.noPropCache,
           constantSteps = ctx.constantSteps

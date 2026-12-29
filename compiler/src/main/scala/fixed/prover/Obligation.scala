@@ -253,6 +253,21 @@ object Obligation:
       Formula.All(bs, renamed(body, n => if bs.exists(_._1 == n) then n else r(n)))
     case _ => Products.replaced(f, renamed(_, r), n => Formula.BoolVar(r(n)))
 
+  /** `ob` with its variables named by their order, `#v0` first, and the new name of each: obligations that differ in
+    * their variables' names alone are then one.
+    */
+  def numbered(ob: Obligation): (Obligation, Map[String, String]) =
+    val names = ob.vars.map(_._1).distinct.zipWithIndex.map((n, i) => n -> s"#v$i").toMap
+    def in(f: Formula) = renamed(f, n => names.getOrElse(n, n))
+    val named = ob.copy(
+      vars = ob.vars.map((n, t) => names(n) -> t),
+      hypotheses = ob.hypotheses.map(in),
+      goal = in(ob.goal),
+      definitions = ob.definitions.map(in),
+      instances = ob.instances.map(in)
+    )
+    (named, names)
+
   /** `t` as text, each variable `n` as `name(n)`. */
   def show(t: Term, name: String => String): String = t match
     case Term.Var(n)            => name(n)

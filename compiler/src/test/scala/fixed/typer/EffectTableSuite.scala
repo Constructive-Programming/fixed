@@ -326,6 +326,39 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val later = "fn fifteen() -> u64 with Overflow = triple(5)\n" + triple
     assertEquals(diags(later), List((DiagCode.W081, "unused declared effect Overflow, removed from its row")))
 
+  /** How often the goals of `code` were asked for ([[RangeGoals.asked]]). */
+  private def asked(code: String): Int =
+    val goals = RangeGoals()
+    val (tree, table) = indexed(code)
+    assertEquals(TyperPhase.typeBodies(tree, table, goals).diags.filter(_.isError), Nil)
+    goals.asked.get
+
+  test("a chain of declared effects that no body performs is removed in one round, whatever its length"):
+    def chain(n: Int) = "fn f0(n: u64) -> u64 with DivideByZero = n / 2\n" + (1 to n)
+      .map(i => s"fn f$i(n: u64) -> u64 with DivideByZero = f${i - 1}(n)\n").mkString +
+      "fn g(n: u64) -> u64 = if n < 9: n + 1 else: 0\n"
+    assertEquals(asked(chain(8)), asked(chain(1)))
+    val public = "pub fn f(n: u64) -> u64 with DivideByZero = n / 2\nfn g(n: u64) -> u64 = f(n)\n"
+    assertEquals(diags(public).filter(_._1 == DiagCode.E080), List(undeclared("DivideByZero", "g")), "a pub row stays")
+
+  test("a fold in a fold is typed as often as one alone"):
+    def folds(n: Int): String =
+      if n == 0 then "if x < 9: x + 1 else: 0"
+      else s"Maybe.Just(x).fold(x, (_, x) -> ${folds(n - 1)})"
+    def unit(n: Int) = s"fn f(x: u64) -> u64 = ${folds(n)}\n"
+    assertEquals(asked(unit(6)), asked(unit(1)))
+
+  test("an effect that a release may perform is never removable: no body shows where it runs"):
+    val h =
+      "data H:\n    H(n: u64)\nH satisfies Resource of Overflow:\n    fn release =\n        let m = self.n + 1\n        ()\n"
+    val inner = "fn inner(n: u64, k: u64) -> u64 with Overflow =\n    let h = H.H(n)\n    "
+    List("k + 1\n", "k\n").foreach { body =>
+      val code = h + inner + body + "fn outer(n: u64) -> u64 = inner(n, 5)\n"
+      val unit = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("<unit>", code)))
+      val errors = unit.diagnostics.filter(_.isError).map(d => (d.code, d.message))
+      assertEquals(errors, List(undeclared("Overflow", "outer")), body)
+    }
+
   test("the table of a fn: an entry per site, None where one site has none"):
     val two = "fn two(n: u64, m: u64) -> u64 with Overflow = n * 3 + m * 5\n"
     val s = typedUnit(two + "fn mixed(n: u64, f: (u64) -> u64 with Overflow) -> u64 with Overflow = f(n) + n\n")

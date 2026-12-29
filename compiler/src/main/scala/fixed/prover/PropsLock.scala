@@ -12,7 +12,6 @@ import java.nio.file.{
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 
-import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
 import fixed.CompilationUnit
@@ -126,7 +125,16 @@ object PropsLock:
   /** A prop refuted by a `counterexample` record: the inputs as `E102` shows them, and its hint. */
   final case class Broken(inputs: String, hint: String)
 
-  final private case class Snapshot(records: List[Record], writable: Boolean)
+  /** A lock as the compile of one file reads it: that file's valid `records` and its `own` lines, the lines of the
+    * `others` as they are, the `text` it was read from, and whether a write may replace it.
+    */
+  final class Snapshot private[PropsLock] (
+      private[PropsLock] val records: List[Record],
+      private[PropsLock] val own: List[String] = Nil,
+      private[PropsLock] val others: List[String] = Nil,
+      private[PropsLock] val text: String = "",
+      private[PropsLock] val writable: Boolean = true
+  )
 
   private val formatName = "fixed-props-lock"
   private val formatVersion = 2L
@@ -143,10 +151,13 @@ object PropsLock:
   /** `text` hashed with SHA-256, cut to 128 bits. */
   def hash(text: String): String = fixed.util.ArtifactJson.sha256(text)
 
+  /** The lock beside `source`, read for it. A compile reads it once, into [[CompilationUnit.lock]]. */
+  def read(source: SourceFile): Snapshot = path(source).fold(Snapshot(Nil))(readSnapshot(_, fileOf(source), None))
+
+  private def recordsOf(unit: CompilationUnit): List[Record] = unit.lock.getOrElse(read(unit.source)).records
+
   /** The records of `unit`'s file whose results a compile may take: none under `--no-prop-cache`. */
-  private def reusable(unit: CompilationUnit): List[Record] =
-    if unit.noPropCache then Nil
-    else path(unit.source).toList.flatMap(readSnapshot(_).records).filter(_.file == fileOf(unit.source))
+  private def reusable(unit: CompilationUnit): List[Record] = if unit.noPropCache then Nil else recordsOf(unit)
 
   /** The recorded results of `unit`'s props, by qualified name, for the prover's version and `budget`. */
   def recorded(unit: CompilationUnit): Map[String, Entry] =
@@ -169,10 +180,7 @@ object PropsLock:
     * by the prop's qualified name; under `--no-prop-cache` too, since they only refuse.
     */
   def refuted(unit: CompilationUnit): Map[String, Broken] =
-    val file = fileOf(unit.source)
-    val found = path(unit.source).toList.flatMap(readSnapshot(_).records).collect {
-      case c: CounterexampleRecord if c.file == file => c
-    }
+    val found = recordsOf(unit).collect { case c: CounterexampleRecord => c }
     if found.isEmpty then Map.empty
     else
       val code = codeOf(unit)
@@ -188,10 +196,11 @@ object PropsLock:
   def recordedGoals(unit: CompilationUnit): Map[String, Result] = results(reusable(unit))
 
   /** The results of the range goals that `text`, written by [[goalsText]], records. */
-  def goalsIn(text: String): Map[String, Result] = results(readJson(text.linesIterator.toList).records)
+  def goalsIn(text: String): Map[String, Result] = results(readJson(text, text.linesIterator.toList, None).records)
 
   /** The goals `decided` of `file` alone, as a lock has them. */
-  def goalsText(file: String, decided: List[(String, Result)]): String = render(decided.map(goalRecord(file, _, _)))
+  def goalsText(file: String, decided: List[(String, Result)]): String =
+    render(sorted(decided.map(goalRecord(file, _, _))), Nil)
 
   private def results(records: List[Record]): Map[String, Result] =
     records.flatMap {
@@ -204,30 +213,37 @@ object PropsLock:
     * within a budget no smaller than its steps, or an obligation outside the fragment (no step, not out of budget). Any
     * other open goal has failed.
     */
-  private def goalResult(status: String, steps: Long, reason: String): Option[Result] = status match
-    case "proved"                                           => Some(Result.Proved(steps))
-    case "refuted"                                          => Some(Result.Refuted(Map.empty, steps))
-    case "open" if reason == Prover.unchecked               => Some(Result.Open(reason, steps))
-    case "open" if steps == 0 && reason != Prover.exhausted => Some(Result.Open(reason, steps))
-    case _                                                  => None
+  private def goalResult(status: String, steps: Long, reason: String): Option[Result] = (status match
+    case "proved"  => Some(Result.Proved(steps))
+    case "refuted" => Some(Result.Refuted(Map.empty, steps))
+    case "open"    => Some(Result.Open(reason, steps))
+    case _         => None
+  ).filter(settled)
+
+  /** Whether a compile may take `r` from the lock ([[goalResult]]). */
+  private[fixed] def settled(r: Result): Boolean = r match
+    case Result.Open(why, steps) => why == Prover.unchecked || steps == 0 && why != Prover.exhausted
+    case _                       => true
 
   /** The budget of a compile of `source` (`spec/properties.md` Rule P7.1.a):
     * CLI `--prover-steps=N`, else package manifest `prover-steps`, else the value recorded in `props.lock`,
     * else the default (`Prover.defaultBudget`).
     */
   def budget(source: SourceFile, flag: Option[Long], manifestBudget: Option[Long] = None): Long =
-    flag.orElse(manifestBudget).orElse(recordedBudget(source)).getOrElse(Prover.defaultBudget)
+    budget(read(source), flag, manifestBudget)
 
-  /** The budget the lock records for `source`. */
-  def recordedBudget(source: SourceFile): Option[Long] =
-    val file = fileOf(source)
-    path(source).flatMap(p =>
-      readSnapshot(p).records.collectFirst { case b: BudgetRecord if b.file == file => b.budget }
-    )
+  def budget(lock: Snapshot, flag: Option[Long], manifestBudget: Option[Long]): Long =
+    flag.orElse(manifestBudget).orElse(recordedBudget(lock)).getOrElse(Prover.defaultBudget)
 
-  /** `unit`, after rewriting the lock with its statuses, its range goals and its budget, and keeping every other
-    * valid record. Nothing is written when the prover did not run (an earlier phase failed), or when there is no lock,
-    * no prop and no range goal. A lock that cannot be written is a warning on the standard error, not a failure of the
+  /** The budget the lock records for the source of `unit`. */
+  def recordedBudget(unit: CompilationUnit): Option[Long] = recordedBudget(unit.lock.getOrElse(read(unit.source)))
+
+  private def recordedBudget(lock: Snapshot): Option[Long] =
+    lock.records.collectFirst { case b: BudgetRecord => b.budget }
+
+  /** `unit`, after rewriting the lock with its statuses, its range goals and its budget, and keeping the lines of
+    * other files. Nothing is written when the prover did not run (an earlier phase failed), when there is no lock,
+    * no prop and no range goal, or when the lock says it already. A lock that cannot be written is a warning on the standard error, not a failure of the
     * compile.
     */
   def record(unit: CompilationUnit): CompilationUnit =
@@ -251,16 +267,14 @@ object PropsLock:
       val budget = BudgetRecord(file, unit.proverSteps)
       try
         withLock(target) {
-          val snapshot = readSnapshot(target)
+          val snapshot = readSnapshot(target, file, unit.lock)
           if snapshot.writable then
             val names = props.map(_.name).toSet
-            val kept = snapshot.records.filter {
-              case c: CounterexampleRecord if c.file == file => names(c.name)
-              case r                                         => r.file != file
-            }
+            val kept = snapshot.records.collect { case c: CounterexampleRecord if names(c.name) => c }
             val merged = (kept ++ props ++ goals ++ List(budget)).reverse.distinctBy(recordKey).reverse
-            if props.nonEmpty || goals.nonEmpty || Files.exists(target) then
-              atomicWrite(target, render(merged))
+            val lines = sorted(merged)
+            if (props.nonEmpty || goals.nonEmpty || Files.exists(target)) && lines != snapshot.own then
+              atomicWrite(target, render(lines, snapshot.others))
         }
       catch case NonFatal(e) => Console.err.println(s"warning: cannot write $target: $e")
     }
@@ -343,17 +357,31 @@ object PropsLock:
     case "open"    => PropStatus.Open
     case _         => PropStatus.Failed
 
-  /** The canonical JSON Lines text for `records`, sorted deterministically. */
-  private def render(records: List[Record]): String =
+  /** The canonical lines of `records`, in a deterministic order. */
+  private def sorted(records: List[Record]): List[String] =
     val props = records.collect { case p: PropRecord => p }.sortBy(p => (p.file, p.name))
     val goals = records
       .collect { case g: GoalRecord => g }
       .sortBy(g => (g.file, g.key, g.status, g.steps, g.reason.getOrElse("")))
     val budgets = records.collect { case b: BudgetRecord => b }.sortBy(_.file)
     val broken = records.collect { case c: CounterexampleRecord => c }.sortBy(c => (c.file, c.name, c.code))
-    val lines = headerLine ::
-      (props ++ goals ++ budgets ++ broken).map(renderRecord)
-    lines.mkString("", "\n", "\n")
+    (props ++ goals ++ budgets ++ broken).map(renderRecord)
+
+  /** The text of a lock with the canonical `lines` of one file among the lines of the `others`, each made canonical
+    * where it has another form.
+    */
+  private def render(lines: List[String], others: List[String]): String =
+    val all = lines ++ others.flatMap(l => if place(l).isEmpty then parseJsonRecord(l).map(renderRecord) else Some(l))
+    (headerLine :: all.sortBy(place)).mkString("", "\n", "\n")
+
+  private val placed = """\{"kind":"(\w++)","file":("(?:[^"\\]|\\.)*+"),.*""".r
+  private val kinds = List("prop", "goal", "budget", "counterexample")
+
+  /** Where a canonical line stands in a lock: by the kind of its record, then by its file. */
+  private def place(line: String): Option[(Int, String)] = line match
+    case placed(kind, quoted) if kinds.contains(kind) =>
+      PropsLockJson.parse(quoted).collect { case Value.Str(file) => kinds.indexOf(kind) -> file }
+    case _ => None
 
   /** `r`'s line: its fields, then its `check`. */
   private def renderRecord(r: Record): String =
@@ -412,34 +440,52 @@ object PropsLock:
       if g.status == "open" then List("reason" -> Value.Str(g.reason.getOrElse(""))) else Nil
     base ++ extra
 
-  /** The lock's snapshot: valid records, and whether a write may replace it. */
-  private def readSnapshot(p: Path): Snapshot =
+  /** The lock at `p` for the source `file`; `had` where it still has that text. */
+  private def readSnapshot(p: Path, file: String, had: Option[Snapshot]): Snapshot =
     try
-      if !Files.isRegularFile(p) then Snapshot(Nil, writable = true)
+      if !Files.isRegularFile(p) then Snapshot(Nil)
       else
-        val lines = Files.readAllLines(p, UTF_8).asScala.toList
-        val nonEmpty = lines.filterNot(_.trim.isEmpty)
-        nonEmpty match
-          case Nil                                      => Snapshot(Nil, writable = true)
-          case first :: _ if first.trim.startsWith("{") => readJson(nonEmpty)
-          case _ => Snapshot(dedupe(lines.flatMap(parseLegacyBudget)), writable = true)
-    catch case NonFatal(_) => Snapshot(Nil, writable = true)
+        val text = Files.readString(p, UTF_8)
+        had.filter(_.text == text).getOrElse {
+          val lines = text.linesIterator.filterNot(_.trim.isEmpty).toList
+          lines match
+            case Nil                                      => Snapshot(Nil, text = text)
+            case first :: _ if first.trim.startsWith("{") => readJson(text, lines, Some(file))
+            case _                                        => split(lines.flatMap(parseLegacyBudget), file, text)
+        }
+    catch case NonFatal(_) => Snapshot(Nil)
 
-  /** Parse a JSON Lines lock: of version 1 the budgets only; a newer version is left intact and never reused. */
-  private def readJson(lines: List[String]): Snapshot =
+  /** Parse a JSON Lines lock: of version 1 the budgets only; a newer version is left intact and never reused. For one
+    * `file`, a line that cannot be a record of it is kept as it is.
+    */
+  private def readJson(text: String, lines: List[String], file: Option[String]): Snapshot =
     PropsLockJson.parse(lines.head) match
       case Some(Value.Obj(fields)) =>
         val map = fields.toMap
         if allowed(map, Set("kind", "format", "version"), Set.empty) then
           (map.get("kind"), map.get("format"), map.get("version")) match
             case (Some(Value.Str("header")), Some(Value.Str(`formatName`)), Some(Value.Num(v))) if v >= 1 =>
-              if v == formatVersion then Snapshot(dedupe(lines.tail.flatMap(parseJsonRecord)), writable = true)
+              if v == formatVersion then current(text, lines.tail, file)
               else if v < formatVersion then
-                Snapshot(dedupe(lines.tail.flatMap(fieldMap(_).flatMap(parseBudget))), writable = true)
-              else Snapshot(Nil, writable = false)
-            case _ => Snapshot(Nil, writable = true)
-        else Snapshot(Nil, writable = true)
-      case _ => Snapshot(Nil, writable = true)
+                val budgets = lines.tail.flatMap(fieldMap(_).flatMap(parseBudget))
+                file.fold(Snapshot(dedupe(budgets), text = text))(split(budgets, _, text))
+              else Snapshot(Nil, text = text, writable = false)
+            case _ => Snapshot(Nil, text = text)
+        else Snapshot(Nil, text = text)
+      case _ => Snapshot(Nil, text = text)
+
+  private def current(text: String, lines: List[String], file: Option[String]): Snapshot =
+    file.fold(Snapshot(dedupe(lines.flatMap(parseJsonRecord)), text = text)) { own =>
+      val name = PropsLockJson.quote(own)
+      val (near, far) = lines.partition(l => l.contains(name) || l.contains('\\'))
+      val (others, mine) = near.map(l => l -> parseJsonRecord(l)).partition(_._2.exists(_.file != own))
+      Snapshot(dedupe(mine.flatMap(_._2)), mine.map(_._1), far ++ others.map(_._1), text)
+    }
+
+  /** The valid `records` of `file`, and the lines of the others. */
+  private def split(records: List[Record], file: String, text: String): Snapshot =
+    val (own, others) = records.partition(_.file == file)
+    Snapshot(dedupe(own), Nil, dedupe(others).map(renderRecord), text)
 
   private def fieldMap(line: String): Option[Map[String, Value]] =
     PropsLockJson.parse(line.trim).collect { case Value.Obj(fs) => fs.toMap }

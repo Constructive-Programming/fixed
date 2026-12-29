@@ -40,7 +40,8 @@ object PackageCompiler:
       extModules <- materializeAll(deps)
       parsed <- parseSources(manifest)
       (primarySource, mergedTree, parseDiags, sourceHashes) = parsed
-      budget = PropsLock.budget(primarySource, cliProverSteps, manifest.proverSteps)
+      lock = PropsLock.read(primarySource)
+      budget = PropsLock.budget(lock, cliProverSteps, manifest.proverSteps)
       unit0 = CompilationUnit(
         source = primarySource,
         tree = Some(mergedTree),
@@ -49,6 +50,7 @@ object PackageCompiler:
         constantSteps = constantSteps,
         requireProved = requireProved,
         noPropCache = noPropCache,
+        lock = Some(lock),
         prover = prover,
         externalModules = extModules,
         externalNeeds = deps.flatMap(d => d.exports.fns.map(f => s"${d.name}.${f.name}" -> f.needs)).toMap

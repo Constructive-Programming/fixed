@@ -15,6 +15,12 @@ object Products:
   /** The most summands of a product read as a sum. */
   private val maxTerms = 64
 
+  /** The laws of the prelude that [[linear]] and [[division]] state, hashed: an answer that rests on them has it in its
+    * key.
+    */
+  private[fixed] lazy val laws: String =
+    PropsLock.hash(s"${fixed.typer.TyperPhase.preludeLemmas} ${fixed.typer.TyperPhase.integralLaws}")
+
   /** A product of variables, by name, sorted; empty for a constant. */
   private type Monomial = List[String]
 
