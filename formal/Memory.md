@@ -85,13 +85,13 @@ place of taking it over (Rule PR8.2.b, `runtime_lend`), and a lane may then call
 `fx_fork`) is not modelled; ThreadSanitizer checks it on test programs. Counts that a lane logs for the
 parent (Rule MM17.3) are neither modelled nor built.
 
-**A sequential walk that borrows its tree** (`Runtime/Borrow.lean`; the rule that would use it is *not built*). `Consume.scala`
-lends such a parameter only to a function that forks (`Forks.standing`). The model has one tree parameter, scalar results and
+**A sequential walk that borrows its tree** (Rule PR8.2.c, `Runtime/Borrow.lean`; built in
+`Consume.onFrames`). The model has one tree parameter, scalar results and
 arguments, and calls of the function to itself. It leaves out:
 
 - that `Rc.scala` places counts whose run is not refused (`same_end` assumes it; `check_ran` proves it for one function);
-- how the compiler knows that a value lies on a frame: `Consume` decides what is borrowed before `Frames` places cells,
-  and a cell for a destination lies on the heap where that is null;
+- how the compiler knows that every call passes a value on a frame (`Frames.framed`, `Frames.scala`). A mistake there
+  costs time or memory, not safety: no theorem but `frame_free` asks where the value lies;
 - the caller's side: that it keeps the value, or its frame, until the call is over, also where the call was a tail call;
 - the native stack, and time. That borrowing pays on a frame is measured, not proved.
 

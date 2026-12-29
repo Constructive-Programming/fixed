@@ -263,8 +263,8 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   does what one that borrows it does, followed by the caller's drop, so the compiler may choose. `Fork.runtime_ok`,
   `Fork.runtime_no`: a lane may call the second kind on anything, and the first only on what it owns.
 - `Borrow.lean`: a recursive function that only reads a tree, with an operation that may abort between its calls of itself
-  (`spec/memory_management.md` Rule PR8.1). The rule it is about, to borrow such a parameter where every caller passes a
-  value on a frame, is *not built*. One code (`Walk`) is read twice, `owned` with its counts and `lent` without them.
+  (`spec/memory_management.md` Rule PR8.2.c, which borrows such a parameter where every call passes a value on a frame;
+  built in `Consume.onFrames`). One code (`Walk`) is read twice, `owned` with its counts and `lent` without them.
   `same_end`, `same_divergence`: both return the same value, stop at the same abort or both diverge, if the owning run is
   not refused. `lent_live`, `lent_safe`: the borrowed run reads no freed cell, and after a return or an abort at any point
   the caller's drop is legal. `same_heap`: that drop leaves the cells and counts that the owning run leaves. None of these

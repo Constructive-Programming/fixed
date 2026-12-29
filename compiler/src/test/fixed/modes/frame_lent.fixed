@@ -1,0 +1,91 @@
+// A function that only reads a tree borrows it where every call gives it one on a frame
+// (`spec/memory_management.md` Rule PR8.2.c), also with an addition that may fail between its calls of
+// itself. `sole` gets only such trees, none of which its caller uses again: it returns, or fails between the calls or
+// after them under a handler; one tree holds a subtree twice, and one is part of another. `check` gets a tree that its
+// caller keeps. `both` gets one on a frame and one on the heap, and `texts` one whose leaves hold texts: both own theirs. `last`, a loop,
+// gets a part of its own parameter.
+use std.io.Console
+
+data Tree:
+    Leaf
+    Node(left: Tree, value: u8, right: Tree)
+
+data Texts:
+    Text(s: String)
+    Join(left: Texts, right: Texts)
+
+rec fn make(depth: u64, value: u8) -> Tree with Overflow =
+    if depth == 0: Tree.Leaf
+    else: Tree.Node(make(depth - 1, value), value, make(depth - 1, value))
+
+rec fn check(t: Tree) -> u8 with Overflow =
+    match t:
+        Tree.Leaf => 1
+        Tree.Node(l, v, r) => v + check(l) + check(r)
+
+rec fn sole(t: Tree) -> u8 with Overflow =
+    match t:
+        Tree.Leaf => 1
+        Tree.Node(l, v, r) => v + sole(l) + sole(r)
+
+rec fn both(t: Tree) -> u8 with Overflow =
+    match t:
+        Tree.Leaf => 1
+        Tree.Node(l, v, r) => v + both(l) + both(r)
+
+rec fn last(t: Tree, n: u64) -> u64 with Overflow =
+    match t:
+        Tree.Leaf => n
+        Tree.Node(l, v, r) => last(r, n + 1)
+
+fn returned(depth: u64, value: u8) -> u8 =
+    handle sole(make(depth, value)):
+        Overflow.overflow() => 0
+        return(v) => v
+
+fn again(depth: u64, value: u8) -> u8 with Overflow =
+    let t = make(depth, value)
+    let first = handle check(t):
+        Overflow.overflow() => 7
+        return(v) => v
+    let second = handle check(t):
+        Overflow.overflow() => 8
+        return(v) => v
+    if first < second: first else: second
+
+fn twice(depth: u64) -> u8 with Overflow =
+    let t = make(depth, 1)
+    sole(Tree.Node(t, 3, t))
+
+fn part(depth: u64) -> u8 with Overflow =
+    match make(depth, 2):
+        Tree.Leaf => 0
+        Tree.Node(l, v, r) => sole(r)
+
+fn thrown(depth: u64) -> u64 with Fail of Tree + Overflow = Fail.fail(make(depth, 1))
+
+fn caught(depth: u64) -> Tree with Overflow =
+    handle thrown(depth):
+        Fail.fail(t) => t
+        return(_) => Tree.Leaf
+
+rec fn written(depth: u64) -> Texts with Overflow =
+    if depth == 0: Texts.Text("t".concat(depth.show()))
+    else: Texts.Join(written(depth - 1), written(depth - 1))
+
+rec fn texts(t: Texts) -> u8 with Overflow =
+    match t:
+        Texts.Text(s) => if s == "t0": 1 else: 2
+        Texts.Join(l, r) => 1 + texts(l) + texts(r)
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(returned(3, 1).show())
+    Console.printLine(returned(3, 60).show())
+    Console.printLine(returned(1, 254).show())
+    Console.printLine(again(4, 1).show())
+    Console.printLine(again(4, 100).show())
+    Console.printLine(twice(3).show())
+    Console.printLine(part(3).show())
+    Console.printLine((both(make(2, 1)) + both(caught(2))).show())
+    Console.printLine(last(make(5, 1), 0).show())
+    Console.printLine(texts(written(3)).show())

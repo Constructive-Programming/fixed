@@ -48,13 +48,15 @@ import fixed.backend.Expr.{Let, Ret}
   * @param frame per function, the variables that surely hold a cell of its own area or a static one
   * @param clones each `#bare` clone and the function it is a clone of
   * @param bare per function, the variables that hold bare cells, laid out without the count word
+  * @param framed the parameters, by function and index, that surely get a cell of a frame, or a static one, at every call
   */
 final case class Frames(
     fns: List[Fn],
     areas: Map[String, Map[String, Frames.Area]],
     frame: Map[String, Set[String]],
     clones: Map[String, String],
-    bare: Map[String, Set[String]]
+    bare: Map[String, Set[String]],
+    framed: Set[(String, Int)]
 ):
   /** The function whose code `f` is: the one a `#bare` clone is a clone of, else `f`. */
   def origin(f: String): String = clones.getOrElse(f, f)
@@ -255,7 +257,7 @@ object Frames:
     def callee(x: String): Option[String] = defs.get(x).collect { case Rhs.Call(g, _, false) => g }
 
   /** Every cell on the heap (`--no-frames`). */
-  def none(fns: List[Fn]): Frames = Frames(fns, Map.empty, Map.empty, Map.empty, Map.empty)
+  def none(fns: List[Fn]): Frames = Frames(fns, Map.empty, Map.empty, Map.empty, Map.empty, Set.empty)
 
   /** `exported`: the functions other packages call; `fips`: the `fip fn`s. */
   def apply(
@@ -266,7 +268,8 @@ object Frames:
   ): Frames =
     val facts = fns.map(f => f.name -> Facts(f)).toMap
     val indirect = Core.indirectEntries(fns)
-    val (areas, frame) = place(facts, memory, indirect, exported, Core.reach(fips, fns.map(f => f.name -> f).toMap))
+    val (areas, frame, framed) =
+      place(facts, memory, indirect, exported, Core.reach(fips, fns.map(f => f.name -> f).toMap))
     val own = areas.map((f, in) => f -> owned(in))
     val caught = fns.flatMap(f => Core.lets(f.body).collect { case (_, Rhs.Catch(g, _)) => g }).toSet
     val bareParams = bareParameters(facts, caught ++ indirect + "main")
@@ -279,7 +282,8 @@ object Frames:
       areas ++ bareOf.map { case (c, (g, _)) => c -> areas(g) },
       frame ++ bareOf.map { case (c, (g, vs)) => c -> (frame(g) ++ vs) },
       bareOf.map { case (c, (g, _)) => c -> g },
-      bare ++ bareOf.map { case (c, (_, vs)) => c -> vs }
+      bare ++ bareOf.map { case (c, (_, vs)) => c -> vs },
+      framed
     )
 
   /** `roots` and every variable `edges` reaches from them. */
@@ -458,6 +462,7 @@ object Frames:
     * register left for it take none: on the native stack it would keep a tail call from being one. The limit holds
     * without a tail call too, as a `fip fn` is judged without the functions it does not reach (Rule MM18.1.b). So
     * nothing is assumed of the arguments of the functions the `fip fn`s reach, `judged`, whatever their callers pass.
+    * Last, the parameters that surely get a cell of a frame at every call ([[Frames.framed]]).
     */
   private def place(
       facts: Map[String, Facts],
@@ -465,7 +470,7 @@ object Frames:
       indirect: Set[String],
       exported: Set[String],
       judged: Set[String]
-  ): (Map[String, Map[String, Area]], Map[String, Set[String]]) =
+  ): (Map[String, Map[String, Area]], Map[String, Set[String]], Set[(String, Int)]) =
     val keeps = kept(facts)
     val heap = indirect ++ facts.collect { case (f, fs) if crowded(fs.fn) => f } + "main"
 
@@ -610,7 +615,26 @@ object Frames:
     val frame = facts.map((f, fs) =>
       f -> fs.group(owned(placed(f))).filter(v => fs.origins(Set(v)).exists(whole(end, f, _, Area.Own)))
     )
-    (placed, frame)
+
+    /** Each argument of a direct call, a `handle`'s included: the parameter, the caller and the [[Facts.origins]]. */
+    val passedOn =
+      for
+        (f, fs) <- facts.toList
+        (_, g, as) <- Regions.calls(fs.fn.body)
+        i <- facts.get(g).toList.flatMap(h => h.params.values.filter(h.fn.params(_).ctype.refs))
+      yield ((g, i), f, fs.origins(followed(List(as(i))).toSet))
+    val open = indirect ++ exported ++ judged + "main"
+
+    /** What a frame cell reaches is on a frame too (Rule MM4.2), so a part of a parameter is where the parameter is. */
+    val framed = Core.fix(passedOn.map(_._1).toSet.filterNot(p => open(p._1)))(now =>
+      now -- passedOn.collect {
+        case (p, f, from)
+            if !from.exists(_.forall(z =>
+              facts(f).params.get(z).fold(whole(end, f, Set(z), Area.Own))(i => now((f, i)))
+            )) => p
+      }
+    )
+    (placed, frame, framed)
 
   /** The variables of `in` with the function's own area. */
   private def owned(in: Map[String, Area]): Set[String] = in.collect { case (x, Area.Own) => x }.toSet

@@ -92,9 +92,9 @@ library, that proves properties of small models of Fixed.
   no freed cell, and leaves the same memory once its caller has dropped the tree
   (`same_end`, `lent_safe`, `same_heap`). This holds wherever the tree lies. Where
   it lies decides the cost: a tree on a frame is freed with the frame in any case,
-  while one on the heap lives longer when it is borrowed. The two calls must stay in order. The
-  compiler does not use this yet: it lends such a tree only to functions whose
-  calls can run in parallel.
+  while one on the heap lives longer when it is borrowed. The two calls must stay in order. So
+  the compiler lends a tree to such a function where every call passes one that is
+  on a frame.
 
 - **Values of several words.** The compiler and the runtimes compute the size of a
   type as the model does, and are tested against it.

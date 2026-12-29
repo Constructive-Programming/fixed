@@ -14,10 +14,12 @@ object Regions:
   /** What [[apply]] builds: the functions with the copies, after [[Consume]]; their borrowed parameters; the memory
     * facts, each copy's its original's; the `fip fn`s, borrowing copies included; and per function kept, the
     * functions it stands for (before the merge), so that a call found in it can be found again in each of them.
+    * `spare`: the parameters each function may borrow besides, where [[Frames]] finds them on a frame ([[Consume]]).
     */
   final case class Built(
       fns: List[Fn],
       borrowed: Map[String, Set[Int]],
+      spare: Map[String, Set[Int]],
       memory: MemoryTable,
       fips: Map[String, fixed.ast.Trees.Fip],
       members: Map[String, List[String]]
@@ -50,9 +52,11 @@ object Regions:
     val program =
       (withLenders.fns.map(f => rooted.getOrElse(f.name, f)) ++
         retargeted.filterNot(f => byName.contains(f.name))).map(route(_, routed, lendTo))
-    val (consumed, borrowed) = Consume(withLenders.copy(fns = program))
+    val (consumed, borrowed, spare) = Consume(withLenders.copy(fns = program))
     val merged = Merge(consumed, borrowed, origin)
-    Built(merged.fns, merged.borrowed, memory(a.memory, merged.fns.map(_.name)), fips, merged.members)
+    val names = merged.fns.map(_.name)
+    val own = spare.filter((f, _) => origin(f) == f)
+    Built(merged.fns, merged.borrowed, own, memory(a.memory, names), fips, merged.members)
 
   /** `f` with its calls at `routed` going to the borrowing copy of their callee. */
   private def route(f: Fn, routed: Set[(String, String)], to: String => String): Fn =

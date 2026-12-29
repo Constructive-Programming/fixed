@@ -23,8 +23,11 @@ object Consume:
   /** For each function, its borrowed parameters. */
   private type Borrowed = Map[String, Set[Int]]
 
-  /** The rewritten functions and each function's borrowed parameter indices (after erasure). */
-  def apply(a: Analysed): (List[Fn], Map[String, Set[Int]]) =
+  /** The rewritten functions, each function's borrowed parameter indices (after erasure), and those it may borrow
+    * besides: what it only reads, but no caller keeps (Rule PR8.2.c). The rewritten functions do not depend on what is borrowed, so
+    * [[Frames]] can place cells first and [[Lending]] add those whose every argument is on a frame ([[onFrames]]).
+    */
+  def apply(a: Analysed): (List[Fn], Map[String, Set[Int]], Map[String, Set[Int]]) =
     val indirect = Core.indirectEntries(a.fns) + "main"
     val needs = (f: Fn) => if indirect(f.name) then Nil else a.demands.params.getOrElse(f.instance, Nil)
     val erased = this.erased(a.fns, a.demands)
@@ -69,17 +72,33 @@ object Consume:
         val jumping = jumps(lent)
         if jumping == lent then lent else grow(none, owned.map((f, at) => f -> (at ++ (lent(f) -- jumping(f)))))
     val lent = grow(none, none)
-    val borrowed = a.fns.map { f =>
+    def left(of: Borrowed): Borrowed = a.fns.map { f =>
       val kept = f.params.indices.filterNot(erased(f.name))
-      f.name -> kept.zipWithIndex.collect { case (i, j) if lent(f.name)(i) => j }.toSet
+      f.name -> kept.zipWithIndex.collect { case (i, j) if of(f.name)(i) => j }.toSet
     }.toMap
+
+    /** Not in a caller of a `fip fn`, which has to own what it gives that one (Rule MM18.3). */
+    val spare = a.fns.map(f =>
+      f.name ->
+        (if Regions.direct(f.body).exists(fip(a, _)) then Set.empty
+         else reads(f.name).filterNot(i => lent(f.name)(i) || growing((f.name, i))))
+    ).toMap
     val drop =
       (f: String, as: List[Atom]) => as.zipWithIndex.filterNot((_, i) => erased.getOrElse(f, Set.empty)(i)).map(_._1)
     val fns = a.fns.map { f =>
       val params = drop(f.name, f.params).collect { case v: Atom.Var => v }
       f.copy(params = params, body = unread(calls(f.body, drop), f.params.toSet -- params))
     }
-    (fns, borrowed)
+    (fns, left(lent), left(spare))
+
+  /** `lent` with the parameters among `spare` that get a cell on a frame at every call, `framed` ([[Frames]]): the frame
+    * frees it, so its owner would only test counts (`spec/memory_management.md` Rule PR8.2.c). Not one that a round of a
+    * loop would have to drop ([[Jumps]]).
+    */
+  def onFrames(fns: List[Fn], lent: Borrowed, spare: Borrowed, framed: Set[(String, Int)]): Borrowed =
+    val more = spare.map((f, at) => f -> at.filter(i => framed((f, i)))).filter(_._2.nonEmpty)
+    if more.isEmpty then lent
+    else Jumps(fns)(lent.map((f, at) => f -> (at ++ more.getOrElse(f, Set.empty))))
 
   /** The parameters, by function and index, that a text ends in as the first of a concatenation, directly or in a
     * function that it is handed to: owned, though they are only read, since the text may grow in place

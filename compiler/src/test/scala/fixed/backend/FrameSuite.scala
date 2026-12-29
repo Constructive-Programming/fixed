@@ -239,6 +239,19 @@ class FrameSuite extends fixed.SlowTests:
       .fold(ds => fail(s"$ds"), identity)
     Frames(Consume(a)._1, a.memory)
 
+  /** Rule PR8.2.c, on `frame_lent`: `borrowed` as the build has it. */
+  List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
+    test(s"a function that only reads a value borrows it where every call gives it one on a frame ($mode)"):
+      val a = Backend.analyse(unit(modes.resolve("frame_lent.fixed")), mode.budget, scalar = false, flat = false)
+        .fold(ds => fail(s"$ds"), identity)
+      def lent(frames: Boolean) =
+        val p = Lending(a, frames, Backend.rc)
+        p.placed.fns.filter(f => p.lent(f.name).exists(f.params(_).ctype.counted))
+          .map(_.name.replaceFirst("[!#].*", "")).filterNot(_.startsWith("handle.")).toSet
+      assertEquals(lent(frames = true), Set("check", "last", "sole"))
+      assertEquals(lent(frames = false), Set("check"), "`again` keeps its tree")
+  }
+
   /** `f`, or its version for what a call of it proves ([[ReadVersions]]), whose cells are the same. */
   private def version(p: Frames, f: String): String =
     p.fns.map(_.name).find(n => n.replaceFirst("![0-9,]+", "") == f && n != f).getOrElse(f)
