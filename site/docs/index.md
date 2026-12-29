@@ -32,9 +32,10 @@ valid UTF-8.
 ## What you get
 
 **[Capabilities instead of containers](tour.md#ask-for-what-you-need).**
-A function asks for `is Folding of u64`, not for a `List`. It works on
-anything that can be folded. The whole language is built this way, by the
-tagless final encoding in the style of Quine's
+A function asks for something it can fold, `is Folding`, and not for a
+`List`. It asks for `Numeric` or `Ord`, and not for one number type. The
+whole language is built this way, by the tagless final encoding in the
+style of Quine's
 [predicate functor logic](https://en.wikipedia.org/wiki/Predicate_functor_logic).
 
 **[Laws the compiler proves](tour.md#state-a-law-and-have-it-proved).**

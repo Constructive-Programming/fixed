@@ -11,25 +11,29 @@ what you read here is what it does.
 
 ## Ask for what you need
 
-A function says what it does with a value, not which container holds it.
-`total` takes anything that can be folded:
+A function says what it does with a value, not which type holds it.
+`total` takes anything that can be folded, of any kind of number:
 
 ```fixed
 use std.io.Console
 
-fn total(numbers: is Folding of u64) -> u64 with Overflow =
+fn total(numbers: is Folding of (Number is Numeric)) -> Number with Overflow =
     numbers.fold(0, (sum, number) -> sum + number)
 
 fn main() -> () with Console + Overflow =
     Console.printLine(total([3, 4, 5]).show())
+    Console.printLine(total([0.5, 0.25]).show())
 ```
 
 ```text
 12
+0.75
 ```
 
-Integer `+` may overflow, and the type says so: `with Overflow`. A
-program that may fail in a way its type does not name is refused.
+`+` may overflow, and the type says so: `with Overflow`. A program that
+may fail in a way its type does not name is refused. No number type is
+named here, nor in the rest of this tour: each function asks for the
+capability it needs, such as `Numeric`, `Integral` or `Ord`.
 
 More: [Capabilities, not data](cookbook/capabilities-not-data.md).
 
@@ -41,28 +45,25 @@ Declare the shape. The compiler derives `fold`, `unfold`, `map`, `==`,
 ```fixed
 use std.io.Console
 
-data Tree:
+data Tree of Value:
     Leaf
-    Node(left: Tree, value: u64, right: Tree)
-
-fn balanced(depth: u64) -> Tree =
-    Tree.unfold(depth, (level, build) ->
-        if level == 0: Tree.Leaf
-        else: Tree.Node(build(level - 1), level, build(level - 1))
-    )
+    Node(left: Tree of Value, value: Value, right: Tree of Value)
 
 fn main() -> () with Console + Overflow =
-    let tree = balanced(3)
+    let tree = Tree.unfold(2, (level, build) ->
+        if level <= 0: Tree.Leaf
+        else: Tree.Node(build(level - 1), level, build(level - 1))
+    )
     let sum = tree.fold(() -> 0, (left, value, right) -> left + value + right)
+    Console.printLine(tree.show())
     Console.printLine(sum.show())
-    Console.printLine((tree == balanced(3)).show())
-    Console.printLine(balanced(1).show())
+    Console.printLine((tree == tree.map((value) -> value)).show())
 ```
 
 ```text
-11
+Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 1, Leaf))
+4
 true
-Node(Leaf, 1, Leaf)
 ```
 
 An `unfold` that a `fold` reads at once is fused into one loop, and the
@@ -74,39 +75,43 @@ More: [Recursion schemes](cookbook/recursion-schemes.md).
 ## State a law and have it proved
 
 A `prop` stands beside the code it is about. Two railway lines share a
-platform, so their timetables are merged into one. `start` says that the
-merged one begins no earlier than the two do. `order` says that it is in
-order if they are. The compiler proves both by induction when it checks
-the file:
+platform, so their timetables are merged into one. A time can be anything
+that has an order, `Time is Ord`:
 
 ```fixed
 use std.io.Console
 
-data Timetable:
+data Timetable of Time:
     End
-    Departure(time: u64, later: Timetable)
+    Departure(time: Time, later: Timetable of Time)
 
-rec fn merge(north: Timetable, south: Timetable) -> Timetable = match north:
-    Timetable.End => south
-    Timetable.Departure(time, later) => match south:
-        Timetable.End => north
-        Timetable.Departure(other, rest) =>
-            if time <= other: Timetable.Departure(time, merge(later, south))
-            else: Timetable.Departure(other, merge(north, rest))
+rec fn merge(
+    north: Timetable of (Time is Ord),
+    south: Timetable of Time
+) -> Timetable of Time =
+    match north:
+        Timetable.End => south
+        Timetable.Departure(time, later) => match south:
+            Timetable.End => north
+            Timetable.Departure(other, rest) =>
+                if time <= other: Timetable.Departure(time, merge(later, south))
+                else: Timetable.Departure(other, merge(north, rest))
 
-fn startsFrom(table: Timetable, earliest: u64) -> bool = match table:
+fn startsFrom(table: Timetable of (Time is Ord), earliest: Time) -> bool = match table:
     Timetable.End => true
     Timetable.Departure(time, _) => earliest <= time
 
-rec fn inOrder(table: Timetable) -> bool = match table:
+rec fn inOrder(table: Timetable of (Time is Ord)) -> bool = match table:
     Timetable.End => true
     Timetable.Departure(time, later) => startsFrom(later, time) && inOrder(later)
 
-prop start: forall (north: Timetable, south: Timetable, earliest: u64) ->
-    startsFrom(north, earliest) && startsFrom(south, earliest) implies
-        startsFrom(merge(north, south), earliest)
+prop either: forall (time: Time is Ord, other: Time) -> time <= other || other <= time
 
-prop order: forall (north: Timetable, south: Timetable) ->
+prop start: forall (first: Time is Ord, north: Timetable of Time, south: Timetable of Time) ->
+    startsFrom(north, first) && startsFrom(south, first) implies
+        startsFrom(merge(north, south), first)
+
+prop order: forall (north: Timetable of (Time is Ord), south: Timetable of Time) ->
     inOrder(north) && inOrder(south) implies inOrder(merge(north, south))
 
 fn main() -> () with Console =
@@ -119,24 +124,32 @@ fn main() -> () with Console =
 Departure(905, Departure(920, Departure(940, End)))
 ```
 
+`start` says that the merged timetable begins no earlier than the two do.
+`order` says that it is in order if they are. The compiler proves both by
+induction when it checks the file, for every type of time. `either` is a
+step that the proof of `order` uses.
+
 A law that does not hold is a compile error, with values that break
-it. Putting one timetable after the other depends on which comes first:
+it. Which train is in front matters:
 
 ```fixed
-data Timetable:
+data Class:
+    First
+    Second
+
+data Train:
     End
-    Departure(time: u64, later: Timetable)
+    Wagon(class: Class, next: Train)
 
-rec fn append(first: Timetable, second: Timetable) -> Timetable = match first:
-    Timetable.End => second
-    Timetable.Departure(time, later) => Timetable.Departure(time, append(later, second))
+rec fn couple(front: Train, back: Train) -> Train = match front:
+    Train.End => back
+    Train.Wagon(class, next) => Train.Wagon(class, couple(next, back))
 
-prop swap: forall (first: Timetable, second: Timetable) ->
-    append(first, second) == append(second, first)
+prop swap: forall (front: Train, back: Train) -> couple(front, back) == couple(back, front)
 ```
 
 ```text
-error[E102]: prop failed: swap; counterexample: first = Departure(0, End), second = Departure(0, Departure(1, End))
+error[E102]: prop failed: swap; counterexample: front = Wagon(First, End), back = Wagon(First, Wagon(Second, End))
 ```
 
 `rec` marks a function that calls itself; the compiler warns there and
@@ -147,42 +160,53 @@ More: [Properties](cookbook/properties.md).
 
 ## Checks that leave no code behind
 
-A parameter may say which values it takes. Each call must show that it
-passes one, and the multiplication then needs no overflow check:
+Integer division checks for zero. Here the `if` shows that the check
+cannot fail, so it is gone from the program and from the type of `main`:
 
 ```fixed
 use std.io.Console
 
-fn between(min: Number is Ord, max: Number) -> cap of Number =
-    prop inRange: min <= Self && Self <= max
-
-fn fare(distance: u64 is between(0, 1000)) -> u64 = distance * 3
-
-fn cappedFare(distance: u64) -> u64 =
-    if distance <= 1000: fare(distance) else: fare(1000)
-
 fn main() -> () with Console =
-    Console.printLine(cappedFare(5000).show())
+    let trains = [4, 0, 3]
+    let each = trains.map((wagons) -> if wagons == 0: 0 else: 120 / wagons)
+    Console.printLine(each.show())
 ```
 
 ```text
-3000
+Cons(30, Cons(0, Cons(40, Nil)))
 ```
 
-A call that does not show it is refused, with a value that breaks it:
+Without the `if`, the type of `main` would have to say that it may divide
+by zero:
 
 ```fixed
-fn between(min: Number is Ord, max: Number) -> cap of Number =
-    prop inRange: min <= Self && Self <= max
+use std.io.Console
 
-fn fare(distance: u64 is between(0, 1000)) -> u64 = distance * 3
-
-fn wrongFare(distance: u64) -> u64 =
-    if distance < 3000: fare(distance) else: 0
+fn main() -> () with Console =
+    let trains = [4, 0, 3]
+    let each = trains.map((wagons) -> 120 / wagons)
+    Console.printLine(each.show())
 ```
 
 ```text
-error[E107]: refinement between(0, 1000) on u64 is not proved here: counterexample: the argument may be 2999
+error[E080]: effect DivideByZero is not declared by main
+```
+
+A type can say which values it holds. Each place that builds one must
+show it, and a value that breaks it is refused:
+
+```fixed
+use std.io.Console
+
+data Zone of (Number is Integral):
+    Zone(number: Number)
+    prop onMap: 0 < self.number && self.number <= 5
+
+fn main() -> () with Console = Console.printLine(Zone.Zone(9).show())
+```
+
+```text
+error[E111]: prop Zone.onMap does not hold for this value: counterexample: number = 9
 ```
 
 Array indices work the same way. The [imaging
@@ -200,21 +224,21 @@ perform, and a handler takes one away:
 ```fixed
 use std.io.Console
 
-fn speed(distance: u64, hours: u64) -> u64 with Fail of String =
-    if hours == 0: Fail.fail("the train has not left") else: distance / hours
+fn board(passengers: Number is Ord, seats: Number) -> Number with Fail of String =
+    if passengers <= seats: passengers else: Fail.fail("the train is full")
 
 fn main() -> () with Console =
-    handle Console.printLine(speed(360, 4).show()):
+    handle Console.printLine(board(80, 120).show()):
         Fail.fail(why) => Console.printLine(why)
         return(done) => done
-    handle Console.printLine(speed(360, 0).show()):
+    handle Console.printLine(board(200, 120).show()):
         Fail.fail(why) => Console.printLine(why)
         return(done) => done
 ```
 
 ```text
-90
-the train has not left
+80
+the train is full
 ```
 
 Handlers that abort, and handlers that resume once as their last step,
@@ -252,31 +276,30 @@ More: [Resources and cleanup rows](cookbook/effects-and-handlers.md#resources-an
 
 ## Several cores, same result
 
-`tabulate` fills an array. Where the elements do not depend on each
-other, the compiler fills it on several threads. The program does not ask
-for them, and prints the same with one thread as with sixteen:
+`tabulate` fills a grid or an array. Where the elements do not depend on
+each other, the compiler fills it on several threads. The program does
+not ask for them, and prints the same with one thread as with sixteen:
 
 ```fixed
 use std.io.Console
 
-type Words = RandomAccess of (u64, u64) + Updating of (u64, u64)
-
-fn indices(count: u64) -> List of u64 =
-    List.unfold(0, (index, build) ->
-        if index >= count: List.Nil else: List.Cons(index, build(index + 1))
+fn noise() -> is Grid of bool with Overflow =
+    Grid.tabulate(400, 250, (column, line) ->
+        let steps = List.unfold(1000, (step, build) ->
+            if step <= 0: List.Nil else: List.Cons(step, build(step - 1))
+        )
+        let last = steps.fold(column + line, (state, _) ->
+            (state % 65521 * 25173 + 13849) % 65521
+        )
+        last % 2 == 0
     )
 
-fn scramble(seed: u64) -> u64 =
-    indices(1000).fold(seed, (state, _) -> (state % 65521 * 25173 + 13849) % 65521)
-
-fn table(size: u64) -> Words = Updating.tabulate(size, (index) -> scramble(index))
-
-fn main() -> () with Console + OutOfBounds =
-    Console.printLine(table(100000).at(99999).show())
+fn main() -> () with Console + Overflow + OutOfBounds =
+    Console.printLine(noise().at(399, 249).show())
 ```
 
 ```text
-21326
+false
 ```
 
 Independent calls and folds over trees are split the same way. Where you
@@ -294,21 +317,25 @@ any allocation. Reversing a train reuses its wagons:
 ```fixed
 use std.io.Console
 
+data Class:
+    First
+    Second
+
 data Train:
     End
-    Wagon(number: u64, next: Train)
+    Wagon(class: Class, next: Train)
 
 fip rec fn reverse(train: Train, done: Train) -> Train = match train:
     Train.End => done
-    Train.Wagon(number, next) => reverse(next, Train.Wagon(number, done))
+    Train.Wagon(class, next) => reverse(next, Train.Wagon(class, done))
 
 fn main() -> () with Console =
-    let train = Train.Wagon(1, Train.Wagon(2, Train.Wagon(3, Train.End)))
+    let train = Train.Wagon(Class.First, Train.Wagon(Class.Second, Train.End))
     Console.printLine(reverse(train, Train.End).show())
 ```
 
 ```text
-Wagon(3, Wagon(2, Wagon(1, End)))
+Wagon(Second, Wagon(First, End))
 ```
 
 More: [Memory management](memory_management.md).
@@ -321,8 +348,8 @@ that does not fit its value is a compile error:
 ```fixed
 use std.io.Console
 
-fn row(name: String, share: f64, count: u64) -> String =
-    f"$name%-8s $share%6.2f $count%05d"
+fn row(name: String, share: Share is ToFloat, count: Count is Integral + Show) -> String =
+    f"$name%-8s ${share.toF64()}%6.2f $count%05d"
 
 fn main() -> () with Console =
     Console.printLine(row("walnut", 3.14159, 42))
@@ -339,30 +366,29 @@ More: [Text and interpolation](cookbook/text.md).
 
 ## Constants computed by the compiler
 
-A `let` at the top level is computed once, when you compile. Tables with
-cosines in them end up in the executable as read-only data:
+A `let` at the top level is computed once, when you compile. Trains leave
+every 90 and every 120 minutes. Do they leave together at noon, 720
+minutes after midnight?
 
 ```fixed
 use std.io.Console
 
-let width: u64 = 64 * 4
-let pixels: u64 = width * width
-
-rec fn gcd(first: u64, second: u64) -> u64 with Diverge + DivideByZero =
+rec fn gcd(first: Number is Integral, second: Number) -> Number with Diverge + Arithmetic =
     if second == 0: first else: gcd(second, first % second)
 
-let step: u64 = gcd(pixels, 1000)
+let bothAtNoon: bool = 720 % (90 / gcd(90, 120) * 120) == 0
 
 fn main() -> () with Console =
-    Console.printLine(s"$pixels pixels in steps of $step")
+    Console.printLine(bothAtNoon.show())
 ```
 
 ```text
-65536 pixels in steps of 8
+true
 ```
 
 `gcd` may divide by zero or run forever, and `main` need not say so: the
-compiler has run it. A constant that fails does not compile.
+compiler has run it. A constant that fails does not compile. Tables with
+cosines in them end up in the executable as read-only data.
 
 More: [Tables that never change](cookbook/capabilities-not-data.md#tables-that-never-change).
 

@@ -6,7 +6,7 @@ import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
 
 /** The programs of the site's tour (`site/docs/tour.md`). Each `fixed` block is followed by a `text` block: what the
-  * program prints, or for a block without a `main`, the error that refuses it.
+  * program prints, or the error that refuses it.
   */
 class TourSuite extends munit.FunSuite, EmitHarness:
 
@@ -19,7 +19,7 @@ class TourSuite extends munit.FunSuite, EmitHarness:
       val expected = m.group(2) match
         case shown(text) => text
         case _           => fail("no `text` block follows the program")
-      if source.contains("fn main(") then
+      if !expected.startsWith("error[") then
         val _ = check(s"tour${i + 1}", source, expected)
       else
         val unit = Compiler.compile(CompilationUnit(SourceFile.fromString(s"tour${i + 1}.fixed", source)))
