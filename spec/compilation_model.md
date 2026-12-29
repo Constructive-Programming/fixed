@@ -2,11 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.45
+**Status:** Draft v0.3.46
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
 
-**Changes from v0.3.44.** Rule CM3.4 (owner's decision of 2026-12-29, which changes item 3 of P2): a clone may use a layout of its own for a private value, one that never leaves code compiled for that layout. Rule CM3.6 agrees.
+**Changes from v0.3.45.** Rule CM3.4 (owner's decision of 2026-12-29, which changes item 3 of P2): a clone may use a layout of its own for a private value, one that never leaves code compiled for that layout. Rule CM3.6 agrees.
+
+**Changes from v0.3.44.** Rule CM3.6, as built: the packed array holds an element of any type but a resource: of several words, a reference, or an instance whose layout only its witness gives. Before, an element that was no immediate was `B005`.
 
 **Changes from v0.3.43.** Rule CM4.5, as built: the body of a top-level `fn` or a constant fixes its choice point; a value of another type than the one taken for a bound is `B005`.
 
@@ -233,11 +235,15 @@ The **rest form** of a value is how it is stored inside a flat container or insi
 - A **flat container** (for example a packed array, a satisfier of `Sequencing`) stores each element at its width. The stride comes from the element's witness in baseline code and is a constant in a clone.
 - Storing an element narrows its slot to its width; loading it widens it again (Rule CM3.3).
 
-As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseline code reads and writes an element through `fx_array_get_slot` and `fx_array_put_slot`, which take the width as an argument and load by zero extension; a clone, which knows its element's type, has the load or the store itself, at the element's rest form. An element is any immediate (Rule CM3.5): a scalar, or a data type such as an enumeration, `Maybe of u8` or a record of three `u8`. An array of references is not built (`B005`); the runtime ends the program with status 103 if baseline code ever asks for one.
+As built, the prelude's packed array (`spec/stdlib.md` Rule S4.16.c) holds an element of any type but a resource. What one element is, is a number: its bytes in the low 8 bits, and from bit 8 on the map of the references among its words. A clone, which knows its element's type, has the loads and stores itself. Baseline code takes the number from the element's witness (`fx_w_element`) and reads and writes an element through `fx_array_get_slot` and `fx_array_put_slot`, which take the witness.
+
+- An immediate (Rule CM3.5) is stored at its width.
+- An element of several words (Rule CM3.9) takes them all, 8 bytes each, one after the other. Its narrow fields are not packed.
+- A reference takes 8 bytes. An array of elements with references says so in its header (`spec/memory_management.md` Rule MM16.3), so its drop needs no type.
+- A read borrows the element from the array, as a field read borrows from a cell; a write takes the value over and drops the one that was there. A copy of a shared array counts each reference in it once more.
+- A **resource** is refused, since an array runs no release: `B005` where the element's type is known, and `E085` where generic code would keep one (`spec/quantities.md` Rule Q7.6.b).
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
-
-By Rule CM3.9 an element of several words takes them all, one after the other; an array of such elements is the last step of `docs/plans/flat-values.md`.
 
 **Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type for every value that is not private (Rule CM3.4), so a value needs no conversion when it passes between code that knows its type and code that does not.
 
@@ -968,7 +974,7 @@ The tag in a cell's descriptor (`spec/memory_management.md` Rule PR3.1) is uniqu
 | data variant | variant of a data type | type name, variant name, field kinds, size | size and field kinds from the row | type and variant names from the row; fields by their kinds |
 | closure | closure body | function name and location, number of captures, capture kinds | size and capture kinds from the row | `<fn name @ file:line>` from the row |
 | string | (one row) | the kind | the byte length from the cell | the text from the cell |
-| flat container | flat container type and element witness (`imm1`, `imm2`, `imm4`, `imm8`, `ref`) | type name, element width and kind | the length from the cell (how its descriptor records it is `spec/memory_management.md` OQ-MM6), width and kind from the row | type name from the row; the elements by width and kind |
+| flat container | flat container type and element witness (`imm1`, `imm2`, `imm4`, `imm8`, `ref`) | type name, element width and kind | the length from the cell; as built, the width and the map of an element with references from the cell too (`spec/memory_management.md` Rule MM16.3) | type name from the row; the elements by width and kind |
 | blob | packed satisfier type | type name | the byte size from the blob (Rule MM16.1); a blob is copied as plain bytes | type name from the row and the byte size |
 
 A field kind is a reference, an immediate of a width, or a slot of parameter type whose kind the cell's reference map gives.

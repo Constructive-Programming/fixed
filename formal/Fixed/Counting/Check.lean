@@ -420,6 +420,8 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
   | .panic => return none
   | .runtime f aborts lent mask as => do
     if isPanic f || f == "fx_unreachable" then return none
+    -- An array's element is a part of it, as a field of an open instance is.
+    let f := if f.startsWith "fx_array_get_" then "fx_open_get" else f
     match f, as with
     | "fx_hole", _ => return some { s with own := x :: s.own, markers := x :: s.markers }
     | "fx_aborting", _ => return some { s with tests := (x, .aborting) :: s.tests }

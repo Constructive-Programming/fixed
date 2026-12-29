@@ -252,9 +252,10 @@ final class EmitLLVM(
       case Rhs.Call(f, as, true) if EmitArrays.accesses.contains(f) => arrayAccess(x, f, as); Some(label)
       case Rhs.Call("fx_kframe_mark", Nil, true) if kframeFns.contains(emitting.value) =>
         aliases(x.name) = "%fx.kmark"; Some(label)
-      case c: Rhs.Call        => call(x, c); Some(label)
-      case Rhs.Catch(f, args) => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
-      case Rhs.If(c, t, f)    =>
+      case Rhs.Call(f, as, true) if Arrays.inSlot(f) => slotInArray(x, f, as); Some(label)
+      case c: Rhs.Call                               => call(x, c); Some(label)
+      case Rhs.Catch(f, args)                        => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
+      case Rhs.If(c, t, f)                           =>
         val n = ids.next()
         line(s"  br i1 ${operand(c)}, label %then.$n, label %else.$n")
         join(x, Label(s"join.$n"), List(Label(s"then.$n") -> t, Label(s"else.$n") -> f), tail)

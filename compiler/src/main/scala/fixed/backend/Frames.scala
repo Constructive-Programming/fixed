@@ -314,8 +314,7 @@ object Frames:
         lazy val read = if x.ctype.counted then Use.Into(x.name) else Use.Read
         val here = rhs match
           case Rhs.Move(a)                                             => all(List(a), Use.Into(x.name))
-          case Rhs.Field(o, _, _)                                      => all(List(o), read)
-          case Rhs.Call(Accessors.openGet, o :: _, true)               => all(List(o), read)
+          case Accessors.Read(o, _)                                    => all(List(o), read)
           case FlatValues.Word(o, _)                                   => all(List(o), read)
           case Rhs.Call(f, as, true) if DiagnosticRuntime.isRuntime(f) => all(as, Use.Shown)
           case Rhs.Call(f, as, true)                                   =>

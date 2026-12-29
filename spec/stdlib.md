@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.53
+**Status:** Draft v0.3.54
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.53.** Rules S4.16.c and S4.16.d: the built-in array holds an element of any type but a resource, records and strings included. Before, one that is no immediate was `B005`. A little-endian read of an array whose elements hold references aborts. `==`, `compare` and `show` on an array of another element than `u8` are `B005`; before, the program crashed.
 
 **Changes from v0.3.52.** Rule S4.9.m (new; owner's decision of 2026-12-29, `docs/plans/bit-manipulation.md`): five pure fixed-width bit capabilities — `Bits`, `SignedBits` (extends `Bits`), `BitSize`, `BitComposition` (extends `BitSize`), and `BitRotation` — provided on all eight built-in integer types (`SignedBits` on signed integers only), independent of `Numeric` and `Integral`. `Boolean.not` is preserved on `bool`; `bitIndex(i)` returns `false` at or above width `W`; `foldSetBits` is an effect-polymorphic low-to-high fold of one-hot `Self` masks; shifts are total on `u64` distances; §5: none of the five may be replaced on a primitive (`E066`).
 
@@ -1279,7 +1281,9 @@ cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     prop ended: forall (c: Self, i: I) -> i < 0 || c.size() <= i implies c.get(i).fold((_) -> false, () -> true)
 ```
 
-`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an immediate `A` (`spec/compilation_model.md` Rule CM3.5): an integer, a float, `bool`, `char`, or a data type of at most 8 bytes that holds no reference and is no resource, such as an enumeration, `Maybe of u8` or a record of three `u8` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width, a `bool` in one byte, 0 or 1, and a data type in 1, 2, 4 or 8; `set` writes in place when the array is held alone and copies it once otherwise.
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for every `A` but a resource: numbers, records, strings, lists, functions, other arrays. An array runs no release, so an array of a resource, or of a type that holds one, is `B005`, and generic code that would keep one is `E085` at the call that gives it the resource. Code generic over `A` may hold, read and build such an array; how an element lies in it is `spec/compilation_model.md` Rule CM3.6. A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed: a `bool` in one byte, 0 or 1, a data type without references that fits 8 bytes in 1, 2, 4 or 8, a larger record in 8 bytes for each of its words, and anything over eight words, or recursive, as one reference; `set` writes in place when the array is held alone and copies it once otherwise.
+
+`Sequencing`, `Eq`, `Ord` and `Show` are built for `Array of u8` alone; a use at another element is `B005`. `clone` gives the same array.
 
 `set` has no failure to report: the index is refined (owner's decision of 2026-12-24), so each call proves `0 <= i && i < a.size()` or is `E107` at the index (`spec/effects.md` Rule E3.6.e, "A parameter of a capability's method"). What proves it:
 
@@ -1314,7 +1318,7 @@ cap LittleEndian:
     fn f32Le(at: u64) -> f32 with OutOfBounds
 ```
 
-`u16Le(at)` and `f32Le(at)` read the value whose little-endian bytes start `at` bytes into the receiver's storage. A read that does not end within the storage aborts with `OutOfBounds`. The built-in `Array of A` satisfies it for every element type it holds: on an `Array of u8` the storage is the bytes; on an `Array of f32` it is the elements' own little-endian layout, so `f32Le(4)` is element 1. Raw X-ray and CT data is `u16` or `f32` little-endian; other widths and big-endian are not specified yet.
+`u16Le(at)` and `f32Le(at)` read the value whose little-endian bytes start `at` bytes into the receiver's storage. A read that does not end within the storage aborts with `OutOfBounds`. The built-in `Array of A` satisfies it for every element type it holds: on an `Array of u8` the storage is the bytes; on an `Array of f32` it is the elements' own little-endian layout, so `f32Le(4)` is element 1. An array whose elements hold references has no bytes to read: every read of it aborts, so no program sees an address. Raw X-ray and CT data is `u16` or `f32` little-endian; other widths and big-endian are not specified yet.
 
 **Rule S4.16.e (A read in range has no test).** (`docs/plans/phase-5.1-numeric-arrays.md`, slice S5.) For `a.at(i)` with `a` a binding or a field read on one, the static prover is asked for `0 <= i && i < a.size()`, under the premises of `spec/effects.md` Rule E3.6.d, item 2, and these:
 

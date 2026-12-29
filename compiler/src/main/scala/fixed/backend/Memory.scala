@@ -152,13 +152,13 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
     private def right(x: Atom.Var, rhs: Rhs, ex: Set[Escape], last: Boolean): Map[String, Set[Escape]] =
       val where = spans(x.name)
       rhs match
-        case Rhs.Move(a)                                                               => flows(List(a), ex)
-        case Rhs.Field(o, _, _)                                                        => flows(List(o), ex)
-        case Rhs.Call(Accessors.openGet | Accessors.fit | "fx_slot_fit", a :: _, true) => flows(List(a), ex)
-        case Rhs.Call(Accessors.build, _ :: _ :: fs, true)                             => flows(fs, ex)
-        case FlatValues.Joined(ws)                                                     => flows(ws, ex)
-        case FlatValues.Word(all, _)                                                   => flows(List(all), ex)
-        case Rhs.Con(_, fs)                   => flows(fs, ex + Escape.Field(x.name))
+        case Rhs.Move(a)                                           => flows(List(a), ex)
+        case Accessors.Read(o, _)                                  => flows(List(o), ex)
+        case Rhs.Call(Accessors.fit | "fx_slot_fit", a :: _, true) => flows(List(a), ex)
+        case Rhs.Call(Accessors.build, _ :: _ :: fs, true)         => flows(fs, ex)
+        case FlatValues.Joined(ws)                                 => flows(ws, ex)
+        case FlatValues.Word(all, _)                               => flows(List(all), ex)
+        case Rhs.Con(_, fs)                                        => flows(fs, ex + Escape.Field(x.name))
         case Rhs.Reuse(cell, _, fs, _)        => merge(flows(List(cell), ex), flows(fs, ex + Escape.Field(x.name)))
         case Rhs.Closure(code, cs, exclusive) =>
           val keeps = List(code, exclusive).filter(_.nonEmpty).exists(param(_, 0) == ParamEscape.Unbounded)
@@ -172,6 +172,8 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
         case Rhs.Fill(h, v)                                                    => flows(List(v), filled(h))
         case Rhs.Call(f, as, true) if f == "fx_abort" || f == "fx_abort_owned" =>
           flows(as, Set(Escape.Unbounded(s"an abort payload, at ${where.start}")))
+        case Rhs.Call(f, _ :: _ :: v :: _, true) if Arrays.writes(f) =>
+          flows(List(v), Set(Escape.Unbounded(s"put into an array, at ${where.start}")))
         case Rhs.Call(Methods.cloneCell, as, true) =>
           flows(as, Set(Escape.Unbounded(s"cloned, at ${where.start} (Rule MM5.5.a)")))
         case Rhs.Call("fx_yield_put", a :: _, true) =>

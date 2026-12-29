@@ -2,11 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.86
+**Status:** Draft v0.5.87
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-29
 
-**Changes from v0.5.85.** §16 and OQ-MM7 agree with `spec/compilation_model.md` Rule CM3.4 (owner's decision of 2026-12-29): a clone may lay out a private value as it likes.
+**Changes from v0.5.86.** §16 and OQ-MM7 agree with `spec/compilation_model.md` Rule CM3.4 (owner's decision of 2026-12-29): a clone may lay out a private value as it likes.
+
+**Changes from v0.5.85.** Rule MM16.3: a flat container whose elements hold references describes one element in its header. This decides OQ-MM6 for `drop` and `copy`.
 
 **Changes from v0.5.84.** §5.3, §14.3, §14.4, §14.7 and §19: continuation frames are ordinary counted `Heap` cells unless the capturing handler is local (`HandlerKind.CapturingLocal`), whole-program, has `escaping(subject) ⊆ {S}` and only scalar live values, in which case `Yields` places them in the thread-local LIFO `fx_kframe` area, marked on entry and reset at every return (including escaping aborts) and on lane abort; evidence cells are persistent 6-slot `fx_header` cells with O(1) counted snapshots and no prompt field; lanes may install and handle their own local capturing/multi-shot handlers; Rule PR9.4 barrier 5 updated; §19 names unproved `Overflow`/`DivideByZero` sites.
 
@@ -1059,7 +1061,10 @@ A value travels in a 64-bit slot (`spec/compilation_model.md` Rule CM3.3). How i
 
 - In baseline code the stride comes from the witness; in a clone it is a constant.
 - Widening on load and narrowing on store are those of Rule CM3.3.
-- A container of immediates holds no reference to drop, whatever the element type. How the descriptor of a container with more than 32 reference elements describes them is open (OQ-MM6): the reference map of Rule PR3.1 covers 32 slots.
+- An element of several words (`spec/compilation_model.md` Rule CM3.9) takes them all, 8 bytes each.
+- A container without references has nothing to drop in it, whatever the element type.
+- A container whose elements hold references has a tag of its own, and in the place of the reference map of Rule PR3.1, which covers 32 slots, the number of bytes of one element and the map of its words. Every element has the same map, so `drop` finds each reference without the type (`formal/Fixed/Memory/Runtime/Arrays.lean`, `array_bit`).
+- Such a container is cleared when it is made, so an abort may drop it before it is full; `drop` passes over an empty word. A write to a container held alone takes the new value over and drops the old one, after the store. A copy of a shared container `dup`s every reference in it.
 
 The reason: an array of `u8` or of a two-byte enumeration should take one or two bytes per element, and generic code that only moves elements can still do so from the witness alone.
 
@@ -1349,7 +1354,7 @@ In Rule E3.5's `run`, the same `Tick` handler serves both operations. Each `resu
 - **OQ-MM3 — N versus relocation.** Whether the compiler should prefer more growable stacks or relocation with holes (§6.3).
 - **OQ-MM4 — Cohesive-group detection.** Rule MM5.4 states the conditions; how far M10 searches for groups (one function, one call tree, across modules) is open.
 - **OQ-MM5 — Region and witness facts across packages.** What the interface carries is settled (`spec/compilation_model.md` Rule CM7.1). Its on-disk encoding is open there (OQ-CM2).
-- **OQ-MM6 — Descriptors of flat containers.** A flat container (Rule MM16.3) must stay self-describing for `drop`, `copy` and `inspect`, but its element count is not bounded by the 32 slots of a reference map. A length field and a flag "every element is a reference" in the descriptor would do; it is not decided.
+- **OQ-MM6 — Descriptors of flat containers (decided for `drop` and `copy`, 2026-12-29).** The descriptor describes one element, and the length is in the cell (Rule MM16.3). A flag "every element is a reference" would not do, since an element may have several words of which some are references. Open: `inspect` of a container without references, whose descriptor does not say how wide an element is; the type table's row will.
 - **OQ-MM7 — Descriptors outside the heap (the rule is decided; an optimisation is open).** Rule PR3.1 puts a descriptor on every cell, including `Frame` and `Region` cells, because a type-independent `ref` witness must read it. That is a word per cell that the Goose-style regions of v0.2 did not pay; the owner accepted it. A clone may omit it for a private cell, one that provably never reaches code that does not know its layout (`spec/compilation_model.md` Rule CM3.4, as changed 2026-12-29). What stays open is whether that pays. It needs an escape-like fact per allocation site and a measured cost (§21) before it is designed. **Status (2026-11-23).** The descriptor: still open; every cell has one. The count word, which Rule MM3.1 leaves out of a `Frame` cell: left out only for a frame cell that only code compiled for its layout reaches; any other frame cell keeps a count word holding the sentinel, because code that does not know its class tests it, so Rule MM3.1 is met as written only for the first kind (condition and measurement: `docs/baselines/runtime-2026-11-23-frames.md`, third round).
 
 ## 24. Cross-references

@@ -292,6 +292,11 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   frame cell holding a counted heap reference makes scope reset invalid, while counted `Heap` promotion
   preserves `Ok` and legal reset. These make 15 audited Lean 4 continuation theorems in all (5 in
   `Continuation.lean` and 10 in `Memory/Runtime/Continuation.lean`), each axiom-guarded in `Audit.lean`.
+- `Arrays.lean`: arrays whose elements hold references (`spec/compilation_model.md` Rule CM3.6). `array_bit`: the header
+  has the number of words of one element and its map, and that says of every word whether it is a reference, so a drop
+  needs no type. `new_ok`: a new array is cleared, so it can be dropped before it is full. `read_ok`: a read borrows, as a
+  field's does. `write_ok`, `write_acyclic`: a write takes its value over, releases the one before it, and makes no
+  cycle. `copy_ok`: a copy of a shared array counts each reference in it once more.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.

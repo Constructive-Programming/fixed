@@ -293,13 +293,20 @@ private[backend] object Accessors:
   /** The calls the emitter writes with their arguments in slots and, where the result needs one, a place for its words. */
   val placed: Set[String] = Set(openGet, build, fit)
 
-  /** A field read: of a cell (`Rhs.Field`), or of an open instance ([[openGet]]), with its object and slot. */
+  /** A field read: of a cell (`Rhs.Field`), or of an open instance ([[openGet]]), with its object and slot; or that of an
+    * array's element, whose place is not known: one slot stands for all.
+    */
   object Read:
     def unapply(rhs: Rhs): Option[(Atom, Int)] =
       rhs match
         case Rhs.Field(o, slot, _)                                           => Some((o, slot))
         case Rhs.Call(`openGet`, List(o, _, _, _, Atom.IntC(slot, _)), true) => Some((o, slot.toInt))
+        case Rhs.Call(f, o :: _, true) if Arrays.reads(f)                    => Some((o, element))
         case _                                                               => None
 
+  /** The slot of [[Read]] for any element of an array. */
+  val element: Int = -1
+
   /** The runtime functions behind the accessors: pure, so `Memory` treats calls of them as it does arithmetic. */
-  val runtime: Set[String] = Set("fx_w_size", "fx_max", "fx_w_fit", immPut, openGet, fits)
+  val runtime: Set[String] =
+    Set("fx_w_size", Arrays.Element, Arrays.Storage, "fx_max", "fx_w_fit", immPut, openGet, fits)

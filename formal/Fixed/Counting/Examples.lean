@@ -252,6 +252,13 @@ def written (place : Nat) (rest : String) := s!"fn main 0 {value place} L bw r f
   some (["main: bv is dropped, but it is not owned"], some "drops a freed cell")
 #guard both 1 (written 1 "X bw") =
   some (["main: bv, which may be on a frame, is passed to fx_array_alone"], some "takes a frame cell without a test")
+-- An element is read as a part of its array: owned from a `dup` on, and gone with the array before that.
+def element (rest : String) := s!"fn main 0 {value 0} L bx r fx_array_get_ref 0 3 0 2 bv _ {rest} R _"
+#guard problems 1 (element "X bv") = some []
+#guard problems 1 (element "D bx X bv X bx") = some []
+#guard problems 1 (element "D bx X bv") = some ["main: ends still owning [bx]"]
+#guard problems 1 (element "X bx X bv") = some ["main: bx is dropped, but it is not owned"]
+#guard problems 1 (element "X bv D bx X bx") = some ["main: bx is duplicated after its last reference is gone"]
 
 -- A borrowed frame cell whose hole its callee leaves open, though in a cell of its own, or fills with a holed one; one read, or handed on, with the
 -- hole that an aborted call left.
