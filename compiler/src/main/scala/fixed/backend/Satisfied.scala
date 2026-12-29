@@ -785,8 +785,13 @@ private[backend] trait Satisfied extends Generated:
         /** A `release` body takes the evidence of its satisfaction's row (resource ownership, item 52). */
         val evidence = evidenceSlots(releaseRowOf(b.member, at), scope).map(slot => slot.key -> evidenceVar(slot))
         val sig = Signature(bodyHidden(args ++ rs.map(_._2)) ++ evidence.map(_._2), params, ret)
+
+        /** The package's body itself where the type parameters stay: a table's entry has [[Generated.R]] for its only one,
+          * whose version may have this name.
+          */
         def callee(pkg: String): Rhs.Call =
-          if atOwn then Rhs.Call(s"$pkg::$exported", sig.hidden, runtime = true)
+          if atOwn || args == own && types == List(Generated.R) then
+            Rhs.Call(s"$pkg::$exported", sig.hidden, runtime = true)
           else
             val (ps, ts) = (own ++ rs.map((p, _) => Type.TypeRef(p, Nil)), args ++ rs.map(_._2))
             Rhs.Call(

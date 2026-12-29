@@ -11,13 +11,15 @@ import TotalityReport.Shape
 
 /** The report of Rule 7.4.h and Rule 7.4.j ([[Totality]]): each cycle of the call graph of `codes` along `edges`,
   * accepted when its functions diverge or a position decreases around it, else `T027` (or `T028` through `Self`).
-  * The functions of an accepted cycle are written `rec fn` (Rule 7.4.h.2).
+  * The functions of an accepted cycle are written `rec fn` (Rule 7.4.h.2), and so is a `descending` one, which calls
+  * itself on a field of its parameter with no edge for it.
   */
 final private[typer] class TotalityReport(
     s: TyperState,
     codes: List[Code],
     edges: collection.Map[Node, Vector[Edge]],
-    copied: Code => Option[Type]
+    copied: Code => Option[Type],
+    descending: Node => Boolean
 ):
   private val symbols = s.symbols
   private val ranking = Ranking(s)
@@ -76,7 +78,9 @@ final private[typer] class TotalityReport(
           ))
     }
     val recursive = ordered.filter(c => reaches(c.node)(c.node)).map(_.fn.span).toSet
-    val needless = ordered.filter(c => c.fn.sig.isRec && !c.prelude && !recursive(c.fn.span)).map(c =>
+    val (alone, straight) =
+      ordered.filterNot(c => c.prelude || recursive(c.fn.span)).partition(c => descending(c.node))
+    val needless = straight.filter(_.fn.sig.isRec).map(c =>
       Diagnostic(
         Severity.Warning,
         DiagCode.W118,
@@ -85,7 +89,7 @@ final private[typer] class TotalityReport(
         Some("remove `rec`")
       )
     )
-    (cycles ++ needless).distinct
+    (cycles ++ alone.flatMap(c => marks(List(c))) ++ needless).distinct
 
   /** `T035` for each function of the program that `cycle` runs and that is not written `rec fn`, and `W117` for the cycle
     * (Rule 7.4.h.2). A member that the compiler `made` stands whole where the program asks for it. A default body that a type
@@ -96,7 +100,7 @@ final private[typer] class TotalityReport(
     def made(c: Code) = c.fn.body.exists(_.span == c.fn.span)
     def seen(e: Edge) = !e.open && (e.args.nonEmpty || !Totality.isRelease(symbols, e.to))
     val written = cycle.filter(c =>
-      !c.prelude && !made(c) && copied(c).isEmpty && reach(c.node, seen)(c.node)
+      !c.prelude && !made(c) && copied(c).isEmpty && (descending(c.node) || reach(c.node, seen)(c.node))
     ).distinctBy(_.fn.span)
     val unmarked = written.filterNot(_.fn.sig.isRec).map { c =>
       val fn = c.fn match

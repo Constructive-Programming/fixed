@@ -217,6 +217,9 @@ object Totality:
     /** The nested functions. */
     private val nestedFns = mutable.Set.empty[SymbolId]
 
+    /** The bodies that call themselves on a field of their parameter and have no edge for it, since that ends. */
+    private val descending: mutable.Set[Node] = mutable.Set.empty
+
     /** The calls of a member through a bound, each adding its edges once every call has been walked
       * ([[throughBounds]]).
       */
@@ -809,7 +812,7 @@ object Totality:
                 case Origin.Arg(_, true) => true
                 case _                   => false
               }
-              if n == c.node && genericBase(n) && strictField then ()
+              if n == c.node && genericBase(n) && strictField then { if !open then descending += n }
               else link(n, span, args, drv = Some(t -> member), res = callTree, open = open)
             if abstractType(t) then
               /** A program capability's default runs as the copies of its program's satisfactions ([[inherit]]), each
@@ -977,7 +980,7 @@ object Totality:
       }
 
     /** The cycles of the graph and their diagnostics ([[TotalityReport]]). */
-    def report: List[Diagnostic] = TotalityReport(s, codes.toList, edges, inherited).report
+    def report: List[Diagnostic] = TotalityReport(s, codes.toList, edges, inherited, descending).report
 
     /** The type whose body `c` is, if [[inherit]] copied it: not an instantiation of a nested function there, which
       * the default it is copied from need not reach, so that a cycle through it is the type's.

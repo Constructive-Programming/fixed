@@ -210,12 +210,14 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     val lane = text.split("\n(?=define )").filter(s => s.takeWhile(_ != '(').contains("#given0"))
     assertEquals(lane.map(_.contains("@fx_dup")).toList, List(false))
 
+  private val loud =
+    "fn loud(n: u64) -> String with Console =\n    let u = Console.printLine(\"x\")\n    n.show()\n\n" +
+      "fn noisy(n: u64) -> u64 with Console =\n    let u = Console.printLine(\"x\")\n    n\n\n"
+
   test(
     "Rule Q5.13.e.2: a call of `parMap` or `parFoldMap`, or a `par` before a `tabulate`, runs in lanes or is E113 there"
   ):
     val arr = "fn row(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)\n\n"
-    val loud = "fn loud(n: u64) -> String with Console =\n    let u = Console.printLine(\"x\")\n    n.show()\n\n" +
-      "fn noisy(n: u64) -> u64 with Console =\n    let u = Console.printLine(\"x\")\n    n\n\n"
     val before = arr + loud
     List(
       "row(9).parFoldMap((x) -> x.show())",
@@ -233,10 +235,23 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       assert(found.head._2.startsWith("a lane of this call cannot run in parallel: "), found)
     }
 
+  test(
+    "Rule 7.4.m: a lane of a member that the compiler makes is E113 at the program's call that gives it the function"
+  ):
+    val two = "data Two of A: Two(a: A, b: A)\nTwo satisfies Parallel\n\n"
+    assertEquals(asked("Two.Two(1, 2).parFoldMap((x) -> x.show())", two), Nil)
+    List(
+      "Two.Two(1, 2).parFoldMap((x) -> if x == 3: s else: x.show())" -> "",
+      "Two.Two(1, 2).parMap((x) -> noisy(x))" -> ".foldMap((x) -> x.show())"
+    ).foreach { (call, after) =>
+      val found = asked(call + after, two + loud)
+      assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, call)), found)
+    }
+
   test("Rule CM5.5 item 5: every build runs the lanes of each `par` that the program reaches"):
     val programs = Path.of("compiler", "src", "test", "fixed", "modes")
     val asking = corpus(programs).map(n => n -> Files.readString(programs.resolve(s"$n.fixed")))
-      .filter((_, src) => "\\bpar\\b".r.findFirstIn(src).isDefined)
+      .filter((_, src) => "\\bpar\\b|satisfies Parallel".r.findFirstIn(src).isDefined)
     assert(asking.sizeIs > 9, asking.map(_._1))
     val lost = asking.flatMap { (name, src) =>
       val shared = Backend.analyse(Native.compiled(s"$name.fixed", src), budget = Mode.NoSpecialise.budget)

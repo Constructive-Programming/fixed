@@ -496,6 +496,61 @@ fn main() -> () with Console = Console.printLine(g(4))
 0369
 => yes | yes
 
+## row the library's recursive type, folded
+@lib
+pub data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+pub Tree satisfies Folding
+pub fn tree(n: u64) -> Tree of u64 =
+    Tree.unfold(n, (d, build) -> if d == 0: Tree.Leaf else: Tree.Node(build(d - 1), d, build(d - 1)))
+@app
+use std.io.Console
+use lib.{Tree, tree}
+fn main() -> () with Console =
+    Console.printLine(tree(3).fold(0, (n: u64, x) -> n.wrappingAdd(x)).show())
+    Console.printLine(tree(3).foldMap((x) -> x.show()))
+@out
+11
+1213121
+=> yes | yes
+
+## row the library's recursive type, in lanes
+@lib
+pub data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+pub Tree satisfies Parallel
+pub fn tree(n: u64) -> Tree of u64 =
+    Tree.unfold(n, (d, build) -> if d == 0: Tree.Leaf else: Tree.Node(build(d - 1), d, build(d - 1)))
+@app
+use std.io.Console
+use lib.{Tree, tree}
+fn main() -> () with Console = Console.printLine(tree(3).parMap((x) -> x.wrappingMul(3)).parFoldMap((x) -> x.show()))
+@out
+3639363
+=> B005 (gap 33) | yes
+
+## row lanes of a type that wraps the library's
+@lib
+pub data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+pub Tree satisfies Folding
+pub Tree satisfies Functor
+pub fn tree(n: u64) -> Tree of u64 =
+    Tree.unfold(n, (d, build) -> if d == 0: Tree.Leaf else: Tree.Node(build(d - 1), d, build(d - 1)))
+@app
+use std.io.Console
+use lib.{Tree, tree}
+data Two of A: Two(a: Tree of A, b: Tree of A)
+Two satisfies Parallel
+fn main() -> () with Console =
+    Console.printLine(Two.Two(tree(3), tree(2)).parMap((x) -> x.wrappingMul(3)).parFoldMap((x) -> x.show()))
+@out
+3639363363
+=> E113 (gap 16) | yes
+
 ## row `parFoldMap` through a bound
 @lib
 pub fn f(xs: is Parallel of u64) -> String = xs.parFoldMap((x) -> x.show())

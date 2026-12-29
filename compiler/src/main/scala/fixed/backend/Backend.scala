@@ -7,6 +7,7 @@ import scala.sys.process.{Process, ProcessLogger}
 import scala.util.Using
 
 import fixed.CompilationUnit
+import fixed.ast.Trees.SatisfiesDecl
 import fixed.core.{EffectRow, SymKind, SymbolId, Type, render}
 import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
@@ -47,7 +48,9 @@ final case class Analysed(
     pkg: String = "",
     unevaluated: Map[String, String] = Map.empty,
     needs: Map[String, List[(Int, Int)]] = Map.empty,
-    flat: Boolean = false
+    flat: Boolean = false,
+    /** The places of the capabilities in `satisfies` clauses: a member that the compiler makes stands there. */
+    clauses: Set[Span] = Set.empty
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -380,7 +383,8 @@ object Backend:
         unit.packageName.getOrElse(""),
         unevaluated,
         lower.exportedNeeds,
-        flat
+        flat,
+        unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet
       )
   }
 

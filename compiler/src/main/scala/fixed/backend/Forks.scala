@@ -102,15 +102,15 @@ private[backend] object Forks:
       p.counted.filter(f => run(f.name)).flatMap(f => Regions.calls(f.body).map((x, g, _) => g -> (x, f.name)))
         .groupMap(_._1)(_._2)
 
-    /** The calls in the program that lead to one of `from`, functions of the prelude: none for the shared version of a
-      * member that a package has beside the one its calls run.
+    /** The calls in the program that lead to one of `from`, functions of the prelude or members that the compiler made:
+      * none for the shared version of a member that a package has beside the one its calls run.
       */
     def outside(from: List[String], seen: Set[String]): List[Span] =
       val (own, library) =
         from.flatMap(calls.getOrElse(_, Nil)).map((x, f) => p.a.spans(x) -> f).partition((at, _) => program(at))
       val more = library.map(_._2).distinct.filterNot(seen)
       own.map(_._1) ++ (if more.isEmpty then Nil else outside(more, seen ++ more))
-    def program(at: Span) = at != Span.NoSpan && !at.file.exists(_.library)
+    def program(at: Span) = at != Span.NoSpan && !at.file.exists(_.library) && !p.a.clauses(at)
     def places(s: Lanes.Site): List[(Span, String)] =
       val at = p.a.spans(Steps.origin(Regions.origin(s.loop)))
       if program(at) then List(at -> "a lane of `par`")

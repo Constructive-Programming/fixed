@@ -246,3 +246,14 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
         "    let _e = Bytes.empty()\n    let _k = Bytes.cons(65, b)\n" +
         "    b == c && b < c\n"
     assertEquals(codes(bytesCaps), Nil)
+
+  test("Rule E8.2: a member that calls itself on a part, in a function it gives another, has its own row there"):
+    val decls = "cap Walk:\n    fn walk(f: Part -> u64) -> u64\ndata In of A: In(a: A)\nIn satisfies Walk:\n" +
+      "    fn walk(f: Part -> u64) = f(self.a)\ndata Out of A: Out(all: List of (In of A))\nOut satisfies Walk:\n"
+    assertEquals(
+      codes(decls + "    fn walk(f: Part -> u64) = self.all.fold(0, (n, x) -> n.wrappingAdd(Walk.walk(x, f)))\n"),
+      Nil
+    )
+    val asks =
+      "    fn walk(f: Part -> u64) = self.all.fold(0, (n, x) -> n.wrappingAdd(Walk.walk(x, (_) -> Ask.ask(\"q\"))))\n"
+    assertEquals(codes(ask + decls + asks), List(DiagCode.E080))

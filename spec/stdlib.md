@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.56
+**Status:** Draft v0.3.57
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.56.** Rule S4.18.c (owner's decision of 2026-12-29): a type of the program whose shape can be shared out writes `Tree satisfies Parallel` and no bodies (`spec/type_system.md` Rule 7.4.m).
 
 **Changes from v0.3.55.** §4.18: `cap Parallel` is built. The built-in array satisfies it, and with it `Folding` and `Functor`. New Rule S4.18.c: a type satisfies `Parallel` only where its own shape can be shared out, so `List` does not.
 
@@ -1493,10 +1495,11 @@ cap Parallel extends Functor + Folding:
 **Rule S4.18.c (Who satisfies `Parallel`)** *(owner's decision of 2026-12-29)*. A type satisfies `Parallel` where its own shape can be shared out: an array by position, a tree by its subtrees. Neither member has a default body, and a `List` does not satisfy `Parallel`: its parts come one after another, so lanes would need another data structure first, and no call builds one without saying so. A program that asks for `is Parallel of A` does not get a list.
 
 - **The built-in array.** `parMap` is `par Updating.tabulate(…)` (Rule Q5.13.e.2 there), and `parFoldMap` halves the range of positions down to one element.
-- **A type of the program's own** satisfies `Folding` and `Functor`, and writes both members over `par`:
+- **A type of the program's own** asks for `Parallel` and gets the members from its shape (`spec/type_system.md` Rule 7.4.m): each field that holds parts is a lane. `Tree satisfies Parallel` is all that a tree writes, with no `Folding` or `Functor` beside it. A type shaped like a list, with one field of itself in each variant, is `T010`.
+- **Where the shape does not say it**, the type writes the members over `par`. A rose tree, `data Rose of A: Rose(value: A, kids: List of (Rose of A))`, has all its subtrees in one field, so its shape has no two lanes. A type may write one member and get the other.
 
 ```text
-Tree satisfies Parallel:
+Tree satisfies Parallel:                        // as the compiler writes them for a tree
     rec fn parMap(f: Part -> B) =
         match self:
             Tree.Leaf => Tree.Leaf

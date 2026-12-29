@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.36
+**Status:** Draft v0.6.37
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-29
+
+**Changes from v0.6.36.** Rule Q5.13.e: where the compiler makes the members of `Parallel` for a type (`spec/type_system.md` Rule 7.4.m), an error of their lanes stands at the program's call as well.
 
 **Changes from v0.6.35.** Rule Q5.13.e: the members of `Parallel` are built, and their errors stand at the program's call. New Rule Q5.13.e.2: `par` before a `tabulate` asks for lanes for its steps. It was `P020`, or made lanes of the arguments.
 
@@ -456,7 +458,7 @@ Proved for the model (`formal/Fixed/Parallel.lean`, `same_result`): any order of
 
 The test build offers the first calls of each site to other threads at once, and waits a little for one to take them.
 
-**Rule Q5.13.e (asking for lanes).** `par` and the members of `Parallel` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a `par` or a call of `parMap` or `parFoldMap` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call. The members of `Parallel` are Fixed code that uses `par`; where a lane inside the prelude is refused, the error stands at each call in the program that leads there, and says "a lane of this call". What is judged is the default build, and every build keeps the promise: the clones that lanes need are mandatory (`spec/compilation_model.md` Rule CM5.5, item 5). One case is left. Where a package calls through a capability table on a type it does not know, the library's shared version runs, and its lanes test the witness: they run in order if the type is a reference whose count they would change.
+**Rule Q5.13.e (asking for lanes).** `par` and the members of `Parallel` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a `par` or a call of `parMap` or `parFoldMap` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call. The members of `Parallel` are Fixed code that uses `par`; where a lane inside the prelude, or inside a member that the compiler makes (`spec/type_system.md` Rule 7.4.m), is refused, the error stands at each call in the program that leads there, and says "a lane of this call". What is judged is the default build, and every build keeps the promise: the clones that lanes need are mandatory (`spec/compilation_model.md` Rule CM5.5, item 5). One case is left. Where a package calls through a capability table on a type it does not know, the library's shared version runs, and its lanes test the witness: they run in order if the type is a reference whose count they would change.
 
 **Rule Q5.13.e.1 (`par`).** `par f(e1, …, en)` computes the arguments in lanes and then calls `f`. Type, row, quantities and result are those of `f(e1, …, en)`.
 

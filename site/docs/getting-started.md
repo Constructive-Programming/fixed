@@ -176,8 +176,18 @@ let image = par Grid.tabulate(w, h, (x, y) -> shade(x, y)) is Raster of f32
 ```
 
 `parMap` and `parFoldMap` give what `map` and `foldMap` give, in the same order, or do not
-compile. An array has them, and a type of your own where you write them. A `List` does not: its
-parts come one after another.
+compile. An array has them. A type of your own asks for them, and each field that holds elements is
+computed on its own:
+
+```fixed
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+Tree satisfies Parallel
+```
+
+A `List` does not have them, nor does a type shaped like one: its parts come one after another. Where
+the shape does not say how to divide the work, write the two members with `par`.
 
 ## Look at the memory story
 

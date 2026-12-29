@@ -69,7 +69,18 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
           case _ => (ps :+ p, env, code)
     }
     val noted = lower.noted(f.body, Map.empty)
-    f.copy(params = params, ret = result(f.ret), body = lower.marked(taken(walk(noted, env, Next.End(f.ret)))))
+    f.copy(
+      params = params,
+      ret = result(f.ret),
+      body = lower.marked(loaded(f, walk(noted, env, Next.End(f.ret)))(taken))
+    )
+
+  /** `code` before what follows the loads of `f`'s captures, which stay first ([[Lifted.loaded]]). */
+  private def loaded(f: Fn, body: Expr)(code: Expr => Expr): Expr =
+    body match
+      case Let(x, load @ Rhs.Field(o: Var, _, _), b) if f.params.headOption.contains(o) =>
+        Let(x, load, loaded(f, b)(code))
+      case other => code(other)
 
   /** A variable for each word of `x`, of flat type `t`, with the word's type and `x`'s place in the source. */
   private def split(x: Var, t: CType.Flat): List[Var] =

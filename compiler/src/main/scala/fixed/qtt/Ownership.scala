@@ -169,7 +169,7 @@ final private[qtt] class Analysis(
       }
       case m: Trees.FnLike <- body
       if m.body.isDefined && !releases.exists(_._1 eq m)
-      id <- typing.bodies.symbolOf.get(m.span).toList
+      id <- typing.bodies.symbolOf(m).toList
       of <- cap.flatMap(symbols.scope.get).flatMap(symbols.capability).toList
       entry <- typing.members.definedBy(of, MemberTables.kindOf(m), m.name).take(1)
     yield (m, id, entry.member.id)

@@ -291,6 +291,8 @@ analysis left out: none did in the 190 test programs of `modes`, and one did aft
 `parMap` and `parFoldMap` are prelude code over `par` (`spec/stdlib.md` Rule S4.18.c). The runtime did not change. The compiler
 got one form, `par` before a `tabulate` (`spec/quantities.md` Rule Q5.13.e.2), and puts `E113` at the program's call.
 
+- **A type of the program is cut by its shape** (owner, 2026-12-29; `spec/type_system.md` Rule 7.4.m). `Tree satisfies Parallel`
+  is all it writes, and each field that holds elements is a lane.
 - **An array is cut by position**, with no copy: `parFoldMap` halves the range down to one element. A site times its own
   short calls, so the leaves run in order.
 - **A list does not satisfy it** (owner, 2026-12-29). Lanes that skip along one list each keep a counted rest of it, which is
@@ -312,6 +314,37 @@ got one form, `par` before a `tabulate` (`spec/quantities.md` Rule Q5.13.e.2), a
 Measured, 4,000 elements with work of about 4 µs each, an array: 52 ms on one lane, 11 ms on eight, in the default build,
 with `--no-specialise` and with `--budget 0`. Two million elements, sum of squares: `foldMap` 3.1 ms, `parFoldMap` 5.8 ms on one
 lane and 3.9 ms on eight. So the members are for an `f` that costs more than a few instructions.
+
+### Ways to share out a value, compared
+
+Before Rule 7.4.m a type wrote both members. Three ways to write less were tried on a tree, a list and an array: a default body
+that turns the value into an array; a member `sections(n)` that gives n parts to fold, with a count that the caller or the type
+suggests; and the shape of the data. Median times in ms on one lane and on eight, 65,535 elements with an `f` of about 0.3 µs:
+
+| Value | `foldMap` | By shape, no count | A count of 64 | A count of 8 | By position, 32 sections |
+|---|---|---|---|---|---|
+| Tree | 22.8 / 23.0 | 22.0 / 4.3 | 23.0 / 4.6 | 22.0 / 9.7 | |
+| List | 22.5 / 21.7 | 21.8 / 22.3 | | | 22.8 / 6.7 |
+| Array | | | | | 21.2 / 4.2 (halved to one element) |
+
+- **A count gains nothing.** The runtime times the calls of a site and forks only where they are long enough, so the shape
+  without a count is as fast as the best count, and a count that is too small is half as fast.
+- **With an `f` of a few instructions** the tree of a million elements took 8.2 / 6.9 ms by `foldMap` and 7.6 / 4.9 ms by shape. A
+  list of a million took 6.9 / 5.5 ms by `foldMap` and 18.1 / 8.7 ms in sections: finding the sections costs more than it gives.
+- **So the members have no default body and no count.** The type says what its lanes are by its fields. A list has no two lanes,
+  and `List satisfies Parallel` stays refused.
+
+What the first programs with such members showed, all repaired:
+
+- A callback that takes a tuple, a `Maybe` or a record was never copied into its loop, since the words of the parameter were
+  joined before the captures were loaded. In a lane that was `E113`; elsewhere the loop was slow, with no word.
+- In a linked program the `fold` that the compiler makes for a type of a library called the program's own entry for the type, which
+  called the library's again, without end.
+- A program with seven such types took four minutes to compile: the check of recursion walked every body of a member's name for each
+  call, and now walks that of the receiver's type.
+- A generic type's member that calls itself on a field was not found to be recursive (`spec/type_system.md` Rule 7.4.h.2).
+
+Not repaired: a package cannot export `pub Tree satisfies Parallel` (gap 33 of `docs/feature-matrix.md`).
 
 ## Numbered refusals
 

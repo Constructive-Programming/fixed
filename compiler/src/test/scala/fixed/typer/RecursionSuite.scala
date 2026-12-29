@@ -38,6 +38,9 @@ class RecursionSuite extends munit.FunSuite:
         "        T.F => 0\n        T.N(l) => l.sz()\n"
     assertEquals(found(size), List(T035 -> "T.sz", W117 -> "T.sz"))
     assertEquals(found(size.replace("    fn sz = ", "    rec fn sz = ")), List(W117 -> "T.sz"))
+    val generic = size.replace("data T:", "data T of A:").replace("N(l: T)", "N(l: T of A)")
+    assertEquals(found(generic), List(T035 -> "T.sz", W117 -> "T.sz"))
+    assertEquals(found(generic.replace("    fn sz = ", "    rec fn sz = ")), List(W117 -> "T.sz"))
     val made = "cap Mk:\n    Self.fn mk(n: u64) -> Self\n\ndata D:\n    D(n: u64)\n\nD satisfies Mk:\n" +
       "    rec Self.fn mk(n: u64) = if n == 0: D.D(n) else: D.mk(n - 1)\n"
     assertEquals(found(made), List(W117 -> "D.mk"))

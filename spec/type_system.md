@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.53
+**Status:** Draft v0.5.54
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.53.** New Rule 7.4.m (owner's decision of 2026-12-29): a data type that asks for `Parallel`, and whose shape can be shared out, gets `parMap` and `parFoldMap`. Before, it was `T010`. Rule 7.4.l: a satisfaction of `Parallel` asks for `Folding` too. Rule 7.4.h.2, as built: a member of a generic type that calls itself on a field needs its mark; before, a missing `rec` was not found there and a written one was `W118`.
 
 **Changes from v0.5.52.** Rule 6.5.0 agrees with `spec/compilation_model.md` Rule CM3.4 (owner's decision of 2026-12-29).
 
@@ -1550,7 +1552,7 @@ fn total(xs: L) -> u64 with Overflow = xs.fold((h, rest) -> h + rest, () -> 0)
 
 What counts is a call that the program writes and that says what it calls. Not counted, so without a mark and a warning:
 
-- the functions of the prelude, and a member that the compiler makes (Rule 7.4.l);
+- the functions of the prelude, and a member that the compiler makes (Rules 7.4.l and 7.4.m);
 - a call through a bound, `a.same(b)` with `a: F is Same`: the type of a caller gives its body. A member made of the fields of each type (Rule 7.4.k) needs no mark, and its recursion is that of the data;
 - a default body that a type inherits. The member that the type writes is marked, where the default calls it and it calls the default;
 - a cleanup that the compiler adds (Rule 7.4.h.1).
@@ -1654,6 +1656,23 @@ Tree satisfies Folding              // no syntax of its own: a satisfaction with
 3. **What cannot be folded.** In a tuple, a function, or an argument that is not the last, `A` has no `Folding` to find it. The type then gets neither member, and the satisfaction is `T010`, as it is for a type without a parameter. Where `T` does not satisfy `Folding`, the `T010` names `T`.
 4. **It means the `match`.** The member is checked and gives the results of the `match` on `self` that a program could have written, under Rule 7.4.h. For linear data (Rule 7.4.b.3) both members run in bounded native stack: `fold` calls itself in tail position, and `foldRight` is the derived `fold` with a function for each variant, as that of `List` is. For other data (trees, snoc lists) a member has the stack that this `match` needs, one frame for each level that is not in tail position. The derived `fold` with a function for each variant (Rule 7.4.a) stays beside it.
 5. `find` and `foldMap` come from the default bodies of the capability (`spec/stdlib.md` §4.18).
+
+**Rule 7.4.m (`Parallel` for a type that asks)** *(owner's decision of 2026-12-29)*. A data type of the program that has a satisfaction of `Parallel`, or of a capability that extends it, gets each of `parMap(f)` and `parFoldMap(f)` that no satisfaction of the type writes, if its shape can be shared out. It needs no other declaration: `Parallel` extends `Folding` and `Functor`, whose members come from Rules 7.4.l and 7.4.a.
+
+```fixed
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+Tree satisfies Parallel             // `par Tree.Node(left.parMap(f), f(value), right.parMap(f))`
+```
+
+1. **Lanes.** Each field that holds parts (Rule 7.4.l, item 2) is one lane of a `par` (`spec/quantities.md` Rule Q5.13.e.1): `f(x)` for a field of type `A`, and the member itself for a field of the type. In a field of another type `T of X` the parts are found by the member of `T` where `T` satisfies `Parallel`, and by `map` or `foldMap` where it does not, so an array in a field is shared out by position and a list is one lane. A variant with one such field has no `par` of its own. A field without parts is kept as it is.
+2. **Which shapes.** A type gets the members if one of its variants has two lanes or more, or a field whose type satisfies `Parallel`. In a type that contains itself only the fields that hold the type itself count here: a list has one such field in its variant, so a lane would take one part and leave all the others to the next, and it gets neither member. No variant may have more than eight lanes.
+3. **The members it writes itself come first.** A type with its own `map` gets no `parMap`, and one with its own `fold` or `foldMap` no `parFoldMap`: the results have to be the same (`spec/stdlib.md` Rule S4.18), and the compiler cannot know what such a body does.
+4. Where a member is not made, the satisfaction is `T010`, and the hint gives items 2 and 3. The type can write the member over `par` (`spec/stdlib.md` Rule S4.18.c).
+5. **It means the code.** The member is checked as the `match` that a program could have written. A callback that may not run in a lane is `E113` at the program's call.
+
+How the work is divided is no part of the rule: a program does not say in how many pieces. The runtime takes a lane only where the calls so far were long enough (`spec/quantities.md` Rule Q5.13.e.1).
 
 ### 7.6 GADT-style equality constraints (deferred to v0.3, resolves OQ5)
 

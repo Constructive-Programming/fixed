@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.47
+**Status:** Draft v0.3.48
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.47.** Rule CM3.9, as built: a closure loads its captures before it joins the words of a flat parameter, so the copies for known callbacks (`spec/memory_management.md` §10.6) are made for a callback that takes a tuple, a `Maybe` or a record as well. Before, such a loop called the closure at each step, and a lane with such a call was `E113`. §7: in a linked program, a member that the compiler makes for a library's type calls itself by its own symbol; before, `fold` of such a type did not end.
 
 **Changes from v0.3.46.** Rule CM5.5, item 5 (new; owner's request of 2026-12-29): the clones that the lanes of a `par` need are built in every build mode. Rule CM4.3: a recursive nested function that is only called takes its captures as parameters, and no closure of it is built.
 
