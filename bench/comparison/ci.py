@@ -193,7 +193,11 @@ def all_cases():
     yield from number_suite("continuations", continuations, sources, cases)
 
     trees = b"".join(map(answer, memory.tree_answers()))
-    yield Case("memory", "trees", "fixed", Fixed(memory.DIR / "trees.fixed"), b"", trees)
+    # Folds, as Fixed discourages recursion. The file starts with its first declaration, which `indices` precedes.
+    folds = HERE / "folds"
+    head = "data Tree:\n"
+    yield Case("memory", "trees", "fixed", Fixed(folds / "trees.fixed.inc",
+               (head, (folds / "indices.fixed.inc").read_text() + "\n" + head)), b"", trees)
     for kind in ("box", "arena"):
         yield Case("memory", "trees", f"rust-{kind}", rust_trees(kind), b"", trees, True)
 

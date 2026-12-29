@@ -355,7 +355,9 @@ continuations, binary trees, number kernels and bit manipulation,
 with parallel N-Queens, against ports in Rust, Bend, Goose and Blood
 where there is one; and the front-end suite. Each native
 program runs 21 times in random order after a warm-up, and every
-answer is checked.
+answer is checked. The Fixed program for binary trees uses `unfold` and
+`fold`, which the compiler joins, so it builds no tree while the others
+build each one.
 
 Each run publishes a summary and, for 90 days, a `results.json` with
 the commit, the machine, the toolchain and every sample.
