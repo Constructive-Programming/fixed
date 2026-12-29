@@ -436,7 +436,7 @@ object Ranges:
     s
 
   /** The expressions whose value is `b`'s. */
-  private[typer] def tails(b: Tree): List[Tree] = b match
+  private[fixed] def tails(b: Tree): List[Tree] = b match
     case Trees.IfExpr(_, a, c, _)                => tails(a) ++ tails(c)
     case Trees.Block(stmts, _) if stmts.nonEmpty => tails(stmts.last)
     case Trees.MatchExpr(_, cases, _)            => cases.flatMap(c => tails(c.body))

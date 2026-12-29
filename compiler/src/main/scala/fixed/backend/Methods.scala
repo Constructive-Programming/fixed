@@ -523,7 +523,18 @@ private[backend] trait Methods:
 
   /** Variant `tag` built from the arguments of `s`. */
   private def construct(tag: Int, s: Trees.StaticCall, sc: Scope)(k: K): Expr =
-    all(s.args.getOrElse(Nil), sc)(as => bind(Rhs.Con(tag, as), s, sc)(k))
+    /** In a step of an `unfold`, a field of the type itself has the seed of that part. */
+    def part(field: Type, data: SymbolId) = field match
+      case Type.TypeRef(`data`, _) => true
+      case _                       => false
+    val fields = s.args.toList.flatten
+    for
+      (data, of) <- dataOf(typeOf(s, sc)).toList
+      params = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil): Type).zip(of).toMap
+      variant <- symbols.variantsOf(data).toList.lift(tag).toList
+      (arg, field) <- fields.zip(symbols.fieldsOf(variant.id)) if !part(field.info, data)
+    do fits(typeOf(arg, sc), fixed.typer.Members.replaced(field.info, params), sc, arg.span)
+    all(fields, sc)(as => bind(Rhs.Con(tag, as), s, sc)(k))
 
   private def hasVariant(data: SymbolId, name: String): Boolean = symbols.variantsOf(data).exists(_.name == name)
 

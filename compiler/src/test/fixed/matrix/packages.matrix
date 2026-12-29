@@ -560,7 +560,7 @@ use lib.f
 fn main() -> () with Console = Console.printLine(f(5).fold(0, (s, x) -> s.wrappingAdd(x)).show())
 @out
 10
-=> B005 (gap 22) | B005 (gap 22)
+=> B005 (gap 22) | yes
 
 ## row resource, pub satisfaction
 @lib
