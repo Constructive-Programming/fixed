@@ -91,7 +91,8 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
 
   /** `ir` built for the device (or the host, without `target`) at `out`. */
   private def ship(ir: String, out: Path, gpu: Boolean): Path =
-    val built = if gpu then Backend.ship(ir, out, target = target, gpuArch = arch) else Backend.ship(ir, out)
+    val built =
+      if gpu then Backend.ship(ir, out, target = target, gpuArch = arch, saveTemps = true) else Backend.ship(ir, out)
     built.fold(d => fail(s"$out: ${d.message}"), identity)
 
   /** `src` built in `mode` for the host and for the device: both runs give the same exit code,

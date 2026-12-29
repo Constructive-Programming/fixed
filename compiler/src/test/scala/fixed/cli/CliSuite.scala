@@ -180,6 +180,7 @@ class CliSuite extends munit.FunSuite:
       List("--stats", src) -> "flag '--stats' is not valid in check mode",
       List("compile", src, "-o", ll, "--stats") -> "flag '--stats' is only valid with 'ship'",
       List("compile", src, "-o", ll, "--dev") -> "flag '--dev' is only valid with 'ship'",
+      List("compile", src, "-o", ll, "--save-temps") -> "flag '--save-temps' is only valid with 'ship'",
       List("compile", src, "-o", ll, "--target=wasm32-wasip1") -> "flag '--target' is only valid with 'ship'",
       List("ship", src, "-o", ll, "--explain-memory") -> "flag '--explain-memory' is only valid with 'compile'",
       List("compile", src) -> "compile requires '-o <out>' or an '--explain-*' report flag",

@@ -131,7 +131,7 @@ GraalVM's `native-image` compiles the compiler ahead of time and stores the obje
 ### Step 3. A cheaper `ship`
 
 - **The runtime's bitcode is kept** in `~/.cache/fixed/<hash>.bc`: 0.3 s less on every `ship`. The hash is over the preprocessed runtime (`clang -E`, 30 ms, which covers the system headers), the version of `clang` and the flags. A build for `--cpu=native` is kept too: `clang -v` prints the processor that it found, and that is part of the hash. The file is written under another name and renamed. It is always safe to delete, and nothing else goes into the directory.
-- **TODO (owner, 2026-12-28): a better place for the other intermediate files.** `ship` writes `<out>.ll`, `<out>.rt.bc`, the runtime's source and its header beside the output.
+- **The other intermediate files** (owner's TODO of 2026-12-28, built 2026-12-29): `ship` wrote `<out>.ll`, `<out>.rt.bc`, the runtime's source and its headers beside the output. They are now in a directory of the build's own under `$TMPDIR`, removed at the end, also when the build fails. The executable is the same byte for byte. `--save-temps` puts them beside the output, for a look at the IR and for the scripts in `bench/comparison` that link it again.
 - **`ship --dev`** compiles the program with `-O0`: 24 to 35 % less than with the runtime kept alone, for programs that run about 4 times slower, 15 at worst. The default stays `-O2`.
 
 Both together bring `ship` of `mri_sense` from 3.0 s to 1.8 s.

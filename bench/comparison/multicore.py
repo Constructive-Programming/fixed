@@ -46,7 +46,7 @@ def build(out):
     for d in SIZES:
         path = out / f"hist{d}.fixed"
         path.write_text(memory.replace_once(fixed, "generate(4194304)", f"generate({1 << d})"))
-        compile_native("fixed", path, "", out / f"fixed{d}", cp)
+        compile_native("fixed", path, "", out / f"fixed{d}", cp, "--save-temps")
         native_probe(out, f"fixed{d}", f"probe{d}")
         for b in (0, 11):
             src = bend

@@ -80,7 +80,7 @@ is its slots and no cell, with the same words on every target (`spec/compilation
 fixed ship hello.fixed -o hello
 ```
 
-`clang` compiles `hello.ll` and the runtime's bitcode together (`-mlink-builtin-bitcode`),
+`clang` compiles the program's IR and the runtime's bitcode together (`-mlink-builtin-bitcode`),
 so the runtime's fast paths inline into the program, and only the runtime functions it needs are in it. `--stats` builds the counters in.
 
 ## WebAssembly and WASI

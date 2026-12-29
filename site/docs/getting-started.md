@@ -123,6 +123,10 @@ the runtime again, which takes about 0.3 s.
 A program uses several threads where there is enough work, without being asked:
 
 - for the elements of a large array (`tabulate`);
+`ship` writes nothing else beside the executable. To look at what `clang` gets, add
+`--save-temps`: the LLVM IR (`hello.ll`), the runtime's source and its bitcode
+(`hello.rt.bc`) are then beside it.
+
 - for the subtrees of a tree that a `fold` reads, or that an `unfold` or a `map` builds;
 - for a function of your own that calls itself more than once, where no call needs
   the result of another.

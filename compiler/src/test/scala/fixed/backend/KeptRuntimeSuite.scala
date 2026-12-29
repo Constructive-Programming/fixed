@@ -2,9 +2,13 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
+import scala.jdk.CollectionConverters.*
 import scala.sys.process.Process
 
-/** The runtime's bitcode is taken from an earlier build only where all that decides it is the same. */
+import fixed.util.SourceFile
+import fixed.{CompilationUnit, Compiler}
+
+/** The runtime's bitcode is taken from an earlier build only where all that decides it is the same, and a build leaves no files behind. */
 class KeptRuntimeSuite extends munit.FunSuite:
 
   private val root = Files.createDirectories(Path.of("target", "kept-runtime-tests"))
@@ -51,3 +55,23 @@ class KeptRuntimeSuite extends munit.FunSuite:
     assertEquals(others.filter(_._2 == base).keySet, Set.empty)
     assertEquals(others.values.toSet.size, others.size)
     assertEquals(KeptRuntime.key("no-such-clang" +: command.tail, runtime()), None)
+
+  test("a build leaves its output alone in the directory; with saveTemps the files it made on the way are there too"):
+    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("p.fixed", "fn main() -> u64 = 7\n")))
+    val ir = Backend.compile(unit, Mode.Default).fold(ds => fail(s"$ds"), identity)
+    val shipped = (saveTemps: Boolean) =>
+      val dir = fresh()
+      val _ = Backend.ship(ir, dir.resolve("p"), saveTemps = saveTemps).fold(d => fail(d.message), identity)
+      (Files.list(dir).toList.asScala.map(_.getFileName.toString).toSet, Files.readAllBytes(dir.resolve("p")).toSeq)
+    val ((alone, executable), (all, same)) = (shipped(false), shipped(true))
+    assertEquals(alone, Set("p"))
+    assertEquals(all, Set("p", "p.ll", "p.rt.bc", "fixed_rt.c", "fixed_rt_shared.h", "fixed_rt_continuation.h"))
+    assert(executable == same, "the directory of a build shows in its executable")
+
+  test("the directory of a build that fails is gone"):
+    val made = scala.collection.mutable.ListBuffer.empty[Path]
+    val _ = intercept[java.io.IOException](Backend.building(fresh().resolve("p"), keep = false) { dir =>
+      made += Files.writeString(dir.resolve("p.ll"), "")
+      Files.readString(dir.resolve("none"))
+    })
+    assertEquals(made.toList.map(p => Files.exists(p.getParent)), List(false))

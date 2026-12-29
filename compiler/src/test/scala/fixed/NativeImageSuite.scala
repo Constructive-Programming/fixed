@@ -111,7 +111,7 @@ class NativeImageSuite extends munit.FunSuite:
     val link = List("link", "@out/app", "@out/lib", "-o", "@exe", "--lock", "@lock", "--explain-selection")
     same(
       List(
-        Case("ship", Map("p.fixed" -> source), works = true, List(ship)),
+        Case("ship", Map("p.fixed" -> source), works = true, List(ship, ship :+ "--save-temps")),
         Case("dev", Map("p.fixed" -> source), works = true, List(ship :+ "--dev")),
         Case("wasm", Map("p.fixed" -> source), works = true, wasm),
         Case(
