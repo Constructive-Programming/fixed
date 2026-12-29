@@ -188,7 +188,7 @@ private[backend] object Lanes:
 
   /** What `p` lets a lane do. */
   final class Check(p: Lending.Prepared):
-    private val byName = p.counted.map(f => f.name -> f).toMap
+    val byName = p.counted.map(f => f.name -> f).toMap
     private val dispatched = p.counted.filter(f => Dispatch.calls(f.name)).flatMap(f => Core.callees(f.body))
       .map(Steps.origin).toSet
     private val seen = scala.collection.mutable.Set.empty[(String, Set[Int], Set[Int], Boolean, List[Option[Atom]])]
@@ -235,7 +235,8 @@ private[backend] object Lanes:
     private def judged(f: Fn, own: Option[Int], passed: Option[List[Atom]], giving: Boolean): Verdict =
       seen.clear()
       open.clear()
-      val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.refs).toSet
+      val literal = (i: Int) => passed.exists(as => Core.refsVar(as(i)).isEmpty)
+      val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.refs && !literal(i)).toSet
       val from = passed.fold((f.params ++ bound(f.body)).map(w => w -> w))(f.params.zip(_))
       val witnesses = from.collect { case (w, a) if w.ctype == CType.Witness => w.name -> a }.toMap
       val taken = (shared -- p.lent(f.name)).toList.sorted.map(f.params(_))

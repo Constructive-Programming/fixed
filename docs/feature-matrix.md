@@ -84,9 +84,9 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 - The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table. A `par` does not
   lose them: the clones it needs are built in every build mode (`spec/compilation_model.md` Rule CM5.5 item 5, 2026-12-29). Until then
   `--no-specialise` and a spent budget ran it in order with no word.
-- **Position of the step.** The second column holds where the step comes after both calls. With an `if`, a `match`, a call
-  or a closure *between* them the function is no fork site, and the report does not say so. This is the order in which one
-  writes a node (gap 5):
+- **Position of the step.** A call of another function *between* the two calls forks since 2026-12-29: it is a side of its own, or,
+  where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). With an `if`, a `match` or a closure
+  between them the function is still no fork site, and the report does not say so. This is the order in which one writes a node (gap 5):
 
 ```
 Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
@@ -107,6 +107,7 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
   They ran in lanes until 2026-12-26, and with an `i` out of range `y` read at `a[i]` with no test before `x` failed: `SIGSEGV`. The pass that
   leaves out the box now marks a call that loses such a read (`backend/Relied.scala`, `modes/forks_known`). The same held for a `match` on
   the box and for a small function put in place of its call. A pair, or data without an invariant, still costs no lanes.
+  An argument that the callee uses only as a proof was another way until 2026-12-29: it is erased, and now leaves the same mark.
 
 ## Cut 2: obligation × position of the code × source of the fact
 
@@ -431,7 +432,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 5 | A step (`if`, `match`, a call, a closure) between two own calls: no lanes, and no word in the report | silent | 1 |
+| 5 | A step between two own calls that is an `if`, a `match` or a closure: no lanes, and no word in the report. A call of another function forks since 2026-12-29 | silent | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |

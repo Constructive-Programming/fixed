@@ -402,7 +402,9 @@ private[backend] trait Generated:
     val held = into.filter(_ => cleanable(built, making.sc))
     def closed(rest: Expr): Expr = held.fold(rest) { i =>
       val end = fresh("end", CType.Boxed)
-      Expr.Let(end, Rhs.Con(emptyTag(data), Nil), Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, end), rest))
+      aside(after =>
+        Expr.Let(end, Rhs.Con(emptyTag(data), Nil), Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, end), after))
+      )(rest)
     }
     inTurn(steps, making.sc, held.map(_.head -> built).toList, closed)(k)
 
