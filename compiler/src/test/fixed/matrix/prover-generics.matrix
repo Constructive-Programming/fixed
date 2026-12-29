@@ -86,7 +86,7 @@ fn below(n: N is Ord) -> cap of N =
 fn low(n: N is Integral, i: N) -> N is below(n) with Fail of N = if i < n: i else: Fail.fail(i)
 
 fn run(i: u64) -> u64 with Fail of u64 = low(9, i) + 1
-=> E080 (gap 6)
+=> E107 (gap 6)
 
 ## row count up to a bound ends
 @code fn run(i: N is Integral, n: N) -> N with Overflow = if i < n: run(i + 1, n) else: i
