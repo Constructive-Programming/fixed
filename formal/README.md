@@ -88,6 +88,18 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
   `unsigned_same` for a checked sum of unsigned numbers; `signed_differs`: for signed numbers the overflow moves.
+- `RecursiveInline.lean`: bounded self-inlining and dominating pure-call sharing (`backend/RecursiveInline.scala`,
+  `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
+  operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing
+  and continuation splitting across `if` preserve exact outcomes; `inline_call_equiv` proves once-only ANF
+  self-inlining preserves values, traps, and divergence; `share_dominating_equiv` proves replacing a later
+  self-call with the result of a dominating pure deterministic call on the same argument preserves values, traps,
+  and divergence for duplicable values; `affine_add_assoc`, `affine_add_sub_cancel`, and `affine_fib_overlap`
+  verify modular `BitVec w` affine identities; `saturating_not_affine`, `effectful_share_differs`,
+  `linear_resource_share_differs`, and `trap_reorder_differs` exhibit why saturating arithmetic, observable
+  effects, linear/affine resources, and trap reordering are excluded. Scope: proves soundness of the modeled
+  ANF rewrites under explicit purity, determinism, and duplicability assumptions, not a verified translation
+  from the Scala pass or LLVM code generation.
 - `Measure.lean`: the measures of `spec/type_system.md` Rule 7.4.h. `remove`: a measure that rises at no call takes away the calls at which it
   falls, and if the others end, all do. `fill_ends`, `kids_end`: two recursions the compiler refuses that do end.
 - `Packages.lean`: `export_needs_witness`, `at_instance` and `all_released`: what an interface must carry about witnesses and releases.

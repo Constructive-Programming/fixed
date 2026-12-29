@@ -67,7 +67,9 @@ final case class Analysed(
   * rule, to measure what fusion removes; with `scalar` off (`--no-scalar`, for measurement, and tests of the passes it would bypass)
   * every cell that is only read is still built ([[ScalarReplace]]); `--no-parallel` builds a program that never forks
   * ([[Lanes]]), with the same results; with `flat` off (`--no-flat-values`, for measurement), a
-  * record or a variant is a cell and not the words of its fields ([[FlatValues]]). With `internal` off (the
+  * record or a variant is a cell and not the words of its fields ([[FlatValues]]); with `recursiveInline` off
+  * (`--no-recursive-inline`, for differential testing and measurement), bounded self-inlining and dominating
+  * pure-call sharing are skipped ([[RecursiveInline]]). With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -81,7 +83,8 @@ final case class Mode(
     scalar: Boolean = true,
     parallel: Boolean = true,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
-    flat: Boolean = true
+    flat: Boolean = true,
+    recursiveInline: Boolean = true
 ):
 
   /** This mode for a build for `target`: a GPU runs one lane (`spec/memory_management.md` Rule MM16.4). */
@@ -133,7 +136,8 @@ object Backend:
           checking = declared.nonEmpty,
           selections = m.selections,
           owning = owning,
-          flat = m.flat
+          flat = m.flat,
+          recursiveInline = m.recursiveInline
         )
       of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
@@ -276,7 +280,8 @@ object Backend:
       roots: List[String] = Nil,
       checking: Boolean = false,
       owning: Boolean = true,
-      flat: Boolean = true
+      flat: Boolean = true,
+      recursiveInline: Boolean = true
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     for
       s <- Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat)
@@ -292,7 +297,17 @@ object Backend:
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
       val spread = if flat then FlatValues.spread(called) else called
-      val cleaned = CurrentHandlers.stripUnusedEvidence(spread)
+      val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
+      val inlined =
+        if !recursiveInline then spread
+        else
+          val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
+          val tracked = (v: String) => lower.types.get(v).exists(trackedType)
+          val copyMeta = (from: Atom.Var, to: Atom.Var) =>
+            lower.types.get(from.name).foreach(lower.types(to.name) = _)
+            lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
+          RecursiveInline(spread, fip, tracked, copyMeta)
+      val cleaned = CurrentHandlers.stripUnusedEvidence(inlined)
       val fns =
         Yields(
           cleaned,
@@ -325,7 +340,6 @@ object Backend:
       )
       val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
-      val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
       val all = Kept(versioned, fip, table, lanesOnly = !ownership || budget <= 0)
       val memory = Memory(all, table, spans, closures.built).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong

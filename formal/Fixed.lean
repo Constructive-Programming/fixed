@@ -10,6 +10,7 @@ import Fixed.Derivation
 import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
+import Fixed.RecursiveInline
 import Fixed.Measure
 import Fixed.Packages
 import Fixed.Examples
