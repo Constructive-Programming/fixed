@@ -83,6 +83,7 @@ class MemberRefinementSuite extends munit.FunSuite:
        |    fn get(i: u64) = $get
        |    Self.fn tabulate(n: u64, f: u64 -> u64) = $tabulate
        |    fn set(i: u64, v: u64) = $set
+       |    assume prop validIndex
        |$more
        |""".stripMargin
 

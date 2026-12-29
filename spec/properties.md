@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.53
+**Status:** Draft v0.4.54
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-29
+
+**Changes from v0.4.53.** Rule P3.1.b (new; owner's decision of 2026-12-29): the laws of every capability of the prelude are obligations of a program's type that satisfies it, and one that stays open is `W116`.
 
 **Changes from v0.4.52.** OQ-P11 is decided (owner, 2026-12-29): a call in a prop is shown to return, as before. Rule P4.2.c: `size` of a `List` is in the fragment. Rule P4.2: a call whose result is a type parameter of the callee's capability, as `size` is, has the range of the type at the call.
 
@@ -216,6 +218,14 @@ The prover alone says nothing of `big`: for it, `mk` is a function it does not k
 - **Use.** A range goal that reads a call of a member takes the instances of the props that name the call: `share` performs nothing. On a value of a known type, a prop counts where that type upholds it, whatever the others do. On a value known only by a bound, it counts where the program has a satisfaction, every one of them upholds it, and the capability is not `pub`, since another package could satisfy it with other bodies. A capability that no type satisfies has no such fact: a false prop of it would else hide the `E103` of its other props. As at the top level (Rule P7.2.c), nothing is named where the prop is used.
 - **No circle.** What a body of the member may run takes nothing from the prop, by the names that the bodies mention: the proof for a satisfaction would else rest on itself. *(Author's choice.)*
 - **Limits, as built.** The binders are of `Self`, of integer types, or of types that the prop only passes on or asks the size of. A prop that reads a field, compares two values with `==`, or calls another function is no fact of a call.
+
+**Rule P3.1.b (A program's satisfaction of a capability of the prelude).** *(Owner's decision of 2026-12-29.)* Each prop that a capability of the prelude states is an obligation of every satisfaction in the program that reaches the capability, directly or through `extends`. It is read with `Self` as the type, takes the definitions of the bodies the satisfaction gives (Rule P4.2.b), and has a status of its own, under the name `T.Cap.prop`:
+
+- **Refuted** is `error[E102]` with the counterexample, at the satisfaction.
+- **Open** is `warning[W116]` at the satisfaction, one for each law. `assume prop <name>` in the satisfaction trusts it; the status is then `assumed`. A type with two satisfactions that reach the capability owes the law at each.
+- **Open is refused** for the laws that code relies on: those of `Integral` (`spec/stdlib.md` Rule S4.9.k), `Monoid` (Rule S4.18.b), `Updating` and `Grid` (Rule S4.16.i), and of `Eq` and the orders (Rules S4.7 and S4.8.a). They are `error[E112]` until proved or, where their rules allow it, assumed.
+
+The satisfactions that the prelude itself writes are the prelude's to keep, and report nothing in a program that uses them.
 
 ### 3.2 Data members (Rule P3.2)
 

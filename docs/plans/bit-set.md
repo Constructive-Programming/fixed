@@ -101,7 +101,7 @@ On a word the search builds no tree. All answer alike for boards of 1, 2, 3, 4, 
 
 - **Laws.** The capability states six: what `union` and `minus` keep, that `lowest` and the rest partition a set, that `up` stays within its bound, and that `up` then `down` gives back what was kept. All six are **open** on all three providers, and none is assumed. The prover reads the operations of `Bits`, and the elements of an array, as unknown functions, so it cannot decide even `a.minus(a).isEmpty()`. `modes/bit_set` runs them on sets at the word boundaries of each provider.
 - **`upTo` and `single` have no law.** They perform `Overflow`, which a prop may not. Tests cover them.
-- **A program's own provider is not checked.** The compiler checks the laws of a prelude capability only for those it lists (`Premises.tags`), and `BitSet` is not one. A wrong provider compiles without a report. An entry there would make them obligations of each provider.
+- **A program's own provider is checked** (owner's decision of 29 December 2026). Stage 1 did not: the compiler checked the laws of a prelude capability only for those listed by hand in `Premises.tags`. Now it takes every capability of the prelude that states laws. A broken law is `E102` with the values that show it. An open law is `W116`, one for each, until the provider writes `assume prop` (`spec/properties.md` Rule P3.1.b).
 - **`==` of two `BitArray`s** compares places. The derived one would tell apart two equal sets of different lengths, so the prelude declares it.
 - **`BitSet.upTo(100)` with no type named** is a `BitArray` today, the only candidate that is a data type.
 

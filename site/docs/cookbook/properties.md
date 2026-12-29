@@ -212,6 +212,12 @@ the types that uphold it use it. To make that an error, refine the
 result: `fn mk(i: u64) -> u64 is positive()`
 ([`properties.md` Rule P3.1.a](../properties.md)).
 
+The laws of the prelude's capabilities are checked in the same way for each
+type of yours that satisfies one. Where the warning names such a law, test
+it, and write `assume prop` with its name in the satisfaction to trust it.
+The laws of `Integral`, `Monoid`, `Updating`, `Grid` and the orders ask for
+more: a type that does not show one is refused.
+
 `forall` quantifies over values, and `suchThat` restricts them:
 
 ```fixed

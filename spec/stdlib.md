@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.56
+**Status:** Draft v0.3.57
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.56.** Rule S4.16 (owner's decision of 2026-12-29): `validIndex` left open is `W116`; before, nothing reported it. Rule S4.9.n: the laws of `BitSet` are checked for a program's own provider (`spec/properties.md` Rule P3.1.b).
 
 **Changes from v0.3.55.** Rule S4.9.n (new; owner's decision of 2026-12-29, `docs/plans/bit-set.md`): `cap BitSet`, a set of small numbers as places and not as bits, on `u32`, `u64` and the new data type `BitArray`, which has any number of places. §5: `BitArray` declares its `Eq`, and a program that replaces a member of `BitSet` on one of the three gets `W113`.
 
@@ -897,7 +899,7 @@ pub data BitArray:
 - **Different lengths.** Two `BitArray`s may have different numbers of words. `union` has the places of both, `up(within)` reaches the words that only `within` has, and `==` compares places, not words. `BitArray` therefore declares its `Eq`; it has no order and is not `Substitutive`.
 - **Purity.** All members but `upTo` and `single` perform nothing, also through a bound `S is BitSet`, so an `unfold` whose step uses them can fuse with its `fold` (`spec/memory_management.md`). `isEmpty` is a member for that reason: `s == 0` at a type parameter is `fromI64(0)`, which performs `Overflow` (`spec/effects.md` Rule E3.6.c, item 2).
 - **Cost.** On a word each operation is one to three instructions. On `BitArray` each operation that gives a set builds an array.
-- **The laws.** Six props, stated with `minus` and `isEmpty`, since a provider owes no `Eq`. None is about `upTo` or `single`, which perform an effect that a prop may not (`E103`). The static prover decides none of the six for `u32`, `u64` or `BitArray`: it reads the operations of `Bits` and the elements of an array as unknown functions. They are open, not assumed, and nothing rests on them. As built, the compiler does not check them for a program's own provider either, and does not report that. `modes/bit_set` runs them on sets at the word boundaries of each provider.
+- **The laws.** Six props, stated with `minus` and `isEmpty`, since a provider owes no `Eq`. None is about `upTo` or `single`, which perform an effect that a prop may not (`E103`). The static prover decides none of the six for `u32`, `u64` or `BitArray`: it reads the operations of `Bits` and the elements of an array as unknown functions. They are open, not assumed, and nothing rests on them. A program's own provider is checked against them (`spec/properties.md` Rule P3.1.b): a law it breaks is `E102` where the prover finds the values, and a law left open is `W116`, unless the satisfaction writes `assume prop`. `modes/bit_set` runs them on sets at the word boundaries of each provider.
 - **Replacement.** As for `Show`: a program's member given through a capability that extends `BitSet` replaces the prelude's with `W113` (§5).
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
@@ -1300,7 +1302,7 @@ It imposes no lookup cost and assumes no particular division semantics.
 The law observes the present branch of `Optional.fold` directly because a satisfaction can override `isDefined` (§4.1).
 A compiler eliminating a fallback must establish that the actual fold cannot invoke it (Rule P9.2).
 
-The compiler records `validIndex` per satisfaction. Its callbacks currently leave the obligation open unless the satisfaction explicitly writes `assume prop validIndex`. The compiler never supplies this assumption from the two parent bounds.
+The compiler records `validIndex` per satisfaction. Its callbacks currently leave the obligation open, which is `warning[W116]` at the satisfaction (`spec/properties.md` Rule P3.1.b), unless the satisfaction explicitly writes `assume prop validIndex`. The compiler never supplies this assumption from the two parent bounds.
 
 **Rule S4.16.a (Constant-time lookup).** `RandomAccess` is a tag over dense lookup, with one law: `get` takes constant time. It adds no member.
 
@@ -1364,6 +1366,7 @@ Boxed satisfies Updating of (u64, u64):
     fn get(i: u64) = self.cells.get(i)
     Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f))
     fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))       // i < self.size() is i < self.cells.size()
+    assume prop validIndex                                           // the array has a value at every position
 ```
 
 **Rule S4.16.d (Little-endian reads).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.4.)

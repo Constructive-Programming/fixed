@@ -82,6 +82,7 @@ object Props extends Phase:
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
     unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
+      props.zip(verdicts).collect { case (pp, v) if pp.left && v.status == PropStatus.Open => leftOpen(v) } ++
       merged(unit, verdicts) ++ unshown(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++
       Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit))
@@ -120,7 +121,15 @@ object Props extends Phase:
         val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
         val before = if h.name.isEmpty then laws.takeWhile(_._1.span.start < p.span.start) else laws
         val ob = h.runtime.fold(obligation(unit, h, p, homes, bodies).map(_.matching(before.map(_._2))))(Left(_))
-        Pending(named(h.name, p), p, ob, h.law && h.requireDischarge, invariant, h.shown(p.name))
+        Pending(
+          named(h.name, p),
+          p,
+          ob,
+          h.law && h.requireDischarge,
+          invariant,
+          h.shown(p.name),
+          h.tag && !h.requireDischarge
+        )
       }
     }
 
@@ -177,6 +186,12 @@ object Props extends Phase:
         s"a call on a value known only by a bound does not use ${v.name}; `assume prop` in the capability trusts it"
       Diagnostic(Severity.Warning, DiagCode.W116, at, message, Some(hint))
 
+  /** `W116` at a satisfaction that leaves open a law it need not discharge, of a capability of the prelude (Rule P3.1.b). */
+  private def leftOpen(v: PropVerdict): Diagnostic =
+    val message = s"prop ${v.name} is open: the prover does not show it of the bodies of this satisfaction"
+    val hint = s"test it, and write `assume prop ${v.name.split('.').last}` in the satisfaction to trust it"
+    Diagnostic(Severity.Warning, DiagCode.W116, v.span, message, Some(hint))
+
   /** The merges and bodies whose equivalence a prop states that is neither `proved` nor `assumed`
     * (`spec/type_system.md` Rules 6.2.c, 6.2.g): read after the prover, so that no merge rests on a status not known.
     */
@@ -189,8 +204,9 @@ object Props extends Phase:
     ))
 
   /** A prop on its way to the prover: its qualified name, its declaration, its obligation, whether it is a law a
-    * satisfaction discharges ([[Premises.discharges]]), and whether it is the invariant
-    * of a data type.
+    * satisfaction discharges ([[Premises.discharges]]), whether it is the invariant
+    * of a data type, whether the typer showed it, and whether it is a law that a satisfaction may leave open
+    * (`left`, [[Premises.tagged]]).
     */
   final private case class Pending(
       name: String,
@@ -198,7 +214,8 @@ object Props extends Phase:
       ob: Either[String, Lowered],
       law: Boolean,
       invariant: Boolean,
-      shown: Boolean
+      shown: Boolean,
+      left: Boolean
   ):
     /** The result of the prop's first attempt: a law of a size that the typer showed of the satisfaction's bodies is
       * `proved` (`fixed.typer.OwnSizes`), and so is a prop of a capability that it showed of every satisfaction's
@@ -313,7 +330,7 @@ object Props extends Phase:
     */
   private def lockKeys(props: List[Pending]): Map[String, String] =
     val all = props.map(pp => s"${pp.name} ${pp.decl.assumed} ${pp.ob.fold(identity, _.key)}").mkString("\n")
-    props.collect { case Pending(n, _, Right(_), _, _, _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
+    props.collect { case Pending(n, _, Right(_), _, _, _, _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
 
   /** The lock's lines where every prop in the fragment has one under its key and none is `failed`, else none: a result
     * read from the lock is final, so a prop proved again beside it, a failed one included, would see its premises

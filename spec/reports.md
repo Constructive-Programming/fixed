@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.2.42
+**Status:** Draft v0.2.43
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-29
+
+**Changes from v0.2.42.** Rule RP5.5: `W116` also reports a law of a prelude capability that a program's satisfaction leaves open.
 
 **Changes from v0.2.41.** Rule RP5.5: `W119`, an advisory warning when a parameter fixes a concrete type or capability intersection more tightly than the function needs, with verified suggested signatures and machine-readable `edits` in `--format json` output (`warnings`); controlled by `--warn-parameter-specificity=<off|default|all>` and `--no-warn-parameter-specificity` (`docs/plans/parameter-specificity.md`).
 
@@ -444,7 +446,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W113` | a program's satisfaction that gives a built-in member of a primitive, `String` or a data type of the prelude a body, written or by its capability's default (`cap Loud extends Show` with `u8 satisfies Loud`): the type gets the program's member in the whole program, in place of the prelude's; one per block whose body runs (a default that another block's written body replaces is none), a static member's included; the hint names a wrapper `data` type | — | `spec/stdlib.md` §5 |
 | `W114` | a `fip fn` the `fip` check has no code to read, so it is not checked: generic with no instance, refused by lowering for a reason that is not the contract (the reason is given), nested in a function nothing calls, or generic and nested; at its declaration, at build | — | `spec/memory_management.md` Rule MM18.1.a |
 | `W115` | a constant the program uses whose value the compiler could not compute, with the reason; each use computes it; at its declaration, at build | — | `spec/compilation_model.md` Rule CM5.9 |
-| `W116` | a satisfaction for which the prover does not show a prop of its capability: the prop is open, and a call on a value known only by a bound does not use it; at the satisfaction | — | `spec/properties.md` Rule P3.1.a |
+| `W116` | a satisfaction for which the prover does not show a prop of its capability: the prop is open, and a call on a value known only by a bound does not use it; also a law of a capability of the prelude, one for each law; at the satisfaction | — | `spec/properties.md` Rules P3.1.a, P3.1.b |
 | `W117` | recursion, which is discouraged, with the way to write it by `fold`, `para` or `unfold`; one for each cycle, at its first function | — | `spec/type_system.md` Rule 7.4.h.2 |
 | `W118` | a `rec fn` that does not call itself | — | `spec/type_system.md` Rule 7.4.h.2 |
 | `W119` | a parameter whose type fixes an unused capability in an intersection (expanding aliases for analysis only) or fixes a primitive used solely through capability members where a verified more general signature preserves typing, inferred caller types (including literals), selected members, effects, totality, refinements, props, quantities and ownership; advisory, with suggested signature and machine-readable `edits` in `--format json` (`warnings`). Enabled by default for high-confidence private functions (`--warn-parameter-specificity=default`); `--no-warn-parameter-specificity` or `--warn-parameter-specificity=off` disables it; `--warn-parameter-specificity=all` enables opt-in review of `pub` functions, uncalled private helpers, and conversion/formatting capabilities. An explicit type ascription in the body (e.g. `let x = x is u32`) retains an intentional concrete representation. | — | `docs/plans/parameter-specificity.md` |

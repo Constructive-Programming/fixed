@@ -75,12 +75,18 @@ private[fixed] object Premises:
         case _                 => None
     }
 
-  /** The capabilities that are a tag with laws, each with whether a satisfaction must discharge them: density may stay
-    * open, the laws of `Integral` (`spec/stdlib.md` Rule S4.9.k), those of `Monoid` (Rule S4.18.b), and
-    * those of a size, which the typer shows of bodies (Rule S4.16.c, `fixed.typer.OwnSizes`), may not.
+  /** The capabilities whose laws a satisfaction must discharge: the laws of `Integral` (`spec/stdlib.md` Rule S4.9.k),
+    * those of `Monoid` (Rule S4.18.b), and those of a size, which the typer shows of bodies (Rule S4.16.c,
+    * `fixed.typer.OwnSizes`).
     */
-  private val tags =
-    Map("DenseIndexed" -> false, "Integral" -> true, "Updating" -> true, "Grid" -> true, "Monoid" -> true)
+  private val required = Set("Integral", "Updating", "Grid", "Monoid")
+
+  /** Every capability of the prelude that states laws, but for `==` and the orders ([[discharges]]), each with whether
+    * a satisfaction must discharge them. The laws of another may stay open (`spec/properties.md` Rule P3.1.b).
+    */
+  private lazy val tags: Map[String, Boolean] =
+    val ordered = fixed.typer.MemberTables.ladder.map(_._1).toSet
+    fixed.typer.TyperPhase.preludeLaws.map(_.name).filterNot(ordered).map(n => n -> required(n)).toMap
 
   /** The laws of the [[tags]] are ordinary obligations per satisfaction, including through extends.
     * Keep them out of the order laws, which are offered as proved on abstract bounds.

@@ -130,7 +130,12 @@ Boxed satisfies Updating of (u64, u64):
     fn get(i: u64) = self.cells.get(i)
     Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f))
     fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))
+    assume prop validIndex
 ```
+
+`validIndex` is the law of `DenseIndexed`: `get` has a value at every
+position below the size. The compiler cannot prove it, so a type that does
+not state it gets `warning[W116]`. State it where you have checked it.
 
 `at` aborts with `OutOfBounds` when the position is outside the array.
 Where the compiler proves that it is inside, the packed array reads
@@ -215,6 +220,11 @@ answers. `u32.upTo(40)` performs `Overflow`: a set that does not fit never
 loses a place. `up` takes the set to stay within, and there is no complement,
 because the width of the word would show in both
 ([`stdlib.md`](../stdlib.md) Rule S4.9.n).
+
+A type of your own can satisfy `BitSet`. The compiler checks its bodies
+against the six laws: one that breaks a law is an error with the values that
+show it, and a law the compiler cannot decide is `warning[W116]`
+([properties](properties.md)).
 
 ## Tables that never change
 
