@@ -15,7 +15,7 @@ private[packages] object InterfaceLoader:
     * only what an importer may read of each ([[InterfaceTier.forImporters]]).
     */
   def loadDependencies(manifest: PackageManifest): Either[PackageError, List[InterfaceTier]] =
-    type Loaded = Map[String, (Map[String, String], InterfaceTier)]
+    type Loaded = Map[String, (Map[String, Map[String, String]], InterfaceTier)]
     val pathOf = (n: String) => manifest.dependencies.getOrElse(n, manifest.manifestPath)
     val loaded = manifest.dependencies.toList.sortBy(_._1).foldLeft[Either[PackageError, Loaded]](Right(Map.empty)) {
       case (acc, (depKey, depPath)) =>
@@ -50,33 +50,24 @@ private[packages] object InterfaceLoader:
     */
   private def validateTransitiveHashes(
       at: Path,
-      recorded: Map[String, Map[String, String]],
+      recorded: Map[String, Map[String, Map[String, String]]],
       byName: Map[String, InterfaceTier]
   ): Either[PackageError, Unit] =
-    val entries =
-      for
-        (owner, hashes) <- recorded.toList.sortBy(_._1)
-        (name, hash) <- hashes.toList.sortBy(_._1)
-      yield (name, hash, owner)
-    val directMismatch = entries.flatMap { case (tName, recordedHash, owner) =>
-      byName.get(tName).filter(_.contentHash != recordedHash).map { actual =>
-        PackageError.StaleArtifact(
-          at,
-          s"dependency `$owner` was compiled against stale `$tName` ($recordedHash != ${actual.contentHash})"
-        )
-      }
+    val entries = recorded.toList.sortBy(_._1).flatMap((owner, all) =>
+      all.toList.sortBy(_._1).map((name, hashes) => (name, hashes, owner))
+    )
+    val stale = entries.flatMap { (name, hashes, owner) =>
+      byName.get(name).flatMap(now => InterfaceTier.changed(hashes, now.declarations)).map(d =>
+        s"dependency `$owner` was compiled against stale `$name`: `$d` has changed"
+      )
     }
-    directMismatch.headOption match
-      case Some(err) => Left(err)
-      case None      =>
-        val conflict = entries.groupBy(_._1).toList.sortBy(_._1).flatMap { case (tName, entries) =>
-          val distinct = entries.map(_._2).distinct
-          Option.when(distinct.size > 1) {
-            val owners = entries.map((_, h, o) => s"$o->$h").distinct.sorted.mkString(", ")
-            PackageError.StaleArtifact(at, s"conflicting transitive hashes for `$tName`: $owners")
-          }
-        }
-        conflict.headOption.toLeft(())
+    val conflicts =
+      for
+        (name, one, a) <- entries
+        (other, two, b) <- entries if name == other && a < b
+        d <- InterfaceTier.changed(one.filter((d, _) => two.contains(d)), two)
+      yield s"`$a` and `$b` were compiled against different versions of `$d` of `$name`"
+    (stale ++ conflicts).headOption.map(PackageError.StaleArtifact(at, _)).toLeft(())
 
   /** Topological sort of direct dependencies based on `dependencyHashes` edges among them. */
   private def topoOrder(byName: Map[String, InterfaceTier]): Either[PackageError, List[InterfaceTier]] =

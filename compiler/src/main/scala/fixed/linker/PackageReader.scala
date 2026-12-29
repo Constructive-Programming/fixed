@@ -43,7 +43,7 @@ object PackageReader:
               else
                 parseInterface(PackageCodec.interfaceJson(iface), isRoot, iface.llvmIr.flatMap(_ => llPath), bodyPath)
                   .map(_.copy(
-                    interfaceHash = Some(iface.forImporters.contentHash),
+                    declarations = iface.forImporters.declarations,
                     dependencyHashes = iface.dependencyHashes
                   ))
             }

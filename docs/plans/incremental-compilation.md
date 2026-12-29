@@ -157,11 +157,15 @@ The compile of an importer reads no bodies today. Once it clones one (Rule CM7.3
 
 This is the first step that reuses work after an edit. It saves little time now, since a small package compiles in 50 ms; what it removes is the need to compile every importer again, in the right order.
 
-**Built, 2026-12-29** (Rule CM7.1.a). The importer is given a copy of the interface without what comes from sources and bodies, and the new hash is the hash of that copy. So it cannot read something the hash misses, and nobody keeps a list in step by hand. No file has a new field: the hash is computed from the interface when it is needed. `ImportHashSuite` changes 25 items one at a time, each of which makes an importer stale, and six that do not, and links an old importer with a new body.
+**Built, 2026-12-29** (Rule CM7.1.a). The importer is given a copy of the interface without what comes from sources and bodies, and the hashes are computed from that copy. So it cannot read something the hashes miss, and nobody keeps a list in step by hand.
 
-- **Some changes to a body still make importers stale**, as they must: one that changes which arguments the function keeps, or which members of a bound it needs, since the caller does its part of both.
-- **Adding a public declaration does too**, although Rule CM6.7 does not call it an ABI change. The hash is one for the package. One hash per declaration would need a record of the names that an importer looked for and did not find.
-- **The first compile after this change** finds every compiled package stale once, since they recorded the old hash.
+There is one hash for each public declaration, and an importer records those of all of them. So one more declaration makes nobody stale, and the message names the one that changed. An importer does not record which declarations it uses: a change to one that it never names still makes it stale.
+
+- **Two additions do make importers stale**, because an old importer would be wrong. One is a satisfaction of a capability from elsewhere for a type they know: they derived `show` themselves, or do not release the value. The other is a public type that takes a name an existing signature uses.
+- **Some changes to a body make importers stale**, as they must: one that changes which arguments the function keeps, or which members of a bound it needs, since the caller does its part of both.
+- **Packages compiled before this** are refused and must be compiled once more: the record has a new form.
+
+`ImportHashSuite` changes 28 items one at a time that make an importer stale and 13 that do not. It links an old importer with a new body, with a library that has more of everything, and with a new layout. All programs of the package matrix also ran with an application compiled before its library got more types, capabilities and functions; that check was done once.
 
 ### Step 5. Bodies checked once
 

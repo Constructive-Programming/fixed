@@ -252,7 +252,7 @@ class PackageCompilationSuite extends munit.FunSuite:
       val loadedB = PackageCodec.readPackage(outB).toOption.get
       assertEquals(
         loadedB.interface.dependencyHashes.get("math.core"),
-        Some(loadedA.interface.forImporters.contentHash)
+        Some(loadedA.interface.forImporters.declarations)
       )
 
       /** Rule CM8.3: internal edge compute -> helper is folded so cross-package edge appears. */
@@ -511,8 +511,8 @@ class PackageCompilationSuite extends munit.FunSuite:
         case _                                     => false)
       Files.writeString(outA.resolve("body.json"), bodyCopy, UTF_8)
 
-      /** Recompile A to v2 (different contentHash). */
-      writeFile(dirA.resolve("a.fixed"), "pub fn f(x: i64) -> i64 with Overflow = x + 2\npub fn extra() -> i64 = 0\n")
+      /** Recompile A to v2 (another parameter). */
+      writeFile(dirA.resolve("a.fixed"), "pub fn f(y: i64) -> i64 with Overflow = y + 2\npub fn extra() -> i64 = 0\n")
       assert(PackageCompiler.compile(dirA, outA).isRight)
 
       /** Restoring old body.json against new interface.json -> StaleArtifact. */

@@ -34,7 +34,7 @@ private[packages] object PackageAnalysis:
       open = unit.props.count(_.status == PropStatus.Open),
       failed = unit.props.count(_.status == PropStatus.Failed)
     )
-    val depHashes = deps.map(d => d.name -> d.contentHash).toMap
+    val depHashes = deps.map(d => d.name -> d.declarations).toMap
     val bodyTier =
       if !manifest.shipBodies then None
       else
