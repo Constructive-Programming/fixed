@@ -660,6 +660,13 @@ object Yields:
           Rhs.Switch(r.scrutinee, r.cases.map((tag, branch) => tag -> splitExpr(fnName, branch, branchType)))
         case other => other
 
+    /** Whether a hole is open while `x` is computed, to be filled by `body`. Then `x` yields to no handler outside: a
+      * derived member is built with holes only where the row of its callback cannot capture
+      * ([[LowerEvidence.rowMayCapture]]). The analysis here may still say so, as it does not know which closures of
+      * a dispatcher reach a call.
+      */
+    private def building(x: Var, body: Expr): Boolean = (body.freeVars - x).exists(_.ctype == CType.Hole)
+
     private def splitExpr(fnName: String, e: Expr, rt: CType): Expr = e match
       case Ret(_)            => e
       case Dup(x, b)         => Dup(x, splitExpr(fnName, b, rt))
@@ -670,17 +677,17 @@ object Yields:
           case catchRhs @ Rhs.Catch(_, _) =>
             if isCapturingBody(body) then
               capturingSite(body) match
-                case Some(s) if (subjectEsc(s) - s).isEmpty =>
+                case Some(s) if (subjectEsc(s) - s).isEmpty || building(x, body) =>
                   val rewritten = rewriteCapturing(body, None).getOrElse(
                     sys.error(s"internal: a capturing handler in `${fnName}` has no outer yield test to rewrite")
                   )
                   Let(x, catchRhs, splitExpr(fnName, rewritten, rt))
                 case other => splitCapturingCatch(fnName, x, catchRhs, body, rt, other)
-            else if rhsHasYield(catchRhs) && body != Ret(x) then
+            else if rhsHasYield(catchRhs) && body != Ret(x) && !building(x, body) then
               splitGeneric(fnName, x, catchRhs, body, rt, fromCatch = true)
             else Let(x, catchRhs, splitExpr(fnName, body, rt))
           case _ =>
-            if rhsHasYield(rhsSplit) && body != Ret(x) then
+            if rhsHasYield(rhsSplit) && body != Ret(x) && !building(x, body) then
               splitGeneric(fnName, x, rhsSplit, body, rt, fromCatch = false)
             else Let(x, rhsSplit, splitExpr(fnName, body, rt))
 
