@@ -351,8 +351,8 @@ The workflow
 [`benchmarks.yml`](https://github.com/Constructive-Programming/fixed/actions/workflows/benchmarks.yml)
 runs on a GitHub-hosted machine every Monday, and on demand. It
 measures the runtime programs and ten imaging kernels against C;
-continuations, binary trees, number kernels and bit manipulation,
-with parallel N-Queens, against ports in Rust, Bend, Goose and Blood
+a search written with effects, binary trees, number kernels and bit
+manipulation, with parallel N-Queens, against ports in Rust, Bend, Goose and Blood
 where there is one; and the front-end suite. Each native
 program runs 21 times in random order after a warm-up, and every
 answer is checked. The Fixed program for binary trees uses `unfold` and

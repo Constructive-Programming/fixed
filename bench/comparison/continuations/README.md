@@ -1,5 +1,7 @@
 # Continuation workloads
 
+CI times none of these controls, but [a search for subset sums](../subset-sum/effects.fixed), where choosing and giving up are the problem itself, with handlers and [without](../subset-sum/direct.fixed).
+
 **29 December 2026** · [Combined compiler results across five languages](integrated/README.md)
 
 See the [Goose and Fixed recursion investigation](recursion/README.md) for controlled Fibonacci and BST measurements.

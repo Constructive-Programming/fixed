@@ -95,7 +95,7 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 | `native` | `runtime`: the 19 programs of `bench/runtime` | C, `clang -O2` |
 | | `imaging`: ten kernels of `bench/imaging` | C, `clang -O2` |
 | | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
-| | `continuations`: five workloads, by direct calls and by effect handlers | direct calls in Rust, Bend, Goose and Blood |
+| | `effects/subset-sum`: a search that chooses and gives up, by effect handlers and by direct calls | direct calls in Rust, Bend, Goose and Blood |
 | | `memory/trees`: binary trees | Bend, Goose and Blood; Rust with `Box` and with an arena |
 | | `bitops/histogram`: 2^24 keys, on one CPU and on all | Bend, Goose and Blood on the same CPUs; C, `clang -O3`, on one CPU |
 | | `bitops/queens-13`: all solutions for 13 queens, on one CPU and on all | Rust with rayon, Bend, Goose and Blood, on the same CPUs |

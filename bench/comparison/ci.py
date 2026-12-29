@@ -168,6 +168,15 @@ def answer(n):
     return f"{n}\n".encode()
 
 
+def subset_sums(n):
+    """The ways to pick some of the numbers 1 to n that add up to half of them all, by a table of sums."""
+    ways = [1] + [0] * (n * (n + 1) // 4)
+    for weight in range(1, n + 1):
+        for total in range(len(ways) - 1, weight - 1, -1):
+            ways[total] += ways[total - weight]
+    return ways[-1]
+
+
 def number_suite(suite, module, sources, cases):
     """Programs that read `10 * count + mode` and print one number."""
     builds = {impl: Fixed(path) if path.suffix == ".fixed" else peer(impl, path) for impl, path in sources.items()}
@@ -187,10 +196,14 @@ def all_cases():
     cases = [(1, "startup", 0), *((mode, *case) for mode, case in scale.CASES.items())]
     yield from number_suite("scale", scale, scale.SOURCES, cases)
 
-    sources = {"fixed-direct": continuations.DIR / "direct.fixed",
-               "fixed-effects": continuations.DIR / "effects.fixed", **continuations.PEERS}
-    cases = [(mode, *case) for mode, case in continuations.CASES.items()]
-    yield from number_suite("continuations", continuations, sources, cases)
+    folder = HERE / "subset-sum"
+    for impl, build in (("fixed-direct", Fixed(folder / "direct.fixed")),
+                        ("fixed-effects", Fixed(folder / "effects.fixed")),
+                        *((language, peer(language, folder / f"main.{extension}")) for language, extension in
+                          (("rust", "rs"), ("bend", "bend"), ("goose", "goose"))),
+                        ("blood", peer("blood", HERE / "blood/src/subset_sum.blood"))):
+        yield Case("effects", "subset-sum", impl, build, b"24\n", lambda: answer(subset_sums(24)),
+                   not isinstance(build, Fixed))
 
     trees = b"".join(map(answer, memory.tree_answers()))
     # Folds, as Fixed discourages recursion. The file starts with its first declaration, which `indices` precedes.
