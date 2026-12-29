@@ -45,14 +45,14 @@ fn generate(n: u64) -> Words with Overflow =
 
 fn zeros() -> Words = Updating.tabulate(256, (_) -> 0)
 
-fn count(keys: Words, bins: Words, n: u64) -> Words with Overflow + OutOfBounds =
+fn count(keys: is RandomAccess of (u32, u64), bins: Words, n: u64) -> Words with Overflow + OutOfBounds =
     if n == 0: bins
     else:
         let k = keys.at(keys.size() - n).toU64()
         let next = bins.at(k).wrappingAdd(1)
         count(keys, bins.set(k, next), n - 1)
 
-fn digest(bins: Words, n: u64, h: u32) -> u32 with Overflow + OutOfBounds =
+fn digest(bins: is RandomAccess of (u32, u64), n: u64, h: u32) -> u32 with Overflow + OutOfBounds =
     if n == 0: h
     else: digest(bins, n - 1, xorWord(h.wrappingMul(2654435761), bins.at(256 - n)))
 
@@ -84,13 +84,13 @@ fn generate(n: u64) -> Words with Overflow =
 
 fn zeros() -> Words = Updating.tabulate(256, (_) -> 0)
 
-fn count(keys: Words) -> Words with Overflow + OutOfBounds =
+fn count(keys: is RandomAccess of (u32, u64)) -> Words with OutOfBounds =
     indices(keys.size()).fold(zeros(), (bins, i) ->
         let k = keys.at(i).toU64()
         bins.set(k, bins.at(k).wrappingAdd(1))
     )
 
-fn digest(bins: Words) -> u32 with Overflow + OutOfBounds =
+fn digest(bins: is RandomAccess of (u32, u64)) -> u32 with OutOfBounds =
     indices(256).fold(0 is u32, (h, i) ->
         h.wrappingMul(2654435761).xor(bins.at(i))
     )
@@ -185,13 +185,12 @@ def build(out):
     (OUT_DIR / "ir_summary.json").write_text(json.dumps(ir_summary, indent=2, sort_keys=True) + "\n")
 
 
-def measure(out):
+def measure(out, parallel_names=("arith", "xor_only", "native", "probe", "bend"), serial_names=("serial", "c")):
     cpus = sorted(os.sched_getaffinity(0))
     if len(cpus) < max(WIDTHS):
         raise RuntimeError("Need 16 available logical CPUs")
     cpus = cpus[8:] + cpus[:8]
-    parallel_names = ("arith", "xor_only", "native", "probe", "bend")
-    jobs = [(d, name, n) for d in SIZES for name in (*parallel_names, "serial", "c")
+    jobs = [(d, name, n) for d in SIZES for name in (*parallel_names, *serial_names)
             for n in (WIDTHS if name in parallel_names else (1,))]
     rng = random.Random(47040)
     rows = []
@@ -228,13 +227,13 @@ def summary(rows):
                round(occupancy, 3), round(baseline[key[:2]] / wall, 3), round(rss / 1024, 3))
 
 
-def save(rows):
+def save(rows, destination=OUT_DIR):
     for name, header, data in (
         ("samples", "log2_keys program workers round wall_ns cpu_us rss_kib checksum", rows),
         ("results", "log2_keys program workers wall_ms mad_ms cpu_ms cpu_equivalents speedup peak_mib",
          summary(rows)),
     ):
-        with (OUT_DIR / (name + ".csv")).open("w") as f:
+        with (destination / (name + ".csv")).open("w") as f:
             writer = csv.writer(f, lineterminator="\n")
             writer.writerow(header.split())
             writer.writerows(data)

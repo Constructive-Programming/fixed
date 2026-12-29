@@ -67,6 +67,39 @@ Once key generation uses native shifts and XOR, the serial bin-counting pass dom
 
 ---
 
+### Read-only histogram inputs
+
+The W119 warning flagged two parameters in both generated programs. The key
+array in `count` and the bin array in `digest` only need
+`is RandomAccess of (u32, u64)`. The bin accumulator still needs `Updating`.
+The native version also drops two unused `Overflow` declarations. Both sources
+pass the combined W119 and bit-operations compiler without warnings.
+
+The paired run compares the original sources at `e35ed7c0` with these changes
+using the same bit-operations compiler. Medians below are elapsed milliseconds
+for 16,777,216 keys. Each cell represents nine randomized trials after warmup.
+
+| Program | 1 CPU before | 1 CPU after | 8 CPUs before | 8 CPUs after |
+|---|---:|---:|---:|---:|
+| Native shifts | 36.33 | 36.27 | 22.54 | 22.44 |
+| XOR only | 41.43 | 41.38 | 29.90 | 28.27 |
+| Native shifts, specialization off | 39.84 | 38.40 | 39.39 | 39.84 |
+| XOR only, specialization off | 46.77 | 47.02 | 48.95 | 48.88 |
+
+All 720 samples matched their expected checksums at both input sizes. The
+instrumented runs at 4,194,304 keys had identical counters before and after
+within each mode. All used three heap allocations, zero frame allocations and
+zero witness calls. Default builds reused the bin array exclusively. With
+specialization disabled, the runtime checked uniqueness on every update.
+The default single-CPU differences are smaller than the median absolute
+deviations. Compare within this sweep because machine load varied between runs.
+
+Run `python3 bench/comparison/bitops/histogram_specificity.py` from the repository
+root with the compiler classpath described below. This writes
+[paired samples](histogram/specificity/samples.csv),
+[medians](histogram/specificity/results.csv) and
+[counters](histogram/specificity/counters.json) separately from the original sweep.
+
 ## 2. N=13 Queens: Mask-Only & Lowest-Set-Bit Enumeration
 
 Driver: [`bench_queens.py`](bench_queens.py) · Reference sources: [`queens_mask_plain_tabulate.fixed`](queens/queens_mask_plain_tabulate.fixed), [`queens_lowbit_plain_tabulate.fixed`](queens/queens_lowbit_plain_tabulate.fixed), [`queens_lowbit_handlers_tabulate.fixed`](queens/queens_lowbit_handlers_tabulate.fixed), [`queens_lowbit_foldsetbits_tabulate.fixed`](queens/queens_lowbit_foldsetbits_tabulate.fixed) · Raw data: [`queens/samples.csv`](queens/samples.csv), [`queens/results.csv`](queens/results.csv), [`queens/search_metrics.json`](queens/search_metrics.json), [`queens/counters.json`](queens/counters.json), [`queens/fusion_summary.json`](queens/fusion_summary.json).

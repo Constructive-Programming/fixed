@@ -20,13 +20,13 @@ fn generate(n: u64) -> Words with Overflow =
 
 fn zeros() -> Words = Updating.tabulate(256, (_) -> 0)
 
-fn count(keys: Words) -> Words with Overflow + OutOfBounds =
+fn count(keys: is RandomAccess of (u32, u64)) -> Words with OutOfBounds =
     indices(keys.size()).fold(zeros(), (bins, i) ->
         let k = keys.at(i).toU64()
         bins.set(k, bins.at(k).wrappingAdd(1))
     )
 
-fn digest(bins: Words) -> u32 with Overflow + OutOfBounds =
+fn digest(bins: is RandomAccess of (u32, u64)) -> u32 with OutOfBounds =
     indices(256).fold(0 is u32, (h, i) ->
         h.wrappingMul(2654435761).xor(bins.at(i))
     )
