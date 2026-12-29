@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.88
+**Status:** Draft v0.5.89
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.88.** Rule MM6.5: a WebAssembly module exports `fixed_stack_overflow`, which its host calls where the engine's stack ended.
 
 **Changes from v0.5.87.** §16 and OQ-MM7 agree with `spec/compilation_model.md` Rule CM3.4 (owner's decision of 2026-12-29): a clone may lay out a private value as it likes.
 
@@ -471,7 +473,7 @@ Retention: one live reference into `r` keeps all of `r` alive. Rule MM5.4(3) and
 - The environment variable `FIXED_RT_STACK=n` makes each of these stacks `n` MiB, for a program that recurses deeper. With 0 the program stays on the stack that the system gave it, and a lane has one of the same size.
 - Where the system refuses the size, for example under a limit of the address space, the runtime asks for half of it, and so on.
 - A recursion that outgrows its stack ends the program with `fixed: stack overflow` and **status 102**, in a lane too, as on the GPU (Rule MM16.4). What the program printed before is printed. With `FIXED_RT_STACK=0` that is not so: a signal ends the program.
-- In WebAssembly the stack is the engine's, and so are its size and the message.
+- In WebAssembly the stack is the engine's, and so is its size. Where it ends the engine stops the module with an error that no code of the module can catch. The module therefore exports `fixed_stack_overflow`, without parameters: a host that catches the error calls it, and it writes what the program printed, then `fixed: stack overflow` on the standard error, and returns the status, 102. `examples/wasi.mjs` is such a host for Node. Under a host that does not call it, the message is the engine's, and what the program printed last may be lost.
 
 The size of the stack is no part of what a program means: it decides only whether a run ends for lack of memory.
 

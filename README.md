@@ -128,7 +128,7 @@ target/fixed compile examples/01_basics.fixed --explain-cardinality --format jso
 target/fixed examples/01_basics.fixed --format json
 ```
 
-A WebAssembly target needs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): set `WASI_SDK_PATH`, or pass `--sysroot=<dir>` and `--clang=<path>` (`WASI_SYSROOT` gives the sysroot alone). Run the module with `wasmtime 01.wasm` or Node's `node:wasi`.
+A WebAssembly target needs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): set `WASI_SDK_PATH`, or pass `--sysroot=<dir>` and `--clang=<path>` (`WASI_SYSROOT` gives the sysroot alone). Run the module with `wasmtime 01.wasm`, or in Node with `node examples/wasi.mjs 01.wasm`, which says so where a recursion runs out of stack.
 
 A GPU target needs ROCm (`hipcc`, `llvm-link`, `opt`, `llc`, `ld.lld`) and a `gfx` target; `--gpu-arch` names it (`rocminfo` supplies the first one when absent) and `--hipcc` overrides the host compiler. The program runs as one work item with a device arena and gives the output and exit status of its native build; `--stats` and checked builds are refused with `error[B004]`. See [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html).
 

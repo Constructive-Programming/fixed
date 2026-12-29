@@ -484,11 +484,19 @@ object Backend:
     cpu.toList.flatMap(c => List(s"${if x86 then "-march" else "-mcpu"}=$c", "-ffp-contract=off"))
 
   /** IR that names the runtime's `main`, which nothing in the program does, so that `ship` links it. On WebAssembly
-    * the C library calls a `main` without parameters by the alias `__main_void`.
+    * the C library calls a `main` without parameters by the alias `__main_void`, and the host has a function to call
+    * where its stack ran out.
     */
   private def entry(target: Option[String]): String =
-    val main = if target.exists(_.startsWith("wasm")) then "__main_void" else "main"
-    s"\ndeclare i32 @$main()\n@llvm.used = appending global [1 x ptr] [ptr @$main], section \"llvm.metadata\"\n"
+    val (declared, kept) =
+      if target.exists(_.startsWith("wasm")) then
+        (
+          "declare i32 @__main_void()\ndeclare i32 @fixed_stack_overflow()",
+          List("__main_void", "fixed_stack_overflow")
+        )
+      else ("declare i32 @main()", List("main"))
+    val used = kept.map(n => s"ptr @$n").mkString(", ")
+    s"\n$declared\n@llvm.used = appending global [${kept.size} x ptr] [$used], section \"llvm.metadata\"\n"
 
   /** Run `build` with the directory for the files it makes on the way to `out`, whose own directory is created: with
     * `keep` that one, else a new one under `TMPDIR`, as `clang` has it, which is gone afterwards.

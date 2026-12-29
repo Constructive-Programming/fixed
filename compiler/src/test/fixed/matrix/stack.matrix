@@ -1,5 +1,5 @@
 # How deep a recursion may go, by its shape and the target. `yes`: it ends, and prints what the host's build prints. `stack overflow`:
-# it stops with that message and status 102. `host error`: the exception of the engine.
+# it stops with that message and status 102. A WebAssembly module runs by `examples/wasi.mjs`.
 
 ## program
 use std.io.Console
@@ -40,7 +40,7 @@ fn main() -> () with Console = Console.printLine(run($depth, 0).show())
 rec fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)
 
 fn main() -> () with Console = Console.printLine(deep($depth).show())
-=> yes | yes | stack overflow | yes | host error (gap 23) | yes | stack overflow
+=> yes | yes | stack overflow | yes | stack overflow | yes | stack overflow
 
 ## row two functions, last
 @code
@@ -90,7 +90,7 @@ rec fn inc(xs: List of u64) -> List of u64 =
         List.Cons(h, t) => List.Cons(h.wrappingAdd(1), inc(t))
 
 fn main() -> () with Console = Console.printLine(inc(upto($depth)).fold(0, (s, x) -> s.wrappingAdd(x)).show())
-=> yes | yes | stack overflow | yes | host error (gap 23) | yes | stack overflow
+=> yes | yes | stack overflow | yes | stack overflow | yes | stack overflow
 
 ## row release of a list of strings
 @code
@@ -127,7 +127,7 @@ fn both(n: u64) -> Two = par Two.Two(deep(n), deep(n.wrappingAdd(1)))
 rec fn many(k: u64, n: u64, s: u64) -> u64 = if k == 0: s else: many(k - 1, n, s.wrappingAdd(both(n).b))
 
 fn main() -> () with Console = Console.printLine(many(20, $depth, 0).show())
-=> yes | yes | stack overflow | yes | host error (gap 23) | yes | stack overflow
+=> yes | yes | stack overflow | yes | stack overflow | yes | stack overflow
 
 ## row abort from the deepest call
 @code
@@ -139,7 +139,7 @@ fn got(n: u64) -> u64 =
         return(v) => v
 
 fn main() -> () with Console = Console.printLine(got($depth).show())
-=> yes | yes | stack overflow | yes | host error (gap 23) | yes | stack overflow
+=> yes | yes | stack overflow | yes | stack overflow | yes | stack overflow
 
 ## row closures that call closures
 @code
@@ -177,4 +177,4 @@ fn main() -> () with Console = Console.printLine((s"${upto($depth)}" == "").show
 rec fn deep(n: u64, x: A is Show) -> String = if n == 0: x.show() else: deep(n - 1, x).concat("")
 
 fn main() -> () with Console = Console.printLine(deep($depth, 3).show())
-=> yes | yes | stack overflow | yes | host error (gap 23) | yes | stack overflow
+=> yes | yes | stack overflow | yes | stack overflow | yes | stack overflow
