@@ -79,7 +79,7 @@ These choices are the typer's own. Each should become a spec rule or be changed.
   leave the result to inference.
 - **The prelude** (`compiler/src/main/resources/stdlib/`, signatures only at M5, with bodies since)
   adds members the examples need that `spec/stdlib.md` did not list at M5: `Sequencing.length`
-  (listed since, §4.14), `Folding.find`, `repeatStr`, `join` and `Concat.concat`.
+  (since replaced by `Sized.size`, §4.14), `Folding.find`, `repeatStr`, `join` and `Concat.concat`.
 
 ## Performance
 

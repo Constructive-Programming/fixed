@@ -77,9 +77,11 @@ class PropFunctionsSuite extends PropVerdicts:
         |prop started: forall (a: List of u64, b: bool) -> a.fold(b, (r, x) -> r && x > 3) == (b && a.fold(true, (r, x) -> r && x > 3))
         |prop kept: forall (a: List of u64, p: u64 -> bool) -> a.filter(p).foldRight(true, (x, r) -> p(x) && r)
         |prop maybe: forall (a: Maybe of u64, f: u64 -> u64, g: u64 -> u64) -> a.map(f).map(g) == a.map((x) -> g(f(x)))
+        |prop long: forall (a: List of u64, f: u64 -> u64) -> a.map(f).size == a.size
+        |prop longer: forall (a: List of u64, x: u64) -> List.Cons(x, a).size == a.size.wrappingAdd(1)
         |prop all: forall (a: List of u64) -> a.fold(true, (r, x) -> r && x > 3)
         |prop start: forall (a: List of u64, b: bool) -> a.fold(b, (r, x) -> r && x > 3) == a.fold(true, (r, x) -> r && x > 3)""".stripMargin
-    )("right", "mapped", "started", "kept", "maybe")("all", "start")()
+    )("right", "mapped", "started", "kept", "maybe", "long", "longer")("all", "start")()
 
   test("a prop of any function is a lemma for the functions that a call is given"):
     val code = (lemma: String) =>

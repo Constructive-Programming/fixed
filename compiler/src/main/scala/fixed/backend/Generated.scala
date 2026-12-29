@@ -8,7 +8,7 @@ import fixed.util.Span
 
 /** Members the compiler derives or generates as Core functions: Rule 7.4.a `fold` (through functors
   * per Rule 7.4.a.1) and Rule 7.4.g `para`, Rule 7.4.b `unfold`, Rule 7.4.c `map`, and for list-shaped data
-  * `Folding.fold`, `length` and `find`: one baseline version per data type, at its own parameters,
+  * `Folding.fold`, `size` and `find`: one baseline version per data type, at its own parameters,
   * and clones at known arguments ([[member]]). The derived `show`, `eq` and `compare` are built at known
   * arguments, and at a data type's own parameters for a table built at run time.
   * Arguments that are type parameters make a polymorphic member with hidden witness parameters
@@ -514,7 +514,7 @@ private[backend] trait Generated:
       case _ => None)
 
   /** `Folding.fold(init, f)` on a list-shaped data type: a left fold. Spec §7.4 does not derive it;
-    * it is generated, as `length` and `find` below are, because it runs as a loop where the
+    * it is generated, as `size` and `find` below are, because it runs as a loop where the
     * prelude's body recurses ([[Satisfied]]).
     */
   protected def foldLeft(data: SymbolId, args: List[Type], accType: Type, span: Span): String =
@@ -539,14 +539,14 @@ private[backend] trait Generated:
       Fn(name, ws ++ List(xs, init, f), rt, switch(xs, branches, rt))
     }
 
-  /** The generated `length` of list-shaped data: a loop (`lengthLoop`, a self call in tail position
+  /** The generated `size` of list-shaped data: a loop (`sizeLoop`, a self call in tail position
     * that `EmitLLVM` emits as a jump) that counts the cells into an accumulator.
     */
-  protected def length(data: SymbolId, args: List[Type], resultType: Type, span: Span): String =
-    val name = generatedName(data, args, "length", symbols.render(resultType))
+  protected def listSize(data: SymbolId, args: List[Type], resultType: Type, span: Span): String =
+    val name = generatedName(data, args, "size", symbols.render(resultType))
     val ws = hidden(args)
     val rt = ctype(resultType, span)
-    val go = generatedName(data, args, "lengthLoop", symbols.render(resultType))
+    val go = generatedName(data, args, "sizeLoop", symbols.render(resultType))
     val t: Type.TypeRef = Type.TypeRef(data, args)
     instance(go) {
       val (xs, acc) = (listParam(t, span), fresh("acc", rt))

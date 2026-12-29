@@ -603,7 +603,7 @@ Had `main` printed `a` before calling `bump`, the call would be `a`'s last use a
 
 ### 9.4 Aliasing (Rule Q9.4)
 
-An argument meets an `exclusive` demand only if no other argument or capture of the same call reaches the same value or a part of it. `f(a, a)`, `f(xs, xs.tail)`, and `f(a, () -> a.length())` with `f`'s first parameter `exclusive` all call the shared version (or, through a table or closure, the shared pointer): otherwise the callee could overwrite what it reads through the other argument.
+An argument meets an `exclusive` demand only if no other argument or capture of the same call reaches the same value or a part of it. `f(a, a)`, `f(xs, xs.tail)`, and `f(a, () -> a.size())` with `f`'s first parameter `exclusive` all call the shared version (or, through a table or closure, the shared pointer): otherwise the callee could overwrite what it reads through the other argument.
 
 ## 10. Worked examples (from `examples/*.fixed`)
 

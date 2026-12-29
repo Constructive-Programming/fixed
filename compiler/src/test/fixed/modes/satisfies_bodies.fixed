@@ -46,7 +46,7 @@ fn main() -> () with Console + Overflow =
     Console.printLine(total(Box.Box(5)).show())
     let xs = [1, 2, 3]
     Console.printLine(xs.foldRight(0, (x, acc) -> x + acc * 10).show())
-    Console.printLine(xs.filter((x) -> x > 1).length().show())
-    Console.printLine(xs.tail().length().show())
+    Console.printLine(xs.filter((x) -> x > 1).size().show())
+    Console.printLine(xs.tail().size().show())
     Console.printLine(Store.Store("a", 7).get("a").fold((v) -> v, () -> 0).show())
     Console.printLine(look(Store.Store("a", 7), "a").show())

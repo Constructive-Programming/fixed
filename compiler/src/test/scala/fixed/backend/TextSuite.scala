@@ -268,7 +268,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "        .fold(() -> b, (cur) -> cur.tail()).head().fold((v) -> v, () -> 0)\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    let raw = Console.readBytes()\n" +
-      "    Console.printLine(raw.length().show())\n" +
+      "    Console.printLine(raw.size().show())\n" +
       "    Console.printLine(byteAt(raw, 0).show())\n" +
       "    Console.printLine(byteAt(raw, 1).show())\n" +
       "    Console.printLine(byteAt(raw, 2).show())\n" +
@@ -295,7 +295,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "    let utf8 = Bytes.cons(195, List.Cons(169, List.Nil))\n" +
       "    Console.printLine(String.fromUtf8(utf8))\n" +
       "    let raw = Bytes.cons(200, List.Nil)\n" +
-      "    Console.printLine(raw.length().show())\n" +
+      "    Console.printLine(raw.size().show())\n" +
       "    Console.printLine(raw.head().fold((b) -> b, () -> 0).show())\n" +
       "    Console.printLine((raw > Bytes.cons(127, List.Nil)).show())\n" +
       "    Console.printLine((raw == Bytes.cons(200, List.Nil)).show())\n" +
@@ -322,7 +322,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "    Console.printLine(String.fromUtf8(prepend(List.Cons(66, List.Nil), 65)))\n" +
       "    Console.printLine(String.fromUtf8(prependBytes(List.Cons(66, List.Nil), 65)))\n" +
       "    Console.printLine(String.fromUtf8(generic(Bytes.empty(), 65, List.Cons(66, List.Nil))))\n" +
-      "    Console.printLine(genericEmpty(Bytes.empty()).length().show())\n"
+      "    Console.printLine(genericEmpty(Bytes.empty()).size().show())\n"
     val counts = check("bytes_sequencing", src, "AB\n!\nAB\nAB\nAB\n0\n")
     assert(counts(Mode.Default)("allocs") > 0)
 
@@ -330,13 +330,12 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     val src = header +
       "data Mine:\n    More(first: u8, rest: Mine)\n    Done\n" +
       "Mine satisfies Sequencing of u8:\n    More as cons\n    Done as empty\n" +
-      "    rec fn length = match self:\n        Mine.Done => 0\n        Mine.More(_, t) => 1 + t.length()\n" +
       "    fn head = match self:\n        Mine.Done => Optional.none\n        Mine.More(h, _) => Optional.some(h)\n" +
       "    fn tail = match self:\n        Mine.Done => Mine.Done\n        Mine.More(_, t) => t\n" +
       "Mine satisfies RandomAccess of (u8, u64):\n" +
+      "    rec fn size = match self:\n        Mine.Done => 0\n        Mine.More(_, t) => t.size().wrappingAdd(1)\n" +
       "    rec fn get(key: u64) = match self:\n        Mine.Done => Optional.none\n" +
       "        Mine.More(h, t) => if key == 0: Optional.some(h) else: t.get(key - 1)\n" +
-      "    fn size -> u64 = arithmeticOrNone(() -> self.length()).fold((n) -> n, () -> 0)\n" +
       "Mine satisfies Eq\nMine satisfies Ord\n" +
       "Mine satisfies LittleEndian:\n    fn u16Le(at: u64) -> u16 with OutOfBounds = 0\n" +
       "    fn f32Le(at: u64) -> f32 with OutOfBounds = 0.0\n" +
@@ -349,29 +348,28 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "    Console.printLine(decodeOrNone(() -> text(Mine.More(255, Mine.Done))).fold((s) -> s, () -> \"none\"))\n"
     check("bytes_own_type", src, "é\né\n|\nnone\n")
 
-  test("Rule S3.7.a: Bytes head/tail/empty/length, bytewise Eq/Ord and generic tables keep unsigned order and memory"):
+  test("Rule S3.7.a: Bytes head/tail/empty/size, bytewise Eq/Ord and generic tables keep unsigned order and memory"):
     val src = header +
       "data MySeq:\n    More(head: u8, tail: MySeq)\n    Empty\n" +
       "MySeq satisfies Sequencing of u8:\n    More as cons\n    Empty as empty\n" +
-      "    rec fn length = match self:\n        MySeq.Empty => 0\n        MySeq.More(_, t) => 1 + t.length()\n" +
       "    fn head = match self:\n        MySeq.Empty => Optional.none\n        MySeq.More(h, _) => Optional.some(h)\n" +
       "    fn tail = match self:\n        MySeq.Empty => MySeq.Empty\n        MySeq.More(_, t) => t\n" +
       "fn eqT(a: T is Eq, b: T) -> bool = a == b\n" +
       "fn ltT(a: T is Ord, b: T) -> bool = a < b\n" +
       "fn leT(a: T is Ord, b: T) -> bool = a <= b\n" +
       "fn cmpT(a: T is Ord, b: T) -> Order = a.compare(b)\n" +
-      "fn lenT(xs: T is Sequencing of u8) -> u64 with Overflow = xs.length()\n" +
+      "fn lenT(xs: T is Sized of (u8, u64)) -> u64 = xs.size()\n" +
       "fn headT(xs: T is Sequencing of u8) -> u8 with Overflow = xs.head().fold((v) -> v, () -> 0)\n" +
       "fn tailT(xs: T is Sequencing of u8) -> T = xs.tail()\n" +
       "fn main() -> () with Console + Overflow + Decode =\n" +
       "    let e = Bytes.empty()\n" +
       "    let b = Bytes.cons(195, Bytes.cons(169, Bytes.empty()))\n" +
-      "    Console.printLine(e.length().show())\n" +
-      "    Console.printLine(b.length().show())\n" +
+      "    Console.printLine(e.size().show())\n" +
+      "    Console.printLine(b.size().show())\n" +
       "    Console.printLine(b.head().fold((x) -> x, () -> 99).show())\n" +
       "    Console.printLine(b.tail().head().fold((x) -> x, () -> 99).show())\n" +
       "    Console.printLine(e.head().fold((x) -> x, () -> 99).show())\n" +
-      "    Console.printLine(e.tail().length().show())\n" +
+      "    Console.printLine(e.tail().size().show())\n" +
       "    Console.printLine((Bytes.cons(128, Bytes.empty()) > Bytes.cons(127, Bytes.empty())).show())\n" +
       "    Console.printLine((Bytes.cons(128, Bytes.empty()) < Bytes.cons(127, Bytes.empty())).show())\n" +
       "    Console.printLine((Bytes.cons(255, Bytes.empty()) == Bytes.cons(255, Bytes.empty())).show())\n" +
@@ -384,7 +382,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "    Console.printLine(headT(b).show())\n" +
       "    Console.printLine(tailT(b).head().fold((x) -> x, () -> 99).show())\n" +
       "    let custom = Bytes.cons(65, MySeq.More(66, MySeq.More(67, MySeq.Empty)))\n" +
-      "    Console.printLine(custom.length().show())\n" +
+      "    Console.printLine(custom.size().show())\n" +
       "    Console.printLine(custom.head().fold((x) -> x, () -> 0).show())\n" +
       "    Console.printLine(String.fromUtf8(custom).concat(\"|\").concat(decodeOrNone(() -> String.fromUtf8(b)).fold((s) -> s, () -> \"none\")))\n"
     check(

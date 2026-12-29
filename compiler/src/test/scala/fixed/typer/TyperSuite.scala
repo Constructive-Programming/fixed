@@ -292,7 +292,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typed("2.5.add(1.0)")._3, "f64")
     assertEquals(List("3 + 2.5", "3.add(2.5)", "2.5 * 3").map(typed(_)._3), List("f64", "f64", "f64"))
     val floats = "fn a(x: u64) -> u64 with Overflow = x + 2.5\nfn c() -> u8 with Overflow = 3.add(2.5)\n"
-    val at = List(floats.indexOf("2.5"), floats.indexOf("3.add"))
+    val at = List(floats.indexOf("2.5"), floats.lastIndexOf("2.5"))
     val ds = typedUnit(floats).diags
     assertEquals(
       ds.map(d => (d.code, d.span.start, d.message)),
@@ -729,7 +729,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(typedUnit(noDefault)), List(DiagCode.T010))
 
   /** `Sequencing`'s members that a `head`/`tail` product does not derive (its fields have other types). */
-  private val seqBodies = "    fn length = 1\n    fn head = Optional.some(self.head)\n    fn tail = self\n"
+  private val seqBodies = "    fn head = Optional.some(self.head)\n    fn tail = self\n"
 
   test("Rule 8.1.a: a field may refine an is-bound parameter; it must satisfy the bound"):
     val nel = "data Nel of A (head: A, tail: List of A)\n"
@@ -742,6 +742,28 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       codes(typedUnit(bad +
         "Bad satisfies Sequencing:\n    Bad as cons\n    impossible as empty\n" + seqBodies)),
       List(DiagCode.T010)
+    )
+
+  test("Rule S4.14.a: `size` performs nothing, so a satisfaction may not count with an addition that can abort"):
+    val nel = "data Nel of A (head: A, tail: List of A)\nNel satisfies Sized of (A, u64):\n    fn size = "
+    assertEquals(codes(typedUnit(nel + "self.tail.size.wrappingAdd(1)\n")), Nil)
+    assertEquals(codes(typedUnit(nel + "self.tail.size + 1\n")), List(DiagCode.E080))
+    assertEquals(codes(typedUnit("fn n(xs: is Sequencing of u64 + Sized of (u64, u64)) -> u64 = xs.tail.size\n")), Nil)
+    assertEquals(codes(typedUnit("fn n(xs: is Sequencing of u64) -> u64 = xs.size\n")), List(DiagCode.T001))
+
+  test("Rule S4.16.c: a `size` that reads itself, also through another type's, settles"):
+    def block(t: String, of: String) =
+      s"data $t:\n    N$t(rest: $of)\n    Z$t\n$t satisfies Sized of (u8, u64):\n    rec fn size = match self:\n" +
+        s"        $t.Z$t => 0\n        $t.N$t(r) => r.size().wrappingAdd(1)\n"
+    assertEquals(codes(typedUnit(block("P", "P"))), Nil)
+    assertEquals(codes(typedUnit(block("P", "Q") + block("Q", "P"))), Nil)
+
+  test("Rule 10.2.1: an expected primitive type reaches the lambdas of a generic call"):
+    val pick = "fn pick(f: R -> R, g: () -> R) -> R = f(g())\n"
+    assertEquals(typedUnit(pick + "fn c() -> u64 = pick((n) -> n.wrappingAdd(1), () -> 0)\n").diags, Nil)
+    assertEquals(
+      typedUnit("fn c(m: Maybe of u8) -> u64 = m.fold((_x) -> 1, () -> 0).wrappingAdd(1)\n").diags,
+      Nil
     )
 
   test("Rule 8.1.a: a resolved requirement call is typed against the variant's fields"):

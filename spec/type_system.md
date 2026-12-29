@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.49
+**Status:** Draft v0.5.50
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.49.** New Rule 10.2.1: a primitive type that is expected of a generic call reaches its arguments. §6.6: the linked list satisfies `Sized` (`spec/stdlib.md` Rule S4.14.a).
 
 **Changes from v0.5.48.** Rule 5.13 (owner's decision of 2026-12-27, `docs/decisions/P11-metaprogramming.md`, §5): the body of a constant may perform `Diverge`, `Overflow`, `DivideByZero` and `OutOfBounds`, and is then computed or an error, `E114`. A constant of an integer type or `bool` that the compiler computes is a literal constant, so it may be the argument of a refinement (Rule 6.3.3).
 
@@ -1142,7 +1144,7 @@ The illustrative set for v0.2:
 
 | Built-in representation | Satisfies (when type parameters are filled) |
 |---|---|
-| Linked list of `T` | `Sequencing of T + Folding of T + Empty + Filtering + Functor` |
+| Linked list of `T` | `Sequencing of T + Folding of T + Sized of (T, u64) + Empty + Filtering + Functor` |
 | Contiguous array of `T` | `Sequencing of T + Folding of T + RandomAccess of (T, u64) + Sized of (T, u64) + Empty + Filtering + Functor` |
 | Hash map of `K × V` | `Map of (K, V)` (when `K` satisfies `Hash + Eq`) |
 | Auto-tagged-union for a sum cap | The sum cap's full method set (auto-implemented from the cap's `Self.fn` constructor requirements) |
@@ -1990,6 +1992,8 @@ Where `<:` is subtyping (§10.4). Prototypes may be:
 - A function-application prototype (`FunProto`): "I am being called with these arguments."
 - A selection prototype (`SelectionProto`): "I expect a member named `foo` here."
 - The wildcard `?` (no expectation; pure type synthesis).
+
+**Rule 10.2.1 (The expected type of a generic call).** The arguments of a call are typed from left to right, and each may fix the type parameters of the call. Where the result of the call is one of these parameters and a primitive type is expected, the parameter is that type before the arguments are typed. So a lambda among them may call the members of the type: in `fn size -> u64 = self.fold((_h, n) -> n.wrappingAdd(1), () -> 0)`, `n` is a `u64`, though the `0` comes after it. Any other expected type is compared with the result after the arguments are typed. *(Author's choice: an expected bound or data type may be a choice point, which the arguments decide.)*
 
 ### 10.3 `is`-bound flow
 

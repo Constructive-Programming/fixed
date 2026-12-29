@@ -63,7 +63,7 @@ class FipSuite extends fixed.SlowTests:
   test("a cell filled into a hole of a caller's cell is a heap allocation"):
     val src = "use std.io.Console\n\nfip fn upto(n: u64) -> List of u64 =\n" +
       "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(upto(3).length().show())\n"
+      "fn main() -> () with Console =\n    Console.printLine(upto(3).size().show())\n"
     val messages = compiled(unit(src)).left.toOption.toList.flatten.map(_.message)
     val filled = messages.filter(_.contains("a hole of a caller's cell"))
     assert(filled.nonEmpty && filled.forall(_.contains("heap allocation (Rule MM18.1(1))")), messages)

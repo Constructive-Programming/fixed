@@ -308,8 +308,8 @@ private[backend] trait Tables extends Satisfied:
         maybe.map(m =>
           adapter(name, find(Type.TypeRef(data, own), symbols.prelude("Optional"), m, Span.NoSpan), args, own)
         )
-      case (Some("Sequencing"), "length", _) if list =>
-        Some(adapter(name, length(data, own, Type.PrimType("u64"), Span.NoSpan), args, own))
+      case (Some("Sized"), "size", _) if list =>
+        Some(adapter(name, listSize(data, own, Type.PrimType("u64"), Span.NoSpan), args, own))
       case (Some("Functor"), "map", Some(b)) => Some(adapter(name, derivedMap(data, own, b, Span.NoSpan), args, own))
 
       /** The derived `clone` shares the receiver: values are immutable (`spec/stdlib.md` §4.11). */
@@ -509,8 +509,8 @@ private[backend] trait Tables extends Satisfied:
           else if t == "Bytes" then bytesType
           else Type.PrimType(t)
         Some((List(self, other), orderType, compareValues(at, self, other)(Expr.Ret(_))))
-      case ("concat", CType.Boxed)                 => Some(runtime("fx_str_concat", List(self, other)))
-      case ("length", CType.Boxed) if t == "Bytes" =>
+      case ("concat", CType.Boxed)               => Some(runtime("fx_str_concat", List(self, other)))
+      case ("size", CType.Boxed) if t == "Bytes" =>
         Some(of(List(self), Rhs.Call("fx_array_len", List(self), runtime = true), CType.Int(64, signed = false)))
       case ("tail", CType.Boxed) if t == "Bytes" =>
         Some(of(List(self), byteTail(self), CType.Boxed))

@@ -50,7 +50,7 @@ class PackageCompilationSuite extends munit.FunSuite:
     val src =
       "use std.io.Console\n\ndata P:\n    P(x: f64, k: u64)\n\nlet table: List of P = [P.P(1.5, 2), P.P(-0.5, 3)]\nlet names: List of String = [\"a\", \"\"]\nlet odd: Array of u16 = Updating.tabulate(3, (i) -> if i == 1: 65535 else: 2)\n" +
         "fn wave(x: f64, n: u64) -> f64 = (x.sin() + x.cos() * x.exp() - x.log() / x.sqrt()).abs().floor() + (n % 9).toF64()\n" +
-        "fn main() -> () with Console + Overflow =\n    Console.printLine(wave(1.5, 3).truncateToU64().show())\n    Console.printLine(table.length().show())\n    Console.printLine(names.length().show())\n    Console.printLine(odd.size().show())\n"
+        "fn main() -> () with Console + Overflow =\n    Console.printLine(wave(1.5, 3).truncateToU64().show())\n    Console.printLine(table.size().show())\n    Console.printLine(names.size().show())\n    Console.printLine(odd.size().show())\n"
     val fns = backend.Backend.analyse(backend.Native.compiled("<unit>", src)).fold(ds => fail(ds.toString), _.fns)
     val cells = fns.filter(f =>
       backend.Core.lets(f.body).exists { (_, r) => r match { case _: backend.Rhs.Static => true; case _ => false } }

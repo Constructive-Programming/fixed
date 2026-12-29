@@ -908,7 +908,7 @@ Clones built for other reasons (`spec/compilation_model.md` §5) have copies as 
 
 `concat` borrows both texts. Where the first one ends right after it, held by the function that calls, the compiler gives it to the call instead (owner's request of 2026-12-28). If no one else holds that text then, a test of its count at run time, the second is added in its cell; else it is copied and dropped. A text too long for a free list gets a block of at most a quarter more than it needs each time it outgrows one. So a loop that adds to the end of one text, `dots(n - 1, s.concat("."))`, takes time linear in the length and not quadratic. A parameter that ends as the first text of a `concat`, in the function itself or in one that it hands the text to, is owned for that reason, though the function only reads it: `fn dotted(s: String) -> String = s.concat(".")` adds to the text of a caller that does not use it again. A text that is only borrowed is copied: in a lane, one made outside it, whose count a lane must not change. On a GPU the block of a long text doubles instead, because its arena takes no such block back before the program ends.
 
-`==` and the order of strings, `printLine`, `parse`, the length, the first byte and the rest of a `Bytes`, the comparison of decimals, and the reads of an array borrow. The compiler has one table of these signatures (`backend/RuntimeCalls.scala`); a function that is not in it owns all it is given. A closure and an entry of a capability table still own every argument, since the call does not show which function runs.
+`==` and the order of strings, `printLine`, `parse`, the size, the first byte and the rest of a `Bytes`, the comparison of decimals, and the reads of an array borrow. The compiler has one table of these signatures (`backend/RuntimeCalls.scala`); a function that is not in it owns all it is given. A closure and an entry of a capability table still own every argument, since the call does not show which function runs.
 
 ### 13.3 Borrows and regions (Rule MM13.3)
 
@@ -1283,7 +1283,7 @@ The code above computes what the auto-derived `map` of `List` computes (`spec/ty
 
 ```fixed
 fn totalLen(words: List of String) -> u64 with Overflow =
-    words.fold(0, (acc, w) -> acc + w.trim().length())
+    words.fold(0, (acc, w) -> acc + w.trim().size())
 ```
 
 `w.trim()` is a per-step temporary: `Frame(step)`, reset after every step (where nothing is trimmed it is `w` itself and allocates nothing, `spec/stdlib.md` Rule S3.7.b). `acc` is a `u64`, an immediate (§3.3). The loop allocates nothing that survives a step. (`String.trim` is decided: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 12, and `spec/stdlib.md` Rule S3.7.b. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 35.)
@@ -1293,7 +1293,7 @@ fn totalLen(words: List of String) -> u64 with Overflow =
 ```fixed
 // TreeMap is an example concrete type providing empty and insert.
 fn index(lines: List of String) -> TreeMap of (String, u64) =
-    lines.fold(TreeMap.empty, (m, line) -> m.insert(keyOf(line), line.length()))
+    lines.fold(TreeMap.empty, (m, line) -> m.insert(keyOf(line), line.size()))
 ```
 
 If `m` is exclusively owned and `insert` reuses the path it rebuilds, the step is garbage-free (Rule MM5.2(b)). `m` then lives in the caller's destination and is updated in place. If the old map version is shared elsewhere, the replaced path nodes become garbage each step, so `m` is long-lived and goes to `Heap`. The report states which.

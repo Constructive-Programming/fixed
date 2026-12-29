@@ -1,4 +1,4 @@
-import fixed.build.{FixedSite, FixedSpecSplit, FixedSyntax}
+import fixed.build.{FixedNative, FixedSite, FixedSpecSplit, FixedSyntax}
 import laika.config.SyntaxHighlighting
 
 ThisBuild / scalaVersion := "3.10.1"
@@ -64,6 +64,7 @@ val cpdMinTokens = 25
 lazy val Cpd = config("cpd").hide
 lazy val cpd = taskKey[Unit]("Run PMD CPD copy-paste detection over compiler sources")
 lazy val launcher = taskKey[File]("Write target/fixed, a script that runs the compiler without sbt")
+lazy val nativeImage = taskKey[File]("Write target/native/fixed, the compiler built ahead of time by GraalVM")
 
 import _root_.scalafix.sbt.{BuildInfo => ScalafixBuildInfo}
 
@@ -294,6 +295,31 @@ lazy val root = (project in file("."))
       script.setExecutable(true)
       streams.value.log.info(s"wrote $script")
       script
+    },
+    nativeImage := {
+      val jars = (compiler / Runtime / fullClasspathAsJars).value.files
+      val work = target.value / "native"
+      val image = work / "fixed"
+      val tool = sys.env.get("GRAALVM_HOME").fold("native-image")(home => (file(home) / "bin" / "native-image").getPath)
+      IO.delete(work)
+      IO.createDirectory(work)
+      // A lookup that the metadata misses ends the program with its name: caught as any other failure, it would be a
+      // property without a proof.
+      val command = Seq(
+        tool,
+        "--initialize-at-build-time",
+        "--exact-reachability-metadata",
+        "-R:MissingRegistrationReportingMode=Exit",
+        FixedNative.withOffsets(jars).mkString("--initialize-at-run-time=", ",", ""),
+        "-cp",
+        jars.mkString(java.io.File.pathSeparator),
+        "-o",
+        image.getPath,
+        "fixed.NativeMain"
+      )
+      val exit = scala.sys.process.Process(command, work).!(streams.value.log)
+      if (exit != 0) sys.error(s"$tool ended with $exit")
+      image
     },
     addCommandAlias("check", "scalafmtCheckAll; scalafmtSbtCheck; scalafixAll --check; cpd"),
     addCommandAlias("fix", "scalafixAll; scalafmtAll; scalafmtSbt")

@@ -9,7 +9,7 @@ import fixed.util.{DiagCode, Span}
   * of their own: a call of the member on a data or scalar type that has one, and the member's entry in that
   * type's capability table, run the body. The program's bodies take the place of what the compiler
   * would generate; the prelude's fill only members it generates nothing for, since a generated
-  * `fold`, `length` or `find` on a list computes what the prelude's body computes, in a loop.
+  * `fold`, `size` or `find` on a list computes what the prelude's body computes, in a loop.
   * Since prelude bodies are lowered in the prelude's scope, the trait also holds which top-level
   * scope the code being lowered runs in, for all of `Lower`.
   */
@@ -470,8 +470,6 @@ private[backend] trait Satisfied extends Generated:
   private lazy val seqCap: SymbolId = symbols.prelude("Sequencing")
   private lazy val optCap: SymbolId = symbols.prelude("Optional")
   private lazy val u8Type: Type = Type.PrimType("u8")
-  private lazy val u64Type: Type = Type.PrimType("u64")
-  private lazy val u64Core: CType = CType.Int(64, signed = false)
   protected lazy val bytesType: Type = Type.TypeRef(symbols.prelude("Array"), List(Type.PrimType("u8")))
   private lazy val listU8Type: Type = Type.TypeRef(symbols.prelude("List"), List(u8Type))
 
@@ -512,9 +510,7 @@ private[backend] trait Satisfied extends Generated:
       case _           => Nil
     SeqAccess(table, holder, (tableParam ++ slotWitness(t, span)).distinctBy(_.name))
 
-  /** One entry of a `Sequencing` table on `args`, its result bound to a fresh variable; a check's
-    * position is passed for a positioned entry (`length`).
-    */
+  /** One entry of a `Sequencing` table on `args`, its result bound to a fresh variable. */
   private def seqEntry(access: SeqAccess, member: String, args: List[Atom], rt: CType, rtType: Type, span: Span)(
       k: Atom.Var => Expr
   ): Expr =
@@ -523,9 +519,8 @@ private[backend] trait Satisfied extends Generated:
       report(s"`Sequencing.$member` is not in the table of `${symbols(access.holder).name}`")
       k(Atom.Var("seq.missing", rt))
     else
-      val at = Option.when(positioned(access.holder, member))(Atom.StrC(position(span)))
       val v = typed(fresh(s"seq.$member", rt), rtType, span)
-      Expr.Let(v, Rhs.CallTable(access.table, idx, args ++ at), k(v))
+      Expr.Let(v, Rhs.CallTable(access.table, idx, args), k(v))
 
   /** A row of an optional `u8`: `onSome` receives the byte, `onNone` runs for none. */
   private def optionalU8(opt: Atom.Var, span: Span, out: CType)(onSome: Atom => Expr, onNone: Expr): Expr =
@@ -601,47 +596,31 @@ private[backend] trait Satisfied extends Generated:
         val listData = symbols.prelude("List")
         val listCons = symbols.variantsOf(listData).indexWhere(_.name == "Cons")
         val listNil = symbols.variantsOf(listData).indexWhere(_.name == "Nil")
-        val zeroU = Atom.IntC(0, u64Core)
-        val oneU = Atom.IntC(1, u64Core)
 
         /** Collect the source's bytes into a reversed prelude `List of u8`. */
         val collectParams = source.params ++ List(
           typed(fresh("src", srcC), srcType, span),
-          typed(fresh("mark", listC), listU8Type, span),
-          typed(fresh("rem", u64Core), u64Type, span)
+          typed(fresh("mark", listC), listU8Type, span)
         )
-        val List(srcV, markV, remV) = collectParams.takeRight(3): @unchecked
+        val List(srcV, markV) = collectParams.takeRight(2): @unchecked
         val collectBody =
-          val cond = fresh("done", CType.Bool)
-          val out = fresh("res", listC)
           val some = (byte: Atom) =>
             seqEntry(source, "tail", List(srcV), srcC, srcType, span) { tailV =>
               val nextMark = typed(fresh("mark", listC), listU8Type, span)
-              val rem2 = fresh("rem", u64Core)
               val rec = fresh("rec", listC)
               Expr.Let(
                 nextMark,
                 Rhs.Con(listCons, List(byte, markV)),
                 Expr.Let(
-                  rem2,
-                  Rhs.Prim(PrimOp.Sub, List(remV, oneU)),
-                  Expr.Let(
-                    rec,
-                    Rhs.Call(collectName, source.params ++ List(tailV, nextMark, rem2), runtime = false),
-                    Expr.Ret(rec)
-                  )
+                  rec,
+                  Rhs.Call(collectName, source.params ++ List(tailV, nextMark), runtime = false),
+                  Expr.Ret(rec)
                 )
               )
             }
-          val next =
-            seqEntry(source, "head", List(srcV), optC, optType, span) { optV =>
-              optionalU8(optV, span, listC)(some, Expr.Ret(markV))
-            }
-          Expr.Let(
-            cond,
-            Rhs.Prim(PrimOp.Eq, List(remV, zeroU)),
-            Expr.Let(out, Rhs.If(cond, Expr.Ret(markV), next), Expr.Ret(out))
-          )
+          seqEntry(source, "head", List(srcV), optC, optType, span) { optV =>
+            optionalU8(optV, span, listC)(some, Expr.Ret(markV))
+          }
         instance(collectName)(Fn(collectName, collectParams, listC, collectBody))
 
         /** Build a `targetType` by prepending the reversed list's bytes to `target.empty`. */
@@ -649,17 +628,14 @@ private[backend] trait Satisfied extends Generated:
         val consIdx = Tables.members(symbols, target.holder).indexOf("cons")
         val buildParams = target.params ++ List(
           typed(fresh("rev", listC), listU8Type, span),
-          typed(fresh("acc", tgtC), targetType, span),
-          typed(fresh("rem", u64Core), u64Type, span)
+          typed(fresh("acc", tgtC), targetType, span)
         )
-        val List(revV, accV, remBV) = buildParams.takeRight(3): @unchecked
+        val List(revV, accV) = buildParams.takeRight(2): @unchecked
         val buildBody =
-          val cond = fresh("done", CType.Bool)
           val out = fresh("res", tgtC)
           val byteV = typed(fresh("byte", ctype(u8Type, span)), u8Type, span)
           val restV = typed(fresh("rest", listC), listU8Type, span)
           val acc2 = typed(fresh("acc", tgtC), targetType, span)
-          val rem2 = fresh("rem", u64Core)
           val rec = fresh("rec", tgtC)
           val step =
             Expr.Let(
@@ -675,56 +651,46 @@ private[backend] trait Satisfied extends Generated:
                     report(s"`Sequencing.cons` is not in the table of `${symbols(target.holder).name}`"); Rhs.Move(accV)
                   },
                   Expr.Let(
-                    rem2,
-                    Rhs.Prim(PrimOp.Sub, List(remBV, oneU)),
-                    Expr.Let(
-                      rec,
-                      Rhs.Call(buildName, target.params ++ List(restV, acc2, rem2), runtime = false),
-                      Expr.Ret(rec)
-                    )
+                    rec,
+                    Rhs.Call(buildName, target.params ++ List(restV, acc2), runtime = false),
+                    Expr.Ret(rec)
                   )
                 )
               )
             )
-          Expr.Let(
-            cond,
-            Rhs.Prim(PrimOp.Eq, List(remBV, zeroU)),
-            Expr.Let(out, Rhs.If(cond, Expr.Ret(accV), step), Expr.Ret(out))
-          )
+          Expr.Let(out, Rhs.Switch(revV, List(listCons -> step, listNil -> Expr.Ret(accV))), Expr.Ret(out))
         instance(buildName)(Fn(buildName, buildParams, tgtC, buildBody))
 
         val convertParams = hidden ++ List(typed(fresh("src", srcC), srcType, span))
         val outerSrc = convertParams.last
         val convertBody =
-          seqEntry(source, "length", List(outerSrc), u64Core, u64Type, span) { lenV =>
-            val nil = typed(fresh("nil", listC), listU8Type, span)
-            val rev = typed(fresh("rev", listC), listU8Type, span)
-            val acc = typed(fresh("acc", tgtC), targetType, span)
-            val out = typed(fresh("out", tgtC), targetType, span)
-            val accExpr =
-              if emptyIdx >= 0 then Rhs.CallTable(target.table, emptyIdx, Nil)
-              else {
-                report(s"`Sequencing.empty` is not in the table of `${symbols(target.holder).name}`");
-                Rhs.Move(outerSrc)
-              }
+          val nil = typed(fresh("nil", listC), listU8Type, span)
+          val rev = typed(fresh("rev", listC), listU8Type, span)
+          val acc = typed(fresh("acc", tgtC), targetType, span)
+          val out = typed(fresh("out", tgtC), targetType, span)
+          val accExpr =
+            if emptyIdx >= 0 then Rhs.CallTable(target.table, emptyIdx, Nil)
+            else {
+              report(s"`Sequencing.empty` is not in the table of `${symbols(target.holder).name}`");
+              Rhs.Move(outerSrc)
+            }
+          Expr.Let(
+            nil,
+            Rhs.Con(listNil, Nil),
             Expr.Let(
-              nil,
-              Rhs.Con(listNil, Nil),
+              rev,
+              Rhs.Call(collectName, source.params ++ List(outerSrc, nil), runtime = false),
               Expr.Let(
-                rev,
-                Rhs.Call(collectName, source.params ++ List(outerSrc, nil, lenV), runtime = false),
+                acc,
+                accExpr,
                 Expr.Let(
-                  acc,
-                  accExpr,
-                  Expr.Let(
-                    out,
-                    Rhs.Call(buildName, target.params ++ List(rev, acc, lenV), runtime = false),
-                    Expr.Ret(out)
-                  )
+                  out,
+                  Rhs.Call(buildName, target.params ++ List(rev, acc), runtime = false),
+                  Expr.Ret(out)
                 )
               )
             )
-          }
+          )
         instance(convertName)(Fn(convertName, convertParams, tgtC, convertBody))
 
         val result = typed(fresh("seqconv", tgtC), targetType, span)

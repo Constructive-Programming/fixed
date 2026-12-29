@@ -8,7 +8,7 @@ class AscriptionSuite extends munit.FunSuite, TyperTestSupport:
   private def errors(code: String): List[(DiagCode, String)] =
     typedUnit(code).diags.filter(_.isError).map(d => (d.code, d.message))
 
-  private val listLen = "fn len(xs: List of u8) -> u64 = xs.length()\n"
+  private val listLen = "fn len(xs: List of u8) -> u64 = xs.size()\n"
 
   test("Rule 5.11: a literal, a list and a constructor's `of` arguments take the ascribed type"):
     val ok = listLen + "fn a() -> u64 = len([] is List of u8)\nfn b() -> u64 = len([1, 2, 3] is List of u8)\n" +

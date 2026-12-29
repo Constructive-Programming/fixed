@@ -14,5 +14,5 @@ fn fromBox(x: T, n: u64) -> List of u64 =
     )
 
 fn main() -> () with Console + Diverge =
-    Console.printLine(fromString("ab").length().show())
-    Console.printLine(fromBox(7, 2).length().show())
+    Console.printLine(fromString("ab").size().show())
+    Console.printLine(fromBox(7, 2).size().show())

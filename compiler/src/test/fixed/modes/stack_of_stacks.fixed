@@ -1,4 +1,4 @@
-// A user list-shaped type of itself: generated fold, length and find at Stack of Stack of u64.
+// A user list-shaped type of itself: generated fold, size and find at Stack of Stack of u64.
 use std.io.Console
 
 data Stack of A:
@@ -8,13 +8,14 @@ data Stack of A:
 Stack satisfies Sequencing:
     Push as cons
     Empty as empty
-    fn length = self.fold(0, (n, x) -> n + 1)
     fn head = match self:
         Stack.Push(h, _) => Optional.some(h)
         Stack.Empty => Optional.none
     fn tail = match self:
         Stack.Push(_, t) => t
         Stack.Empty => Stack.Empty
+Stack satisfies Sized of (A, u64):
+    fn size = self.fold((_h, n) -> n.wrappingAdd(1), () -> 0)
 Stack satisfies Folding:
     fn fold(init: R, f: (R, Part) -> R) = self.fold((h, rest: R -> R) -> (acc) -> rest(f(acc, h)), () -> (acc) -> acc)(init)
     fn foldRight(init: R, f: (Part, R) -> R) = self.fold((h, acc) -> f(h, acc), () -> init)
@@ -24,11 +25,11 @@ fn total(s: Stack of u64) -> u64 with Overflow = s.fold(0, (a, x) -> a + x)
 
 fn tt(s: Stack of Stack of u64) -> u64 with Overflow = s.fold(0, (a, x) -> a + total(x))
 
-fn len(s: Stack of Stack of u64) -> u64 with Overflow = s.length()
+fn len(s: Stack of Stack of u64) -> u64 = s.size()
 
-fn glen(s: Stack of A) -> u64 with Overflow = s.length()
+fn glen(s: Stack of A) -> u64 = s.size()
 
-fn pick(s: Stack of Stack of u64) -> u64 with Overflow = s.find((x) -> x.length() == 2).fold((x) -> total(x), () -> 99)
+fn pick(s: Stack of Stack of u64) -> u64 with Overflow = s.find((x) -> x.size() == 2).fold((x) -> total(x), () -> 99)
 
 fn main() -> () with Console + Overflow =
     let a = Stack.Push(1, Stack.Push(2, Stack.Empty))

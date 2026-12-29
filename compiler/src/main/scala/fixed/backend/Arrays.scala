@@ -82,7 +82,7 @@ private[backend] trait Arrays:
 
   private val i64 = CType.Int(64, signed = true)
 
-  /** `m`, a member of `RandomAccess` or `Updating` on an array of type `t`, if `name` is one, or `Sequencing`'s `length`. */
+  /** `m`, a member of `RandomAccess` or `Updating` on an array of type `t`, if `name` is one. */
   protected def arrayMember(m: Trees.MethodCall, t: Type, name: String, sc: Scope)(k: K): Option[Expr] =
     lazy val at = Atom.StrC(position(m.span))
     def runtime(f: String, as: List[Atom]) = bind(Rhs.Call(f, as, runtime = true), m, sc)(k)
@@ -92,7 +92,7 @@ private[backend] trait Arrays:
       def indexed(i: fixed.ast.Tree)(use: (Atom, Atom) => Expr) =
         Some(expr(m.receiver, sc)(r => expr(i, sc)(use(r, _))))
       (name, args) match
-        case ("size" | "length", Nil)          => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
+        case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
         case ("at", List(i)) if inRange(m, sc) => indexed(i)((r, iv) => element("get", List(r, iv)))
         case ("set", List(i, v))               =>
           indexed(i)((r, iv) => expr(v, sc)(vv => arrayPut(r, iv, vv, access)(k)))
@@ -192,7 +192,7 @@ private[backend] trait Arrays:
       Expr.Let(r, rhs, Expr.Ret(r))
     arrayAccess(t, Span.NoSpan).flatMap { access =>
       member match
-        case "size" | "length" =>
+        case "size" =>
           built(List(self), u64)(returned(u64)(Rhs.Call("fx_array_len", List(self), runtime = true)))
         case "set" => built(List(self, i, v), CType.Boxed)(arrayPut(self, i, v, access)(Expr.Ret(_)))
         case "get" =>

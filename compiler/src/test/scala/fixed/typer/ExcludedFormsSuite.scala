@@ -80,14 +80,14 @@ class ExcludedFormsSuite extends munit.FunSuite:
 
   test("Rule 5.10: [] whose element type nothing fixes is T029; a parameter, field, result or element fixes it"):
     val fixedBy =
-      "fn n(xs: List of u8) -> u64 = xs.length()\nfn b() -> u64 = n([])\nfn c() -> List of String = []\n" +
+      "fn n(xs: List of u8) -> u64 = xs.size()\nfn b() -> u64 = n([])\nfn c() -> List of String = []\n" +
         "fn e() -> u64 =\n    let ys = []\n    n(ys)\nfn f(_x: A) -> List of A = []\nfn g() -> bool = [] == [1]\n" +
-        "fn m(xs: List of List of u8) -> u64 = xs.length()\nfn i() -> u64 = m([[], [1]])\n" +
+        "fn m(xs: List of List of u8) -> u64 = xs.size()\nfn i() -> u64 = m([[], [1]])\n" +
         "data Box(xs: List of u8)\nfn j() -> u64 =\n    let _b = Box.Box([])\n    0\n" +
-        "fn l() -> List of ! = []\nfn o() -> u64 = l().length()\n"
+        "fn l() -> List of ! = []\nfn o() -> u64 = l().size()\n"
     assertEquals(diags(fixedBy), Nil)
 
-    val open = "fn a() -> u64 = [].length()\nfn h() -> u64 = [[]].length()\n"
+    val open = "fn a() -> u64 = [].size()\nfn h() -> u64 = [[]].size()\n"
     val t029 = "cannot infer the element type of []; ascribe a type"
     assertEquals(diags(open), List(open.indexOf("[]"), open.indexOf("[[]]") + 1).map((DiagCode.T029, _, t029)))
     val unit = compileCode(open)

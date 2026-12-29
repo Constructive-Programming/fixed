@@ -6,7 +6,7 @@
 use std.io.Console
 
 fn count(j: Json) -> u64 with Overflow = match j:
-    Json.Array(es) => es.length()
+    Json.Array(es) => es.size()
     _ => 0
 
 fn greeting() -> is Show = "hi"

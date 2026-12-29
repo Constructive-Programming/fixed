@@ -90,6 +90,33 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # The compiler built ahead of time gives what the JVM gives (docs/plans/incremental-compilation.md, step 2).
+  native-image:
+    name: native image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          distribution: graalvm-community
+          java-version: "25"
+          set-java-home: "false"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sbt/setup-sbt@v1
+      - uses: coursier/cache-action@v9
+      - name: wasi-sdk 35.0
+        run: |
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux" >> "$GITHUB_ENV"
+      - run: sbt nativeImage "compiler/testOnly fixed.NativeImageSuite"
+        env:
+          FIXED_NATIVE: ${{ github.workspace }}/target/native/fixed
+
   # Whether the counts Rc.scala places keep the ownership rules (formal/README.md, "Counted code").
   counted:
     name: counted code

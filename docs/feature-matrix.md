@@ -131,7 +131,8 @@ pattern, and the refined parameter of a lambda.
 | a count up to a bound ends | yes | **gap** (`T027`) | · |
 | law of the program's own capability, `area() < 100` | yes, by the member's body | yes, where every satisfaction upholds it | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
-| callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)` | · | · | **gap** 20; yes with `k: u64` |
+| callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)`, where a `u64` is expected | · | · | yes |
+| the same, its result bound by `let` | · | · | **gap** 20; yes with `k: u64` |
 
 - A generic function's own body may be right to keep `Overflow`: `N` has no largest value there. The third column is
   another matter, since at `u32` everything is known. The table of entries (`spec/effects.md` Rule E3.6.e.4) is not read at the
@@ -387,7 +388,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 6 | A generic function: conditions in its body prove nothing, and its entries are not read at the type of the call | lost proofs | 2, 3 |
 | 9 | Facts do not reach a nested function, a lambda bound by `let`, or the code after an early abort | lost proofs | 2 |
 | 12 | Elements of an array that the function fills carry no facts; those of a `List` do | lost proofs | 3 |
-| 20 | A lambda whose parameter gets its type from a literal, `once(5, (k) -> …)`, is judged before that type is known | lost proofs | 3 |
+| 20 | A lambda whose parameter gets its type from a literal, `once(5, (k) -> …)`, is judged before that type is known; not where the context expects a primitive type of the call (`spec/type_system.md` Rule 10.2.1) | lost proofs | 3 |
 | 21 | A remainder in a refinement, `n % 8 == 0`, is not matched with the same condition | lost proofs | 2 |
 | 25 | A generator that returns what another generator returns, `fn again(a) -> cap of u64 = fits(a)`: accepted, and it states nothing | lost proofs | 10 |
 | 26 | An `of` value, `data Low of (lo: u64 = 1, …)`: an invariant that names it cannot be shown, `w.lo` is not found (Rule 7.3.b), and an interface leaves it out | lost proofs, refused | 10, 12 |

@@ -139,8 +139,7 @@ object Ranges:
 
   /** Member call `t` on a receiver of type `recv` performs its requirement's row,
     * less what the type's member performs (Rule E3.6.c, item 1): `Numeric`'s members on `f32` and
-    * `f64` nothing, `div` and `rem` on an unsigned type no `Overflow`; and a `List`'s `length`, which
-    * the backend runs as the generated member (Rule E3.6.g), nothing. A receiver whose type is still a
+    * `f64` nothing, `div` and `rem` on an unsigned type no `Overflow`. A receiver whose type is still a
     * variable is noted as [[operation]] notes one, and has the row of a float's member where the
     * round before solved it to a float.
     */
@@ -206,8 +205,6 @@ object Ranges:
     val free = (s.symbols.preludeName(s.symbols(member).owner), recv) match
       case ("Numeric", Type.PrimType("f32" | "f64")) => List("Overflow", "DivideByZero")
       case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
-      case ("Sequencing", _) if isOwn(s, recv, "List") && name == "length"               =>
-        List("Overflow")
       case ("ToInteger", Type.PrimType(n)) if bounded(n).exists(from => VarType.target(name).exists(_.holds(from))) =>
         List("Overflow")
       case _ => Nil

@@ -216,7 +216,7 @@ The owner decided that `forall` binds functions, with an empty row only, and tha
 - **No functions in the solver.** Each recursive function is taken together with the function it is given, as one function that takes none. Its name is what the passed function computes, and what that function reads of its scope are arguments. The solver, the induction and the search for a counterexample stay as they were.
 - **The derived members and the prelude are read too.** `fold`, `para` and `map` are read as the code a program would write, so the laws of a fold need no rule of their own in the compiler.
 - **Two names must differ where the code does.** Two variants with a field of the same name first gave one name to two functions, which would have proved a false prop. A field is now named by its variant and its place.
-- **TODO:** look into allowing some effects of these functions, such as `Overflow`, under compiler flags (OQ-P11).
+- ~~**TODO:** look into allowing some effects of these functions, such as `Overflow`, under compiler flags (OQ-P11).~~ **Decided** (owner, 2026-12-29): no. The rules stay, for `Diverge` too. A function with effects may be bound once another prop can show that they do not happen. `size` performs nothing, by the assumption that its elements are in memory (`spec/stdlib.md` Rule S4.14.a).
 - **No status changed** in the examples and both sets of benchmarks.
 
 ## What was tried (2026-12-23)

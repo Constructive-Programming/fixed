@@ -1,4 +1,4 @@
-// Lanes that read strings made outside them (`spec/memory_management.md` Rule PR8.2.b): `concat`, `==`, `<`, `length` and
+// Lanes that read strings made outside them (`spec/memory_management.md` Rule PR8.2.b): `concat`, `==`, `<`, `size` and
 // a list's `map` borrow what they are given, so no lane changes a count that another lane shares.
 use std.io.Console
 

@@ -25,4 +25,4 @@ fn boxes(n: u64) -> List of T = List.unfold(0, (i, build) -> if i >= n: List.Nil
 fn main() -> () with Console =
     Console.printLine(top(lean_left(1000000)).show())
     Console.printLine(top(lean_right(1000000)).show())
-    Console.printLine(boxes(1000000).length().show())
+    Console.printLine(boxes(1000000).size().show())

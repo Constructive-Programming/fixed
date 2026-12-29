@@ -86,7 +86,7 @@ private[backend] trait Methods:
             )
           case (c, name, _)
               if arrayElement(recvType).isDefined &&
-                (Arrays.positional(c) || (name == "length" && !isBytesType(recvType))) =>
+                Arrays.positional(c) =>
             arrayMember(m, recvType, name, sc)(k)
               .getOrElse(noMember(m, s"$c.$name", recvType, k))
           case ("Concat", "concat", List(arg)) =>
@@ -141,12 +141,12 @@ private[backend] trait Methods:
           case ("Functor", "map", List(_)) if dataOf(recvType).isDefined =>
             val newElem = dataOf(typeOf(m, sc)).flatMap(_._2.lastOption).getOrElse(Type.UnitType)
             generatedCall(recvType, m, sc, Some(newElem))(derivedMap(_, _, _, m.span))(k)
-          case ("Sequencing", "length", Nil) if listLike =>
-            generatedCall(recvType, m, sc)((d, a, _) => length(d, a, typeOf(m, sc), m.span))(k)
-          case ("Sequencing", op @ ("length" | "tail"), Nil) if isBytesType(recvType) =>
-            expr(m.receiver, sc)(r =>
-              bind(if op == "tail" then byteTail(r) else Rhs.Call("fx_array_len", List(r), runtime = true), m, sc)(k)
-            )
+          case ("Sized", "size", Nil) if listLike =>
+            generatedCall(recvType, m, sc)((d, a, _) => listSize(d, a, typeOf(m, sc), m.span))(k)
+          case ("Sized", "size", Nil) if isBytesType(recvType) =>
+            expr(m.receiver, sc)(r => bind(Rhs.Call("fx_array_len", List(r), runtime = true), m, sc)(k))
+          case ("Sequencing", "tail", Nil) if isBytesType(recvType) =>
+            expr(m.receiver, sc)(r => bind(byteTail(r), m, sc)(k))
           case ("Sequencing", "head", Nil) if isBytesType(recvType) =>
             expr(m.receiver, sc)(r => arrayGet(m, r, Atom.IntC(0, CType.Int(64, signed = false)), oneByte, sc)(k))
           case ("Folding", "find", List(_)) if listLike =>

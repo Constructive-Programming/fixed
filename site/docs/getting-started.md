@@ -35,6 +35,20 @@ directory, without sbt. Run `sbt launcher` again after you change or update
 the source. While you work on the compiler itself, `sbt "run -- <arguments>"`
 does both steps in one.
 
+### A faster compiler
+
+With [GraalVM](https://www.graalvm.org/) for JDK 25 installed and
+`GRAALVM_HOME` set to its directory, build the compiler ahead of time:
+
+```sh
+sbt nativeImage
+```
+
+This writes `target/native/fixed`, an executable that takes the same arguments
+and gives the same results. It needs no JVM and checks a small file in 0.05
+seconds, where `target/fixed` takes about 2. CI builds and tests it on Linux
+x86-64 only.
+
 ## Check a program
 
 With no mode the compiler checks the file, prints its diagnostics, and exits

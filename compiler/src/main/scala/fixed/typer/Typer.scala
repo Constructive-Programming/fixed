@@ -252,7 +252,7 @@ object Typer:
       case (Trees.Ident(n, _), Type.ArrowType(_, r, fx), Some(e)) if Unfolding.plain(n) =>
         s.stepRows.get(t.span).foldLeft(unify(sf, t.span, e, r))(Effects.absorb(_, _, fx))
       case _ => sf
-    val (s2, ty) = applyArgs(s0, called, Some(t.args), t.span)(using Ranges.passing(s0, t))
+    val (s2, ty) = applyArgs(s0, called, Some(t.args), t.span, pt)(using Ranges.passing(s0, t))
     val s3 = t.args match
       case List(a) => checkTrace(s2, s1.errors, sink, a)
       case _       => s2
@@ -269,11 +269,19 @@ object Typer:
     (typedExpr(s1, e, Proto.ExpectedType(of))._1, of)
 
   /** Apply a function type to `args`; `None` is a member selected without `(...)`, which reads a
-    * zero-parameter member.
+    * zero-parameter member. A result type not known yet is the primitive type that `pt` expects, if it does,
+    * before the arguments are typed: the lambdas among them may call its members (Rule 10.2.1).
     */
-  private def applyArgs(s: TyperState, fnType: Type, args: Option[List[Tree]], span: Span)(using
-      Context
-  ): (TyperState, Type) =
+  private def applyArgs(
+      before: TyperState,
+      fnType: Type,
+      args: Option[List[Tree]],
+      span: Span,
+      pt: Proto = Proto.Wildcard
+  )(using Context): (TyperState, Type) =
+    val s = (before.unifier.resolve(fnType), pt.expected.map(before.unifier.resolve)) match
+      case (Type.ArrowType(_, r: Type.TypeVar, _), Some(e: Type.PrimType)) => before.tryUnify(r, e).getOrElse(before)
+      case _                                                               => before
     (s.unifier.resolve(fnType), args) match
       case (Type.ArrowType(Type.TupleType(Nil), rhs, fx), None) => (Effects.perform(s, fx, span), rhs)
       case (other, None)                                        => (s, other)
@@ -326,12 +334,12 @@ object Typer:
             only.fold(Members.candidates(s1, resolved, t.method))(Members.qualified(s1, resolved, _, t.method)) match
               case Nil if only.isEmpty && introduced(s1, t, resolved).isDefined =>
                 val s2 = introduced(s1, t, resolved).getOrElse(s1)
-                chosen(s2, t, resolved, Members.candidates(s2, s2.unifier.resolve(resolved), t.method))
+                chosen(s2, t, resolved, Members.candidates(s2, s2.unifier.resolve(resolved), t.method), pt)
               case Nil if only.isEmpty && Suppressed.entryMethod(s1, resolved, t) => Suppressed.typedEntry(s1, t, pt)
               case Nil                                                            =>
                 literalMember(s1, t, resolved, only)
                   .getOrElse(only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _)))
-              case candidates => chosen(s1, t, resolved, candidates)
+              case candidates => chosen(s1, t, resolved, candidates, pt)
 
   /** `c.m(args)` on a choice point whose bound lacks `m` (`spec/type_system.md` §6.5.1): the one capability in scope that
     * declares `m` joins the bound, as when `c` is passed where that capability is wanted.
@@ -387,14 +395,20 @@ object Typer:
         }._2
 
   /** `x.m(args)` with `candidates` for `m`: the one [[Choice.choose]] takes, recorded for later phases. */
-  private def chosen(s1: TyperState, t: Trees.MethodCall, resolved: Type, candidates: List[Members.Candidate])(using
-      ctx: Context
+  private def chosen(
+      s1: TyperState,
+      t: Trees.MethodCall,
+      resolved: Type,
+      candidates: List[Members.Candidate],
+      pt: Proto = Proto.Wildcard
+  )(
+      using ctx: Context
   ): (TyperState, Type) =
     def attempt(c: Members.Candidate) =
       val (sj, member) = c()
       sj.types.recordMethod(t, member)
       val (sk, taking) = Folds.taking(sj, c.origin, resolved, t)
-      applyArgs(sk, member, t.args, t.span)(using
+      applyArgs(sk, member, t.args, t.span, pt)(using
         Folds.passing(sk, c.origin, t)(using Ranges.elementArg(sk, resolved, c.origin, t)(using taking))
       )
     val (winner, (s2, result)) = Choice.choose(s1, candidates, t.args, t.span, Members.mergesOn(s1, resolved))(attempt)

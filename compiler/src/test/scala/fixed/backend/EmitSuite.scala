@@ -593,20 +593,20 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * of an exclusive clone, say), so the calls between versions must not form a cycle: the native
     * stack depth is then bounded by the number of versions, whatever the length of the list.
     */
-  test("unfold, map, fold, para and length of a list run as loops"):
+  test("unfold, map, fold, para and size of a list run as loops"):
     val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "long_lists.fixed"))
     (Mode.Default.copy(ownership = false) :: modes).foreach { mode =>
       val fns = Native.definitions(ir("long_lists", src, mode)).toList.map { case (n, (_, f)) => n -> f }
       val loops =
         fns.filter((n, _) =>
-          List("unfoldLoop", "mapLoop", "length", "foldDown", "foldUp", "paraDown", "paraUp")
+          List("unfoldLoop", "mapLoop", "sizeLoop", "foldDown", "foldUp", "paraDown", "paraUp")
             .exists(n.contains)
         ).toMap
       val calls =
         loops.map((n, f) => n -> loops.keySet.filter(g => f.dropWhile(_ != '\n').contains(s" $g(")))
       assert(loops.values.exists(_.contains(".in, %entry ]")), s"$mode: no loop jumps back")
-      val lengths = loops.filter((n, _) => n.contains("lengthLoop"))
-      assert(lengths.nonEmpty && lengths.values.forall(_.contains(".in, %entry ]")), s"$mode: length")
+      val lengths = loops.filter((n, _) => n.contains("sizeLoop"))
+      assert(lengths.nonEmpty && lengths.values.forall(_.contains(".in, %entry ]")), s"$mode: size")
       val folds = loops.filter((n, _) => n.contains("foldDown") || n.contains("foldUp"))
       assert(folds.sizeIs >= 4 && folds.values.forall(_.contains(".in, %entry ]")), s"$mode: fold ${folds.keys}")
       val paras = loops.filter((n, _) => n.contains("paraDown") || n.contains("paraUp"))
@@ -661,7 +661,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "        if i >= n:\n            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n" +
       s"fn again(x: T is Clone) -> T = x$clone\n\nfn main() -> () with Console =\n    let xs = upto(1000000)\n" +
       s"    let ys = xs$clone\n    let zs = again(xs)\n" +
-      "    Console.printLine(ys.length().show().concat(\" \").concat(zs.length().show()).concat(\" \").concat(xs.length().show()))\n"
+      "    Console.printLine(ys.size().show().concat(\" \").concat(zs.size().show()).concat(\" \").concat(xs.size().show()))\n"
     val out = "1000000 1000000 1000000\n"
     val (cloned, shared) = (check("clone_long", src(".clone()"), out), check("clone_none", src(""), out))
     modes.foreach(m => assertEquals(cloned(m).get("allocs"), shared(m).get("allocs"), m))

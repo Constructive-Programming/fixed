@@ -426,6 +426,7 @@ final private[typer] class RangeGoal(
 
   /** The calls taken for members of the built-in array or of the prelude's `Raster`, where `arrays`. */
   private val relied = scala.collection.mutable.ListBuffer.empty[Tree]
+  private val ownRead = scala.collection.mutable.Set.empty[OwnSizes.Key]
 
   /** Those of them for which no law of a capability speaks (`spec/stdlib.md` Rule S4.16.c): of the sides of what a
     * `tabulate` builds, and of the positions it passes.
@@ -515,9 +516,19 @@ final private[typer] class RangeGoal(
       case _                 => s.typeOf(t)
     of.flatMap(dataType(s, _))
 
-  /** The size or side `m` of `t`, of a data type whose satisfaction writes it, as its body gives it ([[OwnSizes]]). */
+  /** The sizes the data types give themselves that this goal read ([[OwnSizes.Own.through]]). */
+  def sizesRead: Set[OwnSizes.Key] = ownRead.toSet
+
+  /** The size or side `m` of `t`, of a data type whose satisfaction writes it, as its body gives it ([[OwnSizes]]);
+    * none where the body reads that size itself, of a part of the value: it is no term over the fields.
+    */
   private def ownSize(t: Tree, m: String, scope: Map[String, SymbolId]): Option[Term] =
-    dataOf(t, scope).filter(_ => arrays).flatMap(OwnSizes.of(s, _, m)).map { own =>
+    dataOf(t, scope).filter(_ => arrays).map(_ -> m).flatMap { key =>
+      val own = OwnSizes.of(s, key)
+      ownRead += key
+      ownRead ++= own.fold(Set.empty)(_.through)
+      own.filterNot(_.through(key))
+    }.map { own =>
       rely(own.relied)
       val r = adopt(own.size.vars, Map.empty, Nil)
       for

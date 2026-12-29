@@ -19,7 +19,7 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
 
   test("equal cells of two constants are one"):
     val src = head + "let a: List of P = [P.P(1.0, 1), P.P(1.0, 1)]\nlet b: List of P = [P.P(1.0, 1)]\n" +
-      "fn main() -> () with Console =\n    Console.printLine(a.length().show())\n    Console.printLine(b.length().show())\n"
+      "fn main() -> () with Console =\n    Console.printLine(a.size().show())\n    Console.printLine(b.size().show())\n"
     val text = ir("constant_shared", src, Mode.Default)
     assertEquals("(?m)^@static\\.\\d+ = ".r.findAllIn(text).size, 3)
 

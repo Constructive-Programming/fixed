@@ -65,7 +65,7 @@ class MemorySuite extends munit.FunSuite:
 
   test("a list literal kept beyond the call is one cohesive group: Region of its root"):
     val code = "use std.io.Console\n\nfn keep(f: (List of u64) -> u64) -> u64 = f([1, 2, 3])\n\n"
-    val a = analysed(code, s"keep(${chosen("(xs) -> xs.length()", "(xs) -> 0")})", "Console", as = Native.packaged)
+    val a = analysed(code, s"keep(${chosen("(xs) -> xs.size()", "(xs) -> 0")})", "Console", as = Native.packaged)
     val cls = a.memory.allocations("keep").map(_.cls)
     assert(cls.nonEmpty && cls.forall { case _: LifetimeClass.Region => true; case _ => false }, cls)
     assertEquals(cls.distinct.size, 1)
@@ -74,8 +74,8 @@ class MemorySuite extends munit.FunSuite:
     val code = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
       "    List.unfold(0, (i, build) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
       "            List.Cons(i, build(i + 1))\n    )\n\n" +
-      "fn grow(xs: List of u64) -> u64 =\n    xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, acc)).length()\n\n" +
-      "fn churn(xs: List of u64) -> u64 = xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, List.Nil)).length()\n\n"
+      "fn grow(xs: List of u64) -> u64 =\n    xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, acc)).size()\n\n" +
+      "fn churn(xs: List of u64) -> u64 = xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, List.Nil)).size()\n\n"
 
     /** Each folds a parameter, so its `foldLeft` carries the accumulator (unfused: [[Fusion]] would inline each),
       * a cell in both, so that each has a carried allocation to classify.
@@ -389,7 +389,7 @@ class MemorySuite extends munit.FunSuite:
     val code = "use std.io.Console\n\n" + boxes +
       "fn list(n: u64) -> List of Box3 =\n" +
       "    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(Box3.Box3(i, i, i), build(i + 1)))\n\n"
-    val a = analysed(code, "list(3).length()", "Console")
+    val a = analysed(code, "list(3).size()", "Console")
     val cells = a.memory.allocations.filter(_._1.contains("List of Box3.unfoldLoop")).values.flatten.toList
     assert(cells.nonEmpty, a.memory.allocations.keys)
     cells.foreach { c =>
