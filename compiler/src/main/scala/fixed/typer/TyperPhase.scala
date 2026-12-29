@@ -23,7 +23,8 @@ object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     val read = unit.copy(lock = unit.lock.orElse(Some(PropsLock.read(unit.source))))
     unit.tree.fold(unit)(written =>
-      typed(read, FieldFolds(PartFolds(ConstantUses(written, unit.externalModules, unit.computed))))
+      val external = unit.externalModules
+      typed(read, FieldFolds(PartFolds(ConstantUses(written, external, unit.computed), external.values.flatten)))
     )
 
   /** `written` typed with each `unfold` in the form that `choices` leaves it ([[Unfolding]]), and again where its types
@@ -143,7 +144,7 @@ object TyperPhase extends Phase:
     val effects = fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum
     val stated = itemsOf(tree).collect { case d: Trees.CapDecl => fixed.prover.Props.declaredIn(d.body).size }.sum
     val equalities = fixed.prover.Props.declaredIn(itemsOf(tree)).size
-    val bound = (fns.size + bodies.symbolOf.size + 2) * (effects + 2) + 1 + 2 * (stated + equalities)
+    val bound = (fns.size + bodies.symbols.size + 2) * (effects + 2) + 1 + 2 * (stated + equalities)
     @scala.annotation.tailrec
     def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts, floats: Set[Span]): TyperState =
       assert(round <= bound, s"typing did not settle within $bound rounds")

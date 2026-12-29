@@ -68,8 +68,8 @@ object Kept:
     val lendable = lendableIn(owns, _ => true)
 
     /** Those that a call of the function itself leaves uncounted all the way down: the function reads them, and so does
-      * whatever it passes them or a part of them to, and no round of a loop gives it a value of its own for one. No copy
-      * is needed to lend one.
+      * whatever it passes them or a part of them to, no text among them may grow in it ([[Consume.growing]]), and no round
+      * of a loop gives it a value of its own for one. No copy is needed to lend one.
       */
     val rounds = Consume.Jumps(owns)
     val jumps = (among: Set[Param]) =>
@@ -77,7 +77,7 @@ object Kept:
       rounds(owns.map(f => f.name -> lent.getOrElse(f.name, Set.empty)).toMap).toList.flatMap((f, at) =>
         at.map(f -> _)
       ).toSet
-    val settled = Core.fix(read)(among => lendableIn(owns, jumps(among)))
+    val settled = Core.fix(read -- Consume.growing(owns))(among => lendableIn(owns, jumps(among)))
 
     /** The parameters that every call of a function lends it, which its lanes would share: those it only passes on. */
     val always = eligible.map { f =>

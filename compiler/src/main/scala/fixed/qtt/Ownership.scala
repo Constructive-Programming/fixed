@@ -5,8 +5,8 @@ import java.util.concurrent.atomic.AtomicReference
 import scala.collection.mutable
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.core.{EffectBound, SymbolId, SymbolTable, Type}
-import fixed.typer.{MemberTables, Stdlib}
+import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
+import fixed.typer.{MemberTables, Members, Satisfaction, Stdlib}
 import fixed.util.Diagnostic
 
 /** The analysis results, keyed by tree identity. */
@@ -20,6 +20,7 @@ final class OwnershipTable private[qtt] (
     calls: java.util.IdentityHashMap[Tree, List[(SymbolId, Type, TypeCleanup)]],
     moves: java.util.IdentityHashMap[Tree, Tree],
     transfers: java.util.IdentityHashMap[Tree, Tree],
+    waits: java.util.IdentityHashMap[Tree, Tree],
     plans: Type => TypeCleanup,
     suppressedAt: java.util.IdentityHashMap[Tree, List[(EffectBound, Type)]] = java.util.IdentityHashMap(),
     val suppressible: List[(EffectBound, Type)] = Nil,
@@ -61,6 +62,9 @@ final class OwnershipTable private[qtt] (
     */
   def transfers(t: Tree): Boolean = transfers.containsKey(t)
 
+  /** Whether an operand after `t`, in the same call or built value, may abort while the owned value of `t` waits. */
+  def waits(t: Tree): Boolean = waits.containsKey(t)
+
   def typeCleanup(t: Type): TypeCleanup = plans(t)
 
   /** The failure instances with a mandatory payload that an abortive clause `clause` may find suppressed on the
@@ -71,7 +75,7 @@ final class OwnershipTable private[qtt] (
 
 object OwnershipTable:
   val empty: OwnershipTable =
-    OwnershipTable(Map.empty, Map.empty, none, none, none, none, none, none, none, _ => TypeCleanup.NoCleanup)
+    OwnershipTable(Map.empty, Map.empty, none, none, none, none, none, none, none, none, _ => TypeCleanup.NoCleanup)
 
   /** A fresh, empty identity table. */
   private def none[A]: java.util.IdentityHashMap[Tree, A] = java.util.IdentityHashMap()
@@ -169,10 +173,31 @@ final private[qtt] class Analysis(
       }
       case m: Trees.FnLike <- body
       if m.body.isDefined && !releases.exists(_._1 eq m)
-      id <- typing.bodies.symbolOf.get(m.span).toList
+      id <- typing.bodies.symbolOf(m).toList
       of <- cap.flatMap(symbols.scope.get).flatMap(symbols.capability).toList
       entry <- typing.members.definedBy(of, MemberTables.kindOf(m), m.name).take(1)
     yield (m, id, entry.member.id)
+
+  /** The member that each body of [[members]] is of. */
+  val memberOf: Map[SymbolId, SymbolId] = members.map((_, body, member) => body -> member).toMap
+
+  val holding = Holding(symbols)
+
+  private val standings = mutable.HashMap.empty[Type, List[Type]]
+
+  /** The types that a value of type `t` may have: `t` itself, or for a result `is C` the data types that satisfy `C`. */
+  def standing(t: Type): List[Type] = standings.getOrElseUpdate(
+    t,
+    t match
+      case _: (Type.IsBound | Type.CapRef) =>
+        val caps = Members.expandAliases(symbols, List(t)).collect { case Type.CapRef(c, _, _) => c }
+        symbols.denotations.filter(_.kind == SymKind.Data).map(d => Type.TypeRef(d.id, Nil))
+          .filter(d =>
+            caps.forall(c => unit.typing.exists(s => Satisfaction.boundsReach(s, symbols.satisfactionsOf(d), c)))
+          )
+          .toList
+      case _ => List(t)
+  )
 
   /** Whether satisfaction `s` is of `Resource` or of a capability extending it (`cap Closeable extends Resource of E`). */
   private def releasing(s: Trees.SatisfiesDecl): Boolean =
@@ -268,6 +293,7 @@ final private[qtt] class Round(
   val calls = java.util.IdentityHashMap[Tree, List[(SymbolId, Type, TypeCleanup)]]()
   val moves = java.util.IdentityHashMap[Tree, Tree]()
   val transfers = java.util.IdentityHashMap[Tree, Tree]()
+  val waits = java.util.IdentityHashMap[Tree, Tree]()
   val suppressedAt = java.util.IdentityHashMap[Tree, List[(EffectBound, Type)]]()
 
   /** Every failure instance with a mandatory payload this round met in a row or a cleanup ([[WalkBase.noteRow]]). */
@@ -295,6 +321,7 @@ final private[qtt] class Round(
       calls,
       moves,
       transfers,
+      waits,
       types.cleanup,
       suppressedAt,
       suppressible.toList,

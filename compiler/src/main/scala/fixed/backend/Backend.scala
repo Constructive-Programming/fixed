@@ -7,6 +7,7 @@ import scala.sys.process.{Process, ProcessLogger}
 import scala.util.Using
 
 import fixed.CompilationUnit
+import fixed.ast.Trees.SatisfiesDecl
 import fixed.core.{EffectRow, SymKind, SymbolId, Type, render}
 import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
@@ -47,7 +48,9 @@ final case class Analysed(
     pkg: String = "",
     unevaluated: Map[String, String] = Map.empty,
     needs: Map[String, List[(Int, Int)]] = Map.empty,
-    flat: Boolean = false
+    flat: Boolean = false,
+    /** The places of the capabilities in `satisfies` clauses: a member that the compiler makes stands there. */
+    clauses: Set[Span] = Set.empty
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -70,7 +73,7 @@ final case class Analysed(
   * ([[Lanes]]), with the same results; with `flat` off (`--no-flat-values`, for measurement), a
   * record or a variant is a cell and not the words of its fields ([[FlatValues]]); with `recursiveInline` off
   * (`--no-recursive-inline`, for differential testing and measurement), bounded self-inlining and dominating
-  * pure-call sharing are skipped ([[RecursiveInline]]). With `internal` off (the
+  * pure-call sharing are skipped ([[RecursiveInline]]), and continuation frames are not merged ([[YieldRests]]). With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -292,30 +295,33 @@ object Backend:
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
       val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet, unit.constantSteps)
-      val copied = Steps(evaluated, lower.fips.contains, steps, Some(lower)).map(Retests(_))
+      val lifted = Lifted(evaluated, versionRoots.toSet)
+      val copied = Steps(lifted, lower.fips.contains, steps, Some(lower)).map(Retests(_))
       val closures = Dispatch.closures(copied, versionRoots)
       val called =
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
       val spread = if flat then FlatValues.spread(called) else called
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
-      val inlined =
-        if !recursiveInline then spread
-        else
-          val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
-          val tracked = (v: String) => lower.types.get(v).exists(trackedType)
-          val copyMeta = (from: Atom.Var, to: Atom.Var) =>
-            lower.types.get(from.name).foreach(lower.types(to.name) = _)
-            lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
-          RecursiveInline(spread, fip, tracked, copyMeta)
-      val cleaned = CurrentHandlers.stripUnusedEvidence(inlined)
+      val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
+      val tracked = (v: String) => lower.types.get(v).exists(trackedType)
+      val copyMeta = (from: Atom.Var, to: Atom.Var) =>
+        lower.types.get(from.name).foreach(lower.types(to.name) = _)
+        lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
+      val inlined = if recursiveInline then RecursiveInline(spread, fip, tracked, copyMeta) else spread
+      val yielding = if unit.packageName.isEmpty && recursiveInline then
+        Yields.yielding(inlined, lower.yieldSites.toMap)
+      else Set.empty[String]
+      val rested = YieldRests.Mover(inlined, yielding, f => fip(f) || Forks.lane(f), tracked, copyMeta).run()
+      val cleaned = CurrentHandlers.stripUnusedEvidence(rested)
       val fns =
         Yields(
           cleaned,
           unit.packageName.nonEmpty,
           lower.yieldSites.toMap,
           lower.yieldClosures.toSet,
-          lower.yieldTables.toSet
+          lower.yieldTables.toSet,
+          lower.flat
         )
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a
@@ -379,7 +385,8 @@ object Backend:
         unit.packageName.getOrElse(""),
         unevaluated,
         lower.exportedNeeds,
-        flat
+        flat,
+        unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet
       )
   }
 

@@ -48,11 +48,12 @@ object Yields:
       isPackage: Boolean = false,
       sites: Map[String, YieldSite] = Map.empty,
       closures: Set[String] = Set.empty,
-      tables: Set[String] = Set.empty
+      tables: Set[String] = Set.empty,
+      flat: Boolean = true
   ): List[Fn] =
     val propagated = if isPackage then propagateClosures(fns, closures) else closures
     val ctx = YieldCtx(isPackage, propagated, tables)
-    if !hasYields(fns, ctx) then fns else Rewriter(fns, isPackage, sites, propagated, tables).run()
+    if !hasYields(fns, ctx) then fns else Rewriter(fns, isPackage, sites, propagated, tables, flat).run()
 
   /** In a package, close the marked closure variables under `Move` aliases and positional forwarding through direct
     * calls and handler-subject catches, so a renamed or forwarded marker can never drop a capturing call.
@@ -110,6 +111,11 @@ object Yields:
     def proved(s: Set[String]) = s.filter(f => !code(f).exists((_, r) => leaves(r, s)))
     Core.fix(code.keySet)(proved)
 
+  /** The functions of a program that may yield; none if no operation captures. */
+  def yielding(fns: List[Fn], sites: Map[String, YieldSite]): Set[String] =
+    if !hasYields(fns, YieldCtx(false, Set.empty, Set.empty)) then Set.empty
+    else Rewriter(fns, false, sites, Set.empty, Set.empty, true).yielding
+
   sealed private trait SlotTree
   final private case class Leaf(index: Int, ctype: CType) extends SlotTree
   final private case class Node(children: List[SlotTree]) extends SlotTree
@@ -119,7 +125,8 @@ object Yields:
       isPackage: Boolean,
       sites: Map[String, YieldSite],
       yieldClosures: Set[String],
-      yieldTables: Set[String]
+      yieldTables: Set[String],
+      flat: Boolean
   ):
     private val AllSites = -1
     private def closureYields(c: Atom): Boolean =
@@ -219,6 +226,8 @@ object Yields:
     private def mayYield(f: String): Boolean =
       if isPackage then !nonYieldingSet(f)
       else escaping.getOrElse(f, Set(AllSites)).nonEmpty
+
+    def yielding: Set[String] = original.map(_.name).filter(mayYield).toSet
 
     private def subjectEsc(s: Int, esc: Map[String, Set[Int]]): Set[Int] =
       subjectsOfSite.get(s) match
@@ -414,22 +423,26 @@ object Yields:
         val ws = wordVars(ts)
         val joined = Let(l, Rhs.Call(FlatValues.join, ws.map(_._1), runtime = true), rest)
         letWords(ws, (_, j) => Rhs.Field(box, j), joined)
-      def go(cell: Atom, cs: List[SlotTree], slot: Int, cont: () => Expr): Expr = cs match
-        case Nil                 => cont()
-        case Leaf(-1, _) :: rest =>
-          Let(innerVar, Rhs.Field(cell, slot), go(cell, rest, slot + 1, cont))
-        case Leaf(i, _) :: rest =>
+      def placed(cs: List[SlotTree]) =
+        val fields = cs.map {
+          case Leaf(_, t) => t
+          case Node(_)    => CType.Boxed
+        }
+        cs.zip(Layout.placed(fields, flat))
+      def go(cell: Atom, cs: List[(SlotTree, Layout.Place)], cont: () => Expr): Expr = cs match
+        case Nil                       => cont()
+        case (Leaf(-1, _), at) :: rest => Let(innerVar, Layout.read(cell, at), go(cell, rest, cont))
+        case (Leaf(i, _), at) :: rest  =>
           val l = live(i)
           words(l.ctype) match
             case Some(ts) =>
               val box = fresh("box", CType.Boxed)
-              Let(box, Rhs.Field(cell, slot), bindWords(box, l, ts, go(cell, rest, slot + 1, cont)))
-            case None =>
-              Let(l, Rhs.Field(cell, slot), go(cell, rest, slot + 1, cont))
-        case Node(children) :: rest =>
+              Let(box, Layout.read(cell, at), bindWords(box, l, ts, go(cell, rest, cont)))
+            case None => Let(l, Layout.read(cell, at), go(cell, rest, cont))
+        case (Node(children), at) :: rest =>
           val chunk = fresh("chunk", CType.Boxed)
-          Let(chunk, Rhs.Field(cell, slot), go(chunk, children, 0, () => go(cell, rest, slot + 1, cont)))
-      go(cell, rootTree(live), 0, () => k(innerVar))
+          Let(chunk, Layout.read(cell, at), go(chunk, placed(children), () => go(cell, rest, cont)))
+      go(cell, placed(rootTree(live)), () => k(innerVar))
 
     /** Convert the value `a` of type `rt` to the frame's `Slot(wRet.name)` result. A generic `Slot(w)` value keeps
       * its runtime witness: where the caller asks for fewer words (a reference slot for a flat multi-word value),

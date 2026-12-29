@@ -168,6 +168,25 @@ r2
 2
 => yes
 
+## row resource in a type given for a bound
+@code
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("r".concat(self.n.show()))
+
+fn rest(consume xs: C is Sequencing of H) -> C = xs.tail()
+
+fn main() -> () with Console =
+    let t = rest([H.H(1), H.H(2)])
+    Console.printLine("end")
+@out
+r1
+end
+r2
+=> wrong (gap 34)
+
 ## row resource in a closure
 @code
 data H:

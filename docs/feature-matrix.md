@@ -64,22 +64,26 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 
 | Work of one step | `tabulate` | own calls, step after them | derived `fold` | `par` |
 |---|---|---|---|---|
-| computes an immediate | yes / seq | yes / test | yes | yes / test |
-| reads a shared string | yes / seq | yes | yes / seq | yes / seq |
+| computes an immediate | yes / seq | yes / test | yes | yes |
+| reads a shared string | yes / seq | yes | yes / seq | yes |
 | keeps a shared string | seq | seq | yes, if only read there | yes |
 | makes a string and returns it | yes / seq | yes | yes | yes |
 | calls a closure it was given | yes | yes | yes | yes |
-| calls a member of a capability | yes / seq | yes | yes / seq | yes / seq |
+| calls a member of a capability | yes / seq | yes | yes / seq | yes |
 | may abort, arithmetic or `Fail` | yes | yes | yes | yes |
 | aborts and handles it inside | yes | yes | yes | yes |
 | `Diverge` | seq | seq | seq | `E113` |
 | `Console` | seq | seq | seq | `E113` |
 
 - The abortive rows are the strongest part: every form keeps the first failure in order, and it is the same with one lane and eight.
+- `parMap` and `parFoldMap` (`spec/stdlib.md` §4.18) have the column of `par`, but for "keeps a shared string": one reference for each
+  element is more than the parent can make before the fork, so that is `E113` (gap 17).
 - "Keeps a shared string" is the one row where the memory model alone keeps calls in order (Rule MM17.3). A lane of a `par` may pass the
   string on: the parent makes the reference before the fork (Rule MM17.1.a, 2026-12-27).
 - Since 2026-12-29 an array holds strings and records, so a `tabulate` can return them; it was `B005`.
-- The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table.
+- The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table. A `par` does not
+  lose them: the clones it needs are built in every build mode (`spec/compilation_model.md` Rule CM5.5 item 5, 2026-12-29). Until then
+  `--no-specialise` and a spent budget ran it in order with no word.
 - **Position of the step.** The second column holds where the step comes after both calls. With an `if`, a `match`, a call
   or a closure *between* them the function is no fork site, and the report does not say so. This is the order in which one
   writes a node (gap 5):
@@ -208,6 +212,7 @@ Rule Q5.13.c promises the result of the sequential program, and rests on Rule Q5
 |---|---|---|---|---|---|
 | `fip` | `E110` + `E113` | `E110` for any `A` that may be counted | yes | · | · |
 | resource, lent | yes | yes | yes, released once | `B005` | yes, released once |
+| resource, in a type given for a bound | · | released twice where a member hands on a part (gap 34) | · | · | · |
 | resource, made there | `E113` | · | yes | `B005` | · |
 | effect that resumes, handled outside | `E113` | · | · | · | · |
 | effect that resumes, handled inside | yes | · | · | · | · |
@@ -243,6 +248,10 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | `pub data` with an invariant | yes (2026-12-28) |
 | closure in a lane, member in a lane | `E113` |
 | result chosen by the compiler, `-> is Folding of u64` | `B005` in the library, also if it is an argument given back; in one program, yes (2026-12-29) (gap 22) |
+| `parMap`, `parFoldMap` with a lambda, of an array, also through a bound `is Parallel of u64` | yes |
+| a recursive `pub data` of the library with `pub Tree satisfies Folding`, folded by the importer | yes; before 2026-12-29 the linked program did not end |
+| `pub Tree satisfies Parallel`, or a `map` of its own in `pub Tree satisfies Functor`: a member that builds a `Tree of B` for a `B` of the member | yes (2026-12-29), a resource as `B` too |
+| `par` over a value that holds the library's recursive type, whose `fold` is the library's | `E113` (gap 16) |
 
 Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
 should be. The border was the axis with most holes. The test
@@ -312,7 +321,7 @@ failure, and 64 KiB for 1,000 calls is 65 bytes a call. A pending failure is one
 | No shared writes (disentanglement: MPL) | · | plain counts, no atomics | yes | yes |
 | Witness tables (Swift) | hides facts | seq behind a table | is the form | yes |
 | Refinements (Liquid Haskell) | is the form | yes | yes | `E107` |
-| Classes with laws (Haskell) | is a form | `Parallel` not built | is the form | · |
+| Classes with laws (Haskell) | is a form | `Parallel`: `Monoid` owes its laws | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
 | Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes |
 | Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
@@ -393,6 +402,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
+| 34 | A resource inside a type given for a bound, `rest(xs)` with `fn rest(xs: C is Sequencing of H) -> C = xs.tail()`: the call through the bound does not show that the member hands on a part of `xs`, so the part is released twice. The same call on a `List of H` is `E072` | wrong result | 6 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
@@ -419,10 +429,10 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 5 | A step (`if`, `match`, a call, a closure) between two own calls: no lanes, and no word in the report | silent | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
-| 16 | In a package, a lane may not call a closure or a member | refused | 7 |
-| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds | in order, or refused | 1 |
+| 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
+| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
 | 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
-| 19 | The shared version of generic code: `tabulate` does not test the witness, and no form looks through a table | in order | 1 |
+| 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
 

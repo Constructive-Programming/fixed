@@ -6,10 +6,12 @@ import fixed.util.Span
 
 /** The bodies of the program's members as `fn`s that a call may know (`spec/effects.md` Rule E3.6.e.4): each body that a
   * satisfaction writes, and each default body of a capability, has a symbol whose parameters are the member's, `self`
-  * first. `symbolOf`: by the span of the body's declaration; `runs`: the one body of the program that a member, by its
-  * identity, runs on a type.
+  * first. `symbols`: by the place and the name of the body's declaration, since the members made for one satisfaction
+  * stand at one place; `runs`: the one body of the program that a member, by its identity, runs on a type.
   */
-final case class MemberBodies(symbolOf: Map[Span, SymbolId], runs: Map[(Type, SymbolId), SymbolId]):
+final case class MemberBodies(symbols: Map[(Span, String), SymbolId], runs: Map[(Type, SymbolId), SymbolId]):
+
+  def symbolOf(fn: Trees.FnLike): Option[SymbolId] = symbols.get(fn.span -> fn.name)
 
   /** The body that `member` runs on a value of type `t`; none for a type known by its bounds, for a member the compiler
     * gives, and where two bodies or another package's may run.
@@ -45,17 +47,19 @@ object MemberBodies:
         fn <- bodies(c.body)
         m <- MemberTables.defined(symbols, cap, fn)
       yield (c.name, m, fn)
-    val (table, symbolOf) = (written ++ defaults).foldLeft((symbols, Map.empty[Span, SymbolId])) {
+    val (table, symbolOf) = (written ++ defaults).foldLeft((symbols, Map.empty[(Span, String), SymbolId])) {
       case ((t, known), (owner, member, fn)) =>
         val (t1, id) = t.enter(s"$owner.${fn.name}", SymbolId.Root, SymKind.Method, member.info, fn.span)
         val self = if MemberTables.kindOf(fn) == SymKind.Method then List("self" -> fn.span) else Nil
         val t2 = (self ++ fn.params.map(p => p.name -> p.span)).foldLeft(t1) { case (ti, (name, at)) =>
           ti.enter(name, id, SymKind.ValueParam, Type.NeverType, at)._1
         }
-        (t2, known.updated(fn.span, id))
+        (t2, known.updated(fn.span -> fn.name, id))
     }
-    val mine = written.map((name, m, fn) => (Merges.named(symbols, name), members.identity(m.id)) -> symbolOf(fn.span))
-    val byDefault = defaults.map((_, m, fn) => m.id -> symbolOf(fn.span)).toMap
+    val mine = written.map((name, m, fn) =>
+      (Merges.named(symbols, name), members.identity(m.id)) -> symbolOf(fn.span -> fn.name)
+    )
+    val byDefault = defaults.map((_, m, fn) => m.id -> symbolOf(fn.span -> fn.name)).toMap
     val inherited =
       for
         (d, cap) <- satisfactions

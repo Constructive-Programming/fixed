@@ -1,11 +1,13 @@
 package fixed.backend
 
+import scala.collection.mutable
+
 import fixed.ast.Tree
 import fixed.ast.Trees.FnDecl
 import fixed.backend.Atom.Var
 import fixed.core.{EffectBound, EffectRow, SymbolId, Type, render}
 import fixed.qtt.{LinearEffects, Ownership, OwnershipTable}
-import fixed.typer.Resources
+import fixed.typer.{Members, Resources}
 import fixed.util.{DiagCode, Span}
 
 /** Executable resource cleanup (`docs/plans/resource-ownership.md`, item 52), in every build mode.
@@ -70,8 +72,14 @@ private[backend] trait Cleanups:
   /** Whether `t` has a `satisfies Resource` body for `release`. */
   private def released(t: Type): Boolean = releaseMember.exists(hasBody(t, _, fromPrelude = false))
 
-  /** Walking substituted fields here can diverge before encountering a stored resource. */
-  private lazy val requiresCleanup = Ownership.cleanupRequired(symbols)
+  /** Walking substituted fields here can diverge before encountering a stored resource. A type parameter without a
+    * symbol ([[Generated.R]], an implicit one) counts as a declared one.
+    */
+  private lazy val requiresCleanup: Type => Boolean =
+    val (required, declared) = (Ownership.cleanupRequired(symbols), ownParams(symbols.prelude("List")).head)
+    t =>
+      val unnamed = typeParamsIn(t).collect { case p: Type.TypeVar => p -> declared }
+      required(if unnamed.isEmpty then t else Members.replaced(t, unnamed.toMap))
 
   private[backend] def needsCleanup(t: Type): Boolean =
     canRelease && releaseMember.isDefined && (isTypeParam(t) || released(t) || requiresCleanup(t))
@@ -152,8 +160,8 @@ private[backend] trait Cleanups:
     )
 
   /** The instantiated row `fx` of the callee at call `at`, with the inferred `Cleanup of X` it takes ([[inferredRow]])
-    * at the call's instantiation, as the analysis records it, in the same order. The analysis does not walk the body
-    * of a member other than `release`: a call there, of top-level `callee` through `ref`, reads what `callee` takes.
+    * at the call's instantiation, as the analysis records it, in the same order. For a call that it does not record, of
+    * top-level `callee` through `ref`, they are those that `callee` takes.
     */
   private[backend] def callRow(fx: EffectRow, at: Tree, sc: Scope, callee: Option[(SymbolId, Tree)] = None): EffectRow =
     withCleanups(fx)(
@@ -189,6 +197,56 @@ private[backend] trait Cleanups:
       else cleanupClosure(t, s, at, building)(held)
     }(sc)
 
+  /** Which of the types that a version of a member is built at it takes the evidence `Cleanup` of ([[memberEvidence]]):
+    * places among the member's own type parameters, or among the arguments and the result of a derived member.
+    */
+  private val memberCleanups = mutable.Map.empty[String, List[Int]]
+
+  /** The evidence parameters of version `f` of a member at `types`, after its witnesses and tables: one for each type
+    * that needs a cleanup, under its key. A capability writes no `Cleanup of T` for a type parameter `T` of its
+    * member's own, so every version takes it, whether or not its body cleans one (`spec/compilation_model.md` CM4.3).
+    */
+  private[backend] def cleanupParams(f: String, types: List[Type]): List[(String, Var)] =
+    val taken = types.zipWithIndex.filter((t, _) => !isRow(t) && needsCleanup(t))
+    if taken.nonEmpty then memberCleanups(f) = taken.map(_._2)
+    taken.flatMap((t, _) => cleanupSlot(t)).map(slot => slot.key -> evidenceVar(slot))
+
+  /** How many evidence parameters version `f` of a member takes ([[cleanupParams]]). */
+  private[backend] def cleanupCount(f: String): Int = memberCleanups.get(f).fold(0)(_.size)
+
+  private def cleanupSlot(t: Type): Option[EvidenceSlot] =
+    for
+      e <- cleanupEffect
+      key <- cleanupKey(t)
+    yield EvidenceSlot(key, e, List(t), "cleanup")
+
+  /** The evidence that version `f` of a member takes, called at `types` ([[cleanupParams]]). */
+  private[backend] def memberEvidence(f: String, types: List[Type], sc: Scope, at: Span): (List[Atom] => Expr) => Expr =
+    cleanupsOf(memberCleanups.getOrElse(f, Nil).map(types), sc, at)
+
+  /** A closure that cleans a value, for each of `types`: one that does nothing where `sc` cannot clean such a value, as
+    * the analysis then shows that none is cleaned.
+    */
+  private[backend] def cleanupsOf(types: List[Type], sc: Scope, at: Span)(k: List[Atom] => Expr): Expr =
+    types match
+      case Nil       => k(Nil)
+      case t :: more =>
+        val next = (c: Atom) => cleanupsOf(more, sc, at)(cs => k(c :: cs))
+        if needsCleanup(t) && evidenced(t, sc) then
+          val row = EffectRow(cleanupEffect.toList.map(EffectBound(_, List(t))))
+          withCleanupEvidence(row, sc, at)(held => next(held.evidence(cleanupKey(t).get)))
+        else closure(List(typed(fresh("owned", ctype(t, at)), t, at)), Expr.Ret(Atom.UnitC), CType.Unit)(next)
+
+  /** Whether `sc` holds the evidence that cleaning a `t` needs, as [[cleanupValue]] does it. */
+  private def evidenced(t: Type, sc: Scope, seen: Set[Type] = Set.empty): Boolean =
+    seen(t) || !needsCleanup(t) || cleanupKey(t).exists(sc.evidence.contains) || !isTypeParam(t) && (
+      if released(t) || importedRelease(t).isDefined then !releaseEvidenceMissing(t, sc)
+      else
+        dataOf(t).exists((d, args) =>
+          symbols.variantsOf(d).forall(v => fieldTypes(d, args, v.id).forall(evidenced(_, sc, seen + t)))
+        )
+    )
+
   private val maxReleaseDepth = 16
 
   private def tooDeep(t: Type, remaining: Int = maxReleaseDepth): Boolean =
@@ -218,7 +276,7 @@ private[backend] trait Cleanups:
     * holding the last of those failures, the instances the clause releases with their payload types (tagged ids), and
     * the other instances of the program whose payloads need a release.
     */
-  private[backend] val obligationPlans = scala.collection.mutable.Map.empty[String, (List[(Atom, Type)], List[Atom])]
+  private[backend] val obligationPlans = mutable.Map.empty[String, (List[(Atom, Type)], List[Atom])]
 
   private[backend] def obligation(a: Atom): Boolean = a match
     case v: Var => obligationPlans.contains(v.name)
@@ -424,6 +482,19 @@ object Cleanups:
     * ([[CleanupPlacement.untilMoved]]).
     */
   final case class Pending(binder: Tree, sites: List[Tree], v: Atom, t: Type)
+
+  /** One value that a receiver of several takes ([[CleanupPlacement.inTurn]]), of type `tpe`, made by `make` at `at`.
+    * `waits`: it needs a cleanup until the receiver has it. `quiet`: making it aborts nowhere. `takes`: the waiting value
+    * that making it hands over.
+    */
+  final case class Step(
+      tpe: Type,
+      at: Span,
+      make: (Atom => Expr) => Expr,
+      waits: Boolean = false,
+      quiet: Boolean = false,
+      takes: Option[Atom] = None
+  )
 
   /** The boundary a call or operator that moves an earlier owner puts around the call alone, after its operands:
     * `late`, the pending owners acquired after the moved one and live across the call, cleaned if the callee aborts.

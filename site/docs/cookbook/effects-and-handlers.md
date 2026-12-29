@@ -105,7 +105,10 @@ This ordinary effect clause is not inferred linear because it performs
 `Console` before resuming, so it lowers through yield-bubbling
 continuation frames: the operation starts a yield, the suspended
 continuation is captured in Perceus cells, the clause prints the
-message, and `resume(())` reinstates the continuation. A clause whose
+message, and `resume(())` reinstates the continuation. A yield saves one
+cell for each call on the way to the handler that has work left; the
+compiler merges small functions and loops on that way, so a choice in the
+step of a `fold` usually saves one cell. A clause whose
 body only evaluates the resume value and resumes in tail position is
 verified and lowered directly, with no continuation cell.
 
@@ -312,6 +315,18 @@ through the `Cleanup of T` it infers. A capability extending `Resource of E`
 inherits this behavior. When you pass `discard` as a callback whose type
 names the release effects, its cleanup uses the handlers supplied when
 the callback runs.
+
+A value that waits for the next argument counts as well. In
+`Two.Two(open(1), open(3))` the first handle is released when the second
+`open` fails, so the row of the function names the effects of that release
+(Rule Q7.6.0). The same holds of a call that builds several values with
+your function: `xs.map((i) -> open(i))` releases the handles it has made
+when a later `open` fails (Rule Q7.6.c.1). A `par` cannot release between
+its lanes, so `par Two.Two(open(1), open(3))` is `E113`.
+
+`tail`, `head` and `orElse` may return a part of a value that they only
+borrow, so they take no value that holds a resource (`E072`). Use a
+`match` there.
 
 You can require one effect and let the caller supply the rest.
 

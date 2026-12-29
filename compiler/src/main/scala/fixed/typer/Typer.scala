@@ -512,6 +512,11 @@ object Typer:
   private[typer] def requireBound(s: TyperState, c: BoundCheck, last: Boolean = false): TyperState =
     val t = s.unifier.zonk(c.value)
     def lacks(u: Type) = Satisfaction.holds(s, u, c.cap, Nil).isEmpty
+
+    /** A function has no capability, whatever its parts will be: the error is made here, where [[Choice]] sees it. */
+    val known = t match
+      case _: Type.ArrowType => true
+      case _                 => last || Members.settled(t)
     def abstracts(u: Type): List[Type] =
       if Members.abstractType(s, u) then List(u).filter(lacks) else u.children.flatMap(abstracts)
 
@@ -519,7 +524,7 @@ object Typer:
     def assuming(ps: List[Type])(u: Type): Type = if ps.contains(u) then Type.NeverType else u.mapChildren(assuming(ps))
     t match
       case Type.TypeVar(_) | Type.AppliedVar(_, _) if last => s
-      case _ if !last && !Members.settled(t)               => s.copy(boundChecks = c :: s.boundChecks)
+      case _ if !known                                     => s.copy(boundChecks = c :: s.boundChecks)
       case _ if !lacks(t)                                  => s
       case _                                               =>
         val ps = abstracts(t).distinct
@@ -784,7 +789,7 @@ object Typer:
       sig: Type.ArrowType
   )(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
-      val known = s.bodies.symbolOf.get(fn.span)
+      val known = s.bodies.symbolOf(fn)
       val (s1, inner) = known.fold(s.enterLocals(ctx, locals, body.span))(id =>
         Ranges.within(s.copy(symbols = s.symbols.refine(id, sig)), id, locals)
       )

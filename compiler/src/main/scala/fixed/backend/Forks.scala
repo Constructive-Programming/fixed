@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.backend.Atom.Var
 import fixed.backend.Expr.Let
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Which calls run in parallel lanes (`spec/quantities.md` Rule Q5.13, `docs/plans/parallel-lanes.md`), and the code that
   * does so. Decided on reference-counted code, as [[Lanes]] is, and by what it asks of a lane. Two kinds of calls are the
@@ -26,8 +26,12 @@ private[backend] object Forks:
   /** As many sides as the runtime's `MAX_SIDES`; a call after them is an ordinary one. */
   private val most = 8
 
-  /** The name of the `n`th function lowered, for a lane of the `par` at offset `at`. */
-  def laneName(at: Int, n: Int): String = s"par.$at.$n"
+  /** The name of the `n`th function lowered, for a lane of the `par` at offset `at`, or for the `tabulate` after it, whose
+    * steps are the lanes.
+    */
+  def laneName(at: Int, n: Int, steps: Boolean): String = s"par.$at.${if steps then "steps" else ""}$n"
+
+  private def steps(f: String): Boolean = f.startsWith("steps", par(f).length + 1)
 
   /** Whether `f` is a lane of a `par`, or a copy of one: `par` is a keyword, so no name of a program starts so. */
   def lane(f: String): Boolean = f.startsWith("par.")
@@ -73,17 +77,28 @@ private[backend] object Forks:
   def lanes(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
     val check = Lanes.Check(p)
     val byName = p.counted.map(f => f.name -> f).toMap
+
+    /** The lanes that the body of `g` calls. */
+    def asks(g: Fn) = Regions.calls(g.body).collect { case (x, g, _) if lane(g) => (x, g) }
+
+    /** Those after it that wait behind a boundary, for the release of what an earlier lane made ([[CleanupPlacement.inTurn]]). */
+    def behind(g: Fn): List[(String, String)] =
+      Core.lets(g.body).collect { case (_, Rhs.Catch(h, _)) => h }.flatMap(byName.get).flatMap(h =>
+        asks(h) ++ behind(h)
+      )
     p.counted.map { f =>
-      val asked = Regions.calls(f.body).collect { case (x, g, _) if lane(g) => (x, g) }
-      val alone = asked.groupBy((_, g) => par(g)).filter(_._2.sizeIs < 2).keySet
+      val asked = asks(f)
+      val alone = (asked ++ behind(f)).groupBy((_, g) => par(g)).filter(_._2.sizeIs < 2).keySet
       val found = pars(f, byName).flatMap(_.map(s => s.x.name -> s)).toMap
-      f.name -> asked.filterNot((_, g) => alone(par(g))).map((x, g) =>
-        found.get(x).fold(
-          Lanes.Site(f.name, x, g, Some("something must run between the lanes, such as the release of a resource"))
-        ) { s =>
-          val v = judged(check, byName(g), s)
-          Lanes.Site(f.name, x, g, v.refused, v.open.values.headOption)
-        }
+      f.name -> asked.filter((_, g) => steps(g) || !alone(par(g))).map((x, g) =>
+        if steps(g) then Lanes.Site(f.name, x, g, filling(g, byName, check))
+        else
+          found.get(x).fold(
+            Lanes.Site(f.name, x, g, Some("something must run between the lanes, such as the release of a resource"))
+          ) { s =>
+            val v = judged(check, byName(g), s)
+            Lanes.Site(f.name, x, g, v.refused, v.open.values.headOption)
+          }
       )
     }.filter(_._2.nonEmpty).toMap
 
@@ -92,19 +107,50 @@ private[backend] object Forks:
     */
   def refusals(p: Lending.Prepared): List[Diagnostic] =
     val run = Core.running(p.counted)
+    val calls =
+      p.counted.filter(f => run(f.name)).flatMap(f => Regions.calls(f.body).map((x, g, _) => g -> (x, f.name)))
+        .groupMap(_._1)(_._2)
+
+    /** The calls in the program that lead to one of `from`, functions of the prelude or members that the compiler made:
+      * none for the shared version of a member that a package has beside the one its calls run.
+      */
+    def outside(from: List[String], seen: Set[String]): List[Span] =
+      val (own, library) =
+        from.flatMap(calls.getOrElse(_, Nil)).map((x, f) => p.a.spans(x) -> f).partition((at, _) => program(at))
+      val more = library.map(_._2).distinct.filterNot(seen)
+      own.map(_._1) ++ (if more.isEmpty then Nil else outside(more, seen ++ more))
+    def program(at: Span) = at != Span.NoSpan && !at.file.exists(_.library) && !p.a.clauses(at)
+    def places(s: Lanes.Site): List[(Span, String)] =
+      val at = p.a.spans(Steps.origin(Regions.origin(s.loop)))
+      if program(at) then List(at -> "a lane of `par`")
+      else outside(List(s.caller), Set(s.caller)).map(_ -> "a lane of this call")
     lanes(p).filter((f, _) => run(f)).values.flatten.flatMap(s =>
-      s.refused.map(why =>
-        Diagnostic(
-          Severity.Error,
-          DiagCode.E113,
-          p.a.spans(Steps.origin(Regions.origin(s.loop))),
-          s"a lane of `par` cannot run in parallel: $why",
-          Some(
-            "a lane may read what is made outside it, or pass it on whole into its result, but not take it apart to keep a part"
-          )
+      for
+        why <- s.refused.toList
+        (at, what) <- places(s)
+      yield Diagnostic(
+        Severity.Error,
+        DiagCode.E113,
+        at,
+        s"$what cannot run in parallel: $why",
+        Some(
+          "a lane may read what is made outside it, or pass it on whole into its result, but not take it apart to keep a part"
         )
       )
     ).toList.distinct.sortBy(_.span.start)
+
+  /** Why the steps of a `tabulate` that `par` stands before, and `lane` calls, cannot run in parallel: the first reason of
+    * the loops that it runs to fill an array (Rule Q5.13.e.2).
+    */
+  private def filling(lane: String, byName: Map[String, Fn], check: Lanes.Check): Option[String] =
+    val reached = Core.fix(Set(lane))(fs =>
+      fs ++ fs.flatMap(byName.get).filter(Lanes.loop(_).isEmpty).flatMap(f => Regions.direct(f.body))
+    )
+    reached.toList.sorted.flatMap(byName.get).flatMap(f =>
+      Lanes.loop(f).map(l => check.why(f, Some(l.array)).refused)
+    ) match
+      case Nil => Some("it fills no array in one loop")
+      case all => all.flatten.headOption
 
   /** What lanes may do with `g`, a lane of a `par` that `s` calls. The parent makes the references it gives before the
     * fork, so `s` has no steps of its own then: its arguments are what the parent has.
@@ -182,7 +228,8 @@ private[backend] object Forks:
     */
   private def sides(first: Var, c: Rhs.Call, rest: Expr, byName: Map[String, Fn]): List[Side] =
     val names = (as: List[Atom]) => as.flatMap(Core.vars).map(_.name).toSet
-    val belongs = if lane(c.fn) then (g: String) => lane(g) && par(g) == par(c.fn) else (g: String) => g == c.fn
+    val belongs =
+      if lane(c.fn) then (g: String) => lane(g) && par(g) == par(c.fn) && !steps(g) else (g: String) => g == c.fn
     val fits = (r: Rhs.Call, x: Var) =>
       byName.get(r.fn).exists(g => g.params.map(_.ctype) == r.args.map(_.tpe) && g.ret == x.ctype)
     val checks = (r: Rhs) =>
