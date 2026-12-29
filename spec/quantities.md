@@ -1,5 +1,7 @@
 # Fixed Quantities (QTT)
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.6.35
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-29
@@ -734,13 +736,13 @@ let result = x.value + x.lo                     // x.value: runtime read; x.lo: 
 
 | Document | Relationship |
 |---|---|
-| `spec/syntax_grammar.ebnf` | Syntactic forms whose bindings are governed by these rules |
-| `spec/type_system.md` | Rule 4.1, §5.9, Rule 6.1, §7.3.b — type-level rules referenced here |
-| `spec/properties.md` | Static verification of `prop` bodies; this doc states they are quantity 0 and excluded from the compiled artifact (Rule Q5.5) |
-| `spec/effects.md` | Effect-row composition and resumption contracts (`spec/effects.md` §3.5); this doc fixes `resume`'s quantity by contract (Rule Q5.11) and the resource barrier (Rule Q7.6.d) |
-| `spec/pattern_matching.md` | Match desugaring; pattern bindings (Rule Q5.8) follow standard rules |
-| `spec/memory_management.md` | Demand and exclusivity × lifetime class decide RC and reuse: exclusive → move and reuse in place; shared ∧ `Heap`/`Region` → dup/drop and `rc == 1` reuse; `0` → erased. Multishot continuation cells, handler snapshots and yield-point barriers are §14 there. M10 also computes the escape facts and classes of §20 there |
-| `spec/compilation_model.md` | The baseline version demands are inferred on; clones (Rule Q9.3); the table convention (Rule Q4.1.e) |
-| `spec/cost.md` | Cost props: `releases` is defined on `exclusive` parts |
-| `docs/references/scala3-compiler-reference.md` | The Recheck pattern (§5.4) that this pass adopts |
-| `docs/plans/implementation-plan.md` | Phase 3 deliverable: `qtt/QuantityChecker.scala` (Recheck phase) |
+| [`spec/syntax_grammar.ebnf`](syntax_grammar.ebnf) | Syntactic forms whose bindings are governed by these rules |
+| [`spec/type_system.md`](type_system.md) | Rule 4.1, §5.9, Rule 6.1, §7.3.b — type-level rules referenced here |
+| [`spec/properties.md`](properties.md) | Static verification of `prop` bodies; this doc states they are quantity 0 and excluded from the compiled artifact (Rule Q5.5) |
+| [`spec/effects.md`](effects.md) | Effect-row composition and resumption contracts (`spec/effects.md` §3.5); this doc fixes `resume`'s quantity by contract (Rule Q5.11) and the resource barrier (Rule Q7.6.d) |
+| [`spec/pattern_matching.md`](pattern_matching.md) | Match desugaring; pattern bindings (Rule Q5.8) follow standard rules |
+| [`spec/memory_management.md`](memory_management.md) | Demand and exclusivity × lifetime class decide RC and reuse: exclusive → move and reuse in place; shared ∧ `Heap`/`Region` → dup/drop and `rc == 1` reuse; `0` → erased. Multishot continuation cells, handler snapshots and yield-point barriers are §14 there. M10 also computes the escape facts and classes of §20 there |
+| [`spec/compilation_model.md`](compilation_model.md) | The baseline version demands are inferred on; clones (Rule Q9.3); the table convention (Rule Q4.1.e) |
+| [`spec/cost.md`](cost.md) | Cost props: `releases` is defined on `exclusive` parts |
+| [`docs/references/scala3-compiler-reference.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/references/scala3-compiler-reference.md) | The Recheck pattern (§5.4) that this pass adopts |
+| [`docs/plans/implementation-plan.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md) | Phase 3 deliverable: `qtt/QuantityChecker.scala` (Recheck phase) |

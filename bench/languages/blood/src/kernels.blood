@@ -1,0 +1,48 @@
+namespace suite.kernels
+
+fn step(x: u32) -> u32 { (x * 25173 + 13849) % 65521 }
+
+fn gcd(a: u32, b: u32) -> u32 {
+    let x = a
+    let y = b
+    while y != 0 {
+        let r = x % y
+        x = y
+        y = r
+    }
+    x
+}
+
+fn run(input: u32) -> u32 {
+    let n = input / 10
+    let mode = input % 10
+    let x = 17u32
+    let total = 0u32
+    if mode == 1 {
+        for _ in 0..n { x = step(x) }
+        x
+    } else if mode == 2 {
+        for _ in 0..n {
+            let y = step(x)
+            total = (total + gcd(x, y)) % 1000000007
+            x = y
+        }
+        total
+    } else {
+        for _ in 0..n {
+            x = step(x)
+            let v = try { std.num.parse_u64("1${x}")?.to_u32() } catch { _ => 0u32 }
+            total = (total + v) % 1000000007
+        }
+        total
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let bytes = std.sys.Stdio.read_all_bytes(32)?
+        let input = std.num.parse_u64(std.text.from_utf8_lossy(bytes.view_of()).trim())?
+        std.sys.Stdio.write_out("${run(input.to_u32())}\n")?
+        0
+    } catch { _ => 1 }
+}

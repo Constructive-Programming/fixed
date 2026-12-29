@@ -1,5 +1,7 @@
 # Feature matrix
 
+See the [matrix file format](../compiler/src/test/fixed/matrix/README.md) to read or extend the executable cases.
+
 **Measured 2026-12-26 at `cb8914d8`.** How the features of Fixed act on each other: the prover, parallel lanes, generics,
 the memory model, effects, packages and targets, and the ideas taken from other languages.
 

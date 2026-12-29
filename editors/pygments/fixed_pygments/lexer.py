@@ -154,6 +154,8 @@ class FixedLexer(RegexLexer):
                         "using",
                         "pub",
                         "linear",
+                        "affine",
+                        "multishot",
                         "fip",
                     ),
                     suffix=r"\b",

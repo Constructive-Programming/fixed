@@ -28,7 +28,7 @@
 ["is" "of" "with" "as" "extends"] @keyword.operator
 "fn" @keyword.function
 ["cap" "data" "effect" "type" "prop" "satisfies"] @keyword
-["pub" "singular" "linear" "consume" "fip" "rec"] @storage.modifier
+["pub" "singular" "linear" "affine" "multishot" "consume" "fip" "rec"] @storage.modifier
 ["use" "using"] @keyword.import
 
 ; Declarations

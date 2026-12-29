@@ -2,6 +2,9 @@
 
 Use `--format json` with the [compiler commands](../README.md#available-commands-and-reports). Diagnostics go to standard error.
 
+See the [report specification](../spec/reports.md) for command behavior and the
+[documentation guide](README.md) for related examples and tests.
+
 ## Property Verdicts (`spec/properties.md` Rule P7.7.b)
 
 Single-file (`compile -o`, `ship`, single-file check) and multi-file (`fixed <file>...`) runs share one schema:

@@ -168,6 +168,8 @@ lazy val docs = (project in file("site"))
     // highlighter with the built-in registry. Defined in project/FixedSyntax.scala
     // because `laikaExtensions` is evaluated on the build-definition classpath.
     laikaExtensions += SyntaxHighlighting.withSyntax(FixedSyntax),
+    // benchmarks.md holds the bars that bench/languages/run.py writes, as HTML.
+    laikaConfig ~= { _.withRawContent },
     laikaTreeProcessors += LaikaTreeProcessor(FixedSpecSplit.processTree),
     // The sidebar and the reading order are written by hand in
     // project/FixedSite.scala: fail the build when a page or a spec is

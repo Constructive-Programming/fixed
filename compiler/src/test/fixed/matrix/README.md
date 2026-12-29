@@ -1,6 +1,6 @@
 # Matrix files
 
-One file a cut of `docs/feature-matrix.md`. Each cell is a program and what the compiler does with it today, so a cell that
+Each file covers one slice of the [feature matrix](../../../../../docs/feature-matrix.md). Each cell is a program and what the compiler does with it today, so a cell that
 changes, for better or worse, fails its test (`compiler/src/test/scala/fixed/matrix`).
 
 - `## program` is the text of every cell's program. `$key` in it stands for a key of the cell's row or column.

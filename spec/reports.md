@@ -1,5 +1,7 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.2.42
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-29
@@ -327,7 +329,7 @@ Layout reads the finite part of the count, of a primitive type and of a sum or p
 
 ## 5. The tool interface
 
-**Implementation status.** This section and Rule RP4.4 describe the target interface. See [available commands and reports](../README.md#available-commands-and-reports) for the current CLI, including supported output formats and the distinction between `props.lock` and the application lock.
+**Implementation status.** This section and Rule RP4.4 describe the target interface. See [available commands and reports](https://github.com/Constructive-Programming/fixed/blob/main/README.md#available-commands-and-reports) for the current CLI, including supported output formats and the distinction between `props.lock` and the application lock.
 
 ### 5.1 Tools read; they do not plug in (Rule RP5.1)
 
@@ -461,12 +463,12 @@ The specs name further `W` codes that the compiler does not report yet: `W087`, 
 
 | Document | Relationship |
 |---|---|
-| `spec/properties.md` | Statuses (Rule P7.7), the verdict and its exit code (Rule P7.7.b, Rule RP5.5), compile-time finite enumeration (Rule P7.3), lanes (Rule P7.8), measurement and PGO (Rule P7.9), `unreachable` (Rule P9.2) |
-| `docs/decisions/P8-pbt-repositioning.md` | Repositioning of PBT as the owner amended it: retirement of `tested`, the falsifier, the split commands |
-| `spec/compilation_model.md` | Clone keys label counters; request counters are the measured weight of Rule CM5.4; the interface tier carries cardinality; choice points (Rule CM8.1), summaries (Rule CM8.3), the lock file (Rule CM8.5), the profile file (Rule CM8.6) |
-| `spec/cost.md` | Rule CT8.2 reads the counters as usage; Rule CT8.1 viability is shown in the link report |
-| `spec/diagnostics.md` | Rule DG3.3 keeps diagnostics out of the parametric count |
-| `spec/pattern_matching.md` | §6 exhaustiveness shares the inhabitant count |
-| `spec/type_system.md` | §6.4 refinement capabilities lower the count; Rule 6.5.5 names the disambiguation rule the link report shows |
-| `spec/memory_management.md` | §19 is the first report of the family |
-| `docs/decisions/P5-reports-and-tools.md` | The decision and the alternatives rejected |
+| [`spec/properties.md`](properties.md) | Statuses (Rule P7.7), the verdict and its exit code (Rule P7.7.b, Rule RP5.5), compile-time finite enumeration (Rule P7.3), lanes (Rule P7.8), measurement and PGO (Rule P7.9), `unreachable` (Rule P9.2) |
+| [`docs/decisions/P8-pbt-repositioning.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P8-pbt-repositioning.md) | Repositioning of PBT as the owner amended it: retirement of `tested`, the falsifier, the split commands |
+| [`spec/compilation_model.md`](compilation_model.md) | Clone keys label counters; request counters are the measured weight of Rule CM5.4; the interface tier carries cardinality; choice points (Rule CM8.1), summaries (Rule CM8.3), the lock file (Rule CM8.5), the profile file (Rule CM8.6) |
+| [`spec/cost.md`](cost.md) | Rule CT8.2 reads the counters as usage; Rule CT8.1 viability is shown in the link report |
+| [`spec/diagnostics.md`](diagnostics.md) | Rule DG3.3 keeps diagnostics out of the parametric count |
+| [`spec/pattern_matching.md`](pattern_matching.md) | §6 exhaustiveness shares the inhabitant count |
+| [`spec/type_system.md`](type_system.md) | §6.4 refinement capabilities lower the count; Rule 6.5.5 names the disambiguation rule the link report shows |
+| [`spec/memory_management.md`](memory_management.md) | §19 is the first report of the family |
+| [`docs/decisions/P5-reports-and-tools.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P5-reports-and-tools.md) | The decision and the alternatives rejected |

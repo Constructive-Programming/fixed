@@ -1,5 +1,7 @@
 # Fixed Cost Contracts
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.2.10. Cost props are **deferred to a future release** (§1); the compiler accepts none today
 **Specifies:** what a cost contract bounds (steps, constructions, releases), how one is written (cost props, `fip`), the size index, how cost is inferred and verified, when a change to a contract is an ABI change, and how representation selection uses contracts and measured costs.
 **Last revised:** 2026-12-22
@@ -371,12 +373,12 @@ A package cannot see how an importer uses a value it returns, nor how a dependen
 
 | Document | Relationship |
 |---|---|
-| `spec/type_system.md` | §6.5.3 viability, Rule 6.5.4 (score) and Rule 6.5.5 (disambiguation) use §8; Rule 8.4 resolves which satisfaction is a candidate; Rule 6.1.1 uses Rule CT6.3 |
-| `spec/quantities.md` | `releases` is defined on `exclusive` parts (Rule Q4.1.a); Rule Q4.1 lists cost props beside `fip` as the ways to state a demand |
-| `spec/memory_management.md` | §11 reuse pairs give `releases`; §18 `fip` is the zero case; §19 carries the report |
-| `spec/properties.md` | Cost props are props: §3 placement, §7 verification, Rule P7.7 statuses; Rule P7.8 lanes; Rule P7.9 measurement |
-| `spec/compilation_model.md` | Contracts travel in the interface tier; Rule CM6.7 makes weakening an ABI change; Rule CM4.7 on `fip` through a table; Rules CM8.1–CM8.6 on choice points, summaries, selection at link, the lock file and the profile file |
-| `spec/reports.md` | Rule RP5.3 (the lock file and the profile file as build inputs), Rule RP5.4 (the link report) |
-| `spec/diagnostics.md` | Rule DG3.3: diagnostics are not steps |
-| `spec/stdlib.md` | §4.12 contracts of the core capabilities |
-| `docs/decisions/P3-cost-contracts.md` | The decision and the alternatives rejected |
+| [`spec/type_system.md`](type_system.md) | §6.5.3 viability, Rule 6.5.4 (score) and Rule 6.5.5 (disambiguation) use §8; Rule 8.4 resolves which satisfaction is a candidate; Rule 6.1.1 uses Rule CT6.3 |
+| [`spec/quantities.md`](quantities.md) | `releases` is defined on `exclusive` parts (Rule Q4.1.a); Rule Q4.1 lists cost props beside `fip` as the ways to state a demand |
+| [`spec/memory_management.md`](memory_management.md) | §11 reuse pairs give `releases`; §18 `fip` is the zero case; §19 carries the report |
+| [`spec/properties.md`](properties.md) | Cost props are props: §3 placement, §7 verification, Rule P7.7 statuses; Rule P7.8 lanes; Rule P7.9 measurement |
+| [`spec/compilation_model.md`](compilation_model.md) | Contracts travel in the interface tier; Rule CM6.7 makes weakening an ABI change; Rule CM4.7 on `fip` through a table; Rules CM8.1–CM8.6 on choice points, summaries, selection at link, the lock file and the profile file |
+| [`spec/reports.md`](reports.md) | Rule RP5.3 (the lock file and the profile file as build inputs), Rule RP5.4 (the link report) |
+| [`spec/diagnostics.md`](diagnostics.md) | Rule DG3.3: diagnostics are not steps |
+| [`spec/stdlib.md`](stdlib.md) | §4.12 contracts of the core capabilities |
+| [`docs/decisions/P3-cost-contracts.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P3-cost-contracts.md) | The decision and the alternatives rejected |
