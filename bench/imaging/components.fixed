@@ -21,7 +21,7 @@ fn upto(n: u64) -> List of u64 =
     )
 
 // The first pixel of the component of `i`: each parent comes before its child, so the walk ends, and is a position.
-fn root(parent: Labels, i: u64 is within(parent)) -> u64 is within(parent) with OutOfBounds =
+fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 is within(parent) with OutOfBounds =
     let p = parent.at(i)
     if p < i: root(parent, p) else: i
 
@@ -39,7 +39,7 @@ fn mask(n: u64) -> Mask with Arithmetic =
     )
 
 // Each step passes on labels of one size, so it links its pixel without a test.
-fn labelled(m: Mask, n: u64) -> Labels with Overflow + OutOfBounds =
+fn labelled(m: is RandomAccess of (bool, u64), n: u64) -> Labels with Overflow + OutOfBounds =
     let own = Updating.tabulate(n * n, (i) -> i)
     let linked = upto(n * n).fold(own, (parent, i) ->
         if !m.at(i): parent
@@ -51,7 +51,7 @@ fn labelled(m: Mask, n: u64) -> Labels with Overflow + OutOfBounds =
 
 fn zeros(n: u64) -> Labels = Updating.tabulate(n, (_i) -> 0)
 
-fn areas(m: Mask, labels: Labels) -> Labels with Overflow + OutOfBounds =
+fn areas(m: is RandomAccess of (bool, u64), labels: is RandomAccess of (u64, u64)) -> Labels with Overflow + OutOfBounds =
     upto(m.size()).fold(zeros(m.size()), (a, i) ->
         if m.at(i):
             let l = labels.at(i)

@@ -4,7 +4,7 @@ type Words = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
 fn collect(n: u64) -> Words = Updating.tabulate(n, (i) -> i)
 
-fn consume(v: Words, n: u64, sum: u64) -> u64 with Overflow + OutOfBounds =
+fn consume(v: is RandomAccess of (u64, u64), n: u64, sum: u64) -> u64 with Overflow + OutOfBounds =
     if n == 0: sum
     else: consume(v, n - 1, sum.wrappingAdd(v.at(n - 1)))
 

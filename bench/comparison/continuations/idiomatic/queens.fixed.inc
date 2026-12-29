@@ -14,7 +14,7 @@ fn prefix(slot: u64) -> u32 with Arithmetic =
 fn boards() -> Words with Arithmetic =
     Updating.tabulate(256, (id) -> prefix(id))
 
-fn totalBoards(a: Words, n: u64, total: u32) -> u32 with Overflow + OutOfBounds =
+fn totalBoards(a: is RandomAccess of (u32, u64), n: u64, total: u32) -> u32 with Overflow + OutOfBounds =
     if n == 0: total
     else: totalBoards(a, n - 1, total + a.at(n - 1))
 

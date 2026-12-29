@@ -115,7 +115,7 @@ fn shard(n: u32, b: u32, first: u32, stride: u32) -> u32 with Arithmetic =
 fn power(n: u32, x: u64) -> u64 with Overflow =
     if n == 0: x else: power(n - 1, x * 2)
 
-fn digest(a: Words, n: u64, h: u32) -> u32 with Overflow + OutOfBounds =
+fn digest(a: is RandomAccess of (u32, u64), n: u64, h: u32) -> u32 with Overflow + OutOfBounds =
     if n == 0: h
     else: digest(a, n - 1, (step(h) + a.at(a.size() - n)) % 65521)
 

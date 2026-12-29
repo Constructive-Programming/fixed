@@ -26,7 +26,7 @@ fn ops(k: u64) -> List of (u64 -> u64 with Overflow) =
             List.Cons(if i % 2 == 0: (v) -> (v + i) % 1000003 else: (v) -> v * (i + 2) % 1000003, build(i + 1))
     )
 
-fn apply(fs: List of (u64 -> u64), x: u64) -> u64 = fs.fold(x, (v, f) -> f(v))
+fn apply(fs: is Folding of (A -> A with E), x: A) -> A with E = fs.fold(x, (v, f) -> f(v))
 
 fn main() -> () with Console + Decode + Overflow =
     let n = readSize()

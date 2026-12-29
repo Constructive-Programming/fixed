@@ -27,7 +27,7 @@ fn upto(n: u64) -> List of u64 =
     )
 
 // A checksum, not a sum: clang replaces a fused loop that only adds by its closed form.
-fn checksum(xs: List of u64, start: u64) -> u64 with Overflow = xs.fold(start, (a, x) -> (a * 31 + x) % 1000003)
+fn checksum(xs: is Folding of u64, start: u64) -> u64 with Overflow = xs.fold(start, (a, x) -> (a * 31 + x) % 1000003)
 
 fn main() -> () with Console + Decode + Overflow =
     let n = readSize()

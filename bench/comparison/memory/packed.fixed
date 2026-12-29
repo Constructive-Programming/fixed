@@ -10,7 +10,7 @@ fn push(stack: Words, left: u64) -> Words with Overflow + OutOfBounds =
         let i = stack.size() - left
         push(stack.set(i, i), left - 1)
 
-fn pop(stack: Words, n: u64, total: u64) -> u64 with Overflow + OutOfBounds =
+fn pop(stack: is RandomAccess of (u64, u64), n: u64, total: u64) -> u64 with Overflow + OutOfBounds =
     if n == 0: total
     else: pop(stack, n - 1, total.wrappingAdd(stack.at(n - 1)))
 
