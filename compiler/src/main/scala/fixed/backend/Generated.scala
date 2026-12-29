@@ -193,6 +193,7 @@ private[backend] trait Generated:
       data
     )
     if how.skips then skipping += name
+    if noHoles then holeless += name
     if known then mandatoryDerived += name
     instance(name) {
       val limit = Option.when(how.bounded)(fresh("limit", u64))
