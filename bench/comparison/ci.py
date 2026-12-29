@@ -214,10 +214,8 @@ def all_cases():
                             ("goose", peer("goose", bitops / "histogram/histogram.goose")),
                             ("blood", peer("blood", HERE / "blood/src/histogram.blood"))):
         yield Case("bitops", "histogram", language, build, b"", keys, True, True)
-    for style in ("plain", "foldsetbits", "handlers"):
-        yield Case("bitops", "queens-13", f"fixed-{style}",
-                   Fixed(bitops / f"queens/queens_lowbit_{style}_tabulate.fixed"),
-                   b"13\n", b"73712\n", parallel=True)
+    yield Case("bitops", "queens-13", "fixed", Fixed(bitops / "queens/queens.fixed"),
+               b"13\n", b"73712\n", parallel=True)
     yield Case("bitops", "queens-13", "rust-rayon", rayon_queens, b"13\n", b"73712\n", True, True)
     idiomatic = continuations.DIR / "idiomatic"
     for language, source in (("bend", idiomatic / "queens.bend"), ("goose", idiomatic / "queens.goose"),
