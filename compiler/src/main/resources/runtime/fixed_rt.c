@@ -2033,6 +2033,7 @@ static bool lane_try(void (*body)(const void *), const void *x) {
     jmp_buf out, *outer = lane_exit;
     char *a = fx_frame_a.top, *b = fx_frame_b.top, *k = fx_kframe.top;
     int64_t depth = caught_len, kept = abort_kept_len;
+    fx_header *ev = fx_ev_now();
     bool left = true; /* by `lane_leave` */
     if (setjmp(out) == 0) {
         lane_exit = &out;
@@ -2040,7 +2041,10 @@ static bool lane_try(void (*body)(const void *), const void *x) {
         left = false;
     }
     lane_exit = outer;
-    if (!left && !aborting) return true;
+    if (!left && !aborting) {
+        fx_drop(ev);
+        return true;
+    }
     fx_failure f = failure_take();
     payload_release(f.payload, f.w);
     failures_release(&f.suppressed);
@@ -2051,6 +2055,7 @@ static bool lane_try(void (*body)(const void *), const void *x) {
     fx_frame_reset(&fx_frame_b, b);
     fx_frame_reset(&fx_kframe, k);
     fx_yield_clear();
+    fx_ev_leave(ev);
     return false;
 }
 

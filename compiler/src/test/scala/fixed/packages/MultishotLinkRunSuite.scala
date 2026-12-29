@@ -141,3 +141,30 @@ class MultishotLinkRunSuite extends munit.FunSuite:
       )
       prints(dir, app, lib, "44\n221\n")
     }
+
+  test("a library's unnamed-row higher-order callback keeps its yield marker across packages"):
+    withTempDir("fixed-ms-link-unnamed") { dir =>
+      val libSource =
+        """pub multishot effect Choice:
+          |    fn choose() -> bool
+          |
+          |pub fn higherOrderUnnamed(x: u32, f: (u32) -> u32) -> u32 =
+          |    f(x).wrappingAdd(100)
+          |""".stripMargin
+      val lib = compile(dir, "lib", libSource)
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Choice, higherOrderUnnamed}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let r = handle higherOrderUnnamed(5, (u) ->
+          |        if Choice.choose(): u.wrappingAdd(1) else: u.wrappingAdd(10)
+          |    ):
+          |        Choice.choose() => resume(true).wrappingAdd(resume(false))
+          |    Console.printLine(r.show())
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "221\n")
+    }
