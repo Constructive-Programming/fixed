@@ -1,0 +1,67 @@
+# What an `unfold` keeps, carried to the result of its `fold`
+
+**Status:** proposal, 2026-12-29. Nothing here is built, and neither fact has been tried in the compiler.
+
+## The program
+
+`bench/imaging/components.fixed` finds the root of a component with a `rec fn`. Written with `unfold` and `fold`:
+
+```fixed
+data Path:
+    First(pixel: u64)
+    Up(rest: Path)
+
+fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 is within(parent) =
+    Path.unfold(i, (i, build) ->
+        let p = parent.at(i)
+        if p < i: Path.Up(build(p)) else: Path.First(i)
+    ).fold((i) -> i, (i) -> i)
+```
+
+That it ends is proved now (`spec/type_system.md` Rule 7.4.i, shape 1). Two facts are missing:
+
+1. **The read is safe.** Inside the step, `i` is a position of `parent`. Without it `parent.at(i)` performs
+   `OutOfBounds`, and a step with an effect in its row does not fuse with the `fold` (Rule 7.4.b.1, condition 4). With
+   bounds tests added by hand to make it compile, the program takes 126 ms where the `rec fn` takes 50 ms.
+2. **The result is a position.** What `fold` returns is `within(parent)`.
+
+## Fact 1: a seed that its guard states to be smaller never passes its start
+
+`typer/UnfoldBounds.scala` already gives a step the premise `c <= start` where every recursive seed is `c - k`, `c` or
+a constant. The change is one more transition: a seed that a condition on the way compares with the counter, `p < c`,
+does not increase it, and one with `p > c` does not decrease it. The test is the one that shape 1 of Rule 7.4.i makes,
+so the two share it.
+
+- Here: `i <= start`, the parameter's refinement gives `start < parent.size()`, so `parent.at(i)` is safe.
+- Sound by induction on the depth, as the existing cases. The guard compares the new seed with the old, so nothing is
+  assumed about what is stored in `parent`.
+- Small: a case in `transOf`, for which the tails must keep the conditions above them; tests; Rule E3.6.d.
+
+## Fact 2: a property of every leaf is a property of the result
+
+Where `D.unfold(…)` is folded on the spot and the result is expected to satisfy a refinement `P`, prove by induction on
+the structure:
+
+- **Fields.** For an integer field, `P` holds of it if `P` holds of the argument at every constructor in the step, under
+  the conditions there and the seed facts. Here: `First(i)`, with fact 1.
+- **Cases.** For each case of the `fold`, its value satisfies `P`, assuming `P` of the fields that have it and of the
+  recursive results. Here both are `(i) -> i`.
+
+Then the whole satisfies `P`. The only candidate tried is the refinement that is expected of the result, so there is no
+search. Every obligation is a range goal that the prover takes today.
+
+Limits: `unfold` in view of the `fold`; steps and cases that are lambdas; integer fields. `unfoldN` adds its `end`
+value as one more leaf.
+
+- Larger than fact 1: the typer gives a `fold` the type of its cases without a look at its receiver, so the receiver's
+  step has to be at hand when the result is checked.
+- It also serves any search that returns a position: the smallest index of a heap, a parent in a tree, a slot in a
+  hash table.
+
+## Order
+
+1. Fact 1 by itself. It is useful alone: each walk through an array by stored indices then reads without
+   `OutOfBounds`, and fuses.
+2. Measure `components` with a plain `u64` result and one test in the caller.
+3. Fact 2 if the test costs time, or if the refinement is wanted in the signature.
+4. `components.fixed` loses its `rec fn` when the program is as fast as it is now, 50 ms.
