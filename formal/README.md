@@ -282,6 +282,13 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   `framed_free`: so owning code would free nothing there and end alike. `onFrames_adds`: the rule adds only such
   parameters. `lent_shared`: a heap cell that is borrowed and given on needs a `dup` and is then shared, which is why
   callers of a `fip fn` and texts that grow are left out. The origins of each argument are an input.
+- `Spare.lean`: which parameters a function only reads (`spare` of `Consume.scala`), the other condition of Rule PR8.2.c.
+  `hits_need`: demand inference (`Demands.scala`) is right; whatever a run does with a value, under other names, in parts
+  read out of it and in the functions it is given to, recursive ones included, the inferred need allows. So a spare
+  parameter is never stored, returned or handed to what keeps it, and no part of it is written in place without a test
+  (`spare_reads`); a parameter of need zero is not used (`zero_unused`). `growing_iff`, `spare_short`: the search for
+  texts that may grow finds all of them and no other. `added_right`: each parameter that the rule adds is spare and gets
+  a value on a frame at every call. Examples show a program that breaks each condition.
 - `Gifts.lean`: references that the parent makes for its lanes (Rule MM17.1.a). `give_ok`: any number of them, before the
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that

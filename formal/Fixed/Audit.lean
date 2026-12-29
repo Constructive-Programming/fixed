@@ -15,6 +15,7 @@ import Fixed.Memory.Runtime.Gifts
 import Fixed.Memory.Runtime.Splice
 import Fixed.Memory.Runtime.Borrow
 import Fixed.Memory.Runtime.Framed
+import Fixed.Memory.Runtime.Spare
 import Fixed.Layout
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
@@ -1065,3 +1066,27 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.Framed.lent_shared' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Framed.lent_shared
+
+/-- info: 'Fixed.Memory.Runtime.Spare.hits_need' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Spare.hits_need
+
+/-- info: 'Fixed.Memory.Runtime.Spare.growing_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Spare.growing_iff
+
+/-- info: 'Fixed.Memory.Runtime.Spare.spare_reads' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Spare.spare_reads
+
+/-- info: 'Fixed.Memory.Runtime.Spare.spare_short' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Spare.spare_short
+
+/-- info: 'Fixed.Memory.Runtime.Spare.zero_unused' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Spare.zero_unused
+
+/-- info: 'Fixed.Memory.Runtime.Spare.added_right' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Spare.added_right

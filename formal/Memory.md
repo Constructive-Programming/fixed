@@ -85,7 +85,7 @@ place of taking it over (Rule PR8.2.b, `runtime_lend`), and a lane may then call
 `fx_fork`) is not modelled; ThreadSanitizer checks it on test programs. Counts that a lane logs for the
 parent (Rule MM17.3) are neither modelled nor built.
 
-**A sequential walk that borrows its tree** (Rule PR8.2.c, `Runtime/Borrow.lean` and `Runtime/Framed.lean`; built in
+**A sequential walk that borrows its tree** (Rule PR8.2.c, `Runtime/Borrow.lean`, `Framed.lean` and `Spare.lean`; built in
 `Consume.onFrames`). The model has one tree parameter, scalar results and
 arguments, and calls of the function to itself. It leaves out:
 
@@ -95,7 +95,14 @@ arguments, and calls of the function to itself. It leaves out:
   (`Frames.place`), and if every call that is not direct goes to a function it knows to be open. A mistake there costs
   time or memory, not safety: only `frame_free` and what follows from it ask where the value lies. Calls made in a lane
   of a `par` are not in `Runs`;
-- which parameters are only read (`Consume.apply`), and that the Scala code is the function in `Framed.lean`;
+- some of what demand inference is given. `Spare.lean` proves `spare` of `Consume.apply` right (`spare_reads`) for a table
+  that one more round does not change. What a runtime function does with each argument (`RuntimeCalls`), which argument has
+  no other reference (`Demands.exclusive`) and which cell a constructor reuses (`Demands.reuse`) are inputs there. That the
+  rounds end is not proved. The result of a call or a branch is not followed: a `ret` counts as keeping it;
+- the versions: the needs are inferred before `Versions` and `Kept` copy functions, and `Consume` uses them for each copy
+  (`Fn.instance`). That a copy does no more with a parameter than its original is not proved;
+- that the Scala code is what `Framed.lean` and `Spare.lean` define: compared by reading. `added_right` also takes the
+  parameters to have the same numbers before and after the unused ones are erased, which `Consume.apply` translates;
 - the caller's side: that it keeps the value, or its frame, until the call is over, also where the call was a tail call;
 - the native stack, and time. That borrowing pays on a frame is measured, not proved.
 
