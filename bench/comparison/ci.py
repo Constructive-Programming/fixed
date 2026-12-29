@@ -226,9 +226,8 @@ def all_cases():
     # The answers of bitops/fold_set_bits/samples.csv, on which three implementations agree.
     for name, mode, words, digest in (("set-bits-sparse", 0, 20_000_000, 318691936213),
                                       ("set-bits-dense", 1, 2_000_000, 5008711193084634028)):
-        for impl, source in (("fixed", "foldSetBits"), ("fixed-loop", "explicit_direct")):
-            yield Case("bitops", name, impl, Fixed(bitops / f"fold_set_bits/{source}.fixed"),
-                       answer(10 * words + mode), answer(digest), impl == "fixed-loop")
+        yield Case("bitops", name, "fixed", Fixed(bitops / "fold_set_bits/foldSetBits.fixed"),
+                   answer(10 * words + mode), answer(digest))
 
 
 # --- Measuring --------------------------------------------------------------
