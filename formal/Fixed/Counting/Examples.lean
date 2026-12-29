@@ -48,6 +48,14 @@ def worded (from' : String) :=
 #guard problems 2 (made ++ worded "ov") = some []
 #guard problems 2 (made ++ worded "oz") = some ["f: fx_word makes a value while an abort may be pending"]
 
+/-- A frame for a yield is made only where the program yields, and then no abort is pending. -/
+def yielded (yes no : String) :=
+  s!"fn f 0 L ov c made 0 L oy r fx_yielding 0 0 0 0 L oz i oy {yes} {no} R _"
+/-- The frame, put as the continuation. -/
+def frame := "L bk r fx_yield_take 0 0 0 0 L bf k 0 1 bk L ou r fx_yield_put 0 0 0 1 bf R _"
+#guard problems 2 (made ++ yielded frame "R _") = some []
+#guard problems 2 (made ++ yielded "R _" frame) = some ["f: fx_yield_take makes a value while an abort may be pending"]
+
 /-- A cell `bx` with a hole, whose address is `hx`. -/
 def holed := "L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 "
 
