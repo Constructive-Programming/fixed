@@ -3,6 +3,7 @@ package fixed.backend
 import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, Type, render}
 import fixed.typer.{Members, ReadEntry, Resources, Satisfaction}
+import fixed.util.Span
 
 /** Calls to top-level functions and through capability tables ([[Lower]]): the callee a call resolves to, an instance
   * or a clone built at its types, or the baseline version (Rule CM3.1, [[baselineOf]]) with its witnesses and tables;
@@ -11,33 +12,21 @@ import fixed.typer.{Members, ReadEntry, Resources, Satisfaction}
 private[backend] trait Callees:
   this: Lower =>
 
-  /** A `Sequencing.cons` call's tail, when its table is at a type parameter and the tail's static
-    * type is a different `Sequencing` type: convert the tail to the receiver's own type first, so
-    * every satisfaction's `cons` receives a tail in its own representation (for `Bytes`, a flat
-    * buffer, never a list or other sequence read as one). Returns the tail, its type, and the
-    * capability whose table holds the receiver's `Sequencing` members.
+  /** The arguments `as`, of types `types`, of a call of static `member` on type `on`: the tail of a `Sequencing.cons` as
+    * a value of `on`, which every `cons` receives ([[sequencingCons]]).
     */
-  private def convertConsTail(
-      call: TableCall,
-      tree: Tree,
-      sc: Scope,
-      args: List[Atom]
-  ): Option[(Atom, Type, SymbolId)] =
-    val TableCall(on, cap, member, _) = call
-    val declaredOwnedBySequencing =
-      declared(cap, member).exists(d => symbols.preludeName(d.owner) == "Sequencing")
-    val argTypes = tree match
-      case s: Trees.StaticCall => s.args.getOrElse(Nil).map(typeOf(_, sc))
-      case m: Trees.MethodCall => m.args.getOrElse(Nil).map(typeOf(_, sc))
-      case _                   => Nil
-    val tailType = argTypes.lift(1)
-    val holder = boundCaps(on).find(c =>
-      Tables.reached(symbols, c).contains(symbols.prelude("Sequencing")) && declares(c, cap, member)
-    )
-    Option.when(
-      member == "cons" && args.size == 2 && declaredOwnedBySequencing &&
-        tailType.exists(t => !sameCapabilityType(t, on)) && holder.isDefined
-    )((args(1), tailType.get, holder.get))
+  protected def consTail(on: Type, member: Option[SymbolId], types: List[Type], as: List[Atom], span: Span)(
+      k: List[Atom] => Expr
+  ): Expr =
+    (types, as) match
+      case (List(elem, from), List(h, t)) if member.exists(sequencingCons) =>
+        sequenceAs(from, t, on, elem, span)(own => k(List(h, own)))
+      case _ => k(as)
+
+  private def argTypes(tree: Tree, sc: Scope): List[Type] =
+    tree match
+      case c: (Trees.StaticCall | Trees.MethodCall) => c.args.getOrElse(Nil).map(typeOf(_, sc))
+      case _                                        => Nil
 
   /** Two types with the same runtime representation for a capability value: a type parameter at
     * arguments is still that parameter (`T of u8` and `T` are one slot).
@@ -69,13 +58,9 @@ private[backend] trait Callees:
         )
         if capturing then markYieldTable(table)
         val at = Option.when(positioned(cap, member))(Atom.StrC(position(tree.span)))
-        val converted = convertConsTail(call, tree, sc, args)
-        converted.fold(bind(Rhs.CallTable(table, i, args ++ at), tree, sc)(k)) { (tail, srcType, held) =>
-          val target = sequencingAccessAt(on, held, table, tree.span)
-          sequenceConvert(srcType, tail, on, target, tree.span) { t =>
-            bind(Rhs.CallTable(table, i, args.updated(1, t) ++ at), tree, sc)(k)
-          }
-        }
+        consTail(on, declared(cap, member).map(_.id), argTypes(tree, sc), args, tree.span)(as =>
+          bind(Rhs.CallTable(table, i, as ++ at), tree, sc)(k)
+        )
       case _ =>
         written(on, cap, member) match
           case Some((f, ws)) => bind(Rhs.Call(f, ws ++ args, runtime = false), tree, sc)(k)

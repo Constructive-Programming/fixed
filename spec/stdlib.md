@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.55
+**Status:** Draft v0.3.56
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.55.** Rules S4.14.b and S4.14.c (new) and Rule S4.16.c: `Array of A` satisfies `Sequencing` for every `A` it can hold. Before, only `Array of u8` did, and `cons`, `empty`, `head` and `tail` at another element were `B005`. The tail given to a `cons` may be a sequence of any type and of any element. Before, one of another type than the result gave wrong values or stopped the program where its elements were not `u8`, and so did a `cons` with a body that reads its tail.
 
 **Changes from v0.3.54.** New Rule S4.7.f (owner's request of 2026-12-29): `==`, the order and `show` of the built-in array are derived from its elements, for an element of any type. Before, they were `B005` for another element than `u8`, and `Array of f64` was said to have an `==`, which was `B005` at its use; it is `T010` now. `Array of u8` has a `show`; the bound `Bytes` does not name it (`Bytes + Show`). Rule S4.16.c follows.
 
@@ -1122,6 +1124,12 @@ An ordered sequence of `Part`s. `cons` and `empty` are its constructor requireme
 - `Sized` promises no cost. A `List` satisfies it, and its `size` visits each element; an `Array` reads its size. A program does not choose between the two: it asks for what it does with the value, such as `RandomAccess` for reads by position, and the compiler takes a representation that has it.
 - The prelude's body for a `List` is `self.foldRight(0, (_x, n) -> n.wrappingAdd(1))`. A prop may read it (`spec/properties.md` Rule P4.2.c), so `forall (a: List of u64, f: u64 -> u64) -> a.map(f).size == a.size` is `proved`. What runs is the generated loop.
 
+**Rule S4.14.b (The tail that `cons` is given).** `S.cons(h, t)` takes a `t` of any type that satisfies `Sequencing` of the element. Where its type is `S`, `t` itself is the tail. Else its elements are first put into a new value of type `S`, in order, with the members of the two types: the caller does it, so the `t` that a `cons` receives always has the type of the satisfaction. Reading `t` takes one `head` and one `tail` for each element, so an array given as the tail of another type costs `O(n^2)`. Where the compiler knows that `S` is the built-in array, it allocates one array and stores the elements in it. In generic code, where it calls `cons` through a table, it calls `S.cons` for each element, which is `O(n^2)` if `S` turns out to be an array.
+
+**Rule S4.14.c (`Sequencing` of the built-in array).** The members are written in the prelude, for every element alike. `head` is `get(0)`. `tail` and `cons` build one array and copy the elements as a block, in `O(n)`. References among the elements move into the new array where the old one is held alone, and are counted once more where it is shared. `empty` is an array of size 0. A program that takes a sequence apart with `head` and `tail`, or builds one with `cons`, asks for `Sequencing` alone and gets a `List`; the array is selected only with a bound such as `RandomAccess` (Rule S4.16.a).
+
+A list literal is not built at an array type (`spec/type_system.md` Rule 5.10): it is a `List`, and `T002` or `T010` where an array is wanted. When it is built at an array type, it is to be one allocation and `n` stores. The `n` calls of `cons` that §4.14 describes give the same value and would cost `O(n^2)`.
+
 ### 4.15 `cap Decimal` and `data BigDecimal`
 
 A decimal number of any precision, the number of JSON (owner's decisions of 2026-12-01,
@@ -1292,7 +1300,7 @@ cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
 
 `tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for every `A` but a resource: numbers, records, strings, lists, functions, other arrays. An array runs no release, so an array of a resource, or of a type that holds one, is `B005`, and generic code that would keep one is `E085` at the call that gives it the resource. Code generic over `A` may hold, read and build such an array; how an element lies in it is `spec/compilation_model.md` Rule CM3.6. A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed: a `bool` in one byte, 0 or 1, a data type without references that fits 8 bytes in 1, 2, 4 or 8, a larger record in 8 bytes for each of its words, and anything over eight words, or recursive, as one reference; `set` writes in place when the array is held alone and copies it once otherwise.
 
-`Sequencing` is built for `Array of u8` alone; a use at another element is `B005`. `==`, the order and `show` are those of the elements (Rule S4.7.f). `clone` gives the same array.
+`Sequencing` is satisfied for the same elements (Rule S4.14.c). `==`, the order and `show` are those of the elements (Rule S4.7.f). `clone` gives the same array.
 
 `set` has no failure to report: the index is refined (owner's decision of 2026-12-24), so each call proves `0 <= i && i < a.size()` or is `E107` at the index (`spec/effects.md` Rule E3.6.e, "A parameter of a capability's method"). What proves it:
 

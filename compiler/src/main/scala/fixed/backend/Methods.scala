@@ -146,10 +146,6 @@ private[backend] trait Methods:
             generatedCall(recvType, m, sc)((d, a, _) => listSize(d, a, typeOf(m, sc), m.span))(k)
           case ("Sized", "size", Nil) if isBytesType(recvType) =>
             expr(m.receiver, sc)(r => bind(Rhs.Call("fx_array_len", List(r), runtime = true), m, sc)(k))
-          case ("Sequencing", "tail", Nil) if isBytesType(recvType) =>
-            expr(m.receiver, sc)(r => bind(byteTail(r), m, sc)(k))
-          case ("Sequencing", "head", Nil) if isBytesType(recvType) =>
-            expr(m.receiver, sc)(r => arrayGet(m, r, Atom.IntC(0, CType.Int(64, signed = false)), oneByte, sc)(k))
           case ("Folding", "find", List(_)) if listLike =>
             capOf(m) match
               case Some(opt) =>
@@ -324,7 +320,11 @@ private[backend] trait Methods:
     ownStatic(t, at.method).map { m =>
       directBody(t, m, args.map(typeOf(_, sc)), typeOf(at, sc)) match
         case Some((f, ws)) =>
-          all(args, sc)(as => bind(Rhs.Call(f, ws ++ as, runtime = false), at, sc)(k))
+          all(args, sc)(as =>
+            consTail(t, Some(m), args.map(typeOf(_, sc)), as, at.span)(own =>
+              bind(Rhs.Call(f, ws ++ own, runtime = false), at, sc)(k)
+            )
+          )
         case _ => unsupported(at.span, s"`${symbols.render(t)}.${at.method}`", k)
     }
 
@@ -346,21 +346,12 @@ private[backend] trait Methods:
         val cap = unit.resolutionOf(s).collect { case Resolution.CapMember(cap, _) => cap }
         cap.flatMap(capVariant(_, s.method, t)) match
           case Some(tag) =>
-            val args = s.args.getOrElse(Nil)
-            val sequencingCons = s.method == "cons" && cap.exists(c => symbols.preludeName(c) == "Sequencing")
-            Some((sequencingCons, args) match
-              case (true, List(h, tail)) =>
-                val tailType = typeOf(tail, sc)
-                if tailType == t || sameCapabilityType(tailType, t) then construct(tag, s, sc)(k)
-                else
-                  expr(h, sc)(hv =>
-                    expr(tail, sc)(tv =>
-                      sequenceConvertTo(tailType, tv, t, s.span)(cv =>
-                        bind(Rhs.Con(tag, List(hv, cv)), s, sc)(k)
-                      )
-                    )
-                  )
-              case _ => construct(tag, s, sc)(k))
+            val (args, member) = (s.args.getOrElse(Nil), cap.flatMap(declared(_, s.method)).map(_.id))
+            if !member.exists(sequencingCons) then Some(construct(tag, s, sc)(k))
+            else
+              Some(all(args, sc)(as =>
+                consTail(t, member, args.map(typeOf(_, sc)), as, s.span)(own => bind(Rhs.Con(tag, own), s, sc)(k))
+              ))
           case None => ownStaticCall(t, s, sc)(k)
 
   private def builtInStatic(p: String, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
@@ -395,7 +386,7 @@ private[backend] trait Methods:
       order: Option[List[Int]] = None,
       evidence: List[Atom] = Nil
   )(gen: (SymbolId, List[Type], Type) => String)(k: K): Expr =
-    dataOf(recvType) match
+    instanceOf(recvType) match
       case Some((data, dargs)) =>
         val (f, ws) = member(data, dargs, r)(gen(data, _, _))
         expr(m.receiver, sc)(rv =>
@@ -419,11 +410,6 @@ private[backend] trait Methods:
     val owner = globals.get(s.qualifier).map(id => Members.aliasOwner(symbols, id, s.method).getOrElse(id))
     val resolved = unit.typing.flatMap(_.constructors.find(_._1 eq s)).map((_, d, v) => (d, v))
     val decodeId = Atom.IntC(BigInt(symbols.prelude("Decode").toInt), CType.Int(64, signed = true))
-    def sequencingMember(member: String): Boolean =
-      s.method == member && unit.resolutionOf(s).exists {
-        case Resolution.CapMember(cap, m) => symbols.preludeName(cap) == "Sequencing" && symbols(m).name == member
-        case _                            => false
-      }
     (owner.exists(symbols.stdIo("Console").contains), s.method, args) match
       case (true, "printLine", List(arg)) =>
         expr(arg, sc)(a => bind(Rhs.Call("fx_print_line", List(a), runtime = true), s, sc)(k))
@@ -437,19 +423,12 @@ private[backend] trait Methods:
         bind(Rhs.Call("fx_read_all", Nil, runtime = true), s, sc)(k)
       case (false, "fromUtf8", List(arg)) if owner.exists(symbols.prelude.get("String").contains) =>
         expr(arg, sc)(a =>
-          inBuffer(a, typeOf(arg, sc), s.span)(b =>
+          sequenceAs(typeOf(arg, sc), a, bytesType, Type.PrimType("u8"), s.span)(b =>
             val made =
               if inRange(s, sc) then Rhs.Move(b) else Rhs.Call("fx_str_from_utf8", List(decodeId, b), runtime = true)
             bind(made, s, sc)(k)
           )
         )
-      case (false, "empty", Nil)
-          if isBytesType(result) && sequencingMember("empty") =>
-        bind(Rhs.Call("fx_bytes_empty", Nil, runtime = true), s, sc)(k)
-      case (false, "cons", List(h, t))
-          if isBytesType(result) && sequencingMember("cons") =>
-        val tailType = typeOf(t, sc)
-        expr(h, sc)(hv => expr(t, sc)(tv => bytesCons(hv, tv, tailType, s.span)(k)))
       case _ =>
         owner.filter(symbols(_).kind == SymKind.Data).map(d => d -> s.method).orElse(resolved) match
           case Some((_, Unfolding.skip | Unfolding.done)) if args.exists(typeOf(_, sc) == Type.NeverType) =>
@@ -502,7 +481,7 @@ private[backend] trait Methods:
                 arrayTabulate(s, result, sc)(k)
 
               /** `Updating.tabulate(…)` at a bound whose representation is a data type: that type's body. */
-              case Some(cap) if cap.kind == SymKind.Cap && dataOf(result).isDefined && !byType =>
+              case Some(cap) if cap.kind == SymKind.Cap && instanceOf(result).isDefined && !byType =>
                 staticOn(result, s, sc)(k).getOrElse(noStatic(s, k))
 
               /** `N.fromI64(n)`, `N is Numeric`: a new scalar (a `u64` is unsigned), a conversion, or its table. */

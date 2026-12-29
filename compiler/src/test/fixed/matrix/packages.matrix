@@ -929,7 +929,7 @@ fn main() -> () with Console + Overflow = Console.printLine((f(a()) + h(a())).sh
 10
 => yes | yes
 
-## row array, a member arrays lack
+## row array, built by its cons
 @lib
 pub fn f(xs: C is Sequencing of u64) -> C = C.cons(1, xs)
 @app
@@ -939,7 +939,7 @@ fn a() -> Array of u64 = Updating.tabulate(3, (k) -> k)
 fn main() -> () with Console = Console.printLine(f(a()).size().show())
 @out
 4
-=> B005 | B005
+=> yes | yes
 
 ## row array, read and written through its capabilities
 @lib

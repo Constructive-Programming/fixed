@@ -65,18 +65,22 @@ theorem new_ok (val : Valid h rs) :
 
 /-! ## A read -/
 
-/-- **A read borrows, and a `dup` makes it owned**, as a field's read: the array stays as it is. -/
-theorem read_ok (val : Valid h (p :: rs)) (hp : h.cells p = some ⟨k, vs.flatten⟩) (hv : v ∈ vs) :
+/-- One more owner for each reference in some words `v` of a cell. -/
+theorem share_part (val : Valid h (p :: rs)) (hp : h.cells p = some ⟨k, ss⟩) (sub : ∀ s ∈ v, s ∈ ss) :
     ∃ h', share h v = some h' ∧ Valid h' (targets v ++ (p :: rs)) ∧ SameShape h h' := by
   obtain ⟨h', hd, v', shape⟩ := dupSlots_ok (v.filter fun s => s.target.isSome) val fun s hs => by
     obtain ⟨hm, ht⟩ := List.mem_filter.mp hs
     cases s with
     | ref q =>
-      have : q ∈ targets vs.flatten := List.mem_filterMap.mpr ⟨_, List.mem_flatten.mpr ⟨v, hv, hm⟩, rfl⟩
-      obtain ⟨c, hc, _⟩ := val.points p _ hp q this
+      obtain ⟨c, hc, _⟩ := val.points p _ hp q (List.mem_filterMap.mpr ⟨_, sub _ hm, rfl⟩)
       exact ⟨q, c, rfl, hc⟩
     | _ => simp [Slot.target] at ht
   exact ⟨h', hd, targets_filter v ▸ v', shape⟩
+
+/-- **A read borrows, and a `dup` makes it owned**, as a field's read: the array stays as it is. -/
+theorem read_ok (val : Valid h (p :: rs)) (hp : h.cells p = some ⟨k, vs.flatten⟩) (hv : v ∈ vs) :
+    ∃ h', share h v = some h' ∧ Valid h' (targets v ++ (p :: rs)) ∧ SameShape h h' :=
+  share_part val hp fun _ hs => List.mem_flatten.mpr ⟨v, hv, hs⟩
 
 /-! ## A write -/
 
@@ -149,32 +153,139 @@ theorem write_acyclic (val : Valid h (p :: (targets v ++ rs))) (a : Acyclic h)
     exact noRoot (List.mem_append_left _ (List.count_pos_iff.mp (by simp only at this; omega)))
   | field _ hc hq => exact noEdge _ _ hc hq
 
-/-! ## A copy -/
+/-! ## A part -/
 
-/-- `array_copy`, where the array is shared or static: one more owner for each reference in it, a new array of the same
-    words, and one owner less for the old one. -/
-def copy (h : Heap) (p : Addr) : Option (Heap × Addr) :=
+/-- **A block of words is a block of elements**: those from `lo` on, `n` of them, are cut out by their size alone. -/
+theorem part_elements {w lo n : Nat} : ∀ {vs : List (List Slot)}, (∀ v ∈ vs, v.length = w) →
+    (vs.flatten.drop (lo * w)).take (n * w) = ((vs.drop lo).take n).flatten := by
+  have take : ∀ {n : Nat} {vs : List (List Slot)}, (∀ v ∈ vs, v.length = w) →
+      vs.flatten.take (n * w) = (vs.take n).flatten := by
+    intro n
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      intro vs each
+      cases vs with
+      | nil => simp
+      | cons v vs =>
+        have hv := each v (by simp)
+        rw [Nat.succ_mul, Nat.add_comm, List.flatten_cons, List.take_append, List.take_of_length_le (by omega), hv,
+          Nat.add_sub_cancel_left, ih fun v hv => each v (by simp [hv]), List.take_succ_cons, List.flatten_cons]
+  have drop : ∀ {lo : Nat} {vs : List (List Slot)}, (∀ v ∈ vs, v.length = w) →
+      vs.flatten.drop (lo * w) = (vs.drop lo).flatten := by
+    intro lo
+    induction lo with
+    | zero => simp
+    | succ lo ih =>
+      intro vs each
+      cases vs with
+      | nil => simp
+      | cons v vs =>
+        have hv := each v (by simp)
+        rw [Nat.succ_mul, Nat.add_comm, List.flatten_cons, ← List.drop_drop, ← hv, List.drop_left, hv,
+          ih fun v hv => each v (by simp [hv]), List.drop_succ_cons]
+  intro vs each
+  rw [drop each, take fun v hv => each v (List.mem_of_mem_drop hv)]
+
+/-- A slot whose reference has moved elsewhere: null, as `fx_drop` skips it. -/
+def Slot.moved : Slot → Slot
+  | .word => .word
+  | _ => .hole
+
+theorem moved_targets : targets (v.map Slot.moved) = [] := by
+  simp only [targets, List.filterMap_map, List.filterMap_eq_nil_iff]
+  intro s _
+  cases s <;> rfl
+
+/-- `fx_array_part`: a new array of the words `front`, which hold no reference yet, and then `m` words of the array `p`
+    from word `q` on; the caller's share of `p` is released. Where `p` is held alone its references move, and it is
+    dropped with null in their place (the runtime drops the others itself and then frees a cell without references). Where it is shared or static, each reference that the new array gets has one more
+    owner. `cons` has a front of one element, `tail` leaves out the first, and a copy for a write takes all. -/
+def part (h : Heap) (p : Addr) (front : List Slot) (q m : Nat) : Option (Heap × Addr) :=
   match h.cells p with
+  | some ⟨.counted 1, ss⟩ => do
+    let mid := (ss.drop q).take m
+    let h' := h.put p (some ⟨.counted 1, written ss (mid.map Slot.moved) q⟩)
+    return (← drop (alloc h' (.counted 1) (front ++ mid)) p, h.next)
   | some ⟨_, ss⟩ => do
-    let h' ← share h ss
-    return (← drop (alloc h' (.counted 1) ss) p, h'.next)
+    let mid := (ss.drop q).take m
+    let h' ← share h mid
+    return (← drop (alloc h' (.counted 1) (front ++ mid)) p, h'.next)
   | none => none
 
-theorem copy_ok (val : Valid h (p :: rs)) (j : JunkHeld h []) (hp : h.cells p = some ⟨k, ss⟩)
-    (kind : ∀ s, k ≠ .frame s) (whole : .junk ∉ ss) : ∃ h' a, copy h p = some (h', a) ∧ Valid h' (a :: rs) := by
-  obtain ⟨h1, hd, v1, s1⟩ := read_ok (vs := [ss]) (v := ss) val (by simpa using hp) (by simp)
-  have fits : Fits h1 .heap ss := fun q hq => by
-    obtain ⟨d, hd, hm⟩ := val.points p _ hp q hq
-    obtain ⟨d', hd', _, hk⟩ := s1.get hd
-    refine ⟨d', hd', hk ▸ ?_⟩
-    cases k with
-    | frame s => exact absurd rfl (kind s)
-    | counted n => exact hm
-    | static => revert hm; cases d.count.kind <;> simp [Count.kind, Kind.mayPoint]
-  have v2 : Valid (alloc h1 (.counted 1) ss) (p :: h1.next :: rs) :=
-    (alloc_ok (k := .counted 1) v1 (.inl rfl) fits).congr fun a => by simp only [List.count_cons]; omega
-  obtain ⟨h2, hr, v3, _⟩ := drop_ok (kept := []) v2 (alloc_written (j.shape s1) whole) (by simp)
-  exact ⟨h2, h1.next, by simp [copy, hp, hd, hr], v3⟩
+theorem part_ok {front : List Slot} {m : Nat} (val : Valid h (p :: rs)) (j : JunkHeld h [])
+    (hp : h.cells p = some ⟨k, ss⟩) (kind : ∀ s, k ≠ .frame s) (whole : .junk ∉ ss) (none : targets front = [])
+    (clear : .junk ∉ front) : ∃ h' a, part h p front q m = some (h', a) ∧ Valid h' (a :: rs) := by
+  have sub : ∀ s ∈ (ss.drop q).take m, s ∈ ss := fun s hs => List.mem_of_mem_drop (List.mem_of_mem_take hs)
+  have inner : ∀ a ∈ targets ((ss.drop q).take m), a ∈ targets ss := fun a ha => by
+    obtain ⟨s, hs, ht⟩ := List.mem_filterMap.mp ha
+    exact List.mem_filterMap.mpr ⟨s, sub s hs, ht⟩
+  have all : targets (front ++ (ss.drop q).take m) = targets ((ss.drop q).take m) := by
+    simp only [targets, List.filterMap_append] at none ⊢; rw [none, List.nil_append]
+  have clean : .junk ∉ front ++ (ss.drop q).take m := by
+    simp only [List.mem_append, not_or]; exact ⟨clear, fun hm => whole (sub _ hm)⟩
+  by_cases one : k = .counted 1
+  · subst one
+    have count : ∀ a, (targets (written ss (((ss.drop q).take m).map Slot.moved) q)).count a +
+        (targets ((ss.drop q).take m)).count a = (targets ss).count a := fun a => by
+      have := written_count (a := a) ss (((ss.drop q).take m).map Slot.moved) q
+      have same : replaced ss (((ss.drop q).take m).map Slot.moved) q = (ss.drop q).take m := by
+        simp only [replaced, List.length_map, List.length_take]
+        rw [← List.take_take, List.take_length]
+      rw [moved_targets, same, List.count_nil, Nat.add_zero] at this
+      exact this
+    have nj' : .junk ∉ written ss (((ss.drop q).take m).map Slot.moved) q := by
+      simp only [written, List.mem_append, not_or]
+      refine ⟨fun hm => whole (List.mem_of_mem_take hm), fun hm => ?_, fun hm => whole (List.mem_of_mem_drop hm)⟩
+      obtain ⟨s, _, hs⟩ := List.mem_map.mp hm
+      cases s <;> cases hs
+    have v1 : Valid (h.put p (some ⟨.counted 1, written ss (((ss.drop q).take m).map Slot.moved) q⟩))
+        (targets (front ++ (ss.drop q).take m) ++ (p :: rs)) := by
+      rw [all]
+      refine put_ok (k := .counted 1) val hp (fun a => ?_) (fun a ha => ?_) fun a ha => ?_
+      · have := count a
+        simp only [List.count_append]; omega
+      · rcases List.mem_append.mp ha with ha | ha
+        · obtain ⟨d, hd, _⟩ := val.points p _ hp a (inner a ha)
+          exact ⟨d, hd⟩
+        · exact val.live a ha
+      · have sum := count a
+        have some : 0 < (targets (written ss (((ss.drop q).take m).map Slot.moved) q)).count a :=
+          List.count_pos_iff.mpr ha
+        exact val.points p _ hp a (List.count_pos_iff.mp (by omega : 0 < (targets ss).count a))
+    have fits : Fits (h.put p (some ⟨.counted 1, written ss (((ss.drop q).take m).map Slot.moved) q⟩)) .heap
+        (front ++ (ss.drop q).take m) := fun a ha => by
+      rw [all] at ha
+      obtain ⟨d, hd, hm⟩ := val.points p _ hp a (inner a ha)
+      by_cases e : a = p
+      · subst e
+        rw [hp] at hd; cases hd
+        exact ⟨_, put_same, hm⟩
+      · exact ⟨d, by rw [put_other e]; exact hd, hm⟩
+    have v2 := (alloc_ok (k := .counted 1) v1 (.inl rfl) fits).congr (rs' := p :: h.next :: rs) fun a => by
+      simp only [List.count_cons, Heap.put]; omega
+    obtain ⟨h2, hr, v3, _⟩ := drop_ok (kept := []) v2
+      (alloc_written (j.put val.toExact (by simp) hp nj') clean) (by simp)
+    exact ⟨h2, h.next, by simp only [part, hp, hr]; rfl, v3⟩
+  · obtain ⟨h1, hd, v1, s1⟩ := share_part val hp sub
+    have fits : Fits h1 .heap (front ++ (ss.drop q).take m) := fun a ha => by
+      rw [all] at ha
+      obtain ⟨d, hd, hm⟩ := val.points p _ hp a (inner a ha)
+      obtain ⟨d', hd', _, hk⟩ := s1.get hd
+      refine ⟨d', hd', hk ▸ ?_⟩
+      cases k with
+      | frame s => exact absurd rfl (kind s)
+      | counted n => exact hm
+      | static => revert hm; cases d.count.kind <;> simp [Count.kind, Kind.mayPoint]
+    have v2 : Valid (alloc h1 (.counted 1) (front ++ (ss.drop q).take m)) (p :: h1.next :: rs) :=
+      (alloc_ok (k := .counted 1) (all ▸ v1) (.inl rfl) fits).congr fun a => by simp only [List.count_cons]; omega
+    obtain ⟨h2, hr, v3, _⟩ := drop_ok (kept := []) v2 (alloc_written (j.shape s1) clean) (by simp)
+    refine ⟨h2, h1.next, ?_, v3⟩
+    unfold part
+    split
+    · rename_i hc; rw [hp] at hc; cases hc; exact absurd rfl one
+    · rename_i hc; rw [hp] at hc; cases hc; simp [hd, hr]
+    · rename_i hc; rw [hp] at hc; cases hc
 
 /-! ## Example: an array of two values, each a word and a reference to an array of numbers
 
@@ -196,7 +307,16 @@ example : ((write begun 2 0 [.word, .ref 1]).map fun h => (h.cells 0, h.cells 1)
 /-- A copy shares what the array holds, and each owner drops its own. -/
 example : (do
     let full ← write begun 2 2 [.word, .ref 1]
-    let (h, a) ← copy (← dup full 2) 2
+    let (h, a) ← part (← dup full 2) 2 [] 0 4
     drop (← drop h 2) a).map freed = some true := by decide
+/-- The tail of an array held alone: the first value is freed with the array, the second moves and is counted once. -/
+example : (do
+    let (h, a) ← part (← write begun 2 2 [.word, .ref 1]) 2 [] 2 2
+    return (h.cells 0, h.cells 1, h.cells 2, h.cells a)) =
+    some (none, some ⟨.counted 1, [.word]⟩, none, some ⟨.counted 1, [.word, .ref 1]⟩) := by decide
+/-- `cons` leaves null where the first element will be. -/
+example : (do
+    let (h, a) ← part begun 2 [.word, .hole] 0 4
+    drop (← write h a 0 [.word, .ref 1]) a).map freed = some true := by decide
 
 end Fixed.Memory.Runtime

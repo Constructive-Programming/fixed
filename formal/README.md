@@ -296,7 +296,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   has the number of words of one element and its map, and that says of every word whether it is a reference, so a drop
   needs no type. `new_ok`: a new array is cleared, so it can be dropped before it is full. `read_ok`: a read borrows, as a
   field's does. `write_ok`, `write_acyclic`: a write takes its value over, releases the one before it, and makes no
-  cycle. `copy_ok`: a copy of a shared array counts each reference in it once more.
+  cycle. `part_ok`: an array of a part of another (`tail`, `cons`, a copy before a write) keeps every count right, whether
+  the references move, as where the old array is held alone, or are counted once more. `part_elements`: a block of
+  words is a block of elements, so the copy needs their size alone.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.

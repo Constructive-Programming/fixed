@@ -602,10 +602,10 @@ final class Lower(
           case _         => unsupported(t.span, "`trace` without one message", k)
       case _ =>
         fn match
-          case Trees.Ident("$text" | "$bytes" | "$code", _) =>
+          case Trees.Ident("$text" | "$bytes" | "$code" | "$array", _) =>
             all(args, sc)(as => bind(Rhs.Move(as.head), t, sc)(k))
-          case Trees.Ident("$slice", _) =>
-            all(args, sc)(as => bind(Rhs.Call("fx_bytes_slice", as, runtime = true), t, sc)(k))
+          case Trees.Ident(name @ ("$block" | "$unset"), _) =>
+            all(args, sc)(as => arrayMade(name, as, typeOf(t, sc), t.span)(bind(_, t, sc)(k)))
           case Trees.Ident("$bits" | "$float", _) => all(args, sc)(as => bind(Rhs.Prim(PrimOp.Bits, as), t, sc)(k))
           case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
             nestedCall(sc.env(name), t, sc)(k)

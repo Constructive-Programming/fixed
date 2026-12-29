@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.45
+**Status:** Draft v0.3.46
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.45.** Rule CM3.6, as built: a part of an array is copied as a block by one runtime function, `fx_array_part`, for every element. It replaces `fx_bytes_slice`, `fx_bytes_cons` and `fx_bytes_empty`.
 
 **Changes from v0.3.44.** Rule CM3.6, as built: the packed array holds an element of any type but a resource: of several words, a reference, or an instance whose layout only its witness gives. Before, an element that was no immediate was `B005`.
 
@@ -231,6 +233,7 @@ As built, the prelude's packed array (`spec/stdlib.md` Rule S4.16.c) holds an el
 - An element of several words (Rule CM3.9) takes them all, 8 bytes each, one after the other. Its narrow fields are not packed.
 - A reference takes 8 bytes. An array of elements with references says so in its header (`spec/memory_management.md` Rule MM16.3), so its drop needs no type.
 - A read borrows the element from the array, as a field read borrows from a cell; a write takes the value over and drops the one that was there. A copy of a shared array counts each reference in it once more.
+- A **part** of an array (`tail`, `cons`, `trim`, the copy before a write) is a new array, made by `fx_array_part` from the number that says what an element is. It copies whole elements as one block, so it needs neither their type nor their fields. Where the old array is held alone, its references move and are not counted.
 - A **resource** is refused, since an array runs no release: `B005` where the element's type is known, and `E085` where generic code would keep one (`spec/quantities.md` Rule Q7.6.b).
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
