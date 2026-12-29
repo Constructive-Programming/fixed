@@ -38,18 +38,26 @@ whole language is built this way, by the tagless final encoding in the
 style of Quine's
 [predicate functor logic](https://en.wikipedia.org/wiki/Predicate_functor_logic).
 
+**[Structure instead of recursion](tour.md#recursion-is-discouraged).**
+The functions that build a value and take it apart are derived from its
+shape. A function that calls itself has to be marked, and the compiler
+shows the fold to write instead.
+
 **[Laws the compiler proves](tour.md#state-a-law-and-have-it-proved).**
 State that merging two sorted lists gives a sorted list, beside the code
 that merges. The compiler proves it by induction, or shows you values that
 break it.
 
-**[Checks that cost nothing](tour.md#checks-that-leave-no-code-behind).**
-Overflow, division by zero and array bounds are checked. Where the prover
-shows that a check cannot fail, it is gone from the program.
-
-**[Effects in the type](tour.md#effects-in-the-type).**
+**[Explicit algebraic effects](tour.md#explicit-algebraic-effects).**
 Input, output and failure are declared, inferred and handled. There are no
-monads to stack.
+monads to stack. [Effects are linear](tour.md#effects-are-linear): a
+handler resumes at most once, so abortive and linear ones compile to
+direct code.
+
+**[Checks that cost nothing](tour.md#compiler-drops-effects-it-can-prove-impossible).**
+Overflow, division by zero and array bounds are checked. Where the prover
+shows that a check cannot fail, it is gone from the program and from the
+type.
 
 **[Memory without a collector](tour.md#update-in-place-without-mutation).**
 Reference counts are placed by the compiler and mostly removed again. A
@@ -89,9 +97,9 @@ reconstruction, at 1.7 times.
 ## Where it stands
 
 Fixed is under development. There is no release yet: you [build the compiler from source](getting-started.md). Every
-program in the tour runs today. Handlers that resume more than once and
-the choice of a representation across compiled packages are specified and
-not built. The [implementation plan][plan] tracks each phase, and the
+program in the tour is checked against the compiler. Handlers that do more
+than resume as their last step, and the choice of a representation across
+compiled packages, are specified and not built. The [implementation plan][plan] tracks each phase, and the
 [feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md)
 shows which features have been tested together.
 
