@@ -18,7 +18,7 @@ A function says what it does with a value, not which container holds it.
 use std.io.Console
 
 fn total(numbers: is Folding of u64) -> u64 with Overflow =
-    numbers.fold(0, (sum, n) -> sum + n)
+    numbers.fold(0, (sum, number) -> sum + number)
 
 fn main() -> () with Console + Overflow =
     Console.printLine(total([3, 4, 5]).show())
@@ -46,14 +46,15 @@ data Tree:
     Node(left: Tree, value: u64, right: Tree)
 
 fn balanced(depth: u64) -> Tree =
-    Tree.unfold(depth, (d, build) ->
-        if d == 0: Tree.Leaf
-        else: Tree.Node(build(d - 1), d, build(d - 1))
+    Tree.unfold(depth, (level, build) ->
+        if level == 0: Tree.Leaf
+        else: Tree.Node(build(level - 1), level, build(level - 1))
     )
 
 fn main() -> () with Console + Overflow =
     let tree = balanced(3)
-    Console.printLine(tree.fold(() -> 0, (l, v, r) -> l + v + r).show())
+    let sum = tree.fold(() -> 0, (left, value, right) -> left + value + right)
+    Console.printLine(sum.show())
     Console.printLine((tree == balanced(3)).show())
     Console.printLine(balanced(1).show())
 ```
@@ -72,64 +73,75 @@ More: [Recursion schemes](cookbook/recursion-schemes.md).
 
 ## State a law and have it proved
 
-A `prop` stands beside the code it is about. The compiler proves these
-two, by induction over both lists, when it checks the file:
+A `prop` stands beside the code it is about. Two railway lines share a
+platform, so their timetables are merged into one. `start` says that the
+merged one begins no earlier than the two do. `order` says that it is in
+order if they are. The compiler proves both by induction when it checks
+the file:
 
 ```fixed
 use std.io.Console
 
-data L:
-    N
-    C(h: u64, t: L)
+data Timetable:
+    End
+    Departure(time: u64, later: Timetable)
 
-rec fn merge(a: L, b: L) -> L = match a:
-    L.N => b
-    L.C(h, t) => match b:
-        L.N => a
-        L.C(k, u) => if h <= k: L.C(h, merge(t, b)) else: L.C(k, merge(a, u))
+rec fn merge(north: Timetable, south: Timetable) -> Timetable = match north:
+    Timetable.End => south
+    Timetable.Departure(time, later) => match south:
+        Timetable.End => north
+        Timetable.Departure(other, rest) =>
+            if time <= other: Timetable.Departure(time, merge(later, south))
+            else: Timetable.Departure(other, merge(north, rest))
 
-fn low(a: L, n: u64) -> bool = match a:
-    L.N => true
-    L.C(h, _) => n <= h
+fn startsFrom(table: Timetable, earliest: u64) -> bool = match table:
+    Timetable.End => true
+    Timetable.Departure(time, _) => earliest <= time
 
-rec fn sorted(a: L) -> bool = match a:
-    L.N => true
-    L.C(h, t) => low(t, h) && sorted(t)
+rec fn inOrder(table: Timetable) -> bool = match table:
+    Timetable.End => true
+    Timetable.Departure(time, later) => startsFrom(later, time) && inOrder(later)
 
-prop lows: forall (a: L, b: L, n: u64) -> low(a, n) && low(b, n) implies low(merge(a, b), n)
-prop order: forall (a: L, b: L) -> sorted(a) && sorted(b) implies sorted(merge(a, b))
+prop start: forall (north: Timetable, south: Timetable, earliest: u64) ->
+    startsFrom(north, earliest) && startsFrom(south, earliest) implies
+        startsFrom(merge(north, south), earliest)
+
+prop order: forall (north: Timetable, south: Timetable) ->
+    inOrder(north) && inOrder(south) implies inOrder(merge(north, south))
 
 fn main() -> () with Console =
-    let m = merge(L.C(1, L.C(4, L.N)), L.C(2, L.N))
-    Console.printLine(sorted(m).show())
+    let north = Timetable.Departure(905, Timetable.Departure(940, Timetable.End))
+    let south = Timetable.Departure(920, Timetable.End)
+    Console.printLine(merge(north, south).show())
 ```
 
 ```text
-true
+Departure(905, Departure(920, Departure(940, End)))
 ```
 
 A law that does not hold is a compile error, with values that break
-it:
+it. Putting one timetable after the other depends on which comes first:
 
 ```fixed
-data L:
-    N
-    C(h: u64, t: L)
+data Timetable:
+    End
+    Departure(time: u64, later: Timetable)
 
-rec fn join(a: L, b: L) -> L = match a:
-    L.N => b
-    L.C(h, t) => L.C(h, join(t, b))
+rec fn append(first: Timetable, second: Timetable) -> Timetable = match first:
+    Timetable.End => second
+    Timetable.Departure(time, later) => Timetable.Departure(time, append(later, second))
 
-prop swap: forall (a: L, b: L) -> join(a, b) == join(b, a)
+prop swap: forall (first: Timetable, second: Timetable) ->
+    append(first, second) == append(second, first)
 ```
 
 ```text
-error[E102]: prop failed: swap; counterexample: a = C(0, N), b = C(0, C(1, N))
+error[E102]: prop failed: swap; counterexample: first = Departure(0, End), second = Departure(0, Departure(1, End))
 ```
 
 `rec` marks a function that calls itself; the compiler warns there and
-shows the fold to write instead. A law the prover can neither prove nor break stays *open*, and the
-compiler counts it as open.
+shows the fold to write instead. A law the prover can neither prove nor
+break stays *open*, and the compiler counts it as open.
 
 More: [Properties](cookbook/properties.md).
 
@@ -141,16 +153,16 @@ passes one, and the multiplication then needs no overflow check:
 ```fixed
 use std.io.Console
 
-fn between(min: N is Ord, max: N) -> cap of N =
+fn between(min: Number is Ord, max: Number) -> cap of Number =
     prop inRange: min <= Self && Self <= max
 
-fn triple(n: u64 is between(0, 1000)) -> u64 = n * 3
+fn fare(distance: u64 is between(0, 1000)) -> u64 = distance * 3
 
-fn clamped(m: u64) -> u64 =
-    if m <= 1000: triple(m) else: triple(1000)
+fn cappedFare(distance: u64) -> u64 =
+    if distance <= 1000: fare(distance) else: fare(1000)
 
 fn main() -> () with Console =
-    Console.printLine(clamped(5000).show())
+    Console.printLine(cappedFare(5000).show())
 ```
 
 ```text
@@ -160,13 +172,13 @@ fn main() -> () with Console =
 A call that does not show it is refused, with a value that breaks it:
 
 ```fixed
-fn between(min: N is Ord, max: N) -> cap of N =
+fn between(min: Number is Ord, max: Number) -> cap of Number =
     prop inRange: min <= Self && Self <= max
 
-fn triple(n: u64 is between(0, 1000)) -> u64 = n * 3
+fn fare(distance: u64 is between(0, 1000)) -> u64 = distance * 3
 
-fn wrong(m: u64) -> u64 =
-    if m < 3000: triple(m) else: 0
+fn wrongFare(distance: u64) -> u64 =
+    if distance < 3000: fare(distance) else: 0
 ```
 
 ```text
@@ -188,21 +200,21 @@ perform, and a handler takes one away:
 ```fixed
 use std.io.Console
 
-fn ratio(a: u64, b: u64) -> u64 with Fail of String =
-    if b == 0: Fail.fail("nothing to divide by") else: a / b
+fn speed(distance: u64, hours: u64) -> u64 with Fail of String =
+    if hours == 0: Fail.fail("the train has not left") else: distance / hours
 
 fn main() -> () with Console =
-    handle Console.printLine(ratio(12, 4).show()):
+    handle Console.printLine(speed(360, 4).show()):
         Fail.fail(why) => Console.printLine(why)
-        return(v) => v
-    handle Console.printLine(ratio(12, 0).show()):
+        return(done) => done
+    handle Console.printLine(speed(360, 0).show()):
         Fail.fail(why) => Console.printLine(why)
-        return(v) => v
+        return(done) => done
 ```
 
 ```text
-3
-nothing to divide by
+90
+the train has not left
 ```
 
 Handlers that abort, and handlers that resume once as their last step,
@@ -249,15 +261,15 @@ use std.io.Console
 
 type Words = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
-fn indices(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
+fn indices(count: u64) -> List of u64 =
+    List.unfold(0, (index, build) ->
+        if index >= count: List.Nil else: List.Cons(index, build(index + 1))
     )
 
 fn scramble(seed: u64) -> u64 =
-    indices(1000).fold(seed, (x, _) -> (x % 65521 * 25173 + 13849) % 65521)
+    indices(1000).fold(seed, (state, _) -> (state % 65521 * 25173 + 13849) % 65521)
 
-fn table(n: u64) -> Words = Updating.tabulate(n, (i) -> scramble(i))
+fn table(size: u64) -> Words = Updating.tabulate(size, (index) -> scramble(index))
 
 fn main() -> () with Console + OutOfBounds =
     Console.printLine(table(100000).at(99999).show())
@@ -277,25 +289,26 @@ More: [the measured speedups](benchmarks.md#on-several-threads).
 
 Values never change, yet a value nobody else holds is reused. A `fip`
 function promises that: the compiler refuses it unless it runs without
-any allocation:
+any allocation. Reversing a train reuses its wagons:
 
 ```fixed
 use std.io.Console
 
-data L:
-    N
-    C(h: u64, t: L)
+data Train:
+    End
+    Wagon(number: u64, next: Train)
 
-fip rec fn flip(a: L, done: L) -> L = match a:
-    L.N => done
-    L.C(h, t) => flip(t, L.C(h, done))
+fip rec fn reverse(train: Train, done: Train) -> Train = match train:
+    Train.End => done
+    Train.Wagon(number, next) => reverse(next, Train.Wagon(number, done))
 
 fn main() -> () with Console =
-    Console.printLine(flip(L.C(1, L.C(2, L.C(3, L.N))), L.N).show())
+    let train = Train.Wagon(1, Train.Wagon(2, Train.Wagon(3, Train.End)))
+    Console.printLine(reverse(train, Train.End).show())
 ```
 
 ```text
-C(3, C(2, C(1, N)))
+Wagon(3, Wagon(2, Wagon(1, End)))
 ```
 
 More: [Memory management](memory_management.md).
@@ -313,8 +326,8 @@ fn row(name: String, share: f64, count: u64) -> String =
 
 fn main() -> () with Console =
     Console.printLine(row("walnut", 3.14159, 42))
-    let n = 7
-    Console.printLine(s"$n squared is ${n * n}")
+    let side = 7
+    Console.printLine(s"$side squared is ${side * side}")
 ```
 
 ```text
@@ -335,8 +348,8 @@ use std.io.Console
 let width: u64 = 64 * 4
 let pixels: u64 = width * width
 
-rec fn gcd(a: u64, b: u64) -> u64 with Diverge + DivideByZero =
-    if b == 0: a else: gcd(b, a % b)
+rec fn gcd(first: u64, second: u64) -> u64 with Diverge + DivideByZero =
+    if second == 0: first else: gcd(second, first % second)
 
 let step: u64 = gcd(pixels, 1000)
 
