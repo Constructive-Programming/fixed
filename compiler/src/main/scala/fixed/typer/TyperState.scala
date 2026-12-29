@@ -39,19 +39,19 @@ final case class ClauseInfo(
   * site and effect; `tables`: the effect summary table of each `fn` this round typed ([[EffectTables]]). `lateFloats`:
   * the operations and `Numeric` member calls the round before found to be on `f32` or `f64` although their type was a
   * variable when typed; `openOps`: each one of this round whose type was a variable when typed, with that type
-  * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the errors are `E107`
-  * ([[typeErrors]]); `onArrays`: each call that a proof of `E107` took for one of the built-in array, with the error
-  * where it is not ([[Ranges.checkArrays]]); `decoded`: each `String.fromUtf8` shown to need no `Decode` ([[Elements]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]).
-  * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the
-  * laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may
-  * know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once
-  * found it ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call
+  * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the
+  * errors are `E107` ([[typeErrors]]); `onArrays`: each call that a proof of `E107` took for one of the built-in array,
+  * with the error where it is not ([[Ranges.checkArrays]]); `decoded`: each `String.fromUtf8` shown to need no `Decode`
+  * ([[Elements]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]). `ownSizes`: the size or the
+  * sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the laws of a size that a
+  * satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may know as it knows
+  * a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once found it
+  * ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call
   * ([[Invariants]]). `effectful`: the constants whose value performs an effect that ends with the evaluation of it
-  * (`spec/type_system.md` Rule 5.13, item 2). `released`: the arithmetic effects that a
-  * `release` may perform, which no table removes.
-  * `fnBodies`: the declaration of each top-level `fn` by its symbol, for the helpers a
-  * bounded unfold's seed bounds inline ([[UnfoldBounds]]). `unfoldBounds`: each bounded `unfold` of this round whose
-  * step keeps seed bounds ([[UnfoldBounds]]).
+  * (`spec/type_system.md` Rule 5.13, item 2). `released`: the arithmetic effects that a `release` may perform, which no
+  * table removes. `fnBodies`: the declaration of each top-level `fn` by its symbol, for the helpers a bounded unfold's
+  * seed bounds inline ([[UnfoldBounds]]). `unfoldBounds`: each bounded `unfold` of this round whose step keeps seed
+  * bounds ([[UnfoldBounds]]). `written`: the result as written of each `fn` whose body settled it ([[Results]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -105,7 +105,8 @@ final case class TyperState(
     effectful: Set[String] = Set.empty,
     released: Set[SymbolId] = Set.empty,
     fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
-    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty
+    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
+    written: Map[SymbolId, Type] = Map.empty
 ):
   /** This state with the table `next`, which extends its own, and a type table of its own. */
   def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))

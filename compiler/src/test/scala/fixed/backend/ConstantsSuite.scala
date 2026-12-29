@@ -17,6 +17,53 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
     val text = ir("constant_table", src, Mode.Default)
     assertEquals("(?m)^@static\\.\\d+ = private unnamed_addr constant ".r.findAllIn(text).size, 3)
 
+  test("Rule 5.1.2: the body fixes the type of a constant or a `fn` whose type is a bound"):
+    val src = """use std.io.Console
+      |
+      |data Time:
+      |    Time(m: u64)
+      |
+      |Time satisfies Show:
+      |    fn show -> String = self.m.show().concat("m")
+      |
+      |let limit: is Show = 120
+      |let on: is Show = true
+      |let ratio: is Show = 1.5
+      |let city: is Show = "Wien"
+      |let time: is Show = Time.Time(5)
+      |let same: is Show = limit
+      |let both: is Show + Eq = 7
+      |let some: is Folding of (is Show) = [1, 2, 3]
+      |let times: is Folding of (is Show) = [Time.Time(1), Time.Time(2)]
+      |let sums: is Folding of u64 = [1, 2, 3]
+      |
+      |fn small(b: bool) -> is Show = if b: 1 else: 2
+      |fn given(x: T is Show) -> is Show = x
+      |
+      |fn main() -> () with Console =
+      |    let shown = [limit.show(), on.show(), ratio.show(), city.show(), time.show(), same.show(), both.show()]
+      |    Console.printLine(shown.fold("", (s, t) -> s.concat(t).concat(" ")))
+      |    Console.printLine(some.fold("", (s, t) -> s.concat(t.show())))
+      |    Console.printLine(times.fold("", (s, t) -> s.concat(t.show())))
+      |    Console.printLine(sums.fold(0, (a, b) -> a.wrappingAdd(b)).show())
+      |    Console.printLine(small(true).show().concat(given(5).show()).concat(given("a").show()))
+      |""".stripMargin
+    check("constant_bounds", src, "120 true 1.5 Wien 5m 120 7 \n123\n1m2m\n6\n15a\n")
+
+  test("a value of another type than the one a bound is given is B005, never code that misreads it"):
+    val cap = "cap Named:\n    fn named -> is Show\n\nu64 satisfies Named:\n    fn named -> is Show = self\n\n"
+    val places = List(
+      "data B:\n    B(x: is Show)\n\nfn v() -> String = match B.B(120): B.B(x) => x.show()\n" -> "i64",
+      cap + "fn v() -> String = (3 is u64).named().show()\n" -> "u64",
+      "fn v() -> String =\n    fn g(n: u64) -> is Show = n\n    g(3).show()\n" -> "u64"
+    )
+    places.foreach { (code, t) =>
+      val src = s"use std.io.Console\n\n$code\nfn main() -> () with Console = Console.printLine(v())\n"
+      val problems = Backend.build(Native.compiled("<unit>", src)).fold(identity, _ => Nil).filter(_.isError)
+      assertEquals(problems.map(_.code).distinct, List(DiagCode.B005), code)
+      assert(problems.head.message.startsWith(s"a value of type $t where the type is `is Show`"), problems.head.message)
+    }
+
   test("equal cells of two constants are one"):
     val src = head + "let a: List of P = [P.P(1.0, 1), P.P(1.0, 1)]\nlet b: List of P = [P.P(1.0, 1)]\n" +
       "fn main() -> () with Console =\n    Console.printLine(a.size().show())\n    Console.printLine(b.size().show())\n"

@@ -566,7 +566,7 @@ object Typer:
     case Type.TypeRef(d, _) if s.symbols(d).kind == SymKind.Data => true
     case _                                                       => false
 
-  private def isBound(t: Type): Boolean = t match
+  private[typer] def isBound(t: Type): Boolean = t match
     case _: (Type.IsBound | Type.CapRef) => true
     case _                               => false
 

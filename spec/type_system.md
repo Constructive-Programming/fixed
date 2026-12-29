@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.50
+**Status:** Draft v0.5.51
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.50.** Rule 5.1.2, as built, and Rule 5.13, item 1: the body of a `fn` or a constant fixes its anonymous result (a constant `is Show` of an integer was invalid code); where that is not built, `B005`.
 
 **Changes from v0.5.49.** New Rule 10.2.1: a primitive type that is expected of a generic call reaches its arguments. §6.6: the linked list satisfies `Sized` (`spec/stdlib.md` Rule S4.14.a).
 
@@ -368,6 +370,8 @@ fn wrong() -> R is Optional of u64 = Maybe.Nothing    // ERROR: Maybe is not R
 
 Reason: if the convention followed from the body, a change to a body could change the ABI (`spec/compilation_model.md` Rule CM6.7).
 
+As built, for the first case (`typer/Results.scala`): the program is checked with each such result known by its bound alone. Then the result of a top-level `fn` or a constant gets the type of the values its body returns, and the program is checked again with it. Values of two types, `if b: 1 else: "a"`, are `T002`. Where a value of another type than the one the compiler takes for the bound would stand in a field, in a list, or be the result of a capability's member, of a nested `fn`, or of a `fn` or constant that a package exports, it is `B005`, with the type to write: `spec/compilation_model.md` Rule CM4.5.
+
 #### 5.1.3 Operations on a type parameter (Rule 5.1.3)
 
 A value whose type is a type parameter or a choice point has the members of its bounds and nothing else. `show`, `==`, `!=`, `<`, `<=`, `>`, `>=` and `clone` are members of `Show`, `Eq`, `StrictPartialOrd` (`<`, `>`), `PartialOrd` (`<=`, `>=`) and `Clone` (`spec/stdlib.md` §4). On a value of an unbounded type parameter, each of them is a type error, `error[T022]`; the compiler prints "`==` on a value of type T needs the bound `Eq`" with the hint "write the bound: `T is Eq`". Write `T is Show`, `T is Eq`, `T is StrictPartialOrd` for `<` and `>`, `T is PartialOrd` for `<=` and `>=` (or `T is Ord`) or `T is Clone`. The same holds inside a type: `show` on a `List of T` needs `T is Show`, because the derived `Show` of `List` calls the `Show` of its element.
@@ -672,7 +676,7 @@ fn covered(x: u64) -> bool = x < width
 
 **Rule 5.13.** A top-level `let name: T = e` (grammar `ConstDecl`) declares the constant `name`. It means the function `fn name() -> T = e`, called wherever `name` is written: the same types, bounds, choice points and proofs hold for both, and neither can be told from the other by what a program prints. From this follows:
 
-1. **The type is written** *(author's choice)*. No declaration at the top level has a type that another body decides, so a change inside `e` cannot change what a reader of `name` is checked against, and an importer reads `T` from the interface. `T` may be an anonymous bound: the constant is then a choice point, as a function's result is (Rule 5.1.2).
+1. **The type is written** *(author's choice)*. No declaration at the top level has a type that another body decides, so a change inside `e` cannot change what a reader of `name` is checked against, and an importer reads `T` from the interface. `T` may be an anonymous bound: the constant is then a choice point, as a function's result is (Rule 5.1.2), and `e` fixes it: `let limit: is Show = 120` is an integer that the program may only show. The part of a type may be such a bound too, `is Folding of (is Show)`. A type variable with a name is another thing, the caller's (Rule 5.1.2, second case): `let ts: is Folding of (T is Show) = [1, 2]` is `T010`, since `T` is not known to be the type of `1`.
 2. **It has no effect.** The effect row is empty: a use of `name` performs nothing. `e` itself may perform four effects, since the compiler runs it and sees whether one of them happens: `Diverge`, `Overflow`, `DivideByZero` and `OutOfBounds`. Any other effect in `e` is `E080` at the constant. A `handle` inside `e` is no effect of `e`. Arithmetic on literals is checked here (`T025`, §5.7).
 
    A constant whose `e` performs one of the four is **computed or it is an error**, `E114: `name` has no value`, with the reason: the arithmetic overflows, a division is by zero, an index is out of bounds, or the limit on steps is reached (`spec/compilation_model.md` Rule CM5.9). The error is given where the constant is declared, used or not, so an importer never meets it.

@@ -80,6 +80,13 @@ class ConstantSuite extends munit.FunSuite:
     assertEquals(errors("let a: u64 = 1\nlet a: u64 = 2\n"), List((DiagCode.T003, 2)))
     assertEquals(errors("let a: u64 = \"x\"\nfn f() -> u64 = a\n"), List((DiagCode.T002, 1)))
 
+  test("Rule 5.1.2: the values of an anonymous result have one type; a named type parameter is the caller's"):
+    assertEquals(errors("fn f(b: bool) -> is Show = if b: 1 else: 2\nlet a: is Show = 120\n"), Nil)
+    assertEquals(errors("fn f(b: bool) -> is Show = if b: 1 else: \"a\"\n"), List((DiagCode.T002, 1)))
+    assertEquals(errors("let a: is Folding of (is Show) = [1, 2]\n"), Nil)
+    assertEquals(errors("let a: is Folding of (T is Show) = [1, 2]\n"), List((DiagCode.T010, 1)))
+    assertEquals(errors("let a: is Show = 120\nfn f() -> u64 = a\n"), List((DiagCode.T002, 2)), "it stays opaque")
+
   test("a literal its type does not have is reported once, at the constant"):
     assertEquals(errors("let a: u8 = 300\nfn f() -> u8 = a\nfn g() -> u8 = a\n"), List((DiagCode.T023, 1)))
     assertEquals(errors("let a: u8 = 200 + 100\nfn f() -> u8 = a\n"), List((DiagCode.T025, 1)))
