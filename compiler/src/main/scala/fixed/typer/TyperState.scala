@@ -49,6 +49,9 @@ final case class ClauseInfo(
   * ([[Invariants]]). `effectful`: the constants whose value performs an effect that ends with the evaluation of it
   * (`spec/type_system.md` Rule 5.13, item 2). `released`: the arithmetic effects that a
   * `release` may perform, which no table removes.
+  * `fnBodies`: the declaration of each top-level `fn` by its symbol, for the helpers a
+  * bounded unfold's seed bounds inline ([[UnfoldBounds]]). `unfoldBounds`: each bounded `unfold` of this round whose
+  * step keeps seed bounds ([[UnfoldBounds]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -100,7 +103,9 @@ final case class TyperState(
     bodies: MemberBodies = MemberBodies.empty,
     stepRows: Map[Span, EffectRow] = Map.empty,
     effectful: Set[String] = Set.empty,
-    released: Set[SymbolId] = Set.empty
+    released: Set[SymbolId] = Set.empty,
+    fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
+    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty
 ):
   /** This state with the table `next`, which extends its own, and a type table of its own. */
   def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))

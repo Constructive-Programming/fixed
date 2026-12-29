@@ -79,31 +79,55 @@ object Rc:
       case Drop(x, b)     => Drop(x, appended(b))
       case Ret(_)         => e
 
+  /** Whether `e` has a yield-primitive call or a split around one, so its subject result may be a zero placeholder. */
+  private def hasYieldOps(e: Expr): Boolean =
+    e match
+      case Let(_, rhs, b) =>
+        val inRhs = rhs match
+          case Rhs.Call(f, _, true) => f.startsWith("fx_yield") || f.startsWith(Yields.resume)
+          case Rhs.Catch(f, _)      => f.startsWith(Yields.resume)
+          case _                    => Core.branches(rhs).exists(hasYieldOps)
+        inRhs || hasYieldOps(b)
+      case Dup(_, b)  => hasYieldOps(b)
+      case Drop(_, b) => hasYieldOps(b)
+      case Ret(_)     => false
+
   /** `e` without the drop of a `handle` subject's result where its dispatch ([[Handlers.handle]]) found the subject
     * aborted: a clause that caught the abort, or the way out of one it did not catch. The result there is the zero an
     * aborted call returns ([[Aborts]]), null for a reference, so its drop does nothing and counts nothing.
     */
   private def caught(e: Expr): Expr =
+    val wide = hasYieldOps(e)
+    caught(e, wide)
+
+  private def caught(e: Expr, wide: Boolean): Expr =
     e match
-      case Let(v, rhs: Rhs.Catch, body) => Let(v, rhs, dispatch(caught(body), v))
-      case Let(x, rhs, body)            => Let(x, rhs.mapBranches(caught), caught(body))
-      case Dup(x, b)                    => Dup(x, caught(b))
-      case Drop(x, b)                   => Drop(x, caught(b))
+      case Let(v, rhs: Rhs.Catch, body) => Let(v, rhs, dispatch(caught(body, wide), v, wide))
+      case Let(x, rhs, body)            => Let(x, rhs.mapBranches(caught(_, wide)), caught(body, wide))
+      case Dup(x, b)                    => Dup(x, caught(b, wide))
+      case Drop(x, b)                   => Drop(x, caught(b, wide))
       case Ret(_)                       => e
 
   /** The dispatch after subject result `v` with its drops where the subject aborted taken out: the spine of tests of
     * `fx_abort_catch` and the final `fx_aborting`, under the branch that `handle` wraps it in, whose other side never
-    * runs.
+    * runs. On a yield path `v` is dropped (a null reference is dropped safely), so all branches agree on its ownership.
     */
-  private def dispatch(e: Expr, v: Var): Expr =
+  private def dispatch(e: Expr, v: Var, wide: Boolean): Expr =
     e match
       case Let(x, Rhs.If(Atom.BoolC(true), d, o), b) =>
-        Let(x, Rhs.If(Atom.BoolC(true), dispatch(d, v), undropped(o, v)), b)
-      case Let(flag, test @ Rhs.Call("fx_abort_catch" | Aborts.test, _, true), Let(out, Rhs.If(c, yes, no), b))
-          if c == flag =>
-        Let(flag, test, Let(out, Rhs.If(c, undropped(yes, v), dispatch(no, v)), b))
-      case Dup(x, b)  => Dup(x, dispatch(b, v))
-      case Drop(x, b) => Drop(x, dispatch(b, v))
+        Let(x, Rhs.If(Atom.BoolC(true), dispatch(d, v, wide), undropped(o, v)), b)
+      case Let(flag, test @ Rhs.Call(f, _, true), Let(out, Rhs.If(c, yes, no), b))
+          if c == flag &&
+            (f == "fx_abort_catch" || f == Aborts.test ||
+              (wide && (f == "fx_yield_catch" || f == "fx_yielding"))) =>
+        val aborts = f == "fx_abort_catch" || f == Aborts.test
+        Let(flag, test, Let(out, Rhs.If(c, if aborts then undropped(yes, v) else yes, dispatch(no, v, wide)), b))
+      case Let(x, rhs @ Rhs.Call("fx_ev_leave" | "fx_abort_caught_end", _, true), b) if wide =>
+        Let(x, rhs, dispatch(b, v, wide))
+      case Let(x, rhs @ Rhs.Field(o: Atom.Var, _, _), b) if o == v && wide =>
+        Let(x, rhs, dispatch(b, v, wide))
+      case Dup(x, b)  => Dup(x, dispatch(b, v, wide))
+      case Drop(x, b) => Drop(x, dispatch(b, v, wide))
       case _          => e
 
   /** `e` without the drop of `v` among the count operations it starts with. */

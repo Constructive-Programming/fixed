@@ -23,8 +23,10 @@ which of its samples compile and which are **specified, not built**.
 5. **[Phantom types](phantom-types.md)**: state machines and unit-safe
    arithmetic checked at compile time.
 6. **[Effects and handlers](effects-and-handlers.md)**: effect rows,
-   handlers, and concurrency as ordinary effects (specified, not
-   built).
+   handlers, resumption contracts (`linear`, `affine`, `multishot`), and
+   concurrency as ordinary effects (general replayed and multi-shot
+   effects built in the backend, with yield-bubbling continuation frames
+   and lane-local capturing handlers in `tabulate` and `par`).
 7. **[Properties](properties.md)**: `prop`, `forall` and `suchThat`,
    and refinement types through functions that return a capability.
 8. **[Text and interpolation](text.md)**: `s"…"`, `f"…"`, `raw"…"`, a prefix of
@@ -46,6 +48,7 @@ If you start from a task rather than a feature:
 | make an illegal state unrepresentable | [Track state in the type](phantom-types.md#state-machines-in-the-type) |
 | stop meters being added to seconds | [Tag units](phantom-types.md#unit-safe-arithmetic) |
 | resume a computation from a handler | [Handlers that resume](effects-and-handlers.md#handlers-that-resume) |
+| backtrack over choices | [Resumption contracts](effects-and-handlers.md#resumption-contracts-affine-multishot-and-mixed-effects) |
 | spawn tasks without async/await | [Concurrency as effects](effects-and-handlers.md#concurrency-as-effects) |
 | state an invariant next to the type | [Declare a `prop`](properties.md#properties-on-capabilities) |
 | constrain values without wrapper types | [Refinement types](properties.md#refinement-types) |

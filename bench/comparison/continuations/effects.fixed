@@ -1,0 +1,88 @@
+use std.io.Console
+
+linear effect Tick:
+    fn advance(x: u32) -> u32
+
+affine effect Pause:
+    fn suspend(x: u32) -> u32
+
+multishot effect Choice:
+    fn choose -> bool
+
+effect Search:
+    linear fn advance(x: u32) -> u32
+    multishot fn choose -> bool
+    fn prune -> !
+
+fn step(x: u32) -> u32 =
+    x.wrappingMul(25173).wrappingAdd(13849) % 65521
+
+rec fn chain(n: u32, x: u32) -> u32 with Tick + Overflow =
+    if n == 0: x
+    else: chain(n - 1, Tick.advance(x))
+
+rec fn unwind(depth: u32, x: u32) -> u32 with Pause + Overflow =
+    if depth == 0: Pause.suspend(x)
+    else: (step(unwind(depth - 1, step(x))) + x) % 65521
+
+rec fn fork(depth: u32, x: u32) -> u32 with Choice + Overflow =
+    if depth == 0: x
+    else:
+        let y = step(x)
+        let next = if Choice.choose(): y else: (y + 1) % 65521
+        fork(depth - 1, next)
+
+rec fn pruned(depth: u32, x: u32) -> u32 with Search + Overflow =
+    if depth == 0: x
+    else:
+        if x % 7 == 0: Search.prune()
+        else:
+            let y = Search.advance(x)
+            let next = if Search.choose(): y else: (y + 1) % 65521
+            pruned(depth - 1, next)
+
+rec fn replay(depth: u32, x: u32) -> u32 with Choice + Overflow =
+    if depth == 0:
+        if Choice.choose(): x else: (x + 1) % 65521
+    else: (step(replay(depth - 1, step(x))) + x) % 65521
+
+fn searchBatch(mode: u32, x: u32) -> u32 with Overflow =
+    if mode == 1:
+        handle chain(256, x):
+            Tick.advance(v) => resume(step(v))
+    else:
+        if mode == 2:
+            handle unwind(64, x):
+                Pause.suspend(v) => step(resume(step(v)))
+        else:
+            if mode == 3:
+                handle fork(12, x):
+                    Choice.choose() =>
+                        let a = resume(true)
+                        let b = resume(false)
+                        (a + b) % 65521
+            else:
+                handle pruned(12, x):
+                    Search.advance(v) => resume(step(v))
+                    Search.prune() => 0
+                    Search.choose() =>
+                        let a = resume(true)
+                        let b = resume(false)
+                        (a + b) % 65521
+
+fn batch(mode: u32, x: u32) -> u32 with Overflow =
+    if mode == 5:
+        handle replay(128, x):
+            Choice.choose() =>
+                let a = resume(true)
+                let b = resume(false)
+                (a + 3 * b) % 65521
+    else: searchBatch(mode, x)
+
+rec fn repeat(n: u32, mode: u32, x: u32, i: u32) -> u32 with Overflow =
+    if n == 0: x
+    else: repeat(n - 1, mode, (batch(mode, x) + i) % 65521, i + 1)
+
+fn main() -> () with Console + Decode + Overflow =
+    let input = u32.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
+    Console.printLine(repeat(input / 10, input % 10, 17, 1).show())

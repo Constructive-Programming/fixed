@@ -45,7 +45,7 @@ final class EmitLLVM(
     pkg: String = "",
     protected val flat: Boolean = false
 ) extends EmitSlots,
-      EmitArrays:
+      EmitArrays, EmitBits:
   private[backend] val out = new StringBuilder
   private[backend] val ids = Iterator.from(1)
   private[backend] val aliases = mutable.Map.empty[String, String]
@@ -78,6 +78,9 @@ final class EmitLLVM(
   /** The loops that count columns and rows, which the code emitted then does not divide for. */
   private val rows = scala.util.DynamicVariable(Rows.Counted(Nil, Map.empty, Map.empty))
 
+  /** Functions whose local continuation frames live in `fx_kframe`, marked on entry and reset at every return. */
+  private val kframeFns = mutable.Set.empty[String]
+
   def program(fns: List[Fn]): String =
     short ++= LoopHints.short(fns)
     entries ++= Core.indirectEntries(fns)
@@ -88,6 +91,13 @@ final class EmitLLVM(
   private def module(fns: List[Fn]): String =
     if internal then inlined ++= LoopHints.inlined(fns)
     signatures ++= fns.map(f => f.name -> f)
+    fns.foreach { fn =>
+      if Core.lets(fn.body).exists {
+          case (_, Rhs.Call("fx_kframe_mark", Nil, true)) => true
+          case _                                          => false
+        }
+      then kframeFns += fn.name
+    }
     val bodies =
       fns.map(f => emitting.withValue(f.name)(scope.withValue(placed.scope(f))(function(f)))).mkString("\n")
     val built = closures.map((code, exclusive) =>
@@ -114,6 +124,9 @@ final class EmitLLVM(
     places.clear()
     line("entry:")
     val placesAt = out.length
+    if kframeFns.contains(fn.name) then
+      declared("fx_kframe_mark") = "declare ptr @fx_kframe_mark()"
+      line("  %fx.kmark = call ptr @fx_kframe_mark()")
     if scope.value.isDefined then
       if placed.takes(fn.name) then line("  %fx.own = call ptr @fx_frame_own(ptr %fx.dest)")
       line(s"  %fx.mark = load ptr, ptr $own")
@@ -154,6 +167,7 @@ final class EmitLLVM(
   /** Close the scope if it is open and return `result` from `fn`, in a slot from an indirect entry. */
   private def leave(fn: Fn, result: String, of: Atom): Unit =
     reset()
+    resetKframe()
     val ret = zeroIfUnit(result, fn.ret)
     val slot = entries(fn.name) || fn.ret.slot
 
@@ -206,6 +220,7 @@ final class EmitLLVM(
           val (result, _) =
             onward.withValue(Some(resultAt))(rhs(x, r, label, None)).fold(("0", None))(value(body, _, None))
           reset()
+          resetKframe()
           line(s"  ret i64 $result")
           ("", None)
         else if tail.exists(!_.ret.slot) && body == Expr.Ret(x) && EmitLLVM.entersCode(r) then
@@ -235,7 +250,9 @@ final class EmitLLVM(
       case Rhs.Call(f, as, true) if Variants.operations(f)          => marking(x, f, as); Some(label)
       case Rhs.Call(f, cell :: moved, true) if Rc.moving(f)         => takenApart(x, f, cell, moved); Some(label)
       case Rhs.Call(f, as, true) if EmitArrays.accesses.contains(f) => arrayAccess(x, f, as); Some(label)
-      case c: Rhs.Call                                              => call(x, c); Some(label)
+      case Rhs.Call("fx_kframe_mark", Nil, true) if kframeFns.contains(emitting.value) =>
+        aliases(x.name) = "%fx.kmark"; Some(label)
+      case c: Rhs.Call        => call(x, c); Some(label)
       case Rhs.Catch(f, args) => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
       case Rhs.If(c, t, f)    =>
         val n = ids.next()
@@ -292,11 +309,15 @@ final class EmitLLVM(
         allocate(x, c)
         store(x, fields)
         Some(label)
-      case Rhs.Reuse(token, tag, fields, _) =>
+      case Rhs.Reuse(token, rawTag, fields, _) =>
         /** The cell of a value of unknown size may be too small for another. */
         val at = if flat && fields.exists(_.tpe.slot) then "fx_alloc_fit" else "fx_alloc_at"
+        val logical =
+          if rawTag >= EmitLLVM.KFrameTag then rawTag - EmitLLVM.KFrameTag
+          else if rawTag >= EmitLLVM.FrameTag then rawTag - EmitLLVM.FrameTag
+          else rawTag
         val (map, size) = (refs(fields.map(_.tpe)), payload(fields))
-        line(s"  %${x.name} = call ptr @$at(ptr ${operand(token)}, i32 ${tag16(tag)}, i32 $map, i64 $size)")
+        line(s"  %${x.name} = call ptr @$at(ptr ${operand(token)}, i32 ${tag16(logical)}, i32 $map, i64 $size)")
         store(x, fields)
         Some(label)
       case f @ Rhs.Field(obj, slot, past) =>
@@ -469,6 +490,12 @@ final class EmitLLVM(
   private def reset(): Unit =
     if scope.value.isDefined then line(s"  call void @fx_frame_reset(ptr $own, ptr %fx.mark)")
 
+  /** Reset the local continuation area before this function returns. */
+  private def resetKframe(): Unit =
+    if kframeFns.contains(emitting.value) then
+      declared("fx_kframe_reset") = "declare void @fx_kframe_reset(ptr)"
+      line("  call void @fx_kframe_reset(ptr %fx.kmark)")
+
   /** The bytes before the payload of the cell `a` holds: 8 if it is bare, else 16. */
   protected def header(a: Atom): Int =
     a match
@@ -477,13 +504,25 @@ final class EmitLLVM(
 
   /** Allocate the cell of `x = c`, a data value or a closure with captures. */
   private def allocate(x: Var, c: Rhs.Con | Rhs.Closure): Unit =
-    val (tag, map, bytes) = c match
-      case Rhs.Con(tag, fields)            => (tag16(tag).toString, refs(fields.map(_.tpe)), payload(fields))
-      case c @ Rhs.Closure(_, captures, _) => (closureTag(c, 32), refs(captures.map(_.tpe)), payload(captures))
-    val on = placed.area(emitting.value, x.name) match
-      case None                   => "fx_alloc("
-      case Some(Frames.Area.Dest) => "fx_dest_alloc(ptr %fx.dest, "
-      case Some(Frames.Area.Own)  => s"fx_frame_alloc${if header(x) == 8 then "_bare" else ""}(ptr $own, "
+    val (tag, map, bytes, kframe) = c match
+      case Rhs.Con(rawTag, fields) =>
+        val kf = rawTag >= EmitLLVM.KFrameTag
+        val logical =
+          if kf then rawTag - EmitLLVM.KFrameTag
+          else if rawTag >= EmitLLVM.FrameTag then rawTag - EmitLLVM.FrameTag
+          else rawTag
+        (tag16(logical).toString, refs(fields.map(_.tpe)), payload(fields), kf)
+      case c @ Rhs.Closure(_, captures, _) =>
+        (closureTag(c, 32), refs(captures.map(_.tpe)), payload(captures), false)
+    val on =
+      if kframe then
+        declared("fx_kframe_alloc") = "declare ptr @fx_kframe_alloc(i32, i32, i64)"
+        "fx_kframe_alloc("
+      else
+        placed.area(emitting.value, x.name) match
+          case None                   => "fx_alloc("
+          case Some(Frames.Area.Dest) => "fx_dest_alloc(ptr %fx.dest, "
+          case Some(Frames.Area.Own)  => s"fx_frame_alloc${if header(x) == 8 then "_bare" else ""}(ptr $own, "
     line(s"  %${x.name} = call ptr @${on}i32 $tag, i32 $map, i64 $bytes)")
 
   /** A cell's tag, which its header holds in 16 bits, beside the size of its block (`fixed_rt.c`):
@@ -606,11 +645,18 @@ final class EmitLLVM(
           case (Instructions.u64, to)           => emit(Instructions.unsigned(t, ops, to))
           case (CType.Int(_, signed), _)        => emit(s"${if signed then "si" else "ui"}tofp $ty $ops to $to")
           case _                                => emit(s"uitofp $ty $ops to $to")
-      case (PrimOp.Bits, _)               => emit(s"bitcast $ty $ops to ${EmitLLVM.llType(x.ctype)}")
-      case (PrimOp.Truncate, _)           => emit(Instructions.truncated(t, ops, x.ctype))
-      case (PrimOp.Neg, _)                => emit(s"sub $ty 0, $ops")
-      case (PrimOp.Not, _)                => emit(s"xor i1 $ops, true")
-      case (PrimOp.Widen, CType.Float(_)) => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
+      case (PrimOp.Bits, _)              => emit(s"bitcast $ty $ops to ${EmitLLVM.llType(x.ctype)}")
+      case (PrimOp.Truncate, _)          => emit(Instructions.truncated(t, ops, x.ctype))
+      case (PrimOp.Neg, _)               => emit(s"sub $ty 0, $ops")
+      case (PrimOp.Not, _)               => emit(s"xor i1 $ops, true")
+      case (PrimOp.BitNot, _: CType.Int) => emit(s"xor $ty $ops, -1")
+      case (
+            PrimOp.Shl | PrimOp.LShr | PrimOp.AShr | PrimOp.Ctpop | PrimOp.Ctlz | PrimOp.Cttz | PrimOp.Rotl |
+            PrimOp.Rotr,
+            CType.Int(bits, _)
+          ) =>
+        emitBitOp(x, op, args, bits, label)
+      case (PrimOp.Widen, CType.Float(_))                      => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
       case (PrimOp.Convert | PrimOp.Widen, CType.Int(from, s)) =>
         x.ctype match
           case CType.Int(`from`, _) => aliases(x.name) = ops; label
@@ -829,6 +875,12 @@ final class EmitLLVM(
     val _ = out.append(s).append('\n')
 
 object EmitLLVM:
+
+  /** Tags of continuation frame cells start above every user variant tag: [[FrameTag]] for heap frames,
+    * [[KFrameTag]] for frames of a local LIFO continuation area (`fx_kframe_alloc`). The dispatcher's switch cases
+    * use the logical tag below either base. */
+  val FrameTag: Int = 0x10000
+  val KFrameTag: Int = 0x20000
 
   /** A basic block's label: `name:` starts the block, `%name` branches to it. */
   final private[backend] case class Label(name: String)

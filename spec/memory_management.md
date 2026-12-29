@@ -1,8 +1,12 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.83
+**Status:** Draft v0.5.85
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-29
+
+**Changes from v0.5.84.** §5.3, §14.3, §14.4, §14.7 and §19: continuation frames are ordinary counted `Heap` cells unless the capturing handler is local (`HandlerKind.CapturingLocal`), whole-program, has `escaping(subject) ⊆ {S}` and only scalar live values, in which case `Yields` places them in the thread-local LIFO `fx_kframe` area, marked on entry and reset at every return (including escaping aborts) and on lane abort; evidence cells are persistent 6-slot `fx_header` cells with O(1) counted snapshots and no prompt field; lanes may install and handle their own local capturing/multi-shot handlers; Rule PR9.4 barrier 5 updated; §19 names unproved `Overflow`/`DivideByZero` sites.
+
+**Changes from v0.5.83.** §14: capturing handlers use lazy yield-bubbling into standard Perceus continuation cells (`fx_header` with `refs` bitmasks, prompt-indexed nested handlers, `fx_prompt_next`, `fx_yield_*`, `fx.resume`, lazy `fx_ev_snapshot`/`fx_ev_restore`, zero overhead in non-yielding functions, target-portable across Native, WASI and AMD GPU) instead of fiber stacks. Rules MM14.1, MM14.3 and PR9.1–PR9.3 state exact ownership, O(1) `dup` on the head cell, zero-copy unique final shot, shared resumption and unresumed drop, backed by `formal/Fixed/Memory/Runtime/Continuation.lean`. New Rule PR9.4 lists the five memory barriers at multi-shot yield points: exclusivity downgrade, `Heap` promotion, `Rhs.Hole`/`Rhs.Fill` fallback, `fip` forbidding yields (`E110`), and unaffected parallel lanes. OQ-Q1 and OQ-E1 are closed.
 
 **Changes from v0.5.82.** Rule MM6.5: which calls take no stack, whatever the level of optimisation.
 
@@ -164,7 +168,7 @@ This document specifies:
 - The region runtime: chunked data stacks, counted regions, the number of stacks (§6).
 - Destinations, calling convention and value witnesses (§7).
 - The Perceus heap: header, `dup` / `drop`, last use (§8), demand-driven simplification (§9), RC insertion (§10), reuse (§11), drop specialization (§12), borrowing (§13).
-- Effect-handler memory: handler kinds, abort, fiber stacks (§14).
+- Effect-handler memory: handler kinds, abort, continuation cells, lazy handler snapshots and yield-point barriers (§14).
 - Mutually recursive data (§15) and packed aggregates (§16).
 - Structured parallelism (§17).
 - The `fip` contract (§18) and the memory report (§19).
@@ -293,7 +297,7 @@ These constructs open a `Frame` scope:
 
 - A function body.
 - Each step of a `fold` or `unfold` (the generated step function). Per-step temporaries reset at the end of every step.
-- The subject of a `handle` whose clauses may capture a continuation (it runs on fiber stacks, §14.3).
+- The subject of a `handle` whose clauses may capture a continuation (values live across a yield are captured in continuation cells or promoted, §14.3).
 - Each lane of a parallel composition (§17).
 
 A call in tail position closes the caller's scope before the callee runs, unless an argument of the call lives in that scope. The rule is the same for a known function, a closure and a capability table. It is OxCaml's rule with one exception: where an argument lives in the scope, the scope stays open until the call returns.
@@ -346,6 +350,8 @@ For each allocation, in order (an immediate is not an allocation, §3.3):
 Representation selection may later demote the value to `Inline`.
 
 `Frame(f)` promises that nothing reaches the value once the activation of `f` ends: when `f` returns, or when it jumps to its own start by a self call in tail position. The owner's answers to the design points of frame allocation are in `docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)": the hidden destination parameter (F1, Rule MM7.1), a frame cell that holds a borrowed heap reference (F2, Rule MM4.2 case 1), frame cells reused in place (F3), bounded evacuation of a flat cell (F4, Rule MM5.5), the tail call and the caller's frame (F5, replaced for closures and tables on 2026-12-23 by one rule for all calls, §5.1) and the order in which derived `map` and `unfold` build a list (F6, built with holes, Rule MM7.1).
+
+**Continuation frames in class assignment.** A continuation frame of a capturing handler is ordinarily a counted `Heap` cell (§14.3). It is placed in the thread-local LIFO `fx_kframe` bump area instead when the handler is `HandlerKind.CapturingLocal`, the program is whole-program (not package mode), its subject's yields stay within the site (`escaping(subject) ⊆ {S}`), the site owns all its continuation frames, and no live value across the yield is a counted `Heap` reference (only scalars, witnesses and the inner continuation splice). A `fx_kframe` frame holds no counted reference, so a reset owes no drop (Rule MM4.2). `EmitLLVM` marks the area on entry (`fx_kframe_mark`) and resets it before every return (`fx_kframe_reset`), covering escaping abort paths. A continuation that holds a counted heap reference must stay `Heap` (`kframe_heap_ref_requires_heap`).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4 (Code generation), and the Phase 4 deliverable "Region lowering".
 
@@ -407,17 +413,17 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ### 6.1 Chunked regions (Rule MM6.1)
 
-All regions — data stacks, fiber stacks, lane stacks and counted regions — use one mechanism, after Gibbon:
+All regions — data stacks, lane stacks and counted regions — use one mechanism, after Gibbon:
 
 - A region is a linked list of chunks. The first chunk is small (implementation-defined, for example 4 KiB). Each new chunk is twice the size of the previous one.
 - Each chunk is aligned to its own size, so masking any interior pointer finds the chunk header, and through it the region descriptor.
 - Allocation is a bump of the region's top pointer within the current chunk. When the chunk is full, allocation continues in a new chunk.
 
-No large address-space reservation is required, so the same runtime works on 32-bit, embedded, GPU and unified-memory targets. Fibers (§14.3) and lanes (§17) are cheap because their first chunk is small.
+No large address-space reservation is required, so the same runtime works on 32-bit, embedded, GPU and unified-memory targets. Lanes (§17) are cheap because their first chunk is small, and continuation cells (§14.3) need no stack of their own.
 
 ### 6.2 Data stacks (Rule MM6.2)
 
-Each thread, fiber and lane has two **scratch stacks** and zero or more **growable stacks**:
+Each thread and lane has two **scratch stacks** and zero or more **growable stacks**:
 
 - The scratch stacks hold `Frame` values. A function keeps the cells of its own scope on one of them, on the one its destination (Rule MM7.1) does not use: the other stack where the result goes to a scratch stack, the first where it goes to the heap or a region, or where there is no destination. A mark is `(chunk, offset)` on that stack. Leaving the scope restores the mark and returns or caches the chunks above it; the other stack is not touched.
 - So the two stacks swap roles from caller to callee. A callee whose result is only used in its caller's scope builds it on the caller's own stack and keeps its temporaries on the other one, above the caller's unfinished result, and takes them back when it returns. After a call, one stack is as it was, and the other has gained cells of the result only. Two stacks are enough at any depth of calls, because a function has one destination: `k` destinations would need `k + 1`. Proved for a model in `formal/Fixed/Memory/Runtime/Stacks.lean`.
@@ -928,16 +934,14 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase status, 
 
 At each `handle` install site, the compiler classifies the handler from the shapes of its clauses:
 
-| Kind | Clause shape | Data-stack treatment |
+| Kind | Clause shape | Treatment |
 |---|---|---|
-| tail-resumptive | every clause ends in `resume(e)` in tail position, or is abortive | none: the clause runs on top of the current stacks (Rule PR9.3) |
+| tail-resumptive | every resuming clause is a verified direct tail resume (`spec/effects.md` Rule E3.5.c), or is abortive | none: runs in place on the current stacks, no continuation cell or snapshot (Rule PR9.3) |
 | abortive | the operation returns `!`; the clause never resumes | reset to the handler's marks (§14.2) |
-| capturing, local | some clause resumes in non-tail position, and the continuation does not escape the `handle` expression | subject runs on fiber stacks (§14.3) |
-| capturing, escaping | some clause stores the continuation (for example, inside a closure) in a value that outlives the `handle` expression | as above, plus promotion of the reachable free `Frame` values (§14.3) |
+| capturing, local | some clause resumes non-tail or captures the continuation, and the continuation does not escape the `handle` expression | continuation cells captured by lazy yield-bubbling (§14.3); affine or multishot operation |
+| capturing, escaping | some clause stores the continuation (for example, in a closure) in a value that outlives the `handle` expression | as above, plus promotion of reachable live values to `Heap` and lazy handler snapshots (§14.3) |
 
-A clause that stores the continuation in a value that outlives the `handle` is rejected by Rule Q5.11.a (`E072`) unless the compiler establishes at most one invocation, so an accepted program's capturing handler is local. The escaping kind remains the classification of the clause's shape, and the treatment it names is what a later multi-shot relaxation would need.
-
-The kind is local to the install site. Effect-polymorphic code that performs the operation does not need to know it.
+An escaping continuation is an error for an `affine` or unmarked operation unless the compiler establishes at most one invocation (Rule Q5.11.a, `E072`), and for a `linear` operation (`E083`, Rule E3.5.a). A `multishot` operation permits repeated and escaping captures (Rule Q5.11). The kind remains local to the install site; effect-polymorphic code that performs the operation does not need to know it.
 
 ### 14.2 Abortive operations (Rule MM14.2)
 
@@ -948,34 +952,58 @@ Installing a handler records a mark on every data stack in use. When an abortive
 - *The failure is one cell.* The operation makes it on the heap: the payload in one slot, a value of more words in a cell of its own, the effect's id, and a link to the failures suppressed on it (`spec/effects.md` Rule E3.3.a), the last first. The program holds one pending failure at most, a reference. A cleanup that runs while one is pending takes that reference and gives it back after; where the cleanup failed too, the later failure is linked to the first, which writes three links. The clause that catches the failure takes the payload and what is suppressed out of the cell and frees it before its body runs. An entry of `Fail.suppressed()` is such a cell, shared, so an entry that outlives its clause keeps those before it.
 - Every data stack is reset to the handler's mark. Partial results built by the frames left are abandoned.
 - The clause's value is built in the handler's destination.
+- **Abort across a yield.** An abort in a resumed shot unwinds without building any continuation cell (`formal/Fixed/Continuation.lean`, `abort_interacts_cleanly`): it passes each frame's epilogue, leaves `prompt` frames of inner reinstalled handlers in place, and is caught by the nearest reinstalled or enclosing handler of its instance. The pending yield state is cleared on that path; a handler that ends the abort restores the handler chain exactly as the abort path requires.
 
-### 14.3 Capturing handlers and fiber stacks (Rule MM14.3)
+### 14.3 Capturing handlers and continuation cells (Rule MM14.3)
 
-The subject of a capturing handler runs on **fiber data stacks** owned by the handler installation: a fresh scratch stack and fresh growable stacks, small first chunks (§6.1), drawn from a per-thread pool.
+Capturing a continuation uses **lazy yield-bubbling** into ordinary Perceus heap cells (or the local LIFO `fx_kframe` area for a local site, §5.3); no fiber stacks are switched or copied (`spec/effects.md` Rule E7.4).
 
-- Capturing the continuation freezes the native stack segment and the fiber stacks together.
-- The continuation object is resumed at most once (Rule Q5.11), exclusively owned and `Heap`. It owns its fiber stacks. `resume` continues on them; when the resumed computation finishes, or the continuation is dropped unresumed, the fiber stacks return to the pool.
-- **Local capture.** The continuation cannot outlive the `handle` expression, and the `handle` expression lies inside the scopes of every outer `Frame` region. Suspended frames may therefore keep borrowing outer `Frame` values.
-- **Escaping capture.** A `Frame` value of an outer scope that the continuation can reach, and whose scope may end before the continuation is dropped, is long-lived by Rule MM5.2(a). It is promoted to its long-lived class, or evacuated into the fiber at install time.
-- The subject's result, and values flowing to the handler's result, are built in the handler's destination or evacuated there when the handler returns.
+- Each `handle` install with a capturing clause takes a unique nonzero prompt id from `fx_prompt_next`; the capturing clause closure captures that prompt id (evidence entries carry no prompt field). Nested handlers have distinct prompt ids.
+- At a resumable operation whose clause is not a verified direct tail resume, the performer starts a yield with `fx_yield_start_op(prompt, op, arg)` for a 0/1-argument scalar operation (direct scalar dispatch, no heap allocation and no runner closure) or `fx_yield_start(prompt, runner)` for a general payload. Each intervening frame, as it unwinds, builds its part of the continuation: it takes the chain with `fx_yield_take`, allocates a standard `fx_header` cell with reference count 1 and a `refs` bitmask covering the live references of the yield point (slot 0 is the inner continuation cell or a word placeholder when the chain ends), moves those owned references into the cell, and installs it as the new head with `fx_yield_put`. An inner handler of another prompt wraps a `prompt` frame instead of catching. The matching handler clears the yield with `fx_yield_catch(prompt)` and takes its clause with `fx_yield_clause` (or `fx_yield_op`/`fx_yield_arg` for a direct scalar operation); `resume` dispatches through the per-site monomorphic `fx.resume.<site>` (whole-program) or a link-tagged closure (`ClosureLink`, package mode), not a closure allocated per capture, and reinstalls the chain to run another shot.
+- **Prompt-indexed nested handlers.** Because the chain records the prompt of every crossed handler, resuming reinstalls an inner handler under its own prompt and reaches the same matching prompt for an outer operation; a matching prompt never catches an inner handler's yield.
+- **Lazy handler snapshots.** The current handler chain at a yield point is preserved for Rule E7.8 with `fx_ev_snapshot`, an O(1) `fx_dup` of the head of the persistent 6-slot `fx_header` evidence list, called only when a yield actually reaches a frame whose call installed evidence entries, and restored with `fx_ev_restore`, which reinstalls the exact head (including narrowed or outer links) via `fx_ev_enter`. Nothing is copied or reallocated. Unused evidence plumbing is stripped (`stripUnusedEvidence`). A call that does not yield allocates no snapshot and has no yield check: **zero overhead in non-yielding functions**.
+- **Target portability.** The yield state (`fx_prompt_next`, `fx_yield_start_op`, `fx_yield_start`, `fx_yield_take`, `fx_yield_put`, `fx_yield_catch`, `fx_yield_clause`, `fx_yield_op`, `fx_yield_arg`), the prompt sequence, handler snapshots and the `fx_kframe` area (`fx_kframe_mark`, `fx_kframe_alloc`, `fx_kframe_reset`) are thread-local or work-item-local and use only ordinary heap cells and pointer slots. The same model runs on Native, WASI and AMD GPU targets (`fixed_rt.c` and `fixed_rt_gpu.cpp`); no stack segment is frozen, moved or switched.
+- **Local LIFO `fx_kframe` area.** When the handler is `HandlerKind.CapturingLocal`, the program is whole-program, `escaping(subject) ⊆ {S}`, every frame of the site belongs to it, and its live values are scalars only (no counted heap references), `Yields` tags continuation frames into the thread-local LIFO `fx_kframe` bump area. `EmitLLVM` marks the area on entry and resets it before every return, covering escaping abort paths, and `lane_try` resets it on lane abort. `fx_kframe` frames are uncounted and a reset owes no drop (Rule MM4.2); `local_kframe_reset_ok` proves reset safety and `kframe_heap_ref_requires_heap` shows a counted heap reference in a frame requires `Heap`.
+- **Local capture.** An `affine` continuation that does not escape and lies inside every outer `Frame` scope may keep borrowing outer `Frame` values during its shots. If a value live across a yield is in a `Frame` scope that can end before the continuation's last shot, it is promoted to `Heap` (Rule MM5.2(a), barrier 2 of Rule PR9.4).
+- **Escaping capture.** A `Frame` value reachable from an escaping continuation becomes long-lived by Rule MM5.2(a). A `multishot` continuation may escape; that of an `affine` operation is refused unless at most one invocation is established (`E072`, Rule Q5.11.a) and that of a `linear` operation is refused (`E083`). An escaping continuation that captures a borrowed resource is `E085` (Rule Q7.6).
+- The subject's result and values flowing to the handler's result are built in the handler's destination or evacuated there when the handler returns.
 
-Example: the scheduler in `examples/08_effects_handlers.fixed` runs `remaining.push(() -> resume(()))`. The continuation is stored in a queue that outlives the fold step, so the handler is capturing-escaping; Rule Q5.11.a rejects it (`E072`), because the queue may invoke the stored closure any number of times. That example does not reach the quantity walk today (its header lists the earlier errors); if it did, this clause would be refused there. The task closure comes from the queue (`Heap`), and the fiber holds the task's own temporaries.
-
-Multi-shot resume (OQ-Q1) would break single ownership of the fiber stacks and require copying them. Keeping OQ-Q1 closed keeps this rule simple.
+Only expressions whose enclosing function has an instantiated row with a resuming operation that can yield receive yield checks; pure, abortive-only and verified tail-resumptive paths carry none. Example: the scheduler in `examples/08_effects_handlers.fixed` stores `() -> resume(())` in a queue that outlives the fold step. For an `affine` or unmarked operation Rule Q5.11.a rejects it (`E072`); a `multishot effect` allows that handler, and its continuation lives in counted cells on the heap. The example still has earlier front-end errors (and OQ-E8).
 
 ### 14.4 Continuation memory (Rule PR9.1)
 
-The continuation object (§14.3) has a header and is exclusively owned (it is resumed at most once, Rule Q5.11): no `dup`, `consume` at `resume`, freed (or reused for another continuation) after the resume.
+A continuation chain consists of standard Perceus `fx_header` cells with `refs` bitmasks (`spec/effects.md` Rule E7.4), except continuation frames placed in the local LIFO `fx_kframe` area (§14.3), which are uncounted bump cells reset by mark. Exact counts, no dangling reference, no cycle and no unwritten field are preserved (`formal/Fixed/Memory/Runtime/Continuation.lean`, the `Ok` invariant):
+
+- **Capture.** `capture_ok`: allocating a continuation cell moves the inner cell and all live references of the yield point into a fresh counted cell (count 1, `refs` mask). No reference is duplicated or leaked.
+- **Preparing another shot.** `dup_shot_ok`: an additional shot does one O(1) `fx_dup` of the head cell only; every other cell is untouched. A shared continuation has count greater than 1.
+- **Resuming a unique final shot.** `resume_unique_ok`: when the head cell has `rc == 1`, `fx_drop_moved` with the mask that selects every reference slot takes the cell apart zero-copy: moved children (including the inner cell) become owned by the resumer, and the head cell is freed (or reused). No `dup` occurs. When the chain finishes, no counted cell leaks.
+- **Resuming a shared shot.** `resume_shared_ok`: when the head cell has `rc > 1`, `fx_drop_moved` lazily `fx_dup`s each moved child (including the inner cell), decrements the head count by one, and leaves the cell live for the remaining shots. The remaining chain is unchanged, so the next shot may copy the same way and the final shot takes the unique path.
+- **Dropping an unresumed continuation.** `drop_unresumed_ok`: `fx_drop` frees the head cell, releases unshared continuation frames recursively, decrements a shared outer cell, and leaves no counted cell once the program owns nothing.
+- **Local LIFO kframe frames.** `local_kframe_reset_ok`: two-shot LIFO execution keeps a `fx_kframe` continuation valid across deeper scope resets and frees it at the outer reset with no counted leak. `kframe_heap_ref_requires_heap`: a frame cell holding a counted heap reference makes a scope reset invalid and loses validity, while counted `Heap` promotion preserves `Ok` and legal reset.
+
+For a single-shot (`affine`) continuation the head count stays 1, so the final path is the only one taken. For `multishot` the chain is immutable across shots (`spec/effects.md` Rule E7.4; `formal/Fixed/Continuation.lean`, `multishot_equiv`).
 
 ### 14.5 Linear effect handlers (Rule PR9.2)
 
-For a declared or inferred linear operation (Rule E3.5), the clause computes the operation result and returns it directly to the call site. Do not allocate, save, restore or reference-count a continuation, switch fiber stacks or dispatch through general resumption machinery for this operation. A call through unknown linear evidence may use an ordinary indirect call. Other operations in the same handler retain their own requirements. Preserve evidence lifetimes and run the normal return clause only when the subject completes.
+For a declared or inferred linear operation, or any operation whose clause is a verified direct tail resume (`spec/effects.md` Rule E3.5), the clause computes the operation result and returns it directly to the call site. Do not allocate, save, restore or reference-count a continuation cell, take a handler snapshot, switch stacks or dispatch through general resumption machinery for this operation. A call through unknown linear evidence may use an ordinary indirect call. Other operations in the same handler retain their own requirements. Preserve evidence lifetimes and run the normal return clause only when the subject completes.
 
 **Exclusive captures across linear clause bodies (Rule PR9.2.a).** Apply Rule Q7.4. A clause can run repeatedly, so its captures require the ordinary ownership analysis. A direct return eliminates continuation traffic only. It does not eliminate ownership costs of arguments, results or captured data.
 
 ### 14.6 Tail-resume (Rule PR9.3)
 
-When a clause's `resume(expr)` is in tail position (`spec/effects.md` §7.5), no continuation is allocated, the stacks are preserved, the clause runs in place of the operation call, and there is no RC traffic on a continuation. This is the common case for I/O handlers.
+When a clause's `resume(expr)` is a verified direct tail resume (`spec/effects.md` §7.5), for any resumption contract, no continuation cell is allocated, no handler snapshot is taken, the stacks are preserved, the clause runs in place of the operation call, and there is no RC traffic on a continuation. This is the common case for I/O handlers and for the locally inferred direct tail resumes of affine or multishot operations.
+
+### 14.7 Memory barriers at multi-shot yield points (Rule PR9.4)
+
+A computation that yields may replay a frame's code any number of times from the same continuation cells. The following static barriers keep Perceus ownership sound at those points; each is required only where a frame lies on a path whose instantiated row can yield, so non-yielding fast paths keep their existing optimization:
+
+1. **Exclusivity across a yield.** A variable live across a yield loses static exclusivity in resumed frames: a resumed frame runs again from the same cell, so its value may have another live reference (`rc > 1`). Such variables are downgraded to guarded reuse (`fx_reuse`, which tests `rc == 1`) rather than unconditional `fx_reuse_excl`. Non-yielding fast paths and code strictly between yields keep `fx_reuse_excl`. Backed by `excl_reuse_unsound` (a live-across-yield variable with `rc == 2` rejects exclusive reuse) and `guarded_reuse_ok` (guarded `fx_reuse` copies on shot 1, then reuses in place on the unique shot 2, with `Ok` preserved).
+2. **Allocation class across a yield.** An allocation that is live across a yield is promoted to `Heap`; temporaries strictly before or after a yield remain on `Own`/`#bare` stacks. A `Frame` cell live across a yield can outlive a reset of its scope and dangle (`frame_across_yield_unsound`); promoting it to a counted `Heap` cell makes the scope reset legal and keeps `Ok`, with the cell alive in the continuation chain. No stack evacuation is needed. A continuation frame that holds a counted heap reference must stay a counted `Heap` cell and cannot be placed in `fx_kframe` (`kframe_heap_ref_requires_heap`).
+3. **Top-down builder loops.** The `Rhs.Hole`/`Rhs.Fill` top-down loop construction is disabled for callbacks whose row can yield (falling back to bottom-up recursive construction). A suspended callback cannot keep an open hole in a frame that unwinds and replays; bottom-up construction leaves no hole live across a yield.
+4. **`fip` functions.** A `fip fn` forbids yielding (`E110`): its contract forbids heap allocation and reference-count operations, while a yield can allocate continuation cells and a snapshot and can replay the frame. A call whose instantiated row can yield inside a `fip` body is refused as violating the `fip` contract.
+5. **Lanes and local capturing handlers.** A lane's current handlers, yield state and `fx_kframe` area are thread-local (`LANE`), and `lane_try` resets them on lane abort. A lane may install and handle its own local capturing or multi-shot handlers inside `tabulate` and `par`, so those handled effects are not in the lane row and enter the barriers above; only an unhandled resuming effect escaping a lane is `E113` (Rule Q5.13.a.1). Lane counts remain non-atomic (Rule MM17.2, `formal/Fixed/Memory/Runtime/Lanes.lean`).
+
+The barriers are conservative per function and instantiated row: the compiler need not degrade a function that cannot yield. Continuation-cell safety itself is proved by `capture_ok`, `dup_shot_ok`, `resume_unique_ok`, `resume_shared_ok` and `drop_unresumed_ok`; the two counterexamples (`excl_reuse_unsound`, `frame_across_yield_unsound`) show why barriers 1 and 2 are necessary.
 
 ## 15. Mutually recursive data
 
@@ -1167,7 +1195,7 @@ An RC operation at a concrete type names the value, and the operation and why: `
 - per function: the inferred `steps`, `constructs` and `releases`, and the status of each cost prop (`spec/cost.md` Rule CT6.4);
 - per data type lowered: its layout (`imm1` to `imm8`, `cell`, or `witness` where its arguments' witnesses decide it) and why (`spec/compilation_model.md` Rule CM3.5); a built-in `Array of A` is a `cell`, with its header (16 bytes), `len` at 16, and its elements packed from offset 24 at the width of the element type;
 - per `fold` / `unfold`: whether it is a fork site and, when it is not, the reason (`spec/quantities.md` Rule Q5.13.d);
-- per function: each fold left unfused whose structure a call builds for it (a derived fold, or a call of a function that folds on its spine, whose argument is the result of a call used once), at the fold or the call, with the reason (`spec/type_system.md` Rule 7.4.b.1): a step or `map` function with an effect in its row or that may reach a language panic (condition 4, nothing is promised); a consumer that is a baseline version whose type arguments are not known there (nothing is promised in a baseline version, Rule 7.4.b.1); a producer that is not an `unfold`, a builder or a transformer fusion inlines, or a structure on the way that is used again (condition 2); a consumer that fusion does not inline; or no fused form built for the shape. The last two name where the compiler falls short of the rule, when the site meets its conditions. With `--no-fusion` nothing is listed;
+- per function: each fold left unfused whose structure a call builds for it (a derived fold, or a call of a function that folds on its spine, whose argument is the result of a call used once), at the fold or the call, with the reason (`spec/type_system.md` Rule 7.4.b.1): a step or `map` function with an effect in its row or that may reach a language panic (condition 4, nothing is promised); when the blocking effect is `Overflow` or `DivideByZero`, each unproved arithmetic site is reported as `unproved Overflow at line:col` or `unproved DivideByZero at line:col` from the final typer state; a consumer that is a baseline version whose type arguments are not known there (nothing is promised in a baseline version, Rule 7.4.b.1); a producer that is not an `unfold`, a builder or a transformer fusion inlines, or a structure on the way that is used again (condition 2); a consumer that fusion does not inline; or no fused form built for the shape. The last two name where the compiler falls short of the rule, when the site meets its conditions. With `--no-fusion` nothing is listed;
 - per `unfold` and `unfoldN` whose step has another form than the first three of `spec/type_system.md` Rule 7.4.b: that it takes one native frame for each level, and the part of the step that is the reason (`unfolds` in the report);
 - per call of `para` that builds a function for each recursive field (`spec/type_system.md` Rule 7.4.g): the callback that is not known at the call, or that a callback does more with such a function than call it (`paras` in the report).
 
@@ -1216,7 +1244,7 @@ The work is split over two core builds and the falsifier build (P8 as the owner 
 |---|---|
 | Typer | Typed tree |
 | Static prover (`spec/properties.md` Rule P7.1), on the typed tree | `proved` props other than cost props, finite enumeration included (`spec/properties.md` Rule P7.3); the rest stay open |
-| Quantity inference (`spec/quantities.md` §4), on the typed tree | Occurrence quantities; `E072` (`resume`), `E083` (linear resumption contract), `W021` |
+| Quantity inference (`spec/quantities.md` §4), on the typed tree | Occurrence quantities; `E072` (`resume` and the multi-shot resource barrier), `E083` (linear resumption contract and declaration conflicts), `W021` |
 | Lowering to Core, carrying source spans; match desugaring (`spec/pattern_matching.md` §8) | Polymorphic ANF with decision trees: one baseline version per function, witnesses explicit, every allocation and generated member visible |
 | Demand and memory inference, M10, on Core | Demands, ownership, escape sets, lifetime classes, signature facts (§20), for each baseline version; `E071` (`fip` parameter, `spec/quantities.md` Rule Q7.1), `E110` (Rule MM18.4) |
 | Cost checker (`spec/cost.md`), on Core | Statuses of cost props |
@@ -1243,7 +1271,7 @@ Every performance statement in this document is a hypothesis until measured; the
 - Witness call overhead at polymorphic boundaries, before and after PGO specialization (§7.4).
 - How often evacuation fires on real programs (a performance cliff risk), and how often W110 fires.
 - Whether Rule MM5.2(b) sends too many carried values to the heap, and whether the garbage-free check stays simple. MLKit's equivalent analysis was described by its authors as "unpleasantly complex".
-- Fiber-stack cost per capturing handler install (§14.3).
+- Continuation-cell cost per capturing handler install and yield (§14.3).
 - Relocation-on-growth waste versus a larger N (§6.3).
 - Retention by counted regions and blobs, and the copy-out volume (§6.4, §16.2).
 - Deferred dups in lanes (§17.3).
@@ -1313,7 +1341,7 @@ In Rule E3.5's `run`, the same `Tick` handler serves both operations. Each `resu
 - **OQ-PR5 — Tail-call guarantees.** Rule PR7.3 requires TCO for drop functions, and `fip(strict)` needs loops for list-shaped folds. Derived `fold`, `unfold` and `map` of linear data run in bounded native stack (`spec/type_system.md` Rule 7.4.b.3), and so do the members of `Folding` that it gets (Rule 7.4.l). State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 16. For the program's own code the owner decided (fourth round of P6): a self tail call is a jump, and a tail call round a cycle that takes a frame is warned (Rule PR7.3.a). Open: a guarantee for every tail call.
 - **OQ-PR6 — Reuse fingerprint algorithm.** Implementation-defined until a second compiler exists.
 - ~~**OQ-MM1 — Grammar for `fip`.**~~ Resolved in v0.4. `fip`, `fip(n)` and `fip(strict)` are in `spec/syntax_grammar.ebnf` v0.4.10 (`FipModifier`), on function declarations, capability method requirements and `satisfies` methods (Rule MM18.5).
-- **OQ-MM2 — Chunk sizes and pools.** First-chunk size, the growth factor and fiber/lane pool policy are implementation-defined until measured.
+- **OQ-MM2 — Chunk sizes and pools.** First-chunk size, the growth factor and lane pool policy are implementation-defined until measured.
 - **OQ-MM3 — N versus relocation.** Whether the compiler should prefer more growable stacks or relocation with holes (§6.3).
 - **OQ-MM4 — Cohesive-group detection.** Rule MM5.4 states the conditions; how far M10 searches for groups (one function, one call tree, across modules) is open.
 - **OQ-MM5 — Region and witness facts across packages.** What the interface carries is settled (`spec/compilation_model.md` Rule CM7.1). Its on-disk encoding is open there (OQ-CM2).
@@ -1328,8 +1356,8 @@ In Rule E3.5's `run`, the same `Tick` handler serves both operations. Each `resu
 | `spec/compilation_model.md` | The baseline version and its witnesses (§7.3), clones (§7.4), `fip` entries (§18), the interface tier built on §20.2 |
 | `spec/cost.md` | `fip` is the zero case of the allocation contract; §19 carries the cost report |
 | `spec/type_system.md` | §6.5 consumes quantity and escape facts and decides `Inline`; §6.5.4 scoring uses class eligibility and copy-out volume; §7.5 SCCs (§15) |
-| `spec/quantities.md` | Demands and exclusive ownership (§4.1) drive §9–§11; shared and exclusive versions (Rule Q9.3); evaluation order (Rule Q9.2); M10 also computes the facts in §20; the parallel composition rule underlies §17 |
-| `spec/effects.md` | §6 and §7 drive §14; Rule E3.5 drives §14.5; §7.5 drives §14.6 |
+| `spec/quantities.md` | Demands and exclusive ownership (§4.1) drive §9–§11; shared and exclusive versions (Rule Q9.3); evaluation order (Rule Q9.2); the multi-shot barrier is Rule Q7.6.d; M10 also computes the facts in §20; the parallel composition rule underlies §17 |
+| `spec/effects.md` | §6 and §7 drive §14; Rules E3.5 and E7.4 drive §14.3–§14.6; §7.5 drives §14.6 |
 | `spec/pattern_matching.md` | §8 decision trees are the input to §10 |
 | `spec/properties.md` | The facts lane (Rule P7.8): `proved` and `assumed` props inform reuse and bounds-check elision; external measurement (`fixed bench`, `fixed test`, PGO; Rule P7.9) feeds only the measurement lane |
 | `spec/diagnostics.md` | `inspect` and `trace` read the cell tag and the type table (Rule PR3.1) |

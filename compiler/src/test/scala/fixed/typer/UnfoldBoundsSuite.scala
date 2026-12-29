@@ -1,0 +1,153 @@
+package fixed.typer
+
+import fixed.ast.Trees
+import fixed.compileCode
+import fixed.util.DiagCode
+import munit.FunSuite
+
+/** Seed bounds of bounded unfolds (`UnfoldBounds`): what each step keeps as a case of a bounded loop, and the
+  * soundness limits of that induction (checked arithmetic is never discharged where a step may overflow).
+  */
+class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
+
+  private def errors(source: String): List[(DiagCode, String)] =
+    compileCode(source).diagnostics.filter(_.isError).map(d => d.code -> d.message)
+
+  private val branches =
+    "data Branches:\n    Answer(value: u32)\n    Split(left: Branches, right: Branches)\n\n"
+
+  private def treeStep(body: => String) =
+    branches + "fn countTrees(n: u32) -> u32 =\n" +
+      "    Branches.unfoldN(35, (n, 1 is u32), Branches.Answer(0), (state, build) ->\n" +
+      "        let (keys, slots) = state\n" + body +
+      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+
+  private val bstBody =
+    "        if keys == 0: Branches.Answer(1)\n" +
+      "        else:\n" +
+      "            if slots == 0: Branches.Answer(0)\n" +
+      "            else: Branches.Split(build((keys - 1, slots + 1)), build((keys, slots - 1)))\n"
+
+  test("bounded unfoldN: a tuple component slots <= 1 + 1 * 34 proves slots + 1 fits u32"):
+    assertEquals(errors(treeStep(bstBody)), Nil)
+
+  test("bounded unfoldN: a large initial component keeps the Overflow of slots + 1"):
+    val big = branches + "fn countTrees(n: u32) -> u32 =\n" +
+      "    Branches.unfoldN(35, (n, 4294967290 is u32), Branches.Answer(0), (state, build) ->\n" +
+      "        let (keys, slots) = state\n" + bstBody +
+      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    val found = errors(big)
+    assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)
+
+  test("bounded unfoldN: a tuple seed keeps keys <= n and slots <= 35"):
+    val s = typedUnit(treeStep(bstBody))
+    val bounds = s.unfoldBounds.values.flatMap(_.bounds).toList
+    val keys = bounds.find(_.path == ".0").getOrElse(fail(s"no keys bound in $bounds"))
+    val slots = bounds.find(_.path == ".1").getOrElse(fail(s"no slots bound in $bounds"))
+    assert(
+      keys.upperFrom.exists(_.tree match
+        case Trees.Ident("n", _) => true
+        case _                   => false),
+      keys
+    )
+    assertEquals(slots.upper, Some(BigInt(35)), slots)
+
+  test("bounded unfoldN: a symbolic limit and a non-increasing component keep c <= x0"):
+    val src =
+      "data Path:\n    End(value: u32)\n    Frame(value: u32, rest: Path)\n\n" +
+        "fn bounded(depth: u32) -> u32 =\n" +
+        "    Path.unfoldN(depth.toU64() + 1, 12 is u32, Path.End(0), (remaining, build) ->\n" +
+        "        if remaining == 0: Path.End(0)\n" +
+        "        else:\n" +
+        "            let extra = remaining + 100\n" +
+        "            Path.Frame(extra, build(remaining - 1))\n" +
+        "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    assertEquals(errors(src), Nil)
+  test("bounded unfoldN: a shadowing tuple binding resolves its initialiser in the outer scope"):
+    val src = branches + "fn shadow(n: u32) -> u32 =\n" +
+      "    Branches.unfoldN(35, (n, 1 is u32), Branches.Answer(0), (state, build) ->\n" +
+      "        let (state, extra) = state\n" +
+      "        if state == 0: Branches.Answer(1)\n" +
+      "        else:\n" +
+      "            let next = state - 1\n" +
+      "            Branches.Split(build((next, extra)), build((next, extra)))\n" +
+      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    assertEquals(errors(src), Nil)
+
+  test("bounded unfoldN: a symbolic bounded limit with a positive step proves slots + 1 fits"):
+    val src = branches +
+      "fn limited(n: u32, k: u32) -> u32 =\n" +
+      "    if k <= 10 && n <= 100:\n" +
+      "        Branches.unfoldN(n.toU64(), (k, 1 is u32), Branches.Answer(0), (state, build) ->\n" +
+      "            let (keys, slots) = state\n" +
+      "            if keys == 0: Branches.Answer(1)\n" +
+      "            else:\n" +
+      "                let next = slots + 1\n" +
+      "                Branches.Split(build((keys.wrappingSub(1), next)), build((keys, next)))\n" +
+      "        ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n" +
+      "    else: 0\n"
+    assertEquals(errors(src), Nil)
+
+  test("bounded unfoldN: a helper body may not capture a name it does not take as a parameter"):
+    val src = branches +
+      "fn mk2(x: u32) -> (u32, u32) = (x, 1 is u32)\n\n" +
+      "fn mk(x: u32) -> (u32, u32) = mk2(x)\n\n" +
+      "fn count(n: u32) -> u32 =\n" +
+      "    Branches.unfoldN(35, (n, 1 is u32), Branches.Answer(0), (state, build) ->\n" +
+      "        let (keys, slots) = state\n" +
+      "        if keys == 0: Branches.Answer(0)\n" +
+      "        else: Branches.Split(build(mk(slots + 1)), build(mk(slots + 1)))\n" +
+      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    val found = errors(src)
+    assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)
+
+  private val chain =
+    "data Chain:\n    End(value: u32)\n    Next(value: u32, rest: Chain)\n\n"
+
+  test("bounded unfoldN: a limit at the type maximum does not prove c + 1 fits, so Overflow stays"):
+    val src = chain + "fn huge() -> u32 =\n" +
+      "    Chain.unfoldN(4294967295, 1 is u32, Chain.End(0), (k, build) ->\n" +
+      "        if k == 0: Chain.End(0)\n" +
+      "        else: Chain.Next(k + 1, build(k + 1))\n" +
+      "    ).fold((v) -> v, (v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    val found = errors(src)
+    assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)
+
+  test("bounded unfoldN: a wrapping transition is not trusted, so a checked + keeps Overflow"):
+    val src = chain + "fn wrapped() -> u32 =\n" +
+      "    Chain.unfoldN(35, 1 is u32, Chain.End(0), (k, build) ->\n" +
+      "        if k == 0: Chain.End(0)\n" +
+      "        else:\n" +
+      "            let n = k + 1\n" +
+      "            Chain.Next(n, build(k.wrappingAdd(1)))\n" +
+      "    ).fold((v) -> v, (v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    val found = errors(src)
+    assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)
+
+  private val board =
+    "data Board:\n    State(rows: u32, cols: u32, left: u32, right: u32, bit: u32)\n\n" +
+      "fn available(s: Board) -> bool with DivideByZero =\n" +
+      "    (s.cols / s.bit) % 2 == 0 && (s.left / s.bit) % 2 == 0 && (s.right / s.bit) % 2 == 0\n\n" +
+      "fn place(s: Board) -> Board with Overflow =\n" +
+      "    Board.State(s.rows - 1, s.cols + s.bit, (s.left + s.bit) * 2, (s.right + s.bit) / 2, 1)\n\n" +
+      "fn skip(s: Board) -> Board with Overflow =\n" +
+      "    Board.State(s.rows, s.cols, s.left, s.right, s.bit * 2)\n\n" +
+      "data Moves:\n    Done(count: u32)\n    Forced(next: Moves)\n    Either(take: Moves, pass: Moves)\n\n"
+
+  private def queens(row: String) =
+    board + s"fn queens(rows: u32, cols: u32, left: u32, right: u32) -> u32$row =\n" +
+      "    Moves.unfoldN(171, Board.State(rows, cols, left, right, 1), Moves.Done(0), (s, build) ->\n" +
+      "        if s.rows == 0: Moves.Done(1)\n" +
+      "        else:\n" +
+      "            if s.bit == 8192: Moves.Done(0)\n" +
+      "            else:\n" +
+      "                if available(s): Moves.Either(build(place(s)), build(skip(s)))\n" +
+      "                else: Moves.Forced(build(skip(s)))\n" +
+      "    ).fold((v) -> v, (v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+
+  test("bounded unfoldN: a data seed keeps s.bit >= 1, discharging available's DivideByZero"):
+    assertEquals(errors(queens(" with Overflow")), Nil)
+
+  test("bounded unfoldN: real overflow in place is still checked, not unsafely discharged"):
+    val found = errors(queens(" with DivideByZero"))
+    assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)

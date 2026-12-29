@@ -1,9 +1,9 @@
 package fixed.qtt
 
 import fixed.CompilationUnit
-import fixed.ast.{Tree, Trees}
+import fixed.ast.*
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, TypeF, render}
-import fixed.typer.{Stdlib, TyperState}
+import fixed.typer.{Members, Stdlib, TyperState}
 import fixed.util.{Diagnostic, Span}
 
 import LinearEffects.OpKey
@@ -30,21 +30,102 @@ object LinearEffects:
     case Type.ArrowType(_, _, fx) => fx.effects.find(_.sym == effect).map(_.args).getOrElse(Nil)
     case _                        => Nil
 
-  /** The declared linear effects in `items` at `scope`, paired with their symbols. */
-  def linearEffectsIn(
+  /** The declared effects in `items` at `scope`, paired with their symbols. */
+  def effectsIn(
       items: List[Tree],
       scope: Map[String, SymbolId],
       symbols: SymbolTable
   ): List[(Trees.EffectDecl, SymbolId)] =
     items.collect {
-      case d: Trees.EffectDecl if d.isLinear =>
+      case d: Trees.EffectDecl =>
         scope.get(d.name).filter(symbols(_).kind == SymKind.Effect).map(d -> _)
     }.flatten
 
-  /** The declared linear effects of the unit and the prelude. */
+  /** The declared effects of the unit, its imported interfaces, the prelude, and stdlib modules. */
+  def declaredEffects(unit: CompilationUnit, symbols: SymbolTable): List[(Trees.EffectDecl, SymbolId)] =
+    val own = effectsIn(unit.items, symbols.scope, symbols)
+    val imported = unit.externalModules.toList.sortBy(_._1).flatMap { (pkg, items) =>
+      val scope = symbols.modules.getOrElse(pkg, symbols.scope)
+      effectsIn(items, scope, symbols)
+    }
+    val stdlib = Stdlib.modules.toList.sortBy(_._1).flatMap { (module, items) =>
+      val scope = symbols.modules.getOrElse(module, Map.empty)
+      effectsIn(items, scope, symbols)
+    }
+    (own ++ imported ++ effectsIn(Stdlib.prelude, symbols.prelude, symbols) ++ stdlib).distinctBy(_._2)
+
+  private def effectSymbols(
+      unit: CompilationUnit,
+      symbols: SymbolTable,
+      matches: Trees.EffectDecl => Boolean
+  ): Set[SymbolId] =
+    declaredEffects(unit, symbols).collect { case (d, sym) if matches(d) => sym }.toSet
+
+  /** The declared linear effects of the unit, its imported interfaces, stdlib modules, and the prelude. */
   def declaredLinear(unit: CompilationUnit, symbols: SymbolTable): Set[SymbolId] =
-    (linearEffectsIn(unit.items, symbols.scope, symbols) ++ linearEffectsIn(Stdlib.prelude, symbols.prelude, symbols))
-      .map(_._2).toSet
+    effectSymbols(unit, symbols, _.isLinear)
+
+  /** The declared multi-shot effects of the unit, its imported interfaces, stdlib modules, and the prelude. */
+  def declaredMultishot(unit: CompilationUnit, symbols: SymbolTable): Set[SymbolId] =
+    effectSymbols(unit, symbols, _.isMultishot)
+
+  /** The effects with at least one operation whose declared contract is `multishot`. */
+  def multishotEffectsOf(contracts: Map[(SymbolId, String), ResumptionKind]): Set[SymbolId] =
+    contracts.collect { case ((effect, _), ResumptionKind.Multishot) => effect }.toSet
+
+  /** The effective declared resumption contract of operation `m` in effect `e`. */
+  def effectiveContract(
+      e: Trees.EffectDecl,
+      m: Trees.FnLike,
+      effect: SymbolId,
+      symbols: SymbolTable
+  ): Option[ResumptionKind] =
+    ResumptionKind.effective(e.modifier, Trees.resumptionOf(m), Members.abortive(symbols, effect, m.name))
+
+  /** The effective declared resumption contracts of every resumable operation, by `(effect, operation)`. */
+  def declaredContracts(unit: CompilationUnit, symbols: SymbolTable): Map[(SymbolId, String), ResumptionKind] =
+    declaredEffects(unit, symbols).flatMap { (e, sym) =>
+      e.members.collect { case m: Trees.FnLike =>
+        effectiveContract(e, m, sym, symbols).map((sym, m.name) -> _)
+      }.flatten
+    }.toMap
+
+  /** Declaration-level rule E3.5 problems for the unit's own effects: abortive operations with a linear contract,
+    * explicit modifiers on abortive operations, and conflicting per-operation modifiers under a uniform effect.
+    */
+  def declarationProblems(unit: CompilationUnit, symbols: SymbolTable): List[(Span, String)] =
+    effectsIn(unit.items, symbols.scope, symbols).flatMap { (e, sym) =>
+      e.members.toList.collect { case m: Trees.FnLike => m }.flatMap { m =>
+        val abortive = Members.abortive(symbols, sym, m.name)
+        val opMod = Trees.resumptionOf(m)
+        if abortive then
+          (e.modifier, opMod) match
+            case (Some(ResumptionKind.Linear), _) =>
+              List(
+                m.span ->
+                  s"linear effect `${e.name}` operation `${m.name}` returns `!`; a linear operation must return a value"
+              )
+            case (_, Some(ResumptionKind.Linear)) =>
+              List(
+                m.span ->
+                  s"`linear fn` operation `${e.name}.${m.name}` returns `!`; a linear operation must return a value"
+              )
+            case (_, Some(other)) =>
+              List(
+                m.span ->
+                  s"`${other.word} fn` operation `${e.name}.${m.name}` returns `!`; an abortive operation cannot resume"
+              )
+            case _ => Nil
+        else
+          (e.modifier, opMod) match
+            case (Some(uniform), Some(written)) if uniform != written =>
+              List(
+                m.span ->
+                  s"effect `${e.name}` declares a uniform `${uniform.word}` contract, but operation `${m.name}` is declared `${written.word}`"
+              )
+            case _ => Nil
+      }
+    }
 
   /** The `impossible as ctor` mappings of a unit's satisfactions, by data type, capability and constructor. */
   def impossibleConstructors(unit: CompilationUnit, symbols: SymbolTable): Map[(SymbolId, SymbolId, String), String] =

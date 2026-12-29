@@ -1,0 +1,13 @@
+use std.io.Console
+
+type Words = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+fn collect(n: u64) -> Words = Updating.tabulate(n, (i) -> i)
+
+rec fn consume(v: is RandomAccess of (u64, u64), n: u64, sum: u64) -> u64 with Overflow + OutOfBounds =
+    if n == 0: sum
+    else: consume(v, n - 1, sum.wrappingAdd(v.at(n - 1)))
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let v = collect(4000000)
+    Console.printLine(consume(v, v.size(), 0).show())

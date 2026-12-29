@@ -3,9 +3,19 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.31
+   Status:        DRAFT v0.4.32
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
    Last revised:  2026-12-28
+
+   Refinements in v0.4.32
+   ----------------------
+   Resumption contracts (owner's decision of 2026-12-27; spec/effects.md
+   Rule E3.5, spec/quantities.md Rule Q5.11): `EffectDecl` and
+   `EffectMember` may carry `linear`, `affine` or `multishot`.
+   `affine` and `multishot` are now reserved words. `EffectModifier` is
+   uniform over its operations; an operation modifier refines a plain
+   effect. An unmarked resumable operation is `affine`; a `-> !`
+   operation has no resumption contract.
 
    Refinements in v0.4.31
    ----------------------
@@ -560,16 +570,18 @@ NEWLINE         = (* end of a logical line; see indentation rules above *) ;
 INDENT          = (* synthetic token: opening of a more-indented block *) ;
 DEDENT          = (* synthetic token: closing of an indented block *) ;
 
-(* KEYWORDS:
-     as      cap         data        do          effect      else
-     extends false       fip         fn          forall      handle
-     if      implies     impossible  in          is          let
-     linear  match       mod         of          prop        pub
-     par     Part        resume      return      Self        self
-     satisfies suchThat  true        type        unreachable use
-     using   with                                                          *)
-(* `phantom` removed in v0.4.1 — phantom-ness is now inferred from usage.
-   `linear` added in v0.4.2 — modifier on `effect` declarations.
+   (* KEYWORDS:
+     affine  as          cap         data        do          effect
+     else    extends     false       fip         fn          forall
+     handle  if          implies     impossible  in          is
+     let     linear      match       mod         multishot   of
+     par     Part        prop        pub         resume      return
+     satisfies Self      self        suchThat    true        type
+     unreachable use     using       with                                 *)
+   (* `phantom` removed in v0.4.1 — phantom-ness is now inferred from usage.
+   `linear` added in v0.4.2 — modifier on `effect` declarations and operations.
+   `affine` and `multishot` added in v0.4.29 — the other two resumption
+   contracts on `effect` declarations and operations.
    `suchThat` added in v0.4.4 — filter clause in `forall` quantifiers.
    `fip` added in v0.4.9 — modifier on `fn` declarations.
    `using` added in v0.4.11 — satisfaction choice (spec/type_system.md
@@ -608,7 +620,8 @@ TopItem
 
 (* v0.4.11. Declarations are private to their package by default;
    `pub` makes one public (spec/type_system.md §8.6). `pub` comes before
-   any other modifier: `pub fip fn`, `pub linear effect`. *)
+   any other modifier: `pub fip fn`, `pub linear effect`, `pub affine
+   effect`, `pub multishot effect`. *)
 Visibility
     = "pub"
     ;
@@ -738,11 +751,21 @@ TypeParamsHint
    5. Effect declarations
    ============================================================ *)
 
-(* Effects may carry an optional `linear` modifier (v0.4.2). A linear
-   effect's ops contribute quantity 1 to the row; total usage across
-   all reachable paths must be ≤ 1. See spec/effects.md §3.5. *)
+EffectModifier
+    = "linear"
+    | "affine"
+    | "multishot"
+    ;
+
+(* An effect may carry a uniform resumption modifier (v0.4.29), one of
+   `linear`, `affine` or `multishot`, enforced for every operation of the
+   effect. A plain `effect` may instead put a modifier before individual
+   members: an unmarked resumable operation defaults to `affine`, and a
+   `-> !` operation is abortive and has no resumption contract. A matching
+   redundant modifier is allowed; a conflicting one is `E083`
+   (spec/effects.md §3.1, §3.5; spec/quantities.md Rule Q5.11). *)
 EffectDecl
-    = "linear"? "effect" UPPER_IDENT CapOfParams? EffectBody?
+    = EffectModifier? "effect" UPPER_IDENT CapOfParams? EffectBody?
     ;
 
 EffectBody
@@ -755,7 +778,7 @@ EffectMemberList
     ;
 
 EffectMember
-    = "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause?
+    = EffectModifier? "fn" LOWER_IDENT TypeParamsHint? FnParamList? "->" TypeExpr WithClause?
     ;     (* return type may be `!` *)
 
 
@@ -1670,8 +1693,8 @@ Whitespace       = (* space; tab is a v0.3 error *) ;
 
      Top-level item:
        `use`, `using`, `fn`, `fip`, `cap`, `data`, `effect`, `linear`,
-       `type`, `mod`, `pub`, UPPER_IDENT (start of a satisfies
-       declaration), EOF.
+       `affine`, `multishot`, `type`, `mod`, `pub`, UPPER_IDENT (start of a
+       satisfies declaration), EOF.
 
      Block body:
        NEWLINE at the block's indent, DEDENT, plus any top-level anchor.

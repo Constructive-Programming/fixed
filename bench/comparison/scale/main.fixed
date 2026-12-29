@@ -1,0 +1,32 @@
+use std.io.Console
+
+fn step(x: u32) -> u32 with Overflow =
+    (x * 25173 + 13849) % 65521
+
+rec fn recurrence(n: u32, x: u32) -> u32 with Overflow =
+    if n == 0: x
+    else: recurrence(n - 1, step(x))
+
+rec fn gcd(a: u32, b: u32, fuel: u32) -> u32 with Overflow =
+    if b == 0 || fuel == 0: a
+    else: gcd(b, a % b, fuel - 1)
+
+rec fn pairs(n: u32, x: u32, total: u32) -> u32 with Overflow =
+    if n == 0: total
+    else:
+        let y = step(x)
+        pairs(n - 1, y, (total + gcd(x, y, 32)) % 1000000007)
+
+rec fn decimal(n: u32, x: u32, total: u32) -> u32 with Overflow =
+    if n == 0: total
+    else:
+        let y = step(x)
+        let v = u32.parse("1".concat(y.show())).fold((a) -> a, (_) -> 0)
+        decimal(n - 1, y, (total + v) % 1000000007)
+
+fn main() -> () with Console + Decode + Overflow =
+    let input = u32.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
+    let n = input / 10
+    let mode = input % 10
+    let answer = if mode == 1: recurrence(n, 17) else: if mode == 2: pairs(n, 17, 0) else: decimal(n, 17, 0)
+    Console.printLine(answer.show())

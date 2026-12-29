@@ -396,3 +396,37 @@ class CliSuite extends munit.FunSuite:
     assertEquals(fixed.Main.proverSteps(List("f.fixed")), (None, List("f.fixed")))
     assertEquals(fixed.Main.proverSteps(List("--prover-steps=-1")), (None, List("--prover-steps=-1")))
     assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
+
+  test("--warn-parameter-specificity and --no-warn-parameter-specificity control W119 and JSON edits"):
+    val src = writeFixture(
+      "w119-cli.fixed",
+      """|pub fn pubGreater(a: f64, b: f64) -> f64 = if a.ieeeLt(b): b else: a
+         |fn privGreater(a: f64, b: f64) -> f64 = if a.ieeeLt(b): b else: a
+         |fn main() -> () =
+         |    let x = 1.0
+         |    let y = 2.0
+         |    let _ = privGreater(x, y)
+         |    let _ = pubGreater(x, y)
+         |""".stripMargin
+    ).toString
+    val (cDef, oDef, eDef) = runCliWith(Main.defaultHandlers, src, "--format=json")
+    assertEquals(cDef, 0)
+    assert(eDef.contains("warning[W119]: privGreater"), eDef)
+    assert(!eDef.contains("pubGreater"), eDef)
+    assert(oDef.contains("\"warnings\"") && oDef.contains("\"edits\""), oDef)
+
+    val (cOff, oOff, eOff) = runCliWith(Main.defaultHandlers, "--no-warn-parameter-specificity", src, "--format=json")
+    assertEquals((cOff, eOff), (0, ""))
+    assert(!oOff.contains("\"W119\""), oOff)
+
+    val (cAll, _, eAll) = runCliWith(Main.defaultHandlers, "--warn-parameter-specificity=all", src)
+    assertEquals(cAll, 0)
+    assert(eAll.contains("privGreater") && eAll.contains("pubGreater"), eAll)
+
+    val (cBad, _, eBad) = runCli("--warn-parameter-specificity=bogus", src)
+    assertEquals(cBad, 2)
+    assert(eBad.contains("unknown mode 'bogus'"), eBad)
+
+    val (cConf, _, eConf) = runCli("--no-warn-parameter-specificity", "--warn-parameter-specificity=all", src)
+    assertEquals(cConf, 2)
+    assert(eConf.contains("conflicting '--warn-parameter-specificity'"), eConf)

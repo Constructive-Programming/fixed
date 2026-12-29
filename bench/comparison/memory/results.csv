@@ -1,0 +1,14 @@
+case,program,cpu_ms,cpu_mad_ms,wall_ms,peak_mib,minor_faults,major_faults
+histogram,bend_hist,13.314,0.138,13.635,17.988,4241,0
+histogram,fixed_histogram,292.457,2.263,294.5,17.746,4205,0
+range,fixed_range,11.424,0.346,11.713,32.305,7917,0
+range,rust_range,11.592,0.192,12.014,32.422,7905,0
+simple,bend_simple,9.612,0.182,9.869,17.934,4240,0
+simple,fixed_simple,9.019,0.093,9.223,17.805,4203,0
+stack,blood_stack,11.938,0.09,12.333,32.18,7895,0
+stack,fixed_packed,16.068,0.371,16.699,32.305,7918,0
+stack,fixed_stack,50.584,1.303,51.096,123.863,31361,0
+trees,fixed_trees,103.938,1.506,105.293,9.867,2160,0
+trees,goose_tree,62.391,0.539,63.377,7.746,1626,0
+trees,rust_arena,116.406,1.063,117.749,8.109,1661,0
+trees,rust_box,830.871,8.161,841.006,17.801,83034,0

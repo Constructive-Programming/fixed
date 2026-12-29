@@ -1,0 +1,19 @@
+namespace suite.basics
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out("What is your name?\n")?
+        let input = std.sys.Stdio.read_all_bytes(65536)?
+        let name = std.text.from_utf8_lossy(input.view_of()).trim()
+        std.sys.Stdio.write_out("Hello, $name!\n\nFirst 20 Fibonacci numbers:\n")?
+        let a = 0u64
+        let b = 1u64
+        for i in 0..20 {
+            std.sys.Stdio.write_out("fib($i) = $a\n")?
+            let next = a + b
+            a = b
+            b = next
+        }
+        0
+    } catch { e => { std.sys.Stdio.eprintln("$e"); 1 } }
+}

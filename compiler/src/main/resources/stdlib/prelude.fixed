@@ -402,6 +402,33 @@ cap Limits:
     Self.fn min -> Self
     Self.fn max -> Self
 
+// Fixed-width bit operations (spec/stdlib.md §4.9.m): pure operations on the exact-width bit
+// pattern of a word. Kept independent of `Numeric` and `Integral`.
+cap Bits:
+    fn and(other: Self) -> Self
+    fn or(other: Self) -> Self
+    fn xor(other: Self) -> Self
+    fn not -> Self
+    fn shiftLeft(distance: u64) -> Self
+    fn shiftRightLogical(distance: u64) -> Self
+
+cap SignedBits extends Bits:
+    fn shiftRightArithmetic(distance: u64) -> Self
+
+cap BitSize:
+    fn bitSize -> u64
+
+cap BitComposition extends BitSize:
+    fn countOnes -> u64
+    fn leadingZeros -> u64
+    fn trailingZeros -> u64
+    fn bitIndex(i: u64) -> bool
+    fn foldSetBits(init: R, f: (R, Self) -> R with E) -> R with E
+
+cap BitRotation:
+    fn rotateLeft(distance: u64) -> Self
+    fn rotateRight(distance: u64) -> Self
+
 // A number read from its decimal text (spec/stdlib.md §4.9), the whole string: for an integer type
 // digits only, leading zeros accepted, one leading `-` for a signed type; for `f32` and `f64`
 // `-?digits[.digits][(e|E)-?digits]`, rounded to nearest.
@@ -1324,6 +1351,86 @@ u8 satisfies ToInteger
 u16 satisfies ToInteger
 u32 satisfies ToInteger
 u64 satisfies ToInteger
+i8 satisfies SignedBits
+i16 satisfies SignedBits
+i32 satisfies SignedBits
+i64 satisfies SignedBits
+u8 satisfies Bits
+u16 satisfies Bits
+u32 satisfies Bits
+u64 satisfies Bits
+i8 satisfies BitComposition:
+    fn foldSetBits(init: R, f: (R, i8) -> R with E) -> R with E =
+        List.$unfoldN(8, self, (rem: i8) ->
+            if rem == 0: List.Nil
+            else:
+                let bit = rem.and(rem.wrappingNegate())
+                List.Cons(bit, rem.xor(bit))
+        , List.Nil).fold(init, f)
+i16 satisfies BitComposition:
+    fn foldSetBits(init: R, f: (R, i16) -> R with E) -> R with E =
+        List.$unfoldN(16, self, (rem: i16) ->
+            if rem == 0: List.Nil
+            else:
+                let bit = rem.and(rem.wrappingNegate())
+                List.Cons(bit, rem.xor(bit))
+        , List.Nil).fold(init, f)
+i32 satisfies BitComposition:
+    fn foldSetBits(init: R, f: (R, i32) -> R with E) -> R with E =
+        List.$unfoldN(32, self, (rem: i32) ->
+            if rem == 0: List.Nil
+            else:
+                let bit = rem.and(rem.wrappingNegate())
+                List.Cons(bit, rem.xor(bit))
+        , List.Nil).fold(init, f)
+i64 satisfies BitComposition:
+    fn foldSetBits(init: R, f: (R, i64) -> R with E) -> R with E =
+        List.$unfoldN(64, self, (rem: i64) ->
+            if rem == 0: List.Nil
+            else:
+                let bit = rem.and(rem.wrappingNegate())
+                List.Cons(bit, rem.xor(bit))
+        , List.Nil).fold(init, f)
+u8 satisfies BitComposition:
+    fn foldSetBits(init: R, f: (R, u8) -> R with E) -> R with E =
+        List.$unfoldN(8, self, (rem: u8) ->
+            if rem == 0: List.Nil
+            else:
+                let bit = rem.and(rem.wrappingNegate())
+                List.Cons(bit, rem.xor(bit))
+        , List.Nil).fold(init, f)
+u16 satisfies BitComposition:
+    fn foldSetBits(init: R, f: (R, u16) -> R with E) -> R with E =
+        List.$unfoldN(16, self, (rem: u16) ->
+            if rem == 0: List.Nil
+            else:
+                let bit = rem.and(rem.wrappingNegate())
+                List.Cons(bit, rem.xor(bit))
+        , List.Nil).fold(init, f)
+u32 satisfies BitComposition:
+    fn foldSetBits(init: R, f: (R, u32) -> R with E) -> R with E =
+        List.$unfoldN(32, self, (rem: u32) ->
+            if rem == 0: List.Nil
+            else:
+                let bit = rem.and(rem.wrappingNegate())
+                List.Cons(bit, rem.xor(bit))
+        , List.Nil).fold(init, f)
+u64 satisfies BitComposition:
+    fn foldSetBits(init: R, f: (R, u64) -> R with E) -> R with E =
+        List.$unfoldN(64, self, (rem: u64) ->
+            if rem == 0: List.Nil
+            else:
+                let bit = rem.and(rem.wrappingNegate())
+                List.Cons(bit, rem.xor(bit))
+        , List.Nil).fold(init, f)
+i8 satisfies BitRotation
+i16 satisfies BitRotation
+i32 satisfies BitRotation
+i64 satisfies BitRotation
+u8 satisfies BitRotation
+u16 satisfies BitRotation
+u32 satisfies BitRotation
+u64 satisfies BitRotation
 f32 satisfies Rounded:
     fn fixed(places: u64) = $placedText(self.toF64(), places, false)
     fn scientific(places: u64) = $placedText(self.toF64(), places, true)

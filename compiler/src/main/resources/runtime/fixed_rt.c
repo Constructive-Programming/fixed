@@ -377,6 +377,7 @@ typedef struct fx_area {
 
 LANE fx_area fx_frame_a;
 LANE fx_area fx_frame_b;
+static LANE fx_area fx_kframe;
 
 /* The area for the own cells of an activation whose result goes to `dest`, null for the heap. */
 fx_area *fx_frame_own(fx_area *dest) { return dest == &fx_frame_a ? &fx_frame_b : &fx_frame_a; }
@@ -475,6 +476,8 @@ static bool in_chunk(const fx_chunk *c, const char *p) {
 static bool on_frame_stack(const void *p) {
     for (const fx_chunk *c = fx_frame_a.chunk; c; c = c->prev)
         if (in_chunk(c, p)) return true;
+    for (const fx_chunk *c = fx_kframe.chunk; c; c = c->prev)
+        if (in_chunk(c, p)) return true;
     for (const fx_chunk *c = fx_frame_b.chunk; c; c = c->prev)
         if (in_chunk(c, p)) return true;
     return false;
@@ -516,6 +519,8 @@ void fx_frame_reset(fx_area *a, char *mark) {
     a->limit = a->chunk->limit;
 #endif
 }
+
+#include "fixed_rt_continuation.h"
 
 /* The area of a side that another thread runs (`fx_fork`): its result goes there, since two threads cannot both move the
    top of the area it is for. `area_link` then puts all chunks of `x` above those of `a`: no cell moves, and a mark of
@@ -804,7 +809,8 @@ static void count_move(uint64_t *to, uint64_t *from) {
 /* Run `body(x)` in a lane, which may be inside another. Whether it ended without a failure; one is discarded. */
 static bool lane_try(void (*body)(const void *), const void *x) {
     jmp_buf out, *outer = lane_exit;
-    char *a = fx_frame_a.top, *b = fx_frame_b.top;
+    char *a = fx_frame_a.top, *b = fx_frame_b.top, *k = fx_kframe.top;
+    fx_header *ev = fx_ev_now();
     bool left = true; /* by `lane_leave` */
     if (setjmp(out) == 0) {
         lane_exit = &out;
@@ -812,12 +818,18 @@ static bool lane_try(void (*body)(const void *), const void *x) {
         left = false;
     }
     lane_exit = outer;
-    if (!left && !failure) return true;
+    if (!left && !failure) {
+        fx_drop(ev);
+        return true;
+    }
     fx_header *f = fx_abort_suspend();
     if (f) failure_end(f);
     pending = NULL;
     fx_frame_reset(&fx_frame_a, a);
     fx_frame_reset(&fx_frame_b, b);
+    fx_frame_reset(&fx_kframe, k);
+    fx_yield_clear();
+    fx_ev_leave(ev);
     return false;
 }
 
@@ -861,6 +873,7 @@ static void *lane_thread(void *deque) {
     forks.mine = deque;
     frame_next(&fx_frame_a, 0);
     frame_next(&fx_frame_b, 0);
+    frame_next(&fx_kframe, 0);
     pthread_mutex_lock(&lanes_lock);
     for (;;) {
         while (!lanes_seats) pthread_cond_wait(&lanes_work, &lanes_lock);
@@ -1253,15 +1266,17 @@ static void *program(void *thread) {
 #endif
     frame_next(&fx_frame_a, 0);
     frame_next(&fx_frame_b, 0);
+    frame_next(&fx_kframe, 0);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
-    char *bottom_a = fx_frame_a.top, *bottom_b = fx_frame_b.top;
+    char *bottom_a = fx_frame_a.top, *bottom_b = fx_frame_b.top, *bottom_k = fx_kframe.top;
 #endif
     fx_u_main();
     failure_at_end();
     fflush(stdout);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
-    /* Unchecked, a reset does not count cells: every one was released if both areas are back at their bottom. */
-    if (fx_frame_a.top == bottom_a && fx_frame_b.top == bottom_b) count.frame_free = count.frame_alloc;
+    /* Unchecked, a reset does not count cells: every one was released if all three areas are back at their bottom. */
+    if (fx_frame_a.top == bottom_a && fx_frame_b.top == bottom_b && fx_kframe.top == bottom_k)
+        count.frame_free = count.frame_alloc;
 #endif
     if (getenv("FIXED_RT_STATS")) {
         struct timespec t_end;

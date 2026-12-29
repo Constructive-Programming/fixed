@@ -2,7 +2,7 @@ package fixed.prover
 
 import fixed.CompilationUnit
 import fixed.typer.DataEquality
-import fixed.util.{Diagnostic, Json, SourceFile, Span}
+import fixed.util.{Diagnostic, Json, SourceFile, Span, TextEdit}
 
 /** JSON property verdict report (`spec/properties.md` Rule P7.7.b).
   *
@@ -37,10 +37,9 @@ object PropReport:
   private def fileEntry(unit: CompilationUnit): Json.Value =
     val available = verdictsAvailable(unit)
     val orderedProps = unit.props.sortBy(v => spanKey(v.span, v.name))
-    val orderedErrors = unit.diagnostics
-      .filter(_.isError)
-      .sortBy(d => (spanKey(d.span, d.code.toString), d.code.errorClass, d.message))
-    Json.obj(
+    val orderedErrors = sortedDiagnostics(unit.diagnostics.filter(_.isError))
+    val orderedWarnings = sortedDiagnostics(unit.diagnostics.filterNot(_.isError))
+    val base = List(
       "file" -> Json.str(unit.source.path),
       "available" -> Json.bool(available),
       "require_proved" -> Json.bool(unit.requireProved),
@@ -49,6 +48,10 @@ object PropReport:
       "derived" -> (if available then Json.arr(derived(unit)) else Json.Null),
       "errors" -> Json.arr(orderedErrors.map(errorEntry(unit.source, _)))
     )
+    val warnings =
+      if orderedWarnings.isEmpty then Nil
+      else List("warnings" -> Json.arr(orderedWarnings.map(warningEntry(unit.source, _))))
+    Json.objList(base ++ warnings)
 
   private def propEntry(source: SourceFile, v: PropVerdict): Json.Value =
     val base = List(
@@ -79,12 +82,42 @@ object PropReport:
       )
     )
 
-  private def errorEntry(source: SourceFile, d: Diagnostic): Json.Value =
-    Json.obj(
+  private def sortedDiagnostics(ds: List[Diagnostic]): List[Diagnostic] =
+    ds.sortBy(d => (spanKey(d.span, d.code.toString), d.code.errorClass, d.message))
+
+  private def diagnosticBase(source: SourceFile, d: Diagnostic): List[(String, Json.Value)] =
+    List(
       "code" -> Json.str(d.code.toString),
-      "class" -> Json.num(d.code.errorClass.toLong),
       "location" -> Json.location(source, d.span),
       "message" -> Json.str(d.message)
+    )
+
+  private def errorEntry(source: SourceFile, d: Diagnostic): Json.Value =
+    Json.objList(
+      diagnosticBase(source, d).head :: ("class" -> Json.num(d.code.errorClass.toLong)) ::
+        diagnosticBase(source, d).tail
+    )
+
+  private def warningEntry(source: SourceFile, d: Diagnostic): Json.Value =
+    val suggestion = d.suggestion.map(s => "suggestion" -> Json.str(s)).toList
+    val edits =
+      if d.edits.isEmpty then Nil
+      else List("edits" -> Json.arr(d.edits.map(editEntry(source, _))))
+    Json.objList(diagnosticBase(source, d) ++ suggestion ++ edits)
+
+  private def editEntry(defaultSource: SourceFile, e: TextEdit): Json.Value =
+    val src = e.span.file.getOrElse(defaultSource)
+    val (line, col) = src.lineColumn(e.span.start)
+    val (endLine, endCol) = src.lineColumn(e.span.end)
+    Json.obj(
+      "file" -> Json.str(src.path),
+      "start" -> Json.num(e.span.start.toLong),
+      "end" -> Json.num(e.span.end.toLong),
+      "line" -> Json.num(line.toLong),
+      "column" -> Json.num(col.toLong),
+      "end_line" -> Json.num(endLine.toLong),
+      "end_column" -> Json.num(endCol.toLong),
+      "replacement" -> Json.str(e.replacement)
     )
 
   private def spanKey(span: Span, tieBreak: String): (String, Int, Int, String) =

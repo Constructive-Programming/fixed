@@ -1,0 +1,10 @@
+namespace suite.result
+
+fn compute(input: str) -> u64 fails { std.Malformed, std.Overflow } {
+    std.num.parse_u64(input)? * 2 / 3
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let line = try { "Result: ${compute("42")?}\n" } catch { _ => "Error: invalid integer\n" }
+    try { std.sys.Stdio.write_out(line)?; 0 } catch { _ => 1 }
+}

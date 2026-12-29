@@ -20,7 +20,10 @@ private[packages] object OwnershipBridge:
         s.cleanupTypeParamNames(unit.symbols),
         s.cleanupEffects.map(PackageAnalysis.renderEffectBound(unit.symbols, _)),
         s.projects.map(unit.symbols(_).name),
-        suppressions(unit, pkg, fn).flatMap(_.toOption)
+        suppressions(unit, pkg, fn).flatMap(_.toOption),
+        s.nonMultishotRowVars.toList
+          .map(id => if unit.symbols.isUnnamedRow(id) then "" else unit.symbols(id).name)
+          .sorted
       )
     }
 
@@ -76,6 +79,12 @@ private[packages] object OwnershipBridge:
       val modes = c.params.map { p =>
         (p.name, ParamMode.values.find(_.label == p.mode).getOrElse(ParamMode.Duplicate), p.affineOnly)
       }
-      key -> ImportedContract(modes, c.cleanupTypeParams, c.projects, c.suppresses.map(sp => sp.effect -> sp.payload))
+      key -> ImportedContract(
+        modes,
+        c.cleanupTypeParams,
+        c.projects,
+        c.suppresses.map(sp => sp.effect -> sp.payload),
+        c.nonMultishotRowVars
+      )
     }
     Ownership.withImported(imported)(body)

@@ -140,7 +140,28 @@ private[backend] object Lanes:
       "fx_aborting",
       "fx_abort_catch",
       "fx_abort_payload",
-      "fx_abort_caught_end"
+      "fx_abort_caught_end",
+      "fx_ev_now",
+      "fx_ev_enter",
+      "fx_ev_put",
+      "fx_ev_leave",
+      "fx_ev_get",
+      "fx_ev_rest",
+      "fx_ev_snapshot",
+      "fx_ev_restore",
+      "fx_prompt_next",
+      "fx_yield_start",
+      "fx_yield_start_op",
+      "fx_yielding",
+      "fx_yield_take",
+      "fx_yield_put",
+      "fx_yield_catch",
+      "fx_yield_clause",
+      "fx_yield_op",
+      "fx_yield_arg",
+      "fx_kframe_mark",
+      "fx_kframe_alloc",
+      "fx_kframe_reset"
     ) ++ RuntimeCalls.pure ++ Arrays.accesses
 
   /** What lanes may do with a function: `refused`, why they may not run it; `open`, the counts they would change of

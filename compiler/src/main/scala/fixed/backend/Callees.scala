@@ -62,6 +62,12 @@ private[backend] trait Callees:
     found match
       case Some((table, i)) if i >= 0 =>
         calledEntries(on) += member
+        val capturing = declared(cap, member).exists(d =>
+          d.info match
+            case Type.ArrowType(_, _, fx) => rowMayCapture(fx, sc)
+            case _                        => true
+        )
+        if capturing then markYieldTable(table)
         val at = Option.when(positioned(cap, member))(Atom.StrC(position(tree.span)))
         val converted = convertConsTail(call, tree, sc, args)
         converted.fold(bind(Rhs.CallTable(table, i, args ++ at), tree, sc)(k)) { (tail, srcType, held) =>

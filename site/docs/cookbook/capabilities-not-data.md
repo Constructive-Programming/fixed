@@ -340,5 +340,27 @@ Two records with the same fields in the same order have one layout as
 well. The [model](../proofs.md) proves this for a wrapper of any type;
 [Rule CM3.9](../compilation_model.md) has the details.
 
+## Asking only for what a function needs (`W119`)
+
+When a private function asks for a capability intersection (directly or through
+a `type` alias) with an unused capability, or fixes a primitive parameter used
+solely through capability members, the compiler emits an advisory
+`warning[W119]` with a verified replacement signature:
+
+```fixed
+fn greater(a: f64, b: f64) -> f64 = if a.ieeeLt(b): b else: a
+// warning[W119]: greater fixes a and b to f64 but only requires Float
+//   suggested signature: fn greater(a: N is Float, b: N) -> N
+```
+
+Every suggestion is rechecked in isolation against the function and its callers
+before reporting, so inferred literal types, effects, totality, refinements,
+props and ownership remain unchanged. The warning never rewrites code or alters
+code generation. To keep an intentional concrete representation in a body, pin
+it with an explicit ascription (`let x = x is u32`); on the command line,
+`--no-warn-parameter-specificity` (or `--warn-parameter-specificity=off`)
+disables `W119`, and `--warn-parameter-specificity=all` opts into reviewing
+`pub` functions and uncalled private helpers ([`reports.md` Rule RP5.5](../reports.md)).
+
 > Source: [`examples/02_collections.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/02_collections.fixed),
 > [`examples/01_basics.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/01_basics.fixed)

@@ -1,0 +1,422 @@
+{
+  "abort": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "affine": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 19200000,
+      "frame_bytes": 614400000,
+      "frame_frees": 19200000,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "bst": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 48760366,
+      "frame_bytes": 2730580496,
+      "frame_frees": 48760366,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "depth": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 16777216,
+      "frame_bytes": 536870912,
+      "frame_frees": 16777216,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "fib": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "fork": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 49140000,
+      "frame_bytes": 2358720000,
+      "frame_frees": 49140000,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "generator": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 25600000,
+      "frame_bytes": 1228800000,
+      "frame_frees": 25600000,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "immutable": {
+    "direct": {
+      "allocs": 3,
+      "drops": 6,
+      "dups": 3,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 3,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 4,
+      "drops": 6,
+      "dups": 3,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 4,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "linear": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "mutable": {
+    "direct": {
+      "allocs": 6,
+      "drops": 9,
+      "dups": 3,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 6,
+      "reuse_excl": 0,
+      "reuse_test_fail": 3,
+      "reuse_test_pass": 1,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 7,
+      "drops": 9,
+      "dups": 3,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 7,
+      "reuse_excl": 0,
+      "reuse_test_fail": 3,
+      "reuse_test_pass": 1,
+      "wops": 0
+    }
+  },
+  "nested": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "prune": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 36984318,
+      "frame_bytes": 1775247264,
+      "frame_frees": 36984318,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 6170710
+    }
+  },
+  "queens": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 4674876,
+      "frame_bytes": 373990080,
+      "frame_frees": 4674876,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "repeated": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 2000000,
+      "frame_bytes": 64000000,
+      "frame_frees": 2000000,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  },
+  "replay": {
+    "direct": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 0,
+      "frame_bytes": 0,
+      "frame_frees": 0,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    },
+    "effects": {
+      "allocs": 2,
+      "drops": 2,
+      "dups": 0,
+      "frame_allocs": 19350000,
+      "frame_bytes": 619200000,
+      "frame_frees": 19350000,
+      "frees": 2,
+      "reuse_excl": 0,
+      "reuse_test_fail": 0,
+      "reuse_test_pass": 0,
+      "wops": 0
+    }
+  }
+}

@@ -291,3 +291,69 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       runs("lanes_off", src, "", List(Mode.Default -> true, off -> true)).map(r => (r._1, r._2)).distinct.map(_._1),
       List(0)
     )
+
+  private def runLanes(name: String, src: String, lanes: Int): (Int, String, String) =
+    val code = ir(s"$name-$lanes", src, Mode.Default)
+    val exe = Backend
+      .ship(code, dir.resolve(s"$name-$lanes"), checks = true, stats = false)
+      .fold(d => fail(d.message), identity)
+    val (status, out, err) =
+      Native.exec(Seq(exe.toAbsolutePath.toString), Array.emptyByteArray, exe, Map("FIXED_RT_LANES" -> lanes.toString))
+    (status, String(out, "UTF-8"), String(err, "UTF-8"))
+
+  test("Rule Q5.13: Updating.tabulate accepts a lane-local multishot handler"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |fn local(i: u64) -> u64 =
+        |    handle (if Choose.flip(): i.wrappingAdd(1) else: i.wrappingAdd(2)):
+        |        Choose.flip() => resume(true)
+        |
+        |fn main() -> () with Console + Overflow + OutOfBounds =
+        |    let a = Updating.tabulate(4, (i) -> local(i))
+        |    Console.printLine(a.at(0).wrappingAdd(a.at(1)).wrappingAdd(a.at(2)).wrappingAdd(a.at(3)).show())
+        |""".stripMargin
+    val a = Backend.analyse(Native.compiled("lanes_tabulate_ms", src)).fold(ds => fail(s"$ds"), identity)
+    val sites = Lanes.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList
+    assert(sites.nonEmpty, "the tabulate loop is a fork site")
+    assert(sites.forall(_.refused.isEmpty), sites)
+    assertEquals(runLanes("lanes_tabulate_ms", src, 1), (0, "10\n", ""))
+    assertEquals(runLanes("lanes_tabulate_ms", src, 4), (0, "10\n", ""))
+
+  test("Rule Q5.13: par accepts lane-local multishot handlers on each side"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |fn column(x: u32) -> u32 =
+        |    handle (if Choose.flip(): x else: x.wrappingAdd(1)):
+        |        Choose.flip() => resume(true)
+        |
+        |fn sum2(a: u32, b: u32) -> u32 with Overflow = a + b
+        |
+        |fn main() -> () with Console + Overflow =
+        |    Console.printLine((par sum2(column(3), column(4))).show())
+        |""".stripMargin
+    assertEquals(runLanes("lanes_par_ms", src, 1), (0, "7\n", ""))
+    assertEquals(runLanes("lanes_par_ms", src, 4), (0, "7\n", ""))
+
+  test("Rule Q5.13: par still refuses a lane with an unhandled multishot effect (E113)"):
+    val src = header +
+      """multishot effect Choose:
+        |    fn flip() -> bool
+        |
+        |fn work(x: u32) -> u32 with Overflow + Choose =
+        |    if Choose.flip(): x else: x.wrappingAdd(1)
+        |
+        |fn sum2(a: u32, b: u32) -> u32 with Overflow = a + b
+        |
+        |fn main() -> () with Console + Overflow =
+        |    let r = handle (par sum2(work(1), work(2))):
+        |        Choose.flip() => resume(true)
+        |    Console.printLine(r.show())
+        |""".stripMargin
+    val unit = fixed.Compiler.compile(
+      fixed.CompilationUnit(fixed.util.SourceFile.fromString("lanes_par_ms_unhandled.fixed", src))
+    )
+    assert(unit.hasErrors && unit.diagnostics.exists(_.code == DiagCode.E113), unit.diagnostics)

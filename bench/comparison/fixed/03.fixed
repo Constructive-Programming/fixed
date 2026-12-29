@@ -1,0 +1,13 @@
+use std.io.Console
+
+fn compute(input: String) -> is Result of (ParseError, u64) with Overflow =
+    u64.parse(input).fold(
+        (n) -> Parsed.Ok(n * 2 / 3),
+        (e) -> Parsed.Err(e),
+    )
+
+fn main() -> () with Console + Overflow =
+    compute("42").fold(
+        (v) -> Console.printLine("Result: ".concat(v.show())),
+        (e) -> Console.printLine("Error: ".concat(e.show())),
+    )

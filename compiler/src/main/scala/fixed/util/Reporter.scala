@@ -33,7 +33,7 @@ enum DiagCode:
   case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T014, T016, T019,
     T022, T023, T024, T025, T027, T028, T029, T031, T032, T033, T034, T035
   case B002, B003, B004, B005
-  case W021, W060, W061, W062, W063, W069, W070, W081, W092, W108, W111, W112, W113, W114, W115, W116, W117, W118
+  case W021, W060, W061, W062, W063, W069, W070, W081, W092, W108, W111, W112, W113, W114, W115, W116, W117, W118, W119
 
   /** The error class of `spec/reports.md` Rule RP5.5, which is the exit code of a run whose errors
     * have no smaller class. `0` for a `W` code.
@@ -59,15 +59,19 @@ enum DiagCode:
     case E106                                    => 20
     case T005 | B002 | B003 | B005               => 99
     case W021 | W060 | W061 | W062 | W063 | W069 | W070 | W081 | W092 | W108 | W111 | W112 | W113 |
-        W114 | W115 | W116 | W117 | W118 => 0
+        W114 | W115 | W116 | W117 | W118 | W119 => 0
 
-/** A diagnostic: code, source span, explanation and an optional copy-pasteable suggestion. */
+/** A source-text replacement attached to a diagnostic for editors and automated tools. */
+final case class TextEdit(span: Span, replacement: String)
+
+/** A diagnostic: code, source span, explanation, optional suggestion and optional machine-readable edits. */
 final case class Diagnostic(
     severity: Severity,
     code: DiagCode,
     span: Span,
     message: String,
-    suggestion: Option[String] = None
+    suggestion: Option[String] = None,
+    edits: List[TextEdit] = Nil
 ):
   require(code.errorClass != 0 || severity == Severity.Warning, s"$code is a warning code")
   def isError: Boolean = severity == Severity.Error

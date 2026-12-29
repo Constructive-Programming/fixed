@@ -38,7 +38,7 @@ fn check(acc: u64, x: u64, n: u64) -> u64 with Fail of Stop + Overflow =
     else:
         (acc * 31 + x) % 1000003
 
-fn total(xs: List of u64, n: u64, start: u64) -> u64 with Fail of Stop + Overflow =
+fn total(xs: is Folding of u64, n: u64, start: u64) -> u64 with Fail of Stop + Overflow =
     xs.fold(start, (acc, x) -> check(acc, x, n))
 
 fn attempt(n: u64, start: u64) -> u64 with Overflow =
