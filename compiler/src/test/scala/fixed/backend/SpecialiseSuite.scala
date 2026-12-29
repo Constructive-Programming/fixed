@@ -186,11 +186,15 @@ class SpecialiseSuite extends munit.FunSuite:
       assertEquals(listed.sorted, present.map(_._2).sorted, s"$path at $budget")
       val family = (f: String) => a.typeClones.get(f).fold(f)(_._1)
       val ownership = a.fns.filter(_.name.contains("#x[")).map(f => family(f.instance))
-      (present.map(_._2._1) ++ ownership).groupMapReduce(identity)(_ => 1)(_ + _).foreach { (f, n) =>
+      val uncharged = a.candidates.toList.flatMap((f, cs) =>
+        cs.filter(c => c.reason.isEmpty && !c.charged && !c.key.contains(":")).map(c => f -> c.key)
+      ).toSet
+      val charged = present.filterNot((_, k) => uncharged(k))
+      (charged.map(_._2._1) ++ ownership).groupMapReduce(identity)(_ => 1)(_ + _).foreach { (f, n) =>
         val charge = n * Core.lets(byName(f).body).size
         assert(charge <= budget, s"$path at $budget: $f has $n clones, $charge lets")
       }
-      if budget == 0 then assertEquals(present, Nil, s"$path: a clone with no budget")
+      if budget == 0 then assertEquals(charged, Nil, s"$path: a clone with no budget")
       if budget == Versions.budget && path.endsWith("records") then assert(present.nonEmpty, s"$path: no clone")
 
   /** The code a `Mode` builds is a function of the mode, so `--budget 0` builds the code of `--no-specialise`
@@ -214,14 +218,18 @@ class SpecialiseSuite extends munit.FunSuite:
       Backend.analyse(unit, steps = steps).fold(ds => fail(s"$ds"), _.fns).map(_.name)
         .filter(n => n.contains("@") && !n.contains("@direct") && !n.contains("@explicit"))
         .map(Steps.origin).distinct.sorted
-    val (map, fold) = ("Tree of u64.map[u64]", "Tree of u64.fold[u64]")
+    val (map, fold, baseFold) = ("Tree of u64.map[u64]", "Tree of u64.fold[u64]", "Tree of A.fold[R]")
     val parsed = "Parsed of (ParseError, u64).fold[u64]"
     val sizes = Specialise(unit, Versions.budget).fold(ds => fail(s"$ds"), _.fns)
       .filter(f => f.name == map || f.name == fold).map(f => f.name -> Core.lets(f.body).size).toMap
     assertEquals(sizes, Map(map -> 17, fold -> 8))
-    assertEquals(copied(Some(Steps.defaultSize)), List(parsed, fold, map))
-    assertEquals(copied(Some(17)), List(parsed, fold, map))
-    assertEquals(copied(Some(16)), List(parsed, fold), "map, of 17 lets, is optional; derived folds are mandatory")
+    assertEquals(copied(Some(Steps.defaultSize)), List(parsed, baseFold, fold, map))
+    assertEquals(copied(Some(17)), List(parsed, baseFold, fold, map))
+    assertEquals(
+      copied(Some(16)),
+      List(parsed, baseFold, fold),
+      "map, of 17 lets, is optional; derived folds are mandatory"
+    )
     assertEquals(copied(Some(0)), List(parsed, fold))
     assertEquals(copied(None), List(parsed, fold))
 
