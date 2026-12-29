@@ -11,7 +11,7 @@ Three suites, all reproducible from the repository:
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Imaging kernels](#imaging-kernels)**: twelve programs over numeric
+2. **[Imaging kernels](#imaging-kernels)**: thirteen programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
@@ -149,7 +149,7 @@ their instructions (`bintrees` −1%).
 
 ## Imaging kernels
 
-Twelve programs over the packed array of numbers, each with a C version
+Thirteen programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
@@ -172,6 +172,12 @@ Twelve programs over the packed array of numbers, each with a C version
   has a quarter of the samples, by conjugate gradients (CG-SENSE). Each of
   ten rounds takes a two-dimensional Fourier transform and its inverse
   for each coil. The coils are a tree, and a `par` runs its halves.
+- `octree_cast`: the image of a 128³ phantom, 256 × 256 rays with a
+  sample every half voxel, cast through an octree of the volume's uniform
+  parts. The tree is built by an `unfold`, and a closure gives each value
+  its colour and opacity. The image is that of the caster that visits
+  every sample, to the last bit: a second line of input, `check`, casts
+  both and counts the pixels that differ.
 - `beer_lambert`: 4,194,304 raw `u16` detector counts from standard
   input to line integrals.
 - `lodopab_fbp`: one measured CT slice of
@@ -190,23 +196,24 @@ Twelve programs over the packed array of numbers, each with a C version
 
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
-a loaded machine (AMD Ryzen Threadripper PRO 3955WX, 2026-12-28,
-[`docs/baselines/imaging-2026-12-28-rows.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-28-rows.md)):
+a loaded machine (AMD Ryzen Threadripper PRO 3955WX, 2026-12-29,
+[`docs/baselines/imaging-2026-12-29-octree.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-29-octree.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
 | `beer_lambert` | 0.99 | 0.99 | 1.00 |
-| `components` | 0.80 | 1.10 | 1.03 |
-| `filter_chain` | 0.87 | 1.03 | 1.01 |
-| `filter_grid` | 0.86 | 0.99 | 0.98 |
-| `lodopab_fbp` | 1.00 | 1.13 | 0.96 |
-| `median_filter` | 0.98 | 1.04 | 0.95 |
-| `mri_sense` | 1.95 | 3.39 | 0.99 |
-| `phantom_cone` | 1.04 | 1.21 | 0.95 |
+| `components` | 0.88 | 1.10 | 1.02 |
+| `filter_chain` | 0.86 | 1.03 | 0.96 |
+| `filter_grid` | 0.86 | 0.99 | 0.99 |
+| `lodopab_fbp` | 1.02 | 1.13 | 0.98 |
+| `median_filter` | 1.02 | 1.04 | 0.93 |
+| `mri_sense` | 2.00 | 3.39 | 1.02 |
+| `octree_cast` | 1.02 | 1.28 | 0.99 |
+| `phantom_cone` | 1.10 | 1.21 | 0.96 |
 | `phantom_fbp` | 0.93 | 1.07 | 0.93 |
-| `registration` | 1.08 | 1.17 | 0.96 |
-| `sirt` | 0.92 | 1.12 | 1.07 |
-| `walnut_fdk` | 1.08 | 1.15 | 0.96 |
+| `registration` | 1.09 | 1.17 | 0.92 |
+| `sirt` | 0.92 | 1.12 | 0.90 |
+| `walnut_fdk` | 1.11 | 1.15 | 0.96 |
 
 The five reconstructions convert between `u64` and `f64` at each step.
 The C versions do so by `int64_t`, one instruction on x86-64, where a
@@ -236,7 +243,7 @@ each element, whether the array has another holder.
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result
-(the same day; other numbers of threads are in
+(2026-12-28, `octree_cast` 2026-12-29; other numbers of threads are in
 [`docs/baselines/lanes-2026-12-25.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/lanes-2026-12-25.md)):
 
 | Program | 1 thread (ms) | 16 threads (ms) |
@@ -248,6 +255,7 @@ threads the kernels fill their arrays in parallel, with the same result
 | `lodopab_fbp` | 656.9 | 59.5 |
 | `median_filter` | 107.9 | 14.9 |
 | `mri_sense` | 333.0 | 191.7 |
+| `octree_cast` | 237.3 | 30.7 |
 | `phantom_cone` | 278.3 | 42.0 |
 | `phantom_fbp` | 197.8 | 23.1 |
 | `registration` | 132.5 | 58.9 |
@@ -257,6 +265,8 @@ threads the kernels fill their arrays in parallel, with the same result
 The programs that gain least spend their time in what stays sequential:
 reading the input, or a loop that writes one array over and over.
 `registration` asks for six costs at a time, so six threads are all it uses.
+`octree_cast` casts its rays in parallel, but builds its octree on one
+thread: a build whose step looks at the parts it made gets no lanes yet.
 
 Where the code does not own the array, it tests that the array is held
 alone, without a call at each write. That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off

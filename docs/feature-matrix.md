@@ -409,6 +409,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 13 | Filling an array, `f(a.set(i, v), i + 1)` up to `a.size()`, is `T027`: the size of the result of `set` is not known there | refused | 5 |
+| 34 | A seed of `unfold` that is a record and whose fields are read, `at.side`, performs `Diverge`; taken apart by a `match` it does not (found by `octree_cast`, 2026-12-29) | refused | 5 |
 
 **D. Lanes that are lost.** The result is right, and the work runs in order or the `par` is refused.
 
@@ -420,6 +421,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds | in order, or refused | 1 |
 | 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
 | 19 | The shared version of generic code: `tabulate` does not test the witness, and no form looks through a table | in order | 1 |
+| 33 | An `unfold` whose step looks at what `build` returned: no lanes, no word of them in the report, and where the seed is a record of several words a closure for each part (found by `octree_cast`, 2026-12-29) | silent | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
 
