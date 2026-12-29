@@ -114,6 +114,31 @@ class MultishotOwnershipSuite extends munit.FunSuite:
     )
     assertEquals(errors(u), List(DiagCode.E085))
 
+  test("an owned value that waits for a later operand is live across the multi-shot operation in it"):
+    val two =
+      "data Two of A:\n    Two(a: A, b: A)\nfn look(h: Handle) -> bool with Choice = Choice.choose() || h.n == 0\n"
+    val held = List(
+      "fn f() -> Two of Handle with Choice = Two.Two(Handle.Handle(1), Handle.Handle(if Choice.choose(): 1 else: 2))",
+      "fn f() -> Two of Handle with Choice =\n    let x = Handle.Handle(1)\n    Two.Two(x, Handle.Handle(if Choice.choose(): 1 else: 2))",
+      "fn f() -> bool with Choice + Console = look(Handle.Handle(1))"
+    )
+    for src <- held do assertEquals(errors(compile(two + src + "\n")), List(DiagCode.E072), src)
+    val plain = "fn f() -> Two of u64 with Choice = Two.Two(1, if Choice.choose(): 1 else: 2)\n"
+    assertEquals(errors(compile(two + plain)), Nil)
+
+  test("a generic function refuses a multi-shot effect only where the value it holds is an owner"):
+    val gen = "data Two of A:\n    Two(a: A, b: A)\nfn gen(f: () -> B) -> Two of B = Two.Two(f(), f())\n" +
+      "fn pick(f: () -> B) -> Two of B with Choice = Two.Two(f(), if Choice.choose(): f() else: f())\n" +
+      "fn via(f: () -> B) -> Two of B = gen(f)\n"
+    def use(call: String, of: String) = errors(compile(gen + s"fn f() -> Two of $of with Choice + Console = $call\n"))
+    val number = "() -> if Choice.choose(): 1 else: 2"
+    val handle = "() -> Handle.Handle(if Choice.choose(): 1 else: 2)"
+    for f <- List("gen", "via") do
+      assertEquals(use(s"$f($number)", "u64"), Nil, f)
+      assertEquals(use(s"$f($handle)", "Handle"), List(DiagCode.E072), f)
+    assertEquals(use("pick(() -> 1)", "u64"), Nil)
+    assertEquals(use("pick(() -> Handle.Handle(1))", "Handle"), List(DiagCode.E085))
+
   test("resource behavior across an ordinary effect stays unchanged"):
     val u = compile(
       "effect Ask:\n    fn ask() -> u64\n" +

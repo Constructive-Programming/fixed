@@ -94,6 +94,13 @@ abstract private[qtt] class WalkBase(
 
   protected def live_=(state: Map[Tree, Boolean]): Unit = liveCell.set(state)
 
+  /** Whether owner `b` belongs to the innermost function or lambda invocation. */
+  private def mine(b: Binder): Boolean = b.depth >= current.invocation
+
+  /** The owners live here. The body of a closure can name one from outside it, but meets no value that waits there. */
+  private def owners: Iterable[Binder] =
+    live.collect { case (b, true) => b }.flatMap(binders.get).filter(b => b.name.nonEmpty || mine(b))
+
   /** The parameters of a member's body that its caller cleans, whatever the body does with them, and the names it
     * gives to parts of them.
     */
@@ -138,7 +145,7 @@ abstract private[qtt] class WalkBase(
   protected val multishotEffects: Set[SymbolId] = analysis.multishotOpEffects
 
   /** Rigid row variables of this function across which an owned resource is live. */
-  protected val nonMultishotRowVars = mutable.LinkedHashSet.empty[SymbolId]
+  protected val nonMultishotRowVars = mutable.LinkedHashSet.empty[(SymbolId, Option[SymbolId])]
 
   /** Live binders seen across a call whose row contains each row variable, checked once parameter modes are known. */
   protected val rowVarLive = mutable.LinkedHashMap.empty[SymbolId, mutable.LinkedHashSet[Tree]]
@@ -242,10 +249,7 @@ abstract private[qtt] class WalkBase(
     if vars.nonEmpty then
       vars.foreach { v =>
         val seen = rowVarLive.getOrElseUpdate(v, mutable.LinkedHashSet.empty)
-        live.foreach { (b, on) =>
-          if on then
-            val _ = seen.add(b)
-        }
+        seen ++= owners.map(_.tree)
       }
 
   /** Record binders live at a multi-shot operation of effects `msEffects`; handled frames decide whether outer binders
@@ -255,19 +259,14 @@ abstract private[qtt] class WalkBase(
     if msEffects.nonEmpty then
       current.frames.find(f => msEffects.subsetOf(f.effects)) match
         case Some(frame) =>
-          live.foreach { (b, on) =>
-            if on then
-              if frame.entered(b) then
-                val _ = frame.across.getOrElseUpdate(b, span)
-              else
-                val _ = multishotLive.getOrElseUpdate(b, span)
+          owners.map(_.tree).foreach { b =>
+            val _ = (if frame.entered(b) then frame.across else multishotLive).getOrElseUpdate(b, span)
           }
         case None =>
-          live.foreach { (b, on) =>
-            if on then
-              val _ = multishotLive.getOrElseUpdate(b, span)
-              if current.escapingContinuation then
-                val _ = multishotEscapes.getOrElseUpdate(b, span)
+          owners.map(_.tree).foreach { b =>
+            val _ = multishotLive.getOrElseUpdate(b, span)
+            if current.escapingContinuation then
+              val _ = multishotEscapes.getOrElseUpdate(b, span)
           }
 
   /** Resolve the effect symbol of an operation call, including an effect-row alias and imported effects. */
@@ -303,31 +302,42 @@ abstract private[qtt] class WalkBase(
     rowVarsIn(all(symbols(id).info))
 
   /** Row variables of `target` that an imported contract marks as non-multishot. */
-  protected def importedRowVars(c: ImportedContract, target: SymbolId): Set[SymbolId] =
+  protected def importedRowVars(c: ImportedContract, target: SymbolId): Set[(SymbolId, Option[SymbolId])] =
     val vars = rowVarsOf(target)
-    c.nonMultishotRowVars.flatMap {
-      case ""   => vars.filter(v => symbols.isUnnamedRow(v))
-      case name => vars.filter(v => symbols(v).name == name)
+    val tps = symbols.typeParamsOf(target)
+    c.nonMultishotRowVars.flatMap { (row, held) =>
+      vars.filter(v => if row.isEmpty then symbols.isUnnamedRow(v) else symbols(v).name == row)
+        .map(_ -> held.flatMap(p => tps.find(symbols(_).name == p)))
     }.toSet
 
-  /** Reject a call instantiating a non-multishot row variable of the callee to a multishot effect; propagate rigid
-    * row variables to this function's summary.
+  /** What of a value of type `t` may carry an obligation: `None` for a known owner, else each type parameter in it. */
+  protected def heldTypes(t: Type): List[Option[SymbolId]] =
+    if types.concrete(t) then List(None)
+    else
+      t.folded[List[SymbolId]] {
+        case TypeF.TypeRefF(p, Nil) if symbols(p).kind == SymKind.TypeParam => List(p)
+      }.distinct.map(Some(_))
+
+  /** Reject a call of `s` that instantiates a non-multishot row variable to a multishot effect and holds an owner
+    * across it, at the instantiation `by`; propagate rigid row variables to this function's summary.
     */
-  protected def checkCalleeRowVars(name: String, required: Set[SymbolId], inst: Option[Type], at: Tree): Unit =
-    if required.nonEmpty then
+  protected def checkCalleeRowVars(s: FnSummary, inst: Option[Type], by: Map[SymbolId, Type], at: Tree): Unit =
+    if s.nonMultishotRowVars.nonEmpty then
       val row = rowEffects(inst)
-      required.foreach { r =>
+      s.nonMultishotRowVars.foreach { (r, held) =>
         val (effects, vars) = rowEffectParts(row.filter(_.sym == r))
         val bad = effects.intersect(multishotEffects)
-        if bad.nonEmpty then
+        val owners = held.fold(List(None))(p => heldTypes(by.getOrElse(p, Type.TypeRef(p, Nil))))
+        if bad.isEmpty then nonMultishotRowVars ++= vars.flatMap(v => owners.map(v -> _))
+        else if !owners.contains(None) then owners.flatten.foreach(p => unowed(Type.TypeRef(p, Nil)))
+        else
           val rowVar =
             if symbols.isUnnamedRow(r) then "an unnamed row variable" else s"`${symbols(r).name}`"
           report(
             DiagCode.E072,
             at.span,
-            s"`$name` keeps an owned resource live across $rowVar, instantiated with multi-shot effect `${symbols(bad.head).name}`"
+            s"`${s.name}` keeps an owned resource live across $rowVar, instantiated with multi-shot effect `${symbols(bad.head).name}`"
           )
-        else nonMultishotRowVars ++= vars
       }
 
   protected def require(plan: TypeCleanup, span: Span, what: String): Unit =
@@ -411,7 +421,7 @@ abstract private[qtt] class WalkBase(
     if intrinsic(m).contains("payload") then typeOf(m).foreach(unowed)
 
   /** `t` may carry no obligation: record the type parameters of this function it mentions, unless it is known. */
-  private def unowed(t: Type): Unit =
+  protected def unowed(t: Type): Unit =
     if types.tracked(t) && !types.concrete(t) then
       projected ++= t.folded[List[SymbolId]] { case TypeF.TypeRefF(p, Nil) if tparams.contains(p) => List(p) }
 
@@ -433,7 +443,7 @@ abstract private[qtt] class WalkBase(
         report(
           DiagCode.E085,
           at.span,
-          s"`${s.name}` takes no `${symbols.render(t)}`, which carries an obligation: it keeps one in an array, which releases no element, or projects a suppressed payload, which borrows from a receiving clause it cannot prove live"
+          s"`${s.name}` takes no `${symbols.render(t)}`, which carries an obligation: it keeps one in an array, which releases no element, holds one across a multi-shot effect operation, or projects a suppressed payload, which borrows from a receiving clause it cannot prove live"
         )
     }
 
@@ -554,9 +564,8 @@ abstract private[qtt] class WalkBase(
         case Some(e) => current.frames.find(_.effects(e)).fold(Set.empty[Tree])(_.entered)
         case None    => Set.empty[Tree]
       }
-      live.foreach { (b, on) =>
-        if on && binders.get(b).exists(_.depth >= current.invocation) && survivors.exists(!_(b)) then
-          val _ = exposed.getOrElseUpdate(b, span)
+      owners.filter(b => mine(b) && survivors.exists(!_(b.tree))).foreach { b =>
+        val _ = exposed.getOrElseUpdate(b.tree, span)
       }
 
   /** Require the cleanup of each owner an abort may clean ([[abortPoint]]) that no scope end, arm or earlier rule
@@ -564,12 +573,23 @@ abstract private[qtt] class WalkBase(
     */
   protected def exposures(skip: Set[Tree]): Unit =
     exposed.foreach { (b, span) =>
+      binders.get(b).filter(_.name.isEmpty).foreach { x =>
+        val _ = round.waits.put(x.tree, x.tree)
+      }
       if !cleaned(b) && !skip(b) then
         binders.get(b).foreach { x =>
           val it = item(x)
-          if it.plan != TypeCleanup.NoCleanup then require(it.plan, span, s"`${x.name}` on an abort before it moves")
+
+          /** A member is given no `Cleanup of T`, so what waits in its body at a type parameter needs none (gap 33). */
+          val unmet = isMember && x.name.isEmpty && !types.concrete(x.tpe)
+          if it.plan != TypeCleanup.NoCleanup && !unmet then
+            require(it.plan, span, s"${shown(x)} on an abort before it moves")
         }
     }
+
+  /** `b` in a message: its name, or its type for a value that waits for the operands after it. */
+  protected def shown(b: Binder): String =
+    if b.name.isEmpty then s"a value of type `${symbols.render(b.tpe)}`" else s"`${b.name}`"
 
   protected def item(b: Binder): CleanupItem = CleanupItem(b.tree, b.name, b.tpe, types.cleanup(b.tpe))
 

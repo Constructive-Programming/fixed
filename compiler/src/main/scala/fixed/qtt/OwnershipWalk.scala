@@ -70,7 +70,7 @@ final private[qtt] class Walk(
             report(
               DiagCode.E085,
               at,
-              s"`${b.name}` is captured in an escaping continuation of a multi-shot effect operation"
+              s"${shown(b)} is captured in an escaping continuation of a multi-shot effect operation"
             )
           case None =>
             val at = multishotLive.getOrElse(tree, multishotEscapes.getOrElse(tree, Span.NoSpan))
@@ -80,17 +80,18 @@ final private[qtt] class Walk(
                   report(
                     DiagCode.E085,
                     at,
-                    s"`${b.name}` is a borrowed resource captured in an escaping continuation of a multi-shot effect operation"
+                    s"${shown(b)} is a borrowed resource captured in an escaping continuation of a multi-shot effect operation"
                   )
               case _ if types.concrete(b.tpe) =>
                 report(
                   DiagCode.E072,
                   at,
-                  s"`${b.name}` owns a `${symbols.render(b.tpe)}`, which cannot remain live across a multi-shot effect operation"
+                  if b.name.isEmpty then s"${shown(b)} cannot remain live across a multi-shot effect operation"
+                  else
+                    s"`${b.name}` owns a `${symbols.render(b.tpe)}`, which cannot remain live across a multi-shot effect operation"
                 )
-              case _ if types.tracked(b.tpe) =>
-                val _ = markDup(b.tree)
-              case _ => ()
+              case _ if types.tracked(b.tpe) => if !markDup(b.tree) then unowed(b.tpe)
+              case _                         => ()
       }
     }
     ps.zip(modes).map { (p, s) => if dup(p) then s.copy(mode = ParamMode.Duplicate) else s }
@@ -103,8 +104,8 @@ final private[qtt] class Walk(
   /** Add each row variable across which a non-borrowed live binder was seen to the summary. */
   private def checkRowVars(ps: List[Trees.FnParam], modes: List[ParamSummary]): Unit =
     rowVarLive.foreach { (rowVar, trees) =>
-      val owned = trees.exists(tree => parameterMode(ps, modes, tree) != Some(ParamMode.Borrow))
-      if owned then nonMultishotRowVars += rowVar
+      trees.filter(tree => parameterMode(ps, modes, tree) != Some(ParamMode.Borrow)).flatMap(binders.get)
+        .foreach(b => nonMultishotRowVars ++= heldTypes(b.tpe).map(rowVar -> _))
     }
 
   /** A function without a body (an imported stub): its written `consume` flags and row, or the package contract. */
@@ -238,11 +239,21 @@ final private[qtt] class Walk(
       case Trees.ListExpr(es, _)                  => built(t, es, pos, env)
       case Trees.StructLit(_, fs, _)              => built(t, fs.map(_._2), pos, env)
       case Trees.Resume(v, _)                     => v.foreach(expr(_, Pos.Move, env))
-      case Trees.BinOp(_, l, r, _)                => expr(l, Pos.Borrow, env); expr(r, Pos.Borrow, env)
-      case Trees.UnaryOp(_, a, _)                 => expr(a, Pos.Borrow, env)
+      case Trees.BinOp(_, l, r, _)                => operator(t, List(l, r), env)
+      case Trees.UnaryOp(_, a, _)                 => operator(t, List(a), env)
       case _: Trees.ForallExpr | _: Trees.Implies => ()
       case f: Trees.FnDecl                        => localFn(f, env)
       case other                                  => Trees.children(other).foreach(expr(_, Pos.Borrow, env))
+
+  /** Operator `t` borrows its operands. The checks that it keeps ([[Resolution.Arith]]) abort once they are in. */
+  private def operator(t: Tree, ts: List[Tree], env: Env): Unit =
+    operands(ts)((a, _) => expr(a, Pos.Borrow, env)) {
+      val checks = unit.resolutionOf(t).toList.flatMap {
+        case Resolution.Arith(overflow, zero) => List(overflow -> "Overflow", zero -> "DivideByZero")
+        case _                                => Nil
+      }
+      abortPoint(checks.collect { case (true, e) => symbols.prelude.get(e) }, t.span)
+    }
 
   /** A call `t` of `f` with `args`, in position `pos`. */
   private def applied(t: Tree, f: Tree, args: List[Tree], pos: Pos, env: Env): Unit =
@@ -252,7 +263,7 @@ final private[qtt] class Walk(
 
   /** A built value `t` with elements `es`; elements of a value built in an escaping position escape too. */
   private def built(t: Tree, es: List[Tree], pos: Pos, env: Env): Unit =
-    es.foreach(expr(_, if pos == Pos.Escape then Pos.Escape else Pos.Move, env))
+    operands(es)((e, _) => expr(e, if pos == Pos.Escape then Pos.Escape else Pos.Move, env))(())
     temp(t, pos)
 
   /** A block: statements in order, the last in `pos`; the others dropped. Live `let`s are cleaned at its end. */
@@ -553,34 +564,37 @@ final private[qtt] class Walk(
     calleeOf(f, env) match
       case None =>
         expr(f, Pos.Borrow, env)
-        args.foreach(expr(_, Pos.Move, env))
-        noteUnknown()
-        cleaned(typeOf(Trees.bare(f)))
-        val calleeType = typeOf(Trees.bare(f))
-        abortPoint(arrowAborts(calleeType), t.span)
-        val ms = multishotEffectsInRow(rowEffects(calleeType))
-        if ms.nonEmpty then multishotPoint(ms, t.span)
-        noteRowVarLive(calleeType)
+        operands(args)((a, _) => expr(a, Pos.Move, env)) {
+          noteUnknown()
+          cleaned(typeOf(Trees.bare(f)))
+          performed(typeOf(Trees.bare(f)), t.span)
+        }
       case Some((sym, s)) =>
         val inst = typeOf(Trees.bare(f))
         projectingCall(sym, s, inst, t)
         noteCallee(sym, s, inst)
         val instParams = paramTypes(args.size, inst)
-        args.zipWithIndex.foreach((a, i) => argument(s, s.params.lift(i), instParams.lift(i).flatten, a, env))
-        checkCalleeRowVars(s.name, s.nonMultishotRowVars, inst, t)
-        val ms = multishotEffectsInRow(rowEffects(inst))
-        if ms.nonEmpty then multishotPoint(ms, t.span)
-        noteRowVarLive(inst)
-        if s.cleanupTypeParams.nonEmpty then
+        operands(args)((a, i) => argument(s, s.params.lift(i), instParams.lift(i).flatten, a, env)) {
           val by = instantiationAt(sym, inst)
-          val ev = s.cleanupTypeParams.map { tp =>
-            val it = by.getOrElse(tp, Type.TypeRef(tp, Nil))
-            (tp, it, types.cleanup(it))
-          }
-          val _ = round.calls.put(t, ev)
-          ev.foreach((_, it, plan) => require(plan, t.span, s"`${symbols.render(it)}` in a call to `${s.name}`"))
-        val evidence = round.calls.getOrDefault(t, Nil).flatMap((_, _, plan) => planAborts(plan))
-        abortPoint((arrowAborts(inst) ++ evidence).distinct, t.span)
+          checkCalleeRowVars(s, inst, by, t)
+          if s.cleanupTypeParams.nonEmpty then
+            val ev = s.cleanupTypeParams.map { tp =>
+              val it = by.getOrElse(tp, Type.TypeRef(tp, Nil))
+              (tp, it, types.cleanup(it))
+            }
+            val _ = round.calls.put(t, ev)
+            ev.foreach((_, it, plan) => require(plan, t.span, s"`${symbols.render(it)}` in a call to `${s.name}`"))
+          performed(inst, t.span, round.calls.getOrDefault(t, Nil).flatMap((_, _, plan) => planAborts(plan)))
+        }
+
+  /** A call of a function of type `t` runs at `span`: the owners live there meet what its row may do, and the aborts
+    * `more` of the cleanups it takes evidence for.
+    */
+  private def performed(t: Option[Type], span: Span, more: List[Option[SymbolId]] = Nil): Unit =
+    val ms = multishotEffectsInRow(rowEffects(t))
+    if ms.nonEmpty then multishotPoint(ms, span)
+    noteRowVarLive(t)
+    abortPoint((arrowAborts(t) ++ more).distinct, span)
 
   /** The cleanups that a closure of type `t` runs by the evidence of its row: that of a type parameter is this
     * function's to be given.
@@ -689,6 +703,7 @@ final private[qtt] class Walk(
       typeOf(m.receiver).collect {
         case Type.TypeRef(tp, Nil) if fixed.typer.Resources.openReleaseBound(symbols, tp) => tp
       }.foreach(cleanupParams += _)
+      performed(signature(m), m.span)
     else if selects then
       val owned = typeOf(m).exists(types.tracked)
       val p = if owned && pos != Pos.Borrow then pos else Pos.Borrow
@@ -699,18 +714,21 @@ final private[qtt] class Walk(
       val member = unit.resolutionOf(m).collect { case Resolution.CapMember(_, id) => id }
       val static = member.exists(symbols(_).kind == SymKind.StaticMethod)
       val consumes = member.fold(Nil)(analysis.consumes)
-      expr(m.receiver, partsTo(m), env)
-      m.args.toList.flatten.zipWithIndex.foreach((a, i) =>
-        expr(a, if static || consumes.lift(i).contains(true) then Pos.Move else Pos.Borrow, env)
-      )
-      member.foreach(handsOn(m, _))
+      operands(m.receiver :: m.args.toList.flatten)((a, i) =>
+        expr(
+          a,
+          if i == 0 then partsTo(m)
+          else if static || consumes.lift(i - 1).contains(true) then Pos.Move
+          else Pos.Borrow,
+          env
+        )
+      ) {
+        member.foreach(handsOn(m, _))
+        performed(signature(m), m.span)
+      }
       temp(m, pos)
-    if !selects then
-      val sig = unit.typing.flatMap(_.types.methodSignature(m))
-      abortPoint(arrowAborts(sig), m.span)
-      val ms = multishotEffectsInRow(rowEffects(sig))
-      if ms.nonEmpty then multishotPoint(ms, m.span)
-      noteRowVarLive(sig)
+
+  private def signature(m: Trees.MethodCall): Option[Type] = unit.typing.flatMap(_.types.methodSignature(m))
 
   /** How call `m` uses its receiver. A member only borrows it, but for one that takes a function of the receiver's owned
     * parts: a call of a function hands its arguments over. A `fold` and a `map` hand over each part once, so the
@@ -775,13 +793,15 @@ final private[qtt] class Walk(
       val effectName = effect.map(symbols(_).name).getOrElse(s.qualifier)
       val consumes = analysis.consumeFlags.getOrElse((effectName, s.method), Nil)
       val abortive = effect.filter(q => Members.abortive(symbols, q, s.method))
-      args.zipWithIndex.foreach((a, i) =>
+      operands(args)((a, i) =>
         expr(a, if abortive.isDefined || consumes.lift(i).contains(true) then Pos.Move else Pos.Borrow, env)
-      )
-      abortive.foreach(q => abortPoint(List(Some(q)), s.span))
-      if abortive.isEmpty && effect.exists(q => analysis.isMultishotOp(q, s.method)) then
-        multishotPoint(effect.toSet, s.span)
+      ) {
+        abortive.foreach(q => abortPoint(List(Some(q)), s.span))
+        if abortive.isEmpty && effect.exists(q => analysis.isMultishotOp(q, s.method)) then
+          multishotPoint(effect.toSet, s.span)
+      }
     else
-      args.foreach(expr(_, Pos.Move, env))
-      val ms = multishotEffectsInRow(rowEffects(typeOf(s)))
-      if ms.nonEmpty then multishotPoint(ms, s.span)
+      operands(args)((a, _) => expr(a, Pos.Move, env)) {
+        val ms = multishotEffectsInRow(rowEffects(typeOf(s)))
+        if ms.nonEmpty then multishotPoint(ms, s.span)
+      }

@@ -340,7 +340,9 @@ object PackageCodec:
       "suppresses" -> Value.Arr(c.suppresses.map(sp =>
         obj("effect" -> encodePortable(sp.effect), "payload" -> encodePortable(sp.payload))
       )),
-      "nonMultishotRowVars" -> strArr(c.nonMultishotRowVars)
+      "nonMultishotRowVars" -> Value.Arr(c.nonMultishotRowVars.map { (row, held) =>
+        held.fold[Value](Value.Str(row))(p => obj("row" -> Value.Str(row), "holds" -> Value.Str(p)))
+      })
     )
 
   private def encodePortable(t: PortableType): Value = t match
@@ -389,7 +391,11 @@ object PackageCodec:
       nrv <- fs.get("nonMultishotRowVars") match
         case None                => Some(Nil)
         case Some(Value.Arr(xs)) =>
-          traverse(xs) { case Value.Str(s) => Some(s); case _ => None }
+          traverse(xs) {
+            case Value.Str(s) => Some(s -> None)
+            case Value.Obj(o) => for row <- str(o.toMap, "row"); p <- str(o.toMap, "holds") yield row -> Some(p)
+            case _            => None
+          }
         case _ => None
     yield OwnershipContract(ps, ro, ctp, ce, pr, sp, nrv)
 

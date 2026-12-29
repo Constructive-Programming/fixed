@@ -313,6 +313,11 @@ inherits this behavior. When you pass `discard` as a callback whose type
 names the release effects, its cleanup uses the handlers supplied when
 the callback runs.
 
+A value that waits for the next argument counts as well. In
+`Two.Two(open(1), open(3))` the first handle is released when the second
+`open` fails, so the row of the function names the effects of that release
+(Rule Q7.6.0).
+
 You can require one effect and let the caller supply the rest.
 
 ```fixed

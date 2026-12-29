@@ -1,0 +1,59 @@
+// A finished operand waits for the ones after it: an abort in those releases it, in every build mode, and no value is
+// held where nothing can abort (spec/quantities.md Rule Q7.6).
+use std.io.Console
+
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("released ".concat(self.n.show()))
+
+data Three of A:
+    Three(a: A, b: A, c: A)
+
+multishot effect Pick:
+    fn pick() -> u64
+
+fn open(n: u64) -> H with Fail of String = if n == 3: Fail.fail("no") else: H.H(n)
+
+fn look(h: H, n: u64) -> u64 with Fail of String = if n == 3: Fail.fail("look") else: h.n
+
+fn mapped(t: Three of A, f: A -> B) -> Three of B = Three.Three(f(t.a), f(t.b), f(t.c))
+
+fn moved(t: Three of A, f: A -> B) -> Three of B =
+    let x = f(t.a)
+    Three.Three(x, f(t.b), f(t.c))
+
+fn still() -> Three of H = Three.Three(H.H(1), H.H(2), H.H(4))
+
+fn wide(a: u64, b: u64) -> Three of H with Console + Overflow = Three.Three(H.H(1), H.H(2), H.H(a + b))
+
+fn run(i: u64) -> u64 with Console + Fail of String =
+    if i == 0: Three.Three(H.H(1), H.H(2), open(3)).a.n
+    else if i == 1: Three.Three(open(3), H.H(1), H.H(2)).a.n
+    else if i == 2: mapped(Three.Three(1, 2, 3), (n) -> open(n)).a.n
+    else if i == 3: moved(Three.Three(1, 2, 3), (n) -> open(n)).a.n
+    else if i == 4: look(H.H(7), look(H.H(8), 3))
+    else if i == 5: [open(1), H.H(2), open(3)].size()
+    else if i == 6:
+        handle wide(18446744073709551615, i).a.n:
+            Overflow.overflow() => 0
+    else: still().a.n
+
+fn show(i: u64) -> () with Console =
+    Console.printLine(handle run(i).show():
+        Fail.fail(e) => e)
+
+fn main() -> () with Console =
+    show(0)
+    show(1)
+    show(2)
+    show(3)
+    show(4)
+    show(5)
+    show(6)
+    show(7)
+    let n = handle mapped(Three.Three(1, 2, 3), (i) -> i.wrappingAdd(Pick.pick())):
+        Pick.pick() => resume(1).wrappingAdd(resume(2))
+        return(t) => t.a.wrappingMul(t.b).wrappingMul(t.c)
+    Console.printLine(n.show())

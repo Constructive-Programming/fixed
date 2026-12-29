@@ -438,8 +438,8 @@ private[backend] trait CleanupPlacement:
         )
       case _ => k(List(r))
 
-  /** Evaluate `ts` (call arguments, elements) left to right. Once an owned value ([[ownedArgument]]) is held, the rest
-    * are evaluated as their own function under `Catch`: an abort there cleans the held values, last first, and goes on
+  /** Evaluate `ts` (call arguments, elements) left to right. Once an owned value ([[ownedArgument]]) is held, and what
+    * follows may abort by the analysis ([[OwnershipTable.waits]]), the rest are evaluated as their own function under `Catch`: an abort there cleans the held values, last first, and goes on
     * aborting. The receiver takes them only when all are evaluated, so an abort inside the callee cleans nothing here.
     * Without an owned value before the last, this is plain left-to-right evaluation. The call boundary of the tree
     * these are the operands of ([[untilMoved]]) goes around the call alone, once.
@@ -462,7 +462,8 @@ private[backend] trait CleanupPlacement:
           }
         case t :: more =>
           expr(t, sc)(a =>
-            val keep = if more.nonEmpty && ownedArgument(t, sc) then List(a -> typeOf(t, sc)) else Nil
+            val waits = more.nonEmpty && ownershipTable.forall(_.waits(t)) && ownedArgument(t, sc)
+            val keep = if waits then List(a -> typeOf(t, sc)) else Nil
             go(more, keep)(as => k(a :: as))
           )
     go(ts, Nil)(k)

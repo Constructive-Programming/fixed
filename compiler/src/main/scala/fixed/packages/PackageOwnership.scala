@@ -102,6 +102,8 @@ private[packages] object PackageOwnership:
         else if missingRow.nonEmpty then bad(s"`Cleanup of ${missingRow.get}` is missing from the effect row")
         else if !c.cleanupEffects.forall(f.effects.contains) then bad("a cleanup effect is missing from the effect row")
         else if !c.projects.forall(f.typeParams.contains) then bad("projection at an undeclared type parameter")
+        else if !c.nonMultishotRowVars.flatMap(_._2).forall(f.typeParams.contains) then
+          bad("an owner of an undeclared type parameter is held across a row variable")
         else
           val types = f.params.map(p => p.name -> p.tpe).toMap
           val normalized = c.params.map { p =>

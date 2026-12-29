@@ -175,8 +175,11 @@ The compiler follows `extends` when checking ownership and choosing a release bo
 
 The bodies of all members of capabilities are walked since 2026-12-28 (`Walk.member`; `spec/quantities.md` Rule Q7.6.c; `modes/resource_members.fixed`, `modes/resource_members_abort.fixed`). Before, only `release` was: a resource that another member's body acquired was never released, and nothing reported it. The same work closed two more faults. A temporary that a member's call, an operator, a field selection or a `match` borrowed was never released (`CleanupPlacement.withTemporaries`). The elements of a container that a `fold` or a `map` gave to a function were released twice: by the function and with the container.
 
+Operands that wait are owners since 2026-12-29 (`WalkMoves.operands`; `spec/quantities.md` Rule Q7.6.0; `modes/resource_waiting.fixed`). Before, the backend cleaned such a value where it could, and nothing said where it could not: a build with `--no-specialise` and a function of a package lost it without an error, the row did not name the effects of its release, and a `multishot` operation released it twice. The backend holds a value now only where the analysis finds an abort after it (`OwnershipTable.waits`).
+
 What the analysis still does not see:
 
+- The results that a member's own body holds when it aborts, in code that serves all types: a member takes no `Cleanup of B` for a type parameter of its own (gap 33 of `docs/feature-matrix.md`), and nothing reports it. The same holds of the `map` that the compiler makes, in every build.
 - The bodies of the prelude's members: what they do with an owner is known by name (`Walk.partsTo`). An `Array` of resources is not built: `B005` where the element is known, `E085` at a call that gives a resource to a type parameter which the function, or one it calls, keeps in an array (2026-12-29, also across packages; before, such a program compiled with `--no-specialise` and never released them).
 - A value of type `Self` in a default body, which is one of a type parameter in effect: a resource that satisfies the capability is not released there.
 - A type argument that has an obligation, given to a function whose bound has a member that hands on a part of `self`: the call through the table borrows.

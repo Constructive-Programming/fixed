@@ -165,6 +165,28 @@ abstract private[qtt] class WalkMoves(
     val dropped = args.flatMap(a => Option(round.discards.get(a)).getOrElse(Nil))
     if dropped.nonEmpty then delivered(typeOf(t), t.span, dropped.exists(d => planAborts(d.plan).nonEmpty))
 
+  /** Evaluate the operands `ts` of one call or built value by `each`, left to right, and then the call itself by `run`.
+    * An owned value already evaluated waits for the operands after it: it is live across them as a named owner is,
+    * so an abort there cleans it (the backend's `protectedArgs`). The receiver takes it when all are evaluated; one
+    * that is only borrowed stays live until the call is over.
+    */
+  protected def operands(ts: List[Tree])(each: (Tree, Int) => Unit)(run: => Unit): Unit =
+    val waiting = ts.zipWithIndex.flatMap { (t, i) =>
+      each(t, i)
+      val dropped = round.discards.containsKey(t)
+      typeOf(t).filter(tp => types.tracked(tp) && (dropped || round.transfers.containsKey(t))).map { tp =>
+        val b = Binder(t, "", tp, depth)
+        val _ = bind(b, Map.empty)
+
+        /** Its cleanup is required already, where it is dropped or where the owner that it names moved. */
+        if dropped || Option(round.moves.get(Trees.bare(t))).exists(cleaned) then cleaned += t
+        b -> dropped
+      }
+    }
+    live = live -- waiting.collect { case (b, false) => b.tree }
+    run
+    live = live -- waiting.map(_._1.tree)
+
   /** An owned temporary used where it is only borrowed is dropped right after. */
   protected def temp(t: Tree, pos: Pos): Unit =
     if pos == Pos.Borrow then typeOf(t).filter(types.tracked).foreach(tp => discard(t, t, "", tp))

@@ -68,7 +68,8 @@ final case class SuppressedPayload(effect: fixed.qtt.PortableType.Ref, payload: 
 /** Exported ownership contract of a function: per-parameter requirements, whether the result is owned, the
   * structural cleanup row (`Cleanup of T` for each of `cleanupTypeParams`, plus concrete `cleanupEffects`), the type
   * parameters at which it projects suppressed payloads (`projects`, `E085` at an owner) and the suppressed payloads
-  * that may leave it (`suppresses`).
+  * that may leave it (`suppresses`). `nonMultishotRowVars` names each row variable across which the function holds an
+  * owner, with the type parameter it is of, if it is not a known one.
   */
 final case class OwnershipContract(
     params: List[OwnershipParam],
@@ -77,7 +78,7 @@ final case class OwnershipContract(
     cleanupEffects: List[String],
     projects: List[String] = Nil,
     suppresses: List[SuppressedPayload] = Nil,
-    nonMultishotRowVars: List[String] = Nil
+    nonMultishotRowVars: List[(String, Option[String])] = Nil
 )
 
 object OwnershipContract:

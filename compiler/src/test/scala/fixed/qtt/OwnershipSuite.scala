@@ -505,6 +505,35 @@ class OwnershipSuite extends munit.FunSuite:
     )
     assertEquals(errors(compile(fail + generic + "fn g() -> u64 = keep(1, 2)\n")), Nil)
 
+  test("a finished operand waits for the ones after it: where those can abort, it needs its cleanup"):
+    val two = "data Two of A:\n    Two(a: A, b: A)\n" +
+      "fn open(n: u64) -> Handle with Fail of String = if n == 3: Fail.fail(\"no\") else: Handle.Handle(n)\n"
+    def make(row: String, value: String) = compile(two + s"fn f(m: u64) -> Two of Handle$row = $value\n")
+    val aborts = " with Fail of String"
+    for value <- List("Two.Two(open(1), open(3))", "Two.Two(Handle.Handle(1), open(3))") do
+      assertEquals(errors(make(aborts, value)), List(DiagCode.E080), value)
+      assertEquals(errors(make(s"$aborts + Console", value)), Nil, value)
+
+    /** A checked operator may abort as a call does. Without an abort after it, the first one needs nothing. */
+    assertEquals(errors(make(" with Overflow", "Two.Two(Handle.Handle(1), Handle.Handle(m + 1))")), List(DiagCode.E080))
+    assertEquals(errors(make("", "Two.Two(Handle.Handle(1), Handle.Handle(2))")), Nil)
+    assertEquals(errors(make(aborts, "Two.Two(open(3), Handle.Handle(1))")), Nil)
+
+    /** In generic code the call that waits, and the value moved into it, give `Cleanup of B`. */
+    val u = compile(
+      two + "fn both(t: Two of A, f: A -> B) -> Two of B = Two.Two(f(t.a), f(t.b))\n" +
+        "fn named(t: Two of A, f: A -> B) -> Two of B =\n    let x = f(t.a)\n    Two.Two(x, f(t.b))\n" +
+        "fn once(t: Two of A, f: A -> B) -> (B, u64) = (f(t.a), 1)\n" +
+        "fn g(t: Two of u64) -> Two of Handle with Fail of String = both(t, (i) -> open(i))\n"
+    )
+    assertEquals(errors(u), List(DiagCode.E080), u.diagnostics.toString)
+    for n <- List("both", "named") do assert(cleanups(u, n).contains("B"), n)
+    assert(!cleanups(u, "once").contains("B"))
+
+    /** A member takes no evidence, so an own `map` is no error in a program with a resource. */
+    val member = "Two satisfies Functor:\n    fn map(f: Part -> B) = Two.Two(f(self.a), f(self.b))\n"
+    assertEquals(errors(compile(two + member)), Nil)
+
   test("an abortive clause owns its payload: a transfer at `Fail.fail`, cleaned unless moved, moved once"):
     val run = "fn run() -> () with Fail of Handle = Fail.fail(Handle.Handle(9))\n"
     def clause(body: String, row: String = " with Console") =

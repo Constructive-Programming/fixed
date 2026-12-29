@@ -441,7 +441,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
-| 33 | A member that has a type parameter of its own and rebuilds a recursive type with it, such as `parMap` in `pub Tree satisfies Parallel`: `B005`, no `Cleanup of B`. The table of the satisfaction has no place for that evidence. A `pub rec fn` with the same body works, and so does a derived `map` | refused | 7 |
+| 33 | A member that has a type parameter of its own and rebuilds a recursive type with it, such as `parMap` in `pub Tree satisfies Parallel`: `B005`, no `Cleanup of B`. The table of the satisfaction has no place for that evidence. A `pub rec fn` with the same body works, and so does a derived `map`. Where the type is not recursive, or with `--no-specialise`, the member compiles, and an abort in it loses the results it has made: no release, no error. A derived `map` loses them in every build | leak | 7 |
 | 22 | A type the compiler chooses, `-> is Folding of u64`: `B005` for a `pub fn` or `pub let` of a package, and for a field, an element of a list, the result of a member and that of a nested `fn`, unless it is the type the compiler takes for the bound; the result of a top-level `fn` and a constant work in one program (2026-12-29) | refused | 7 |
 
 Suggestions:
