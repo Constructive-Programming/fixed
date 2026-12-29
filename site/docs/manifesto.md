@@ -15,17 +15,18 @@ yet. The rules themselves are in the [specification](type_system.md).
 ## What we are aiming for
 
 1. **Say what a value can do, not what it is.** The program names
-   capabilities. The compiler chooses how to store the value.
-2. **Prove what can be proved.** A check that cannot fail should leave no
-   trace, and a check that can fail should be visible in the type.
-3. **Write intent, infer the bookkeeping.** Layouts, ownership, borrowing and
-   threads are the compiler's work.
-4. **Pay nothing for abstraction that the compiler can see through.** Where it
-   cannot, the program still works, and a report says why it costs.
-5. **Never let a choice of the compiler change a result.** It may change how
-   fast an answer comes. It may not change the answer.
-6. **Speak the same way to people and to tools.** An agent reads the output
-   that you read.
+   capabilities. The compiler chooses how to represent your intentions.
+   Layouts, ownership, borrowing, and threads are the compiler's work.
+2. **Proved pragmatically.** Our prover guides performance as much as it guides
+   correctness. A check that cannot fail should leave no trace, and a check that
+   can fail should be visible in the type. We may choose to restrict the
+   language so that the compiler and prover can make better decisions instead.
+3. **General purpose, at its best in huge codebases.** Packages compile once,
+   and code that asks only for capabilities does not change when a
+   representation does. The programs should still compete cycle for cycle with
+   those of systems programming languages. The [benchmarks](benchmarks.md) show
+   where they do today, and where they do not.
+4. **Agents at the forefront.** An agent reads the output that you read.
 
 ## Capabilities come before data
 
