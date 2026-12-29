@@ -11,6 +11,8 @@
 (primitive_type) @type.builtin
 (number) @number
 (string) @string
+[(interpolation_start) (string_content) (interpolation_end)] @string
+(escape_sequence) @string.escape
 (char) @character
 (boolean) @boolean
 (unit) @constant.builtin
@@ -96,3 +98,4 @@
 
 ["," ":" "."] @punctuation.delimiter
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
+(interpolation ["$" "${" "}"] @punctuation.special)

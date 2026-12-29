@@ -49,12 +49,28 @@
       relevance: 0,
     };
 
-    return {
+    // `s"…"`: a name that touches the quote makes the string an interpolated one.
+    const HOLE = { className: "subst", begin: /\$\{/, end: /\}/, keywords: KEYWORDS };
+    const BRACES = { begin: /\{/, end: /\}/, keywords: KEYWORDS };
+    const INTERPOLATED = {
+      className: "string",
+      begin: /\b[a-z_][A-Za-z0-9_]*"/,
+      end: /"/,
+      illegal: /\n/,
+      contains: [
+        { begin: /\\[^$\n]|\$\$/ },
+        { className: "subst", begin: /\$[a-z_][A-Za-z0-9_]*/ },
+        HOLE,
+      ],
+    };
+
+    const language = {
       name: "Fixed",
       aliases: ["fixed"],
       keywords: KEYWORDS,
       contains: [
         hljs.COMMENT("//", "$"),
+        INTERPOLATED,
         hljs.QUOTE_STRING_MODE,
         {
           className: "string",
@@ -80,5 +96,7 @@
         FUNCTION_CALL,
       ],
     };
+    HOLE.contains = BRACES.contains = [BRACES, ...language.contains];
+    return language;
   };
 });

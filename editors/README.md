@@ -75,7 +75,8 @@ evaluated on the build-definition classpath.
   one-line member bodies, parenthesised patterns, an inline `if` branch, the
   tuple forms that are not tuples, and a summand with a block
   (`{TaskQueue pop -> popFront, -head}`, whose member names highlight as
-  methods; the lexical highlighters need nothing for it).
+  methods; the lexical highlighters need nothing for it), interpolated
+  strings and a handler clause without a parameter list.
 
 `tree-sitter.json` records the schema-supported `highlights`, `locals`, and
 `tags`; folds, indents, and textobjects are discovered by filename in Neovim
@@ -90,7 +91,8 @@ prelude, `compiler/src/test/fixed/modes/`) with the Pygments lexer and fails on
 an `Error` token (`pygments/test_lexer.py`), and with the tree-sitter CLI it
 checks that `src/` is what `grammar.js` generates, runs the corpus tests,
 compiles every query file and parses the same programs, failing on an `ERROR`
-or `MISSING` node. A tool that is absent is skipped with a `SKIP` line. None of
+or `MISSING` node. A tool that is absent is skipped with a `SKIP` line; the CI
+job `editor grammars` installs both tools and runs the script. None of
 these programs is a negative test (the build compiles and runs all of them),
 so none is excluded. It is a script because it needs Python, the tree-sitter
 CLI and a C compiler, which the sbt build does not:
@@ -163,6 +165,12 @@ The tree-sitter grammar is tuned for highlighting, not conformance. Every
 program of the repository parses with zero `ERROR`/`MISSING` nodes
 (`check.sh`), and the corpus tests cover the main declaration, effect, handler,
 and pattern forms. The real parser remains the Scala compiler.
+
+In an interpolated string (`s"…"`) the values are highlighted as code. A layout
+after a value (`$n%5d`) is coloured as text. Only `s`, `f`, `trace` and
+`unreachable` have escapes such as `\n`; all but the Laika highlighter colour
+them after `raw` and a program's own prefix too, and Laika colours only `\\`
+and `\"`.
 
 A tuple is a pair (`spec/type_system.md` Rule 5.12): `(e,)` and tuples of three
 or more, which the compiler reads only to report `T031`, are left as an
