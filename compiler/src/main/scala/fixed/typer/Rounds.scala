@@ -64,6 +64,9 @@ final class RangeGoals(
   private val exhausted = mutable.Set.empty[(Span, String)]
   private val answers = mutable.HashMap.empty[Obligation, Result]
 
+  /** How often a round asked for a goal, known or not: how often the unit's bodies were typed. */
+  private[fixed] val asked = java.util.concurrent.atomic.AtomicInteger()
+
   /** What the prover finds of the goal `ob` of the operation at `at`, which removes `effect` (or establishes a
     * refinement, Rule E3.6.e); recorded under `ob` as it is stated, its variables named by their order
     * ([[Obligation.numbered]]), so that a result is found without `search`, and an edit elsewhere renames no goal.
@@ -72,6 +75,7 @@ final class RangeGoals(
   def decide(ob: Obligation, at: Span, effect: String, way: String = "")(
       search: (Obligation, Obligation => Result) => Result = (goal, asks) => asks(goal)
   ): Result =
+    val _ = asked.incrementAndGet()
     val (goal, names) = Obligation.numbered(ob)
     val key = PropsLock.hash(s"$way\n$goal")
     val result = known.get(key).filter(holds).getOrElse {

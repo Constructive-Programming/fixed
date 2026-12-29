@@ -47,7 +47,8 @@ final case class ClauseInfo(
   * know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once
   * found it ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call
   * ([[Invariants]]). `effectful`: the constants whose value performs an effect that ends with the evaluation of it
-  * (`spec/type_system.md` Rule 5.13, item 2).
+  * (`spec/type_system.md` Rule 5.13, item 2). `released`: the arithmetic effects that a
+  * `release` may perform, which no table removes.
   */
 final case class TyperState(
     types: TypeTable,
@@ -98,7 +99,8 @@ final case class TyperState(
     shown: Set[(Span, String)] = Set.empty,
     bodies: MemberBodies = MemberBodies.empty,
     stepRows: Map[Span, EffectRow] = Map.empty,
-    effectful: Set[String] = Set.empty
+    effectful: Set[String] = Set.empty,
+    released: Set[SymbolId] = Set.empty
 ):
   /** This state with the table `next`, which extends its own, and a type table of its own. */
   def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))

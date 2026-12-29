@@ -88,8 +88,32 @@ It makes `props.lock` survive an edit, which it did not, halves a large check, h
 
 - After that edit all 79 recorded goals of `mri_sense` are found again; before, none of 242. There are fewer records because goals that differ only in names are one, and because the forms that the prover is asked are no longer recorded.
 - The 263 programs of the corpus give the same messages from no lock and with their lock, and the 255 that compile give the same LLVM IR, byte for byte.
-- **`mri_sense` misses its target of 0.5 s, and not because of proofs.** On 2026-12-28 it was written with nested folds in place of recursion (`05ffc135`), and its check went from 0.4 s to 4.1 s. Its goals are now asked for 6,801 times, of which 559 are different; one line inside three folds is asked about 600 times for 18 goals. So the typer types the same lambda about 33 times. A likely cause is `Typer.choose`, which types the arguments once per candidate and once more for the winner, at each level of nesting. **TODO:** find it and type each lambda once or twice, before step 2.
+- **`mri_sense` missed its target of 0.5 s, and not because of proofs.** On 2026-12-28 it was written with nested folds in place of recursion (`05ffc135`), and its check went from 0.4 s to 4.1 s. Its goals were asked for 6,801 times, of which 559 are different: the typer typed the same lambdas about 33 times. The next section says why, and what was done.
 - An open goal with products may ask the prover for a form again that it was asked for on the last compile, where another form ran out of budget. No program of the corpus has such a goal.
+
+#### Each lambda typed once (built, 2026-12-29)
+
+Three causes, each multiplying the others:
+
+1. **The accepted candidate was typed twice.** `x.fold(…)` has several members to choose from (Rule 6.2.b of `spec/type_system.md`). Each was tried on the arguments, and the winner typed again so that the type table holds its typing. Each level of nesting doubled the work. The last one tried is no longer typed again.
+2. **A candidate that cannot fit was tried.** `Maybe` has `Folding.fold(init, (acc, x) -> …)` and `Optional.fold((x) -> …, () -> …)`. A lambda with another number of parameters than the function type in its place never fits, so such a candidate is left out before its arguments are typed (`typer/Choice.scala`). Six folds in each other asked for 5,384 goals and now ask for the 10 that one alone does.
+3. **One round for each link of a chain of calls.** A function that declares `DivideByZero` and does not perform it loses it at the end of a round, and only the next round showed that to its caller: ten rounds for `mri_sense`, each of which types the whole program. The effect summary table now says it at the call, in the same round (`spec/effects.md` Rule E3.6.e.4).
+
+The same check in milliseconds by a native image, before this and after, the best of five (of three for 4,001 lines), with other work on the machine:
+
+| Check | Step 1 | Now |
+|---|---:|---:|
+| 2 lines | 42 | 41 |
+| `mri_sense`, with its lock | 1,390 | **324** |
+| `mri_sense`, first check, no lock | 1,816 | 722 |
+| `mri_sense`, after an edit near its top | 1,384 | **324** |
+| 1,001 lines, with its lock | 577 | 500 |
+| 1,001 lines, no lock | 969 | 899 |
+| 4,001 lines, with its lock | 2,479 | 2,294 |
+
+The 263 programs of the corpus give the same messages as before, from no lock and with their lock. The programs of 1,001 and 4,001 lines are the recursive form of `mri_sense`, without nested folds.
+
+What is left: two candidates that both fit by the number of parameters are still both tried, and each round still types every body. The second is step 5's subject.
 
 ### Step 2. The compiler as a native image, with the typed prelude in it
 

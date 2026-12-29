@@ -305,7 +305,7 @@ object Typer:
     val (s3, elseType) = typedExpr(s2, t.elseBranch, pt.orExpect(decided))(using ctx.knowing(negated))
     (s3, pt.orElse(decided.getOrElse(elseType)))
 
-  /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type, chosen by [[choose]];
+  /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type, chosen by [[Choice.choose]];
     * `only`: among the members of that capability's chain (a qualified call).
     */
   private def typedMethodCall(
@@ -381,12 +381,12 @@ object Typer:
     Members.satisfied(s, Type.PrimType(p), t.method) match
       case Nil => (s.error(DiagCode.T001, t.span, s"not found: member ${t.method} of $p"), Type.NeverType)
       case cs  =>
-        choose(s, cs, t.span) { c =>
+        Choice.choose(s, cs, t.args, t.span) { c =>
           val (s1, member) = c()
           applyArgs(s1, member, t.args, t.span)
         }._2
 
-  /** `x.m(args)` with `candidates` for `m`: the one [[choose]] takes, recorded for later phases. */
+  /** `x.m(args)` with `candidates` for `m`: the one [[Choice.choose]] takes, recorded for later phases. */
   private def chosen(s1: TyperState, t: Trees.MethodCall, resolved: Type, candidates: List[Members.Candidate])(using
       ctx: Context
   ): (TyperState, Type) =
@@ -397,7 +397,7 @@ object Typer:
       applyArgs(sk, member, t.args, t.span)(using
         Folds.passing(sk, c.origin, t)(using Ranges.elementArg(sk, resolved, c.origin, t)(using taking))
       )
-    val (winner, (s2, result)) = choose(s1, candidates, t.span, Members.mergesOn(s1, resolved))(attempt)
+    val (winner, (s2, result)) = Choice.choose(s1, candidates, t.args, t.span, Members.mergesOn(s1, resolved))(attempt)
     val s3 = winner.origin match
       case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
         requireBound(s2, memberBound(resolved, t, cap))
@@ -482,64 +482,6 @@ object Typer:
           s"${s.symbols(cap).name}): drop the exclusion from the bound, or drop the call"
         s.warn(DiagCode.W062, t.span, msg)
       }
-
-  /** The candidate a use of a name takes (`spec/type_system.md` Rule 6.2.b), and its typing by
-    * `attempt` (from the state `s` the candidates were found in): in the first tier that has one, the one candidate whose parameter types accept the
-    * arguments, typed without the expected result. Several there that the receiver's bound merges (`merges`, step 2)
-    * are one member, and the first declared is taken, whatever the order of the sum; several else are
-    * `E067`, of type `!` so that no member's result is taken; none in any tier, the first
-    * candidate's errors. The winner is typed last, so that the
-    * type table holds its typing of the arguments.
-    */
-  private[typer] def choose(
-      s: TyperState,
-      candidates: List[Members.Candidate],
-      span: Span,
-      merges: Merges.Items = Nil
-  )(attempt: Members.Candidate => (TyperState, Type)): (Members.Candidate, (TyperState, Type)) =
-    val errors = s.typeErrors
-    if candidates.sizeIs == 1 then (candidates.head, attempt(candidates.head))
-    else
-      val tiers = candidates.groupBy(_.tier).toList.sortBy(_._1).map(_._2)
-      val tried = tiers.iterator.map(_.map(c => c -> attempt(c))).map(_.filter(_._2._1.typeErrors == errors))
-      tried.find(_.nonEmpty) match
-        case Some(List((c, _))) => (c, attempt(c))
-        case Some(accepted)     =>
-          val cs = accepted.map(_._1)
-          val (s1, t) = attempt(cs.head)
-          (cs.head, merged(s1, cs, merges).fold((ambiguous(s1, cs, span), Type.NeverType))(_ -> t))
-        case None => (candidates.head, attempt(candidates.head))
-
-  /** Several candidates `cs` accept the arguments: the state with the merge items used where `merges` join them into
-    * one member (step 2 of Rule 6.2.b); none where they do not (`E067`).
-    */
-  private def merged(s: TyperState, cs: List[Members.Candidate], merges: Merges.Items): Option[TyperState] =
-    val ids = cs.map(_.origin).collect { case Resolution.CapMember(_, m) => s.members.identity(m) }
-    Option.when(ids.size == cs.size)(ids).flatMap(Merges.joined(_, merges)).map(used =>
-      s.copy(mergesUsed = s.mergesUsed ++ used)
-    )
-
-  /** `E067`: the members `cs` all answer to one name at this use, and the arguments do not choose
-    * one. The hint names the ways out: a qualified call where the members' capabilities differ, a
-    * block that renames one in the bound, and a merge item in the bound (Rule 6.2.g).
-    */
-  private def ambiguous(s: TyperState, cs: List[Members.Candidate], span: Span): TyperState =
-    val (name, first) = (cs.head.called, cs.head.cap)
-    val caps = cs.map(_.cap.takeWhile(_ != ' '))
-    val block = s"rename one in a block of the bound (`{$first ${cs.head.member} -> other}`)"
-    val hint =
-      if caps.distinct.sizeIs == cs.size then
-        val qualified = caps.map(c => s"`$c.$name(x, …)`").mkString(" or ")
-        s"qualify the call ($qualified), or $block, or merge them in a block of the bound " +
-          s"(`{${caps.last} $name == ${caps.head}.$name}`) where they are equivalent"
-      else block
-    s.error(
-      DiagCode.E067,
-      span,
-      s"`$name` names ${cs.size} members here, and the arguments do not choose between them: " +
-        cs.map(_.shown).mkString(", "),
-      Some(hint)
-    )
 
   /** A receiver's type in a message: a numeric literal not solved yet is not `?3`, but its default. */
   private def shown(s: TyperState, t: Type): String =
@@ -673,7 +615,7 @@ object Typer:
       s.members.lookup(owner, SymKind.Method, t.method).nonEmpty
     if resolved.isEmpty && several.isEmpty && instance then qualified(s, t, owner)
     else if several.nonEmpty then
-      val (winner, (s2, ty)) = choose(s, several, t.span) { c =>
+      val (winner, (s2, ty)) = Choice.choose(s, several, t.args, t.span) { c =>
         val (si, member) = c()
         si.types.recordMethod(t, member)
         applyArgs(si, member, t.args, t.span)
@@ -812,7 +754,8 @@ object Typer:
         s2,
         id,
         row,
-        body
+        body,
+        if main || s.symbols.isPublic(id) then EffectRow.empty else fx
       )(using inBody).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, main, fn.isConstant))
     }
 

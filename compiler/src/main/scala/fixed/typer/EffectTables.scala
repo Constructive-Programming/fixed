@@ -81,26 +81,28 @@ object EffectTables:
     }
 
   /** `s` with the table of `fn`, whose body `body` performs `row` (row variables expanded), and its result; none
-    * without an arithmetic effect, a known result or an entry for a read. For a member, `declared` is the row of its
-    * signature, which each body has: an effect of it that this body does not perform has no entry to prove.
+    * without an arithmetic effect, a known result or an entry for a read. `declared` is the row a call of `fn` has: that
+    * of a member's signature, which each body has, and that of a `fn` that is not public. An effect of it that this body
+    * does not perform has no entry to prove, so that a caller learns it in this round. The body does not show what a
+    * `release` performs, so an effect of one has no entries.
     */
   def found(
       s: TyperState,
       fn: SymbolId,
       row: List[(EffectBound, Span)],
       body: Tree,
-      declared: EffectRow = EffectRow.empty
+      declared: EffectRow
   )(using Context): TyperState =
     val performed = Effects.performed(s, row).map((e, at) => e.sym -> at).distinct
     val effects = arithmetic.flatMap(s.symbols.prelude.get).filter(e => performed.exists(_._1 == e))
     val silent = if performed.exists((e, _) => s.symbols(e).kind == SymKind.TypeParam) then Nil
     else
-      arithmetic.flatMap(s.symbols.prelude.get).filter(e => declared.effects.exists(_.sym == e)).filterNot(
-        effects.contains
+      arithmetic.flatMap(s.symbols.prelude.get).filter(e => declared.effects.exists(_.sym == e)).filterNot(e =>
+        effects.contains(e) || s.released(e)
       )
     val entries = silent.map(_ -> Some(Nil)) ++ effects.map { e =>
       val sites = performed.collect { case (`e`, at) => s.entries.get(at -> e).map(_.map(Entry(at, _))) }
-      e -> Option.when(sites.forall(_.isDefined))(sites.flatten.flatten).filter(_.size <= limit)
+      e -> Option.when(sites.forall(_.isDefined) && !s.released(e))(sites.flatten.flatten).filter(_.size <= limit)
     }
     val returned = Ranges.result(s, body).filter(short)
     val reads = if ofUnit(s, fn) then ReadTables.found(s, fn, body) else Nil

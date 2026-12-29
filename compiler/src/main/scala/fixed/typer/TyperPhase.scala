@@ -103,6 +103,7 @@ object TyperPhase extends Phase:
     val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
     val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
+    val released = Resources.released(symbols, EffectTables.arithmetic.flatMap(symbols.prelude.get))
     val publicFnSpans = fns.filter(d => symbols.isPublic(d.id)).map(_.span).toSet
     val effects = fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum
     val stated = itemsOf(tree).collect { case d: Trees.CapDecl => fixed.prover.Props.declaredIn(d.body).size }.sum
@@ -123,7 +124,8 @@ object TyperPhase extends Phase:
               goals = goals,
               lateFloats = floats,
               bodies = bodies,
-              stepRows = stepRows
+              stepRows = stepRows,
+              released = released
             ),
           base.isEmpty,
           resourceUnit,

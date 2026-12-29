@@ -535,7 +535,7 @@ object Members:
 
   /** The capability members `name` answers to as a static member of `owner`: through a data type's
     * satisfactions, a type parameter's bounds, or a capability itself. Several are resolved as a
-    * member call's candidates are (`Typer.choose`).
+    * member call's candidates are (`Choice.choose`).
     */
   def staticCandidates(s: TyperState, owner: SymbolId, name: String): List[Candidate] =
     s.symbols(owner).kind match
