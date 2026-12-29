@@ -10,7 +10,8 @@ import fixed.core.Type
   * data value whose invariant it proves. [[ScalarReplace]] and [[FlatValues]] remove such a read: of `let x = f(i)`, `let p = P.P(i, x)`,
   * `g(p.i)` it leaves `g(i)`, and nothing tells [[Forks]] that `g` may not start before `f` has returned. So a note before
   * each call names the results it reads ([[noted]]), and once the pass is done a mark stays before a call that no longer
-  * reads them all ([[marked]]).
+  * reads them all ([[marked]]). [[Consume]] removes the arguments that a callee does not use, with a mark too
+  * ([[Relied.dropping]]).
   */
 private[backend] trait Relied:
   this: Lower =>
@@ -94,6 +95,24 @@ private[backend] object Relied:
     rhs match
       case Rhs.Call(After, read, true) => Some(read)
       case _                           => None
+
+  /** `e`, code of `self`, with a mark before each call from which `drop` takes its only sign that it comes after a call
+    * of `self`, or one that follows such a call: an argument that the callee takes only for what its type states.
+    */
+  def dropping(e: Expr, self: String, drop: (String, List[Atom]) => List[Atom]): Expr =
+    def go(e: Expr, after: Set[Atom]): Expr =
+      e match
+        case Let(x, rhs, b) =>
+          val reads = Core.atoms(rhs).exists(after)
+          val (late, lost) = rhs match
+            case Rhs.Call(g, as, false) => (g == self || after.nonEmpty, reads && !drop(g, as).exists(after))
+            case _                      => (reads, false)
+          val rest = Let(x, rhs.mapBranches(go(_, after)), go(b, if late then after + x else after))
+          if lost then Let(Var(s"$After.${x.name}", CType.Unit), Rhs.Move(Atom.UnitC), rest) else rest
+        case Expr.Dup(x, b)  => Expr.Dup(x, go(b, after))
+        case Expr.Drop(x, b) => Expr.Drop(x, go(b, after))
+        case Expr.Ret(_)     => e
+    go(e, Set.empty)
 
   /** Whether the call after `x` relies on an earlier one that it does not read. */
   def mark(x: Var): Boolean = x.name.startsWith(After)

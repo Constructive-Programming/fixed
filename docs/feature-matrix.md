@@ -106,6 +106,7 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
   They ran in lanes until 2026-12-26, and with an `i` out of range `y` read at `a[i]` with no test before `x` failed: `SIGSEGV`. The pass that
   leaves out the box now marks a call that loses such a read (`backend/Relied.scala`, `modes/forks_known`). The same held for a `match` on
   the box and for a small function put in place of its call. A pair, or data without an invariant, still costs no lanes.
+  An argument that the callee uses only as a proof was another way until 2026-12-29: it is erased, and now leaves the same mark.
 
 ## Cut 2: obligation × position of the code × source of the fact
 

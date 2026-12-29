@@ -77,7 +77,10 @@ object Consume:
       (f: String, as: List[Atom]) => as.zipWithIndex.filterNot((_, i) => erased.getOrElse(f, Set.empty)(i)).map(_._1)
     val fns = a.fns.map { f =>
       val params = drop(f.name, f.params).collect { case v: Atom.Var => v }
-      f.copy(params = params, body = unread(calls(f.body, drop), f.params.toSet -- params))
+      f.copy(
+        params = params,
+        body = unread(calls(Relied.dropping(f.body, f.name, drop), drop), f.params.toSet -- params)
+      )
     }
     (fns, borrowed)
 
