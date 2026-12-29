@@ -14,7 +14,7 @@ import fixed.prover.VarType
   *   1. **A counter**: the seed is, or holds in a single-variant wrapper / tuple, a bounded integer
   *      that every recursive seed moves strictly toward a bound by a non-zero constant without
   *      wraparound, and every path reaching a recursive seed has a guard ensuring the bound has
-  *      not been reached or passed.
+  *      not been reached or passed; or that the guard itself compares with the new one (`p < i`).
   *   2. **A structure**: every recursive seed is a strict sub-value of the step's seed parameter
   *      (bound by matching the seed or a sub-value of it).
   *
@@ -410,7 +410,34 @@ object UnfoldTermination:
     extractAtPath(s, site.expr, target.steps, site.locals).flatMap { case (nextCounter, nextEnv) =>
       stepDirection(nextCounter, target.path, target.vt, nextEnv).filter { dir =>
         hasBoundGuard(dir, target.path, target.vt, site.conds)
-      }
+      }.orElse(comparedDirection(nextCounter, target.path, nextEnv, site.conds))
+    }
+
+  /** The direction that a condition states of the next counter itself: `p` in `let p = e; if p < c: … build(p)` is below
+    * `c`, whatever `e` is, and an integer type has finitely many values below it. The two names must be of one `let`,
+    * the same object here: a name bound again may have another value.
+    */
+  private def comparedDirection(
+      next: Tree,
+      path: List[Int],
+      env: Map[String, LocalInfo],
+      conds: List[Cond]
+  ): Option[Dir] =
+    def bound(t: Tree, in: Map[String, LocalInfo]): Option[LocalInfo.Alias] = t match
+      case Trees.Ascribed(inner, _, _) => bound(inner, in)
+      case Trees.Ident(n, _)           => in.get(n).collect { case a: LocalInfo.Alias => a }
+      case _                           => None
+    bound(next, env).flatMap { p =>
+      def past(small: Tree, large: Tree, in: Map[String, LocalInfo], dir: Dir) =
+        val (moved, counter) = if dir == Dir.Down then (small, large) else (large, small)
+        bound(moved, in).exists(_ eq p) && isCounter(counter, path, in)
+      List(Dir.Down, Dir.Up).find(dir =>
+        conds.exists(states(_) {
+          case (Trees.BinOperator.Lt, l, r, in) => past(l, r, in, dir)
+          case (Trees.BinOperator.Gt, l, r, in) => past(r, l, in, dir)
+          case _                                => false
+        })
+      )
     }
 
   /** Extract the expression placed at `steps` inside a new seed expression `t`, together with the
@@ -503,37 +530,35 @@ object UnfoldTermination:
       vt: VarType,
       conds: List[Cond]
   ): Boolean =
-    conds.exists(c => condBounds(dir, path, vt, c.expr, negated = false, c.env))
+    import Trees.BinOperator.*
+    conds.exists(states(_) { (op, l, r, locals) =>
+      val cOnLeft = isCounter(l, path, locals) && !mentionsCounter(r, path, locals)
+      val cOnRight = isCounter(r, path, locals) && !mentionsCounter(l, path, locals)
+      (dir, op) match
+        case (Dir.Down, Gt) if cOnLeft                              => true
+        case (Dir.Down, Lt) if cOnRight                             => true
+        case (Dir.Down, Neq) if vt.lo >= 0 && cOnLeft && isZero(r)  => true
+        case (Dir.Down, Neq) if vt.lo >= 0 && cOnRight && isZero(l) => true
+        case (Dir.Up, Lt) if cOnLeft                                => true
+        case (Dir.Up, Gt) if cOnRight                               => true
+        case _                                                      => false
+    })
 
-  private def condBounds(
-      dir: Dir,
-      path: List[Int],
-      vt: VarType,
-      cond: Tree,
-      negated: Boolean,
-      locals: Map[String, LocalInfo]
+  /** Whether `cond` states a comparison that `holds` accepts, with the environment to read its sides in: by itself, in a
+    * conjunction, or negated.
+    */
+  private def states(cond: Cond)(
+      holds: (Trees.BinOperator, Tree, Tree, Map[String, LocalInfo]) => Boolean
   ): Boolean =
     import Trees.BinOperator.*
-    cond match
-      case Trees.Ascribed(inner, _, _)                  => condBounds(dir, path, vt, inner, negated, locals)
-      case Trees.UnaryOp(Trees.UnaryOperator.Not, c, _) => condBounds(dir, path, vt, c, !negated, locals)
-      case Trees.BinOp(And, l, r, _) if !negated        =>
-        condBounds(dir, path, vt, l, false, locals) || condBounds(dir, path, vt, r, false, locals)
-      case Trees.BinOp(Or, l, r, _) if negated =>
-        condBounds(dir, path, vt, l, true, locals) || condBounds(dir, path, vt, r, true, locals)
-      case Trees.BinOp(op, l, r, _) =>
-        val effOp = if !negated then op else negateCmp(op)
-        val cOnLeft = isCounter(l, path, locals) && !mentionsCounter(r, path, locals)
-        val cOnRight = isCounter(r, path, locals) && !mentionsCounter(l, path, locals)
-        (dir, effOp) match
-          case (Dir.Down, Gt) if cOnLeft                              => true
-          case (Dir.Down, Lt) if cOnRight                             => true
-          case (Dir.Down, Neq) if vt.lo >= 0 && cOnLeft && isZero(r)  => true
-          case (Dir.Down, Neq) if vt.lo >= 0 && cOnRight && isZero(l) => true
-          case (Dir.Up, Lt) if cOnLeft                                => true
-          case (Dir.Up, Gt) if cOnRight                               => true
-          case _                                                      => false
-      case _ => false
+    def in(t: Tree, negated: Boolean): Boolean = t match
+      case Trees.Ascribed(inner, _, _)                  => in(inner, negated)
+      case Trees.UnaryOp(Trees.UnaryOperator.Not, c, _) => in(c, !negated)
+      case Trees.BinOp(And, l, r, _) if !negated        => in(l, false) || in(r, false)
+      case Trees.BinOp(Or, l, r, _) if negated          => in(l, true) || in(r, true)
+      case Trees.BinOp(op, l, r, _)                     => holds(if negated then negateCmp(op) else op, l, r, cond.env)
+      case _                                            => false
+    in(cond.expr, false)
 
   private def negateCmp(op: Trees.BinOperator): Trees.BinOperator =
     import Trees.BinOperator.*

@@ -130,6 +130,16 @@ fn remainders(a: u32, b: u32) -> List of u32 =
 fn gcd(a: u32, b: u32) -> u32 = remainders(a, b).fold(a, (_, r) -> r)
 ```
 
+The test may also state the step itself. Below, nothing is known of
+`parent`, but the walk goes on only to a smaller number:
+
+```fixed
+fn path(parent: u64 -> u64, from: u64) -> List of u64 =
+    List.unfold(from, (i, build) ->
+        let p = parent(i)
+        List.Cons(i, if p < i: build(p) else: List.Nil))
+```
+
 Unfold followed by fold is a **hylomorphism**. Factorial as a
 hylomorphism:
 
