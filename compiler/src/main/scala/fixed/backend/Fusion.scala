@@ -155,7 +155,7 @@ private[backend] trait Fusion:
           Core.callees(f.body).exists(g => g == r.of || typeClones.get(g).contains((r.of, r.key)))
         )
       )
-    DirectEvidence.promote(fns)
+    DirectEvidence.promote(fns, yieldClosures)
 
   /** [[unfused]]: in each function `main` reaches, a derived fold of a structure, or a call of a
     * function that folds its parameter, whose argument is bound by a producer's call and used once.
@@ -940,6 +940,8 @@ private[backend] trait Fusion:
     val y = fresh(x.name.takeWhile(_ != '.'), x.ctype)
     types.get(x.name).foreach(types(y.name) = _)
     spans.get(x.name).foreach(spans(y.name) = _)
+    if yieldClosures(x.name) then yieldClosures += y.name
+    if yieldTables(x.name) then yieldTables += y.name
     y
 
 object Fusion:

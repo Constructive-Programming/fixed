@@ -43,19 +43,26 @@ private[backend] object DirectEvidence:
       case _                                                                      => None
 
   /** Promote every bracket that satisfies the soundness conditions, one at a time until none is left. */
-  def promote(fns: mutable.Map[String, Fn]): Unit =
+  def promote(fns: mutable.Map[String, Fn], yieldClosures: mutable.Set[String] = mutable.HashSet.empty): Unit =
     @scala.annotation.tailrec
     def go(): Unit =
-      fns.toList.iterator.flatMap((name, fn) => tryRewrite(name, fn, fns).map(name -> _)).nextOption() match
+      fns.toList.iterator
+        .flatMap((name, fn) => tryRewrite(name, fn, fns, yieldClosures).map(name -> _))
+        .nextOption() match
         case Some((name, updated)) =>
           fns(name) = updated
           go()
         case None => ()
     go()
 
-  private def tryRewrite(name: String, fn: Fn, fns: mutable.Map[String, Fn]): Option[Fn] =
+  private def tryRewrite(
+      name: String,
+      fn: Fn,
+      fns: mutable.Map[String, Fn],
+      yieldClosures: mutable.Set[String]
+  ): Option[Fn] =
     def directRewrite(e: Expr, activeNow: Set[String], allowSaved: Boolean): Option[Expr] =
-      direct(e, name, activeNow, allowSaved).flatMap(p => applyPlan(p, fns))
+      direct(e, name, activeNow, allowSaved).flatMap(p => applyPlan(p, fns, yieldClosures))
     def descend(activeNow: Set[String])(e: Expr): Option[Expr] =
       e match
         case Expr.Let(x, rhs, b) =>
@@ -176,7 +183,11 @@ private[backend] object DirectEvidence:
         case _ => None
     go(e, Nil, None, dropped)
 
-  private def applyPlan(plan: Plan, fns: mutable.Map[String, Fn]): Option[Expr] =
+  private def applyPlan(
+      plan: Plan,
+      fns: mutable.Map[String, Fn],
+      yieldClosures: mutable.Set[String]
+  ): Option[Expr] =
     val group = Set(plan.target, s"${plan.target}.up", s"${plan.target}.end").filter(fns.contains)
     if !plan.target.startsWith("fused.") || !fns.contains(plan.target) then None
     else if plan.pushes.map(p => (p.effect, p.op)).distinct.size != plan.pushes.size then None
@@ -213,6 +224,17 @@ private[backend] object DirectEvidence:
               else Iterator.from(1).map(k => s"$base.$k").find(n => !used.contains(n)).getOrElse(base)
             Atom.Var(chosen, push.ev.tpe)
           }
+          val marked = plan.pushes.zipWithIndex.collect {
+            case (p, i) if Core.vars(p.ev).exists(v => yieldClosures.contains(v.name)) => i
+          }.toSet ++ group.flatMap { g =>
+            fns.get(g).toList.flatMap(fn =>
+              Core.lets(fn.body).collect {
+                case (v, GetPair(effect, op)) if yieldClosures.contains(v.name) =>
+                  indexByPair.get((effect, op))
+              }.flatten
+            )
+          }
+          evParams.zipWithIndex.foreach((v, i) => if marked(i) then yieldClosures += v.name)
           val pairParam = plan.pushes.zip(evParams).map((p, v) => (p.effect, p.op) -> v).toMap
           group.foreach { g =>
             fns.get(g).foreach { fn =>
