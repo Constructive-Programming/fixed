@@ -415,6 +415,21 @@ class LawsSuite extends fixed.SlowTests:
       "cap F:\n    fn f -> BigDecimal\n    prop s: forall (a: BigDecimal, b: BigDecimal) -> a == b implies b == a\n"
     assertEquals(verdicts(eq)("F.s")._1, PropStatus.Proved, "its derived Eq: identity, its laws by construction")
 
+  test("spec/stdlib.md Rule S4.7.f: an array has the laws of its elements' order, and no more than theirs"):
+    val code =
+      "data Angle:\n    Angle(n: u64)\nAngle satisfies Eq:\n    fn eq(other: Angle) = self.n % 360 == other.n % 360\n" +
+        "fn first(a: Array of Angle) -> u64 = a.get(0).fold(0, (_s, x) -> x.n)\n" +
+        "prop total: forall (a: Array of u64, b: Array of u64) -> a <= b || b <= a\n" +
+        "prop asymmetric: forall (a: Array of (A is Ord), b: Array of A) -> a < b implies !(b < a)\n" +
+        "prop same: forall (a: Array of u64, b: Array of u64) -> a <= b && b <= a implies a == b\n" +
+        "prop wrong: forall (a: Array of u64, b: Array of u64) -> a <= b\n" +
+        "prop told: forall (a: Array of Angle, b: Array of Angle) -> a == b implies first(a) == first(b)\n"
+    val found = verdicts(code).view.mapValues(_._1)
+    assertEquals(
+      List("total", "asymmetric", "same", "wrong", "told").map(found),
+      List(PropStatus.Proved, PropStatus.Proved, PropStatus.Proved, PropStatus.Open, PropStatus.Open)
+    )
+
   test("three tiers: < asks StrictPartialOrd, <= PartialOrd, compare Ord; a lower tier written derives no higher"):
     val strict = "data S:\n    S(n: u8)\nS satisfies StrictPartialOrd:\n    fn lt(other: S) = self.n < other.n\n"
     assertEquals(errors(strict + "fn f(a: S, b: S) -> bool = a < b && b > a\n"), Nil)

@@ -426,7 +426,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 8 | An array holds no resource, as it runs no release: `B005`, or `E085` where generic code would keep one | refused | 6 |
-| 32 | `Sequencing`, `Eq`, `Ord` and `Show` of an array of anything but `u8`: `B005` | refused | 6 |
+| 32 | `Sequencing` of an array of anything but `u8`: `B005` | refused | 6 |
 | 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
 | 23 | In WebAssembly a recursion too deep for the stack ends with the engine's `RangeError`, at about 1 MiB in Node; the builds for the host and the GPU say what happened | crash | 8 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
@@ -453,7 +453,7 @@ Suggestions:
 | early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. An `if` between two calls ends the fork today (gap 5), so a lane does not rely on one; whoever closes gap 5 has to keep that |
 | derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |
 | derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
-| derivations × laws | `Derivation.laws`, `same_fields`, `orders`, `agree`, `ord_laws` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own. The same for `compare`, which gives `Equal` exactly where `==` holds, so every law of `Ord` holds. The derived members run these steps (`spec/stdlib.md` Rule S4.7.e) |
+| derivations × laws | `Derivation.laws`, `same_fields`, `orders`, `agree`, `ord_laws`, `array_laws`, `array_orders` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own. The same for `compare`, which gives `Equal` exactly where `==` holds, so every law of `Ord` holds. The derived members run these steps (`spec/stdlib.md` Rule S4.7.e), and so do those of an array, whose elements are its fields (Rule S4.7.f) |
 | `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
 | associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |
 | the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |

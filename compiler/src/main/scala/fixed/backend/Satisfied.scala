@@ -265,10 +265,10 @@ private[backend] trait Satisfied extends Generated:
 
   /** The derived member `gen` builds for data type `t` (Rule 7.4), with the hidden arguments to call
     * it with: none at known arguments; else those of the type parameters `t` mentions, whose tables
-    * reach a field of a parameter's type. None for an array, whose elements no variant shows.
+    * reach a field of a parameter's type.
     */
   protected def derived(t: Type, gen: (SymbolId, List[Type]) => String): Option[(String, List[Atom.Var])] =
-    dataOf(t).filter(_ => arrayElement(t).isEmpty).map((data, args) =>
+    dataOf(t).orElse(arrayElement(t).map(e => symbols.prelude("Array") -> List(e))).map((data, args) =>
       gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf)
     )
 

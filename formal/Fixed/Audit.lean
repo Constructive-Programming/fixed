@@ -561,6 +561,22 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Derivation.ord_laws
 
+/-- info: 'Fixed.Derivation.array_laws' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.array_laws
+
+/-- info: 'Fixed.Derivation.array_orders' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.array_orders
+
+/-- info: 'Fixed.Derivation.same_by_position' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.same_by_position
+
+/-- info: 'Fixed.Derivation.compare_by_position' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derivation.compare_by_position
+
 /-- info: 'Fixed.Layout.size_subst' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Layout.size_subst

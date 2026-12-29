@@ -375,4 +375,12 @@ fn main() -> () with Console + Diverge =
 fn go(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
 
 fn main() -> () with Console = Console.printLine((go(3) == go(3)).show())
+@out true
+=> yes
+
+## row array of numbers, its tail
+@code
+fn go(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
+
+fn main() -> () with Console = Console.printLine(go(3).tail().show())
 => B005 (gap 32)

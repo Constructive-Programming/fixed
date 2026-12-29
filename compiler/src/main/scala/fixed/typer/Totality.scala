@@ -672,8 +672,7 @@ object Totality:
         case _ if !derived(member)                                                            => None
         case Type.TupleType(es)                                                               => Some(es)
         case Type.TypeRef(id, args) if symbols(id).kind == SymKind.Data && !writes(t, member) =>
-          val sigma = symbols.typeParamsOf(id).zip(args).toMap
-          Some(symbols.variantsOf(id).toList.flatMap(v => symbols.fieldsOf(v.id).map(_.info.substituted(sigma))))
+          Some(symbols.partsOf(id, args))
         case _ => None
 
     /** The most types [[through]] walks. */

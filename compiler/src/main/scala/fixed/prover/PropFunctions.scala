@@ -207,7 +207,7 @@ private[prover] object PropFunctions:
     def is[T <: Tree](tree: T, t: Type): T = typed(unit, tree, t)
     def name(n: String, t: Type) = is(Trees.Ident(n, at), t)
     (t, unit.resolutionOf(m)) match
-      case (Type.TypeRef(data, args), Some(how)) if PropData.isData(unit, data) && !PropData.trustedOrder(unit, data) =>
+      case (Type.TypeRef(data, args), Some(how)) if PropData.isData(unit, data) && !PropData.closed(unit, data) =>
         val self = Members.declaredSelf(symbols, data)
         val fs = passed.map(env.found.fresh() -> _)
         def again(x: Tree): Tree =

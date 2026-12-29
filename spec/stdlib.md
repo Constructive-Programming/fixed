@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.54
+**Status:** Draft v0.3.55
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.54.** New Rule S4.7.f (owner's request of 2026-12-29): `==`, the order and `show` of the built-in array are derived from its elements, for an element of any type. Before, they were `B005` for another element than `u8`, and `Array of f64` was said to have an `==`, which was `B005` at its use; it is `T010` now. `Array of u8` has a `show`; the bound `Bytes` does not name it (`Bytes + Show`). Rule S4.16.c follows.
 
 **Changes from v0.3.53.** Rules S4.16.c and S4.16.d: the built-in array holds an element of any type but a resource, records and strings included. Before, one that is no immediate was `B005`. A little-endian read of an array whose elements hold references aborts. `==`, `compare` and `show` on an array of another element than `u8` are `B005`; before, the program crashed.
 
@@ -529,6 +531,15 @@ fn showField(i: u64, name: String, a: F is Show, rest: () -> String) -> String =
 2. **What they cost.** The compiler writes the body out for each type that a program uses the member at, with the step in the place of each field. There is no closure and no call of the step. The first difference ends `==` and `compare`, and the last field is a call in tail position: two lists are compared in bounded native stack.
 3. **`show`** adds each part to the text so far, from left to right, whatever the order of the body says, since concatenation is associative. A field of a data type with a derived `show` adds its own parts to that text (`spec/memory_management.md` Rule PR8.2.b), so no text of a part is made and copied: the time is linear in the length of the text. The text that a `show` of the program or of a type parameter's table gives is made first and copied once. A type whose variants have no fields gives a static text and allocates nothing. The native stack still grows with the depth of the value, since `)` follows the last field. `show` uses the built-in `concat`, also where a program has replaced that of `String` (§5).
 4. **What stays the compiler's:** the three members on primitive types and `String`, and `compare` and `show` of `BigDecimal` (§4.15).
+
+**Rule S4.7.f (`==`, `compare` and `show` of the built-in array).** The elements of an array are its fields, in their order. So the array has the members of Rule S4.7.e, with the same bodies and steps, and no satisfaction in the prelude states them.
+
+1. **Who has them.** `Array of A` has `==`, an order, `show` or `Substitutive` where `A` has it. `Array of f64` has a `show`, and no `==` and no `<`, as a data type with an `f64` field (`T010`). An array of a type that declares its own `Eq` has an `==`, which calls that one for each element, and no derived order (§4.8).
+2. **`==`** compares the sizes first. Arrays of two sizes are not equal, and no element is read. Else it stops at the first pair of elements that differ.
+3. **`compare`** is the order of a dictionary: the first pair of elements that differ decides, and an array is before a longer one that it begins. It is not the derived order of a `List`, whose variant `Cons` is declared before `Nil`, so that a longer list is before one that it continues.
+4. **`show`** is that of a variant `Array` with one field for each element: `Array(1, 2, 3)`, and `Array` for one without elements. The text is made as Rule S4.7.e, item 3, says.
+5. **What they cost.** One loop, without a closure, in bounded native stack. The elements are borrowed. An array inside its own element type (`Node(v: u64, kids: Array of Tree)`) takes native stack for its depth, not for its size.
+6. **Laws.** An array read from a position on is data taken apart: nothing, or an element and those after it. So the induction of Rules S4.7.d and S4.8.b covers it, and the prover has the laws of its order as those of a derived one (`spec/properties.md` Rule P7.2). `array_laws` and `array_orders` in `formal/Fixed/Derivation.lean` state this, and `same_by_position` and `compare_by_position` that the loop over positions computes the same.
 
 ### 4.8 `cap StrictPartialOrd`, `cap PartialOrd` and `cap Ord`
 
@@ -1281,7 +1292,7 @@ cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
 
 `tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for every `A` but a resource: numbers, records, strings, lists, functions, other arrays. An array runs no release, so an array of a resource, or of a type that holds one, is `B005`, and generic code that would keep one is `E085` at the call that gives it the resource. Code generic over `A` may hold, read and build such an array; how an element lies in it is `spec/compilation_model.md` Rule CM3.6. A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed: a `bool` in one byte, 0 or 1, a data type without references that fits 8 bytes in 1, 2, 4 or 8, a larger record in 8 bytes for each of its words, and anything over eight words, or recursive, as one reference; `set` writes in place when the array is held alone and copies it once otherwise.
 
-`Sequencing`, `Eq`, `Ord` and `Show` are built for `Array of u8` alone; a use at another element is `B005`. `clone` gives the same array.
+`Sequencing` is built for `Array of u8` alone; a use at another element is `B005`. `==`, the order and `show` are those of the elements (Rule S4.7.f). `clone` gives the same array.
 
 `set` has no failure to report: the index is refined (owner's decision of 2026-12-24), so each call proves `0 <= i && i < a.size()` or is `E107` at the index (`spec/effects.md` Rule E3.6.e, "A parameter of a capability's method"). What proves it:
 
