@@ -61,6 +61,14 @@ def holed := "L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 "
 
 #guard problems 1 s!"fn f 1 bv 0 {holed} L ou f hx bv R bx" = some []
 
+/-- An abort ends the cell at `place`, whose hole stays open where there is none, and `last` is what follows. -/
+def ended (place : Nat) (last : String) :=
+  s!"fn f 0 L bm r fx_hole 0 0 0 0 L bx k {place} 1 bm L hx h bx 0 L bv c made 0 L ot r fx_aborting 0 0 0 0 L ou i ot " ++
+    "L bk r fx_abort_suspend 0 0 0 0 L be k 0 0 L oy f hx be L oz r fx_abort_resume 0 0 0 1 bk R _ R _ " ++
+    s!"L ow r fx_aborting 0 0 0 0 L oa i ow {last} R _"
+#guard problems 2 (made ++ ended 0 "X bx R _ L ob f hx bv X bx R _") = some []
+#guard problems 2 (made ++ ended 1 "R _ X bv L bd k 0 0 L ob f hx bd R _") = some []
+
 -- Faults the random programs of `CountingRuns.lean` found this checker missing. A hole left open in a branch,
 -- or on one side of it.
 #guard problems 1 s!"fn f 1 oc 0 L br i oc {holed} R bx R _ R br" = some ["f: bx is a branch's result with an unfilled hole"]

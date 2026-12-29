@@ -178,6 +178,34 @@ fn kept(i: u64) -> u64 =
 @call kept(3)
 => silent
 
+## row the same, by an argument that is not used
+@code
+fn below(a: Array of u64) -> cap of u64 =
+    prop b: Self < a.size()
+
+fn knows(i: u64, a: Array of u64) -> cap of u64 =
+    prop k: 0 <= Self && i < a.size()
+
+fn taken(i: u64, a: Array of u64, _x: u64 is knows(i, a)) -> u64 is below(a) = i
+
+rec fn run(k: u64, i: u64, a: Array of u64, h: u64, x: u64 is knows(h, a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let v = a.at(taken(h, a, x))
+        if i < a.size(): v else: Fail.fail(v)
+    else:
+        let y = run(k - 1, i, a, h, x)
+        let z = run(k - 1, i, a, i, y)
+        y.wrappingAdd(z)
+
+fn kept(i: u64) -> u64 =
+    let a = Updating.tabulate(4, (i) -> i)
+    handle (if 2 < a.size(): run(6, i, a, 2, 0) else: 0):
+        Fail.fail(e) => e
+        OutOfBounds.outOfBounds() => 0
+        return(v) => v
+@call kept(3)
+=> silent
+
 ## row a value beside the first in plain data
 @code
 data Two:

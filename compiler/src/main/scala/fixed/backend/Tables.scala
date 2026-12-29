@@ -327,7 +327,8 @@ private[backend] trait Tables extends Satisfied:
       case (Some("Sized"), "size", _) if list =>
         Some(adapter(name, listSize(data, own, Type.PrimType("u64"), Span.NoSpan), args, own))
       case (Some("Functor"), "map", Some(b)) =>
-        Some(adapter(name, derivedMap(data, own, b, Span.NoSpan, callbackMayCapture), args, own))
+        body(fromPrelude = true)
+          .orElse(Some(adapter(name, derivedMap(data, own, b, Span.NoSpan, callbackMayCapture), args, own)))
 
       /** The derived `clone` shares the receiver: values are immutable (`spec/stdlib.md` §4.11). */
       case (Some("Clone"), "clone", _) =>

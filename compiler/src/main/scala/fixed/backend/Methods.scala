@@ -138,7 +138,8 @@ private[backend] trait Methods:
             mappedFold(cap, recvType, args.size).fold(noMember(m, "fold", recvType, k))(foldInPlace(m, _, sc)(k))
           case (_, "fold", _) if mappedFold(cap, recvType, args.size).isDefined =>
             derivedFoldCall(recvType, m, sc, fixed.typer.Paras.Form.Fold, mappedFold(cap, recvType, args.size))(k)
-          case ("Functor", "map", List(arg)) if dataOf(recvType).isDefined =>
+          case ("Functor", "map", List(arg))
+              if dataOf(recvType).isDefined && !hasBody(recvType, member, fromPrelude = true) =>
             val newElem = dataOf(typeOf(m, sc)).flatMap(_._2.lastOption).getOrElse(Type.UnitType)
             val noHoles = rowMayCapture(arg, sc)
             generatedCall(recvType, m, sc, Some(newElem))(derivedMap(_, _, _, m.span, noHoles))(k)

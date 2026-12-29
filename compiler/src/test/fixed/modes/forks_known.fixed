@@ -63,6 +63,19 @@ rec fn inline(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is kno
         let y = inline(k - 1, i, a, picked(Two.Two(i, k), i, a, x))
         x.wrappingAdd(y).wrappingAdd(w)
 
+fn taken(i: u64, a: Array of u64, _x: u64 is knows(i, a)) -> u64 is below(a) = i
+
+// The code of `unused` needs no value of `x`, only what its type states.
+rec fn unused(k: u64, i: u64, a: Array of u64, h: u64, x: u64 is knows(h, a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(taken(h, a, x)))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let w = slow(200000, k)
+        let y = unused(k - 1, i, a, h, x)
+        let z = unused(k - 1, i, a, i, y)
+        y.wrappingAdd(z).wrappingAdd(w)
+
 fn shown(r: () -> u64 with Fail of u64 + OutOfBounds) -> String =
     handle r():
         Fail.fail(_) => "failed"
@@ -76,3 +89,4 @@ fn main() -> () with Console =
     Console.printLine(shown(() -> matched(4, i, a, 2)))
     Console.printLine(shown(() -> built(4, i, a, 2)))
     Console.printLine(shown(() -> inline(4, i, a, 2)))
+    Console.printLine(shown(() -> if 2 < a.size(): unused(4, i, a, 2, 0) else: 0))
