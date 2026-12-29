@@ -100,7 +100,9 @@ arguments, and calls of the function to itself. It leaves out:
   no other reference (`Demands.exclusive`) and which cell a constructor reuses (`Demands.reuse`) are inputs there. That the
   rounds end is not proved. The result of a call or a branch is not followed: a `ret` counts as keeping it;
 - the versions: the needs are inferred before `Versions` and `Kept` copy functions, and `Consume` uses them for each copy
-  (`Fn.instance`). That a copy does no more with a parameter than its original is not proved;
+  (`Fn.instance`). That a copy does no more with a parameter than its original is not proved but checked, on every program
+  of the corpora and of the backend suites (`CopyNeeds.scala`, `README.md`, "Counted code"): the needs are inferred
+  again from the code built;
 - that the Scala code is what `Framed.lean` and `Spare.lean` define: compared by reading. `added_right` also takes the
   parameters to have the same numbers before and after the unused ones are erased, which `Consume.apply` translates;
 - the caller's side: that it keeps the value, or its frame, until the call is over, also where the call was a tail call;

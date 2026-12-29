@@ -406,6 +406,12 @@ With `FIXED_SOURCES=<directory>` set, the backend suites keep every program they
 there; named as one more path, those programs are checked too. CI does both, after the
 tests.
 
+The first command also fails where a copy of a function does more with a parameter than
+the compiler took from its original (`CopyNeeds.scala`): it infers the demands again from the
+copies and compares each parameter that is erased as unused or taken to be only read, and
+each spare one in the code that `Lending` built. `Memory/Runtime/Spare.lean` proves what such
+demands say of the code they are inferred from.
+
 ### The text
 
 A list of words, with spaces or ends of lines between them. A construct is a letter and its

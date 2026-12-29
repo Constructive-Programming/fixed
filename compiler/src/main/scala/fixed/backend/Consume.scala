@@ -210,7 +210,8 @@ object Consume:
       case Expr.Ret(_)     => Nil
 
   /** Read, with no exclusive part: a part of a borrowed value is borrowed too ([[Rc.lentFields]]). */
-  private def readOnly(n: Need): Boolean = n.root == Demand.Read && !n.parts.valuesIterator.contains(Demand.Excl)
+  private[backend] def readOnly(n: Need): Boolean = n.root == Demand.Read &&
+    !n.parts.valuesIterator.contains(Demand.Excl)
 
   /** A witness parameter is never erased: `Rc` adds `dup` and `drop` calls through it after demand inference. */
   private def witness(f: Fn, i: Int): Boolean = f.params(i).ctype == CType.Witness

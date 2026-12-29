@@ -1205,7 +1205,9 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   counts. Measured: `docs/baselines/frame-lent-2026-12-29.md`. `Memory/Runtime/Framed.lean` proves the choice of these
   parameters right (`framed_lands`) and the largest possible (`framed_most`), given the origins of each argument.
   `Memory/Runtime/Spare.lean` proves demand inference right (`hits_need`), so that such a parameter is only read
-  (`spare_reads`), and the search for texts that grow (`growing_iff`).
+  (`spare_reads`), and the search for texts that grow (`growing_iff`). The compiler copies functions after the inference:
+  `CountedCore` infers the demands again from the code built and fails where a copy does more (`CopyNeeds.scala`). Over
+  5,800 builds of the corpora and the backend suites' programs, no parameter does.
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
   closure); values never built are in no model, and of immediates and witnesses only the sizes are, and the heap machine runs no value of several words. Each gap with its rule:

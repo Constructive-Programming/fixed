@@ -16,7 +16,8 @@ import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
   * ([[Arith]]) instead of ending the program. `described` names a variable in a diagnostic, as the
   * program wrote it ([[Lower.described]]). `nested` names the code of each nested `fip fn` and gives its position, and
   * `unlowered` says why each extra root of the `fip` check did not lower ([[Lower.roots]]), and `unevaluated` why each
-  * constant the program uses is not static data ([[Constants]]).
+  * constant the program uses is not static data ([[Constants]]). `infer` gives the demands of other code with the same
+  * variables, for a check that a copy of a function does no more with a parameter than `demands` says (`CopyNeeds`).
   */
 final case class Analysed(
     fns: List[Fn],
@@ -45,7 +46,8 @@ final case class Analysed(
     pkg: String = "",
     unevaluated: Map[String, String] = Map.empty,
     needs: Map[String, List[(Int, Int)]] = Map.empty,
-    flat: Boolean = false
+    flat: Boolean = false,
+    infer: List[Fn] => DemandTable = Demands.untyped(_).run()
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -377,13 +379,14 @@ object Backend:
         unit.packageName.getOrElse(""),
         unevaluated,
         lower.exportedNeeds,
-        flat
+        flat,
+        Demands.analyse(lower, _, render)._2
       )
   }
 
   /** Hand-built Core with no source types (tests): its versions, demands and memory facts. */
   def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {
-    val demands = Demands(fns, _ => None, (_, _) => None, (_, _) => None)
+    val demands = Demands.untyped(fns)
     val table = demands.run()
     val versions = Versions(demands, table, fns, fips.contains, Versions.budget)
     val all = versions.run()

@@ -99,6 +99,8 @@ library, that proves properties of small models of Fixed.
   (`framed_lands`), so owning it would free nothing (`framed_free`). That the
   function only reads the tree is proved of the inference that says so: no run
   stores or returns it, or writes a part of it in place (`hits_need`, `spare_reads`).
+  The compiler then copies functions; that no copy does more is checked on every
+  test program, not proved.
 
 - **Values of several words.** The compiler and the runtimes compute the size of a
   type as the model does, and are tested against it.
