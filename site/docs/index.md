@@ -50,8 +50,8 @@ break it.
 
 **[Explicit algebraic effects](tour.md#explicit-algebraic-effects).**
 Input, output and failure are declared, inferred and handled. There are no
-monads to stack. [Effects are linear](tour.md#effects-are-linear)
-unless they say otherwise: a handler resumes at most once, so most effects
+monads to stack. [Effects have linearity](tour.md#effects-have-linearity):
+unless one says otherwise, its handler resumes at most once, so most effects
 compile to direct code. A `multishot` effect may resume many times, as a
 search does.
 

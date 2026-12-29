@@ -402,7 +402,7 @@ run their inner loops without a bounds check.
 More: [Refined integer parameters](cookbook/properties.md#refined-integer-parameters)
 and [Facts in a signature](cookbook/properties.md#facts-in-a-signature).
 
-## Effects are linear
+## Effects have linearity
 
 An operation hands control to its handler, and the handler gives it back
 with `resume`: **at most once**, unless the effect says otherwise. How often
