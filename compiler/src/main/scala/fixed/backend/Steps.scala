@@ -87,7 +87,22 @@ object Steps:
     private val propagatable = mutable.HashMap.empty[(String, Int), Boolean]
     private val mandatory: Set[String] = lower.map(_.mandatoryDerived.toSet).getOrElse(Set.empty)
 
+    /** Closure variables whose function type has an open row variable may perform a capturing operation once a
+      * caller fixes that row; in a package, mark them as possible yield sources before any copy renames them.
+      */
+    private def markRowVariableClosures(): Unit =
+      lower.foreach { l =>
+        l.types.foreach { (name, t) =>
+          t match
+            case fixed.core.Type.ArrowType(_, _, fx)
+                if fx.effects.exists(e => l.isRowVariable(e) && !l.symbols.isUnnamedRow(e.sym)) =>
+              l.yieldClosures += name
+            case _ => ()
+        }
+      }
+
     def run(): List[Fn] =
+      markRowVariableClosures()
       baseList.foreach { f =>
         val body = rw(f.body, Map.empty, Set.empty)
         if body != f.body then out(f.name) = f.copy(body = body)
@@ -283,6 +298,8 @@ object Steps:
       lower.foreach { l =>
         l.types.get(from.name).foreach(l.types(to.name) = _)
         l.spans.get(from.name).foreach(l.spans(to.name) = _)
+        if l.yieldClosures.contains(from.name) then l.yieldClosures += to.name
+        if l.yieldTables.contains(from.name) then l.yieldTables += to.name
       }
 
     private def freshVar(baseName: String, t: CType, from: Option[Var] = None): Var =

@@ -117,12 +117,16 @@ static DEVICE int64_t yield_arg;
 int64_t fx_prompt_next(void) { return ++prompt_seq; }
 
 static inline void fx_yield_clear(void) {
+    fx_header *k = yield_k;
+    fx_header *c = yield_clause;
     yielding = false;
     yield_prompt = 0;
     yield_k = 0;
     yield_clause = 0;
     yield_op = 0;
     yield_arg = 0;
+    fx_drop(k);
+    fx_drop(c);
 }
 
 void fx_yield_start(int64_t prompt, fx_header *clause) {

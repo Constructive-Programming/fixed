@@ -50,8 +50,30 @@ object Yields:
       closures: Set[String] = Set.empty,
       tables: Set[String] = Set.empty
   ): List[Fn] =
-    val ctx = YieldCtx(isPackage, closures, tables)
-    if !hasYields(fns, ctx) then fns else Rewriter(fns, isPackage, sites, closures, tables).run()
+    val propagated = if isPackage then propagateClosures(fns, closures) else closures
+    val ctx = YieldCtx(isPackage, propagated, tables)
+    if !hasYields(fns, ctx) then fns else Rewriter(fns, isPackage, sites, propagated, tables).run()
+
+  /** In a package, close the marked closure variables under `Move` aliases and positional forwarding through direct
+    * calls and handler-subject catches, so a renamed or forwarded marker can never drop a capturing call.
+    */
+  private def propagateClosures(fns: List[Fn], initial: Set[String]): Set[String] =
+    if initial.isEmpty then initial
+    else
+      val byName = fns.map(f => f.name -> f).toMap
+      def forwarded(g: String, args: List[Atom]): List[(String, String)] =
+        byName.get(g).toList.flatMap(callee =>
+          args.zip(callee.params).collect { case (v: Var, p) => v.name -> p.name }
+        )
+      val edges = fns.flatMap { fn =>
+        Core.lets(fn.body).flatMap {
+          case (x, Rhs.Move(v: Var))         => List(v.name -> x.name)
+          case (_, Rhs.Call(g, args, false)) => forwarded(g, args)
+          case (_, Rhs.Catch(g, args))       => forwarded(g, args)
+          case _                             => Nil
+        }
+      }
+      Core.fix(initial)(s => s ++ edges.collect { case (from, to) if s(from) => to })
 
   private def potentialYield(rhs: Rhs, ctx: YieldCtx): Boolean = ctx.call(rhs) match
     case Some(yes) => yes

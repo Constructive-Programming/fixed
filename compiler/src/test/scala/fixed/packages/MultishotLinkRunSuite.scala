@@ -101,3 +101,43 @@ class MultishotLinkRunSuite extends munit.FunSuite:
       )
       prints(dir, app, lib, "3\n1\n")
     }
+
+  test("a library's fused fold and higher-order callback keep their yield markers across packages"):
+    withTempDir("fixed-ms-link-markers") { dir =>
+      val libSource =
+        """pub multishot effect Choice:
+          |    fn choose() -> bool
+          |
+          |fn indices(n: u64) -> List of u64 =
+          |    List.unfold(0, (i, build) ->
+          |        if i >= n: List.Nil else: List.Cons(i, build(i + 1))
+          |    )
+          |
+          |pub fn fusedFork(depth: u32, x: u32) -> u32 with Choice =
+          |    indices(depth.toU64()).fold(x, (v, _) ->
+          |        if Choice.choose(): v.wrappingAdd(1) else: v.wrappingAdd(10)
+          |    )
+          |
+          |pub fn higherOrder(x: u32, f: (u32) -> u32 with E) -> u32 with E =
+          |    f(x).wrappingAdd(100)
+          |""".stripMargin
+      val lib = compile(dir, "lib", libSource)
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Choice, fusedFork, higherOrder}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let a = handle fusedFork(2, 0):
+          |        Choice.choose() => resume(true).wrappingAdd(resume(false))
+          |    let b = handle higherOrder(5, (u) ->
+          |        if Choice.choose(): u.wrappingAdd(1) else: u.wrappingAdd(10)
+          |    ):
+          |        Choice.choose() => resume(true).wrappingAdd(resume(false))
+          |    Console.printLine(a.show())
+          |    Console.printLine(b.show())
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "44\n221\n")
+    }
