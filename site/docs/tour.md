@@ -108,7 +108,8 @@ rec fn inOrder(table: Timetable of (Time is Ord)) -> bool = match table:
 prop either: forall (time: Time is Ord, other: Time) -> time <= other || other <= time
 
 prop start: forall (at: Time is Ord, north: Timetable of Time, south: Timetable of Time) ->
-    startsFrom(north, at) && startsFrom(south, at) implies startsFrom(merge(north, south), at)
+    startsFrom(north, at) && startsFrom(south, at) implies
+        startsFrom(merge(north, south), at)
 
 prop order: forall (north: Timetable of (Time is Ord), south: Timetable of Time) ->
     inOrder(north) && inOrder(south) implies inOrder(merge(north, south))
