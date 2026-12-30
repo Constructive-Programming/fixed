@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
-import fixed.prover.{Formula, IntSort, Law, Laws, Premises, Products, Props, Term, VarType}
+import fixed.prover.{Formula, Law, Laws, Premises, Products, Props, Term, VarType}
 import fixed.util.Span
 
 /** A prop that capability `cap` of the program states of its members (`spec/properties.md` Rule P3.1.a), as `law` where
@@ -139,7 +139,7 @@ final private[typer] class MemberCalls(s: TyperState, ctx: Context):
   /** What the laws of the calls read so far say of the values these have; the size of a value with a name is the
     * variable of `sizes` for it, and another call that the goal does not read is any value of its type.
     */
-  def instances(sizes: String => Boolean): (List[(String, IntSort)], List[Formula]) =
+  def instances(sizes: String => Boolean): (List[(String, VarType)], List[Formula]) =
     val found = Laws.matching(read.values.flatMap(_._2).toList.distinct, read.keys.toList).map(_._2)
     val others = found.flatMap(Laws.calls).collect { case a @ Term.App(_, _, Some(t: VarType)) =>
       unranged(a) -> t

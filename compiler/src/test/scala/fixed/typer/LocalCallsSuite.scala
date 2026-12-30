@@ -45,12 +45,6 @@ class LocalCallsSuite extends munit.FunSuite, TyperTestSupport:
         "    if k + 1 < ys.size(): go(ys, k + 1) else: read(ys, k)\nif 0 < xs.size(): go(xs, 0) else: 0"
     )
 
-  test("a call at another type than the function was called at says nothing of its own"):
-    kept("a call of itself", " with Diverge")(
-      "rec fn go(k: N is Integral, m: u64) -> N with Diverge =\n" +
-        "    let _ = if m > 0: go((127 is i8), m - 1).show() else: \"\"\n    k + 1\nif i < 9: go(i, 1) else: 0"
-    )
-
   test("a function that is called more than 16 times learns nothing"):
     def calls(n: Int) =
       s"let f = (k: u64) -> k + 1\nif i < n: ${List.fill(n)("f(i)").reduce((a, b) => s"$a.wrappingAdd($b)")} else: 0"

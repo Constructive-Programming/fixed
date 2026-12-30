@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.ast.Trees.PropDecl
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Denotation, SymKind, SymbolId, SymbolTable, Type}
-import fixed.prover.{CmpOp, Formula, IntSort, Obligation, Props, Prover, Result, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Obligation, Props, Prover, Result, Term, VarType}
 import fixed.util.{DiagCode, Span}
 
 /** The invariants of a data type (`spec/properties.md` Rules P3.2, P3.2.a): each prop of a `data` body that speaks of a
@@ -114,7 +114,7 @@ object Invariants:
   private val maxNested = 4
 
   /** The variables of `f` that stand for calls of predicates ([[applied]]), with their type. */
-  def calls(f: Formula): List[(String, IntSort)] =
+  def calls(f: Formula): List[(String, VarType)] =
     Obligation.names(f).filter(_.startsWith(predicate)).toList.sorted.map(_ -> VarType.Bool)
 
   /** Call `t` on `owner`: where it builds a variant of a data type with props (`T.V(args)`, `T.V`), each prop of the
@@ -125,11 +125,15 @@ object Invariants:
     */
   def site(s: TyperState, owner: SymbolId, t: Trees.StaticCall)(using Context): TyperState =
     Option.when(s.symbols(owner).kind == SymKind.Data)(owner).fold(s) { data =>
-      each(s, Built(data, t.method, t.span)) { (si, p, v, _) =>
+      val open = t.args.toList.flatten.map(TypeParamRefinements.literals(s, _))
+
+      /** `t` checked, the values of the arguments with a literal of an open type taken as unknown unless `literals`. */
+      def checked(literals: Boolean) = each(s, Built(data, t.method, t.span)) { (si, p, v, _) =>
         def attempt(goal: Formula => Formula) =
           val fresh = Fresh()
           Ranges.siteKnows(si, t) { vals =>
-            val fields = fieldValues(si.symbols, v.id, vals, fresh)
+            val known = vals.zip(open).map((x, o) => if literals || o.isEmpty then x else Value.Unknown)
+            val fields = fieldValues(si.symbols, v.id, known, fresh)
             claimed(si, p, data, v.name -> fields, fresh).map(f => (fresh.claim(goal(f)), fields))
           }
         val known = attempt(identity) match
@@ -138,6 +142,10 @@ object Invariants:
           case other                                         => other
         (known.map((r, ob, _) => (r, ob.hypotheses)), known.toOption.fold(Nil)(_._3))
       }
+      val found = checked(true)
+      if found.errors > s.errors || open.forall(_.isEmpty) || s.goals.aside(checked(false)).errors == s.errors then
+        found
+      else TypeParamRefinements.assumed(found, data, open.flatten)
     }
 
   /** `Variant as ctor` in a `satisfies` block of `typeName`: a call of the capability's constructor, wherever it is
@@ -203,9 +211,9 @@ object Invariants:
 
   /** Fresh variables of a claim, named apart from the caller's: one for each further binder and each missing field. */
   final private class Fresh:
-    private val vars = scala.collection.mutable.ListBuffer.empty[(String, IntSort)]
+    private val vars = scala.collection.mutable.ListBuffer.empty[(String, VarType)]
 
-    def of(vt: IntSort): Value =
+    def of(vt: VarType): Value =
       val n = s"inv~${vars.size + 1}"
       vars += n -> vt
       valueOf(n, vt)
@@ -309,7 +317,7 @@ object Invariants:
       prefix: String,
       suffix: String,
       accepted: Span => Boolean = _ => true
-  ): (List[(String, IntSort)], List[Formula]) =
+  ): (List[(String, VarType)], List[Formula]) =
     s.unifier.zonk(t) match
       case Type.TypeRef(data, _) if s.invariants.contains(data) =>
         value(s, t, prefix, suffix).fold((Nil, Nil)) { (vars, v) =>
@@ -331,7 +339,7 @@ object Invariants:
       prefix: String,
       suffix: String = ".",
       inner: Int = 0
-  ): Option[(List[(String, IntSort)], Value.Data)] =
+  ): Option[(List[(String, VarType)], Value.Data)] =
     s.unifier.zonk(t) match
       case Type.TypeRef(data, args) =>
         val variants = s.symbols.variantsOf(data).toList
@@ -358,15 +366,15 @@ object Invariants:
   /** The value named `name` of type `t`, an integer type, `bool` or the built-in array: its variable, that one's type
     * and the value.
     */
-  def variable(s: TyperState, t: Type, name: String): Option[(String, IntSort, Value)] = s.unifier.resolve(t) match
+  def variable(s: TyperState, t: Type, name: String): Option[(String, VarType, Value)] = s.unifier.resolve(t) match
     case Type.PrimType(p)          => for vt <- VarType.named(p) yield (name, vt, valueOf(name, vt))
     case a if Ranges.isArray(s, a) =>
       val size = s"$name.${Ranges.sizeOf}"
       Some((size, VarType.U64, Value.Sized(Term.Var(size), Some(name))))
-    case other => IntegerParams.sort(s, other).map(vt => (name, vt, valueOf(name, vt)))
+    case _ => None
 
   /** The variable `n` of type `vt` as a value. */
-  private def valueOf(n: String, vt: IntSort): Value =
+  private def valueOf(n: String, vt: VarType): Value =
     if vt == VarType.Bool then Value.Bool(Formula.BoolVar(n)) else Value.Num(Term.Var(n))
 
   /** Prop `p` of the data type `data`, read of the value `v`: with `fresh`, a further binder of an integer type or

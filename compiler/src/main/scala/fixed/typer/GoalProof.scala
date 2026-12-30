@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.prover.{Formula, IntSort, Laws, Obligation, Products, Prover, Result, Term}
+import fixed.prover.{Formula, Laws, Obligation, Products, Prover, Result, Term, VarType}
 import fixed.util.Span
 
 /** How the prover is asked for a goal at `site` that removes `effect`, over the variables `vars` and the premises `hyps`
@@ -10,7 +10,7 @@ final private[typer] class GoalProof(
     s: TyperState,
     site: Span,
     effect: String,
-    vars: List[(String, IntSort)],
+    vars: List[(String, VarType)],
     hyps: Vector[Formula],
     divisions: Map[(Term, Term), (Term, Term)]
 ):
@@ -19,7 +19,7 @@ final private[typer] class GoalProof(
     * laws of the members it reads add, `members`: variables and premises ([[MemberLaws]]). Each is a goal of its own, so
     * an edit of a prop leaves the first as it was.
     */
-  def apply(goal: Formula, members: => (Iterable[(String, IntSort)], Iterable[Formula])): (Result, Obligation) =
+  def apply(goal: Formula, members: => (Iterable[(String, VarType)], Iterable[Formula])): (Result, Obligation) =
     Obligation.linked(vars, hyps, goal).fold((Ranges.closed(goal), Obligation(Nil, Nil, goal))) { ob =>
       val reading = effect == RangeGoal.reading
       val result = decided(ob, if reading then "reading" else "goal")(settle(reading))
@@ -53,7 +53,7 @@ final private[typer] class GoalProof(
   /** The proof of `goal` with what the laws of the members it reads add, where they add premises. */
   private def byMembers(
       goal: Formula,
-      members: (Iterable[(String, IntSort)], Iterable[Formula])
+      members: (Iterable[(String, VarType)], Iterable[Formula])
   ): Option[Result] =
     val (made, stated) = members
     Obligation.linked((vars ++ made).distinct, hyps ++ stated, goal).filter(_ => stated.nonEmpty)

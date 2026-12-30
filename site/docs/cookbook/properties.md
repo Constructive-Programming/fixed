@@ -174,24 +174,16 @@ The built-in integer types are `Integral`; floats are not. A type of
 your own writes `T satisfies Integral` and an `assume prop` for each
 law, which the prover cannot show of its operators.
 
-Generic code over `Integral` is checked like any other. The prover takes
-the type parameter for a range of integers that it does not know, with 0
-to 127 in it, so what it shows holds of every type a caller may pass:
+A law says what a result is, not that there is one. So `Integral` removes
+no effect: in generic code `i + 1` performs `Overflow` whatever you test
+before it, because nothing says which integers `N` has. At a type you name,
+the prover knows the range:
 
 ```fixed
-fn next(i: N is Integral, n: N) -> N = if i < n: i + 1 else: i
+fn next(i: N is Integral, n: N) -> N with Overflow = if i < n: i + 1 else: i
 
-fn far(i: N is Integral) -> N with Overflow = i + 200
-
-fn byte(i: u8) -> u8 = if i < 9: far(i) else: 0
+fn next8(i: u8, n: u8) -> u8 = if i < n: i + 1 else: i
 ```
-
-`next` performs no `Overflow`: `i + 1` is at most `n`. Nothing in `far`
-says that 200 fits, so it keeps the effect, and `byte` loses it again,
-since at `u8` the sum is below 256. A type of your own that is `Integral`
-promises to be such a range ([`effects.md` Rule
-E3.6.e.13](../effects.md)). With `Numeric` alone the type may be a float,
-and nothing is shown.
 
 The prover uses every prop of the file that is proved or assumed when it
 decides whether an operation or a read needs a check. You do not name it

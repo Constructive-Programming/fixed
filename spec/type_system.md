@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.56
+**Status:** Draft v0.5.57
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.56.** Rules 7.4.n and 4.3.d are the owner's decisions of 2026-12-30: what takes a function that can be given itself out of its value performs `Diverge`, for now, and a second parameter of one name is an error. Rule 4.3.d: `_` names a parameter of a lambda only.
 
 **Changes from v0.5.55.** New Rule 7.4.n: a function that can be given itself, through data or through an effect, needs no function that calls itself by name to run for ever; what uses such a field or operation performs `Diverge`. It closes OQ-T5, which had accepted the gap. Rule 7.4.h says so. Rule 4.3.d: two parameters of one function with one name are `T003`; before, both names meant the last one.
 
@@ -285,7 +287,7 @@ A warning sets no exit code (`spec/reports.md` Rule RP5.5). The declaration is v
 
 A `use … as …` resolves each case. A named satisfaction's name is a type-level name of its package (Rule 8.4) and follows these rules.
 
-**Rule 4.3.d (Local binders; S2).** A type-level local binder (a type variable introduced by Rule 4.1, an `of` parameter, a row variable) whose name the prelude declares as a data type, capability, effect or type alias is `error[T004]: <Name> is already bound in an enclosing scope`, by Rule 4.1.b, as re-binding a name of the package or of an enclosing signature is: the prelude is the outermost enclosing scope. So `fn f(x: List is Show)`, `data Box of Maybe` and a row `with Order` are errors; `fn f(x: List of u8)` is a use of `List`, not a binder. Value-level binders are outside this rule *(author's choice)*: a parameter, `let` or pattern binder named like a prelude function hides it in its scope, as it hides a function of the package (§4.2, `spec/pattern_matching.md` §3.2), with no warning. Two parameters of one `fn` or of one lambda have different names: the second is `error[T003]: duplicate definition: parameter x` *(author's choice)*. `_` names nothing, so any number of parameters may be `_`.
+**Rule 4.3.d (Local binders; S2).** A type-level local binder (a type variable introduced by Rule 4.1, an `of` parameter, a row variable) whose name the prelude declares as a data type, capability, effect or type alias is `error[T004]: <Name> is already bound in an enclosing scope`, by Rule 4.1.b, as re-binding a name of the package or of an enclosing signature is: the prelude is the outermost enclosing scope. So `fn f(x: List is Show)`, `data Box of Maybe` and a row `with Order` are errors; `fn f(x: List of u8)` is a use of `List`, not a binder. Value-level binders are outside this rule *(author's choice)*: a parameter, `let` or pattern binder named like a prelude function hides it in its scope, as it hides a function of the package (§4.2, `spec/pattern_matching.md` §3.2), with no warning. Two parameters of one `fn` or of one lambda have different names: the second is `error[T003]: duplicate definition: parameter x` (owner's decision of 2026-12-30). `_`, which only a lambda takes for a parameter, names nothing, so any number of them may be `_`.
 
 **Rule 4.3.e (The prelude's path).** The prelude is the package `std.prelude`, beside the standard modules such as `std.io` (`README.md`, `use std.io.Console`), and every prelude declaration has the path `std.prelude.<Name>` *(author's choice of the path)*. A package that hides a prelude name reaches the prelude's entity by importing it under another name (grammar v0.4.15, `UseRename`):
 
@@ -1678,7 +1680,7 @@ Tree satisfies Parallel             // `par Tree.Node(left.parMap(f), f(value), 
 
 How the work is divided is no part of the rule: a program does not say in how many pieces. The runtime takes a lane only where the calls so far were long enough (`spec/quantities.md` Rule Q5.13.e.1).
 
-**Rule 7.4.n (A function that can be given itself)** *(author's choice, to be confirmed by the owner)*. A computation can run for ever although no function calls itself by name: a value holds a function, and the function is given that value.
+**Rule 7.4.n (A function that can be given itself)** (owner's decision of 2026-12-30, for now). A computation can run for ever although no function calls itself by name: a value holds a function, and the function is given that value.
 
 ```fixed
 data F:

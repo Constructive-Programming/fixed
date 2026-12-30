@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.ast.Trees.LambdaExpr
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, SymKind, SymbolId}
-import fixed.prover.{CmpOp, Formula, IntSort, IntVars, Obligation, Sort, Term}
+import fixed.prover.{CmpOp, Formula, IntVars, Obligation, Term}
 import fixed.util.Span
 
 /** What holds at a call of a nested `fn` or of a lambda that a `let` binds, the one at `at`: the premises `hyps` over
@@ -71,7 +71,7 @@ object LocalCalls:
 
   /** What holds at the call at `site` of a local function whose parameters have the arguments `args`. The names of what
     * is not one value in the call and in the function are this call's own: those new to a goal and, where the function
-    * `self` calls itself, those of the bindings and the type parameters in it. What is known around such a call is of
+    * `self` calls itself, those of the bindings in it. What is known around such a call is of
     * another run of `self`.
     */
   private def at(s: TyperState, site: Span, args: List[(SymbolId, Tree)], self: Option[SymbolId])(using
@@ -88,9 +88,6 @@ object LocalCalls:
     val r = (n: String) =>
       val (root, part) = n.span(_ != '.')
       if own(n) then s"$root~${site.start}$part" else n
-    def ranged(vt: IntSort) = vt match
-      case Sort.Unbounded(t) => Sort.Unbounded(r(t))
-      case _                 => vt
     val equal =
       passed.flatMap((p, v, _) => g.typed(s.symbols(p).info).zip(v).map((vt, x) => (Ranges.spelled(s, p), vt, x)))
     val (known, positions) = g.hyps.toList.map(Obligation.renamed(_, r)).splitAt(had)
@@ -101,7 +98,7 @@ object LocalCalls:
       types.map(d => Ranges.sides.map(Ranges.ofGrid(s, d, _))).distinct.sizeIs == 1
     LocalCall(
       site,
-      equal.map((n, vt, _) => n -> vt) ++ g.vars.toList.map((n, vt) => r(n) -> ranged(vt)),
+      equal.map((n, vt, _) => n -> vt) ++ g.vars.toList.map((n, vt) => r(n) -> vt),
       equal.map((n, _, x) => Formula.Cmp(CmpOp.Eq, Term.Var(n), Obligation.renamed(x, r))) ++ known,
       positions,
       g.reliedOn,
