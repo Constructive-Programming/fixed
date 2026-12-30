@@ -69,6 +69,9 @@ sources, 2026-12-30):
 | 20 | no unproved read is listed; most, as `halved` and `gaussian`, read at a position that a `tabulate` of an unknown type passes |
 | 3 | the program aborts on purpose |
 
+These are the numbers from before the programs changed. Since then `histogram`, `packed` and `range` of
+`bench/comparison/memory` are folds, and no function of them names it.
+
 That table was made before the first of these decisions of the owner (2026-12-30):
 
 - **The positions of `tabulate` in its signature.** Built (`typer/Callbacks.scala`). The prelude says

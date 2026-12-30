@@ -125,7 +125,7 @@ def build(out):
     bend = memory.upstream(memory.BEND + "histogram/main.bend")
     twin = out / "twin.c"
     twin.write_text(memory.upstream(multicore.C_SOURCE))
-    arith_src = (memory.DIR / "histogram.fixed").read_text()
+    arith_src = memory.arithmetic_histogram()
 
     counters = {}
     ir_summary = {}

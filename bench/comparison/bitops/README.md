@@ -18,7 +18,7 @@ All prior control programs and measurements under [`bench/comparison/continuatio
 
 ## 1. Histogram: 4-Way Controlled Comparison
 
-Driver: [`bench_histogram.py`](bench_histogram.py) · Sources: [`histogram_xor_only.fixed`](histogram/histogram_xor_only.fixed), [`histogram_native.fixed`](histogram/histogram_native.fixed) · Raw data: [`histogram/samples.csv`](histogram/samples.csv), [`histogram/results.csv`](histogram/results.csv), [`histogram/counters.json`](histogram/counters.json), [`histogram/ir_summary.json`](histogram/ir_summary.json).
+Driver: [`bench_histogram.py`](bench_histogram.py) · Control `arith`: `git show fb3b7c71:bench/comparison/memory/histogram.fixed` · Sources: [`histogram_xor_only.fixed`](histogram/histogram_xor_only.fixed), [`histogram_native.fixed`](histogram/histogram_native.fixed) · Raw data: [`histogram/samples.csv`](histogram/samples.csv), [`histogram/results.csv`](histogram/results.csv), [`histogram/counters.json`](histogram/counters.json), [`histogram/ir_summary.json`](histogram/ir_summary.json).
 
 All runs validated against exact checksums (`2^22`: `2193965948`, `2^24`: `3619189904`), 9 randomized rounds + 1 warmup, pinned CPU affinity.
 

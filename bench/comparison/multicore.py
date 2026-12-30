@@ -42,7 +42,7 @@ def build(out):
     bend = memory.upstream(memory.BEND + "histogram/main.bend")
     twin = out / "twin.c"
     twin.write_text(memory.upstream(C_SOURCE))
-    fixed = (memory.DIR / "histogram.fixed").read_text()
+    fixed = memory.arithmetic_histogram()
     for d in SIZES:
         path = out / f"hist{d}.fixed"
         path.write_text(memory.replace_once(fixed, "generate(4194304)", f"generate({1 << d})"))
