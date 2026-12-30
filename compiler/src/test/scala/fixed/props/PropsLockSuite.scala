@@ -14,7 +14,7 @@ import fixed.source.SourceFile
 /** `props.lock` (`spec/properties.md` Rule P7.1.b): a versioned JSON Lines file written after a compile and read
   * before proving.
   */
-class PropsLockSuite extends munit.FunSuite:
+class PropsLockSuite extends fixed.SlowTests:
 
   /** A fresh directory under the build's target, never the system's temporary directory. */
   private def dir(name: String): Path =
