@@ -468,6 +468,8 @@ That was at `5a729fa3`. With the compiler of `ecd0ee43` it takes 1058 million cy
 
 Two of those four calls stand in the version of `passed` that nothing calls: 70 of the 260 functions in the program's code never ran. Since 2026-12-30 (owner's decision) the code of a program has only what `main` or a `pub fn` reaches (`Forks.Built.from`), and a function goes in the place of its calls while its copies add at most 48 `let`s, whatever their number. The kernel takes 964 million cycles to 975 of C, 0.99 times, and 1935 million instructions, and the code of the benchmarks is 29 % shorter before LLVM reads it. Over 31 benchmarks the mean of the cycles does not change by more than noise, and the programs grow by 0.1 %. A library has neither: its build does not see all calls, and its functions now carry no mark, as this document said before.
 
+Measured again at `29388a57` (`docs/baselines/imaging-2026-12-30-octree-parallel.md`): 951 million cycles, 0.98 times those of C, and 1935 million instructions, 1.24 times. It makes 34,232 cells and no `dup`. On 16 threads it takes 22.5 ms in place of 230.9, 10.3 times as fast, since the tree is built in parallel too.
+
 What it found in the compiler, none of it worked around in the program:
 
 1. **An `unfold` whose step looks at what it built makes a closure for each part, and gets no lanes.** Mended the same day (`kryptt/unfold-lanes`). The build of the tree at `n` = 128 made 71,684 cells, of which 37,449 were closures, one for each cube it visits, and ran on one thread. The report said "one call for each level" and nothing of lanes. The causes, each behind the other:
