@@ -502,6 +502,26 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Reduce.product_differs
 
+/-- info: 'Fixed.Reduce.call_pick' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Reduce.call_pick
+
+/-- info: 'Fixed.Reduce.order_key' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Reduce.order_key
+
+/-- info: 'Fixed.Reduce.last_differs' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Reduce.last_differs
+
+/-- info: 'Fixed.Reduce.linear_first' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Reduce.linear_first
+
+/-- info: 'Fixed.Reduce.call_first' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Reduce.call_first
+
 /-- info: 'Fixed.Measure.remove' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Measure.remove

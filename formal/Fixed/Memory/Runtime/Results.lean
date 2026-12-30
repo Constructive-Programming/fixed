@@ -421,15 +421,18 @@ inductive Name where
   /-- The sum of the lengths, and the longest one, of `n` elements from `i` on, in halves. -/
   | total (i n : Nat)
   | longest (i n : Nat)
+  /-- `search(a, best)`: the longest of `best` and of `n` elements from `i` on, in order. What it has so far is lent to it
+      too, by itself in the round before. -/
+  | search (i n : Nat)
   /-- Makes a cell of its own, 9 say, and returns it. -/
   | fresh
 
 def lends : Name → Bool
-  | .element _ | .longer | .longest _ _ => true
+  | .element _ | .longer | .longest _ _ | .search _ _ => true
   | _ => false
 
 def takes : Name → Nat
-  | .longer => 2
+  | .longer | .search _ _ => 2
   | _ => 1
 
 /-- Goes on with a result that is a reference. -/
@@ -449,10 +452,16 @@ def code : Name → Code Name Nat Nat Unit
     if n ≤ 1 then .call [0] (.element i) (ref (.give 1))
     else .call [0] (.longest i (n / 2)) <| ref <| .call [0] (.longest (i + n / 2) (n - n / 2)) <| ref <|
       .call [1, 2] .longer <| ref <| .give 3
+  | .search _ 0 => .give 1
+  | .search i (n + 1) => .call [0] (.element i) <| ref <| .call [1, 2] .longer <| ref <|
+      .call [0, 3] (.search (i + 1) n) <| ref <| .give 4
   | .fresh => .own 9 (.give 1)
 
 example : run code size words 9 (.total 0 4) [4] = .value 24 := by decide
 example : run code size words 9 (.longest 0 4) [4] = .ref 1 := by decide
+/-- Two runs of the search, each from what the search starts with, and the longer of their results: `Reduce.call_pick`. -/
+example : run code size words 9 (.search 0 4) [4, 0] = .ref 1 ∧ run code size words 9 (.search 0 2) [4, 0] = .ref 1 ∧
+    run code size words 9 (.search 2 2) [4, 0] = .ref 3 ∧ run code size words 9 .longer [1, 3] = .ref 1 := by decide
 example : run code size words 9 (.element 7) [4] = .abort () := by decide
 
 /-- The check finds what may be borrowed, in functions that call themselves too. -/
@@ -473,6 +482,7 @@ theorem code_passes (own : 9 ∈ rs) : Passes rs [] lends takes code := by
   | longest i n =>
     show Lends _ _ _ _ _ _ (if n ≤ 1 then _ else _)
     split <;> simp [Lends, takes, lends, ref]
+  | search i n => cases n <;> simp [code, Lends, takes, lends, ref]
   | fresh => exact ⟨own, by simp [Lends, lends]⟩
 
 /- *A function that returns what it owns is no such function.* The check refuses it: when it drops what it owns, as a

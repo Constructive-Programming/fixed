@@ -101,7 +101,9 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, `backend/Reductions.scala`). `call_same`: however the range is cut, the
   lanes' result is the loop's, or its failure, for an `op` that is associative as far as it returns, if the loop runs again in
   order when a run fails. `assoc_unsigned`: a checked sum of unsigned numbers is. `signed_differs` and `product_differs`: a
-  signed sum and a checked product are not.
+  signed sum and a checked product are not. A search is cut too (not built yet; docs/plans/parallel-lanes.md, "A borrowed value
+  so far"): `call_pick`, for the first of the highest by an order such as that of a key (`order_key`), without an identity, since
+  each run starts with what the loop starts with; `last_differs`, not for the last of them; `call_first`, for the first match.
 - `RecursiveInline.lean`: bounded self-inlining and dominating pure-call sharing (`backend/RecursiveInline.scala`,
   `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
   operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing

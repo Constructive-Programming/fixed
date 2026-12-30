@@ -83,32 +83,40 @@ def Cut.call (op : R → R → Except ε R) (init a : R) (c : Cut ε R) : Except
   | .ok v => .ok v
   | .error _ => loop c.steps a
 
-theorem cut_ok {op : R → R → Except ε R} {init : R} (assoc : Assoc op) (right : ∀ a, op a init = .ok a) :
-    ∀ (c : Cut ε R), (∀ s ∈ c.steps, Linear op s) → ∀ a v w, c.value op init = .ok v → op a v = .ok w →
+/-- `Good`: the values that the loop comes to, for which `init` on the right changes nothing. Where `init` is an
+    identity, that is every value. -/
+theorem cut_ok {op : R → R → Except ε R} {init : R} {Good : R → Prop} (assoc : Assoc op)
+    (right : ∀ a, Good a → op a init = .ok a) (keep : ∀ a v w, Good a → op a v = .ok w → Good w) :
+    ∀ (c : Cut ε R), (∀ s ∈ c.steps, Linear op s) → ∀ a v w, Good a → c.value op init = .ok v → op a v = .ok w →
       loop c.steps a = .ok w
-  | .run ss, h, a, v, w, hv, hw => by
+  | .run ss, h, a, v, w, ha, hv, hw => by
     obtain ⟨c, hc, hl⟩ := linear_loop h a init v w hv hw
-    rw [right] at hc
+    rw [right a ha] at hc
     cases hc
     exact hl
-  | .halves l r, h, a, v, w, hv, hw => by
+  | .halves l r, h, a, v, w, ha, hv, hw => by
     obtain ⟨x, hx, hv⟩ := bind_ok hv
     obtain ⟨y, hy, hv⟩ := bind_ok hv
     obtain ⟨ax, hax, hw⟩ := assoc a x y v w hv hw
-    have hl := cut_ok assoc right l (fun s hs => h s (List.mem_append_left _ hs)) a x ax hx hax
-    have hr := cut_ok assoc right r (fun s hs => h s (List.mem_append_right _ hs)) ax y w hy hw
+    have hl := cut_ok assoc right keep l (fun s hs => h s (List.mem_append_left _ hs)) a x ax ha hx hax
+    have hr := cut_ok assoc right keep r (fun s hs => h s (List.mem_append_right _ hs)) ax y w (keep a x ax ha hax) hy hw
     simp only [Cut.steps, loop_append, hl, Except.bind, hr]
 
-/-- **Same result, same failure.** However the loop is cut, its call gives what the loop gives in order, also where a
-    step or `op` aborts. -/
-theorem call_same {op : R → R → Except ε R} {init : R} (assoc : Assoc op) (right : ∀ a, op a init = .ok a)
-    (c : Cut ε R) (h : ∀ s ∈ c.steps, Linear op s) (a : R) : c.call op init a = loop c.steps a := by
+theorem call_good {op : R → R → Except ε R} {init : R} {Good : R → Prop} (assoc : Assoc op)
+    (right : ∀ a, Good a → op a init = .ok a) (keep : ∀ a v w, Good a → op a v = .ok w → Good w) (c : Cut ε R)
+    (h : ∀ s ∈ c.steps, Linear op s) (a : R) (ha : Good a) : c.call op init a = loop c.steps a := by
   unfold Cut.call
   split
   · next v hv =>
     obtain ⟨x, hx, hv⟩ := bind_ok hv
-    exact (cut_ok assoc right c h a x v hx hv).symm
+    exact (cut_ok assoc right keep c h a x v ha hx hv).symm
   · rfl
+
+/-- **Same result, same failure.** However the loop is cut, its call gives what the loop gives in order, also where a
+    step or `op` aborts. -/
+theorem call_same {op : R → R → Except ε R} {init : R} (assoc : Assoc op) (right : ∀ a, op a init = .ok a)
+    (c : Cut ε R) (h : ∀ s ∈ c.steps, Linear op s) (a : R) : c.call op init a = loop c.steps a :=
+  call_good (Good := fun _ => True) assoc (fun a _ => right a) (fun _ _ _ _ _ => trivial) c h a trivial
 
 /-- An `op` that always returns needs the law alone, which for a `Monoid` is its prop. -/
 theorem assoc_total {op : R → R → R} (assoc : ∀ a b c, op (op a b) c = op a (op b c)) :
@@ -153,5 +161,79 @@ def mulU (hi a b : Nat) : Except Unit Nat := if a * b ≤ hi then .ok (a * b) el
 theorem product_differs :
     let c := two (mulU 255) [100] [100, 0]
     c.call (mulU 255) 1 1 = .ok 0 ∧ loop c.steps 1 = .error () := ⟨rfl, rfl⟩
+
+/-! ## A step that keeps what it has or takes another
+
+   The longest string, the first match (docs/plans/parallel-lanes.md, "Borrowed results"). The result is one of the values
+   that the loop came by, so it can be borrowed (`Memory/Runtime/Results.lean`). -/
+
+/-- `b` if it is above `a`, else `a`: the first of the highest. -/
+def pick (below : R → R → Bool) (a b : R) : R := if below a b then b else a
+
+/-- An order that may take different values for equal, as one by a key does. -/
+structure Order (below : R → R → Bool) : Prop where
+  asymm : ∀ a b, below a b = true → below b a = false
+  through : ∀ a b c, below a b = false → below b c = false → below a c = false
+
+/-- By a key, which may be any function of the value: the same for both sides. -/
+theorem order_key (key : R → Int) : Order fun a b => decide (key a < key b) where
+  asymm a b h := by simp at h ⊢; omega
+  through a b c h k := by simp at h k ⊢; omega
+
+theorem pick_assoc {below : R → R → Bool} (o : Order below) (a b c : R) :
+    pick below (pick below a b) c = pick below a (pick below b c) := by
+  unfold pick
+  cases hab : below a b <;> cases hbc : below b c
+  · simp [hab, o.through a b c hab hbc]
+  · simp
+  · simp [hab, hbc]
+  · cases hac : below a c
+    · simp [o.through a c b hac (o.asymm b c hbc)] at hab
+    · simp [hbc, hac]
+
+/-- **A search for the highest may be cut without an identity**: each run starts with what the loop starts with. A step
+    may take a value that it computes, and abort there. -/
+theorem call_pick {below : R → R → Bool} (o : Order below) (c : Cut ε R)
+    (h : ∀ s ∈ c.steps, Linear (fun a b => .ok (pick below a b)) s) (a : R) :
+    c.call (fun a b => .ok (pick below a b)) a a = loop c.steps a := by
+  refine call_good (Good := fun b => below b a = false) (assoc_total (pick_assoc o)) (fun b hb => ?_)
+    (fun b v w hb hw => ?_) c h a ?_
+  · simp [pick, hb]
+  · cases hw
+    unfold pick
+    cases hv : below b v
+    · simpa using hb
+    · simpa using o.through v b a (o.asymm b v hv) hb
+  · cases ha : below a a
+    · rfl
+    · exact (o.asymm a a ha).symm.trans ha |>.symm ▸ rfl
+
+/-- `b` if it is not below `a`: the last of the highest. -/
+def pickLast (key : R → Int) (a b : R) : R := if key a ≤ key b then b else a
+
+/-- **Not so for the last of the highest.** The operation is associative too, but a run that finds nothing gives the
+    value that the loop starts with, and that would take the place of an equal one found before. Values are pairs of a
+    key and a name. -/
+theorem last_differs :
+    let op := fun a b : Int × Nat => (.ok (pickLast (·.1) a b) : Except Unit _)
+    let c := two op [(0, 1)] [(-1, 2)]
+    c.call op (0, 0) (0, 0) = .ok (0, 0) ∧ loop c.steps (0, 0) = .ok (0, 1) := ⟨rfl, rfl⟩
+
+/-- What is found first: `a` if it is a find, else `b`. -/
+def orElse (a b : Option R) : Except ε (Option R) := .ok (a.or b)
+
+/-- A step that looks for a find only while there is none. A run looks where the loop in order might not, and what fails
+    there is thrown away. -/
+theorem linear_first (find : Except ε (Option R)) :
+    Linear orElse fun a => match a with | some r => .ok (some r) | none => find := by
+  intro a b v w h k
+  cases a with
+  | none => simp only [orElse, Option.none_or] at k ⊢; cases k; exact ⟨b, rfl, h⟩
+  | some r => simp only [orElse, Option.some_or] at k ⊢; cases k; exact ⟨_, rfl, rfl⟩
+
+/-- **The first match may be cut**, and nothing found is its identity. -/
+theorem call_first (c : Cut ε (Option R)) (h : ∀ s ∈ c.steps, Linear orElse s) (a : Option R) :
+    c.call orElse none a = loop c.steps a :=
+  call_same (assoc_total fun _ _ _ => Option.or_assoc) (fun a => by cases a <;> rfl) c h a
 
 end Fixed.Reduce

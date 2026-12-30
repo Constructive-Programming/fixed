@@ -138,7 +138,7 @@ Order of work:
    code before counts. `Rc` for calls, branches and values of several words, and the count checker (`formal/Counting`). The
    rule is `spec/memory_management.md` Rule PR8.5.
 3. **Done** (2026-12-30). `fold`, `map`, `parMap` and `parFoldMap` of an array of strings and of records with strings, in lanes.
-4. A borrowed value so far.
+4. A borrowed value so far. **Started** (2026-12-30): the model is done, see "A borrowed value so far" below.
 
 What the work showed:
 
@@ -161,6 +161,35 @@ The machine was in use, and the times with 16 lanes say little beyond the order 
 
 The benchmarks of `bench/` execute the same number of instructions as before, and the time to compile did not change.
 The last two rows gained nothing with 16 lanes, and their memory grew; the next section is about both.
+
+## A borrowed value so far
+
+Step 4 above: the longest string, the highest by a key, the first match. The model is done (`formal/Fixed/Reduce.lean`); the
+compiler is not.
+
+What these loops have in common is a step that either keeps the value so far or takes another one, and never makes one of
+both. So the result is one of the values that the loop came by, and it is lent if they are. The rule is about that shape. It
+is not about strings, and it holds for numbers: the greatest of `f(i)` is such a loop, and stays in order today.
+
+1. **The highest by a key**: `if key(new) > key(best): new else best`, with the same `key` on both sides. There is no
+   identity, and none is needed: each run starts with what the loop starts with (`call_pick`). The key is any function of
+   the value that performs no effect but an abort, on integers (`order_key`). Not on floats, where NaN breaks the order.
+2. **Only where ties keep the first.** With `>=`, a run that finds nothing gives back the start, and that would take the
+   place of an equal value found before (`last_differs`). Such a loop stays in order.
+3. **The first match**: `match found: Some(_) => found, None => find(new)`. `None` is the identity (`call_first`).
+
+What the compiler needs:
+
+1. The loop borrows its value so far and lends its result. `Consume` takes a parameter that is returned as owned; it is
+   not where the function lends (`Results.scala`), and each depends on the other.
+2. `Reductions` recognises the two shapes, on the code before counts, and makes the operation that joins two runs out of
+   the step's own test.
+3. The parent makes one reference at the join, if it keeps the result (`Results.join_take`). Rule PR8.5 gives this already.
+
+**Open: the first match does work that the loop in order does not.** In order, `find` is not called after the first match. A
+run that starts later does not know of one, so a match near the start costs a whole run where it cost next to nothing.
+Two ways: runs over stretches that double in length, each stretch in lanes, which stops after the one with the match and
+does at most a few times the work; or leave the first match in order.
 
 ## Memory that lanes share (owner's decision of 2026-12-30)
 
