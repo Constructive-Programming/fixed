@@ -1,7 +1,7 @@
 // Connected components of a synthetic n × n mask, 4-connected: a union-find over one array of parents, linked in one
 // pass over the pixels and flattened in a second, then the area of each component. The other kernels read at positions
 // computed from the pixel; here most positions are read from memory, and the array is read and written in the same loop.
-// `root` needs no `Diverge`: its test `p < i` proves that the position decreases (spec/type_system.md Rule 7.4.h).
+// `root` needs no `Diverge`: its test `p < i` proves that the position decreases (spec/type_system.md Rule 7.4.i).
 // The result is the sum of the squares of the areas.
 // Size: side n; input: n (2048)
 use std.io.Console
@@ -20,10 +20,17 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, build(i + 1))
     )
 
+// The way up from a pixel to the first one of its component.
+data Path:
+    First(pixel: u64)
+    Up(rest: Path)
+
 // The first pixel of the component of `i`: each parent comes before its child, so the walk ends, and is a position.
-rec fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 is within(parent) with OutOfBounds =
-    let p = parent.at(i)
-    if p < i: root(parent, p) else: i
+fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 is within(parent) with OutOfBounds =
+    Path.unfold(i, (i, build) ->
+        let p = parent.at(i)
+        if p < i: Path.Up(build(p)) else: Path.First(i)
+    ).fold((i) -> i, (i) -> i)
 
 // The components of `a` and `b` made one, under the earlier first pixel.
 fn joined(parent: Labels, a: u64 is within(parent), b: u64 is within(parent)) -> Labels with OutOfBounds =

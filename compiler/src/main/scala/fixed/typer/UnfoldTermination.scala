@@ -194,7 +194,7 @@ object UnfoldTermination:
   /** Verify `sc` actually constructs a variant of `expectedData` (not a same-named variant of a
     * different type or a static method).
     */
-  private def isDataConstructor(s: TyperState, sc: Trees.StaticCall, expectedData: SymbolId): Boolean =
+  private[typer] def isDataConstructor(s: TyperState, sc: Trees.StaticCall, expectedData: SymbolId): Boolean =
     s.typeOf(sc).exists {
       case Type.Layer(d, _, _) => d == expectedData
       case Type.TypeRef(d, _)  => d == expectedData

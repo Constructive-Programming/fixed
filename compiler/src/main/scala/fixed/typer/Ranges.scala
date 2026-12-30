@@ -659,7 +659,9 @@ object Ranges:
       Context
   ): TyperState =
     val (elements, own) = met.refinements.partition(_.elements)
-    valued(Elements.establish(s, met.copy(refinements = elements), arg), met.copy(refinements = own), ty, arg, receiver)
+    val before = Elements.establish(s, met.copy(refinements = elements), arg)
+    val itself = met.copy(refinements = own)
+    UnfoldResults.established(before, itself, ty, arg, valued(before, itself, ty, arg, receiver))
 
   def named(s: TyperState, m: Met): String = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")}"
 

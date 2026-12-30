@@ -181,6 +181,10 @@ measurement):
   A step that reads an array is fused where the prover shows every
   position in range, although its row keeps `OutOfBounds`: in a walk
   that goes on only while `p < i`, each `i` is at most the first one.
+  The result of the `fold` can promise a refinement too, `-> u64 is
+  within(parent)`: the compiler proves it of each leaf the step returns
+  and of each function of the `fold`. `root` in
+  `bench/imaging/components.fixed` is such a walk.
   A step that returns `build(…)` alone is fused too; one that returns a
   finished value, or looks at what `build` returns, is not.
   `unfoldN(limit, seed, end, step)` bounds the unfolding depth without
@@ -431,13 +435,9 @@ below it:
 ```fixed
 rec fn gcd(a: u64, b: u64) -> u64 =
     if b == 0: a else: gcd(b, a % b)
-
-rec fn root(parent: RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 with OutOfBounds =
-    let p = parent.at(i)
-    if p < i: root(parent, p) else: i
 ```
 
-The proof uses what the program tests (`p < i`), the refinements of the
+The proof uses what the program tests (`b == 0`), the refinements of the
 parameters and the props in scope. `gcd` needs only the test of `b`: a
 law of `Integral` says that a remainder is below its divisor. With an
 `i64`, test `n <= 0` and not `n == 0`, since the parameter may start

@@ -177,6 +177,47 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
       assert(errors(p).exists((code, m) => code == DiagCode.E080 && m.contains("Overflow")), s"$p ${errors(p)}")
     )
 
+  private object Folded:
+    def walk(step: String, folded: String = "(a) -> a, (t, r) -> r", form: String = "unfold(i, ") =
+      s"""fn upTo(max: u64) -> cap of u64 =
+         |    prop inside: Self <= max
+         |data Path:
+         |    First(at: u64)
+         |    Up(other: u64, rest: Path)
+         |fn walk(i: u64 is upTo(1000), next: u64 -> u64) -> u64 is upTo(1000) with Diverge =
+         |    Path.$form(c, build) ->
+         |        let p = next(c)
+         |        $step
+         |    ).fold($folded)
+         |""".stripMargin
+    val usual = "if p < c: Path.Up(p, build(p)) else: Path.First(c)"
+    val bounded = "unfoldN(9, i, Path.First(7), "
+
+  test("the fold of an unfold has a refinement that each leaf and each function of the fold keep"):
+    import Folded.*
+    val keeps = List(
+      walk(usual),
+      walk(usual, "(a) -> a, (t, r) -> if t < r: t else: r"),
+      walk(usual, "(a) -> a / 2, (t, r) -> 3"),
+      walk("if p < c: Path.Up(5000, build(p)) else: Path.First(c)"),
+      walk("if p < c: build(p) else: Path.First(c)"),
+      walk(usual, form = bounded)
+    )
+    keeps.foreach(p => assertEquals(errors(p), Nil, p))
+
+  test("the fold of an unfold has no refinement that a leaf or a function of the fold breaks"):
+    import Folded.*
+    val breaks = List(
+      walk("if p < c: Path.Up(p, build(p)) else: Path.First(p)"),
+      walk("if p < c: Path.Up(p, build(p)) else if p == 5: Path.First(c) else: Path.First(1001)"),
+      walk("if p != c: Path.Up(1, build(p)) else: Path.First(c)"),
+      walk("if p < c: Path.Up(5000, build(p)) else: Path.First(c)", "(a) -> a, (t, r) -> t"),
+      walk(usual, "(a) -> a, (t, r) -> r.wrappingAdd(1)"),
+      walk(usual, "(a) -> 1001, (t, r) -> r"),
+      walk(usual, form = "unfoldN(9, i, Path.First(1001), ")
+    )
+    breaks.foreach(p => assertEquals(errors(p).map(_._1).distinct, List(DiagCode.E107), p))
+
   test("a seed that goes to a remainder stays below the divisor, by the laws of `Integral`"):
     def randoms(ty: String, first: String, next: String) =
       s"""fn randoms(n: u64, start: $ty) -> List of $ty =

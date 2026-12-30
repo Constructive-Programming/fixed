@@ -1,10 +1,11 @@
 # What an `unfold` keeps, carried to the result of its `fold`
 
-**Status:** 2026-12-30. Fact 1 is built and measured (below). Fact 2 is a proposal; it has not been tried.
+**Status:** 2026-12-30. Both facts are built (`typer/UnfoldBounds.scala`, `typer/UnfoldResults.scala`), and
+`components.fixed` has the program below. It still declares `with OutOfBounds` (order, item 4).
 
 ## The program
 
-`bench/imaging/components.fixed` finds the root of a component with a `rec fn`. Written with `unfold` and `fold`:
+`bench/imaging/components.fixed` found the root of a component with a `rec fn`. Written with `unfold` and `fold`:
 
 ```fixed
 data Path:
@@ -18,7 +19,7 @@ fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 
     ).fold((i) -> i, (i) -> i)
 ```
 
-That it ends is proved now (`spec/type_system.md` Rule 7.4.i, shape 1). Two facts are missing:
+That it ends is proved now (`spec/type_system.md` Rule 7.4.i, shape 1). Two facts were missing:
 
 1. **The read is safe.** Inside the step, `i` is a position of `parent`. Without it `parent.at(i)` can perform
    `OutOfBounds`, and such a step does not fuse with the `fold` (Rule 7.4.b.1, condition 4). With
@@ -72,13 +73,15 @@ S4.16.e), so the step still had an effect and did not fuse. The compiler now als
 | `rec fn` | 358 M | 160 M |
 | `unfold` and `fold`, not fused | 1,112 M | 361 M |
 | `unfold` and `fold`, fused | 351 M | 163 M |
+| the same with fact 2, without the test | 358 M | 160 M |
 
 ## Order
 
 1. Done: fact 1, and the fusion of proved reads.
 2. Done: the measurement. The test in the caller costs no time that shows.
-3. Open: fact 2. Time is no reason for it. The reason is the program: without it `joined` needs a branch for a root
+3. Done: fact 2. Time was no reason for it. The reason is the program: without it `joined` needs a branch for a root
    that is no position, which never happens.
 4. Open: whether a proved read keeps `OutOfBounds` in its row. A proved `+` does not keep `Overflow`. The rule keeps it
    because the type of the array may be unknown, where only an established `validIndex` could remove it.
-5. `components.fixed` keeps its `rec fn` until fact 2, so that it does not get the branch.
+   The design is in `docs/plans/proved-reads.md`.
+5. Done: `components.fixed` has no `rec fn`.
