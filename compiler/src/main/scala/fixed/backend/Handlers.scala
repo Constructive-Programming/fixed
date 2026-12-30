@@ -447,9 +447,7 @@ private[backend] trait Handlers:
         else
           val wArg = fresh("w.arg", CType.Witness)
           val slotArg = fresh("slot.arg", CType.Slot(wArg.name))
-          def resumeWith(witness: Atom): Rhs =
-            if packageMode then Rhs.CallClosure(kChain, List(wArg, slotArg, witness))
-            else Rhs.Catch(Yields.resume, List(kChain, wArg, slotArg, witness))
+          def resumeWith(witness: Atom): Rhs = Rhs.Catch(Yields.resume, List(kChain, wArg, slotArg, witness))
           val resultExpr =
             if flatSubject then
               Expr.Let(vBox.get, resumeWith(Atom.StaticWitness("ref")), afterFlatTemplate.get)
@@ -792,6 +790,8 @@ private[backend] trait Handlers:
     * arguments; its body returns the value of the clause's direct tail `resume`.
     */
   private def linearClause(c: Trees.OperationClause, info: ClauseInfo, sc: Scope)(k: Var => Expr): Expr =
+    val (vs, ts) = clauseParams(c, info, sc)
+    val ret = typeAt(info.result, sc)
     def yields(t: Tree): Unit =
       val _ = clauseTails.put(t, info.result)
       t match
@@ -802,8 +802,6 @@ private[backend] trait Handlers:
         case Trees.Ascribed(e, _, _)   => yields(e)
         case _                         => ()
     yields(c.body)
-    val (vs, ts) = clauseParams(c, info, sc)
-    val ret = typeAt(info.result, sc)
     closure(
       vs,
       inClause(None)(bindParams(c.params, vs, ts, sc)(inner => tail(c.body, inner))),

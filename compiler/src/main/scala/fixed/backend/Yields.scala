@@ -516,8 +516,8 @@ object Yields:
       resumeRhs(fromCatch = true, inner, p, atomWitness(x.ctype))
 
     private def resumeRhs(fromCatch: Boolean, inner: Atom, p: FrameParams, wRet: Atom): Rhs =
-      if isPackage then Rhs.CallClosure(inner, List(p.wArg, p.arg, wRet))
-      else if fromCatch then Rhs.Catch(resume, List(inner, p.wArg, p.arg, wRet))
+      if fromCatch then Rhs.Catch(resume, List(inner, p.wArg, p.arg, wRet))
+      else if isPackage then Rhs.CallClosure(inner, List(p.wArg, p.arg, wRet))
       else Rhs.Call(resume, List(inner, p.wArg, p.arg, wRet), runtime = false)
 
     private def frameFn(frameName: String, p: FrameParams, body: Expr): Fn =
@@ -797,6 +797,8 @@ object Yields:
         )
       Fn(Yields.dispatcherName(site), List(k, arg), subject, body)
 
+    /** Runs the frame `k`: one of the program by its tag, one of a package as the closure it is. A `handle` resumes its
+      * subject by this function in a package too: it inspects the flags after a `Catch`, not after a closure's call. */
     private def makeDispatcher(genericFrames: List[(Int, Fn)]): Fn =
       val k: Var = Var("fx.resume.k", CType.Boxed)
       val wArg: Var = Var("fx.resume.w.arg", CType.Witness)
@@ -810,7 +812,8 @@ object Yields:
         tag -> Let(out, Rhs.Call(f.name, List(k, wArg, arg, wRet), runtime = false), Ret(out))
       }
       val res = fresh("res", retT)
-      Fn(resume, List(k, wArg, arg, wRet), retT, Let(res, Rhs.Switch(k, cases), Ret(res)))
+      val frame = if isPackage then Rhs.CallClosure(k, List(wArg, arg, wRet)) else Rhs.Switch(k, cases)
+      Fn(resume, List(k, wArg, arg, wRet), retT, Let(res, frame, Ret(res)))
 
     private def liveScalar(t: CType): Boolean = t match
       case CType.Int(_, _) | CType.Float(_) | CType.Bool | CType.Unit | CType.Witness | CType.Table |
@@ -873,7 +876,7 @@ object Yields:
           case _                                 => false
         }
       )
-      val all = if !isPackage && usesResume then all0 :+ makeDispatcher(generic) else all0
+      val all = if usesResume then all0 :+ makeDispatcher(generic) else all0
       val kframeSites: Map[Int, YieldSite] = siteMeta.collect {
         case (id, meta)
             if !isPackage && meta.local && meta.resumes.size == meta.opRets.size =>

@@ -202,3 +202,33 @@ class MultishotLinkRunSuite extends munit.FunSuite:
       )
       prints(dir, app, lib, "52\n")
     }
+
+  test("a failure after a resumption reaches the handler of its shot"):
+    withTempDir("fixed-multishot-failure") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        s"""$choice
+           |pub effect Stop:
+           |    fn stop(s: String) -> !
+           |
+           |pub fn work(n: u64) -> String with Choice + Stop =
+           |    let s = if Choice.flip(): "a" else: "b"
+           |    if n < 5: Stop.stop(s.concat("!")) else: s
+           |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Choice, Stop, work}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let v = handle work(2):
+          |        Choice.flip() => resume(true).concat(resume(false))
+          |        Stop.stop(s) => s
+          |    Console.printLine(v)
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "a!b!\n")
+    }
