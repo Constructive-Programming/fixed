@@ -27,9 +27,9 @@ make this true of every type:
 2. **An `at` that a type writes itself keeps the promise.** Its body is checked once more with the position in range as
    a premise, and must then not perform `OutOfBounds`. The same check covers `at` of a `Grid`, which has no default
    body: with `x < g.width() && y < g.height()`, the branch of `Raster.at` that aborts is not reached.
-3. **The proof takes no law that does not exist.** A proof that rests on the positions that `tabulate` passes, or on the
-   sides of what `Grid.tabulate` builds, holds of the built-in types alone. On another type the row keeps the effect, as
-   `E107` is refused there today.
+3. **The proof takes no law that does not exist.** A proof that rests on the sides of what `Grid.tabulate` builds holds of
+   the built-in types alone. On another type the row keeps the effect, as `E107` is refused there today. The positions
+   that `tabulate` passes were such a case too, until its signature stated them (below).
 
 A false `assume prop validIndex` makes the row wrong, as any assumed claim does (Rule P7.8.a). The read stays safe: only
 the built-in array reads without a test, and it does not rest on a program's laws.
@@ -66,17 +66,21 @@ sources, 2026-12-30):
 | 20 | no unproved read is listed; most, as `halved` and `gaussian`, read at a position that a `tabulate` of an unknown type passes |
 | 3 | the program aborts on purpose |
 
-Decided by the owner (2026-12-30), not built:
+That table was made before the first of these decisions of the owner (2026-12-30):
 
-- **The positions of `tabulate` in its signature.** The prelude is to say `f: (I is below(size)) -> A`, and `Grid.tabulate`
-  the same of a column and a row. A type that writes its own `tabulate` then has to call `f` at positions only, `E107`
-  otherwise, and the proof holds on every type.
-- **A refinement in place of a proof at the call.** A function such as `rmse` or `bilinear` states what it needs of its
-  parameters, as `voxel` in `phantom_cone` does. Today the prover does not read `.size()` of the refined value itself where
-  that value is known by a bound (`E107`, "outside the fragment"), so `b: Line is like(a)` needs an extension of the
-  compiler, whose design comes first. The programs then change one at a time.
-- **Stage 3 is kept, to be redesigned** around a pair of functions: one with the effect, and one that asks for a proof and
-  does not have the effect. Open: whether both are written or one is derived, and what shows that they give the same result.
+- **The positions of `tabulate` in its signature.** Built (`typer/Callbacks.scala`). The prelude says
+  `f: (I is indexBelow(size)) -> A`, and `Grid.tabulate` the same of a column and a row. The generator also says that a
+  position is 0 or more, since `I` may be signed. A type that writes its own `tabulate` has to call `f` at positions only,
+  `E107` otherwise, and the proof holds on every type. Any capability may state the same of a function it takes. Seven
+  functions of `bench/` lost the effect: `gaussian` (twice), `sobel`, `halved`, `filtered` (twice) and `backProjected`. The
+  others of the third row of the table also call a function that keeps it, or read what only a caller can prove.
+- **A refinement in place of a proof at the call.** Not built. A function such as `rmse` or `bilinear` states what it
+  needs of its parameters, as `voxel` in `phantom_cone` does. Today the prover does not read `.size()` of the refined
+  value itself where that value is known by a bound (`E107`, "outside the fragment"), so `b: Line is like(a)` needs an
+  extension of the compiler, whose design comes first. The programs then change one at a time.
+- **Stage 3 is kept, to be redesigned** (not built) around a pair of functions: one with the effect, and one that asks
+  for a proof and does not have the effect. Open: whether both are written or one is derived, and what shows that they
+  give the same result.
 
 ## Cost to a program
 

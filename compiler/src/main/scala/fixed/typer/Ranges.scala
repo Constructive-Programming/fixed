@@ -258,11 +258,7 @@ object Ranges:
     * them.
     */
   def passing(s: TyperState, t: Trees.Apply)(using ctx: Context): Context =
-    val args = arguments(s, t)
-    val lambdas = args.collect { case (p, l: Trees.LambdaExpr, _) =>
-      l -> valueParams(s, p).map(q => q -> Met(s.symbols.refinementsOf(q), args))
-    }.filter(_._2.nonEmpty)
-    if lambdas.isEmpty then ctx else ctx.copy(passing = lambdas)
+    Callbacks.passing(s, arguments(s, t))
 
   /** Each parameter of the `fn` call `t` names with its argument. */
   private def arguments(s: TyperState, t: Trees.Apply)(using ctx: Context): List[Argument] =
@@ -649,8 +645,8 @@ object Ranges:
         case _                                  => g.claim(m, self)
       val found = claims.map { cs =>
         g.assumeFacts()
-        if arrays then g.positions()
-        g.decide(cs.reduce(Formula.And(_, _)), "E107")
+        val goal = cs.reduce(Formula.And(_, _))
+        if arrays then g.placing(g.decide(goal, "E107"))((r, _) => shown(r)) else g.decide(goal, "E107")
       }
       (found, self, g.onCalls)
     if m.refinements.isEmpty then s
@@ -679,8 +675,12 @@ object Ranges:
   private val unread = "an argument is not an integer the prover reads"
 
   private def proved(found: Either[String, (Result, Obligation)]): Boolean = found match
-    case Right((Result.Proved(_), _)) => true
-    case _                            => false
+    case Right((r, _)) => shown(r)
+    case _             => false
+
+  private[typer] def shown(r: Result): Boolean = r match
+    case _: Result.Proved => true
+    case _                => false
 
   /** `E107` for each call that [[establish]] took for one of the built-in array and that is not, once types are solved. */
   def checkArrays(s: TyperState): TyperState =
@@ -739,24 +739,21 @@ object Ranges:
     Option.when(arrays)(asked(true)).flatten.orElse(asked(false)).get
 
   /** `id`, a `fn` or a parameter, named at `span`: one with a refined parameter is named only as the function of a call,
-    * where the call establishes the refinement; named as a value, its calls would not (`E107`).
+    * where the call establishes the refinement, or passed for a parameter whose function type states as much
+    * ([[Callbacks.handed]]); named as another value, its calls would not (`E107`).
     */
   def reference(s: TyperState, id: SymbolId, span: Span)(using ctx: Context): TyperState =
     if ctx.callee.contains(span) || ctx.erased then s
     else
-      val own = valueParams(s, id).map(p => s"parameter ${s.symbols(p).name}" -> s.symbols.refinementsOf(p))
-      own.find(_._2.nonEmpty).fold(s)((parameter, rs) => usedAsValue(s, parameter, rs, id, span))
+      valueParams(s, id).find(s.symbols.refinementsOf(_).nonEmpty).fold(s)(p =>
+        Callbacks.handed(s, id, span).getOrElse(usedAsValue(s, p, id, span))
+      )
 
-  private[typer] def usedAsValue(
-      s: TyperState,
-      parameter: String,
-      refinements: List[Type.RefinementType],
-      id: SymbolId,
-      span: Span
-  ): TyperState =
-    val rs = refinements.map(s.symbols.render).mkString(" + ")
+  /** `E107` at `span`, where `id`, whose parameter `p` has a refinement, is a value. */
+  private[typer] def usedAsValue(s: TyperState, p: SymbolId, id: SymbolId, span: Span): TyperState =
+    val rs = s.symbols.refinementsOf(p).map(s.symbols.render).mkString(" + ")
     val name = s.symbols(id).name
-    val msg = s"refinement $rs on $parameter of $name is not proved here: " +
+    val msg = s"refinement $rs on parameter ${s.symbols(p).name} of $name is not proved here: " +
       s"$name is used as a value, and a refinement is established only at a call by name"
     unproved(s, span, msg)
 

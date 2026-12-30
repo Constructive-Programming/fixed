@@ -225,7 +225,8 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
     passed.foreach(c => assertEquals(refinementErrors(between + triple + c), List("f" -> value), c))
     val nowhere = "refinement between(0, 9) on u64 is not proved here: the compiler establishes a refinement by " +
       "generator calls only on a parameter of a top-level fn or of a capability's method, without a default, on a " +
-      "parameter of a top-level fn's function type, and on the result of either, so far"
+      "parameter of the function type of one or of a static member's, and on the result of a top-level fn or of a " +
+      "method, so far"
     val elsewhere = List(
       "fn r(f: () -> u64 is between(0, 9)) -> u64 = f()\n" -> "u64 is between(0, 9)",
       "fn d(n: u64 is between(0, 9) = 5) -> u64 = n\n" -> "u64 is between(0, 9)",

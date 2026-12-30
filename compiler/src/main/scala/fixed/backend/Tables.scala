@@ -294,9 +294,7 @@ private[backend] trait Tables extends Satisfied:
             ctype(t, Span.NoSpan)
           )
         ).orElse(impossibleConstructor(cap, ctor, t).map { message =>
-          val params = decl.toList.flatMap(_.info match
-            case Type.ArrowType(lhs, _, _) => Members.params(lhs)
-            case _                         => Nil)
+          val params = decl.toList.flatMap(d => Members.paramTypes(d.info))
           val capArgs = symbols.satisfactionsOf(Type.TypeRef(data, args)).collectFirst {
             case Type.CapRef(`cap`, as, _) if as.size == args.size => as
           }.getOrElse(args)

@@ -190,7 +190,11 @@ object Declarations:
           case c: Trees.ConstructorMapping =>
             Invariants.mapping(
               constructor(
-                Floats.built(si, c.span, si.symbols.dataNamed(d.typeName)),
+                Floats.built(
+                  Callbacks.kept(si, requirements(name).id, c.span),
+                  c.span,
+                  si.symbols.dataNamed(d.typeName)
+                ),
                 d.typeName,
                 c,
                 requirements(name)

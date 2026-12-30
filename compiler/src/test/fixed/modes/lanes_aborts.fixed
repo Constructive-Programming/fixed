@@ -48,7 +48,7 @@ fn inside(n: u64) -> u64 with Overflow =
 fn check(i: u64) -> u64 with Fail of String = if i % 3 == 0: Fail.fail("three ".concat(i.show())) else: i
 
 // The lanes share a list and a row; each position builds lists and a row of its own.
-fn shared(n: u64) -> u64 with Overflow + OutOfBounds =
+fn shared(n: u64) -> u64 with Overflow =
     let xs = upto(n)
     let row = Updating.tabulate(n, (i) -> i * i)
     let sums = Updating.tabulate(n, (i) ->
@@ -57,7 +57,7 @@ fn shared(n: u64) -> u64 with Overflow + OutOfBounds =
     )
     total(sums) + total(row) + xs.fold(0, (s, x) -> s + x)
 
-fn main() -> () with Console + Overflow + OutOfBounds =
+fn main() -> () with Console + Overflow =
     Console.printLine(lowest(200, 200).show())
     Console.printLine(lowest(200, 150).show())
     Console.printLine(lowest(200, 0).show())

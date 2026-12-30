@@ -69,7 +69,7 @@ pub cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 
 // Building and replacing by position.                                                   (D2)
 pub cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
 ```
 

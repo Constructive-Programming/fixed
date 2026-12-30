@@ -81,7 +81,7 @@ fn moving(n: u64, t: Pose) -> Image with Overflow =
     )
 
 // Half the size: each pixel the mean of four.
-fn halved(img: Image) -> Image with Overflow + OutOfBounds =
+fn halved(img: Image) -> Image with Overflow =
     Grid.tabulate(img.width / 2, img.height / 2, (x, y) ->
         (img.at(2 * x, 2 * y) + img.at(2 * x + 1, 2 * y) + img.at(2 * x, 2 * y + 1) + img.at(2 * x + 1, 2 * y + 1)) / 4.0
     )

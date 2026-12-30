@@ -37,7 +37,7 @@ fn ramLak(n: u64, step: f64) -> Line =
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(sino: Image, step: f64) -> Image with Overflow + OutOfBounds =
+fn filtered(sino: Image, step: f64) -> Image with Overflow =
     let n = sino.width
     let h = ramLak(n, step)
     Grid.tabulate(n, sino.height, (d, k) ->
@@ -52,7 +52,7 @@ fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).cos())
 fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).sin())
 
 // The image of side n; the data set's first axis, the row here, is the one the cosine goes with.
-fn backProjected(q: Image, n: u64, step: f64) -> Image with Overflow + OutOfBounds =
+fn backProjected(q: Image, n: u64, step: f64) -> Image with Overflow =
     let angles = q.height
     let (cs, sn) = (cosines(angles), sines(angles))
     let last = (q.width - 1).toF64()

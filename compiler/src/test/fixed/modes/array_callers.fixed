@@ -1,7 +1,7 @@
 // Rules E3.6.e.5 and S4.16.g: a read whose caller knows its index in range has no test in the version that caller
 // runs (cell through sum, inner, chain, last), and every other call aborts past the end: the same callee without a proof,
 // a shadowed name, a recursive call, two functions that call each other, a function value, and a program type (Liar)
-// that breaks the laws of a position.
+// that breaks the law of a size.
 use std.io.Console
 
 type Image = RandomAccess of (u64, u64) + Updating of (u64, u64)
@@ -12,7 +12,7 @@ data Liar:
 Liar satisfies Updating of (u64, u64):
     fn size = 1000
     fn get(_i: u64) = Optional.some(self.only)
-    Self.fn tabulate(_size: u64, f: u64 -> u64) = Liar.Liar(f(999))
+    Self.fn tabulate(size: u64, f: u64 -> u64) = Liar.Liar(if size > 0: f(size - 1) else: 0)
     fn set(_i: u64, _value: u64) = self
     assume prop built
     assume prop ended

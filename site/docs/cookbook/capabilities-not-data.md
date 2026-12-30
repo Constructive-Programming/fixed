@@ -148,12 +148,12 @@ fn total(a: is RandomAccess of (u64, u64)) -> u64 =
     if 1 < a.size(): a.at(0).wrappingAdd(a.at(1)) else: 0
 ```
 
-A position that `tabulate` passes is proved too, and the read has no
-test. The signature still names the effect where the type that is built
-is not known, because no law says which positions its `tabulate` passes:
+A position that `tabulate` passes is proved too, whatever type is built:
+its signature says that `f` gets positions only, and a type that writes
+its own `tabulate` has to prove that of each call of `f`:
 
 ```fixed
-fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with OutOfBounds =
+fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
     Updating.tabulate(a.size(), (i) -> a.at(i) * 2.0)
 ```
 
@@ -169,7 +169,7 @@ For values by column and row, the prelude has `Grid`
 ```fixed
 type Image = Grid of f32
 
-fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
+fn mirrored(img: Image) -> Image with Overflow =
     Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))
 ```
 

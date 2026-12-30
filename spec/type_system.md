@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.59
+**Status:** Draft v0.5.60
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.59.** §6.3.3, "A parameter as an argument" (owner's decision of 2026-12-30): in the function type of a parameter of a capability's member too, static or not.
 
 **Changes from v0.5.58.** Rule 6.3.4 (new; owner's decision of 2026-12-30): no type satisfies a refinement, so `One satisfies Above(5)` is `T010`. Before, the compiler took such a block and read nothing of it.
 
@@ -969,7 +971,8 @@ A top-level constant is admitted however its value is computed (Rule 5.13, item 
 
 - on a parameter, and on a parameter of its function type, one written **before** it: `fn pick(n: u64, i: u64 is below(n)) -> u64`, `f: (u64 is below(n)) -> f64`. The parameters of a function type may have names, and then one written before it **in the same function type** too: `f: (k: u64 is below(n), i: u64 is below(k)) -> f64`. Such a name hides one of the `fn`, is in scope in the rest of that parameter list and nowhere else, and is no part of the type: `(k: u64) -> u64` is `(u64) -> u64`, a lambda names its parameters as it likes, and a function type written elsewhere (a field, a result) may have names too, which only a reader uses;
 - on the result, any parameter: `-> Volume is sized(width, height, depth)`;
-- on a parameter of a capability's method, one written before it, or `self`: `fn set(index: I is within(self), value: A) -> Self`.
+- on a parameter of a capability's method, one written before it, or `self`: `fn set(index: I is within(self), value: A) -> Self`;
+- on a parameter of a function type that a member of a capability takes, static or not, the same: `Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self`.
 
 The argument stands for the value of that parameter in the call. It is a premise about it in the body, and an obligation with the argument passed for it at the call (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"). Nothing is evaluated, so the termination argument of this rule is unchanged. A refinement with a parameter takes no part in the identity of a type (Rule 6.3.1 compares only refinements that are part of one) nor in the choice of a representation, and is erased. A later parameter is `T001`, since it is not in scope yet; any other value of the run is an error: `T005` where a name is not a parameter (`refinement argument side is not a parameter`). The relaxation earlier versions planned ("any total expression") stays withdrawn as a plan; it would also have to say what `Diverge` and effects mean in such an expression (Rule 7.4.h).
 

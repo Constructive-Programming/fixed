@@ -1,6 +1,6 @@
 // Rules S4.16.f and S4.16.g: a grid read whose column and row a caller or the body proves in range has no test, and
-// near misses keep it and abort: the sides swapped, a column at the width, another grid's sides, a shadowed name, and a
-// program type (Odd) that breaks the laws of `Grid`.
+// near misses keep it and abort: the sides swapped, a column at the width, another grid's sides, a shadowed name, and the
+// sides of a program type (Odd) that are not those it was built with.
 use std.io.Console
 
 type Image = Grid of u64
@@ -9,7 +9,7 @@ data Odd:
     Odd(only: u64)
 
 Odd satisfies Grid of u64:
-    Self.fn tabulate(_w: u64, _h: u64, f: (u64, u64) -> u64) = Odd.Odd(f(70, 80))
+    Self.fn tabulate(w: u64, h: u64, f: (u64, u64) -> u64) = Odd.Odd(if w > 0 && h > 0: f(w - 1, h - 1) else: 0)
     fn width = 9
     fn height = 9
     fn at(_x: u64, _y: u64) = self.only
@@ -50,7 +50,7 @@ fn kept(g: Raster of u64) -> u64 with Overflow + OutOfBounds =
     let h = if 0 < g.width && 0 < g.height: g.set(0, 0, 77) else: g
     if 1 < g.width && 1 < g.height: cell(h, 1, 1) + cell(h, 0, 0) else: 1000
 
-// Its lambda is called with positions no law bounds.
+// Its own `tabulate` passes positions, as the capability states.
 fn odd(g: Raster of u64) -> Odd with Overflow + OutOfBounds = Grid.tabulate(g.width, g.height, (x, y) -> cell(g, x, y))
 
 fn sides(o: Odd, g: Raster of u64) -> u64 with OutOfBounds =

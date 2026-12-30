@@ -155,8 +155,13 @@ cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
     prop inside: 0 <= Self && Self < c.size()
 
+// A position of what has `n` of them.
+fn indexBelow(n: N is Integral) -> cap of N =
+    prop inside: 0 <= Self && Self < n
+
+// `tabulate` calls `f` at positions only, so a read in `f` may rest on that, whatever type is built.
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
     prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
     prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
@@ -176,7 +181,8 @@ fn rowOf(g: G is Grid of A) -> cap of u64 =
     prop inside: Self < g.height()
 
 cap Grid of A:
-    Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) -> Self with Overflow
+    Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A) -> Self
+        with Overflow
     fn width -> u64
     fn height -> u64
     fn at(x: u64, y: u64) -> A with OutOfBounds
@@ -1230,7 +1236,7 @@ Array satisfies Clone
 // The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) =
-        if width == 0: Raster.Raster(width, height, Updating.tabulate(0, (_i) -> f(0, 0)))
+        if width == 0: Raster.Raster(width, height, Updating.tabulate(0, (i) -> f(i, i)))
         else: Raster.Raster(width, height, Updating.tabulate(width * height, (i) -> f(i % width, i / width)))
     fn width = self.width
     fn height = self.height

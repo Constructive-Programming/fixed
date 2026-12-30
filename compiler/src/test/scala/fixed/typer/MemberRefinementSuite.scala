@@ -108,7 +108,10 @@ class MemberRefinementSuite extends munit.FunSuite:
     def broken(code: String) = compileCode(s"$prelude$code\nfn main() -> () = ()\n").diagnostics
       .filter(_.code == E112).flatMap(d => List("built", "kept", "ended").filter(l => d.message.contains(s".$l`")))
     assertEquals(broken(boxed()), Nil)
-    assertEquals(broken(boxed(tabulate = "Boxed.Boxed(Updating.tabulate(3, f))")), List("built"))
+    assertEquals(
+      broken(boxed(tabulate = "Boxed.Boxed(Updating.tabulate(3, (i) -> if i < n: f(i) else: 0))")),
+      List("built")
+    )
     assertEquals(broken(boxed(set = "Boxed.Boxed(zeros(3))")), List("kept"))
     assertEquals(broken(boxed(get = "Optional.some(3)")), List("ended"))
     assertEquals(broken(boxed(get = "Optional.some(3)", more = "    assume prop ended")), Nil)
@@ -129,6 +132,28 @@ class MemberRefinementSuite extends munit.FunSuite:
        |    fn set(x: u64, y: u64, v: u64) = $set
        |
        |""".stripMargin
+
+  test("a body proves what the member states of a function it takes, at each call and wherever it passes it on"):
+    val built = "    assume prop built"
+    def makes(body: String) = "cap Mk:\n    Self.fn make(n: u64, f: (u64 is indexBelow(n)) -> u64) -> Self\n\n" +
+      s"data Kept:\n    Kept(n: u64, f: u64 -> u64)\n\nKept satisfies Mk:\n    $body\n"
+    def made(body: String) = makes(s"Self.fn make(n: u64, f: u64 -> u64) = $body")
+    val zero = "Kept.Kept(n, (i) -> i)"
+    accepted(
+      boxed("Boxed.Boxed(self.cells.set(i, v))", tabulate = "Boxed.Boxed(Updating.tabulate(n, (i) -> f(i)))"),
+      made(s"if n > 0: Kept.Kept(f(n - 1), (i) -> i) else: $zero"),
+      "fn small(i: u64 is indexBelow(5)) -> u64 = i\nfn f() -> Own = Updating.tabulate(5, small)",
+      "fn f(g: Grid of u64) -> Grid of u64 = Grid.tabulate(g.width, g.height, (x, y) -> g.at(x, y))"
+        .replace("-> Grid of u64 =", "-> Grid of u64 with Overflow =")
+    )
+    refused(
+      boxed(tabulate = "Boxed.Boxed(Updating.tabulate(n, (i) -> f(i + 1)))", more = built) -> List(E107 -> "i + 1"),
+      boxed(tabulate = "Boxed.Boxed(Updating.tabulate(n.wrappingAdd(1), f))", more = built) -> List(E107 -> "f"),
+      made(s"if f(n) > 3: $zero else: $zero") -> List(E107 -> "n"),
+      made("Kept.Kept(n, f)") -> List(E107 -> "f", E080 -> "f"),
+      makes("Kept as make") -> List(E107 -> "Kept as make"),
+      "fn six(i: u64 is indexBelow(5)) -> u64 = i\nfn f() -> Own = Updating.tabulate(6, six)" -> List(E107 -> "six")
+    )
 
   test("a side of a program's grid is what its body gives, not a field of that name"):
     val own = framed("self")
@@ -194,8 +219,7 @@ class MemberRefinementSuite extends munit.FunSuite:
   test("a refinement is proved only at a call, and only on a method's parameter and result"):
     refused(
       "fn f(a: Own) -> (u64, u64) -> Own = a.set" -> List(E107 -> "a.set"),
-      "cap Low:\n    Self.fn low(n: u64 is below(3)) -> Self" -> List(E107 -> "u64 is below(3))"),
-      "cap Low:\n    fn low(f: (u64 is below(3)) -> u64) -> Self" -> List(E107 -> "u64 is below(3))")
+      "cap Low:\n    Self.fn low(n: u64 is below(3)) -> Self" -> List(E107 -> "u64 is below(3))")
     )
 
   private val promise = "cap Mk:\n    fn mk(n: u64) -> u64 is over(n)\n\n"

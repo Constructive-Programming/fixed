@@ -175,8 +175,7 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
       s"fn f(b: $refined) -> String = String.fromUtf8(b)\n",
       s"fn f(b: $refined, c: u8) -> $refined = if b.size() > 0 && c < 9: b.set(0, c) else: b\n" +
         "fn g() -> String =\n    let a = f(Updating.tabulate(3, (_i) -> 65), 1)\n    String.fromUtf8(a)\n",
-      s"fn f(b: $refined) -> String with OutOfBounds =\n" +
-        "    String.fromUtf8(Updating.tabulate(b.size(), (i) -> b.at(i)))\n",
+      s"fn f(b: $refined) -> String = String.fromUtf8(Updating.tabulate(b.size(), (i) -> b.at(i)))\n",
       "fn f(t: String) -> String = String.fromUtf8(t.bytes())\n"
     )
     shown.foreach(src => assertEquals(codes(src), Nil, src))

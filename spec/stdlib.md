@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.62
+**Status:** Draft v0.3.63
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.62.** Rules S4.16.c and S4.16.f (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`): the signature of `tabulate` states the positions it passes, with the new generator `indexBelow`, so a type that writes its own passes positions only (`E107` otherwise). Rule S4.16.e: a read at such a position performs no `OutOfBounds`, whatever type is built.
 
 **Changes from v0.3.61.** Rule S4.16.e (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 2): a read whose position is proved performs no `OutOfBounds`, on every type.
 
@@ -1341,15 +1343,18 @@ fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E
 fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
     prop inside: 0 <= Self && Self < c.size()
 
+fn indexBelow(n: N is Integral) -> cap of N =
+    prop inside: 0 <= Self && Self < n
+
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
     prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
     prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
     prop ended: forall (c: Self, i: I) -> i < 0 || c.size() <= i implies c.get(i).fold((_) -> false, () -> true)
 ```
 
-`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for every `A` but a resource: numbers, records, strings, lists, functions, other arrays. An array runs no release, so an array of a resource, or of a type that holds one, is `B005`, and generic code that would keep one is `E085` at the call that gives it the resource. Code generic over `A` may hold, read and build such an array; how an element lies in it is `spec/compilation_model.md` Rule CM3.6. A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed: a `bool` in one byte, 0 or 1, a data type without references that fits 8 bytes in 1, 2, 4 or 8, a larger record in 8 bytes for each of its words, and anything over eight words, or recursive, as one reference; `set` writes in place when the array is held alone and copies it once otherwise.
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. It calls `f` at positions only: its signature says so, each call of `f` in the body of a satisfaction proves it, and what is passed for `f` may use it (`spec/effects.md` Rule E3.6.e, "A parameter of a function that a member takes"). So a type of one cell, whose `tabulate` calls `f(0)`, has to say what it holds for a size of 0. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for every `A` but a resource: numbers, records, strings, lists, functions, other arrays. An array runs no release, so an array of a resource, or of a type that holds one, is `B005`, and generic code that would keep one is `E085` at the call that gives it the resource. Code generic over `A` may hold, read and build such an array; how an element lies in it is `spec/compilation_model.md` Rule CM3.6. A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed: a `bool` in one byte, 0 or 1, a data type without references that fits 8 bytes in 1, 2, 4 or 8, a larger record in 8 bytes for each of its words, and anything over eight words, or recursive, as one reference; `set` writes in place when the array is held alone and copies it once otherwise.
 
 `Sequencing` is built for `Array of u8` alone; a use at another element is `B005`. `==`, the order and `show` are those of the elements (Rule S4.7.f). `clone` gives the same array.
 
@@ -1392,16 +1397,16 @@ cap LittleEndian:
 
 - `a.size()` is one value wherever it is written, since a value never changes. This premise also holds for a range goal of an arithmetic operation.
 - Where a `let` binds `a` to `tabulate(n, f)`, its size is `n`; to `b.set(i, v)`, it is `b`'s size; to another binding, that binding's size.
-- In the lambda `f` of `tabulate(n, f)`, the position is below `n`, and below 2^63: the array is allocated before the first call of `f`, and one of 2^63 elements never is (Rule S4.16.b). `n` itself is below 2^63 there. So `i + 1` in `f` has no overflow check, whatever `n` is.
+- In the lambda `f` of `tabulate(n, f)`, the position is below `n`, as the signature states (Rule S4.16.c), and `n` is below 2^63: the array is allocated before the first call of `f`, and one of 2^63 elements never is (Rule S4.16.b). So `i * 2` in `f` has no overflow check, whatever `n` is.
 - An `if` or a `match` in the index, or in a `let` the index names, has the value of the branch taken, under that branch's conditions, as the result of a `fn` has (`spec/effects.md` Rule E3.6.e.4).
 
 For `a.u16Le(i)` and `a.f32Le(i)` (Rule S4.16.d) the goal is that the last byte is in range: `0 <= i && i + 1 < a.size()` and `0 <= i && i + 3 < a.size()`. The storage of an array has at least one byte for each element, so the goal is enough for every element type, and exact for `Bytes`.
 
-Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array; the size that `tabulate` and `set` give is also a law of every type (Rule S4.16.i), but the positions that `tabulate` passes are not. A read without a test rests on none of a program's laws: the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
+Where the goal is proved, the read on the built-in array compiles to a load with no test. The size that `tabulate` and `set` give is a law of every type (Rule S4.16.i), and each type's `tabulate` is proved to pass positions; that the count is below 2^63 is true of the built-in array alone. A read without a test rests on none of a program's laws: the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
 Where the goal is proved, the read performs no `OutOfBounds` either, and the effect leaves its row as `Overflow` does (`spec/effects.md` Rule E3.6.e). This holds on every type, known or not: each satisfaction discharges `validIndex`, and an `at` of its own has a value at each position (Rules S4.16.b and S4.16.i). Two reads keep the effect:
 
-- one whose proof takes the positions that a `tabulate` passes, or the sides of what `Grid.tabulate` builds, where the type built is not known to be the built-in one: no law states those;
+- one whose proof takes the sides of what `Grid.tabulate` builds, or that the count of a `tabulate` is below 2^63, where the type built is not known to be the built-in one: no law states those;
 - `u16Le` and `f32Le` on a type that is not known to be the built-in array: `LittleEndian` has no law.
 
 The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
@@ -1423,7 +1428,8 @@ fn rowOf(g: G is Grid of A) -> cap of u64 =
     prop inside: Self < g.height()
 
 cap Grid of A:
-    Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) -> Self with Overflow
+    Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A) -> Self
+        with Overflow
     fn width -> u64
     fn height -> u64
     fn at(x: u64, y: u64) -> A with OutOfBounds
@@ -1433,7 +1439,7 @@ cap Grid of A:
         g.set(x, y, v).width() == g.width() && g.set(x, y, v).height() == g.height()
 ```
 
-`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position; it performs `Overflow` where `w * h` is not a `u64`. `at` tests each coordinate against its own side and aborts with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. Its coordinates are refined as the index of `Updating.set` is (Rule S4.16.c): each call proves `x < g.width` and `y < g.height`, by a test, by a `g.at(x, y)` that ran, or by what built `g`, or is `E107` at the coordinate. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
+`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position and calls `f` at positions only, as that of `Updating` does (Rule S4.16.c); it performs `Overflow` where `w * h` is not a `u64`. `at` tests each coordinate against its own side and aborts with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. Its coordinates are refined as the index of `Updating.set` is (Rule S4.16.c): each call proves `x < g.width` and `y < g.height`, by a test, by a `g.at(x, y)` that ran, or by what built `g`, or is `E107` at the coordinate. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
 
 A grid is not a `DenseIndexed`: that capability has one index, and a grid read by one is `pixels()`. Its costs are those of `RandomAccess` and `Updating` (§4.12).
 
@@ -1456,15 +1462,15 @@ The array under a `Raster` is read with no test: its index follows from the two 
 
 - The goal of `g.at(x, y)` is `x < g.width && y < g.height`: a read with one coordinate proved makes both tests.
 - Where a `let` binds `g` to `tabulate(w, h, f)`, its `width` is `w` and its `height` is `h`; to `b.set(x, y, v)`, they are `b`'s.
-- In the lambda `f` of `tabulate(w, h, f)`, `x` is below `w` and `y` below `h`, and `w` and `h` are below 2^63, since the `w * h` cells, at least one, are allocated before the first call of `f`.
+- In the lambda `f` of `tabulate(w, h, f)`, `x` is below `w` and `y` below `h`, as the signature states, and in a `Raster` `w` and `h` are below 2^63, since the `w * h` cells, at least one, are allocated before the first call of `f`.
 
 A read of a program's own grid runs that type's `at`, whatever is proved.
 
 ```fixed
 type Image = Grid of f32
 
-fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
-    Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))      // no test
+fn mirrored(img: Image) -> Image with Overflow =
+    Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))      // no test, no effect
 ```
 
 **Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. The same version leaves out the checks of the operations that the call proves (`spec/effects.md` Rule E3.6.e.6). A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a call that proves a further set runs the version that leaves out the most tests of those it proves, or the tested one *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.

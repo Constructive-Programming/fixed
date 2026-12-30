@@ -792,14 +792,18 @@ this way, without a check in the loops that do it.
 A method of a capability may refine its parameters and its result too,
 by an earlier parameter or by `self`, the receiver. Each satisfaction
 proves the result, and each call may use it. The prelude's `Updating` does so
-with the generator `within`, whose values are the positions of `c`:
+with the generators `within`, whose values are the positions of `c`, and
+`indexBelow`, whose values are the positions of what has `n` of them:
 
 ```fixed
 fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
     prop inside: 0 <= Self && Self < c.size()
 
+fn indexBelow(n: N is Integral) -> cap of N =
+    prop inside: 0 <= Self && Self < n
+
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
     prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
     prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
@@ -809,6 +813,8 @@ cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
 Each call of `set` proves its index. A function that receives an index
 can ask the same of its own callers, `i: u64 is within(a)`, and promise
 it of its result, as `root` in `bench/imaging/components.fixed` does.
+`tabulate` promises its function a position at each call, and each type
+that writes a `tabulate` proves it.
 
 The three laws say what a size is, so a proof can use them. After
 `let b = a.set(i, v)`, an index of `a` is one of `b`, and what a `fold`

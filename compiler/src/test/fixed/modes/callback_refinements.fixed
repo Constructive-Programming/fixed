@@ -1,0 +1,46 @@
+// Rule E3.6.e: what a capability states of the parameters of a function it takes. A body that calls the function proves
+// it, or passes the function on (Boxed), and a lambda or a named function passed for it may use it, of any type.
+use std.io.Console
+
+type Line = RandomAccess of (u64, u64) + Updating of (u64, u64)
+type Image = Grid of u64
+
+data Boxed:
+    Boxed(cells: Array of u64, tag: u64)
+
+Boxed satisfies Updating of (u64, u64):
+    fn size = self.cells.size()
+    fn get(i: u64) = self.cells.get(i)
+    Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f), 1)
+    fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v), self.tag)
+
+fn halved(img: Image) -> Image with Overflow =
+    Grid.tabulate(img.width / 2, img.height / 2, (x, y) -> img.at(2 * x, 2 * y) + img.at(2 * x + 1, 2 * y + 1))
+
+fn doubled(a: is RandomAccess of (u64, u64)) -> Boxed with Overflow = Updating.tabulate(a.size(), (i) -> a.at(i) * 2)
+
+fn small(i: u64 is indexBelow(5)) -> u64 = i
+
+fn named() -> Line = Updating.tabulate(5, small)
+
+cap Filled:
+    Self.fn filled(n: u64, f: (u64 is indexBelow(n)) -> u64) -> Self
+    fn each(k: u64, f: (u64 is indexBelow(k)) -> u64) -> u64
+
+data Few:
+    Few(v: u64)
+
+Few satisfies Filled:
+    Self.fn filled(n: u64, f: u64 -> u64) = Few.Few(if n > 0: f(n - 1) else: 0)
+    fn each(k: u64, f: u64 -> u64) = if k > 3: f(3) else: self.v
+
+fn picked(a: is RandomAccess of (u64, u64)) -> Few = Filled.filled(a.size(), (i) -> a.at(i))
+fn eached(a: is RandomAccess of (u64, u64), w: Few) -> u64 = w.each(a.size(), (i) -> a.at(i))
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let a = Updating.tabulate(6, (i) -> i * 7) is Array of u64
+    Console.printLine(doubled(a).at(2).show())
+    Console.printLine(halved(Grid.tabulate(4, 4, (x, y) -> x + 10 * y)).pixels().at(3).show())
+    Console.printLine(named().at(4).show())
+    Console.printLine(picked(a).v.show())
+    Console.printLine(eached(a, Few.Few(5)).show())

@@ -376,21 +376,22 @@ object Namer:
     val (c1, fx) = withClause.fold((c, EffectRow.empty))(effects(c, _))
     (c1, Type.ArrowType(lhs, rhs, fx))
 
-  /** A parameter of a top-level `fn` whose type is refined by generator calls (`n: u64 is between(0, 9)`), or is a
+  /** A parameter of a top-level `fn` or of a capability's method whose type is refined by generator calls (`n: u64 is between(0, 9)`), or is a
     * function type with such parameters (`f: (u64 is below(n)) -> f64`): its type is the one without them, and the
     * refinements are recorded on it (`spec/effects.md` Rule E3.6.e), or on a parameter of `f` for each of the type. An
     * argument names an earlier parameter, of the `fn` or of the same function type, and in a capability's method `self`.
+    * A static member's parameter has only the latter.
     */
   private def refinedParam(c: Ctx, p: Trees.FnParam, refinable: Boolean): Option[(Ctx, Type)] =
-    if !refinable || p.default.nonEmpty then None
+    if p.default.nonEmpty then None
     else
-      refinedType(c, p.typeAnn).map { r =>
+      refinedType(c, p.typeAnn).filter(_ => refinable).map { r =>
         val (c1, rs) = refinements(c, r)
         val (c2, written) = refinedBase(c1, r, rs)
         val (ca, t) = anonymous(c2, written, p.span)
         val (c3, id) = param(ca, p, t)
         (c3.copy(table = c3.table.refined(id, rs)), t)
-      }.orElse(if c.table(c.owner).kind == SymKind.Fn then refinedInputs(c, p) else None)
+      }.orElse(if refinable || c.table(c.owner).kind == SymKind.StaticMethod then refinedInputs(c, p) else None)
 
   private def refinedInputs(c: Ctx, p: Trees.FnParam): Option[(Ctx, Type)] = p.typeAnn match
     case a: Trees.ArrowType =>
@@ -455,9 +456,10 @@ object Namer:
       r.calls.nonEmpty && r.calls.forall { case _: Trees.RefinementCall => true; case _ => false }
     }
 
-  /** A type parameter is refined only in a capability's method, where each call says what type it is. */
+  /** A type parameter is refined only in a member of a capability, where each call says what type it is. */
   private def refinable(c: Ctx, kind: SymKind): Boolean =
-    kind == SymKind.Data || kind == SymKind.TypeParam && c.table(c.owner).kind == SymKind.Method
+    kind == SymKind.Data ||
+      kind == SymKind.TypeParam && Set(SymKind.Method, SymKind.StaticMethod)(c.table(c.owner).kind)
 
   private def refinements(c: Ctx, of: Refined): (Ctx, List[Type.RefinementType]) =
     val (c1, bounds) = mapAccum(c, of.calls)(capBound)
@@ -830,8 +832,8 @@ object Namer:
 
   /** Where a refinement is established. */
   private[typer] val places = "the compiler establishes a refinement by generator calls only on a parameter of a " +
-    "top-level fn or of a capability's method, without a default, on a parameter of a top-level fn's function type, " +
-    "and on the result of either, so far"
+    "top-level fn or of a capability's method, without a default, on a parameter of the function type of one or of a " +
+    "static member's, and on the result of a top-level fn or of a method, so far"
 
   /** A refinement-call argument as a symbolic term. */
   private def symbolicTerm(c: Ctx, tree: Tree): (Ctx, Option[SymbolicTerm]) =

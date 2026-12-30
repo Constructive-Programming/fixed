@@ -99,7 +99,7 @@ fn ramLak(n: u64) -> Line =
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(sino: Image) -> Image with Overflow + OutOfBounds =
+fn filtered(sino: Image) -> Image with Overflow =
     let n = sino.width
     let h = ramLak(n)
     Grid.tabulate(n, sino.height, (d, k) ->

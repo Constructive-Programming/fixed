@@ -21,7 +21,7 @@ object MemberFacts:
       case Nil                            => s
       case _ if s.inPrelude && ctx.erased => s
       case p :: _ if t.args.isEmpty       =>
-        usedAsValue(s, s"parameter ${s.symbols(p).name}", s.symbols.refinementsOf(p), id, t.span)
+        usedAsValue(s, p, id, t.span)
       case refined =>
         val args = selfArgument(s, id, t.receiver, ctx) ++
           passed(params, t.args.toList.flatten)
@@ -42,8 +42,24 @@ object MemberFacts:
 
   /** The `self` that a refinement of `member`'s parameters or of its result names, as `receiver`. */
   private def selfArgument(s: TyperState, member: SymbolId, receiver: Tree, ctx: Context): List[Argument] =
-    (member :: valueParams(s, member)).flatMap(s.symbols.refinementsOf).flatMap(ofSelf(s, _)).distinct
-      .map((_, receiver, ctx.local))
+    selves(s, member).map((_, receiver, ctx.local))
+
+  private def selves(s: TyperState, member: SymbolId): List[SymbolId] =
+    stated(s, member).flatMap(ofSelf(s, _)).distinct
+
+  /** The refinements that `member` writes: on its result, its parameters and those of their function types. */
+  private def stated(s: TyperState, member: SymbolId): List[Type.RefinementType] =
+    (member :: Callbacks.withInputs(s, valueParams(s, member))).flatMap(s.symbols.refinementsOf)
+
+  /** The context of the arguments `args` of a call of `origin`, on `receiver` where it has one ([[Callbacks.passing]]). */
+  def passing(s: TyperState, origin: Resolution, receiver: Option[Tree], args: Option[List[Tree]])(using
+      ctx: Context
+  ): Context = origin match
+    case Resolution.CapMember(_, member) =>
+      val (id, params) = declared(s, member)
+      val self = receiver.toList.flatMap(selfArgument(s, id, _, ctx))
+      Callbacks.passing(s, passed(params, args.toList.flatten) ++ self)
+    case _ => ctx
 
   /** The `self` that `r` names. */
   private def ofSelf(s: TyperState, r: Type.RefinementType): Option[SymbolId] =
@@ -67,6 +83,13 @@ object MemberFacts:
       inner.local.get(a.name).filter(_ => rs.nonEmpty).map(_ -> Met(rs, args))
     ))
 
+  /** `s` where the functions that the body `fn` of `member` takes have the refinements the member states of them
+    * ([[Callbacks.implementing]]).
+    */
+  def taking(s: TyperState, member: SymbolId, fn: Trees.FnLike, inner: Context): TyperState =
+    val (id, params) = declared(s, member)
+    Callbacks.implementing(s, params, selves(s, id), fn, inner)
+
   /** What call `t` states of its result: the refinements that the `fn` it names establishes, or that each body of the
     * member it calls does ([[implements]]), as the capability that first declares the member writes them
     * ([[Declarations]]). None in a prop body, where nothing establishes those of the callee's parameters.
@@ -89,7 +112,7 @@ object MemberFacts:
   /** `E107` at member `m` where it restates a parent's with a refinement of its own. */
   def restated(s: TyperState, m: Denotation): TyperState =
     val root = s.members.identity(m.id)
-    (m.id :: valueParams(s, m.id)).flatMap(s.symbols.refinementsOf).headOption.filter(_ => root != m.id).fold(s)(r =>
+    stated(s, m.id).headOption.filter(_ => root != m.id).fold(s)(r =>
       unproved(
         s,
         m.span,

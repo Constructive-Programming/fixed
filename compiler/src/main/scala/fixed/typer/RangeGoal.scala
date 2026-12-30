@@ -433,7 +433,7 @@ final private[typer] class RangeGoal(
   private val ownRead = scala.collection.mutable.Set.empty[OwnSizes.Key]
 
   /** Those of them for which no law of a capability speaks (`spec/stdlib.md` Rule S4.16.c): of the sides of what a
-    * `tabulate` builds, and of the positions it passes.
+    * `tabulate` builds, and of the count it takes.
     */
   private val lawless = scala.collection.mutable.ListBuffer.empty[Tree]
 
@@ -601,12 +601,12 @@ final private[typer] class RangeGoal(
     val at = is.flatMap((i, m) => size(a, m, ctx.local, VarType.U64).zip(term(i, ctx.local)))
     Option.when(at.nonEmpty && at.size == is.size) {
       assumeFacts()
-      positions()
       def end(x: Term) = if last == 0 then x else Term.Add(x, Term.Const(last))
-      val known = at.forall((n, _) => spoken(n, hyps.toList))
       val goal = at.map((n, x) => Formula.And(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, end(x), n)))
         .reduce(Formula.And(_, _))
-      ReadGoal(if known then left(goal, reading) else unasked(goal), relied.toList)
+      def found = if at.forall((n, _) => spoken(n, hyps.toList)) then left(goal, reading) else unasked(goal)
+      val rest = placing(found)(_.isEmpty)
+      ReadGoal(rest, relied.toList)
     }
 
   /** What the prover finds of `goal`, that an operation fits its type, which may be left as `plain`: it is asked again
@@ -625,18 +625,27 @@ final private[typer] class RangeGoal(
   /** The obligation left of a read's `goal` that nothing here can prove. */
   private def unasked(goal: Formula): Option[Obligation] = entry(goal).orElse(Some(Obligation(Nil, Nil, goal)))
 
-  /** The positions that the `tabulate`s around this site pass are below their counts, and those below 2^63: the array
-    * is allocated before the first one, the runtime refuses a longer one, and no side of a grid with a cell exceeds it.
+  /** The counts of the `tabulate`s around this site are below 2^63: the array is allocated before the first position is
+    * passed, the runtime refuses a longer one, and no side of a grid with a cell exceeds it. That each position is below
+    * its count is what the member states ([[Callbacks]]).
     */
-  def positions(): Unit = ctx.filled.foreach { (p, count, call, around) =>
-    for
-      v <- variable(p)
-      c <- term(count, around)
-    do
+  def positions(): Unit = ctx.filled.foreach { (_, count, call, around) =>
+    term(count, around).foreach { c =>
       relied += call
       lawless += call
-      hyps ++= List(Formula.Cmp(CmpOp.Lt, v, c), Formula.Cmp(CmpOp.Le, c, Term.Const(VarType.I64.hi)))
+      hyps += Formula.Cmp(CmpOp.Le, c, Term.Const(VarType.I64.hi))
+    }
   }
+
+  /** What `ask` finds, and where that is not `enough`, what it finds with [[positions]], which hold of the built-in types
+    * alone.
+    */
+  def placing[A](ask: => A)(enough: A => Boolean): A =
+    val found = ask
+    if ctx.filled.isEmpty || enough(found) then found
+    else
+      positions()
+      ask
 
   /** Entry `e` of the table of `call`'s callee as a goal here, its variables renamed apart, its integer parameters equal
     * to their arguments and what it reads of the others to the same of theirs, which it gives too ([[applied]]).

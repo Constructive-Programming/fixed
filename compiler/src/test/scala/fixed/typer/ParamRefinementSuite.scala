@@ -153,10 +153,13 @@ class ParamRefinementSuite extends munit.FunSuite, EmitHarness:
         List(E103 -> "2 - f(x)")
     )
 
-  test("a proof that rests on the positions of a `tabulate` needs the built-in array"):
+  test("a proof may rest on the positions of a `tabulate`, whatever type it builds"):
     val call = "Updating.tabulate(m, (i) -> pick(m, i))"
-    accepted(s"fn g(m: u64) -> Array of u64 = $call", s"fn g(m: u64) -> u64 = ($call is Array of u64).size()")
-    refused(s"fn g(m: u64) -> is RandomAccess of (u64, u64) + Updating of (u64, u64) = $call" -> List(E107 -> "i"))
+    accepted(
+      s"fn g(m: u64) -> Array of u64 = $call",
+      s"fn g(m: u64) -> u64 = ($call is Array of u64).size()",
+      s"fn g(m: u64) -> is RandomAccess of (u64, u64) + Updating of (u64, u64) = $call"
+    )
 
   test("a volume whose accessors take refined positions reads without a check"):
     val program = Files.readString(Path.of("compiler/src/test/fixed/modes/param_refinements.fixed"))

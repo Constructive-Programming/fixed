@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, EffectBound, Met, SymKind, SymbolId, SymbolicTerm, Type}
-import fixed.prover.{Formula, Obligation, Result, Term, VarType}
+import fixed.prover.{Formula, Obligation, Term, VarType}
 import fixed.typer.Ranges.{bounded, isArray, tails, unproved}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
@@ -135,10 +135,8 @@ private[typer] object Elements:
   private def decided(g: RangeGoal, at: Tree, v: Invariants.Value, m: Met, why: String): Shown =
     g.claim(single(m), v).left.map(at.span -> _).flatMap { fs =>
       g.assumeFacts()
-      g.positions()
-      g.decide(fs.reduce(Formula.And(_, _)), "E107")._1 match
-        case _: Result.Proved => Right(g.onCalls)
-        case _                => Left(at.span -> why)
+      val goal = fs.reduce(Formula.And(_, _))
+      Either.cond(g.placing(Ranges.shown(g.decide(goal, "E107")._1))(identity), g.onCalls, at.span -> why)
     }
 
   /** `m` as said of one element. */
