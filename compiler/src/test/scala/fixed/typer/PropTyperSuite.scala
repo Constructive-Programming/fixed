@@ -247,4 +247,15 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     )
     val folded = fixed.compileCode(head + prop.replace("63 * 4", "64 * 4")).diagnostics.map(_.code)
     assertEquals(folded, List(DiagCode.T025), "constant arithmetic that does not fit is T025, as in code")
-    assertEquals(unit.props.map(_.name), List("between.inRange", "Checked.p"))
+    assertEquals(
+      unit.props.map(_.name),
+      List("Checked.p"),
+      "a prop of `Self` in a generator is a condition, not a claim"
+    )
+
+  test("Rule P3.4.a: `--require-proved` asks nothing of the condition that a generator states"):
+    val code = "fn below(n: u64) -> cap of u64 =\n    prop under: Self < n\n\n" +
+      "fn half(n: u64, i: u64 is below(n)) -> u64 = i / 2\n\nfn main() -> () = ()\n"
+    val source = fixed.util.SourceFile.fromString("required.fixed", code)
+    val unit = fixed.Compiler.compile(fixed.CompilationUnit(source, requireProved = true))
+    assertEquals((unit.diagnostics.filter(_.isError), unit.props), (Nil, Nil))

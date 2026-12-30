@@ -31,7 +31,9 @@ unless the prover proves it (`warning[W108]`) or refutes it: a
 counterexample is `error[E102]` and the prop is `failed`, as for any
 prop. `--require-proved` makes
 every assumed or open prop `error[E106]`, and each build reports
-`props: P proved, A assumed, O open, F failed`. A prop body never
+`props: P proved, A assumed, O open, F failed`. A prop that says which
+values a refinement has (`prop inRange: Self < n` in a `fn -> cap`) is
+a condition and no claim, so neither concerns it. A prop body never
 runs, but its arithmetic has its type's meaning, as in code: every
 `+`, `-`, `*`, `/`, `%` and unary `-` in it must be shown free of
 `Overflow` and `DivideByZero` from what holds where it stands (the

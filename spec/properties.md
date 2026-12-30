@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.61
+**Status:** Draft v0.4.62
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.4.61.** New Rule P3.4.a (owner's decision of 2026-12-30): a prop of a cap-generating function that names `Self` is a condition, with no verdict of its own.
 
 **Changes from v0.4.60.** §4.1: the test of a requirement with an `else` (`spec/effects.md` Rule E3.6.e.14) is code made from the props of its generator.
 
@@ -346,6 +348,8 @@ Implicit bindings inside the body:
 - The cap-generating function's parameters (`min`, `max` above) — accessed at quantity 0 per Rule Q5.3.
 
 The body of a `fn -> cap` is the *only* fn body that consists of `prop` declarations — a refinement cap's body is, in effect, a list of obligations, and it produces no value. Every other fn body ends in a value-producing expression per Rule M9.1's logic and may not contain a `prop` (§3.3).
+
+**Rule P3.4.a (A condition is no claim).** A prop of a cap-generating function that names `Self` says which values the refinement has. It is proved where a refinement is established (`spec/effects.md` Rule E3.6.e), and is neither true nor false by itself. So it has no verdict: it is not in the counts of Rule P7.7.b, in the JSON records or in `props.lock`, and `--require-proved` does not ask for it. A prop there that does not name `Self` is a claim as any other.
 
 ### 3.5 Cost props (Rule P3.5) — deferred
 

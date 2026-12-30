@@ -39,6 +39,14 @@ private[fixed] object Premises:
     /** Whether its props are a satisfaction's laws ([[discharges]]). */
     def law: Boolean = typed.nonEmpty
 
+  /** Whether `p`, a prop of a cap-generating function, is a condition on the values of its refinement, proved where one
+    * is established, and no claim of its own (`spec/properties.md` Rule P3.4.a).
+    */
+  private def condition(p: Trees.PropDecl): Boolean = Trees.subtrees(p.body).exists {
+    case Trees.Ident("Self", _) | Trees.StaticCall("Self", _, _, _) => true
+    case _                                                          => false
+  }
+
   /** The homes of `unit`'s props, in source order, named as [[Props.declared]] names them. */
   def homes(unit: CompilationUnit): List[Home] =
     val symbols = unit.symbols
@@ -73,7 +81,7 @@ private[fixed] object Premises:
             case Type.IsBound(bs) => bs.collect { case Type.CapRef(c, _, _) => c }.flatMap(closure)
             case other            => capsOf(other)
           }
-          Some(Home(name, props, self, caps, None))
+          Some(Home(name, props.filterNot(condition), self, caps, None))
         case _: Trees.PropDecl => Some(Home(name, props, None, Nil, None))
         case _                 => None
     }
