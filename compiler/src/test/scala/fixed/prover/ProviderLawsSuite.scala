@@ -2,11 +2,14 @@ package fixed.prover
 
 import java.nio.file.{Files, Path}
 
-import fixed.compileCode
+import scala.concurrent.duration.Duration
+import scala.concurrent.{Await, ExecutionContext, Future}
+
 import fixed.util.{DiagCode, Diagnostic}
+import fixed.{SlowTests, compileCode}
 
 /** The laws of the prelude's capabilities as obligations of a program's own types (`spec/properties.md` Rule P3.1.b). */
-class ProviderLawsSuite extends munit.FunSuite:
+class ProviderLawsSuite extends SlowTests:
 
   test("DenseIndexed.validIndex is per satisfaction, including through extends, and is W116 where it stays open"):
     val code =
@@ -70,12 +73,15 @@ class ProviderLawsSuite extends munit.FunSuite:
     val files =
       Files.list(programs).toArray.toList.collect { case p: Path if p.toString.endsWith(".fixed") => p }.sorted
     val lawful = "satisfies (DenseIndexed|RandomAccess|Updating|Grid|BitSet|SortedNonEmpty)".r
-    val open = files.map(p => p.getFileName.toString.stripSuffix(".fixed") -> Files.readString(p))
+    val found = files.map(p => p.getFileName.toString.stripSuffix(".fixed") -> Files.readString(p))
       .filter((_, code) => lawful.findFirstIn(code).nonEmpty)
-      .map((name, code) =>
-        name -> compileCode(code).diagnostics.filter(_.code == DiagCode.W116).map(_.message.split(' ')(1))
-      )
-      .filter(_._2.nonEmpty)
+    given ExecutionContext = ExecutionContext.global
+    val open = Await.result(
+      Future.traverse(found)((name, code) =>
+        Future(name -> compileCode(code).diagnostics.filter(_.code == DiagCode.W116).map(_.message.split(' ')(1)))
+      ),
+      Duration.Inf
+    ).filter(_._2.nonEmpty)
     val liar = List("Liar.DenseIndexed.validIndex")
     assertEquals(
       open,

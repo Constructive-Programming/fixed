@@ -81,9 +81,16 @@ object Props extends Phase:
       unaided(verdicts)
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
-    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
+    val denied = verdicts.flatMap(v => unheld(unit, v).flatMap(_.broken).headOption.map(v.name -> _)).toMap
+    val settled = verdicts.map(v =>
+      denied.get(v.name).fold(v)(c =>
+        v.copy(result = Result.Refuted(Map.empty, v.result.steps), status = PropStatus.Failed, counterexample = Some(c))
+      )
+    )
+    val own = verdicts.filterNot(v => denied.contains(v.name))
+    unit.copy(props = settled).report(own.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
       props.zip(verdicts).collect { case (pp, v) if pp.left && v.status == PropStatus.Open => leftOpen(v) } ++
-      merged(unit, verdicts) ++ unshown(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++
+      merged(unit, verdicts) ++ verdicts.flatMap(unshown(unit, _)) ++ substituted ++ Premises.needless(unit) ++
       Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit))
 
@@ -173,18 +180,24 @@ object Props extends Phase:
       case p :: rest                               => clean(byName.getOrElse(p, Nil) ++ rest, seen + p)
     clean(byName.getOrElse(name, Nil), Set(name))
 
-  /** `W116` at each satisfaction that leaves a prop of its capability open (`spec/properties.md` Rule P3.1.a). */
-  private def unshown(unit: CompilationUnit, verdicts: List[PropVerdict]): List[Diagnostic] =
-    for
-      l <- unit.typing.toList.flatMap(_.known.laws)
-      v <- verdicts.find(v => v.span == l.prop && v.status == PropStatus.Open).toList
-      case (at, t, false) <- l.shown
-    yield
-      val self = unit.symbols.render(t)
+  /** At each satisfaction, for each prop of its capability that the prover does not show there: `E102` with the
+    * counterexample where it refutes it, else `W116` (`spec/properties.md` Rule P3.1.a).
+    */
+  private def unshown(unit: CompilationUnit, v: PropVerdict): List[Diagnostic] =
+    unheld(unit, v).map { s =>
+      val self = unit.symbols.render(s.of)
       val message = s"prop ${v.name} is open for $self: the prover does not show it of the bodies that $self gives"
       val hint =
         s"a call on a value known only by a bound does not use ${v.name}; `assume prop` in the capability trusts it"
-      Diagnostic(Severity.Warning, DiagCode.W116, at, message, Some(hint))
+      s.broken.fold(Diagnostic(Severity.Warning, DiagCode.W116, s.at, message, Some(hint)))(c =>
+        Diagnostic(Severity.Error, DiagCode.E102, s.at, s"prop failed: ${v.name} for $self; counterexample: $c")
+      )
+    }
+
+  /** The satisfactions for which the typer does not show `v`, a prop of a capability that is open by itself. */
+  private def unheld(unit: CompilationUnit, v: PropVerdict): List[fixed.typer.MemberLaw.Shown] =
+    if v.status != PropStatus.Open then Nil
+    else unit.typing.toList.flatMap(_.known.laws).filter(_.prop == v.span).flatMap(_.shown).filterNot(_.holds)
 
   /** `W116` at a satisfaction that leaves open a law it need not discharge, of a capability of the prelude (Rule P3.1.b). */
   private def leftOpen(v: PropVerdict): Diagnostic =
@@ -473,14 +486,19 @@ object Props extends Phase:
       PropStatus.Proved)
     Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)), laws.toMap)
 
-  /** Whether the prover shows `p`, typed in `unit` with `self` as its `Self`, by the bodies its calls run. */
-  private[fixed] def shows(unit: CompilationUnit, p: Trees.PropDecl, self: Type): Boolean =
-    obligation(unit, Premises.Home(p.name, List(p), Some(self), Nil, None), p, Nil).map(_.matching(Nil)).exists { l =>
-      val found = prove(unit, l.withPremises(l.premises.filter(_.law).map(_.name).toSet), unit.proverSteps)
-      orInduct(unit, l, Set.empty)(found)._1 match
-        case _: Result.Proved => true
-        case _                => false
-    }
+  /** Whether the prover shows `p`, typed in `unit` with `self` as its `Self`, by the bodies its calls run, and the
+    * counterexample where it refutes it.
+    */
+  private[fixed] def shows(unit: CompilationUnit, p: Trees.PropDecl, self: Type): (Boolean, Option[String]) =
+    obligation(unit, Premises.Home(p.name, List(p), Some(self), Nil, None), p, Nil).map(_.matching(Nil)).fold(
+      _ => (false, None),
+      { l =>
+        val found = prove(unit, l.withPremises(l.premises.filter(_.law).map(_.name).toSet), unit.proverSteps)
+        orInduct(unit, l, Set.empty)(found)._1 match
+          case _: Result.Proved => (true, None)
+          case other            => (false, counterexample(other, l.plain))
+      }
+    )
 
   /** The obligation of `p`, declared in `own`, and its candidate premises, the `bodies` of its calls among them; `Left` with the reason outside the
     * fragment. Its data values are `free` ([[Obligation]]) where no data type it or a candidate names has an invariant
