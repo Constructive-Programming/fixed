@@ -545,6 +545,8 @@ object UnfoldTermination:
   /** Whether the branch conditions `conds` establish a bound on the counter in direction `dir`:
     *   - For `Dir.Down`: `c > lo`, `lo < c`, `!(c <= lo)`, `!(lo >= c)`, or (unsigned) `c != 0` / `!(c == 0)`
     *   - For `Dir.Up`: `c < hi`, `hi > c`, `!(c >= hi)`, `!(hi <= c)`
+    *   - The same with `c >= k` or `c <= k`, for a number `k` that is not the last one of the type in that direction:
+    *     `c >= 2` is `c > 1`
     * Each condition is checked in the lexical environment where it was evaluated.
     */
   private def hasBoundGuard(
@@ -557,6 +559,7 @@ object UnfoldTermination:
     conds.exists(states(_) { (op, l, r, locals) =>
       val cOnLeft = isCounter(l, path, locals) && !mentionsCounter(r, path, locals)
       val cOnRight = isCounter(r, path, locals) && !mentionsCounter(l, path, locals)
+      val inside = List(l -> cOnRight, r -> cOnLeft).exists((bound, facing) => facing && isInside(bound, dir, vt))
       (dir, op) match
         case (Dir.Down, Gt) if cOnLeft                              => true
         case (Dir.Down, Lt) if cOnRight                             => true
@@ -564,8 +567,16 @@ object UnfoldTermination:
         case (Dir.Down, Neq) if vt.lo >= 0 && cOnRight && isZero(l) => true
         case (Dir.Up, Lt) if cOnLeft                                => true
         case (Dir.Up, Gt) if cOnRight                               => true
+        case (Dir.Down, Ge) | (Dir.Up, Le) if cOnLeft               => inside
+        case (Dir.Down, Le) | (Dir.Up, Ge) if cOnRight              => inside
         case _                                                      => false
     })
+
+  /** Whether `t` is a number with another one of the type `vt` after it in direction `dir`. */
+  private def isInside(t: Tree, dir: Dir, vt: VarType): Boolean = t match
+    case Trees.IntLit(v, _)          => if dir == Dir.Down then v > vt.lo else v < vt.hi
+    case Trees.Ascribed(inner, _, _) => isInside(inner, dir, vt)
+    case _                           => false
 
   /** Whether `cond` states a comparison that `holds` accepts, with the environment to read its sides in: by itself, in a
     * conjunction, or negated.

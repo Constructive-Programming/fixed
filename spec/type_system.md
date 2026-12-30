@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.63
+**Status:** Draft v0.5.64
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.34.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.63.** Rule 7.4.i, shape 1 (owner's decision of 2026-12-30): a guard may include the number it compares with, so `if n < 2` serves as `if n <= 1` does. Before, the step needed `Diverge`.
 
 **Changes from v0.5.62.** Rule 6.3.3 (owner's decision of 2026-12-30): an argument of a refinement may be arithmetic, also on parameters: `ofSides(n / 2, n / 2)`.
 
@@ -1619,7 +1621,7 @@ Rule 7.4.h still says which recursion is accepted. A function that it refuses is
 
 The program states no measure (owner's decision, fourth round of P6: shapes now, an explicit measure later). The static check establishes termination, with the status `proved`, for the steps of these shapes, and for no other:
 
-1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), taking a remainder by the counter itself (`x % c`, which is below `c`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))`, `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`, or `(pair, build) -> let (x, y) = pair; if y == 0: Nil else: Cons(y, build((y, x % y)))`. The guard may also state the move itself, whatever the next value is made of: with `let p = e`, a call `build(p)` under `p < i` moves down and one under `p > i` moves up, and an integer type has finitely many values on either side. The guard and the seed must name one `let`, since a name bound again may have another value: `(i, build) -> let p = parent.at(i); if p < i: Up(build(p)) else: First(i)`.
+1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), taking a remainder by the counter itself (`x % c`, which is below `c`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))`, `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`, or `(pair, build) -> let (x, y) = pair; if y == 0: Nil else: Cons(y, build((y, x % y)))`. The guard is strict (`k > e`, `i < e`) for any `e`, or includes a number that is not the last of the type in the direction of the move: the `else` of `if n < 2` says `n >= 2`, which is `n > 1`, and `u >= 0` says nothing of an unsigned `u`. The guard may also state the move itself, whatever the next value is made of: with `let p = e`, a call `build(p)` under `p < i` moves down and one under `p > i` moves up, and an integer type has finitely many values on either side. The guard and the seed must name one `let`, since a name bound again may have another value: `(i, build) -> let p = parent.at(i); if p < i: Up(build(p)) else: First(i)`.
 2. **A structure.** Every new recursive seed is a strict sub-value of the seed, in the sense of Rule 7.4.h: a step that matches the seed `xs` and returns `Nil` for `Nil` and `Cons(f(h), build(t))` for `Cons(h, t)`.
 
 A step of another shape leaves traversal-induced `Diverge` in the row; the program declares it, uses `unfoldN` below, or assumes a prop (`assume prop`, `spec/properties.md`). A way to state a measure in the program is open (OQ-T4).

@@ -36,6 +36,26 @@ class UnfoldingSuite extends FunSuite:
     val rest = List("build(k)", "List.Cons(k, build(k).map((x) -> x))", "[k - 1].fold([], (_, x) -> build(x))")
     rest.foreach(b => assertEquals(errors(of(b)).map(_._1), List(DiagCode.E080), b))
 
+  test("a guard with `<` or `<=` and a number is as good as the strict one beside it"):
+    def of(ty: String, body: String) =
+      s"fn f(n: $ty) -> List of $ty with Overflow = List.unfold(n, (k, build) -> $body)\n"
+    val ending = List(
+      of("u32", "if k < 2: [k] else: if build(k - 2).fold(true, (_, _) -> false): [] else: build(k - 1)"),
+      of("u32", "if 1 <= k: build(k / 2) else: []"),
+      of("i32", "if k < 0: [] else: List.Cons(k, build(k - 1))"),
+      of("u8", "if k > 254: [] else: List.Cons(k, build(k + 1))"),
+      of("u8", "if 9 >= k: build(2 * k + 1) else: []")
+    )
+    ending.foreach(accepted)
+    val endless = List(
+      of("u32", "if k < 0: [] else: build(k / 2)"),
+      of("u32", "if k >= 0: build(0) else: []"),
+      of("u8", "if k <= 255: build(k + 1) else: []"),
+      of("u32", "if k <= 2: build(k - 1) else: []"),
+      of("u32", "if n < k: [] else: build(k + 1)")
+    )
+    endless.foreach(p => assertEquals(errors(p).map(_._1), List(DiagCode.E080), p))
+
   test("a remainder by the counter is smaller, where the counter is unsigned and not 0"):
     def of(ty: String, body: String) =
       s"""fn f(a: $ty, b: $ty) -> List of $ty with DivideByZero + Overflow =
