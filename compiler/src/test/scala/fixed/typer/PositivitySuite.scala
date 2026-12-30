@@ -4,10 +4,10 @@ import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
 import fixed.util.{SourceFile, Span}
 import fixed.{CompilationUnit, Compiler}
 
-/** Strict positivity of `data` declarations (closing `OQ-T5` for proof-relevant types): direct and
+/** The knots of a program (`spec/type_system.md` Rule 7.4.n). In `data` declarations direct and
   * nested occurrences, higher-order codomains and strictly positive data parameters pass; arrow
   * domains, effect rows and non-positive data parameters do not, including the double-negated,
-  * mutually recursive and indirect shapes.
+  * mutually recursive and indirect shapes. Effects and capabilities are part of the same graph.
   */
 class PositivitySuite extends munit.FunSuite:
 
@@ -22,7 +22,7 @@ class PositivitySuite extends munit.FunSuite:
     val unit = compiled(source)
     Positivity
       .checkData(unit.symbols, unit.symbols.scope(name))
-      .map(v => (unit.symbols(v.data).name, v.variant, v.field, v.reason))
+      .map(v => (unit.symbols(v.data).name, v.owner, v.field, v.reason))
 
   private def positive(source: String, name: String): Unit =
     assertEquals(violations(source, name), Nil, source)
@@ -87,7 +87,7 @@ class PositivitySuite extends munit.FunSuite:
     val applied = Type.AppliedVar(0, List(Type.TypeRef(data, Nil)))
     val (table, _) = withVariant.enter("f", variant, SymKind.Field, applied, Span.NoSpan)
     val List(violation) = Positivity.checkData(table, data): @unchecked
-    assertEquals((table(violation.data).name, violation.variant, violation.field), ("Bad", "Mk", "f"))
+    assertEquals((table(violation.data).name, violation.owner, violation.field), ("Bad", "Mk", "f"))
     assert(violation.reason.contains("abstract type constructor"), violation.reason)
     val (clean, _) =
       withVariant.enter("g", variant, SymKind.Field, Type.AppliedVar(0, List(Type.PrimType("u64"))), Span.NoSpan)
@@ -97,8 +97,29 @@ class PositivitySuite extends munit.FunSuite:
     val unit = compiled("fn f() -> u64 = 0\n")
     assertEquals(Positivity.checkData(unit.symbols, unit.symbols.scope("f")), Nil)
 
-  test("isStrictlyPositive agrees with checkData"):
-    val good = compiled("data L:\n    E\n    C(h: u64, t: L)\n")
-    assert(Positivity.isStrictlyPositive(good.symbols, good.symbols.scope("L")))
-    val bad = compiled("data Rec:\n    R(f: Rec -> u64)\n")
-    assert(!Positivity.isStrictlyPositive(bad.symbols, bad.symbols.scope("Rec")))
+  test("an operation whose result performs its effect is a knot, a parameter that performs it is none"):
+    val knot = "effect Ask:\n    fn ask -> (() -> u64 with Ask)\n"
+    assertEquals(negative(knot, "Ask").map((_, owner, op, _) => (owner, op)), List(("Ask", "ask")))
+    positive("effect Fork:\n    fn fork(f: () -> u64 with Fork) -> u64\n", "Fork")
+    negative("effect Ask:\n    fn put(f: (() -> u64 with Ask) -> u64) -> u64\n", "Ask")
+    negative("effect Ask:\n    fn put(fs: List of (() -> u64 with Ask)) -> u64\n", "Ask")
+
+  test("two effects that give functions of each other are knots"):
+    val source = "effect A:\n    fn a -> (() -> u64 with B)\n\neffect B:\n    fn b -> (() -> u64 with A)\n"
+    assertEquals(negative(source, "A").map(_._3).toSet, Set("a", "b"))
+
+  test("a field whose function performs an effect that gives the data type is the knot, not the operation"):
+    val source = "data D:\n    D(f: () -> u64 with Ask)\n\neffect Ask:\n    fn ask -> D\n"
+    assertEquals(negative(source, "D").map((_, owner, field, _) => (owner, field)), List(("D", "f")))
+    assertEquals(negative(source, "Ask"), negative(source, "D"))
+
+  test("a field typed by a capability is a knot where a data type that satisfies it is not strictly positive"):
+    val foo = "cap Foo:\n    fn run(p: Part) -> u64\n\ndata D:\n    D(x: is Foo of D)\n\n"
+    val held =
+      "data Neg of X:\n    N(f: X -> u64)\n\nNeg satisfies Foo:\n    fn run(p: X) = match self:\n        Neg.N(f) => f(p)\n"
+    assertEquals(negative(foo + held, "D").map((_, owner, field, _) => (owner, field)), List(("D", "x")))
+    val kept = "data Box of X:\n    B(v: X)\n\nBox satisfies Foo:\n    fn run(p: X) = 1\n"
+    positive(foo + kept, "D")
+
+  test("the prelude has no knot"):
+    assertEquals(Positivity.knots(compiled("fn f() -> u64 = 0\n").symbols), Set.empty)

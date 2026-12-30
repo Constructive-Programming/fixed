@@ -290,8 +290,8 @@ object Cardinality:
     product(fields.map(field => recurLabel(symbols, field, cycle)))
 
   /** The labels a field carries at one recursive step. A recursive position itself contributes no
-    * label; a tuple multiplies its parts; a function holding the recursive value is the known gap
-    * of `spec/type_system.md` OQ-T5 and is unbounded.
+    * label; a tuple multiplies its parts; a function holding the recursive value is
+    * unbounded (`spec/type_system.md` Rule 7.4.n).
     */
   private def recurLabel(symbols: SymbolTable, t: Type, cycle: Set[SymbolId]): Option[Count] =
     if !mentionsCycle(symbols, t, cycle) then ofType(symbols, t)

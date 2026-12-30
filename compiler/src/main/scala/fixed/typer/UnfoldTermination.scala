@@ -43,9 +43,8 @@ object UnfoldTermination:
   def check(s: TyperState, data: SymbolId, call: Trees.StaticCall): TyperState =
     if proved(s, data, call) then s
     else
-      val diverge = s.symbols.prelude.get("Diverge").map(EffectBound(_, Nil)).toList
       val recorded = s.copy(types = s.types.resolved(call, Resolution.UnprovedUnfold))
-      Effects.perform(recorded, EffectRow(diverge), call.span)
+      Effects.perform(recorded, Effects.diverge(s), call.span)
 
   /** A condition captured with the lexical environment in force where the condition was evaluated,
     * so later shadowing of names cannot alter what the condition referred to.

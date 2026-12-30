@@ -10,7 +10,7 @@ columns, and slices or the marks in a cell.
 
 **How a cell was filled.** About 630 small programs, one or more a cell, made from templates. A program was type checked, and
 where the cell is about running it was built by default and with `--no-specialise`, and each build was run with one lane and with
-eight. Results and exit codes had to agree; the one program where they do not is gap 1. Verdicts about lanes and tests come from
+eight. Results and exit codes had to agree, and do since gap 1 is closed. Verdicts about lanes and tests come from
 `--explain-memory` and `--explain-effects`, counts from `--stats`. A cell is one shape of program, so "yes" means that this
 shape works, not that all do.
 
@@ -191,28 +191,14 @@ programs, the pure generic `a.set`, did not type check as written.)
 | filling an array, `f(a.set(i, v), i + 1)` | `T027` | · |
 | an `unfold` of a record that a `match` takes apart | yes | yes |
 | the same, the record read by its fields | yes | yes |
-| through data that holds a function of itself | yes, with no `Diverge` | **gap**: may hang |
+| through data that holds a function of itself, also behind a capability | `E080` without `Diverge` | · |
+| the same `with Diverge` | yes | seq, or `E113` |
+| through an operation that gives a function of its own effect | `E080` without `Diverge` | · |
+| through one that takes such a function, `fork` | as the handler goes, which calls itself | as the handler |
 
-The last row is OQ-T5, accepted by the owner until it becomes a problem. With lanes it is one. The left side fails, and a handler
-turns that into a value; the right side never ends. In order, the right side is never started:
-
-```
-data F:
-    F(f: F -> u64)
-
-fn app(x: F) -> u64 =
-    match x:
-        F.F(f) => f(x)
-
-fn ends(n: u64) -> u64 = if n == 0: 1 else: app(F.F((y) -> app(y)))
-
-handle (par Two.Two(fails(n), ends(n))).a:   // `fails` performs `Fail`
-    Fail.fail(e) => e
-    return(v) => v
-```
-
-It hung in 3 of 40 runs with eight lanes, and in 5 of 20 where the call is in a loop; never with one lane, and never without `par`.
-Rule Q5.13.c promises the result of the sequential program, and rests on Rule Q5.13.a.1, that nothing without end enters a lane.
+The last four rows are Rule 7.4.n of `spec/type_system.md` (2026-12-30). Before, such a program was accepted with no `Diverge`, and a
+lane could wait for it for ever, where the sequential program ends by an abort before it: gap 1. Rule Q5.13.c promises the result of
+the sequential program, and rests on Rule Q5.13.a.1, that nothing without end enters a lane.
 
 ## Cut 6: contract × contract × memory
 
@@ -332,7 +318,7 @@ failure, and 64 KiB for 1,000 calls is 65 bytes a call. A pending failure is one
 | Classes with laws (Haskell) | is a form | `Parallel`: `Monoid` owes its laws | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
 | Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes |
-| Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
+| Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in | `T027` | · |
 | Random testing (QuickCheck), as the falsifier | a false `assume` is `E102` | · | · | · |
 
 Rust is named in the documents for coherence only. The nearest things here are `consume`, resources and inferred borrowing;
@@ -348,7 +334,7 @@ no lifetime is ever written. That is the largest difference in use: when a borro
 | Haskell's laws and Bend's forks | Taken for loops over a range or an array: a sum, a count, or a `foldMap` over any `Monoid`, whose laws are proved or assumed, runs in lanes (site 3 of Rule Q5.13.a). Not for a signed checked `+` (gap 18). |
 | Lean's shared counts and Bend's forks | Not taken: atomic counts for marked values would allow "keeps a shared string" in every form. A `par` allows it without: the parent counts before the fork. |
 | ParLang's closures and Bend's forks | They fit in a program compiled from its source: a `par` is judged by the closures that can reach its calls, and by no other. In a package a lane may not call a closure at all (gap 16). |
-| Agda's totality and Koka's closures | OQ-T5; harmless alone, a hang with lanes. |
+| Agda's totality and Koka's closures | They fit through the row: to take a function out of data that it can be given to performs `Diverge`, and so does an operation that gives one of its own effect. |
 
 ## Cut 10: who wrote the code × obligation × source of the fact
 
@@ -409,7 +395,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
 | 34 | A resource inside a type given for a bound, `rest(xs)` with `fn rest(xs: C is Sequencing of H) -> C = xs.tail()`: the call through the bound does not show that the member hands on a part of `xs`, so the part is released twice. The same call on a `List of H` is `E072` | wrong result | 6 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
@@ -451,12 +436,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
 | 22 | A type the compiler chooses, `-> is Folding of u64`: `B005` for a `pub fn` or `pub let` of a package, and for a field, an element of a list, the result of a member and that of a nested `fn`, unless it is the type the compiler takes for the bound; the result of a top-level `fn` and a constant work in one program (2026-12-29) | refused | 7 |
 
-Suggestions:
-
-- **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
-  data would perform `Diverge`; the lanes then refuse it by the rule they have. Decided by the
-  owner (2026-12-26): not now; first the proof that a function ends is exposed as an attribute (`docs/decisions/P11-metaprogramming.md`, §9).
-
 ## What the Lean proofs say of each interaction
 
 `formal/` proves things of small models, not of the compiler ([README](../formal/README.md)). For the interactions of this page:
@@ -465,7 +444,7 @@ Suggestions:
 |---|---|---|
 | order of lanes × aborts | `Parallel.same_result`, `par_same` | the first abort in order counts, if every element ends |
 | `Diverge` × lanes | `Divergence.lanes_same`, `lanes_hang` | that condition is needed: without it a fork hides an abort for ever |
-| data that holds a function of itself × totality | `Divergence.no_self_data` | gap 1: where such data exists, not every function returns, whatever the rows say |
+| data that holds a function of itself × totality | `Divergence.no_self_data` | where such data can be used, not every function returns. So its use performs `Diverge` (`spec/type_system.md` Rule 7.4.n) |
 | removed checks × lanes | `Facts.lanes_same`, `lanes_wrong`, `lanes_after` | a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more. It need not wait for a check that it does not use (`ahead_ok`) |
 | early abort × facts | `Facts.after_ok` | gap 9 can be closed for an `if` that aborts: a lane after one takes it again (`repeated_ok`). It cannot for a check of arithmetic on an earlier result, which a lane does not wait for; `LanesSuite` pins that no proof uses one |
 | derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |

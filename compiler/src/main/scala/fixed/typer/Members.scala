@@ -324,7 +324,7 @@ object Members:
         val fields = s.symbols.fieldsOf(variant.id).toList
         fields.find(_.name == name).map { f =>
           val (s1, t) = instantiate(s, f.info, Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set.empty))
-          val found = (s1, Type.ArrowType(Type.TupleType(Nil), t, EffectRow.empty))
+          val found = (s1, Type.ArrowType(Type.TupleType(Nil), t, Effects.using(s1, List(f.id))))
           val origin = Resolution.Field(variant.id, fields.indexOf(f))
           Candidate(origin, () => found, Candidate.Own, origin)
         }
@@ -499,7 +499,8 @@ object Members:
     val (s0, r) = s.fresh
     val (sr, entry) = Rows.fresh(s0)
     val row = EffectRow(List(entry))
-    val (s1, cases) = mapAccum(sr, s.symbols.variantsOf(data).toList) { (si, v) =>
+    val variants = s.symbols.variantsOf(data).toList
+    val (s1, cases) = mapAccum(sr, variants) { (si, v) =>
       val declared = s.symbols.fieldsOf(v.id).toList.flatMap { f =>
         val folded = foldedSelf(s.symbols, data, f.info, r)
         if folded == f.info || form == Paras.Form.Fold then List(folded)
@@ -512,7 +513,8 @@ object Members:
       val (si1, fields) = instantiate(si, Type.TupleType(declared), sub)
       (si1, Type.ArrowType(fields, r, row))
     }
-    (s1, Type.ArrowType(Type.TupleType(cases), r, row))
+    val read = Effects.using(s, variants.flatMap(v => s.symbols.fieldsOf(v.id)).map(_.id))
+    (s1, Type.ArrowType(Type.TupleType(cases), r, EffectRow(entry :: read.effects)))
 
   /** The static member `name` of the data type, effect, type parameter or capability `owner`,
     * instantiated: the first of [[staticCandidates]] where it is a capability's member. `layer`
@@ -640,7 +642,8 @@ object Members:
     val (s1, args) = freshArgs(s, effect)
     instantiate(s1, info, Subst(Subst.of(s1.symbols.typeParamsOf(effect), args), Set(op))) match
       case (s2, Type.ArrowType(l, r, fx)) =>
-        (s2, Type.ArrowType(l, r, EffectRow(fx.effects :+ EffectBound(effect, args))))
+        val own = EffectBound(effect, args) :: Effects.using(s, List(op)).effects
+        (s2, Type.ArrowType(l, r, EffectRow(fx.effects ::: own)))
       case other => other
 
   /** Fresh variables for the `of` parameters of `owner` (a data type, an effect or a capability),

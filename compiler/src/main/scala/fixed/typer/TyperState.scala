@@ -53,6 +53,7 @@ final case class ClauseInfo(
   * table removes. `fnBodies`: the declaration of each top-level `fn` by its symbol, for the helpers a bounded unfold's
   * seed bounds inline ([[UnfoldBounds]]). `unfoldBounds`: each bounded `unfold` of this round whose step keeps seed
   * bounds ([[UnfoldBounds]]). `written`: the result as written of each `fn` whose body settled it ([[Results]]).
+  * `knots`: the fields and operations whose use performs `Diverge` ([[Positivity]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -108,7 +109,8 @@ final case class TyperState(
     released: Set[SymbolId] = Set.empty,
     fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
     unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
-    written: Map[SymbolId, Type] = Map.empty
+    written: Map[SymbolId, Type] = Map.empty,
+    knots: Set[SymbolId] = Set.empty
 ):
   /** This state with the table `next`, which extends its own, and a type table of its own. */
   def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))

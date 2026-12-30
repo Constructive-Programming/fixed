@@ -96,7 +96,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `array_laws` and `array_orders`: the same for arrays, whose elements are their fields (Rule S4.7.f). `same_by_position` and
   `compare_by_position`: the loop over positions, with the sizes first or last, computes the derived members.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
-  `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
+  `lanes_hang` shows why. `no_self_data`: where a function can be given itself, through data or an effect,
+  not every function returns a value, so what uses such a field or operation performs `Diverge` (`spec/type_system.md` Rule 7.4.n).
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, `backend/Reductions.scala`). `call_same`: however the range is cut, the
   lanes' result is the loop's, or its failure, for an `op` that is associative as far as it returns, if the loop runs again in
   order when a run fails. `assoc_unsigned`: a checked sum of unsigned numbers is. `signed_differs` and `product_differs`: a
