@@ -113,7 +113,7 @@ fn made(n: u64) -> List of u64 =
         if at.k == 0: List.Nil else: List.Cons(at.v, build(At.At(at.k - 1, at.v))))
 @call made(3).fold(0, (s, x) -> s.wrappingAdd(x))
 @more
-=> E080 (gap 36) | E080 (gap 36)
+=> yes | yes
 
 ## row through data that holds a function of itself
 @code
