@@ -78,7 +78,7 @@ fn pick(n: u64, a: Arr, i: u64) -> u64 is good(n, a) with Fail of u64 = if $when
 fn run(i: u64, n: u64, a: Arr) -> u64 with Fail of u64 + OutOfBounds =
     let i = pick(n, a, i)
     $op
-=> yes | yes | yes | yes | yes | yes | E080 E107 (gap 21)
+=> yes | yes | yes | yes | yes | yes | yes
 
 ## row invariant, through its fields
 @code

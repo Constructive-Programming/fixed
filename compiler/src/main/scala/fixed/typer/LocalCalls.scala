@@ -77,7 +77,7 @@ object LocalCalls:
   private def at(s: TyperState, site: Span, args: List[(SymbolId, Tree)], self: Option[SymbolId])(using
       ctx: Context
   ): LocalCall =
-    val g = RangeGoal(s, ctx, None, site)
+    val g = RangeGoal(s, ctx, site)
     g.assumeFacts()
     val passed = args.map((p, a) => (p, g.here(a), g.path(a, ctx.local)))
     val had = g.hyps.size

@@ -93,7 +93,7 @@ object OwnSizes:
     found.toMap
 
   private def goal(s: TyperState, at: Tree): Option[RangeGoal] =
-    s.contextOf(at).map(RangeGoal(s, _, None, at.span, arrays = true, branches = true))
+    s.contextOf(at).map(RangeGoal(s, _, at.span, arrays = true, branches = true))
 
   private def own(s: TyperState, body: Tree): Option[Own] =
     for

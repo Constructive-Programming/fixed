@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.55
+**Status:** Draft v0.4.56
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.4.55.** Rule P3.4 (owner's decision of 2026-12-30): the body of a cap-generating function may end in a call of another one, or in a sum of such calls, `fn percent() -> cap of u64 = from(1) + upto(100)`. Before, such a body was accepted and stated nothing. One that is made from itself, or from a function that makes no capability, is `T002`.
 
 **Changes from v0.4.54.** Rule P4.2.a no longer names Rule E3.6.e.13 of `spec/effects.md` as a place where a check may go: a bound removes none (owner's decision of 2026-12-30). Rule P3.2.a: a literal whose type is a type parameter, or a data type of the program, is no number for the prover, so an invariant that needs its value is `E111`.
 
@@ -306,7 +308,7 @@ The JSON report of the props lists what each derived `==` states under `derived`
 
 ### 3.4 `fn -> cap` returns — refinement caps (Rule P3.4)
 
-A function whose return type is `cap of T` (or `cap extends C`) — a **cap-generating function** per type_system.md §6.3 — has a body composed entirely of `prop` declarations. The body defines the refinement cap's invariants:
+A function whose return type is `cap of T` (or `cap extends C`) — a **cap-generating function** per type_system.md §6.3 — has a body composed of `prop` declarations, and may end in a sum of calls of other such functions. The body defines the refinement cap's invariants:
 
 ```fixed
 fn between(min: N is Ord, max: N) -> cap of N =
@@ -321,7 +323,22 @@ Implicit bindings inside the body:
 - `Self` — the value being constrained (an `N` that satisfies the generated cap). Where the cap constrains a data type, `Self.width` is that value's field: `fn wide(w: u64) -> cap of Side = prop same: Self.width == w`. The parameters of the generator may be data values too, whose fields are read the same way (`v.width`).
 - The cap-generating function's parameters (`min`, `max` above) — accessed at quantity 0 per Rule Q5.3.
 
-The body of a `fn -> cap` is the *only* fn body that consists of `prop` declarations — a refinement cap's body is, in effect, a list of obligations, and it produces no value. Every other fn body ends in a value-producing expression per Rule M9.1's logic and may not contain a `prop` (§3.3).
+**A generator made of others** (owner's decision of 2026-12-30). The last item of the body may be a call of a cap-generating function, or several joined with `+`, as after `is` (`spec/type_system.md` Rule 6.3.0). The function then claims what each of them claims, and its own props. An argument of such a call is what Rule 6.3.3 of `spec/type_system.md` admits, a parameter of the function among it:
+
+```fixed
+fn from(low: u64) -> cap of u64 =
+    prop above: low <= Self
+
+fn percent() -> cap of u64 =
+    prop under: Self <= 100
+    from(1)
+
+fn chance(least: u64) -> cap of u64 = percent() + from(least)
+```
+
+A function that is made from itself, directly or through others, states nothing, and is `error[T002]`; so is a call of a function that makes no capability. The identity of the capability is that of the function called (`spec/type_system.md` Rule 6.3.1): `percent()` and `from(1)` with the same prop written out are two capabilities.
+
+The body of a `fn -> cap` is the *only* fn body that holds `prop` declarations — a refinement cap's body is, in effect, a list of obligations, and it produces no value. Every other fn body ends in a value-producing expression per Rule M9.1's logic and may not contain a `prop` (§3.3).
 
 ### 3.5 Cost props (Rule P3.5) — deferred
 

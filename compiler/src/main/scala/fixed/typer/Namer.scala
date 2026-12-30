@@ -335,8 +335,17 @@ object Namer:
     val (c1, t) = fnSignature(c, fn, anonymousBounds = true, refinable = true)
     fn.returnType match
       case Some(_: Trees.CapType) =>
-        (c1.copy(table = c1.table.generator(id, fixed.prover.Props.ofFn(fn))), t)
+        val (c2, sum) = mapAccum(c1, fn.body.flatMap(generatorSum).getOrElse(Nil))(capBound)
+        val from = sum.flatten.collect { case r: Type.RefinementType => r }
+        (c2.copy(table = c2.table.generator(id, fixed.prover.Props.ofFn(fn), from)), t)
       case _ => (c1, t)
+
+  /** The calls whose sum ends the body `t` of a cap-generating function, if one does. */
+  private def generatorSum(t: Tree): Option[List[Tree]] = Trees.bare(t) match
+    case Trees.Block(ts, _)                            => ts.lastOption.flatMap(generatorSum)
+    case Trees.BinOp(Trees.BinOperator.Add, a, b, _)   => generatorSum(a).zip(generatorSum(b)).map(_ ++ _)
+    case Trees.Apply(Trees.Ident(name, _), args, span) => Some(List(Trees.RefinementCall(name, args, span)))
+    case _                                             => None
 
   /** `(params) -> ret with fx`. Parameters become `ValueParam` symbols in scope for the rest of the
     * signature (refinement calls such as `between(lo, hi)` refer to them).

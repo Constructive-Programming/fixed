@@ -599,6 +599,21 @@ parameter that has the same refinement. A refinement
 costs nothing at run time: nothing wraps the value. `cap Between(min:
 N is Ord, max: N) of N` is sugar for the function `between`.
 
+A generator may be made of others, joined with `+`, after its own props if
+it has any ([`properties.md`](../properties.md) Rule P3.4):
+
+```fixed
+fn from(low: u64) -> cap of u64 =
+    prop above: low <= Self
+
+fn upto(high: u64) -> cap of u64 =
+    prop under: Self <= high
+
+fn percent() -> cap of u64 = from(1) + upto(100)
+
+fn share(p: u64 is percent()) -> u64 = 100 / p
+```
+
 A `data` type can take value parameters in its `of` clause. Different
 bounds then give different types:
 
@@ -718,7 +733,18 @@ fn scaled(n: u64) -> u64 with Overflow =
 the refinement ([`effects.md`](../effects.md) Rule E3.6.e.11). The prelude's
 `ascii()` is a `u8` below 128. The compiler proves it where the elements come
 from: what the function of a `tabulate` returns, the value of a `set`, and
-the parameters and results that say so.
+the parameters and results that say so. In return it knows it of each
+element that `a.at(i)` gives, or that a `map` or a `fold` takes:
+
+```fixed
+fn low() -> cap of u64 =
+    prop under: Self < 5
+
+fn total(a: Array of u64 is low()) -> u64 =
+    a.fold(0, (sum, x) -> sum.wrappingAdd(x * 2))
+
+fn remainders(n: u64) -> u64 = total(Updating.tabulate(n, (i) -> i % 5))
+```
 
 Text can so be made of bytes without a test at run time, and without a
 function that trusts its caller: `String.fromUtf8` performs `Decode`, and

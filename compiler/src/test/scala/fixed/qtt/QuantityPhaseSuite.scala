@@ -36,6 +36,8 @@ class QuantityPhaseSuite extends munit.FunSuite:
     assertEquals(dropped(code), List(code.indexOf("- 1"), code.indexOf("a + 3")))
     assertEquals(dropped("fn f(a: i64) -> i64 with Overflow =\n    let g = a * 2\n        - 1\n    g\n"), Nil)
     assertEquals(dropped("fn u() -> () = ()\n\nfn f() -> i64 =\n    u()\n    1\n"), Nil)
+    val made = "fn from(n: u64) -> cap of u64 =\n    prop above: n <= Self\n"
+    assertEquals(dropped(made + "fn small() -> cap of u64 =\n    prop under: Self < 5\n    from(1)\n"), Nil)
 
   test("Rule 5.11: an ascribed callee and an ascribed let-bound lambda are counted as the plain ones"):
     val code = "fn k(x: i64, _y: i64) -> i64 = x\nfn c(z: i64) -> i64 = (k is (i64, i64) -> i64)(1, z)\n"

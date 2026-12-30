@@ -52,7 +52,7 @@ fn run(a: Array of u64, i: u64 is fits(a) + from(3), n: u64) -> u64 with OutOfBo
 fn again(a: Array of u64) -> cap of u64 = fits(a)
 
 fn run(a: Array of u64, i: u64 is again(a), n: u64) -> u64 with OutOfBounds = $op
-=> E080 (gap 25) | E080 (gap 25) | test (gap 25)
+=> yes | yes | yes
 
 ## row generated: an argument that is computed
 @code

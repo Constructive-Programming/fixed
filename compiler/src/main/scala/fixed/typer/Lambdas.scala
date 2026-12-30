@@ -49,7 +49,7 @@ private[typer] object Lambdas:
     val (s1, inner, paramTypes) = t.params.lazyZip(wanted).lazyZip(written).toList
       .foldLeft((sa, named, List.empty[Type])) { case ((si, ci, acc), (p, expectedParam, ann)) =>
         val (si1, declared) = expectedParam.orElse(own.flatMap(_ => ann)).fold(si.fresh)(si -> _)
-        val si2 = ann.fold(si1)(Typer.unify(si1, p.span, _, declared))
+        val si2 = OpenTypes.known(ann.fold(si1)(Typer.unify(si1, p.span, _, declared)), p.span, declared)
         val (table, id) = si2.symbols.enter(p.name, ci.owner, SymKind.Local, declared, p.span)
         (
           si2.reservedName(p.name, p.span).copy(symbols = table).record(p, declared),

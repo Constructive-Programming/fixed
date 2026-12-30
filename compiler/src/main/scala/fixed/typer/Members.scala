@@ -312,9 +312,9 @@ object Members:
       case t @ Type.PrimType(_)                                           =>
         s.symbols.satisfactionsOf(t) ++ numeric.filter(_ => isNumeric(s, t))
       case t @ Type.CapRef(_, _, _) => List(t)
-      case Type.IsBound(bs)         => bs
       case Type.TypeVar(id)         => s.unifier.boundsOf(id) ++ numeric.filter(_ => s.unifier.numericVars(id))
       case Type.AppliedVar(id, _)   => s.unifier.boundsOf(id)
+      case Type.IsBound(bs)         => bs
       case _                        => Nil
 
   /** A field of a single-variant data type, as a zero-argument member. */

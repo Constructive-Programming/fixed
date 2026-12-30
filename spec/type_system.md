@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.57
+**Status:** Draft v0.5.58
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.57.** Rule 6.3.0: a cap-generating function may be made of others (`spec/properties.md` Rule P3.4).
 
 **Changes from v0.5.56.** Rules 7.4.n and 4.3.d are the owner's decisions of 2026-12-30: what takes a function that can be given itself out of its value performs `Diverge`, for now, and a second parameter of one name is an error. Rule 4.3.d: `_` names a parameter of a lambda only.
 
@@ -879,7 +881,7 @@ fn validateAge(age: u8 is between(0, 150)) -> u8 = age
 //                       ^^^^^^^^^^^^^^^^ RefinementCall (per grammar §10)
 ```
 
-Per the grammar (`syntax_grammar.ebnf` §10 — `CapBound = CapRef | RefinementCall | PrimitiveType`), a `RefinementCall` is exactly `LOWER_IDENT "(" ArgList? ")"` — the lowercase generator name applied to value-args. The result is a refinement cap that the typer treats as if it were a Marker-classified cap with the generator's prop body as obligation.
+Per the grammar (`syntax_grammar.ebnf` §10 — `CapBound = CapRef | RefinementCall | PrimitiveType`), a `RefinementCall` is exactly `LOWER_IDENT "(" ArgList? ")"` — the lowercase generator name applied to value-args. The result is a refinement cap that the typer treats as if it were a Marker-classified cap with the generator's prop body as obligation. That body may end in such calls itself, joined with `+`, whose obligations it then has too (`spec/properties.md` Rule P3.4).
 
 **What may stand before `is`** (owner's decision, fourth round of P6). A refinement applies to any type that is already known, not only to a type parameter: a primitive type (`u8 is between(0, 150)`), a declared type (`Bytes is validUtf8()`), an applied type in parentheses (`(List of u8) is nonEmpty()`); grammar `RefinedType`. Where the name before `is` is a type in scope and every bound of the chain is a refinement call, the form refines that type and binds no name, so Rule 4.3.d (`T004`) does not apply to it. Without parentheses an `is` after `of` belongs to the argument: `List of u8 is positive()` refines the element. (Both readings confirmed by the owner.) As built, the parser reads a primitive type before `is` (`u64 is between(0, 150)`, the same tree as `is u64 + between(0, 150)`), and a data type in scope before `is` and refinement calls (`Volume is sized(w, h, d)`), not yet a parenthesised type; of the refinements of an element, those of an `Array` of integers are built (`Array of u8 is ascii()`, `spec/effects.md` Rule E3.6.e.11); where a refinement is established, `spec/effects.md` Rule E3.6.e ("Where a refinement is established", as built). A type parameter, named or not, may have refinement calls among its bounds (`age: N is Numeric + between(0, 150)`, `distance: Distance is between(0, 1000)` where `Distance` is no declared type, `a: is Show + between(0, 9)`): the refinement is of the value of that parameter of the signature, and not of another one of the same type `N`. Item 12 of the same rule says how it is proved.
 

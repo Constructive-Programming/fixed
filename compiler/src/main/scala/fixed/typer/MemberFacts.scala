@@ -81,8 +81,8 @@ object MemberFacts:
       case (m: Trees.MethodCall, Some(Resolution.CapMember(_, member))) =>
         val ((id, params), args) = (declared(s, member), m.args.toList.flatten)
         val named = passed(params, args)
-        val element = if s.memberOf(m).contains("DenseIndexed" -> "at") then Elements.of(s, m.receiver) else Nil
-        if element.nonEmpty then Some(Elements.single(Met(element.flatMap(_.refinements), element.flatMap(_.args))))
+        val element = if s.memberOf(m).contains("DenseIndexed" -> "at") then Elements.each(s, m.receiver) else None
+        if element.nonEmpty then element
         else if named.sizeCompare(args) == 0 then stated(id, selfArgument(s, id, m.receiver, ctx) ++ named)
         else None
       case _ => run(s, t).flatMap(stated)

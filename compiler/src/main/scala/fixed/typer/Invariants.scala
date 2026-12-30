@@ -125,14 +125,12 @@ object Invariants:
     */
   def site(s: TyperState, owner: SymbolId, t: Trees.StaticCall)(using Context): TyperState =
     Option.when(s.symbols(owner).kind == SymKind.Data)(owner).fold(s) { data =>
-      val open = t.args.toList.flatten.map(TypeParamRefinements.literals(s, _))
-
-      /** `t` checked, the values of the arguments with a literal of an open type taken as unknown unless `literals`. */
-      def checked(literals: Boolean) = each(s, Built(data, t.method, t.span)) { (si, p, v, _) =>
+      val unknown = t.args.toList.flatten.map(TypeParamRefinements.unknownLiteral(s, _))
+      each(s, Built(data, t.method, t.span)) { (si, p, v, _) =>
         def attempt(goal: Formula => Formula) =
           val fresh = Fresh()
           Ranges.siteKnows(si, t) { vals =>
-            val known = vals.zip(open).map((x, o) => if literals || o.isEmpty then x else Value.Unknown)
+            val known = vals.zip(unknown).map((x, no) => if no then Value.Unknown else x)
             val fields = fieldValues(si.symbols, v.id, known, fresh)
             claimed(si, p, data, v.name -> fields, fresh).map(f => (fresh.claim(goal(f)), fields))
           }
@@ -142,10 +140,6 @@ object Invariants:
           case other                                         => other
         (known.map((r, ob, _) => (r, ob.hypotheses)), known.toOption.fold(Nil)(_._3))
       }
-      val found = checked(true)
-      if found.errors > s.errors || open.forall(_.isEmpty) || s.goals.aside(checked(false)).errors == s.errors then
-        found
-      else TypeParamRefinements.assumed(found, data, open.flatten)
     }
 
   /** `Variant as ctor` in a `satisfies` block of `typeName`: a call of the capability's constructor, wherever it is

@@ -22,7 +22,7 @@ private[typer] object SignBit:
     clear(g, g.floats.truncated(t.receiver, ctx.local, VarType.U64))
 
   private def goalAt(s: TyperState, t: Trees.MethodCall)(using ctx: Context) =
-    RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)
+    RangeGoal(s, ctx, t.span, arrays = true, branches = true)
 
   private def clear(g: RangeGoal, n: Term) = g.fits(Formula.Cmp(CmpOp.Le, n, limit), None)
 

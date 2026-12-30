@@ -113,13 +113,6 @@ object EffectTables:
       val table = EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned, reads, sizes, data)
       s.copy(tables = s.tables.updated(fn, table))
 
-  /** The tables of `s`, effects `fx` of the `fn`s around `at` (a site found late) never removable. */
-  def unstated(s: TyperState, at: Span, fx: List[SymbolId]): Map[SymbolId, EffectTable] =
-    s.tables.map { (fn, tb) =>
-      val weaker = tb.copy(entries = tb.entries.map((e, es) => e -> (if fx.contains(e) then None else es)))
-      fn -> (if s.symbols(fn).span.encloses(at) then weaker else tb)
-    }
-
   /** Whether `fn` is the unit's own: a span of the prelude or a library names its file. */
   private def ofUnit(s: TyperState, fn: SymbolId): Boolean = s.symbols(fn).span.file.isEmpty
 

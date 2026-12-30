@@ -85,7 +85,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     val (op, lhs, rhs) = ((sum, right + 3), (sum, sum + 3), (right, right + 3))
     assertEquals(
       typedUnit(two).diags.map(d => (d.code, d.span.start, d.span.end, d.message)),
-      List(op, rhs, lhs).map((from, to) =>
+      List(lhs, rhs, op).map((from, to) =>
         (DiagCode.E080, from, to, undeclared("Overflow", "two")._2)
       ),
       "the operation and each of its literals"
@@ -183,12 +183,25 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     val ran = "fn f(a: bool, x: i32) -> i32 = if a && x + 1 > 5: x + 1 else: 0\n"
     assertEquals(checks(ran, "x + 1", last = true), (false, false))
 
-  test("an unsolved literal's operation is removed only where it holds at every integer type"):
+  test("an operation whose type is known later is decided at that type"):
     val small = "fn f() -> List of u8 =\n    List.unfold(0, (i, build) ->\n        if i >= 2:\n            List.Nil\n" +
       "        else:\n            List.Cons(i, build(i + 1))\n    )\n"
     assertEquals(diags(small), Nil)
-    val big = small.replace("i >= 2", "i >= 255")
-    assertEquals(diags(big).map(_._1), List(DiagCode.E080), "at i8, i < 255 leaves i + 1 = 128")
+    assertEquals(diags(small.replace("i >= 2", "i >= 255")), Nil, "at u8, i < 255 leaves i + 1 <= 255")
+    val past = small.replace("unfold(0", "unfold(9").replace("i >= 2", "i == 7")
+    assertEquals(diags(past).map(_._1).distinct, List(DiagCode.E080), "nothing bounds i")
+
+  test("a division by -1 that runs says that the value has a negation, and proves nothing of itself"):
+    def of(body: String) = diags(s"fn f(x: i32, c: bool) -> i32 =\n    $body\n").map(_._1)
+    assertEquals(of("x / -1"), List(DiagCode.E080))
+    assertEquals(of("if c && x / -1 > 5: 0 else: 0 - x"), List(DiagCode.E080, DiagCode.E080))
+
+  test("an operation waits for its type: a closure of an effect's argument has the type that the row says"):
+    def raised(step: String) = diags(
+      s"fn f(n: u64) -> (u64 -> u64) with Fail of (u64 -> u64) = if n < 2: Fail.fail((v) -> $step) else: (v) -> v\n"
+    )
+    assertEquals(raised("v % 17"), Nil)
+    assertEquals(raised("v + 1").map(_._1), List(DiagCode.E080), "the row has no Overflow")
 
   test("Rule E3.6.e.3: an effect a fn cannot perform is W081 and leaves its row, so callers need not declare it"):
     val code = "fn inc(x: u8) -> u8 with Overflow = if x < 200: x + 1 else: x\n" +

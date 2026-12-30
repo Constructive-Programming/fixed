@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.46
+**Status:** Draft v0.6.47
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.6.46.** Rule Q5.10.a: a `prop` in a block is a statement and drops no value. Before, as built, it was `W070`.
 
 **Changes from v0.6.45.** Rule Q5.13.a, site 3: a loop that keeps the first of the highest values by a key, or of the lowest, is cut into runs too, also where the value so far is an element that the loop only borrows, such as the longest string of an array. The last of the highest stays in order.
 
@@ -336,7 +338,7 @@ fn g(x: i64) -> i64 with Overflow =
 // x's quantity = 1 + 1 = ω
 ```
 
-**Rule Q5.10.a (A dropped value).** An expression of a block that is not its last and whose type is neither `()` nor `!` gives a value that nothing uses. It is `warning[W070]: the value of this expression is dropped` at the expression (owner's decision of 2026-12-22), whether or not evaluating it performs an effect *(author's choice)*. `let _ = e` drops a value without the warning. A `do:` block with a bind (`pat <- m`) sequences its statements and gives no warning.
+**Rule Q5.10.a (A dropped value).** An expression of a block that is not its last and whose type is neither `()` nor `!` gives a value that nothing uses. It is `warning[W070]: the value of this expression is dropped` at the expression (owner's decision of 2026-12-22), whether or not evaluating it performs an effect *(author's choice)*. `let _ = e` drops a value without the warning. A `prop` is a statement and has no value to drop. A `do:` block with a bind (`pat <- m`) sequences its statements and gives no warning.
 
 ```fixed
 fn f(a: i64) -> i64 with Overflow =

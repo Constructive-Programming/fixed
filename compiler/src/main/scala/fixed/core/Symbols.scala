@@ -60,7 +60,7 @@ final case class SymbolTable(
     modules: Map[String, Map[String, SymbolId]] = Map.empty,
     arities: IntMap[(Int, Int)] = IntMap.empty,
     refinements: IntMap[List[Type.RefinementType]] = IntMap.empty,
-    generators: IntMap[List[fixed.ast.Trees.PropDecl]] = IntMap.empty,
+    generators: IntMap[(List[fixed.ast.Trees.PropDecl], List[Type.RefinementType])] = IntMap.empty,
     publicSymbols: BitSet = BitSet.empty,
     packageOf: IntMap[String] = IntMap.empty,
     trusted: List[(Type.RefinementType, Span)] = Nil
@@ -186,11 +186,16 @@ final case class SymbolTable(
   /** Record that refinement `r`, written at `span`, stands where nothing establishes it, which the typer reports. */
   def unestablished(r: Type.RefinementType, span: Span): SymbolTable = copy(trusted = (r, span) :: trusted)
 
-  /** Record the `prop` declarations of the cap-generating function `id` (`fn between(lo, hi) -> cap of N = prop …`). */
-  def generator(id: SymbolId, props: List[fixed.ast.Trees.PropDecl]): SymbolTable =
-    copy(generators = generators.updated(id.toInt, props))
+  /** Record the `prop` declarations of the cap-generating function `id` (`fn between(lo, hi) -> cap of N = prop …`) and
+    * the generator calls whose sum ends its body (`= from(lo) + upto(hi)`).
+    */
+  def generator(id: SymbolId, props: List[fixed.ast.Trees.PropDecl], from: List[Type.RefinementType]): SymbolTable =
+    copy(generators = generators.updated(id.toInt, (props, from)))
 
-  def propsOf(generator: SymbolId): List[fixed.ast.Trees.PropDecl] = generators.getOrElse(generator.toInt, Nil)
+  def propsOf(generator: SymbolId): List[fixed.ast.Trees.PropDecl] = generators.get(generator.toInt).fold(Nil)(_._1)
+
+  /** The generator calls that `generator` states the sum of. */
+  def madeFrom(generator: SymbolId): List[Type.RefinementType] = generators.get(generator.toInt).fold(Nil)(_._2)
 
   /** A direct capability alias (type Map = Indexed) preserves the member identities and argument order. */
   def capability(id: SymbolId): Option[SymbolId] = apply(id).kind match

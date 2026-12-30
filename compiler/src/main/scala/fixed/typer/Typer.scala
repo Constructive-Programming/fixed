@@ -53,10 +53,12 @@ object Typer:
         (u.message.fold(s)(typedExpr(s, _, Proto.Wildcard)._1), Type.NeverType)
       case Trees.Interpolated(_, args, _) =>
         (typedAll(s, args)._1, Type.TypeRef(s.symbols.prelude("String"), Nil))
-      case Trees.Pipe(lhs, rhs, span)                     => typedPipe(s, lhs, rhs, span)
-      case Trees.Ascribed(e, _: Trees.Lane, _)            => Effects.lane(s)(typedExpr(_, e, pt))
-      case Trees.Ascribed(e, b: Trees.Built, _)           => typedUnfolded(s, e, b)
-      case t: Trees.Ascribed                              => Ascriptions.typed(s, t)
+      case Trees.Pipe(lhs, rhs, span)           => typedPipe(s, lhs, rhs, span)
+      case Trees.Ascribed(e, _: Trees.Lane, _)  => Effects.lane(s)(typedExpr(_, e, pt))
+      case Trees.Ascribed(e, b: Trees.Built, _) => typedUnfolded(s, e, b)
+      case t: Trees.Ascribed                    =>
+        val (s1, ty) = Ascriptions.typed(s, t)
+        (Ranges.ascribed(s1, t), ty)
       case t: Trees.LambdaExpr                            => Lambdas.typed(s, t, pt)
       case t: Trees.MethodCall                            => typedMethodCall(s, t, pt = pt)
       case t: Trees.StaticCall if Suppressed.lookup(s, t) => Suppressed.typedLookup(s, t)
@@ -73,11 +75,12 @@ object Typer:
 
   /** `tree`, whose own type is `t`, at prototype `pt`. */
   private def typedAs(s1: TyperState, tree: Tree, t: Type, pt: Proto)(using ctx: Context): (TyperState, Type) =
-    val recorded = check(s1, tree.span, t, pt, tree).record(tree, t)
+    val recorded = OpenTypes.known(check(s1, tree.span, t, pt, tree).record(tree, t), tree.span, t)
     val checked = recorded.copy(types = recorded.types.withContext(tree, ctx))
     tree match
-      case _: Trees.IntLit => (Ranges.literal(checked, tree, t), t)
-      case _               => (checked, t)
+      case _: Trees.IntLit                                    => (Ranges.literal(checked, tree, t), t)
+      case c: Trees.StaticCall if checked.types.isTabulate(c) => (checked.copy(open = (c.span, t) :: checked.open), t)
+      case _                                                  => (checked, t)
 
   /** Reconcile an inferred type with the prototype; a function value's row meets the expected one. */
   private def check(s: TyperState, span: Span, t: Type, pt: Proto, tree: Tree): TyperState =
@@ -563,7 +566,7 @@ object Typer:
     s1.fresh
 
   /** A type with no unresolved variable, bound or capability. */
-  private def concrete(t: Type): Boolean =
+  private[typer] def concrete(t: Type): Boolean =
     !t.unresolved && !t.contains(Type.NeverType)
 
   /** A bound a concrete type may satisfy, rather than a type of its own. */

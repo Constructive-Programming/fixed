@@ -7,7 +7,7 @@ import fixed.util.DiagCode
 /** Derivations with `self.foldFields` and `self.foldFieldsWith` (`spec/type_system.md` Rule 7.4.k). What they compute
   * is in `modes/field_folds.fixed`.
   */
-class FieldFoldsSuite extends munit.FunSuite:
+class FieldFoldsSuite extends munit.FunSuite, TyperTestSupport:
 
   private val same = "cap Same:\n    fn same(other: Self) -> bool =\n" +
     "        fn field(a: F is Same, b: F, rest: () -> bool) -> bool = if a.same(b): rest() else: false\n" +
@@ -40,6 +40,16 @@ class FieldFoldsSuite extends munit.FunSuite:
     val step = pair + "P satisfies Eq:\n" +
       "    fn eq(other: P) = self.foldFieldsWith(other, (a, b) -> a == b, () -> true, (_, _) -> false)\n"
     assertEquals(errors(step).map(_._1).distinct, List(DiagCode.T006))
+
+  test("a literal of the step, whose code is typed at each field's type, performs what one of them does"):
+    val step = "(a: is Same + Numeric, b, rest: () -> bool) ->\n            let k = 1\n            let j = [k, a]\n" +
+      "            rest()"
+    val derived = "cap Same:\n    fn same(other: Self) -> bool =\n" +
+      s"        self.foldFieldsWith(other, $step, () -> true, (_, _) -> false)\n"
+    val types = "u64 satisfies Same:\n    fn same(other: u64) = self == other\n" +
+      "M satisfies Same:\n    fn same(other: M) = self.n == other.n\ndata P:\n    P(v: u64, m: M)\nP satisfies Same\n"
+    val found = errors(numericData + derived + types + "fn main() -> u64 = 0\n")
+    assertEquals(found, List((DiagCode.E080, "effect Overflow is not declared by same")))
 
   test("a body the type writes is taken before the derivation"):
     val own = "P satisfies Same:\n    fn same(other: P) = true\n"
