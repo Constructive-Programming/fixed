@@ -708,7 +708,8 @@ class FipSuite extends fixed.SlowTests:
     val swap = "fn main() -> () with Console + Overflow =\n    fip fn swap(p: Q) -> Q =\n        match p:\n" +
       "            Q.Q(a, b) => Q.Q(b, a)\n    let p = Q.Q(L.C(1, L.E), L.E)\n    let r = swap(p)\n" +
       "    Console.printLine((first(p.a) * 10 + first(r.a)).show())\n"
-    val ir = (src: String) => compiled(unit(list + q + src)).fold(ds => fail(s"$ds"), identity)
+    val every = Mode.Default.copy(internal = false)
+    val ir = (src: String) => compiled(unit(list + q + src), every).fold(ds => fail(s"$ds"), identity)
     val direct = (src: String) => ir(src).split("\ndefine ").filter(_.takeWhile(_ != '(').contains("@direct\""))
     assertEquals(direct(swap.replace("fip fn", "fn")).map(_.contains("fx_dup")).toList, List(true), "it borrows `p`")
     assertEquals(
@@ -851,7 +852,7 @@ class FipSuite extends fixed.SlowTests:
       list + types + good.stripPrefix("fip ") +
         s"fn main() -> () with Console + Overflow =\n    Console.printLine(($call).show())\n"
     )
-    val ir = compiled(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
+    val ir = compiled(plain, Mode.Default.copy(scalar = false, internal = false)).fold(ds => fail(s"$ds"), identity)
     val (_, body) = Native.definitions(ir)("@\"fx_u_inside\"")
     assert(!body.contains("fx_dup"), body)
     assert(!body.contains("fx_unreachable"), body)

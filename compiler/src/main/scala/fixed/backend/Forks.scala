@@ -65,15 +65,27 @@ private[backend] object Forks:
   final private case class Found(sides: List[Side], stop: Option[(Var, String)] = None)
 
   /** The program with the second versions, `second` of each function that has one, those that cannot abort (`total`),
-    * and the IR of the calls that forks make of the runtime (`offers`).
+    * and the IR of the calls that forks make of the runtime (`offers`), with the functions that the IR of each calls
+    * (`leads`).
     */
   final case class Built(
       placed: Frames,
       counted: List[Fn],
       total: Set[String],
       second: Map[String, String] = Map.empty,
-      offers: Map[String, String] = Map.empty
-  )
+      offers: Map[String, String] = Map.empty,
+      leads: Map[String, List[String]] = Map.empty
+  ):
+    /** What runs of this where `roots` are called from outside: the functions they reach, and the forks in those. */
+    def from(roots: Set[String]): Built =
+      val to = counted.map { f =>
+        val forks = Core.lets(f.body).collect { case (_, Rhs.Call(g, _, true)) if leads.contains(g) => g }
+        f.name -> (Core.callees(f.body) ++ forks.flatMap(leads), forks)
+      }.toMap
+      val run = Core.fix(roots)(s => s ++ s.flatMap(to.get(_).toList.flatMap(_._1)))
+      val made = run.flatMap(to.get(_).toList.flatMap(_._2))
+      val offered = offers.filter((g, _) => !leads.contains(g) || made(g))
+      copy(counted = counted.filter(f => run(f.name)), offers = offered)
 
   /** A call in a function, bound to `x`, of `loop`, a function that calls itself more than once on a path; and why it
     * stays sequential, if so.
@@ -390,7 +402,8 @@ private[backend] object Forks:
           "fx_fork",
           "declare i64 @fx_fork(ptr, ptr, i64, i32, ptr, ptr)\n" +
             s"@fx_forked = external ${Lanes.threadLocal}global [${most * Size.most} x i64]\n"
-        )
+        ),
+        forked.flatMap(_._2.leads).toMap
       )
 
   /** The functions that direct calls lead to from the lanes of the `par`s in `f` and on to `f`, `f` included; none if they do
@@ -428,6 +441,7 @@ private[backend] object Forks:
     val built = mutable.ListBuffer.empty[(String, Map[String, Frames.Area])]
     val total = mutable.ListBuffer.empty[String]
     val offers = mutable.LinkedHashMap.empty[String, String]
+    val leads = mutable.Map.empty[String, List[String]]
 
     /** The lanes that sides call in the version whose references the parent makes, and which. */
     val passed = mutable.ListBuffer.empty[(String, Map[Int, Int])]
@@ -478,9 +492,11 @@ private[backend] object Forks:
         if whole(s.call.fn) && (s.steps.isEmpty || whole(f.name)) then total += r.name
       }
       offers(s"fx::sides:$at") = offer(at, vars, runs.zip(areaOf), all, open, shares)
+      leads(s"fx::sides:$at") = runs.map(_.name)
       val instead = all.lazyZip(areaOf).toList.zipWithIndex.map { case ((s, a), i) =>
         val side = s"fx::side:$at:$i"
         offers(side) = read(side, i, places(all)(i), s, a)
+        leads(side) = List(s.call.fn)
         s.x.name -> Rhs.Call(side, got :: s.call.args ++ areas(List(a)) ++ sizing(s.x.ctype), runtime = true)
       }.toMap
       Let(

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.51
+**Status:** Draft v0.3.52
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.3.51.** Rule CM5.5 (owner's decision of 2026-12-30): the code of a program holds only the functions that run, and what limits a function put in the place of its calls is the code its copies add, not the number of its calls. Neither holds for a library.
 
 **Changes from v0.3.50.** Rule CM3.6, as built: a part of an array is copied as a block by one runtime function, `fx_array_part`, for every element. It replaces `fx_bytes_slice`, `fx_bytes_cons` and `fx_bytes_empty`. Rule CM4.3: an entry of `Sequencing.cons` takes nothing for the type of its tail, which is the satisfying type.
 
@@ -648,7 +650,7 @@ The copies of the functions a `fip fn` reaches made for its region (`spec/memory
 
 The copies `F#kept[<parameters>]` for a value its callers keep (`spec/memory_management.md` Rule PR8.2.a) are not clones either, and are charged nothing. Every mode builds those that lanes need, so that each mode accepts the same programs; Rule CM5.7 says which modes build the others.
 
-A small function of the program with few calls may be compiled in the place of each of them, in every build mode, charged nothing: as built, one of at most 24 bindings with two or three calls, that never reaches itself, is not the code of a function value or of a table, and is not visible outside the link unit. This changes no result and no order of effects.
+In a program, one with a `main`, a function may be compiled in the place of each of its calls, in every build mode, charged nothing: as built, one with two calls or more whose copies after the first add at most 48 bindings together, that never reaches itself, is not the code of a function value or of a table, and is not visible outside the link unit. Only calls that may run count: a version that nothing reaches from `main` or from a `pub fn` is left out of the program's code. A library keeps every version it has, and its functions stay where they are, as its build does not see the calls of its importers. This changes no result and no order of effects.
 
 A small deterministic self-recursive function with non-tail self-calls — ordinary recursion and recursion produced by `unfold`/`fold` fusion alike — may be expanded by a bounded number of levels under code-growth limits and have a later self-call share the result of a dominating self-call on provably equal arguments, in every build mode, charged nothing (`backend/RecursiveInline.scala`). As built, this applies only to a direct-call, non-`fip`, scalar-returning function of at most 48 bindings and between 2 and 4 non-tail self-calls (expanded up to 2 rounds, capped at 160 bindings) whose body performs no observable effects, heap allocation, handlers, continuations, indirect calls, or `Resource`/`AffineResource` operations, and whose `Boxed` parameters (if any, such as a fused `unfoldN` bound) are passed unchanged on every self-call. Tail self-calls stay calls so constant-stack loop emission is preserved, every argument stays an ANF atom evaluated once in its original order, checked arithmetic and trap checks remain in evaluation order (modular affine equivalence excludes saturating arithmetic and `NaN` float comparisons), and functions that already qualify for parallel self-forks (`Forks`) keep a fork site. `--no-recursive-inline` turns this pass off for differential testing and measurement.
 
