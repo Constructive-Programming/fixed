@@ -77,6 +77,7 @@ All imaging baselines compare `bench/imaging` kernels with C twins. The latest i
 | [imaging-2026-12-29-site.md](imaging-2026-12-29-site.md) | Eleven kernels at `5469326e` on one thread, without `walnut_fdk` (no data on this machine); for the [benchmarks page](../../site/docs/benchmarks.md) |
 | [imaging-2026-12-29-site-lanes16.md](imaging-2026-12-29-site-lanes16.md) | The same with `LANES=16`; [parallel-lanes.md](../plans/parallel-lanes.md) |
 | [imaging-2026-12-29-octree.md](imaging-2026-12-29-octree.md) | The first run with `octree_cast`, on the Threadripper, one thread; that program on 1 to 16 threads; [phase-5.1-numeric-arrays.md](../plans/phase-5.1-numeric-arrays.md) |
+| [imaging-2026-12-30-octree-parallel.md](imaging-2026-12-30-octree-parallel.md) | All thirteen kernels at `29388a57` on the same machine, one thread, after `unfold` got lanes; `octree_cast` on 1 to 16 threads; [phase-5.1-numeric-arrays.md](../plans/phase-5.1-numeric-arrays.md) |
 
 ## Parallel lanes
 
