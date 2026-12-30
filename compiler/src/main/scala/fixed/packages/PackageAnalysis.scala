@@ -3,7 +3,7 @@ package fixed.packages
 import fixed.CompilationUnit
 import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.backend.{Analysed, Need, ParamEscape}
-import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
 import fixed.prover.{PropStatus, PropVerdict}
 import fixed.typer.{ConstantUses, Members}
 import fixed.util.ArtifactJson
@@ -158,7 +158,8 @@ private[packages] object PackageAnalysis:
           }
           ExportedVariant(v.name, fds)
         }
-        val rep = immMap.getOrElse(d.name, if tps.nonEmpty then "param-dependent" else "cell")
+        val rep =
+          immMap.getOrElse(d.name, if idOpt.exists(symbols.typeParamsOf(_).nonEmpty) then "param-dependent" else "cell")
         val witnessSym = s"$pkg::${d.name}$$witness"
         val accSyms = variants.flatMap(v =>
           s"$pkg::${d.name}.${v.name}.make" :: v.fields.map(f => s"$pkg::${d.name}.${f.name}")
@@ -247,12 +248,24 @@ private[packages] object PackageAnalysis:
 
     PackageExports(fns, datas, caps, effects, aliases, satisfies)
 
-  /** The declaration `name`, and its type parameters; a data type or a capability writes their bounds there. */
+  /** The declaration `name`, and its parameters; a data type or a capability writes their bounds there, and a data type
+    * its value parameters.
+    */
   private def declTypeParams(symbols: SymbolTable, name: String, kind: SymKind): (Option[SymbolId], List[String]) =
     val idOpt = symbols.scope.get(name).filter(symbols(_).kind == kind)
     val shown =
       if kind == SymKind.Data || kind == SymKind.Cap then withBounds(symbols, _) else symbols(_: SymbolId).name
-    (idOpt, idOpt.toList.flatMap(symbols.typeParamsOf).map(shown))
+    val params = idOpt.toList.flatMap(id => symbols.asWritten(id, symbols.ownArguments(id))).collect {
+      case Type.TypeRef(p, _)                      => shown(p)
+      case Type.ValueArg(p: SymbolicTerm.BoundVar) => valueParam(symbols, p.sym)
+    }
+    (idOpt, params)
+
+  /** The value parameter `p` of a data type as its declaration writes it (`lo: u64 = 1`). */
+  private def valueParam(symbols: SymbolTable, p: SymbolId): String =
+    val data = symbols(p).owner
+    val default = symbols.valueParamsOf(data).zip(symbols.defaultsOf(data)).collectFirst { case (`p`, Some(d)) => d }
+    s"${symbols(p).name}: ${symbols.render(symbols(p).info)}${default.fold("")(d => s" = ${symbols.render(d)}")}"
 
   /** The type parameter `p` as a declaration writes it, with its bounds. */
   private def withBounds(symbols: SymbolTable, p: SymbolId): String =

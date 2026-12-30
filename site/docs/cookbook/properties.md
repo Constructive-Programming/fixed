@@ -621,12 +621,23 @@ bounds then give different types:
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
 
-    assume prop inRange: forall (b: Self) ->
+    prop inRange: forall (b: Self) ->
         b.lo <= b.value && b.value <= b.hi
+
+fn clamp(n: i64) -> Bounded of (i64, 0, 10) =
+    if n < 0: Bounded.Bounded(0)
+    else if n > 10: Bounded.Bounded(10)
+    else: Bounded.Bounded(n)
+
+fn left(b: Bounded of (i64, 0, 10)) -> i64 = b.hi - b.value
 ```
 
-`Bounded of (i64, 0, 10)` and `Bounded of (i64, 16, 24)` are distinct
-types. Unlike a refinement, `Bounded` wraps its value in a variant.
+`Bounded of (i64, 0, 10)` and `Bounded of i64`, which has the defaults
+16 and 24, are distinct types. A constructor call takes the values from
+the type expected of it, else the defaults. `b.hi` is the 10 of the type
+of `b`: no value stores it, and the prover knows it, so `left` performs
+no `Overflow`. Unlike a refinement, `Bounded` wraps its value in a
+variant.
 
 ## Data invariants
 
@@ -648,9 +659,7 @@ fn make(n: u8) -> Pos = if n > 0: Pos.Pos(n) else: Pos.Pos(1)
 
 A site the prover neither proves nor refutes is `E111` too, with a hint
 that names the three ways out: a branch that states the condition, a
-refinement of the parameter, or `assume prop` on the data type. Above,
-`Bounded` takes the third: the prover does not read its `of` parameters.
-Under `assume prop` a site is an error only where no value of it can
+refinement of the parameter, or `assume prop` on the data type. Under `assume prop` a site is an error only where no value of it can
 satisfy the prop (`Pos.Pos(0)`, or `Pos.Pos(n)` under `if n == 0`);
 `Pos.Pos(n)` with an unknown `n` passes on the program's word. Once the
 package compiles, an invariant is `proved` (or `assumed`), a premise of

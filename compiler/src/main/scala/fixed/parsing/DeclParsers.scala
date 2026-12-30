@@ -462,9 +462,9 @@ private[parsing] object DeclParsers:
     if TypeParsers.isNamed(s) then parseFnParam(s)
     else
       s.current.kind match
-        case LiteralStart() =>
-          parseAtomExpr(s)
-        case _ =>
+        case LiteralStart()  => parseAtomExpr(s)
+        case TokenKind.Minus => parseUnaryExpr(s)
+        case _               =>
           parseTypeExpr(s) match
             /** An effect row as one `of` argument (`Resource of (Console + Log)`): `TypeRef + EffectBound...`. */
             case (s1, Trees.TypeRef(name, ofArg, sp)) if s1.current.kind == TokenKind.Plus =>

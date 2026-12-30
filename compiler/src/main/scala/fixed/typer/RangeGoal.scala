@@ -243,7 +243,7 @@ final private[typer] class RangeGoal(
     def ranged(v: Term) =
       if sure then intType(t).foreach(vt => hyps ++= reliance.on(List(t.span), List(inRange(v, vt))))
       v
-    t match
+    s.types.expanded(t).getOrElse(t) match
       case Trees.IntLit(v, _) => Option.unless(s.typeOf(t).exists(Ranges.requirement(s, _)))(Term.Const(v))
       case Trees.Ident(n, _)  =>
         binding(n, scope).filter(_._2 != VarType.Bool).map { (name, vt) =>
@@ -263,7 +263,7 @@ final private[typer] class RangeGoal(
           val (q, r) = divided(x, y, vt, t.span)
           if op == Div then q else r
         }
-      case _: Trees.IfExpr | _: Trees.MatchExpr | _: Trees.Block if sure && branches => branched(t, scope)
+      case e @ (_: Trees.IfExpr | _: Trees.MatchExpr | _: Trees.Block) if sure && branches => branched(e, scope)
       case m @ Trees.MethodCall(a, op @ ("wrappingAdd" | "wrappingSub" | "wrappingMul"), Some(List(b)), _)
           if sure && branches && member(m, "Numeric", op) =>
         intType(m).map { vt =>
@@ -691,7 +691,7 @@ final private[typer] class RangeGoal(
   private def formula(t: Tree, scope: Map[String, SymbolId], sure: Boolean, positive: Boolean): Option[Formula] =
     import Trees.BinOperator.*
     val cmp = fixed.prover.Props.comparison
-    t match
+    s.types.expanded(t).getOrElse(t) match
       case Trees.BoolLit(b, _)                          => Some(Formula.Lit(b))
       case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _) => formula(a, scope, sure, !positive).map(Formula.Not(_))
       case Trees.BinOp(op @ (And | Or), a, b, _)        =>

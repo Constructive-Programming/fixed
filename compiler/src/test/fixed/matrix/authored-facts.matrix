@@ -73,7 +73,7 @@ fn run(w: Low of (1, 9), n: u64) -> u64 with OutOfBounds =
     let i = w.i
     let a = w.a
     $op
-=> E080 (gap 26) | E080 (gap 26) | test (gap 26)
+=> yes | yes | yes
 
 ## row computed: the same, made
 @code
@@ -83,7 +83,7 @@ data Low of (lo: u64 = 1, hi: u64 = 9):
     prop ok: forall (w: Self) -> lo <= w.i
 
 fn run(i: u64, a: Array of u64) -> Low of (1, 9) with Fail of u64 = if i > 0: Low.Low(i, a) else: Fail.fail(i)
-=> E111 (gap 26) | E111 (gap 26) | E111 (gap 26)
+=> yes | yes | yes
 
 ## row inherited: a default body with its own condition
 @code

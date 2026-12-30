@@ -127,7 +127,7 @@ abstract private[qtt] class WalkMoves(
         t match
           case Type.TypeRef(d, args)
               if symbols(d).kind == fixed.core.SymKind.Data && (top && isSelf || types.releaseRow(d, args).isEmpty) =>
-            val by = symbols.typeParamsOf(d).zip(args).toMap
+            val by = symbols.argumentsOf(d, args)
             val fs = symbols.variantsOf(d).toList.flatMap(v => symbols.fieldsOf(v.id)).map(f =>
               f.name -> f.info.substituted(by)
             )

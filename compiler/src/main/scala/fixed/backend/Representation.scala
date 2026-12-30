@@ -3,7 +3,7 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.CompilationUnit
-import fixed.core.{Denotation, SymKind, SymbolId, Type}
+import fixed.core.{Denotation, SymKind, SymbolId, SymbolicTerm, Type}
 import fixed.typer.{Members, Merges, Satisfaction}
 
 /** The slice's stand-in for representation selection (M11; slice §4.3): a value typed only by
@@ -24,7 +24,10 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
     */
   private val topLevelData: List[Denotation] = Representation.topData(symbols)
 
-  /** `t` with every capability bound replaced by its representation, where one exists. */
+  /** `t` with every capability bound replaced by its representation, where one exists. The values of a data type's `of`
+    * clause are no part of what represents it: the typer has put each where it is read (Rule 7.3.b), so types that differ
+    * in them share their code.
+    */
   def apply(t: Type): Type =
     t match
       case Type.IsBound(bs)                                   => caps(bs).getOrElse(t)
@@ -34,7 +37,14 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
         if bs.nonEmpty then caps(bs).getOrElse(t) else t
       case Type.ArrowType(l, r, fx) => Type.ArrowType(apply(l), apply(r), fx)
       case g: Type.Generic          => g.copy(fn = apply(g.fn))
-      case other                    => other.mapChildren(apply)
+      case Type.TypeRef(d, args)    =>
+        val values = valuesOf(d)
+        Type.TypeRef(d, values ++ args.drop(values.size).map(apply))
+      case other => other.mapChildren(apply)
+
+  /** The values of `d`'s `of` clause, each left open. */
+  private def valuesOf(d: SymbolId): List[Type] =
+    symbols.valueParamsOf(d).map(p => Type.ValueArg(SymbolicTerm.BoundVar(p)))
 
   private val represented = mutable.HashMap.empty[List[Type], Option[Type]]
 
@@ -50,10 +60,12 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
       val params = symbols.typeParamsOf(d.id)
       val bySatisfaction =
         wanted.flatMap((c, args) => bound(d, params, c, args)).foldLeft(Map.empty[SymbolId, Type])(_ ++ _)
-      if params.nonEmpty && params.forall(bySatisfaction.contains) then Type.TypeRef(d.id, params.map(bySatisfaction))
-      else
-        val args = wanted.map(_._2).find(_.nonEmpty).getOrElse(Nil).takeRight(params.size)
-        Type.TypeRef(d.id, List.fill(params.size - args.size)(Type.UnitType) ++ args)
+      val types =
+        if params.nonEmpty && params.forall(bySatisfaction.contains) then params.map(bySatisfaction)
+        else
+          val args = wanted.map(_._2).find(_.nonEmpty).getOrElse(Nil).takeRight(params.size)
+          List.fill(params.size - args.size)(Type.UnitType) ++ args
+      Type.TypeRef(d.id, valuesOf(d.id) ++ types)
     val found = topLevelData.filter(d =>
       wanted.exists((c, _) => declares(at(d), c)) && wanted.forall((c, args) => holds(at(d), c, args)) &&
         merged(bounds, Type.TypeRef(d.id, Nil))
@@ -89,7 +101,7 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
   ): Option[Map[SymbolId, Type]] =
     val declared = symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).collect { case Type.CapRef(c, as, _) => (c, as) }
     declared.flatMap { (root, as) =>
-      val outer = symbols.typeParamsOf(root).zip(as).toMap
+      val outer = symbols.argumentsOf(root, as)
       Tables.reachedWith(symbols, root).collect { case (`cap`, w) => w.fold(as)(_.map(_.substituted(outer))) }
     }.collectFirst {
       case written if written.size == args.size =>
@@ -128,7 +140,7 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
 
   /** The auto-flat-struct fields of product capability `cap` at arguments `args`: names and types. */
   def fields(cap: SymbolId, args: List[Type]): List[(String, Type)] =
-    val sigma = symbols.typeParamsOf(cap).zip(args).toMap
+    val sigma = symbols.argumentsOf(cap, args)
     constructor(cap).toList.flatMap(ctor =>
       symbols.membersOf(ctor.id).filter(_.kind == SymKind.ValueParam).map(p => p.name -> TypeOps.subst(p.info, sigma))
     )

@@ -130,7 +130,7 @@ private[backend] trait Satisfied extends Generated:
       (self, cap, stated) <- own ++ imported.map(s => (s.self, s.cap, Some(s.args)))
       if dataOf(self).isDefined || builtInType(self)
       args = stated.getOrElse(Nil)
-      outer = symbols.typeParamsOf(cap).zip(args).toMap
+      outer = symbols.argumentsOf(cap, args)
       (c, w) <- Tables.reachedWith(symbols, cap)
       m <- symbols.membersOf(c)
       (fn, prelude) <- defaults.get(m.id)
@@ -158,7 +158,7 @@ private[backend] trait Satisfied extends Generated:
         val self = Merges.named(symbols, d.typeName)
         val reached =
           Members.expandAliases(symbols, symbols.satisfactionsOf(self)).collect { case Type.CapRef(root, args, _) =>
-            val outer = symbols.typeParamsOf(root).zip(args).toMap
+            val outer = symbols.argumentsOf(root, args)
             Tables.reachedWith(symbols, root).map((c, w) => c -> w.fold(args)(_.map(_.substituted(outer))))
           }.flatten.distinct
         reached.groupBy(_._1).collect { case (cap, at) if at.sizeIs > 1 => cap }.toList.sortBy(_.toInt).foreach { cap =>
@@ -620,8 +620,9 @@ private[backend] trait Satisfied extends Generated:
       val params = symbols.typeParamsOf(b.cap)
       val self = fixed.typer.Declarations.defaultSelf(b.cap, params)
       val part = at match
-        case Type.TypeRef(_, args) if params.isEmpty => args.lastOption.map(Type.PartType -> _)
-        case _                                       => None
+        case Type.TypeRef(_, args) if params.isEmpty =>
+          fixed.typer.Satisfaction.typeArgs(args).lastOption.map(Type.PartType -> _)
+        case _ => None
       (params.zip(b.capArgs.map(_.substituted(sigma))).toMap, Map(self -> at) ++ part)
 
   /** Call `m` of the prelude's default body of `member` on an array of type `t`, the body lowered in the place of
@@ -632,7 +633,7 @@ private[backend] trait Satisfied extends Generated:
     val (outer, at) = (inPrelude.value, calledAt.value)
     val (data, args) = (symbols.prelude("Array"), arrayElement(t).toList)
     val b = bodyOf(Type.TypeRef(data, Nil), member).get
-    val sigma = symbols.typeParamsOf(data).zip(args).toMap
+    val sigma = symbols.argumentsOf(data, args)
     val (caps, bounds) = defaultScope(b, sigma, t)
     val env = ("self" :: b.fn.params.map(_.name)).zip(as).toMap
     val scope = Scope(env, sigma ++ caps, sc.bounds ++ bounds, sc.generic)
@@ -660,16 +661,16 @@ private[backend] trait Satisfied extends Generated:
       val m = symbols(b.member)
       require(types.size >= symbols.typeParamsOf(b.member).size, s"${m.name} needs a type per own type parameter")
       val rs = symbols.typeParamsOf(b.member).zip(types)
-      val (data, ownIds) = head match
-        case Type.TypeRef(d, _) => (Some(d), symbols.typeParamsOf(d))
+      val (data, own) = head match
+        case Type.TypeRef(d, _) => (Some(d), symbols.ownArguments(d))
         case _                  => (None, Nil)
       val at = data.fold(head)(Type.TypeRef(_, args))
       val static = if m.kind == SymKind.StaticMethod then "Self." else ""
       val released = data.map(d => Cleanups.releasePrefix + symbols(d).name).filter(roots.contains)
       val exported = Imports.exportName(symbols, symbols.render(head), symbols(unit.identity(member)))
-      val atOwn = args == ownIds.map(Type.TypeRef(_, Nil)) && rs.map(_._2) == openTypes(member, at)
+      val atOwn = args == own && rs.map(_._2) == openTypes(member, at)
       val (name, entries) = versionFor(
-        if released.isDefined && args == ownIds.map(Type.TypeRef(_, Nil)) &&
+        if released.isDefined && args == own &&
           symbols.preludeMember("Resource", "release").exists(_.id == unit.identity(member))
         then released.get
         else if atOwn && roots.contains(exported) then exported
@@ -683,7 +684,6 @@ private[backend] trait Satisfied extends Generated:
       if effectRow(m.info).effects.isEmpty then pureCode += name
       lawful(at, unit.identity(member)).foreach(monoids(_) = name)
       instance(name) {
-        val own = ownIds.map(Type.TypeRef(_, Nil))
         val self = data.fold(head)(Type.TypeRef(_, own))
         val typing = unit.typing.get
         val (capArgs, part) = Members.argumentsAt(typing, Some(Type.CapRef(b.cap, b.capArgs)), m.owner, own)
@@ -694,7 +694,7 @@ private[backend] trait Satisfied extends Generated:
         val named = if b.from.isDefined then declared.map(Param("arg", fn.span, _))
         else fn.params.zip(declared).map((p, t) => Param(p.name, p.span, t))
         val params = receiver.toList ++ named
-        val sigma = ownIds.zip(args).toMap ++ rs
+        val sigma = data.fold(Map.empty[SymbolId, Type])(symbols.argumentsOf(_, args)) ++ rs
         val (caps, bounds) = defaultScope(b, sigma, at)
         val scope = Scope(Map.empty, sigma ++ caps, bounds)
 
@@ -748,7 +748,7 @@ private[backend] trait Satisfied extends Generated:
     * tail of a `cons`, which is an `at` ([[sequencingCons]]).
     */
   private def openTypes(member: SymbolId, at: Type): List[Type] =
-    if sequencingCons(member) then List(at) else symbols.typeParamsOf(member).map(Type.TypeRef(_, Nil)).toList
+    if sequencingCons(member) then List(at) else symbols.ownArguments(member)
 
   /** Lower the body that the package exports as `root` ([[Imports.exportName]]). */
   private[backend] def memberRoot(root: String): Unit =

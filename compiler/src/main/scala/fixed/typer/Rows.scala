@@ -175,7 +175,7 @@ private[typer] object Variance:
   def of(symbols: SymbolTable, data: SymbolId): List[Variance] = in(symbols, data, Set.empty)
 
   private def in(symbols: SymbolTable, data: SymbolId, open: Set[SymbolId]): List[Variance] =
-    val params = symbols.typeParamsOf(data)
+    val params = symbols.parametersOf(data)
     val fields = if symbols(data).kind != SymKind.Data then Nil
     else symbols.variantsOf(data).toList.flatMap(v => symbols.fieldsOf(v.id).map(_.info))
     val within = open + data

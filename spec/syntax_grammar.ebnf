@@ -3,9 +3,14 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.33
+   Status:        DRAFT v0.4.34
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-29
+   Last revised:  2026-12-30
+
+   Refinements in v0.4.34
+   ----------------------
+   OfArg: a number may be negative (`Signed of (-3, 9)`), as the default
+   of an OfValueParam could be already.
 
    Refinements in v0.4.33
    ----------------------
@@ -1118,7 +1123,7 @@ OfArgList
    The parser disambiguates on the next token after the leading IDENT:
      - `IDENT : ...`        → OfValueParam with type
      - `IDENT = ...`        → OfValueParam with default but no type
-     - LITERAL              → LiteralExpr
+     - LITERAL, `-`         → LiteralExpr, a number with its sign
      - otherwise            → TypeExpr.
    Phantom-ness of type parameters is inferred from usage (see
    spec/type_system.md §5.9), not declared via syntax. *)
@@ -1126,7 +1131,7 @@ OfArgList
    argument (`Resource of (Console + Fail of IOError)`, spec/effects.md §8.4). *)
 OfArg
     = OfValueParam
-    | LiteralExpr
+    | "-"? LiteralExpr
     | EffectBound "+" EffectBound ( "+" EffectBound )*
     | TypeExpr
     ;

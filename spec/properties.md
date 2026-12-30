@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.56
+**Status:** Draft v0.4.57
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.4.56.** Rule P3.2.a: an invariant that names an `of` value, `w.lo <= w.i`, is checked and used with the value that the type of the value has. Before, it was outside the fragment, so no site could show it.
 
 **Changes from v0.4.55.** Rule P3.4 (owner's decision of 2026-12-30): the body of a cap-generating function may end in a call of another one, or in a sum of such calls, `fn percent() -> cap of u64 = from(1) + upto(100)`. Before, such a body was accepted and stated nothing. One that is made from itself, or from a function that makes no capability, is `T002`.
 
@@ -236,7 +238,7 @@ data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
 Implicit bindings inside the body:
 
 - `Self` — the data type itself (with all `of` arguments fixed).
-- The data's `of` parameters (e.g., `lo`, `hi` above) — accessible as compile-time constants per Rule Q6.2.
+- The data's `of` parameters (e.g., `lo`, `hi` above) — accessible as compile-time constants per Rule Q6.2, by name or as `b.lo`.
 - Constructor variants and their fields (via `forall` quantification: `forall (b: Self) -> ...`).
 
 **Rule P3.2.a (The check where a value is built).** Owner's decision of 2026-12-01 ("A", `docs/decisions/P6-resolution-round-2026-11-20.md`, last section). A prop of a `data` body that speaks of a value of the type, through `self` or a `forall` binder of type `Self` or of the data type, is an **invariant**; any other prop of a `data` body is an ordinary prop, proved or refuted alone, and no site checks it *(author's choice)*. Each invariant is an obligation at every **site** that builds a value of the type, proved there from what the site knows, the premises of a range goal (`spec/effects.md` Rule E3.6.d, item 2: the conditions of the enclosing branches and guards, the refinements of the parameters, `let` bindings, the ranges of earlier operations, the elements of a list), within the package's budget, and recorded in `props.lock` as a range goal is (Rule P7.1.b). The invariant is read of the built value: each field is the call's argument, a missing one (a field with a default) any value of its type, and a further binder of the `forall` any value of its type, so the obligation stays quantified over it. A variant the prop does not speak of holds it at once (`match d: … _ => true`). Of a field that is a built-in array, `field.size()` is read too: at a site it is the size of the argument, known as at a read (`spec/stdlib.md` Rule S4.16.e), so `Raster.full` relates two fields to the size of the third (Rule S4.16.f there).
@@ -246,6 +248,8 @@ Implicit bindings inside the body:
 - **Neither** (owner's "A"): ``error[E111]: the prover does not show that `Pos.pos` holds for this value: <reason>``, with ``hint: known here: …; state the condition in an enclosing `if` or `match` guard, refine the parameter the value comes from, or write `assume prop pos` on the data type``. For a data type of the prelude or of another package, whose props a program cannot assume, the hint is `build the value with what its library provides (the prelude's `parse`, `Grid.tabulate`, the conversions), or state the invariant in an enclosing `if`` (`spec/stdlib.md` Rule S4.15.a).
 
 An integer literal is a number for the prover only at an integer type. At a type parameter, and at a data type of the program that satisfies `Numeric`, it is what the type makes of it, so in generic code `Pos.Pos(3)` with `prop pos: self.v > 0` is `E111`, whatever laws the bound has (owner's decision of 2026-12-30, `spec/effects.md` Rule E3.6.e.13).
+
+An `of` value that the invariant names is, at a site, the one of the type being built (`spec/type_system.md` Rule 7.3.c), and where a field is read, the one of the type of the value: `Low.Low(1)` is `E111` where a `Low of (2, 9)` is expected, and with `w: Low of (2, 9)` the division `n / w.i` performs nothing. In code that is compiled for all values, a member that `Low satisfies …` gives, it is any value of its type, so a call that builds a `Low` there must uphold the invariant for each. What is said above of a literal holds for an `of` value too: at a type parameter it is no number. In an ordinary prop, `b.lo` is the value where the type of `b` has it; an invariant of a data type with parameters is a premise (Rule P7.2) at these parameters only, and not at a type with arguments (`forall (b: Box of u64) -> …`).
 
 The Refuted and Neither cases do not apply to a prop written with `assume` (owner's decision of 2026-12-01, as corrected by the coordinator on the same day):
 

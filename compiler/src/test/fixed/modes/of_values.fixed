@@ -1,0 +1,99 @@
+// The values of a data type's `of` clause (spec/type_system.md §7.3): different values are different types, `w.lo` is the
+// value the type has, and the invariant that names them holds of every value.
+use std.io.Console
+
+data Low of (lo: u64 = 1, hi: u64 = 9):
+    Low(i: u64)
+
+    prop ok: forall (w: Self) -> w.lo <= w.i && w.i <= hi
+
+data Gen of (N is Numeric + Ord + Show, lo: N = 16, hi: N = 24):
+    Gen(value: N)
+
+data Tag of (name: String, A, from: i64 = -3):
+    Tag(a: A)
+    Pair(a: A, rest: Tag of (name, A, from))
+
+data Flags of (on: bool = true, f: f64 = 1.5, c: char = '\'', q: String = "a\"b"):
+    Flags(n: u64)
+
+cap Lowest:
+    fn lowest -> u64
+
+Low satisfies Lowest:
+    fn lowest = self.i
+
+fn quotient(w: Low of (1, 9), n: u64) -> u64 = n / w.i
+fn rest(w: Low) -> u64 = 9 - w.i
+fn both(w: Low of (0, 9)) -> u64 = w.i + w.hi
+fn make(i: u64) -> Low of (2, 9) with Fail of u64 = if i > 1 && i < 10: Low.Low(i) else: Fail.fail(i)
+fn sum(xs: List of Low of (2, 9)) -> u64 with Overflow = xs.fold(0, (acc, x) -> x.i + x.lo + acc)
+fn low(x: is Lowest) -> u64 = x.lowest
+fn tagged(t: Tag of ("mm", u64, -5)) -> String = t.name.concat(t.from.show())
+fn top(g: Gen of u8) -> u8 = g.hi
+fn topOf(_x: N is Numeric + Ord + Show, g: Gen of (N, 0, 100)) -> N with Overflow = g.hi
+fn small() -> i16 = 1
+fn flags(f: Flags) -> String = f.on.show().concat(f.f.show()).concat(f.c.show()).concat(f.q)
+
+fn built() -> Low of (3, 5) with Console =
+    Console.printLine("built")
+    Low.Low(4)
+
+fn run() -> () with Console + Overflow + Fail of u64 =
+    Console.printLine(s"${quotient(Low.Low(8), 80)} ${rest(Low.Low(8))} ${both(Low.Low(0))}")
+    Console.printLine(s"${make(5).i} ${make(5).lo} ${built().lo}")
+    let known = Low.Low(4)
+    Console.printLine(s"${known.hi} ${known} ${known == Low.Low(4)} ${low(known)} ${low(make(7))}")
+    Console.printLine(sum([Low.Low(2), Low.Low(9)]).show())
+    let t = Tag.Pair(3, Tag.Tag(4)) is Tag of ("mm", u64, -5)
+    let m = t.map((x) -> x > 3)
+    Console.printLine(s"${tagged(t)} ${m} ${m.name} ${t.fold((x) -> x, (_x, r) -> r)}")
+    let g = Gen.Gen(3) is Gen of (i16, 0, 100)
+    Console.printLine(s"${top(Gen.Gen(3))} ${topOf(small(), g)} ${flags(Flags.Flags(1))}")
+    let ws = Updating.tabulate(3, (i) -> Low.Low(i % 3 + 3) is Low of (3, 5)) is Array of Low of (3, 5)
+    Console.printLine(s"${ws.fold(0, (acc, w) -> if acc > 100: 0 else: acc + w.i * w.lo)}")
+    Console.printLine(make(12).i.show())
+
+data Holder of (k: u64, A):
+    Holder(r: Low of (k, 9), a: A)
+    None
+
+    prop above: forall (h: Self) -> h.k > 1
+
+data Signed of (z: i64 = -3, on: bool = true):
+    Signed(n: i64)
+
+    prop above: forall (s: Self) -> s.on implies s.n > z
+
+data Chain of (A, by: u64):
+    End
+    Link(a: A, next: Chain of (A, by))
+
+data Open of (A, k: u64):
+    Open(a: A)
+
+fn held(h: Holder of (2, bool)) -> u64 = match h:
+    Holder.Holder(r, a) => if a: 100 / r.i else: r.lo + h.k
+    Holder.None => h.k
+fn positive(s: Signed of (0, true)) -> u64 = 10 / s.n.toU64()
+fn negative(s: Signed) -> i64 = s.z
+fn down(n: u64) -> Chain of (u64, 7) = Chain.unfold(n, (i, build) -> if i > 0: Chain.Link(i, build(i - 1)) else: Chain.End)
+fn apply(f: Low of (2, 9) -> u64, w: Low of (2, 9)) -> u64 = f(w)
+fn generic(x: T is Lowest) -> u64 = x.lowest
+fn two(a: A, b: A) -> A = if true: a else: b
+
+fn more() -> () with Console =
+    let h = Holder.Holder(Low.Low(4), true) is Holder of (2, bool)
+    Console.printLine(s"${held(h)} ${held(h.map((b) -> !b))} ${held(Holder.None)}")
+    Console.printLine(s"${positive(Signed.Signed(5))} ${negative(Signed.Signed(-2))}")
+    let c = down(4)
+    Console.printLine(s"${c} ${c.by} ${c.fold(() -> 0, (a, r) -> if a > r: a else: r)}")
+    Console.printLine(s"${apply((w) -> 20 / w.i, Low.Low(2))} ${generic(Low.Low(3) is Low of (3, 3))}")
+    let p = Open.Open(1)
+    Console.printLine(s"${p.a} ${two(Low.Low(2) is Low of (2, 4), Low.Low(3)).hi}")
+
+fn main() -> () with Console =
+    more()
+    handle run():
+        Fail.fail(n) => Console.printLine(s"refused ${n}")
+        Overflow.overflow() => Console.printLine("overflow")

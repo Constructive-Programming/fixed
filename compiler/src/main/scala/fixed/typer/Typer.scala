@@ -267,7 +267,7 @@ object Typer:
     val (s1, of) = (ctx.self.filter(_ => b.of == "Self"), ctx.lookup(b.of)) match
       case (Some(self), _)  => (s, self)
       case (None, Some(id)) =>
-        val (si, args) = Members.freshArgs(s, id)
+        val (si, args) = Members.builtArgs(s, id, None)
         (si, Type.TypeRef(id, args))
       case (None, None) => (s, Type.NeverType)
     (typedExpr(s1, e, Proto.ExpectedType(of))._1, of)
@@ -340,7 +340,7 @@ object Typer:
                 chosen(s2, t, resolved, Members.candidates(s2, s2.unifier.resolve(resolved), t.method), pt)
               case Nil if only.isEmpty && Suppressed.entryMethod(s1, resolved, t) => Suppressed.typedEntry(s1, t, pt)
               case Nil                                                            =>
-                literalMember(s1, t, resolved, only)
+                ValueArguments.read(s1, t, resolved).orElse(literalMember(s1, t, resolved, only))
                   .getOrElse(only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _)))
               case candidates => chosen(s1, t, resolved, candidates, pt)
 
@@ -350,7 +350,7 @@ object Typer:
   private def introduced(s: TyperState, t: Trees.MethodCall, resolved: Type): Option[TyperState] =
     (resolved, Members.introducing(s, t.method)) match
       case (Type.TypeVar(id), List(cap)) if s.unifier.choices(id) =>
-        val at = Type.CapRef(cap, s.symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))
+        val at = Type.CapRef(cap, s.symbols.ownArguments(cap))
         val (s1, bound) = Members.instantiate(s, at, Members.Subst(IntMap.empty, Set(cap)))
         val (u, v) = s1.unifier.choice(List(bound))
         s1.copy(unifier = u).tryUnify(resolved, v)
@@ -630,7 +630,7 @@ object Typer:
   ): (TyperState, Type) =
     given Context = Ranges.filling(s0, owner, t)
     val s = Floats.built(s0, t.span, Some(owner))
-    val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
+    val at = pt.expected.map(s.unifier.resolve)
     val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
     val several = if resolved.isEmpty then Members.staticCandidates(s, owner, t.method) else Nil
     val instance = s.symbols(owner).kind == SymKind.Cap &&
@@ -684,7 +684,7 @@ object Typer:
       (Ranges.built(s5, owner, t), resultType)
     else
       Unfolding.refused(t).filter(_ => s.symbols(owner).kind == SymKind.Data)
-        .fold(staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))) {
+        .fold(staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, at)))) {
           (at, what, how) => (s.error(DiagCode.T006, at, what, Some(how)), Type.NeverType)
         }
 

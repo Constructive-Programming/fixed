@@ -641,8 +641,8 @@ object Ranges:
   private def counterexample(values: Map[String, BigInt], arg: Invariants.Value): String = arg match
     case Invariants.Value.Num(t) =>
       Obligation.evalTerm(t, values).fold("refuted")(v => s"counterexample: the argument may be $v")
-    case Invariants.Value.Data(_, fields) => Invariants.counterexample(values, fields)
-    case _                                => "refuted"
+    case Invariants.Value.Data(_, fields, _) => Invariants.counterexample(values, fields)
+    case _                                   => "refuted"
 
   /** `E107` (or `code`) at `span`, counted apart from the errors that make a candidate member wrong
     * ([[TyperState.typeErrors]]).

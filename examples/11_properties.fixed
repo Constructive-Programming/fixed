@@ -57,9 +57,10 @@ cap Stack extends Sequencing + Sized:
 // `lo` and `hi` are `of` value-params (type-level indices, interpretation B):
 // different bound values give different `Bounded` types.
 // The invariant is checked where a value is built (spec/properties.md Rule
-// P3.2.a); the prover does not read the `of` parameters `lo` and `hi`, so
-// the program states its trust with `assume`: every `Bounded.Bounded(…)`
-// below is in range by its branch.
+// P3.2.a), with the `lo` and `hi` of the type expected there. The functions
+// below build a `Bounded of N` for every `N`, where 16 is what the type makes
+// of it and no number for the prover, so the program states its trust with
+// `assume`: every `Bounded.Bounded(…)` below is in range by its branch.
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
 

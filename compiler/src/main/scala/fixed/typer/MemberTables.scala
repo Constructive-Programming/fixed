@@ -154,7 +154,7 @@ object MemberTables:
 
   /** `cap`'s parameters as an `extends` clause wrote them, if it did. */
   private def at(symbols: SymbolTable, cap: SymbolId, written: Option[List[Type]]): Map[SymbolId, Type] =
-    written.fold(Map.empty[SymbolId, Type])(symbols.typeParamsOf(cap).zip(_).toMap)
+    written.fold(Map.empty[SymbolId, Type])(symbols.argumentsOf(cap, _))
 
   /** The member `m` restates: of its name, kind and [[signature]], reached by its capability's chain;
     * none where `m` would restate two at once, which would merge them.

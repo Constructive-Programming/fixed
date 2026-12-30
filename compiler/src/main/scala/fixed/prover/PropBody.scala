@@ -549,8 +549,10 @@ private[prover] object PropBody:
     case call: Trees.StaticCall if env.bodies =>
       env.unit.qualified(call).fold(Left(outside(call)))(application(_, env, Some(bodyName(call))))
     case call: Trees.StaticCall => env.unit.qualified(call).fold(PropValues.one(call, env))(uninterpreted(_, env))
-    case call: Trees.MethodCall => PropMatch.field(call, env).getOrElse(application(call, env))
-    case _                      => application(e, env)
+    case call: Trees.MethodCall =>
+      val written = env.unit.typing.flatMap(_.types.expanded(call))
+      written.map(raw(_, env)).orElse(PropMatch.field(call, env)).getOrElse(application(call, env))
+    case _ => application(e, env)
 
   /** The call `e`, which takes or calls a function, as a term: a call that stays one, or its body by `read`. */
   private def taking(e: Tree, env: Env)(read: (Tree, Env) => Either[String, Term]): Either[String, Term] =

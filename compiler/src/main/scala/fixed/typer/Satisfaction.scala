@@ -151,7 +151,12 @@ object Satisfaction:
       case Type.TypeRef(head, _) if s.symbols(head).kind == SymKind.TypeAlias =>
         Members.expandAliases(s.symbols, List(t)).foldLeft(s)(arguments(_, _, span))
       case Applied(head, args) =>
-        arity(s, head, args.size).fold(rowArguments(arguments(s, t, span), t, span))(s.error(DiagCode.T006, span, _))
+        arity(s, head, args.size)
+          .fold(rowArguments(
+            arguments(ValueArguments.check(s, t, span), t, span),
+            t,
+            span
+          ))(s.error(DiagCode.T006, span, _))
       case _ => s
 
   /** Rule E8.4.a: an argument at a capability parameter that stands for an effect row ([[Resources.rowParams]]) is a
@@ -188,7 +193,7 @@ object Satisfaction:
       case _ => s
 
   /** The type arguments among `args`, its value arguments left out. */
-  private[typer] def typeArgs(args: List[Type]): List[Type] = args.filter {
+  private[fixed] def typeArgs(args: List[Type]): List[Type] = args.filter {
     case _: Type.ValueArg => false
     case _                => true
   }
@@ -290,7 +295,7 @@ object Satisfaction:
       case List((data, variant)) =>
         val arity =
           s.members.lookup(cap, SymKind.StaticMethod, call.method).headOption.fold(0)(e => Members.arity(e.member.info))
-        Members.static(s.copy(constructors = (call, data, variant) :: s.constructors), data, variant, None).map {
+        Members.static(s.copy(constructors = (call, data, variant) :: s.constructors), data, variant, expected).map {
 
           /** The call has the requirement's shape: defaulted trailing fields are filled in (Rule 8.1.a). */
           case (s1, Type.ArrowType(lhs, result, fx)) =>
@@ -336,7 +341,7 @@ object Satisfaction:
     */
   def derives(s: TyperState, data: SymbolId, m: Denotation): Boolean =
     val variants = s.symbols.variantsOf(data).toList
-    val own = s.symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
+    val own = s.symbols.ownArguments(data)
     val sub =
       Members.Subst(Members.Subst.of(Nil, Nil), Set(m.id, m.owner), Some(Type.TypeRef(data, own)), own.lastOption)
     val (s1, sig) = Members.instantiate(s, m.info, sub)
@@ -354,7 +359,7 @@ object Satisfaction:
     /** `!` satisfies every capability: the parameters are assumed to have it, so the question is
       * whether some instance derives it.
       */
-    val anyInstance = s.symbols.typeParamsOf(data).map(_ => Type.NeverType)
+    val anyInstance = s.symbols.parametersOf(data).map(_ => Type.NeverType)
     fold || accessor ||
     (s.symbols.preludeName(m.owner) != "Folding" && derived(s, Type.TypeRef(data, anyInstance), m.owner, Set.empty))
 
@@ -526,7 +531,7 @@ object Satisfaction:
   /** The arguments each declared satisfaction of `t` that reaches `cap` provides it, as [[withDeclared]] reads them. */
   def provided(s: TyperState, t: Type, cap: SymbolId): Iterator[(TyperState, List[Type])] =
     val (dataParams, recvArgs) = t match
-      case Type.TypeRef(d, args) => (s.symbols.typeParamsOf(d).map(s.symbols(_).name).zip(args).toMap, args)
+      case Type.TypeRef(d, args) => (s.symbols.parametersOf(d).map(s.symbols(_).name).zip(args).toMap, typeArgs(args))
       case _                     => (Map.empty[String, Type], Nil)
     def introduced(ty: Type): List[SymbolId] =
       ty.folded { case TypeF.TypeRefF(id, as) if s.symbols(id).kind == SymKind.TypeParam => id :: as.flatten }

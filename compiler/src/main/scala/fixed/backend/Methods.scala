@@ -543,7 +543,7 @@ private[backend] trait Methods:
     val fields = s.args.toList.flatten
     for
       (data, of) <- dataOf(typeOf(s, sc)).toList
-      params = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil): Type).zip(of).toMap
+      params = symbols.ownArguments(data).zip(of).toMap
       variant <- symbols.variantsOf(data).toList.lift(tag).toList
       (arg, field) <- fields.zip(symbols.fieldsOf(variant.id)) if !part(field.info, data)
     do fits(typeOf(arg, sc), fixed.typer.Members.replaced(field.info, params), sc, arg.span)

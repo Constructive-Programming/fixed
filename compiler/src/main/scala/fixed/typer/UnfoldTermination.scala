@@ -392,7 +392,7 @@ object UnfoldTermination:
         val vs = s.symbols.variantsOf(d).toList
         if vs.size != 1 then Nil
         else
-          val sigma = s.symbols.typeParamsOf(d).zip(args).toMap
+          val sigma = s.symbols.argumentsOf(d, args)
           val nextSeen = seen + d
           s.symbols.fieldsOf(vs.head.id).toList.zipWithIndex.flatMap { case (f, i) =>
             counterPaths(s, f.info.substituted(sigma), path :+ (i -> Some(d)), nextSeen)

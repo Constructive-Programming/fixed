@@ -258,7 +258,7 @@ object SymbolicCardinality:
 
   /** State space of a `data` declaration at its own type parameters. */
   def ofData(symbols: SymbolTable, sym: SymbolId, invariants: Set[SymbolId]): CardResult =
-    val args = symbols.typeParamsOf(sym).map(Type.TypeRef(_, Nil))
+    val args = symbols.ownArguments(sym)
     Evaluator(symbols, Set.empty, invariants).evalData(sym, args)
 
   private def combineAdd(parts: List[CardResult]): CardResult =

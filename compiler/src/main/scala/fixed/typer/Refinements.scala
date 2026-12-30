@@ -13,6 +13,13 @@ import fixed.util.DiagCode
   */
 object Refinements:
 
+  /** The argument `t` of a refinement or a type as a value; one that names a parameter is what `bound` gives. */
+  def value(t: SymbolicTerm, bound: SymbolId => Value): Value = t match
+    case SymbolicTerm.LitInt(v)   => Value.Num(Term.Const(v))
+    case SymbolicTerm.LitBool(b)  => Value.Bool(Formula.Lit(b))
+    case SymbolicTerm.BoundVar(p) => bound(p)
+    case _                        => Value.Unknown
+
   /** The claim of `r` on the value `self`: every prop of its generator and of those that it is made from; `Left` with why
     * it is outside the fragment. An argument that names a parameter is what `bound` gives. `accepted` keeps only the props a facts-lane decision may
     * use (`spec/properties.md` Rule P7.8).
@@ -27,12 +34,7 @@ object Refinements:
   ): Either[String, Formula] =
     val name = symbols(r.generator).name
     val params = symbols.membersOf(r.generator).filter(_.kind == SymKind.ValueParam).map(_.name).toList
-    val args = r.valueArgs.map {
-      case SymbolicTerm.LitInt(v)   => Value.Num(Term.Const(v))
-      case SymbolicTerm.LitBool(b)  => Value.Bool(Formula.Lit(b))
-      case SymbolicTerm.BoundVar(p) => bound(p)
-      case _                        => Value.Unknown
-    }
+    val args = r.valueArgs.map(value(_, bound))
     val props = symbols.propsOf(r.generator).filter(p => accepted(p.span))
     val from = symbols.madeFrom(r.generator)
     for

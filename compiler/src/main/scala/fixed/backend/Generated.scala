@@ -925,7 +925,7 @@ private[backend] trait Generated:
     symbols.variantsOf(data).exists(v => symbols.fieldsOf(v.id).exists(f => other(f.info)))
 
   /** The type parameters of `data`, as types. */
-  protected def ownParams(data: SymbolId): List[Type] = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
+  protected def ownParams(data: SymbolId): List[Type] = symbols.ownArguments(data)
 
   protected def declaredSelf(data: SymbolId): Type = fixed.typer.Members.declaredSelf(symbols, data)
 

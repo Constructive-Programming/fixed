@@ -93,7 +93,7 @@ private[prover] object PropData:
     */
   def fieldType(unit: CompilationUnit, owner: Type, declared: Type): Type = owner match
     case Type.TypeRef(id, args) =>
-      val params = unit.symbols.typeParamsOf(id).zip(args).toMap
+      val params = unit.symbols.argumentsOf(id, args)
       def subst(t: Type): Type = t match
         case Type.TypeRef(p, Nil) if params.contains(p) => params(p)
         case Type.SelfType(_)                           => owner

@@ -188,9 +188,9 @@ private[packages] object InterfaceLoader:
     }
 
   private def renderOf(tps: List[String]): String = tps match
-    case Nil      => ""
-    case List(tp) => s" of $tp"
-    case many     => s" of (${many.mkString(", ")})"
+    case Nil                           => ""
+    case List(tp) if !tp.contains(':') => s" of $tp"
+    case many                          => s" of (${many.mkString(", ")})"
 
   private def renderParam(p: ParamSpec): String =
     s"${if p.consume then "consume " else ""}${p.name}: ${p.tpe}"

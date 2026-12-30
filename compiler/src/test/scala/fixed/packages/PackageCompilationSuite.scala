@@ -405,6 +405,35 @@ class PackageCompilationSuite extends munit.FunSuite:
       )
     }
 
+  test("Rule CM7.1: an interface has the `of` values of a data type with their defaults, and an importer reads them"):
+    withTempDir("fixed-pkg-values") { dir =>
+      def compiled(name: String, code: String, deps: Map[String, String] = Map.empty) =
+        writeFile(dir.resolve(s"$name/$name.fixed"), code)
+        val mf = writeFile(dir.resolve(s"$name/fixed.json"), manifestJson(name, List(s"$name.fixed"), deps))
+        PackageCompiler.compile(mf, dir.resolve(s"out-$name"))
+      val made = compiled(
+        "values",
+        "pub data Kinds of (A is Show, z: i64 = -3, f: f64 = 1.5, on: bool = true, c: char = '\\'', q: String = \"a\\\"b\"):\n" +
+          "    Kinds(n: i64, a: A)\n    prop above: self.n > z\n\npub data One of (n: u64):\n    One(i: u64)\n\n" +
+          "pub fn kept(k: Kinds of u8, _o: One of (4)) -> Kinds of u8 = k\n"
+      )
+      val data =
+        made.fold(e => fail(e.toString), _.artifact.interface.exports.dataTypes.map(d => d.name -> d.typeParams).toMap)
+      assertEquals(
+        data("Kinds"),
+        List("A is Show", "z: i64 = -3", "f: f64 = 1.5", "on: bool = true", "c: char = '\\''", "q: String = \"a\\\"b\"")
+      )
+      assertEquals(data("One"), List("n: u64"))
+      val app = (code: String) =>
+        compiled("app", s"use values.{Kinds, One, kept}\n$code", Map("values" -> "../out-values"))
+      val read = app(
+        "pub fn f(k: Kinds of u8) -> i64 with Overflow = 6 / (k.n + 3) + kept(k, One.One(1)).z\n" +
+          "pub fn g(k: Kinds of u8) -> String = if k.on: k.q else: k.c.show()\n"
+      )
+      assert(read.isRight, read)
+      assert(app("pub fn f() -> Kinds of u8 = Kinds.Kinds(-3, 1)\n").isLeft, "the invariant at the default")
+    }
+
   test("Rule P7.6: `--no-prop-cache` proves a package's range goals without the lock that came with it"):
     withTempDir("fixed-pkg-forged") { dir =>
       def source(row: String) = writeFile(dir.resolve("src/add.fixed"), s"pub fn add(a: u8, b: u8) -> u8$row = a + b\n")

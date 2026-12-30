@@ -1,0 +1,14 @@
+25 4 2
+2 -3
+Link(4, Link(3, Link(2, Link(1, End)))) 7 4
+10 3
+1 4
+10 1 9
+built
+5 2 3
+9 Low(4) true 4 7
+15
+mm-5 Pair(false, Tag(true)) mm 4
+24 100 true1.5'a"b
+36
+refused 12

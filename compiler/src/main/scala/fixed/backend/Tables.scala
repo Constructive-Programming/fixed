@@ -253,7 +253,7 @@ private[backend] trait Tables extends Satisfied:
     * parameters themselves, or for a single one that has no table [[Generated.R]].
     */
   private[backend] def memberTypes(member: SymbolId): List[Type] =
-    symbols.typeParamsOf(member).map(Type.TypeRef(_, Nil)) match
+    symbols.ownArguments(member) match
       case List(p) if boundCaps(p).isEmpty => List(Generated.R)
       case ps                              => ps
 
@@ -301,7 +301,7 @@ private[backend] trait Tables extends Satisfied:
           val capArgs = symbols.satisfactionsOf(Type.TypeRef(data, args)).collectFirst {
             case Type.CapRef(`cap`, as, _) if as.size == args.size => as
           }.getOrElse(args)
-          val outer = symbols.typeParamsOf(cap).zip(capArgs).toMap
+          val outer = symbols.argumentsOf(cap, capArgs)
           panickingEntry(name, params.map(_.substituted(outer)), ctype(t, Span.NoSpan), message)
         }).orElse(body(fromPrelude = true))
       case (_, "fold", Some(r)) if mappedFold(cap, t, arity).isDefined =>

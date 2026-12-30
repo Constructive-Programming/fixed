@@ -73,7 +73,7 @@ object DataEquality:
     for
       case d: Trees.DataDecl <- items
       data <- s.symbols.scope.get(d.name).toList
-      t = Type.TypeRef(data, s.symbols.typeParamsOf(data).toList.map(_ => Type.NeverType))
+      t = Type.TypeRef(data, s.symbols.parametersOf(data).map(_ => Type.NeverType))
       if s.symbols.prelude.get("Eq").exists(Satisfaction.holds(s, t, _, Nil).isDefined)
       v <- variants(s, t)
       fields = s.symbols.fieldsOf(v.id).map(_.name).toList if fields.nonEmpty
@@ -87,8 +87,8 @@ object DataEquality:
 
   /** What the equality of `x` and `y` says of what is known of them. */
   def same(x: Value, y: Value): List[Formula] = (x, y) match
-    case (Value.Num(a), Value.Num(b))                     => List(Formula.Cmp(CmpOp.Eq, a, b))
-    case (Value.Sized(a, _), Value.Sized(b, _))           => List(Formula.Cmp(CmpOp.Eq, a, b))
-    case (Value.Bool(a), Value.Bool(b))                   => List(Formula.Iff(a, b))
-    case (Value.Data(v, fs), Value.Data(w, gs)) if v == w => fs.zip(gs).flatMap((f, g) => same(f._2, g._2))
-    case _                                                => Nil
+    case (Value.Num(a), Value.Num(b))                           => List(Formula.Cmp(CmpOp.Eq, a, b))
+    case (Value.Sized(a, _), Value.Sized(b, _))                 => List(Formula.Cmp(CmpOp.Eq, a, b))
+    case (Value.Bool(a), Value.Bool(b))                         => List(Formula.Iff(a, b))
+    case (Value.Data(v, fs, _), Value.Data(w, gs, _)) if v == w => fs.zip(gs).flatMap((f, g) => same(f._2, g._2))
+    case _                                                      => Nil

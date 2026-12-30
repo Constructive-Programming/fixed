@@ -216,7 +216,7 @@ object Merges:
 
   /** The type a satisfaction's `Self` is: its data type at its own parameters, or the primitive type. */
   private def expectedSelf(s: TyperState, self: Type): Type = self match
-    case Type.TypeRef(id, _) => Type.TypeRef(id, s.symbols.typeParamsOf(id).map(Type.TypeRef(_, Nil)))
+    case Type.TypeRef(id, _) => Type.TypeRef(id, s.symbols.ownArguments(id))
     case other               => other
 
   /** The effects a member call performs, as its callee's signature declares them. */
