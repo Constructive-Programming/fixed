@@ -418,7 +418,7 @@ final class EmitLLVM(
         narrow(x, word(from))
       case (to, CType.Boxed) if to != CType.Boxed =>
         narrow(x, word(CType.Boxed))
-      case _ => aliases(x.name) = operand(a)
+      case _ => aliases(x.name) = zeroIfUnit(operand(a), x.ctype)
 
   /** Whether a value of type `t` is a pointer in a slot: a reference, a witness, a table or a position. */
   private[backend] def pointer(t: CType): Boolean =

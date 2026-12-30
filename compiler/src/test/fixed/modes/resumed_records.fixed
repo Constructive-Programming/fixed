@@ -1,0 +1,63 @@
+/// A `handle` whose subject gives a record, resumed several times by a handler outside of it: a failure after a
+/// resumption stays inside, and a second operation of the outer handler suspends the inner one again.
+use std.io.Console
+
+data Rec(n: u64, s: String, m: u64)
+
+data Tree:
+    Leaf(v: u64)
+    Node(r: Tree)
+
+multishot effect Choose:
+    fn flip() -> bool
+
+effect Mix:
+    multishot fn hint(s: String) -> String
+    multishot fn recs(r: Rec) -> Rec
+    fn prune(r: Rec) -> !
+
+fn one(n: u64) -> Rec with Choose + Mix =
+    if Choose.flip(): Mix.prune(Rec.Rec(n, "a", 10)) else: Rec.Rec(n, Mix.hint("b"), 1)
+
+fn pruned(n: u64) -> Rec with Choose =
+    handle one(n):
+        Mix.hint(s) =>
+            let w = resume(s)
+            Rec.Rec(w.n, w.s, n)
+        Mix.recs(r) => resume(r)
+        Mix.prune(r) => Rec.Rec(7, r.s, r.m)
+
+fn three(n: u64) -> Rec with Choose + Fail of String =
+    let a = if Choose.flip(): "x" else: "y"
+    let b = if Choose.flip(): "z" else: Fail.fail(a)
+    let c = if Choose.flip(): n else: 9
+    Rec.Rec(c, a.concat(b), n)
+
+fn failed(n: u64) -> Rec with Choose =
+    let r = handle three(n):
+        Fail.fail(s) => Rec.Rec(7, s.concat("!"), 0)
+    if Choose.flip(): r else: Rec.Rec(r.n.wrappingAdd(1), r.s, r.m)
+
+fn grown(n: u64) -> Tree with Choose + Mix =
+    if n < 5:
+        let x = Mix.recs(Rec.Rec(n, "a", 10))
+        let y = if Choose.flip(): Rec.Rec(n, "b", n) else: Rec.Rec(n, "c", 4)
+        Mix.prune(Rec.Rec(3, x.s, y.m))
+    else: Tree.Leaf(n)
+
+fn main() -> () with Console =
+    let v = handle pruned(1):
+        Choose.flip() => resume(true).concat(resume(false))
+        return(r) => r.s.concat(r.m.show())
+    Console.printLine(v)
+    let w = handle failed(1):
+        Choose.flip() => resume(true).concat(",").concat(resume(false))
+        return(r) => r.n.show().concat(r.s).concat(r.m.show())
+    Console.printLine(w)
+    let t = handle grown(2):
+        Choose.flip() => resume(true).concat(resume(false))
+        Mix.hint(s) => resume(s)
+        Mix.recs(r) => resume(r).concat(resume(Rec.Rec(1, "d", 2)))
+        Mix.prune(r) => r.s.concat(r.m.show())
+        return(_t) => "leaf"
+    Console.printLine(t)

@@ -13,6 +13,9 @@ object Yields:
   /** The tag of the empty continuation sentinel: `Con(doneTag, Nil)`, a static cell. */
   val doneTag: Int = 0
 
+  /** The flag that says a call returned because it yields. */
+  val yielding: Rhs = Rhs.Call("fx_yielding", Nil, runtime = true)
+
   /** The generated resume dispatcher function. */
   val resume: String = "fx.resume"
 
@@ -320,7 +323,7 @@ object Yields:
       val out = fresh("out", rt)
       Let(
         yld,
-        Rhs.Call("fx_yielding", Nil, runtime = true),
+        yielding,
         Let(out, Rhs.If(Atom.Var(yld.name, CType.Bool), wrap, cont), Ret(out))
       )
 
@@ -476,12 +479,6 @@ object Yields:
       case Dup(x, b)    => Dup(x, retargetResult(b, rt, wRet))
       case Drop(x, b)   => Drop(x, retargetResult(b, rt, wRet))
 
-    /** `ret` zero of a `Words` type as an expression returning it. */
-    private def zeroWordsReturn(t: CType): Expr =
-      val ts = words(t).getOrElse(Nil)
-      val z = fresh("zero", t)
-      Let(z, Rhs.Call(FlatValues.join, ts.map(_ => Atom.UnitC), runtime = true), Ret(z))
-
     /** Unbox `raw` (a `Slot` holding a `ref` box cell) into a value of type `t` (Words), returning it. */
     private def unboxWordsReturn(raw: Var, t: CType): Expr =
       val z = fresh("z", t)
@@ -495,37 +492,25 @@ object Yields:
       val fields = letWords(ws, (_, j) => Rhs.Field(box, j), joined)
       Let(box, Rhs.Move(raw), fields)
 
-    /** Resume `callback` yielding a `ref` box, unbox it into `x`, and then run `cont`; a yield or abort leaves `x`
-      * zero and still runs `cont`, so its handler dispatch sees the flags. */
-    private def wordsResume(x: Var, cont: Expr, callback: Var => Rhs): Expr =
+    /** Resume `rhs`, the subject of a `handle` whose value `x` has several words, as a `ref` box, unbox it into `x`, and
+      * then run `cont`. A yield goes on to `wrap`, or, where the `handle` may catch it (`None`), to `cont` as an abort
+      * does: `x` is then zero, and the dispatch in `cont` sees the flags. The one of an abort is read outside of the
+      * branch on it, which has a copy: after a branch that tests it, [[Aborts]] would leave the function before the
+      * dispatch. */
+    private def wordsResume(x: Var, wrap: Option[(CType, Expr)], cont: Expr)(rhs: Var => Rhs): Expr =
       val (wRef, raw) = wordSlot()
-      val yld = fresh("yld", CType.Bool)
-      val bad = fresh("bad", CType.Bool)
       val ab = fresh("ab", CType.Bool)
-      val ab2 = fresh("ab", CType.Bool)
-      val abExpr = Let(ab, Rhs.Call("fx_aborting", Nil, runtime = true), Let(ab2, Rhs.Move(ab), Ret(ab2)))
-      val badRhs = Rhs.If(Atom.Var(yld.name, CType.Bool), Ret(Atom.BoolC(true)), abExpr)
-      Let(
-        wRef,
-        Rhs.Move(Atom.StaticWitness("ref")),
-        Let(
-          raw,
-          callback(wRef),
-          Let(
-            yld,
-            Rhs.Call("fx_yielding", Nil, runtime = true),
-            Let(
-              bad,
-              badRhs,
-              Let(
-                x,
-                Rhs.If(Atom.Var(bad.name, CType.Bool), zeroWordsReturn(x.ctype), unboxWordsReturn(raw, x.ctype)),
-                cont
-              )
-            )
-          )
-        )
-      )
+      val aborts = fresh("aborts", CType.Bool)
+      val zero = Ret(Atom.UnitC)
+      def unboxed(to: Var, after: Expr) = Let(to, Rhs.If(aborts, zero, unboxWordsReturn(raw, x.ctype)), after)
+      def tested(after: Expr) = Let(ab, Rhs.Call(Aborts.test, Nil, runtime = true), Let(aborts, Rhs.Move(ab), after))
+      val after = wrap match
+        case Some((rt, frame)) => wrapOnYield(rt, frame)(tested(unboxed(x, cont)))
+        case None              =>
+          val yld = fresh("yld", CType.Bool)
+          val value = fresh("value", x.ctype)
+          Let(yld, yielding, tested(Let(x, Rhs.If(yld, zero, unboxed(value, Ret(value))), cont)))
+      Let(wRef, Rhs.Move(Atom.StaticWitness("ref")), Let(raw, rhs(wRef), after))
 
     private def resumeCatch(inner: Atom, p: FrameParams, x: Var): Rhs =
       resumeRhs(fromCatch = true, inner, p, atomWitness(x.ctype))
@@ -568,7 +553,7 @@ object Yields:
 
       val body = unpackFrame(p, innerVar, live, x)(
         inner =>
-          if fromCatch then wordsResume(x, contRet, wRef => resumeCall(inner, wRef))
+          if fromCatch then wordsResume(x, Some((p.retT, wrap)), contRet)(resumeCall(inner, _))
           else
             val (wRef, raw) = wordSlot()
             Let(
@@ -595,7 +580,7 @@ object Yields:
       val bodyRet = retargetResult(bodyFinal, rt, p.wRet)
       val innerVar = fresh("inner", CType.Boxed)
       val body = unpackFrame(p, innerVar, live, x)(
-        inner => wordsResume(x, bodyRet, wRef => resumeRhs(fromCatch = true, inner, p, wRef)),
+        inner => wordsResume(x, None, bodyRet)(resumeRhs(fromCatch = true, inner, p, _)),
         inner => Let(x, resumeCatch(inner, p, x), bodyRet)
       )
       frameFn(frameName, p, body)
