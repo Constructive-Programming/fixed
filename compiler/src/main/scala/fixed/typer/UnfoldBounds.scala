@@ -137,7 +137,32 @@ object UnfoldBounds:
         tails <- collectTails(step.body, env)
         seeds <- collectAll(tails, { case (tail, at) => seedsOf(s, owner, tail, at) }).map(_.flatten)
         bounds <- if shape.components.isEmpty then Some(Nil) else boundsFor(s, shape, seeds, how, args, caller)
-      yield SeedFacts(bounds)
+      yield SeedFacts(shape.components.flatMap { c =>
+        startOf(s, owner, shape, c, step, caller)(bounds.find(_.path == c.path))
+      })
+
+  /** `known` of component `c`, with its start as a bound where no recursive seed passes it ([[UnfoldTermination.moves]])
+    * and nothing better is known.
+    */
+  private def startOf(
+      s: TyperState,
+      owner: SymbolId,
+      shape: Shape,
+      c: Component,
+      step: Trees.LambdaExpr,
+      caller: Map[String, SymbolId]
+  )(known: Option[SeedBound]): Option[SeedBound] =
+    val at = shape match
+      case _: PrimShape => Nil
+      case _            => List(c.index)
+    val b = known.getOrElse(SeedBound(c.path, c.vt.spelling, None, None, None, None, None))
+    val start = constInCaller(s, c.init, caller).toLeft(SeedTerm(c.init, caller, BigInt(0)))
+    UnfoldTermination.moves(s, owner, step, at) match
+      case Some(UnfoldTermination.Dir.Down) if b.upper.isEmpty && b.upperFrom.isEmpty =>
+        Some(b.copy(upper = start.left.toOption, upperFrom = start.toOption))
+      case Some(UnfoldTermination.Dir.Up) if b.lower.isEmpty && b.lowerFrom.isEmpty =>
+        Some(b.copy(lower = start.left.toOption, lowerFrom = start.toOption))
+      case _ => known
 
   private def shapeOf(s: TyperState, seedType: Type, seedArg: Tree): Option[Shape] =
     s.unifier.resolve(seedType) match

@@ -178,6 +178,9 @@ measurement):
   arithmetic in the step performs `Overflow` and blocks fusion unless
   the static prover removes the effect, and an `unfold` whose
   termination is not established performs `Diverge` and is not fused.
+  A step that reads an array is fused where the prover shows every
+  position in range, although its row keeps `OutOfBounds`: in a walk
+  that goes on only while `p < i`, each `i` is at most the first one.
   A step that returns `build(…)` alone is fused too; one that returns a
   finished value, or looks at what `build` returns, is not.
   `unfoldN(limit, seed, end, step)` bounds the unfolding depth without

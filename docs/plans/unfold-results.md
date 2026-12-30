@@ -1,6 +1,6 @@
 # What an `unfold` keeps, carried to the result of its `fold`
 
-**Status:** proposal, 2026-12-29. Nothing here is built, and neither fact has been tried in the compiler.
+**Status:** 2026-12-30. Fact 1 is built and measured (below). Fact 2 is a proposal; it has not been tried.
 
 ## The program
 
@@ -20,8 +20,8 @@ fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 
 
 That it ends is proved now (`spec/type_system.md` Rule 7.4.i, shape 1). Two facts are missing:
 
-1. **The read is safe.** Inside the step, `i` is a position of `parent`. Without it `parent.at(i)` performs
-   `OutOfBounds`, and a step with an effect in its row does not fuse with the `fold` (Rule 7.4.b.1, condition 4). With
+1. **The read is safe.** Inside the step, `i` is a position of `parent`. Without it `parent.at(i)` can perform
+   `OutOfBounds`, and such a step does not fuse with the `fold` (Rule 7.4.b.1, condition 4). With
    bounds tests added by hand to make it compile, the program takes 126 ms where the `rec fn` takes 50 ms.
 2. **The result is a position.** What `fold` returns is `within(parent)`.
 
@@ -58,10 +58,27 @@ value as one more leaf.
 - It also serves any search that returns a position: the smallest index of a heap, a parent in a tree, a slot in a
   hash table.
 
+## What fact 1 gave
+
+The proof alone was not enough. A proved read has no test, but its row keeps `OutOfBounds` (`spec/stdlib.md` Rule
+S4.16.e), so the step still had an effect and did not fuse. The compiler now also fuses a step whose only effect is
+`OutOfBounds` where each of its reads is proved in range and it calls nothing else. `root` therefore still declares
+`with OutOfBounds`; the program above, without it, is `E080`.
+
+`components`, n = 2048, user code on one CPU. The unfold has a `u64` result and one test in `joined`:
+
+| `root` | Instructions | Cycles |
+|---|---:|---:|
+| `rec fn` | 358 M | 160 M |
+| `unfold` and `fold`, not fused | 1,112 M | 361 M |
+| `unfold` and `fold`, fused | 351 M | 163 M |
+
 ## Order
 
-1. Fact 1 by itself. It is useful alone: each walk through an array by stored indices then reads without
-   `OutOfBounds`, and fuses.
-2. Measure `components` with a plain `u64` result and one test in the caller.
-3. Fact 2 if the test costs time, or if the refinement is wanted in the signature.
-4. `components.fixed` loses its `rec fn` when the program is as fast as it is now, 50 ms.
+1. Done: fact 1, and the fusion of proved reads.
+2. Done: the measurement. The test in the caller costs no time that shows.
+3. Open: fact 2. Time is no reason for it. The reason is the program: without it `joined` needs a branch for a root
+   that is no position, which never happens.
+4. Open: whether a proved read keeps `OutOfBounds` in its row. A proved `+` does not keep `Overflow`. The rule keeps it
+   because the type of the array may be unknown, where only an established `validIndex` could remove it.
+5. `components.fixed` keeps its `rec fn` until fact 2, so that it does not get the branch.

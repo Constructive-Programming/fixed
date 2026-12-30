@@ -387,8 +387,31 @@ object UnfoldTermination:
           }
       case _ => Nil
 
-  private enum Dir:
+  enum Dir:
     case Up, Down
+
+  /** The direction in which every recursive seed of `step` moves the integer component of the seed at `path`, if it
+    * moves at all: `Down` where none makes it greater, `Up` where none makes it less. No guard for the end is needed.
+    */
+  def moves(s: TyperState, data: SymbolId, step: Trees.LambdaExpr, path: List[Int]): Option[Dir] =
+    for
+      seed <- step.params.headOption
+      at = Map(seed.name -> LocalInfo.SeedField(Nil))
+      sites <- collectSites(step.body, WalkCtx(s, data, Nil, at))
+      target <- s.typeOf(seed).toList.flatMap(counterPaths(s, _, Nil, Set.empty)).find(_.path == path)
+      found <- sites.foldLeft(Option(Set.empty[Dir])) { (acc, site) =>
+        for
+          before <- acc
+          (next, env) <- extractAtPath(s, site.expr, target.steps, site.locals)
+          dir <-
+            if isCounter(next, path, env) then Some(Nil)
+            else
+              stepDirection(next, path, target.vt, env)
+                .orElse(comparedDirection(next, path, env, site.conds)).map(List(_))
+        yield before ++ dir
+      }
+      if found.size == 1
+    yield found.head
 
   /** Check whether every recursive seed in `sites` moves the counter at `path` strictly toward a
     * bound in one consistent direction without silent wraparound.

@@ -145,6 +145,38 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
       "                else: Moves.Forced(build(skip(s)))\n" +
       "    ).fold((v) -> v, (v) -> v, (a, b) -> a.wrappingAdd(b))\n"
 
+  test("a seed that the step finds smaller, by a comparison, never passes its start"):
+    def walk(next: String, up: String) =
+      s"""fn upTo(max: u64) -> cap of u64 =
+         |    prop inside: Self <= max
+         |data Path:
+         |    First(at: u64)
+         |    Up(twice: u64, rest: Path)
+         |fn walk(i: u64 is upTo(1000), next: u64 -> u64) -> u64 with Diverge =
+         |    Path.unfold(i, (c, build) ->
+         |        let p = $next
+         |        $up
+         |    ).fold((a) -> a, (t, r) -> t.wrappingAdd(r))
+         |""".stripMargin
+    val stays = List(
+      walk("next(c)", "if p < c: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if c <= p: Path.First(c) else: Path.Up(c * 2, build(p))"),
+      walk("next(c)", "if p < c && p > 3: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if p < c: Path.Up(c * 2, build(p)) else: Path.Up(c, build(c))")
+    )
+    stays.foreach(p => assertEquals(errors(p), Nil, p))
+    val mayPass = List(
+      walk("next(c)", "if p != c: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if p > c: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if p < 5000: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if p < c: Path.Up(c * 2, build(next(p))) else: Path.First(c)"),
+      walk("next(c)", "if p < c: Path.Up(c * 2, build(p)) else: Path.Up(c, build(p))"),
+      walk("next(c)", "if p < c || c == 7: Path.Up(c * 2, build(p)) else: Path.First(c)")
+    )
+    mayPass.foreach(p =>
+      assert(errors(p).exists((code, m) => code == DiagCode.E080 && m.contains("Overflow")), s"$p ${errors(p)}")
+    )
+
   test("a seed that goes to a remainder stays below the divisor, by the laws of `Integral`"):
     def randoms(ty: String, first: String, next: String) =
       s"""fn randoms(n: u64, start: $ty) -> List of $ty =

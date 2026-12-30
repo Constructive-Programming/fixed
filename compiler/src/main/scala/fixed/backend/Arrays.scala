@@ -286,6 +286,18 @@ private[backend] object Arrays:
   /** Whether `f` reads an element, which is then a part of the array: borrowed, as a field is, if it is counted. */
   def reads(f: String): Boolean = f.startsWith("fx_array_get_")
 
+  /** Whether `e` does nothing but compute, build data and read elements that need no test, so that it cannot fail. */
+  def safeReads(e: Expr): Boolean = Core.lets(e).map(_._2).forall {
+    case Rhs.Call(f, _, runtime) => runtime && (reads(f) || f == "fx_array_len")
+    case Rhs.Prim(op, _)         => op match { case _: PrimOp.Checked => false; case _ => true }
+    case Rhs.If(_, _, _)         => true
+    case Rhs.Switch(_, _)        => true
+    case Rhs.Con(_, _)           => true
+    case Rhs.Field(_, _, _)      => true
+    case Rhs.Move(_)             => true
+    case _                       => false
+  }
+
   /** Whether `f` puts an element, which it takes over. */
   def writes(f: String): Boolean = f.startsWith("fx_array_put_")
 
