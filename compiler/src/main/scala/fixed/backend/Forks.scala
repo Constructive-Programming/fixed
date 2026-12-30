@@ -51,7 +51,7 @@ private[backend] object Forks:
   def reads(f: String): Boolean = f.startsWith("fx::side:")
 
   /** A call that is a side, bound to `x`, and the steps before it that it needs or that would fail first. `ahead`: before
-    * it comes a check of what an earlier side gives, which it does not wait for.
+    * it comes a check of what an earlier side gives, or a call that only a later side needs, which it does not wait for.
     */
   final private case class Side(steps: List[(Var, Rhs)], call: Rhs.Call, x: Var, ahead: Boolean = false)
 
@@ -251,6 +251,7 @@ private[backend] object Forks:
     * in `sum(l) + v + sum(r)`. A side does not wait for these ([[Side.ahead]]): the function makes them once the sides have
     * run, and a side that failed runs again where its call stands. So what fails first is the same in lanes. No proof uses
     * that such a check passed, so the side relies on none. Its result is plain words, which need no release if one fails.
+    * The same holds of a side before one that needs the result of another function's call, which may fail before both.
     */
   private def sides(first: Var, c: Rhs.Call, rest: Expr, byName: Map[String, Fn]): Found =
     val own = c.fn
@@ -306,8 +307,14 @@ private[backend] object Forks:
               else
                 val step = c.fn != own && !(x :: c.args).exists(Core.refsVar(_).isDefined)
                 val more = if step then follow(b, late, (x, r) :: steps, check) else after(check)
-                if more.sides.exists(_.steps.exists(_._1 == x)) then more
-                else more.copy(sides = Side(needed(steps, c.args), c, x, check.isDefined) :: more.sides)
+                val has = (s: Side) => s.steps.exists(_._1 == x)
+                val (use, others) = more.sides.partition(has)
+                if use.nonEmpty && others.forall(s => Core.refsVar(s.x).isEmpty) then
+                  more.copy(sides = more.sides.map(s => s.copy(ahead = s.ahead || !has(s))))
+                else
+                  more.copy(sides =
+                    Side(needed(steps, c.args), c, x, check.isDefined) :: more.sides.takeWhile(!has(_))
+                  )
             case Rhs.Call(g, _, true) if RuntimeCalls.pure(g)                                      => after(check)
             case _: Rhs.Prim | _: Rhs.Move | Accessors.Read(_, _) | FlatValues.Word(_, _) if early =>
               follow(b, late, (x, r) :: steps, check)
