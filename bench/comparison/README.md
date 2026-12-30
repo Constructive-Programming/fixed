@@ -97,7 +97,7 @@ GitHub offers the manual start, and runs the schedule, only once the workflow is
 | | `scale`: startup, recurrence, gcd, decimal text | Rust (`-O`, overflow checks), Bend, Goose, Blood |
 | | `effects/subset-sum`: a search that chooses and gives up, by effect handlers and by direct calls | direct calls in Rust, Bend, Goose and Blood |
 | | `memory/trees`: binary trees | Bend, Goose and Blood; Rust with `Box` and with an arena |
-| | `bitops/histogram`: 2^24 keys, on one CPU and on all | Bend, Goose and Blood on the same CPUs; C, `clang -O3`, on one CPU |
+| | `bitops/histogram`: 2^24 keys, on one CPU and on all, with [`memory/histogram.fixed`](memory/histogram.fixed) | Bend, Goose and Blood on the same CPUs; C, `clang -O3`, on one CPU |
 | | `bitops/queens-13`: all solutions for 13 queens, with `BitSet` on `u64`, on one CPU and on all | Rust with rayon, Bend, Goose and Blood, on the same CPUs |
 | | `bitops/set-bits-*`: `foldSetBits` | nothing |
 | `front-end` | JMH over the scanner, parser, namer and typer | nothing |

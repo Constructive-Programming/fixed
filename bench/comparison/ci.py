@@ -220,7 +220,7 @@ def all_cases():
 
     bitops = HERE / "bitops"
     keys = answer(multicore.ANSWERS[24])
-    yield Case("bitops", "histogram", "fixed", Fixed(bitops / "histogram/histogram_native.fixed",
+    yield Case("bitops", "histogram", "fixed", Fixed(memory.DIR / "histogram.fixed",
                ("generate(4194304)", "generate(16777216)")), b"", keys, parallel=True)
     yield Case("bitops", "histogram", "c", histogram_c, b"", keys, True)
     for language, build in (("bend", bend_histogram),
