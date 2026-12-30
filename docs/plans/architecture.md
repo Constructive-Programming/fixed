@@ -8,29 +8,30 @@
 Each package may use those that its rule in `wiremap/model.txt` names, and the compiler has no circle of packages. It is a tree with shared branches and not a line: `parsing`, `core`
 and `prover` do not know one another, and neither do `props`, `reports`, `specificity` and `backend`.
 
-| Package | What it is | Uses |
-|---|---|---|
-| `source` | a source file, a span | nothing |
-| `stack` | the thread with a large stack | nothing |
-| `diagnostics` | codes, messages, edits | `source` |
-| `json` | reading and writing JSON | `source` |
-| `ast` | the untyped trees | `source` |
-| `core` | types, symbols, capabilities | `json`, to write a literal, `source` |
-| `prover` | logic: terms, goals, laws, a decision, the lock of verdicts | `json`, `source` |
-| `parsing` | text to trees | `ast`, `diagnostics` |
-| `typer` | what a program means | `parsing`, `core`, `prover` |
-| `props` | the props of a typed program as goals | `typer`, `parsing`, `prover` |
-| `qtt` | quantities and ownership | `typer`, `prover` |
-| `backend` | code | `qtt`, `typer`, `prover`, `json`, `stack` |
-| `reports` | what a check reports | `qtt`, `typer`, `prover`, `json` |
-| `specificity` | `W119`, with a check of the program it suggests | `qtt`, `typer`, `parsing`, `json` |
-| `packages` | the files of a package | `backend`, `parsing`, `json` |
-| `linker` | the link step | `packages`, `backend` |
-| `driver` | the only one that knows all phases and their order | `backend`, `packages`, `props`, `specificity`, … |
-| `cli` | the command line | `driver`, `linker`, `packages`, `reports`, … |
-| `fixed` | the entry points `Main` and `NativeMain` | `cli`, `driver` |
+| Package | What it is |
+|---|---|
+| `source` | source files and positions in them |
+| `stack` | a thread with a large stack, for deep recursion |
+| `diagnostics` | errors and warnings: codes, messages, suggested edits |
+| `json` | reading and writing JSON |
+| `ast` | the untyped trees |
+| `core` | types, symbols, capabilities |
+| `prover` | logic alone: terms, goals, laws, their proof, and the verdicts kept in `props.lock` |
+| `parsing` | from text to trees |
+| `typer` | names, types, effects and ranges |
+| `props` | the `prop`s of a typed program, turned into goals for `prover` |
+| `qtt` | quantities and ownership |
+| `backend` | from a typed program to LLVM IR |
+| `reports` | the reports on effects, cardinality and `prop`s |
+| `specificity` | the warning `W119`, which checks the signature it suggests |
+| `packages` | the files a compiled package ships |
+| `linker` | the link step: which version of each function goes into the program |
+| `driver` | the phases and their order; no other package knows them all |
+| `cli` | the command line |
+| `fixed` | the entry points `Main` and `NativeMain` |
 
-The table leaves out uses that the ones it names already bring; the rules have them all.
+The [architecture page](https://fixed.constructive.dev/compiler/architecture.html) of the site shows what each uses, as a diagram and a table. The site build makes both from
+`wiremap/model.txt`, and takes what a package is from the table above.
 
 ## Before and after
 

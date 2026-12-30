@@ -16,6 +16,9 @@ object FixedArchitecture {
   private val rule = """rule no call from ([\w, ]+?)(?: except to ([\w, ]+))?""".r
   private val anchor = """  (.+) at (\S+) \| (.+)""".r
   private val block = """service (\w+) \{""".r
+  private val service = """service (\w+) on scala.*""".r
+  private val call = """  call (\w+)""".r
+  private val row = """\| `(\w+)` \| (.+) \|""".r
 
   /** What is wrong with the uses of `classes`, each by the names of the two classes, for the rules in `root`'s model; and
     * the files of the model as the uses make them, where they differ.
@@ -41,6 +44,32 @@ object FixedArchitecture {
       evidence -> packages.map(p => blockOf(s"service $p", anchors(root, p, targets(p), held(evidence))))
     ).map { case (f, ls) => f -> ls.mkString("", "\n", "\n") }
     (unread ++ free ++ broken ++ cycle(targets), files.filter { case (f, text) => lines(f) != text.split("\n").toSeq })
+  }
+
+  /** Puts the packages where `page`, a page of the site, has `<!-- packages -->`: a diagram without the uses that others
+    * bring, and a table of all. What each package is comes from the table in `docs/plans/architecture.md`; one that it
+    * leaves out fails the build.
+    */
+  def fill(page: File, root: File): Unit = {
+    val (uses, _) = lines(root / "wiremap" / "model.txt").foldLeft((Map.empty[String, Seq[String]], "")) {
+      case ((found, _), service(p)) => (found.updated(p, Nil), p)
+      case ((found, p), call(q))    => (found.updated(p, found(p) :+ q), p)
+      case (state, _)               => state
+    }
+    cycle(uses).foreach(sys.error(_))
+    def below(p: String): Set[String] = uses(p).toSet.flatMap((q: String) => below(q) + q)
+    val told = lines(root / "docs" / "plans" / "architecture.md").collect { case row(p, what) => p -> what }.toMap
+    val missing = uses.keySet -- told.keySet
+    if (missing.nonEmpty)
+      sys.error(s"docs/plans/architecture.md does not say what these are: ${missing.mkString(", ")}")
+    val all = uses.toSeq.sortBy { case (p, qs) => (-below(p).size, p) }
+    val arrows = for ((p, qs) <- all; q <- qs if !qs.exists(below(_).contains(q))) yield s"$p --> $q"
+    val rows = all.map { case (p, qs) =>
+      s"| `$p` | ${told(p)} | ${if (qs.isEmpty) "nothing" else qs.map(q => s"`$q`").mkString(", ")} |"
+    }
+    val table = Seq("```", "", "| Package | What it is | Uses |", "|---|---|---|") ++ rows
+    val shown = (Seq("```mermaid", "graph TD") ++ arrows ++ table).mkString("\n")
+    IO.write(page, IO.read(page).replace("<!-- packages -->", shown))
   }
 
   /** The package of the compiler that `name` is in; `fixed` for the entry points. */

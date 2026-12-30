@@ -176,9 +176,11 @@ lazy val docs = (project in file("site"))
     laikaTreeProcessors += LaikaTreeProcessor(FixedSpecSplit.processTree),
     // The sidebar and the reading order are written by hand in
     // project/FixedSite.scala: fail the build when a page or a spec is
-    // missing from them.
+    // missing from them. What mdoc wrote of compiler/architecture.md gets the
+    // packages of wiremap/model.txt; `tlSitePreview` shows the page without them.
     laikaSite := laikaSite.dependsOn(Def.task {
       FixedSite.verify((ThisBuild / baseDirectory).value / "spec", mdocIn.value)
+      FixedArchitecture.fill(mdocOut.value / "compiler" / "architecture.md", (ThisBuild / baseDirectory).value)
     }).value,
     // The plugin's mdocIn default is the ROOT `docs/` directory, which holds
     // internal plans/decisions/baselines the public site should not ingest.
