@@ -97,7 +97,7 @@ class MemorySuite extends munit.FunSuite:
     val a = analysed(code, "count(make(3)) + checked(make(2)) + sum([1, 2])", fusion = false)
     val fact = (fn: String) => a.memory.forks.find(_._1.startsWith(fn)).flatMap(_._2.headOption).getOrElse(fail(fn))
     List("count", "checked", "make").foreach(fn => assert(fact(fn).tree, fact(fn)))
-    assert(!fact("sum").tree && fact("sum").reason.contains("associative"), fact("sum"))
+    assert(!fact("sum").tree && fact("sum").reason.contains("no middle"), fact("sum"))
 
   test("handler kinds from clause shapes (Rule MM14.1)"):
     val ask = "use std.io.Console\n\neffect Ask:\n    fn ask -> u64\n\neffect Stop:\n    fn stop -> !\n\n"

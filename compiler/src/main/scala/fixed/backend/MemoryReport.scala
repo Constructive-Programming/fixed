@@ -133,7 +133,8 @@ object MemoryReport:
         List(
           forked -> "its calls of itself",
           Forks.lanes(prepared) -> "the lanes of the `par`",
-          lanes -> "fills an array; its steps"
+          lanes -> "fills an array; its steps",
+          Reductions.calls(prepared) -> "adds up what its steps give, by an associative operation; they"
         ).flatMap((sites, what) =>
           sites.getOrElse(f.name, Nil).map(s =>
             val unless =

@@ -58,7 +58,8 @@ private[backend] object LoopHints:
   private val (small, few) = (24, 3)
 
   /** The functions put in place of their calls, with the mark each carries: small ones that a few calls name, nothing
-    * else names, and that never reach themselves. LLVM puts a function with one call in place unasked.
+    * else names, and that never reach themselves. LLVM puts a function with one call in place unasked. The parts of a loop
+    * cut into runs have marks of their own ([[Reductions.mark]]).
     */
   def inlined(fns: List[Fn]): Map[String, String] =
     val byName = fns.map(f => f.name -> f).toMap
@@ -68,4 +69,4 @@ private[backend] object LoopHints:
     fns.filter { f =>
       sites.get(f.name).exists(n => n > 1 && n <= few) && !named(f.name) &&
       Core.lets(f.body).sizeIs <= small && !Core.reach(Core.callees(f.body), byName)(f.name)
-    }.map(_.name -> " alwaysinline").toMap
+    }.map(_.name -> " alwaysinline").toMap ++ fns.flatMap(f => Reductions.mark(f.name).map(f.name -> _))

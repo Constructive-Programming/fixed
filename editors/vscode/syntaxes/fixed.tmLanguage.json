@@ -117,6 +117,29 @@
     "string": {
       "patterns": [
         {
+          "name": "string.interpolated.fixed",
+          "begin": "\\b[a-z_][A-Za-z0-9_]*\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.fixed",
+              "match": "\\\\[^$]|\\$\\$"
+            },
+            {
+              "name": "variable.other.interpolated.fixed",
+              "match": "\\$[a-z_][A-Za-z0-9_]*"
+            },
+            {
+              "name": "meta.embedded.expression.fixed",
+              "begin": "\\$\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.fixed" } },
+              "endCaptures": { "0": { "name": "punctuation.section.embedded.end.fixed" } },
+              "patterns": [{ "include": "#braces" }, { "include": "$self" }]
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.fixed",
           "begin": "\"",
           "end": "\"",
@@ -128,6 +151,11 @@
           ]
         }
       ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [{ "include": "#braces" }, { "include": "$self" }]
     },
     "char": {
       "patterns": [

@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
-from pygments.token import Error, Keyword, Name, Operator  # noqa: E402
+from pygments.token import Error, Keyword, Name, Number, Operator, Punctuation, String  # noqa: E402
 
 from fixed_pygments.lexer import FixedLexer  # noqa: E402
 
@@ -57,8 +57,32 @@ def test_contextual_modifiers():
     assert (Name.Variable, "consume") in tokens("fn f(consume: u64)")
 
 
+def test_interpolated_strings():
+    text, hole = String.Double, String.Interpol
+    assert tokens('s"a $b, ${f("}")}"') == [
+        (text, 's"'),
+        (text, "a "),
+        (hole, "$"),
+        (Name, "b"),
+        (text, ", "),
+        (hole, "${"),
+        (Name.Function, "f"),
+        (Punctuation, "("),
+        (text, '"'),
+        (text, "}"),
+        (text, '"'),
+        (Punctuation, ")"),
+        (hole, "}"),
+        (text, '"'),
+    ]
+    assert (hole, "}") == tokens('s"${P{x: 1}}"')[-2]
+    assert tokens(r'raw"\$b$$"')[1:4] == [(String.Escape, "\\"), (hole, "$"), (Name, "b")]
+    assert tokens('f"$n%5d" 1')[-1] == (Number.Integer, "1")
+
+
 if __name__ == "__main__":
     test_corpus_has_no_error_tokens()
     test_names_and_primitive_types()
     test_contextual_modifiers()
+    test_interpolated_strings()
     print(f"pygments: {len(corpus())} files, no Error token")
