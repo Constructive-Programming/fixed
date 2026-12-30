@@ -130,9 +130,12 @@ the runtime again, which takes about 0.3 s.
 A program uses several threads where there is enough work, without being asked:
 
 - for the elements of a large array (`tabulate`);
-- for the subtrees of a tree that a `fold` reads, or that an `unfold` or a `map` builds;
+- for the subtrees of a tree that a `fold` reads, or that an `unfold` builds;
+- for the `map` of an array, and of a tree that the program still uses afterwards. A tree
+  that it does not use again is rewritten in place, on one thread: ask with `parMap` if the
+  function is expensive;
 - for a function of your own that calls itself more than once, where no call needs
-  the result of another.
+  the result of another. What it calls between them may run beside them.
 
 This holds in baseline generic code too, where a function is not specialised
 for the type, except where a lane would `dup`, `drop` or store a shared value

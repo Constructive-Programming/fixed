@@ -69,7 +69,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     ).foreach((why, reason) => assert(why.exists(_.contains(reason)), s"$reason: $why"))
 
   private val tree = header + "data T:\n    E\n    N(l: T, v: u64, r: T)\n\n" +
-    "fn make(d: u64) -> T = T.unfold(d, (k, build) -> if k == 0: T.E else: T.N(build(k - 1), k, build(k - 1)))\n\n"
+    "fn make(d: u64) -> T = T.unfold(d, (k, build) -> if k == 0: T.E else: T.N(build(k - 1), k, build(k - 1)))\n\n" +
+    "rec fn far(n: u64) -> u64 = if n == 0: 7 else: far(n - 1)\n\n"
 
   /** Why the function `f` of the tree `t` and the number `n`, whose case for a node is `node`, runs its calls of itself
     * one after another: `None` if lanes may run them, nothing if it has no calls to run so.
@@ -92,6 +93,19 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assertEquals(walk("f(r, f(l, n))"), Nil)
     assertEquals(walk("let a = f(l, n)\nlet b = a + 1\nb.wrappingAdd(f(r, n))", "Overflow"), Nil, "a + 1 fails first")
     assertEquals(walk("if n == 0: f(l, n) else: f(r, n)"), Nil)
+
+  test("Rule Q5.13.a: a call of another function between two sides is one too, or a step of the side that needs it"):
+    def sides(node: String) =
+      val at = "i64 ([0-9]), i32".r
+      val src = tree +
+        s"rec fn f(t: T, n: u64) -> u64 =\n    match t:\n        T.E => n\n        T.N(l, v, r) => $node\n\n" +
+        "fn main() -> () with Console = Console.printLine(f(make(4), 1).show())\n"
+      ir("lanes_between", src, Mode.Default).linesIterator.filter(_.contains("@fx_fork(ptr @\"fx::run:f:"))
+        .flatMap(l => at.findFirstMatchIn(l).map(_.group(1).toInt)).toList
+    assertEquals(sides("f(l, n).wrappingAdd(far(v)).wrappingAdd(f(r, n))"), List(3))
+    assertEquals(sides("f(l, n).wrappingAdd(f(r, far(v)))"), List(2))
+    assertEquals(sides("f(l, n).wrappingAdd(f(r, n)).wrappingAdd(far(v))"), List(2), "it has the results by then")
+    assertEquals(sides("f(r, far(f(l, n)))"), Nil)
 
   test("Rule Q5.13.a: a function with sides that writes or takes its argument apart stays sequential, with the reason"):
     List(

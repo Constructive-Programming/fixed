@@ -9,8 +9,8 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 /** Which calls run in parallel lanes (`spec/quantities.md` Rule Q5.13, `docs/plans/parallel-lanes.md`), and the code that
   * does so. Decided on reference-counted code, as [[Lanes]] is, and by what it asks of a lane. Two kinds of calls are the
   * sides of a fork:
-  *   - those a function makes of itself, two or more that do not use each other's results: a tree's `fold`, and a program's
-  *     own recursions;
+  *   - those a function makes of itself, two or more that do not use each other's results, and what it calls between them: a
+  *     tree's `fold`, and a program's own recursions;
   *   - the lanes of a `par` (Rule Q5.13.e.1), each a function of its own that lowering gives a name ([[laneName]]). One that
   *     cannot run in parallel is an error ([[refusals]]).
   *
@@ -76,7 +76,7 @@ private[backend] object Forks:
   /** The lanes of the `par`s in each function, with why one cannot run in parallel. */
   def lanes(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
     val check = Lanes.Check(p)
-    val byName = p.counted.map(f => f.name -> f).toMap
+    import check.byName
 
     /** The lanes that the body of `g` calls. */
     def asks(g: Fn) = Regions.calls(g.body).collect { case (x, g, _) if lane(g) => (x, g) }
@@ -180,23 +180,27 @@ private[backend] object Forks:
   /** The functions with calls of themselves that are sides, and what lanes may do with each. */
   private def verdicts(p: Lending.Prepared): Map[String, Lanes.Verdict] =
     val check = Lanes.Check(p)
-    p.counted.filter(forks).map(f =>
+    import check.byName
+    p.counted.filter(forks(_, byName)).map(f =>
       f.name ->
         (if hole(f) then Lanes.Verdict(Some("its result goes into a cell of its caller"), Map.empty)
          else if bare(f, p.placed) then
            Lanes.Verdict(Some("its calls of itself build cells without a count word"), Map.empty)
-         else check.why(f, None))
+         else
+           val between = sited(f, byName)(_ == f.name).flatten.filter(_.call.fn != f.name).distinctBy(_.x)
+           val all = check.why(f, None) :: between.map(s => check.why(byName(s.call.fn), None, Some(s.call.args)))
+           Lanes.Verdict(all.flatMap(_.refused).headOption, all.flatMap(_.open).toMap))
     ).toMap
 
   /** The parameters that `f` borrows if it only reads them, whatever its callers do ([[Consume]]): all, if it has sides.
     * The copy a `fip fn` runs owns them as before: a value given up inside a `fip fn` is freed by who reads it.
     */
   def standing(f: Fn): Set[Int] =
-    if Regions.origin(f.name) == f.name && !hole(f) && forks(f) then f.params.indices.toSet else Set.empty
+    if Regions.origin(f.name) == f.name && !hole(f) && hasSelfFork(f) then f.params.indices.toSet else Set.empty
 
-  private[backend] def hasSelfFork(f: Fn): Boolean = forks(f)
+  private[backend] def hasSelfFork(f: Fn): Boolean = forks(f, Map(f.name -> f))
 
-  private def forks(f: Fn): Boolean = sited(f, Map(f.name -> f))(g => g == f.name).nonEmpty
+  private def forks(f: Fn, byName: Map[String, Fn]): Boolean = sited(f, byName)(_ == f.name).nonEmpty
 
   /** The lanes of each `par` in `f` that are calls one after another. */
   private def pars(f: Fn, byName: Map[String, Fn]): List[List[Side]] = sited(f, byName)(lane)
@@ -223,15 +227,18 @@ private[backend] object Forks:
 
   /** The sides of the fork at the call `c`, bound to `first`: it and those calls in `rest`, what follows it, that belong
     * with it, surely run once it has returned, and need neither its result nor each other's, nor rely on what they state
-    * ([[Relied.mark]]); none if there is no such call. A call belongs with one of the same function, and a lane with those of its `par`. Nothing between them can fail but
-    * their own steps, which each side runs first: so what fails first is the same in lanes.
+    * ([[Relied.mark]]); none if there is no such call. A lane belongs with those of its `par`, a call with those of the same
+    * function and the calls of others between them: a tree's `f(value)` between its left and its right. One of them on
+    * plain words is a step of the sides that need its result, as `right(i)` in `f(left(i)) + f(right(i))`. Nothing
+    * else between them can fail but their steps, which each side runs first: so what fails first is the same in lanes.
     */
   private def sides(first: Var, c: Rhs.Call, rest: Expr, byName: Map[String, Fn]): List[Side] =
+    val own = c.fn
     val names = (as: List[Atom]) => as.flatMap(Core.vars).map(_.name).toSet
     val belongs =
-      if lane(c.fn) then (g: String) => lane(g) && par(g) == par(c.fn) && !steps(g) else (g: String) => g == c.fn
+      if lane(c.fn) then (g: String) => lane(g) && par(g) == par(c.fn) && !steps(g) else (g: String) => !lane(g)
     val fits = (r: Rhs.Call, x: Var) =>
-      byName.get(r.fn).exists(g => g.params.map(_.ctype) == r.args.map(_.tpe) && g.ret == x.ctype)
+      byName.get(r.fn).forall(g => g.params.map(_.ctype) == r.args.map(_.tpe) && g.ret == x.ctype)
     val checks = (r: Rhs) =>
       r match
         case Rhs.Prim(op, _) => Aborts.checks(op)
@@ -254,7 +261,10 @@ private[backend] object Forks:
           val early = names(Core.atoms(r)).intersect(late).isEmpty
           r match
             case c: Rhs.Call if !c.runtime && belongs(c.fn) && early && fits(c, x) =>
-              Side(needed(steps, c.args), c, x) :: follow(b, late + x.name, steps)
+              val step = c.fn != own && !(x :: c.args).exists(Core.refsVar(_).isDefined)
+              val more = if step then follow(b, late, (x, r) :: steps) else follow(b, late + x.name, steps)
+              if more.exists(_.steps.exists(_._1 == x)) then more else Side(needed(steps, c.args), c, x) :: more
+            case Rhs.Call(g, _, true) if RuntimeCalls.pure(g) => follow(b, late + x.name, steps)
             case _: Rhs.Prim | _: Rhs.Move | Accessors.Read(_, _) | FlatValues.Word(_, _) if early =>
               follow(b, late, (x, r) :: steps)
             case FlatValues.Word(_, _) | FlatValues.Joined(_) => follow(b, late + x.name, steps)
@@ -264,7 +274,8 @@ private[backend] object Forks:
             case _                         => Nil
     if !fits(c, first) then Nil
     else
-      follow(rest, Set(first.name), Nil).take(most - 1) match
+      val more = follow(rest, Set(first.name), Nil).take(most - 1)
+      more.take(more.lastIndexWhere(s => lane(c.fn) || s.call.fn == c.fn) + 1) match
         case Nil  => Nil
         case more => Side(Nil, c, first) :: more
 
@@ -395,7 +406,7 @@ private[backend] object Forks:
       sides ++= runs
       runs.lazyZip(all).lazyZip(areaOf).foreach { (r, s, a) =>
         a.foreach(_ => built += r.name -> Map(s.x.name -> Frames.Area.Dest))
-        if whole(s.call.fn) then total += r.name
+        if whole(s.call.fn) && (s.steps.isEmpty || whole(f.name)) then total += r.name
       }
       offers(s"fx::sides:$at") = offer(at, vars, runs.zip(areaOf), all, open, shares)
       val instead = all.lazyZip(areaOf).toList.zipWithIndex.map { case ((s, a), i) =>
@@ -418,7 +429,8 @@ private[backend] object Forks:
         r match
           case Rhs.Prim(op, _) if p.a.arithmetic.isDefined && Aborts.checks(op) =>
             Let(x, r, Aborts.check(s.x.ctype, b, n))
-          case _ => Let(x, r, b)
+          case Rhs.Call(g, _, _) if !whole(g) => Let(x, r, Aborts.check(s.x.ctype, b, n))
+          case _                              => Let(x, r, b)
       }
 
     /** The IR of the call that offers the sides `runs`, each with the place of its result, to the runtime, which gets what

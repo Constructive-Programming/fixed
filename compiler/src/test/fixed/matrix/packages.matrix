@@ -1053,7 +1053,7 @@ fn main() -> () with Console + Overflow = Console.printLine((f(a()) + h(a())).sh
 10
 => yes | yes
 
-## row array, a member arrays lack
+## row array, built by its cons
 @lib
 pub fn f(xs: C is Sequencing of u64) -> C = C.cons(1, xs)
 @app
@@ -1063,7 +1063,61 @@ fn a() -> Array of u64 = Updating.tabulate(3, (k) -> k)
 fn main() -> () with Console = Console.printLine(f(a()).size().show())
 @out
 4
-=> B005 | B005
+=> yes | yes
+
+## row a type of the library with a body for `cons`, given a tail of another type
+@lib
+pub data Nums:
+    Top(h: u64, next: u64)
+    Done
+pub Nums satisfies Sequencing of u64:
+    Self.fn cons(h: u64, t: is Sequencing of u64) = Nums.Top(h, t.head().fold((x) -> x, () -> 0))
+    Self.fn empty = Nums.Done
+    fn head = match self:
+        Nums.Top(h, _) => Optional.some(h)
+        Nums.Done => Optional.none
+    fn tail = match self:
+        Nums.Top(_, n) => Nums.Top(n, 0)
+        Nums.Done => Nums.Done
+pub fn pre(h: A, xs: C is Sequencing of A) -> C = C.cons(h, xs)
+@app
+use std.io.Console
+use lib.{Nums, pre}
+fn first(xs: C is Sequencing of u64) -> String = xs.head().fold((x) -> x.show(), () -> "-")
+fn main() -> () with Console =
+    let own = Nums.cons(1, [2, 3])
+    let more = pre(4, own)
+    Console.printLine(first(own.tail()).concat(first(more)).concat(first(more.tail())))
+@out
+241
+=> yes | yes
+
+## row a type of the library with a constructor for `cons`, given a tail of another type
+@lib
+pub data Seq of A:
+    More(h: A, t: Seq of A)
+    Done
+pub Seq satisfies Sequencing of A:
+    More as cons
+    Done as empty
+    fn head = match self:
+        Seq.More(h, _) => Optional.some(h)
+        Seq.Done => Optional.none
+    fn tail = match self:
+        Seq.More(_, t) => t
+        Seq.Done => Seq.Done
+pub fn pre(h: A, xs: C is Sequencing of A) -> C = C.cons(h, xs)
+@app
+use std.io.Console
+use lib.{Seq, pre}
+fn first(xs: C is Sequencing of String) -> String = xs.head().fold((x) -> x, () -> "-")
+fn main() -> () with Console =
+    let own = Seq.cons("a", ["b", "c"])
+    let more = pre("d", own)
+    Console.printLine(first(more).concat(first(more.tail())).concat(first(more.tail().tail())))
+@out
+dab
+=> yes | yes
 
 ## row array, read and written through its capabilities
 @lib
