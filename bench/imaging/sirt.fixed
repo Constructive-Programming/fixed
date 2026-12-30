@@ -108,7 +108,12 @@ fn backProjected(q: Image, cs: is RandomAccess of (f64, u64), sn: is RandomAcces
         )
     )
 
-fn rmse(a: RandomAccess of (f64, u64), b: RandomAccess of (f64, u64)) -> f64 with OutOfBounds =
+type Values = RandomAccess of (f64, u64)
+
+fn sameSizeAs(a: Values) -> cap of Values =
+    prop long: Self.size() == a.size()
+
+fn rmse(a: Values, b: is Values + sameSizeAs(a) else OutOfBounds) -> f64 =
     let sum = upto(a.size()).fold(0.0, (acc, i) ->
         let d = a.at(i) - b.at(i)
         acc + d * d
