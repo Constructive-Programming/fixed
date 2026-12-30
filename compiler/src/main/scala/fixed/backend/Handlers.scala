@@ -118,7 +118,7 @@ private[backend] trait Handlers:
       val key = evidenceKey(effect, ak, s.method)
       sc.evidence.get(key) match
         case Some(ev) =>
-          if !unit.quantities.exists(_.operationLinear(effect, ak, s.method)) then markYieldClosure(ev)
+          if opMayCapture(effect, ak, s.method) then markYieldClosure(ev)
           all(args, sc)(as => bind(Rhs.CallClosure(ev, as), s, sc)(k))
         case None =>
           problems += problem(

@@ -18,6 +18,9 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
     LinearEffects.declaredContracts(unit, symbols)
   private val diags = scala.collection.mutable.ArrayBuffer.empty[Diagnostic]
   private val inferredOps = scala.collection.mutable.Set.empty[OpKey]
+
+  /** The operations with a clause that is not a direct tail resume: another clause of theirs says nothing of these. */
+  private val generalOps = scala.collection.mutable.Set.empty[(SymbolId, String)]
   private val verifiedClauses = java.util.IdentityHashMap[Tree, java.lang.Boolean]()
   private val excludedCache = java.util.IdentityHashMap[Tree, java.lang.Boolean]()
   private val summaries = new LinearSummaryEngine
@@ -858,7 +861,8 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
       if abortive then verifiedClauses.put(c, false): Unit
       else
         verifiedClauses.put(c, issues.isEmpty): Unit
-        if issues.isEmpty && !linearOp then inferredOps += opKey(info)
+        if issues.nonEmpty then generalOps += ((info.effect, info.op))
+        else if !linearOp then inferredOps += opKey(info)
         if linearOp && issues.nonEmpty then report(c, info, issues)
     }
     h.operationClauses.foreach { c =>
@@ -911,7 +915,8 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
   def run(): LinearResult =
     checkDeclarations()
     unit.items.foreach(walk(_, Ctx(Map.empty, prelude = false)))
-    LinearResult(diags.toList, declaredLinear, inferredOps.toSet, verifiedClauses)
+    val inferred = inferredOps.filterNot((effect, _, op) => generalOps((effect, op))).toSet
+    LinearResult(diags.toList, declaredLinear, inferred, verifiedClauses)
 
   private def checkDeclarations(): Unit =
     LinearEffects.declarationProblems(unit, symbols).foreach { (at, message) =>

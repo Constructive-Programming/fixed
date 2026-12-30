@@ -203,6 +203,37 @@ class MultishotLinkRunSuite extends munit.FunSuite:
       prints(dir, app, lib, "52\n")
     }
 
+  test("a clause that resumes last in a library says nothing of its importer's clause"):
+    withTempDir("fixed-multishot-inferred") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        """pub multishot effect Gen:
+          |    fn gen(x: u64) -> u64
+          |
+          |pub fn work() -> String with Gen =
+          |    let n = Gen.gen(2)
+          |    n.show()
+          |
+          |pub fn direct() -> String = handle work():
+          |    Gen.gen(x) => resume(x)
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Gen, direct, work}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let both = handle work():
+          |        Gen.gen(x) => resume(x).concat(resume(7))
+          |    Console.printLine(both.concat(direct()))
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "272\n")
+    }
+
   test("a failure after a resumption reaches the handler of its shot"):
     withTempDir("fixed-multishot-failure") { dir =>
       val lib = compile(
