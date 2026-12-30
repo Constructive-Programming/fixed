@@ -1,6 +1,6 @@
 # A proved read performs nothing
 
-**Status:** 2026-12-30. Approved by the owner. Stages 1 (`typer/OwnSizes.scala`) and 2 (`typer/Reads.scala`) are built; stage 3 is to be decided.
+**Status:** 2026-12-30. Approved by the owner. Stages 1 (`typer/OwnSizes.scala`) and 2 (`typer/Reads.scala`) are built; stage 3 is to be redesigned.
 
 ## The problem
 
@@ -51,7 +51,8 @@ the built-in array reads without a test, and it does not rest on a program's law
    declares `with OutOfBounds` and cannot perform it is told so (`spec/effects.md` Rule E3.6.e.3). 33 programs lost it
    from signatures. The step of `root` has an empty row, so the exception that fused a step with proved reads is gone.
 3. **The caller.** A read proved at a call leaves the caller's row, by the table that does this for `Overflow` (Rule
-   E3.6.e.4). To be decided after stage 2 shows how many programs still name the effect for this reason alone.
+   E3.6.e.4). To be redesigned:
+   see the next section.
 
 ## What still names the effect
 
@@ -65,13 +66,17 @@ sources, 2026-12-30):
 | 20 | no unproved read is listed; most, as `halved` and `gaussian`, read at a position that a `tabulate` of an unknown type passes |
 | 3 | the program aborts on purpose |
 
-Two ways to go on, neither decided:
+Decided by the owner (2026-12-30), not built:
 
-- **The positions of `tabulate` in its signature.** The prelude would say `f: (u64 is below(n)) -> A`. A type that writes
-  its own `tabulate` then has to call `f` at positions only, `E107` otherwise, and the proof holds on every type.
-- **A refinement in place of a proof at the call.** A function such as `bilinear` states what it needs of its parameters,
-  as `voxel` in `phantom_cone` does, and needs no new rule. Stage 3 as described above would remove the effect from the
-  caller's row alone; the callee would still name it.
+- **The positions of `tabulate` in its signature.** The prelude is to say `f: (I is below(size)) -> A`, and `Grid.tabulate`
+  the same of a column and a row. A type that writes its own `tabulate` then has to call `f` at positions only, `E107`
+  otherwise, and the proof holds on every type.
+- **A refinement in place of a proof at the call.** A function such as `rmse` or `bilinear` states what it needs of its
+  parameters, as `voxel` in `phantom_cone` does. Today the prover does not read `.size()` of the refined value itself where
+  that value is known by a bound (`E107`, "outside the fragment"), so `b: Line is like(a)` needs an extension of the
+  compiler, whose design comes first. The programs then change one at a time.
+- **Stage 3 is kept, to be redesigned** around a pair of functions: one with the effect, and one that asks for a proof and
+  does not have the effect. Open: whether both are written or one is derived, and what shows that they give the same result.
 
 ## Cost to a program
 
