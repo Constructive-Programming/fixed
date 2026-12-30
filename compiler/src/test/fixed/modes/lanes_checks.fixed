@@ -1,0 +1,85 @@
+// A call of a function to itself does not wait for a check of what an earlier one gives (spec/quantities.md Rule
+// Q5.13.a): the result, and the failure that comes first, are those of the sequential program.
+use std.io.Console
+
+data Tree:
+    Leaf
+    Node(left: Tree, value: u64, right: Tree)
+
+rec fn steps(n: u64, s: u64) -> u64 =
+    if n == 0: s else: steps(n - 1, (s % 1000003).wrappingMul(31).wrappingAdd(n))
+
+// `big` is the value of node `at`; the others have small ones.
+fn tree(depth: u64, at: u64, big: u64) -> Tree =
+    Tree.unfold((depth, 1), (s: (u64, u64), build) ->
+        let (d, i) = s
+        if d == 0: Tree.Leaf
+        else:
+            let l = build((d - 1, i.wrappingMul(2)))
+            Tree.Node(l, if i == at: big else: i, build((d - 1, i.wrappingMul(2).wrappingAdd(1)))))
+
+rec fn sum(t: Tree) -> u64 with Overflow =
+    match t:
+        Tree.Leaf => 0
+        Tree.Node(l, v, r) => sum(l) + v + sum(r)
+
+// Its leaves fail too, each in its own way.
+rec fn walk(d: u64, i: u64, bad: u64, big: u64) -> u64 with Overflow + Fail of String =
+    if d == 0:
+        if i == bad: Fail.fail("leaf ".concat(i.show())) else: if i == big: 18446744073709551615 else: steps(3, i) % 7
+    else: (walk(d - 1, i.wrappingMul(2), bad, big) + 1) * 2 + walk(d - 1, i.wrappingMul(2).wrappingAdd(1), bad, big)
+
+// Three calls, a check after each, and a call of another function between them.
+rec fn three(d: u64, i: u64, bad: u64) -> u64 with Overflow + DivideByZero + Fail of u64 =
+    if d == 0: if i == bad: Fail.fail(i) else: 1
+    else:
+        let a = three(d - 1, i.wrappingMul(3), bad) + 1
+        let b = 1000 / (steps(2, i) - a) + three(d - 1, i.wrappingMul(3).wrappingAdd(1), bad)
+        a + b + three(d - 1, i.wrappingMul(3).wrappingAdd(2), bad)
+
+// The second result has a text, which no one would release if the check failed: these calls run in order.
+rec fn texts(d: u64, i: u64) -> (String, u64) with Overflow =
+    if d == 0: (i.show(), i)
+    else:
+        let (s, n) = texts(d - 1, i.wrappingMul(2))
+        let m = n - i
+        let (t, k) = texts(d - 1, i.wrappingMul(2).wrappingAdd(1))
+        (s.concat(m.show()).concat(t), m + k)
+
+fn summed(at: u64, big: u64) -> String =
+    handle sum(tree(6, at, big)):
+        Overflow.overflow() => "overflow"
+        return(n) => n.show()
+
+fn walked(bad: u64, big: u64) -> String =
+    handle walk(5, 1, bad, big):
+        Overflow.overflow() => "overflow"
+        Fail.fail(e) => e
+        return(n) => n.show()
+
+fn tripled(i: u64, bad: u64) -> String =
+    handle three(3, i, bad):
+        Overflow.overflow() => "overflow"
+        DivideByZero.divideByZero() => "zero"
+        Fail.fail(e) => e.show()
+        return(n) => n.show()
+
+fn main() -> () with Console =
+    Console.printLine(summed(0, 0))
+    Console.printLine(summed(1, 18446744073709551615))
+    Console.printLine(summed(40, 18446744073709551000))
+    Console.printLine(walked(0, 0))
+    Console.printLine(walked(33, 0))
+    Console.printLine(walked(33, 32))
+    Console.printLine(walked(32, 33))
+    Console.printLine(walked(63, 47))
+    Console.printLine(walked(47, 63))
+    Console.printLine(tripled(1, 0))
+    Console.printLine(tripled(1, 28))
+    Console.printLine(tripled(1, 53))
+    Console.printLine(tripled(0, 1))
+    Console.printLine(handle texts(4, 1):
+        Overflow.overflow() => "overflow"
+        return(p) =>
+            let (s, n) = p
+            s.concat(" ").concat(n.show()))

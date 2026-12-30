@@ -78,7 +78,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
-  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `same_value`: a value does not show what it
+  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `repeated_ok`: a lane may rely on a test
+  that it makes itself. `ahead_ok`: it need not wait for a check that it does not rely on. `same_value`: a value does not show what it
   relies on, so the compiler notes it before it rewrites (`backend/Relied.scala`).
 - `Derived.lean`: the members a declaration gives, on data with an invariant (`docs/feature-matrix.md`, cut 10). `fold_knows`: the function
   given to a derived `fold` may rely on the invariant. `map_keeps`: a `map` keeps it exactly if its function does.
@@ -298,7 +299,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   has the number of words of one element and its map, and that says of every word whether it is a reference, so a drop
   needs no type. `new_ok`: a new array is cleared, so it can be dropped before it is full. `read_ok`: a read borrows, as a
   field's does. `write_ok`, `write_acyclic`: a write takes its value over, releases the one before it, and makes no
-  cycle. `copy_ok`: a copy of a shared array counts each reference in it once more.
+  cycle. `part_ok`: an array of a part of another (`tail`, `cons`, a copy before a write) keeps every count right, whether
+  the references move, as where the old array is held alone, or are counted once more. `part_elements`: a block of
+  words is a block of elements, so the copy needs their size alone.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.

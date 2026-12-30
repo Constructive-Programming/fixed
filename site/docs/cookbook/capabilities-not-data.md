@@ -103,6 +103,13 @@ fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
 `ramp(4).at(1)` is `0.5`, and `ramp(4).set(1, 10.0)` writes in place
 when nothing else holds the array.
 
+The array satisfies `Sequencing` too, for the same elements. `cons` and
+`tail` each build one new array and copy the elements into it, so a loop
+that takes an array apart with `tail` does quadratic work: read it by
+position instead. A bound of `Sequencing` alone still selects the list,
+where both take one step
+([`stdlib.md` Rule S4.14.c](../stdlib.md)).
+
 `set` has no failure: its index is refined, `index: I is within(self)`,
 so the compiler must be shown that it is a position of the array. A
 test shows it, and so does a read at the same index:

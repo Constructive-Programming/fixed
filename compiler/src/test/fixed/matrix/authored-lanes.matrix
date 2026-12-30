@@ -106,7 +106,7 @@ rec fn work(a: Tr, b: Tr) -> bool =
 @expr t == t
 @type bool
 @shown r.show()
-=> silent | lanes
+=> in order | lanes
 
 ## row text, written
 @code

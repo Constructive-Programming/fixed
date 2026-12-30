@@ -1,0 +1,53 @@
+use std.io.Console
+
+// A tail given to `cons` of a program's own sequence, as another type: its elements come over whatever they are.
+// `Seq` keeps the first two, and reads its tail with the members of `Sequencing`.
+data Seq of A:
+    More(h: A, t: Seq of A)
+    Done
+
+Seq satisfies Sequencing of A:
+    Self.fn cons(h: A, t: is Sequencing of A) = Seq.More(h, t.head().fold((x) -> Seq.More(x, Seq.Done), () -> Seq.Done))
+    Self.fn empty = Seq.Done
+    fn head = match self:
+        Seq.More(h, _) => Optional.some(h)
+        Seq.Done => Optional.none
+    fn tail = match self:
+        Seq.More(_, t) => t
+        Seq.Done => Seq.Done
+
+// The same with a constructor for `cons`.
+data Chain of A:
+    Link(value: A, rest: Chain of A)
+    End
+
+Chain satisfies Sequencing of A:
+    Link as cons
+    End as empty
+    fn head = match self:
+        Chain.Link(h, _) => Optional.some(h)
+        Chain.End => Optional.none
+    fn tail = match self:
+        Chain.Link(_, t) => t
+        Chain.End => Chain.End
+
+data Big:
+    Big(a: u64, b: String, c: u64)
+
+fn pre(h: A, xs: List of A, _like: T is Sequencing of A) -> T = T.cons(h, xs)
+
+fn both(h: A, xs: List of A, f: A -> String) -> () with Console =
+    Console.printLine(shown(pre(h, xs, Seq.Done), f))
+    Console.printLine(shown(pre(h, xs, Chain.End), f))
+    Console.printLine(shown(Seq.cons(h, xs), f))
+    Console.printLine(shown(Seq.cons(h, Chain.Link(h, Chain.End)), f))
+
+fn shown(xs: T is Sequencing of A, f: A -> String) -> String =
+    let one = (t: T) -> t.head().fold(f, () -> "-")
+    one(xs).concat(" ").concat(one(xs.tail())).concat(" ").concat(one(xs.tail().tail()))
+
+fn main() -> () with Console =
+    both(7 is u8, [8, 9], (n) -> n.show())
+    both(70000 is u64, [80000, 90000], (n) -> n.show())
+    both("a", ["b", "c"], (s) -> s)
+    both(Big.Big(1, "x", 2), [Big.Big(3, "y", 4)], (b) -> b.show())

@@ -16,11 +16,6 @@ use std.io.Console
 // Row `z` of `d` rows of `h` cells, and cell `y` of it, lie within the `d * h` cells.
 prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) -> y < h && z < d && 0 <= h implies z * h + y < d * h
 
-// The quotient and the remainder of `a * w` by `w`, and of a number below `n * w`.
-prop exact: forall (a: N is Integral, q: N, r: N, w: N) ->
-    a * w == q * w + r && 0 <= r && r < w implies q == a && r == 0
-prop within: forall (q: N is Integral, w: N, r: N, n: N) -> q * w + r < n * w && 0 <= r && 0 <= w implies q < n
-
 fn below(n: N is Ord) -> cap of N =
     prop under: Self < n
 
@@ -36,10 +31,6 @@ data Volume:
 
 fn sized(w: u64, h: u64, d: u64) -> cap of Volume =
     prop sides: Self.width == w && Self.height == h && Self.depth == d
-
-// Every volume here has three equal sides.
-fn cube() -> cap of Volume =
-    prop sides: Self.height == Self.width && Self.depth == Self.width
 
 fn column(v: Volume) -> cap of u64 =
     prop inside: Self < v.width
@@ -73,13 +64,8 @@ fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
-fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i, build) ->
-        if i >= n:
-            List.Nil
-        else:
-            List.Cons(i, build(i + 1))
-    )
+fn span(from: u64, to: u64) -> List of u64 =
+    List.unfold(from, (k, build) -> if k >= to: List.Nil else: List.Cons(k, build(k + 1)))
 
 // An ellipsoid of the phantom: its value, half axes, centre, and the cosine and sine of its turn about the z axis.
 data Ellipsoid:
@@ -187,10 +173,10 @@ fn least(a: u64, b: u64) -> u64 = if a < b: a else: b
 fn leaf(img: Volume, x: u64, y: u64, z: u64, side: u64) -> Octree with Overflow + OutOfBounds =
     let last = img.width - 1
     let first = img.cells.at((z * img.height + y) * img.width + x)
-    let same = upto(side + 1).fold(true, (planes, k) ->
-        upto(side + 1).fold(planes, (rows, j) ->
+    let same = span(0, side + 1).fold(true, (planes, k) ->
+        span(0, side + 1).fold(planes, (rows, j) ->
             let row = (least(z + k, last) * img.height + least(y + j, last)) * img.width
-            upto(side + 1).fold(rows, (all, i) -> all && img.cells.at(row + least(x + i, last)).ieeeEq(first))
+            span(0, side + 1).fold(rows, (all, i) -> all && img.cells.at(row + least(x + i, last)).ieeeEq(first))
         )
     )
     if same: Octree.Uniform(first, side) else: Octree.Mixed(side)
@@ -198,8 +184,7 @@ fn leaf(img: Volume, x: u64, y: u64, z: u64, side: u64) -> Octree with Overflow 
 fn holds(t: Octree, v: f64) -> bool =
     match t:
         Octree.Uniform(w, _) => w.ieeeEq(v)
-        Octree.Mixed(_) => false
-        Octree.Split(_, _, _, _, _, _, _, _, _) => false
+        _ => false
 
 // Eight parts of side `half` as one tree: a leaf if they are uniform and of one value.
 fn joined(
@@ -212,8 +197,7 @@ fn joined(
             if holds(b, v) && holds(c, v) && holds(d, v) && holds(e, v) && holds(f, v) && holds(g, v) && holds(h, v):
                 Octree.Uniform(v, 2 * half)
             else: Octree.Split(half, a, b, c, d, e, f, g, h)
-        Octree.Mixed(_) => Octree.Split(half, a, b, c, d, e, f, g, h)
-        Octree.Split(_, _, _, _, _, _, _, _, _) => Octree.Split(half, a, b, c, d, e, f, g, h)
+        _ => Octree.Split(half, a, b, c, d, e, f, g, h)
 
 fn octree(img: Volume) -> Octree with Overflow + OutOfBounds =
     Octree.unfold(Cube.Cube(0, 0, 0, img.width), (cube, build) ->
@@ -340,9 +324,6 @@ fn behind(r: Ray, b: Box, k: u64) -> u64 with Overflow =
     else: if inside(b, sample(r, last)): last + 1
     else: last
 
-fn span(from: u64, to: u64) -> List of u64 =
-    List.unfold(from, (k, build) -> if k >= to: List.Nil else: List.Cons(k, build(k + 1)))
-
 // Samples `from` to `to - 1`, each read from the volume, behind what the ray has `seen`.
 fn read(img: Volume, shade: f64 -> Colour, r: Ray, seen: Colour, from: u64, to: u64) -> Colour with Overflow + OutOfBounds =
     span(from, to).fold(seen, (c, k) -> over(c, shade(trilinear(img, sample(r, k)))))
@@ -413,7 +394,7 @@ fn image(n: u64, colour: Ray -> Colour with Arithmetic + OutOfBounds) -> Image w
 
 // The sum of `f` over the pixels, row after row.
 fn total(a: Image, f: (u64, u64) -> f64 with OutOfBounds) -> f64 with OutOfBounds =
-    upto(a.height).fold(0.0, (rows, y) -> upto(a.width).fold(rows, (s, x) -> s + f(x, y)))
+    span(0, a.height).fold(0.0, (rows, y) -> span(0, a.width).fold(rows, (s, x) -> s + f(x, y)))
 
 fn equal(a: Colour, b: Colour) -> bool = a.r.ieeeEq(b.r) && a.g.ieeeEq(b.g) && a.b.ieeeEq(b.b) && a.a.ieeeEq(b.a)
 

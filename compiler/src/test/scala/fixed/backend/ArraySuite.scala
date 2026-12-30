@@ -333,12 +333,14 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     }
     val _ = check("array_hidden", res + generic + plain + "    Console.printLine(count(() -> \"a\").show())\n", "2\n")
 
-  test("a member of Sequencing that no array but one of u8 has yet is B005, also for a field of a data type"):
+  test("Rule S4.16.c: tail and cons of an array make one cell, also of a field of a data type"):
     val made = header + "data Box:\n    Box(a: Array of u64)\n\n" +
       "fn made(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)\n\nfn main() -> () with Console =\n"
-    List("made(3).tail().show()", "Box.Box(made(3)).a.tail().show()").foreach { e =>
-      val ds = lowered("array_members", made + s"    Console.printLine($e)\n").fold(identity, _ => fail(s"lowered: $e"))
-      assertEquals(ds.filter(_.isError).map(_.code).distinct, List(DiagCode.B005), s"$e: $ds")
+    val size = check("array_tail_none", made + "    Console.printLine(made(3).size().show())\n", "3\n")
+    List("made(3).tail()" -> "2\n", "Box.Box(made(3)).a.tail()" -> "2\n", "Array.cons(7, made(3))" -> "4\n").foreach {
+      (e, out) =>
+        val counts = check("array_tail", made + s"    Console.printLine(($e).size().show())\n", out)
+        counts.foreach((m, c) => assertEquals(c("allocs"), size(m)("allocs") + 1, s"$m: $e"))
     }
 
   test("Rule S4.7.f: an array has ==, an order and show only where its elements have them, also inside a data type"):
