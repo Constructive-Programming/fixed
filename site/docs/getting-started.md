@@ -154,7 +154,8 @@ table ([`quantities.md`](quantities.md) Rule Q5.13).
 The result is that of the sequential program: if several parts fail, the failure
 that comes first in that order is the one you see. `FIXED_RT_LANES=4` runs the
 executable on 4 threads, and `--no-parallel` on `ship` builds one that uses a
-single thread.
+single thread. More threads do not mean more memory: what one thread frees, the
+others use again, and a large array is freed by all of them.
 
 A recursion that is not a loop takes a stack frame for each level. A program has a stack
 of 16 MiB for that: about 500,000 levels of a small function, and fewer where the frames are

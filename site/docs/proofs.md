@@ -86,6 +86,8 @@ library, that proves properties of small models of Fixed.
   first in that order is the one reported. A sum is cut into runs only if the way to combine is associative, and
   if one run fails the loop runs again in order (`Reduce.call_same`). A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
+  Lanes also free what a large array holds. A lane frees only what nothing else refers to, so
+  no two lanes want the same cell (`once`), and the caller frees the rest (`ends_ok`).
 
 - **Reading a tree without owning it.** A function that only reads a tree may
   borrow it, even when a checked operation that can abort stands between its

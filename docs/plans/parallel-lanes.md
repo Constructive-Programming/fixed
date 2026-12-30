@@ -157,12 +157,45 @@ The machine was in use, and the times with 16 lanes say little beyond the order 
 | 10 × `ws.parMap((w) -> w.concat("!"))` | `E113` | `E113` | 155 | 144 |
 
 The benchmarks of `bench/` execute the same number of instructions as before, and the time to compile did not change.
+The last two rows gained nothing with 16 lanes, and their memory grew; the next section is about both.
 
-**Open: lanes that make what the parent frees.** The last two rows gain nothing, and their memory grows. A freed block goes to
-the lists of the thread that frees it. The parent frees the strings of each round, and the lanes of the next round take new
-memory: 60 rounds of `ws.map((w) -> w.concat("!"))` need 80 MB with one lane and 1.6 GB with 16. It is not new: a
-`tabulate` that makes strings does the same (41 MB and 1.7 GB before this change). A free list that threads share, or blocks
-that go back to the thread that made them, would end it.
+## Memory that lanes share (owner's decision of 2026-12-30)
+
+**The problem.** A freed block went to the lists of the thread that freed it. The caller frees what lanes made, and the
+lanes of the next loop took new memory: 60 rounds of `ws.map((w) -> w.concat("!"))` needed 80 MB with one lane and
+1.6 GB with 16. `tabulate` of strings did the same before borrowed results.
+
+**Built** (2026-12-30; `spec/memory_management.md` Rules PR7.3.b and MM17.2.a):
+
+1. Free blocks go back to their chunk, and a chunk that has all its blocks is contiguous memory again, for any thread and
+   any size.
+2. The elements of a large array are released in lanes, once the program has started some; `--no-parallel` still means one
+   thread. A lane frees only what nothing else holds. Model first: `Memory/Runtime/Ends.lean`.
+
+**What did not work.** The first version gave blocks on in lists of 256, as they were freed. Memory was right, but 16 lanes
+took 1.9 s where they had taken 0.7 s. The lock cost nothing: the misses did. Each block was in the cache of the thread that
+freed it, and after some rounds the blocks of a list were all over memory, so no access could be foreseen. New memory
+is contiguous, which is why it had been faster. Release in lanes alone made that 0.5 s, whole chunks 0.3 s.
+
+Measured with an array of a million elements, and for the tree a complete one of depth 18: least time of 7 runs, and most
+memory. The machine was in use.
+
+| Program | before, 1 lane | before, 16 | now, 1 | now, 16 |
+|---|---|---|---|---|
+| 60 × `ws.map((w) -> w.concat("!"))` | 755 ms, 78 MB | 655 ms, 1660 MB | 593 ms, 80 MB | 335 ms, 84 MB |
+| 60 × `tabulate(n, (i) -> i.show())` | 1299 ms, 40 MB | 676 ms, 1673 MB | 1143 ms, 41 MB | 333 ms, 44 MB |
+| 60 × a tree on the heap, folded twice | 313 ms, 18 MB | 393 ms, 258 MB | 289 ms, 18 MB | 479 ms, 22 MB |
+
+With one lane, a release is faster because it frees each element when it finds it, where it used to go through the array
+first and then through the dead elements.
+
+**The price.** The tree takes about 20% longer with 16 lanes, though 12 times less memory: its caller frees it alone, and
+the lanes then write to memory that is in the caller's cache. Freeing a large tree in lanes would help; an array says how
+long it is, and a tree does not. Not planned until a program needs it. The benchmarks of `bench/` execute up to 2% more
+instructions with one lane where they free much (`rbset`, `strings`, `fail_chain`), and as many as before elsewhere. The
+cycles of `strings` moved between 2% fewer and 9% more with the alignment of its code alone. With 16 lanes the seven
+imaging programs that were timed show no difference beyond that of two runs, except perhaps `octree_cast`
+(27.2 and 30.7 ms at best, 35.5 and 37.6 in the middle).
 
 ## What a lane needs of the code before it (owner's decision of 2026-12-30)
 

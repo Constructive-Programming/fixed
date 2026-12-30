@@ -84,7 +84,8 @@ result in an area of its own: linked into the parent's area, they are freed by t
 before the fork stays good, and no chunk is lost or freed twice. A function of the runtime may borrow an argument in
 place of taking it over (Rule PR8.2.b, `runtime_lend`), and a lane may then call it on a value it shares
 (`Fork.runtime_ok`). How the runtime hands work to threads (`fx_lanes`,
-`fx_fork`) is not modelled; ThreadSanitizer checks it on test programs. Counts that a lane logs for the
+`fx_fork`), and how threads share freed memory (Rule MM17.2.a), is not modelled; ThreadSanitizer checks it on test programs.
+The release of an array's elements in lanes (Rule PR7.3.b) is, in `Runtime/Ends.lean`. Counts that a lane logs for the
 parent (Rule MM17.3) are neither modelled nor built.
 
 **A sequential walk that borrows its tree** (Rule PR8.2.c, `Runtime/Borrow.lean`, `Framed.lean` and `Spare.lean`; built in

@@ -38,6 +38,7 @@ import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation
 import Fixed.Memory.Runtime.Arrays
+import Fixed.Memory.Runtime.Ends
 import Fixed.Counting.Examples
 import Fixed.Integration.CompilerExport
 import Fixed.Audit

@@ -342,6 +342,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   cycle. `part_ok`: an array of a part of another (`tail`, `cons`, a copy before a write) keeps every count right, whether
   the references move, as where the old array is held alone, or are counted once more. `part_elements`: a block of
   words is a block of elements, so the copy needs their size alone.
+- `Ends.lean`: dead cells freed in lanes (`spec/memory_management.md` Rule PR7.3.b). A lane takes a reference only to a cell
+  of count 1. `EndStep.ok`: every step keeps the counts exact. `once`: one slot only refers to such a cell, so no two lanes
+  want it. `ends_ok`: the caller frees what the lanes left, whatever the order they worked in.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.

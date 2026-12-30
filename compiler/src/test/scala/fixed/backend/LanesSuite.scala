@@ -526,6 +526,26 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       Native.exec(Seq(exe.toAbsolutePath.toString), Array.emptyByteArray, exe, Map("FIXED_RT_LANES" -> lanes.toString))
     (status, String(out, "UTF-8"), String(err, "UTF-8"))
 
+  test("Rule MM17.2: what lanes made and the caller frees is memory for the next lanes"):
+    val src = header +
+      """rec fn again(xs: Array of String, n: u64, t: u64) -> u64 =
+        |    if n == 0: t else: again(xs, n.wrappingSub(1), t.wrappingAdd(xs.map((w) -> w.concat("!")).size()))
+        |
+        |fn main() -> () with Console =
+        |    Console.printLine(again(Updating.tabulate(100000, (i) -> i.show()), 50, 0).show())
+        |""".stripMargin
+    val exe = Backend
+      .ship(ir("lanes_memory", src, Mode.Default), dir.resolve("lanes_memory"), checks = false, stats = false)
+      .fold(d => fail(d.message), identity)
+    val peaks = List("1", "8").map { lanes =>
+      val env = Map("FIXED_RT_LANES" -> lanes, "FIXED_RT_STATS" -> "1")
+      val (code, out, err) = Native.exec(Seq(exe.toAbsolutePath.toString), Array.emptyByteArray, exe, env)
+      val stats = String(err, "UTF-8")
+      assertEquals((code, String(out, "UTF-8")), (0, "5000000\n"), stats)
+      "\"peak_rss_kb\":(\\d+)".r.findFirstMatchIn(stats).fold(fail(stats))(_.group(1).toLong)
+    }
+    assert(peaks(1) < 3 * peaks.head, peaks)
+
   test("Rule Q5.13: Updating.tabulate accepts a lane-local multishot handler"):
     val src = header +
       """multishot effect Choose:

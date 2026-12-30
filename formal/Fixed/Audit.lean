@@ -23,6 +23,7 @@ import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation
 import Fixed.Continuation
 import Fixed.Memory.Runtime.Arrays
+import Fixed.Memory.Runtime.Ends
 import Fixed.Parallel
 import Fixed.Concurrent
 import Fixed.Derived
@@ -1155,3 +1156,11 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.Results.Examples.code_passes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Results.Examples.code_passes
+
+/-- info: 'Fixed.Memory.Runtime.ends_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.ends_ok
+
+/-- info: 'Fixed.Memory.Runtime.once' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.once

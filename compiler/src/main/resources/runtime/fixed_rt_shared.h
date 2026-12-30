@@ -301,6 +301,9 @@ static inline void release_later(fx_header *c) {
 
 /* The same bits are set for each element of an array (formal/Fixed/Memory/Runtime/Arrays.lean, `array_bit`). */
 static __attribute__((noinline)) void release_elements(fx_header *h) {
+#ifdef FX_ENDS
+    if (elements_end(h)) return;
+#endif
     int64_t words = (h->refs & 255) / 8, len = *(const int64_t *)(h + 1);
     for (int64_t i = 0; i < len; i++)
         for (uint32_t map = h->refs >> 8; map; map &= map - 1)

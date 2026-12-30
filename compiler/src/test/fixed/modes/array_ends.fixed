@@ -1,0 +1,55 @@
+// What an array holds is freed in lanes where that is worth it: a cell that nothing else refers to by the lane that finds
+// it, a shared one by the caller, with the cells that refer to it (`spec/memory_management.md` Rule PR7.3.b).
+use std.io.Console
+
+data Names:
+    Nobody
+    Somebody(name: String, others: Names)
+
+rec fn names(n: u64) -> Names = if n == 0: Names.Nobody else: Names.Somebody(n.show(), names(n.wrappingSub(1)))
+
+fn count(ns: Names) -> u64 = ns.fold(() -> 0, (_, n) -> n.wrappingAdd(1))
+
+// Each element is a cell of its own.
+fn own(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
+
+// Every third element is the same cell, which the caller holds too.
+fn some(n: u64, s: String) -> Array of String =
+    Updating.tabulate(n, (i) -> if i % 3 == 0: s else: i.show())
+
+// Cells of their own before a tail that all share, and the last holder of the tail is one of them.
+rec fn tails(xs: Array of Names, ns: Names, n: u64) -> Array of Names =
+    if n == 0:
+        xs
+    else:
+        let i = n.wrappingSub(1)
+        tails(if i < xs.size(): xs.set(i, Names.Somebody(i.show(), Names.Somebody("a tail", ns))) else: xs, ns, i)
+
+fn shared(n: u64, ns: Names) -> Array of Names = tails(Updating.tabulate(n, (_) -> Names.Nobody), ns, n)
+
+// Arrays of strings in an array.
+fn nested(n: u64) -> Array of (Array of String) = Updating.tabulate(n, (i) -> own(i.wrappingAdd(3)))
+
+fn lengths(xs: Array of Names) -> u64 = xs.fold(0, (s, ns) -> s.wrappingAdd(count(ns)))
+fn sizes(xs: Array of (Array of String)) -> u64 = xs.fold(0, (s, ws) -> s.wrappingAdd(ws.size()))
+
+rec fn rounds(n: u64, k: u64, sum: u64) -> u64 =
+    if k == 0:
+        sum
+    else:
+        let a = lengths(shared(n, names(k)))
+        let b = sizes(nested(n))
+        let c = own(n).map((w) -> w.concat("?")).size().wrappingAdd(some(n, k.show()).size())
+        rounds(n, k.wrappingSub(1), sum.wrappingAdd(a).wrappingAdd(b).wrappingAdd(c))
+
+fn main() -> () with Console =
+    let ns = names(5)
+    let one = shared(40, ns)
+    Console.printLine(lengths(one).show())
+    Console.printLine(count(ns).show())
+    let s = 12.show()
+    let few = some(9, s)
+    Console.printLine(few.fold(0, (t, w) -> if w == s: t.wrappingAdd(1) else: t).show())
+    Console.printLine(s)
+    Console.printLine(rounds(40, 30, 0).show())
+    Console.printLine(rounds(300, 3, 0).show())

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.92
+**Status:** Draft v0.5.93
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.92.** New Rule PR7.3.b: what a large array holds is freed in lanes, where each lane frees only what nothing else holds. New Rule MM17.2.a: blocks that one thread freed are memory for all threads, so a program whose lanes make what their caller frees no longer grows with each loop.
 
 **Changes from v0.5.91.** New Rule PR8.5 (§13.5; owner's decisions of 2026-12-30): a function lends its result where every path that returns gives a part of what it borrows, or a constant, and so does a branch. The caller makes a reference only if it keeps the result. A lane may therefore give back a part of a value it shares (Rules MM17.1 and MM17.1.a), so `fold`, `map`, `parMap` and `parFoldMap` read an array of strings, or of records with strings, in lanes. Rule PR8.2.a: a copy lends a parameter that the function returns a part of, and a loop that counts and a function whose calls of itself are sides of a fork call such copies too. Rule PR8.2.b: a text that may grow is owned only where some call gives it for the last time.
 
@@ -893,6 +895,10 @@ Any other tail call carries no guarantee: the compiler may turn it into a jump a
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 44.
 
+**Rule PR7.3.b (The end of an array in lanes).** When the last reference to an array dies whose elements hold references, and the program has started lanes, the runtime may release the elements in lanes (§17), under the test of cost that decides for any loop (`spec/quantities.md` Rule Q5.13). A program cannot tell. A lane takes a reference out of a dead cell only if the cell it names has count 1. Nothing else refers to that cell, so no other thread reads or writes its count, and the cell is now dead and the lane's. A lane frees a dead cell once it has no reference left. A cell with a higher count, and the reference to it, stay as they are; the dead cell that has the reference waits for the caller, which goes on as `free_cell` does once the lanes have ended. So the counts stay non-atomic (Rule MM17.2), and native stack stays constant. Inside a lane, while a failure is pending, on WebAssembly and on the GPU, one thread frees all, and so it does in a program built with `--no-parallel`, which has no lanes.
+
+Proved for the model, in `formal/Fixed/Memory/Runtime/Ends.lean`: every step of any lane keeps the counts exact (`EndStep.ok`), only one slot refers to a cell that a lane takes (`once`), and whatever the lanes left, in whatever order they worked, the caller frees it and every count is right (`ends_ok`).
+
 ## 13. Borrowing (inferred)
 
 ### 13.1 Borrow analysis (Rule PR8.1)
@@ -1150,7 +1156,9 @@ Lanes never observe each other's allocations. Fixed has no mutation, so it is di
 
 ### 17.2 Non-atomic reference counts (Rule MM17.2)
 
-Under §17.1, each count has one writer: during the fork the lane that made the cell, and before and after it the parent. Reference counts are therefore **non-atomic** in all code produced by structured parallelism. The allocator needs the same care: each lane has its own free lists (Rule PR7.3's work list too), and a block freed after the join goes to the lists of the thread that frees it. As built, every thread has its own free lists and heap chunk, work list, both scratch stacks, and state of an abort under way. A lane that stops on a panic leaves without freeing what it holds: the parent meets the same panic, which ends the program. This resolves OQ-PR2 for every program Fixed can currently express. The header bit that v0.1 reserved for an atomic mode is not needed. Proved for the model of the runtime heap (`formal/Fixed/Memory/Runtime/Lanes.lean`): lanes whose calls interleave in any order keep every count exact, and a lane's call does the same whatever the other lanes' cells hold.
+Under §17.1, each count has one writer: during the fork the lane that made the cell, and before and after it the parent. Reference counts are therefore **non-atomic** in all code produced by structured parallelism. The allocator needs the same care: each lane has its own free lists (Rule PR7.3's work list too), and a block goes to the lists of the thread that frees it, from where other threads get it by Rule MM17.2.a. As built, every thread has its own free lists and heap chunk, work list, both scratch stacks, and state of an abort under way. A lane that stops on a panic leaves without freeing what it holds: the parent meets the same panic, which ends the program. This resolves OQ-PR2 for every program Fixed can currently express. The header bit that v0.1 reserved for an atomic mode is not needed. Proved for the model of the runtime heap (`formal/Fixed/Memory/Runtime/Lanes.lean`): lanes whose calls interleave in any order keep every count exact, and a lane's call does the same whatever the other lanes' cells hold.
+
+**Rule MM17.2.a (Freed memory is for all threads).** The memory a program takes from the system depends on what it has alive, not on which thread frees what. Lanes make values that their caller frees, so memory kept by the thread that freed it would be lost to the next lanes. As built: small blocks come from chunks of 256 KiB, each aligned to its size and used by one thread at a time. Once a program has started lanes, a thread that has 256 free blocks of a size on its list, or more, gives 256 back to the chunks they are from, at every 256th free of that size. A chunk that has all its blocks back is whole, and any thread may use it again, for blocks of any size. A thread whose chunk is full takes a whole one, else the blocks of its size that some chunk has, else memory from the system. The chunks are under one lock, which a thread takes at most once for 256 frees or for a full chunk. A program without lanes takes none, and its blocks stay on its lists. The model does not have this: there a new cell has a new name, whatever memory it gets.
 
 ### 17.3 Deferred dups (Rule MM17.3)
 
