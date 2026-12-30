@@ -78,7 +78,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
-  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `same_value`: a value does not show what it
+  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `repeated_ok`: a lane may rely on a test
+  that it makes itself. `ahead_ok`: it need not wait for a check that it does not rely on. `same_value`: a value does not show what it
   relies on, so the compiler notes it before it rewrites (`backend/Relied.scala`).
 - `Derived.lean`: the members a declaration gives, on data with an invariant (`docs/feature-matrix.md`, cut 10). `fold_knows`: the function
   given to a derived `fold` may rely on the invariant. `map_keeps`: a `map` keeps it exactly if its function does.

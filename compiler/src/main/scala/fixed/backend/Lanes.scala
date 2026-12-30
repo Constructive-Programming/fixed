@@ -69,15 +69,17 @@ private[backend] object Lanes:
   def standing(f: Fn): Set[Int] =
     loop(f).fold(Set.empty)(l => f.params.indices.toSet -- Set(l.array, l.index, l.bound))
 
-  /** A call of a loop that fills an array: in `caller`, bound to `x`, of `loop`; and why it stays sequential, if so, or
-    * where a witness given at run time is a reference's (`open`).
+  /** A call of a loop that fills an array: in `caller`, bound to `x`, of `loop`; and why it stays sequential, if so, with
+    * the variable of the code that is the reason, if one is (`by`), or where a witness given at run time is a
+    * reference's (`open`).
     */
   final case class Site(
       caller: String,
       x: String,
       loop: String,
       refused: Option[String],
-      open: Option[String] = None
+      open: Option[String] = None,
+      by: Option[String] = None
   )
 
   /** A call in `caller` of another function, `f`. */

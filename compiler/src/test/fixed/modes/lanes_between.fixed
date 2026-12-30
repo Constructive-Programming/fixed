@@ -64,6 +64,36 @@ rec fn chain(d: u64, i: u64) -> u64 =
         let c = steps(2, a)
         a.wrappingAdd(b).wrappingAdd(c).wrappingAdd(chain(d - 1, right(i)))
 
+// The last call needs what `half` gives, which may fail before the second one does.
+fn half(n: u64, bad: u64) -> u64 with Fail of String = if n == bad: Fail.fail("half ".concat(n.show())) else: n / 2
+
+rec fn late(d: u64, i: u64, bad: u64, leaf: u64) -> u64 with Fail of String =
+    if d == 0: if i == leaf: Fail.fail("leaf ".concat(i.show())) else: i % 9
+    else:
+        let a = late(d - 1, left(i), bad, leaf)
+        let h = half(i, bad)
+        let b = late(d - 1, right(i), bad, leaf)
+        a.wrappingAdd(b).wrappingAdd(late(d - 1, h, bad, leaf))
+
+// The same with texts, which are released where a call before them fails.
+rec fn said_late(d: u64, i: u64, bad: u64, leaf: u64) -> String with Fail of String =
+    if d == 0: if i == leaf: Fail.fail("leaf ".concat(i.show())) else: i.show()
+    else:
+        let a = said_late(d - 1, left(i), bad, leaf)
+        let h = half(i, bad)
+        let b = said_late(d - 1, right(i), bad, leaf)
+        a.concat(b).concat(said_late(d - 1, h, bad, leaf))
+
+fn lately(bad: u64, leaf: u64) -> String =
+    handle late(3, 1, bad, leaf):
+        Fail.fail(e) => e
+        return(n) => n.show()
+
+fn spoken(bad: u64, leaf: u64) -> String =
+    handle said_late(3, 1, bad, leaf):
+        Fail.fail(e) => e
+        return(s) => s
+
 fn main() -> () with Console =
     Console.printLine(text(numbers(4, 1), (v) -> v.show()))
     Console.printLine(text(names(4, 1), (v) -> v))
@@ -78,3 +108,10 @@ fn main() -> () with Console =
     let kept = names(3, 1)
     Console.printLine(text(kept.map((s) -> name(2, s)), (v) -> v))
     Console.printLine(text(kept, (v) -> v))
+    Console.printLine(lately(0, 99))
+    Console.printLine(lately(3, 99))
+    Console.printLine(lately(2, 11))
+    Console.printLine(lately(1, 13))
+    Console.printLine(spoken(100, 99))
+    Console.printLine(spoken(2, 11))
+    Console.printLine(spoken(1, 13))
