@@ -53,10 +53,13 @@ private[fixed] object Premises:
         case d: Trees.DataDecl =>
           symbols.dataNamed(d.name).map(id => Home(name, props, Some(selfOf(id)), capsOf(selfOf(id)), Some(id)))
         case c: Trees.CapDecl =>
-          val shown = props.filter(p => !p.assumed && laws.exists(l => l.prop == p.span && l.everywhere))
-            .map(_.name).toSet
+          val held = laws.filter(_.everywhere).map(l => l.prop -> l.shown.exists(_.status == PropStatus.Assumed)).toMap
+          val shown = props.filter(p => !p.assumed && held.get(p.span).contains(false)).map(_.name).toSet
+
+          /** One that a satisfaction trusts and no other leaves open is `assumed`. */
+          val stated = props.map(p => p.copy(assumed = p.assumed || held.get(p.span).contains(true)))
           capNamed(c.name).map(cap =>
-            Home(name, props, Some(capSelf(unit, cap)), closure(cap), Some(cap), shown = shown)
+            Home(name, stated, Some(capSelf(unit, cap)), closure(cap), Some(cap), shown = shown)
           )
         case s: Trees.SatisfiesDecl =>
           val self = symbols.dataNamed(s.typeName).map(selfOf).getOrElse(Type.PrimType(s.typeName))
@@ -126,10 +129,7 @@ private[fixed] object Premises:
       val self =
         symbols.dataNamed(d.typeName).map(Members.declaredSelf(symbols, _)).getOrElse(Type.PrimType(d.typeName))
       val props = stated.map { q =>
-        val assumed = Props.declaredIn(d.mappings).collectFirst {
-          case p @ Trees.PropDecl(_, l: Trees.LawRef, _, _)
-              if PropTyper.law(s, l, owner, self).contains(tag -> q.name) => p.span
-        }
+        val assumed = PropTyper.assumption(s, d, owner, self, tag -> q.name)
         q.copy(span = assumed.getOrElse(d.span), assumed = assumed.nonEmpty)
       }
       val home =

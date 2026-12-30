@@ -2,13 +2,14 @@ package fixed.packages
 
 import java.nio.file.{Files, Path}
 
+import fixed.SlowTests
 import fixed.prover.PropStatus
 import fixed.util.{DiagCode, Diagnostic}
 
 /** The props of a dependency's capability as obligations of a program's own types (`spec/properties.md` Rules P3.1.b
   * and P7.7.a, `spec/compilation_model.md` Rule CM7.2).
   */
-class PackageLawsSuite extends munit.FunSuite:
+class PackageLawsSuite extends SlowTests:
 
   private def withTempDir[T](body: Path => T): T =
     val dir = Files.createTempDirectory("fixed-pkg-laws")

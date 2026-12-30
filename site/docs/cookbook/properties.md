@@ -210,7 +210,10 @@ fn share(x: is Mk, i: u64, n: u64) -> u64 = n / x.mk(i)
 returns 0 for some `i` is `error[E102]`, with that `i`. Where the compiler
 can neither show the prop nor find such a value, the satisfaction gets
 `warning[W116]`: the prop is then open, and only calls on the types that
-uphold it use it. To make that an error too, refine the result:
+uphold it use it. Where you have tested it, write `assume prop big` in the
+satisfaction: that trusts the prop for this type, and the others are still
+checked. In the capability, `assume prop` trusts it for every type. To make
+an open prop an error, refine the result:
 `fn mk(i: u64) -> u64 is positive()`
 ([`properties.md` Rule P3.1.a](../properties.md)).
 

@@ -109,7 +109,8 @@ final case class TyperState(
     fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
     unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
     written: Map[SymbolId, Type] = Map.empty,
-    imported: List[Imports.Laws] = Nil
+    imported: List[Imports.Laws] = Nil,
+    ownLaws: List[(SymbolId, Trees.CapDecl)] = Nil
 ):
   /** This state with the table `next`, which extends its own, and a type table of its own. */
   def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))

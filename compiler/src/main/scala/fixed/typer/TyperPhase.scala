@@ -259,7 +259,9 @@ object TyperPhase extends Phase:
           invariants = Invariants.of(start.symbols, declared),
           predicates = Invariants.predicates(start.symbols, declared),
           ownAt = OwnSizes.reading(start.symbols, items),
-          imported = Imports.laws(start, packages, items)
+          imported = Imports.laws(start, packages, items),
+          ownLaws =
+            items.collect { case d: Trees.CapDecl => d }.flatMap(d => start.symbols.scope.get(d.name).map(_ -> d))
         ),
         items
       )

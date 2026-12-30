@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
-import fixed.prover.{Formula, Law, Laws, Premises, Products, Props, Term, VarType}
+import fixed.prover.{Formula, Law, Laws, Premises, Products, PropStatus, Props, Term, VarType}
 import fixed.util.Span
 
 /** A prop that capability `cap` of the program states of its members (`spec/properties.md` Rule P3.1.a), as `law` where
@@ -22,10 +22,17 @@ final case class MemberLaw(
 )
 
 object MemberLaw:
-  /** Whether the prop `holds` of the bodies that run for the type `of`, whose satisfaction is at `at`, and where the
-    * prover refutes it, the counterexample, `broken`; neither where it is open.
+  /** The `status` of the prop for the type `of`, by the bodies that run there, with the counterexample where it is
+    * `Failed`. `at`: the satisfaction, or the `assume prop` that names the prop in it, where `assumed`.
     */
-  final case class Shown(at: Span, of: Type, holds: Boolean, broken: Option[String] = None)
+  final case class Shown(
+      at: Span,
+      of: Type,
+      status: PropStatus,
+      assumed: Boolean = false,
+      broken: Option[String] = None
+  ):
+    def holds: Boolean = status.counts
 
 object MemberLaws:
 
@@ -46,7 +53,13 @@ object MemberLaws:
           c <- Merges.capOf(s, t).toList if s.members.closure(c).contains(cap.toInt)
         yield
           val of = Merges.named(s.symbols, t.typeName)
-          if p.assumed then MemberLaw.Shown(t.span, of, true) else upholds(s, unit, p, cap, t, of)
+          if p.assumed then MemberLaw.Shown(t.span, of, PropStatus.Assumed)
+          else
+            val trust = PropTyper.assumption(s, t, c, of, d.name -> p.name)
+            val (status, broken) = upholds(s, unit, p, cap, t, of) match
+              case (PropStatus.Open, _) if trust.nonEmpty => (PropStatus.Assumed, None)
+              case decided                                => decided
+            MemberLaw.Shown(trust.getOrElse(t.span), of, status, trust.nonEmpty, broken)
       val everywhere = p.assumed || shown.nonEmpty && shown.forall(_.holds) && !d.isPublic
       MemberLaw(cap, p.span, law, shown, law.fold(Set.empty)(l => reached(runs, members(l))), everywhere)
 
@@ -55,7 +68,7 @@ object MemberLaws:
     Laws.calls(l.body).map(_.fn.takeWhile(_ != '[').split('.').last).toSet
 
   /** What the prover makes of prop `p` of `cap` for the type `of` of the satisfaction `t`: as a range goal, else as a prop
-    * over the bodies that the type gives.
+    * over the bodies that the type gives; with the counterexample where it refutes it.
     */
   private def upholds(
       s: TyperState,
@@ -64,14 +77,12 @@ object MemberLaws:
       cap: SymbolId,
       t: Trees.SatisfiesDecl,
       of: Type
-  ): MemberLaw.Shown =
+  ): (PropStatus, Option[String]) =
     val own = p.copy(body = copied(p.body))
     val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, t.typeName)
-    if typed.errors > 0 then MemberLaw.Shown(t.span, of, false)
-    else if holds(typed, own.body) then MemberLaw.Shown(t.span, of, true)
-    else
-      val (proved, broken) = Props.shows(unit.copy(typing = Some(typed)), own, of)
-      MemberLaw.Shown(t.span, of, proved, broken)
+    if typed.errors > 0 then (PropStatus.Open, None)
+    else if holds(typed, own.body) then (PropStatus.Proved, None)
+    else Props.shows(unit.copy(typing = Some(typed)), own, of)
 
   private def holds(s: TyperState, t: Tree): Boolean = t match
     case f: Trees.ForallExpr                         => holds(s, f.body)

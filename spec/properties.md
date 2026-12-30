@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.56
+**Status:** Draft v0.4.57
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.4.56.** Rule P3.1.a (owner's decision of 2026-12-30): `assume prop <name>` in a satisfaction trusts a prop of a capability of its own package for that type only, as it does for one of the prelude or of another package. Before, it was `T001`.
 
 **Changes from v0.4.55.** Rule P3.1.a (owner's decision of 2026-12-30): a satisfaction that breaks a prop of a capability of its own package is `E102` with the counterexample, as it is for a capability of the prelude or of another package. Before, it was `W116`, as one that the prover leaves open still is.
 
@@ -221,7 +223,8 @@ The prover alone says nothing of `big`: for it, `mk` is a function it does not k
 - **Status.** The prop is `proved` where every satisfaction upholds it, and there is one. `assume prop` in the capability trusts the prop for every type, and no satisfaction is then asked for it. Else a satisfaction for which the prover does not show the prop is reported there, once for each prop:
   - **Refuted** *(owner's decision of 2026-12-30)*: `error[E102]: prop failed: Mk.big for Two; counterexample: x = Two, i = 0`, and the prop is `failed`. The satisfaction breaks what its capability states, as under Rule P3.1.b.
   - **Open** is `warning[W116]`, and the prop stays open. It is not an error: the program says more than the compiler can show.
-- **Use.** A range goal that reads a call of a member takes the instances of the props that name the call: `share` performs nothing. On a value of a known type, a prop counts where that type upholds it, whatever the others do. On a value known only by a bound, it counts where the program has a satisfaction, every one of them upholds it, and the capability is not `pub`, since another package could satisfy it with other bodies. A capability that no type satisfies has no such fact: a false prop of it would else hide the `E103` of its other props. As at the top level (Rule P7.2.c), nothing is named where the prop is used.
+  - **Assumed** *(owner's decision of 2026-12-30)*: `assume prop big` in the satisfaction, or `assume prop Mk.big` where two capabilities state a prop of that name, trusts an open prop for that type only. The others are still checked. The prop is `assumed` where each satisfaction upholds or assumes it, and one at least assumes it. As everywhere, `assume` covers only what the prover leaves undecided: a refuted prop is `E102`, at the `assume`, and one that the prover shows for the type is `warning[W108]`. A prop that the capability itself assumes asks nothing of a satisfaction, so naming it there is `T001`.
+- **Use.** A range goal that reads a call of a member takes the instances of the props that name the call: `share` performs nothing. On a value of a known type, a prop counts where that type upholds or assumes it, whatever the others do. On a value known only by a bound, it counts where the program has a satisfaction, every one of them upholds or assumes it, and the capability is not `pub`, since another package could satisfy it with other bodies. A capability that no type satisfies has no such fact: a false prop of it would else hide the `E103` of its other props. As at the top level (Rule P7.2.c), nothing is named where the prop is used.
 - **No circle.** What a body of the member may run takes nothing from the prop, by the names that the bodies mention: the proof for a satisfaction would else rest on itself. *(Author's choice.)*
 - **Limits, as built.** The binders are of `Self`, of integer types, or of types that the prop only passes on or asks the size of. A prop that reads a field, compares two values with `==`, or calls another function is no fact of a call.
 
