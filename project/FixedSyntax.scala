@@ -32,6 +32,23 @@ object FixedSyntax extends SyntaxHighlighter {
   private val stringLiteral: CodeSpanParser =
     StringLiteral.singleLine('"').embed(escapes)
 
+  /** `s"…"`: a name that touches the quote makes the string an interpolated one.
+    * Only `\\` and `\"` are escapes after every prefix: in `raw"C:\$file"` the `\` is an ordinary character.
+    */
+  private val interpolatedLiteral: CodeSpanParser = {
+    val start = CharGroup.lowerAlpha.add('_')
+    val name = (oneOf(start) ~ anyOf(CharGroup.alphaNum.add('_'))).source
+    StringLiteral
+      .singleLine((name ~ "\"").source, literal("\""))
+      .embed(
+        StringLiteral.Escape.literal("$$"),
+        StringLiteral.Substitution.between("${", "}"),
+        StringLiteral.Substitution((literal("$") ~ name).source),
+        StringLiteral.Escape.literal("\\\\"),
+        StringLiteral.Escape.literal("\\\"")
+      )
+  }
+
   private val charLiteral: CodeSpanParser =
     CharLiteral.standard.embed(escapes)
 
@@ -171,6 +188,7 @@ object FixedSyntax extends SyntaxHighlighter {
   val spanParsers: Seq[CodeSpanParser] = Seq(
     comment,
     charLiteral,
+    interpolatedLiteral,
     stringLiteral,
     assumeProp,
     singularCap,

@@ -81,11 +81,31 @@ bound on the number of terms. A *type* can say it, since a type chooses its oper
    `kind`, read before the fork, tells whether a lane would change a count. Left: calls through a capability table,
    which need the row the capability declares.
 6. **Done:** `par f(a(x), b(y), …)`, on the same runtime call (below). `cap Monoid`: done. `cap Parallel`: done
-   ("`cap Parallel`" below). Left: integer sums (OQ-Q6).
+   ("`cap Parallel`" below). Sums: done (step 9).
 7. **Done.** Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
    stack, which two lanes cannot both push on. A side that another thread runs builds in an area of its own, whose
    chunks the parent links into its area at the join (`area_link`; `formal/Fixed/Memory/Runtime/Splice.lean`).
 8. GPU, `tabulate` first: one work item an element.
+9. **Done** (2026-12-30; owner's decisions of 2026-12-29). Sums over ranges and arrays (`backend/Reductions.scala`,
+   `docs/baselines/sums-2026-12-30.md`): see "Sums" below.
+
+## Sums (owner's decisions of 2026-12-29)
+
+1. **A failure in any run throws the runs away, and the whole loop runs again in order.** So the failure is always the
+   loop's, whatever failed. Only a program that fails pays for it.
+2. **A signed checked `+` stays in order for now.** To cut it, each run would also return the least and the greatest sum
+   it came to.
+3. **The rule is about laws, not about types.** Any `Monoid` counts, since its laws are proved or assumed.
+
+The pass works on the reference-counted code, before the forks. It takes a counted loop whose step passes the value so
+far through associative operations only, in the functions it calls too. It gives the loop three companions: one for
+the halves of a range, whose calls of itself are the sides of an ordinary fork; one that tests the length, put in place at
+the call, so that a short loop inside another costs what it did; and one that combines the runs. A `Monoid` counts only if it is
+`Substitutive`: its laws are equations by `==`, and with a coarser `==` the result would depend on the timing of the lanes.
+`foldMap` over a range now fuses, or there would be a list and no loop.
+
+Left: signed checked sums; a list that was built, which has no middle to start from; steps that read strings out of an
+array; the shared version of generic code, where `combine` is called through a table.
 
 ## `par` (owner's decision of 2026-12-26)
 

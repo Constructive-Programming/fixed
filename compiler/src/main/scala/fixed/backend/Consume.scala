@@ -33,7 +33,7 @@ object Consume:
     val erased = this.erased(a.fns, a.demands)
     val reading = (f: Fn) => f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet
     val jumps = Jumps(a.fns)
-    val standing = a.fns.map(f => f.name -> (Lanes.standing(f) ++ Forks.standing(f))).toMap
+    val standing = a.fns.map(f => f.name -> (Lanes.standing(f) ++ Reductions.standing(f) ++ Forks.standing(f))).toMap
     val reads = a.fns.map(f => f.name -> (if fip(a, f.name) && !lending(f.name) then Set.empty else reading(f))).toMap
 
     /** The parameters no part of which is kept: a part that its value outlasts ([[Rc.held]]) makes only these borrowed. */

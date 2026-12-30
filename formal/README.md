@@ -97,8 +97,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `compare_by_position`: the loop over positions, with the sizes first or last, computes the derived members.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
-- `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
-  `unsigned_same` for a checked sum of unsigned numbers; `signed_differs`: for signed numbers the overflow moves.
+- `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, `backend/Reductions.scala`). `call_same`: however the range is cut, the
+  lanes' result is the loop's, or its failure, for an `op` that is associative as far as it returns, if the loop runs again in
+  order when a run fails. `assoc_unsigned`: a checked sum of unsigned numbers is. `signed_differs` and `product_differs`: a
+  signed sum and a checked product are not.
 - `RecursiveInline.lean`: bounded self-inlining and dominating pure-call sharing (`backend/RecursiveInline.scala`,
   `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
   operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing
@@ -380,7 +382,8 @@ takes an element for a function of its index; that the heap calls of a lane comp
 
 `Counting/` checks the other side: whether the `dup`, `drop` and reuse that
 `Rc.scala` places keep the ownership rules `legal` states. `CountedCore.scala`, in the
-compiler's tests, writes the Core the code generator is given, in four build modes;
+compiler's tests, writes the Core the code generator is given, the runs of cut loops
+included, in four build modes;
 `Counting/Check.lean` reads it and follows, function by function, which references each
 point owns, what it only borrows and from where, and whether an abort may be pending.
 It reports where

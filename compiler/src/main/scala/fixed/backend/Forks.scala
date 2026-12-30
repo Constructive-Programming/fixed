@@ -26,6 +26,11 @@ private[backend] object Forks:
   /** As many sides as the runtime's `MAX_SIDES`; a call after them is an ordinary one. */
   private val most = 8
 
+  /** The runtime call before the call of a function whose sides, where one fails, are all to be done again: the next fork
+    * then gives the highest value for each result, and so it does where it runs nothing ([[Reductions]]).
+    */
+  val retried = "fx_runs"
+
   /** The name of the `n`th function lowered, for a lane of the `par` at offset `at`, or for the `tabulate` after it, whose
     * steps are the lanes.
     */
@@ -334,9 +339,10 @@ private[backend] object Forks:
         case more => found.copy(sides = Side(Nil, c, first) :: more)
 
   /** `p` with the forks: in second versions of the functions whose sides lead back to them, in the others in place.
-    * `total`: the functions that cannot abort.
+    * `cut`: the program, its loops cut into runs, and the functions that cannot abort.
     */
-  def apply(p: Lending.Prepared, total: Set[String]): Built =
+  def apply(cut: Reductions.Built): Built =
+    val (p, total) = (cut.p, cut.total)
     val byName = p.counted.map(f => f.name -> f).toMap
     val check = Lanes.Check(p)
     val selves = verdicts(p).filter(_._2.refused.isEmpty).map((f, v) => f -> v.open.keySet)
@@ -354,10 +360,11 @@ private[backend] object Forks:
     if second.isEmpty && inPlace.isEmpty then Built(p.placed, p.counted, total)
     else
       val to = (g: String) => second.getOrElse(g, g)
-      def split(f: Fn) = Split(f, to, p, total, back.get(f.name).exists(_.isEmpty))(may(f, _), byName)
+      def split(f: Fn) =
+        Split(f, to, p, total, back.get(f.name).exists(_.isEmpty), cut.partial(f.name))(may(f, _), byName)
       val forked = p.counted.filter(f => second.contains(f.name) || inPlace(f.name)).map(f => f -> split(f))
       val others = p.counted.filterNot(f => inPlace(f.name)).map(f =>
-        if second.contains(f.name) then f else f.copy(body = Regions.retarget(f.body, to))
+        if second.contains(f.name) then cut.leaves.getOrElse(f.name, f) else f.copy(body = Regions.retarget(f.body, to))
       )
       val drawn = others ++ forked.flatMap((_, s) => s.fn :: s.sides.toList)
       val byNow = drawn.map(f => f.name -> f).toMap
@@ -403,9 +410,17 @@ private[backend] object Forks:
   final private case class Terms(open: Set[Var], gifts: List[Map[Int, Int]])
 
   /** `f` with its forks, under the name `to` gives it: `to` gives the second version of any function that has one. `may`
-    * says where lanes may run some calls of `f`, `flat` that no lane of a `par` in it leads back to it.
+    * says where lanes may run some calls of `f`, `flat` that no lane of a `par` in it leads back to it, `again` that its
+    * caller does all again where a side fails ([[retried]]).
     */
-  final private class Split(f: Fn, to: String => String, p: Lending.Prepared, whole: Set[String], flat: Boolean)(
+  final private class Split(
+      f: Fn,
+      to: String => String,
+      p: Lending.Prepared,
+      whole: Set[String],
+      flat: Boolean,
+      again: Boolean
+  )(
       may: List[Side] => Option[Terms],
       byName: Map[String, Fn]
   ):
@@ -555,7 +570,7 @@ private[backend] object Forks:
       val untested = all.exists(s => whole(s.call.fn))
       val ends = flat && all.head.call.fn != f.name
       val flags = (if untested then 0 else 1) + (if ends then 2 else 0) + (if all.exists(_.ahead) then 4 else 0) +
-        (first.last << 8)
+        (if again then 8 else 0) + (first.last << 8)
       val array = s"[${runs.size} x ptr]"
       val dests = runs.map(_._2)
       val placed = dests.zipWithIndex.map((a, i) =>

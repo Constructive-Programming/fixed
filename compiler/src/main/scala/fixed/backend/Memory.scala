@@ -332,7 +332,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, c
             (g.contains(".fold[") || g.contains(".unfold[") || g.contains(".unfoldN[") || g.contains(".foldLeft[")) =>
         val left = g.contains(".foldLeft[")
         val why =
-          if left then "a sequence fold: needs a proved associative operation (Rule Q5.13.a.3, M9)"
+          if left then "a list has no middle to start a second run from (Rule Q5.13.a, site 3)"
           else "one recursive position: not a tree"
         ForkFact(x, g, !left && byName.get(g).exists(tree), why, spans(x))
     }
