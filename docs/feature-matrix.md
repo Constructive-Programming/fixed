@@ -112,6 +112,8 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
   leaves out the box now marks a call that loses such a read (`backend/Relied.scala`, `modes/forks_known`). The same held for a `match` on
   the box and for a small function put in place of its call. A pair, or data without an invariant, still costs no lanes.
   An argument that the callee uses only as a proof was another way until 2026-12-29: it is erased, and now leaves the same mark.
+  A step that can fail was a third way until 2026-12-30: a side runs it first though it does not need its value, so `y` read `a[i]` before `x`
+  failed in `let _ = if p.a.at(p.i) > 90: Fail.fail(1) else: 0`. Such a step has the mark now too.
 
 ## Cut 2: obligation × position of the code × source of the fact
 

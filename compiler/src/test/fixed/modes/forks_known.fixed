@@ -76,10 +76,46 @@ rec fn unused(k: u64, i: u64, a: Array of u64, h: u64, x: u64 is knows(h, a)) ->
         let z = unused(k - 1, i, a, i, y)
         y.wrappingAdd(z).wrappingAdd(w)
 
-fn shown(r: () -> u64 with Fail of u64 + OutOfBounds) -> String =
+// The next call needs none of what stands between, but a side would run it first where it can fail.
+rec fn tested(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let w = slow(200000, k)
+        let x = tested(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        let _ = if p.a.at(p.i) > 90: Fail.fail(1) else: 0
+        x.wrappingAdd(tested(k - 1, i, a, j)).wrappingAdd(w)
+
+rec fn added(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds + Overflow =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let w = slow(200000, k)
+        let x = added(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        let c = p.a.at(p.i) + k
+        x.wrappingAdd(added(k - 1, i, a, j)).wrappingAdd(w).wrappingAdd(c)
+
+fn checked(p: Known, k: u64) -> u64 with Fail of u64 + OutOfBounds = if p.a.at(p.i) > 90: Fail.fail(k) else: k
+
+rec fn called(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let w = slow(200000, k)
+        let x = called(k - 1, i, a, j)
+        let c = checked(Known.Known(i, x, a), k)
+        x.wrappingAdd(called(k - 1, i, a, j)).wrappingAdd(w).wrappingAdd(c)
+
+fn shown(r: () -> u64 with Fail of u64 + OutOfBounds + Overflow) -> String =
     handle r():
         Fail.fail(_) => "failed"
         OutOfBounds.outOfBounds() => "outside"
+        Overflow.overflow() => "too much"
         return(v) => v.show()
 
 fn main() -> () with Console =
@@ -90,3 +126,6 @@ fn main() -> () with Console =
     Console.printLine(shown(() -> built(4, i, a, 2)))
     Console.printLine(shown(() -> inline(4, i, a, 2)))
     Console.printLine(shown(() -> if 2 < a.size(): unused(4, i, a, 2, 0) else: 0))
+    Console.printLine(shown(() -> tested(4, i, a, 2)))
+    Console.printLine(shown(() -> added(4, i, a, 2)))
+    Console.printLine(shown(() -> called(4, i, a, 2)))

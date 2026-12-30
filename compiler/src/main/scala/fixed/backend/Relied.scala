@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.backend.Atom.Var
 import fixed.backend.Expr.Let
-import fixed.backend.Relied.{After, calls}
+import fixed.backend.Relied.{After, calls, stands}
 import fixed.core.Type
 
 /** What a call relies on that its arguments do not show (`spec/quantities.md` Rule Q5.13.a). The proof of an argument may
@@ -10,8 +10,8 @@ import fixed.core.Type
   * data value whose invariant it proves. [[ScalarReplace]] and [[FlatValues]] remove such a read: of `let x = f(i)`, `let p = P.P(i, x)`,
   * `g(p.i)` it leaves `g(i)`, and nothing tells [[Forks]] that `g` may not start before `f` has returned. So a note before
   * each call names the results it reads ([[noted]]), and once the pass is done a mark stays before a call that no longer
-  * reads them all ([[marked]]). [[Consume]] removes the arguments that a callee does not use, with a mark too
-  * ([[Relied.dropping]]).
+  * reads them all ([[marked]]). A step that can fail has a note too, since a side runs it first whether it needs its value
+  * or not. [[Consume]] removes the arguments that a callee does not use, with a mark too ([[Relied.dropping]]).
   */
 private[backend] trait Relied:
   this: Lower =>
@@ -42,7 +42,8 @@ private[backend] trait Relied:
 
     /** `x` bound to `rhs` before `b`, with `go` applied to the branches and to `b`. */
     def let(x: Var, rhs: Rhs, b: Expr)(go: (Expr, Reads) => Expr): Expr =
-      Let(x, rhs.mapBranches(go(_, this)), go(b, after(x, rhs)))
+      val inner = rhs.mapBranches(go(_, this))
+      Let(x, inner, go(b, after(x, inner)))
 
   /** Whether the fields of the cell `x` state nothing of each other: a tuple's, or those of a data type without props
     * and refined fields.
@@ -56,7 +57,9 @@ private[backend] trait Relied:
       case _ => false
     }
 
-  /** `e` with a note before each call; not for those of `readers`, which may go. */
+  /** `e` with a note before each call and each step that can fail; `readers`: the functions whose calls may go, so a note
+    * names no result of theirs.
+    */
   private[backend] def noted(e: Expr, readers: Map[String, Fn]): Expr =
     def source(rhs: Rhs) =
       calls(rhs) &&
@@ -66,21 +69,33 @@ private[backend] trait Relied:
     def go(e: Expr, reads: Reads): Expr =
       e match
         case Let(x, rhs, b) =>
-          val call = reads.let(x, rhs, b)(go)
-          val read = if source(rhs) then reads(rhs).toList.sortBy(_.name) else Nil
-          if read.isEmpty then call else Let(fresh(After, CType.Unit), Rhs.Call(After, read, runtime = true), call)
+          noting(if stands(rhs) then reads(rhs).toList.sortBy(_.name) else Nil)(reads.let(x, rhs, b)(go))
         case _ => e
     go(e, Reads(Map.empty, Map.empty, source))
 
-  /** `e` with a mark for each note whose call no longer reads all that it names, and without the others. */
+  private def noting(read: List[Atom])(e: Expr): Expr =
+    if read.isEmpty then e else Let(fresh(After, CType.Unit), Rhs.Call(After, read, runtime = true), e)
+
+  /** `e`, put in place of a call that has a note of `read`, with that note before each step of it that needs one: what the
+    * call takes may prove any of them.
+    */
+  private[backend] def renoted(e: Expr, read: List[Atom]): Expr =
+    e match
+      case Let(x, rhs, b) => noting(if stands(rhs) then read else Nil)(Let(x, rhs, renoted(b, read)))
+      case _              => e
+
+  /** `e` with a mark for each note whose call or step no longer reads all that it names, and without the others: what a
+    * note inside a branch names is not read there.
+    */
   private[backend] def marked(e: Expr): Expr =
     def go(e: Expr, reads: Reads): Expr =
       e match
         case Let(x, Rhs.Call(After, was, true), b) =>
-          val now = b match
+          val rest = go(b, reads)
+          val now = rest match
             case Let(_, rhs, _) => reads(rhs)
             case _              => Set.empty[Var]
-          if was.flatMap(Core.vars).forall(now) then go(b, reads) else Let(x, Rhs.Move(Atom.UnitC), go(b, reads))
+          if was.flatMap(Core.vars).forall(now) then rest else Let(x, Rhs.Move(Atom.UnitC), rest)
         case Let(x, rhs, b) => reads.let(x, rhs, b)(go)
         case _              => e
     go(e, Reads(Map.empty, Map.empty, calls))
@@ -116,6 +131,13 @@ private[backend] object Relied:
 
   /** Whether the call after `x` relies on an earlier one that it does not read. */
   def mark(x: Var): Boolean = x.name.startsWith(After)
+
+  /** Whether `rhs` is a call, or a step that a side may repeat though no argument of its call needs it: it can fail, or has
+    * a call inside.
+    */
+  private def stands(rhs: Rhs): Boolean =
+    calls(rhs) || Between.checks(rhs) || Between.quits(rhs) ||
+      Core.branches(rhs).exists(Core.lets(_).exists((_, r) => calls(r)))
 
   private def calls(rhs: Rhs): Boolean =
     rhs match

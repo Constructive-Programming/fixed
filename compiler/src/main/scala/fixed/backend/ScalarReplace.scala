@@ -87,11 +87,18 @@ private[backend] trait ScalarReplace:
           case _           => false
         }
     def fits(r: Var, g: Fn, as: List[Atom]) = r.ctype == g.ret && as.map(_.tpe) == g.params.map(_.ctype)
+    def read(r: Var, rhs: Rhs): Option[Expr] =
+      rhs match
+        case Rhs.Call(g, as, false) =>
+          readers.get(g).filter(c => fits(r, c, as) && worth(r, c, as)).map(c =>
+            rename(c.body, c.params.zip(as).toMap)
+          )
+        case _ => None
     def go(e: Expr): Expr =
       e match
-        case Expr.Let(r, Rhs.Call(g, as, false), k) if readers.get(g).exists(c => fits(r, c, as) && worth(r, c, as)) =>
-          splice(rename(readers(g).body, readers(g).params.zip(as).toMap), r, go(k))
-        case Expr.Let(x, rhs, k) => Expr.Let(x, rhs.mapBranches(go), go(k))
+        case Expr.Let(n, note, call @ Expr.Let(r, rhs, k)) if Relied.note(note).isDefined =>
+          read(r, rhs).fold(Expr.Let(n, note, go(call)))(b => splice(renoted(b, Core.atoms(note)), r, go(k)))
+        case Expr.Let(x, rhs, k) => read(x, rhs).fold(Expr.Let(x, rhs.mapBranches(go), go(k)))(splice(_, x, go(k)))
         case _                   => e
     go(body)
 
@@ -117,6 +124,9 @@ private[backend] trait ScalarReplace:
     */
   private def met(e: Expr): Expr =
     e match
+      case Expr.Let(x, join @ (_: Rhs.If | _: Rhs.Switch), Expr.Let(n, note, b @ Expr.Let(_, Rhs.Switch(s, _), _)))
+          if s == x && Relied.note(note).isDefined =>
+        Expr.Let(n, note, met(Expr.Let(x, join, b)))
       case Expr.Let(x, join @ (_: Rhs.If | _: Rhs.Switch), Expr.Let(r, Rhs.Switch(s, cases), b))
           if s == x && !b.freeVars(x) =>
         val tags = Core.branches(join).map(builds)
