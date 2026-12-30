@@ -214,8 +214,16 @@ fn backProjected(q: Volume, m: Volume is matricesOf(q), n: u64, cell: f64) -> Vo
         sum * (f64.pi / q.depth.toF64())
     )
 
+type Values = RandomAccess of (f64, u64)
+
+fn sameSizeAs(a: Values) -> cap of Values =
+    prop long: Self.size() == a.size()
+
+fn notEmpty() -> cap of Values =
+    prop some: Self.size() > 0
+
 // The peak signal-to-noise ratio of `a` against `truth`, in decibels.
-fn psnr(a: RandomAccess of (f64, u64), truth: RandomAccess of (f64, u64)) -> f64 with OutOfBounds =
+fn psnr(a: Values, truth: is Values + notEmpty() + sameSizeAs(a) else OutOfBounds) -> f64 =
     let n = truth.size()
     let most = upto(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
     let least = upto(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
