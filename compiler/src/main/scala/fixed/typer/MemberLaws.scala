@@ -7,8 +7,8 @@ import fixed.prover.{Formula, Law, Laws, Premises, Products, Props, Term, VarTyp
 import fixed.util.Span
 
 /** A prop that capability `cap` of the program states of its members (`spec/properties.md` Rule P3.1.a), as `law` where
-  * a goal may take instances of it. `shown`: for each satisfaction of the program that must uphold it, by its span, the
-  * type and whether the prover shows the prop of the bodies that run there. `within`: the names of what those bodies
+  * a goal may take instances of it. `shown`: what the prover makes of the prop for each satisfaction of the program that
+  * must uphold it. `within`: the names of what those bodies
   * may run, so that no proof in one rests on the prop. `everywhere`: a value known by a bound of `cap` upholds it, since
   * there is a satisfaction, every one does, and another package can write none.
   */
@@ -16,10 +16,16 @@ final case class MemberLaw(
     cap: SymbolId,
     prop: Span,
     law: Option[Law],
-    shown: List[(Span, Type, Boolean)],
+    shown: List[MemberLaw.Shown],
     within: Set[String],
     everywhere: Boolean
 )
+
+object MemberLaw:
+  /** Whether the prop `holds` of the bodies that run for the type `of`, whose satisfaction is at `at`, and where the
+    * prover refutes it, the counterexample, `broken`; neither where it is open.
+    */
+  final case class Shown(at: Span, of: Type, holds: Boolean, broken: Option[String] = None)
 
 object MemberLaws:
 
@@ -38,23 +44,34 @@ object MemberLaws:
         for
           case t: Trees.SatisfiesDecl <- items
           c <- Merges.capOf(s, t).toList if s.members.closure(c).contains(cap.toInt)
-        yield (t.span, Merges.named(s.symbols, t.typeName), p.assumed || upholds(s, unit, p, cap, t.typeName))
-      val everywhere = p.assumed || shown.nonEmpty && shown.forall(_._3) && !d.isPublic
+        yield
+          val of = Merges.named(s.symbols, t.typeName)
+          if p.assumed then MemberLaw.Shown(t.span, of, true) else upholds(s, unit, p, cap, t, of)
+      val everywhere = p.assumed || shown.nonEmpty && shown.forall(_.holds) && !d.isPublic
       MemberLaw(cap, p.span, law, shown, law.fold(Set.empty)(l => reached(runs, members(l))), everywhere)
 
   /** The names of the functions and members that `l` calls. */
   private def members(l: Law): Set[String] =
     Laws.calls(l.body).map(_.fn.takeWhile(_ != '[').split('.').last).toSet
 
-  /** Whether the prover shows prop `p` of `cap` for the type `typeName`: as a range goal, else as a prop over the bodies
-    * that the type gives.
+  /** What the prover makes of prop `p` of `cap` for the type `of` of the satisfaction `t`: as a range goal, else as a prop
+    * over the bodies that the type gives.
     */
-  private def upholds(s: TyperState, unit: CompilationUnit, p: Trees.PropDecl, cap: SymbolId, typeName: String)
-      : Boolean =
+  private def upholds(
+      s: TyperState,
+      unit: CompilationUnit,
+      p: Trees.PropDecl,
+      cap: SymbolId,
+      t: Trees.SatisfiesDecl,
+      of: Type
+  ): MemberLaw.Shown =
     val own = p.copy(body = copied(p.body))
-    val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, typeName)
-    typed.errors == 0 &&
-    (holds(typed, own.body) || Props.shows(unit.copy(typing = Some(typed)), own, Merges.named(s.symbols, typeName)))
+    val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, t.typeName)
+    if typed.errors > 0 then MemberLaw.Shown(t.span, of, false)
+    else if holds(typed, own.body) then MemberLaw.Shown(t.span, of, true)
+    else
+      val (proved, broken) = Props.shows(unit.copy(typing = Some(typed)), own, of)
+      MemberLaw.Shown(t.span, of, proved, broken)
 
   private def holds(s: TyperState, t: Tree): Boolean = t match
     case f: Trees.ForallExpr                         => holds(s, f.body)
@@ -115,8 +132,8 @@ object MemberLaws:
 
   private def upheld(s: TyperState, l: MemberLaw, on: Type): Boolean = Merges.satisfier(s, on) match
     case Some(t) =>
-      val at = l.shown.filter(_._2 == t)
-      at.nonEmpty && at.forall(_._3)
+      val at = l.shown.filter(_.of == t)
+      at.nonEmpty && at.forall(_.holds)
     case None => l.everywhere && PropTyper.capsOf(s, on).exists(s.members.closure(_).contains(l.cap.toInt))
 
 /** The calls of members with laws that a goal in `ctx` reads, each as the laws write it, with its value. */

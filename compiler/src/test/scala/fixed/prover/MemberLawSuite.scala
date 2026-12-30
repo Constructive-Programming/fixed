@@ -42,12 +42,31 @@ class MemberLawSuite extends munit.FunSuite:
     assertEquals(codes(rising, least, apart.replace("i < j", "j < i")), List(E080), "the wrong order")
 
   test("a satisfaction that leaves the prop open is W116, and only calls on the types that uphold it use it"):
+    val two = this.two.replace("= i\n", "= i.or(1)\n")
     val out = compiled(positive, least, s"$two${by("One")}")
     assertEquals(out.diagnostics.map(_.code).toList, List(W116))
     assert(out.diagnostics.head.message.contains("Mk.big is open for Two"), out.diagnostics)
     assertEquals(out.props.map(_.status), List(PropStatus.Open))
     assertEquals(codes(positive, least, s"$two${by("is Mk")}").toSet, Set(E080))
-    assertEquals(codes(positive, "i", by("One")).toSet, Set(E080))
+    assertEquals(codes(positive, "i.or(1)", by("One")).toSet, Set(E080))
+
+  test("a satisfaction that breaks the prop is E102 there with the counterexample, and the prop is `failed`"):
+    val out = compiled(positive, least, two)
+    assertEquals(
+      out.diagnostics.map(d => d.code -> d.message).toList,
+      List(E102 -> "prop failed: Mk.big for Two; counterexample: x = Two, i = 0")
+    )
+    assertEquals(out.source.content.substring(out.diagnostics.head.span.start).takeWhile(_ != ':'), "Two satisfies Mk")
+    assertEquals(out.props.map(v => v.status -> v.counterexample), List(PropStatus.Failed -> Some("x = Two, i = 0")))
+    val small = "prop small: forall (x: Self, i: u64) -> x.mk(i) < 9"
+    assertEquals(codes(s"$positive\n    $small", "i", ""), List(E102, E102), "one for each law")
+    assertEquals(codes(s"$positive\n    $small", "3", s"${two.replace("= i\n", "= i.or(1)\n")}"), List(W116, W116))
+
+  test("a satisfaction through `extends` answers for the prop, and a data invariant refutes nothing that it excludes"):
+    val more = "cap More extends Mk:\n    fn more -> u64\n\nTwo satisfies More:\n    fn more -> u64 = 0\n"
+    assertEquals(codes(positive, least, s"data Two:\n    Two\n\n$more    fn mk(i: u64) -> u64 = i\n\n"), List(E102))
+    val some = "data Pos:\n    Pos(k: u64)\n    prop pos: forall (d: Self) -> 0 < d.k\n\nPos satisfies Mk:\n"
+    assertEquals(codes(positive, least, s"$some    fn mk(i: u64) -> u64 = self.k\n\n"), Nil)
 
   test("`assume prop` trusts it for every type, and a public capability's is no fact of a bound"):
     assertEquals(codes(s"assume $positive", least, s"$two${by("is Mk")}"), Nil)
