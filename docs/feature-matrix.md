@@ -190,7 +190,7 @@ programs, the pure generic `a.set`, did not type check as written.)
 | through the children of a node, `List of R`, in a `fold` | yes | yes |
 | filling an array, `f(a.set(i, v), i + 1)` | `T027` | · |
 | an `unfold` of a record that a `match` takes apart | yes | yes |
-| the same, the record read by its fields | `E080` (gap 36) | · |
+| the same, the record read by its fields | yes | yes |
 | through data that holds a function of itself | yes, with no `Diverge` | **gap**: may hang |
 
 The last row is OQ-T5, accepted by the owner until it becomes a problem. With lanes it is one. The left side fails, and a handler
@@ -430,7 +430,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 13 | Filling an array, `f(a.set(i, v), i + 1)` up to `a.size()`, is `T027`: the size of the result of `set` is not known there | refused | 5 |
-| 36 | A seed of `unfold` that is a record and whose fields are read, `at.side`, performs `Diverge`; taken apart by a `match` it does not (found by `octree_cast`, 2026-12-29) | refused | 5 |
 
 **D. Lanes that are lost.** The result is right, and the work runs in order or the `par` is refused.
 
