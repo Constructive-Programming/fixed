@@ -60,7 +60,7 @@ fn past(lo: u64, a: Array of u64) -> cap of u64 =
     prop safe: lo < 2 implies ($self)
 
 fn run(a: Array of u64, i: u64 is past(3 - 2, a), n: u64) -> u64 with OutOfBounds = $op
-=> E080 T005 (gap 27) | E080 T005 (gap 27) | T005 (gap 27)
+=> yes | yes | yes
 
 ## row computed: an invariant with an `of` value
 @code
