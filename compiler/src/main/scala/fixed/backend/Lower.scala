@@ -163,6 +163,9 @@ final class Lower(
   private[backend] def diverges(row: fixed.core.EffectRow): Boolean =
     row.effects.exists(e => symbols.prelude.get("Diverge").contains(e.sym))
 
+  /** The code of `zero` and `combine` of each type lowered whose `combine` lanes may regroup ([[Reductions]]). */
+  val monoids: mutable.Map[(Type, String), String] = mutable.HashMap.empty
+
   /** The name in the source of each nested function's code, `fip` or not, for messages. */
   val nestedNames: mutable.Map[String, String] = mutable.HashMap.empty
 

@@ -4,7 +4,7 @@
   "description": "Syntax highlighting and bracket matching for the Fixed programming language",
   "version": "0.1.0",
   "publisher": "constructive-programming",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.75.0"
   },

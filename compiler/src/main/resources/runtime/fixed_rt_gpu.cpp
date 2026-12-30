@@ -289,6 +289,7 @@ extern "C" void *fx_lanes(void *, i64 from, i64 to, void *(*run)(const void *, i
 typedef i64 fx_results[64];
 extern "C" DEVICE fx_results fx_forked;
 extern "C" i64 fx_fork(void (*)(const void *, i64, i64 *, void *), const void *, i64, i32, void *, void *) { return 0; }
+extern "C" void fx_runs(void) {}
 
 extern "C" void *fx_frame_alloc_bare(fx_area *a, u32 tag, u32 refs, i64 payload) {
     u16 *d = (u16 *)frame_bump(a, 8 + (usize)payload);
