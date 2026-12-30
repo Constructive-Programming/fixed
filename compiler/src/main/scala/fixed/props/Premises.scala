@@ -612,10 +612,10 @@ private[fixed] object Premises:
     * self.k > 0`): it holds of every value of the type, as `forall (d: Self) -> d.k > 0` does (Rule P3.2), so `self`
     * is quantified in the premise.
     */
-  private def invariantSelf(unit: Program, h: Home, q: Trees.PropDecl): Option[Sort] = q.body match
+  private def invariantSelf(unit: Program, h: Home, q: Trees.PropDecl, at: Ambient): Option[Sort] = q.body match
     case _: Trees.ForallExpr                                                                           => None
     case _ if h.declares.exists(PropData.isData(unit, _)) && fixed.typer.Invariants.ofValue(q, h.name) =>
-      h.self.flatMap(PropData.sortOf(unit, _).toOption)
+      at.to.flatMap(PropData.sortOf(unit, _).toOption)
     case _ => None
 
   /** The premises `p` of `own` may use, each translated. */
@@ -630,16 +630,26 @@ private[fixed] object Premises:
       else laws(unit, own, p) ++ substitution(unit, own, p) ++ equalities(unit, own, p)
     if !useful(unit, p) then bound
     else
-      val named = (own.self.toList ++ binderTypes(unit, p)).flatMap(PropData.dataTypesOf(unit, _)).toSet
+      val types = (own.self.toList ++ Trees.subtrees(Props.body(unit, p)).flatMap(unit.typeOf))
+        .flatMap(PropData.within(unit, _)).distinct
+      val named = types.map(_.sym).toSet
       val related =
         all.filter(h => h.declares.exists(d => own.caps.contains(d) || named.contains(d)) || ofNamed(h, named))
-      (related :+ own).distinct.flatMap(h => h.props.map(h -> _)).filter((_, q) =>
-        !(q eq p) && useful(unit, q)
-      ).flatMap {
-        (h, q) =>
-          val ambient = Ambient(h.self, if h.declares.exists(own.caps.contains) then own.self else h.self)
-          translated(unit, s"${h.name}.${q.name}", q, ambient, invariantSelf(unit, h, q).map("self" -> _).toList)
-      } ++ bound
+      (for
+        h <- (related :+ own).distinct
+        q <- h.props if !(q eq p) && useful(unit, q)
+        at <- places(unit, h, own, types)
+        premise <-
+          translated(unit, s"${h.name}.${q.name}", q, at, invariantSelf(unit, h, q, at).map("self" -> _).toList)
+      yield premise) ++ bound
+
+  /** What `Self` is in the props of `h` as premises of a prop of `own` that names the data types `types`: a data type at
+    * each list of arguments that it has there, since an invariant holds at every one (Rule P3.2.a).
+    */
+  private def places(unit: Program, h: Home, own: Home, types: List[Type.TypeRef]): List[Ambient] =
+    types.filter(t => h.declares.contains(t.sym)) match
+      case Nil => List(Ambient(h.self, if h.declares.exists(own.caps.contains) then own.self else h.self))
+      case at  => at.map(t => Ambient(h.self, Some(t), unit.symbols.argumentsOf(t.sym, t.args)))
 
   /** The props whose statements a proof of `p` by induction may use beside its premises (Rule P7.2.d): the other laws
     * that the satisfactions of its type, or of the types of its binders, discharge, and the other props at the top

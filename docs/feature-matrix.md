@@ -134,6 +134,10 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
 prop with a refined result was gap 21 until 2026-12-30). The sources are a condition, the `else` of its opposite, a refined parameter, a refined result, an invariant read through a field, one read through a
 pattern, and the refined parameter of a lambda.
 
+- The value that a fact speaks of needs no name (2026-12-30): `n / make(k).n` and `n / (if b: p else: q).n` know the invariant of the type,
+  and `n / (if i < 4: 3 else: 5)` the values of its branches, as after a `let`. A prop about `Box of u64` has the invariants of `Box of T`.
+- A false prop is no longer `proved` through the head of an empty list (2026-12-30). The invariant of a type without a value was taken at
+  `head(xs)` whatever `xs` is; it now has the condition that `xs` is a `Cons`, as every premise at a field of a variant.
 - So neither *where a fact comes from* nor *where the code is* matters much. A nested function and a lambda bound by `let` know what holds at
   each of their calls (Rule E3.6.e.14), and the code after an `if` that aborts its condition (Rule E3.6.d, item 2): gap 9, until 2026-12-30.
 - In generic code an operation at `N` keeps its effect, and that is right: a bound says which laws hold, and no range (Rule E3.6.e.13;

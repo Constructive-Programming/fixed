@@ -275,7 +275,7 @@ object Ranges:
     */
   def read(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
     def in(bounds: List[String], last: Int = 0) =
-      RangeGoal(s, ctx, t.span, arrays = true, branches = true)
+      RangeGoal(s, ctx, t.span, arrays = true)
         .positionIn(t.receiver, t.args.toList.flatten.zip(bounds), last)
     if !ctx.erased then
       (s.symbols.preludeName(s.symbols(member).owner), s.symbols(member).name) match
@@ -356,7 +356,7 @@ object Ranges:
 
   /** Entry `ob` for a read of the callee's table at `call`: what the prover finds of it from what the caller knows. */
   def readAt(s: TyperState, call: EffectTables.Call, ob: Obligation)(using ctx: Context): ReadGoal =
-    RangeGoal(s, ctx, call.at, arrays = true, branches = true, callee = true).readAt(call, ob)
+    RangeGoal(s, ctx, call.at, arrays = true, callee = true).readAt(call, ob)
 
   /** `recv.map(f)` on a `List` or an array with a lambda: its elements are values of the lambda's body. */
   def mapped(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall): TyperState =
@@ -596,7 +596,7 @@ object Ranges:
     val on = s"${named(s, m)} on ${s.symbols.render(ty)}"
     val number = TypeParamRefinements.number(s, ty, arg)
     def asked(arrays: Boolean) =
-      val g = RangeGoal(s, ctx, at, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
+      val g = RangeGoal(s, ctx, at, arrays = arrays, receiver = receiver.filter(_ => arrays))
       val self = g.operand(arg, ctx.local)
       val claims = self match
         case Invariants.Value.Unknown           => Left(unread)
@@ -720,7 +720,7 @@ object Ranges:
 
   /** The result of `fn` `id` whose body is `body`, as a term over its parameters ([[EffectTables.found]]). */
   def result(s: TyperState, body: Tree)(using ctx: Context): Option[Returned] =
-    RangeGoal(s, ctx, body.span, branches = true).result(body)
+    RangeGoal(s, ctx, body.span).result(body)
 
   /** The variables of `fn`'s integer parameters, as its range goals name them. */
   def paramVars(s: TyperState, fn: SymbolId): Map[SymbolId, String] =
@@ -747,7 +747,7 @@ object Ranges:
       case Type.ArrowType(_, _: Type.PrimType, _) => Nil
       case Type.ArrowType(_, ret, _)              =>
         measuresOf(s, ret).flatMap(m =>
-          RangeGoal(s, ctx, body.span, arrays = true, branches = true).resultSize(body, ret, m).map(m -> _)
+          RangeGoal(s, ctx, body.span, arrays = true).resultSize(body, ret, m).map(m -> _)
         )
       case _ => Nil
 
@@ -848,7 +848,7 @@ object Ranges:
     import Trees.BinOperator.*
     t match
       case Trees.BinOp(Add | Sub | Mul, _, _, _) | _: Trees.MethodCall if !s.inPrelude =>
-        val g = RangeGoal(s, ctx, t.span, arrays = true, branches = true)
+        val g = RangeGoal(s, ctx, t.span, arrays = true)
         goals(g, t, vt)._1.map(g.fits(_, Some(plain)))
       case _ => None
 

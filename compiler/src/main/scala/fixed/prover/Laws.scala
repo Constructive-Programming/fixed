@@ -23,8 +23,9 @@ final case class Law(name: String, binders: List[(String, IntSort)], body: Formu
   /** Whether the instances of the law depend on a quotient or a remainder. */
   def divides: Boolean = Laws.divisors(body).nonEmpty
 
-  /** The body where the binders are `at`: for a binder of a limited type only where its value is in the range, and for
-    * `/` and `%` only where the divisor is not zero, since they have no value there.
+  /** The body where the binders are `at`: for a binder of a limited type only where its value is in the range, for one
+    * of another type only where its value is there ([[Obligation.present]]), and for `/` and `%` only where the divisor
+    * is not zero, since they have no value there.
     */
   def instance(at: Map[String, Term]): Formula =
     val ranges = binders.collect { case (n, t: VarType) =>
@@ -35,7 +36,8 @@ final case class Law(name: String, binders: List[(String, IntSort)], body: Formu
       case _                     => Nil
     val nonzero = Laws.divisors(body).map(Formula.Cmp(CmpOp.Neq, _, Term.Const(0))).filterNot(conditions.contains)
     val whole = (nonzero :+ body).reduceRight(Formula.Implies(_, _))
-    (ranges :+ Laws.substituted(whole, at)).reduceRight(Formula.Implies(_, _))
+    val there = Obligation.present(others.toList.sorted.map(at))
+    (ranges ++ there :+ Laws.substituted(whole, at)).reduceRight(Formula.Implies(_, _))
 
 /** The instances of laws a goal is given. A pattern is matched against the goal's operations and its premises', up to
   * the order of `+` and `*`; a binder stands for any part of a sum or a product, so `(z * h + y) * w + x` is a

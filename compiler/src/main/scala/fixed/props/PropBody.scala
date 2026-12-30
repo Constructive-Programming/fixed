@@ -2,7 +2,7 @@ package fixed.props
 
 import fixed.ast.{IntLiteral, Tree, Trees}
 import fixed.core.Type.{ArrowType, PrimType}
-import fixed.core.{SymKind, SymbolId, Type, TypeF, render}
+import fixed.core.{SymKind, SymbolId, SymbolicTerm, Type, TypeF, render}
 import fixed.prover.Formula.choice
 import fixed.prover.{CmpOp, DataSort, Formula, IntSort, Obligation, Prover, Sort, Term, VarType}
 import fixed.typer.Conditions.{comparison, leaf}
@@ -97,7 +97,16 @@ private[props] object PropBody:
       found: PropFunctions.Found = PropFunctions.Found(),
       chosen: Map[String, Passed] = Map.empty
   ): Either[String, Prop] =
-    prop(body, Env(unit, ambient, free, bodies = bodies, chosen = chosen, found = found))
+    val nums = ofValues(unit, ambient.params)
+    prop(body, Env(unit, ambient, free, nums = nums, bodies = bodies, chosen = chosen, found = found))
+
+  /** The integers that the arguments `of` of a data type give the values of its `of` clause, by name. */
+  private def ofValues(unit: Program, of: Map[SymbolId, Type]): Map[String, Local] =
+    for
+      case (p, Type.ValueArg(SymbolicTerm.LitInt(k))) <- of
+      case Type.PrimType(n) <- List(unit.symbols(p).info.substituted(of))
+      t <- VarType.named(n)
+    yield unit.symbols(p).name -> Local(t, Term.Const(k))
 
   /** The function of the body that `C.m(…)` names in the prop of an equivalence (`spec/type_system.md` Rule 6.2.h):
     * apart from the member's own function, since a type may give one member two bodies (Rule 6.2.c), and the prop

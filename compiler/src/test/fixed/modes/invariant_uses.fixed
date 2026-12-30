@@ -1,0 +1,45 @@
+// What an invariant is good for: a field read of a value without a name, a `bool` field in a condition, an `if` as an
+// argument, and `Self` in the type of a field (spec/properties.md Rule P3.2.a, spec/type_system.md §5.4). No function here
+// declares an effect but `main` and the sums, so no division is left with a check that could fail.
+use std.io.Console
+
+data Pos:
+    Pos(k: u64)
+
+    prop pos: self.k > 0
+
+data Two:
+    Two(p: Pos, n: u64)
+
+data Flag:
+    Flag(ok: bool, n: u64)
+
+    prop ok: self.ok implies self.n > 0
+
+data Tree of T:
+    Leaf
+    Node(l: Self, x: T, r: Self)
+
+data Rose of T:
+    Rose(x: T, kids: List of Self)
+
+data Zig of (A, B):
+    End
+    Zig(a: A, next: Self of (B, A))
+
+fn keep(t: Two) -> Two = t
+fn called(t: Two, n: u64) -> u64 = n / keep(t).p.k
+fn chosen(p: Pos, q: Pos, n: u64) -> u64 = n / (if n > 3: p else: q).k
+fn built(n: u64) -> u64 = n / Pos.Pos(if n > 3: n else: 4).k
+fn flagged(f: Flag, n: u64) -> u64 = if f.ok: n / f.n else: 0
+fn half(n: u64) -> u64 = n / (if n > 100: 2 else: 1)
+
+fn main() -> () with Console + Overflow =
+    let t = Two.Two(Pos.Pos(3), 1)
+    Console.printLine(s"${called(t, 12)} ${chosen(Pos.Pos(2), Pos.Pos(5), 10)} ${chosen(Pos.Pos(2), Pos.Pos(1), 3)}")
+    Console.printLine(s"${built(9)} ${built(2)} ${half(200)} ${half(7)}")
+    Console.printLine(s"${flagged(Flag.Flag(true, 4), 9)} ${flagged(Flag.Flag(false, 0), 9)}")
+    let tree = Tree.Node(Tree.Leaf, 3, Tree.Node(Tree.Leaf, 4, Tree.Leaf))
+    Console.printLine(s"${tree.fold(() -> 0, (l, x, r) -> l + x + r)} ${tree.map((x) -> x > 3)}")
+    Console.printLine(s"${Rose.Rose(1, [Rose.Rose(2, []), Rose.Rose(3, [])])}")
+    Console.printLine(s"${Zig.Zig(1, Zig.Zig(true, Zig.Zig(2, Zig.End))) is Zig of (u64, bool)}")

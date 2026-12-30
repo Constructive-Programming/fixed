@@ -187,6 +187,17 @@ final case class Obligation(
 
 object Obligation:
 
+  /** That each of `values` is there: what is read as a field of a variant stands in a value of that variant. A statement
+    * about every value of a type says nothing where there is none, and a type may have no value at all, as one whose
+    * invariant nothing upholds: the head of a list of these is there only where the list is not empty, so never.
+    */
+  def present(values: List[Term]): List[Formula] =
+    def there(t: Term): List[Formula] = t match
+      case Term.Field(d, v, _, of) => Formula.Test(d, v, of) :: there(of)
+      case Term.Ctor(_, _, args)   => args.flatMap(there)
+      case _                       => Nil
+    values.flatMap(there).distinct
+
   /** Whether the goal of `ob` is among its hypotheses, by its form, each part of a conjunction for itself: a value
     * built under a test of its invariant's own predicate asks for no more, however large the predicate.
     */

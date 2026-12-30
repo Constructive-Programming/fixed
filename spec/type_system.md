@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.60
+**Status:** Draft v0.5.61
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.60.** §5.4, as built: `Self` in the type of a field is the data type with its own parameters, and `Self of B` has `B` for the last ones. Before, a field of type `Self` took no value (`T002`).
 
 **Changes from v0.5.59.** The notes on the implementation name the files where they are now (`docs/plans/architecture.md`). No rule changes.
 
@@ -461,7 +463,7 @@ cap Sized of (Part, Size is Numeric):          // Part named explicitly in `of`
 
 ### 5.4 `Self` and `Self of B`
 
-Inside a `cap` body, `Self` refers to the type implementing this capability. Inside a `data` declaration, `Self` refers to the data type itself (with all its `of` arguments fixed). Inside a `satisfies` block, `Self` refers to the satisfying type. `Self.m(…)` calls the static member `m` of that type: in a `cap` body, the satisfying type's, through its table as `C.m(…)` does (`Self.fn nine -> Self = Self.fromN(9)`); in a `satisfies` block, the satisfying type's own, for a primitive too (`Self.parse(s)` in `i8 satisfies Tagged`: the program's `parse` where its block writes one, the compiler's otherwise).
+Inside a `cap` body, `Self` refers to the type implementing this capability. Inside a `data` declaration, `Self` refers to the data type itself (with all its `of` arguments fixed), in a prop and in the type of a field: in `data Tree of T`, the variants `Leaf` and `Node(l: Self, x: T, r: Self)` are those with `Tree of T` written out, for the derived members and in every message too. Inside a `satisfies` block, `Self` refers to the satisfying type. `Self.m(…)` calls the static member `m` of that type: in a `cap` body, the satisfying type's, through its table as `C.m(…)` does (`Self.fn nine -> Self = Self.fromN(9)`); in a `satisfies` block, the satisfying type's own, for a primitive too (`Self.parse(s)` in `i8 satisfies Tagged`: the program's `parse` where its block writes one, the compiler's otherwise).
 
 `Self of B` denotes "the same container shape as `Self`, but with element type `B`" — used for higher-kinded returns:
 

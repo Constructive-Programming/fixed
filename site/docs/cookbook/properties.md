@@ -665,7 +665,13 @@ satisfy the prop (`Pos.Pos(0)`, or `Pos.Pos(n)` under `if n == 0`);
 package compiles, an invariant is `proved` (or `assumed`), a premise of
 the props that name the type (in either form, `self` or `forall`), and
 a fact wherever a field of a value is
-read: `fn f(d: Pos) -> u8 = 10 / d.k` performs no `DivideByZero`. A `Variant as ctor` mapping is a site
+read: `fn f(d: Pos) -> u8 = 10 / d.k` performs no `DivideByZero`. The
+value needs no name, so `10 / make(n).k` performs none either. For a
+type with parameters the invariant holds at every list of arguments: with
+`prop pos: self.n > 0` in `data Box of T`, the prop
+`forall (b: Box of u64) -> b.n > 0` is `proved`. At the head of a list
+the invariant holds in the case where the list has one, and says nothing
+of an empty list. A `Variant as ctor` mapping is a site
 too: the invariant must hold there for every value of the fields.
 
 An invariant may be a call of a top-level `fn` that gives a `bool` and
