@@ -47,14 +47,31 @@ the built-in array reads without a test, and it does not rest on a program's law
    around an array does not have to assume it. No program of `modes/` had to change. Three that got `W116`
    (`array_callers`, `array_in_range`, `grid_own_updating`) are proved. One type of a test (`Framed` in
    `MemberRefinementSuite`) had a height that its `at` did not respect, and was corrected.
-2. **The row.** The effect leaves the row where `Ranges.read` has a proof, as `Overflow` does. Then a function that
-   declares `with OutOfBounds` and cannot perform it is told so (`spec/effects.md` Rule E3.6.e.3). 61 programs in
-   `examples/`, `bench/` and the tests name the effect; those whose reads are all proved lose it from their signatures.
+2. **The row.** Done. The effect leaves the row where `Reads.read` has a proof, as `Overflow` does. A function that
+   declares `with OutOfBounds` and cannot perform it is told so (`spec/effects.md` Rule E3.6.e.3). 33 programs lost it
+   from signatures. The step of `root` has an empty row, so the exception that fused a step with proved reads is gone.
 3. **The caller.** A read proved at a call leaves the caller's row, by the table that does this for `Overflow` (Rule
    E3.6.e.4). To be decided after stage 2 shows how many programs still name the effect for this reason alone.
 
-The step of `root` then has an empty row, so the exception that fuses a step with proved reads (`spec/type_system.md`
-Rule 7.4.b.1) is no longer needed for it, and goes if no other program needs it.
+## What still names the effect
+
+Of the programs in `bench/`, 20 still name it, without the queens. By function (counted from `--explain-effects` and the
+sources, 2026-12-30):
+
+| Functions | Why |
+|---|---|
+| 41 | a read in the body that only a caller can prove, such as `bilinear` of a square image |
+| 40 | no read of its own: `main`, and functions that call one of the others |
+| 20 | no unproved read is listed; most, as `halved` and `gaussian`, read at a position that a `tabulate` of an unknown type passes |
+| 3 | the program aborts on purpose |
+
+Two ways to go on, neither decided:
+
+- **The positions of `tabulate` in its signature.** The prelude would say `f: (u64 is below(n)) -> A`. A type that writes
+  its own `tabulate` then has to call `f` at positions only, `E107` otherwise, and the proof holds on every type.
+- **A refinement in place of a proof at the call.** A function such as `bilinear` states what it needs of its parameters,
+  as `voxel` in `phantom_cone` does, and needs no new rule. Stage 3 as described above would remove the effect from the
+  caller's row alone; the callee would still name it.
 
 ## Cost to a program
 
