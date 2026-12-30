@@ -1,0 +1,12 @@
+/// A program with a clause that resumes twice still fills an array in lanes, which no operation suspends.
+use std.io.Console
+
+multishot effect Gen:
+    fn gen(s: String) -> String
+
+fn main() -> () with Console =
+    let a = Updating.tabulate(4, (i) -> i) is Array of u64
+    Console.printLine(a.parMap((x) -> x.wrappingMul(3)).parFoldMap((x) -> x.show()))
+    let v = handle Gen.gen("a"):
+        Gen.gen(o) => resume(o).concat(resume("b"))
+    Console.printLine(v)
