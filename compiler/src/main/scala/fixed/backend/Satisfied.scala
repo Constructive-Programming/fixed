@@ -672,6 +672,8 @@ private[backend] trait Satisfied extends Generated:
           s"${symbols.render(at)} satisfies ${symbols(b.cap).name}: $static${b.fn.name}" +
             rs.map((_, t) => s"[${shown(t)}]").mkString + (if proved then "!0" else "")
       val fn = b.fn
+      if effectRow(m.info).effects.isEmpty then pureCode += name
+      lawful(at, unit.identity(member)).foreach(monoids(_) = name)
       instance(name) {
         val own = ownIds.map(Type.TypeRef(_, Nil))
         val self = data.fold(head)(Type.TypeRef(_, own))
@@ -715,6 +717,14 @@ private[backend] trait Satisfied extends Generated:
         )
       }
     }
+
+  /** `t` with the member of `Monoid` that `member` is, where the laws of `Monoid` hold of `t` for more than its `==`:
+    * they hold of every type that satisfies it (`spec/stdlib.md` Rule S4.18.b), and equal values of `t` are one value
+    * where it is `Substitutive`.
+    */
+  private def lawful(t: Type, member: SymbolId): Option[(Type, String)] =
+    List("zero", "combine").find(m => symbols.preludeMember("Monoid", m).exists(_.id == member)).map(t -> _)
+      .filter(_ => unit.typing.exists(fixed.typer.Merges.structural(_, t).isEmpty))
 
   /** Function `name`, which calls the function that `callee` gives, with its hidden arguments, on its own parameters. */
   private[backend] def forward(name: String, sig: Signature, scope: Scope)(callee: (Rhs.Call => Expr) => Expr): Fn =

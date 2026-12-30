@@ -180,7 +180,8 @@ private[backend] object Lanes:
       "fx_yield_arg",
       "fx_kframe_mark",
       "fx_kframe_alloc",
-      "fx_kframe_reset"
+      "fx_kframe_reset",
+      Forks.retried
     ) ++ RuntimeCalls.pure ++ Arrays.accesses
 
   /** What lanes may do with a function: `refused`, why they may not run it; `open`, the counts they would change of

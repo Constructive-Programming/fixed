@@ -382,7 +382,9 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "        List.Cons(x, t) => par walk(n, t).wrappingAdd(walk(x, t))\n\nfn main() -> () with Console =\n" +
       "    Console.printLine(upto(9).fold(1, (s, i) -> par total(upto(i)).wrappingAdd(total(upto(s % 9)))).show())\n" +
       "    Console.printLine(walk(1, upto(5)).show())\n"
-    val flags = ir("par_flat", src, Mode.Default).linesIterator.filter(_.contains("call i64 @fx_fork(")).toList
+    val flags = ir("par_flat", src, Mode.Default).linesIterator.filter(l =>
+      l.contains("call i64 @fx_fork(") && !l.contains("#runs")
+    ).toList
       .map(_.replaceFirst(".* i64 2, i32 ([0-9]+),.*", "$1").toInt & 2)
     assertEquals(flags.sorted, List(0, 2))
     assert(!ir("par_flat", src, Mode.Default.copy(parallel = false)).contains("call i64 @fx_fork("))

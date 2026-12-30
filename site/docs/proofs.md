@@ -75,7 +75,7 @@ library, that proves properties of small models of Fixed.
   stays valid (`kframe_heap_ref_requires_heap`).
 
 - **Parallel lanes.** The compiler computes the elements of a large array, and
-  the subtrees of a tree, in parallel, and the arguments of a call after `par`. The model came before the code. A lane
+  the subtrees of a tree, in parallel, a sum over a range or an array, and the arguments of a call after `par`. The model came before the code. A lane
   only borrows what existed before it started, and changes reference counts
   only of cells it made. Then no lane touches what another one writes, whatever
   the timing, and the counts need no atomic operations. Where an argument of `par` keeps an existing
@@ -83,7 +83,8 @@ library, that proves properties of small models of Fixed.
   a tree for its caller does so in memory of its own, which is linked to the
   caller's when the lanes end; the caller then frees all of it at once. The result is that of
   the sequential program, and if several parts fail, the failure that comes
-  first in that order is the one reported. A `race`, whose result does depend
+  first in that order is the one reported. A sum is cut into runs only if the way to combine is associative, and
+  if one run fails the loop runs again in order (`Reduce.call_same`). A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
 
 - **Values of several words.** The compiler and the runtimes compute the size of a
