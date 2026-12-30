@@ -1,0 +1,16 @@
+/// A function value that performs an operation, called in a recursion after the first resumption: its handler is
+/// still the current one, also in the builds that resume through the general function.
+use std.io.Console
+
+multishot effect Choose:
+    fn flip() -> bool
+
+rec fn times(n: u64, z: Y, f: (Y, u64) -> Y) -> Y = if n == 0: z else: times(n - 1, f(z, n), f)
+
+fn work() -> bool with Choose = times(2, Choose.flip(), (_a: bool, _x: u64) -> Choose.flip())
+
+fn main() -> () with Console =
+    let v = handle work():
+        Choose.flip() => resume(true).concat(resume(false))
+        return(r) => if r: "T" else: "F"
+    Console.printLine(v)

@@ -792,7 +792,7 @@ object Yields:
           Let(
             slot,
             Rhs.Move(arg),
-            Let(out, Rhs.Catch(resume, List(k, wOp, slot, atomWitness(subject))), Ret(out))
+            Let(out, Rhs.Call(resume, List(k, wOp, slot, atomWitness(subject)), runtime = false), Ret(out))
           )
         )
       Fn(Yields.dispatcherName(site), List(k, arg), subject, body)
