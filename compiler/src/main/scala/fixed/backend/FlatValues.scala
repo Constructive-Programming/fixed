@@ -290,13 +290,13 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
         val (all, ws) = (joined(x, t), split(x, t))
         inSlot(t, rhs)(s => Let(all, Rhs.Move(s), taking(all, ws)(is(ws))))
       case (Rhs.Call(`read`, List(a, i), true), t: CType.Flat) =>
-        elements(i, t)(at =>
+        elements(one(i, env), t)(at =>
           bound(at.zip(t.words).map((j, w) => access("get", w, List(one(a, env), j))), t)
         )
       case (Rhs.Call(`write`, List(a, i, v), true), _) =>
         val t = v.tpe
         val ws = as(v, t, env)
-        elements(i, t)(at =>
+        elements(one(i, env), t)(at =>
           val puts = at.zip(ws).map((j, w) => access("put", w.tpe, List(one(a, env), j, w)))
           puts.init.foldRight(Let(x, puts.last, k(env)))(Let(lower.fresh("put", CType.Unit), _, _))
         )
