@@ -231,7 +231,27 @@ private[backend] trait Callees:
     val params = symbols.typeParamsOf(id)
     val solved =
       TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _), boundArgs)
-    params.map(p => p -> solved.getOrElse(p, Type.UnitType)).toMap
+    params.map(p => p -> solved.get(p).fold(Type.UnitType)(performed(p, _))).toMap
+
+  /** `t`, which type parameter `p` stands for; if `p` is a row, without the variables that the typer leaves for effects
+    * still to come: a call that hands on its own `E` has `E` and such a variable, and that is `E`.
+    */
+  private def performed(p: SymbolId, t: Type): Type =
+    def effects(t: Type): List[Type] =
+      t match
+        case Type.TupleType(es)          => es.flatMap(effects)
+        case Type.UnitType               => Nil
+        case Type.TypeVar(id) if id >= 0 =>
+          zonked(t) match
+            case _: Type.TypeVar => Nil
+            case solved          => effects(solved)
+        case e => List(e)
+    if !TypeOps.rowVariable(symbols, p) then t
+    else
+      effects(t).distinct match
+        case Nil     => Type.UnitType
+        case List(e) => e
+        case es      => Type.TupleType(es)
 
   /** The arguments of `cap` that each declared satisfaction of `t` that writes them all gives. */
   private def boundArgs(t: Type, cap: SymbolId): List[List[Type]] =
@@ -252,7 +272,10 @@ private[backend] trait Callees:
       info: Type,
       written: Option[Type]
   ): (Map[SymbolId, Type], Boolean) =
-    val source = written.fold(Map.empty[SymbolId, Type])(TypeOps.solve(params.toSet, info, _, Map.empty))
+    val source =
+      written.fold(Map.empty[SymbolId, Type])(TypeOps.solve(params.toSet, info, _, Map.empty)).map((p, t) =>
+        p -> performed(p, t)
+      )
     val own = params.map(Type.TypeRef(_, Nil))
     val types = params.zip(own).map((p, self) =>
       p -> source.get(p).map(TypeOps.subst(_, frame.value)).filter(typeParamsIn(_).nonEmpty).getOrElse(self)

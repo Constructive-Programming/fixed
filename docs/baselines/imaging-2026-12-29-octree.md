@@ -51,7 +51,7 @@ The machine had other work (load 10 to 35), so cycles of the programs that were 
 
 ## `octree_cast` on several threads
 
-Least wall time of 15 runs, load about 9. The build of the octree runs on one thread (gap 35 of `docs/feature-matrix.md`). The other programs were not run on several threads.
+Least wall time of 15 runs, load about 9. The build of the octree runs on one thread with this compiler. The other programs were not run on several threads.
 
 | Threads | Wall (ms) | Speedup |
 |---:|---:|---:|

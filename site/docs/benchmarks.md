@@ -336,9 +336,8 @@ of C.
 times the cycles of C and 1.29 times the instructions. Its
 [own record](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-29-octree.md),
 of a compiler a few hours older, has 1.02 times the cycles, and 30.7 ms on
-16 threads in place of 237.3. It casts its rays in parallel, but builds its
-octree on one thread: a build whose step looks at the parts it made gets no
-lanes yet.
+16 threads in place of 237.3. That compiler built the octree on one thread;
+the present one builds it in parallel too.
 
 **Why they are close to C.** Most of these checks and cells are in the
 source and not in the program:

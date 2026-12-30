@@ -306,7 +306,7 @@ object Backend:
       val called =
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
-      val spread = if flat then FlatValues.spread(called) else called
+      val spread = Forwarders(if flat then FlatValues.spread(called) else called)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
       val inlined =
         if !recursiveInline then spread
