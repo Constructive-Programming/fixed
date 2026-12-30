@@ -4,22 +4,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.core.*
 import fixed.prover.{CmpOp, Formula, Obligation, Products, Props, Prover, Result, Term, VarType}
 import fixed.typer.RangeGoal.{maxBranches, maxBranchings, reading, zeroC}
-import fixed.typer.Ranges.{
-  bounded,
-  bounds,
-  conjuncts,
-  dataType,
-  isArray,
-  isLiteral,
-  leaves,
-  nonzeroLiteral,
-  ofGrid,
-  sides,
-  sizeOf,
-  sizeType,
-  spelled,
-  tails
-}
+import fixed.typer.Ranges.*
 import fixed.util.Span
 
 /** One range goal under construction: its variables (a binding by its symbol, any other integer
@@ -495,10 +480,10 @@ final private[typer] class RangeGoal(
           read.collectFirst { case (_, v, of) if value == Term.Var(v) => of }.getOrElse(value)
         }
       )
-    case c @ Trees.StaticCall(_, _, Some(_), _) if arrays && dataOf(c, scope).isDefined =>
+    case c: Trees.StaticCall if arrays && s.typeOf(c).exists(DataEquality.builds(s, _, c.method)) =>
       ownSize(t, m, scope).orElse(Option.when(!ofGrid(s, dataOf(c, scope), m))(field(c, m, scope, vt)).flatten)
     case _ =>
-      path(t, scope).map { p =>
+      path(t, scope).orElse(stating(t, scope)).map { p =>
         val v = if ofGrid(s, dataOf(t, scope), m) then s"$p.$m()" else s"$p.$m"
         vars(v) = vt
         if measuredOnce.add(v) then
@@ -510,6 +495,22 @@ final private[typer] class RangeGoal(
             .foreach(z => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
         Term.Var(v)
       }
+
+  private val returns = scala.collection.mutable.Map.empty[(Tree, Map[String, SymbolId]), String]
+
+  /** The name of the value of call `t`, where what it states of its result is said of a size or of sides
+    * ([[Refinements.sized]]): those are premises once it has the name.
+    */
+  private def stating(t: Tree, scope: Map[String, SymbolId]): Option[String] = t match
+    case _: Trees.Apply | _: Trees.MemberCall => returns.get(t -> scope).orElse(
+        result(t, scope).filter(_.refinements.exists(Refinements.sized(s, _).nonEmpty)).map { m =>
+          val name = s"#${opaque.next()}"
+          returns(t -> scope) = name
+          stated(m, Invariants.Value.Unknown, Some(t -> scope))
+          name
+        }
+      )
+    case _ => None
 
   /** What `t` has for `m`, a part of a value of data type `d` as its variable's name spells it: a size, a side or a
     * field, which is no side of a grid type with a field of that name.

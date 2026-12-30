@@ -135,12 +135,33 @@ class BoundRefinementSuite extends munit.FunSuite:
     assertEquals(errors(opaque).map(_._1), List(E107))
     accepted(opaque.replace(" Odd.Odd(w, 0, size(h))", tested))
 
+  test("what a call states of the size of its result is known where the call is an argument or is read"):
+    val third = "fn over(n: u64) -> cap of Line =\n    prop some: Self.size() > n\n\n" +
+      "fn long(n: u64) -> cap of Line =\n    prop same: Self.size() == n\n\n" +
+      "fn third(a: is Line + over(2)) -> f64 = a.at(2)\n\n" +
+      "fn count(n: u64) -> u64 = upto(n).fold(0, (k, _i) -> k.wrappingAdd(1))\n\n" +
+      "fn made(n: u64) -> is Line + long(n) =\n    let a = ones(count(n))\n" +
+      "    if a.size() == n: a else: ones(n)\n\n" +
+      "fn ones(n: u64) -> Array of f64 = Updating.tabulate(n, (_i) -> 1.0)\n"
+    accepted(
+      s"${third}fn g(n: u64) -> f64 = if n > 2: third(made(n)) else: 0.0",
+      s"${third}fn g(n: u64) -> f64 = if n > 2: made(n).at(2) else: 0.0"
+    )
+    refused(
+      s"${third}fn g(n: u64) -> f64 = if n > 1: third(made(n)) else: 0.0" -> List(E107 -> "made(n)"),
+      s"${third}fn g(n: u64) -> f64 = if n > 1: made(n).at(2) else: 0.0" -> List(E080 -> "made(n).at(2)")
+    )
+
   test("a static member may refine its result `Self`, which each body proves and each call knows"):
     val mk = "fn long(n: u64) -> cap of Line =\n    prop same: Self.size() == n\n\n" +
       "cap Mk extends RandomAccess of (f64, u64):\n    Self.fn make(n: u64) -> Self is long(n)\n\n" +
       "data Own:\n    Own(cells: Array of f64)\n\nOwn satisfies Mk:\n    fn get(i: u64) = self.cells.get(i)\n" +
       "    fn size = self.cells.size()\n    Self.fn make(n: u64) = Own.Own(Updating.tabulate(n, (_i) -> 1.0))\n"
-    accepted(mk, s"${mk}fn g(n: u64) -> f64 =\n    let o = Own.make(n)\n    if n > 2: o.at(2) else: 0.0")
+    accepted(
+      mk,
+      s"${mk}fn g(n: u64) -> f64 =\n    let o = Own.make(n)\n    if n > 2: o.at(2) else: 0.0",
+      s"${mk}fn g(n: u64) -> f64 = if n > 2: Own.make(n).at(2) else: 0.0"
+    )
     refused(
       mk.replace("tabulate(n,", "tabulate(3,") -> List(E107 -> "Own.Own(Updating.tabulate(3, (_i) -> 1.0))"),
       mk.replace("Self.fn make(n: u64) = Own.Own(Updating.tabulate(n, (_i) -> 1.0))", "Own as make")
