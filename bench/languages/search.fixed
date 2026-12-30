@@ -1,6 +1,6 @@
 // Recursion, a generator, and copies of an array that several branches hold.
 // Standard input is 100 * n + workload, numbered as in run.py.
-// The loops are folds. `fib` and `trees` branch and build no data, so they are `rec fn`.
+// Each loop is a fold, and each search an `unfold` and a `fold`, which are fused: no tree is built.
 use std.io.Console
 
 type Words = RandomAccess of (u32, u64) + Updating of (u32, u64)
@@ -13,16 +13,29 @@ fn indices(n: u64) -> List of u64 =
 fn step(x: u32) -> u32 =
     x.wrappingMul(25173).wrappingAdd(13849) % 65521
 
-rec fn fib(n: u32) -> u32 =
-    if n < 2: n
-    else: fib(n - 1).wrappingAdd(fib(n - 2))
+// The calls that Fibonacci's rule makes.
+data Calls:
+    Small(value: u32)
+    Both(first: Calls, second: Calls)
 
-// Preorder shape enumeration. Each occupied slot opens two ordered children.
-rec fn trees(fuel: u32, keys: u32, slots: u32) -> u32 with Overflow =
-    if keys == 0: 1
-    else:
-        if slots == 0 || fuel == 0: 0
-        else: trees(fuel - 1, keys - 1, slots + 1) + trees(fuel - 1, keys, slots - 1)
+fn fib(n: u32) -> u32 =
+    Calls.unfold(n, (n, build) ->
+        if n < 2: Calls.Small(n) else: Calls.Both(build(n - 1), build(n - 2))
+    ).fold((value) -> value, (first, second) -> first.wrappingAdd(second))
+
+// The shapes from one state, in preorder: a slot takes a key and opens two ordered children, or stays empty.
+data Shapes:
+    Shape(count: u32)
+    Slot(taken: Shapes, empty: Shapes)
+
+// Each step takes a key or a slot, so `2 * keys + slots` steps are enough.
+fn trees(keys: u32, slots: u32) -> u32 with Overflow =
+    Shapes.unfoldN((2 * keys + slots).toU64(), (keys, slots), Shapes.Shape(0), (state, build) ->
+        let (keys, slots) = state
+        if keys == 0: Shapes.Shape(1)
+        else if slots == 0: Shapes.Shape(0)
+        else: Shapes.Slot(build((keys - 1, slots.wrappingAdd(1))), build((keys, slots - 1)))
+    ).fold((count) -> count, (taken, empty) -> taken + empty)
 
 // The moves from one board: none, one, or a queen on a square and the boards without it.
 data Moves:
@@ -58,16 +71,16 @@ fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
 fn digest(a: is RandomAccess of (u32, u64), seed: u32) -> u32 with Overflow =
     indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
 
-fn branch(a: Words, k: u32) -> u32 with Overflow + OutOfBounds =
-    let index = a.size() / 2 + k.toU64()
-    digest(if index < a.size(): a.set(index, k) else: OutOfBounds.outOfBounds(), k)
+fn branch(a: Words, index: u64 is within(a) else OutOfBounds, k: u32) -> u32 with Overflow =
+    digest(a.set(index, k), k)
 
 fn allocate(n: u64) -> Words with Overflow =
     Updating.tabulate(n, (i) -> step(i.toU32() % 65521))
 
 fn snapshots(log: u32) -> u32 with Overflow + OutOfBounds =
     let a = allocate(power(log))
-    branch(a, 1) + branch(a, 2) + branch(a, 3) + branch(a, 4)
+    let middle = a.size() / 2
+    branch(a, middle + 1, 1) + branch(a, middle + 2, 2) + branch(a, middle + 3, 3) + branch(a, middle + 4, 4)
 
 fn emit(x: u32) -> u32 with Overflow =
     let (last, sum) = indices(128).fold((x, 0 is u32), (state, _) ->
@@ -83,7 +96,7 @@ fn run(workload: u32, n: u32) -> u32 with Arithmetic + OutOfBounds =
     match workload:
         1 => fib(n)
         3 => generator(n)
-        7 => trees(34, n, 1)
+        7 => trees(n, 1)
         8 => shard(n / 100, n % 100)
         _ => snapshots(n)
 

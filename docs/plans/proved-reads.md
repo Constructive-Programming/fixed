@@ -70,7 +70,8 @@ sources, 2026-12-30):
 | 3 | the program aborts on purpose |
 
 These are the numbers from before the programs changed. Since then `histogram`, `packed` and `range` of
-`bench/comparison/memory` are folds, and no function of them names it.
+`bench/comparison/memory` are folds, and no function of them names it. In `bench/languages/search.fixed`, `branch` takes a
+position `is within(a) else OutOfBounds`, so the test for an array that is too small is the call's.
 
 That table was made before the first of these decisions of the owner (2026-12-30):
 

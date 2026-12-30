@@ -206,10 +206,12 @@ Peak resident memory of the whole process, its runtime included:
 - Fixed and Rust stop on integer overflow in these builds, and C, Goose,
   Blood and Bend were built with their release defaults. C uses `snprintf`
   and `strtoul` for the text, which do more than this workload needs.
-- Fibonacci and the tree shapes are `rec fn` in Fixed, which the compiler
-  accepts with a warning. Written as an `unfold` and a `fold`, the tree
-  shapes are not fused today: the tree of calls is built, which takes
-  0.4 seconds and 2.6 GiB.
+- Fibonacci and the tree shapes were `rec fn` in Fixed when this was
+  measured. Now each is an `unfold` and a `fold`, which the compiler fuses
+  into such a function; the number of instructions is about the same. The
+  step of the tree shapes adds with `wrappingAdd`. A sum that can overflow
+  is an effect, and a step with an effect is not fused: the tree of calls
+  would be built, which takes 0.4 seconds and 2.6 GiB.
 - Binary trees are read twice on purpose. Read once, the Fixed version is
   fused and allocates nothing.
 - Medians of 9 runs in random order, start of the process included, on an
