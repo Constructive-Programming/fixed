@@ -1,0 +1,85 @@
+// Recursion, a generator, and copies of an array that several branches hold.
+// Standard input is 100 * n + workload, numbered as in run.py.
+namespace suite.search
+
+fn step(x: u32) -> u32 { (x * 25173 + 13849) % 65521 }
+
+fn fib(n: u32) -> u32 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn trees(keys: u32, slots: u32) -> u32 {
+    if keys == 0 { 1u32 }
+    else if slots == 0 { 0u32 }
+    else { trees(keys - 1, slots + 1) + trees(keys, slots - 1) }
+}
+
+fn queens(rows: u32, cols: u32, left: u32, right: u32) -> u32 {
+    if rows == 0 { return 1 }
+    let b = 1u32
+    let total = 0u32
+    for _ in 0..13u32 {
+        if ((cols | left | right) & b) == 0 {
+            total += queens(rows - 1, cols + b, (left + b) * 2, (right + b) / 2)
+        }
+        b *= 2
+    }
+    total
+}
+
+fn digest(a: [u32], seed: u32) -> u32 {
+    let h = seed
+    for v in a { h = (step(h) + v) % 65521 }
+    h
+}
+
+fn snapshots(log: u32) -> u32 {
+    let len = 1u64 << log.to_u64()
+    let base: Vec<u32> = Vec.with_capacity(len)
+    for i in 0..len { base.push(step(i.to_u32() % 65521)) }
+    let total = 0u32
+    for k in 1..5u32 {
+        let branch = base.clone()
+        branch[len / 2 + k.to_u64()] = k
+        total += digest(branch.view_of(), k)
+    }
+    total
+}
+
+fn generator(n: u32) -> u32 {
+    let x = 17u32
+    for i in 0..n {
+        let sum = 0u32
+        for _ in 0..128u32 {
+            sum = (sum + x) % 65521
+            x = step(x)
+        }
+        x = ((sum + x) % 65521 + i + 1) % 65521
+    }
+    x
+}
+
+fn run(input: u32) -> u32 {
+    let mode = input % 100
+    let n = input / 100
+    if mode == 1 { return fib(n) }
+    if mode == 3 { return generator(n) }
+    if mode == 7 { return trees(n, 1) }
+    if mode == 10 { return snapshots(n) }
+    let b = 1u32
+    let total = 0u32
+    for i in 0..13u32 {
+        if i % (n % 100) == n / 100 { total += queens(12, b, b * 2, b / 2) }
+        b *= 2
+    }
+    total
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let bytes = std.sys.Stdio.read_all_bytes(32)?
+        let input = std.num.parse_u64(std.text.from_utf8_lossy(bytes.view_of()).trim())?
+        std.sys.Stdio.write_out("${run(input.to_u32())}\n")?
+        0
+    } catch { _ => 1 }
+}

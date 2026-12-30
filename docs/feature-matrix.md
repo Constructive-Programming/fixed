@@ -1,5 +1,7 @@
 # Feature matrix
 
+See the [matrix file format](../compiler/src/test/fixed/matrix/README.md) to read or extend the executable cases.
+
 **Measured 2026-12-26 at `cb8914d8`.** How the features of Fixed act on each other: the prover, parallel lanes, generics,
 the memory model, effects, packages and targets, and the ideas taken from other languages.
 
@@ -62,25 +64,29 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 
 | Work of one step | `tabulate` | own calls, step after them | derived `fold` | `par` |
 |---|---|---|---|---|
-| computes an immediate | yes / seq | yes / test | yes | yes / test |
-| reads a shared string | yes / seq | yes | yes / seq | yes / seq |
+| computes an immediate | yes / seq | yes / test | yes | yes |
+| reads a shared string | yes / seq | yes | yes / seq | yes |
 | keeps a shared string | seq | seq | yes, if only read there | yes |
 | makes a string and returns it | yes / seq | yes | yes | yes |
 | calls a closure it was given | yes | yes | yes | yes |
-| calls a member of a capability | yes / seq | yes | yes / seq | yes / seq |
+| calls a member of a capability | yes / seq | yes | yes / seq | yes |
 | may abort, arithmetic or `Fail` | yes | yes | yes | yes |
 | aborts and handles it inside | yes | yes | yes | yes |
 | `Diverge` | seq | seq | seq | `E113` |
 | `Console` | seq | seq | seq | `E113` |
 
 - The abortive rows are the strongest part: every form keeps the first failure in order, and it is the same with one lane and eight.
+- `parMap` and `parFoldMap` (`spec/stdlib.md` §4.18) have the column of `par`, but for "keeps a shared string": one reference for each
+  element is more than the parent can make before the fork, so that is `E113` (gap 17).
 - "Keeps a shared string" is the one row where the memory model alone keeps calls in order (Rule MM17.3). A lane of a `par` may pass the
   string on: the parent makes the reference before the fork (Rule MM17.1.a, 2026-12-27).
 - Since 2026-12-29 an array holds strings and records, so a `tabulate` can return them; it was `B005`.
-- The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table.
-- **Position of the step.** The second column holds where the step comes after both calls. With an `if`, a `match`, a call
-  or a closure *between* them the function is no fork site, and the report does not say so. This is the order in which one
-  writes a node (gap 5):
+- The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table. A `par` does not
+  lose them: the clones it needs are built in every build mode (`spec/compilation_model.md` Rule CM5.5 item 5, 2026-12-29). Until then
+  `--no-specialise` and a spent budget ran it in order with no word.
+- **Position of the step.** A call of another function *between* the two calls forks since 2026-12-29: it is a side of its own, or,
+  where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). With an `if`, a `match` or a closure
+  between them the function is still no fork site, and the report does not say so. This is the order in which one writes a node (gap 5):
 
 ```
 Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
@@ -100,6 +106,7 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
   They ran in lanes until 2026-12-26, and with an `i` out of range `y` read at `a[i]` with no test before `x` failed: `SIGSEGV`. The pass that
   leaves out the box now marks a call that loses such a read (`backend/Relied.scala`, `modes/forks_known`). The same held for a `match` on
   the box and for a small function put in place of its call. A pair, or data without an invariant, still costs no lanes.
+  An argument that the callee uses only as a proof was another way until 2026-12-29: it is erased, and now leaves the same mark.
 
 ## Cut 2: obligation × position of the code × source of the fact
 
@@ -206,6 +213,7 @@ Rule Q5.13.c promises the result of the sequential program, and rests on Rule Q5
 |---|---|---|---|---|---|
 | `fip` | `E110` + `E113` | `E110` for any `A` that may be counted | yes | · | · |
 | resource, lent | yes | yes | yes, released once | `B005` | yes, released once |
+| resource, in a type given for a bound | · | released twice where a member hands on a part (gap 34) | · | · | · |
 | resource, made there | `E113` | · | yes | `B005` | · |
 | effect that resumes, handled outside | `E113` | · | · | · | · |
 | effect that resumes, handled inside | yes | · | · | · | · |
@@ -241,6 +249,10 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | `pub data` with an invariant | yes (2026-12-28) |
 | closure in a lane, member in a lane | `E113` |
 | result chosen by the compiler, `-> is Folding of u64` | `B005` in the library, also if it is an argument given back; in one program, yes (2026-12-29) (gap 22) |
+| `parMap`, `parFoldMap` with a lambda, of an array, also through a bound `is Parallel of u64` | yes |
+| a recursive `pub data` of the library with `pub Tree satisfies Folding`, folded by the importer | yes; before 2026-12-29 the linked program did not end |
+| `pub Tree satisfies Parallel`, or a `map` of its own in `pub Tree satisfies Functor`: a member that builds a `Tree of B` for a `B` of the member | yes (2026-12-29), a resource as `B` too |
+| `par` over a value that holds the library's recursive type, whose `fold` is the library's | `E113` (gap 16) |
 
 Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
 should be. The border was the axis with most holes. The test
@@ -273,26 +285,27 @@ failure, and 64 KiB for 1,000 calls is 65 bytes a call. A pending failure is one
 | Shape | Native, 50,000 | Native, 10,000,000 | WebAssembly, 50,000 | GPU, 50,000 |
 |---|---|---|---|---|
 | own call, last | yes | yes | yes | yes |
-| own call, not last | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
 | two functions, last | yes | yes | yes | yes |
 | derived fold of a list | yes | yes | yes | yes |
 | map of a list | yes | yes | yes | yes |
 | recursion over a list | yes | yes | yes | yes |
-| recursion that rebuilds a list | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| recursion that rebuilds a list | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
 | release of a list of strings | yes | yes | yes | yes |
 | derived fold of a deep tree | yes | yes | yes | yes |
-| own call, not last, in lanes | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
-| abort from the deepest call | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last, in lanes | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
+| abort from the deepest call | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
 | closures that call closures | yes | yes | yes | yes |
 | equality of lists | yes | yes | yes | yes |
 | derived `compare` of a list | yes | yes | yes | yes |
 | derived `show` of a list | yes | yes | yes | yes |
-| own call, not last, generic | yes | stack overflow, 102 | **gap** 23, `RangeError` | stack overflow, 102 |
+| own call, not last, generic | yes | stack overflow, 102 | stack overflow, 102 | stack overflow, 102 |
 
 - **What the library builds has no limit**: maps, folds, equality, comparisons, `show`, releases and chains of closures run as loops.
 - **What a program writes has one**, and it is a different one on each target. The host and the GPU say what happened:
-  `fixed: stack overflow`, status 102 (`spec/memory_management.md` Rule MM6.5). In WebAssembly the message is the engine's
-  `RangeError` (gap 23). No report warns that a recursion takes stack. Until 2026-12-28 the host's build had 8 MiB and died
+  `fixed: stack overflow`, status 102 (`spec/memory_management.md` Rule MM6.5). A WebAssembly module cannot see that its engine's
+  stack ended, so its host catches the error and calls the module, as `examples/wasi.mjs` does for Node (2026-12-29; until then
+  the engine's `RangeError` was the message, gap 23). `wasmtime` ends the program with a message of its own. No report warns that a recursion takes stack. Until 2026-12-28 the host's build had 8 MiB and died
   by `SIGSEGV`.
 
 ## Cut 9: borrowed idea × the axes
@@ -309,7 +322,7 @@ failure, and 64 KiB for 1,000 calls is 65 bytes a call. A pending failure is one
 | No shared writes (disentanglement: MPL) | · | plain counts, no atomics | yes | yes |
 | Witness tables (Swift) | hides facts | seq behind a table | is the form | yes |
 | Refinements (Liquid Haskell) | is the form | yes | yes | `E107` |
-| Classes with laws (Haskell) | is a form | `Parallel` not built | is the form | · |
+| Classes with laws (Haskell) | is a form | `Parallel`: `Monoid` owes its laws | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
 | Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes |
 | Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
@@ -390,6 +403,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
+| 34 | A resource inside a type given for a bound, `rest(xs)` with `fn rest(xs: C is Sequencing of H) -> C = xs.tail()`: the call through the bound does not show that the member hands on a part of `xs`, so the part is released twice. The same call on a `List of H` is `E072` | wrong result | 6 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
@@ -414,21 +428,19 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 5 | A step (`if`, `match`, a call, a closure) between two own calls: no lanes, and no word in the report | silent | 1 |
+| 5 | A step between two own calls that is an `if`, a `match` or a closure: no lanes, and no word in the report. A call of another function forks since 2026-12-29 | silent | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
-| 16 | In a package, a lane may not call a closure or a member | refused | 7 |
-| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds | in order, or refused | 1 |
+| 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
+| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
 | 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
-| 19 | The shared version of generic code: `tabulate` does not test the witness, and no form looks through a table | in order | 1 |
+| 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 8 | An array holds no resource, as it runs no release: `B005`, or `E085` where generic code would keep one | refused | 6 |
-| 32 | `Sequencing` of an array of anything but `u8`: `B005` | refused | 6 |
 | 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
-| 23 | In WebAssembly a recursion too deep for the stack ends with the engine's `RangeError`, at about 1 MiB in Node; the builds for the host and the GPU say what happened | crash | 8 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
 | 22 | A type the compiler chooses, `-> is Folding of u64`: `B005` for a `pub fn` or `pub let` of a package, and for a field, an element of a list, the result of a member and that of a nested `fn`, unless it is the type the compiler takes for the bound; the result of a top-level `fn` and a constant work in one program (2026-12-29) | refused | 7 |

@@ -443,6 +443,14 @@ object Trees:
     */
   final case class Lane(of: Span, span: Span) extends Tree
 
+  /** Whether `t` is a call of a `tabulate`: a `par` before one makes it a lane as a whole, and its steps are what runs in
+    * parallel (Rule Q5.13.e.2).
+    */
+  def tabulates(t: Tree): Boolean =
+    t match
+      case StaticCall(_, "tabulate", Some(_), _) => true
+      case _                                     => false
+
   /** In the place of an ascription's type: the expression is an `unfold` of data type `of`, written out as a call that
     * calls itself, since `why`, at `span` (`fixed.typer.Unfolding`).
     */

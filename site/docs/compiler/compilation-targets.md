@@ -2,8 +2,8 @@
 
 Fixed emits LLVM IR with no target triple, so one program builds for any target the toolchain's
 LLVM supports. `fixed ship` picks the target: the host by default, or any triple with
-`--target`. WebAssembly through WASI and an AMD GPU through HIP are built and run by the test
-suites.
+`--target`. WebAssembly through WASI is built and run by the test suite; an AMD GPU through HIP
+is built, with device tests that are off by default (see [Tested targets](#tested-targets)).
 
 ## The processor
 
@@ -42,9 +42,10 @@ What it gains depends on the program, so measure it. The
 
 ## What the IR assumes
 
-- A value travels in one 64-bit slot, on 32-bit targets too (`spec/compilation_model.md` Rule
-  CM3.3). A data cell therefore has the same layout everywhere: a 16-byte header, then one 8-byte
-  slot per field.
+- A value of one word travels in one 64-bit slot, on 32-bit targets too
+  (`spec/compilation_model.md` Rule CM3.3); a value of up to eight words is its words or their
+  address (Rule CM3.9). A data cell therefore has the same layout everywhere: a 16-byte header,
+  then the 8-byte words of its fields.
 - A pointer in a slot is its address zero-extended to 64 bits: emitted code stores it with
   `ptrtoint` to `i64`, both runtimes as a 64-bit integer, so a slot's upper half is zero on a 32-bit
   target. Emitted code reads a pointer back by a pointer-width load of the slot's low bytes, right
@@ -79,14 +80,15 @@ is its slots and no cell, with the same words on every target (`spec/compilation
 fixed ship hello.fixed -o hello
 ```
 
-`clang` compiles `hello.ll` and the runtime's bitcode together (`-mlink-builtin-bitcode`),
+`clang` compiles the program's IR and the runtime's bitcode together (`-mlink-builtin-bitcode`),
 so the runtime's fast paths inline into the program, and only the runtime functions it needs are in it. `--stats` builds the counters in.
 
 ## WebAssembly and WASI
 
 ```sh
 WASI_SDK_PATH=/opt/wasi-sdk fixed ship hello.fixed -o hello.wasm --target=wasm32-wasip1
-wasmtime hello.wasm          # or Node's node:wasi
+wasmtime hello.wasm
+node examples/wasi.mjs hello.wasm
 ```
 
 - The triple goes to both clang runs, and the runtime is compiled for the same target, so the
@@ -102,9 +104,29 @@ wasmtime hello.wasm          # or Node's node:wasi
 
 A WebAssembly module's calls run on the engine's stack, not on the stack in linear memory, so the
 depth of a non-tail recursion is the runner's limit. Under Node's default (`--stack-size` of about
-984 KiB) a non-tail `sum` over a list runs at 9,500 cells and fails with `RangeError: Maximum call
-stack size exceeded` at 10,000 (Node 24.19; the limit moves with its version) and at 100,000, which runs natively in an 8 MiB stack; `wasmtime`
-bounds it with `-W max-wasm-stack=<bytes>`. The linker's `-z stack-size` sizes only the stack in linear
+984 KiB) a non-tail `sum` over a list runs at 9,500 cells and not at 10,000 (Node 24.19; the limit
+moves with its version). At 100,000 it runs natively, in the
+host's 16 MiB stack (`spec/memory_management.md` Rule MM6.5).
+
+Where the stack ends, the engine throws an error that the module cannot catch. So the module exports
+a function for its host, `fixed_stack_overflow`. It writes what the program printed, then
+`fixed: stack overflow` on the standard error, and returns the exit status, 102, as in a native build.
+[`examples/wasi.mjs`](https://github.com/Constructive-Programming/fixed/blob/main/examples/wasi.mjs) runs a module in Node and calls it:
+
+```js
+try {
+  status = wasi.start(instance);
+} catch (e) {
+  if (!(e instanceof RangeError)) throw e;
+  status = instance.exports.fixed_stack_overflow();
+}
+```
+
+- `node --stack-size=<KiB>` sets the size. Raise the system's limit too (`ulimit -s`), or Node itself crashes.
+- `wasmtime` calls no such function. It ends the program with its own message, and `-W max-wasm-stack=<bytes>`
+  sets the size.
+
+The linker's `-z stack-size` sizes only the stack in linear
 memory, which wasm-ld places after the static data and makes 64 KiB by default; the runtime's C
 functions use a few dozen bytes of it, inlined into Fixed functions too, and a Fixed recursion
 adds nothing to it (the data stack of frame cells is in heap chunks).
@@ -146,11 +168,11 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
 ## Tested targets
 
 `WasmSuite` builds and runs examples `01`, `03`, `04` and `05` for `wasm32-wasip1` under
-`wasmtime` or Node and compares their golden output. It also builds float parsing, `trim` and
-`trimAscii`, a `map` and an `unfold` that abort while they build, a parameterised immediate and a
-guarded reuse in baseline versions (`--no-specialise`), and a non-tail recursion 5,000 deep, for
-both the host and `wasm32-wasip1`, and requires the same exit code, standard output and standard
-error from both. A checked build for `wasm32-wasip1` frees a list of strings whose cells reuse the
+`wasmtime` or Node and compares their golden output. It also builds float parsing, float maths
+and conversions, `trim` and `trimAscii`, a `map` and an `unfold` that abort while they build, a
+parameterised immediate and a guarded reuse in baseline versions (`--no-specialise`), and a
+non-tail recursion 5,000 deep, for both the host and `wasm32-wasip1`, and requires the same exit
+code, standard output and standard error from both. A checked build for `wasm32-wasip1` frees a list of strings whose cells reuse the
 blocks of a list of large numbers; the checked runtime stops on a reference slot whose upper half
 is not zero, so the test fails if a pointer is stored into a slot without zero extension. Each test is skipped, saying what is missing, when no wasi-sdk or runner is
 configured; CI installs both and sets `FIXED_REQUIRE_WASM`, under which a missing tool fails.
@@ -161,11 +183,11 @@ that every benchmark built for `wasm32-wasip1` counts the same allocations, free
 `wasm32-wasip1` are executed by the test suite. For `amdgcn`, `GpuSuite` holds device tests that
 are off by default (`FIXED_GPU_TESTS=1` enables them) and **have not run on a device since the
 port of the device runtime**: they build and run examples `01`, `03`, `04` and `05` against their golden output, and
-integer and float parsing, `f64` show, `trim`, parameterised immediates and a guarded reuse in
-baseline versions, holes that abort part way and total ones, a table built at run time, the
-overflow and division panics, the arena limit (status 102, device only) and a non-tail recursion
-2,000 deep for both the host and `amdgcn`, requiring the same exit code, standard output
-and standard error. Enabled, they skip, saying what is missing, without ROCm or a GPU, and fail
+integer and float parsing, conversions, `f64` show, `writeByte`, `trim` and `trimAscii`, function
+values reading current handlers, parameterised immediates and a guarded reuse in baseline
+versions, holes that abort part way and total ones, a table built at run time, the overflow and
+division panics, the arena limit (status 102, device only) and a non-tail recursion 2,000 deep for
+both the host and `amdgcn`, requiring the same exit code, standard output and standard error. Enabled, they skip, saying what is missing, without ROCm or a GPU, and fail
 instead under `FIXED_REQUIRE_GPU`; a run that has not ended after 120 s is killed and fails its
 test, saying the device did not answer and may still hold the kernel. A kernel that does not end
 cannot be stopped from the host and may need a reset of the GPU, so each program runs on the host

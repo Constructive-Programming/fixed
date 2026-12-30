@@ -367,14 +367,14 @@ object Core:
     )
       .toSet - ""
 
-  /** The code of the tables `e` names anywhere, its results included. */
-  def tableEntries(e: Expr): List[String] =
-    def of(a: Atom): List[String] =
-      a match
-        case Atom.StaticTable(_, es) => es.flatMap((s, x) => List(s, x))
-        case Atom.DynTable(l, cs)    => of(l) ++ cs.flatMap(of)
-        case _                       => Nil
-    operands(e).flatMap(of).filter(_.nonEmpty)
+  def tableEntries(e: Expr): List[String] = operands(e).flatMap(entries)
+
+  /** The code of the table that `a` is or holds. */
+  def entries(a: Atom): List[String] =
+    a match
+      case Atom.StaticTable(_, es) => es.flatMap((s, x) => List(s, x)).filter(_.nonEmpty)
+      case Atom.DynTable(l, cs)    => entries(l) ++ cs.flatMap(entries)
+      case _                       => Nil
 
   def branches(rhs: Rhs): List[Expr] =
     rhs match

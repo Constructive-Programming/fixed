@@ -87,7 +87,10 @@ object Consume:
       (f: String, as: List[Atom]) => as.zipWithIndex.filterNot((_, i) => erased.getOrElse(f, Set.empty)(i)).map(_._1)
     val fns = a.fns.map { f =>
       val params = drop(f.name, f.params).collect { case v: Atom.Var => v }
-      f.copy(params = params, body = unread(calls(f.body, drop), f.params.toSet -- params))
+      f.copy(
+        params = params,
+        body = unread(calls(Relied.dropping(f.body, f.name, drop), drop), f.params.toSet -- params)
+      )
     }
     (fns, left(lent), left(spare))
 
@@ -104,7 +107,7 @@ object Consume:
     * function that it is handed to: owned, though they are only read, since the text may grow in place
     * ([[RuntimeCalls.append]]).
     */
-  private def growing(fns: List[Fn]): Set[(String, Int)] =
+  private[backend] def growing(fns: List[Fn]): Set[(String, Int)] =
     val concat = ("fx_str_concat", 0)
 
     /** Where each variable that `e` does not use again is handed to. */

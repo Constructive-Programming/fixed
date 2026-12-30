@@ -132,6 +132,7 @@ private[backend] object Lanes:
   private val inLane: Set[String] =
     Set(
       "fx_array_new",
+      Arrays.Part,
       Arrays.Own,
       Arrays.Alone,
       "fx_hole",
@@ -147,6 +148,9 @@ private[backend] object Lanes:
       "fx_unreachable",
       FlatValues.join,
       FlatValues.word,
+      Accessors.instance,
+      Accessors.build,
+      Accessors.fit,
       "fx_abort",
       "fx_abort_arith",
       "fx_abort_decode",
@@ -185,7 +189,7 @@ private[backend] object Lanes:
 
   /** What `p` lets a lane do. */
   final class Check(p: Lending.Prepared):
-    private val byName = p.counted.map(f => f.name -> f).toMap
+    val byName = p.counted.map(f => f.name -> f).toMap
     private val dispatched = p.counted.filter(f => Dispatch.calls(f.name)).flatMap(f => Core.callees(f.body))
       .map(Steps.origin).toSet
     private val seen = scala.collection.mutable.Set.empty[(String, Set[Int], Set[Int], Boolean, List[Option[Atom]])]
@@ -232,7 +236,8 @@ private[backend] object Lanes:
     private def judged(f: Fn, own: Option[Int], passed: Option[List[Atom]], giving: Boolean): Verdict =
       seen.clear()
       open.clear()
-      val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.refs).toSet
+      val literal = (i: Int) => passed.exists(as => Core.refsVar(as(i)).isEmpty)
+      val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.refs && !literal(i)).toSet
       val from = passed.fold((f.params ++ bound(f.body)).map(w => w -> w))(f.params.zip(_))
       val witnesses = from.collect { case (w, a) if w.ctype == CType.Witness => w.name -> a }.toMap
       val taken = (shared -- p.lent(f.name)).toList.sorted.map(f.params(_))
@@ -374,12 +379,13 @@ private[backend] object Lanes:
           case Rhs.Call(g, _, true) if !inLane(g)                                              =>
             val by = RuntimeCalls.table.get(g).map(_.by).filter(_.nonEmpty)
             Left(s"calls ${by.getOrElse(s"the runtime's `$g`")}, which is not for lanes")
-          case Rhs.Call(g, as, true)                 => in.held(RuntimeCalls.args(g, as)._2*).toLeft(at)
-          case _: Rhs.CallClosure | _: Rhs.CallTable => Left("calls a function that is not known here")
-          case Rhs.Con(_, fs)                        => moved(fs, in, at)
-          case Rhs.Closure(_, cs, _)                 => moved(cs, in, at)
-          case Rhs.Reuse(c, _, fs, _)                => in.held(c).toLeft(at).flatMap(moved(fs, in, _))
-          case other                                 => in.held(Core.atoms(other)*).toLeft(at)
+          case Rhs.Call(Accessors.build | Accessors.fit, as, true) => moved(as, in, at)
+          case Rhs.Call(g, as, true)                               => in.held(RuntimeCalls.args(g, as)._2*).toLeft(at)
+          case _: Rhs.CallClosure | _: Rhs.CallTable               => Left("calls a function that is not known here")
+          case Rhs.Con(_, fs)                                      => moved(fs, in, at)
+          case Rhs.Closure(_, cs, _)                               => moved(cs, in, at)
+          case Rhs.Reuse(c, _, fs, _)                              => in.held(c).toLeft(at).flatMap(moved(fs, in, _))
+          case other                                               => in.held(Core.atoms(other)*).toLeft(at)
       )
 
     private def call(g: String, as: List[Atom], in: Scope, at: Held): Walked =

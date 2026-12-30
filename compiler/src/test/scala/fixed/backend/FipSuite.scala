@@ -752,8 +752,7 @@ class FipSuite extends fixed.SlowTests:
 
   /** The cells of a nested function that is not `fip` have a recorded type too: before, the check stopped the build
     * with its internal error ("no type recorded for the cell `ys` that `lambda.N` ends") for any `fip fn` with a
-    * recursive helper nested in it. In a package the helper's closure is an entry for unknown callers, so it rebuilds in
-    * the cell it takes apart after a count test, which a `fip fn` may not reach.
+    * recursive helper nested in it.
     */
   test("a fip fn with a nested recursive helper that is not fip is checked, not a compiler fault"):
     val nrec = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
@@ -762,16 +761,8 @@ class FipSuite extends fixed.SlowTests:
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.E => 0\n        L.C(h, _) => h\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(first(g(L.C(1, L.E))).show())\n"
     val refused = (u: CompilationUnit) => compiled(u).left.toOption.toList.flatten.map(_.message)
-    assertEquals(
-      refused(unit(nrec)),
-      Nil,
-      "nothing calls `go` through its closure, so each call gives it its list alone"
-    )
-    assertEquals(
-      refused(Native.packaged(unit(nrec))),
-      List("fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `go` calls `go`, which reuses " +
-        "only after a count test"),
-      "typed in the code built, `go` rebuilds in the cell it takes apart, after a count test: one verdict, named `go`"
+    List(unit(nrec), Native.packaged(unit(nrec))).foreach(u =>
+      assertEquals(refused(u), Nil, "nothing makes a closure of `go`, so each call gives it its list alone")
     )
 
   /** Item 57b: the end of a product capability's auto-flat struct releases its counted fields as a data cell's does. */

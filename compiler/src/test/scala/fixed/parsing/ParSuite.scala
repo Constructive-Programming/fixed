@@ -32,6 +32,12 @@ class ParSuite extends FunSuite with ParserTestSupport:
     assertEquals(lanes("par f(a(1), b(2)).join(c(3))"), List("f(a(1), b(2))", "c(3)"))
     assertEquals(lanes("par f(par g(a(1), b(2)), c(3))"), List("g(a(1), b(2))", "a(1)", "b(2)", "c(3)"))
 
+  test("Rule Q5.13.e.2: `par` before a `tabulate` marks the call as a whole, however few arguments it has"):
+    List("C.tabulate(a(1), (i) -> i)", "C.tabulate(9, f)", "C.tabulate(a(1), b(2), (x, y) -> x)").foreach(e =>
+      assertEquals(lanes(s"par $e"), List(e))
+    )
+    assertEquals(lanes("par C.tabulate(9, f).join(a(1))"), List("C.tabulate(9, f)", "a(1)"))
+
   test("no call, one lane or more than eight are P020, once"):
     val nine = List.tabulate(9)(i => s"a($i)").mkString(", ")
     List(

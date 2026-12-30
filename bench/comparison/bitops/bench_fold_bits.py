@@ -153,7 +153,7 @@ def build(out):
         sp = OUT_DIR / f"{vname}.fixed"
         sp.write_text(src)
         exe = out / vname
-        compile_native("fixed", sp, "fold_bits", exe, cp)
+        compile_native("fixed", sp, "fold_bits", exe, cp, "--save-temps")
         bins[vname] = exe
 
         ll = (out / f"{vname}.ll").read_text()

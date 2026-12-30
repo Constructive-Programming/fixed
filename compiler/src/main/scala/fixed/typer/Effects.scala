@@ -142,7 +142,8 @@ object Effects:
   def absorb(s: TyperState, fx: EffectRow, bound: EffectRow): TyperState =
     val open = expand(s, bound.effects)
     openTail(s, open).fold(s) { tail =>
-      val extra = expand(s, fx.effects).filterNot(e => open.exists(_.sym == e.sym) || openTail(s, List(e)).isDefined)
+      val named = open.filter(e => openTail(s, List(e)).isEmpty)
+      val extra = expand(s, fx.effects).filterNot(e => named.exists(_.sym == e.sym) || openTail(s, List(e)).isDefined)
       if extra.isEmpty then s
       else
         val (s1, rest) = s.fresh

@@ -40,19 +40,6 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
     assume(missing.isEmpty, missing.mkString(" and "))
     val _ = Files.createDirectories(dir)
 
-  private val script =
-    """import { WASI } from 'node:wasi';
-      |import { readFileSync } from 'node:fs';
-      |const wasi = new WASI({ version: 'preview1', args: [], env: {}, preopens: {},
-      |  stdin: 0, stdout: 1, stderr: 2, returnOnExit: true });
-      |const module = await WebAssembly.compile(readFileSync(process.argv[2]));
-      |const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
-      |process.exit(wasi.start(instance));
-      |""".stripMargin
-
-  /** The script's file, written once: runs overlap, and `node` ends without a word on a file that is being written. */
-  private lazy val js: Path = Files.writeString(dir.resolve("run.mjs"), script)
-
   /** LLVM IR of `src` in `mode`. */
   private def ir(src: SourceFile, mode: Mode): String =
     val unit = Compiler.compile(CompilationUnit(src))
@@ -77,7 +64,7 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
   private def run(wasm: Path, stdin: String): (Int, String, String) =
     runner match
       case Some("node") =>
-        exec(Seq("node", js.toString, wasm.toString), stdin)
+        exec(Seq("node", "examples/wasi.mjs", wasm.toString), stdin)
       case _ => exec(Seq("wasmtime", "run", wasm.toString), stdin)
 
   test("the examples build and run on wasm32-wasip1"):
@@ -162,6 +149,23 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
         |""".stripMargin
     )
     assertEquals(sameAsNative(src, Mode.Default), "12497500\n")
+
+  test("where the engine's stack ends, what the program printed is written before the message, as natively"):
+    needTools()
+    assume(runner.contains("node"), "wasmtime ends a program without calling it")
+    val src = SourceFile.fromString(
+      "too_deep.fixed",
+      """use std.io.Console
+        |
+        |rec fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)
+        |
+        |fn main() -> () with Console =
+        |    Console.printLine("before")
+        |    Console.printLine(deep(10000000).show())
+        |""".stripMargin
+    )
+    val (code, out, err) = run(ship(ir(src, Mode.Default), dir.resolve("too_deep.wasm"), target), "")
+    assertEquals((code, out, err.takeWhile(_ != '(')), (102, "before\n", "fixed: stack overflow "))
 
   /** A list of `u64` whose values have the upper half set is freed, and a list of strings takes its
     * blocks again from the runtime's free lists: each new cell's slot 0, a string, lies where a

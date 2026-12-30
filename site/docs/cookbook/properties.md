@@ -3,9 +3,10 @@
 A `prop` declaration states an invariant next to the capability or
 data type it governs ([`properties.md`](../properties.md)). The
 specification checks a prop with the static prover where it can; a
-prop it leaves open stays open, and the falsifier `fixed falsify`
-searches it for counterexamples with generators the compiler derives,
-without giving it a status.
+prop it leaves open stays open. The falsifier `fixed falsify` is
+specified to search open and assumed props for counterexamples with
+generators the compiler derives, without giving them a status; it is
+not built yet.
 
 What is built: the compiler types every prop body and sends a prop
 to the static prover when its body is integer and `bool` arithmetic
@@ -82,14 +83,16 @@ compile it with the flag too. The goals of the prelude are not in
 your lock: their results come with the compiler, whose tests prove
 them again.
 
-There is no falsifier yet. The compiler is ready for it: a `counterexample` record holds the inputs
+The falsifier is not built yet. The compiler is ready for it: a `counterexample` record holds the inputs
 with which `fixed falsify` broke a prop, and every compile of the same code then fails with
 `error[E102]`, `assume` or not. Changing the code lifts the error (a comment does not), and the
 record stays, so that the next `fixed falsify` tries those inputs first. A `counterexample` record
 that was edited blocks its prop until you restore it. Of
-the refinements, those on the parameters and the results of top-level
-functions and on the parameters of a capability's methods are checked ([Refined integer parameters](#refined-integer-parameters),
-[Facts in a signature](#facts-in-a-signature)).
+the refinements, those on the parameters and results of top-level
+functions, on the parameters and results of a capability's methods, and
+on the parameters of function types are checked ([Refined integer
+parameters](#refined-integer-parameters), [Facts in a
+signature](#facts-in-a-signature)).
 
 A function's arithmetic effect can also leave a call. For each function
 the compiler keeps the range goals it could not prove in the body, and
@@ -119,10 +122,12 @@ JSON report of the props lists what the derived ones state, under
 `fixed compile <file> --explain-effects` prints each function's table on
 the standard output, and the diagnostics on the standard error.
 
-Every sample on this page but the last section's is taken from
-`examples/11_properties.fixed`, which does not compile yet (README,
-"Status"). The samples are **specified, not built** unless a sample
-says otherwise.
+Most samples come from `examples/11_properties.fixed` or the compiler's
+tests; the example as a whole still has type errors
+([implementation plan](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md),
+Phase status). What the compiler checks today is summarized under What
+is built above and in the sections marked **Built**; other samples
+illustrate the wider specified language.
 
 ## A law of your own
 

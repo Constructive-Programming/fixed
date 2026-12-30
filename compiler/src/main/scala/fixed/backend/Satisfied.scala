@@ -14,7 +14,7 @@ import fixed.util.{DiagCode, Span}
   * scope the code being lowered runs in, for all of `Lower`.
   */
 /** How a sequence type reaches its `Sequencing` table, and the hidden parameters of that access. */
-final private[backend] case class SeqAccess(table: Atom, holder: SymbolId, params: List[Atom.Var])
+final private[backend] case class SeqAccess(table: Atom, holder: SymbolId)
 
 private[backend] trait Satisfied extends Generated:
   this: Lower =>
@@ -27,9 +27,9 @@ private[backend] trait Satisfied extends Generated:
       TypeOps.solve(own, dc._1, dc._2, acc)
     )
 
-  /** The type such a call gives `member`'s own type parameter, if any; `()` where nothing fixes it. */
-  protected def ownTypeArg(member: SymbolId, args: List[Type], result: Type): Option[Type] =
-    symbols.typeParamsOf(member).headOption.map(ownTypeArgs(member, args, result).getOrElse(_, Type.UnitType))
+  /** The type such a call gives each of them, in order; `()` where nothing fixes it. */
+  protected def ownTypes(member: SymbolId, args: List[Type], result: Type): List[Type] =
+    symbols.typeParamsOf(member).map(ownTypeArgs(member, args, result).getOrElse(_, Type.UnitType))
 
   /** Whether the code being lowered is the prelude's: a prelude function or `satisfies` body. */
   protected lazy val inPrelude = scala.util.DynamicVariable(false)
@@ -83,7 +83,7 @@ private[backend] trait Satisfied extends Generated:
       case d @ Trees.SatisfiesDecl(typeName, Trees.CapRef(capName, _, _), methods, _) <- prelude ++ own
       fromPrelude = prelude.exists(_ eq d)
       visible = symbols.scopeFor(fromPrelude)
-      self <- visible.get(typeName).filter(symbols(_).kind == SymKind.Data).map(Type.TypeRef(_, Nil))
+      self <- visible.get(typeName).flatMap(symbols.dataType)
         .orElse(Some(Type.PrimType(typeName)).filter(Scalars.scalar(_).isDefined)).toList
       cap <- visible.get(capName).flatMap(symbols.capability).toList
       capArgs = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as, _) => as }
@@ -180,7 +180,13 @@ private[backend] trait Satisfied extends Generated:
     * type or `String`, whose program's bodies replace the compiler's.
     */
   protected def satisfier(t: Type): Option[Type] =
-    dataOf(t).map((d, _) => Type.TypeRef(d, Nil)).orElse(Option.when(builtInType(t))(t))
+    instanceOf(t).map((d, _) => Type.TypeRef(d, Nil)).orElse(Option.when(builtInType(t))(t))
+
+  /** The data type that `t` is, or `Array`, and its arguments: an `Array of u8` too, which is no data type to
+    * [[dataOf]].
+    */
+  protected def instanceOf(t: Type): Option[(SymbolId, List[Type])] =
+    dataOf(t).orElse(arrayElement(t).map(e => symbols.prelude("Array") -> List(e)))
 
   /** A scalar type or `String`: a type whose members the compiler provides. */
   private def builtInType(t: Type): Boolean = Scalars.scalar(t).isDefined || isByteBuffer(t)
@@ -206,11 +212,19 @@ private[backend] trait Satisfied extends Generated:
       result: Type
   ): Option[(String, List[Atom])] =
     val own = symbols.typeParamsOf(member)
-    if dataOf(t).isDefined && own.sizeIs <= 1 && symbols(member).kind == SymKind.Method then None
+    if instanceOf(t).isDefined && own.sizeIs <= 1 && symbols(member).kind == SymKind.Method then None
     else
-      val rs = own.map(ownTypeArgs(member, argTypes, result).getOrElse(_, Type.UnitType))
-      val args = dataOf(t).fold(Nil)(_._2)
-      satisfier(t).flatMap(satisfactionBody(_, member, args, rs)).map(_ -> bodyHidden(args ++ rs))
+      val args = instanceOf(t).fold(Nil)(_._2)
+
+      /** In generic code the body at the data type's own parameters, which a table's entry calls too. */
+      val generic = instanceOf(t).filter(_ => args.exists(typeParamsIn(_).nonEmpty)).map((d, _) => d -> ownParams(d))
+      val (at, params) = generic.fold((t, args))((d, ps) => (Type.TypeRef(d, ps), ps))
+      val rs =
+        if sequencingCons(member) then List(at)
+        else ownTypes(member, argTypes, result)
+      val others = rs.flatMap(typeParamsIn).distinct.filterNot(params.contains)
+      satisfier(t).flatMap(satisfactionBody(_, member, params, rs))
+        .map(_ -> hiddenAt(bodyHidden(params ++ rs), params ++ others, args ++ others))
 
   /** The static member `method` of `t` with a body, the program's (`u8.parse`, `D.make`) or the prelude's
     * (`Raster`'s `tabulate`).
@@ -268,7 +282,7 @@ private[backend] trait Satisfied extends Generated:
     * reach a field of a parameter's type.
     */
   protected def derived(t: Type, gen: (SymbolId, List[Type]) => String): Option[(String, List[Atom.Var])] =
-    dataOf(t).orElse(arrayElement(t).map(e => symbols.prelude("Array") -> List(e))).map((data, args) =>
+    instanceOf(t).map((data, args) =>
       gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf)
     )
 
@@ -471,233 +485,125 @@ private[backend] trait Satisfied extends Generated:
 
   private lazy val seqCap: SymbolId = symbols.prelude("Sequencing")
   private lazy val optCap: SymbolId = symbols.prelude("Optional")
-  private lazy val u8Type: Type = Type.PrimType("u8")
   protected lazy val bytesType: Type = Type.TypeRef(symbols.prelude("Array"), List(Type.PrimType("u8")))
-  private lazy val listU8Type: Type = Type.TypeRef(symbols.prelude("List"), List(u8Type))
 
-  /** The `Optional` of `u8` as the representation chooses it, else the prelude's `Maybe`. */
-  protected lazy val optionalU8Type: Type =
-    val bound = Type.IsBound(List(Type.CapRef(optCap, List(u8Type))))
-    val picked = represent(bound)
-    if dataOf(picked).isDefined then picked else Type.TypeRef(symbols.prelude("Maybe"), List(u8Type))
+  /** The `Sequencing` table of `t` and the capability whose table it is, if `t` has one. */
+  private def sequencingAccess(t: Type): Option[SeqAccess] =
+    val holder =
+      if isTypeParam(t) then boundCaps(t).find(c => Tables.reached(symbols, c).contains(seqCap)).getOrElse(seqCap)
+      else seqCap
+    tableAtom(t, holder).toOption.map(SeqAccess(_, holder))
 
-  /** The witness a value of `t` passes in its slot, when it is one. */
-  private def slotWitness(t: Type, span: Span): List[Atom.Var] =
-    ctype(t, span) match
-      case _: CType.Slot => List(witnessVar(t))
-      case _             => Nil
+  /** The entry of `member` in a `Sequencing` table on `args`. */
+  private def seqEntry(access: SeqAccess, member: String, args: List[Atom]): Rhs =
+    Rhs.CallTable(access.table, Tables.members(symbols, access.holder).indexOf(member), args)
 
-  /** The `Sequencing` table of `t`, static for a known type and a hidden table parameter for a type
-    * parameter, with the hidden witness when a value of `t` is a slot.
+  /** Whether `member` is `Sequencing.cons`, whose tail its caller gives in the form of the type it adds to. */
+  protected def sequencingCons(member: SymbolId): Boolean =
+    symbols(unit.identity(member)).owner == seqCap && symbols(member).name == "cons"
+
+  /** `v`, a `Sequencing of elem` of type `from`, as a value of type `to`: itself where that is its type, else its
+    * elements in a new one, so that no value is read as one of another type. One loop takes the elements out of `v` and
+    * counts them, a second puts them into the result from the last on: into an array made once, else with `cons`.
     */
-  private def sequencingAccess(t: Type, span: Span): Option[SeqAccess] =
-    if isTypeParam(t) then
-      val holder = boundCaps(t)
-        .find(c => Tables.reached(symbols, c).contains(seqCap) && Tables.members(symbols, c).contains("head"))
-        .getOrElse(seqCap)
-      val tableVar = tableOf(t, holder)
-      Some(SeqAccess(tableVar, holder, (tableVar :: slotWitness(t, span)).distinctBy(_.name)))
+  private[backend] def sequenceAs(from: Type, v: Atom, to: Type, elem: Type, span: Span)(k: Atom => Expr): Expr =
+    if sameCapabilityType(from, to) then k(v)
     else
-      table(t, seqCap).toOption.map(tb => SeqAccess(tb, seqCap, Nil))
+      (sequencingAccess(from), sequencingAccess(to)) match
+        case (Some(source), Some(target)) =>
+          val r = local("seqconv", to, span)
+          val hidden = bodyHidden(List(from, to, elem))
+          val put = sequencePut(hidden, target, to, elem, span)
+          val take = sequenceTake(hidden, source, from, put, to, elem, span)
+          val nil = local("nil", listOf(elem), span)
+          val start = Rhs.Call(take, hidden ++ List(v, nil, Atom.IntC(0, count)), runtime = false)
+          Expr.Let(nil, Rhs.Con(listTag("Nil"), Nil), Expr.Let(r, start, k(r)))
+        case (source, _) =>
+          report(s"no `Sequencing` table for `${symbols.render(if source.isEmpty then from else to)}`")
+          k(v)
 
-  /** [[SeqAccess]] for a type parameter `t` whose table is `table`, held by capability `holder`. */
-  private[backend] def sequencingAccessAt(
-      t: Type,
-      holder: SymbolId,
-      table: Atom,
-      span: Span
-  ): SeqAccess =
-    val tableParam = table match
-      case v: Atom.Var => List(v)
-      case _           => Nil
-    SeqAccess(table, holder, (tableParam ++ slotWitness(t, span)).distinctBy(_.name))
+  private val count: CType = CType.Int(64, signed = false)
+  private def local(name: String, t: Type, span: Span): Atom.Var = typed(fresh(name, ctype(t, span)), t, span)
+  private def listOf(elem: Type): Type = Type.TypeRef(symbols.prelude("List"), List(elem))
+  private def listTag(variant: String): Int =
+    symbols.variantsOf(symbols.prelude("List")).indexWhere(_.name == variant)
 
-  /** One entry of a `Sequencing` table on `args`, its result bound to a fresh variable. */
-  private def seqEntry(access: SeqAccess, member: String, args: List[Atom], rt: CType, rtType: Type, span: Span)(
-      k: Atom.Var => Expr
-  ): Expr =
-    val idx = Tables.members(symbols, access.holder).indexOf(member)
-    if idx < 0 then
-      report(s"`Sequencing.$member` is not in the table of `${symbols(access.holder).name}`")
-      k(Atom.Var("seq.missing", rt))
-    else
-      val v = typed(fresh(s"seq.$member", rt), rtType, span)
-      Expr.Let(v, Rhs.CallTable(access.table, idx, args), k(v))
+  /** The fields of variant `tag` of `v`, of data type `t`, bound to variables. */
+  private def fieldsIn(v: Atom.Var, t: Type, tag: Int, span: Span)(k: List[Atom.Var] => Expr): Expr =
+    val (data, args) = dataOf(t).get
+    val types = fieldTypes(data, args, symbols.variantsOf(data).toList(tag).id)
+    val fields = types.map(f => local("part", f, span))
+    val places = Layout.fieldsOf(ctype(t, span), fields.map(_.ctype), tag, flat)
+    fields.zip(places).foldRight(k(fields))((f, body) => Expr.Let(f._1, Layout.read(v, f._2), body))
 
-  /** A row of an optional `u8`: `onSome` receives the byte, `onNone` runs for none. */
-  private def optionalU8(opt: Atom.Var, span: Span, out: CType)(onSome: Atom => Expr, onNone: Expr): Expr =
-    val ot = optionalU8Type
-    dataOf(ot) match
-      case Some((data, args)) =>
-        val someTag = capVariant(optCap, "some", ot).getOrElse(0)
-        val noneTag = capVariant(optCap, "none", ot).getOrElse(1)
-        val someSlot = symbols.variantsOf(data).toList.lift(someTag).flatMap { v =>
-          Layout.fieldsOf(ctype(ot, span), fieldTypes(data, args, v.id).map(ctype(_, span)), someTag, flat).headOption
-        }.getOrElse((0, Past.none))
-        val b = typed(fresh("byte", ctype(u8Type, span)), u8Type, span)
-        val some = Expr.Let(b, Layout.read(opt, someSlot), onSome(b))
-        val res = fresh("optres", out)
-        Expr.Let(res, Rhs.Switch(opt, List(someTag -> some, noneTag -> onNone)), Expr.Ret(res))
-      case None =>
-        report(s"`${symbols.render(ot)}` is not a data type")
-        onNone
-
-  /** `Bytes.cons(h, tail)` where the tail's typer type is `tailType`. */
-  private[backend] def bytesCons(h: Atom, tail: Atom, tailType: Type, span: Span)(k: Atom => Expr): Expr =
-    inBuffer(tail, tailType, span) { b =>
-      val r = typed(fresh("bytes", CType.Boxed), bytesType, span)
-      Expr.Let(r, Rhs.Call("fx_bytes_cons", List(h, b), runtime = true), k(r))
+  /** The loop that puts `elements`, the last first, before those of a value of type `to` ([[sequenceAs]]). */
+  private def sequencePut(hidden: List[Atom.Var], target: SeqAccess, to: Type, elem: Type, span: Span): Put =
+    val toC = ctype(to, span)
+    val array = arrayElement(to).flatMap(_ => arrayAccess(to, span))
+    val name = s"sequence.${ids.next()}.put"
+    instance(name) {
+      val elements = local("elements", listOf(elem), span)
+      val (acc, more, n, left) =
+        (local("acc", to, span), local("acc", to, span), fresh("n", count), fresh("n", count))
+      def again(rest: Atom, a: Atom) =
+        result(Rhs.Call(name, hidden ++ List(rest, a, left), runtime = false), toC)
+      val step = fieldsIn(elements, listOf(elem), listTag("Cons"), span) { fields =>
+        val (h, rest) = (fields.head, fields.last)
+        val added = array.fold(Expr.Let(more, seqEntry(target, "cons", List(h, acc)), again(rest, more)))(access =>
+          Expr.Let(fresh("put", CType.Unit), access.call("put", List(acc, left, h)), again(rest, acc))
+        )
+        Expr.Let(left, Rhs.Prim(PrimOp.Exact(PrimOp.Sub), List(n, Atom.IntC(1, count))), added)
+      }
+      val body = Rhs.Switch(elements, List(listTag("Cons") -> step, listTag("Nil") -> Expr.Ret(acc)))
+      Fn(name, hidden ++ List(elements, acc, n), toC, result(body, toC))
     }
+    def empty(n: Atom)(k: Atom => Expr): Expr =
+      val none = local("empty", to, span)
+      array.fold(Expr.Let(none, seqEntry(target, "empty", Nil), k(none)))(
+        _.sized(w => Expr.Let(none, Rhs.Call("fx_array_new", List(n, w), runtime = true), k(none)))
+      )
+    Put(name, empty)
 
-  /** `v`, of typer type `t`, as the flat buffer the runtime reads: a buffer is itself, and any other
-    * `Sequencing of u8` is converted through its own table, so a list or custom sequence is never read as one.
-    */
-  private[backend] def inBuffer(v: Atom, t: Type, span: Span)(k: Atom => Expr): Expr =
-    if isBytesType(t) then k(v) else sequenceConvertTo(t, v, bytesType, span)(k)
+  /** The loop of [[sequencePut]], and what it starts with for a number of elements. */
+  private case class Put(name: String, empty: Atom => (Atom => Expr) => Expr)
 
-  /** [[sequenceConvert]] to the `Sequencing` table of a known concrete `targetType`. */
-  private[backend] def sequenceConvertTo(
-      srcType: Type,
-      src: Atom,
-      targetType: Type,
+  /** The loop that takes the elements out of a value of type `from` and then calls `put` ([[sequenceAs]]). */
+  private def sequenceTake(
+      hidden: List[Atom.Var],
+      source: SeqAccess,
+      from: Type,
+      put: Put,
+      to: Type,
+      elem: Type,
       span: Span
-  )(k: Atom => Expr): Expr =
-    sequencingAccess(targetType, span) match
-      case Some(target) => sequenceConvert(srcType, src, targetType, target, span)(k)
-      case None         =>
-        report(s"no `Sequencing` table for `${symbols.render(targetType)}`")
-        k(src)
-
-  /** A flat `Bytes` buffer holding the elements of a value of `targetType`, the elements of `src`
-    * (of `srcType`) in order. Both types' `Sequencing` operations are called through their tables,
-    * and `target` is built with its `empty` and `cons` entries, so the result has the target's own
-    * representation.
-    */
-  private[backend] def sequenceConvert(
-      srcType: Type,
-      src: Atom,
-      targetType: Type,
-      target: SeqAccess,
-      span: Span
-  )(k: Atom => Expr): Expr =
-    sequencingAccess(srcType, span) match
-      case None =>
-        report(s"no `Sequencing` table for `${symbols.render(srcType)}`")
-        k(src)
-      case Some(source) =>
-        val srcC = ctype(srcType, span)
-        val tgtC = ctype(targetType, span)
-        val listC = ctype(listU8Type, span)
-        val optType = optionalU8Type
-        val optC = ctype(optType, span)
-        val hidden = (source.params ++ target.params).distinctBy(_.name)
-        val base = s"bytes.seq.${ids.next()}"
-        val collectName = s"$base.collect"
-        val buildName = s"$base.build"
-        val convertName = s"$base.convert"
-        val listData = symbols.prelude("List")
-        val listCons = symbols.variantsOf(listData).indexWhere(_.name == "Cons")
-        val listNil = symbols.variantsOf(listData).indexWhere(_.name == "Nil")
-
-        /** Collect the source's bytes into a reversed prelude `List of u8`. */
-        val collectParams = source.params ++ List(
-          typed(fresh("src", srcC), srcType, span),
-          typed(fresh("mark", listC), listU8Type, span)
+  ): String =
+    val toC = ctype(to, span)
+    val name = s"${put.name}.take"
+    instance(name) {
+      val picked = represent(Type.IsBound(List(Type.CapRef(optCap, List(elem)))))
+      val optional = if dataOf(picked).isDefined then picked else Type.TypeRef(symbols.prelude("Maybe"), List(elem))
+      val some = capVariant(optCap, "some", optional).getOrElse(0)
+      val none = capVariant(optCap, "none", optional).getOrElse(1)
+      val (rest, tail) =
+        (local("rest", from, span), local("rest", from, span))
+      val (taken, more) =
+        (local("taken", listOf(elem), span), local("taken", listOf(elem), span))
+      val (n, next) = (fresh("n", count), fresh("n", count))
+      val head = local("head", optional, span)
+      val step = fieldsIn(head, optional, some, span)(h =>
+        List(
+          tail -> seqEntry(source, "tail", List(rest)),
+          more -> Rhs.Con(listTag("Cons"), h :+ taken),
+          next -> Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(n, Atom.IntC(1, count)))
+        ).foldRight(result(Rhs.Call(name, hidden ++ List(tail, more, next), runtime = false), toC))((l, b) =>
+          Expr.Let(l._1, l._2, b)
         )
-        val List(srcV, markV) = collectParams.takeRight(2): @unchecked
-        val collectBody =
-          val some = (byte: Atom) =>
-            seqEntry(source, "tail", List(srcV), srcC, srcType, span) { tailV =>
-              val nextMark = typed(fresh("mark", listC), listU8Type, span)
-              val rec = fresh("rec", listC)
-              Expr.Let(
-                nextMark,
-                Rhs.Con(listCons, List(byte, markV)),
-                Expr.Let(
-                  rec,
-                  Rhs.Call(collectName, source.params ++ List(tailV, nextMark), runtime = false),
-                  Expr.Ret(rec)
-                )
-              )
-            }
-          seqEntry(source, "head", List(srcV), optC, optType, span) { optV =>
-            optionalU8(optV, span, listC)(some, Expr.Ret(markV))
-          }
-        instance(collectName)(Fn(collectName, collectParams, listC, collectBody))
-
-        /** Build a `targetType` by prepending the reversed list's bytes to `target.empty`. */
-        val emptyIdx = Tables.members(symbols, target.holder).indexOf("empty")
-        val consIdx = Tables.members(symbols, target.holder).indexOf("cons")
-        val buildParams = target.params ++ List(
-          typed(fresh("rev", listC), listU8Type, span),
-          typed(fresh("acc", tgtC), targetType, span)
-        )
-        val List(revV, accV) = buildParams.takeRight(2): @unchecked
-        val buildBody =
-          val out = fresh("res", tgtC)
-          val byteV = typed(fresh("byte", ctype(u8Type, span)), u8Type, span)
-          val restV = typed(fresh("rest", listC), listU8Type, span)
-          val acc2 = typed(fresh("acc", tgtC), targetType, span)
-          val rec = fresh("rec", tgtC)
-          val step =
-            Expr.Let(
-              byteV,
-              Rhs.Field(revV, 0),
-              Expr.Let(
-                restV,
-                Rhs.Field(revV, 1),
-                Expr.Let(
-                  acc2,
-                  if consIdx >= 0 then Rhs.CallTable(target.table, consIdx, List(byteV, accV))
-                  else {
-                    report(s"`Sequencing.cons` is not in the table of `${symbols(target.holder).name}`"); Rhs.Move(accV)
-                  },
-                  Expr.Let(
-                    rec,
-                    Rhs.Call(buildName, target.params ++ List(restV, acc2), runtime = false),
-                    Expr.Ret(rec)
-                  )
-                )
-              )
-            )
-          Expr.Let(out, Rhs.Switch(revV, List(listCons -> step, listNil -> Expr.Ret(accV))), Expr.Ret(out))
-        instance(buildName)(Fn(buildName, buildParams, tgtC, buildBody))
-
-        val convertParams = hidden ++ List(typed(fresh("src", srcC), srcType, span))
-        val outerSrc = convertParams.last
-        val convertBody =
-          val nil = typed(fresh("nil", listC), listU8Type, span)
-          val rev = typed(fresh("rev", listC), listU8Type, span)
-          val acc = typed(fresh("acc", tgtC), targetType, span)
-          val out = typed(fresh("out", tgtC), targetType, span)
-          val accExpr =
-            if emptyIdx >= 0 then Rhs.CallTable(target.table, emptyIdx, Nil)
-            else {
-              report(s"`Sequencing.empty` is not in the table of `${symbols(target.holder).name}`");
-              Rhs.Move(outerSrc)
-            }
-          Expr.Let(
-            nil,
-            Rhs.Con(listNil, Nil),
-            Expr.Let(
-              rev,
-              Rhs.Call(collectName, source.params ++ List(outerSrc, nil), runtime = false),
-              Expr.Let(
-                acc,
-                accExpr,
-                Expr.Let(
-                  out,
-                  Rhs.Call(buildName, target.params ++ List(rev, acc), runtime = false),
-                  Expr.Ret(out)
-                )
-              )
-            )
-          )
-        instance(convertName)(Fn(convertName, convertParams, tgtC, convertBody))
-
-        val result = typed(fresh("seqconv", tgtC), targetType, span)
-        val hiddenArgs = hidden.map(p => Atom.Var(p.name, p.ctype))
-        Expr.Let(result, Rhs.Call(convertName, hiddenArgs :+ src, runtime = false), k(result))
+      )
+      val done = put.empty(n)(e => result(Rhs.Call(put.name, hidden ++ List(taken, e, n), runtime = false), toC))
+      val body = result(Rhs.Switch(head, List(some -> step, none -> done)), toC)
+      Fn(name, hidden ++ List(rest, taken, n), toC, Expr.Let(head, seqEntry(source, "head", List(rest)), body))
+    }
+    name
 
   /** A default body's scope beside `sigma`: the capability's parameters at the arguments the satisfaction gives them,
     * and the capability's own bound, the `Self` the body was typed with, as the satisfying type `at`; a capability
@@ -756,7 +662,7 @@ private[backend] trait Satisfied extends Generated:
       val static = if m.kind == SymKind.StaticMethod then "Self." else ""
       val released = data.map(d => Cleanups.releasePrefix + symbols(d).name).filter(roots.contains)
       val exported = Imports.exportName(symbols, symbols.render(head), symbols(unit.identity(member)))
-      val atOwn = args == ownIds.map(Type.TypeRef(_, Nil)) && rs.forall((p, t) => t == Type.TypeRef(p, Nil))
+      val atOwn = args == ownIds.map(Type.TypeRef(_, Nil)) && rs.map(_._2) == openTypes(member, at)
       val name =
         if released.isDefined && args == ownIds.map(Type.TypeRef(_, Nil)) &&
           symbols.preludeMember("Resource", "release").exists(_.id == unit.identity(member))
@@ -782,33 +688,49 @@ private[backend] trait Satisfied extends Generated:
         val (caps, bounds) = defaultScope(b, sigma, at)
         val scope = Scope(Map.empty, sigma ++ caps, bounds)
 
-        /** A `release` body takes the evidence of its satisfaction's row (resource ownership, item 52). */
-        val evidence = evidenceSlots(releaseRowOf(b.member, at), scope).map(slot => slot.key -> evidenceVar(slot))
+        /** A `release` body takes the evidence of its satisfaction's row (resource ownership, item 52), another one that
+          * of its member's own type parameters, but not of that of a `cons`: its tail is a value of the satisfying type.
+          */
+        def fixedByCaller(p: SymbolId) = TypeOps.rowVariable(symbols, p) || sequencingCons(member)
+        val evidence = evidenceSlots(releaseRowOf(b.member, at), scope).map(slot => slot.key -> evidenceVar(slot)) ++
+          cleanupParams(name, rs.map((p, t) => if fixedByCaller(p) then Type.UnitType else t))
         val sig = Signature(bodyHidden(args ++ rs.map(_._2)) ++ evidence.map(_._2), params, ret)
-        def callee(pkg: String): Rhs.Call =
-          if atOwn then Rhs.Call(s"$pkg::$exported", sig.hidden, runtime = true)
+        val held = scope.copy(evidence = evidence.toMap)
+
+        /** The package's body itself where the type parameters stay: a table's entry has [[Generated.R]] for its only one,
+          * whose version may have this name.
+          */
+        def callee(pkg: String)(k: Rhs.Call => Expr): Expr =
+          if atOwn || args == own && types == List(Generated.R) then
+            k(Rhs.Call(s"$pkg::$exported", sig.hidden, runtime = true))
           else
-            val (ps, ts) = (own ++ rs.map((p, _) => Type.TypeRef(p, Nil)), args ++ rs.map(_._2))
-            Rhs.Call(
-              satisfactionBody(head, member, own, ps.drop(own.size)).get,
-              hiddenAt(bodyHidden(ps), ps, ts),
-              false
+            val open = openTypes(member, self)
+            val generic = satisfactionBody(head, member, own, open).get
+            val (ps, ts) = (own ++ open).zip(args ++ rs.map(_._2)).filter((p, _) => isTypeParam(p)).unzip
+            memberEvidence(generic, rs.map(_._2), held, fn.span)(evs =>
+              k(Rhs.Call(generic, hiddenAt(bodyHidden(own ++ open), ps, ts) ++ evs, false))
             )
-        b.from.fold(inPrelude.withValue(b.prelude)(
-          provedAt(fn, proved)(code(name, sig, fn, scope.copy(evidence = evidence.toMap)))
-        ))(pkg => forward(name, sig, scope, callee(pkg)))
+        b.from.fold(inPrelude.withValue(b.prelude)(provedAt(fn, proved)(code(name, sig, fn, held))))(pkg =>
+          forward(name, sig, scope)(callee(pkg))
+        )
       }
     }
 
-  /** Function `name`, which calls `callee` on its hidden arguments and its own parameters. */
-  private[backend] def forward(name: String, sig: Signature, scope: Scope, callee: Rhs.Call): Fn =
+  /** Function `name`, which calls the function that `callee` gives, with its hidden arguments, on its own parameters. */
+  private[backend] def forward(name: String, sig: Signature, scope: Scope)(callee: (Rhs.Call => Expr) => Expr): Fn =
     val vars = sig.params.map { p =>
       val t = concrete(p.tpe, scope.sigma, scope.bounds)
       typed(fresh(p.name, ctype(t, p.span)), t, p.span)
     }
     val result = fresh("r", ctype(concrete(sig.ret, scope.sigma, scope.bounds), Span.NoSpan))
-    val call = callee.copy(args = callee.args ++ vars)
-    Fn(name, sig.hidden ++ vars, result.ctype, Expr.Let(result, call, Expr.Ret(result)))
+    val body = callee(f => Expr.Let(result, f.copy(args = f.args ++ vars), Expr.Ret(result)))
+    Fn(name, sig.hidden ++ vars, result.ctype, body)
+
+  /** What `member`'s own type parameters are in code for all types, on a satisfying type `at`: themselves, but for the
+    * tail of a `cons`, which is an `at` ([[sequencingCons]]).
+    */
+  private def openTypes(member: SymbolId, at: Type): List[Type] =
+    if sequencingCons(member) then List(at) else symbols.typeParamsOf(member).map(Type.TypeRef(_, Nil)).toList
 
   /** Lower the body that the package exports as `root` ([[Imports.exportName]]). */
   private[backend] def memberRoot(root: String): Unit =
@@ -816,6 +738,7 @@ private[backend] trait Satisfied extends Generated:
       root == Imports.exportName(symbols, symbols.render(self), symbols(m))
     ) match
       case Some((self, m)) =>
-        val own = satisfier(self).flatMap(dataOf).fold(Nil)((d, _) => ownParams(d))
-        val _ = satisfactionBody(self, m, own, symbols.typeParamsOf(m).map(Type.TypeRef(_, Nil)))
+        val own = satisfier(self).flatMap(instanceOf).fold(Nil)((d, _) => ownParams(d))
+        val at = satisfier(self).flatMap(instanceOf).fold(self)((d, _) => Type.TypeRef(d, own))
+        val _ = satisfactionBody(self, m, own, openTypes(m, at))
       case None => report(s"missing exported member `$root`")

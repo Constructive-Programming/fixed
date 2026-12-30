@@ -1,0 +1,57 @@
+// Rule 7.4.m: a type that asks for `Parallel` and has the shape for lanes gets `parMap` and `parFoldMap`, which give
+// what `map` and `foldMap` give, in order: a tree, a record, one with an array, one with lists of other containers, a
+// list of arrays, and a type that writes one of the two.
+use std.io.Console
+
+data Sum: Sum(v: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Self) = Sum.Sum(self.v.wrappingAdd(other.v))
+
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+data Quad of A:
+    One(value: A)
+    Four(a: Quad of A, b: Quad of A, c: Quad of A, d: Quad of A)
+data Keyed of (K, A): Keyed(key: K, first: A, second: A)
+data Picture of A: Picture(name: String, cells: Array of A)
+data Lists of A: Lists(a: List of A, b: List of (Maybe of A), c: List of (Quad of A))
+data Rope of A:
+    End
+    More(chunk: Array of A, rest: Rope of A)
+data Halves of A: Halves(a: List of A, b: List of A)
+Tree satisfies Parallel
+Quad satisfies Parallel
+Keyed satisfies Parallel
+Picture satisfies Parallel
+Lists satisfies Parallel
+Rope satisfies Parallel
+Halves satisfies Parallel:
+    fn parFoldMap(f: Part -> (M is Monoid)) -> M = self.b.foldMap(f)
+
+fn row(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
+fn tree(depth: u64) -> Tree of u64 =
+    Tree.unfold(depth, (d, build) -> if d == 0: Tree.Leaf else: Tree.Node(build(d - 1), d, build(d - 1)))
+fn quad(n: u64) -> Quad of u64 =
+    let one = (k: u64) -> Quad.One(n.wrappingAdd(k)) is Quad of u64
+    Quad.Four(one(0), Quad.Four(one(1), one(2), one(3), one(4)), one(5), one(6))
+fn both(c: C is Parallel of u64) -> String =
+    let f = (x: u64) -> x.wrappingMul(3).wrappingAdd(1)
+    c.parMap(f).parFoldMap((x) -> x.show().concat(" "))
+fn text(x: u64) -> String = x.show().concat(";")
+
+fn main() -> () with Console =
+    let lists = Lists.Lists([1, 2], [Maybe.Just(3), Maybe.Nothing, Maybe.Just(4)], [quad(5), Quad.One(12)])
+    let rope = Rope.More(row(3), Rope.More(row(0), Rope.More(row(2), Rope.End)))
+    Console.printLine(both(tree(3)))
+    Console.printLine(both(quad(1)))
+    Console.printLine(both(Keyed.Keyed("k", 1, 2)))
+    Console.printLine(both(Picture.Picture("p", row(6))))
+    Console.printLine(both(lists))
+    Console.printLine(both(rope))
+    Console.printLine(both(Halves.Halves([1, 2], [3, 4])))
+    Console.printLine(tree(3).parMap(text).parFoldMap((s) -> s.concat(".")))
+    Console.printLine(lists.parMap(text).parFoldMap((s) -> s.concat(".")))
+    Console.printLine(rope.foldRight("", (x, s) -> x.show().concat(s)))
+    Console.printLine(tree(9).parFoldMap((x) -> Sum.Sum(x)).v.show())

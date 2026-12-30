@@ -201,17 +201,25 @@ final private[typer] class TotalityConcrete(
 
   private def methodTypes(m: Trees.MethodCall, ctx: Ctx): Option[Set[Type]] =
     s.types.resolution(m).collect { case Resolution.CapMember(_, id) =>
-      methodResults(s.members.identity(id), m.receiver :: m.args.getOrElse(Nil), ctx)
+      val on = typeAtWith(ctx.c, m.receiver, ctx.sub).collect {
+        case Type.TypeRef(d, _) if symbols(d).kind == SymKind.Data => Type.TypeRef(d, Nil)
+        case p: Type.PrimType                                      => p
+      }
+      methodResults(s.members.identity(id), m.receiver :: m.args.getOrElse(Nil), ctx, on)
     }.flatten
 
-  private def methodResults(id: SymbolId, args: List[Tree], ctx: Ctx): Option[Set[Type]] =
-    val bodies = codes.toList.filter {
-      case Code(Node.Body(_, mid, _), _, _, _, _) => mid == id
-      case Code(Node.Default(mid), _, _, _, _)    => mid == id || s.members.identity(mid) == id
-      case _                                      => false
+  /** What the bodies of member `id` may return: of each type's, or, on a value of a known type, `on`, of its own or else
+    * the default. With all of them, the time would grow with the paths through the types that call each other's.
+    */
+  private def methodResults(id: SymbolId, args: List[Tree], ctx: Ctx, on: Option[Type] = None): Option[Set[Type]] =
+    val own = codes.toList.filter { case Code(Node.Body(h, `id`, _), _, _, _, _) => on.forall(_ == h); case _ => false }
+    val defaults = codes.toList.filter {
+      case Code(Node.Default(m), _, _, _, _) => m == id || s.members.identity(m) == id
+      case _                                 => false
     }
-    val results = bodies.map(b => returnTypes(b, args, ctx.next))
-    Option.when(results.nonEmpty && results.forall(_.isDefined))(results.flatten.flatten.toSet).filter(_.nonEmpty)
+    val bodies = if on.isDefined && own.nonEmpty then own else own ++ defaults
+    bodies.foldLeft(Option(Set.empty[Type]))((all, b) => all.flatMap(ts => returnTypes(b, args, ctx.next).map(ts ++ _)))
+      .filter(_.nonEmpty)
 
   /** The type of a data constructor call `D.V(...)` in `c`, when `sc` names one. */
   def constructorType(c: Code, sc: Trees.StaticCall): Option[Type] =

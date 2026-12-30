@@ -292,9 +292,8 @@ function once, which then owns it, so the list itself is used up
 Package interfaces preserve these rules. If a library exports `discard`
 and a `Handle` whose release uses `Console + Log`, a caller must handle
 or declare both effects even when the library ships no function bodies.
-Moving one field leaves its siblings available. Discharge all owned
-parts before leaving scope, since automatic cleanup of leftover fields
-is still pending.
+Moving one field leaves its siblings owned; discharge them before leaving
+scope, since automatic cleanup of leftover fields is still pending.
 
 A value still owned when its scope ends is
 released there, the last acquired first, also when an abortive effect
@@ -313,6 +312,18 @@ through the `Cleanup of T` it infers. A capability extending `Resource of E`
 inherits this behavior. When you pass `discard` as a callback whose type
 names the release effects, its cleanup uses the handlers supplied when
 the callback runs.
+
+A value that waits for the next argument counts as well. In
+`Two.Two(open(1), open(3))` the first handle is released when the second
+`open` fails, so the row of the function names the effects of that release
+(Rule Q7.6.0). The same holds of a call that builds several values with
+your function: `xs.map((i) -> open(i))` releases the handles it has made
+when a later `open` fails (Rule Q7.6.c.1). A `par` cannot release between
+its lanes, so `par Two.Two(open(1), open(3))` is `E113`.
+
+`tail`, `head` and `orElse` may return a part of a value that they only
+borrow, so they take no value that holds a resource (`E072`). Use a
+`match` there.
 
 You can require one effect and let the caller supply the rest.
 

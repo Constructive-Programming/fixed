@@ -164,7 +164,7 @@
         },
         {
           "name": "storage.type.fixed",
-          "match": "\\b(?:fn|cap|data|effect|type|prop|satisfies|use|using|pub|linear|fip)\\b"
+          "match": "\\b(?:fn|cap|data|effect|type|prop|satisfies|use|using|pub|linear|affine|multishot|fip)\\b"
         },
         {
           "name": "keyword.other.fixed",

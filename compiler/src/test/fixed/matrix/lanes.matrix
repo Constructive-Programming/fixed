@@ -132,7 +132,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode shared
-=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | in order (gap 19)
+=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | lanes
 
 ## row keeps a shared string
 @params k: String
@@ -160,7 +160,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> lanes | lanes | silent (gap 5) | lanes | lanes
+=> lanes | lanes | lanes | lanes | lanes
 
 ## row calls a closure
 @params k: u64 -> u64
@@ -174,7 +174,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> lanes | lanes | silent (gap 5) | lanes | lanes
+=> lanes | lanes | lanes | lanes | lanes
 
 ## row calls a closure, in generic code
 @params k: u64 -> Z
@@ -188,7 +188,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode shared
-=> lanes | lanes | silent (gap 5) | lanes | lanes
+=> lanes | lanes | lanes | lanes | lanes
 
 ## row calls a member of a bound, in a clone
 @params k: P is Score
@@ -202,7 +202,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> lanes | lanes | silent (gap 5) | lanes | lanes
+=> lanes | lanes | lanes | lanes | lanes
 
 ## row calls a member of a bound
 @params k: P is Score
@@ -216,7 +216,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode shared
-=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | in order (gap 19)
+=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | lanes
 
 ## row may fail
 @params k: u64
@@ -248,7 +248,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> lanes | lanes | silent (gap 5) | lanes | lanes
+=> lanes | lanes | lanes | lanes | lanes
 
 ## row may overflow
 @params k: u64
@@ -276,7 +276,7 @@ fn main() -> () with Console + Diverge =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> in order | in order | silent (gap 5) | in order | E113
+=> in order | in order | in order | in order | E113
 
 ## row performs Console
 @params k: u64
@@ -290,4 +290,4 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> in order | in order | silent (gap 5) | in order | E113
+=> in order | in order | in order | in order | E113

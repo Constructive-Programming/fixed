@@ -19,8 +19,16 @@ private[backend] trait Generated:
 
   protected type K = Atom => Expr
 
-  /** A field transform for [[rebuild]]: for a field that changes, how to bind its replacement. */
-  protected type Transform = (Type, Var) => Option[K => Expr]
+  /** A field transform for [[rebuild]]: for a field that changes, how to make its replacement. */
+  private type Transform = (Type, Var) => Option[Cleanups.Step]
+
+  /** What the code of a derived member is made with: the place it is for, whether it may leave no holes, as its callback
+    * may capture, and the evidence it takes ([[Cleanups.cleanupParams]]), by which it cleans what it has built where a
+    * callback aborts.
+    */
+  final protected case class Making(span: Span, noHoles: Boolean = false, evidence: List[(String, Var)] = Nil):
+    val sc: Scope = Scope(Map.empty, Map.empty, Map.empty, evidence = evidence.toMap)
+    val params: List[Var] = evidence.map(_._2)
 
   /** The leading hidden parameters (witnesses and tables) of function `f`; `None` while `f` is a
     * generated member still being built, which has no parameters yet (a function lowered from
@@ -47,7 +55,8 @@ private[backend] trait Generated:
     val para = form != Form.Fold
     val name = generatedName(data, args, form.method, shown(r))
     val ws = hidden(args :+ r)
-    if !para then derivedKinds(name) = (Fusion.Kind.Fold, data)
+    val making = makingOf(name, List(r), span, noHoles)
+    if !para then fusible(name, Fusion.Kind.Fold, data, making)
     if form != Form.Eager && args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
     instance(name) {
       val x = typed(fresh("x", ctype(Type.TypeRef(data, args), span)), Type.TypeRef(data, args), span)
@@ -56,28 +65,39 @@ private[backend] trait Generated:
       if linear(data) && form != Form.Lazy then
         Fn(
           name,
-          ws ++ (x :: callbacks),
+          ws ++ making.params ++ (x :: callbacks),
           rt,
           enterLoop(data, foldDown(Type.TypeRef(data, args), r, span, para), ws ++ (x :: callbacks), rt)
         )
       else
         val recurse =
-          recursive(data, t => Part(t, r, v => bound(Rhs.Call(name, ws ++ (v :: callbacks), runtime = false), rt)))
+          recursive(
+            data,
+            t => Part(t, r, v => bound(Rhs.Call(name, ws ++ making.params ++ (v :: callbacks), runtime = false), rt))
+          )
         val branches = perVariant(data, args, x, span) { (tag, loaded) =>
           val declared = declaredFields(data)(tag)
           val folded: Transform =
             if form == Form.Lazy then
               (t, v) =>
-                part(declared(loaded.indexWhere(_._2 == v)), t, recurse, span, noHoles).map(p =>
-                  closure(Nil, p.build(v)(Expr.Ret(_)), ctype(p.out, span))(_)
+                part(declared(loaded.indexWhere(_._2 == v)), t, recurse, making).map(p =>
+                  Cleanups.Step(p.out, span, closure(Nil, p.build(v)(Expr.Ret(_)), ctype(p.out, span))(_), quiet = true)
                 )
-            else fieldTransform(declared, loaded, recurse, span, noHoles)
-          rebuild(loaded, folded, keep = para)(as =>
+            else fieldTransform(declared, loaded, recurse, making)
+          rebuild(loaded, folded, making, keep = para)(as =>
             result(Rhs.CallClosure(callbacks(tag), as), rt)
           )
         }
-        Fn(name, ws ++ (x :: callbacks), rt, switch(x, branches, rt))
+        Fn(name, ws ++ making.params ++ (x :: callbacks), rt, switch(x, branches, rt))
     }
+
+  /** What derived member `name` at `types` ([[Cleanups.cleanupParams]]) is made with. */
+  private def makingOf(name: String, types: List[Type], span: Span, noHoles: Boolean): Making =
+    Making(span, noHoles, cleanupParams(name, types))
+
+  /** Let [[Fusion]] read a call of `name` as `kind`, where the member has nothing to clean on an abort. */
+  private def fusible(name: String, kind: Fusion.Kind, data: SymbolId, making: Making): Unit =
+    if making.params.isEmpty then derivedKinds(name) = (kind, data)
 
   /** A fresh callback parameter per variant of `data`, for its `fold`. */
   private def foldCallbacks(data: SymbolId): List[Var] =
@@ -186,12 +206,12 @@ private[backend] trait Generated:
     val at = shown(seed) + (if how.skips then ", skip" else "") + (if how.stops then ", done" else "")
     val member = if how.bounded then "unfoldN" else "unfold"
     val name = generatedName(data, args, if noHoles then s"$member$rec" else member, at)
-    val ws = hidden(args :+ seed)
+    val making = makingOf(name, args :+ seed, span, noHoles)
+    val ws = hidden(args :+ seed) ++ making.params
     val known = args.forall(typeParamsIn(_).isEmpty)
-    derivedKinds(name) = (
-      if how.stops then Fusion.Kind.UnfoldDone else if how.bounded then Fusion.Kind.UnfoldN else Fusion.Kind.Unfold,
-      data
-    )
+    val kind =
+      if how.stops then Fusion.Kind.UnfoldDone else if how.bounded then Fusion.Kind.UnfoldN else Fusion.Kind.Unfold
+    fusible(name, kind, data, making)
     if how.skips then skipping += name
     if noHoles then holeless += name
     if known then mandatoryDerived += name
@@ -200,17 +220,23 @@ private[backend] trait Generated:
       val (s, step) = (fresh("seed", seedType), fresh("step", CType.Boxed))
       val end = Option.when(how.bounded)(typed(fresh("end", rt), self, span))
       val rem = Option.when(how.bounded)(fresh("rem", u64))
-      val layer = fresh("layer", CType.Boxed)
+      val first = fresh("layer", CType.Boxed)
 
       /** The arguments at the next `seed`, one of the limit taken. */
       def next(seed: Atom): List[Atom] = ws ++ rem ++ List(seed, step) ++ end
       val recurse = recursive(data, t => Part(seed, t, v => bound(Rhs.Call(name, next(v), runtime = false), rt)))
-      def layered(atEnd: => Expr, out: CType)(branches: => List[(Int, Expr)]): Expr =
-        val body = (_: Unit) => Expr.Let(layer, Rhs.CallClosure(step, List(s)), switch(layer, branches, out))
+      def layered(atEnd: => Expr, out: CType, into: Option[Into] = None)(branches: Var => List[(Int, Expr)]): Expr =
+        val stepped =
+          Cleanups.Step(self, span, k => Expr.Let(first, Rhs.CallClosure(step, List(s)), k(first)))
+        val body = (_: Unit) =>
+          whileBuilding(List(stepped), data, args, into, making)(as =>
+            val layer = as.collectFirst { case v: Var => v }.getOrElse(first)
+            switch(layer, branches(layer), out)
+          )
         limit.zip(rem).fold(body(()))((lim, r) => depthGuard(lim, r, atEnd, body(()), out))
 
       /** A branch per variant, the recursive fields of each a seed, and one for each other layer ([[Unfolding]]). */
-      def cases(skip: Var => Expr, done: Var => Expr)(body: Branch): List[(Int, Expr)] =
+      def cases(skip: Var => Expr, done: Var => Expr)(body: Branch)(layer: Var): List[(Int, Expr)] =
         val variants = perVariant(data, args, layer, span, Some(seedType), recurse)(body)
         variants ++ Option.when(how.skips)(skipped(data, layer, seedType, skip)) ++
           Option.when(how.stops)(only(doneTag(data), layer, typed(fresh("old", rt), self, span), done))
@@ -219,18 +245,18 @@ private[backend] trait Generated:
         val loopName = generatedName(data, args, s"${member}Loop", at)
         if known then mandatoryDerived += loopName
         val loop = Loop(loopName, params, rem)
-        val building = Building(data, args, noLeaf, span, loop)
+        val building = Building(data, args, noLeaf, making, loop)
         inOrderMember(name, building) { into =>
           val again = (x: Var) =>
             into.fold(result(Rhs.Call(name, next(x), runtime = false), CType.Boxed))(loop.next(x, _))
-          layered(end.fold(Expr.Ret(Atom.UnitC))(fillEnd(into, _)), CType.Boxed)(
+          layered(end.fold(Expr.Ret(Atom.UnitC))(fillEnd(into, _)), CType.Boxed, into)(
             cases(again, fillEnd(into, _))((tag, loaded) => inOrder(building, tag, loaded, into))
           )
         }
       else
         val again = (x: Var) => result(Rhs.Call(name, next(x), runtime = false), rt)
         val body = layered(end.fold(Expr.Ret(Atom.UnitC))(Expr.Ret(_)), rt)(
-          cases(again, Expr.Ret(_))(rebuilt(data, recurse, self, span, noHoles))
+          cases(again, Expr.Ret(_))(rebuilt(data, recurse, self, making, owned = true))
         )
         Fn(name, params, rt, body)
     }
@@ -265,8 +291,9 @@ private[backend] trait Generated:
       noHoles: Boolean
   ): String =
     val name = generatedName(data, args, if noHoles then s"map$rec" else "map", shown(newElem))
-    val ws = hidden(args :+ newElem)
-    derivedKinds(name) = (Fusion.Kind.Map, data)
+    val making = makingOf(name, List(newElem), span, noHoles)
+    val ws = hidden(args :+ newElem) ++ making.params
+    fusible(name, Fusion.Kind.Map, data, making)
     instance(name) {
       val self = Type.TypeRef(data, args)
       val (x, f) = (typed(fresh("x", ctype(self, span)), self, span), fresh("f", CType.Boxed))
@@ -288,14 +315,14 @@ private[backend] trait Generated:
           data,
           outArgs,
           leaf,
-          span,
+          making,
           Loop(generatedName(data, args, "mapLoop", shown(newElem)), ws ++ List(x, f))
         )
         inOrderMember(name, building) { into =>
           switch(x, perVariant(data, args, x, span)((tag, loaded) => inOrder(building, tag, loaded, into)), CType.Boxed)
         }
       else
-        val branches = perVariant(data, args, x, span)(rebuilt(data, leaf, out, span, noHoles))
+        val branches = perVariant(data, args, x, span)(rebuilt(data, leaf, out, making))
         val rt = ctype(out, span)
         Fn(name, ws ++ List(x, f), rt, switch(x, branches, rt))
     }
@@ -313,9 +340,7 @@ private[backend] trait Generated:
         fs.lastOption.forall(f => f == declaredSelf(data) || !f.refersTo(data))
     )
 
-  /** The declared field types of each variant of `data`, in tag order. */
-  protected def declaredFields(data: SymbolId): List[List[Type]] =
-    symbols.variantsOf(data).toList.map(v => symbols.fieldsOf(v.id).map(_.info).toList)
+  protected def declaredFields(data: SymbolId): List[List[Type]] = symbols.declaredFields(data)
 
   /** Loop `go` of a linear member whose parameters are `params`: the hidden ones, the value it reads
     * (a seed or a list), and its closure.
@@ -354,14 +379,34 @@ private[backend] trait Generated:
   /** What [[inOrder]] needs to build a cell of linear data `data` at `args`: its fields transformed
     * by `leaf`, and the loop that goes on after a cell with a recursive field.
     */
-  final private case class Building(data: SymbolId, args: List[Type], leaf: Leaf, span: Span, loop: Loop)
+  final private case class Building(data: SymbolId, args: List[Type], leaf: Leaf, making: Making, loop: Loop)
 
   /** A list being built in order: its first cell `head`, and `hole`, the recursive field of its last cell. */
   final private case class Into(head: Var, hole: Var)
 
   /** The parameters `head` and `hole` of a loop that builds linear data in order. */
   private def intoParams(b: Building): Into =
-    Into(typed(fresh("head", CType.Boxed), Type.TypeRef(b.data, b.args), b.span), fresh("hole", CType.Hole))
+    Into(typed(fresh("head", CType.Boxed), Type.TypeRef(b.data, b.args), b.making.span), fresh("hole", CType.Hole))
+
+  /** Make the values of `steps` ([[inTurn]]) while the list `into`, of `data` at `args`, waits for them: an abort ends it
+    * where it is and cleans it.
+    */
+  private def whileBuilding(
+      steps: List[Cleanups.Step],
+      data: SymbolId,
+      args: List[Type],
+      into: Option[Into],
+      making: Making
+  )(k: List[Atom] => Expr): Expr =
+    val built = Type.TypeRef(data, args)
+    val held = into.filter(_ => cleanable(built, making.sc))
+    def closed(rest: Expr): Expr = held.fold(rest) { i =>
+      val end = fresh("end", CType.Boxed)
+      aside(after =>
+        Expr.Let(end, Rhs.Con(emptyTag(data), Nil), Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, end), after))
+      )(rest)
+    }
+    inTurn(steps, making.sc, held.map(_.head -> built).toList, closed)(k)
 
   private def fillEnd(into: Option[Into], value: Atom): Expr =
     into match
@@ -375,25 +420,30 @@ private[backend] trait Generated:
     * and the first cell is returned.
     */
   private def inOrder(b: Building, tag: Int, loaded: List[(Type, Var)], into: Option[Into]): Expr =
-    val Building(data, args, leaf, span, loop) = b
+    val Building(data, args, leaf, making, loop) = b
     val rec = recursiveField(data, tag)
-    val fields = fieldTransform(declaredFields(data)(tag), loaded, leaf, span, noHoles = false)
+    val fields = fieldTransform(declaredFields(data)(tag), loaded, leaf, making)
     val transform: Transform =
-      (ft, v) => if rec >= 0 && v == loaded(rec)._2 then Some(placeholder(CType.Boxed)) else fields(ft, v)
-    rebuild(loaded, transform) { as =>
-      val cell = typed(fresh("cell", CType.Boxed), Type.TypeRef(data, args), span)
+      (ft, v) =>
+        if rec >= 0 && v == loaded(rec)._2 then
+          Some(Cleanups.Step(ft, making.span, placeholder(CType.Boxed), quiet = true))
+        else fields(ft, v)
+    val steps = loaded.map(transform(_, _))
+    whileBuilding(steps.flatten, data, args, into, making) { made =>
+      val as = filled(loaded, steps, made)
+      val cell = typed(fresh("cell", CType.Boxed), Type.TypeRef(data, args), making.span)
       val head = into.fold(cell)(_.head)
-      val filled = (e: Expr) => into.fold(e)(i => Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, cell), e))
+      val linked = (e: Expr) => into.fold(e)(i => Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, cell), e))
       Expr.Let(
         cell,
         Rhs.Con(tag, as),
-        if rec < 0 then filled(Expr.Ret(head))
+        if rec < 0 then linked(Expr.Ret(head))
         else
           val h = fresh("hole", CType.Hole)
           Expr.Let(
             h,
             hole(cell, Layout.placed(as.map(_.tpe), flat)(rec)),
-            filled(loop.next(loaded(rec)._2, Into(head, h)))
+            linked(loop.next(loaded(rec)._2, Into(head, h)))
           )
       )
     }
@@ -499,38 +549,37 @@ private[backend] trait Generated:
   /** The field transform of a variant's fields `loaded`, of declared types `declared`: each field rebuilt where
     * `leaf` applies, directly or inside a data type ([[part]]).
     */
-  private def fieldTransform(
-      declared: List[Type],
-      loaded: List[(Type, Var)],
-      leaf: Leaf,
-      span: Span,
-      noHoles: Boolean
-  ): Transform =
-    (t, v) => part(declared(loaded.indexWhere(_._2 == v)), t, leaf, span, noHoles).map(_.build(v))
+  private def fieldTransform(declared: List[Type], loaded: List[(Type, Var)], leaf: Leaf, making: Making): Transform =
+    (t, v) =>
+      part(declared(loaded.indexWhere(_._2 == v)), t, leaf, making).map(p =>
+        Cleanups.Step(p.out, making.span, p.build(v), waits = cleanable(p.out, making.sc), takes = Some(v))
+      )
 
   /** What rebuilds a value of declared type `d`, instantiated as `t`: `leaf` where it applies;
     * else, for `F of (..., X)` that a derived member maps through (`Members.through`, which the
     * typer's field types follow) and a part in `X`, `F`'s derived `map` with a closure that rebuilds
     * each `X` (Rule 7.4.a.1 for `fold`); else nothing, and the value is kept, as the typer types it.
     */
-  private def part(d: Type, t: Type, leaf: Leaf, span: Span, noHoles: Boolean = false): Option[Part] =
+  private def part(d: Type, t: Type, leaf: Leaf, making: Making): Option[Part] =
     leaf(d, t).orElse((d, t) match
       case (Type.TypeRef(_, ds), Type.TypeRef(f, ts)) if fixed.typer.Members.through(symbols, d).isDefined =>
-        part(ds.last, ts.last, leaf, span, noHoles).map { e =>
+        part(ds.last, ts.last, leaf, making).map { e =>
           Part(
             Type.TypeRef(f, ts.init :+ e.in),
             Type.TypeRef(f, ts.init :+ e.out),
             v =>
               k =>
-                val param = fresh("e", ctype(e.in, span))
-                closure(List(param), e.build(param)(Expr.Ret(_)), ctype(e.out, span)) { c =>
+                val param = fresh("e", ctype(e.in, making.span))
+                closure(List(param), e.build(param)(Expr.Ret(_)), ctype(e.out, making.span)) { c =>
                   val (map, ws) = member(f, ts.init :+ e.in, Some(e.out))((a, b) =>
-                    derivedMap(f, a, b, span, noHoles)
+                    derivedMap(f, a, b, making.span, making.noHoles)
                   )
-                  bound(
-                    Rhs.Call(map, ws ++ List(v, c), runtime = false),
-                    ctype(Type.TypeRef(f, ts.init :+ e.out), span)
-                  )(k)
+                  memberEvidence(map, List(e.out), making.sc, making.span)(evs =>
+                    bound(
+                      Rhs.Call(map, ws ++ evs ++ List(v, c), runtime = false),
+                      ctype(Type.TypeRef(f, ts.init :+ e.out), making.span)
+                    )(k)
+                  )
                 }
           )
         }
@@ -542,8 +591,9 @@ private[backend] trait Generated:
     */
   protected def foldLeft(data: SymbolId, args: List[Type], accType: Type, span: Span): String =
     val name = generatedName(data, args, "foldLeft", shown(accType))
-    val ws = hidden(args :+ accType)
-    derivedKinds(name) = (Fusion.Kind.FoldLeft, data)
+    val making = makingOf(name, List(accType), span, noHoles = false)
+    val ws = hidden(args :+ accType) ++ making.params
+    fusible(name, Fusion.Kind.FoldLeft, data, making)
     if args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
     val t: Type.TypeRef = Type.TypeRef(data, args)
     instance(name) {
@@ -680,13 +730,19 @@ private[backend] trait Generated:
     case _                                       => false
 
   /** Generated member `gen(args, r)` of `data`, with the hidden arguments to call it with. Its
-    * baseline version is built once, at `data`'s own parameters and [[Generated.R]], and takes the
+    * baseline version is built once, at `data`'s own parameters and `param`, and takes the
     * witness of each of `args` and of `r`, and a `satisfies` body also their tables ([[hiddenArgsOf]]); the
     * clone for known `args` and `r`, if chosen, and an instance where the baseline version cannot be
     * built, are built at `args` and `r` and take the hidden parameters of the type parameters they
     * mention, which the caller has under the same names.
     */
-  protected def member(data: SymbolId, args: List[Type], r: Option[Type], force: Boolean = false)(
+  protected def member(
+      data: SymbolId,
+      args: List[Type],
+      r: Option[Type],
+      force: Boolean = false,
+      param: Type = Generated.R
+  )(
       gen: (List[Type], Type) => String
   ): (String, List[Atom]) =
     lazy val perInstance =
@@ -699,14 +755,16 @@ private[backend] trait Generated:
       )
       ("", Nil)
     else
-      attempt(gen(own, Generated.R)) match
+      attempt(gen(own, param)) match
         case Right(name) =>
           baselines += name
           (if nonRegular(data) then None else specialised(name, args ++ r, force)) match
             case Some(key) =>
               typeClones(perInstance._1) = (name, key)
               perInstance
-            case None => (name, hiddenArgsOf(name, own ++ r.map(_ => Generated.R), args ++ r))
+            case None if tabled(name, own ++ r.map(_ => param), args ++ r) =>
+              (name, hiddenArgsOf(name, own ++ r.map(_ => param), args ++ r))
+            case None => perInstance
         case Left(why) =>
           val (name, ws) = perInstance
           if ws.isEmpty && !nonRegular(data) then instances(name) = why else report(why)
@@ -737,48 +795,71 @@ private[backend] trait Generated:
       )
     )
 
-  /** Rebuild a variant's fields: each `transform`ed field is replaced by what its builder binds;
-    * with `keep` (`para`), the original field stays and its rebuilt value follows it.
+  /** Rebuild a variant's fields: each `transform`ed field is replaced by what its step makes, in turn ([[inTurn]]) while
+    * `waiting` waits; with `keep` (`para`), the original field stays and its rebuilt value follows it.
     */
-  private def rebuild(loaded: List[(Type, Var)], transform: Transform, keep: Boolean = false)(
+  private def rebuild(
+      loaded: List[(Type, Var)],
+      transform: Transform,
+      making: Making,
+      waiting: List[(Atom, Type)] = Nil,
+      keep: Boolean = false
+  )(
       finish: List[Atom] => Expr
   ): Expr =
-    loaded match
-      case Nil            => finish(Nil)
-      case (t, v) :: rest =>
-        val next = (a: List[Atom]) => rebuild(rest, transform, keep)(as => finish(a ++ as))
-        transform(t, v).fold(next(List(v)))(_(a => next(if keep then List(v, a) else List(a))))
+    val steps = loaded.map(transform(_, _))
+    inTurn(steps.flatten, making.sc, waiting)(made => finish(filled(loaded, steps, made, keep)))
+
+  /** The fields `loaded`, those with a step of `steps` replaced by the next of `made`, or with `keep` followed by it. */
+  private def filled(
+      loaded: List[(Type, Var)],
+      steps: List[Option[Cleanups.Step]],
+      made: List[Atom],
+      keep: Boolean = false
+  ): List[Atom] =
+    val values = made.iterator
+    loaded.zip(steps).flatMap {
+      case ((_, v), None)    => List(v)
+      case ((_, v), Some(_)) => Option.when(keep)(v).toList :+ values.next()
+    }
 
   /** The [[perVariant]] body that rebuilds each variant of `data` as a value of type `t`, its fields
-    * rebuilt where `leaf` applies ([[fieldTransform]]).
+    * rebuilt where `leaf` applies ([[fieldTransform]]). `owned`: the fields are the member's own, which no one else cleans.
     */
   private def rebuilt(
       data: SymbolId,
       leaf: Leaf,
       t: Type,
-      span: Span,
-      noHoles: Boolean
+      making: Making,
+      owned: Boolean = false
   ): (Int, List[(Type, Var)]) => Expr =
     (tag, loaded) =>
-      construction(tag, loaded, fieldTransform(declaredFields(data)(tag), loaded, leaf, span, noHoles), t, noHoles)
+      val declared = declaredFields(data)(tag)
+      val waiting = if !owned then Nil
+      else
+        loaded.zip(declared).map { case ((ft, v), d) => v -> part(d, ft, leaf, making).fold(ft)(_.in) }
+          .filter((_, ft) => cleanable(ft, making.sc))
+      construction(tag, loaded, fieldTransform(declared, loaded, leaf, making), t, making, waiting)
 
   /** Variant `tag` of type `t` rebuilt from `loaded`, its fields transformed; the cell is typed, so
     * that its ownership is keyed by its type (`Versions.construct`). A variant with a recursive field
-    * is built node first ([[nodeFirst]]), each transformed field a hole.
+    * is built node first ([[nodeFirst]]), each transformed field a hole, unless an abort would have to clean one.
     */
   private def construction(
       tag: Int,
       loaded: List[(Type, Var)],
       transform: Transform,
       t: Type,
-      noHoles: Boolean
+      making: Making,
+      waiting: List[(Atom, Type)]
   ): Expr =
     val built = loaded.map(transform(_, _))
     val recursive = dataOf(t).exists((d, _) => declaredFields(d)(tag).contains(declaredSelf(d)))
-    if recursive && !noHoles && ctype(t, Span.NoSpan).boxed && built.exists(_.isDefined) then
-      nodeFirst(tag, loaded.zip(built).map((f, b) => b.toRight(f._2)), t)
+    val cleans = waiting.nonEmpty || built.flatten.exists(_.waits)
+    if recursive && !making.noHoles && !cleans && ctype(t, Span.NoSpan).boxed && built.exists(_.isDefined) then
+      nodeFirst(tag, loaded.zip(built).map((f, b) => b.map(_.make).toRight(f._2)), t)
     else
-      rebuild(loaded, (_, v) => built(loaded.indexWhere(_._2 == v))) { as =>
+      rebuild(loaded, (_, v) => built(loaded.indexWhere(_._2 == v)), making, waiting) { as =>
         val res = typed(fresh("r", ctype(t, Span.NoSpan)), t, Span.NoSpan)
         Expr.Let(res, Rhs.Con(tag, as), Expr.Ret(res))
       }
@@ -821,7 +902,7 @@ private[backend] trait Generated:
     symbols.variantsOf(data).toList.zipWithIndex.map { (v, tag) =>
       val types = fieldTypes(data, args, v.id)
       val cts = types.zip(symbols.fieldsOf(v.id)).map((t, f) =>
-        seed.filter(_ => t == self).getOrElse(ctype(part(f.info, t, leaf, span).fold(t)(_.in), span))
+        seed.filter(_ => t == self).getOrElse(ctype(part(f.info, t, leaf, Making(span)).fold(t)(_.in), span))
       )
       val vars = cts.map(fresh("f", _))
       val loads = vars.zip(Layout.fieldsOf(obj.ctype, cts, tag, flat))

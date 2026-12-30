@@ -135,7 +135,7 @@ def build(out):
         for name, template in (("arith", arith_src), ("xor_only", XOR_ONLY_SRC), ("native", NATIVE_SHIFTS_SRC)):
             path = out / f"{name}{d}.fixed"
             path.write_text(memory.replace_once(template, "generate(4194304)", f"generate({n})"))
-            compile_native("fixed", path, "", out / f"{name}{d}", cp)
+            compile_native("fixed", path, "", out / f"{name}{d}", cp, "--save-temps")
             if name == "arith":
                 multicore.native_probe(out, f"arith{d}", f"probe{d}")
 

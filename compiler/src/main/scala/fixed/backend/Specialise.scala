@@ -18,7 +18,8 @@ final case class Request(owner: String, of: String, key: String)
   * and not yet chosen ([[Versions.rank]]); `weight` sums `8^d` over the requesting sites. The rounds
   * stop after one that chooses nothing. Clones requested by a `fip fn` body, by any function it reaches,
   * by the clones it forces and by their closures are mandatory (Rule CM5.5): chosen whatever the budget,
-  * uncharged, so that no request from outside what a `fip fn` reaches changes the code it runs.
+  * uncharged, so that no request from outside what a `fip fn` reaches changes the code it runs. So are those
+  * requested by what a lane of a `par` reaches, and those of functions that lead to one ([[leading]]).
   * A closure that a clone builds is lowered with it, at its types, and is not charged.
   */
 object Specialise:
@@ -62,7 +63,9 @@ object Specialise:
         val depth = Versions.depths(fns)
         val creators = fns.flatMap(f => built(f).map(_ -> f.name)).groupMap(_._1)(_._2)
         val creator = creators.view.mapValues(_.head).toMap
-        val region = Core.reach(lower.fips.keySet.filter(byName.contains).toSet, byName)
+        val lanes = byName.keySet.filter(Forks.lane)
+        val region = Core.reach(lower.fips.keySet.filter(byName.contains).toSet ++ lanes, byName)
+        val led = leading(lanes, fns)
         def mandatory(f: String): Boolean =
           region(f) || lower.typeClones.get(f).exists(forced) ||
             creators.getOrElse(f, Nil).exists(mandatory)
@@ -77,7 +80,7 @@ object Specialise:
           * recursion below a `fip fn` still does; bound the chain's depth if a program needs it.
           */
         val fip = forced ++ requests.collect {
-          case r if mandatory(r.owner) && !cloneOf(r.owner).contains(r.of) => (r.of, r.key)
+          case r if (mandatory(r.owner) || led(r)) && !cloneOf(r.owner).contains(r.of) => (r.of, r.key)
         }
         val fusing = needed ++ lower.needed
         val force = fip ++ fusing
@@ -107,6 +110,19 @@ object Specialise:
           Right(Result(lower, fns, candidates.toMap, spent))
       }
     round(Set.empty, Set.empty, Set.empty)
+
+  /** Whether a request is for a function that leads to one of `lanes`, itself or through a capability table that the
+    * site hands it: a shared version changes counts where the lanes of a clone only read (Rule CM5.5 item 5).
+    */
+  private def leading(lanes: Set[String], fns: List[Fn]): Request => Boolean =
+    if lanes.isEmpty then _ => false
+    else
+      val callees = fns.map(f => f.name -> Core.callees(f.body))
+      val to = Core.fix(lanes)(known => known ++ callees.collect { case (f, gs) if gs.exists(known) => f })
+      val handed = fns.flatMap(f =>
+        Regions.calls(f.body).collect { case (_, g, as) if as.exists(Core.entries(_).exists(to)) => (f.name, g) }
+      ).toSet
+      r => to(r.of) || handed((r.owner, r.of))
 
   /** The closures, `handle` subjects and fused loops ([[Fusion]]) whose code is part of `f`'s. */
   private def built(f: Fn): List[String] =

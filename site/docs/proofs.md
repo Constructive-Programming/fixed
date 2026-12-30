@@ -203,6 +203,6 @@ lake build
 The build checks the proofs, the examples, and an audit of the axioms the
 main theorems use; an admitted proof or a new axiom fails it.
 `formal/conformance/run.sh` runs the model's programs on the runtime; it needs
-clang. CI runs both, the check of the compiler's counted code, and the test
-of that checker
+clang. CI runs the Lean build, the runtime replay, the check of the compiler's
+counted code, and the test of that checker
 ([how to run it](https://github.com/Constructive-Programming/fixed/blob/main/formal/README.md#counted-code)).

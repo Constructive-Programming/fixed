@@ -1,8 +1,22 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.45
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
+**Status:** Draft v0.3.51
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.50.** Rule CM3.6, as built: a part of an array is copied as a block by one runtime function, `fx_array_part`, for every element. It replaces `fx_bytes_slice`, `fx_bytes_cons` and `fx_bytes_empty`. Rule CM4.3: an entry of `Sequencing.cons` takes nothing for the type of its tail, which is the satisfying type.
+
+**Changes from v0.3.49.** Rules CM4.2 and CM4.3 (owner's decision of 2026-12-29): every entry of a capability table takes one `Cleanup of T` for each type parameter of the member's own. Before, a member that built a recursive type at such a parameter was `B005` in a package, and others lost their results at an abort. As built: a frame of a continuation (`spec/memory_management.md` Rule MM18) reads its fields by the sizes that the witnesses give; before, a `multishot` operation in code that serves all types read a wrong field after a value of several words. In a clone, a type `C of T` with `C` known is the known type at `T`; before, it kept its old argument, and the compiler stopped or read a value in a wrong form.
+
+**Changes from v0.3.48.** Rule CM7.1: an entry of `nonMultishotRowVars` can name the type parameter of the value that is held.
+
+**Changes from v0.3.47.** Rule CM3.9, as built: a closure loads its captures before it joins the words of a flat parameter, so the copies for known callbacks (`spec/memory_management.md` §10.6) are made for a callback that takes a tuple, a `Maybe` or a record as well. Before, such a loop called the closure at each step, and a lane with such a call was `E113`. §7: in a linked program, a member that the compiler makes for a library's type calls itself by its own symbol; before, `fold` of such a type did not end.
+
+**Changes from v0.3.46.** Rule CM5.5, item 5 (new; owner's request of 2026-12-29): the clones that the lanes of a `par` need are built in every build mode. Rule CM4.3: a recursive nested function that is only called takes its captures as parameters, and no closure of it is built.
+
+**Changes from v0.3.45.** Rule CM3.4 (owner's decision of 2026-12-29, which changes item 3 of P2): a clone may use a layout of its own for a private value, one that never leaves code compiled for that layout. Rule CM3.6 agrees.
 
 **Changes from v0.3.44.** Rule CM3.6, as built: the packed array holds an element of any type but a resource: of several words, a reference, or an instance whose layout only its witness gives. Before, an element that was no immediate was `B005`.
 
@@ -87,7 +101,7 @@
 This document specifies:
 
 - The baseline version and its roots (§3).
-- The travel form, immediates, the rest form, accessors, and the rule that cloning never changes a layout (§3.3–§3.7).
+- The travel form, immediates, the rest form, accessors, and the rule that a clone changes the layout of private values only (§3.3–§3.7).
 - Witnesses: value witnesses, capability tables, hidden parameters, result witnesses, the convention of calls through a table (§4).
 - Specialisation: what a clone is, the budget, the score, mandatory specialisations, build modes (§5).
 - Packages: visibility and the public surface, floor entries, exported versions, symbol names, satisfactions in a link unit, what is and is not an ABI change (§6).
@@ -171,11 +185,17 @@ The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then imme
 
 **The runtime's data and the target.** The IR names the runtime's globals it reads (the first scratch stack's area `fx_frame_a`, the witnesses `fx_w_imm1` to `fx_w_imm8` and `fx_w_ref`) in the generic address space. The stack's area is thread-local, one for each lane; a build for `amdgcn`, which runs one lane, names it as an ordinary global. On `amdgcn` the device runtime defines them in device address spaces, and `llvm-link` casts the IR's references, so the same IR text serves that target too. That target (`fixed ship --target=amdgcn`) runs one work item with a device arena, buffers `Console` output for the host, and builds every program the host builds; it refuses only `--stats` and checked builds, with `B004` (`spec/memory_management.md` Rule MM16.4).
 
-### 3.4 Cloning never changes a layout (Rule CM3.4)
+### 3.4 A clone changes the layout of private values only (Rule CM3.4)
 
-A specialised version of a function (§5) uses the same memory layout for every value as the baseline version does. Layout changes only through **representation selection** (`spec/type_system.md` §6.5, §8 of this document), and the selected representation of a value is identified by its witness (§4).
+*(Changed by the owner's decision of 2026-12-29, `docs/decisions/P2-baseline-and-clones.md`, "Decision 3 changed". The rule had said that cloning never changes a layout.)*
 
-Consequences:
+A value that code of another version can meet has one memory layout, the same in the baseline version and in every specialised version of a function (§5). The layout of a type changes only through **representation selection** (`spec/type_system.md` §6.5, §8 of this document), and the selected representation of a value is identified by its witness (§4).
+
+A value is **private** to a specialised version, or to a group of them, if the compiler has proved that only code compiled for its layout ever reaches it: it is not passed to or returned from any other code, not stored in a value that other code can reach, and not handled through a witness, a table or a closure's generic entry. A specialised version may lay out a private value as it likes, or not store it at all. Where the proof fails, the value has the layout of its type. This is a permission: no program can count on it or observe it, except in its cost.
+
+As built, one thing uses it: a `Frame` cell that only code compiled for its layout reaches has no count word (`spec/memory_management.md` Rule MM3.1).
+
+Consequences, for a value that is not private:
 
 - A value built by a clone can be passed to a baseline version, and the reverse, with no conversion. The decision to clone one function never forces a decision about its callers or callees.
 - A clone may keep an immediate of known type in a narrower register and widen it when it stores the value in a slot. That is not a layout change.
@@ -231,11 +251,12 @@ As built, the prelude's packed array (`spec/stdlib.md` Rule S4.16.c) holds an el
 - An element of several words (Rule CM3.9) takes them all, 8 bytes each, one after the other. Its narrow fields are not packed.
 - A reference takes 8 bytes. An array of elements with references says so in its header (`spec/memory_management.md` Rule MM16.3), so its drop needs no type.
 - A read borrows the element from the array, as a field read borrows from a cell; a write takes the value over and drops the one that was there. A copy of a shared array counts each reference in it once more.
+- A **part** of an array (`tail`, `cons`, `trim`, the copy before a write) is a new array, made by `fx_array_part` from the number that says what an element is. It copies whole elements as one block, so it needs neither their type nor their fields. Where the old array is held alone, its references move and are not counted.
 - A **resource** is refused, since an array runs no release: `B005` where the element's type is known, and `E085` where generic code would keep one (`spec/quantities.md` Rule Q7.6.b).
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
 
-**Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type, so a value needs no conversion when it passes between code that knows its type and code that does not.
+**Density by selection.** A dense sequence is a satisfier (a packed array) that the selector picks at link when usage favours it (Rule CM8.4). The compiler never repacks the cells of another type. This keeps one layout per type for every value that is not private (Rule CM3.4), so a value needs no conversion when it passes between code that knows its type and code that does not.
 
 ### 3.7 Accessors for layouts not known at package compile (Rule CM3.7)
 
@@ -445,7 +466,7 @@ A baseline version takes its witnesses as hidden parameters before its declared 
 4. the evidence vector for the function's effect row (`spec/effects.md` §7);
 5. the destination, if the result is built in one (`spec/memory_management.md` Rule MM7.1).
 
-A method-level type parameter (`fold<R>`) is a type parameter of that method: its witness is passed at each call, and the tables of its bounds. So is a nested function's own type parameter (`fn inner(z: R is Show)` in a body): the nested function is a closure that takes the witness record of each of its own type parameters, in order of introduction, before its declared parameters, and each call by its name passes them at the call's types; the type parameters of the enclosing function it uses are captured like any other value. An anonymous bound in its parameters (`fn inner(z: is Show)`) is such a type parameter too (`spec/type_system.md` Rule 5.1.1). A generic nested function is called by its name, in its own body as well, or given where a generic function is expected (below); as another value (`let g = inner`) it is `error[B005]` in this slice *(coordinator's queue, item 27)*. A nested function that is not generic calls itself by name directly: the call, in its own body or in a function nested in it, is a call of a copy of its code (`code@direct`, an ordinary function) with the closure that body holds, so a tail self-call is a jump and its arguments may take frame cells (`spec/memory_management.md` Rule MM5.3). The closure is an argument like any other: the code owns the closure it receives (a call through the closure passes it), the direct copy borrows or owns it as its own uses decide (a nested `fip fn`'s direct copy owns every parameter, `spec/memory_management.md` Rule MM18.1.a), and whoever holds it last releases it, once; a closure with no captures is static and takes no count operation (`spec/memory_management.md` Rule PR3.2.a). As a value (`let f = go`, returned, passed) it is still the closure. A generic nested function still calls itself through its closure (its hidden arguments go with the call), and its arguments are then taken to escape. Two nested functions cannot call each other: a nested function's name is in scope only after its declaration (`T001`).
+A method-level type parameter (`fold<R>`) is a type parameter of that method: its witness is passed at each call, and the tables of its bounds. One `Cleanup of T` for each of them follows, in the order of introduction, before the receiver and the declared parameters. Every body of the member takes all of them, those that the compiler makes included, so all entries of a table are called in one way; a call at a type that needs no cleanup passes a closure that does nothing, which is static. The tail of `Sequencing.cons` is an exception: every body receives it as a value of the satisfying type (`spec/stdlib.md` Rule S4.14.b), so its type is no parameter of the member there, and an entry takes no witness, table or `Cleanup` for it. So is a nested function's own type parameter (`fn inner(z: R is Show)` in a body): the nested function is a closure that takes the witness record of each of its own type parameters, in order of introduction, before its declared parameters, and each call by its name passes them at the call's types; the type parameters of the enclosing function it uses are captured like any other value. An anonymous bound in its parameters (`fn inner(z: is Show)`) is such a type parameter too (`spec/type_system.md` Rule 5.1.1). A generic nested function is called by its name, in its own body as well, or given where a generic function is expected (below); as another value (`let g = inner`) it is `error[B005]` in this slice *(coordinator's queue, item 27)*. A nested function that is not generic calls itself by name directly: the call, in its own body or in a function nested in it, is a call of a copy of its code (`code@direct`, an ordinary function) with the closure that body holds, so a tail self-call is a jump and its arguments may take frame cells (`spec/memory_management.md` Rule MM5.3). The closure is an argument like any other: the code owns the closure it receives (a call through the closure passes it), the direct copy borrows or owns it as its own uses decide (a nested `fip fn`'s direct copy owns every parameter, `spec/memory_management.md` Rule MM18.1.a), and whoever holds it last releases it, once; a closure with no captures is static and takes no count operation (`spec/memory_management.md` Rule PR3.2.a). As a value (`let f = go`, returned, passed, or used in a lambda) it is still the closure. Where no such use exists, there is no closure *(2026-12-29)*: the nested function is an ordinary function that takes its captures as parameters before its declared ones, and so do the lanes of a `par` in it. Each capture is then borrowed, tested and specialised for a known callback (Rule CM5.5) as a parameter of a top-level function is. A nested `fip fn`, and one whose closure a function nested in it captures, keep the closure and the direct copy. A generic nested function still calls itself through its closure (its hidden arguments go with the call), and its arguments are then taken to escape. Two nested functions cannot call each other: a nested function's name is in scope only after its declaration (`T001`).
 
 **Generic functions as values.** A value whose function type owns type parameters (`spec/type_system.md` Rule 5.1.4) is a closure that takes the witness and the tables of each of them, in the order they are written, then the evidence of its row, then its declared parameters. Each call passes them at the types it picks. The row ends with one `Cleanup of T` for each of them, in the same order, and a call passes an entry for each, also where two are one type. Where a function is given for a function type that owns other type parameters than its own, a closure calls it: the lambda `(x) -> f(x)`, checked at the expected type.
 
@@ -509,7 +530,7 @@ cap Sequencing of Part:
     fn get(self, i: u64) -> Part
 
 cap Folding:
-    fn fold(init: R, f: (R, Part) -> R) -> R
+    fn fold(consume init: R, f: (R, Part) -> R) -> R
 ```
 
 | Requirement | Receiver | Other parameters | Why |
@@ -518,7 +539,7 @@ cap Folding:
 | `compare(self, other: Self) -> is Ordering` | `read` | `other`: `read` | the anonymous bound contains only itself |
 | `get(self, i: u64) -> Part` | `read` | `i`: `read` | the type variable `Part` contains only itself, not `Self` |
 | `push(self, x: Part) -> Self` | `own` | `x`: `own` | `Self` contains `Self`, and contains `Part`; exclusive pointer: `self` only |
-| `fold(init: R, f: (R, Part) -> R) -> R` | `read` | `init`: `own`; `f`: `read` | `R` contains only itself; a function type is not contained in a type variable |
+| `fold(consume init: R, f: (R, Part) -> R) -> R` | `read` | `init`: `own`; `f`: `read` | `R` contains only itself; a function type is not contained in a type variable |
 
 `push` updates `self` in place through the exclusive pointer while `x` stays shared. `get` borrows `self` and returns a `dup` of the part.
 
@@ -526,7 +547,7 @@ A satisfying type's method whose inferred demands differ from the convention is 
 
 A call of an effect operation through evidence keeps the convention of `spec/effects.md` Rule E7.7: the performer cannot see the clause, so it passes every argument under `own`.
 
-Arguments and results are slots (Rule CM3.3). Method-level type parameters pass their witnesses per call (Rule CM4.3).
+Arguments and results are slots (Rule CM3.3). Method-level type parameters pass their witnesses, tables and `Cleanup` per call (Rule CM4.3).
 
 The convention is provisional: before it is frozen, a benchmark with capability-bounded parameters measures it against passing every argument under `own` (OQ-CM18). The reason for it: under `own` everywhere a call through a table never borrowed, and the exclusive pointer needed exclusive ownership of the elements of a container as well as the container, so a polymorphic caller could not update a container in place while it shared the elements.
 
@@ -620,6 +641,8 @@ These are built whenever their conditions hold. They are not charged to the budg
 3. **What a `fip fn` body calls.** A clone that a call site inside a `fip fn` body, or inside any function the body reaches, requests is built whatever the budget, and is not charged, on both axes, so that no call from outside what a `fip fn` reaches decides, by taking a callee's budget, which version the `fip fn` runs. Without it the body would call a baseline version, whose witness operations and count tests are reference-count operations (Rule CM4.7), and the function would fail its contract in `--no-specialise` mode or once a callee's budget is spent. This is bounded: a clone forced in this way requests further clones of its own function as an ordinary candidate, not as a forced one.
 
 4. **Linear operations.** Use direct-style lowering for every operation verified under Rule E3.5 (Rule PR9.2), including inside known callbacks and specialized traversals. At known installations specialize the operation to its handler by a direct helper or inlining where the evidence is statically determined. Carry verified facts through aliases and clones, keeping distinct handler environments separate. An unknown handler with a declared guarantee may use an ordinary indirect call through handler evidence. Retain the general baseline for unknown control behavior. These requirements hold in every mode regardless of the optional copy budget. All ordinary restrictions on ordering and fusion still apply.
+
+5. **The lanes of a `par`** *(2026-12-29)*. `par` is a contract too (`spec/quantities.md` Rule Q5.13.e). Two kinds of clones are built whatever the budget, and are not charged: those requested by code that a lane reaches, and those of functions that lead to a lane, by their calls or through a capability table that the call site hands them. Shared code takes a count for each value that it hands to a callback, which a lane may not, so without this rule `--no-specialise` or a spent budget made a `par` run in order with no word. The bound of item 3 on a function's own clones holds here too.
 
 The copies of the functions a `fip fn` reaches made for its region (`spec/memory_management.md` Rule MM18.1.b, `h#b[<borrowed parameters>]`) and the borrowing copy `F#lend` of a `fip fn` (`spec/memory_management.md` Rule MM18.3) are not clones of either axis: they differ from their function only in which parameters they borrow, are built in every mode and are charged nothing.
 
@@ -784,7 +807,7 @@ The interface tier is sufficient to detect each of these by comparing two versio
 
 ## 7. The interface tier and the body tier
 
-**Implementation status.** Sections 7 and 8 describe the package and application link model. The [current compiler](../README.md#available-commands-and-reports) accepts single files and multi-file packages. The [provisional v1 format](../README.md#compiling-packages) supports public imports, an interface tier, optional Core bodies and LLVM exports. `fixed ship` invokes the target toolchain directly. The linker supports native package linking, selection reports, profiles and application locks. Selected representations affect single-source lowering. Rebinding representation references in compiled packages remains in progress.
+**Implementation status.** Sections 7 and 8 describe the package and application link model. The [current compiler](https://github.com/Constructive-Programming/fixed/blob/main/README.md#available-commands-and-reports) accepts single files and multi-file packages. The [provisional v1 format](https://github.com/Constructive-Programming/fixed/blob/main/README.md#compiling-packages) supports public imports, an interface tier, optional Core bodies and LLVM exports. `fixed ship` invokes the target toolchain directly. The linker supports native package linking, selection reports, profiles and application locks. Selected representations affect single-source lowering. Rebinding representation references in compiled packages remains in progress.
 
 A compiled package carries two kinds of information for its importers and for the application link besides object code.
 
@@ -796,7 +819,7 @@ Always present. For every public declaration:
 
 - its signature: types, the bounds of each type parameter (written where the signature first names it; a `data` or `cap` writes them in its `of` clause), effect row, `of` parameters; for a constant, that it is one, and the value of a literal constant that is a number or a truth value (every computed constant of an integer type or `bool` is one), which signatures may use as a capability-generator argument (`spec/type_system.md` Rules 5.13 and 6.3.3);
 - for each public function with type parameters, the entries of its capability tables that its code may call (Rule CM6.3);
-- each parameter's written `consume` flag and each public function's ownership contract (Rule Q7.6). The contract records the borrow, transfer, dispose or duplicate mode per parameter, any affine-only restrictions, whether the result carries ownership, the type parameters requiring cleanup evidence and concrete cleanup effects. It also records `nonMultishotRowVars`, the row variables (named or unnamed `""`) for which an owned resource is live across a callback call and which therefore must not be instantiated with an effect containing a `multishot` operation (`spec/quantities.md` Rule Q7.6.d, `E072`). Include inferred `Cleanup of T` entries in the exported row. Separately record the effect instances and payload types whose obligations can accompany an escaping failure, and the type parameters at which the function projects a payload without proof of a live clause. Preserve the defining identities and substitute the caller’s actual arguments before checking cleanup and projection. An instance carried only by suppression adds no catchable effect to the exported row (Rule E3.3.a). Importers validate and apply the contract even when bodies are unavailable. Capabilities carry their `singular` flag. These facts and the defining modules of imported effects participate in interface identity. Reconstruct the defining scope for cleanup rows without re-exporting its imports.
+- each parameter's written `consume` flag and each public function's ownership contract (Rule Q7.6). The contract records the borrow, transfer, dispose or duplicate mode per parameter, any affine-only restrictions, whether the result carries ownership, the type parameters requiring cleanup evidence and concrete cleanup effects. It also records `nonMultishotRowVars`, the row variables (named or unnamed `""`) for which an owned value is live across a callback call and which therefore must not be instantiated with an effect containing a `multishot` operation (`spec/quantities.md` Rule Q7.6.d, `E072`). An entry is the name of the row variable for a value of a known type with an obligation, and `{"row": …, "holds": T}` for one of the function's type parameter `T`, which refuses only a `T` with an obligation. Include inferred `Cleanup of T` entries in the exported row. Separately record the effect instances and payload types whose obligations can accompany an escaping failure, and the type parameters at which the function projects a payload without proof of a live clause. Preserve the defining identities and substitute the caller’s actual arguments before checking cleanup and projection. An instance carried only by suppression adds no catchable effect to the exported row (Rule E3.3.a). Importers validate and apply the contract even when bodies are unavailable. Capabilities carry their `singular` flag. These facts and the defining modules of imported effects participate in interface identity. Reconstruct the defining scope for cleanup rows without re-exporting its imports.
 - the signature facts of `spec/memory_management.md` Rule MM20.2, for the floor entry and for each exported version: demand per part, escape, class-polymorphic or fixed, result destination and result witness (Rule CM4.5), stack demand, `fip` level, key and symbol;
 - for effects, the declared uniform resumption modifier (`modifier`: `linear`, `affine`, `multishot` or null) and for each operation its effective declared resumption contract (`resumption`: `linear`, `affine`, `multishot`, or null for an abortive `-> !` operation) (`spec/effects.md` Rule E3.5). Both travel in the interface JSON and participate in the declaration's SHA-256 content hash. A change in either direction requires rechecking dependents, since callers rely on the declared contract and handlers must meet it. The compiler's inference of a locally verified direct tail resume is implementation evidence only, is local to the checked code and never replaces or strengthens the exported contract; it may be used at link only with the corresponding evidence;
 - its declared cost contracts and their verification status (`spec/cost.md`);
@@ -1012,13 +1035,13 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 
 | Document | Relationship |
 |---|---|
-| `spec/type_system.md` | §6.5 selects representations and never clones; Rule 6.5.5 is the disambiguation order of Rule CM8.4; §7.4.b.1–2 are the mandatory specialisations of Rule CM5.5; Rule 8.4 resolves satisfactions by `using` (Rule CM6.6); Rule 8.4.a records the satisfaction in the type (Rules CM6.5, CM6.6); §8.5 constructor resolution, settled for results by Rule CM4.5 |
-| `spec/quantities.md` | Demands are inferred on baseline Core and again on each clone; Rule Q9.3 defines the ownership axis of a key; Rule CM4.6 gives the convention where no demand can be inferred |
-| `spec/memory_management.md` | Rule MM7.3 is the value witness; Rule PR3.1 is the cell layout, whose tag Rule CM8.8 makes link-unique; Rule PR5.6 is the rule of two entries; §18 `fip`; Rule MM20.2 signature facts are the core of the interface tier; §19 carries the report of Rule CM5.8 |
-| `spec/effects.md` | Evidence vectors are the hidden parameters of Rule CM4.3(4); Rule E7.8 gives a function value its handlers; Rule E7.7 keeps `own` for operation arguments |
-| `spec/properties.md` | Rule P7.4 keys on the content hash; Rule P7.7.a needs Rule CM7.2; Rule P5.3.c uses Rule CM5.2; Rule P7.8 separates the facts lane from the measurement lane; Rule P7.9 produces the measurements of Rule CM8.6 |
-| `docs/decisions/P8-pbt-repositioning.md` | As the owner amended it: the test build becomes the falsifier build; the runners `fixed falsify`, `fixed test`, `fixed bench` |
-| `spec/cost.md` | Contracts in the interface tier; weakening one is an ABI change; Rule CT8.1 is viability at link; Rule CT8.3 is the cost fallback of Rule CM8.4 |
-| `spec/diagnostics.md` | Rules DG3.1–DG3.6: the diagnostic sinks; Rule DG3.6 prints through the type table of Rule CM8.8 |
-| `spec/reports.md` | Coverage, cardinality and the tool interface built on §7; Rule RP3.3 counters are the demand side of Rule CM8.6 |
-| `docs/decisions/P1`–`P6` | The decisions and the alternatives rejected; P6 is the source of v0.3 |
+| [`spec/type_system.md`](type_system.md) | §6.5 selects representations and never clones; Rule 6.5.5 is the disambiguation order of Rule CM8.4; §7.4.b.1–2 are the mandatory specialisations of Rule CM5.5; Rule 8.4 resolves satisfactions by `using` (Rule CM6.6); Rule 8.4.a records the satisfaction in the type (Rules CM6.5, CM6.6); §8.5 constructor resolution, settled for results by Rule CM4.5 |
+| [`spec/quantities.md`](quantities.md) | Demands are inferred on baseline Core and again on each clone; Rule Q9.3 defines the ownership axis of a key; Rule CM4.6 gives the convention where no demand can be inferred |
+| [`spec/memory_management.md`](memory_management.md) | Rule MM7.3 is the value witness; Rule PR3.1 is the cell layout, whose tag Rule CM8.8 makes link-unique; Rule PR5.6 is the rule of two entries; §18 `fip`; Rule MM20.2 signature facts are the core of the interface tier; §19 carries the report of Rule CM5.8 |
+| [`spec/effects.md`](effects.md) | Evidence vectors are the hidden parameters of Rule CM4.3(4); Rule E7.8 gives a function value its handlers; Rule E7.7 keeps `own` for operation arguments |
+| [`spec/properties.md`](properties.md) | Rule P7.4 keys on the content hash; Rule P7.7.a needs Rule CM7.2; Rule P5.3.c uses Rule CM5.2; Rule P7.8 separates the facts lane from the measurement lane; Rule P7.9 produces the measurements of Rule CM8.6 |
+| [`docs/decisions/P8-pbt-repositioning.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P8-pbt-repositioning.md) | As the owner amended it: the test build becomes the falsifier build; the runners `fixed falsify`, `fixed test`, `fixed bench` |
+| [`spec/cost.md`](cost.md) | Contracts in the interface tier; weakening one is an ABI change; Rule CT8.1 is viability at link; Rule CT8.3 is the cost fallback of Rule CM8.4 |
+| [`spec/diagnostics.md`](diagnostics.md) | Rules DG3.1–DG3.6: the diagnostic sinks; Rule DG3.6 prints through the type table of Rule CM8.8 |
+| [`spec/reports.md`](reports.md) | Coverage, cardinality and the tool interface built on §7; Rule RP3.3 counters are the demand side of Rule CM8.6 |
+| [`docs/decisions/P1`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P1-package-abi.md)–[`P6`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P6-resolution-round-2026-11-20.md) | The decisions and the alternatives rejected; P6 is the source of v0.3 |

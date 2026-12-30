@@ -20,7 +20,7 @@ NEW = """    char *end = buf + sizeof buf;
 
 
 def probe(out):
-    compile_native("fixed", SOURCES["fixed"], "scale", out / "fixed", classpath())
+    compile_native("fixed", SOURCES["fixed"], "scale", out / "fixed", classpath(), "--save-temps")
     runtime = (out / "fixed_rt.c").read_text()
     if runtime.count(OLD) != 1:
         raise RuntimeError("Review the current fx_show_u64 implementation before running this probe")

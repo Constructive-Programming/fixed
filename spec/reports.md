@@ -1,5 +1,7 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
+> Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
+
 **Status:** Draft v0.2.42
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-29
@@ -327,7 +329,7 @@ Layout reads the finite part of the count, of a primitive type and of a sum or p
 
 ## 5. The tool interface
 
-**Implementation status.** This section and Rule RP4.4 describe the target interface. See [available commands and reports](../README.md#available-commands-and-reports) for the current CLI, including supported output formats and the distinction between `props.lock` and the application lock.
+**Implementation status.** This section and Rule RP4.4 describe the target interface. See [available commands and reports](https://github.com/Constructive-Programming/fixed/blob/main/README.md#available-commands-and-reports) for the current CLI, including supported output formats and the distinction between `props.lock` and the application lock.
 
 ### 5.1 Tools read; they do not plug in (Rule RP5.1)
 
@@ -401,7 +403,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation or a call of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2). `E105`, an override that does not imply its parent, is retired (2026-11-30, `spec/properties.md` Rule P10.3); the number is never reused. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
 | `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g); `E109` (a declared `Substitutive` not met, `spec/stdlib.md` Rule S4.7.b, or declared on a primitive type, Rule S4.9.f); `E111` (a data invariant refuted or not shown where a value is built, `spec/properties.md` Rule P3.2.a); `E112` (a law of a declared order, of a size or of a monoid neither proved nor refuted nor assumed, `spec/stdlib.md` Rules S4.8.a, S4.16.i and S4.18.b) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |
-| `14` | `fip` contract, lane contract or the life of a borrow violated | package compile and the clones of a release link: effect, demand and memory inference | `E071`, `E110`, `E085`, `E113` (a lane of a `par` with an effect that does not abort, or that changes the count of a value made outside it, `spec/quantities.md` Rule Q5.13.e.1) |
+| `14` | `fip` contract, lane contract or the life of a borrow violated | package compile and the clones of a release link: effect, demand and memory inference | `E071`, `E110`, `E085`, `E113` (a lane of a `par` with an effect that does not abort, or that changes the count of a value made outside it, `spec/quantities.md` Rules Q5.13.e.1 and Q5.13.e.2) |
 | `15` | cost bound not met | package compile: cost checker | `E120` (not reported yet: cost props are deferred to a future release, `spec/cost.md` §1) |
 | `16` | no viable representation | selection, at package compile or application link | `E060` |
 | `17` | link error | application link | none yet: a package or symbol the link unit lacks, a lock file or profile file that cannot be read, or an invalid cost function or result |
@@ -461,12 +463,12 @@ The specs name further `W` codes that the compiler does not report yet: `W087`, 
 
 | Document | Relationship |
 |---|---|
-| `spec/properties.md` | Statuses (Rule P7.7), the verdict and its exit code (Rule P7.7.b, Rule RP5.5), compile-time finite enumeration (Rule P7.3), lanes (Rule P7.8), measurement and PGO (Rule P7.9), `unreachable` (Rule P9.2) |
-| `docs/decisions/P8-pbt-repositioning.md` | Repositioning of PBT as the owner amended it: retirement of `tested`, the falsifier, the split commands |
-| `spec/compilation_model.md` | Clone keys label counters; request counters are the measured weight of Rule CM5.4; the interface tier carries cardinality; choice points (Rule CM8.1), summaries (Rule CM8.3), the lock file (Rule CM8.5), the profile file (Rule CM8.6) |
-| `spec/cost.md` | Rule CT8.2 reads the counters as usage; Rule CT8.1 viability is shown in the link report |
-| `spec/diagnostics.md` | Rule DG3.3 keeps diagnostics out of the parametric count |
-| `spec/pattern_matching.md` | §6 exhaustiveness shares the inhabitant count |
-| `spec/type_system.md` | §6.4 refinement capabilities lower the count; Rule 6.5.5 names the disambiguation rule the link report shows |
-| `spec/memory_management.md` | §19 is the first report of the family |
-| `docs/decisions/P5-reports-and-tools.md` | The decision and the alternatives rejected |
+| [`spec/properties.md`](properties.md) | Statuses (Rule P7.7), the verdict and its exit code (Rule P7.7.b, Rule RP5.5), compile-time finite enumeration (Rule P7.3), lanes (Rule P7.8), measurement and PGO (Rule P7.9), `unreachable` (Rule P9.2) |
+| [`docs/decisions/P8-pbt-repositioning.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P8-pbt-repositioning.md) | Repositioning of PBT as the owner amended it: retirement of `tested`, the falsifier, the split commands |
+| [`spec/compilation_model.md`](compilation_model.md) | Clone keys label counters; request counters are the measured weight of Rule CM5.4; the interface tier carries cardinality; choice points (Rule CM8.1), summaries (Rule CM8.3), the lock file (Rule CM8.5), the profile file (Rule CM8.6) |
+| [`spec/cost.md`](cost.md) | Rule CT8.2 reads the counters as usage; Rule CT8.1 viability is shown in the link report |
+| [`spec/diagnostics.md`](diagnostics.md) | Rule DG3.3 keeps diagnostics out of the parametric count |
+| [`spec/pattern_matching.md`](pattern_matching.md) | §6 exhaustiveness shares the inhabitant count |
+| [`spec/type_system.md`](type_system.md) | §6.4 refinement capabilities lower the count; Rule 6.5.5 names the disambiguation rule the link report shows |
+| [`spec/memory_management.md`](memory_management.md) | §19 is the first report of the family |
+| [`docs/decisions/P5-reports-and-tools.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/decisions/P5-reports-and-tools.md) | The decision and the alternatives rejected |

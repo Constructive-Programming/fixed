@@ -87,7 +87,7 @@ const declarations = {
 
   effect_decl: $ => seq(
     optional('pub'),
-    optional('linear'),
+    optional($._resumption),
     'effect',
     field('name', $.type_identifier),
     optional(seq('of', $.of_args)),
@@ -128,6 +128,7 @@ const declarations = {
 
   fn_decl: $ => prec(1, seq(
     optional('pub'),
+    optional($._resumption),
     optional($.fip_modifier),
     optional('rec'),
     'fn',
@@ -154,6 +155,7 @@ const declarations = {
   // `fn name (` decision unambiguous.
   fn_decl_no_params: $ => seq(
     optional('pub'),
+    optional($._resumption),
     optional($.fip_modifier),
     optional('rec'),
     'fn',
@@ -182,6 +184,8 @@ const declarations = {
       seq('=', $.block_tail)
     )
   )),
+  // How often a handler may resume: on an effect, or on one of its operations.
+  _resumption: $ => choice('linear', 'affine', 'multishot'),
   fip_modifier: $ => seq('fip', optional(seq('(', choice('strict', $.number), ')'))),
   type_params: $ => seq('<', commaSep1($.type_identifier), optional(','), '>'),
   fn_params: $ => seq('(', optional(commaSep1($.fn_param)), optional(','), ')'),

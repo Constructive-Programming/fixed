@@ -4,7 +4,7 @@ When a format is a sum of shapes, `data` is the right tool: concrete,
 matchable variants. The derived `fold` still does most of the work
 ([`type_system.md` §7.4](../type_system.md)).
 
-Every sample on this page is taken from `examples/04_json.fixed`,
+Most samples on this page are taken from `examples/04_json.fixed`,
 which compiles and runs.
 
 ## The type

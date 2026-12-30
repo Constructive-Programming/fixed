@@ -517,7 +517,8 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
   let left := (going.head?.map (·.unfilled)).getD []
   unless going.all fun t => t.unfilled.all (fun h => left.contains h && s.open'.contains h) && left.all t.unfilled.contains do
     throw s!"branches of {shown names x} leave a hole unfilled"
-  unless ends.all fun t => left.all fun (y, _) => t.owner fuel y = one.owner fuel y do
+  unless ends.all fun t => left.all fun h =>
+      (t.pending == .yes && !t.open'.contains h) || t.owner fuel h.1 = one.owner fuel h.1 do
     throw s!"branches of {shown names x} leave a hole in different cells"
   -- The frame cells that a branch moved, a hole of theirs open, or gave to a call to fill.
   let moved := s.free.filter fun z => going.any (!·.free.contains z)

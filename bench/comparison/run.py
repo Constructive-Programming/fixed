@@ -51,7 +51,7 @@ def classpath():
     ))
 
 
-def compile_native(lang, source, module, exe, cp):
+def compile_native(lang, source, module, exe, cp, *flags):
     if lang in ("original", "fixed"):
         cmd = ["java", "-cp", cp, "fixed.Main", "ship", source]
     elif lang == "rust":
@@ -63,7 +63,7 @@ def compile_native(lang, source, module, exe, cp):
     else:
         cmd = ["blood", "build", f"suite.{module}.main", "--release"]
     cwd = HERE / "blood" if lang == "blood" else ROOT
-    subprocess.run([*cmd, "-o", exe], cwd=cwd, check=True)
+    subprocess.run([*cmd, *flags, "-o", exe], cwd=cwd, check=True)
 
 
 def build(out):

@@ -3,8 +3,8 @@ package fixed.typer
 import fixed.compileCode
 import fixed.util.DiagCode
 
-/** `Folding` for a type that asks for it (`spec/type_system.md` Rule 7.4.l). What it computes is in
-  * `modes/part_folds.fixed`.
+/** `Folding` and `Parallel` for a type that asks for them (`spec/type_system.md` Rules 7.4.l and 7.4.m). What they
+  * compute is in `modes/part_folds.fixed` and `modes/parallel_shapes.fixed`.
   */
 class PartFoldsSuite extends munit.FunSuite:
 
@@ -32,6 +32,38 @@ class PartFoldsSuite extends munit.FunSuite:
     }
     val inner = "data Bag of A:\n    Bag(a: A)\ndata D of A:\n    D(b: Bag of A)\nD satisfies Folding\n"
     assertEquals(errors(inner).map(_._1).distinct.size, 1)
+
+  test(
+    "Rule 7.4.m: `Parallel` alone gives a type its lanes where its shape has them, else the error says what has them"
+  ):
+    def asks(data: String) = compileCode(s"$data\nD satisfies Parallel\n").diagnostics.filter(_.isError)
+    val node = "data D of A:\n    E\n    N"
+    List(
+      s"$node(l: D of A, x: A, r: D of A)",
+      s"$node(kids: List of (D of A), other: D of A)",
+      "data D of A: D(a: A, b: A)",
+      "data D of (K, A): D(k: K, a: List of A, b: Maybe of A)",
+      "data D of A: D(only: Array of A)",
+      s"$node(chunk: Array of A, rest: D of A)"
+    ).foreach(data => assertEquals(asks(data), Nil, data))
+    List(
+      s"$node(x: A, rest: D of A)",
+      s"$node(x: A, kids: List of (D of A))",
+      "data D of A: D(only: A)",
+      "data D of A: D(only: List of A)",
+      s"data D of A: D(${(1 to 9).map(i => s"a$i: A").mkString(", ")})"
+    ).foreach { data =>
+      val found = asks(data)
+      assertEquals(found.map(_.message), List("D does not satisfy Parallel: missing parFoldMap, parMap"), data)
+      assert(found.head.suggestion.exists(_.contains("two to 8 fields that hold elements")), found.head.suggestion)
+    }
+
+  test("Rule 7.4.m: no member is made whose result must be that of one that the type writes"):
+    def asks(own: String) = errors(s"data D of A: D(a: A, b: A)\nD satisfies Parallel:\n    $own\n").map(_._2)
+    def missing(names: String) = List(s"D does not satisfy Parallel: missing $names")
+    assertEquals(asks("fn map(f: Part -> B) = D.D(f(self.b), f(self.a))"), missing("parMap"))
+    assertEquals(asks("fn foldMap(f: Part -> (M is Monoid)) -> M = f(self.a)"), missing("parFoldMap"))
+    assertEquals(asks("fn parFoldMap(f: Part -> (M is Monoid)) -> M = f(self.a)"), Nil)
 
   test("the laws of a program's monoid are owed until it assumes them, those of a capability that extends it too"):
     val laws = List("associates", "zeroLeft", "zeroRight")
