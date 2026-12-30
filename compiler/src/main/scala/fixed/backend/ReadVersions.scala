@@ -3,11 +3,11 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.Type
+import fixed.core.{SymbolId, Type}
 import fixed.prover.{Formula, Obligation}
 import fixed.typer.{ReadEntry, ReadGoal, ReadTables}
 
-/** Versions of a function without the tests its caller proved (`spec/stdlib.md` Rule S4.16.g). The entries of
+/** Versions of a function, or of the body of a member, without the tests its caller proved (`spec/stdlib.md` Rule S4.16.g). The entries of
   * the callee's table ([[ReadTables]]) that hold at a call are `granted` to the callee, lowered under a name of its own.
   * A call that grants nothing, a function value, a recursive call and a baseline version keep every test.
   */
@@ -45,22 +45,29 @@ private[backend] trait ReadVersions:
   protected def belowSign(op: PrimOp, m: Trees.MethodCall, sc: Scope): PrimOp =
     if inRange(m, sc) && (op == PrimOp.ToFloat || m.method == "truncateToU64") then PrimOp.Exact(op) else op
 
-  /** `body` lowered for `Raster.at`, written `fn`: with both coordinates `proved` (Rule S4.16.f), its `if` is [[taken]]. */
-  protected def provedAt[A](fn: Trees.FnLike, proved: Boolean)(body: => A): A =
-    val test = fn.body.toList.flatMap(Trees.subtrees).collectFirst { case i: Trees.IfExpr if proved => i }
-    val always = Obligation(Nil, Nil, Formula.Lit(true))
-    granting(test.map(i => ReadEntry(i.span, ReadTables.own, always)(i)).toList)(body)
-
-  /** Whether the condition of `i` is granted to the function being lowered. */
   protected def taken(i: Trees.IfExpr): Boolean = granted.value.exists(_.site eq i)
 
   /** The entries of the callee's table, by index, that call `t` of function `name` in `sc` grants. */
   protected def grants(name: String, t: Tree, sc: Scope): List[(ReadEntry, Int)] =
     val (id, decl) = decls(name)
+    if decl.fip.isDefined then Nil else grantsOf(id, t, sc)
+
+  /** The same for call `t` of `member` on a value of type `on`: of the table of the body it runs
+    * ([[fixed.typer.MemberBodies]]), or the `if` of `Raster.at` with both coordinates proved (Rule S4.16.f).
+    */
+  protected def grants(member: SymbolId, on: Type, t: Tree, sc: Scope): List[(ReadEntry, Int)] =
+    if isRaster(on) && inRange(t, sc) then
+      val test = dataOf(on).flatMap((d, _) => bodyOf(Type.TypeRef(d, Nil), member)).flatMap(_.fn.body).toList
+        .flatMap(Trees.subtrees).collectFirst { case i: Trees.IfExpr => i }
+      val always = Obligation(Nil, Nil, Formula.Lit(true))
+      test.map(i => ReadEntry(i.span, ReadTables.own, always)(i) -> 0).toList
+    else unit.typing.flatMap(s => s.bodies.of(s, on, member)).toList.flatMap(grantsOf(_, t, sc))
+
+  private def grantsOf(id: SymbolId, t: Tree, sc: Scope): List[(ReadEntry, Int)] =
     unit.typing.toList.flatMap { s =>
       val entries = s.tables.get(id).fold(Nil)(_.reads)
       val goals = s.types.callReads(t)
-      if decl.fip.isDefined || goals.size != entries.size then Nil
+      if goals.size != entries.size then Nil
       else entries.zip(goals).zipWithIndex.collect { case ((e, g), i) if holds(g, t, i, sc) => e -> i }
     }
 

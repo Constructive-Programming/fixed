@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.63
+**Status:** Draft v0.3.64
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.63.** Rule S4.16.g (owner's request of 2026-12-30, gap 28 of `docs/feature-matrix.md`): a call of a member runs a version of its body without the tests that the call proves, as a call of a `fn` does. Before, the body of a member kept every test.
 
 **Changes from v0.3.62.** Rule S4.18: `parMap` and `parFoldMap` take arrays of strings and of records with strings, where the function keeps no part of its argument (`spec/memory_management.md` Rule PR8.5). Before, they were `E113`.
 
@@ -1428,7 +1430,7 @@ fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
     Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))      // no test
 ```
 
-**Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. The same version leaves out the checks of the operations that the call proves (`spec/effects.md` Rule E3.6.e.6). A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a call that proves a further set runs the version that leaves out the most tests of those it proves, or the tested one *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.
+**Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The callee is a `fn`, or the body of the program that a member runs on the type of its receiver (`spec/effects.md` Rule E3.6.e.4). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a call of a member through a bound, whose body is not known there, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. The same version leaves out the checks of the operations that the call proves (`spec/effects.md` Rule E3.6.e.6). A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a call that proves a further set runs the version that leaves out the most tests of those it proves, or the tested one *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.
 
 ```fixed
 fn cell(img: Image, n: u64, x: u64, y: u64) -> f64 with Overflow + OutOfBounds = img.at(y * n + x)

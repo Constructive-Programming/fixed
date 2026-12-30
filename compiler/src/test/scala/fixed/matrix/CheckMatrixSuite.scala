@@ -29,13 +29,16 @@ object CheckMatrixSuite:
     val errors = ds.filter(_.severity == Severity.Error).map(_.code.toString).distinct.sorted
     if errors.isEmpty then "yes" else errors.mkString(" ")
 
-  /** The verdict on `src`: its errors, those of the backend where it has a `main`, or `test` if a read keeps its test. */
+  /** The verdict on `src`: its errors, those of the backend where it has a `main`, or `test` if a read keeps its test: one
+    * of `run` where there is a `run`, which has those of its calls that the call does not prove.
+    */
   def checked(src: String): String =
     val unit = compileCode(src)
     if unit.hasErrors then codes(unit.diagnostics)
     else if src.contains("fn main") then lowered(unit)
-    else if reads.findFirstIn(EffectReport.json(unit)).isDefined then "test"
-    else "yes"
+    else
+      val report = EffectReport.json(unit)
+      if reads.findFirstIn(report.drop(report.indexOf("\"function\":\"run\""))).isDefined then "test" else "yes"
 
   /** What the report has for a read that keeps its test: an index compared with a size, not with the end of a type. */
   private val reads = """"reads":\[[^\]]*size\(\)""".r

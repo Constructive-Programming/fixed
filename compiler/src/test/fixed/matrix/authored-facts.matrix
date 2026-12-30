@@ -1,5 +1,5 @@
 # An operation that is safe by a fact, by who wrote the code that states the fact or that holds the operation. `test`: a read
-# that keeps its test. The body of a member keeps its test at every call: only a `fn` has a version without it (gap 28).
+# that keeps its test.
 
 ## program
 fn from(lo: u64) -> cap of u64 =
@@ -102,7 +102,7 @@ data One:
 One satisfies Step
 
 fn run(i: u64, n: u64, a: Array of u64) -> u64 with OutOfBounds = if $when: One.One.step(i, n, a) else: 0
-=> yes | yes | test (gap 28)
+=> yes | yes | yes
 
 ## row inherited: a refined parameter of a requirement
 @code

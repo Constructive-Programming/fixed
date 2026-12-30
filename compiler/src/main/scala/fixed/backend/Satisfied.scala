@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.typer.{Imports, MemberTables, Members, Merges, Stdlib, TyperPhase}
+import fixed.typer.{Imports, MemberTables, Members, Merges, ReadEntry, Stdlib, TyperPhase}
 import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
@@ -59,7 +59,7 @@ private[backend] trait Satisfied extends Generated:
     * declared, and whether it is the prelude's; or the default body of a capability's member (Rule 6.1), typed with
     * `Self` the capability's own bound, at the arguments the satisfaction gives that capability.
     */
-  private case class Body(
+  protected case class Body(
       member: SymbolId,
       cap: SymbolId,
       capArgs: List[Type],
@@ -174,7 +174,8 @@ private[backend] trait Satisfied extends Generated:
   /** The body of `member` for the satisfying type `head`: by the member's identity, so that a body
     * written for a member that a child capability restates serves both (`spec/type_system.md` Rule 6.2.c).
     */
-  private def bodyOf(head: Type, member: SymbolId): Option[Body] = satisfactionBodies.get((head, unit.identity(member)))
+  protected def bodyOf(head: Type, member: SymbolId): Option[Body] =
+    satisfactionBodies.get((head, unit.identity(member)))
 
   /** The type `satisfies` bodies of a value of type `t` are keyed by: its data type at no arguments, or a scalar
     * type or `String`, whose program's bodies replace the compiler's.
@@ -209,7 +210,8 @@ private[backend] trait Satisfied extends Generated:
       t: Type,
       member: SymbolId,
       argTypes: List[Type],
-      result: Type
+      result: Type,
+      reads: List[(ReadEntry, Int)] = Nil
   ): Option[(String, List[Atom])] =
     val own = symbols.typeParamsOf(member)
     if instanceOf(t).isDefined && own.sizeIs <= 1 && symbols(member).kind == SymKind.Method then None
@@ -223,7 +225,7 @@ private[backend] trait Satisfied extends Generated:
         if sequencingCons(member) then List(at)
         else ownTypes(member, argTypes, result)
       val others = rs.flatMap(typeParamsIn).distinct.filterNot(params.contains)
-      satisfier(t).flatMap(satisfactionBody(_, member, params, rs))
+      satisfier(t).flatMap(satisfactionBody(_, member, params, rs, reads))
         .map(_ -> hiddenAt(bodyHidden(params ++ rs), params ++ others, args ++ others))
 
   /** The static member `method` of `t` with a body, the program's (`u8.parse`, `D.make`) or the prelude's
@@ -313,7 +315,7 @@ private[backend] trait Satisfied extends Generated:
     bodyOf(t, cap, name).orElse(derived(t, gen))
 
   /** The program's or the prelude's `satisfies` body of member `cap.name` for data type `t`, with its hidden arguments. */
-  private def bodyOf(t: Type, cap: String, name: String): Option[(String, List[Atom])] =
+  protected def bodyOf(t: Type, cap: String, name: String): Option[(String, List[Atom])] =
     val m = symbols.preludeMember(cap, name)
     m.filter(m => written(t, m.id)).flatMap(m =>
       dataOf(t).map((data, args) => member(data, args, None)(dataBody(m.id)(data, _, _)))
@@ -358,8 +360,11 @@ private[backend] trait Satisfied extends Generated:
     yield (tableOf(t, holder), Tables.members(symbols, holder).indexOf(member))
 
   /** The `satisfies` body of `member` for data type `d` at `args` and own type argument `r` (a generator for `member`). */
-  protected def dataBody(member: SymbolId, proved: Boolean = false)(d: SymbolId, args: List[Type], r: Type): String =
-    satisfactionBody(Type.TypeRef(d, Nil), member, args, List(r), proved).get
+  protected def dataBody(
+      member: SymbolId,
+      reads: List[(ReadEntry, Int)] = Nil
+  )(d: SymbolId, args: List[Type], r: Type): String =
+    satisfactionBody(Type.TypeRef(d, Nil), member, args, List(r), reads).get
 
   /** The `compare` of values of data type `t` and its hidden arguments: the `satisfies
     * Ord` body of the program or the prelude, else the derived one ([[derivedCompare]]). Its result is the prelude's `Order` (P6 D17).
@@ -641,14 +646,14 @@ private[backend] trait Satisfied extends Generated:
     * witnesses and tables of the type parameters these mention ([[bodyHidden]]), `self`, then the
     * member's parameters. The
     * parameters of the member's capability are the arguments the declaration writes, through the `extends` clauses
-    * where the member is inherited. `proved`: the version without the test the call proves ([[ReadVersions.provedAt]]).
+    * where the member is inherited. `reads`: what the call proves of the tests in the body ([[ReadVersions.grants]]).
     */
   protected def satisfactionBody(
       head: Type,
       member: SymbolId,
       args: List[Type],
       types: List[Type],
-      proved: Boolean = false
+      reads: List[(ReadEntry, Int)] = Nil
   ): Option[String] =
     bodyOf(head, member).map { b =>
       /** The member the body was written for: `member` or one that restates it, with its own type parameters in turn. */
@@ -663,14 +668,17 @@ private[backend] trait Satisfied extends Generated:
       val released = data.map(d => Cleanups.releasePrefix + symbols(d).name).filter(roots.contains)
       val exported = Imports.exportName(symbols, symbols.render(head), symbols(unit.identity(member)))
       val atOwn = args == ownIds.map(Type.TypeRef(_, Nil)) && rs.map(_._2) == openTypes(member, at)
-      val name =
+      val (name, entries) = versionFor(
         if released.isDefined && args == ownIds.map(Type.TypeRef(_, Nil)) &&
           symbols.preludeMember("Resource", "release").exists(_.id == unit.identity(member))
         then released.get
-        else if atOwn && !proved && roots.contains(exported) then exported
+        else if atOwn && roots.contains(exported) then exported
         else
           s"${symbols.render(at)} satisfies ${symbols(b.cap).name}: $static${b.fn.name}" +
-            rs.map((_, t) => s"[${shown(t)}]").mkString + (if proved then "!0" else "")
+            rs.map((_, t) => s"[${shown(t)}]").mkString
+        ,
+        reads
+      )
       val fn = b.fn
       if effectRow(m.info).effects.isEmpty then pureCode += name
       lawful(at, unit.identity(member)).foreach(monoids(_) = name)
@@ -712,7 +720,7 @@ private[backend] trait Satisfied extends Generated:
             memberEvidence(generic, rs.map(_._2), held, fn.span)(evs =>
               k(Rhs.Call(generic, hiddenAt(bodyHidden(own ++ open), ps, ts) ++ evs, false))
             )
-        b.from.fold(inPrelude.withValue(b.prelude)(provedAt(fn, proved)(code(name, sig, fn, held))))(pkg =>
+        b.from.fold(inPrelude.withValue(b.prelude)(granting(entries)(code(name, sig, fn, held))))(pkg =>
           forward(name, sig, scope)(callee(pkg))
         )
       }

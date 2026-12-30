@@ -139,6 +139,27 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "tested"
     )
 
+  test("Rule S4.16.g: the body of a member has a version for the calls that prove its reads or operations"):
+    val path = java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "member_callers.fixed")
+    val body = """define [^"]*"fx_u_([\w ]+) satisfies \w+: ([\w.]+)(![0-9,]+)?"""".r
+    val made = body.findAllMatchIn(ir("member_callers", java.nio.file.Files.readString(path), Mode.Default))
+      .map(m => s"${m.group(1)}.${m.group(2)}${Option(m.group(3)).getOrElse("")}").toSet
+    assertEquals(
+      made.filter(v => List("One", "Box", "Named").exists(v.startsWith)).toList.sorted,
+      List(
+        "Box of String.step!0",
+        "Box of bool.step",
+        "Named.next!0",
+        "Named.step!0",
+        "One.Self.pick!0",
+        "One.next!0",
+        "One.step",
+        "One.step!0",
+        "One.walk",
+        "One.walk!0,1"
+      )
+    )
+
   test("Rule S4.16.g: the kernels' reads in the neighbourhood of a pixel have no test"):
     def tested(name: String) =
       val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))

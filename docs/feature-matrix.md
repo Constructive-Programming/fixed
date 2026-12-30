@@ -124,7 +124,7 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
 | in a lane of a `par` | yes | yes | yes | yes | yes | yes | yes |
 | in a lambda that is passed on | yes | yes | yes | yes | yes | yes | yes |
 | in a `handle`, in a member's body | yes | yes | yes | yes | yes | yes | yes |
-| in a function at the top level that is called | yes | yes | yes | test | `E107` | `E111` | test |
+| in a function at the top level that is called | yes | yes | yes | yes | `E107` | `E111` | yes |
 | in a nested function (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
 | in a lambda bound by `let`, on its parameter (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
 | after `let _ = if i < n: 0 else: Fail.fail(1)` (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
@@ -138,8 +138,8 @@ pattern, and the refined parameter of a lambda.
   each of their calls (Rule E3.6.e.14), and the code after an `if` that aborts its condition (Rule E3.6.d, item 2): gap 9, until 2026-12-30.
 - In generic code an operation at `N` keeps its effect, and that is right: a bound says which laws hold, and no range (Rule E3.6.e.13;
   owner, 2026-12-30). What is lost there is a refinement or an invariant that says what the condition says.
-- "test" for a function that is called: its own body keeps the test, and the version that a proved call runs has none
-  (`spec/stdlib.md` Rule S4.16.g).
+- A call that proves a read of a function or of a member runs a version of the body without that test; the version that other
+  calls run keeps it (`spec/stdlib.md` Rule S4.16.g).
 
 ## Cut 3: prover × generics × distance
 
@@ -349,7 +349,7 @@ Fixed has no macros, but much of what runs, and most of what is proved, no one w
 | generated, with a computed argument | `T005` 27 | `T005` 27 | `T005` 27 |
 | an invariant with an `of` value | **gap** 26 | **gap** 26 | **gap** 26 |
 | inherited, with its own condition | yes | yes | yes |
-| inherited, the condition at the call | yes | yes | test, **gap** 28 |
+| inherited, the condition at the call (2026-12-30) | yes | yes | yes |
 | promised: the refined result of a requirement, through a bound | yes | yes | yes |
 | promised: a prop of the capability, which each satisfaction upholds | yes | yes | yes |
 | the same, which one satisfaction leaves open (`W116`) | `E080` | `E080` | test |
@@ -402,7 +402,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 6 | A generic function: a condition proves no refinement and no invariant that says the same, and its entries are not read at the type of the call. That an operation at a type parameter keeps its effect is right, and no part of this gap (owner, 2026-12-30) | lost proofs | 2, 3 |
 | 26 | An `of` value, `data Low of (lo: u64 = 1, …)`: an invariant that names it cannot be shown, `w.lo` is not found (Rule 7.3.b), and an interface leaves it out | lost proofs, refused | 10, 12 |
-| 28 | A read in the body of a member keeps its test where the call proves it; a `fn` has a version without it | lost proofs | 10 |
 
 **C. Recursions whose end is not seen.** They need `Diverge`, and with it they get no lanes.
 

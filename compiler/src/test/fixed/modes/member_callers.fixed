@@ -1,0 +1,59 @@
+// Rule S4.16.g for the body of a member: a call that proves a read or an operation in range runs a version of the body
+// without that test: one inherited (`step`), one a satisfaction writes, a static one, one of a generic type, one that reads a
+// field of `self`, and one that calls itself (`walk`, in its first step). A call through a bound, or that proves nothing, tests.
+use std.io.Console
+
+cap Step:
+    fn step(i: u64, a: Array of u64) -> u64 with OutOfBounds = a.at(i)
+    fn next(n: u64) -> u64 with Overflow
+    Self.fn pick(i: u64, a: Array of u64) -> u64 with OutOfBounds = a.at(i) + 0
+
+data One:
+    One
+
+One satisfies Step:
+    fn next(n: u64) = n + 1
+
+data Box of T:
+    Box(value: T)
+
+Box satisfies Step:
+    fn step(i: u64, a: Array of u64) = a.at(i).wrappingMul(2)
+    fn next(n: u64) = n.wrappingMul(1)
+
+data Named:
+    Named(at: u64)
+
+Named satisfies Step:
+    fn step(i: u64, a: Array of u64) = a.at(self.at)
+    fn next(n: u64) = n - self.at
+
+cap Walk:
+    fn walk(i: u64, a: Array of u64) -> u64 with OutOfBounds + Overflow + Diverge
+
+One satisfies Walk:
+    rec fn walk(i: u64, a: Array of u64) = if i == 0: a.at(0) else: a.at(i).wrappingAdd(self.walk(i - 1, a))
+
+fn inherited(i: u64, a: Array of u64) -> u64 with OutOfBounds = if i < a.size(): One.One.step(i, a) else: 0
+fn kept(i: u64, a: Array of u64) -> u64 with OutOfBounds = One.One.step(i, a)
+fn sum(n: u64) -> u64 = if n < 100: One.One.next(n) else: 0
+fn static(i: u64, a: Array of u64) -> u64 with OutOfBounds = if i < a.size(): One.pick(i, a) else: 0
+fn generic(i: u64, a: Array of u64) -> u64 with OutOfBounds = if i < a.size(): Box.Box("x").step(i, a) else: 0
+fn field(w: Named, a: Array of u64) -> u64 with OutOfBounds = if w.at < a.size(): w.step(9, a) else: 0
+fn less(w: Named, n: u64) -> u64 = if w.at <= n: w.next(n) else: 0
+fn bound(s: is Step, i: u64, a: Array of u64) -> u64 with OutOfBounds = if i < a.size(): s.step(i, a) else: 0
+fn through(i: u64, a: Array of u64) -> u64 with OutOfBounds = if i < a.size(): kept(i, a) else: 0
+fn walked(a: Array of u64) -> u64 with OutOfBounds + Overflow + Diverge = if 3 < a.size(): One.One.walk(3, a) else: 0
+
+fn past(a: Array of u64) -> String =
+    handle kept(5, a):
+        OutOfBounds.outOfBounds() => "past"
+        return(v) => v.show()
+
+fn shown(xs: List of u64) -> String = xs.fold("", (s, x) -> s.concat(x.show()).concat(" "))
+
+fn main() -> () with Console + OutOfBounds + Overflow + Diverge =
+    let a = Updating.tabulate(5, (i) -> i % 7 + 10)
+    Console.printLine(shown([inherited(2, a), kept(3, a), sum(4), static(1, a), generic(2, a), field(Named.Named(4), a)]))
+    Console.printLine(shown([less(Named.Named(4), 9), bound(One.One, 1, a), bound(Box.Box(true), 1, a), through(2, a), walked(a)]))
+    Console.printLine(past(a))

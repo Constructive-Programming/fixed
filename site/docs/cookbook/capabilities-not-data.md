@@ -152,7 +152,8 @@ The proof uses the conditions around the read, the size a `tabulate`
 was given, and the bounds of a list built in view. It may also use
 what a caller knows: if a call shows that `x < n`, `y < n` and
 `img.size() == n * n`, that call runs a version of the function where
-`img.at(y * n + x)` has no test. Any other call keeps the test.
+`img.at(y * n + x)` has no test. Any other call keeps the test. The
+same holds of a member whose body is known at the call.
 
 For values by column and row, the prelude has `Grid`
 ([`stdlib.md` Rule S4.16.f](../stdlib.md)):
