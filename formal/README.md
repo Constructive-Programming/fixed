@@ -296,6 +296,15 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   (`spare_reads`); a parameter of need zero is not used (`zero_unused`). `growing_iff`, `spare_short`: the search for
   texts that may grow finds all of them and no other. `added_right`: each parameter that the rule adds is spare and gets
   a value on a frame at every call. Examples show a program that breaks each condition.
+- `Results.lean`: functions whose result is a part of what they borrow, with no count of it (`docs/plans/parallel-lanes.md`,
+  "Borrowed results"; decided, not built). `Lends` is the check that the compiler is to make; it takes a set of functions for
+  granted, and any set that passes will do, so a function that calls itself may be in it. `run_fine`, `result_live`: the
+  result is a part of an argument or a constant, it lives as long as they do, and code that goes on with it reads no freed
+  cell. `run_kept`: it is the same in any heap that keeps what is owned. `read_same`: a caller that only reads it needs no
+  `dup` and `drop`; `take_ok`, `take_drop`: one that keeps it makes the reference first, and may then give the value up.
+  `builds_lend`: the function may make and drop cells of its own meanwhile. `lane_same`, `join_take`: a lane may make such
+  a call at any moment, and may give the result to the parent, which makes one reference at the join. `Examples`: the sum of
+  the lengths of an array's strings and the longest of them, in halves, and what breaks without each condition.
 - `Gifts.lean`: references that the parent makes for its lanes (Rule MM17.1.a). `give_ok`: any number of them, before the
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that

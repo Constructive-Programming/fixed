@@ -107,7 +107,40 @@ A loop whose call of itself is proved safe by what its round found stays in orde
 starts in the middle would read where no round before it has tested.
 
 Left: signed checked sums; a list that was built, which has no middle to start from; steps that read strings out of an
-array; the shared version of generic code, where `combine` is called through a table.
+array ("Borrowed results" below); the shared version of generic code, where `combine` is called through a table.
+
+## Borrowed results (owner's decisions of 2026-12-30)
+
+`ws.fold(0, (a, s) -> …)` over an array of strings stays in order, and the reason is not the string. The library reads an
+element with `$element(a, i)`, and the result of a function is always owned: it duplicates the string, and the step drops
+it. The same loop over positions, with `ws.at(i)`, counts nothing and runs in lanes. `map` of such an array stays in order
+for the same reason, and `parMap` and `parFoldMap` are `E113` there, also for `(w) -> w.concat("!")`, which
+`spec/stdlib.md` Rule S4.18 allows. Of 100 searches through a million strings, on a busy machine: `fold` 484 ms with one lane
+and 469 with 16; `at` 405 and 186.
+
+1. **A function lends its result** where each path that returns gives a part of what it borrows, or a constant. Its caller
+   makes a reference only if it keeps the result. A field that code reads itself is treated so already (Rule PR5.4.b); this
+   says the same of calls, and of the result of a branch. It is a rule for every function, not for `$element`: its body in
+   the place of the call does not help, since the result of an `if` is owned too.
+2. **The value so far may be borrowed too**, as a second step: the longest string, the first match. A run returns one of the
+   elements, and the parent makes one reference at the join.
+3. **A step that keeps many elements stays in order**: a filter, a grouping. The parent cannot know how many references to
+   make; that is Rule MM17.3.
+
+Order of work:
+
+1. **Done** (2026-12-30). Lean model, `Memory/Runtime/Results.lean`, on top of `Borrow.lean`, which is about borrowed arguments and
+   has plain values as results.
+2. The set of functions that lend: the greatest one that agrees with itself, on the code before counts (`Consume`). Then `Rc`, for
+   calls and branches, and the count checker (`formal/Counting`), whose functions all own their results today. The rule
+   goes into `spec/memory_management.md` with it.
+3. `fold`, `map`, `parMap` and `parFoldMap` of an array of strings and of records with strings, in lanes; measurements.
+4. A borrowed value so far.
+
+What to watch: a function called through a closure or a table, exported, or reached by a `fip fn` owns its result, as such a
+one owns its parameters; demand inference counts a result as kept (`Demands`), so a parameter whose part is returned is not
+one that is only read; and a call that was the last thing a function did may be so no more, if the caller has to hold the
+value until the result is read.
 
 ## What a lane needs of the code before it (owner's decision of 2026-12-30)
 

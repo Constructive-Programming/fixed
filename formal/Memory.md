@@ -111,6 +111,12 @@ arguments, and calls of the function to itself. It leaves out:
 - the caller's side: that it keeps the value, or its frame, until the call is over, also where the call was a tail call;
 - the native stack, and time. That borrowing pays on a frame is measured, not proved.
 
+**A result that is borrowed** (`Runtime/Results.lean`; decided, not built: `docs/plans/parallel-lanes.md`, "Borrowed
+results"). The model is code without its counts: that `Rc.scala` will place them so is not in it. A cell that a function
+owns is there while the call runs; when it ends is not modelled, only that its reference is no borrowed result. A flat
+value of several words, of which some are references, is no single result there. For lanes, `lane_same` is about one
+call, and `Reduce.lean` about the value of a loop that is cut; the two are not joined.
+
 A frame cell with a counted field (Rule MM4.2, case 1) is not legal in `Runtime/`. Borrowing would still be safe there
 (`lent_live`), but the C code's `fx_drop_moved` counts nothing for the fields of a frame cell, so owning code would not.
 

@@ -105,6 +105,13 @@ library, that proves properties of small models of Fixed.
   The compiler then copies functions; that no copy does more is checked on every
   test program, not proved.
 
+- **Returning a part without owning it.** A function that finds an element in an
+  array can return it without counting a reference: the result lives as long as
+  the array does, a caller that only reads it needs no count, and one that keeps
+  it makes the reference itself (`result_live`, `read_same`, `take_drop`). So parallel
+  lanes may call such a function on an array of strings that they share
+  (`lane_same`). This is proved for the model; the compiler does not do it yet.
+
 - **Values of several words.** The compiler and the runtimes compute the size of a
   type as the model does, and are tested against it.
   Every type has a size, also in code that is compiled once for all types: it

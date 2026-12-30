@@ -16,6 +16,7 @@ import Fixed.Memory.Runtime.Splice
 import Fixed.Memory.Runtime.Borrow
 import Fixed.Memory.Runtime.Framed
 import Fixed.Memory.Runtime.Spare
+import Fixed.Memory.Runtime.Results
 import Fixed.Layout
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
@@ -1110,3 +1111,47 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.Spare.added_right' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Spare.added_right
+
+/-- info: 'Fixed.Memory.Runtime.Results.run_fine' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.run_fine
+
+/-- info: 'Fixed.Memory.Runtime.Results.result_live' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.result_live
+
+/-- info: 'Fixed.Memory.Runtime.Results.run_kept' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.run_kept
+
+/-- info: 'Fixed.Memory.Runtime.Results.take_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.take_ok
+
+/-- info: 'Fixed.Memory.Runtime.Results.take_drop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.take_drop
+
+/-- info: 'Fixed.Memory.Runtime.Results.read_same' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.read_same
+
+/-- info: 'Fixed.Memory.Runtime.Results.builds_lend' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.builds_lend
+
+/-- info: 'Fixed.Memory.Runtime.Results.fork_kept' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.fork_kept
+
+/-- info: 'Fixed.Memory.Runtime.Results.lane_same' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.lane_same
+
+/-- info: 'Fixed.Memory.Runtime.Results.join_take' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.join_take
+
+/-- info: 'Fixed.Memory.Runtime.Results.Examples.code_passes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Results.Examples.code_passes

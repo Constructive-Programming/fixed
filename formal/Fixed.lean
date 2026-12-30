@@ -32,6 +32,7 @@ import Fixed.Memory.Runtime.Splice
 import Fixed.Memory.Runtime.Borrow
 import Fixed.Memory.Runtime.Framed
 import Fixed.Memory.Runtime.Spare
+import Fixed.Memory.Runtime.Results
 import Fixed.Layout
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
