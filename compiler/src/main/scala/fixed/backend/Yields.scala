@@ -589,9 +589,11 @@ object Yields:
       case Atom.Var(n, _) => n == v.name
       case _              => false
 
-    private def isWordExtract(rhs: Rhs): Boolean = rhs match
-      case Rhs.Call(FlatValues.word, List(_, _), true) => true
-      case _                                           => false
+    /** Whether `rhs` may come between a `handle`'s subject and the tests of its flags: a word of the subject's value, or
+      * what a proof relies on ([[Needs]]). */
+    private def beforeTests(rhs: Rhs): Boolean = rhs match
+      case Rhs.Call(FlatValues.word, List(_, _), true) | _: Rhs.Needs => true
+      case _                                                          => false
 
     /** Replace the `fx_yielding` test in a capturing handle's after-body: with `wrap` when a yield may escape to an
       * outer prompt, or, with `None`, by the normal path (no outer yield is possible). */
@@ -604,7 +606,7 @@ object Yields:
             case None    => if tail == Ret(out) then Some(normal) else None
         case _ => None
       def go(e: Expr): Option[Expr] = e match
-        case Let(p, rhs, b) if isWordExtract(rhs) => go(b).map(Let(p, rhs, _))
+        case Let(p, rhs, b) if beforeTests(rhs) => go(b).map(Let(p, rhs, _))
         case Let(ab, rhs @ Rhs.Call("fx_aborting", Nil, true), Let(out, Rhs.If(c, abortBranch, rest), tail))
             if isVar(c, ab) =>
           go(rest).map(rest2 => Let(ab, rhs, Let(out, Rhs.If(c, abortBranch, rest2), tail)))
@@ -684,7 +686,7 @@ object Yields:
 
     private def isCapturingBody(body: Expr): Boolean =
       def walk(e: Expr): Boolean = e match
-        case Let(_, rhs, b) if isWordExtract(rhs)                                                       => walk(b)
+        case Let(_, rhs, b) if beforeTests(rhs)                                                         => walk(b)
         case Let(ab, Rhs.Call("fx_aborting", Nil, true), Let(_, Rhs.If(c, _, rest), _)) if isVar(c, ab) =>
           walk(rest)
         case Let(_, Rhs.Call("fx_yield_catch", List(_), true), rest) =>
