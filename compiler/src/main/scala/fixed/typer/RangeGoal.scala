@@ -248,7 +248,7 @@ final private[typer] class RangeGoal(
   def term(t: Tree, scope: Map[String, SymbolId], sure: Boolean = true): Option[Term] =
     import Trees.BinOperator.*
     def ranged(v: Term) =
-      if sure then intType(t).foreach(vt => hyps += inRange(v, vt))
+      if sure then intType(t).foreach(vt => hyps ++= reliance.on(List(t.span), List(inRange(v, vt))))
       v
     t match
       case Trees.IntLit(v, _) => Some(Term.Const(v))
@@ -277,7 +277,7 @@ final private[typer] class RangeGoal(
         }
       case Trees.BinOp(op @ (Div | Mod), a, b, _) if sure && !isLiteral(b) =>
         intType(t).zip(term(a, scope)).zip(term(b, scope)).map { case ((vt, x), y) =>
-          val (q, r) = divided(x, y, vt)
+          val (q, r) = divided(x, y, vt, t.span)
           if op == Div then q else r
         }
 
@@ -290,7 +290,7 @@ final private[typer] class RangeGoal(
             val neg = Term.Sub(zeroC, y)
             hyps += Formula.Implies(gt(y, zeroC), Formula.And(lt(r, y), gt(r, neg)))
             hyps += Formula.Implies(lt(y, zeroC), Formula.And(gt(r, y), lt(r, neg)))
-            hyps += Formula.Cmp(CmpOp.Neq, y, zeroC)
+            hyps ++= reliance.on(List(t.span), List(Formula.Cmp(CmpOp.Neq, y, zeroC)))
           }
           term(a, scope, sure).foreach(x =>
             hyps += Formula.Implies(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Ge, r, zeroC))
@@ -331,7 +331,7 @@ final private[typer] class RangeGoal(
       case _                                            => intType(t).map(rangeOnly(t, scope, _))
 
   /** What the conditions known here say of floats and their truncations. */
-  private[typer] val floats = FloatBounds(s, ctx, this, reliance, () => naming.size == 1)
+  private[typer] val floats = FloatBounds(s, ctx, this, () => naming.size == 1)
 
   /** Counts the `if`s and `match`es read, at most [[maxBranchings]]. */
   private val branchings = Iterator.from(1)
@@ -395,12 +395,15 @@ final private[typer] class RangeGoal(
   /** The quotient `q` and the remainder `r` of `x / y` or `x % y` on type `vt` that ran, so `y != 0` and the quotient
     * fits (else it aborted): `x == q * y + r`, `r` nearer zero than `y` and of `x`'s sign (truncating).
     */
-  private def divided(x: Term, y: Term, vt: IntSort): (Term, Term) =
+  private def divided(x: Term, y: Term, vt: IntSort, at: Span): (Term, Term) =
     divisions.getOrElseUpdate(
       (x, y), {
         val (q, r) = (fresh(vt), fresh(vt))
-        hyps += Formula.Cmp(CmpOp.Neq, y, zeroC)
-        hyps ++= Products.division(x, y, Products.unsigned(Obligation(vars.toList, Nil, Formula.Lit(true))))(q, r)
+        val unsigned = Products.unsigned(Obligation(vars.toList, Nil, Formula.Lit(true)))
+        hyps ++= reliance.on(
+          List(at),
+          Formula.Cmp(CmpOp.Neq, y, zeroC) +: Products.division(x, y, unsigned)(q, r)
+        )
         (q, r)
       }
     )
@@ -883,7 +886,7 @@ final private[typer] class RangeGoal(
       at: List[LocalCall] = Nil
   ) =
     val (vs, premises) = ranges(over, known)
-    reliance.proof(effect, premises, at)(
+    reliance.proof(premises, at)(
       GoalProof(s, site, effect, vs, _, divisions.toMap)(goal, members.instances(vars.contains))
     )
 

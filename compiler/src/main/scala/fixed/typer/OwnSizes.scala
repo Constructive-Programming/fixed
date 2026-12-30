@@ -120,7 +120,7 @@ object OwnSizes:
         e match
           case Trees.MethodCall(a, _, Some(List(j)), _)
               if s.memberOf(e).contains("Indexed" -> "get") && s.typeOf(a).exists(Ranges.reaches(s, _, "Updating")) =>
-            g.sizeHere(a).zip(g.here(j)).foreach(g.placed)
+            g.sizeHere(a).zip(g.here(j)).foreach((n, x) => g.hyps ++= g.placed(n, x))
           case _ => ()
         g.sizeHere(Trees.Ident("self", e.span)).zip(g.here(Trees.Ident(i, e.span))).exists((n, x) =>
           g.shows(Formula.And(Formula.Cmp(CmpOp.Ge, x, RangeGoal.zeroC), Formula.Cmp(CmpOp.Lt, x, n)))

@@ -1,8 +1,9 @@
 package fixed.typer
 
+import fixed.ast.Trees.LambdaExpr
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, SymKind, SymbolId}
-import fixed.prover.{CmpOp, Formula, IntSort, Obligation, Sort, Term}
+import fixed.prover.{CmpOp, Formula, IntSort, IntVars, Obligation, Sort, Term}
 import fixed.util.Span
 
 /** What holds at a call of a nested `fn` or of a lambda that a `let` binds, the one at `at`: the premises `hyps` over
@@ -12,7 +13,7 @@ import fixed.util.Span
   */
 final case class LocalCall(
     at: Span,
-    vars: List[(String, IntSort)],
+    vars: IntVars,
     hyps: List[Formula],
     positions: List[Formula],
     relied: List[Tree],
@@ -21,7 +22,7 @@ final case class LocalCall(
     inside: List[Span]
 ):
   /** `vs` with the variables of this call, and what makes the parts of a parameter those of the value passed. */
-  def joined(vs: List[(String, IntSort)]): (List[(String, IntSort)], List[Formula]) =
+  def joined(vs: IntVars): (IntVars, List[Formula]) =
     val parts =
       for
         (p, a) <- same
@@ -47,13 +48,12 @@ object LocalCalls:
 
   /** The context of the initialiser of `let`, inside a function where it is a lambda with a name. */
   def initialiser(let: Trees.LetExpr)(using ctx: Context): Context = (let.pattern, let.init) match
-    case (_: Trees.BinderPat, l: Trees.LambdaExpr) => ctx.copy(inside = l.span :: ctx.inside)
-    case _                                         => ctx
+    case (_: Trees.BinderPat, l: LambdaExpr) => ctx.copy(inside = l.span :: ctx.inside)
+    case _                                   => ctx
 
-  /** `s` where `id` is named at `span`: a use that is no call may run the function anywhere. */
-  def named(s: TyperState, id: SymbolId, span: Span)(using ctx: Context): TyperState =
-    if ctx.callee.contains(span) then s
-    else code(s, id).fold(s)((at, _) => s.copy(locals = s.locals.updated(at, None)))
+  /** `s` where `id` is named, not called: whatever has the value may run the function anywhere. */
+  def named(s: TyperState, id: SymbolId): TyperState =
+    code(s, id).fold(s)((at, _) => s.copy(locals = s.locals.updated(at, None)))
 
   /** `s` with what holds at call `t`, if it names a local function. */
   def called(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
@@ -113,7 +113,7 @@ object LocalCalls:
   /** The span and the parameters of the local function that `id` is, none for a `_`. */
   private def code(s: TyperState, id: SymbolId): Option[(Span, List[Option[SymbolId]])] =
     s.lets.get(id) match
-      case Some((l: Trees.LambdaExpr, _)) =>
+      case Some((l: LambdaExpr, _)) =>
         s.contextOf(l.body).map(at => l.span -> l.params.map(p => at.local.get(p.name)))
       case None if s.symbols(id).kind == SymKind.Fn =>
         Some(s.symbols(id).span -> Ranges.valueParams(s, id).map(Some(_)))
@@ -123,11 +123,11 @@ object LocalCalls:
     * function of `inside` whose calls are known; where it does not at a call, with those of each call of the function
     * around that, too. The functions asked for are [[RangeGoals.inside]].
     */
-  def prove(s: TyperState, inside: List[Span], vs: List[(String, IntSort)], hyps: Vector[Formula], reading: Boolean)(
-      proves: (List[(String, IntSort)], Vector[Formula], List[LocalCall]) => Boolean
+  def prove(s: TyperState, inside: List[Span], vs: IntVars, hyps: Vector[Formula], reading: Boolean)(
+      proves: (IntVars, Vector[Formula], List[LocalCall]) => Boolean
   ): Option[List[Tree]] =
     val asked = Iterator.from(1)
-    def at(inside: List[Span], vs: List[(String, IntSort)], hyps: Vector[Formula], from: List[LocalCall])
+    def at(inside: List[Span], vs: IntVars, hyps: Vector[Formula], from: List[LocalCall])
         : Option[List[Tree]] =
       s.goals.inside ++= inside
       inside.iterator.flatMap(s.known.locals.get).nextOption().flatMap { calls =>

@@ -77,7 +77,6 @@ final private[typer] class FloatBounds(
     s: TyperState,
     ctx: Context,
     goal: RangeGoal,
-    reliance: Reliance,
     named: () => Boolean
 ):
   /** The bounds of the float `u` in `scope`, a binding or a field read ([[FloatBound]]), each with the code before the
@@ -94,7 +93,7 @@ final private[typer] class FloatBounds(
   /** Whether the float `u` truncated is in the range of `vt`, by the conditions known here (Rule E3.6.e.7). */
   def truncates(u: Tree, vt: VarType): Boolean =
     val known = of(u, ctx.local).filter(_._1.within(vt))
-    reliance.needed(known.flatMap(_._2))
+    goal.reliance.needed(known.flatMap(_._2))
     known.map(_._1.upper).distinct.sizeIs == 2
 
   /** The floats whose bounds are being read: an integer that one is compared with may be its own truncation. */
@@ -115,8 +114,8 @@ final private[typer] class FloatBounds(
           e <- b.integer.flatMap(goal.term(_, _))
           op = if !b.upper then CmpOp.Ge else if b.strict then CmpOp.Lt else CmpOp.Le
         do
-          val bound = reliance.on(code, List(Formula.Cmp(op, Term.Var(name), e)))
-          goal.hyps ++= reliance.on(if above.contains(Nil) then Nil else above.flatten, bound)
+          val bound = goal.reliance.on(code, List(Formula.Cmp(op, Term.Var(name), e)))
+          goal.hyps ++= goal.reliance.on(if above.contains(Nil) then Nil else above.flatten, bound)
         val _ = reading.remove(name)
       Term.Var(name)
     }

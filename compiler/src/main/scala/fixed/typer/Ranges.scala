@@ -761,10 +761,11 @@ object Ranges:
     * where the call establishes the refinement; named as a value, its calls would not (`E107`).
     */
   def reference(s: TyperState, id: SymbolId, span: Span)(using ctx: Context): TyperState =
-    if ctx.callee.contains(span) || ctx.erased then s
+    if ctx.callee.contains(span) then s
     else
+      val named = LocalCalls.named(s, id)
       val own = valueParams(s, id).map(p => s"parameter ${s.symbols(p).name}" -> s.symbols.refinementsOf(p))
-      own.find(_._2.nonEmpty).fold(s)((parameter, rs) => usedAsValue(s, parameter, rs, id, span))
+      own.find(_._2.nonEmpty && !ctx.erased).fold(named)((parameter, rs) => usedAsValue(named, parameter, rs, id, span))
 
   private[typer] def usedAsValue(
       s: TyperState,

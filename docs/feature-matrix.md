@@ -109,10 +109,7 @@ let p = Known.Known(i, x, a)     // its invariant is i < a.size(), proved by x
 let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1, i, a, i)
 ```
 
-  They ran in lanes until 2026-12-26, and with an `i` out of range `y` read at `a[i]` with no test before `x` failed: `SIGSEGV`. Since
-  2026-12-30 the compiler records of each proof which code before it must have returned (`typer/Reliance.scala`), and a call whose proofs, or
-  those of the steps it runs first, need the first call or what stands between waits for it (`backend/Proofs.scala`, `modes/forks_known`).
-  Any other call still costs no lanes.
+  In lanes, with an `i` out of range, `y` would read at `a[i]` before `x` failed (`spec/quantities.md` Rule Q5.13.a, `modes/forks_known`).
 
 ## Cut 2: obligation × position of the code × source of the fact
 

@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Argument, SymKind, SymbolId, Type}
-import fixed.prover.{CmpOp, Formula, IntSort, Sort, Term, VarType}
+import fixed.prover.{CmpOp, Formula, IntSort, IntVars, Sort, Term, VarType}
 
 /** A type parameter whose bound reaches `Integral`, in a range goal (`spec/effects.md` Rule E3.6.e.13): integers of an
   * unknown range, from `N.min` to `N.max`, that has 0 to 127 as the range of each integer type does. A goal proved of it
@@ -30,10 +30,10 @@ private[typer] object IntegerParams:
     )
 
   /** The variables that name the limits of `t`, the least first; an integer type's are numbers. */
-  def limits(t: IntSort): List[(String, IntSort)] = List(t.least, t.greatest).collect { case Term.Var(n) => n -> t }
+  def limits(t: IntSort): IntVars = List(t.least, t.greatest).collect { case Term.Var(n) => n -> t }
 
   /** `vars` with the limits of their type parameters, and what is known of these ranges and of the values in them. */
-  def ranged(vars: List[(String, IntSort)]): (List[(String, IntSort)], List[Formula]) =
+  def ranged(vars: IntVars): (IntVars, List[Formula]) =
     val params = vars.collect { case (_, t: Sort.Unbounded) => t }.distinct
     val ends = params.flatMap(limits)
     val ranges = params.flatMap(t =>

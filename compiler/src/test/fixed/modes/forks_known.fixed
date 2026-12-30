@@ -215,11 +215,92 @@ rec fn wide(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fai
         let y = wide(k - 1, i, p.a, p.i)
         x.wrappingAdd(y).wrappingAdd(c)
 
-fn shown(r: () -> u64 with Fail of u64 + OutOfBounds + Overflow + Diverge) -> String with Diverge =
+// What shows that the read is safe is that the arithmetic between the calls had a value.
+rec fn less(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with OutOfBounds + Overflow =
+    if k == 0: slow(1000000, z)
+    else:
+        let x = less(k - 1, i, a, z)
+        let q = a.size() - (i + (x % 2 + 1))
+        let p = Known.Known(i, q, a)
+        let y = less(k - 1, i, a, p.a.at(p.i))
+        x.wrappingAdd(y).wrappingAdd(q)
+
+data Divisor:
+    Divisor(d: u64, q: u64)
+
+    prop ok: forall (w: Self) -> w.d > 0 && 0 <= w.q
+
+rec fn over(k: u64, d: u64, z: u64) -> u64 with DivideByZero =
+    if k == 0: slow(1000000, z)
+    else:
+        let x = over(k - 1, d, z)
+        let q = x / d
+        let p = Divisor.Divisor(d, q)
+        let y = over(k - 1, d, 100 / p.d)
+        x.wrappingAdd(y).wrappingAdd(q)
+
+// The second call ends only for a `j` that passes the test.
+rec fn ended(k: u64, j: u64) -> u64 with Fail of u64 =
+    if k == 0: slow(1000000, j)
+    else:
+        let x = ended(k - 1, 0)
+        let _ = if j < k: 0 else: die(j)
+        x.wrappingAdd(ended(j, 0))
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, build(i + 1))
+    )
+
+fn total(xs: List of u64, i: u64, a: Array of u64, q: u64 is knows(i, a)) -> u64 with OutOfBounds =
+    let s = xs.fold(0, (t, e) -> t.wrappingAdd(e))
+    slow(9, a.at(i)).wrappingAdd(s).wrappingAdd(q)
+
+fn shows(i: u64, a: Array of u64) -> u64 is knows(i, a) with Fail of u64 = if i < a.size(): 0 else: Fail.fail(7)
+
+// `total` has a fold, so its code stands in place of the call, and so does its read.
+rec fn within(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(1000000, z)
+    else:
+        let x = within(k - 1, i, a, z)
+        let c = shows(i, a)
+        let w = total(upto(2), i, a, c)
+        let y = within(k - 1, i, a, z)
+        x.wrappingAdd(y).wrappingAdd(w)
+
+data Summed:
+    Summed(i: u64, x: u64, s: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> 0 <= w.x && w.i < w.a.size()
+
+data Held:
+    Held(p: Summed, z: u64)
+
+fn summed(xs: List of u64, i: u64, a: Array of u64, x: u64) -> Summed with Overflow =
+    let s = xs.fold(0, (t, e) -> t.wrappingAdd(e))
+    let r = a.size() - (i + x)
+    let q = r - 1
+    Summed.Summed(i, q, s, a)
+
+// As before, with the proof inside the function: `p` is built where the call was, and only its words are left.
+rec fn parts(k: u64, i: u64, a: Array of u64, z: u64) -> Two with OutOfBounds + Overflow =
+    if k == 0: Two.Two(slow(1000000, z), 1)
+    else:
+        let x = parts(k - 1, i, a, z)
+        let p = summed(upto(3), i, a, x.i % 2)
+        let h = Held.Held(p, k)
+        let y = parts(k - 1, i, a, h.p.a.at(h.p.i) % 4)
+        Two.Two(x.i.wrappingAdd(y.i).wrappingAdd(h.p.s), 2)
+
+fn shown(r: () -> u64 with Fail of u64 + OutOfBounds + Overflow + DivideByZero + Diverge) -> String with Diverge =
     handle r():
         Fail.fail(e) => s"failed $e"
         OutOfBounds.outOfBounds() => "outside"
         Overflow.overflow() => "too much"
+        DivideByZero.divideByZero() => "by zero"
         return(v) => v.show()
 
 fn main() -> () with Console + Diverge =
@@ -244,4 +325,9 @@ fn main() -> () with Console + Diverge =
         Console.printLine(shown(() -> reads(4, n, a, 2)))
         Console.printLine(shown(() -> handled(4, n, a, 2)))
         Console.printLine(shown(() -> second(4, n, a, 2)))
-        Console.printLine(shown(() -> wide(4, n, a, 2))))
+        Console.printLine(shown(() -> wide(4, n, a, 2)))
+        Console.printLine(shown(() -> less(3, n, Updating.tabulate(5, (i) -> i), 1)))
+        Console.printLine(shown(() -> over(3, i.wrappingSub(n), 1)))
+        Console.printLine(shown(() -> ended(4, n.wrappingSub(1))))
+        Console.printLine(shown(() -> within(3, n, a, 2)))
+        Console.printLine(shown(() -> parts(3, n, Updating.tabulate(6, (i) -> i), 2).i)))

@@ -13,6 +13,9 @@ sealed trait Sort:
   /** The number of values, when the sort has finitely many. */
   def size: Option[BigInt]
 
+/** The integer variables of a goal, by name. */
+type IntVars = List[(String, IntSort)]
+
 /** A sort whose values the prover reads as integers. */
 sealed trait IntSort extends Sort:
   /** Whether a literal `v` of this type is in the fragment. */

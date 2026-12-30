@@ -7,9 +7,10 @@ import scala.sys.process.{Process, ProcessLogger}
 import scala.util.Using
 
 import fixed.CompilationUnit
-import fixed.ast.Trees.SatisfiesDecl
+import fixed.ast.Trees
+import fixed.ast.Trees.{LambdaExpr, SatisfiesDecl}
 import fixed.core.{EffectRow, SymKind, SymbolId, Type, render}
-import fixed.typer.TyperPhase
+import fixed.typer.{Stdlib, TyperPhase}
 import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
 /** Versioned Core and what M10 inferred about it; `fips` are the `fip fn` instances, `candidates`
@@ -310,7 +311,13 @@ object Backend:
       words <- if flat then FlatValues(s.fns, lower) else Right(s.fns)
     yield
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
-      val proofs = Proofs((unit.typing.toList :+ TyperPhase.prelude).flatMap(_.goals.relied), spans, lower.copied)
+      val trees = unit.tree.toList ++ Stdlib.prelude ++ unit.externalModules.values.flatten
+      val proofs = Proofs(
+        (unit.typing.toList :+ TyperPhase.prelude).flatMap(_.goals.relied),
+        trees.flatMap(Trees.subtrees).collect { case l: LambdaExpr => l.span },
+        spans,
+        lower.copied
+      )
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
       val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet, unit.constantSteps)

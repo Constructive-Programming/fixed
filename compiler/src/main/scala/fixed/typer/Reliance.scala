@@ -2,6 +2,7 @@ package fixed.typer
 
 import scala.collection.mutable
 
+import fixed.ast.Trees.MethodCall
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, SymbolId, Type}
 import fixed.prover.{Formula, Obligation, Result}
@@ -35,14 +36,14 @@ final private[typer] class Reliance(s: TyperState, ctx: Context, site: Span):
   def renamed(r: String => String): List[(Formula, List[Span])] =
     from.toList.map((h, code) => Obligation.renamed(h, r) -> code)
 
-  /** What `ask` finds of the goal that removes `effect` from the premises `hyps`, among them those of the calls `at` of
+  /** What `ask` finds of a goal from the premises `hyps`, among them those of the calls `at` of
     * local functions ([[LocalCalls]]), kept where it is a proof and takes a premise that code before the goal gives.
     */
-  def proof(effect: String, hyps: Vector[Formula], at: List[LocalCall])(
+  def proof(hyps: Vector[Formula], at: List[LocalCall])(
       ask: Vector[Formula] => (Result, Obligation)
   ): (Result, Obligation) =
     val found = ask(hyps)
-    if found._1.proved && effect != "T027" then
+    if found._1.proved then
       val all = (from.toList ++ at.flatMap(_.after)).groupMapReduce(_._1)(_._2)(_ ++ _)
       val code = hyps.flatMap(all.getOrElse(_, Nil)).distinct.sortBy(-_.start)
       def without(out: Set[Span]) =
@@ -71,16 +72,16 @@ final private[typer] class Reliance(s: TyperState, ctx: Context, site: Span):
     */
   def code(t: Tree, scope: Map[String, SymbolId]): List[Span] =
     val whole = t match
-      case Trees.Ident(n, _)                                   => scope.get(n).toList.flatMap(bound)
-      case Trees.Ascribed(a, _, _)                             => code(a, scope)
-      case m: Trees.MethodCall if m.args.isEmpty || element(m) => code(m.receiver, scope)
-      case _                                                   => Nil
+      case Trees.Ident(n, _)                             => scope.get(n).toList.flatMap(bound)
+      case Trees.Ascribed(a, _, _)                       => code(a, scope)
+      case m: MethodCall if m.args.isEmpty || element(m) => code(m.receiver, scope)
+      case _                                             => Nil
     whole ++ s.goals.stopping(t)(Trees.subtrees(t).filter(u => s.goals.relying(u.span) || stops(u)).map(_.span))
 
   /** [[code]] of what a `let` binds to `id`. */
   def bound(id: SymbolId): List[Span] = s.lets.get(id).toList.flatMap(code(_, _))
 
-  private def element(m: Trees.MethodCall): Boolean = s.memberOf(m).contains("DenseIndexed" -> "at")
+  private def element(m: MethodCall): Boolean = s.memberOf(m).contains("DenseIndexed" -> "at")
 
   /** Whether `t` itself may stop: arithmetic, or a call of what has an effect. */
   private def stops(t: Tree): Boolean =

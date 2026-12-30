@@ -168,7 +168,7 @@ object Typer:
       case None     => (s.error(DiagCode.T001, span, s"not found: $name"), Type.NeverType)
       case Some(id) =>
         val d = s.symbols(id)
-        val used = Ranges.reference(LocalCalls.named(s, id, span), id, span)
+        val used = Ranges.reference(s, id, span)
         d.kind match
           case SymKind.ValueParam | SymKind.Local => (used, d.info)
           case SymKind.Fn                         =>
