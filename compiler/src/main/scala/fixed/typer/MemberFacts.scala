@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Argument, Context, Denotation, Met, SymKind, SymbolId, SymbolicTerm, Type, render}
+import fixed.core.{Argument, Context, Denotation, Met, SymKind, SymbolId, Type, render}
 import fixed.typer.Ranges.{after, establish, passed, returning, run, unproved, usedAsValue, valueParams}
 
 /** The refinements that a capability writes on a member's parameters and on its result (`spec/effects.md` Rule E3.6.e):
@@ -63,7 +63,7 @@ object MemberFacts:
 
   /** The `self` that `r` names. */
   private def ofSelf(s: TyperState, r: Type.RefinementType): Option[SymbolId] =
-    r.valueArgs.collectFirst { case SymbolicTerm.BoundVar(p) if s.symbols(p).kind == SymKind.Local => p }
+    r.valueArgs.flatMap(_.names).find(s.symbols(_).kind == SymKind.Local)
 
   /** The member that first declares `member`, its parameters, and the arguments of a call that the body `fn` in the
     * scope `in` stands for.

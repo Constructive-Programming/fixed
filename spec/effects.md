@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.70
+**Status:** Draft v0.3.71
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.70.** Rule E3.6.e.14, point 4: arithmetic in an argument of the generator (`spec/type_system.md` Rule 6.3.3) is computed by the test, and may need `Overflow` in the row of the function.
 
 **Changes from v0.3.69.** Rule E3.6.e.9: the proof that a step of a `fold` keeps the size may take the size of what the step gets to be that of `init`, so a step may build its value anew.
 
@@ -588,7 +590,7 @@ fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                         // E080
 1. **The body** takes the requirement as true, as without `else`. The effect is not in the row of `dot`.
 2. **A call that proves the requirement** is the call without `else`: no test and no effect.
 3. **A call that does not** evaluates the arguments, tests the requirements with an `else` that it does not prove, from the left, and then calls the function. A requirement that is proved adds neither a test nor an effect. Where a test fails the call performs the effect, before any work of the body, also where the body would not have needed the requirement. The effect is in the row of the caller, and `E080` there names the requirement that is not proved. A requirement without `else` is still `E107` where it is not proved.
-4. **The test** is the props of the generator, of the value of the argument. So each prop consists of comparisons, `&&`, `||`, `!`, `implies`, `if`, arithmetic and calls. A `forall` is no test, and neither is a prop that uses a top-level name which a parameter of the function hides. The test performs nothing: arithmetic in a prop cannot overflow (`spec/properties.md` Rule P4.2, `E103`).
+4. **The test** is the props of the generator, of the value of the argument. So each prop consists of comparisons, `&&`, `||`, `!`, `implies`, `if`, arithmetic and calls. A `forall` is no test, and neither is a prop that uses a top-level name which a parameter of the function hides. The test performs nothing: arithmetic in a prop cannot overflow (`spec/properties.md` Rule P4.2, `E103`). Arithmetic in an argument of the generator may: of `a: is Line + ofSize(n + 1) else OutOfBounds` the test computes `n + 1`, so the function has to declare `Overflow`, or the requirement is `E115`.
 5. **The effect** has one operation, without parameters, of type `!`: `OutOfBounds`, `DivideByZero`, `Overflow`, or one that the program declares so.
 6. **`E115`** is an `else` that breaks point 4 or 5, or that is in another place: on a parameter of a member, of a local `fn` or without a refinement of its own.
 7. **Only a call by name** may test. `x |> f(y)`, and `f` used as a value, are `E107` where a function type does not state the requirement; write the lambda. A `pub fn` of a package may not have a requirement, with or without `else`.

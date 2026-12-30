@@ -324,9 +324,13 @@ extension (table: SymbolTable)
         case Nil      => ""
         case a :: Nil => s" of ${render(a)}"
         case _        => as.map(render).mkString(" of (", ", ", ")")
+    def operand(st: SymbolicTerm): String = st match
+      case _: SymbolicTerm.Op => s"(${term(st)})"
+      case _                  => term(st)
     def term(st: SymbolicTerm): String =
       st match
         case SymbolicTerm.BoundVar(sym) => table(sym).name
+        case SymbolicTerm.Op(op, l, r)  => s"${operand(l)} ${op.symbol} ${operand(r)}"
         case SymbolicTerm.LitString(v)  => s"\"$v\""
         case SymbolicTerm.LitChar(v)    => s"'$v'"
         case SymbolicTerm.LitInt(v)     => v.toString

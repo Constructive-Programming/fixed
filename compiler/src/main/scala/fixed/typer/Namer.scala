@@ -2,6 +2,7 @@ package fixed.typer
 
 import fixed.ast.*
 import fixed.core.*
+import fixed.prover.{Obligation, Props, Term}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 
 /** The signature pass (`docs/plans/phase-3-typer.md` §4.2, §5.1). Enters one symbol per top-level
@@ -844,9 +845,40 @@ object Namer:
     "top-level fn or of a capability's method, without a default, on a parameter of the function type of one or of a " +
     "static member's, and on the result of a top-level fn or of a method, so far"
 
+  /** Arithmetic in an argument of a refinement (`spec/type_system.md` Rule 6.3.3): of integer literals it is one, any
+    * other stands as written, for the prover.
+    */
+  private def arithmetic(c: Ctx, op: Trees.BinOperator, a: Tree, b: Tree, span: Span): (Ctx, Option[SymbolicTerm]) =
+    import SymbolicTerm.{LitInt, Op}
+    def operand(ci: Ctx, t: Tree) = symbolicTerm(ci, t) match
+      case (cj, Some(v)) if !whole(cj, v) =>
+        (cj.error(DiagCode.T005, t.span, "arithmetic in a refinement argument is on integers"), None)
+      case other => other
+    val (c1, x) = operand(c, a)
+    val (c2, y) = operand(c1, b)
+    val divides = op == Trees.BinOperator.Div || op == Trees.BinOperator.Mod
+    x.zip(y).fold((c2, None)) {
+      case (_, LitInt(w)) if divides && w == 0 =>
+        (c2.error(DiagCode.T025, span, "constant arithmetic: division by zero"), None)
+      case (LitInt(v), LitInt(w)) =>
+        (c2, Obligation.constant(Props.arithmetic(op)(Term.Const(v), Term.Const(w))).map(LitInt(_)))
+      case (_, _: (SymbolicTerm.BoundVar | Op)) if divides =>
+        (c2.error(DiagCode.T005, b.span, "a refinement argument divides by a constant only"), None)
+      case (v, w) => (c2, Some(Op(op, v, w)))
+    }
+
+  /** Whether `v` is a whole number: a literal, arithmetic, or a parameter of an integer type. */
+  private def whole(c: Ctx, v: SymbolicTerm): Boolean = v match
+    case _: (SymbolicTerm.LitInt | SymbolicTerm.Op) => true
+    case SymbolicTerm.BoundVar(p)                   => Members.expandAliases(c.table, List(c.table(p).info)).exists {
+        case Type.PrimType(n) => integer(n)
+        case _                => false
+      }
+    case _ => false
+
   /** A refinement-call argument as a symbolic term. */
   private def symbolicTerm(c: Ctx, tree: Tree): (Ctx, Option[SymbolicTerm]) =
-    tree match
+    Trees.bare(tree) match
       case Trees.IntLit(v, _)                                            => (c, Some(SymbolicTerm.LitInt(v)))
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(v, _), _) => (c, Some(SymbolicTerm.LitInt(-v)))
       case Trees.FloatLit(v, _)                                          => (c, Some(SymbolicTerm.LitFloat(v)))
@@ -858,8 +890,12 @@ object Namer:
           case (c1, Some(id)) if !Set(SymKind.ValueParam, SymKind.Local)(c1.table(id).kind) =>
             (c1.error(DiagCode.T005, span, s"refinement argument $name is not a parameter"), None)
           case (c1, id) => (c1, id.map(SymbolicTerm.BoundVar(_)))
+      case Trees.BinOp(op, a, b, span) if Props.arithmetic.contains(op) => arithmetic(c, op, a, b, span)
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, span)              =>
+        arithmetic(c, Trees.BinOperator.Sub, Trees.IntLit(0, span), a, span)
       case other =>
-        (c.error(DiagCode.T005, other.span, "refinement argument must be a literal or a parameter"), None)
+        val what = "refinement argument must be a literal, a parameter or arithmetic on these"
+        (c.error(DiagCode.T005, other.span, what), None)
 
   /** A `with` clause: its effect row. */
   private def effects(c: Ctx, tree: Tree): (Ctx, EffectRow) =

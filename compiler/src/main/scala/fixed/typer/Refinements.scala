@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.core.{Met, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type}
-import fixed.prover.{CmpOp, Formula, Obligation, Prover, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Obligation, Props, Prover, Term, VarType}
 import fixed.typer.Invariants.Value
 
 /** What a refinement claims of a value (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"): `u64 is
@@ -24,12 +24,15 @@ object Refinements:
   ): Either[String, Formula] =
     val name = symbols(r.generator).name
     val params = symbols.membersOf(r.generator).filter(_.kind == SymKind.ValueParam).map(_.name).toList
-    val args = r.valueArgs.map {
-      case SymbolicTerm.LitInt(v)   => Value.Num(Term.Const(v))
-      case SymbolicTerm.LitBool(b)  => Value.Bool(Formula.Lit(b))
-      case SymbolicTerm.BoundVar(p) => bound(p)
-      case _                        => Value.Unknown
-    }
+    def value(t: SymbolicTerm): Value = t match
+      case SymbolicTerm.LitInt(v)    => Value.Num(Term.Const(v))
+      case SymbolicTerm.LitBool(b)   => Value.Bool(Formula.Lit(b))
+      case SymbolicTerm.BoundVar(p)  => bound(p)
+      case SymbolicTerm.Op(op, l, r) => (value(l), value(r)) match
+          case (Value.Num(x), Value.Num(y)) => Value.Num(Props.arithmetic(op)(x, y))
+          case _                            => Value.Unknown
+      case _ => Value.Unknown
+    val args = r.valueArgs.map(value)
     val props = symbols.propsOf(r.generator).filter(p => accepted(p.span))
     for
       _ <- Either.cond(!r.elements, (), s"$name is said of the elements")

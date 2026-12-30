@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.62
+**Status:** Draft v0.5.63
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.34.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.62.** Rule 6.3.3 (owner's decision of 2026-12-30): an argument of a refinement may be arithmetic, also on parameters: `ofSides(n / 2, n / 2)`.
 
 **Changes from v0.5.61.** Rule 6.3.0, "What may stand before `is`" (owner's decision of 2026-12-30): `Self` may.
 
@@ -980,7 +982,14 @@ A top-level constant is admitted however its value is computed (Rule 5.13, item 
 
 The argument stands for the value of that parameter in the call. It is a premise about it in the body, and an obligation with the argument passed for it at the call (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"). Nothing is evaluated, so the termination argument of this rule is unchanged. A refinement with a parameter takes no part in the identity of a type (Rule 6.3.1 compares only refinements that are part of one) nor in the choice of a representation, and is erased. A later parameter is `T001`, since it is not in scope yet; any other value of the run is an error: `T005` where a name is not a parameter (`refinement argument side is not a parameter`). The relaxation earlier versions planned ("any total expression") stays withdrawn as a plan; it would also have to say what `Diverge` and effects mean in such an expression (Rule 7.4.h).
 
-**As built.** An argument is a literal, signed or not, a parameter, or `self` in a capability's method. Neither a `let` nor arithmetic over constants is read yet, though the table admits them.
+**Arithmetic as an argument** (owner's decision of 2026-12-30). An argument may be `+`, `-`, `*`, `/`, `%` or a negation on integer literals, constants and parameters of the signature: `-> is Image + ofSides(n / 2, n / 2)`, `a: is Line + ofSize(n * 2 + 1)`.
+
+- It is on whole numbers, as in a prop, and performs nothing: `below(n - 1)` admits no value where `n` is 0, and `n + 1` does not overflow. Only the test of a requirement with an `else` computes it, in the type of `n`, so that the function has to declare the effect (`spec/effects.md` Rule E3.6.e.14).
+- A parameter in it is of a primitive integer type or an alias of one; any other is `T005`. So is a parameter whose type is a type parameter, `N is Integral` too.
+- `/` and `%` divide by a constant. A divisor that is not one is `T005`, and 0 is `T025`.
+- Of constants alone it is the literal that it gives: `below(2 * 3)` is `below(6)`.
+
+**As built.** An argument is a literal, signed or not, a top-level constant, a parameter, arithmetic on these, or `self` in a capability's method. A local `let` is not read.
 
 **Aliases with value parameters.** A type alias may take value parameters (`type PortRange(min: u16, max: u16) = u16 + between(min, max)`; grammar `TypeAliasParams`). The alias is expanded where it is used, and the rule above is checked on the expansion: `PortRange(1024, 2048)` is `u16 + between(1024, 2048)` and is legal; `PortRange(lo, 9000)` with `lo` an earlier parameter of the signature is `u16 + between(lo, 9000)` and is as legal as it. Inside the alias's own declaration its parameters stand for the constants of each use. (Owner's decision, fourth round of P6.)
 

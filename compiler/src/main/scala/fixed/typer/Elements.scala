@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, Met, SymKind, SymbolId, SymbolicTerm, Type}
+import fixed.core.{Context, EffectBound, Met, SymKind, SymbolId, Type}
 import fixed.prover.{Formula, Obligation, Term, VarType}
 import fixed.typer.Ranges.{bounded, isArray, tails, unproved}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
@@ -105,7 +105,7 @@ private[typer] object Elements:
     case l: Trees.LambdaExpr => each(tails(l.body).filterNot(never(s, _)))(e => has(s, e, m)(using at(s, e)))
     case Trees.Ident(n, _)   =>
       val fixed = ctx.lookup(n).filter(s.symbols(_).kind == SymKind.Fn).toList.flatMap(s.symbols.refinementsOf)
-        .filter(r => !r.elements && !r.valueArgs.exists { case _: SymbolicTerm.BoundVar => true; case _ => false })
+        .filter(r => !r.elements && r.valueArgs.forall(_.names.isEmpty))
       follows(s, f, List(Met(fixed, Nil)), m)
     case _ => Left(f.span -> unknown)
 

@@ -625,6 +625,17 @@ object Props extends Phase:
     import Trees.BinOperator as B
     Map(B.Eq -> CmpOp.Eq, B.Neq -> CmpOp.Neq, B.Lt -> CmpOp.Lt, B.Le -> CmpOp.Le, B.Gt -> CmpOp.Gt, B.Ge -> CmpOp.Ge)
 
+  /** The arithmetic operators of Fixed and the prover's. */
+  val arithmetic: Map[Trees.BinOperator, (Term, Term) => Term] =
+    import Trees.BinOperator as B
+    Map(
+      B.Add -> Term.Add.apply,
+      B.Sub -> Term.Sub.apply,
+      B.Mul -> Term.Mul.apply,
+      B.Div -> Term.Div.apply,
+      B.Mod -> Term.Mod.apply
+    )
+
   /** `a && b`, `a || b` and `a implies b`: the operands, and the formula the connective makes of theirs. */
   object Connective:
     def unapply(e: Tree): Option[(Tree, Tree, (Formula, Formula) => Formula)] = e match

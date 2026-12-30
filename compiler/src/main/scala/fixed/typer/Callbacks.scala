@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Argument, Context, Met, SymKind, SymbolId, SymbolicTerm, render}
+import fixed.core.{Argument, Context, Met, SymKind, SymbolId, render}
 import fixed.typer.Ranges.{establish, passed, unproved, valueParams}
 import fixed.util.Span
 
@@ -57,10 +57,7 @@ object Callbacks:
         valueParams(si, p).zip(types).foldLeft((si, locals)) { case ((sj, known), (q, t)) =>
           val (table, id) = sj.symbols.enter(sj.symbols(q).name, f, SymKind.ValueParam, t, fn.span)
           val rs = table.refinementsOf(q).map(r =>
-            r.copy(valueArgs = r.valueArgs.map {
-              case SymbolicTerm.BoundVar(b) => SymbolicTerm.BoundVar(known.getOrElse(b, b))
-              case literal                  => literal
-            })
+            r.copy(valueArgs = r.valueArgs.map(_.renamed(b => known.getOrElse(b, b))))
           )
           (sj.copy(symbols = table.refined(id, rs)), known.updated(q, id))
         }._1

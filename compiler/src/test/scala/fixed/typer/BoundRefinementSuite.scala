@@ -152,6 +152,36 @@ class BoundRefinementSuite extends munit.FunSuite:
       s"${third}fn g(n: u64) -> f64 = if n > 1: made(n).at(2) else: 0.0" -> List(E080 -> "made(n).at(2)")
     )
 
+  test("an argument of a refinement may be arithmetic on whole numbers (Rule 6.3.3)"):
+    val below = "fn below(n: u64) -> cap of u64 =\n    prop under: Self < n\n\n" +
+      "fn long(n: u64) -> cap of Line =\n    prop same: Self.size() == n\n\n" +
+      "fn ones(n: u64) -> Array of f64 = Updating.tabulate(n, (_i) -> 1.0)\n\nlet wide: u64 = 4\n\n"
+    val halved = "fn halved(n: u64, a: is Image + ofSides(n, n)) -> is Image + ofSides(n / 2, n / 2) with Overflow =\n"
+    val last = s"${below}fn last(n: u64, _i: u64 is below(n - 1)) -> u64 = n\n\n"
+    val odd = s"${below}fn odd(n: u64, a: is Line + long(n * 2 + 1), i: u64 is below(n)) -> f64 = a.at(2 * i)\n\n"
+    accepted(
+      s"$halved    Grid.tabulate(n / 2, n / 2, (x, y) -> a.at(2 * x + 1, 2 * y))",
+      s"${last}fn g(n: u64) -> u64 = if n > 5: last(n, 4) else: 0",
+      s"${odd}fn g() -> f64 = odd(3, ones(7), 2)",
+      s"${below}fn f(a: is Line + long(2 * wide)) -> f64 = a.at(7)\n\nfn g() -> f64 = f(ones(8))",
+      s"${below}fn f(a: Line, n: u64 is below(-(-4))) -> f64 = if a.size() > 3: a.at(n) else: 0.0",
+      s"${below}fn f(n: u64, a: is Line + long(n + 1) else OutOfBounds) -> f64 with Overflow = a.at(n)\n\n" +
+        "fn g(a: Line) -> f64 with Overflow + OutOfBounds = f(3, a)"
+    )
+    refused(
+      s"$halved    Grid.tabulate(n / 2, n, (x, y) -> a.at(x, y))" ->
+        List(E107 -> "Grid.tabulate(n / 2, n, (x, y) -> a.at(x, y))"),
+      s"${last}fn g(n: u64) -> u64 = if n > 4: last(n, 4) else: 0" -> List(E107 -> "4"),
+      s"${odd}fn g() -> f64 = odd(3, ones(6), 2)" -> List(E107 -> "ones(6)"),
+      s"${below}fn f(n: u64, _i: u64 is below(n / 0)) -> u64 = n" -> List(T025 -> "n / 0"),
+      s"${below}fn f(_i: u64 is below(1 % 0)) -> u64 = 1" -> List(T025 -> "1 % 0"),
+      s"${below}fn f(n: u64, m: u64, _i: u64 is below(n / m)) -> u64 = n" -> List(T005 -> "m"),
+      s"${below}fn f(x: f64, _i: u64 is below(x * 2)) -> f64 = x" -> List(T005 -> "x"),
+      s"${below}fn f(a: Line, _i: u64 is below(a.size() - 1)) -> Line = a" -> List(T005 -> "a.size()"),
+      s"${below}fn f(n: u64, _a: is Line + long(n + 1) else OutOfBounds) -> u64 = n\n\n" +
+        "fn g(a: Line) -> u64 with OutOfBounds = f(3, a)" -> List(E115 -> "n + 1")
+    )
+
   test("a static member may refine its result `Self`, which each body proves and each call knows"):
     val mk = "fn long(n: u64) -> cap of Line =\n    prop same: Self.size() == n\n\n" +
       "cap Mk extends RandomAccess of (f64, u64):\n    Self.fn make(n: u64) -> Self is long(n)\n\n" +

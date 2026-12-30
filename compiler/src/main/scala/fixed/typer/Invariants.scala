@@ -483,7 +483,6 @@ object Invariants:
     }
 
     def value(t: Tree, env: Env): Either[String, Value] =
-      import Trees.BinOperator.*
       Trees.bare(t) match
         case Props.IntLiteral(v)                                          => Right(Value.Num(Term.Const(v)))
         case Trees.BoolLit(b, _)                                          => Right(Value.Bool(Formula.Lit(b)))
@@ -501,15 +500,8 @@ object Invariants:
           }
         case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) =>
           term(a, env).map(x => Value.Num(Term.Sub(Term.Const(0), x)))
-        case Trees.BinOp(op @ (Add | Sub | Mul | Div | Mod), a, b, _) =>
-          both(term(a, env), term(b, env)) { (x, y) =>
-            op match
-              case Add => Term.Add(x, y)
-              case Sub => Term.Sub(x, y)
-              case Mul => Term.Mul(x, y)
-              case Div => Term.Div(x, y)
-              case _   => Term.Mod(x, y)
-          }.map(Value.Num(_))
+        case Trees.BinOp(op, a, b, _) if Props.arithmetic.contains(op) =>
+          both(term(a, env), term(b, env))(Props.arithmetic(op)).map(Value.Num(_))
         case a @ Trees.Apply(Trees.Ident(f, _), args, _) if !env.contains(f) =>
           val vals = args.map(value(_, env).getOrElse(Value.Unknown))
           predicate(f, vals).map(Value.Bool(_)).toRight(outside(a))

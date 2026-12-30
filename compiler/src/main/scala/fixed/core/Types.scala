@@ -4,6 +4,7 @@ import cats.syntax.all.*
 import cats.{Monoid, Traverse}
 import dev.constructive.eo.optics.{Fold, Unfold}
 import dev.constructive.eo.schemes.{Basis, Schemes}
+import fixed.ast.Trees
 
 /** The typer's internal view of a type (`docs/plans/phase-3-typer.md` §3.3). Names resolve to
   * [[SymbolId]]s, so a `Type` is meaningful only together with its [[SymbolTable]].
@@ -245,6 +246,7 @@ object EffectRowF:
   given Traverse[EffectRowF] = Basis.traverse
   val empty: EffectRow = EffectRowF(Nil)
 
+/** A value argument in a type. `Op` is arithmetic on whole numbers (`spec/type_system.md` Rule 6.3.3). */
 enum SymbolicTerm:
   case LitInt(value: BigInt)
   case LitFloat(value: BigDecimal)
@@ -252,3 +254,16 @@ enum SymbolicTerm:
   case LitBool(value: Boolean)
   case LitString(value: String)
   case BoundVar(sym: SymbolId)
+  case Op(op: Trees.BinOperator, left: SymbolicTerm, right: SymbolicTerm)
+
+  /** The parameters that the term names. */
+  def names: List[SymbolId] = this match
+    case BoundVar(p) => List(p)
+    case Op(_, l, r) => l.names ++ r.names
+    case _           => Nil
+
+  /** The term with `f` of each parameter that it names in its place. */
+  def renamed(f: SymbolId => SymbolId): SymbolicTerm = this match
+    case BoundVar(p)  => BoundVar(f(p))
+    case Op(op, l, r) => Op(op, l.renamed(f), r.renamed(f))
+    case literal      => literal
