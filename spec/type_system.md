@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.59
+**Status:** Draft v0.5.60
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.59.** The notes on the implementation name the files where they are now (`docs/plans/architecture.md`). No rule changes.
 
 **Changes from v0.5.58.** Rules 7.3.a to 7.3.c, as built: the default of an `of` value parameter is a literal, a literal that is no value of its parameter's type is `T002`, a constructor call takes the values from the type expected of it, else the defaults, and `b.lo` is the literal that the type of `b` has. Where the type leaves it open, `b.lo` is `T005` in code that runs. Before, a call built a type without its values, so no value of `Bounded of (i64, 0, 10)` could be made, and `b.lo` was not found.
 
@@ -714,7 +716,7 @@ fn covered(x: u64) -> bool = x < width
 
 When the value is computed, and where it is kept, is no matter of the type system: `spec/compilation_model.md` Rule CM5.9 says that the compiler computes it where it can, `spec/memory_management.md` Rule PR3.2.b that it is then static data.
 
-State of the implementation: built (`typer/ConstantUses.scala`, the uses are replaced before names are resolved; `backend/ConstantPhases.scala`, the stages and `E114`).
+State of the implementation: built (`typer/ConstantUses.scala`, the uses are replaced before names are resolved; `driver/ConstantPhases.scala`, the stages and `E114`).
 
 ## 6. Capability declarations
 

@@ -2,13 +2,13 @@ package fixed.backend
 
 import scala.collection.mutable
 
-import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.*
+import fixed.diagnostics.*
 import fixed.qtt.LinearEffects
+import fixed.source.Span
 import fixed.typer.{Members, OperationCall, Stdlib, TyperPhase}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Metadata for a capturing handler site, passed from lowering to yield splitting. */
 final case class YieldSite(
@@ -42,7 +42,7 @@ final case class YieldSite(
   * cell that is only read is not built, after fusion ([[ScalarReplace]]).
   */
 final class Lower(
-    private[backend] val unit: CompilationUnit,
+    private[backend] val unit: Checked,
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
     scalar: Boolean = true,
@@ -282,7 +282,7 @@ final class Lower(
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 
   /** Every function instance reachable from `main` (or from `roots` in a library package), or the problems found. */
-  def program: Either[List[Diagnostic], List[Fn]] = fixed.util.Deep.run {
+  def program: Either[List[Diagnostic], List[Fn]] = fixed.stack.Deep.run {
     if !decls.contains("main") && roots.isEmpty then
       Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else

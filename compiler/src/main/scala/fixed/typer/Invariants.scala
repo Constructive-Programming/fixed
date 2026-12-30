@@ -1,10 +1,11 @@
 package fixed.typer
 
 import fixed.ast.Trees.PropDecl
-import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Denotation, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type}
-import fixed.prover.{CmpOp, Formula, Obligation, Props, Prover, Result, Term, VarType}
-import fixed.util.{DiagCode, Span}
+import fixed.ast.{IntLiteral, PropDecls, Tree, Trees}
+import fixed.core.{Denotation, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type}
+import fixed.diagnostics.DiagCode
+import fixed.prover.*
+import fixed.source.Span
 
 /** The invariants of a data type (`spec/properties.md` Rules P3.2, P3.2.a): each prop of a `data` body that speaks of a
   * value of the type ([[ofValue]]) is checked where a value is built ([[site]], [[mapping]]).
@@ -36,6 +37,9 @@ object Invariants:
   /** Declarations, each list with the scope its code is read in. */
   type Declared = List[(List[Tree], Map[String, SymbolId])]
 
+  /** The props of each declaration that has any. */
+  type PropsOf = Map[SymbolId, List[PropDecl]]
+
   /** The declarations a program builds on, each with the scope its code is read in: the prelude's, those of each package
     * it imports (`packages`) and its own `items`.
     */
@@ -47,12 +51,21 @@ object Invariants:
     symbols.prelude ++ symbols.modules.getOrElse(name, Map.empty)
 
   /** The props of each data type that has any. */
-  def of(symbols: SymbolTable, declared: Declared): Map[SymbolId, List[PropDecl]] =
+  def of(symbols: SymbolTable, declared: Declared): PropsOf =
     declared.flatMap((ts, scope) =>
       ts.collect {
         case d: Trees.DataDecl if d.props.nonEmpty =>
           scope.get(d.name).filter(symbols(_).kind == SymKind.Data).map(_ -> d.props)
       }.flatten
+    ).toMap
+
+  /** The props of each cap-generating function (`fn between(lo, hi) -> cap of N = prop …`, `spec/type_system.md` §6.3). */
+  def generators(symbols: SymbolTable, declared: Declared): PropsOf =
+    declared.flatMap((ts, scope) =>
+      for
+        case f: Trees.FnDecl <- ts if Namer.generates(f)
+        id <- scope.get(f.name).filter(symbols(_).kind == SymKind.Fn).toList
+      yield id -> PropDecls.ofFn(f)
     ).toMap
 
   /** A predicate: a top-level `fn` that gives a `bool` and performs nothing, so that two calls with equal arguments give
@@ -458,7 +471,7 @@ object Invariants:
   private def logical(t: Tree)(leaf: Tree => Either[String, Formula]): Either[String, Formula] = Trees.bare(t) match
     case Trees.BoolLit(b, _)                          => Right(Formula.Lit(b))
     case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _) => logical(a)(leaf).map(Formula.Not(_))
-    case Props.Connective(a, b, f)                    => logical(a)(leaf).flatMap(x => logical(b)(leaf).map(f(x, _)))
+    case Conditions.Connective(a, b, f)               => logical(a)(leaf).flatMap(x => logical(b)(leaf).map(f(x, _)))
     case other                                        => leaf(other)
 
   /** The reading of a prop body. A `match` none of whose cases is taken, which totality excludes (`E091`), is false;
@@ -478,11 +491,11 @@ object Invariants:
     private def other(t: Tree, env: Env): Either[String, Formula] = t match
       case Trees.Block(List(e), _)  => formula(e, env)
       case Trees.IfExpr(c, a, b, _) =>
-        formula(c, env).flatMap(x => both(formula(a, env), formula(b, env))((y, z) => Props.choice(x, y, z)))
-      case Trees.MatchExpr(sc, cases, _)                             => value(sc, env).flatMap(matched(_, cases, env))
-      case Trees.BinOp(op, a, b, _) if Props.comparison.contains(op) =>
+        formula(c, env).flatMap(x => both(formula(a, env), formula(b, env))((y, z) => Formula.choice(x, y, z)))
+      case Trees.MatchExpr(sc, cases, _) => value(sc, env).flatMap(matched(_, cases, env))
+      case Trees.BinOp(op, a, b, _) if Conditions.comparison.contains(op) =>
         both(value(a, env), value(b, env))((_, _)).flatMap {
-          case (Value.Num(x), Value.Num(y)) => Right(Formula.Cmp(Props.comparison(op), x, y))
+          case (Value.Num(x), Value.Num(y)) => Right(Formula.Cmp(Conditions.comparison(op), x, y))
           case (Value.Bool(x), Value.Bool(y)) if Set(Trees.BinOperator.Eq, Trees.BinOperator.Neq)(op) =>
             val same = Formula.Iff(x, y)
             Right(if op == Trees.BinOperator.Eq then same else Formula.Not(same))
@@ -503,7 +516,7 @@ object Invariants:
     def value(t: Tree, env: Env): Either[String, Value] =
       import Trees.BinOperator.*
       Trees.bare(t) match
-        case Props.IntLiteral(v)                                          => Right(Value.Num(Term.Const(v)))
+        case IntLiteral(v)                                                => Right(Value.Num(Term.Const(v)))
         case Trees.BoolLit(b, _)                                          => Right(Value.Bool(Formula.Lit(b)))
         case Trees.Ident(n, _)                                            => known(env.get(n), t)
         case Trees.StaticCall("Self", f, args @ (None | Some(Nil)), span) =>
@@ -549,16 +562,16 @@ object Invariants:
               for
                 g <- c.guard.fold(Right(Formula.Lit(true)))(formula(_, inner))
                 b <- formula(c.body, inner)
-              yield Props.choice(Formula.And(cond, g), b, r)
+              yield Formula.choice(Formula.And(cond, g), b, r)
           }
         }
       }
 
     /** When `p` matches `v`, and the values it binds; `None` where it never does. */
     private def pattern(v: Value, p: Tree): Either[String, Option[(Formula, Env)]] = (p, v) match
-      case (_: Trees.WildcardPat, _)                                => Right(Some(Formula.Lit(true) -> Map.empty))
-      case (Trees.BinderPat(n, _), _)                               => Right(Some(Formula.Lit(true) -> Map(n -> v)))
-      case (Trees.LiteralPat(Props.IntLiteral(k), _), Value.Num(x)) =>
+      case (_: Trees.WildcardPat, _)                          => Right(Some(Formula.Lit(true) -> Map.empty))
+      case (Trees.BinderPat(n, _), _)                         => Right(Some(Formula.Lit(true) -> Map(n -> v)))
+      case (Trees.LiteralPat(IntLiteral(k), _), Value.Num(x)) =>
         Right(Some(Formula.Cmp(CmpOp.Eq, x, Term.Const(k)) -> Map.empty))
       case (Trees.LiteralPat(Trees.BoolLit(b, _), _), Value.Bool(f)) =>
         Right(Some((if b then f else Formula.Not(f)) -> Map.empty))

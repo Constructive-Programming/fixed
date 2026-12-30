@@ -3,9 +3,10 @@ package fixed.backend
 import fixed.ast.{Tree, Trees}
 import fixed.backend.CurrentHandlers.runtime
 import fixed.core.{EffectRow, SymKind, SymbolId, Type}
+import fixed.diagnostics.DiagCode
 import fixed.qtt.LinearEffects
+import fixed.source.Span
 import fixed.typer.{ClauseInfo, Members, Resources}
-import fixed.util.{DiagCode, Span}
 
 /** Evidence parameters and the current handlers, for linear and ordinary effects (`spec/effects.md`
   * Rule E7.8, `spec/compilation_model.md` Rule CM5.5). */

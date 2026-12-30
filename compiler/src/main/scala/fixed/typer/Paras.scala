@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.ast.*
 import fixed.ast.Trees.*
 import fixed.core.Type
-import fixed.util.Span
+import fixed.source.Span
 
 /** The two forms of a derived `para` (`spec/type_system.md` Rule 7.4.g). As the rule is written, a callback gets a
   * function for each recursive field, and the field is folded where the callback calls it. Where every callback calls

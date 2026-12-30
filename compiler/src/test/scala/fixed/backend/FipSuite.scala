@@ -2,10 +2,10 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.backend.Native.bump
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
+import fixed.driver.CompilationUnit
 
 /** The `fip` contract and the memory report (`docs/plans/phase-3.4-qtt.md` 3.4.M5,
   * `spec/memory_management.md` §18–§19).
@@ -869,7 +869,7 @@ class FipSuite extends fixed.SlowTests:
     val src = types + bodies + "fn main() -> () = ()\n"
     val ds = compiled(unit(src)).left.toOption.toList.flatten
     val at = ds.map(d =>
-      (fixed.util.SourceFile.fromString("t", src).lineColumn(d.span.start), d.message.replaceAll(".*: `", "`"))
+      (fixed.source.SourceFile.fromString("t", src).lineColumn(d.span.start), d.message.replaceAll(".*: `", "`"))
     )
     assertEquals(
       at.sortBy(_._1),

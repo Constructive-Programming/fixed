@@ -4,9 +4,9 @@ import scala.collection.mutable
 
 import fixed.ast.Trees.MethodCall
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, SymbolId, Type}
+import fixed.core.{SymbolId, Type}
 import fixed.prover.{Formula, Obligation, Result}
-import fixed.util.Span
+import fixed.source.Span
 
 /** A proof that takes a check from the code at one of `sites` and holds only once all of `code`, which may stop, has
   * returned: some of `on`, which the proof may read, found where it is asked for, by asking the prover again. `callee`:

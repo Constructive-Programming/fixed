@@ -1,12 +1,11 @@
 package fixed.cli
-
 import java.io.ByteArrayOutputStream
 import java.nio.file.{Files, Path}
 import java.util.concurrent.TimeUnit
 
 import fixed.backend.{Backend, MemoryReport}
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Main}
+import fixed.driver.CompilationUnit
+import fixed.source.SourceFile
 
 class CliSuite extends munit.FunSuite:
 
@@ -24,7 +23,7 @@ class CliSuite extends munit.FunSuite:
   private def runCliWith(handlers: CliHandlers, args: String*): (Int, String, String) =
     val out = new ByteArrayOutputStream()
     val err = new ByteArrayOutputStream()
-    val code = Console.withErr(err)(Console.withOut(out)(Main.runWith(args.toArray, handlers)))
+    val code = Console.withErr(err)(Console.withOut(out)(Commands.runWith(args.toArray, handlers)))
     (code, out.toString, err.toString)
 
   private def runSubprocess(args: String*): (Int, String, String) =
@@ -200,7 +199,7 @@ class CliSuite extends munit.FunSuite:
 
   test("built-in --explain-memory accepts --format json, --format=json, --format text in any position"):
     val src = writeFixture("mem.fixed", "fn unused(x: u64) -> u64 = 0\nfn main() -> () = ()\n").toString
-    val unit = fixed.Compiler.compile(CompilationUnit(SourceFile.fromPath(src)))
+    val unit = fixed.driver.Compiler.compile(CompilationUnit(SourceFile.fromPath(src)))
     val expectedJson =
       MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity)) + "\n"
 
@@ -321,13 +320,13 @@ class CliSuite extends munit.FunSuite:
       assertEquals((code, out), (2, ""), args.mkString(" "))
       assert(err.contains("is not implemented yet"), s"${args.mkString(" ")} -> $err")
 
-  test("integrated real PropReport and EffectReport JSON output via Main.run"):
+  test("integrated real PropReport and EffectReport JSON output via Commands.run"):
     val okSrc = writeFixture("real-ok.fixed", "fn f(x: u64) -> u64 = 0\nfn main() -> () = ()\n").toString
     val badParseSrc = writeFixture("real-parse.fixed", "fn f(x: i64 -> i64 = x\n").toString
     val effSrc = writeFixture("real-eff.fixed", "fn per(a: i64, b: i64) -> i64 with Arithmetic = a / b\n").toString
     val ll = testDir.resolve("real-ok.ll").toString
 
-    val (c1, o1, e1) = runCliWith(Main.defaultHandlers, okSrc, "--format=json")
+    val (c1, o1, e1) = runCliWith(Commands.defaultHandlers, okSrc, "--format=json")
     assertEquals(c1, 0)
     assert(
       o1.trim.startsWith("{\"counts\":") && o1.contains("\"files\":[{\"file\":") && o1.contains("\"available\":true"),
@@ -335,17 +334,17 @@ class CliSuite extends munit.FunSuite:
     )
     assert(e1.contains("warning[W021]"), e1)
 
-    val (c2, o2, e2) = runCliWith(Main.defaultHandlers, badParseSrc, "--format", "json")
+    val (c2, o2, e2) = runCliWith(Commands.defaultHandlers, badParseSrc, "--format", "json")
     assertEquals(c2, 4)
     assert(o2.contains("\"available\":false") && o2.contains("\"counts\":null"), o2)
     assert(e2.contains("error[P"), e2)
 
-    val (c3, o3, e3) = runCliWith(Main.defaultHandlers, "compile", okSrc, "-o", ll, "--format=json")
+    val (c3, o3, e3) = runCliWith(Commands.defaultHandlers, "compile", okSrc, "-o", ll, "--format=json")
     assertEquals(c3, 0, e3)
     assert(o3.trim.startsWith("{\"counts\":") && o3.contains("\"available\":true"), o3)
     assert(e3.contains("warning[W021]"), e3)
 
-    val (c4, o4, e4) = runCliWith(Main.defaultHandlers, "compile", effSrc, "--explain-effects", "--format=json")
+    val (c4, o4, e4) = runCliWith(Commands.defaultHandlers, "compile", effSrc, "--explain-effects", "--format=json")
     assertEquals(c4, 0)
     assert(
       o4.trim.startsWith("{\"file\":") && o4.contains("\"function\":\"per\"") && o4.contains("\"DivideByZero\""),
@@ -353,7 +352,8 @@ class CliSuite extends munit.FunSuite:
     )
     assert(e4.contains(effSrc), e4)
 
-    val (c5, o5, e5) = runCliWith(Main.defaultHandlers, "compile", badParseSrc, "--explain-effects", "--format=json")
+    val (c5, o5, e5) =
+      runCliWith(Commands.defaultHandlers, "compile", badParseSrc, "--explain-effects", "--format=json")
     assertEquals((c5, o5), (4, ""))
     assert(e5.contains("error[P"), e5)
 
@@ -380,23 +380,23 @@ class CliSuite extends munit.FunSuite:
   test("default cardinality handlers count all four functions from bool to bool"):
     val src = writeFixture("card.fixed", "fn flip(b: bool) -> bool = !b\n").toString
     val args = List("compile", src, "--explain-cardinality")
-    val (code, text, err) = runCliWith(Main.defaultHandlers, args*)
+    val (code, text, err) = runCliWith(Commands.defaultHandlers, args*)
     assertEquals((code, err), (0, ""))
     assert(text.contains("flip: bool -> bool => 4"), text)
-    val (status, json, errors) = runCliWith(Main.defaultHandlers, (args ++ List("--format", "json"))*)
+    val (status, json, errors) = runCliWith(Commands.defaultHandlers, (args ++ List("--format", "json"))*)
     assertEquals((status, errors), (0, ""))
     assert(json.contains("\"finite\":4"), json)
 
   test("--prover-steps=N is taken from any position; a malformed one stays for the usage error"):
     assertEquals(
-      fixed.Main.proverSteps(List("compile", "--prover-steps=500", "f.fixed")),
+      Commands.proverSteps(List("compile", "--prover-steps=500", "f.fixed")),
       (Some(500L), List("compile", "f.fixed"))
     )
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=7", "f.fixed")), (Some(7L), List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("f.fixed", "--prover-steps=7")), (Some(7L), List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("f.fixed")), (None, List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=-1")), (None, List("--prover-steps=-1")))
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
+    assertEquals(Commands.proverSteps(List("--prover-steps=7", "f.fixed")), (Some(7L), List("f.fixed")))
+    assertEquals(Commands.proverSteps(List("f.fixed", "--prover-steps=7")), (Some(7L), List("f.fixed")))
+    assertEquals(Commands.proverSteps(List("f.fixed")), (None, List("f.fixed")))
+    assertEquals(Commands.proverSteps(List("--prover-steps=-1")), (None, List("--prover-steps=-1")))
+    assertEquals(Commands.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
 
   test("--warn-parameter-specificity and --no-warn-parameter-specificity control W119 and JSON edits"):
     val src = writeFixture(
@@ -410,17 +410,18 @@ class CliSuite extends munit.FunSuite:
          |    let _ = pubGreater(x, y)
          |""".stripMargin
     ).toString
-    val (cDef, oDef, eDef) = runCliWith(Main.defaultHandlers, src, "--format=json")
+    val (cDef, oDef, eDef) = runCliWith(Commands.defaultHandlers, src, "--format=json")
     assertEquals(cDef, 0)
     assert(eDef.contains("warning[W119]: privGreater"), eDef)
     assert(!eDef.contains("pubGreater"), eDef)
     assert(oDef.contains("\"warnings\"") && oDef.contains("\"edits\""), oDef)
 
-    val (cOff, oOff, eOff) = runCliWith(Main.defaultHandlers, "--no-warn-parameter-specificity", src, "--format=json")
+    val (cOff, oOff, eOff) =
+      runCliWith(Commands.defaultHandlers, "--no-warn-parameter-specificity", src, "--format=json")
     assertEquals((cOff, eOff), (0, ""))
     assert(!oOff.contains("\"W119\""), oOff)
 
-    val (cAll, _, eAll) = runCliWith(Main.defaultHandlers, "--warn-parameter-specificity=all", src)
+    val (cAll, _, eAll) = runCliWith(Commands.defaultHandlers, "--warn-parameter-specificity=all", src)
     assertEquals(cAll, 0)
     assert(eAll.contains("privGreater") && eAll.contains("pubGreater"), eAll)
 

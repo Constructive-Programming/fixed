@@ -1,7 +1,7 @@
 package fixed.parsing
 
 import fixed.ast.Trees
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
 /** Parser: declarations (effect, satisfies, match cases, type alias, cap, data) and the one-line body and

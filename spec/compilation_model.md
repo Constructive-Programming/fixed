@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.54
+**Status:** Draft v0.3.55
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.54.** The notes on the implementation name the files where they are now (`docs/plans/architecture.md`). No rule changes.
 
 **Changes from v0.3.53.** Rule CM4.4, as built: the values of an `of` clause are no part of the type that code is made for, so types that differ in them share their code, and the hidden argument is not built. An interface has the value parameters of a data type with their defaults (Rule CM7.1); before, it left them out.
 
@@ -712,7 +714,7 @@ A constant (`spec/type_system.md` Rule 5.13) is lowered as the function without 
 
 An exported constant keeps its function, `pkg::name`, which gives the static cell. An importer calls it, or has its literal (Rule CM7.1). Its value is not in the interface, so changing it is no change of the interface's hash, unless it is a literal constant, which every computed integer and truth value is.
 
-State of the implementation: built (`backend/Constants.scala`, `backend/ConstantPhases.scala`, `backend/StaticCells.scala`).
+State of the implementation: built (`backend/Constants.scala`, `driver/ConstantPhases.scala`, `backend/StaticCells.scala`).
 
 ## 6. Packages
 

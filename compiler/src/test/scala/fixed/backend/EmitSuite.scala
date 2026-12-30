@@ -2,7 +2,8 @@ package fixed.backend
 
 import java.nio.file.Path
 
-import fixed.util.{DiagCode, SourceFile}
+import fixed.diagnostics.DiagCode
+import fixed.source.SourceFile
 
 /** Programs (examples, benchmarks and small inline ones; [[ModesCorpus]] has those of `modes`) through the whole slice
   * pipeline: check, lower, emit, `clang`, run. Each run compares standard output and checks the runtime's counters: every allocation is freed
@@ -949,7 +950,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val prelude = scala.io.Source.fromResource("stdlib/prelude.fixed").getLines().toList
     val line = prelude.indexWhere(_.startsWith("    fn head = match self:")) + 1
     assert(line > 0, "the prelude's List satisfies Sequencing with a body for head")
-    val shown = ds.map(fixed.util.Reporter(SourceFile.fromString("prelude_problem.fixed", src)).format)
+    val shown = ds.map(fixed.diagnostics.Reporter(SourceFile.fromString("prelude_problem.fixed", src)).format)
     assert(shown.exists(_.startsWith(s"stdlib/prelude.fixed:$line:5: error[B005]: values of type is Optional")), shown)
 
   test(

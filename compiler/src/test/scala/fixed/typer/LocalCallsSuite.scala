@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** What a local function knows from its calls (`spec/effects.md` Rule E3.6.e.14), and the code after an early abort
   * (Rule E3.6.d, item 2): the body of `fn a` performs no `Overflow`, or it does.

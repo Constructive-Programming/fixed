@@ -1,8 +1,9 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{PropDecls, Tree, Trees}
 import fixed.core.{SymbolId, Type}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** The check of a declared `Substitutive` (`spec/stdlib.md` Rule S4.7.b; owner's decision of 2026-11-27, "Equality",
   * items 3 and 4): a data type whose `eq` a satisfaction writes may satisfy `Substitutive` in its own package, where
@@ -188,7 +189,7 @@ object Substitution:
 
   /** The props of `items` that state the substitution of one function on `data`, by that function's key. */
   private def congruences(s: TyperState, items: List[Tree], data: SymbolId): Map[String, List[Congruence]] =
-    fixed.prover.Props.declared(items).flatMap((_, p) => congruence(s, p, data)).groupMap(_._1)(_._2)
+    PropDecls.declared(items).flatMap((_, p) => congruence(s, p, data)).groupMap(_._1)(_._2)
 
   /** `f` where `p` is `forall (a: T, b: T) -> a == b implies f(a) == f(b)` (or `a.f() == b.f()`), `T` being `data`,
     * with the type the conclusion compares where it is not `Substitutive`.

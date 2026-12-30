@@ -1,11 +1,10 @@
 package fixed.typer
 
-import fixed.CompilationUnit
 import fixed.ast.*
-import fixed.core.{Context, Denotation, SymbolId, Type}
-import fixed.prover.{CmpOp, Formula, Props}
+import fixed.core.{Denotation, SymbolId, Type}
+import fixed.prover.{CmpOp, Formula}
+import fixed.source.Span
 import fixed.typer.Invariants.Value
-import fixed.util.Span
 
 /** What the derived `==` of a data type states (`spec/properties.md` Rule P3.2.b): two values that are equal are of one
   * variant, and each field of one is equal to the same of the other by the `==` of the field's type. A type whose `eq`
@@ -20,15 +19,15 @@ object DataEquality:
   final case class Written(data: SymbolId, prop: Span, a: String, b: String, says: Tree, within: Set[String])
 
   /** Those among `items`, after a round that typed them to `s`. */
-  def written(s: TyperState, unit: CompilationUnit, items: List[Tree]): List[Written] =
+  def written(s: TyperState, unit: Program, items: List[Tree], evidence: PropEvidence): List[Written] =
     val found = shaped(s, items)
     lazy val within = MemberLaws.reached(MemberLaws.mentions(items), Set("eq"))
-    val counted = if found.isEmpty then Set.empty else Props.counted(unit.copy(typing = Some(s)), found.map(_._1).toSet)
+    val counted = if found.isEmpty then Set.empty else evidence.counted(unit.typed(s), found.map(_._1).toSet)
     found.collect { case (p, e) if counted(p.name) => e.copy(within = within) }
 
   /** The props of that form, proved or not. */
   def shaped(s: TyperState, items: List[Tree]): List[(Trees.PropDecl, Written)] =
-    Props.declaredIn(items).flatMap { p =>
+    PropDecls.declaredIn(items).flatMap { p =>
       Trees.bare(p.body) match
         case Trees.ForallExpr(List(a, b), None, Trees.Implies(c, says, _), _) =>
           for

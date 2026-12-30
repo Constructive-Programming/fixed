@@ -4,7 +4,8 @@ import java.nio.file.Path
 
 import fixed.ast.ResumptionKind
 import fixed.backend.Fn
-import fixed.util.{ArtifactJson, Diagnostic}
+import fixed.diagnostics.Diagnostic
+import fixed.json.ArtifactJson
 
 /** Structured errors from manifest loading, artifact decoding, staleness checks, and package compilation. */
 enum PackageError:

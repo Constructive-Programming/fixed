@@ -3,8 +3,9 @@ package fixed.typer
 import scala.collection.immutable.{BitSet, IntMap}
 
 import fixed.ast.Trees
-import fixed.core.{Denotation, Proto, SymKind, SymbolId, Type, TypeF, render}
-import fixed.util.{DiagCode, Span}
+import fixed.core.{Denotation, SymKind, SymbolId, Type, TypeF, render}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** Does a type satisfy a capability? `docs/plans/phase-3.1-capability-closure.md` §3.3–§3.4.
   *

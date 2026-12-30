@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.Type
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** `prop` typing (`spec/properties.md` §3–§6): the props of a `cap`, a `data`, a `satisfies` block
   * and a `fn -> cap` body, `forall` binders, `implies`, and the errors a prop body reports.
@@ -158,7 +158,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |fn firstOk(p: Pair of i16) -> i16 = p.a
         |""".stripMargin
     val s = typedUnit(code)
-    val at = (d: fixed.util.Diagnostic) => code.take(d.span.start).count(_ == '\n') + 1
+    val at = (d: fixed.diagnostics.Diagnostic) => code.take(d.span.start).count(_ == '\n') + 1
     assertEquals(
       s.diags.map(d => (d.code, at(d), d.message.takeWhile(_ != ':'))).sortBy(_._2),
       List(
@@ -239,7 +239,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
       "        x < 252 implies x + 1 > x && x < 63 * 4 && triple(5000) >= 0 && inc(x) > 0 && xs.map(triple).size >= 0\n"
     val (without, unit) = (fixed.compileCode(head), fixed.compileCode(head + prop))
     assertEquals(unit.diagnostics, Nil)
-    val results = (u: fixed.CompilationUnit) => u.goals.map((_, r) => (r.productPrefix, r.steps)).sorted
+    val results = (u: fixed.driver.CompilationUnit) => u.goals.map((_, r) => (r.productPrefix, r.steps)).sorted
     assertEquals(
       results(unit).diff(results(without)).map(_._1),
       List("Proved", "Proved"),

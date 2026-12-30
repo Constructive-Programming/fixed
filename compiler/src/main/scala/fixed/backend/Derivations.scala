@@ -2,9 +2,9 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymbolId, Type}
+import fixed.source.Span
 import fixed.typer.FieldFolds.Lifted
 import fixed.typer.Stdlib
-import fixed.util.Span
 
 /** The members that the prelude derives from the fields of a value (`spec/stdlib.md` Rule S4.7.e), for each type that a
   * program uses them at. The step is written out for each field, and what it calls for the fields left is the code of

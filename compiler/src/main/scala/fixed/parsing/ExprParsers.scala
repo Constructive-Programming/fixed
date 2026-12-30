@@ -2,7 +2,7 @@ package fixed.parsing
 
 import scala.annotation.tailrec
 
-import fixed.util.{Diagnostic, Severity}
+import fixed.diagnostics.{Diagnostic, Severity}
 
 import Parser.*
 

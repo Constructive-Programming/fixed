@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.Diagnostic
+import fixed.diagnostics.Diagnostic
 
 /** The callers' half of the `fip` contract (Rule MM18.3; the owner's ruling on item 62-2, item 70): a `fip fn` owns
   * its parameters ([[Consume]]), and no caller, `fip` or not, duplicates a value to hand it to one. In the

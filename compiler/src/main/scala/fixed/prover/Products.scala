@@ -2,68 +2,47 @@ package fixed.prover
 
 /** Products of variables in range goals (`spec/effects.md` Rule E3.6.d, item 2). The prover decides linear arithmetic, so
   * each product of variables becomes one unknown integer, and what multiplication makes true of it is stated by the
-  * instances of the prelude's props over `Integral` for the products the obligation names, at most [[maxLemmas]];
-  * products of sums, quotients and remainders are read by the laws of `Integral` themselves ([[IntegralLaws]]).
+  * instances of `lemmas`, the prelude's props over `Integral`, for the products the obligation names, at most [[maxLemmas]];
+  * products of sums, quotients and remainders are read by the laws of `Integral` themselves (`integral`).
   * A prop is true of all integers, and the value stated of a product with a constant factor ([[linear]]) wherever the
   * premises are, so a proof of the result is a proof of the obligation; the search is the same linear one, with the
   * same budget. A counterexample of the result says nothing: an unknown need not be a product.
   */
-object Products:
-  /** ponytail: products past these have no lemma, which leaves a goal open; raise them where a program needs it. */
-  private val (maxProducts, maxLemmas) = (8, 24)
+final case class Products(integral: List[Law], lemmas: List[Law]):
+  import Products.*
 
-  /** The most summands of a product read as a sum. */
-  private val maxTerms = 64
+  /** The laws that [[linear]] and [[division]] state, hashed: an answer that rests on them has it in its key. */
+  lazy val hashed: String = PropsLock.hash(s"$lemmas $integral")
 
-  /** The laws of the prelude that [[linear]] and [[division]] state, hashed: an answer that rests on them has it in its
-    * key.
-    */
-  private[fixed] lazy val laws: String =
-    PropsLock.hash(s"${fixed.typer.TyperPhase.preludeLemmas} ${fixed.typer.TyperPhase.integralLaws}")
+  /** A law `(a + b) * c == right`. */
+  final private case class Distributes(a: String, b: String, c: String, right: Term)
 
-  /** A product of variables, by name, sorted; empty for a constant. */
-  private type Monomial = List[String]
+  private lazy val distributes: Option[Distributes] = integral.map(_.body).collectFirst {
+    case Formula.Cmp(CmpOp.Eq, Term.Mul(Term.Add(Term.Var(a), Term.Var(b)), Term.Var(c)), right) =>
+      Distributes(a, b, c, right)
+  }
 
-  /** A sum of products, each with its coefficient, none zero. */
-  private type Poly = Map[Monomial, BigInt]
+  /** The laws that speak of a quotient or a remainder, each with the names of the dividend and of the divisor. */
+  private lazy val quotientLaws: List[(Law, String, String)] = integral.flatMap { law =>
+    Products.terms(law.body).flatMap(parts).collectFirst {
+      case Term.Div(Term.Var(a), Term.Var(b)) => (law, a, b)
+      case Term.Mod(Term.Var(a), Term.Var(b)) => (law, a, b)
+    }
+  }
+
+  private def parts(t: Term): List[Term] =
+    t :: Obligation.operands(t).fold(Nil)((l, r) => parts(l) ++ parts(r))
 
   /** What is true of `x / y`, `q`, and of `x % y`, `r`, where `y != 0`: what the laws of `Integral` say of them
-    * ([[IntegralLaws]]), without the cases and the conditions that no negative value of the variables `unsigned`
+    * ([[integral]]), without the cases and the conditions that no negative value of the variables `unsigned`
     * settles.
     */
   def division(x: Term, y: Term, unsigned: Set[String])(q: Term, r: Term): List[Formula] =
     val nonzero = Formula.Cmp(CmpOp.Neq, y, Term.Const(0))
-    IntegralLaws.division.flatMap { case (law, a, b) =>
+    quotientLaws.flatMap { case (law, a, b) =>
       val read = replaced(_, mapped(_) { case Term.Div(_, _) => q; case Term.Mod(_, _) => r })
       Laws.settled(read(law.instance(Map(a -> x, b -> y))), unsigned, Set(nonzero))
     }
-
-  /** `t` with the outermost parts that `f` is defined on replaced. */
-  private[fixed] def mapped(t: Term)(f: PartialFunction[Term, Term]): Term =
-    def in(u: Term) = mapped(u)(f)
-    f.applyOrElse(
-      t,
-      {
-        case Term.Add(l, r)         => Term.Add(in(l), in(r))
-        case Term.Sub(l, r)         => Term.Sub(in(l), in(r))
-        case Term.Mul(l, r)         => Term.Mul(in(l), in(r))
-        case Term.Div(l, r)         => Term.Div(in(l), in(r))
-        case Term.Mod(l, r)         => Term.Mod(in(l), in(r))
-        case Term.Ite(c, a, b)      => Term.Ite(replaced(c, in), in(a), in(b))
-        case a: Term.App            => a.copy(args = a.args.map(in))
-        case Term.Ctor(d, v, as)    => Term.Ctor(d, v, as.map(in))
-        case Term.Field(d, v, n, a) => Term.Field(d, v, n, in(a))
-        case other                  => other
-      }
-    )
-
-  /** Whether `ob` multiplies two terms that both have variables, or divides by one that has. */
-  def in(ob: Obligation): Boolean = (ob.goal :: ob.hypotheses).exists(f => terms(f).exists(multiplies))
-
-  /** `ob` without the premises that multiply variables, unless its goal does: what the prover reads of it by itself. */
-  def without(ob: Obligation): Obligation =
-    if in(ob.copy(hypotheses = Nil)) then ob
-    else ob.copy(hypotheses = ob.hypotheses.filterNot(h => terms(h).exists(multiplies)))
 
   /** `ob` with an unknown integer for each quotient and remainder by a term with variables, and what is true of them
     * where the divisor is not zero ([[division]]). Where it is zero the operation has no value and nothing is said of
@@ -107,14 +86,11 @@ object Products:
       goal = Laws.substituted(exact.goal, at)
     )
 
-  /** The variables of `ob` whose type has no negative value. */
-  def unsigned(ob: Obligation): Set[String] = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
-
   /** `ob` with an unknown integer for each product of variables, and the instances of `lemmas` that relate
     * them; quotients and remainders first ([[undivided]]). A premise with a product this cannot read (of a division by a constant) is left
     * out; a goal with one is left as it is.
     */
-  def linear(obligation: Obligation, lemmas: List[Law] = fixed.typer.TyperPhase.preludeLemmas): Obligation =
+  def linear(obligation: Obligation): Obligation =
     val ob = undivided(obligation)
     val names = definitions(ob, constants = false)
     val readable = ob.hypotheses.filter(h => terms(h).filter(multiplies).forall(poly(_, names).isDefined))
@@ -149,8 +125,6 @@ object Products:
     val two = of(pairs.take(maxProducts)).take(maxLemmas)
     two ++ (if more.isEmpty then Nil else of(more ++ pairs.take(maxProducts)).filterNot(two.contains).take(maxLemmas))
 
-  private def product(m: Monomial): String = m.mkString("*")
-
   /** The variables that a premise equates with a sum without products (`n~1 == n`, `m == y + 1`), each with that sum over
     * the others: a product of one is read as a product of the sum, so that equal products have one name. Without
     * `constants` one equal to a constant (`z == 2`) has none, so that `z * h` is a product with its lemmas as with any
@@ -178,10 +152,6 @@ object Products:
       done.zip(poly(m.map(Term.Var(_)).foldLeft[Term](Term.Const(k))(Term.Mul(_, _)), names)).map(plus)
     }.getOrElse(p)
 
-  private def plus(a: Poly, b: Poly): Poly = (a.keySet ++ b.keySet).map(m =>
-    m -> (a.getOrElse(m, BigInt(0)) + b.getOrElse(m, BigInt(0)))
-  ).filter(_._2 != 0).toMap
-
   /** `t` as a sum of products, the variables of `names` as their sums; none where it is not one of `+`, `-` and `*`. */
   private def poly(t: Term, names: Map[String, Poly]): Option[Poly] =
     def both(l: Term, r: Term) = poly(l, names).zip(poly(r, names))
@@ -199,11 +169,60 @@ object Products:
   private def multiplied(a: Poly, b: Poly): Option[Poly] =
     if a.size > 1 then
       val first = a.minBy((m, _) => product(m))
-      IntegralLaws.distributes.flatMap(law =>
+      distributes.flatMap(law =>
         poly(law.right, Map(law.a -> Map(first), law.b -> (a - first._1), law.c -> b))
       )
     else if b.size > 1 then multiplied(b, a)
     else Some(for (m, j) <- a; (n, k) <- b yield (m ++ n).sorted -> j * k)
+
+object Products:
+  /** ponytail: products past these have no lemma, which leaves a goal open; raise them where a program needs it. */
+  private val (maxProducts, maxLemmas) = (8, 24)
+
+  /** The most summands of a product read as a sum. */
+  private val maxTerms = 64
+
+  /** A product of variables, by name, sorted; empty for a constant. */
+  private type Monomial = List[String]
+
+  /** A sum of products, each with its coefficient, none zero. */
+  private type Poly = Map[Monomial, BigInt]
+
+  /** `t` with the outermost parts that `f` is defined on replaced. */
+  private[fixed] def mapped(t: Term)(f: PartialFunction[Term, Term]): Term =
+    def in(u: Term) = mapped(u)(f)
+    f.applyOrElse(
+      t,
+      {
+        case Term.Add(l, r)         => Term.Add(in(l), in(r))
+        case Term.Sub(l, r)         => Term.Sub(in(l), in(r))
+        case Term.Mul(l, r)         => Term.Mul(in(l), in(r))
+        case Term.Div(l, r)         => Term.Div(in(l), in(r))
+        case Term.Mod(l, r)         => Term.Mod(in(l), in(r))
+        case Term.Ite(c, a, b)      => Term.Ite(replaced(c, in), in(a), in(b))
+        case a: Term.App            => a.copy(args = a.args.map(in))
+        case Term.Ctor(d, v, as)    => Term.Ctor(d, v, as.map(in))
+        case Term.Field(d, v, n, a) => Term.Field(d, v, n, in(a))
+        case other                  => other
+      }
+    )
+
+  /** Whether `ob` multiplies two terms that both have variables, or divides by one that has. */
+  def in(ob: Obligation): Boolean = (ob.goal :: ob.hypotheses).exists(f => terms(f).exists(multiplies))
+
+  /** `ob` without the premises that multiply variables, unless its goal does: what the prover reads of it by itself. */
+  def without(ob: Obligation): Obligation =
+    if in(ob.copy(hypotheses = Nil)) then ob
+    else ob.copy(hypotheses = ob.hypotheses.filterNot(h => terms(h).exists(multiplies)))
+
+  /** The variables of `ob` whose type has no negative value. */
+  def unsigned(ob: Obligation): Set[String] = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
+
+  private def product(m: Monomial): String = m.mkString("*")
+
+  private def plus(a: Poly, b: Poly): Poly = (a.keySet ++ b.keySet).map(m =>
+    m -> (a.getOrElse(m, BigInt(0)) + b.getOrElse(m, BigInt(0)))
+  ).filter(_._2 != 0).toMap
 
   /** `f` with each operand `t` of its comparisons and tests, outside a premise's binders, as `term(t)`, and each `bool`
     * variable `n` as `bool(n)`.
@@ -216,7 +235,7 @@ object Products:
     }
 
   /** `f` with each part that `at` is defined at as its value there, the outermost first; not inside a premise. */
-  private[prover] def rewritten(f: Formula)(at: PartialFunction[Formula, Formula]): Formula =
+  private[fixed] def rewritten(f: Formula)(at: PartialFunction[Formula, Formula]): Formula =
     def in(g: Formula) = rewritten(g)(at)
     at.applyOrElse(
       f,

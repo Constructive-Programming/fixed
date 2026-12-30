@@ -6,10 +6,10 @@ package fixed.prover
   * end of its type. The variables after that one are any in that hypothesis. Such an order ends, since data values are
   * finite, so the goal holds of every value.
   *
-  * Princess gets no quantifier: the calls are evaluated on the constructors ([[Unfolding]]), and a hypothesis is given
+  * Princess gets no quantifier: the calls are evaluated on the constructors ([[UnfoldedCalls]]), and a hypothesis is given
   * at the calls that its patterns find ([[Laws.bindings]]).
   */
-private[prover] object Induction:
+private[fixed] object Induction:
   /** ponytail: the most cases of constructors, and the most instances of a hypothesis in one. */
   private val (maxCases, maxInstances) = (64, 24)
 
@@ -29,7 +29,7 @@ private[prover] object Induction:
   final private case class Case(at: Map[String, Term], vars: List[(String, Sort)])
 
   /** The proofs to try of `prop`, whose calls `unfolding` reads, with `lemmas` true of all values of their binders. */
-  def attempts(prop: Obligation, unfolding: Unfolding, lemmas: List[Law]): LazyList[Attempt] =
+  def attempts(prop: Obligation, unfolding: UnfoldedCalls, lemmas: List[Law]): LazyList[Attempt] =
     val ob = flattened(prop)
     val goal = unfolding.formula(ob.goal)
     if !unfolding.reaches(goal) then LazyList(Attempt(List(ob.copy(goal = goal)), Set.empty))
@@ -67,7 +67,12 @@ private[prover] object Induction:
     Laws.bindings(own, calls).filterNot(_.values.forall(had))
 
   /** What the calls of the cases `split` of `goal` have in the place of each variable. */
-  private def moves(ob: Obligation, goal: Formula, unfolding: Unfolding, split: List[Case]): Map[String, List[Term]] =
+  private def moves(
+      ob: Obligation,
+      goal: Formula,
+      unfolding: UnfoldedCalls,
+      split: List[Case]
+  ): Map[String, List[Term]] =
     val found =
       for
         c <- split
@@ -80,7 +85,7 @@ private[prover] object Induction:
   /** The goal `prop` in the case `c`, evaluated, the definitions of the calls that it leaves, and the calls of both, also
     * those of functions that do not call themselves.
     */
-  private def read(prop: Formula, unfolding: Unfolding, c: Case): (Formula, List[Formula], List[Term.App]) =
+  private def read(prop: Formula, unfolding: UnfoldedCalls, c: Case): (Formula, List[Formula], List[Term.App]) =
     val stated = Laws.substituted(prop, c.at)
     val shown = unfolding.formula(stated)
     val had = Laws.calls(Laws.substituted(unfolding.formula(prop), c.at)).toSet
@@ -93,7 +98,7 @@ private[prover] object Induction:
   private def of(
       ob: Obligation,
       goal: Formula,
-      unfolding: Unfolding,
+      unfolding: UnfoldedCalls,
       lemmas: List[Law],
       order: List[Smaller],
       c: Case

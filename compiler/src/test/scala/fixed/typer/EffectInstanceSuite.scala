@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
+import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.source.SourceFile
 
 /** Several instances of one effect in a row (`spec/effects.md` Rules E4.2, E6.1.a, E6.1.b): a clause picks its
   * instance by the type written on a parameter, `E096` where it fits several, coverage and the residual row per

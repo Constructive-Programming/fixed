@@ -6,8 +6,8 @@ import fixed.backend.Atom.Var
 import fixed.backend.Fusion.Kind
 import fixed.backend.PlainLets.{calls, counts, plain}
 import fixed.core.{SymbolId, Type}
+import fixed.source.Span
 import fixed.typer.Unfolding
-import fixed.util.Span
 
 /** Guaranteed fusion (`spec/type_system.md` Rule 7.4.b.1) as a pass over the lowered Core, before
   * any analysis: a derived `unfold` whose result is consumed by one derived `fold`, or by the left

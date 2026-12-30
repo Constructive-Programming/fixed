@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.ast.Trees
 import fixed.core.{Type, render}
-import fixed.util.Span
+import fixed.source.Span
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an immediate `A` that
   * is no resource, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
@@ -50,7 +50,8 @@ private[backend] trait Arrays:
               n => s"${n & 255} from the element type${if n < 256 then "" else ", with references"}"
             )
         case None =>
-          problems += problem(fixed.util.DiagCode.B005, span, s"`Array of ${symbols.render(e)}` is not supported yet")
+          problems +=
+            problem(fixed.diagnostics.DiagCode.B005, span, s"`Array of ${symbols.render(e)}` is not supported yet")
       access
     }
 

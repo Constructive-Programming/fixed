@@ -2,8 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** The reference-counted Core of a program as text, for the checker in `formal/Fixed/Counting` (`formal/README.md`,
   * "Counted code"): what the code generator is given, with the operands that hold no reference left out. `main` writes the

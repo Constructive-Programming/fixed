@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Tree
 import fixed.ast.Trees.*
-import fixed.util.Span
+import fixed.source.Span
 
 private[typer] object PartLanes:
 

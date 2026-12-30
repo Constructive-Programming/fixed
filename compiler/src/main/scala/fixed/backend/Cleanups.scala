@@ -6,9 +6,10 @@ import fixed.ast.Tree
 import fixed.ast.Trees.FnDecl
 import fixed.backend.Atom.Var
 import fixed.core.{EffectBound, EffectRow, SymbolId, Type, render}
+import fixed.diagnostics.DiagCode
 import fixed.qtt.{LinearEffects, Ownership, OwnershipTable}
+import fixed.source.Span
 import fixed.typer.{Members, Resources}
-import fixed.util.{DiagCode, Span}
 
 /** Executable resource cleanup (`docs/plans/resource-ownership.md`, item 52), in every build mode.
   *

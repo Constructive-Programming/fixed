@@ -2,8 +2,8 @@ package fixed.backend
 
 import scala.collection.mutable
 
-import fixed.CompilationUnit
 import fixed.core.{Denotation, SymKind, SymbolId, SymbolicTerm, Type}
+import fixed.qtt.Quantified
 import fixed.typer.{Members, Merges, Satisfaction}
 
 /** The slice's stand-in for representation selection (M11; slice §4.3): a value typed only by
@@ -16,7 +16,7 @@ import fixed.typer.{Members, Merges, Satisfaction}
   * §6.6): one field per constructor parameter, read by the method of the same name. Both rules are
   * deleted when M11 lands.
   */
-final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId], SymbolId] = Map.empty):
+final class Representation(unit: Quantified, selections: Map[List[SymbolId], SymbolId] = Map.empty):
   private val symbols = unit.symbols
 
   /** Every data type of the program, the prelude and the stdlib modules, whether in scope or not:
@@ -158,7 +158,7 @@ object Representation:
       Satisfaction.fromFields(symbols.preludeName(cap))
 
   /** Canonical sorted `extends`-closure of capability symbols `caps`. */
-  private[fixed] def closedBounds(unit: CompilationUnit, caps: List[SymbolId]): List[SymbolId] =
+  private[fixed] def closedBounds(unit: Quantified, caps: List[SymbolId]): List[SymbolId] =
     val members = unit.typing.map(_.members)
     caps
       .flatMap(c => c :: members.map(_.closure(c).toList.map(SymbolId(_))).getOrElse(Nil))

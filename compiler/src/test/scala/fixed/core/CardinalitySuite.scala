@@ -1,7 +1,7 @@
 package fixed.core
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** The count of `spec/reports.md` §4, both its arithmetic (Rules RP4.1.a, RP4.1.a.1, RP4.1.a.2,
   * RP4.1.b) and every worked example of §4.1.3, counted from a compiled unit's symbol table.

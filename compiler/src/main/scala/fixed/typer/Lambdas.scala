@@ -1,8 +1,10 @@
 package fixed.typer
 
+import cats.Traverse
 import fixed.ast.Trees
-import fixed.core.{Context, Elem, Proto, SymKind, SymbolId, Type}
-import fixed.util.{DiagCode, Span, mapAccum}
+import fixed.core.{SymKind, SymbolId, Type}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** The types of lambdas (`spec/type_system.md` Rules 5.1.1 and 5.1.4). */
 private[typer] object Lambdas:
@@ -79,13 +81,14 @@ private[typer] object Lambdas:
         o =>
           (s.symbols, o)
       )
-      val ((s1, c1), types) = mapAccum((s.copy(symbols = t0), ctx), t.params) { case ((si, ci), p) =>
-        p.typeAnn.fold(((si, ci), None)) { ann =>
-          val (table, written, diags) = Namer.translate(si.symbols, ci.frames, holder, ann, open = true)
-          val news = table.typeParamsOf(holder).map(table(_))
-          val (sj, ty) = Rows.inferred(si.copy(symbols = table).report(diags), written)
-          ((sj, news.foldLeft(ci)((c, d) => c.bind(d.name, d.id))), Some(ty))
-        }
+      val ((s1, c1), types) = Traverse[List].mapAccumulate((s.copy(symbols = t0), ctx), t.params) {
+        case ((si, ci), p) =>
+          p.typeAnn.fold(((si, ci), None)) { ann =>
+            val (table, written, diags) = Namer.translate(si.symbols, ci.frames, holder, ann, open = true)
+            val news = table.typeParamsOf(holder).map(table(_))
+            val (sj, ty) = Rows.inferred(si.copy(symbols = table).report(diags), written)
+            ((sj, news.foldLeft(ci)((c, d) => c.bind(d.name, d.id))), Some(ty))
+          }
       }
       val (table, scoped) = Generics.scoped(s1.symbols, holder, types.flatten)
       val s2 = s1.copy(symbols = table)

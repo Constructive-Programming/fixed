@@ -1,8 +1,7 @@
 package fixed.backend
 
-import fixed.CompilationUnit
 import fixed.core.SymbolId
-import fixed.util.Diagnostic
+import fixed.diagnostics.Diagnostic
 
 /** A call site's request for a clone (Rule CM5.4): the function holding the site, the baseline
   * version asked for, and the key, the text of the known type arguments.
@@ -33,7 +32,7 @@ object Specialise:
   )
 
   def apply(
-      unit: CompilationUnit,
+      unit: Checked,
       budget: Int,
       fusion: Boolean = true,
       scalar: Boolean = true,

@@ -1,9 +1,8 @@
 package fixed.typer
-
-import fixed.Main
 import fixed.ast.Trees
+import fixed.diagnostics.{DiagCode, Diagnostic}
 import fixed.prover.Result
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
+import fixed.source.SourceFile
 
 /** Refinements of integer parameters (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"): a premise
   * of the range goals of the body (Rule E3.6.d, item 3), an obligation at each call, proved from what the caller knows
@@ -199,7 +198,7 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
       d.suggestion,
       Some("known here: m < k, k < 3000; test the argument with an `if` whose condition the prover reads")
     )
-    assertEquals((DiagCode.E107.errorClass, Main.exitCode(List(d))), (11, 11))
+    assertEquals((DiagCode.E107.errorClass, Diagnostic.exitCode(List(d))), (11, 11))
     assertEquals(
       refinementErrors(between + "fn h() -> u64 = f(2000)\n" + triple),
       List("2000" -> s"$notProved: counterexample: the argument may be 2000")

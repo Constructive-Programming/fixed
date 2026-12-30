@@ -1,7 +1,8 @@
 package fixed.backend
 
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `set` writes in place on an array held
   * alone and copies a shared one once, with no test; a read past the end aborts with `OutOfBounds` (Rule S4.16.b); an array of a
@@ -374,7 +375,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
 
   test("Rule S4.7.f: an array has ==, an order and show only where its elements have them, also inside a data type"):
     def refused(body: String, element: String = "f64", value: String = "i.toF64()"): List[String] =
-      fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString(
+      fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString(
         "array_lacks.fixed",
         "data Box:\n    Box(a: Array of f64)\n\n" +
           s"fn a(n: u64) -> Array of ($element) = Updating.tabulate(n, (i) -> $value)\n\n$body\n\nfn main() -> () = ()\n"

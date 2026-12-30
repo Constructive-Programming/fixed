@@ -1,9 +1,9 @@
 package fixed.typer
 
 import fixed.ast.Tree
-import fixed.core.{Context, EffectBound, EffectRow, SymKind, SymbolId}
+import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId}
 import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
-import fixed.util.Span
+import fixed.source.Span
 
 /** An entry of an [[EffectTable]]: the obligation whose proof shows that the site at `at` performs nothing. */
 final case class Entry(at: Span, ob: Obligation)
@@ -117,7 +117,7 @@ object EffectTables:
   private def ofUnit(s: TyperState, fn: SymbolId): Boolean = s.symbols(fn).span.file.isEmpty
 
   /** The tables of the unit's own `fn`s, in source order (`fixed compile <file> --explain-effects`). */
-  def report(s: TyperState, source: fixed.util.SourceFile): String =
+  def report(s: TyperState, source: fixed.source.SourceFile): String =
     def at(sp: Span) =
       val (line, column) = source.lineColumn(sp.start)
       s"${source.path}:$line:$column"

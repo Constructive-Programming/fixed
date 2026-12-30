@@ -3,9 +3,9 @@ package fixed.backend
 import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
 import fixed.core.{SymbolId, Type, TypeF, render}
+import fixed.diagnostics.DiagCode
 import fixed.qtt.LinearEffects
 import fixed.typer.{ClauseInfo, Members}
-import fixed.util.DiagCode
 
 /** Effect operations and `handle` (slice §4.6; Rules E3.5, PR9.2): abortive operations record
   * `fx_abort` and unwind to their handler; verified linear operations call their clause closure
@@ -36,7 +36,7 @@ private[backend] trait Handlers:
       case Some(other) if other != key =>
         problems += problem(
           DiagCode.B005,
-          fixed.util.Span.NoSpan,
+          fixed.source.Span.NoSpan,
           s"the effect instances `$other` and `$key` have the same run-time identity ${InstanceIds.show(id)}"
         )
       case _ => failureKeys(id) = key
@@ -83,7 +83,7 @@ private[backend] trait Handlers:
         if unit.packageName.isDefined then
           problems += problem(
             DiagCode.B005,
-            fixed.util.Span.NoSpan,
+            fixed.source.Span.NoSpan,
             s"the effect instance `${symbols.render(instance)}` has no name that packages compiled apart agree on"
           )
         s"local:$instance"
@@ -439,7 +439,7 @@ private[backend] trait Handlers:
     lazy val afterFlatTemplate =
       if flatSubject then Some(assemble(r => Expr.Let(v, Rhs.Move(vBox.get), r))) else None
 
-    def resumeBody(kChain: Var, evSnap: Option[Var], argVar: Var, opRetType: Type, span: fixed.util.Span): Expr =
+    def resumeBody(kChain: Var, evSnap: Option[Var], argVar: Var, opRetType: Type, span: fixed.source.Span): Expr =
       val opRetCT = ctype(opRetType, span)
       val withArg =
         if !packageMode && mono.isDefined && !flatSubject then
@@ -699,7 +699,7 @@ private[backend] trait Handlers:
   /** `suppressed.list(f, acc)`: failure `f` and those before it, each onto `acc`, the last first, by a self tail call
     * (constant stack, Rule PR7.3).
     */
-  private def suppressedList(lt: CType, span: fixed.util.Span): String =
+  private def suppressedList(lt: CType, span: fixed.source.Span): String =
     val name = "suppressed.list"
     instance(name) {
       val entry = ctype(entryType, span)
@@ -932,7 +932,7 @@ private[backend] trait Handlers:
     * `base`. Its type is for messages only (`fipTypes`): in `types`, demand inference would pair a constructor with the
     * cell of a subject that aborted, which is null.
     */
-  private def named(p: Option[Tree], base: String, t: fixed.core.Type, span: fixed.util.Span): Atom.Var =
+  private def named(p: Option[Tree], base: String, t: fixed.core.Type, span: fixed.source.Span): Atom.Var =
     p match
       case Some(Trees.BinderPat(n, at)) =>
         val x = fresh(n, ctype(t, at))

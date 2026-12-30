@@ -3,7 +3,8 @@ package fixed.packages
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import fixed.util.ArtifactJson
+import fixed.driver.PackageCompiler
+import fixed.json.ArtifactJson
 
 class ChoicePointUsageSuite extends munit.FunSuite:
 

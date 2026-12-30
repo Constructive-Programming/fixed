@@ -1,8 +1,9 @@
 package fixed.qtt
 
 import fixed.ast.{ResumptionKind, Trees}
-import fixed.util.DiagCode
-import fixed.{CompilationUnit, compileCode}
+import fixed.compileCode
+import fixed.diagnostics.DiagCode
+import fixed.driver.CompilationUnit
 
 /** Per-operation resumption contracts, multi-shot `resume` relaxation, handler classification, and unchanged
   * single-shot / linear checks.

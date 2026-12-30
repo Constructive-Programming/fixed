@@ -3,8 +3,8 @@ package fixed.typer
 import scala.collection.immutable.BitSet
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Denotation, EffectRow, SymKind, SymbolId, Type, TypeF, render}
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.core.{Denotation, EffectRow, SymKind, SymbolId, Type, TypeF, render}
+import fixed.diagnostics.*
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
   * run after body typing: `satisfies` blocks against their capability, inherited-member conflicts

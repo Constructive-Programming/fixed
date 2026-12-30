@@ -2,8 +2,8 @@ package fixed.cli
 
 import java.nio.file.Path
 
-import fixed.CompilationUnit
 import fixed.backend.{Analysed, MemoryReport}
+import fixed.driver.CompilationUnit
 
 /** Explicit report and command wiring points for sibling modules (no reflection or mutable registry). */
 final case class CliHandlers(

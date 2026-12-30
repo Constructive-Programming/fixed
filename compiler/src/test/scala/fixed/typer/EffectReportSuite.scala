@@ -3,8 +3,9 @@ package fixed.typer
 import java.nio.file.{Files, Path}
 
 import fixed.backend.{Backend, MemoryReport}
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.reports.EffectReport
+import fixed.source.SourceFile
 
 /** Regression tests for [[EffectReport]] (Rule E3.6.e.4) and memory report JSON schema preservation. */
 class EffectReportSuite extends munit.FunSuite:

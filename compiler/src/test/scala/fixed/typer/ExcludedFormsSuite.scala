@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Forms the rules exclude, each with its own error: a tuple of more than two elements (`T031`), the
   * reserved names `i128` and `u128` (`T032`), an empty list literal of unknown element type (`T029`),

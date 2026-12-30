@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.DiagCode
-import fixed.util.DiagCode.*
+import fixed.diagnostics.DiagCode
+import fixed.diagnostics.DiagCode.*
 
 /** What `a == b` states of the fields of two data values (`spec/properties.md` Rule P3.2.b): of the derived `==` each
   * field, of a written one what the program's props say.

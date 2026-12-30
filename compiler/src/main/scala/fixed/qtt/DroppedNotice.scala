@@ -1,19 +1,19 @@
 package fixed.qtt
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
-import fixed.core.{Phase, Type}
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.core.Type
+import fixed.diagnostics.*
+import fixed.typer.Program
 
 /** The warning `W070` (`spec/quantities.md` Rule Q5.10.a): an expression of a block, not its last, whose value nothing
   * uses. `()` and `!` are no values, and a type left open says nothing. A `do:` with a bind sequences its statements,
   * so none of them is dropped there.
   */
-object DroppedNotice extends Phase:
-  def run(unit: CompilationUnit): CompilationUnit =
-    unit.report(unit.tree.toList.flatMap(Trees.subtrees).flatMap(dropped(unit, _)).sortBy(_.span.start))
+object DroppedNotice:
+  def apply(unit: Program): List[Diagnostic] =
+    unit.tree.toList.flatMap(Trees.subtrees).flatMap(dropped(unit, _)).sortBy(_.span.start)
 
-  private def dropped(unit: CompilationUnit, t: fixed.ast.Tree): List[Diagnostic] =
+  private def dropped(unit: Program, t: fixed.ast.Tree): List[Diagnostic] =
     val stmts = t match
       case Trees.Block(ss, _)                                                                  => ss.dropRight(1)
       case Trees.DoExpr(ss, _) if !ss.exists { case _: Trees.DoBind => true; case _ => false } => ss.dropRight(1)

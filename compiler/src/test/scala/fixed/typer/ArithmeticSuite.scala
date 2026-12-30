@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.Type
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** The arithmetic effects in the typer (`spec/effects.md` §3.6): which operations perform
   * `Overflow` and `DivideByZero` (Rule E3.6.b), the rows of generic bodies, lambdas and callbacks

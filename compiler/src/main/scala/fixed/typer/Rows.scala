@@ -1,7 +1,9 @@
 package fixed.typer
 
+import cats.Traverse
 import fixed.core.*
-import fixed.util.{DiagCode, Span, mapAccum}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** The row of a function type inside another type at `at`, and what it got beside to fit a wider one. */
 final case class Widened(row: EffectRow, more: EffectBound, at: Span)
@@ -94,10 +96,10 @@ private[typer] object Rows:
             (s1.copy(widened = Widened(f.fx, fx.effects.last, at) :: s1.widened), wide)
           case other => other
       case Type.TupleType(items) =>
-        val (s1, opened) = mapAccum(s, items)(part(_, _, offered, at))
+        val (s1, opened) = Traverse[List].mapAccumulate(s, items)(part(_, _, offered, at))
         (s1, Type.TupleType(opened))
       case Type.TypeRef(data, args) =>
-        val (s1, opened) = mapAccum(s, args.zip(Variance.of(s.symbols, data))) {
+        val (s1, opened) = Traverse[List].mapAccumulate(s, args.zip(Variance.of(s.symbols, data))) {
           case (si, (a, Variance.Out)) => part(si, a, offered, at)
           case (si, (a, Variance.In))  => part(si, a, !offered, at)
           case (si, (a, _))            => (si, a)

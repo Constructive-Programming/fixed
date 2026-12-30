@@ -1,7 +1,8 @@
 package fixed.typer
 
 import fixed.core.{SymKind, SymbolTable, Type, render}
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
+import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.source.SourceFile
 
 class NamerSuite extends munit.FunSuite, TyperTestSupport:
 

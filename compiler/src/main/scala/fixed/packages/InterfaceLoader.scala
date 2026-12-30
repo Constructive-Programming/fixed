@@ -4,12 +4,12 @@ import java.nio.file.Path
 
 import fixed.ast.{Tree, Trees}
 import fixed.parsing.Parser
-import fixed.util.SourceFile
+import fixed.source.SourceFile
 
 /** Loads compiled dependency interfaces, checks cycles and transitive staleness,
   * and materializes each `InterfaceTier` into stub declarations for `Namer.index`.
   */
-private[packages] object InterfaceLoader:
+object InterfaceLoader:
 
   /** Load all direct dependencies of `manifest`, validate names/cycles/staleness, and order topologically. The result has
     * only what an importer may read of each ([[InterfaceTier.forImporters]]).
@@ -198,7 +198,7 @@ private[packages] object InterfaceLoader:
   private[packages] def renderPropExpr(e: TypedPropExpr): String = e match
     case TypedPropExpr.IntLit(v, _)       => v
     case TypedPropExpr.BoolLit(v, _)      => v.toString
-    case TypedPropExpr.StrLit(v, _)       => fixed.util.ArtifactJson.quote(v)
+    case TypedPropExpr.StrLit(v, _)       => fixed.json.ArtifactJson.quote(v)
     case TypedPropExpr.UnitLit(_)         => "()"
     case TypedPropExpr.Var(n, _)          => n
     case TypedPropExpr.BinOp(op, l, r, _) => s"(${renderPropExpr(l)} $op ${renderPropExpr(r)})"

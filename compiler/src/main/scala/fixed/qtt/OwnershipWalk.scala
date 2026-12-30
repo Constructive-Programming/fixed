@@ -4,8 +4,9 @@ import scala.collection.mutable
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, render}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 import fixed.typer.{Members, Paras, Resolution, Unfolding}
-import fixed.util.{DiagCode, Span}
 
 /** One function body's walk: its expressions and calls, and the contract read off its final state. `captured` holds
   * the outer binders a local function sees.

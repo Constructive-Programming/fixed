@@ -2,10 +2,9 @@ package fixed.typer
 
 import scala.collection.immutable.BitSet
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.core.{Denotation, SymbolId, SymbolTable}
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.diagnostics.*
 
 /** A program's satisfaction that replaces a built-in member of a primitive or prelude type (owner's decision of
   * 2026-12-01, evening, item 12; `spec/type_system.md` Rule 6.1): the program's member is the type's on every path,
@@ -35,7 +34,7 @@ object Replacements:
   /** The prelude's capabilities every type has, built in or derived, where it can (Rule 7.4). */
   private val everywhere = ordered + "Show"
 
-  def diagnostics(unit: CompilationUnit): List[Diagnostic] =
+  def diagnostics(unit: Program): List[Diagnostic] =
     unit.typing.toList.flatMap { s =>
       val blocks =
         for

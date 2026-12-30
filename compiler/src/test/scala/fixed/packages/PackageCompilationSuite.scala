@@ -4,9 +4,13 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
 import fixed.ast.ResumptionKind
+import fixed.backend
+import fixed.cli.{Commands, PackageCli}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompiledPackage, PackageCompiler}
+import fixed.json.ArtifactJson
 import fixed.prover.{PropsLock, Prover}
-import fixed.util.{ArtifactJson, DiagCode, SourceFile}
-import fixed.{Main, backend}
+import fixed.source.SourceFile
 
 class PackageCompilationSuite extends munit.FunSuite:
 
@@ -454,7 +458,7 @@ class PackageCompilationSuite extends munit.FunSuite:
       val _ = Files.writeString(lock, forged)
       PackageCompiler.compile(mf, out, noPropCache = true) match
         case Left(PackageError.CompilationFailed(ds, code)) =>
-          assertEquals((ds.map(_.code), code), (List(fixed.util.DiagCode.E080), 8))
+          assertEquals((ds.map(_.code), code), (List(fixed.diagnostics.DiagCode.E080), 8))
         case other => fail(s"expected E080, got $other")
     }
 
@@ -605,7 +609,7 @@ class PackageCompilationSuite extends munit.FunSuite:
         case _                                     => false)
     }
 
-  test("CLI probes: PackageCli.compile seam and standalone single-file Main.run workflow preserved"):
+  test("CLI probes: PackageCli.compile seam and standalone single-file Commands.run workflow preserved"):
     withTempDir("fixed-pkg-cli") { dir =>
       val pkgDir = dir.resolve("cli-pkg")
       writeFile(pkgDir.resolve("m.fixed"), "pub fn answer() -> i64 = 42\n")
@@ -625,9 +629,9 @@ class PackageCompilationSuite extends munit.FunSuite:
       assert(Files.isRegularFile(outDir.resolve("interface.json")))
       assert(Files.isRegularFile(outDir.resolve("body.json")))
 
-      assertEquals(Main.run(Array("compile", pkgDir.toString, "-o", outDir.toString)), 0)
+      assertEquals(Commands.run(Array("compile", pkgDir.toString, "-o", outDir.toString)), 0)
       val blocked = writeFile(dir.resolve("blocked"), "existing file")
-      assertEquals(Main.run(Array("compile", pkgDir.toString, "-o", blocked.toString)), 18)
+      assertEquals(Commands.run(Array("compile", pkgDir.toString, "-o", blocked.toString)), 18)
 
       /** Invalid manifest via PackageCli -> exit 2. */
       val badMf = writeFile(dir.resolve("bad-fixed.json"), "{}")
@@ -635,11 +639,11 @@ class PackageCompilationSuite extends munit.FunSuite:
         PackageCli.compile(badMf.toString, outDir.toString, None, requireProved = false, fixed.backend.Mode.Default)
       assertEquals(rcBad, 2)
 
-      /** Standalone single-file workflow preserved via Main.run -> exit 0. */
+      /** Standalone single-file workflow preserved via Commands.run -> exit 0. */
       val single = writeFile(dir.resolve("single.fixed"), "fn main() -> i64 = 7\n")
       assert(!PackageCli.isPackageTarget(single.toString))
       val outLl = dir.resolve("single.ll")
-      val rcSingle = Main.run(Array("compile", single.toString, "-o", outLl.toString))
+      val rcSingle = Commands.run(Array("compile", single.toString, "-o", outLl.toString))
       assertEquals(rcSingle, 0)
       assert(Files.isRegularFile(outLl))
     }

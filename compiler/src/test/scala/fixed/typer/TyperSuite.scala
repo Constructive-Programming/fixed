@@ -1,9 +1,10 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Proto, SymbolId, Type, render}
+import fixed.core.{SymbolId, Type, render}
+import fixed.diagnostics.{DiagCode, Reporter}
 import fixed.parsing.Parser
-import fixed.util.{DiagCode, Reporter, SourceFile}
+import fixed.source.SourceFile
 
 class TyperSuite extends munit.FunSuite, TyperTestSupport:
 
@@ -109,9 +110,9 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
 
   test("TyperState.errors counts errors, not warnings"):
     val s = TyperState(indexed("fn f() -> u64 = 0\n")._2)
-    val warned = s.unsupported(fixed.util.Span(0, 1), "x")
+    val warned = s.unsupported(fixed.source.Span(0, 1), "x")
     assertEquals((warned.diags.size, warned.errors), (1, s.errors))
-    assertEquals(warned.error(DiagCode.T002, fixed.util.Span(0, 1), "x").errors, s.errors + 1)
+    assertEquals(warned.error(DiagCode.T002, fixed.source.Span(0, 1), "x").errors, s.errors + 1)
 
   test("let type mismatches surface at the use site"):
     val code = "fn f(y: u64) -> u64 =\n    let (a, b) = (1, \"s\")\n    b * y\n"
@@ -621,9 +622,11 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
 
   test("3.1.M3: the prelude passes the declaration checks (its satisfies and capability default bodies)"):
     val (table, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
+    val declared = Invariants.declared(table, Map.empty, Nil)
     val state = TyperState(table).copy(
       inPrelude = true,
-      invariants = Invariants.of(table, Invariants.declared(table, Map.empty, Nil))
+      invariants = Invariants.of(table, declared),
+      generators = Invariants.generators(table, declared)
     )
     assertEquals(Declarations.check(state, Stdlib.prelude).finish.diags, Nil)
 

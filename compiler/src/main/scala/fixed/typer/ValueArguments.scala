@@ -1,9 +1,10 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Proto, SymbolicTerm, Type, render}
+import fixed.core.{SymbolicTerm, Type, render}
+import fixed.diagnostics.DiagCode
 import fixed.prover.VarType
-import fixed.util.{DiagCode, Span}
+import fixed.source.Span
 
 /** The values of a data type's `of` clause, `data Bounded of (N, lo: N = 16)` (`spec/type_system.md` §7.3). */
 private[typer] object ValueArguments:

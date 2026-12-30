@@ -1,9 +1,8 @@
 package fixed.packages
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.qtt.{ImportedContract, Ownership, OwnershipTable, ParamMode, PortableType}
+import fixed.qtt.{ImportedContract, Ownership, OwnershipTable, ParamMode, PortableType, Quantified}
 
 /** The one place packages meet the ownership analysis (`fixed.qtt.Ownership`). */
 private[packages] object OwnershipBridge:
@@ -12,7 +11,7 @@ private[packages] object OwnershipBridge:
     * suppressed payloads with their defining modules). A suppressed payload that cannot cross the boundary is left
     * out here: [[unportable]] reports it, and a package with errors writes no interface.
     */
-  def summary(unit: CompilationUnit, pkg: String, fn: SymbolId): Option[OwnershipContract] =
+  def summary(unit: Quantified, pkg: String, fn: SymbolId): Option[OwnershipContract] =
     OwnershipTable.of(unit).summaryOf(fn).map { s =>
       OwnershipContract(
         s.params.map(p => OwnershipParam(p.name, p.mode.label, p.consume, p.affineOnly)),
@@ -30,7 +29,7 @@ private[packages] object OwnershipBridge:
     }
 
   /** Each suppressed payload of `fn`, or why it cannot be written in the interface. */
-  private def suppressions(unit: CompilationUnit, pkg: String, fn: SymbolId): List[Either[String, SuppressedPayload]] =
+  private def suppressions(unit: Quantified, pkg: String, fn: SymbolId): List[Either[String, SuppressedPayload]] =
     val symbols = unit.symbols
     val tparams = symbols.typeParamsOf(fn)
     val ownPublic = unit.items.collect {
@@ -72,7 +71,7 @@ private[packages] object OwnershipBridge:
     }
 
   /** The suppressed payloads of exported function `fn` that cannot be written in the interface, with the reason. */
-  def unportable(unit: CompilationUnit, pkg: String, fn: SymbolId): List[String] =
+  def unportable(unit: Quantified, pkg: String, fn: SymbolId): List[String] =
     suppressions(unit, pkg, fn).collect { case Left(why) => why }
 
   /** Make imported contracts visible to the analysis while `body` runs the dependent package's phases. */

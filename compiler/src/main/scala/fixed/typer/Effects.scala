@@ -1,8 +1,9 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, Type, render}
-import fixed.util.{DiagCode, Span}
+import fixed.ast.*
+import fixed.core.*
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** A body's performed effects against what it may perform, checked when the unit finishes
   * (`docs/plans/phase-3.2-effects.md` §3.1). `owner` names the declaration in messages; `unused`

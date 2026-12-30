@@ -1,6 +1,7 @@
 package fixed
 
-import fixed.util.SourceFile
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** `code` through every phase: the suites' one way to compile a snippet. */
 def compileCode(

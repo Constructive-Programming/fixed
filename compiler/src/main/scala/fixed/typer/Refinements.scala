@@ -1,10 +1,10 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Met, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type}
+import fixed.core.{SymKind, SymbolId, SymbolicTerm, Type}
+import fixed.diagnostics.DiagCode
 import fixed.prover.{CmpOp, Formula, Obligation, Prover, Term, VarType}
 import fixed.typer.Invariants.Value
-import fixed.util.DiagCode
 
 /** What a refinement claims of a value (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"): `u64 is
   * between(0, 9)` with `fn between(min: N is Ord, max: N) -> cap of N = prop inRange: min <= Self && Self <= max` claims
@@ -25,17 +25,18 @@ object Refinements:
     * use (`spec/properties.md` Rule P7.8).
     */
   def claim(
-      symbols: SymbolTable,
+      s: TyperState,
       r: Type.RefinementType,
       self: Value,
       bound: SymbolId => Value = _ => Value.Unknown,
-      accepted: fixed.util.Span => Boolean = _ => true,
+      accepted: fixed.source.Span => Boolean = _ => true,
       within: Set[SymbolId] = Set.empty
   ): Either[String, Formula] =
+    val symbols = s.symbols
     val name = symbols(r.generator).name
     val params = symbols.membersOf(r.generator).filter(_.kind == SymKind.ValueParam).map(_.name).toList
     val args = r.valueArgs.map(value(_, bound))
-    val props = symbols.propsOf(r.generator).filter(p => accepted(p.span))
+    val props = s.generators.getOrElse(r.generator, Nil).filter(p => accepted(p.span))
     val from = symbols.madeFrom(r.generator)
     for
       _ <- Either.cond(!r.elements, (), s"$name is said of the elements")
@@ -46,7 +47,7 @@ object Refinements:
       fs <-
         Prover.all(props.map(p => Invariants.read(symbols, p.body, env).left.map(why => s"in a prop of $name, $why")))
       of = (p: SymbolId) => env.getOrElse(symbols(p).name, Value.Unknown)
-      gs <- Prover.all(from.map(claim(symbols, _, self, of, accepted, within + r.generator)))
+      gs <- Prover.all(from.map(claim(s, _, self, of, accepted, within + r.generator)))
     yield (fs ++ gs).reduce(Formula.And(_, _))
 
   /** `fn`, a cap-generating function named `id`, with its own props alone for a body, the sum that ends it checked: each
@@ -67,7 +68,7 @@ object Refinements:
     val name = fn.name
     val why = plain.headOption.map(g => s"${s.symbols(g).name} makes no capability")
       .orElse(Option.when(reached(Set.empty, from)(id))(s"$name is made from itself, so it states nothing"))
-    val own = s.symbols.propsOf(id)
+    val own = s.generators.getOrElse(id, Nil)
     if from.isEmpty then (s, fn)
     else
       (

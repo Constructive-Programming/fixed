@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Steady, SymKind, SymbolId, Type}
+import fixed.core.*
 
 /** The size of what a `fold` passes from step to step (`spec/effects.md` Rule E3.6.e.9): where each step returns a value
   * of the size of the one it got, every one, and the result, has the size of the value the `fold` starts from. This holds of

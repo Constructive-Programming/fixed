@@ -2,7 +2,8 @@ package fixed.backend
 
 import fixed.ast.Tree
 import fixed.core.*
-import fixed.util.{DiagCode, Span}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** Whether a value fits the type of the place it goes to, where a bound is that type (`spec/compilation_model.md` Rule
   * CM4.5).

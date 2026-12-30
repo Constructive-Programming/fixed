@@ -2,7 +2,8 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymKind, Type}
-import fixed.util.{DiagCode, Span}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** The checks of literals once types are solved: integer ranges (`T023`) and empty lists (`T029`). */
 private[typer] object LiteralChecks:

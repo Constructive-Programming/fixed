@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** An integer literal outside the range of the type it takes is `T023` at the literal; a literal in a
   * variant pattern makes the case not cover its variant (`E091`).

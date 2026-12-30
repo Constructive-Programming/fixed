@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type}
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.diagnostics.*
 
 import Totality.{Code, Edge, Node}
 import TotalityReport.Shape

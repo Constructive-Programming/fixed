@@ -1,7 +1,8 @@
 package fixed.backend
 
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** `Optional`'s `isDefined` and `orElse` and `Boolean`'s `not` (`spec/stdlib.md` §4.1, §4.5; the owner's decision of
   * 2026-12-16, "point 2: B"); the programs that run them are `modes/prelude_members` and `modes/boolean_optional`.

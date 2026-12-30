@@ -5,7 +5,7 @@
 #   qa.sh coverage <suite>...                       statement and branch coverage the suites give
 #   qa.sh times <suite>...                          seconds of each test, slowest first (one JVM, nothing else running)
 #
-# Files are relative to compiler/src/main/scala/fixed, suites to the package `fixed` (util.SourceFileSuite).
+# Files are relative to compiler/src/main/scala/fixed, suites to the package `fixed` (source.SourceFileSuite).
 # Work goes to $QA_WORK (default /var/tmp/fixed-qa), never /tmp.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

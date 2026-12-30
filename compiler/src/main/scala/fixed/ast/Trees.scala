@@ -2,7 +2,7 @@ package fixed.ast
 
 import dev.constructive.eo.generics.plate
 import dev.constructive.eo.optics.Plated
-import fixed.util.Span
+import fixed.source.Span
 
 /** How often an operation's continuation may be resumed: at most once in tail position (`Linear`),
   * zero or one time on a path (`Affine`), or any number of times (`Multishot`).

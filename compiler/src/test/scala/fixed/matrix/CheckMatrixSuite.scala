@@ -3,9 +3,10 @@ package fixed.matrix
 import java.nio.file.{Files, Path}
 
 import fixed.backend.{Backend, Mode, Native}
-import fixed.typer.EffectReport
-import fixed.util.{Diagnostic, Severity}
-import fixed.{CompilationUnit, compileCode}
+import fixed.compileCode
+import fixed.diagnostics.{Diagnostic, Severity}
+import fixed.driver.CompilationUnit
+import fixed.reports.EffectReport
 
 /** The cuts of `docs/feature-matrix.md` that the front end and the backend decide with no run, and its list of gaps. */
 class CheckMatrixSuite extends munit.FunSuite, MatrixTests:

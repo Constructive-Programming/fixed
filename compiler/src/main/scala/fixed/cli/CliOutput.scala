@@ -1,9 +1,10 @@
 package fixed.cli
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
+import fixed.diagnostics.{Diagnostic, Reporter}
+import fixed.driver.CompilationUnit
 import fixed.prover.PropStatus
-import fixed.util.{Diagnostic, Reporter, SourceFile}
+import fixed.source.SourceFile
 
 /** Centralized stdout/stderr rendering enforcing `spec/reports.md` Rule RP5.5.
   *

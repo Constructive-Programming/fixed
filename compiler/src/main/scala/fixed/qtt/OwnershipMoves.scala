@@ -2,8 +2,9 @@ package fixed.qtt
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, Type}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 import fixed.typer.Resolution
-import fixed.util.{DiagCode, Span}
 
 /** Moves of a walk: uses of owners, partial moves through field selection, the ends of scopes and the joins of
   * exclusive arms.

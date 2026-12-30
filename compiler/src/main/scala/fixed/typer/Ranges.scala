@@ -1,9 +1,10 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{Argument, Context, EffectBound, EffectRow, Elem, Met, SymKind, SymbolId, Type, render}
-import fixed.prover.{CmpOp, Formula, Obligation, Prover, Result, Term, VarType}
-import fixed.util.{DiagCode, Span}
+import fixed.ast.{IntLiteral, Tree, Trees}
+import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, Type, render}
+import fixed.diagnostics.*
+import fixed.prover.*
+import fixed.source.Span
 
 /** The arithmetic effects of integer operations (`spec/effects.md` §3.6). An operation `+`, `-`,
   * `*`, `/`, `%` or unary `-` performs `Overflow` (and `/`, `%` also `DivideByZero`) as Rule E3.6.b
@@ -542,8 +543,8 @@ object Ranges:
       path: Tree => Option[String]
   ): Option[String] =
     def arg(a: Tree): Option[String] = a match
-      case fixed.prover.Props.IntLiteral(v) => Some(v.toString)
-      case _                                => path(a).orElse(callName(s, a, called, member, path))
+      case IntLiteral(v) => Some(v.toString)
+      case _             => path(a).orElse(callName(s, a, called, member, path))
     def args(as: List[Tree]): Option[String] =
       val named = as.map(arg)
       Option.when(named.forall(_.isDefined))(named.flatten.mkString("(", ",", ")"))
@@ -889,7 +890,7 @@ object Ranges:
     * path or where the prover does not prove its negation.
     */
   def pathUnreachable(
-      unit: fixed.CompilationUnit,
+      unit: Program,
       s: TyperState,
       ctx: Context,
       at: Span,

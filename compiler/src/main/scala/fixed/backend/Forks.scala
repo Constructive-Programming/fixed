@@ -4,7 +4,8 @@ import scala.collection.mutable
 
 import fixed.backend.Atom.Var
 import fixed.backend.Expr.Let
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Which calls run in parallel lanes (`spec/quantities.md` Rule Q5.13, `docs/plans/parallel-lanes.md`), and the code that
   * does so. Decided on reference-counted code, as [[Lanes]] is, and by what it asks of a lane. Two kinds of calls are the

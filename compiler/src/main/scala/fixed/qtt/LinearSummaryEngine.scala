@@ -3,7 +3,7 @@ package fixed.qtt
 import scala.collection.mutable
 
 import fixed.ast.{Tree, Trees}
-import fixed.util.Span
+import fixed.source.Span
 
 /** Identity-keyed, bounded summary machinery for `LinearCheck` (Rule E3.5.b). Abstract values are
   * finite sets of callable heads; closure captures are merged per tree identity, and recursive call

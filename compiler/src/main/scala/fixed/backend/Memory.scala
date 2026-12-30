@@ -3,7 +3,7 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.backend.Expr.{Let, Ret}
-import fixed.util.Span
+import fixed.source.Span
 
 /** Where a value flows (`spec/memory_management.md` Rule MM20.1): the escapes built so far ([[Memory]]). */
 enum Escape:

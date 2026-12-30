@@ -1,4 +1,4 @@
-import fixed.build.{FixedNative, FixedSite, FixedSpecSplit, FixedSyntax}
+import fixed.build.{FixedArchitecture, FixedNative, FixedSite, FixedSpecSplit, FixedSyntax}
 import laika.config.SyntaxHighlighting
 
 ThisBuild / scalaVersion := "3.10.1"
@@ -47,7 +47,7 @@ ThisBuild / semanticdbEnabled := true
 
 // Mutation testing (stryker4s): a report on what the tests miss, never a gate. Each mutant runs the tests, so
 // always name the files and the suites that guard them; the whole suite takes minutes. The script does it:
-//   .claude/skills/improve-test-leverage/scripts/qa.sh mutate util/SourceFile.scala util.SourceFileSuite
+//   .claude/skills/improve-test-leverage/scripts/qa.sh mutate source/SourceFile.scala source.SourceFileSuite
 // String literals are messages here, which no test should pin one by one.
 ThisBuild / strykerExcludedMutations := Seq("StringLiteral")
 ThisBuild / strykerReporters := Seq("console", "json", "html")
@@ -63,6 +63,9 @@ val pmdVersion = "7.30.0"
 val cpdMinTokens = 25
 lazy val Cpd = config("cpd").hide
 lazy val cpd = taskKey[Unit]("Run PMD CPD copy-paste detection over compiler sources")
+lazy val architecture = taskKey[Unit]("Check the packages of the compiler against the rules in wiremap/model.txt")
+lazy val architectureUpdate = taskKey[Unit]("Write the packages of the compiler and their uses to wiremap/")
+lazy val architectureFound = taskKey[(Seq[String], Seq[(File, String)])]("What `architecture` finds")
 lazy val launcher = taskKey[File]("Write target/fixed, a script that runs the compiler without sbt")
 lazy val nativeImage = taskKey[File]("Write target/native/fixed, the compiler built ahead of time by GraalVM")
 
@@ -274,6 +277,19 @@ lazy val root = (project in file("."))
         case n => throw new MessageOnlyException(s"CPD failed to run (exit $n)")
       }
     },
+    architectureFound := {
+      val uses = (compiler / Compile / compile).value match {
+        case a: sbt.internal.inc.Analysis => a.relations.internalClassDep.all.toSeq
+        case other                        => sys.error(s"not an analysis: $other")
+      }
+      FixedArchitecture(baseDirectory.value, uses)
+    },
+    architectureUpdate := architectureFound.value._2.foreach { case (file, text) => IO.write(file, text) },
+    architecture := {
+      val (wrong, stale) = architectureFound.value
+      val old = stale.map { case (f, _) => s"${f.getName} is not up to date: run `sbt architectureUpdate`" }
+      if ((wrong ++ old).nonEmpty) throw new MessageOnlyException((wrong ++ old).mkString("\n"))
+    },
     // The compiler runs for a few seconds: the JVM's second compiler and its parallel collector cost more than they
     // save, and an archive of the loaded classes (made by one run here) saves their loading. A JVM that cannot use the
     // archive runs without it.
@@ -336,6 +352,6 @@ lazy val root = (project in file("."))
       if (exit != 0) sys.error(s"$tool ended with $exit")
       image
     },
-    addCommandAlias("check", "scalafmtCheckAll; scalafmtSbtCheck; scalafixAll --check; cpd"),
-    addCommandAlias("fix", "scalafixAll; scalafmtAll; scalafmtSbt")
+    addCommandAlias("check", "scalafmtCheckAll; scalafmtSbtCheck; scalafixAll --check; cpd; architecture"),
+    addCommandAlias("fix", "scalafixAll; scalafmtAll; scalafmtSbt; architectureUpdate")
   )

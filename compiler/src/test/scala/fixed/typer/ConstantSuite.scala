@@ -1,8 +1,9 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** Constants, the top-level `let`s (`spec/type_system.md` Rule 5.13): what a use of one is, and what one may hold. */
 class ConstantSuite extends munit.FunSuite:

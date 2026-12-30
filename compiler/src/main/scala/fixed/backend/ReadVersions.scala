@@ -2,7 +2,7 @@ package fixed.backend
 
 import scala.collection.mutable
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.*
 import fixed.core.{SymbolId, Type}
 import fixed.prover.{Formula, Obligation}
 import fixed.typer.{ReadEntry, ReadGoal, ReadTables}

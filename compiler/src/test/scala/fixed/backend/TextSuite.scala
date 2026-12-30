@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** `trim` and `trimAscii` on bytes that a test program cannot write as a literal: text that is not
   * valid UTF-8, read from the standard input (spec/stdlib.md Rule S3.7.b); and which types have
@@ -136,7 +136,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
   test("parse is a member of the integer and float types only"):
     val missing = Map("bool" -> "member parse of bool", "char" -> "member parse of char", "String" -> "String.parse")
     for (t, what) <- missing do
-      val bad = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString(
+      val bad = fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString(
         "g.fixed",
         s"fn g(s: String) -> is Result of (ParseError, $t) = $t.parse(s)\n"
       )))

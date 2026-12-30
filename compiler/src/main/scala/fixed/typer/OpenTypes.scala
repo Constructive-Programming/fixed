@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Tree
 import fixed.core.{Type, TypeF}
-import fixed.util.Span
+import fixed.source.Span
 
 /** Types not known yet where the typer needs them: that of `0` in `xs.fold(0, (acc, x) -> acc + x)`. What rests on one
   * waits for the next round, which starts from what this one solved (`spec/effects.md` Rule E3.6.e). What no round

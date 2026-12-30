@@ -1,8 +1,8 @@
 package fixed.backend
 
 import fixed.ast.Tree
+import fixed.source.Span
 import fixed.typer.Resolution
-import fixed.util.Span
 
 /** Integer operations with the checks the typer left ([[Resolution.Arith]], `spec/effects.md`
   * §3.6, "Compilation"): the machine operation and a branch to the abort ([[EmitLLVM]]). */

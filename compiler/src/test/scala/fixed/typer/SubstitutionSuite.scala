@@ -1,8 +1,10 @@
 package fixed.typer
 
+import fixed.compileCode
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompilationUnit, Compiler}
 import fixed.prover.{PropStatus, Unread}
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler, compileCode}
+import fixed.source.SourceFile
 
 /** `Substitutive` (`spec/stdlib.md` §4.7.a, Rule S4.7.b): derived where `Eq` is, declared with the props of its
   * readers, and a premise of the prover where it holds by derivation or a bound has it.

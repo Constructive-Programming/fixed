@@ -1,10 +1,10 @@
 package fixed.backend
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.core.SymbolId
+import fixed.diagnostics.*
+import fixed.source.Span
 import fixed.typer.{Resolution, Stdlib}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** The `fip` contract (`spec/memory_management.md` §18; `docs/plans/phase-3.4-qtt.md` 3.4.M5),
   * checked on what M10 inferred for each `fip fn` and every function it reaches:
@@ -33,7 +33,7 @@ object FipCheck:
   final case class Declared(name: String, at: Span, generic: Boolean, in: Option[String])
 
   /** The `fip fn`s `unit` declares, at top level or nested, in source order. */
-  def declared(unit: CompilationUnit): List[Declared] =
+  def declared(unit: Checked): List[Declared] =
     val symbols = unit.symbols
     val generic = TypeOps.polymorphic(symbols, _)
     Stdlib.functions(unit.tree, symbols).toList.flatMap { (id, d) =>

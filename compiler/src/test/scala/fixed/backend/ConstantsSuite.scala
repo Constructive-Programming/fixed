@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Constants as static data (`spec/compilation_model.md` Rule CM5.9, `spec/memory_management.md` Rule PR3.2.b); the
   * program `modes/constants` covers what each kind of value prints.

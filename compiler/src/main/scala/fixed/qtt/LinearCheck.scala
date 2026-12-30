@@ -1,21 +1,16 @@
 package fixed.qtt
 
-import fixed.CompilationUnit
-import fixed.ast.{
-  ResumptionKind,
-  Tree,
-  Trees
-}
+import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.*
+import fixed.diagnostics.*
+import fixed.source.Span
 import fixed.typer.{
-  ClauseInfo, Members, OperationCall, Ranges, Resolution, Satisfaction, Stdlib, TyperPhase, TyperState,
-  Unfolding
+  ClauseInfo, Members, OperationCall, Ranges, Resolution, Satisfaction, Stdlib, TyperPhase, TyperState, Unfolding
 }
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 import LinearSupport.{isInt, patternNames, shadowNames}
 
-final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, typing: TyperState):
+final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing: TyperState):
   import LinearEffects.OpKey
 
   private val declaredLinear: Set[SymbolId] = LinearEffects.declaredLinear(unit, symbols)

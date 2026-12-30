@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
 import fixed.prover.VarType
+import fixed.source.Span
 import fixed.typer.Members
-import fixed.util.Span
 
 /** Capability tables (`spec/compilation_model.md` Rule CM4.2) for the (type, capability) pairs code
   * asks for, built on demand. A table has one entry per member of the capability, in the canonical

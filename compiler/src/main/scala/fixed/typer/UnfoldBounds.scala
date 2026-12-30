@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.ast.*
 import fixed.core.*
 import fixed.prover.*
-import fixed.util.Span
+import fixed.source.Span
 
 /** Seed invariants of a bounded `unfold` (`spec/effects.md` Rule E3.6.d): what a step keeps of the integer
   * components of its seed, so that its range goals prove the arithmetic it does on them.

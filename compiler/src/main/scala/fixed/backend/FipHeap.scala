@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.Diagnostic
+import fixed.diagnostics.Diagnostic
 
 /** The heap half of the `fip` contract on the placed code (Rule MM18.1(1); the coordinator's queue, item 63): what
   * [[Frames]] made of the cells [[Memory]] classes `Frame` or `Dest(result)`. `Heap` and `Region` cells are

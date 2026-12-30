@@ -2,9 +2,11 @@ package fixed.typer
 
 import scala.collection.immutable.IntMap
 
+import cats.Traverse
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, EffectRow, Proto, SymKind, SymbolId, Type, TypeF, render}
-import fixed.util.{DiagCode, Span, mapAccum}
+import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, Type, TypeF, render}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** `op` on a value of type `value`, typed in `owner`, needs capability `cap` if `value` is abstract
   * (P6 D10).
@@ -179,7 +181,7 @@ object Typer:
           case _ => (s.error(DiagCode.T008, span, s"$name is not a value"), Type.NeverType)
 
   private def typedAll(s: TyperState, trees: List[Tree])(using Context): (TyperState, List[Type]) =
-    mapAccum(s, trees)(typedExpr(_, _, Proto.Wildcard))
+    Traverse[List].mapAccumulate(s, trees)(typedExpr(_, _, Proto.Wildcard))
 
   private def typedBinOp(s: TyperState, t: Trees.BinOp, pt: Proto)(using ctx: Context): (TyperState, Type) =
     import Trees.BinOperator.*
@@ -857,7 +859,7 @@ object Typer:
       val (si, ci) = Patterns.bindIrrefutable(s2, rc.param, subject, "a `return` clause")
       typedExpr(si, rc.body, Proto.ExpectedType(result))(using ci)._1
     }
-    val (typed, handled) = mapAccum(s3, h.operationClauses)(typedClause(_, _, result, performed))
+    val (typed, handled) = Traverse[List].mapAccumulate(s3, h.operationClauses)(typedClause(_, _, result, performed))
     val names = handled.flatten
     val s4 = Effects.unreachableClauses(typed, h.operationClauses.zip(handled))
     val passed = performed.filterNot((e, _) => names.exists(Effects.handles(typed, _, e)))
@@ -946,7 +948,7 @@ object Typer:
   ): (TyperState, List[Option[Type]]) =
     if c.paramTypes.isEmpty then (s, c.params.map(_ => None))
     else
-      mapAccum(s, c.paramTypes) {
+      Traverse[List].mapAccumulate(s, c.paramTypes) {
         case (si, None)    => (si, None)
         case (si, Some(t)) =>
           val (table, ty, diags) = Namer.translate(si.symbols, ctx.frames, ctx.owner, t)

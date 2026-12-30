@@ -1,10 +1,10 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Met, SymKind, SymbolId, SymbolicTerm, Type}
+import fixed.core.{SymKind, SymbolId, SymbolicTerm, Type}
 import fixed.prover.{Formula, Obligation, Result, Term, VarType}
+import fixed.source.Span
 import fixed.typer.Ranges.{bounded, isArray, tails, unproved}
-import fixed.util.Span
 
 /** What holds of every element of an array of integers (`spec/effects.md` Rule E3.6.e.11): `Array of u8 is ascii()` on
   * a parameter or a result says that each element has the refinement. It is shown where the array's elements come from:

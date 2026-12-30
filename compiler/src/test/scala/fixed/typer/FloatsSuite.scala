@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** A plain float is compared by name; the subset `Ordered` has `Eq` and `Ord`; `sqrt`, `abs` and `pi` are members of
   * `Float` (`spec/stdlib.md` Rules S4.9.f, S4.9.g, S4.9.h).

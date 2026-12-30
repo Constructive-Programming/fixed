@@ -2,8 +2,10 @@ package fixed.qtt
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.{DiagCode, Severity, SourceFile}
-import fixed.{CompilationUnit, Compiler, compileCode}
+import fixed.compileCode
+import fixed.diagnostics.{DiagCode, Severity}
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** Quantity inference (`docs/plans/phase-3.4-qtt.md` 3.4.M1), through what it reports: an unused
   * binder (`W021`, Rule Q5.1), which rules Q5.2, Q5.7 and Q5.8 and the scaling of §9 decide, and two
@@ -222,10 +224,15 @@ class QuantityPhaseSuite extends munit.FunSuite:
   /** The binders the walk reports unused in `code`, run past the typer's errors, by their offset in `code`. */
   private def unusedPast(code: String): List[Int] =
     val typed =
-      Compiler.phases.takeWhile(_ != QuantityPhase).foldLeft(CompilationUnit(SourceFile.fromString("t.fixed", code))) {
-        (u, phase) => phase.run(u)
+      Compiler.phases.takeWhile(_ ne Compiler.quantified).foldLeft(CompilationUnit(SourceFile.fromString(
+        "t.fixed",
+        code
+      ))) {
+        (u, phase) => phase(u)
       }
-    QuantityPhase.run(typed).diagnostics.drop(typed.diagnostics.size).filter(_.code == DiagCode.W021).map(_.span.start)
+    Compiler.quantified(
+      typed
+    ).diagnostics.drop(typed.diagnostics.size).filter(_.code == DiagCode.W021).map(_.span.start)
 
   test("Rule M5.5.b: a case's or-pattern counts each alternative's binders, joined; an unused name is reported once"):
     val data = "data A:\n    X(t: u64)\n    Y(t: u64)\n"
@@ -245,14 +252,14 @@ class QuantityPhaseSuite extends munit.FunSuite:
 
   test("every example that reaches the walk gets quantities and no new errors"):
     val examples = Files.list(Path.of("examples")).toArray.map(_.toString).filter(_.endsWith(".fixed")).sorted
-    val beforeWalk = Compiler.phases.takeWhile(_ != QuantityPhase)
+    val beforeWalk = Compiler.phases.takeWhile(_ ne Compiler.quantified)
     val reached = examples.map { f =>
       val unit = CompilationUnit(SourceFile.fromString(f, Files.readString(Path.of(f))))
-      beforeWalk.foldLeft(unit)((u, phase) => if u.hasErrors then u else phase.run(u))
+      beforeWalk.foldLeft(unit)((u, phase) => if u.hasErrors then u else phase(u))
     }.filterNot(_.hasErrors)
     assertEquals(reached.size, 8, "examples 01 to 06, 09 and 10 reach the walk")
     reached.foreach { before =>
-      val after = QuantityPhase.run(before)
+      val after = Compiler.quantified(before)
       assert(after.quantities.isDefined, before.source.path)
       assertEquals(after.diagnostics.drop(before.diagnostics.size).filter(_.isError), Nil, before.source.path)
     }

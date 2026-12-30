@@ -2,7 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.{CompilationUnit, Main}
+import fixed.cli.Commands
+import fixed.driver.CompilationUnit
 
 /** Clones of the type axis chosen by score within one budget per function, shared with the
   * ownership axis (`spec/compilation_model.md` Rules CM5.3 to CM5.6, CM5.8), read from the Core of
@@ -214,13 +215,13 @@ class SpecialiseSuite extends fixed.SlowTests:
     */
   test("--budget parses a budget anywhere, 0 as --no-specialise's mode, and keeps a malformed one; 0 changes the code"):
     val src = Program(Files.readString(Path.of("bench/runtime/records.fixed")))
-    val (mode, rest) = Main.modeOf(List("ship", "--budget", "0", "f.fixed"))
+    val (mode, rest) = Commands.modeOf(List("ship", "--budget", "0", "f.fixed"))
     assertEquals(rest, List("ship", "f.fixed"))
-    assertEquals(mode, Main.modeOf(List("--no-specialise"))._1)
-    assertEquals(Main.modeOf(List("--budget", "8"))._1, Mode(8))
-    val (bad, kept) = Main.modeOf(List("--budget", "x"))
+    assertEquals(mode, Commands.modeOf(List("--no-specialise"))._1)
+    assertEquals(Commands.modeOf(List("--budget", "8"))._1, Mode(8))
+    val (bad, kept) = Commands.modeOf(List("--budget", "x"))
     assertEquals((bad.budget, kept), (Mode.Default.budget, List("--budget", "x")))
-    assertEquals(Main.modeOf(List("--budget", "-1")), (Mode.Default, List("--budget", "-1")))
+    assertEquals(Commands.modeOf(List("--budget", "-1")), (Mode.Default, List("--budget", "-1")))
     val ir = (m: Mode) => Backend.compile(src.unit, m).fold(ds => fail(s"$ds"), identity)
     assertNotEquals(ir(mode), ir(Mode.Default))
 

@@ -2,10 +2,10 @@ package fixed.typer
 
 import scala.collection.immutable.{BitSet, IntMap}
 
+import cats.Traverse
 import fixed.core.{
   Denotation, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, TypeF, render
 }
-import fixed.util.mapAccum
 
 /** Signature lookup for the typer: instantiation of generic signatures, instance members (data
   * fields, capability methods reached through `satisfies` or a type variable's bound, and the
@@ -145,7 +145,7 @@ object Members:
 
   private def rebuildAll(s: TyperState, ts: List[Type], sub: Subst, m: IntMap[Type])
       : (TyperState, IntMap[Type], List[Type]) =
-    val ((s1, m1), out) = mapAccum((s, m), ts) { case ((si, mi), ti) =>
+    val ((s1, m1), out) = Traverse[List].mapAccumulate((s, m), ts) { case ((si, mi), ti) =>
       val (si1, mi1, ti1) = go(si, ti, sub, mi)
       ((si1, mi1), ti1)
     }
@@ -509,7 +509,7 @@ object Members:
     val (sr, entry) = Rows.fresh(s0)
     val row = EffectRow(List(entry))
     val variants = s.symbols.variantsOf(data).toList
-    val (s1, cases) = mapAccum(sr, variants) { (si, v) =>
+    val (s1, cases) = Traverse[List].mapAccumulate(sr, variants) { (si, v) =>
       val declared = s.symbols.fieldsOf(v.id).toList.flatMap { f =>
         val folded = foldedSelf(s.symbols, data, f.info, r)
         if folded == f.info || form == Paras.Form.Fold then List(folded)
@@ -690,7 +690,9 @@ object Members:
       declared: Type => Type = identity
   ): (TyperState, List[Type]) =
     val sub = Subst(Subst.of(s.symbols.parametersOf(data), args), Set(variant))
-    mapAccum(s, s.symbols.fieldsOf(variant).toList)((si, f) => instantiate(si, declared(f.info), sub))
+    Traverse[List].mapAccumulate(s, s.symbols.fieldsOf(variant).toList)((si, f) =>
+      instantiate(si, declared(f.info), sub)
+    )
 
   /** `Self` as declared: `data` at its own type parameters. Only a field of this type is recursive
     * (Rule 7.4.a): at `Tree of Tree of u64` a field `value: Tree of u64` is an element, and so is a

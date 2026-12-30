@@ -1,9 +1,9 @@
 package fixed.typer
 
 import fixed.ast.*
-import fixed.core.{Context, SymbolId, Type}
+import fixed.core.{SymbolId, Type}
 import fixed.prover.{CmpOp, Formula, Term, VarType}
-import fixed.util.Span
+import fixed.source.Span
 
 /** One side of a float `u` that a condition states (`spec/effects.md` Rule E3.6.e.7): `value`, a literal or the integer
   * whose conversion `u` was compared with, in the scope `at`; `upper` where `u` is below it, and `strict` for `ieeeLt`.

@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Denotation, SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.*
 
 /** The satisfactions that dependency packages export (`spec/compilation_model.md` Rule CM7.1). In the source an
   * interface stands for, such a satisfaction lists the members the package gives a body, without the bodies.

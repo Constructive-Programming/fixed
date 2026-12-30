@@ -1,10 +1,9 @@
 package fixed.typer
 
-import fixed.CompilationUnit
-import fixed.ast.{Tree, Trees}
+import fixed.ast.*
 import fixed.core.*
-import fixed.prover.{Formula, Law, Laws, Premises, Products, Props, Term, VarType}
-import fixed.util.Span
+import fixed.prover.{Formula, Law, Laws, Products, Term, VarType}
+import fixed.source.Span
 
 /** A prop that capability `cap` of the program states of its members (`spec/properties.md` Rule P3.1.a), as `law` where
   * a goal may take instances of it. `shown`: for each satisfaction of the program that must uphold it, by its span, the
@@ -26,19 +25,19 @@ object MemberLaws:
   /** The props of the program's capabilities among `items`, after a round that typed them to `s`: each is typed again
     * with `Self` the type of a satisfaction, whose calls take the tables of the bodies they run.
     */
-  def of(s: TyperState, unit: CompilationUnit, items: List[Tree]): List[MemberLaw] =
+  def of(s: TyperState, unit: Program, items: List[Tree], evidence: PropEvidence): List[MemberLaw] =
     lazy val runs = mentions(items)
     for
       case d: Trees.CapDecl <- items
       cap <- s.symbols.scope.get(d.name).toList
-      p <- Props.declaredIn(d.body)
+      p <- PropDecls.declaredIn(d.body)
     yield
-      val law = Laws.ofMembers(unit.copy(typing = Some(s)), p, Premises.capSelf(unit.copy(typing = Some(s)), cap))
+      val law = evidence.memberLaw(unit.typed(s), p, PropTyper.capSelf(s.symbols, cap))
       val shown =
         for
           case t: Trees.SatisfiesDecl <- items
           c <- Merges.capOf(s, t).toList if s.members.closure(c).contains(cap.toInt)
-        yield (t.span, Merges.named(s.symbols, t.typeName), p.assumed || upholds(s, unit, p, cap, t.typeName))
+        yield (t.span, Merges.named(s.symbols, t.typeName), p.assumed || upholds(s, unit, p, cap, t.typeName, evidence))
       val everywhere = p.assumed || shown.nonEmpty && shown.forall(_._3) && !d.isPublic
       MemberLaw(cap, p.span, law, shown, law.fold(Set.empty)(l => reached(runs, members(l))), everywhere)
 
@@ -49,12 +48,18 @@ object MemberLaws:
   /** Whether the prover shows prop `p` of `cap` for the type `typeName`: as a range goal, else as a prop over the bodies
     * that the type gives.
     */
-  private def upholds(s: TyperState, unit: CompilationUnit, p: Trees.PropDecl, cap: SymbolId, typeName: String)
-      : Boolean =
+  private def upholds(
+      s: TyperState,
+      unit: Program,
+      p: Trees.PropDecl,
+      cap: SymbolId,
+      typeName: String,
+      evidence: PropEvidence
+  ): Boolean =
     val own = p.copy(body = copied(p.body))
     val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, typeName)
     typed.errors == 0 &&
-    (holds(typed, own.body) || Props.shows(unit.copy(typing = Some(typed)), own, Merges.named(s.symbols, typeName)))
+    (holds(typed, own.body) || evidence.shows(unit.typed(typed), own, Merges.named(s.symbols, typeName)))
 
   private def holds(s: TyperState, t: Tree): Boolean = t match
     case f: Trees.ForallExpr                         => holds(s, f.body)

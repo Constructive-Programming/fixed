@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.compileCode
+import fixed.diagnostics.DiagCode
 import fixed.prover.PropStatus
-import fixed.util.DiagCode
 
 /** Derivations with `self.foldFields` and `self.foldFieldsWith` (`spec/type_system.md` Rule 7.4.k). What they compute
   * is in `modes/field_folds.fixed`.

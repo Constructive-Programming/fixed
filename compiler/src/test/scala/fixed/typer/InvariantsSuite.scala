@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.compileCode
+import fixed.diagnostics.DiagCode
 import fixed.prover.PropStatus
-import fixed.util.DiagCode
 
 /** The invariants of a data type (`spec/properties.md` Rule P3.2): checked where a value is built, `E111` where the
   * prover refutes one or does not show it (under `assume`, only where no value of the site can satisfy it), and

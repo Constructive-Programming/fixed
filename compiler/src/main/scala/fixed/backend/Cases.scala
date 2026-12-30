@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, Type, render}
+import fixed.source.Span
 import fixed.typer.Patterns
-import fixed.util.Span
 
 /** `match` (`spec/pattern_matching.md` §3–§4): the cases are tried in order, and a case is taken
   * when its pattern matches. A literal matches a value equal to it by the type's equality

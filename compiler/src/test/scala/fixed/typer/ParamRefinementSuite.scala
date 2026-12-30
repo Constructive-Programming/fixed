@@ -4,8 +4,8 @@ import java.nio.file.{Files, Path}
 
 import fixed.backend.{EmitHarness, Mode}
 import fixed.compileCode
-import fixed.util.DiagCode
-import fixed.util.DiagCode.*
+import fixed.diagnostics.DiagCode
+import fixed.diagnostics.DiagCode.*
 
 /** Refinements whose arguments are parameters, on the parameters of a function type, on results and on data types
   * (`spec/type_system.md` Rule 6.3.3, `spec/effects.md` Rule E3.6.e).

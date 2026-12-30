@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.*
+import fixed.source.Span
 import fixed.typer.{Members, Resolution, Unfolding}
-import fixed.util.Span
 
 /** Calls with a receiver or a qualifier. `x.m(…)` ([[method]]) is a static member of an integer
   * type (`u64.max`, `u64.parse(s)`), a field read, a capability's table entry, a `satisfies` body,

@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Argument, Context, Denotation, Met, SymKind, SymbolId, SymbolicTerm, Type, render}
+import fixed.core.{Denotation, SymKind, SymbolId, SymbolicTerm, Type, render}
 import fixed.typer.Passed.after
 import fixed.typer.Ranges.{establish, passed, returning, run, unproved, usedAsValue, valueParams}
 

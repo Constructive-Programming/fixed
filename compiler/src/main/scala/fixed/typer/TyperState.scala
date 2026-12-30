@@ -2,11 +2,13 @@ package fixed.typer
 
 import scala.collection.immutable.IntMap
 
+import cats.Traverse
 import dev.constructive.eo.generics.lens
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type}
+import fixed.diagnostics.*
 import fixed.prover.Obligation
-import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
+import fixed.source.Span
 
 /** An effect operation call the typer resolved, with the operation's type at the call. */
 final case class OperationCall(call: Trees.StaticCall, effect: SymbolId, signature: Type)
@@ -41,8 +43,8 @@ final case class ClauseInfo(
   * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`;
   * `shown`: the laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member
   * bodies, which a call may know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a
-  * place ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call
-  * ([[Invariants]]). `effectful`: the constants whose value performs an effect (`spec/type_system.md` Rule 5.13, item
+  * place ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call;
+  * `generators`: the props of each function that makes a capability ([[Invariants]]). `effectful`: the constants whose value performs an effect (`spec/type_system.md` Rule 5.13, item
   * 2). `released`: the arithmetic effects that a `release` may perform, which no table removes. `fnBodies`: the
   * declaration of each top-level `fn`; `unfoldBounds`: each bounded `unfold` of this round whose step keeps seed
   * bounds ([[UnfoldBounds]]). `written`: the result as written of each `fn` whose body settled it ([[Results]]).
@@ -84,6 +86,7 @@ final case class TyperState(
     declaredEq: Set[Type] = Set.empty,
     invariants: Map[SymbolId, List[Trees.PropDecl]] = Map.empty,
     predicates: Map[SymbolId, Invariants.Predicate] = Map.empty,
+    generators: Map[SymbolId, List[Trees.PropDecl]] = Map.empty,
     operations: List[OperationCall] = Nil,
     widened: List[Widened] = Nil,
     propSelf: Option[Type] = None,
@@ -118,7 +121,8 @@ final case class TyperState(
     (copy(unifier = u), v)
 
   /** `n` fresh unconstrained variables. */
-  def freshVars(n: Int): (TyperState, List[Type]) = mapAccum(this, List.fill(n)(()))((si, _) => si.fresh)
+  def freshVars(n: Int): (TyperState, List[Type]) =
+    Traverse[List].mapAccumulate(this, List.fill(n)(()))((si, _) => si.fresh)
 
   /** The unifier, reading bounds in the current table (it grows while bodies are typed), rigid bounds first. */
   def unifying: Unifier =

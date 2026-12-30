@@ -1,9 +1,10 @@
 package fixed.backend
 
 import fixed.ast.Trees
-import fixed.core.{SymKind, SymbolId, Type, render}
+import fixed.core.*
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 import fixed.typer.{Imports, MemberTables, Members, Merges, ReadEntry, Stdlib, TyperPhase}
-import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
   * of their own: a call of the member on a data or scalar type that has one, and the member's entry in that

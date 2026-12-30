@@ -4,8 +4,9 @@ import scala.collection.mutable
 
 import fixed.ast.Tree
 import fixed.core.SymbolId
+import fixed.diagnostics.{DiagCode, Diagnostic}
 import fixed.prover.{Formula, Obligation, PropsLock, Prover, Result, VarType}
-import fixed.util.{DiagCode, Diagnostic, Span}
+import fixed.source.Span
 
 /** What a builder's elements satisfy, stated over its parameters (decision 9 of the round of 2026-11-24: the facts of
   * a result): every element is a value of the variable `elem` for which the `hyps` hold, where the variable `params(p)`

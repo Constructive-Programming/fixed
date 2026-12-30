@@ -1,8 +1,9 @@
 package fixed.typer
 
+import cats.Traverse
 import fixed.ast.Tree
 import fixed.ast.Trees.*
-import fixed.util.{Span, mapAccum}
+import fixed.source.Span
 
 /** `fold` and `foldRight` of the prelude's `Folding`, and `parMap` and `parFoldMap` of its `Parallel`, for each data type
   * of a unit that asks for the capability and does not write them (`spec/type_system.md` Rules 7.4.l and 7.4.m). Each is
@@ -46,7 +47,7 @@ private[fixed] object PartFolds:
         Direction.values.toList.filterNot(o => written(d.name -> o.member)).flatMap(Parts(d, _, at).member)
       else PartLanes(d, lanes, at).members(member => written(d.name -> member))
 
-    mapAccum(Set.empty[(String, String)], items) {
+    Traverse[List].mapAccumulate(Set.empty[(String, String)], items) {
       case (done, s: SatisfiesDecl) if data.contains(s.typeName) =>
         val now = List(folding, parallel).filter(cap => !done(s.typeName -> cap) && asks(cap, s.capRef))
         (done ++ now.map(s.typeName -> _), s.copy(mappings = s.mappings ++ now.flatMap(made(s, data(s.typeName), _))))

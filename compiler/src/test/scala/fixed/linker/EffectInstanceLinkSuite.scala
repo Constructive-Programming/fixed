@@ -6,9 +6,8 @@ import java.nio.file.{Files, Path}
 
 import scala.sys.process.{Process, ProcessLogger}
 
-import fixed.Main
 import fixed.backend.{ClosureLink, InstanceIds, Native}
-import fixed.cli.{CommonOptions, ShipConfig}
+import fixed.cli.{Commands, CommonOptions, LinkCli, ShipConfig}
 
 /** Effect instance identity across packages compiled apart (`spec/effects.md` Rule E4.2, `spec/compilation_model.md`
   * Rule CM4.3): a package and its importer give one instance one failure id, whatever each meets first, and two
@@ -39,7 +38,7 @@ class EffectInstanceLinkSuite extends fixed.SlowTests:
     )
     val _ = Files.writeString(src.resolve("src.fixed"), source)
     val out = dir.resolve(name)
-    val (status, errors) = quiet(Main.run(Array("compile", src.toString, "-o", out.toString)))
+    val (status, errors) = quiet(Commands.run(Array("compile", src.toString, "-o", out.toString)))
     assertEquals(status, 0, errors)
     out
 
@@ -135,7 +134,7 @@ class EffectInstanceLinkSuite extends fixed.SlowTests:
       assert(failureIds(lib).contains(instance), failureIds(lib).toString)
       val exe = dir.resolve("demo")
       val (status, errors) =
-        quiet(Main.run(Array(
+        quiet(Commands.run(Array(
           "link",
           app.toString,
           lib.toString,
@@ -196,7 +195,7 @@ class EffectInstanceLinkSuite extends fixed.SlowTests:
       )
       val exe = dir.resolve("both")
       val (status, errors) = quiet {
-        Main.run(Array(
+        Commands.run(Array(
           "link",
           app.toString,
           a.toString,

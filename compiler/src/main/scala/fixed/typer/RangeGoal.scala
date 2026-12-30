@@ -3,6 +3,7 @@ package fixed.typer
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
 import fixed.prover.{CmpOp, Formula, IntVars, Obligation, Products, Prover, Result, Term, VarType}
+import fixed.source.Span
 import fixed.typer.RangeGoal.{maxBranches, maxBranchings, reading, zeroC}
 import fixed.typer.Ranges.{
   bounded,
@@ -19,7 +20,6 @@ import fixed.typer.Ranges.{
   spelled,
   tails
 }
-import fixed.util.Span
 
 /** One range goal under construction: its variables (a binding by its symbol, any other integer
   * expression as a fresh variable of its type) and premises. `accepted` keeps only the props a
@@ -147,7 +147,7 @@ final private[typer] class RangeGoal(
           Invariants.Value.Data("", both.map(m => m -> side(m)))
         case (_, Trees.Ident(n, _)) if s.typeOf(a).isEmpty => scope.get(n).fold(Invariants.Value.Unknown)(bound)
         case _                                             => operand(a, scope)
-    Prover.all(m.refinements.map(Refinements.claim(s.symbols, _, self, argument, accepted)))
+    Prover.all(m.refinements.map(Refinements.claim(s, _, self, argument, accepted)))
 
   private def named(id: SymbolId): (Tree, Map[String, SymbolId]) =
     val n = s.symbols(id).name
@@ -370,7 +370,7 @@ final private[typer] class RangeGoal(
       (x, y), {
         val (q, r) = (fresh(vt), fresh(vt))
         val unsigned = Products.unsigned(Obligation(vars.toList, Nil, Formula.Lit(true)))
-        val says = Formula.Cmp(CmpOp.Neq, y, zeroC) +: Products.division(x, y, unsigned)(q, r)
+        val says = Formula.Cmp(CmpOp.Neq, y, zeroC) +: IntegralLaws.products.division(x, y, unsigned)(q, r)
         hyps ++= (y match { case Term.Const(k) if k > 0 => says; case _ => reliance.on(List(at), says) })
         (q, r)
       }
@@ -690,7 +690,7 @@ final private[typer] class RangeGoal(
     */
   private def formula(t: Tree, scope: Map[String, SymbolId], sure: Boolean, positive: Boolean): Option[Formula] =
     import Trees.BinOperator.*
-    val cmp = fixed.prover.Props.comparison
+    val cmp = Conditions.comparison
     s.types.expanded(t).getOrElse(t) match
       case Trees.BoolLit(b, _)                          => Some(Formula.Lit(b))
       case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _) => formula(a, scope, sure, !positive).map(Formula.Not(_))

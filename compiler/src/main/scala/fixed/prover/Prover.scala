@@ -187,7 +187,7 @@ object Prover:
     if ob.free && Obligation.hasUninterpreted(ob) then Witness.search(ob, budget) else None
 
   /** `r` with `spent` steps more. */
-  private[prover] def after(spent: Long)(r: Result): Result = r match
+  private[fixed] def after(spent: Long)(r: Result): Result = r match
     case Result.Proved(n)       => Result.Proved(spent + n)
     case r: Result.Refuted      => r.copy(steps = spent + r.steps)
     case Result.Open(reason, n) => Result.Open(reason, spent + n)
@@ -353,7 +353,7 @@ object Prover:
     case _ => isValue(ob, a) && sortOf(ob, a).contains(f)
 
   /** Every term `f` mentions, outermost first; a `bool` variable as a term. */
-  private[prover] def formulaTerms(f: Formula): List[Term] =
+  private[fixed] def formulaTerms(f: Formula): List[Term] =
     Plated.universe(f: Term | Formula)(using Obligation.parts).collect {
       case t: Term            => t
       case Formula.BoolVar(n) => Term.Var(n)

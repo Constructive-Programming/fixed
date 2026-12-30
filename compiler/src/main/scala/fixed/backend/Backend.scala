@@ -6,10 +6,11 @@ import scala.jdk.CollectionConverters.*
 import scala.sys.process.{Process, ProcessLogger}
 import scala.util.Using
 
-import fixed.CompilationUnit
 import fixed.ast.Trees.SatisfiesDecl
-import fixed.core.{EffectRow, SymKind, SymbolId, Type, render}
-import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
+import fixed.core.*
+import fixed.diagnostics.*
+import fixed.source.Span
+import fixed.stack.Deep
 
 /** Versioned Core and what M10 inferred about it; `fips` are the `fip fn` instances, `candidates`
   * the clone candidates of each function, on both axes, `typeClones` each clone of the type
@@ -110,7 +111,7 @@ object Mode:
 object Backend:
 
   /** LLVM IR for `unit`, which must have passed the typer without errors. */
-  def compile(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
+  def compile(unit: Checked, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
     build(unit, mode).map(_._2)
 
   /** The warnings of the build of `unit` and its LLVM IR, or its problems, warnings included. The `fip` contract
@@ -118,7 +119,7 @@ object Backend:
     * `main` does not reach is judged too, lowered as an extra root of that analysis only, so that it adds nothing
     * to the program built; one the check has no code for is `W114` ([[FipCheck.unchecked]]).
     */
-  def build(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], (List[Diagnostic], String)] =
+  def build(unit: Checked, mode: Mode = Mode.Default): Either[List[Diagnostic], (List[Diagnostic], String)] =
     linkages(unit, mode).map((warnings, ir) => warnings -> ir(mode.internal))
 
   /** [[build]] with the LLVM IR for either linkage of the program's functions ([[Mode.internal]], not read here): the
@@ -126,7 +127,7 @@ object Backend:
     * tests of what it says of cells.
     */
   private[backend] def linkages(
-      unit: CompilationUnit,
+      unit: Checked,
       mode: Mode,
       verdict: Mode = Mode.Default
   ): Either[List[Diagnostic], (List[Diagnostic], Boolean => String)] =
@@ -296,7 +297,7 @@ object Backend:
     * `owning`, versioning treats a `fip fn` as any other function.
     */
   def analyse(
-      unit: CompilationUnit,
+      unit: Checked,
       budget: Int = Versions.budget,
       ownership: Boolean = true,
       fusion: Boolean = true,

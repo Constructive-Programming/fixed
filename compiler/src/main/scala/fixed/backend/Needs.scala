@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.backend.Atom.Var
 import fixed.backend.Expr.Let
+import fixed.source.Span
 import fixed.typer.Relied
-import fixed.util.Span
 
 /** That a proof took a check from the code of `site`, or handed one to its callers, and may hold only once other code
   * has returned: `on`. A lane that starts before that code has returned may not run the site, though the site reads no

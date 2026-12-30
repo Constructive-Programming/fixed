@@ -1,8 +1,9 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Proto, SymKind, SymbolId, Type, TypeF, render}
-import fixed.util.{DiagCode, Span}
+import fixed.ast.*
+import fixed.core.{SymKind, SymbolId, Type, TypeF, render}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Pattern binding and `match` typing (`spec/pattern_matching.md` §3–§6), with the exhaustiveness check of §6.1;
   * the refinement-aided check of Rule M6.2 is not built.

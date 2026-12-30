@@ -2,9 +2,9 @@ package fixed.typer
 
 import fixed.ast.Trees.LambdaExpr
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, SymKind, SymbolId}
+import fixed.core.{SymKind, SymbolId}
 import fixed.prover.{CmpOp, Formula, IntVars, Obligation, Term}
-import fixed.util.Span
+import fixed.source.Span
 
 /** What holds at a call of a nested `fn` or of a lambda that a `let` binds, the one at `at`: the premises `hyps` over
   * `vars`, among them that each integer parameter equals its argument; those of positions, for reads, and the calls

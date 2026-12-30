@@ -4,7 +4,8 @@ import scala.collection.mutable.{HashMap, HashSet, LinkedHashSet}
 
 import fixed.backend.Atom.{UnitC, Var}
 import fixed.backend.Expr.{Drop, Dup, Let, Ret}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Flat values as their words (`spec/compilation_model.md` Rule CM3.9; `docs/plans/flat-values.md`, part 2b): Core to
   * Core, after lowering and before any analysis. Each variable of a [[CType.Flat]] type becomes one variable for each

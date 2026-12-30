@@ -1,23 +1,23 @@
 package fixed.packages
 
-import fixed.CompilationUnit
 import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.backend.{Analysed, Need, ParamEscape}
 import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
+import fixed.json.ArtifactJson
 import fixed.prover.{PropStatus, PropVerdict}
+import fixed.qtt.Quantified
 import fixed.typer.{ConstantUses, Members}
-import fixed.util.ArtifactJson
 
 /** Extracts the interface tier (CM7.1/CM7.2), choice points (CM8.1), usage summaries (CM8.3),
   * and optional body tier (CM7.3) from a compiled package's typed unit and backend analysis.
   */
-private[packages] object PackageAnalysis:
+object PackageAnalysis:
 
   private val LoopWeight = 8L
 
   def buildArtifact(
       manifest: PackageManifest,
-      unit: CompilationUnit,
+      unit: Quantified,
       analysed: Option[Analysed],
       llvmIr: Option[String],
       deps: List[InterfaceTier],
@@ -76,7 +76,7 @@ private[packages] object PackageAnalysis:
 
   private def extractExports(
       pkg: String,
-      unit: CompilationUnit,
+      unit: Quantified,
       symbols: SymbolTable,
       analysed: Option[Analysed],
       verdicts: Map[String, PropVerdict]
@@ -322,7 +322,7 @@ private[packages] object PackageAnalysis:
     case ParamEscape.Unbounded  => "global"
 
   private def extractTypedProp(
-      unit: CompilationUnit,
+      unit: Quantified,
       symbols: SymbolTable,
       qualName: String,
       p: Trees.PropDecl,
@@ -331,7 +331,7 @@ private[packages] object PackageAnalysis:
     val status = verdicts.get(qualName).fold("open")(_.status.word)
     TypedProp(p.name, p.assumed, status, lowerPropExpr(unit, symbols, p.body))
 
-  private def lowerPropExpr(unit: CompilationUnit, symbols: SymbolTable, t: Tree): TypedPropExpr =
+  private def lowerPropExpr(unit: Quantified, symbols: SymbolTable, t: Tree): TypedPropExpr =
     val tpe = unit.typeOf(t).fold("unknown")(symbols.render)
     t match
       case Trees.IntLit(v, _)       => TypedPropExpr.IntLit(v.toString, tpe)
@@ -366,7 +366,7 @@ private[packages] object PackageAnalysis:
       case other                   => TypedPropExpr.Raw(renderTree(other), tpe)
 
   /** Extract undecided choice points (`spec/compilation_model.md` Rule CM8.1). */
-  private def extractChoicePoints(pkg: String, unit: CompilationUnit, symbols: SymbolTable): List[ChoicePointSummary] =
+  private def extractChoicePoints(pkg: String, unit: Quantified, symbols: SymbolTable): List[ChoicePointSummary] =
     val fromFns = unit.items.collect { case f: Trees.FnDecl =>
       f.returnType.toList.flatMap { retTree =>
         val bounds = anonymousBounds(retTree)
@@ -422,7 +422,7 @@ private[packages] object PackageAnalysis:
     */
   private def extractUsageSummaries(
       pkg: String,
-      unit: CompilationUnit,
+      unit: Quantified,
       symbols: SymbolTable,
       choicePoints: List[ChoicePointSummary]
   ): UsageSummaries =

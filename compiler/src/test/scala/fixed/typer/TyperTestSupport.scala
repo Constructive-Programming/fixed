@@ -2,8 +2,9 @@ package fixed.typer
 
 import fixed.ast.Tree
 import fixed.core.SymbolTable
+import fixed.diagnostics.DiagCode
 import fixed.parsing.Parser
-import fixed.util.{DiagCode, SourceFile}
+import fixed.source.SourceFile
 
 /** Shared helpers for the typer suites. */
 trait TyperTestSupport:

@@ -4,8 +4,10 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
 import fixed.ast.Trees
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompiledPackage, PackageCompiler}
+import fixed.json.ArtifactJson
 import fixed.qtt.PortableType
-import fixed.util.{ArtifactJson, DiagCode}
 
 /** Item 52 in package interfaces: ownership contracts, cleanup rows, `consume` and `singular` survive export,
   * serialization and materialization, are validated on import, and bind dependent packages.

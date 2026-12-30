@@ -138,6 +138,11 @@ enum Formula:
   /** Whether `arg` was built by the constructor `variant` of `data` (an ADT tester). */
   case Test(data: String, variant: String, arg: Term)
 
+object Formula:
+  /** `if c: x else: y` of conditions, as every reader of a prop body writes it. */
+  def choice(c: Formula, x: Formula, y: Formula): Formula =
+    Formula.Or(Formula.And(c, x), Formula.And(Formula.Not(c), y))
+
 /** A data type's shape: its variants and their fields, with the sorts the fields of a value have. `guarded`: the type
   * has an invariant (Rule P3.2), so a value of it is not any value of its shape.
   */
@@ -193,7 +198,7 @@ object Obligation:
     parts(folded(ob.goal)).forall(ob.hypotheses.flatMap(h => parts(folded(h))).toSet)
 
   /** `f` without the literals in it, but where it is one. */
-  private[prover] def folded(f: Formula): Formula = f match
+  private[fixed] def folded(f: Formula): Formula = f match
     case Formula.Not(g) =>
       folded(g) match
         case Formula.Lit(b) => Formula.Lit(!b)
@@ -242,7 +247,7 @@ object Obligation:
   def eval(f: Formula, values: Map[String, BigInt]): Boolean = evalFormula(f, values).getOrElse(false)
 
   /** Whether every hypothesis holds; an undefined one reads as false. */
-  private[prover] def holds(hypotheses: List[Formula], values: Map[String, BigInt]): Boolean =
+  private[fixed] def holds(hypotheses: List[Formula], values: Map[String, BigInt]): Boolean =
     hypotheses.forall(h => evalFormula(h, values).contains(true))
 
   /** `t` with every variable `n` renamed `r(n)`; an uninterpreted function keeps its name. */
@@ -316,7 +321,7 @@ object Obligation:
     case other         => Plated.children(other).exists(constant(_, p))
 
   /** The arithmetic `t` performs on its two operands. */
-  private[prover] def operation(t: Term): (BigInt, BigInt) => Option[BigInt] = t match
+  private[fixed] def operation(t: Term): (BigInt, BigInt) => Option[BigInt] = t match
     case Term.Add(_, _) => (a, b) => Some(a + b)
     case Term.Sub(_, _) => (a, b) => Some(a - b)
     case Term.Mul(_, _) => (a, b) => Some(a * b)
@@ -330,7 +335,7 @@ object Obligation:
     case other          => operands(other).fold(1)((l, r) => comparisons(l) + comparisons(r))
 
   /** The parts of a term or a formula, each a term or a formula, in field order. */
-  private[prover] given parts: Plated[Term | Formula] = plate[Term | Formula]
+  private[fixed] given parts: Plated[Term | Formula] = plate[Term | Formula]
 
   /** Every variable name `x` mentions freely. */
   def names(x: Term | Formula): Set[String] = names(x, Set.empty)

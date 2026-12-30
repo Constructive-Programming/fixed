@@ -1,9 +1,8 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.Context
+import fixed.source.Span
 import fixed.typer.Elements.never
-import fixed.util.Span
 
 /** What code knows because the code before it did not stop (`spec/effects.md` Rule E3.6.d, item 2). */
 object Passed:

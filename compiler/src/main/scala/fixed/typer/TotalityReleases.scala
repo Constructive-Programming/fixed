@@ -4,7 +4,7 @@ import scala.annotation.tailrec
 import scala.collection.mutable
 
 import fixed.core.{SymKind, SymbolId, Type}
-import fixed.util.Span
+import fixed.source.Span
 
 import Totality.{Code, Node}
 

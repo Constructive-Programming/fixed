@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Context, Type}
+import fixed.core.Type
 import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
 
 /** The goal `n < 2^63` of a conversion between a float and the `u64` `n` (`spec/effects.md` Rule E3.6.e.10): where it is

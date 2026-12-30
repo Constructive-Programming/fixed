@@ -4,7 +4,8 @@ import scala.annotation.tailrec
 import scala.collection.immutable.Queue
 
 import dev.constructive.eo.edit.*
-import fixed.util.{DiagCode, Reporter, SourceFile, Span}
+import fixed.diagnostics.{DiagCode, Reporter}
+import fixed.source.{SourceFile, Span}
 
 /** Single-pass lexer. The `Scanner` object holds the pure-functional
   * state and `step`; the `class Scanner` wrapper below materialises the

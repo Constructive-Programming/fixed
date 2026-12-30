@@ -128,7 +128,7 @@ enum Type:
   /** [[mapChildren]] with a state threaded through the children, first to last. */
   def mapAccumChildren[S](s: S)(f: (S, Type) => (S, Type)): (S, Type) =
     val layer = TypeF.layer(this)
-    val (last, parts) = fixed.util.mapAccum(s, layer.toList)(f)
+    val (last, parts) = Traverse[List].mapAccumulate(s, layer.toList)(f)
     val next = parts.iterator
     (last, TypeF.build(layer.map(_ => next.next())))
 
@@ -213,7 +213,7 @@ object Names:
   final case class Item(
       member: Option[String],
       rename: Option[String],
-      span: fixed.util.Span,
+      span: fixed.source.Span,
       merge: Option[Merge] = None
   ):
     /** The member the item names: its own, or the one instance method among `methods` of the short form, the

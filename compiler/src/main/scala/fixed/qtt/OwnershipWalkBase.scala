@@ -7,8 +7,9 @@ import scala.util.DynamicVariable
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymbolId, Type, TypeF, render}
-import fixed.typer.{Members, Resolution}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
+import fixed.typer.{Members, Program, Resolution}
 
 /** One enclosing `handle` as seen from its subject. */
 final private[qtt] case class HandleFrame(
@@ -61,7 +62,7 @@ abstract private[qtt] class WalkBase(
   protected type Env = Map[String, Bound]
 
   protected val analysis: Analysis = round.analysis
-  protected val unit: fixed.CompilationUnit = analysis.unit
+  protected val unit: Program = analysis.unit
   protected val symbols: fixed.core.SymbolTable = analysis.symbols
   protected val types: Types = analysis.types
   protected val scope: Map[String, SymbolId] = symbols.scopeFor(inPrelude)

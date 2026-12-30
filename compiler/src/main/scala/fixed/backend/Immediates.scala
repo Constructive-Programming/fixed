@@ -3,7 +3,7 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.core.{SymbolId, Type, TypeF, render}
-import fixed.util.Span
+import fixed.source.Span
 
 /** Which data types are immediates (`spec/compilation_model.md` Rule CM3.5, provisional): a type
   * whose fields hold no reference and whose tag (one byte when it has more than one variant) plus

@@ -1,9 +1,9 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, SymbolId}
+import fixed.ast.*
+import fixed.core.SymbolId
 import fixed.prover.Obligation
-import fixed.util.Span
+import fixed.source.Span
 
 /** What is `left` to prove of a read or an operation (none: proved), if the calls `relied` on are members of the built-in array. */
 final case class ReadGoal(left: Option[Obligation], relied: List[Tree])

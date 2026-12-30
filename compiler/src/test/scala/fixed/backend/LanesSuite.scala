@@ -2,7 +2,7 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Which loops may run in parallel lanes, and that a program cannot tell that they do (`spec/quantities.md` Rule Q5.13,
   * `docs/plans/parallel-lanes.md`). The checked build runs each such loop in lanes, whatever it costs, one position at a
@@ -191,11 +191,11 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "        d.wrappingAdd(f(k - 1, i, a, i))\n\n" +
       "fn main() -> () with Console + Overflow =\n    let a = Updating.tabulate(4, (i) -> i)\n" +
       "    Console.printLine((if 2 < a.size(): f(3, 1, a, 2) else: 0).show())\n"
-    val unit = fixed.Compiler.compile(
-      fixed.CompilationUnit(fixed.util.SourceFile.fromString("lanes_check_proves.fixed", src))
+    val unit = fixed.driver.Compiler.compile(
+      fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString("lanes_check_proves.fixed", src))
     )
     assertEquals(
-      unit.diagnostics.filter(_.severity == fixed.util.Severity.Error).map(_.code).toList,
+      unit.diagnostics.filter(_.severity == fixed.diagnostics.Severity.Error).map(_.code).toList,
       List(DiagCode.E107)
     )
 
@@ -598,7 +598,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
         |        Choose.flip() => resume(true)
         |    Console.printLine(r.show())
         |""".stripMargin
-    val unit = fixed.Compiler.compile(
-      fixed.CompilationUnit(fixed.util.SourceFile.fromString("lanes_par_ms_unhandled.fixed", src))
+    val unit = fixed.driver.Compiler.compile(
+      fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString("lanes_par_ms_unhandled.fixed", src))
     )
     assert(unit.hasErrors && unit.diagnostics.exists(_.code == DiagCode.E113), unit.diagnostics)

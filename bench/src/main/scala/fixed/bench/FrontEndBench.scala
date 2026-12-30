@@ -6,9 +6,10 @@ import java.nio.file.{Files, Path, Paths}
 import java.util.concurrent.TimeUnit
 
 import fixed.ast.Tree
+import fixed.diagnostics.Reporter
 import fixed.parsing.{Parser, Scanner, Token}
+import fixed.source.SourceFile
 import fixed.typer.{Namer, TyperPhase}
-import fixed.util.{Reporter, SourceFile}
 import org.openjdk.jmh.annotations.*
 import org.openjdk.jmh.infra.Blackhole
 

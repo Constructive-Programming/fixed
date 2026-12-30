@@ -1,8 +1,10 @@
 package fixed.typer
 
+import cats.Traverse
 import fixed.ast.*
 import fixed.core.*
-import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** The signature pass (`docs/plans/phase-3-typer.md` §4.2, §5.1). Enters one symbol per top-level
   * declaration, per member (variant, method, effect operation), per parameter and per type
@@ -56,7 +58,7 @@ object Namer:
       else
         externalModules.toList.foldLeft(stdlib) { case (c, (pkg, decls)) =>
           val (c1, names) = c.nested(SymbolId.Prelude) { ci =>
-            val (ci1, entered) = mapAccum(ci, decls)(enterTopLevel)
+            val (ci1, entered) = Traverse[List].mapAccumulate(ci, decls)(enterTopLevel)
             val flat = entered.flatten
             val ids = flat.collect { case (_, id) if id != SymbolId.Root => id }
             val tagged = ids.foldLeft(ci1.table)((t, id) => t.withPackage(id, pkg).markPublic(id))
@@ -69,7 +71,7 @@ object Namer:
 
     /** The prelude's and dependencies' written types are not checked again with each program's. */
     val program = base.copy(owner = SymbolId.Root, table = base.table.copy(written = Nil))
-    val (entered, decls) = mapAccum(program, items)(enterTopLevel)
+    val (entered, decls) = Traverse[List].mapAccumulate(program, items)(enterTopLevel)
     val typed = typeAll(entered, decls.flatten)
     val table = unshadowed(typed.table, typed.global)
     (
@@ -103,12 +105,13 @@ object Namer:
     val (builtin1, arrayId) = builtin0.bind("String", stringId).enter("Array", SymKind.Data, Type.UnitType, Span.NoSpan)
     val (withArray, _) = builtin1.nested(arrayId)(_.enter("A", SymKind.TypeParam, Type.UnitType, Span.NoSpan))
     val withBuiltins = withArray.bind("Array", arrayId)
-    val (preluded, preludeDecls) = mapAccum(withBuiltins, Stdlib.prelude)(enterTopLevel)
-    val (withModules, moduleDecls) = mapAccum(preluded, Stdlib.modules.toList) { case (c, (module, decls)) =>
-      val (c1, entered) = c.nested(SymbolId.Prelude)(mapAccum(_, decls)(enterTopLevel))
-      val names = entered.flatten.collect { case (_, id) if id != SymbolId.Root => c1.table(id).name -> id }.toMap
-      (c1.copy(modules = c1.modules.updated(module, names)), entered.flatten)
-    }
+    val (preluded, preludeDecls) = Traverse[List].mapAccumulate(withBuiltins, Stdlib.prelude)(enterTopLevel)
+    val (withModules, moduleDecls) =
+      Traverse[List].mapAccumulate(preluded, Stdlib.modules.toList) { case (c, (module, decls)) =>
+        val (c1, entered) = c.nested(SymbolId.Prelude)(Traverse[List].mapAccumulate(_, decls)(enterTopLevel))
+        val names = entered.flatten.collect { case (_, id) if id != SymbolId.Root => c1.table(id).name -> id }.toMap
+        (c1.copy(modules = c1.modules.updated(module, names)), entered.flatten)
+      }
 
     /** A signature with a generic function reads the prelude's `Cleanup` ([[Generics.generic]]). */
     val named = withModules.copy(table = withModules.table.copy(prelude = preluded.global))
@@ -146,12 +149,12 @@ object Namer:
       : (SymbolTable, List[Type], List[Diagnostic]) =
     val functions = trees.exists { case _: Trees.ArrowType => true; case _ => false }
     if !functions then
-      val (c, ts) = mapAccum(Ctx.at(table, frames, owner), trees)(typeOf)
+      val (c, ts) = Traverse[List].mapAccumulate(Ctx.at(table, frames, owner), trees)(typeOf)
       (c.table, ts, c.diags.reverse)
     else
       val at = trees.head.span
       val (t0, holder) = table.enter("function type", owner, SymKind.Local, Type.UnitType, at)
-      val (c, ts) = mapAccum(Ctx.at(t0, frames, holder), trees) { (ci, tree) =>
+      val (c, ts) = Traverse[List].mapAccumulate(Ctx.at(t0, frames, holder), trees) { (ci, tree) =>
         typeOf(ci, tree) match
           case (cj, a: Type.ArrowType) => anonymous(cj, a, tree.span)
           case other                   => other
@@ -313,7 +316,7 @@ object Namer:
         case t: Trees.DataDecl                       => dataSignature(ci, t, id)
         case t: Trees.EffectDecl                     => effectSignature(ci, t, id)
         case Trees.TypeAlias(_, valueParams, rhs, _) =>
-          val (ci1, _) = mapAccum(ci, valueParams)(valueParam(_, _))
+          val (ci1, _) = Traverse[List].mapAccumulate(ci, valueParams)(valueParam(_, _))
 
           /** An alias names a refined type without establishing it: `E107` is for the places a value meets it. */
           rhs match
@@ -326,20 +329,19 @@ object Namer:
     if id == SymbolId.Root then c1 else c1.copy(table = c1.table.refine(id, info))
 
   /** Whether `fn` makes a capability: nothing calls it when the program runs. */
-  private def generates(fn: Trees.FnLike): Boolean =
+  private[typer] def generates(fn: Trees.FnLike): Boolean =
     fn.returnType.exists { case _: Trees.CapType => true; case _ => false }
 
-  /** A top-level `fn`'s signature, whose parameters and result may be refined; a cap-generating one's `prop` bodies are
-    * recorded (`spec/type_system.md` §6.3).
+  /** A top-level `fn`'s signature, whose parameters and result may be refined; what a cap-generating one is
+    * made from is recorded (`spec/type_system.md` §6.3).
     */
   private def topLevelFn(c: Ctx, fn: Trees.FnDecl, id: SymbolId): (Ctx, Type) =
     val (c1, t) = fnSignature(c, fn, anonymousBounds = true, refinable = true)
-    fn.returnType match
-      case Some(_: Trees.CapType) =>
-        val (c2, sum) = mapAccum(c1, fn.body.flatMap(generatorSum).getOrElse(Nil))(capBound)
-        val from = sum.flatten.collect { case r: Type.RefinementType => r }
-        (c2.copy(table = c2.table.generator(id, fixed.prover.Props.ofFn(fn), from)), t)
-      case _ => (c1, t)
+    if !generates(fn) then (c1, t)
+    else
+      val (c2, sum) = Traverse[List].mapAccumulate(c1, fn.body.flatMap(generatorSum).getOrElse(Nil))(capBound)
+      val from = sum.flatten.collect { case r: Type.RefinementType => r }
+      (c2.copy(table = c2.table.generator(id, from)), t)
 
   /** The calls whose sum ends the body `t` of a cap-generating function, if one does. */
   private def generatorSum(t: Tree): Option[List[Tree]] = Trees.bare(t) match
@@ -354,7 +356,7 @@ object Namer:
   private def fnSignature(c: Ctx, fn: Trees.FnLike, anonymousBounds: Boolean, refinable: Boolean)
       : (Ctx, Type) =
     val c0 = fn.typeParamsHint.foldLeft(c)((ci, name) => introduce(ci, name, Nil, fn.span)._1)
-    val (c1, params) = mapAccum(c0, fn.params)((ci, p) =>
+    val (c1, params) = Traverse[List].mapAccumulate(c0, fn.params)((ci, p) =>
       refinedParam(ci, p, refinable).getOrElse(valueParam(ci, p, anonymousBounds))
     )
     val written = fn.returnType.map(t => refinedType(c1, t).filter(_ => refinable).getOrElse(Refined(t, Nil)))
@@ -388,7 +390,7 @@ object Namer:
   private def anonymous(c: Ctx, t: Type, span: Span): (Ctx, Type) =
     t match
       case Type.IsBound(bs) =>
-        val (c1, inner) = mapAccum(c, bs)(anonymous(_, _, span))
+        val (c1, inner) = Traverse[List].mapAccumulate(c, bs)(anonymous(_, _, span))
         val (c2, id) = c1.enter(c1.table.render(Type.IsBound(inner)), SymKind.TypeParam, Type.IsBound(inner), span)
         (c2, Type.TypeRef(id, Nil))
       case _: Type.TypeRef | _: Type.CapRef | _: Type.TupleType | _: Type.ArrowType =>
@@ -484,7 +486,7 @@ object Namer:
     kind == SymKind.Data || kind == SymKind.TypeParam && c.table(c.owner).kind == SymKind.Method
 
   private def refinements(c: Ctx, of: Refined): (Ctx, List[Type.RefinementType]) =
-    val (c1, bounds) = mapAccum(c, of.calls)(capBound)
+    val (c1, bounds) = Traverse[List].mapAccumulate(c, of.calls)(capBound)
     (c1, bounds.flatten.collect { case r: Type.RefinementType => r.copy(elements = of.elements) })
 
   private def integer(name: String): Boolean = fixed.prover.VarType.integer(name).isDefined
@@ -502,7 +504,7 @@ object Namer:
   /** A cap's info is its `extends` chain; its methods are entered as members. */
   private def capSignature(c: Ctx, cap: Trees.CapDecl): (Ctx, Type) =
     val c1 = ofParams(c, cap.ofParams)
-    val (c2, _) = mapAccum(c1, cap.valueParams)(valueParam(_, _))
+    val (c2, _) = Traverse[List].mapAccumulate(c1, cap.valueParams)(valueParam(_, _))
     val (ce, supers) = capBounds(noMerge(c2, cap.extendsList), cap.extendsList.map(withoutMerges))
     val c3 = unestablished(ce, supers, cap.span)
     val c4 = cap.body.foldLeft(c3.copy(table = c3.table.refine(c.owner, Type.IsBound(supers)))) { (ci, item) =>
@@ -556,7 +558,7 @@ object Namer:
     val c2 = data.variants.foldLeft(c1) { (ci, v) =>
       val (ci1, vid) = ci.enter(v.name, SymKind.Variant, Type.UnitType, v.span)
       val (ci2, info) = ci1.nested(vid) { cv =>
-        val (cv1, fields) = mapAccum(cv, v.fields) { (cf, f) =>
+        val (cv1, fields) = Traverse[List].mapAccumulate(cv, v.fields) { (cf, f) =>
           val (cf1, t) = typeOf(cf, f.typeAnn)
           val (cf2, fid) = cf1.enter(f.name, SymKind.Field, t, f.span)
           (if f.default.isDefined then cf2.copy(table = cf2.table.markDefaulted(fid)) else cf2, t)
@@ -581,7 +583,7 @@ object Namer:
         case _: Type.ArrowType                                   => List(t)
         case _ if !t.any { case _: TypeF.ArrowTypeF[?] => true } => List(t)
         case _                                                   => t.children.flatMap(functions)
-    val (own, types) = mapAccum(c, fields)(anonymous(_, _, v.span))
+    val (own, types) = Traverse[List].mapAccumulate(c, fields)(anonymous(_, _, v.span))
     val parts = types.map(functions)
     val each = Generics.scoped(own.table, c.owner, parts.flatten)._2.iterator
     v.fields.zip(parts).foldLeft(c) { case (ci, (f, ps)) =>
@@ -622,7 +624,7 @@ object Namer:
     * wherever `id` is declared. The default of a value parameter is a literal.
     */
   private def ofClause(c: Ctx, id: SymbolId, params: List[Tree]): Ctx =
-    val (c1, clause) = mapAccum(c, params) {
+    val (c1, clause) = Traverse[List].mapAccumulate(c, params) {
       case (ci, Trees.FnParam(name, _, Some(d), _)) =>
         val term = literalTerm(d)
         val cj =
@@ -688,7 +690,7 @@ object Namer:
       /** A parameter list is a list, not a tuple: no limit on its size (Rule 5.12). */
       case Trees.ArrowType(lhs, rhs, withClause, _, _) =>
         val (c1, params) = lhs match
-          case Trees.TupleArrowLhs(types, _) => mapAccum(c, types)(typeOf)
+          case Trees.TupleArrowLhs(types, _) => Traverse[List].mapAccumulate(c, types)(typeOf)
           case _: Trees.UnitType             => (c, Nil)
           case single                        =>
             val (ci, t) = typeOf(c, single)
@@ -696,7 +698,7 @@ object Namer:
         val (c2, r) = typeOf(c1, rhs)
         arrow(c2, Type.TupleType(params), r, withClause)
       case Trees.TupleArrowLhs(types, span) =>
-        val (c1, ts) = mapAccum(c, types)(typeOf)
+        val (c1, ts) = Traverse[List].mapAccumulate(c, types)(typeOf)
         tupleArity(ts.size) match
           case Some(m) => (c1.error(DiagCode.T031, span, m), Type.NeverType)
           case None    => (c1, Type.TupleType(ts))
@@ -707,7 +709,7 @@ object Namer:
             val (c1, ts) = typeArgs(c, Some(a))
             (c1, Type.CapType(Some(ts match { case List(t) => t; case _ => Type.TupleType(ts) })))
           case Some(Trees.CapReturnSpec.Extends(caps)) =>
-            val (c1, bounds) = mapAccum(c, caps)(capBound)
+            val (c1, bounds) = Traverse[List].mapAccumulate(c, caps)(capBound)
             (c1, Type.CapType(Some(Type.IsBound(bounds.flatten))))
       case Trees.ParenTypeApp(inner, ofArg, span) =>
         val (c0, t) = typeOf(c, inner)
@@ -742,7 +744,7 @@ object Namer:
   private def typeArgs(c: Ctx, ofArg: Option[Tree]): (Ctx, List[Type]) =
     ofArg match
       case None                                => (c, Nil)
-      case Some(Trees.TupleArrowLhs(types, _)) => mapAccum(c, types)(typeOf)
+      case Some(Trees.TupleArrowLhs(types, _)) => Traverse[List].mapAccumulate(c, types)(typeOf)
       case Some(t)                             =>
         val (c1, ty) = typeOf(c, t)
         (c1, List(ty))
@@ -773,7 +775,7 @@ object Namer:
             (c1.error(DiagCode.T005, span, s"a block of ${c1.table(id).name}, which is not a capability"), None)
           case other => other
       case Trees.RefinementCall(name, args, span) =>
-        val (c1, terms) = mapAccum(c, args)(symbolicTerm)
+        val (c1, terms) = Traverse[List].mapAccumulate(c, args)(symbolicTerm)
         c1.resolve(name, span, "capability generator")(Type.RefinementType(_, terms.flatten))
       case Trees.PrimitiveType(name, span) => (c.reservedName(name, span), Some(Type.PrimType(name)))
       case other                           =>
@@ -781,7 +783,7 @@ object Namer:
 
   /** The items of a block; the other member's capability of a merge item resolved (`T001`, `T005`). */
   private def blockNames(c: Ctx, items: List[Tree]): (Ctx, Names) =
-    val (c1, resolved) = mapAccum(c, items.collect { case i: Trees.AdaptItem => i }) { (ci, item) =>
+    val (c1, resolved) = Traverse[List].mapAccumulate(c, items.collect { case i: Trees.AdaptItem => i }) { (ci, item) =>
       item.merge match
         case None              => (ci, Some(Names.Item(item.member, item.rename, item.span)))
         case Some((cap, name)) =>
@@ -807,7 +809,7 @@ object Namer:
 
   /** The entries of a sum as written, a capability written twice with a block on either reported. */
   private def capBounds(c: Ctx, caps: List[Tree]): (Ctx, List[Type]) =
-    val (c1, bounds) = mapAccum(c, caps)(capBound)
+    val (c1, bounds) = Traverse[List].mapAccumulate(c, caps)(capBound)
     val all = bounds.flatten
     val merging = all.exists { case r: Type.CapRef => r.names.merges.nonEmpty; case _ => false }
     val c2 = if merging then c1.wrote(Type.IsBound(all), caps.head.span) else c1
@@ -896,7 +898,7 @@ object Namer:
     val bounds = tree match
       case Trees.WithClause(row, _) => effectList(row)
       case other                    => effectList(other)
-    val (c1, resolved) = mapAccum(c, bounds) {
+    val (c1, resolved) = Traverse[List].mapAccumulate(c, bounds) {
       case (ci, Trees.EffectBound(name, ofArg, span)) =>
         ci.lookup(name).filter(ci.table(_).kind != SymKind.TypeParam) match
           case Some(_) =>

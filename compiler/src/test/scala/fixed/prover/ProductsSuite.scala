@@ -5,7 +5,8 @@ import java.nio.file.{Files, Path}
 import scala.util.Random
 
 import fixed.ast.Trees
-import fixed.util.Span
+import fixed.source.Span
+import fixed.typer.IntegralLaws.products
 
 /** The lemmas for products of variables (`spec/effects.md` Rule E3.6.d, item 2): what they prove, what they must leave
   * open, and that each premise [[Products.linear]] adds is true of all integers.
@@ -19,7 +20,7 @@ class ProductsSuite extends fixed.SlowTests:
   private def of(t: VarType)(hyps: Formula*)(goal: Formula) =
     val vars = Obligation.mentioned(Obligation(Nil, hyps.toList, goal)).toList.sorted.map(_ -> t)
     Obligation(vars, hyps.toList, goal)
-  private def proved(ob: Obligation): Boolean = Prover.prove(Products.linear(ob), Prover.defaultBudget) match
+  private def proved(ob: Obligation): Boolean = Prover.prove(products.linear(ob), Prover.defaultBudget) match
     case _: Result.Proved => true
     case _                => false
 
@@ -57,13 +58,13 @@ class ProductsSuite extends fixed.SlowTests:
     val plain = of(VarType.U64)(lt(a, b))(lt(a, Term.Add(b, Term.Mul(Term.Const(3), n))))
     assert(!Products.in(plain))
     val divided = lt(Term.Mul(a, Term.Div(b, Term.Const(2))), i)
-    assertEquals(Products.linear(of(VarType.U64)(divided, lt(a, b))(lt(at, i))).hypotheses.contains(divided), false)
+    assertEquals(products.linear(of(VarType.U64)(divided, lt(a, b))(lt(at, i))).hypotheses.contains(divided), false)
     assertEquals(Products.without(of(VarType.U64)(lt(at, i), lt(a, b))(lt(a, i))).hypotheses, List(lt(a, b)))
 
   test("what is said of a quotient and a remainder is true of truncating division, for every small pair"):
     for x <- -9 to 9; y <- -9 to 9 if y != 0; signed <- List(true, false) if signed || (x >= 0 && y >= 0) do
       val values = Map("x" -> BigInt(x), "y" -> BigInt(y), "q" -> BigInt(x / y), "r" -> BigInt(x % y))
-      val said = Products.division(Term.Var("x"), Term.Var("y"), if signed then Set.empty else Set("x", "y", "q", "r"))(
+      val said = products.division(Term.Var("x"), Term.Var("y"), if signed then Set.empty else Set("x", "y", "q", "r"))(
         Term.Var("q"),
         Term.Var("r")
       )
@@ -153,7 +154,7 @@ class ProductsSuite extends fixed.SlowTests:
     val constants = scala.collection.mutable.ListBuffer.empty[Int]
     val held = (1 to 4000).count { _ =>
       val ob = random(g, names)
-      val out = Products.linear(ob)
+      val out = products.linear(ob)
       val values = names.map(v =>
         v -> (if ob.vars.contains(v -> VarType.U8) then BigInt(g.nextInt(5)) else BigInt(g.nextInt(9) - 4))
       ).toMap

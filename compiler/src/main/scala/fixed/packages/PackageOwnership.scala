@@ -3,21 +3,20 @@ package fixed.packages
 import java.nio.file.Path
 
 import dev.constructive.eo.edit.*
-import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymKind, SymbolId, render}
-import fixed.qtt.PortableType
+import fixed.diagnostics.*
+import fixed.qtt.{PortableType, Quantified}
 import fixed.typer.Stdlib
-import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** Ownership contracts in package interfaces (`docs/plans/resource-ownership.md`, item 52): export of inferred
   * per-parameter requirements and cleanup rows, validation and conservative normalization on import, and the
   * downstream check that keeps a dependent package from adding a `singular` satisfaction to a type it does not define.
   */
-private[packages] object PackageOwnership:
+object PackageOwnership:
 
   /** The ownership contract of exported function `fn` of package `pkg`, from the analysis summary when there is one. */
-  def contract(unit: CompilationUnit, pkg: String, fn: SymbolId, params: List[ParamSpec]): Option[OwnershipContract] =
+  def contract(unit: Quantified, pkg: String, fn: SymbolId, params: List[ParamSpec]): Option[OwnershipContract] =
     OwnershipBridge.summary(unit, pkg, fn).map { s =>
       val byName = s.params.map(p => p.name -> p).toMap
       OwnershipContract(
@@ -45,7 +44,7 @@ private[packages] object PackageOwnership:
   /** The producer boundary (Rule CM4.3): an exported function whose suppressed payload names a type its interface
     * cannot carry (a private type of the package, a type of no portable form) is `E085`, not a contract without it.
     */
-  def checkPortableSuppressions(unit: CompilationUnit, pkg: String): List[Diagnostic] =
+  def checkPortableSuppressions(unit: Quantified, pkg: String): List[Diagnostic] =
     unit.items.collect { case f: Trees.FnDecl if f.isPublic => f }.flatMap { f =>
       unit.symbols.scope.get(f.name).filter(unit.symbols(_).kind == SymKind.Fn).toList
         .flatMap(OwnershipBridge.unportable(unit, pkg, _)).distinct.map { why =>
@@ -63,7 +62,7 @@ private[packages] object PackageOwnership:
     * (`spec/effects.md` Rule E3.6.e). A refinement of a function's result is only not known there; that of a member's is one
     * that a satisfaction in another package would not establish, and that a bound in this one takes as true.
     */
-  def checkRefinedParameters(unit: CompilationUnit): List[Diagnostic] =
+  def checkRefinedParameters(unit: Quantified): List[Diagnostic] =
     def named(name: String) = unit.symbols.scope.get(name).toList
     val exported = unit.items.flatMap {
       case f: Trees.FnDecl if f.isPublic  => named(f.name).map(_ -> f.span)
@@ -161,7 +160,7 @@ private[packages] object PackageOwnership:
 
   /** Parse a type written in an interface (`T`, `Box of (u64, T)`); `None` unless it is one whole type. */
   private def parseType(src: String): Option[Tree] =
-    val r = fixed.parsing.Parser.parse(fixed.util.SourceFile("<interface type>", s"fn f(x: $src)\n", library = true))
+    val r = fixed.parsing.Parser.parse(fixed.source.SourceFile("<interface type>", s"fn f(x: $src)\n", library = true))
     if r.hasErrors then None
     else
       r.tree match
@@ -252,14 +251,14 @@ private[packages] object PackageOwnership:
   def withImports[A](deps: List[InterfaceTier])(body: => A): A = OwnershipBridge.withImported(imported(deps))(body)
 
   /** The `singular` capabilities visible to a package: the prelude's, its dependencies' and its own. */
-  private def singularCaps(unit: CompilationUnit, deps: List[InterfaceTier]): Set[SymbolId] =
+  private def singularCaps(unit: Quantified, deps: List[InterfaceTier]): Set[SymbolId] =
     fixed.typer.Resources.singular(unit.symbols, unit.items) ++
       deps.flatMap(_.exports.caps.filter(_.singular)).flatMap(c => unit.symbols.scope.get(c.name))
 
   /** A `singular` capability is satisfied only by the package that defines the data type (plan, "Singular
     * capabilities"): reject a package's own satisfaction of one for a type it imports or a builtin.
     */
-  def checkSingularSatisfactions(unit: CompilationUnit, deps: List[InterfaceTier]): List[Diagnostic] =
+  def checkSingularSatisfactions(unit: Quantified, deps: List[InterfaceTier]): List[Diagnostic] =
     val singular = singularCaps(unit, deps)
     val ownData = unit.items.collect { case d: Trees.DataDecl => d.name }.toSet
 
@@ -289,7 +288,7 @@ private[packages] object PackageOwnership:
   /** `T001` for each call of `release` on a type whose package keeps its satisfaction private: such a value is released
     * where it ends, and by no name (`spec/compilation_model.md` Rule CM7.1).
     */
-  def checkPrivateReleases(unit: CompilationUnit, deps: List[InterfaceTier]): List[Diagnostic] =
+  def checkPrivateReleases(unit: Quantified, deps: List[InterfaceTier]): List[Diagnostic] =
     val hidden = deps.flatMap(d => d.exports.satisfies.filterNot(_.visible).map(s => (d.name, s.typeName))).toSet
     val release = unit.symbols.preludeMember("Resource", "release").map(_.id)
     def calls(t: fixed.ast.Tree): List[Trees.MethodCall] =

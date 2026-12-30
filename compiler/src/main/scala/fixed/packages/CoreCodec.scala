@@ -1,8 +1,8 @@
 package fixed.packages
 
 import fixed.backend.*
-import fixed.util.ArtifactJson
-import fixed.util.ArtifactJson.{Value, asObj, bool, listField, num, obj, str, tagged}
+import fixed.json.ArtifactJson
+import fixed.json.ArtifactJson.{Value, asObj, bool, listField, num, obj, str, tagged}
 
 /** Deterministic lossless JSON codec for polymorphic baseline Core (`fixed.backend.Fn`),
   * used by the optional body tier (`body.json`, Rule CM7.3).

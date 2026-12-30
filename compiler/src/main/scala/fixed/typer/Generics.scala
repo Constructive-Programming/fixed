@@ -1,8 +1,9 @@
 package fixed.typer
 
+import cats.Traverse
 import fixed.ast.{Tree, Trees}
-import fixed.core.{EffectBound, EffectRow, Proto, SymKind, SymbolId, SymbolTable, Type}
-import fixed.util.{Span, mapAccum}
+import fixed.core.*
+import fixed.source.Span
 
 /** Generic functions as values (`spec/type_system.md` Rule 5.1.4): a function type owns the type parameters that only
   * its own parameters speak of, and each call of a value of that type chooses them.
@@ -25,7 +26,7 @@ private[typer] object Generics:
       path: List[Int],
       at: Map[List[Int], List[SymbolId]]
   ): (SymbolTable, List[Type]) =
-    mapAccum(table, parts.zipWithIndex) { case (t, (part, i)) =>
+    Traverse[List].mapAccumulate(table, parts.zipWithIndex) { case (t, (part, i)) =>
       part match
         case a: Type.ArrowType =>
           val here = i :: path
@@ -92,14 +93,16 @@ private[typer] object Generics:
   def renewed(s: TyperState, g: Type.Generic, at: Span, owner: SymbolId): (TyperState, Type.Generic) =
     val (t0, holder) = holding(s.symbols, owner, at)
     val (t1, ps) =
-      mapAccum(t0, g.params)((t, p) => t.enter(t(p).name, holder, SymKind.TypeParam, Type.IsBound(Nil), at))
+      Traverse[List].mapAccumulate(t0, g.params)((t, p) =>
+        t.enter(t(p).name, holder, SymKind.TypeParam, Type.IsBound(Nil), at)
+      )
     val by = g.params.zip(ps).toMap
     val bounds = g.bounds.map(_.map(_.renamed(by)))
     val t2 = ps.zip(bounds).foldLeft(t1) { case (t, (p, bs)) => t.refine(p, Type.IsBound(bs)) }
     (s.copy(symbols = t2), Type.Generic(ps, bounds, g.fn.renamed(by)))
 
   /** `t`, the type of the function `callee` that is called, at types of this call's own if it is generic. */
-  def called(s: TyperState, callee: Tree, t: Type)(using ctx: fixed.core.Context): (TyperState, Type) =
+  def called(s: TyperState, callee: Tree, t: Type)(using ctx: fixed.typer.Context): (TyperState, Type) =
     s.unifier.resolve(t) match
       case g: Type.Generic =>
         val (s1, own) = renewed(s, g, callee.span, ctx.owner)

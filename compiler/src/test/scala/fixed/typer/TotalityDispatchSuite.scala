@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Rule 7.4.h: concrete instantiations of generic data and capability bodies, constructors, nested functions and
   * indirect dispatch are followed to a fixpoint; an unresolved receiver reaches every body of its member.

@@ -1,7 +1,7 @@
 package fixed.backend
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
+import fixed.driver.CompilationUnit
 import fixed.qtt.HandlerKind
 
 /** Escape sets, lifetime classes, cohesive groups, garbage-free carry, handler kinds and fork

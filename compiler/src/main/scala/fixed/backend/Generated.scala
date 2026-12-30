@@ -2,9 +2,9 @@ package fixed.backend
 
 import fixed.backend.Atom.Var
 import fixed.core.{SymbolId, Type, render}
+import fixed.source.Span
 import fixed.typer.Paras.Form
 import fixed.typer.Unfolding
-import fixed.util.Span
 
 /** Members the compiler derives or generates as Core functions: Rule 7.4.a `fold` (through functors
   * per Rule 7.4.a.1) and Rule 7.4.g `para`, Rule 7.4.b `unfold`, Rule 7.4.c `map`, and for list-shaped data

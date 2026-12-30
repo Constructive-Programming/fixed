@@ -125,7 +125,7 @@ private[backend] trait Accessors:
     /** The bytes a value of type `t` takes inside an immediate: constant where `t` is known. */
     def size(t: Type): Atom =
       witnessAtom(t) match
-        case Atom.StaticWitness(_) => int(Layout.width(ctype(t, fixed.util.Span.NoSpan)).getOrElse(9))
+        case Atom.StaticWitness(_) => int(Layout.width(ctype(t, fixed.source.Span.NoSpan)).getOrElse(9))
         case w                     => runtime("sz", i64, "fx_w_size", w)
 
     /** The bytes the tag of `inst` and fields of types `fs` take. */

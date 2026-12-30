@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.ast.*
 import fixed.ast.Trees.*
 import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type, TypeF}
-import fixed.util.Span
+import fixed.source.Span
 
 /** The two forms of a derived `unfold` (`spec/type_system.md` Rule 7.4.b), chosen before the bodies are typed, so that
   * every later phase sees code of a kind it knows.

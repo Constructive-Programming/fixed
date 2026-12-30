@@ -1,0 +1,179 @@
+service ast {
+  at compiler/src/main/scala/fixed/ast/PropDecls.scala | package fixed.ast
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call source at compiler/src/main/scala/fixed/ast/Trees.scala | import fixed.source.
+}
+service backend {
+  at compiler/src/main/scala/fixed/backend/Aborts.scala | package fixed.backend
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/backend/Accessors.scala | import fixed.ast.
+  call core at compiler/src/main/scala/fixed/backend/Accessors.scala | import fixed.core.
+  call diagnostics at compiler/src/main/scala/fixed/backend/Backend.scala | import fixed.diagnostics.
+  call json at compiler/src/main/scala/fixed/backend/KeptRuntime.scala | import fixed.json.
+  call prover at compiler/src/main/scala/fixed/backend/ReadVersions.scala | import fixed.prover.
+  call qtt at compiler/src/main/scala/fixed/backend/Checked.scala | import fixed.qtt.
+  call source at compiler/src/main/scala/fixed/backend/Arith.scala | import fixed.source.
+  call stack at compiler/src/main/scala/fixed/backend/Backend.scala | import fixed.stack.
+  call typer at compiler/src/main/scala/fixed/backend/Arith.scala | import fixed.typer.
+}
+service cli {
+  at compiler/src/main/scala/fixed/cli/CliHandlers.scala | package fixed.cli
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/cli/CliOutput.scala | import fixed.ast.
+  call backend at compiler/src/main/scala/fixed/cli/CliHandlers.scala | import fixed.backend.
+  call core known | no file of cli names it: the compiler infers the type
+  call diagnostics at compiler/src/main/scala/fixed/cli/CliOutput.scala | import fixed.diagnostics.
+  call driver at compiler/src/main/scala/fixed/cli/CliHandlers.scala | import fixed.driver.
+  call linker at compiler/src/main/scala/fixed/cli/LinkCli.scala | import fixed.linker.
+  call packages at compiler/src/main/scala/fixed/cli/LinkCli.scala | import fixed.packages.
+  call prover at compiler/src/main/scala/fixed/cli/CliOutput.scala | import fixed.prover.
+  call qtt known | no file of cli names it: the compiler infers the type
+  call reports at compiler/src/main/scala/fixed/cli/PackageCli.scala | import fixed.reports.
+  call source at compiler/src/main/scala/fixed/cli/CliOutput.scala | import fixed.source.
+  call specificity at compiler/src/main/scala/fixed/cli/CliModel.scala | import fixed.specificity.
+  call typer at compiler/src/main/scala/fixed/cli/Commands.scala | import fixed.typer.
+}
+service core {
+  at compiler/src/main/scala/fixed/core/Cardinality.scala | package fixed.core
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call json at compiler/src/main/scala/fixed/core/Symbols.scala | import fixed.json.
+  call source at compiler/src/main/scala/fixed/core/Symbols.scala | import fixed.source.
+}
+service diagnostics {
+  at compiler/src/main/scala/fixed/diagnostics/Reporter.scala | package fixed.diagnostics
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call source at compiler/src/main/scala/fixed/diagnostics/Reporter.scala | import fixed.source.
+}
+service driver {
+  at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | package fixed.driver
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | import fixed.ast.
+  call backend at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | import fixed.backend.
+  call core known | no file of driver names it: the compiler infers the type
+  call diagnostics at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | import fixed.diagnostics.
+  call json at compiler/src/main/scala/fixed/driver/PackageCompiler.scala | import fixed.json.
+  call packages at compiler/src/main/scala/fixed/driver/PackageCompiler.scala | import fixed.packages.
+  call parsing at compiler/src/main/scala/fixed/driver/Compiler.scala | import fixed.parsing.
+  call props at compiler/src/main/scala/fixed/driver/Compiler.scala | import fixed.props.
+  call prover at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | import fixed.prover.
+  call qtt at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | import fixed.qtt.
+  call source at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | import fixed.source.
+  call specificity at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | import fixed.specificity.
+  call stack at compiler/src/main/scala/fixed/driver/Compiler.scala | import fixed.stack.
+  call typer at compiler/src/main/scala/fixed/driver/CompilationUnit.scala | import fixed.typer.
+}
+service fixed {
+  at compiler/src/main/scala/fixed/Main.scala | package fixed
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call cli at compiler/src/main/scala/fixed/Main.scala | import fixed.cli.
+  call driver at compiler/src/main/scala/fixed/NativeMain.scala | import fixed.driver.
+}
+service json {
+  at compiler/src/main/scala/fixed/json/ArtifactJson.scala | package fixed.json
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call source at compiler/src/main/scala/fixed/json/Json.scala | import fixed.source.
+}
+service linker {
+  at compiler/src/main/scala/fixed/linker/AppLock.scala | package fixed.linker
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.ast.
+  call backend at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.backend.
+  call core at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.core.
+  call diagnostics at compiler/src/main/scala/fixed/linker/Selector.scala | import fixed.diagnostics.
+  call packages at compiler/src/main/scala/fixed/linker/PackageReader.scala | import fixed.packages.
+  call prover at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.prover.
+  call qtt at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.qtt.
+  call source at compiler/src/main/scala/fixed/linker/Selector.scala | import fixed.source.
+  call typer at compiler/src/main/scala/fixed/linker/SourceExtractor.scala | import fixed.typer.
+}
+service packages {
+  at compiler/src/main/scala/fixed/packages/CoreCodec.scala | package fixed.packages
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/packages/ExportedBodies.scala | import fixed.ast.
+  call backend at compiler/src/main/scala/fixed/packages/CoreCodec.scala | import fixed.backend.
+  call core at compiler/src/main/scala/fixed/packages/ExportedBodies.scala | import fixed.core.
+  call diagnostics at compiler/src/main/scala/fixed/packages/PackageModel.scala | import fixed.diagnostics.
+  call json at compiler/src/main/scala/fixed/packages/CoreCodec.scala | import fixed.json.
+  call parsing at compiler/src/main/scala/fixed/packages/InterfaceLoader.scala | import fixed.parsing.
+  call prover at compiler/src/main/scala/fixed/packages/PackageAnalysis.scala | import fixed.prover.
+  call qtt at compiler/src/main/scala/fixed/packages/ExportedBodies.scala | import fixed.qtt.
+  call source at compiler/src/main/scala/fixed/packages/InterfaceLoader.scala | import fixed.source.
+  call typer at compiler/src/main/scala/fixed/packages/ExportedBodies.scala | import fixed.typer.
+}
+service parsing {
+  at compiler/src/main/scala/fixed/parsing/DeclParsers.scala | package fixed.parsing
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/parsing/DeclParsers.scala | import fixed.ast.
+  call diagnostics at compiler/src/main/scala/fixed/parsing/ExprParsers.scala | import fixed.diagnostics.
+  call source at compiler/src/main/scala/fixed/parsing/Parsers.scala | import fixed.source.
+}
+service props {
+  at compiler/src/main/scala/fixed/props/Premises.scala | package fixed.props
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/props/Premises.scala | import fixed.ast.
+  call core at compiler/src/main/scala/fixed/props/Premises.scala | import fixed.core.
+  call diagnostics at compiler/src/main/scala/fixed/props/Premises.scala | import fixed.diagnostics.
+  call parsing at compiler/src/main/scala/fixed/props/Props.scala | import fixed.parsing.
+  call prover at compiler/src/main/scala/fixed/props/Premises.scala | import fixed.prover.
+  call source at compiler/src/main/scala/fixed/props/Props.scala | import fixed.source.
+  call typer at compiler/src/main/scala/fixed/props/Premises.scala | import fixed.typer.
+}
+service prover {
+  at compiler/src/main/scala/fixed/prover/Induction.scala | package fixed.prover
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call json at compiler/src/main/scala/fixed/prover/PropsLockJson.scala | import fixed.json.
+  call source at compiler/src/main/scala/fixed/prover/PropVerdict.scala | import fixed.source.
+}
+service qtt {
+  at compiler/src/main/scala/fixed/qtt/CloneNotice.scala | package fixed.qtt
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/qtt/CloneNotice.scala | import fixed.ast.
+  call core at compiler/src/main/scala/fixed/qtt/CloneNotice.scala | import fixed.core.
+  call diagnostics at compiler/src/main/scala/fixed/qtt/CloneNotice.scala | import fixed.diagnostics.
+  call prover at compiler/src/main/scala/fixed/qtt/Quantified.scala | import fixed.prover.
+  call source at compiler/src/main/scala/fixed/qtt/LinearCheck.scala | import fixed.source.
+  call typer at compiler/src/main/scala/fixed/qtt/CloneNotice.scala | import fixed.typer.
+}
+service reports {
+  at compiler/src/main/scala/fixed/reports/CardinalityExpr.scala | package fixed.reports
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/reports/CardinalityReport.scala | import fixed.ast.
+  call core at compiler/src/main/scala/fixed/reports/CardinalityExpr.scala | import fixed.core.
+  call diagnostics at compiler/src/main/scala/fixed/reports/PropReport.scala | import fixed.diagnostics.
+  call json at compiler/src/main/scala/fixed/reports/CardinalityReport.scala | import fixed.json.
+  call prover at compiler/src/main/scala/fixed/reports/CardinalityExpr.scala | import fixed.prover.
+  call qtt at compiler/src/main/scala/fixed/reports/CardinalityReport.scala | import fixed.qtt.
+  call source at compiler/src/main/scala/fixed/reports/EffectReport.scala | import fixed.source.
+  call typer at compiler/src/main/scala/fixed/reports/CardinalityExpr.scala | import fixed.typer.
+}
+service source {
+  at compiler/src/main/scala/fixed/source/SourceFile.scala | package fixed.source
+  on scala at build.sbt | ThisBuild / scalaVersion
+}
+service specificity {
+  at compiler/src/main/scala/fixed/specificity/ParameterSpecificity.scala | package fixed.specificity
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/specificity/ParameterSpecificity.scala | import fixed.ast.
+  call core at compiler/src/main/scala/fixed/specificity/ParameterSpecificity.scala | import fixed.core.
+  call diagnostics at compiler/src/main/scala/fixed/specificity/ParameterSpecificity.scala | import fixed.diagnostics.
+  call json at compiler/src/main/scala/fixed/specificity/SpecificityVerify.scala | import fixed.json.
+  call parsing at compiler/src/main/scala/fixed/specificity/SpecificityVerify.scala | import fixed.parsing.
+  call prover known | no file of specificity names it: the compiler infers the type
+  call qtt at compiler/src/main/scala/fixed/specificity/ParameterSpecificity.scala | import fixed.qtt.
+  call source at compiler/src/main/scala/fixed/specificity/ParameterSpecificity.scala | import fixed.source.
+  call typer at compiler/src/main/scala/fixed/specificity/ParameterSpecificity.scala | import fixed.typer.
+}
+service stack {
+  at compiler/src/main/scala/fixed/stack/Deep.scala | package fixed.stack
+  on scala at build.sbt | ThisBuild / scalaVersion
+}
+service typer {
+  at compiler/src/main/scala/fixed/typer/Ascriptions.scala | package fixed.typer
+  on scala at build.sbt | ThisBuild / scalaVersion
+  call ast at compiler/src/main/scala/fixed/typer/Ascriptions.scala | import fixed.ast.
+  call core at compiler/src/main/scala/fixed/typer/Ascriptions.scala | import fixed.core.
+  call diagnostics at compiler/src/main/scala/fixed/typer/Ascriptions.scala | import fixed.diagnostics.
+  call parsing at compiler/src/main/scala/fixed/typer/Stdlib.scala | import fixed.parsing.
+  call prover at compiler/src/main/scala/fixed/typer/BitRanges.scala | import fixed.prover.
+  call source at compiler/src/main/scala/fixed/typer/Choice.scala | import fixed.source.
+}

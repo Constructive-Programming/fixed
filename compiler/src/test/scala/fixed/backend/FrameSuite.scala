@@ -2,6 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
+import fixed.cli.Commands
+
 /** Frame cells: the data stack (`spec/memory_management.md` Rules MM6.1, MM6.2) in the runtime,
   * driven by hand-written LLVM IR (bump allocation over several chunks, a mark and a reset, the
   * counters, the checked build's poison), and what [[Frames]] places on it, in both build modes,
@@ -539,7 +541,7 @@ class FrameSuite extends fixed.SlowTests:
   private def unit(path: Path) = Native.compiled(path.getFileName.toString, Files.readString(path))
 
   test("--no-frames keeps every cell on the heap"):
-    val (mode, rest) = fixed.Main.modeOf(List("ship", "--no-frames", "x.fixed"))
+    val (mode, rest) = Commands.modeOf(List("ship", "--no-frames", "x.fixed"))
     assertEquals((mode.frames, rest), (false, List("ship", "x.fixed")))
     val temps = unit(Path.of("bench", "runtime", "temps.fixed"))
     val ir =

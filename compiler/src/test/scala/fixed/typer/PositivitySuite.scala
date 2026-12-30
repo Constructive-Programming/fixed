@@ -1,8 +1,9 @@
 package fixed.typer
 
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
-import fixed.util.{DiagCode, SourceFile, Span}
-import fixed.{CompilationUnit, Compiler}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.{SourceFile, Span}
 
 /** The knots of a program (`spec/type_system.md` Rule 7.4.n). */
 class PositivitySuite extends munit.FunSuite:

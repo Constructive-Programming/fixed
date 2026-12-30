@@ -2,7 +2,8 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.{Names, SymKind, SymbolId, Type, render}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Two members that are one through a bound, and the equivalences that allow it (`spec/type_system.md` Rules 6.2.c,
   * 6.2.g and 6.2.h; owner's decision of 2026-11-26, "The sum of capabilities", items 3 to 6).

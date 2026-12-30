@@ -1,10 +1,5 @@
 package fixed.prover
 
-import fixed.CompilationUnit
-import fixed.ast.Trees
-import fixed.core.{Type, TypeF, render}
-import fixed.typer.Members
-
 /** A prop at the top level as a premise of any goal (`spec/properties.md` Rule P7.2.c): true of all integers its
   * `binders` admit. It has infinitely many instances, so the compiler gives the prover those that `patterns` finds in
   * the goal ([[Laws]]). `others`: the binders of a type the prover does not read, in a prop that a capability states of its
@@ -58,52 +53,10 @@ object Laws:
       (ob.copy(hypotheses = ob.hypotheses ++ found.map(_._2)), found.map(_._1.name).distinct)
     )
 
-  /** The props at the top level of `unit` that are laws, in their order: over integers alone, by a type or by bounds of
-    * the prelude, and of `+`, `-`, `*`, `/`, `%` and comparisons. A capability of the program may have props that the integers
-    * break, so a prop over one says nothing of them.
-    */
-  def declared(unit: CompilationUnit): List[(Trees.PropDecl, Law)] =
-    val prelude = unit.symbols.prelude.values.toSet
-    def known(t: Type): Boolean = !t.any {
-      case TypeF.TypeRefF(id, _)                   => !Members.boundsOf(unit.symbols, id).forall(known)
-      case TypeF.CapRefF(id, _, _) if !prelude(id) => true
-    }
-    Props.declaredIn(unit.items).flatMap { p =>
-      val binders = Trees.subtrees(p.body).collect { case f: Trees.ForallExpr => f.binders }.flatten
-      val typed = binders.flatMap(unit.typeOf).forall(known)
-      val lowered = PropBody.lowered(unit, p.body, Ambient(None, None)).toOption.filter(_ => typed)
-      lowered.flatMap(b => of(p.name, b.vars, b.value)).map(p -> _)
-    }
-
-  /** The props of the capability `d`, typed in `unit`, as laws at its `Self`, or at the type `at`. */
-  def ofCap(unit: CompilationUnit, d: Trees.CapDecl, at: Option[Type] = None): List[Law] =
-    val self = unit.symbols.prelude.get(d.name).map(Premises.capSelf(unit, _))
-    Props.declaredIn(d.body).flatMap(p =>
-      PropBody.lowered(unit, p.body, Ambient(self, at)).toOption
-        .map(b => Law(p.name, b.vars.collect { case (n, t: IntSort) => n -> t }, b.value))
-    )
-
-  /** The prop `p` of a capability, typed in `unit` with `self` as its `Self`, as a law of the members it calls, each
-    * named `Self.Cap.member`.
-    */
-  def ofMembers(unit: CompilationUnit, p: Trees.PropDecl, self: Type): Option[Law] =
-    PropBody.lowered(unit, p.body, Ambient(Some(self), None)).toOption.map { b =>
-      val own = unit.symbols.render(self) + "."
-      val body = renamed(b.value, f => if f.startsWith(own) then s"Self.${f.drop(own.length)}" else f)
-      over(p.name, b.vars, body)
-    }.filter(l => l.others.nonEmpty && calls(l.body).nonEmpty)
-
-  /** The laws that the prelude's `Integral` states of its members (`spec/stdlib.md` Rule S4.9.k), at each integer type
-    * whose members `ob` calls.
-    */
-  def ofIntegers(ob: Obligation): List[Law] =
-    val called = (ob.goal :: ob.hypotheses).flatMap(calls).map(_.fn.takeWhile(_ != '.')).distinct
-    called.flatMap(fixed.typer.TyperPhase.memberLaws.getOrElse(_, Nil))
-
   /** The calls in `f`, each before those in its arguments. */
   def calls(f: Formula): List[Term.App] = operations(Products.terms(f)).collect { case a: Term.App => a }
 
-  private[prover] def isCall(t: Term): Boolean = t match
+  private[fixed] def isCall(t: Term): Boolean = t match
     case _: Term.App => true
     case _           => false
 
@@ -114,7 +67,8 @@ object Laws:
     }
     Products.replaced(f, in)
 
-  private def of(name: String, vars: List[(String, Sort)], body: Formula): Option[Law] =
+  /** `body` as a law of `vars`; none where they are not integers all or the body is more than arithmetic. */
+  def of(name: String, vars: List[(String, Sort)], body: Formula): Option[Law] =
     val binders = vars.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
     val arithmetic = Obligation.theoryFree(Obligation(binders, Nil, Products.replaced(body, multiplied)))
     Option.when(binders.size == vars.size && binders.nonEmpty && arithmetic)(Law(name, binders, body))
@@ -126,7 +80,7 @@ object Laws:
   }
 
   /** What `f` divides by, but for constants other than 0. */
-  private[prover] def divisors(f: Formula): List[Term] = operations(Products.terms(f)).collect {
+  private[fixed] def divisors(f: Formula): List[Term] = operations(Products.terms(f)).collect {
     case Term.Div(_, r) => r
     case Term.Mod(_, r) => r
   }.filterNot(Obligation.constant(_).exists(_ != 0)).distinct
@@ -159,7 +113,7 @@ object Laws:
     found.distinct
 
   /** What the binders of `law` are where its patterns are among `targets`. */
-  private[prover] def bindings(law: Law, targets: List[Term]): List[Map[String, Term]] =
+  private[fixed] def bindings(law: Law, targets: List[Term]): List[Map[String, Term]] =
     if law.patterns.isEmpty then Nil
     else
       law.patterns.foldLeft(List(Map.empty[String, Term])) { (found, p) =>
@@ -167,12 +121,12 @@ object Laws:
       }
 
   /** The premise `name` that states `f` as a law. */
-  private[prover] def stated(name: String, f: Formula): Option[Law] = f match
+  private[fixed] def stated(name: String, f: Formula): Option[Law] = f match
     case Formula.All(binders, body) => Some(over(name, binders, body))
     case _                          => None
 
   /** `body` as a law of `vars`, whatever their sorts. */
-  private[prover] def over(name: String, vars: List[(String, Sort)], body: Formula): Law =
+  private[fixed] def over(name: String, vars: List[(String, Sort)], body: Formula): Law =
     val integers = vars.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
     Law(name, integers, body, vars.map(_._1).toSet -- integers.map(_._1))
 
@@ -219,7 +173,7 @@ object Laws:
     case Formula.Or(l, r) => disjuncts(l) ++ disjuncts(r)
     case _                => List(f)
 
-  private[prover] def conjuncts(f: Formula): List[Formula] = f match
+  private[fixed] def conjuncts(f: Formula): List[Formula] = f match
     case Formula.And(l, r) => conjuncts(l) ++ conjuncts(r)
     case _                 => List(f)
 
@@ -243,12 +197,12 @@ object Laws:
   private def shape(f: Formula): Formula = Products.replaced(f, t => Term.Var(sorted(t)))
 
   /** The operands of the comparisons in `f`, those of a conclusion before its premises'. */
-  private[prover] def sides(f: Formula): List[Term] = f match
+  private[fixed] def sides(f: Formula): List[Term] = f match
     case Formula.Implies(l, r) => sides(r) ++ sides(l)
     case other                 => Products.terms(other)
 
   /** The sums, products, quotients, remainders and calls among `ts` and their parts, each before its parts. */
-  private[prover] def operations(ts: List[Term]): List[Term] = ts.flatMap {
+  private[fixed] def operations(ts: List[Term]): List[Term] = ts.flatMap {
     case t @ Term.Div(l, r) => t :: operations(List(l, r))
     case t @ Term.Mod(l, r) => t :: operations(List(l, r))
     case t: Term.App        => t :: operations(t.args)
@@ -335,13 +289,13 @@ object Laws:
     case _: Term.Var => true
     case _           => false
 
-  private[prover] def substituted(t: Term, at: Binding): Term = Products.mapped(t) {
+  private[fixed] def substituted(t: Term, at: Binding): Term = Products.mapped(t) {
     case Term.Var(n) if at.contains(n) => at(n)
     case Term.Ite(c, l, r)             => Term.Ite(substituted(c, at), substituted(l, at), substituted(r, at))
   }
 
   /** `f` with the variables that `at` names as its terms; a `bool` is one that is 1. */
-  private[prover] def substituted(f: Formula, at: Binding): Formula = Products.replaced(
+  private[fixed] def substituted(f: Formula, at: Binding): Formula = Products.replaced(
     f,
     substituted(_, at),
     n =>

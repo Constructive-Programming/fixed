@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.DiagCode
-import fixed.util.DiagCode.{P001, T027, T028, T035, W117, W118}
+import fixed.diagnostics.DiagCode
+import fixed.diagnostics.DiagCode.{P001, T027, T028, T035, W117, W118}
 
 /** Rule 7.4.h.2: a recursive function is written `rec fn`, and the compiler warns of it. */
 class RecursionSuite extends munit.FunSuite:

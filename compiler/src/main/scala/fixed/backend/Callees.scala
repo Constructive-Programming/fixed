@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, Type, render}
+import fixed.source.Span
 import fixed.typer.{Members, ReadEntry, Resources, Satisfaction}
-import fixed.util.Span
 
 /** Calls to top-level functions and through capability tables ([[Lower]]): the callee a call resolves to, an instance
   * or a clone built at its types, or the baseline version (Rule CM3.1, [[baselineOf]]) with its witnesses and tables;

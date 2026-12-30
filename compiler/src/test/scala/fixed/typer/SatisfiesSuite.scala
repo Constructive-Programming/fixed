@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** A satisfaction's coverage (P6 D17): the members it must define, those derivation, defaults and the compiler define,
   * and those it must not.
