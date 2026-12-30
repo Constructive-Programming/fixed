@@ -96,6 +96,9 @@ fn arrays(n: u64) -> u64 with Overflow =
     let a = numbers(n)
     a.fold(0, (s, x) -> s + x) + a.foldMap((x) -> Sum.Sum(x.wrappingMul(3))).n
 
+// Uses the value so far a second time, after it was added to: that is no sum.
+fn doubled(n: u64) -> u64 = upto(n).fold(1, (s, i) -> s.wrappingAdd(costly(i)).wrappingAdd(s))
+
 fn names(n: u64) -> String =
     let a = (Updating.tabulate(n, (i) -> (i % 7).show()) is Array of String)
     a.foldMap((s) -> s).concat(a.fold(0, (k, s) -> if s == "3": k.wrappingAdd(1) else: k).show())
@@ -133,3 +136,4 @@ fn main() -> () with Console + Overflow =
     Console.printLine(arrays(300).show())
     Console.printLine(arrays(0).show())
     Console.printLine(names(50))
+    Console.printLine(doubled(300).show())

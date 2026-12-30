@@ -106,6 +106,9 @@ the call, so that a short loop inside another costs what it did; and one that co
 A loop whose call of itself is proved safe by what its round found stays in order (`Needs.Of.next`, 2026-12-30): a run that
 starts in the middle would read where no round before it has tested.
 
+Fixed on 2026-12-30: a step that used the value so far again after adding to it, `(a + f(i)) + a`, was taken for a sum and
+gave a wrong number. The pass looked only for uses of the newest value; now a use of an older one is refused.
+
 Left: signed checked sums; a list that was built, which has no middle to start from; a value so far that is an element of
 the array ("Borrowed results" below, step 4); the shared version of generic code, where `combine` is called through a table.
 

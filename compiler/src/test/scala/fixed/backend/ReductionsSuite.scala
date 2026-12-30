@@ -36,6 +36,10 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
     List(
       "upto(n).fold(0, (a, i) -> if a > 500: a else: a + slow(i))",
       "upto(n).fold(0, (a, i) -> a + a + slow(i))",
+      "upto(n).fold(0, (a, i) -> (a + slow(i)) + a)",
+      "upto(n).fold(0, (a, i) -> (if slow(i) > 500: a + 1 else: a) + a)",
+      "upto(n).fold(0, (a, i) -> a + slow(i) + (if a > 9: 1 else: 0))",
+      "(Updating.tabulate(n, (i) -> i) is Array of u64).fold(1, (a, x) -> a.wrappingAdd(slow(x)).wrappingAdd(a))",
       "upto(n).fold(9, (a, i) -> a.wrappingSub(slow(i)))",
       "upto(n).fold(1, (a, i) -> a * (slow(i) % 2 + 1))",
       "upto(n).fold(0, (a, i) -> a.wrappingAdd(slow(i)).wrappingMul(3))",

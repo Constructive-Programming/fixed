@@ -103,9 +103,11 @@ object Reductions:
   private def selves(f: Fn): List[List[Atom]] =
     Core.lets(f.body).collect { case (_, Rhs.Call(f.name, as, false)) => as }
 
-  /** The value so far: the names of its words, in order, and of all of them together. */
-  final private case class Value(parts: List[Set[String]], whole: Set[String]):
-    def names: Set[String] = whole ++ parts.flatten
+  /** The value so far: the names of its words, in order, and of all of them together. `spent`: those of what it was before,
+    * which nothing may use again.
+    */
+  final private case class Value(parts: List[Set[String]], whole: Set[String], spent: Set[String] = Set.empty):
+    def names: Set[String] = whole ++ parts.flatten ++ spent
     def in(as: List[Atom]): Boolean = as.flatMap(Core.vars).exists(v => names(v.name))
     def is(a: Atom): Boolean = a match
       case Var(x, _) => whole(x) || (parts.sizeIs == 1 && parts.head(x))
@@ -204,16 +206,18 @@ object Reductions:
         case Expr.Drop(x, b)              => past(x, b)
         case Let(x, r, b) if !uses(r, at) => walk(b, at, within)
         case Let(x, r, b)                 =>
-          val then_ = (ops: List[Op]) => walk(b, Value.of(x, at.parts.size), within).map(ops ++ _)
+          val then_ = (ops: List[Op]) =>
+            walk(b, Value.of(x, at.parts.size).copy(spent = at.names), within).map(ops ++ _)
           r match
             case Rhs.Move(a) if at.is(a) =>
               walk(b, if at.parts.sizeIs == 1 then at.also(x, 0) else at.together(x), within)
             case Rhs.Move(a) =>
               at.parts.indices.find(at.part(a, _)).flatMap(i => walk(b, at.also(x, i), within))
-            case FlatValues.Word(a, i) if at.is(a)                => walk(b, at.also(x, i), within)
-            case FlatValues.Joined(ws) if at.all(ws)              => walk(b, at.together(x), within)
-            case Rhs.Prim(op, List(l, r)) if at.is(l) != at.is(r) => scalar(op, x.ctype).flatMap(o => then_(List(o)))
-            case Rhs.Call(g, as, false)                           =>
+            case FlatValues.Word(a, i) if at.is(a)   => walk(b, at.also(x, i), within)
+            case FlatValues.Joined(ws) if at.all(ws) => walk(b, at.together(x), within)
+            case Rhs.Prim(op, List(l, r)) if at.is(l) && !at.in(List(r)) || at.is(r) && !at.in(List(l)) =>
+              scalar(op, x.ctype).flatMap(o => then_(List(o)))
+            case Rhs.Call(g, as, false) =>
               val k = as.indexWhere(at.part(_, 0))
               val (mine, others) = as.zipWithIndex.partition((_, i) => i >= k && i < k + at.parts.size)
               if k < 0 || !at.all(mine.map(_._1)) || at.in(others.map(_._1)) then None
