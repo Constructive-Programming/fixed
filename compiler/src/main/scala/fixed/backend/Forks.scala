@@ -50,8 +50,10 @@ private[backend] object Forks:
   /** Whether `f` is the read of a side's result, whose first argument is the fork's. */
   def reads(f: String): Boolean = f.startsWith("fx::side:")
 
-  /** A call that is a side, bound to `x`, and the steps before it that it needs or that would fail first. */
-  final private case class Side(steps: List[(Var, Rhs)], call: Rhs.Call, x: Var)
+  /** A call that is a side, bound to `x`, and the steps before it that it needs or that would fail first. `ahead`: before
+    * it comes a check of what an earlier side gives, which it does not wait for.
+    */
+  final private case class Side(steps: List[(Var, Rhs)], call: Rhs.Call, x: Var, ahead: Boolean = false)
 
   /** The sides of a fork; and where the search for more ended before the last call of the function, with why. */
   final private case class Found(sides: List[Side], stop: Option[(Var, String)] = None)
@@ -243,8 +245,12 @@ private[backend] object Forks:
     * with it, surely run once it has returned, and need neither its result nor each other's, nor rely on what they state
     * ([[Relied.mark]]); none if there is no such call. A lane belongs with those of its `par`, a call with those of the same
     * function and the calls of others between them: a tree's `f(value)` between its left and its right. One of them on
-    * plain words is a step of the sides that need its result, as `right(i)` in `f(left(i)) + f(right(i))`. Nothing
-    * else between them can fail but their steps, which each side runs first: so what fails first is the same in lanes.
+    * plain words is a step of the sides that need its result, as `right(i)` in `f(left(i)) + f(right(i))`.
+    *
+    * What can fail between them is their steps, which each side runs first, and checks of the results of earlier sides, as
+    * in `sum(l) + v + sum(r)`. A side does not wait for these ([[Side.ahead]]): the function makes them once the sides have
+    * run, and a side that failed runs again where its call stands. So what fails first is the same in lanes. No proof uses
+    * that such a check passed, so the side relies on none. Its result is plain words, which need no release if one fails.
     */
   private def sides(first: Var, c: Rhs.Call, rest: Expr, byName: Map[String, Fn]): Found =
     val own = c.fn
@@ -271,40 +277,48 @@ private[backend] object Forks:
         case _ if inside                       => "a condition decides whether its next call of itself runs"
         case Rhs.Call(g, _, false) if g == own => "its next call of itself needs the result of an earlier one"
         case _: Rhs.If | _: Rhs.Switch         => "an `if` or a `match` stands between its calls of itself"
-        case _: Rhs.Prim                       => "arithmetic between its calls of itself may fail"
         case _: Rhs.Call if late => "a call between its calls of itself needs the result of an earlier one"
         case _                   => "a call between its calls of itself is not for lanes"
       Found(Nil, Option.when(inside || again(b) || r == Rhs.Call(own, Core.atoms(r), false))(x -> why))
 
-    /** `late`: the variables that hold a result of a side or a part of one; `steps`: the others so far, the last first. */
-    def follow(e: Expr, late: Set[String], steps: List[(Var, Rhs)]): Found =
+    /** `late`: the variables that hold a result of a side or a part of one; `steps`: the others so far, the last first;
+      * `check`: the first check of a late one so far.
+      */
+    def follow(e: Expr, late: Set[String], steps: List[(Var, Rhs)], check: Option[Var]): Found =
       e match
         case Expr.Ret(_)     => Found(Nil)
-        case Expr.Dup(_, b)  => follow(b, late, steps)
-        case Expr.Drop(_, b) => follow(b, late, steps)
+        case Expr.Dup(_, b)  => follow(b, late, steps, check)
+        case Expr.Drop(_, b) => follow(b, late, steps, check)
         case Let(flag, Rhs.Call(Aborts.test, _, true), Let(_, Rhs.If(c, _, on), _)) if c == flag =>
-          follow(on, late, steps)
+          follow(on, late, steps, check)
         case Let(x, _, b) if Relied.mark(x) =>
           Found(Nil, Option.when(again(b))(x -> "its next call of itself relies on what an earlier one states"))
         case Let(x, r, b) =>
           val early = names(Core.atoms(r)).intersect(late).isEmpty
+          def after(check: Option[Var]) = follow(b, late + x.name, steps, check)
           r match
             case c: Rhs.Call if !c.runtime && belongs(c.fn) && early && fits(c, x) =>
-              val step = c.fn != own && !(x :: c.args).exists(Core.refsVar(_).isDefined)
-              val more = if step then follow(b, late, (x, r) :: steps) else follow(b, late + x.name, steps)
-              if more.sides.exists(_.steps.exists(_._1 == x)) then more
-              else more.copy(sides = Side(needed(steps, c.args), c, x) :: more.sides)
-            case Rhs.Call(g, _, true) if RuntimeCalls.pure(g) => follow(b, late + x.name, steps)
+              if check.isDefined && Core.refsVar(x).isDefined then
+                Found(
+                  Nil,
+                  check.filter(_ => c.fn == own || again(b)).map(_ -> "arithmetic between its calls of itself may fail")
+                )
+              else
+                val step = c.fn != own && !(x :: c.args).exists(Core.refsVar(_).isDefined)
+                val more = if step then follow(b, late, (x, r) :: steps, check) else after(check)
+                if more.sides.exists(_.steps.exists(_._1 == x)) then more
+                else more.copy(sides = Side(needed(steps, c.args), c, x, check.isDefined) :: more.sides)
+            case Rhs.Call(g, _, true) if RuntimeCalls.pure(g)                                      => after(check)
             case _: Rhs.Prim | _: Rhs.Move | Accessors.Read(_, _) | FlatValues.Word(_, _) if early =>
-              follow(b, late, (x, r) :: steps)
-            case FlatValues.Word(_, _) | FlatValues.Joined(_) => follow(b, late + x.name, steps)
+              follow(b, late, (x, r) :: steps, check)
+            case FlatValues.Word(_, _) | FlatValues.Joined(_) => after(check)
             case _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Con | _: Rhs.Hole | _: Rhs.Fill | _: Rhs.Closure =>
-              follow(b, late + x.name, steps)
-            case _: Rhs.Prim if !checks(r) => follow(b, late + x.name, steps)
-            case _                         => ended(x, r, b, !early)
+              after(check)
+            case _: Rhs.Prim => after(check.orElse(Option.when(checks(r))(x)))
+            case _           => ended(x, r, b, !early)
     if !fits(c, first) then Found(Nil)
     else
-      val found = follow(rest, Set(first.name), Nil)
+      val found = follow(rest, Set(first.name), Nil, None)
       val more = found.sides.take(most - 1)
       more.take(more.lastIndexWhere(s => lane(c.fn) || s.call.fn == c.fn) + 1) match
         case Nil  => found.copy(sides = Nil)
@@ -534,7 +548,8 @@ private[backend] object Forks:
       }.mkString
       val untested = all.exists(s => whole(s.call.fn))
       val ends = flat && all.head.call.fn != f.name
-      val flags = (if untested then 0 else 1) + (if ends then 2 else 0) + (first.last << 8)
+      val flags = (if untested then 0 else 1) + (if ends then 2 else 0) + (if all.exists(_.ahead) then 4 else 0) +
+        (first.last << 8)
       val array = s"[${runs.size} x ptr]"
       val dests = runs.map(_._2)
       val placed = dests.zipWithIndex.map((a, i) =>

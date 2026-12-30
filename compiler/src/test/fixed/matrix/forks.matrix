@@ -38,6 +38,17 @@ rec fn run(i: u64) -> Two =
 @call run(6)
 => lanes
 
+## row added, with a check between them
+@code
+rec fn run(i: u64) -> u64 with Overflow = if i == 0: 1 else: run(i - 1) + i + run(i - 1)
+
+fn kept(i: u64) -> u64 =
+    handle run(i):
+        Overflow.overflow() => 0
+        return(v) => v
+@call kept(6)
+=> lanes
+
 ## row multiplied
 @code rec fn run(i: u64) -> u64 = if i == 0: 2 else: run(i - 1).wrappingMul(run(i - 1))
 @call run(3)

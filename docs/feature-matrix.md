@@ -92,7 +92,8 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
 ```
 
-- **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Two
+- **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Since 2026-12-30
+  that holds for checked `+` and `*` too, also where a check stands between the calls, as in `sum(l) + v + sum(r)`. Two
   calls on the parts of a tree that the function takes apart do not (gap 17), and neither does a loop or a `fold` that sums (gap 18).
 - **What the prover used does matter, and the fork asks for it.** `y` needs no value of `x` here, but its index is in range only because
   `x` returned, so the two calls run in order:
