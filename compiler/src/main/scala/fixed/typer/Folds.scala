@@ -4,7 +4,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Steady, SymKind, SymbolId, Type}
 
 /** The size of what a `fold` passes from step to step (`spec/effects.md` Rule E3.6.e.9): where each step returns a value
-  * of the size of the one it got, every one, and the result, has the size of the value the `fold` starts from. This holds of
+  * of the size of the one the `fold` starts from if it got one, every one, and the result, has that size. This holds of
   * the `fold` of every type, whose result type is a variable: it has no other value to return. A round finds it of a step
   * once its body is typed, and the next round's goals in the body take it ([[BuilderFacts]]).
   */
@@ -61,19 +61,20 @@ object Folds:
   def accumulator(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Option[(SymbolId, Steady)] =
     ctx.folding.filter(_._1 eq t).flatMap((_, x, st) => inner.local.get(x).map(_ -> st))
 
-  /** `s` with `fold` `t` where its steps keep the size, or both sides, of what they get. The proof takes nothing the round
-    * before found of this `fold`, so that a round's find does not depend on it.
+  /** `s` with `fold` `t` where its steps keep the size, or both sides, of what it starts from: an induction, whose step
+    * may take what it gets to have them. The proof takes nothing the round before found of this `fold`, so that a round's
+    * find does not depend on it.
     */
-  def folded(s: TyperState, t: Trees.MethodCall): TyperState =
+  def folded(s: TyperState, t: Trees.MethodCall)(using ctx: Context): TyperState =
     val kept =
       for
-        (_, (l, x)) <- start(s, t)
+        (init, (l, x)) <- start(s, t)
         at <- s.contextOf(l.body)
         acc <- at.local.get(x)
         passed = s.unifier.resolve(s.symbols(acc).info)
         found = Ranges.measuresOf(s, passed).map(m =>
-          RangeGoal(s, at.copy(steady = at.steady - acc), None, l.body.span, arrays = true, branches = true)
-            .keeps(l.body, x, m)
+          val from = at.copy(steady = at.steady.updated(acc, Steady(init, ctx.local, Nil)))
+          RangeGoal(s, from, None, l.body.span, arrays = true, branches = true).keeps(l.body, x, m)
         )
         if found.nonEmpty && found.forall(_.isDefined)
       yield found.flatten.flatten.distinct

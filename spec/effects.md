@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.69
+**Status:** Draft v0.3.70
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.69.** Rule E3.6.e.9: the proof that a step of a `fold` keeps the size may take the size of what the step gets to be that of `init`, so a step may build its value anew.
 
 **Changes from v0.3.68.** Rule E3.6.e.13, point 1 (owner's decision of 2026-12-30): what a call states of the size of its result is known where the call is written as an argument, too.
 
@@ -503,7 +505,7 @@ fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
 
 **Rule E3.6.e.8 (A proved operation cannot overflow).** (The same plan, slice S9.) A `+`, `-` or `*` on an integer type whose check a proof removed (Rules E3.6.d, E3.6.e.6) compiles to the machine operation that the optimiser may take not to overflow (LLVM's `nuw` on an unsigned type, `nsw` on a signed one), and so do the compiler's own counters. The optimiser can then simplify indices as it does those of a C program. Nothing is claimed of an operation that keeps its check, or of the `wrapping…` members (Rule E3.6.i), which leave the range by design: they compile to the plain operation. A proof may rest on an `assumed` claim (Rule E3.6.e). Where that claim is false and the operation does overflow, the behaviour of the program is undefined, as it is for a read whose test the same claim removed (`spec/properties.md` Rule P7.8.a).
 
-**Rule E3.6.e.9 (What a `fold` passes on keeps its size).** (Owner's request of 2026-12-24.) In `x.fold(init, (acc, e) -> body)` and `x.foldRight(init, (e, acc) -> body)` with a lambda written as the argument, `acc` has the size of `init` in every step, and so has the result, where the prover shows that the value of `body` has the size of `acc`. For a type that satisfies `Grid` it is both sides. It follows by induction over the steps, and for the `fold` of every type: the type of `acc` is a parameter of the member, so the member has no value of it but `init` and what a step returns.
+**Rule E3.6.e.9 (What a `fold` passes on keeps its size).** (Owner's request of 2026-12-24.) In `x.fold(init, (acc, e) -> body)` and `x.foldRight(init, (e, acc) -> body)` with a lambda written as the argument, `acc` has the size of `init` in every step, and so has the result, where the prover shows that the value of `body` has the size of `init` if `acc` has it. So a step may also build its value anew, `(a, _) -> Updating.tabulate(n, f)` from an `init` of size `n`. For a type that satisfies `Grid` it is both sides. It follows by induction over the steps, and for the `fold` of every type: the type of `acc` is a parameter of the member, so the member has no value of it but `init` and what a step returns.
 
 ```fixed
 fn ones(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> b.set(i, 1))      // i < a.size(), and b.size() == a.size()

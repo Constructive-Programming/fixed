@@ -186,6 +186,15 @@ class MemberRefinementSuite extends munit.FunSuite:
       s"${upto}fn f(a: Own, z: Own) -> Own = upto(a.size()).fold(z, (b, i) -> b.set(i, 1))" -> List(E107 -> "i")
     )
 
+  test("Rule E3.6.e.9: a step of a `fold` may build its value anew, with the size the `fold` starts from"):
+    def f(start: String, step: String) =
+      s"${upto}fn f(n: u64) -> Own = if n > 2: upto(9).fold(zeros($start), (b, i) -> $step) else: zeros(n)"
+    accepted(f("n", "zeros(n).set(2, b.at(2))"), f("n", "if i < 3: b.set(2, 1) else: zeros(n).set(2, b.at(2))"))
+    refused(
+      f("n - 1", "zeros(n).set(0, b.at(2))") -> List(E080 -> "(b, i) -> zeros(n).set(0, b.at(2))"),
+      f("n", "zeros(n - 1).set(0, b.at(2))") -> List(E080 -> "(b, i) -> zeros(n - 1).set(0, b.at(2))")
+    )
+
   test("Rule E3.6.e: `Grid.set` needs both coordinates proved, by a test or what built the grid"):
     accepted(
       "fn f(g: is Grid of u64, x: u64, y: u64) -> is Grid of u64 = if x < g.width && y < g.height: g.set(x, y, 1) else: g",
