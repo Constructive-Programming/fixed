@@ -98,7 +98,7 @@ Tree.Node(run(i - 1), if i > k: far(i) else: 2, run(i - 1))   // runs in order
   that holds for checked `+` and `*` too, also where a check stands between the calls, as in `sum(l) + v + sum(r)`. Two
   calls on the parts of a tree that the function takes apart do not (gap 17). A loop that sums over a range or an
   array is cut into runs, but not where the sum is a signed checked one (gap 18).
-- **An `unfold` whose step looks at a part it built** runs in order, and the report does not say so (gap 35).
+- **An `unfold` whose step looks at a part it built** forks too, since 2026-12-29.
 - **What the prover used does matter, and the fork asks for it.** `y` needs no value of `x` here, but its index is in range only because
   `x` returned, so the two calls run in order:
 
@@ -442,7 +442,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
 | 18 | A checked `+` of signed numbers, and a sum over an array of strings or other counted values, stay in order: the first would need the least and the greatest sum of each run, the second a read that does not count (gap 17) | in order | 1 |
 | 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
-| 35 | An `unfold` whose step looks at what `build` returned: no lanes, no word of them in the report, and where the seed is a record of several words a closure for each part (found by `octree_cast`, 2026-12-29) | silent | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
 

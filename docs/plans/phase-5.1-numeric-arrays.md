@@ -468,11 +468,13 @@ That was at `5a729fa3`. With the compiler of `ecd0ee43` it takes 1058 million cy
 
 What it found in the compiler, none of it worked around in the program:
 
-1. **An `unfold` whose step looks at what it built makes a closure for each part, and gets no lanes** (gap 35 of `docs/feature-matrix.md`). The build of the tree at `n` = 128 makes 71,684 cells, of which 37,449 are closures, one for each cube it visits, and runs on one thread. The report says "one call for each level" and nothing of lanes. The causes, each behind the other:
-   - The step takes a record of several words. `FlatValues` took the words of a parameter apart before a closure's code loaded its captures, and `Steps` knows such code only by loads that come first. So a known closure with captures and such a parameter was not specialised, in any program. Mended with Rule 7.4.m on 2026-12-29, and the closures of `build` stay.
-   - The size limit for optional copies (32 operations) holds for the step of the prelude's `$unfolded`, though Rule 7.4.b.2 promises the copy. For `para` this was mended on 2026-12-28.
-   - Since the same change of 2026-12-29 a function with a `with E` callback that calls itself calls its shared version, and no longer the clone for its types: `recursionFrame` takes the row `E` with room for more effects for a type that grows with each call.
-   - The step then calls itself through two functions that only call on, and `Forks` looks for direct calls.
+1. **An `unfold` whose step looks at what it built makes a closure for each part, and gets no lanes.** Mended the same day (`kryptt/unfold-lanes`). The build of the tree at `n` = 128 made 71,684 cells, of which 37,449 were closures, one for each cube it visits, and ran on one thread. The report said "one call for each level" and nothing of lanes. The causes, each behind the other:
+   - The step takes a record of several words. `FlatValues` took the words of a parameter apart before a closure's code loaded its captures, and `Steps` knows such code only by loads that come first. So a known closure with captures and such a parameter was not specialised, in any program. Mended with Rule 7.4.m on 2026-12-29; the closures of `build` stayed.
+   - The size limit for optional copies (32 operations) held for the step of the prelude's `$unfolded`, though Rule 7.4.b.2 promises the copy. For `para` this was mended on 2026-12-28.
+   - Since the same change of 2026-12-29 a function with a `with E` callback that calls itself called its shared version, and no longer the clone for its types: `recursionFrame` took the row `E` with room for more effects for a type that grows with each call.
+   - The step then called itself through two functions that only call on, and `Forks` looks for direct calls. `Forwarders` makes such a call a direct one, where it leads back to its caller.
+
+   Now the kernel makes 34,232 cells, none of them a closure, and no `dup`. The build of a tree of a cube of 512 alone takes 54 million cycles in place of 104, on one thread. The cycles of the whole kernel do not change on one thread, as the build is 2 % of them.
 2. **A seed that is a record is seen to run out only where a `match` takes it apart** (gap 36). With `at.side` in place of `match at: Cube.Cube(x, y, z, side)` the same `unfold` performs `Diverge`, though Rule 7.4.i, case 1, admits a counter in a single-variant wrapper. The check follows names and patterns to a part of the seed, and not the read of a field (`deref` in `typer/UnfoldTermination.scala`).
 
 ## 7. Decisions for the owner
