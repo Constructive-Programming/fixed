@@ -1,0 +1,29 @@
+/// Function values that go into `resume` and come out of it: the answer of a handled call is called after the
+/// `handle`, and an operation returns a function to each of its shots.
+use std.io.Console
+
+multishot effect Gen:
+    fn gen(x: u64) -> u64
+
+multishot effect Fun:
+    fn fun(n: u64) -> (u64 -> u64)
+
+fn made(z: u64) -> u64 -> u64 = (p) -> p.wrappingAdd(z)
+
+fn answer() -> (u64 -> u64) with Gen = made(Gen.gen(1))
+
+fn result(x: u64) -> u64 with Fun =
+    let g = Fun.fun(x)
+    g(3).wrappingAdd(g(4))
+
+fn main() -> () with Console =
+    let v = handle answer():
+        Gen.gen(o) =>
+            let w = resume(o)
+            (p: u64) -> w(p).wrappingAdd(1)
+    Console.printLine(v(3).show())
+    let r = handle result(5):
+        Fun.fun(o) =>
+            let w = resume((p) -> p.wrappingMul(o))
+            w.wrappingAdd(resume((p) -> p.wrappingAdd(1)))
+    Console.printLine(r.show())
