@@ -263,3 +263,34 @@ class MultishotLinkRunSuite extends munit.FunSuite:
       )
       prints(dir, app, lib, "a!b!\n")
     }
+
+  test("the row of a function that returns a function is its own, and an operation can return one"):
+    withTempDir("fixed-multishot-function") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        """pub multishot effect Pick:
+          |    fn pick(f: () -> u64, gs: List of (u64 -> u64)) -> (u64 -> u64)
+          |
+          |pub fn work(n: u64) -> (u64 -> u64) with Pick =
+          |    let f = Pick.pick(() -> n, [(x) -> x.wrappingMul(n)])
+          |    (x) -> f(x).wrappingAdd(100)
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Pick, work}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let v = handle work(3):
+          |        Pick.pick(f, gs) =>
+          |            let one = resume((x) -> x.wrappingAdd(f()))
+          |            one.concat(resume((x) -> gs.fold(x, (y, g) -> g(y))))
+          |        return(g) => g(5).show().concat(";")
+          |    Console.printLine(v)
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "108;115;\n")
+    }

@@ -132,10 +132,8 @@ object InterfaceLoader:
       val colon = if c.members.isEmpty && c.props.isEmpty then "" else ":"
       emit(s"pub ${singular}cap ${c.name}$ofPart$extPart$colon")
       c.members.foreach { m =>
-        val ps = m.params.map(renderParam).mkString(", ")
-        val ret = if m.returnType == "()" then "" else s" -> ${m.returnType}"
-        val fx = if m.effects.isEmpty then "" else s" with ${m.effects.mkString(" + ")}"
-        emit(s"  ${if m.kind == "static" then "Self." else ""}fn ${m.name}($ps)$ret$fx")
+        val sig = renderSignature(m.params, m.returnType, m.effects)
+        emit(s"  ${if m.kind == "static" then "Self." else ""}fn ${m.name}$sig")
       }
       emitProps(emit, c.props)
     }
@@ -148,10 +146,8 @@ object InterfaceLoader:
         val opMod = op.resumption match
           case Some(k) if !e.modifier.contains(k) => s"${k.word} "
           case _                                  => ""
-        val ps = op.params.map(renderParam).mkString(", ")
-        val ret = if op.returnType == "()" then "" else s" -> ${op.returnType}"
-        val fx = if op.effects.isEmpty then "" else s" with ${op.effects.mkString(" + ")}"
-        emit(s"  ${opMod}fn ${op.name}($ps)$ret$fx")
+        val sig = renderSignature(op.params, op.returnType, op.effects)
+        emit(s"  ${opMod}fn ${op.name}$sig")
       }
     }
 
@@ -164,13 +160,11 @@ object InterfaceLoader:
         case "fip"         => "fip "
         case "fip(strict)" => "fip(strict) "
         case _             => ""
-      val ps = f.params.map(renderParam).mkString(", ")
-      val ret = if f.returnType == "()" then "" else s" -> ${f.returnType}"
-      val fx = if f.effects.isEmpty then "" else s" with ${f.effects.mkString(" + ")}"
+      val sig = renderSignature(f.params, f.returnType, f.effects)
       f.constant match
         case Some("")      => emit(s"pub let ${f.name}: ${f.returnType}")
         case Some(literal) => emit(s"pub let ${f.name}: ${f.returnType} = $literal")
-        case None          => emit(s"pub ${fip}fn ${f.name}($ps)$ret$fx")
+        case None          => emit(s"pub ${fip}fn ${f.name}$sig")
     }
 
     iface.exports.satisfies.foreach { s =>
@@ -191,6 +185,13 @@ object InterfaceLoader:
     case Nil                           => ""
     case List(tp) if !tp.contains(':') => s" of $tp"
     case many                          => s" of (${many.mkString(", ")})"
+
+  /** The parameters, result and row of a function. A result that is a function has parentheses, or the row would be its. */
+  private def renderSignature(params: List[ParamSpec], result: String, effects: List[String]): String =
+    val ret =
+      if result == "()" then "" else if result.contains("->") then s" -> ($result)" else s" -> $result"
+    val fx = if effects.isEmpty then "" else s" with ${effects.mkString(" + ")}"
+    s"(${params.map(renderParam).mkString(", ")})$ret$fx"
 
   private def renderParam(p: ParamSpec): String =
     s"${if p.consume then "consume " else ""}${p.name}: ${p.tpe}"
