@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.60
+**Status:** Draft v0.3.61
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-29
+
+**Changes from v0.3.60.** Rules S4.16.b and S4.16.i (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 1): `validIndex` is a law that a satisfaction has to discharge, `E112` where it stays open (before, `W116`), and the compiler shows it of the bodies of `get` and `size`. An `at` that a type writes itself has a value at each position, or is `E112`.
 
 **Changes from v0.3.59.** Rule S4.16 (owner's decision of 2026-12-29): `validIndex` left open is `W116`; before, nothing reported it. Rule S4.9.n: the laws of `BitSet` are checked for a program's own provider (`spec/properties.md` Rule P3.1.b).
 
@@ -1308,7 +1310,7 @@ It imposes no lookup cost and assumes no particular division semantics.
 The law observes the present branch of `Optional.fold` directly because a satisfaction can override `isDefined` (§4.1).
 A compiler eliminating a fallback must establish that the actual fold cannot invoke it (Rule P9.2).
 
-The compiler records `validIndex` per satisfaction. Its callbacks currently leave the obligation open, which is `warning[W116]` at the satisfaction (`spec/properties.md` Rule P3.1.b), unless the satisfaction explicitly writes `assume prop validIndex`. The compiler never supplies this assumption from the two parent bounds.
+The compiler records `validIndex` per satisfaction, which has to discharge it (Rule S4.16.i): code takes from it that a position below the size has a value. The compiler shows it of the bodies of `get` and `size` where it can. One that stays open is `error[E112]`, unless the satisfaction explicitly writes `assume prop validIndex`. The compiler never supplies this assumption from the two parent bounds.
 
 **Rule S4.16.a (Constant-time lookup).** `RandomAccess` is a tag over dense lookup, with one law: `get` takes constant time. It adds no member.
 
@@ -1329,7 +1331,7 @@ fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E
     fn at(index: I) -> A with OutOfBounds = self.get(index).fold((v) -> v, () -> OutOfBounds.outOfBounds())
 ```
 
-`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's, except on the built-in array. There the compiler puts the body in the place of the call, with `self` and `index` the call's own, so the abort names the position of the call; the `Optional` between `get` and `fold` is not built (`spec/memory_management.md` Rule MM3.4), and what remains is one comparison with the size. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. Where the prover shows the index in range, the built-in array reads it without a test (Rule S4.16.e).
+`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's, except on the built-in array. There the compiler puts the body in the place of the call, with `self` and `index` the call's own, so the abort names the position of the call; the `Optional` between `get` and `fold` is not built (`spec/memory_management.md` Rule MM3.4), and what remains is one comparison with the size. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. It has to have a value at each position: with `0 <= index && index < self.size()` as a premise, its body performs no `OutOfBounds`, or it is `error[E112]` at the `at`. The same holds of the `at` of a `Grid`, with `x < self.width() && y < self.height()`. That it gives the value `get` gives is not checked. Where the prover shows the index in range, the built-in array reads it without a test (Rule S4.16.e).
 
 **Rule S4.16.c (Building and replacing by position).**
 
@@ -1372,7 +1374,6 @@ Boxed satisfies Updating of (u64, u64):
     fn get(i: u64) = self.cells.get(i)
     Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f))
     fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))       // i < self.size() is i < self.cells.size()
-    assume prop validIndex                                           // the array has a value at every position
 ```
 
 **Rule S4.16.d (Little-endian reads).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.4.)
@@ -1470,8 +1471,9 @@ fn corner(n: u64) -> f64 with Overflow + OutOfBounds =
 
 **Rule S4.16.h (An index already read).** (The same plan, slice S7.) On the built-in array, `a.at(i)` has no bounds test where, in the same function and on every path to it, an earlier `a.at(i)` read the same value `a` at the same value `i`. That read had its own test or was proved in range; one that fails does not continue, and the size of an array value does not change. So `let c = h.at(b)` and then `h.at(b) + c` test `b` once. The array that a `set` returns is another value, whose first read tests again. The row keeps `OutOfBounds`.
 
-**Rule S4.16.i (The laws of a size).** (Owner's request of 2026-12-24.) A program's data type that satisfies `Updating` or `Grid`, or a capability that extends one, discharges `built`, `kept` and `ended`, or `Grid`'s `kept`, as Rule S4.8.a says of the laws of an order: `proved`, `E102` where refuted, `E112` until the satisfaction writes `assume prop <law>` for it. The compiler shows a law from the bodies, once they are typed, by the goals of Rule S4.16.e:
+**Rule S4.16.i (The laws of a size).** (Owner's request of 2026-12-24.) A program's data type that satisfies `DenseIndexed`, `Updating` or `Grid`, or a capability that extends one, discharges `validIndex`, that and `built`, `kept` and `ended`, or `Grid`'s `kept`, as Rule S4.8.a says of the laws of an order: `proved`, `E102` where refuted, `E112` until the satisfaction writes `assume prop <law>` for it. The compiler shows a law from the bodies, once they are typed, by the goals of Rule S4.16.e:
 
+- `validIndex`: each value that `get` returns is `Optional.some`, a `get` of a type that has the law at a position of its own wherever this one is a position, or stands where the position is known not to be one.
 - `built`: the value that `tabulate` returns has the size of its first argument.
 - `kept`: the value that `set` returns has the size of `self`, or both its sides, in each branch.
 - `ended`: each value that `get` returns is `Optional.none`, a `get` of a type that has the law at a position that is one only where this one is, or stands where the position is known to be one.

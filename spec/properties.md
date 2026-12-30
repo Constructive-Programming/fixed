@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.56
+**Status:** Draft v0.4.57
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.4.56.** Rule P3.1.b (owner's decision of 2026-12-30): `DenseIndexed`'s `validIndex` is a law that code relies on, so it is `E112` where it stays open.
 
 **Changes from v0.4.55.** Rule P3.1.a (owner's decision of 2026-12-30): a satisfaction that breaks a prop of a capability of its own package is `E102` with the counterexample, as it is for a capability of the prelude or of another package. Before, it was `W116`, as one that the prover leaves open still is.
 
@@ -229,7 +231,7 @@ The prover alone says nothing of `big`: for it, `mk` is a function it does not k
 
 - **Refuted** is `error[E102]` with the counterexample, at the satisfaction.
 - **Open** is `warning[W116]` at the satisfaction, one for each law. `assume prop <name>` in the satisfaction trusts it; the status is then `assumed`. A type with two satisfactions that reach the capability owes the law at each.
-- **Open is refused** for the laws that code relies on: those of `Integral` (`spec/stdlib.md` Rule S4.9.k), `Monoid` (Rule S4.18.b), `Updating` and `Grid` (Rule S4.16.i), and of `Eq` and the orders (Rules S4.7 and S4.8.a). They are `error[E112]` until proved or, where their rules allow it, assumed.
+- **Open is refused** for the laws that code relies on: those of `Integral` (`spec/stdlib.md` Rule S4.9.k), `Monoid` (Rule S4.18.b), `DenseIndexed`, `Updating` and `Grid` (Rule S4.16.i), and of `Eq` and the orders (Rules S4.7 and S4.8.a). They are `error[E112]` until proved or, where their rules allow it, assumed.
 
 The satisfactions that the prelude itself writes are the prelude's to keep, and report nothing in a program that uses them.
 

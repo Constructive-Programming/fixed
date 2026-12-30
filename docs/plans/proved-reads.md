@@ -1,6 +1,6 @@
 # A proved read performs nothing
 
-**Status:** proposal, 2026-12-30. The owner asked for the design first. Nothing here is built.
+**Status:** 2026-12-30. Approved by the owner. Stage 1 is built (`typer/OwnSizes.scala`); stage 2 is next.
 
 ## The problem
 
@@ -43,9 +43,10 @@ the built-in array reads without a test, and it does not rest on a program's law
 
 ## Stages
 
-1. **The laws.** Points 1 and 2, with the list of satisfactions that change. Six test
-   programs in `modes/` assume `validIndex` already. Three (`array_callers`, `array_in_range`, `grid_own_updating`)
-   satisfy `Updating` and do not name it, so they have to prove it or assume it.
+1. **The laws.** Done: points 1 and 2. The compiler now shows `validIndex` of the bodies of `get` and `size`, so a type
+   around an array does not have to assume it. No program of `modes/` had to change. Three that got `W116`
+   (`array_callers`, `array_in_range`, `grid_own_updating`) are proved. One type of a test (`Framed` in
+   `MemberRefinementSuite`) had a height that its `at` did not respect, and was corrected.
 2. **The row.** The effect leaves the row where `Ranges.read` has a proof, as `Overflow` does. Then a function that
    declares `with OutOfBounds` and cannot perform it is told so (`spec/effects.md` Rule E3.6.e.3). 61 programs in
    `examples/`, `bench/` and the tests name the effect; those whose reads are all proved lose it from their signatures.

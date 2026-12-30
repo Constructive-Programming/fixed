@@ -11,18 +11,65 @@ import fixed.{SlowTests, compileCode}
 /** The laws of the prelude's capabilities as obligations of a program's own types (`spec/properties.md` Rule P3.1.b). */
 class ProviderLawsSuite extends SlowTests:
 
-  test("DenseIndexed.validIndex is per satisfaction, including through extends, and is W116 where it stays open"):
+  private def positions(get: String, size: String = "self.count", more: String = "") =
+    s"""|data One:
+        |    One(value: u64, count: u64, cells: Array of u64)
+        |One satisfies DenseIndexed of (u64, u64):
+        |    fn size = $size
+        |    fn get(key: u64) = $get
+        |$more""".stripMargin
+
+  test("DenseIndexed.validIndex is shown of the bodies of `get` and `size`, and is E112 where it stays open"):
+    val shown = List(
+      positions("Optional.some(self.value)"),
+      positions("if key < self.count: Optional.some(self.value) else: Optional.none"),
+      positions("if key == 0: Optional.some(self.value) else: Optional.none", size = "1"),
+      positions("self.cells.get(key)", size = "self.cells.size()"),
+      positions("if key > 3: self.cells.get(key) else: Optional.some(1)", size = "self.cells.size()")
+    )
+    shown.foreach(p => assertEquals(compileCode(p).diagnostics.map(_.code), Nil, p))
+    val open = List(
+      positions("if key == 0: Optional.some(self.value) else: Optional.none"),
+      positions("if key < self.count: Optional.none else: Optional.some(self.value)"),
+      positions("self.cells.get(key)"),
+      positions("self.cells.get(key.wrappingAdd(1))", size = "self.cells.size()")
+    )
+    open.foreach { p =>
+      val codes = compileCode(p).diagnostics.map(_.code)
+      assert(codes.exists(Set(DiagCode.E112, DiagCode.E102)), s"$p $codes")
+    }
+    val trusted = compileCode(open.head + "    assume prop validIndex\n")
+    assertEquals(trusted.diagnostics, Nil)
+    assertEquals(trusted.props.map(_.status), List(PropStatus.Assumed))
+
+  test("an `at` that a type writes has a value at each position, or is E112"):
+    def own(at: String) = positions("self.cells.get(key)", "self.cells.size()", s"    fn at(key: u64) = $at\n")
+    val total = List(
+      own("self.cells.at(key)"),
+      own("if key < self.cells.size(): self.cells.at(key) else: OutOfBounds.outOfBounds()"),
+      own("self.value")
+    )
+    total.foreach(p => assertEquals(compileCode(p).diagnostics.map(_.code), Nil, p))
+    val fails = List(
+      own("OutOfBounds.outOfBounds()"),
+      own("self.cells.at(key.wrappingAdd(1))"),
+      own("if key < 5: self.cells.at(key) else: OutOfBounds.outOfBounds()"),
+      own("if self.value > 3: self.cells.at(3) else: self.cells.at(key)")
+    )
+    fails.foreach(p => assert(compileCode(p).diagnostics.map(_.code).contains(DiagCode.E112), p))
+
+  test("DenseIndexed.validIndex is per satisfaction, including through extends, and is E112 where it stays open"):
     val code =
       """|cap Positions extends DenseIndexed of (u64, u64)
          |data One:
          |    One(value: u64)
          |One satisfies Positions:
-         |    fn size = 1
+         |    fn size = self.value
          |    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none
          |""".stripMargin
     val unit = compileCode(code)
-    assertEquals(unit.diagnostics.map(_.code), List(DiagCode.W116))
-    assert(unit.diagnostics.head.message.contains("One.DenseIndexed.validIndex is open"), unit.diagnostics)
+    assertEquals(unit.diagnostics.map(_.code), List(DiagCode.E112))
+    assert(unit.diagnostics.head.message.contains("One.DenseIndexed.validIndex"), unit.diagnostics)
     assertEquals(unit.props.map(p => p.name -> p.status), List("One.DenseIndexed.validIndex" -> PropStatus.Open))
     val trusted = compileCode(code + "    assume prop validIndex\n")
     assertEquals(trusted.diagnostics, Nil)
@@ -82,13 +129,4 @@ class ProviderLawsSuite extends SlowTests:
       ),
       Duration.Inf
     ).filter(_._2.nonEmpty)
-    val liar = List("Liar.DenseIndexed.validIndex")
-    assertEquals(
-      open,
-      List(
-        "array_callers" -> liar,
-        "array_in_range" -> liar,
-        "dense_indexed" -> List("SortedIndexed.sorted"),
-        "grid_own_updating" -> liar
-      )
-    )
+    assertEquals(open, List("dense_indexed" -> List("SortedIndexed.sorted")))

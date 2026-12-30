@@ -76,10 +76,10 @@ private[fixed] object Premises:
     }
 
   /** The capabilities whose laws a satisfaction must discharge: the laws of `Integral` (`spec/stdlib.md` Rule S4.9.k),
-    * those of `Monoid` (Rule S4.18.b), and those of a size, which the typer shows of bodies (Rule S4.16.c,
+    * those of `Monoid` (Rule S4.18.b), and those of a size and of a position, which the typer shows of bodies (Rule S4.16.i,
     * `fixed.typer.OwnSizes`).
     */
-  private val required = Set("Integral", "Updating", "Grid", "Monoid")
+  private val required = Set("Integral", "DenseIndexed", "Updating", "Grid", "Monoid")
 
   /** Every capability of the prelude that states laws, but for `==` and the orders ([[discharges]]), each with whether
     * a satisfaction must discharge them. The laws of another may stay open (`spec/properties.md` Rule P3.1.b).

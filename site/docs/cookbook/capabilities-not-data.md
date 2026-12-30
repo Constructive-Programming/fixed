@@ -130,12 +130,13 @@ Boxed satisfies Updating of (u64, u64):
     fn get(i: u64) = self.cells.get(i)
     Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f))
     fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))
-    assume prop validIndex
 ```
 
 `validIndex` is the law of `DenseIndexed`: `get` has a value at every
-position below the size. The compiler cannot prove it, so a type that does
-not state it gets `warning[W116]`. State it where you have checked it.
+position below the size. The compiler reads that from the bodies of `get`
+and `size` here. Where it cannot, the type gets `error[E112]`: write
+`assume prop validIndex` once you have checked the law yourself. A type
+that writes its own `at` has to give a value at each position too.
 
 `at` aborts with `OutOfBounds` when the position is outside the array.
 Where the compiler proves that it is inside, the packed array reads

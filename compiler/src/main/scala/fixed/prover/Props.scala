@@ -158,6 +158,8 @@ object Props extends Phase:
         (if cap == "Integral" then "the operators of a data type are outside the prover's fragment: "
          else if cap == "Monoid" then
            "bring the bodies of `zero` and `combine` into the prover's fragment, or "
+         else if cap == "DenseIndexed" then
+           "write `get` with `Optional.some` at each position below the size, or as a `get` of a field, or "
          else if Set("Updating", "Grid")(cap) then
            "write the bodies over an `Updating` or `Grid` field, or with the sizes the prover reads, or "
          else

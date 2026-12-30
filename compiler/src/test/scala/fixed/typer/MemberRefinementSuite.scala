@@ -124,7 +124,7 @@ class MemberRefinementSuite extends munit.FunSuite:
        |    Self.fn tabulate(w: u64, h: u64, f: (u64, u64) -> u64) = Framed.Framed(Grid.tabulate(w, h, f), h, 0)
        |    fn width = self.inner.width
        |    fn height = self.tall
-       |    fn at(x: u64, y: u64) = self.inner.at(x, y)
+       |    fn at(x: u64, y: u64) = if y < self.inner.height: self.inner.at(x, y) else: 0
        |    fn pixels = self.inner.pixels
        |    fn set(x: u64, y: u64, v: u64) = $set
        |
