@@ -103,6 +103,8 @@ the halves of a range, whose calls of itself are the sides of an ordinary fork; 
 the call, so that a short loop inside another costs what it did; and one that combines the runs. A `Monoid` counts only if it is
 `Substitutive`: its laws are equations by `==`, and with a coarser `==` the result would depend on the timing of the lanes.
 `foldMap` over a range now fuses, or there would be a list and no loop.
+A loop whose call of itself is proved safe by what its round found stays in order (`Proofs.next`, 2026-12-30): a run that
+starts in the middle would read where no round before it has tested.
 
 Left: signed checked sums; a list that was built, which has no middle to start from; steps that read strings out of an
 array; the shared version of generic code, where `combine` is called through a table.

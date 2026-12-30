@@ -328,6 +328,23 @@ rec fn copies(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 +
         let y = copies(k - 1, i, a, z)
         x.wrappingAdd(y).wrappingAdd(w).wrappingAdd(v)
 
+// Each round reads at an `i` that the round before has tested, so no run may start in the middle.
+fn rounds(n: u64, a: Array of u64) -> u64 with Fail of u64 + OutOfBounds =
+    rec fn turn(i: u64, acc: u64) -> u64 with Fail of u64 + OutOfBounds =
+        if i >= n: acc
+        else:
+            let v = slow(9, a.at(i))
+            if i + 1 >= a.size(): Fail.fail(7)
+            else: turn(i + 1, acc.wrappingAdd(v))
+    if 0 < a.size(): turn(0, 0) else: 7
+
+rec fn climbs(a: Array of u64, i: u64 is below(a), n: u64, acc: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if i >= n: acc
+    else:
+        let v = slow(9, a.at(i))
+        let _ = if i + 1 >= a.size(): Fail.fail(8) else: 0
+        climbs(a, i + 1, n, acc.wrappingAdd(v))
+
 fn shown(r: () -> u64 with Fail of u64 + OutOfBounds + Overflow + DivideByZero + Diverge) -> String with Diverge =
     handle r():
         Fail.fail(e) => s"failed $e"
@@ -365,4 +382,6 @@ fn main() -> () with Console + Diverge =
         Console.printLine(shown(() -> within(3, n, a, 2)))
         Console.printLine(shown(() -> gated(3, n, a, 2).i))
         Console.printLine(shown(() -> copies(3, n, a, 2)))
-        Console.printLine(shown(() -> parts(3, n, Updating.tabulate(6, (i) -> i), 2).i)))
+        Console.printLine(shown(() -> parts(3, n, Updating.tabulate(6, (i) -> i), 2).i))
+        Console.printLine(shown(() -> rounds(n, a)))
+        Console.printLine(shown(() -> if 0 < a.size(): climbs(a, 0, n, 0) else: 0)))

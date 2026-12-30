@@ -38,6 +38,15 @@ final private[backend] class Proofs(
     * what follows it before `y`, that `steps` does not have.
     */
   def wait(f: Fn, between: List[(Var, Rhs)], steps: List[(Var, Rhs)], y: Var): Boolean =
+    wait(f, between, steps, y, alone = false)
+
+  /** Whether `y`, by which a round of the loop `f` calls the next, is proved safe by code of `round`, the rest of it: the
+    * next one then can't start without this one. What the round itself does comes after the code it needs.
+    */
+  def next(f: Fn, round: List[(Var, Rhs)], y: Var): Boolean =
+    wait(f, round, Nil, y, alone = !copied(y.name))
+
+  private def wait(f: Fn, between: List[(Var, Rhs)], steps: List[(Var, Rhs)], y: Var, alone: Boolean): Boolean =
     def at(ls: List[(Var, Rhs)]) = ls.map((x, _) => spans(x.name.stripSuffix(".on")))
     def nested(ls: List[(Var, Rhs)]) = ls.flatMap((x, r) => (x, r) :: Core.branches(r).flatMap(Core.lets))
     val mine = spans(y.name) :: at(nested(steps))
@@ -48,7 +57,7 @@ final private[backend] class Proofs(
     val lateAt = at(late)
     val inlined = lateAt.contains(Span.NoSpan) || late.exists((x, _) => copied(x.name))
     def runs(r: Relied)(t: Span) =
-      mine.contains(t) || !known(t) && {
+      mine.contains(t) || !alone && !known(t) && {
         val (own, end) = (!copied(y.name) && r.unit.encloses(spans(y.name)), spans(y.name).end)
         here.exists(_.encloses(t)) && !lateAt.exists(_.encloses(t)) && !(own && t.start >= end)
       }
