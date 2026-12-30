@@ -402,4 +402,5 @@ fn main() -> () with Console = Console.printLine((go(3) == go(3)).show())
 fn go(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
 
 fn main() -> () with Console = Console.printLine(go(3).tail().show())
-=> B005 (gap 32)
+@out Array(1, 2)
+=> yes
