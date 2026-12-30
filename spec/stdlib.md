@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.64
+**Status:** Draft v0.3.65
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.64.** Rules S4.16.f and S4.16.i (owner's decision of 2026-12-30): the signature of `Grid.tabulate` states the sides of its result, with the new generator `ofSides`, in place of the law `built` of `Grid`. A grid type whose `tabulate` is not shown to give the sides it takes is `E107`, and there is no `assume` for it.
 
 **Changes from v0.3.63.** Rules S4.16.f and S4.16.i (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`): `Grid` has the law `built`, so the sides of what its `tabulate` builds are known on every type. A grid type whose `tabulate` does not give the sides it takes is `E102`, or `E112` where the compiler cannot tell.
 
@@ -1404,7 +1406,7 @@ cap LittleEndian:
 
 For `a.u16Le(i)` and `a.f32Le(i)` (Rule S4.16.d) the goal is that the last byte is in range: `0 <= i && i + 1 < a.size()` and `0 <= i && i + 3 < a.size()`. The storage of an array has at least one byte for each element, so the goal is enough for every element type, and exact for `Bytes`.
 
-Where the goal is proved, the read on the built-in array compiles to a load with no test. The size that `tabulate` and `set` give is a law of every type (Rule S4.16.i), and each type's `tabulate` is proved to pass positions; that the count is below 2^63 is true of the built-in array alone. A read without a test rests on none of a program's laws: the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
+Where the goal is proved, the read on the built-in array compiles to a load with no test. The size that `tabulate` and `set` give is a law of every type (Rule S4.16.i), and each type's `tabulate` is proved to pass positions, and that of a grid to give the sides it takes; that the count is below 2^63 is true of the built-in array alone. A read without a test rests on none of a program's laws: the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
 Where the goal is proved, the read performs no `OutOfBounds` either, and the effect leaves its row as `Overflow` does (`spec/effects.md` Rule E3.6.e). This holds on every type, known or not: each satisfaction discharges `validIndex`, and an `at` of its own has a value at each position (Rules S4.16.b and S4.16.i). Two reads keep the effect:
 
@@ -1429,21 +1431,22 @@ fn columnOf(g: G is Grid of A) -> cap of u64 =
 fn rowOf(g: G is Grid of A) -> cap of u64 =
     prop inside: Self < g.height()
 
+fn ofSides(w: u64, h: u64) -> cap of (G is Grid of A) =
+    prop sides: Self.width() == w && Self.height() == h
+
 cap Grid of A:
-    Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A) -> Self
-        with Overflow
+    Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A)
+        -> Self is ofSides(width, height) with Overflow
     fn width -> u64
     fn height -> u64
     fn at(x: u64, y: u64) -> A with OutOfBounds
     fn set(x: u64 is columnOf(self), y: u64 is rowOf(self), value: A) -> Self
     fn pixels -> is RandomAccess of (A, u64)
-    prop built: forall (w: u64, h: u64, f: (u64, u64) -> A) ->
-        Self.tabulate(w, h, f).width() == w && Self.tabulate(w, h, f).height() == h
     prop kept: forall (g: Self, x: u64, y: u64, v: A) -> x < g.width() && y < g.height() implies
         g.set(x, y, v).width() == g.width() && g.set(x, y, v).height() == g.height()
 ```
 
-`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position and calls `f` at positions only, as that of `Updating` does (Rule S4.16.c); it performs `Overflow` where `w * h` is not a `u64`. `at` tests each coordinate against its own side and aborts with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. Its coordinates are refined as the index of `Updating.set` is (Rule S4.16.c): each call proves `x < g.width` and `y < g.height`, by a test, by a `g.at(x, y)` that ran, or by what built `g`, or is `E107` at the coordinate. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
+`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position and calls `f` at positions only, as that of `Updating` does (Rule S4.16.c); it performs `Overflow` where `w * h` is not a `u64`. What it returns has the sides `w` and `h`: the body of each satisfaction proves it, or is `E107` (`spec/effects.md` Rule E3.6.e, "The result of a capability's method"). `at` tests each coordinate against its own side and aborts with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. Its coordinates are refined as the index of `Updating.set` is (Rule S4.16.c): each call proves `x < g.width` and `y < g.height`, by a test, by a `g.at(x, y)` that ran, or by what built `g`, or is `E107` at the coordinate. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
 
 A grid is not a `DenseIndexed`: that capability has one index, and a grid read by one is `pixels()`. Its costs are those of `RandomAccess` and `Updating` (§4.12).
 
@@ -1488,16 +1491,16 @@ fn corner(n: u64) -> f64 with Overflow + OutOfBounds =
 
 **Rule S4.16.h (An index already read).** (The same plan, slice S7.) On the built-in array, `a.at(i)` has no bounds test where, in the same function and on every path to it, an earlier `a.at(i)` read the same value `a` at the same value `i`. That read had its own test or was proved in range; one that fails does not continue, and the size of an array value does not change. So `let c = h.at(b)` and then `h.at(b) + c` test `b` once. The array that a `set` returns is another value, whose first read tests again. The row keeps `OutOfBounds`.
 
-**Rule S4.16.i (The laws of a size).** (Owner's request of 2026-12-24.) A program's data type that satisfies `DenseIndexed`, `Updating` or `Grid`, or a capability that extends one, discharges `validIndex`, that and `built`, `kept` and `ended`, or `Grid`'s `built` and `kept`, as Rule S4.8.a says of the laws of an order: `proved`, `E102` where refuted, `E112` until the satisfaction writes `assume prop <law>` for it. The compiler shows a law from the bodies, once they are typed, by the goals of Rule S4.16.e:
+**Rule S4.16.i (The laws of a size).** (Owner's request of 2026-12-24.) A program's data type that satisfies `DenseIndexed`, `Updating` or `Grid`, or a capability that extends one, discharges `validIndex`, that and `built`, `kept` and `ended`, or `Grid`'s `kept`, as Rule S4.8.a says of the laws of an order: `proved`, `E102` where refuted, `E112` until the satisfaction writes `assume prop <law>` for it. The compiler shows a law from the bodies, once they are typed, by the goals of Rule S4.16.e:
 
 - `validIndex`: each value that `get` returns is `Optional.some`, a `get` of a type that has the law at a position of its own wherever this one is a position, or stands where the position is known not to be one.
-- `built`: the value that `tabulate` returns has the size of its first argument, or, for a grid, its first argument for `width` and its second for `height`. The law of `Grid` speaks of a `tabulate` that returns (`spec/properties.md` Rule P4.2.d).
+- `built`: the value that `tabulate` returns has the size of its first argument. For a grid this is no law: the signature of its `tabulate` states it (Rule S4.16.f).
 - `kept`: the value that `set` returns has the size of `self`, or both its sides, in each branch.
 - `ended`: each value that `get` returns is `Optional.none`, a `get` of a type that has the law at a position that is one only where this one is, or stands where the position is known to be one.
 
 The size of a value is what the body of `size`, `width` or `height` gives, as a term over the fields of `self`: `b.size()` is `b.cells.size()` for the type above. A size that reads itself, of a part of the value or through another type's size, is no such term, and is not known. A field with the name of a side is that field, and not the side. A law that these do not show goes to the static prover as any prop does.
 
-The laws hold of every satisfaction, so a goal of `E107` takes the size of what `tabulate` and `set` give on any type. It takes that the count of a `tabulate` is below 2^63 from the built-in types alone: no law states that. A law that is assumed and false makes such a goal wrong, as any assumed claim does (`spec/properties.md` Rule P7.8.a).
+The laws hold of every satisfaction, so a goal of `E107` takes the size of what `tabulate` and `set` give on any type, and the sides of a grid. It takes that the count of a `tabulate` is below 2^63 from the built-in types alone: no law states that. A law that is assumed and false makes such a goal wrong, as any assumed claim does (`spec/properties.md` Rule P7.8.a).
 
 A type that writes its own `at` may let a read past its end return, and so may one that satisfies a program's capability with a member named `at`, `get`, `size`, `set`, `tabulate`, `width` or `height`, whose default may be what runs: nothing is taken from the bodies of such a type, and its laws are assumed. The body of its `set` therefore has no premise from the refinement, since a call may have proved it by such a read. The same holds of a type with `DenseIndexed` and no `Updating`, and of every type that satisfies `Grid`, whose `at` has no default: each tests or proves a position that it passes on. *(Author's choice.)*
 

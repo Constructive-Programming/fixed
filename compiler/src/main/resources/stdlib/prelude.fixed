@@ -180,17 +180,17 @@ fn columnOf(g: G is Grid of A) -> cap of u64 =
 fn rowOf(g: G is Grid of A) -> cap of u64 =
     prop inside: Self < g.height()
 
-// `built` speaks of a `tabulate` that returns: one that performs `Overflow` gives no grid (Rule P4.2.d).
+fn ofSides(w: u64, h: u64) -> cap of (G is Grid of A) =
+    prop sides: Self.width() == w && Self.height() == h
+
 cap Grid of A:
-    Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A) -> Self
-        with Overflow
+    Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A)
+        -> Self is ofSides(width, height) with Overflow
     fn width -> u64
     fn height -> u64
     fn at(x: u64, y: u64) -> A with OutOfBounds
     fn set(x: u64 is columnOf(self), y: u64 is rowOf(self), value: A) -> Self
     fn pixels -> is RandomAccess of (A, u64)
-    prop built: forall (w: u64, h: u64, f: (u64, u64) -> A) ->
-        Self.tabulate(w, h, f).width() == w && Self.tabulate(w, h, f).height() == h
     prop kept: forall (g: Self, x: u64, y: u64, v: A) -> x < g.width() && y < g.height() implies
         g.set(x, y, v).width() == g.width() && g.set(x, y, v).height() == g.height()
 

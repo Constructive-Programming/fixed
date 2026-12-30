@@ -214,7 +214,8 @@ object Declarations:
               d.typeName,
               c
             )
-          case _ => si
+          case c: Trees.SelfMapping => Callbacks.kept(si, requirements(name).id, c.span)
+          case _                    => si
         (si1, seen + name)
     }
     val s1 = Invariants.satisfaction(s0, d, cap)

@@ -3,9 +3,14 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.33
+   Status:        DRAFT v0.4.34
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
    Last revised:  2026-12-30
+
+   Refinements in v0.4.34
+   ----------------------
+   `RefinedType` may start with `Self` (owner's decision of 2026-12-30):
+   `-> Self is ofSides(width, height)`.
 
    Refinements in v0.4.33
    ----------------------
@@ -1012,14 +1017,14 @@ NamedAlias
 (* A refinement of a type that is already known: `u8 is between(0, 150)`,
    `Bytes is validUtf8()`, `(List of u8) is nonEmpty()`
    (spec/type_system.md Rule 6.3.0; owner's decision, fourth round of P6).
-   A primitive type or a parenthesised type starts it without ambiguity.
+   A primitive type, `Self` or a parenthesised type starts it without ambiguity.
    An UPPER_IDENT before `is` parses as NamedAlias; the typer reads it as
    a refinement when the name is a type in scope and every bound of the
    chain is a RefinementCall. An `is` after `of` belongs to the argument:
    `List of u8 is positive()` refines the element; parentheses refine the
    whole type. *)
 RefinedType
-    = ( PrimitiveType | "(" TypeExpr ")" ) "is" RefinementCall ( "+" RefinementCall )*
+    = ( PrimitiveType | "Self" | "(" TypeExpr ")" ) "is" RefinementCall ( "+" RefinementCall )*
     ;
 
 (* `cap of T` and `cap extends C` admitted as TypeAtoms — needed for

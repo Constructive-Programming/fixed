@@ -30,7 +30,7 @@ make this true of every type:
 3. **The proof takes no law that does not exist.** A proof that rests on the count of a `tabulate` being below 2^63 holds
    of the built-in types alone. On another type the row keeps the effect, as `E107` is refused there. The positions
    that `tabulate` passes and the sides of what `Grid.tabulate` builds were such cases too, until its signature stated
-   the former and the law `built` the latter (below).
+   both (below).
 
 A false `assume prop validIndex` makes the row wrong, as any assumed claim does (Rule P7.8.a). The read stays safe: only
 the built-in array reads without a test, and it does not rest on a program's laws.
@@ -77,9 +77,9 @@ That table was made before the first of these decisions of the owner (2026-12-30
   others of the third row of the table also call a function that keeps it, or read what only a caller can prove.
 - **A refinement in place of a proof at the call.** The compiler part is built (`spec/effects.md` Rule E3.6.e.13). A
   function such as `rmse` or `bilinear` states what it needs of its parameters, as `voxel` in `phantom_cone` does:
-  `b: is Line + sameSizeAs(a)`. `Grid` has the law `built`, so a grid made with `tabulate(n, n, f)` is square on every
-  type. A refinement of a data value reads a field known by a bound (`Self.re.width`, for `mri_sense`). The programs
-  change one at a time.
+  `b: is Line + sameSizeAs(a)`. The signature of `Grid.tabulate` states its sides, so a grid made with
+  `tabulate(n, n, f)` is square on every type. A refinement of a data value reads a field known by a bound
+  (`Self.re.width`, for `mri_sense`). The programs change one at a time.
 - **Stage 3 is a pair of functions from one declaration.** Built (`typer/Requirements.scala`, `spec/effects.md` Rule
   E3.6.e.14). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
   OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested

@@ -333,7 +333,11 @@ object Namer:
     val (c1, params) = mapAccum(c0, fn.params)((ci, p) =>
       refinedParam(ci, p, refinable).getOrElse(valueParam(ci, p, anonymousBounds))
     )
-    val written = fn.returnType.map(t => refinedType(c1, t).filter(_ => refinable).getOrElse(Refined(t, Nil)))
+    val written = fn.returnType.map(t =>
+      refinedType(c1, t).filter(r =>
+        refinable || selfType(r.base) && c.table(c.owner).kind == SymKind.StaticMethod
+      ).getOrElse(Refined(t, Nil))
+    )
     val (c2, ret) = written.fold((c1, Type.UnitType)) { r =>
       val (ci, rs) = refinements(c1, r)
       refinedBase(if rs.isEmpty then ci else ci.copy(table = ci.table.refined(c.owner, rs)), r, rs)
@@ -443,6 +447,7 @@ object Namer:
       Option.unless(caps.exists(primitive))(Refined(base(others), calls, open = true))
     val split = t match
       case Trees.IsBound((n: Trees.PrimitiveType) :: calls, _) if integer(n.name) => Some(Refined(n, calls))
+      case Trees.IsBound((n: Trees.SelfType) :: calls, _)                         => Some(Refined(n, calls))
       case Trees.TypeRef("Array", Some(of), span) if c.lookup("Array") == c.table.prelude.get("Array") =>
         refinedType(c, of).collect:
           case Refined(n: Trees.PrimitiveType, calls, _, _) =>
@@ -583,6 +588,10 @@ object Namer:
       fnSignature(if refined then cj.bind("self", self) else ci, fn, anonymousBounds = true, refinable = refined)
     }
     (c2.copy(table = c2.table.refine(id, info)), id)
+
+  private def selfType(t: Tree): Boolean = t match
+    case _: Trees.SelfType => true
+    case _                 => false
 
   private def primitive(t: Tree): Boolean = t match
     case _: Trees.PrimitiveType => true

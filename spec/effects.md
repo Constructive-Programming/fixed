@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.67
+**Status:** Draft v0.3.68
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.67.** Rule E3.6.e (owner's decision of 2026-12-30): a static member may refine its result, `-> Self is ofSides(w, h)`.
 
 **Changes from v0.3.66.** Rule E3.6.e.13, point 4 (owner's decision of 2026-12-30): a refinement of a data value reads the size or the sides of a field known by a bound.
 
@@ -378,15 +380,15 @@ fn percent(part: u64 is between(0, 1000000), whole: u64 is positive()) -> u64 =
   | the same, by a name of the function type, `f: (k: u64, i: u64 is below(k)) -> f64` | in the body, at each call of `f`, with that call's own argument for `k` | in the lambda, of its second parameter, with its first for `k` |
   | the result, `-> Volume is sized(w, h, d)` | in the body, of each value it returns (each branch of an `if` or a `match`; not one of type `!`) | at a call by name, of its value, also through a `let` bound to the call |
   | a parameter of a capability's method, `index: I is within(self)` | at each call of the member, of the argument, with the receiver for `self` | in the body of each satisfaction; one that names `self`, unless the type has an `at` of its own |
-  | the result of a capability's method, `-> u64 is above(i)` | in the body of each satisfaction and in a default body, of each value it returns | at each call of the member, of its value, on a known type and through a bound |
+  | the result of a capability's method, `-> u64 is above(i)`, or of a static member, `-> Self is ofSides(w, h)` | in the body of each satisfaction and in a default body, of each value it returns | at each call of the member, of its value, on a known type and through a bound |
 
   **A parameter of a capability's method** (2026-12-24; `spec/stdlib.md` Rule S4.16.c). Its type may be a type parameter of the capability; each call says what integer type that is. An argument of the refinement is a literal, an earlier parameter, or `self`. The obligation is there however the member is called: on a known type, through a bound, by the capability's name (`Updating.set(a, i, v)`), and in a prop body too, since a satisfaction may rest memory safety on it, as the built-in array's `set` does. The member named as a value (`a.set`) is `E107`.
 
-  **A parameter of a function that a member takes** (2026-12-30, owner's decision). A satisfaction writes the function's type without the refinement, `f: u64 -> u64`, and has it from the member. A constructor cannot stand for such a member (`Kept as make` is `E107`): it keeps the function, and a call of the field would prove nothing. A static member has refinements there only; on a parameter or a result of its own they are `E107`.
+  **A parameter of a function that a member takes** (2026-12-30, owner's decision). A satisfaction writes the function's type without the refinement, `f: u64 -> u64`, and has it from the member. A constructor cannot stand for such a member (`Kept as make` is `E107`): it keeps the function, and a call of the field would prove nothing. A static member has refinements there and on a result `Self`; on a parameter of its own or on another result they are `E107`.
 
   **A function passed on** (2026-12-30). A function with refined parameters, a `fn` or a parameter, may be the argument for a parameter whose function type is refined too: what that type states of each parameter has to prove what the function asks of it, as at a call `(i) -> f(i)`. So `Updating.tabulate(n, f)` in the body of a `tabulate` is accepted, and `Updating.tabulate(n + 1, f)` is `E107` at `f`.
 
-  **The result of a capability's method** (2026-12-27, owner's decision). `fn mk(i: u64) -> u64 is above(i)` asks each satisfaction for a body whose value is above its parameter, whatever name the body gives that parameter; one that is not proved is `E107` at the value. A caller then has the fact without knowing the type, `x: is Mk`. A prop of the capability states what a refinement cannot, two calls for example, and an open one is a warning (`spec/properties.md` Rule P3.1.a).
+  **The result of a capability's method** (2026-12-27, owner's decision). `fn mk(i: u64) -> u64 is above(i)` asks each satisfaction for a body whose value is above its parameter, whatever name the body gives that parameter; one that is not proved is `E107` at the value. A caller then has the fact without knowing the type, `x: is Mk`. A static member may refine a result `Self`: `Self.fn make(n: u64) -> Self is long(n)`. As any refinement of a result, it speaks of a call that returns, so the member may perform `Overflow`, which a prop could not name (`E103`). A constructor cannot stand for such a member (`Own as make` is `E107`), since it has no body that proves it; there is no `assume` for a refinement, so a body that the prover does not read tests the value instead. A prop of the capability states what a refinement cannot, two calls for example, and an open one is a warning (`spec/properties.md` Rule P3.1.a).
 
   **A member that restates one of a parent** (`spec/type_system.md` Rule 6.2.c) is that member, with its refinements. One of its own is `E107`: a call through the parent would not prove that of a parameter, and a body written for the parent would not prove that of a result.
 
@@ -396,7 +398,7 @@ fn percent(part: u64 is between(0, 1000000), whole: u64 is positive()) -> u64 =
 
   A premise about a result has those about the call's arguments with it: where they are not established, nothing follows. So a prop body, in which no call establishes anything, takes nothing from either, and the operations in it that need them stay `E103` (`spec/properties.md` Rule P4.2). A function parameter with a refinement is called, or passed on as above: named as another value, it is `E107`, as a `fn` with a refined parameter is.
 
-  A proof takes what a proof of a read may (Rule E3.6.e.6): the branches of an `if`, the size of what `tabulate` builds, the positions it passes to its lambda, and the size of what a `fold` passes on (Rule E3.6.e.9). The sizes and the sides hold of every type by its laws, and the positions by the signature of the member. The limit of 2^63 of a count holds of the built-in types alone, so where the type of that `tabulate` turns out to be another's, or stays open, the refinement is `E107` with the hint to write the type `Array of …`.
+  A proof takes what a proof of a read may (Rule E3.6.e.6): the branches of an `if`, the size of what `tabulate` builds, the positions it passes to its lambda, and the size of what a `fold` passes on (Rule E3.6.e.9). The sizes hold of every type by its laws, and the sides and the positions by the signature of the member. The limit of 2^63 of a count holds of the built-in types alone, so where the type of that `tabulate` turns out to be another's, or stays open, the refinement is `E107` with the hint to write the type `Array of …`.
 
   **Across packages.** The interface of a package has a signature's types without their refinements, so a caller in another package would not prove one. A refined parameter of a `pub fn`, and a refined parameter or result of a member of a `pub cap`, or a refined parameter of a function that such a member takes, in a package is therefore `E107`: a satisfaction in another package would not prove the last two. A refined result of a `pub fn` and a refined parameter of its function types are admitted, since the body proves those; what they say stays in the package. *(Author's choice, until interfaces carry refinements.)*
 
@@ -563,7 +565,7 @@ fn both(a: Line, b: Line) -> f64 = if a.size() == b.size(): dot(a, b) else: 0.0
 fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                        // E107
 ```
 
-1. **What the prover knows of the argument** is what it knows for a read (`spec/stdlib.md` Rules S4.16.e and S4.16.f): the size or sides of what `tabulate` builds and of what `set` gives, on every type, by the laws of Rule S4.16.i.
+1. **What the prover knows of the argument** is what it knows for a read (`spec/stdlib.md` Rules S4.16.e and S4.16.f): the size or sides of what `tabulate` builds and of what `set` gives, on every type, by the laws of Rule S4.16.i and the signature of `Grid.tabulate`. What the signature of another `fn` or member states of its result is known where a `let` names the call; written directly as an argument, `dot(a, made(n))`, the call is not read yet.
 2. **It is written** after the capabilities of the bound, `b: is Line + sameSizeAs(a)`, or on a named parameter, `b: L is RandomAccess of (f64, u64) + sameSizeAs(a)`. `b: Line is sameSizeAs(a)` declares a type parameter named `Line`, which is `T004`.
 3. **The type that the generator constrains** says what `Self.width` is. In a `cap of Image`, with `Image` a bound of `Grid`, it is the member; in a `cap of Volume`, with `Volume` a data type, it is the field. So a value whose type has a field named `width` that is not its side is refined by its side.
 4. **A field known by a bound** is read too: in a `cap of Wave`, with `data Wave: Wave(re: Image, im: Image)`, `Self.re.width` is the width of the field. It is known of a parameter with the refinement, of a call whose result states it, and of a constructor call by its arguments. An invariant of the data type (`spec/properties.md` Rule P3.2) does not read such a field yet.

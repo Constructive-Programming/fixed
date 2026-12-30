@@ -97,16 +97,19 @@ object MemberFacts:
   private[typer] def promised(s: TyperState, t: Tree)(using ctx: Context): Option[Met] =
     def stated(id: SymbolId, args: List[Argument]) =
       Option(s.symbols.refinementsOf(id)).filter(_.nonEmpty).map(Met(_, args))
+    def ofMember(member: SymbolId, args: Option[List[Tree]], self: SymbolId => List[Argument]) =
+      val (id, params) = declared(s, member)
+      Option.when(params.sizeCompare(args.toList.flatten) == 0)(self(id) ++ passed(params, args.toList.flatten))
+        .flatMap(stated(id, _))
     (t, s.types.resolution(t)) match
       case _ if ctx.erased                                              => None
+      case (c: Trees.StaticCall, Some(Resolution.CapMember(_, member))) =>
+        ofMember(member, c.args, _ => Nil)
       case (c: Trees.StaticCall, _)                                     => s.types.qualified(c).flatMap(promised(s, _))
       case (m: Trees.MethodCall, Some(Resolution.CapMember(_, member))) =>
-        val ((id, params), args) = (declared(s, member), m.args.toList.flatten)
-        val named = passed(params, args)
         val element = if s.memberOf(m).contains("DenseIndexed" -> "at") then Elements.of(s, m.receiver) else Nil
         if element.nonEmpty then Some(Elements.single(Met(element.flatMap(_.refinements), element.flatMap(_.args))))
-        else if named.sizeCompare(args) == 0 then stated(id, selfArgument(s, id, m.receiver, ctx) ++ named)
-        else None
+        else ofMember(member, m.args, selfArgument(s, _, m.receiver, ctx))
       case _ => run(s, t).flatMap(stated)
 
   /** `E107` at member `m` where it restates a parent's with a refinement of its own. */

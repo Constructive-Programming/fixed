@@ -823,6 +823,17 @@ fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
 the arrays or by a test, `if a.size() == b.size(): dot(a, b) else: 0.0`;
 otherwise the call is `E107`.
 
+A member that builds a value may say this of its result. `Grid` does, so
+a caller of `Grid.tabulate(n, n, f)` has a square grid on every type:
+
+```fixed
+Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A)
+    -> Self is ofSides(width, height) with Overflow
+```
+
+Each type that satisfies the capability proves it in its own body, or the
+body is `E107`.
+
 A refinement of a data value reads the sizes of its fields the same way:
 
 ```fixed

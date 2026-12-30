@@ -128,8 +128,22 @@ class BoundRefinementSuite extends munit.FunSuite:
 
   test("the `tabulate` of a grid type gives the sides it takes, or is an error"):
     val swapped = odd("Odd.Odd(h, 0, w)")
-    assertEquals(errors(swapped).map(_._1), List(E102))
+    assertEquals(errors(swapped), List(E107 -> "Odd.Odd(h, 0, w)"))
     val opaque = odd("Odd.Odd(w, 0, size(h))") +
       "fn size(h: u64) -> u64 = upto(h).fold(0, (n, _i) -> n.wrappingAdd(1))\n"
-    assertEquals(errors(opaque).map(_._1), List(E112))
-    accepted(opaque.replace("fn pixels = ones(1)\n", "fn pixels = ones(1)\n    assume prop built\n"))
+    val tested = "\n        let tall = size(h)\n        if tall == h: Odd.Odd(w, 0, tall) else: Odd.Odd(w, 0, h)"
+    assertEquals(errors(opaque).map(_._1), List(E107))
+    accepted(opaque.replace(" Odd.Odd(w, 0, size(h))", tested))
+
+  test("a static member may refine its result `Self`, which each body proves and each call knows"):
+    val mk = "fn long(n: u64) -> cap of Line =\n    prop same: Self.size() == n\n\n" +
+      "cap Mk extends RandomAccess of (f64, u64):\n    Self.fn make(n: u64) -> Self is long(n)\n\n" +
+      "data Own:\n    Own(cells: Array of f64)\n\nOwn satisfies Mk:\n    fn get(i: u64) = self.cells.get(i)\n" +
+      "    fn size = self.cells.size()\n    Self.fn make(n: u64) = Own.Own(Updating.tabulate(n, (_i) -> 1.0))\n"
+    accepted(mk, s"${mk}fn g(n: u64) -> f64 =\n    let o = Own.make(n)\n    if n > 2: o.at(2) else: 0.0")
+    refused(
+      mk.replace("tabulate(n,", "tabulate(3,") -> List(E107 -> "Own.Own(Updating.tabulate(3, (_i) -> 1.0))"),
+      mk.replace("Self.fn make(n: u64) = Own.Own(Updating.tabulate(n, (_i) -> 1.0))", "Own as make")
+        .replace("make(n: u64) -> Self", "make(n: Array of f64) -> Self").replace("is long(n)", "is long(4)") ->
+        List(E107 -> "Own as make")
+    )

@@ -70,16 +70,21 @@ object Callbacks:
   def withInputs(s: TyperState, params: List[SymbolId]): List[SymbolId] = params ++ params.flatMap(valueParams(s, _))
 
   /** `E107` at `span`, where a constructor stands for the capability's member `member`: it keeps a function, and a call of
-    * the field that holds it would not establish what the member states of its parameters.
+    * the field that holds it would not establish what the member states of its parameters; nor does it have a body that
+    * proves what the member states of its result.
     */
-  def kept(s: TyperState, member: SymbolId, span: Span): TyperState =
-    val stated = valueParams(s, member).flatMap(valueParams(s, _)).flatMap(s.symbols.refinementsOf)
-    stated.headOption.fold(s)(r =>
-      unproved(
-        s,
-        span,
-        s"refinement ${s.symbols.render(r)} of a function that ${s.symbols(member).name} takes is not proved here: a " +
-          "constructor keeps the function, and a call of a field does not establish it",
-        Some(s"write a body for `${s.symbols(member).name}` that calls the function")
-      )
-    )
+  def kept(s: TyperState, restated: SymbolId, span: Span): TyperState =
+    val member = s.members.identity(restated)
+    val name = s.symbols(member).name
+    val taken = valueParams(s, member).flatMap(valueParams(s, _)).flatMap(s.symbols.refinementsOf).map((
+      _,
+      s"a function that $name takes",
+      "a constructor keeps the function, and a call of a field does not establish it",
+      " that calls the function"
+    ))
+    val returned =
+      s.symbols.refinementsOf(member).map((_, s"the result of $name", "a constructor has no body to prove it", ""))
+    (taken ++ returned).headOption.fold(s) { (r, of, why, how) =>
+      val message = s"refinement ${s.symbols.render(r)} of $of is not proved here: $why"
+      unproved(s, span, message, Some(s"write a body for `$name`$how"))
+    }
