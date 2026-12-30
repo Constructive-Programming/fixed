@@ -47,6 +47,16 @@ final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], va
   * ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
   */
 object EffectTables:
+  /** The table of what call `t` runs ([[Ranges.run]]), outside a cycle, and its parameters with their arguments; none in
+    * a prop body for a `fn` with a refined parameter, which its table takes as true and nothing establishes there.
+    */
+  def at(s: TyperState, t: Tree)(using ctx: Context): Option[(EffectTable, List[fixed.core.Argument])] =
+    for
+      (id, args) <- Ranges.run(s, t) if !s.known.reaches(id, ctx.caller)
+      if !ctx.erased || args.forall((p, _, _) => s.symbols.refinementsOf(p).isEmpty)
+      tb <- s.known.tables.get(id).orElse(s.tables.get(id))
+    yield tb -> args
+
   /** The effects a table covers. */
   val arithmetic: List[String] = List("Overflow", "DivideByZero")
 

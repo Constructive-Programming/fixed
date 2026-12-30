@@ -34,6 +34,20 @@ fn bumped(b: Boxed) -> Boxed with Overflow =
 
 fn squares() -> Raster of u64 with Overflow = Grid.tabulate(3, 2, (_x, _y) -> 0)
 
+data Halves:
+    Halves(left: Own, right: Own)
+
+fn long(n: u64) -> cap of Halves =
+    prop both: Self.left.size() == n && Self.right.size() == n
+
+// A data value passed on, by a fold in a fold: each step swaps the two values of its position.
+fn swapped(n: u64, p: Halves is long(n)) -> Halves is long(n) =
+    upto(3).fold(p, (q, _k) -> upto(n).fold(q, (r, i) -> match r:
+        Halves.Halves(a, b) =>
+            let v = a.at(i)
+            Halves.Halves(a.set(i, b.at(i)), b.set(i, v))
+    ))
+
 fn main() -> () with Console + Overflow + OutOfBounds =
     let a = last(Updating.tabulate(5, (i) -> i))
     Console.printLine(joined(upto(5).map((i) -> a.at(i).show())))
@@ -41,3 +55,6 @@ fn main() -> () with Console + Overflow + OutOfBounds =
     Console.printLine(joined(upto(3).map((i) -> b.at(i).show())))
     let g = diagonal(squares())
     Console.printLine(joined(upto(6).map((i) -> g.pixels.at(i).show())))
+    let p = swapped(3, Halves.Halves(Updating.tabulate(3, (i) -> i), Updating.tabulate(3, (_i) -> 10)))
+    Console.printLine(joined(upto(3).map((i) -> p.left.at(i).show())))
+    Console.printLine(joined(upto(3).map((i) -> p.right.at(i).show())))

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.71
+**Status:** Draft v0.3.72
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.71.** Rule E3.6.e.9 (owner's decision of 2026-12-30): a `fold` that passes on a data value keeps the sizes of its fields, too, and a `fold` inside a step is shown with the one around it.
 
 **Changes from v0.3.70.** Rule E3.6.e.14, point 4: arithmetic in an argument of the generator (`spec/type_system.md` Rule 6.3.3) is computed by the test, and may need `Overflow` in the row of the function.
 
@@ -513,7 +515,21 @@ fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
 fn ones(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> b.set(i, 1))      // i < a.size(), and b.size() == a.size()
 ```
 
-The value of `body` has the size of `acc` as a proof of a read sees it (Rule E3.6.e): through `set`, `let`s, calls of functions by name that keep it, inner `fold`s, and every branch of an `if` or a `match`. A step that returns a value of another size, or one whose size nothing states, leaves the size of `acc` unknown, and a `set` in it needs a test. An array inside a tuple that is passed on is not covered *(state of the implementation)*. The compiler types the bodies again when it finds such a `fold`, as it does for a table (Rule E3.6.e.4); the proof for one `fold` never takes the claim it proves.
+The value of `body` has the size of `acc` as a proof of a read sees it (Rule E3.6.e): through `set`, `let`s, calls of functions by name that keep it, inner `fold`s, and every branch of an `if` or a `match`. A step that returns a value of another size, or one whose size nothing states, leaves the size of `acc` unknown, and a `set` in it needs a test. An array inside a tuple that is passed on is not covered *(state of the implementation)*. A `fold` inside a step may need what the outer one passes on to have the size of its `init`; it is shown as part of the outer induction. The compiler types the bodies again when it finds such a `fold`, as it does for a table (Rule E3.6.e.4); the proof for one `fold` never takes the claim it proves.
+
+A data value of one variant that is passed on keeps the sizes and sides of its fields in the same way, those of the data in its fields included (owner's decision of 2026-12-30):
+
+```fixed
+data Wave:
+    Wave(re: Image, im: Image)
+
+fn apart(n: u64, w: Wave is square(n), i: u64 is indexBelow(n)) -> Wave is square(n) =
+    upto(n).fold(w, (t, x) -> match t:
+        Wave.Wave(re, im) => Wave.Wave(re.set(x, i, 0.0), im.set(x, i, 1.0))      // t.re.width == w.re.width, and so on
+    )
+```
+
+Each step has to keep all of them: where one field changes its size, nothing is known of the others *(state of the implementation)*. The integers among the fields may change. A field whose type is a program's own `Grid` type is not covered, nor is a data type of several variants.
 
 **Rule E3.6.e.10 (A `u64` below 2^63 converts as a signed integer).** (`docs/plans/phase-5.1-numeric-arrays.md`, slice S13; owner's request of 2026-12-26.) For `n.toF64()` and `n.toF32()` with `n` a `u64`, and for `u.truncateToU64()` without its range check (Rule E3.6.e.7), the prover is asked whether the `u64` is below 2^63, with the premises of Rule E3.6.e.6. Where it is proved, the conversion compiles to that of a signed integer, which gives the same value and is one instruction on every processor. Where it is not, it is an entry of the table, as an operation is in Rule E3.6.e.6, also for a `fn` that calls itself; the entries of reads and operations come first within the bounds of Rule E3.6.e.5, and a call that proves one runs a version with the signed conversion (`spec/stdlib.md` Rule S4.16.g). Else the conversion is the one of `spec/stdlib.md` Rule S4.9.j. A goal whose premises have no constant between 1 and 2^63 and no variable of a type narrower than `u64` is not asked, since nothing in it gives a bound.
 

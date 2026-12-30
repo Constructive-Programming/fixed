@@ -178,6 +178,10 @@ final case class Obligation(
       Obligation.evalFormula(goal, values).contains(false)
 
 object Obligation:
+  /** Whether the size `n` is a constant or one of `premises` speaks of it. */
+  def spoken(n: Term, premises: List[Formula]): Boolean =
+    val vs = names(n)
+    vs.isEmpty || premises.exists(h => vs.exists(names(h)))
 
   /** Whether the goal of `ob` is among its hypotheses, by its form, each part of a conjunction for itself: a value
     * built under a test of its invariant's own predicate asks for no more, however large the predicate.

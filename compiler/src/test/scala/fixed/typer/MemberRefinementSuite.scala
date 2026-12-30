@@ -202,6 +202,44 @@ class MemberRefinementSuite extends munit.FunSuite:
       f("n", "zeros(n - 1).set(0, b.at(2))") -> List(E080 -> "(b, i) -> zeros(n - 1).set(0, b.at(2))")
     )
 
+  private val two = s"""${upto}data Two:
+                       |    Two(a: Own, b: Own, n: u64)
+                       |
+                       |data Deep:
+                       |    Deep(t: Two, k: u64)
+                       |
+                       |fn both(n: u64) -> cap of Two =
+                       |    prop long: Self.a.size() == n && Self.b.size() == n
+                       |
+                       |fn put(n: u64, t: Two is both(n), i: u64 is indexBelow(n)) -> Two is both(n) = match t:
+                       |    Two.Two(a, b, k) => Two.Two(a.set(i, 1), b.set(i, 2), k)
+                       |
+                       |fn made(n: u64) -> Two = Two.Two(zeros(n), zeros(n), 0)
+                       |
+                       |""".stripMargin
+
+  test("Rule E3.6.e.9: a data value that a `fold` passes on keeps the sizes of its fields, where every step keeps all"):
+    def f(fold: String) = s"${two}fn f(n: u64, t: Two is both(n), u: Two) -> Two is both(n) = $fold"
+    accepted(
+      f("upto(n).fold(t, (s, i) -> match s:\n    Two.Two(a, b, k) => Two.Two(a.set(i, 1), b.set(i, k), k)\n    )"),
+      f("upto(n).fold(t, (s, i) -> Two.Two(s.a.set(i, 1), s.b, i))"),
+      f("upto(n).fold(t, (s, i) -> if i < 3: s else: put(n, s, i))"),
+      f("upto(3).fold(t, (s, _j) -> upto(n).fold(s, (r, i) -> put(n, r, i)))"),
+      f("\n    let d = upto(n).fold(Deep.Deep(t, 0), (d, i) -> Deep.Deep(put(n, d.t, i), d.k))\n    d.t")
+    )
+    def bad(step: String, init: String = "t") =
+      val fold = s"upto(n).fold($init, $step)"
+      f(fold) -> List(E107 -> fold)
+    refused(
+      bad("(s, i) -> Two.Two(s.a, s.b, i)", "u"),
+      bad("(s, i) -> Two.Two(made(3).a, s.b, i)"),
+      bad("(s, i) -> if i < 3: s else: made(i)"),
+      bad("(s, j) -> upto(n).fold(s, (r, i) -> Two.Two(made(j).a, r.b, i))"),
+      bad("(s, i) -> match u:\n    Two.Two(a, _b, _k) => Two.Two(a, s.b, i)\n    "),
+      s"${two}fn f(t: Two) -> Two = upto(t.a.size()).fold(t, (s, i) -> Two.Two(s.b, s.a.set(i, 1), 0))" ->
+        List(E107 -> "i")
+    )
+
   test("Rule E3.6.e: `Grid.set` needs both coordinates proved, by a test or what built the grid"):
     accepted(
       "fn f(g: is Grid of u64, x: u64, y: u64) -> is Grid of u64 = if x < g.width && y < g.height: g.set(x, y, 1) else: g",

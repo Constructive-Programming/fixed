@@ -411,6 +411,19 @@ object Ranges:
     case Some(("Grid", side)) if sides.contains(side) => Some(side)
     case _                                            => None
 
+  /** The last expression of `body`, and its scope. */
+  private[typer] def returning(s: TyperState, body: Tree)(using ctx: Context): Option[(Map[String, SymbolId], Tree)] =
+    body match
+      case Trees.Block(ss, _) if ss.nonEmpty => s.contextOf(ss.last).map(_.local -> ss.last)
+      case other                             => Some(ctx.local -> other)
+
+  /** The data type of `t`, which may be a name with no type of its own. */
+  private[typer] def dataOf(s: TyperState, t: Tree, scope: Map[String, SymbolId]): Option[SymbolId] =
+    val of = t match
+      case Trees.Ident(n, _) => scope.get(n).map(s.symbols(_).info)
+      case _                 => s.typeOf(t)
+    of.flatMap(dataType(s, _))
+
   /** Each branch of `t` that returns: its last expression, the conditions known there beside the `outer` ones known at
     * `t`, and its scope; none where the typer recorded no context.
     */
