@@ -414,7 +414,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
-| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
+| 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result. A proposal is under review (`docs/plans/parallel-lanes.md`, "Proposal: a lane keeps what it is lent") | in order, or refused | 1 |
 | 18 | A checked `+` of signed numbers stays in order: it would need the least and the greatest sum of each run. So does a loop that looks for the last of the highest, or for the first match, which waits for lanes that can be cancelled (`docs/plans/parallel-lanes.md`, "A borrowed value so far"), and `xs.parFoldMap((x) -> x)` is `E113` | in order, or refused | 1 |
 | 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
 
@@ -453,6 +453,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |
 | counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |
 | counts × lanes that keep a value | `Runtime.Fork.keep_ok`, `Fork.Ok.unseen` | plain counts are enough where the parent makes the references before the fork |
+| counts × lanes that count for themselves | `Runtime.Fork.Ok.keep_step`, `Fork.run_join` | a proposal, not built: a lane may make the reference itself, at any moment, with one atomic addition |
 | effects × reuse, `race` × `par` | `Runtime.abort_drop_ok`, `Concurrent.quiet_unique` | an abort part-way frees what was built; `Concurrent` may not enter a lane |
 | resumption semantics × contracts | `Continuation.bubble_equiv`, `tail_resume_equiv`, `multishot_equiv`, `abort_interacts_cleanly`, `mixed_ops_equiv` | direct delimited and yield-bubbling agree; tail resume runs in place; multi-shot chains are immutable; aborts interact cleanly; mixed operations follow their per-operation contracts |
 | continuation cells × counts | `Runtime.capture_ok`, `dup_shot_ok`, `resume_unique_ok`, `resume_shared_ok`, `drop_unresumed_ok` | capturing, duplicating for another shot, resuming uniquely or shared, and dropping an unresumed chain preserve exact counts and leak nothing |
