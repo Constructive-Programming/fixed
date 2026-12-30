@@ -56,6 +56,13 @@ private[props] object PropData:
   /** The data types `t` names, at any depth. */
   def dataTypesOf(unit: Program, t: Type): List[SymbolId] = fixed.core.Cardinality.dataRefs(unit.symbols, t)
 
+  /** The data types in `t`, at any depth, each at the arguments it has there. */
+  def within(unit: Program, t: Type): List[Type.TypeRef] =
+    val inner = t.children.flatMap(within(unit, _))
+    t match
+      case r: Type.TypeRef if isData(unit, r.sym) => r :: inner
+      case _                                      => inner
+
   /** Whether the data type `id` has an invariant (Rule P3.2). */
   private def guarded(unit: Program, id: SymbolId): Boolean = unit.typing.toList.flatMap(_.invariants)
     .exists((d, ps) => d == id && ps.exists(fixed.typer.Invariants.ofValue(_, unit.symbols(id).name)))

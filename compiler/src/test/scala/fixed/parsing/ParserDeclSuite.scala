@@ -1,6 +1,6 @@
 package fixed.parsing
 
-import fixed.ast.Trees
+import fixed.ast.{Tree, Trees}
 import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
@@ -71,6 +71,27 @@ class ParserDeclSuite extends FunSuite with ParserTestSupport:
             _
           ) => ()
       case other => fail(s"expected Maybe satisfies Optional with two constructor mappings, got $other")
+
+  test("`Self` in the type of a field is the data type with its own parameters, `Self of B` with `B` for the last"):
+    def shape(t: Tree): String =
+      val name = t match
+        case Trees.TypeRef(n, _, _)    => n
+        case Trees.PrimitiveType(n, _) => n
+        case other                     => other.getClass.getSimpleName
+      Trees.children(t).map(shape).mkString(s"$name(", ", ", ")")
+    def field(of: String, t: String): String =
+      single(parseClean(s"data D$of:\n    V(x: $t)\n")) match
+        case d: Trees.DataDecl => d.variants.flatMap(_.fields).map(f => shape(f.typeAnn)).mkString
+        case other             => fail(s"expected a data type, got $other")
+    List(
+      ("", "Self", "D"),
+      (" of T", "List of Self", "List of (D of T)"),
+      (" of T", "Self of u64", "D of u64"),
+      (" of (n: u64, A is Ord, B)", "Self -> u8", "(D of (n, A, B)) -> u8"),
+      (" of (A, B)", "Self of (B, A)", "D of (B, A)"),
+      (" of (A, B)", "Self of u8", "D of (A, u8)"),
+      (" of (A, n: u64)", "Self of u8", "D of (u8, n)")
+    ).foreach((of, self, full) => assertEquals(field(of, self), field(of, full), self))
 
   test("M4.5: satisfies with `Self as` and `impossible as`"):
     single(parseClean("u64 satisfies Optional of Self:\n    Self as some\n    impossible as none\n")) match

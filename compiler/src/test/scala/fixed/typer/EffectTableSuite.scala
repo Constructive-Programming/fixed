@@ -225,8 +225,9 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(local + user(255, 129)), List(undeclared("Overflow", "u")))
     assertEquals(diags(local + user(10, 246)), Nil)
     assertEquals(diags(local + user(10, 247)), List(undeclared("Overflow", "u")))
-    val inline = "fn u(x: u8, b: bool) -> u8 =\n    let y = if b: 1 else: 2\n    y + 1\n"
-    assertEquals(diags(inline), List(undeclared("Overflow", "u")), "an if in the body itself: its type's range")
+    val own = (k: Int) => s"fn u(x: u8, b: bool) -> u8 =\n    let y = if b: 1 else: 2\n    y + $k\n"
+    assertEquals(diags(own(253)), Nil, "an `if` in the body itself")
+    assertEquals(diags(own(254)), List(undeclared("Overflow", "u")))
 
   test("near misses: a let in one branch, a wrapping operation, a body of several branches, a captured name"):
     val branch = "fn br(n: u8, b: bool) -> u8 with Overflow =\n    if b:\n        let m = n + 100\n        m + 100\n" +

@@ -114,7 +114,7 @@ private[typer] object Elements:
 
   /** The value `v` has the refinements of `m`, by what is known where it stands. */
   private def has(s: TyperState, v: Tree, m: Met)(using ctx: Context): Shown =
-    val g = RangeGoal(s, ctx, v.span, arrays = true, branches = true)
+    val g = RangeGoal(s, ctx, v.span, arrays = true)
     decided(g, v, g.operand(v, ctx.local), m, "the prover does not show it of this element")
 
   /** An element of `t`, of which `known` is known, has the refinements of `m`. */

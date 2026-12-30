@@ -25,9 +25,8 @@ import fixed.typer.Ranges.{
   * expression as a fresh variable of its type) and premises. `accepted` keeps only the props a
   * facts-lane decision may rely on (`spec/properties.md` Rule P7.8); the typer's own range goals
   * accept every prop it recorded. `arrays`: every array is the built-in one ([[read]]), so sizes are known.
-  * `branches`: an `if` or a `match` has its branches' values ([[branched]]), as in the result of a `fn` and in a read;
-  * an arithmetic goal knows such an operand by its type's range. `receiver`: that of the
-  * member call whose refinement is the goal, each of whose `at` that ran before had its position in range ([[ran]]).
+  * `receiver`: that of the member call whose refinement is the goal, each of whose `at` that ran before had its position
+  * in range ([[ran]]).
   * `callee`: the site is the name of what a call runs ([[Relied]]).
   */
 final private[typer] class RangeGoal(
@@ -36,7 +35,6 @@ final private[typer] class RangeGoal(
     site: Span,
     accepted: Span => Boolean = _ => true,
     arrays: Boolean = false,
-    branches: Boolean = false,
     receiver: Option[Tree] = None,
     callee: Boolean = false
 ):
@@ -75,13 +73,14 @@ final private[typer] class RangeGoal(
   private val invariantsOf = scala.collection.mutable.Set.empty[String]
 
   /** The invariants of the data value `root` of type `t`, whose field `suffix` names, as premises (Rule E3.6.d, item 2;
-    * [[Invariants.facts]]): once for each value and variant.
+    * [[Invariants.facts]]): once for each value and variant. `by`: the code that gave a value with no name.
     */
-  private def invariants(root: String, t: Type, suffix: String): Unit =
+  private def invariants(root: String, t: Type, suffix: String, by: List[Span] = Nil): Unit =
     if suffix.nonEmpty && invariantsOf.add(root + suffix.takeWhile(_ != '.')) then
       val (vs, fs) = Invariants.facts(s, t, root, suffix, accepted)
       vars ++= vs
-      hyps ++= reliance.on(ids.get(root.takeWhile(c => c != '.' && c != '/')).toList.flatMap(reliance.bound), fs)
+      val named = ids.get(root.takeWhile(c => c != '.' && c != '/')).toList.flatMap(reliance.bound)
+      hyps ++= reliance.on(named ++ by, fs)
 
   def inRange(v: Term, vt: VarType): Formula =
     Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(vt.lo)), Formula.Cmp(CmpOp.Le, v, Term.Const(vt.hi)))
@@ -114,6 +113,8 @@ final private[typer] class RangeGoal(
     if premised.add(id -> name(id)) then
       Elements.declared(s, id)(using ctx).foreach(stated(_, bound(id)))
       returnedTo(id).foreach(stated(_, bound(id), reliance.bound(id)))
+      letOf(id).collect { case (c: Trees.StaticCall, scope) => operand(c, scope) }
+        .foreach(v => hyps ++= reliance.on(reliance.bound(id), DataEquality.same(bound(id), v)))
       s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach { v =>
         typed(s.symbols(id).info).foreach(vars(name(id)) = _)
         hyps ++= reliance.on(reliance.bound(id), List(Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)))
@@ -168,13 +169,13 @@ final private[typer] class RangeGoal(
     held(name(id), s.symbols(id).info)
 
   /** The value named `name` of type `t`, with the invariants of a data value as premises. */
-  private def held(name: String, t: Type): Invariants.Value =
+  private def held(name: String, t: Type, by: List[Span] = Nil): Invariants.Value =
     Invariants.variable(s, t, name).map { (n, vt, v) =>
       vars(n) = vt
       v
     }.orElse(Invariants.value(s, t, name).map { (vs, v) =>
       vars ++= vs
-      invariants(name, t, ".")
+      invariants(name, t, ".", by)
       v
     }).orElse(sizeType(s, t).map { vt =>
       val size = s"$name.$sizeOf"
@@ -189,14 +190,26 @@ final private[typer] class RangeGoal(
       case (c: Trees.StaticCall, Some(ty)) if DataEquality.builds(s, ty, c.method) =>
         val fields = Invariants.value(s, ty, "").toList.flatMap(_._2.fields.map(_._1))
         Invariants.Value.Data(c.method, fields.zip(c.args.toList.flatten.map(operand(_, scope))))
-      case (_, Some(ty)) =>
-        val v = held(path(t, scope).getOrElse(s"#${opaque.next()}"), ty)
+      case (Trees.Ascribed(a, _, _), Some(_)) => operand(a, scope)
+      case (_, Some(ty))                      =>
+        val v = fieldRead(t, scope).collect { case d: Invariants.Value.Data => d }
+          .getOrElse(held(path(t, scope).getOrElse(s"#${opaque.next()}"), ty, reliance.code(t, scope)))
         t match
           case _: Trees.Apply | _: Trees.MemberCall =>
             result(t, scope).foreach(stated(_, v, reliance.code(t, scope)))
           case _ => ()
         v
       case _ => value(t, scope)
+
+  /** What a read `t` of a field gives where the value it reads has no name: a call, a constructor or an `if` that ran. */
+  private def fieldRead(t: Tree, scope: Map[String, SymbolId]): Option[Invariants.Value] = t match
+    case m @ Trees.MethodCall(of, field, None, _)
+        if s.types.resolution(m).exists { case _: Resolution.Field => true; case _ => false } &&
+          path(t, scope).orElse(callName(t, scope)).isEmpty =>
+      operand(of, scope) match
+        case Invariants.Value.Data(_, fields, _) => fields.toMap.get(field)
+        case _                                   => None
+    case _ => None
 
   /** The value `t` of the data type `ty`, if it is of `variant`: that of a constructor or a value with a name, with the
     * fields of its fields whose `==` is derived.
@@ -263,9 +276,9 @@ final private[typer] class RangeGoal(
           val (q, r) = divided(x, y, vt, t.span)
           if op == Div then q else r
         }
-      case e @ (_: Trees.IfExpr | _: Trees.MatchExpr | _: Trees.Block) if sure && branches => branched(e, scope)
+      case e @ (_: Trees.IfExpr | _: Trees.MatchExpr | _: Trees.Block) if sure => branched(e, scope)
       case m @ Trees.MethodCall(a, op @ ("wrappingAdd" | "wrappingSub" | "wrappingMul"), Some(List(b)), _)
-          if sure && branches && member(m, "Numeric", op) =>
+          if sure && member(m, "Numeric", op) =>
         intType(m).map { vt =>
           val v = fresh(vt)
           term(a, scope).zip(term(b, scope)).foreach { (x, y) =>
@@ -297,8 +310,12 @@ final private[typer] class RangeGoal(
         val x = called(t, scope)
         elementOf(a, x, scope)
         x
-      case _: Trees.Apply | _: Trees.MemberCall if sure => called(t, scope)
-      case _                                            => intType(t).map(rangeOnly(t, scope, _))
+      case _: Trees.Apply | _: Trees.MemberCall if sure =>
+        fieldRead(t, scope).fold(called(t, scope)) {
+          case Invariants.Value.Num(v) => Some(v)
+          case _                       => intType(t).map(fresh)
+        }
+      case _ => intType(t).map(rangeOnly(t, scope, _))
 
   /** What the conditions known here say of floats and their truncations. */
   private[typer] val floats = FloatBounds(s, ctx, this, () => naming.size == 1)
@@ -456,7 +473,7 @@ final private[typer] class RangeGoal(
             (ownSize(t, m, scope).toList ++ from.filter(_ != Term.Var(v))).map(Formula.Cmp(CmpOp.Eq, Term.Var(v), _))
           )
         Term.Var(v)
-      }
+      }.orElse(fieldRead(t, scope).collect { case Invariants.Value.Sized(n, _) if m == sizeOf => n })
 
   /** What `t` has for `m`, a part of a value of data type `d` as its variable's name spells it: a size, a side or a
     * field, which is no side of a grid type with a field of that name.
@@ -710,6 +727,11 @@ final private[typer] class RangeGoal(
           vars(name) = vt
           Formula.BoolVar(name)
         }
+      case m: Trees.MethodCall if s.types.get(m).flatMap(typed).contains(VarType.Bool) =>
+        path(m, scope).map { name =>
+          vars(name) = VarType.Bool
+          Formula.BoolVar(name)
+        }.orElse(Option.when(sure)(fieldRead(m, scope)).flatten.collect { case Invariants.Value.Bool(f) => f })
       case Trees.Apply(Trees.Ident(f, _), args, _) if !scope.contains(f) =>
         val says = Invariants.applied(s, ctx.global, f, args.map(value(_, scope, sure)))
         vars ++= says.toList.flatMap(Invariants.calls)

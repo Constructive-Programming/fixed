@@ -37,7 +37,7 @@ class MemorySuite extends munit.FunSuite:
       "data Q:\n    Q(p: P)\n\nfn wrap(x: u64) -> Q = Q.Q(P.P(x, x))\n\n" +
       "fn get(q: Q) -> u64 =\n    match q:\n        Q.Q(p) => p.a\n\n"
     val a = analysed(code, "local(1) + make(2).a + get(wrap(3))")
-    assertEquals(classes(a, "local"), List("Frame(local)"))
+    assertEquals(classes(a, "local"), List("Frame(local!0)"), "the version without the check that `local(1)` proves")
     assertEquals(classes(a, "make"), List("Dest(result)"))
     assertEquals(classes(a, "wrap"), List("Dest(result)", "Dest(result)"))
 
