@@ -16,7 +16,7 @@ theorem export_needs_witness {Rep Str : Type} {w1 w2 : Rep → Str} {x : Rep} (d
   exact differ ((h w1 (by simp) x).symm.trans (h w2 (by simp) x))
 
 /-- What is proved of a generic function for every witness that keeps the laws holds of each use of it: facts of its
-    body may be used at the type of the call (`spec/effects.md` Rule E3.6.e.13). -/
+    body may be used at the type of the call (gap 6). -/
 theorem at_instance {W Arg : Type} {laws : W → Prop} {goal : W → Arg → Prop} (h : ∀ w, laws w → ∀ x, goal w x)
     {w : W} (hw : laws w) (x : Arg) : goal w x := h w hw x
 

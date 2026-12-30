@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.ast.Tree
 import fixed.core.SymbolId
-import fixed.prover.{Formula, IntSort, Obligation, PropsLock, Prover, Result}
+import fixed.prover.{Formula, Obligation, PropsLock, Prover, Result, VarType}
 import fixed.util.{DiagCode, Diagnostic, Span}
 
 /** What a builder's elements satisfy, stated over its parameters (decision 9 of the round of 2026-11-24: the facts of
@@ -13,7 +13,7 @@ import fixed.util.{DiagCode, Diagnostic, Span}
   */
 final case class Summary(
     params: Map[SymbolId, String],
-    vars: List[(String, IntSort)],
+    vars: List[(String, VarType)],
     elem: String,
     hyps: List[Formula]
 )

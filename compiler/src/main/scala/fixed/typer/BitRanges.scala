@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.prover.{CmpOp, Formula, IntSort, Props, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Props, Term, VarType}
 
 /** Sound prover range facts for built-in fixed-width integer bit operations (`spec/stdlib.md`
   * Rule S4.9.m, proved in `formal/Fixed/BitOps.lean`). Restricted strictly to prelude capability
@@ -33,9 +33,9 @@ private[typer] object BitRanges:
       m: fixed.ast.Trees.MethodCall,
       scope: Map[String, fixed.core.SymbolId],
       sure: Boolean,
-      intType: fixed.ast.Tree => Option[IntSort],
+      intType: fixed.ast.Tree => Option[VarType],
       subterm: (fixed.ast.Tree, Map[String, fixed.core.SymbolId], Boolean) => Option[Term],
-      fresh: IntSort => Term,
+      fresh: VarType => Term,
       assume: Formula => Unit
   ): Option[Term] =
     def boundedByRecv(extra: Term => Unit): Option[Term] =

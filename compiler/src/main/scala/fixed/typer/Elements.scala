@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, EffectBound, Met, SymKind, SymbolId, SymbolicTerm, Type}
 import fixed.prover.{Formula, Obligation, Result, Term, VarType}
-import fixed.typer.Ranges.{isArray, tails, unproved}
+import fixed.typer.Ranges.{bounded, isArray, tails, unproved}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** What holds of every element of an array of integers (`spec/effects.md` Rule E3.6.e.11): `Array of u8 is ascii()` on
@@ -124,7 +124,7 @@ private[typer] object Elements:
     val vt = s.typeOf(t).map(s.unifier.resolve).collect {
       case Type.TypeRef(_, List(p))  => p
       case Type.ArrowType(_, ret, _) => ret
-    }.map(s.unifier.resolve).flatMap(IntegerParams.sort(s, _)).getOrElse(VarType.I64)
+    }.map(s.unifier.resolve).flatMap { case Type.PrimType(p) => bounded(p); case _ => None }.getOrElse(VarType.I64)
     val value = Invariants.Value.Num(Term.Var(element))
     val _ = g.adopted(Obligation(List(element -> vt), List(g.inRange(Term.Var(element), vt)), Formula.Lit(true)))
     known.flatMap(q => g.claim(single(q), value).toOption).foreach(fs =>

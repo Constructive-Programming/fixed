@@ -139,7 +139,7 @@ Gap 1: data that holds a function of itself lets an endless computation into a l
 
 **Decided first** (owner, 2026-12-26): not now. First the compiler's proof that a function ends is exposed as an attribute.
 
-**Decided** (2026-12-30, by the author on the owner's request to close gap 1; to be confirmed by the owner): **the attribute is the row.** A function without `Diverge` ends; one with it may not. OQ-P11.3 asked four things of the attribute, and the row answers each:
+**Decided** (2026-12-30; confirmed by the owner on the same day, for now: "flagging as Diverge is the way to go"): **the attribute is the row.** A function without `Diverge` ends; one with it may not. OQ-P11.3 asked four things of the attribute, and the row answers each:
 
 | Question | Answer |
 |---|---|
@@ -154,7 +154,7 @@ A mark of its own, `ends fn` or a line in the interface, would say the same thin
 
 - ~~**OQ-P11.1 — The form of a derivation.**~~ A default body with `foldFields` or `foldFieldsWith` (§7; owner, 2026-12-27).
 - ~~**OQ-P11.2 — `map`.** Whether a type asks for it.~~ No, it stays automatic (owner, 2026-12-27).
-- ~~**OQ-P11.3 — The attribute for an ending function.**~~ The row: no `Diverge` (§9; 2026-12-30, to be confirmed by the owner).
+- ~~**OQ-P11.3 — The attribute for an ending function.**~~ The row: no `Diverge` (§9; owner, 2026-12-30, for now).
 - ~~**OQ-P11.4 — The limit.**~~ An error, `--constant-steps`, for both kinds of constant (§5; owner, 2026-12-27).
 
 ## 11. Next

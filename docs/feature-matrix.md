@@ -126,7 +126,7 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
 | in a nested function (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
 | in a lambda bound by `let`, on its parameter (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
 | after `let _ = if i < n: 0 else: Fail.fail(1)` (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
-| in generic code, `i: N is Integral` (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
+| in generic code, `i: N is Integral` (2026-12-30) | `E080` | `E080` | `E080` | test | **gap** 6 | **gap** 6 | test |
 
 **Second face: the operation is in the same place.** The rows are where the fact comes from. All 49 cells are "yes", but one:
 the read by a prop, where the fact is a refined result, is `E107`, as its refinement holds a remainder, `a.size() % 8 == 0`, and
@@ -136,6 +136,8 @@ pattern, and the refined parameter of a lambda.
 
 - So neither *where a fact comes from* nor *where the code is* matters much. A nested function and a lambda bound by `let` know what holds at
   each of their calls (Rule E3.6.e.14), and the code after an `if` that aborts its condition (Rule E3.6.d, item 2): gap 9, until 2026-12-30.
+- In generic code an operation at `N` keeps its effect, and that is right: a bound says which laws hold, and no range (Rule E3.6.e.13;
+  owner, 2026-12-30). What is lost there is a refinement or an invariant that says what the condition says.
 - "test" for a function that is called: its own body keeps the test, and the version that a proved call runs has none
   (`spec/stdlib.md` Rule S4.16.g).
 
@@ -143,19 +145,20 @@ pattern, and the refined parameter of a lambda.
 
 | Fact and use | Known type | Generic, itself | Generic, called at `u32` |
 |---|---|---|---|
-| condition and operation in one body | yes | yes | yes |
-| condition at the call, operation in the callee | yes | · | yes |
-| division by a constant argument | yes | · | yes |
+| condition and operation in one body | yes | `E080` | **gap** |
+| condition at the call, operation in the callee | yes | · | **gap** |
+| division by a constant argument | yes | · | **gap** |
 | refined argument | yes | yes | yes |
-| refined result, then `+ 1` | yes | yes | yes |
-| a count up to a bound ends | yes | yes | · |
+| refined result, then `+ 1` | yes | **gap**: `E107`, the condition in its body proves no refinement (2026-12-29; it was accepted unproved) | **gap** |
+| a count up to a bound ends | yes | `T027` | · |
 | law of the program's own capability, `area() < 100` | yes, by the member's body | yes, where every satisfaction upholds it | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
 | callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)`, where a `u64` is expected | · | · | yes |
 | the same, its result bound by `let` | · | · | **gap** 20; yes with `k: u64` |
 
-- Generic code over `Integral` is read as integers of an unknown range that has 0 to 127 (Rule E3.6.e.13; gap 6, until 2026-12-30).
-  With the bound `Numeric` alone nothing is proved, since the type may be a float.
+- A generic function's own body keeps `Overflow`, whatever laws its bound has: nothing says which integers `N` has (`spec/effects.md`
+  Rule E3.6.e.13; owner, 2026-12-30). The third column is another matter, since at `u32` everything is known. The table of entries
+  (Rule E3.6.e.4) is not read at the type of the call.
 - A `prop` of a capability is used to prove other props, and by no goal of the code, also where it is `assume`d. A prop at the top
   level is used.
 - Elements of a `List` that the function builds carry facts; elements of an array that it fills do not.
@@ -397,6 +400,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
+| 6 | A generic function: a condition proves no refinement and no invariant that says the same, and its entries are not read at the type of the call. That an operation at a type parameter keeps its effect is right, and no part of this gap (owner, 2026-12-30) | lost proofs | 2, 3 |
 | 12 | Elements of an array that the function fills carry no facts; those of a `List` do | lost proofs | 3 |
 | 20 | A lambda whose parameter gets its type from a literal, `once(5, (k) -> …)`, is judged before that type is known; not where the context expects a primitive type of the call (`spec/type_system.md` Rule 10.2.1) | lost proofs | 3 |
 | 21 | A remainder in a refinement, `n % 8 == 0`, is not matched with the same condition | lost proofs | 2 |
@@ -450,7 +454,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
 | measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gap 13: the recursion ends, so to accept it is sound. The second is accepted since 2026-12-27 (`spec/type_system.md` Rule 7.4.h, case 1); it was gap 10 |
 | generics × packages | `Packages.export_needs_witness` | no code without the witness is right for two types with one representation, so an importer passes it |
-| generics × prover | `Packages.at_instance` | what is proved for every witness may be used at each type, as Rule E3.6.e.13 of `spec/effects.md` does |
+| generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
 | resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |
 | counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |
 | counts × lanes that keep a value | `Runtime.Fork.keep_ok`, `Fork.Ok.unseen` | plain counts are enough where the parent makes the references before the fork |

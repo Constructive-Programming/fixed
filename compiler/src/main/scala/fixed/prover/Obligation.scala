@@ -14,16 +14,12 @@ sealed trait Sort:
   def size: Option[BigInt]
 
 /** The integer variables of a goal, by name. */
-type IntVars = List[(String, IntSort)]
+type IntVars = List[(String, VarType)]
 
 /** A sort whose values the prover reads as integers. */
 sealed trait IntSort extends Sort:
   /** Whether a literal `v` of this type is in the fragment. */
   def contains(v: BigInt): Boolean
-
-  /** The least and the greatest value. */
-  def least: Term
-  def greatest: Term
 
 /** The type of a variable: a bounded integer type of Fixed with its range, or `bool`, which ranges over 0 (false) and 1
   * (true).
@@ -41,9 +37,6 @@ enum VarType(val lo: BigInt, val hi: BigInt) extends IntSort:
 
   /** The Fixed spelling: `i8`, `u64`, `bool`. */
   def spelling: String = toString.toLowerCase
-
-  def least: Term = Term.Const(lo)
-  def greatest: Term = Term.Const(hi)
 
   def size: Option[BigInt] = Some(hi - lo + 1)
 
@@ -70,13 +63,10 @@ object Sort:
     def size: Option[BigInt] = None
 
   /** A value of a type known only by a bound that reaches `Integral`: an integer without limits, since the integers are a
-    * model of its laws (`spec/properties.md` Rule P4.2.a). The laws give a meaning to the literals 0 and 1 only. A range
-    * goal of code has premises on its least and greatest value, and names a type parameter `N` as `N#<id>`.
+    * model of its laws (`spec/properties.md` Rule P4.2.a). The laws give a meaning to the literals 0 and 1 only.
     */
   final case class Unbounded(typeName: String) extends IntSort:
-    def spelling: String = typeName.takeWhile(_ != '#')
-    def least: Term = Term.Var(s"$typeName.min")
-    def greatest: Term = Term.Var(s"$typeName.max")
+    def spelling: String = typeName
 
     def size: Option[BigInt] = None
 
@@ -273,10 +263,7 @@ object Obligation:
     val names = ob.vars.map(_._1).distinct.zipWithIndex.map((n, i) => n -> s"#v$i").toMap
     def in(f: Formula) = renamed(f, n => names.getOrElse(n, n))
     val named = ob.copy(
-      vars = ob.vars.map {
-        case (n, t: Sort.Unbounded) => names(n) -> Sort.Unbounded(t.spelling)
-        case (n, t)                 => names(n) -> t
-      },
+      vars = ob.vars.map((n, t) => names(n) -> t),
       hypotheses = ob.hypotheses.map(in),
       goal = in(ob.goal),
       definitions = ob.definitions.map(in),
