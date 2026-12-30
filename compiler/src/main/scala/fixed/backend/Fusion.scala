@@ -291,7 +291,7 @@ private[backend] trait Fusion:
   final private def fuseAll(found: Boolean, lone: Boolean): Boolean =
     fns.values.toList.iterator.map(f => f.name -> fused(f, lone)).collectFirst { case (n, Some(g)) => n -> g } match
       case Some((n, g)) =>
-        fns(n) = g
+        fns(n) = g.copy(body = rewritten(fns(n).body, g.body))
         fuseAll(found = true, lone)
       case None => found
 
@@ -375,7 +375,7 @@ private[backend] trait Fusion:
           }.nextOption())
           found.map { g =>
             inlinedInto(c.name) = inlinedInto(c.name) + f.name
-            g
+            g.copy(body = rewritten(inlined.body, g.body))
           }
         }
       case _ => None

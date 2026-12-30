@@ -25,7 +25,10 @@ private[backend] trait ScalarReplace:
     fns.values.toList.filterNot(f => fips.contains(f.name)).foreach { f =>
       val others = readers - f.name
       fns(f.name) =
-        f.copy(body = Core.fix(f.body)(b => replaced(met(inlined(b, others)))))
+        f.copy(body = Core.fix(f.body) { b =>
+          val more = rewritten(b, inlined(b, others))
+          rewritten(more, replaced(met(more)))
+        })
     }
 
   /** A function whose calls may be inlined: it calls no user function, builds no closure, takes no

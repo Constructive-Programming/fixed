@@ -12,14 +12,16 @@ import fixed.util.Span
   *
   * Code is found by its place in the source: `spans` of a variable is where the program computes it. `copied`: the
   * variables of code put in place of a call, whose own proofs count too. A call that is gone has returned once all of
-  * that has; what only names its result, a move, is not its code. A function that has code of a lambda (`lambdas`) need
-  * not have the code around that lambda; one that has the code around it may call the rest.
+  * that has; what only names its result, a move, is not its code. `gone`: the places where some copy of the code has no
+  * call or value any more, so that another copy which has it says nothing. A function that has code of a lambda
+  * (`lambdas`) need not have the code around that lambda; one that has the code around it may call the rest.
   */
 final private[backend] class Proofs(
     all: List[Relied],
     lambdas: => List[Span],
     spans: String => Span,
-    copied: String => Boolean
+    copied: String => Boolean,
+    gone: Span => Boolean
 ):
   private lazy val sites = all.flatMap(_.sites).toSet
   private lazy val bodies = (lambdas ++ all.map(_.unit)).distinct
@@ -39,22 +41,19 @@ final private[backend] class Proofs(
     def at(ls: List[(Var, Rhs)]) = ls.map((x, _) => spans(x.name.stripSuffix(".on")))
     def nested(ls: List[(Var, Rhs)]) = ls.flatMap((x, r) => (x, r) :: Core.branches(r).flatMap(Core.lets))
     val mine = spans(y.name) :: at(nested(steps))
-    val known = at(Core.lets(f.body).filter {
-      case (_, _: Rhs.Move) => false
-      case _                => true
-    }).toSet
+    val known = Proofs.kept(f.body).map(x => spans(x.name)).filterNot(gone).toSet
     val here = at(Core.lets(f.body)).toSet.flatMap(body)
     val again = steps.map(_._1.name.stripSuffix(".on")).toSet
     val late = nested(between.filterNot((x, _) => again(x.name))).filter((_, r) => Proofs.stops(r))
     val lateAt = at(late)
     val inlined = lateAt.contains(Span.NoSpan) || late.exists((x, _) => copied(x.name))
     def runs(r: Relied)(t: Span) =
-      if known(t) then mine.contains(t)
-      else
+      mine.contains(t) || !known(t) && {
         val (own, end) = (!copied(y.name) && r.unit.encloses(spans(y.name)), spans(y.name).end)
         here.exists(_.encloses(t)) && !lateAt.exists(_.encloses(t)) && !(own && t.start >= end)
+      }
     def waits(c: Span) =
-      lateAt.contains(c) || !known(c) && !sites(c) && (inlined || lateAt.exists(_.encloses(c)))
+      lateAt.contains(c) || !known(c) && (inlined || lateAt.exists(_.encloses(c)))
 
     /** What these rely on, and what the values they read of were built or computed with. */
     def through(rs: Set[Relied]): Set[Relied] =
@@ -63,7 +62,13 @@ final private[backend] class Proofs(
     Core.fix(all.filter(r => r.sites.exists(runs(r))).toSet)(through).exists(_.code.exists(waits))
 
 private[backend] object Proofs:
-  val none: Proofs = Proofs(Nil, Nil, _ => Span.NoSpan, _ => false)
+  val none: Proofs = Proofs(Nil, Nil, _ => Span.NoSpan, _ => false, _ => false)
+
+  /** The variables of `e` that name what is computed there, and not another variable. */
+  def kept(e: Expr): List[Var] = Core.lets(e).flatMap {
+    case (_, _: Rhs.Move) => None
+    case (x, _)           => Some(x)
+  }
 
   /** Whether `r` itself may stop: a call, a check, or a branch that has one. */
   private def stops(r: Rhs): Boolean =

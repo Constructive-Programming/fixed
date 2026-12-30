@@ -316,7 +316,8 @@ object Backend:
         (unit.typing.toList :+ TyperPhase.prelude).flatMap(_.goals.relied),
         trees.flatMap(Trees.subtrees).collect { case l: LambdaExpr => l.span },
         spans,
-        lower.copied
+        lower.copied,
+        lower.gone
       )
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
@@ -340,7 +341,9 @@ object Backend:
             lower.copied += to.name
             lower.types.get(from.name).foreach(lower.types(to.name) = _)
             lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
+          val before = apart.map(f => f.name -> f.body).toMap
           RecursiveInline(apart, inFip, tracked, copyMeta)
+            .map(f => f.copy(body = before.get(f.name).fold(f.body)(lower.rewritten(_, f.body))))
       val cleaned = CurrentHandlers.stripUnusedEvidence(inlined)
       val fns =
         Yields(

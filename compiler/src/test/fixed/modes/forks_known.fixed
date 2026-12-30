@@ -295,6 +295,39 @@ rec fn parts(k: u64, i: u64, a: Array of u64, z: u64) -> Two with OutOfBounds + 
         let y = parts(k - 1, i, a, h.p.a.at(h.p.i) % 4)
         Two.Two(x.i.wrappingAdd(y.i).wrappingAdd(h.p.s), 2)
 
+fn gate(xs: List of u64, i: u64, a: Array of u64, h: u64, e: u64 is knows(h, a)) -> u64 is knows(i, a) with Fail of u64 =
+    let _s = xs.fold(e, (t, e) -> t.wrappingAdd(e))
+    shows(i, a)
+
+// A proof holds for the argument of `gate` as well: that its call has one does not mean that it can't stop.
+rec fn gated(k: u64, i: u64, a: Array of u64, z: u64) -> Two with Fail of u64 + OutOfBounds =
+    if k == 0: Two.Two(slow(1000000, z), 1)
+    else:
+        let e = shows(0, a)
+        let x = gated(k - 1, i, a, z)
+        let c = gate(upto(2), i, a, 0, e)
+        let p = Summed.Summed(i, c, 3, a)
+        let y = gated(k - 1, i, a, p.a.at(p.i) % 4)
+        Two.Two(x.i.wrappingAdd(y.i), 2)
+
+fn turns(xs: List of u64, h: u64, a: Array of u64, s: u64, _q: u64 is knows(h, a)) -> u64 with OutOfBounds =
+    xs.fold(s, (t, e) -> t.wrappingAdd(slow(9, a.at(h).wrappingAdd(e))))
+
+fn pair(ns: List of u64, xs: List of u64, h: u64, a: Array of u64) -> u64 with Fail of u64 + OutOfBounds =
+    let s = ns.fold(0, (t, e) -> t.wrappingAdd(e))
+    let c = shows(h, a)
+    turns(xs, h, a, s, c)
+
+// The first `pair` keeps its call of `turns`, whose list is no `unfold`; in the second one a loop took its place.
+rec fn copies(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(1000000, z)
+    else:
+        let v = pair(upto(2), List.Cons(z, List.Nil), 0, a)
+        let x = copies(k - 1, i, a, z)
+        let w = pair(upto(2), upto(3), i, a)
+        let y = copies(k - 1, i, a, z)
+        x.wrappingAdd(y).wrappingAdd(w).wrappingAdd(v)
+
 fn shown(r: () -> u64 with Fail of u64 + OutOfBounds + Overflow + DivideByZero + Diverge) -> String with Diverge =
     handle r():
         Fail.fail(e) => s"failed $e"
@@ -330,4 +363,6 @@ fn main() -> () with Console + Diverge =
         Console.printLine(shown(() -> over(3, i.wrappingSub(n), 1)))
         Console.printLine(shown(() -> ended(4, n.wrappingSub(1))))
         Console.printLine(shown(() -> within(3, n, a, 2)))
+        Console.printLine(shown(() -> gated(3, n, a, 2).i))
+        Console.printLine(shown(() -> copies(3, n, a, 2)))
         Console.printLine(shown(() -> parts(3, n, Updating.tabulate(6, (i) -> i), 2).i)))

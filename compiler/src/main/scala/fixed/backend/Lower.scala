@@ -145,6 +145,15 @@ final class Lower(
   /** The variables of code put in place of a call. */
   val copied: mutable.Set[String] = mutable.HashSet.empty
 
+  /** The places of calls and values that some copy of their code no longer has, as other code took their place there. */
+  val gone: mutable.Set[Span] = mutable.HashSet.empty
+
+  /** `to`, which a pass made of `from`. */
+  def rewritten(from: Expr, to: Expr): Expr =
+    val left = Proofs.kept(to).map(_.name).toSet
+    gone ++= Proofs.kept(from).filterNot(x => left(x.name)).flatMap(x => spans.get(x.name))
+    to
+
   /** Types of nested `fip fn` parameters, for the check alone: in [[types]] they would change the program's demands. */
   val fipTypes: mutable.Map[String, Type] = mutable.HashMap.empty
 
