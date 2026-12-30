@@ -217,7 +217,21 @@ an open prop an error, refine the result:
 `fn mk(i: u64) -> u64 is positive()`
 ([`properties.md` Rule P3.1.a](../properties.md)).
 
-A value belongs in that refinement, not in the capability. `cap Above(n: u64)`
+A capability may take a value in its `of` clause, and its props may name
+it. Each satisfaction is then checked with its own value:
+
+```fixed
+cap Fix of (n: u64, A):
+    fn count -> u64
+    prop exact: forall (c: Self) -> c.count() == n
+
+One satisfies Fix of (3, u8):
+    fn count = 3
+```
+
+With `fn count = 4` this is `error[E102]`, and the counterexample says `n = 3`.
+
+A condition on a result belongs in a refinement, not in the capability. `cap Above(n: u64)`
 is a function that generates a refinement, and no type satisfies a refinement:
 `One satisfies Above(5)` is `error[T010]`
 ([`type_system.md` Rule 6.3.4](../type_system.md)).

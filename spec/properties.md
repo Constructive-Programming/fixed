@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.58
+**Status:** Draft v0.4.59
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.4.58.** Rule P3.1.a (owner's decision of 2026-12-30): a prop that names a value parameter of its capability is shown for the value that each satisfaction gives it, `One satisfies Fix of (3, u8)`. Before, it always stayed open.
 
 **Changes from v0.4.57.** Rule P3.1.a (owner's decision of 2026-12-30): `assume prop <name>` in a satisfaction trusts a prop of a capability of its own package for that type only, as it does for one of the prelude or of another package. Before, it was `T001`.
 
@@ -222,6 +224,7 @@ fn share(x: is Mk, i: u64, n: u64) -> u64 = n / x.mk(i)
 
 The prover alone says nothing of `big`: for it, `mk` is a function it does not know. So the compiler also tries the prop for each satisfaction of the program, with `Self` as its type, and a call of a member there has the value that the body it runs returns (`spec/effects.md` Rule E3.6.e.4). Where that does not show it, the prop is tried as one that the satisfaction states, with the definitions of the bodies (Rule P4.2.b): so `forall (a: Self, b: Self) -> a.same(b) == b.same(a)` is shown of a record whose `same` compares its fields.
 
+- **Value parameters** *(owner's decision of 2026-12-30)*. In a prop of `cap Fix of (n: u64, A)`, `n` is what the satisfaction gives for it: `One satisfies Fix of (3, u8)` is asked for `c.count() == 3` where the prop says `c.count() == n`, and a counterexample names `n = 3`. The value may come through `extends` (`cap Three extends Fix of (3, u8)`). As built, it is an integer or a `bool`; a prop that names another stays open. Such a prop is checked for each satisfaction and is no fact of a call, because two values of one bound's capability may have different `n`.
 - **Status.** The prop is `proved` where every satisfaction upholds it, and there is one. `assume prop` in the capability trusts the prop for every type, and no satisfaction is then asked for it. Else a satisfaction for which the prover does not show the prop is reported there, once for each prop:
   - **Refuted** *(owner's decision of 2026-12-30)*: `error[E102]: prop failed: Mk.big for Two; counterexample: x = Two, i = 0`, and the prop is `failed`. The satisfaction breaks what its capability states, as under Rule P3.1.b.
   - **Open** is `warning[W116]`, and the prop stays open. It is not an error: the program says more than the compiler can show.

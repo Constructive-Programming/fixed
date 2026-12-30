@@ -62,6 +62,36 @@ class MemberLawSuite extends SlowTests:
     assertEquals(codes(s"$positive\n    $small", "i", ""), List(E102, E102), "one for each law")
     assertEquals(codes(s"$positive\n    $small", "3", s"${two.replace("= i\n", "= i.or(1)\n")}"), List(W116, W116))
 
+  test("a prop that names a value parameter is shown for the value that each satisfaction gives it"):
+    val lib =
+      "data One:\n    One\n\ndata Two:\n    Two\n\ncap Fix of (n: u64, A):\n    fn pick -> A\n    fn count -> u64\n" +
+        "    prop exact: forall (c: Self) -> c.count() == n\n\ncap Three extends Fix of (3, u8)\n\n" +
+        "cap Mid of (m: u64) extends Fix of (m, u8)\n\n"
+    def found(code: String) = compileCode(s"$lib$code\nfn main() -> () = ()\n")
+    def fixes(one: String, clause: String, count: Int) =
+      s"$one satisfies $clause:\n    fn pick = 1\n    fn count = $count\n\n"
+    for clause <- List("Fix of (3, u8)", "Three", "Mid of (3)") do
+      val out = found(fixes("One", clause, 3))
+      assertEquals(out.diagnostics.toList, Nil, clause)
+      assertEquals(out.props.map(_.status), List(PropStatus.Proved), clause)
+      assertEquals(
+        found(fixes("One", clause, 4)).diagnostics.map(d => d.code -> d.message).toList,
+        List(E102 -> "prop failed: Fix.exact for One; counterexample: n = 3, c = One"),
+        clause
+      )
+
+    /** The prop is no fact of a call: the two values here have different `n`. */
+    val both = fixes("One", "Fix of (3, u8)", 3) + fixes("Two", "Fix of (5, u8)", 5)
+    val mixed =
+      "fn low() -> cap of u64 =\n    prop low: Self < 1\n\nfn f(b: is Fix of (3, u8), c: is Fix of (5, u8)) -> " +
+        "u64 is low() = if b.count() == c.count(): 0 else: 1\n"
+    assertEquals(found(both).diagnostics.toList, Nil)
+    assertEquals(found(both + mixed).diagnostics.map(_.code).toList, List(E107))
+
+    val hidden = lib.replace("forall (c: Self) -> c.count() == n", "forall (n: Self) -> n.count() == 3")
+    val out = compileCode(s"$hidden${fixes("One", "Fix of (9, u8)", 3)}fn main() -> () = ()\n")
+    assertEquals(out.diagnostics.toList, Nil, "a binder hides the parameter")
+
   test("`assume prop` in a satisfaction trusts the prop for its type only"):
     val open = two.replace("= i\n\n", "= i.or(1)\n")
     val trusted = s"$open    assume prop big\n\n"

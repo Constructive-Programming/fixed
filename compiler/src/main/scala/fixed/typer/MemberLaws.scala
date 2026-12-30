@@ -56,7 +56,7 @@ object MemberLaws:
           if p.assumed then MemberLaw.Shown(t.span, of, PropStatus.Assumed)
           else
             val trust = PropTyper.assumption(s, t, c, of, d.name -> p.name)
-            val (status, broken) = upholds(s, unit, p, cap, t, of) match
+            val (status, broken) = upholds(s, unit, at(s, p, d, cap, t), cap, t, of) match
               case (PropStatus.Open, _) if trust.nonEmpty => (PropStatus.Assumed, None)
               case decided                                => decided
             MemberLaw.Shown(trust.getOrElse(t.span), of, status, trust.nonEmpty, broken)
@@ -66,6 +66,34 @@ object MemberLaws:
   /** The names of the functions and members that `l` calls. */
   private def members(l: Law): Set[String] =
     Laws.calls(l.body).map(_.fn.takeWhile(_ != '[').split('.').last).toSet
+
+  /** The prop `p` of `d`, the capability `cap`, for the satisfaction `t`: each value parameter that `p` names is what the
+    * clause of `t` gives for it, itself or through `extends` (`One satisfies Fix of (3, u8)`).
+    */
+  private def at(s: TyperState, p: Trees.PropDecl, d: Trees.CapDecl, cap: SymbolId, t: Trees.SatisfiesDecl) =
+    val clause = Declarations.clauseOf(s.symbols, t, Nil)._2.toList
+    val known = clause.flatMap(Members.ancestors(s.symbols, _)).collect { case Type.CapRef(c, args, _) =>
+      s.symbols.membersOf(c).filter(_.kind == SymKind.ValueParam).map(_.id).toList
+        .zip(args.collect { case Type.ValueArg(v) => v })
+    }.flatten.toMap
+    def value(v: SymbolicTerm): Option[Tree] = v match
+      case SymbolicTerm.LitInt(n) if n < 0 =>
+        Some(Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(-n, t.span), t.span))
+      case SymbolicTerm.LitInt(n)   => Some(Trees.IntLit(n, t.span))
+      case SymbolicTerm.LitBool(b)  => Some(Trees.BoolLit(b, t.span))
+      case SymbolicTerm.BoundVar(q) => known.get(q).flatMap(value)
+      case _                        => None
+    val named = NameUses.free(p.body)
+    val equal = s.symbols.membersOf(cap).filter(q => q.kind == SymKind.ValueParam && named(q.name)).toList.flatMap(q =>
+      value(SymbolicTerm.BoundVar(q.id)).map(v =>
+        q.name -> Trees.BinOp(Trees.BinOperator.Eq, Trees.Ident(q.name, p.span), v, p.span)
+      )
+    ).toMap
+    val params = (d.valueParams ++ d.ofParams).collect { case f: Trees.FnParam if equal.contains(f.name) => f }
+    if params.isEmpty then p
+    else
+      val all = equal.values.reduce(Trees.BinOp(Trees.BinOperator.And, _, _, p.span))
+      p.copy(body = Trees.ForallExpr(params, Some(all), p.body, p.span))
 
   /** What the prover makes of prop `p` of `cap` for the type `of` of the satisfaction `t`: as a range goal, else as a prop
     * over the bodies that the type gives; with the counterexample where it refutes it.
