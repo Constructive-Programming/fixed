@@ -1202,6 +1202,13 @@ data Raster of A:
         if r.width == 0: r.cells.size() == 0
         else: r.cells.size() / r.width == r.height && r.cells.size() % r.width == 0
 
+// Bytes read as numbers, little-endian, by position (spec/stdlib.md Rule S4.16.j); what is left of the last one is none.
+data U16s:
+    U16s(bytes: Array of u8)
+
+data F32s:
+    F32s(bytes: Array of u8)
+
 // The provider of `BitSet` for any number of places (spec/stdlib.md Rule S4.9.n): 64 in each word, the lowest first. A
 // word past the end is empty, so sets of different lengths combine.
 data BitArray:
@@ -1236,6 +1243,14 @@ Array satisfies Parallel:
     fn parMap(f: Part -> B) = par Updating.tabulate(self.size(), (i) -> f($element(self, i)))
     fn parFoldMap(f: Part -> (M is Monoid)) = if self.size() == 0: M.zero else: $spanned(self, 0, self.size(), f)
 Array satisfies Clone
+U16s satisfies RandomAccess of (u16, u64):
+    fn size = self.bytes.size() / 2
+    fn get(i: u64) =
+        if i < self.bytes.size() / 2: Optional.some(self.bytes.u16Le(i * 2)) else: Optional.none
+F32s satisfies RandomAccess of (f32, u64):
+    fn size = self.bytes.size() / 4
+    fn get(i: u64) =
+        if i < self.bytes.size() / 4: Optional.some(self.bytes.f32Le(i * 4)) else: Optional.none
 // The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) =

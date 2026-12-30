@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.65
+**Status:** Draft v0.3.66
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.65.** New Rule S4.16.j (owner's decision of 2026-12-30): `U16s` and `F32s`, bytes read as numbers by position.
 
 **Changes from v0.3.64.** Rules S4.16.f and S4.16.i (owner's decision of 2026-12-30): the signature of `Grid.tabulate` states the sides of its result, with the new generator `ofSides`, in place of the law `built` of `Grid`. A grid type whose `tabulate` is not shown to give the sides it takes is `E107`, and there is no `assume` for it.
 
@@ -1503,6 +1505,28 @@ The size of a value is what the body of `size`, `width` or `height` gives, as a 
 The laws hold of every satisfaction, so a goal of `E107` takes the size of what `tabulate` and `set` give on any type, and the sides of a grid. It takes that the count of a `tabulate` is below 2^63 from the built-in types alone: no law states that. A law that is assumed and false makes such a goal wrong, as any assumed claim does (`spec/properties.md` Rule P7.8.a).
 
 A type that writes its own `at` may let a read past its end return, and so may one that satisfies a program's capability with a member named `at`, `get`, `size`, `set`, `tabulate`, `width` or `height`, whose default may be what runs: nothing is taken from the bodies of such a type, and its laws are assumed. The body of its `set` therefore has no premise from the refinement, since a call may have proved it by such a read. The same holds of a type with `DenseIndexed` and no `Updating`, and of every type that satisfies `Grid`, whose `at` has no default: each tests or proves a position that it passes on. *(Author's choice.)*
+
+**Rule S4.16.j (Bytes read as numbers).** (Owner's decision of 2026-12-30.) The prelude's `U16s` and `F32s` read the bytes of an array as `u16` or `f32` values, little-endian, by position:
+
+```fixed
+data U16s:
+    U16s(bytes: Array of u8)
+
+U16s satisfies RandomAccess of (u16, u64):
+    fn size = self.bytes.size() / 2
+    fn get(i: u64) =
+        if i < self.bytes.size() / 2: Optional.some(self.bytes.u16Le(i * 2)) else: Optional.none
+```
+
+`F32s` is the same with 4 bytes and `f32Le`. The bytes are not copied. Bytes left after the last whole value are not part of it. A read is an `at`, so where its position is proved it performs no `OutOfBounds` (Rule S4.16.e), on every type, which a call of `u16Le` on a `Bytes` cannot promise:
+
+```fixed
+fn total(counts: is RandomAccess of (u16, u64)) -> f64 = upto(counts.size()).fold(0.0, (s, i) -> s + counts.at(i).toF64())
+
+total(U16s.U16s(Console.readAll()))
+```
+
+The constructor takes the packed array, `Array of u8`, which is what `Console.readAll` gives; a parameter typed `Bytes` may be of another type, and is `T002` there. Only the constructors make these types: no bound selects one, so `is RandomAccess of (u16, u64)` as the type of a field is still the packed array.
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 

@@ -186,6 +186,11 @@ program can write its own the same way, generic over the element. Its
 constructor is checked: `Raster.Raster(2, 2, cells)` compiles only
 where `cells` is known to hold four values.
 
+The prelude's `U16s` and `F32s` are such types too. They read the bytes of
+an array as little-endian numbers, by position and without a copy:
+`U16s.U16s(Console.readAll())` is a `RandomAccess of (u16, u64)`, so
+`counts.at(i)` needs no byte offset.
+
 The prelude's `Bytes` is such a bound with a name, not a type:
 
 ```fixed
