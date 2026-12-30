@@ -90,9 +90,50 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test("Rule Q5.13.a: calls of itself that need no result of each other are sides; others are not"):
     assertEquals(walk("f(l, n).wrappingAdd(f(r, v))"), List(None))
     assertEquals(walk("let a = f(l, n)\nlet b = f(r, n * 2)\na + b", "Overflow"), List(None))
-    assertEquals(walk("f(r, f(l, n))"), Nil)
-    assertEquals(walk("let a = f(l, n)\nlet b = a + 1\nb.wrappingAdd(f(r, n))", "Overflow"), Nil, "a + 1 fails first")
     assertEquals(walk("if n == 0: f(l, n) else: f(r, n)"), Nil)
+    assertEquals(walk("(f(l, n) + v) * f(r, n)", "Overflow"), List(None), "a side does not wait for a check")
+
+  test("Rule Q5.13.d: the report says of calls of itself that run in order what keeps them so, and where"):
+    def why(node: String, effects: String = "") = walk(node, effects).flatten
+    assertEquals(why("f(r, f(l, n))"), List("its next call of itself needs the result of an earlier one"))
+    val text = "let (a, s) = f(l, n)\nlet m = a + v\nlet (b, t) = f(r, n)\n(m + b, s.concat(t))"
+    assertEquals(
+      walk(text, "Overflow", "(u64, String)", "(n, n.show())").flatten,
+      List("arithmetic between its calls of itself may fail"),
+      "no one would release the second text"
+    )
+    val some = List("an `if` or a `match` between its calls of itself does more than compute")
+    assertEquals(why("f(l, n).wrappingAdd(if v > 3: far(v) else: 7).wrappingAdd(f(r, n))"), some)
+    val decides = List("a condition decides whether its next call of itself runs")
+    assertEquals(why("let a = f(l, n)\nif a > 3: f(r, n) else: a"), decides)
+    assertEquals(why("let a = f(l, n)\nif n > 3: f(r, n) else: a"), decides)
+    val fails = "let a = f(l, n)\nlet b = if a > 3: OutOfBounds.outOfBounds() else: a\nb.wrappingAdd(f(r, n))"
+    assertEquals(why(fails, "OutOfBounds"), decides)
+    val needs = List("a call between its calls of itself needs the result of an earlier one")
+    assertEquals(why("far(f(l, n)).wrappingAdd(f(r, n))"), needs)
+    val src = tree + "rec fn f(t: T) -> u64 =\n    match t:\n        T.E => 1\n" +
+      "        T.N(l, v, r) => f(l).wrappingAdd(if v > 3: far(v) else: 7).wrappingAdd(f(r))\n\n" +
+      "fn main() -> () with Console = Console.printLine(f(make(4)).show())\n"
+    val unit = Native.compiled("<unit>", src)
+    val report = MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+    val line = src.take(src.indexOf("if v")).count(_ == '\n') + 1
+    assert(report.contains(s"${some.head}, at $line:42"), report)
+
+  test("Rule Q5.13.a: an `if` or a `match` that only computes is a step, also where it fails, and a side repeats it"):
+    val at = "f(l, n).wrappingAdd(f(r, $))"
+    val first = "let a = f(l, n)\n"
+    List(
+      "f(l, n).wrappingAdd(if v > 3: v else: 7).wrappingAdd(f(r, n))" -> "",
+      at.replace("$", "if v > 3: v else: 7") -> "",
+      at.replace("$", "if v > 3: v * 2 else: 7") -> "Overflow",
+      at.replace("$", "match r:\n    T.E => 1\n    T.N(_, w, _) => w\n") -> "",
+      s"${first}let b = if a > v: a - v else: v\nb.wrappingAdd(f(r, n))" -> "Overflow",
+      s"${first}let b = if v > 9: OutOfBounds.outOfBounds() else: v\na.wrappingAdd(b).wrappingAdd(f(r, b))" ->
+        "OutOfBounds",
+      s"${first}if v > 9: OutOfBounds.outOfBounds() else: a.wrappingAdd(f(r, v))" -> "OutOfBounds",
+      s"$first(match r:\n    T.E => OutOfBounds.outOfBounds()\n    T.N(_, w, _) => w\n).wrappingAdd(a).wrappingAdd(f(r, v))" ->
+        "OutOfBounds"
+    ).foreach((node, effects) => assertEquals(walk(node, effects), List(None), node))
 
   test("Rule Q5.13.a: a call of another function between two sides is one too, or a step of the side that needs it"):
     def sides(node: String) =
@@ -106,6 +147,21 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assertEquals(sides("f(l, n).wrappingAdd(f(r, far(v)))"), List(2))
     assertEquals(sides("f(l, n).wrappingAdd(f(r, n)).wrappingAdd(far(v))"), List(2), "it has the results by then")
     assertEquals(sides("f(r, far(f(l, n)))"), Nil)
+
+  test("Rule Q5.13.a: no proof uses that a check of an earlier result passed, so a side need not wait for one"):
+    val src = header + "fn below(a: Array of u64) -> cap of u64 =\n    prop b: Self < a.size()\n\n" +
+      "rec fn f(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Overflow =\n" +
+      "    if k == 0: j\n    else:\n        let x = f(k - 1, i, a, j)\n        let d = a.size() - 1 - x - i\n" +
+      "        d.wrappingAdd(f(k - 1, i, a, i))\n\n" +
+      "fn main() -> () with Console + Overflow =\n    let a = Updating.tabulate(4, (i) -> i)\n" +
+      "    Console.printLine((if 2 < a.size(): f(3, 1, a, 2) else: 0).show())\n"
+    val unit = fixed.Compiler.compile(
+      fixed.CompilationUnit(fixed.util.SourceFile.fromString("lanes_check_proves.fixed", src))
+    )
+    assertEquals(
+      unit.diagnostics.filter(_.severity == fixed.util.Severity.Error).map(_.code).toList,
+      List(DiagCode.E107)
+    )
 
   test("Rule Q5.13.a: a function with sides that writes or takes its argument apart stays sequential, with the reason"):
     List(
@@ -358,6 +414,16 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     runs("forks_panic", src, "", modes.flatMap(m => List(m -> false, m -> true))).foreach { (code, out, err) =>
       assertEquals((code, out), (101, ""), err)
       assert(err.contains("overflow at forks_panic.fixed"), err)
+    }
+
+  test("a check of a side's result comes before what a later side does, status 101"):
+    val src = slow + "rec fn f(d: u64, i: u64) -> u64 with Overflow + DivideByZero =\n" +
+      "    if d == 0: if i == 36: slow(i) / (i - 36) else: if i == 34: 18446744073709551600 else: slow(i) % 9\n" +
+      "    else: f(d - 1, i.wrappingMul(2)) + 20 + f(d - 1, i.wrappingMul(2).wrappingAdd(1))\n\n" +
+      "fn main() -> () with Console + Overflow + DivideByZero =\n    Console.printLine(f(5, 1).show())\n"
+    runs("forks_check", src, "", modes.flatMap(m => List(m -> false, m -> true))).foreach { (code, out, err) =>
+      assertEquals((code, out), (101, ""), err)
+      assert(err.contains("overflow at forks_check.fixed"), err)
     }
 
   test("a panic in a lane of a `par` is the program's: that of the first lane in order, status 101"):

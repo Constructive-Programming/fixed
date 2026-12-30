@@ -6,7 +6,7 @@
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-30
 
-**Changes from v0.5.90.** New Rule PR8.2.c (owner's request of 2026-12-29): a function borrows a parameter that it only reads where every call gives it a value on a frame, so a sequential walk of such a tree, such as a checked count, tests no counts.
+**Changes from v0.5.90.** New Rule PR8.2.c (owner's request of 2026-12-29): a function borrows a parameter that it only reads where every call gives it a value on a frame, so a sequential walk of such a tree, such as a checked count that hands its total on from one subtree to the next, tests no counts.
 
 **Changes from v0.5.89.** §13.4 and Rule MM18.1.a follow `spec/compilation_model.md` Rule CM4.3: a recursive nested function that is only called has no closure.
 
@@ -932,7 +932,7 @@ Clones built for other reasons (`spec/compilation_model.md` §5) have copies as 
 
 `==` and the order of strings, `printLine`, `parse`, the size, the first byte and the rest of a `Bytes`, the comparison of decimals, and the reads of an array borrow. The compiler has one table of these signatures (`backend/RuntimeCalls.scala`); a function that is not in it owns all it is given. A closure and an entry of a capability table still own every argument, since the call does not show which function runs.
 
-**Rule PR8.2.c (A value on a frame).** A parameter that a function only reads is borrowed, whatever its callers do with the argument afterwards, where every call surely gives it a cell of a frame or a static one. The frame frees such a value, so an owner would only test counts that say nothing. What is read out of a value on a frame is on one too (Rule MM4.2, "As built"), so a function that calls itself on parts of the parameter keeps the condition. An operation that may abort between those calls does not matter, and they run in order: to borrow is no leave to fork (`spec/quantities.md` Rule Q5.13).
+**Rule PR8.2.c (A value on a frame).** A parameter that a function only reads is borrowed, whatever its callers do with the argument afterwards, where every call surely gives it a cell of a frame or a static one. The frame frees such a value, so an owner would only test counts that say nothing. What is read out of a value on a frame is on one too (Rule MM4.2, "As built"), so a function that calls itself on parts of the parameter keeps the condition. An operation that may abort between those calls does not matter, and they run in order: to borrow is no leave to fork (`spec/quantities.md` Rule Q5.13). A function whose calls of itself are sides of a fork borrows what it only reads by Rule Q5.13, wherever the value lies; this rule is for the others, such as `v + f(r, f(l, n))`.
 
 - This is a rule about cost, not about safety: to borrow what is only read is sound wherever it lies. A value on the heap stays with the function that reads it last, which frees each cell as it goes: borrowed, the value would live until the call ends and take a second walk to free.
 - A cell in a destination may be on the heap, so it does not count as one on a frame. One call that may give a cell of the heap is enough for the function to own the parameter.

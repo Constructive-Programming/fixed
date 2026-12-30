@@ -13,3 +13,14 @@ User-space instructions and cycles of the whole process, plain `fixed ship` buil
 | a count of a tree with texts | on the heap | the same LLVM IR | | | |
 
 The last row is what the condition is for: lent everywhere, such a count took 37 ms, not 32 ms, and a walk that turns the tree into a list needed 68 MiB, not 38 MiB (the experiment in `recursion-2026-12-29-tree-walks.md`, on the branch `kryptt/inline-tree-walks`).
+
+## With forks around checks — 2026-12-30
+
+Since `0255bb52` two calls with a check between them are sides of a fork (`1 + check(l) + check(r)`), and a function with sides borrows what it reads wherever it lies (`Forks.standing`). So `trees` has the gain above without this rule. The rule pays where the second call needs the result of the first and the walk stays on one thread. Compared with main at `364d4d2f`, on the same machine, busy again: the least of 5 runs, with `FIXED_RT_LANES=1`.
+
+| Program | Instructions (M) | | Cycles (M) | |
+|---|---:|---:|---:|---:|
+| `trees`, its count as `1 + check(r, check(l, n))` | 1159.1 → 919.4 | −21% | 457.5 → 369.5 | −19% |
+| `bench/comparison/memory/trees` | 1042.6 → 1042.6 | 0% | 366.2 → 367.0 | 0% |
+| `bench/runtime/bintrees` | 109.3 → 109.3 | 0% | 50.3 → 48.4 | −4% |
+| `bench/runtime/tree_twice` | 185.2 → 185.2 | 0% | 82.1 → 83.1 | +1% |

@@ -1202,7 +1202,8 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   between its calls of itself: same end, no freed read, same heap after the caller's drop. Where the tree lies decides the
   cost, not the safety. The calls stay in order. `Frames` does not read what `Consume` lends, so there is no cycle:
   `Lending` places the cells, then adds the parameters that get a frame cell at every call (`Consume.onFrames`), then `Rc`
-  counts. Measured: `docs/baselines/frame-lent-2026-12-29.md`. `Memory/Runtime/Framed.lean` proves the choice of these
+  counts. Measured: `docs/baselines/frame-lent-2026-12-29.md`. Since 2026-12-30 a function whose checked calls are sides of a fork borrows
+  its tree anyway (`Forks.standing`), so the rule now pays where the second call needs the result of the first. `Memory/Runtime/Framed.lean` proves the choice of these
   parameters right (`framed_lands`) and the largest possible (`framed_most`), given the origins of each argument.
   `Memory/Runtime/Spare.lean` proves demand inference right (`hits_need`), so that such a parameter is only read
   (`spare_reads`), and the search for texts that grow (`growing_iff`). The compiler copies functions after the inference:

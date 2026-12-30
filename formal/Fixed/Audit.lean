@@ -524,6 +524,10 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Facts.lanes_after
 
+/-- info: 'Fixed.Facts.ahead_ok' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.ahead_ok
+
 /-- info: 'Fixed.Derived.fold_knows' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Derived.fold_knows
