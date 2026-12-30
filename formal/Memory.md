@@ -94,7 +94,8 @@ arguments, and calls of the function to itself. It leaves out:
   origins it is given are (`Facts.origins`), if a cell placed in a function's own area is there when it is passed on
   (`Frames.place`), and if every call that is not direct goes to a function it knows to be open. A mistake there costs
   time or memory, not safety: only `frame_free` and what follows from it ask where the value lies. Calls made in a lane
-  of a `par` are not in `Runs`;
+  of a `par` are not in `Runs`. All of this is tested where a test program runs: a checked build stops when a parameter in
+  `Frames.framed` gets a cell of the heap or of a frame already reset (`fx_framed`);
 - some of what demand inference is given. `Spare.lean` proves `spare` of `Consume.apply` right (`spare_reads`) for a table
   that one more round does not change. What a runtime function does with each argument (`RuntimeCalls`), which argument has
   no other reference (`Demands.exclusive`) and which cell a constructor reuses (`Demands.reuse`) are inputs there. That the

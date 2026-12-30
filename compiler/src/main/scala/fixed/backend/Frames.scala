@@ -48,7 +48,8 @@ import fixed.backend.Expr.{Let, Ret}
   * @param frame per function, the variables that surely hold a cell of its own area or a static one
   * @param clones each `#bare` clone and the function it is a clone of
   * @param bare per function, the variables that hold bare cells, laid out without the count word
-  * @param framed the parameters, by function and index, that surely get a cell of a frame, or a static one, at every call
+  * @param framed the parameters, by function and index, that surely get a cell of a frame, or a static one, at every call,
+  *   which a build with `internal` off tests ([[EmitLLVM]], `fx_framed`)
   */
 final case class Frames(
     fns: List[Fn],
@@ -283,7 +284,7 @@ object Frames:
       frame ++ bareOf.map { case (c, (g, vs)) => c -> (frame(g) ++ vs) },
       bareOf.map { case (c, (g, _)) => c -> g },
       bare ++ bareOf.map { case (c, (_, vs)) => c -> vs },
-      framed
+      framed ++ bareOf.toList.flatMap { case (c, (g, _)) => framed.collect { case (`g`, i) => c -> i } }
     )
 
   /** `roots` and every variable `edges` reaches from them. */

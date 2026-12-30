@@ -233,6 +233,16 @@ private[backend] trait EmitSlots extends EmitWords:
         line(s"wend.$n:")
         Label(s"wend.$n")
 
+  /** The test, in a checked build, that parameter `p` has what [[Frames.framed]] says every call gives it. */
+  protected def framed(p: Var): Unit =
+    Core.witnessOf(p) match
+      case None =>
+        declared("fx_framed") = "declare void @fx_framed(ptr)"
+        line(s"  call void @fx_framed(ptr ${operand(p)})")
+      case Some(w) =>
+        declared("fx_slot_framed") = "declare void @fx_slot_framed(i64, ptr)"
+        line(s"  call void @fx_slot_framed(i64 ${operand(p)}, ptr ${operand(w)})")
+
   /** The tag of `v`, a slot of an instance whose layout its witness `w` decides (Rule CM3.7): the runtime's answer where
     * values are flat, else its low byte if the witness is an immediate's, or the `i16` of the cell it points to.
     */

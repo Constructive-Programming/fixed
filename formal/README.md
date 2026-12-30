@@ -281,7 +281,8 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   one, because no call in between can free or change the class of a cell on a caller's frame (`step_rests`, `runs_ok`).
   `framed_free`: so owning code would free nothing there and end alike. `onFrames_adds`: the rule adds only such
   parameters. `lent_shared`: a heap cell that is borrowed and given on needs a `dup` and is then shared, which is why
-  callers of a `fip fn` and texts that grow are left out. The origins of each argument are an input.
+  callers of a `fip fn` and texts that grow are left out. The origins of each argument are an input; checked builds test
+  what the compiler makes of them, at every entry of such a function (`fx_framed`).
 - `Spare.lean`: which parameters a function only reads (`spare` of `Consume.scala`), the other condition of Rule PR8.2.c.
   `hits_need`: demand inference (`Demands.scala`) is right; whatever a run does with a value, under other names, in parts
   read out of it and in the functions it is given to, recursive ones included, the inferred need allows. So a spare

@@ -78,6 +78,9 @@ final class EmitLLVM(
   /** The loops that count columns and rows, which the code emitted then does not divide for. */
   private val rows = scala.util.DynamicVariable(Rows.Counted(Nil, Map.empty, Map.empty))
 
+  /** The parameters of the emitted function to test ([[framed]]): on entry, or once the witness of a slot is computed. */
+  private val claimed = mutable.ListBuffer.empty[Var]
+
   /** Functions whose local continuation frames live in `fx_kframe`, marked on entry and reset at every return. */
   private val kframeFns = mutable.Set.empty[String]
 
@@ -136,6 +139,12 @@ final class EmitLLVM(
     val headAt = out.length
     if !slots then line(if row.isEmpty then "  br label %loop\nloop:" else "loop:")
     val loopAt = out.length
+    claimed.clear()
+    if !internal then
+      claimed ++=
+        fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && placed.framed((fn.name, i)) => p }
+      val computed = Core.lets(fn.body).map(_._1).toSet
+      claimed.filterNot(Core.witnessOf(_).exists(computed)).foreach(framed)
     val (result, end) = value(fn.body, Label(if slots then "entry" else "loop"), Some(fn))
     val retType = if slots then "i64" else EmitLLVM.llType(fn.ret)
     if end.nonEmpty then leave(fn, result, Core.result(fn.body))
@@ -231,7 +240,11 @@ final class EmitLLVM(
             leave(fn, if unit then "0" else operand(x), x)
           }
           ("", None)
-        else rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None))(value(body, _, tail))
+        else
+          rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None)) { next =>
+            if x.ctype == CType.Witness then claimed.filter(Core.witnessOf(_).contains(x)).foreach(framed)
+            value(body, next, tail)
+          }
 
   /** Emit `x = r`, starting in block `label`; the block emission continues in, none where every branch
     * of `r` jumped back to `loop` or returned. `tail`: as for [[value]], for the branches of `r`.

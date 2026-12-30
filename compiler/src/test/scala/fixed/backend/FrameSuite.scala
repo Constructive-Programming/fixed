@@ -252,6 +252,57 @@ class FrameSuite extends fixed.SlowTests:
       assertEquals(lent(frames = false), Set("check"), "`again` keeps its tree")
   }
 
+  /** `frame_lent` as a test build has it, where the compiler takes the parameters `also`, too, to get a frame's value. */
+  private def claimed(also: String*): String =
+    val a = Backend.analyse(unit(modes.resolve("frame_lent.fixed")), scalar = false, flat = false)
+      .fold(ds => fail(s"$ds"), identity)
+    val p = Lending(a, frames = true, Backend.rc)
+    val more = p.placed.fns.filter(f => also.contains(f.name.replaceFirst("[!#].*", ""))).map(_.name -> 0)
+    assert(more.sizeIs >= also.size, s"$also")
+    EmitLLVM(p.placed.copy(framed = p.placed.framed ++ more), internal = false, a.arithmetic).program(p.counted)
+
+  test("a checked build stops where a parameter said to get a value on a frame gets one on the heap"):
+    val right = claimed()
+    assert(right.contains("call void @fx_framed(ptr"), right)
+    assertEquals(run("framed", right, checks = true)._1, 0)
+    List("both", "texts").foreach { f =>
+      val (code, _, err) = run(s"framed-$f", claimed(f), checks = true)
+      assertEquals((f, code), (f, 103), err)
+      assert(err.contains("a value on the heap where every call gives one on a frame"), err)
+    }
+
+  /** A value on a frame, with a count word and without, a static one and null; then one on the heap and a released one. */
+  test("fx_framed takes a cell of a frame, a static cell and null, and no other"):
+    def ir(cell: String) =
+      s"""|@fx_frame_a = external thread_local(localexec) global { ptr, ptr, ptr }
+          |@static = global { i64, i16, i16, i32 } { i64 -1, i16 0, i16 0, i32 0 }
+          |declare ptr @fx_alloc(i32, i32, i64)
+          |declare void @fx_drop(ptr)
+          |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
+          |declare ptr @fx_frame_alloc_bare(ptr, i32, i32, i64)
+          |declare void @fx_frame_reset(ptr, ptr)
+          |declare void @fx_framed(ptr)
+          |
+          |define i8 @"fx_u_main"() {
+          |entry:
+          |  %m = load ptr, ptr @fx_frame_a
+          |$cell
+          |  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m)
+          |  ret i8 0
+          |}
+          |""".stripMargin
+    val (heap, frame) = (
+      "  %h = call ptr @fx_alloc(i32 1, i32 0, i64 8)\n  call void @fx_framed(ptr %h)\n  call void @fx_drop(ptr %h)",
+      "  %c = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 1, i32 0, i64 8)\n"
+    )
+    val good = frame + "  %b = call ptr @fx_frame_alloc_bare(ptr @fx_frame_a, i32 1, i32 0, i64 8)\n" +
+      List("%c", "%b", "@static", "null").map(v => s"  call void @fx_framed(ptr $v)").mkString("\n")
+    val released = frame + "  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m)\n  call void @fx_framed(ptr %c)"
+    val runs = List(good -> true, heap -> true, released -> true, heap -> false).zipWithIndex
+      .map { case ((cell, checks), i) => run(s"framed-cell$i", ir(cell), checks) }
+    assertEquals(runs.map(_._1), List(0, 103, 103, 0), runs)
+    assert(runs(2)._3.contains("a frame cell used after its scope ended"), runs(2))
+
   /** `f`, or its version for what a call of it proves ([[ReadVersions]]), whose cells are the same. */
   private def version(p: Frames, f: String): String =
     p.fns.map(_.name).find(n => n.replaceFirst("![0-9,]+", "") == f && n != f).getOrElse(f)

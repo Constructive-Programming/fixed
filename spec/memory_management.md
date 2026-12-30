@@ -933,6 +933,8 @@ Clones built for other reasons (`spec/compilation_model.md` §5) have copies as 
 
 Proved for the model, in `formal/Fixed/Memory/Runtime/Borrow.lean`: the borrowing walk ends as the owning one does (`same_end`), touches no freed cell and leaves the same heap (`lent_safe`, `same_heap`), wherever the value lies, and on a frame the owning walk frees nothing (`frame_free`). In `Framed.lean`: given where each argument comes from, the parameters found are the most that every call surely gives a value on a frame or a static one (`framed_lands`, `framed_most`). In `Spare.lean`: a parameter that the inferred demands say is only read is never stored, returned or written in place (`hits_need`, `spare_reads`). That this holds of the copies the compiler makes of a function is checked on each test program (`CopyNeeds.scala`), not proved.
 
+*Checked build.* With `FX_CHECK_FRAME`, a function stops where a parameter that every call surely gives a value on a frame or a static one gets a cell of the heap, or of a frame already reset (`fx_framed`). A slot is tested once its witness is known. The test is in the code of builds whose functions are not internal (`fixed ship --stats` and the tests), and does nothing without `FX_CHECK_FRAME`.
+
 ### 13.3 Borrows and regions (Rule MM13.3)
 
 A borrowed reference may cross region boundaries in any direction for the duration of the call, because the callee cannot store it. This is the mechanism that lets a `Frame` value read a `Heap` value without registering it on a drop list (Rule MM4.2(1)).

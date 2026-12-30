@@ -1207,7 +1207,9 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   `Memory/Runtime/Spare.lean` proves demand inference right (`hits_need`), so that such a parameter is only read
   (`spare_reads`), and the search for texts that grow (`growing_iff`). The compiler copies functions after the inference:
   `CountedCore` infers the demands again from the code built and fails where a copy does more (`CopyNeeds.scala`). Over
-  5,800 builds of the corpora and the backend suites' programs, no parameter does.
+  5,800 builds of the corpora and the backend suites' programs, no parameter does. Where the values lie is tested as the
+  programs run: a test build calls `fx_framed` for each parameter of `Frames.framed`, on entry and at each round of a loop,
+  and stops on a cell of the heap or of a frame already reset.
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
   closure); values never built are in no model, and of immediates and witnesses only the sizes are, and the heap machine runs no value of several words. Each gap with its rule:

@@ -96,7 +96,8 @@ library, that proves properties of small models of Fixed.
   the compiler lends a tree to such a function where every call passes one that is
   on a frame. How it finds these functions is proved too, given where each argument
   comes from: at every direct call the value is on an open frame or static
-  (`framed_lands`), so owning it would free nothing (`framed_free`). That the
+  (`framed_lands`), so owning it would free nothing (`framed_free`). Test builds
+  check this as they run: they stop where such a value is on the heap. That the
   function only reads the tree is proved of the inference that says so: no run
   stores or returns it, or writes a part of it in place (`hits_need`, `spare_reads`).
   The compiler then copies functions; that no copy does more is checked on every
