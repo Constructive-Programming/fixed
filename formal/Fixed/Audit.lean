@@ -12,6 +12,7 @@ import Fixed.Memory.Resource.ProgressExamples
 import Fixed.Memory.Runtime.Examples
 import Fixed.Memory.Runtime.Lanes
 import Fixed.Memory.Runtime.Gifts
+import Fixed.Memory.Runtime.Keeps
 import Fixed.Memory.Runtime.Splice
 import Fixed.Memory.Runtime.Borrow
 import Fixed.Memory.Runtime.Framed
@@ -397,6 +398,22 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.Fork.take_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Fork.take_back
+
+/-- info: 'Fixed.Memory.Runtime.Fork.Ok.keep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.Ok.keep
+
+/-- info: 'Fixed.Memory.Runtime.Fork.Ok.keep_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.Ok.keep_step
+
+/-- info: 'Fixed.Memory.Runtime.Fork.run_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.run_join
+
+/-- info: 'Fixed.Memory.Runtime.release_gain' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.release_gain
 
 /-- info: 'Fixed.Memory.Runtime.held_live' does not depend on any axioms -/
 #guard_msgs in

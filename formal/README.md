@@ -311,6 +311,11 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that
   aborted did not use. In the model the lane leaves a hole and the parent fills it at the join; the code writes at once.
+- `Keeps.lean`: the model of a proposal, which the compiler does not follow (`docs/plans/parallel-lanes.md`, "Proposal: a lane
+  keeps what it is lent"). A lane makes the reference itself. `Fork.Ok.keep`: a reference to a value from before the fork can be
+  made at any moment. `Fork.Ok.keep_step`: it changes places with any step of any lane. `Fork.run_join`: however the steps and
+  the references are mixed, the run ends as if the parent had made them all at the join. `release_gain`: one can be given back at
+  any moment.
 - `Flat.lean`: values of several words (`spec/compilation_model.md` Rule CM3.9), which own the references among
   their words and have no count. `share_ok`, `unshare_ok`: a `dup` and a `drop` of one keep every count exact. `cell_map`:
   the map of a cell that holds such values follows from their sizes, so a drop of it needs no type. `mark_ok`,

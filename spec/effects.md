@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.64
+**Status:** Draft v0.3.65
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.64.** Rule E4.7 (owner's decision of 2026-12-30; not built): `race` cancels the side that did not end first.
 
 **Changes from v0.3.63.** Four kinds of fact that were lost (owner's request of 2026-12-30, gaps 12, 20, 21 and 25 of `docs/feature-matrix.md`). Rule E3.6.e, "When the prover runs": a type that is not known where an operation, a literal or a proof needs it is the one that the round before solved, so `once(5, (k) -> if k == 0: 0 else: k - 1)` is judged at the type of `k`. Before, an operation was judged at every integer type, and float operations, literals of generic code and proofs about arrays each had a rule of their own. Rule E3.6.d, item 4, and Rule E3.6.e.11: what is known of the elements of an array that `tabulate` fills, or that a type states, is known of the element that a `fold`, a `map` or `a.at(i)` takes, as it was of a `List`. Rule E3.6.d, item 2: a quotient and a remainder by a constant are related to each other as those by a variable are, also in a condition and a refinement. Rule E3.6.d, item 3: a refined result that a `let` binds is a premise of every goal after it, also of one that does not name it. For a generator made of others see `spec/properties.md` Rule P3.4.
 
@@ -698,7 +700,7 @@ The corresponding question for `effect` declarations (whether `effect MyConsole 
 2. `Concurrent` never enters a lane (`spec/quantities.md` Rule Q5.13.a.1).
 3. It can be handled. A handler that runs the left side only is sound: its result is one that the program may have. That gives a run on one thread and a test that repeats.
 
-These are theorems of the model `formal/Fixed/Concurrent.lean` (`quiet_unique`, `race_differs`, `leftFirst_ends`). Open: what ends the side that lost, and when its resources are released (`docs/plans/parallel-lanes.md`).
+These are theorems of the model `formal/Fixed/Concurrent.lean` (`quiet_unique`, `race_differs`, `leftFirst_ends`). `race` cancels the side that did not end first *(owner's decision of 2026-12-30)*. Open: how that side sees it, for which an effect, an interruption, is the first proposal, and when its resources are released (`docs/plans/parallel-lanes.md`).
 
 ## 5. Effect inference
 
