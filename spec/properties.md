@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.60
+**Status:** Draft v0.4.61
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.4.60.** §4.1: the test of a requirement with an `else` (`spec/effects.md` Rule E3.6.e.14) is code made from the props of its generator.
 
 **Changes from v0.4.59.** New Rule P4.2.d: the law `built` of the prelude's `Grid` speaks of a `tabulate` that returns.
 
@@ -360,7 +362,7 @@ A cost prop is a prop in every other respect: it is excluded from the compiled a
 
 ### 4.1 Prop bodies are excluded from the compiled artifact (recap)
 
-Per `spec/quantities.md` Rule Q5.5 (v0.2), prop bodies are **not included in the compiled artifact** (the program binary). References to bindings inside a prop body therefore do not contribute to the binding's runtime quantity in the artifact — if a binding is used only inside props, it has quantity 0 in the artifact and is erased.
+Per `spec/quantities.md` Rule Q5.5 (v0.2), prop bodies are **not included in the compiled artifact** (the program binary). References to bindings inside a prop body therefore do not contribute to the binding's runtime quantity in the artifact — if a binding is used only inside props, it has quantity 0 in the artifact and is erased. The test of a requirement with an `else` (`spec/effects.md` Rule E3.6.e.14) is no exception: it is code of its own, with the text of the props, at a call that does not prove them.
 
 A prop body has quantity 0 and never runs in the compiled program. The falsifier (`fixed falsify`, §8), which runs it, compiles the body separately into a **falsifier build** — a distinct compilation context from the program binary. Inside the falsifier build, bindings have their normal quantities determined by all uses (the body genuinely runs there). The falsifier build is not part of the production binary, and nothing of its runs enters `props.lock` but the `failed` record of a counterexample to an `assume prop` (Rule P7.1, step 4). It is a link unit of its own: its link step binds the choice points the prop bodies reach (`spec/compilation_model.md` Rule CM8.4), and may bind them differently from an application.
 

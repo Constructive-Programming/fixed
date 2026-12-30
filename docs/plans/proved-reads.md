@@ -79,10 +79,12 @@ That table was made before the first of these decisions of the owner (2026-12-30
   function such as `rmse` or `bilinear` states what it needs of its parameters, as `voxel` in `phantom_cone` does:
   `b: is Line + sameSizeAs(a)`. `Grid` has the law `built`, so a grid made with `tabulate(n, n, f)` is square on every
   type. A field known by a bound (`w.re.width`, as in `mri_sense`) is not read yet. The programs change one at a time.
-- **Stage 3 is a pair of functions from one declaration** (not built). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
+- **Stage 3 is a pair of functions from one declaration.** Built (`typer/Requirements.scala`, `spec/effects.md` Rule
+  E3.6.e.14). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
   OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested
   once before the call, and `OutOfBounds` enters the caller's row. Both share one body, so nothing has to show that
   they agree. A call that fails the test stops before any work, also where it would not have reached the bad read.
+  A `pub fn` of a package cannot have a requirement yet: only the version that tests could be exported.
 
 ## Cost to a program
 

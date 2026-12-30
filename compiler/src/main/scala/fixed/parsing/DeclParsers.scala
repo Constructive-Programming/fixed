@@ -257,14 +257,24 @@ private[parsing] object DeclParsers:
   private[parsing] def parseFnParam(s0: ParserState)(using Reporter): Parsed[Trees.FnParam] =
     val owns = s0.current.lexeme == "consume" && s0.peek(1).kind == TokenKind.LowerIdent
     val start = if owns then consume(s0)._1 else s0
-    parseBinder(start, "parameter name")((b, sp) => Trees.FnParam(b.copy(isConsume = owns), sp))
+    parseBinder(start, "parameter name", parseRequiredType)((b, sp) => Trees.FnParam(b.copy(isConsume = owns), sp))
+
+  /** `TypeExpr (else EffectBound)?` */
+  private def parseRequiredType(s0: ParserState)(using Reporter): Parsed[Tree] =
+    val (s1, ty) = parseTypeExpr(s0)
+    val (s2, effect) = s1.optionally(TokenKind.KwElse)(parseEffectBound)
+    (s2, effect.fold(ty)(e => Trees.OrElse(ty, e, span(s1.current.span, e.span))))
 
   /** `name : Type (= default)?` */
-  private[parsing] def parseBinder[B <: Trees.Binder](s0: ParserState, what: String)(
+  private[parsing] def parseBinder[B <: Trees.Binder](
+      s0: ParserState,
+      what: String,
+      tpe: ParserState => Reporter ?=> Parsed[Tree] = parseTypeExpr(_)
+  )(
       mk: (Trees.Binding, Span) => B
   )(using Reporter): Parsed[B] =
     val (s1, nameTok) = expect(s0, TokenKind.LowerIdent, what)
-    val (s4, (ty, default)) = parseTypedBinderTail(s1)
+    val (s4, (ty, default)) = parseTypedBinderTail(s1, tpe)
     (s4, mk(Trees.Binding(nameTok.lexeme, ty, default), span(nameTok.span, s4.current.span)))
 
   /** Shared tail of fn decls and cap methods: `(-> TypeExpr)? WithClause? (= FnBody)?`. FnBody is an inline-or-block expression. */
@@ -277,9 +287,12 @@ private[parsing] object DeclParsers:
     (s3, (returnType, withClause, body))
 
   /** Shared tail of fn params, `of (...)` value params and data fields: `: TypeExpr (= Expr)?`. */
-  private[parsing] def parseTypedBinderTail(s0: ParserState)(using Reporter): Parsed[(Tree, Option[Tree])] =
+  private[parsing] def parseTypedBinderTail(
+      s0: ParserState,
+      tpe: ParserState => Reporter ?=> Parsed[Tree] = parseTypeExpr(_)
+  )(using Reporter): Parsed[(Tree, Option[Tree])] =
     val (s1, _) = expect(s0, TokenKind.Colon, "`:`")
-    val (s2, ty) = parseTypeExpr(s1)
+    val (s2, ty) = tpe(s1)
     val (s3, default) = s2.optionally(TokenKind.Eq)(parseExpr)
     (s3, (ty, default))
 

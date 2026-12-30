@@ -3,9 +3,15 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.32
+   Status:        DRAFT v0.4.33
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-28
+   Last revised:  2026-12-30
+
+   Refinements in v0.4.33
+   ----------------------
+   `FnParam` may end its type in `else` and an effect (owner's decision
+   of 2026-12-30; spec/effects.md Rule E3.6.e.14): what a call performs
+   that does not prove the refinement of the parameter.
 
    Refinements in v0.4.32
    ----------------------
@@ -875,7 +881,7 @@ FnParamList
 (* `consume` (contextual: an identifier elsewhere) transfers ownership of the argument to
    the callee (docs/plans/resource-ownership.md; spec/quantities.md §7). *)
 FnParam
-    = "consume"? LOWER_IDENT ":" TypeExpr ( "=" Expr )?
+    = "consume"? LOWER_IDENT ":" TypeExpr ( "else" EffectBound )? ( "=" Expr )?
     ;
 
 FnReturnType

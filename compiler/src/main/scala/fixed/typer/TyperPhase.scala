@@ -24,18 +24,25 @@ object TyperPhase extends Phase:
     val read = unit.copy(lock = unit.lock.orElse(Some(PropsLock.read(unit.source))))
     unit.tree.fold(unit)(written =>
       val external = unit.externalModules
-      typed(read, FieldFolds(PartFolds(ConstantUses(written, external, unit.computed), external.values.flatten)))
+      val (plain, required, wrong) = Requirements.read(written)
+      if wrong.nonEmpty then unit.report(wrong)
+      else
+        val uses = ConstantUses(plain, external, unit.computed)
+        typed(read, FieldFolds(PartFolds(uses, external.values.flatten)), required)
     )
 
   /** `written` typed with each `unfold` in the form that `choices` leaves it ([[Unfolding]]), and again where its types
-    * show that one needs another.
+    * show that one needs another; each of `tested` calls the version of its function that tests what `required` says.
     */
   @scala.annotation.tailrec
   private def typed(
       source: CompilationUnit,
-      written: Tree,
-      choices: Unfolding.Choices = Unfolding.Choices()
+      plain: Tree,
+      required: Requirements,
+      choices: Unfolding.Choices = Unfolding.Choices(),
+      tested: Requirements.Calls = Map.empty
   ): CompilationUnit =
+    val written = required.tested(plain, tested)
     val (named, namerDiags) = Namer.index(written, source.externalModules)
     val tree = Unfolding(written, named, choices)
     val symbols = if tree eq written then named else Namer.index(tree, source.externalModules)._1
@@ -44,13 +51,18 @@ object TyperPhase extends Phase:
     val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit))
     val state = rounds(tree, symbols, goals, Some(prelude), Some(unit), choices.rows)
     val needed = Unfolding.revised(choices, tree, state)
-    if needed != choices then typed(source, written, needed)
+    val open = required.open(tree, state).removedAll(tested.keys)
+    if needed != choices then typed(source, plain, required, needed, tested)
+    else if open.nonEmpty then typed(source, plain, required, choices, tested ++ open)
     else
       val recursion = if state.errors == 0 then Totality.check(tree, state) else Nil
       val decided = goals.decided
       val known = settled(tree, symbols, state)(rounds(tree, _, goals, Some(prelude), Some(unit), choices.rows))
       val wrong = if known eq state then Nil else known.diags.filter(_.isError)
-      unit.copy(typing = Some(known), goals = decided).report(namerDiags ++ state.diags ++ recursion ++ wrong)
+      unit.copy(
+        typing = Some(known),
+        goals = decided
+      ).report(required.told(namerDiags ++ state.diags ++ recursion ++ wrong, tested))
 
   /** `state`, where it has no error, typed again until each anonymous result that a body fixes to a concrete type has it
     * ([[Results]]). An error then is one that the bounds hid: the values that a body returns have two types. Then the

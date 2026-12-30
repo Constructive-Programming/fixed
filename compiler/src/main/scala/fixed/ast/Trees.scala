@@ -563,6 +563,11 @@ object Trees:
       span: Span
   ) extends Tree
 
+  /** `T is g(a) else E`, the type of a parameter: a call that does not prove `refined` tests it, and performs `effect`
+    * where it does not hold. The typer reads it before the names are resolved (`Requirements`).
+    */
+  final case class OrElse(refined: Tree, effect: Tree, span: Span) extends Tree
+
   /** Primitive type ref: `i64`, `String`, `bool`, etc. */
   final case class PrimitiveType(name: String, span: Span) extends Tree
 

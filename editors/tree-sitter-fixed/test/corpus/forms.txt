@@ -455,3 +455,34 @@ effect Signal:
           (fn_params)
           (primitive_type
             (identifier)))))))
+
+==================
+A requirement with an effect
+==================
+
+fn pick(i: u64 is below(9) else OutOfBounds) -> u64 = i
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (primitive_type
+          (identifier))
+        (cap_bound_chain
+          (cap_bound
+            (refinement_call
+              (identifier)
+              (args
+                (postfix_expression
+                  (number))))))
+        (effect_bound
+          (type_identifier))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (identifier)))))

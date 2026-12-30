@@ -73,7 +73,7 @@ evaluated on the build-definition classpath.
 - `test/corpus/core.txt` — corpus cases for functions, caps/data,
   effects/handlers, and match/contextual keywords; `test/corpus/forms.txt` —
   one-line member bodies, parenthesised patterns, an inline `if` branch, the
-  tuple forms that are not tuples, and a summand with a block
+  tuple forms that are not tuples, a requirement with `else`, and a summand with a block
   (`{TaskQueue pop -> popFront, -head}`, whose member names highlight as
   methods; the lexical highlighters need nothing for it).
 

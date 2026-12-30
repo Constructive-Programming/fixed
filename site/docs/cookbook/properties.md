@@ -821,6 +821,22 @@ fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
 the arrays or by a test, `if a.size() == b.size(): dot(a, b) else: 0.0`;
 otherwise the call is `E107`.
 
+With `else` and an effect, a call that does not prove the requirement
+tests it, and performs the effect if the test fails:
+
+```fixed
+fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 =
+    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+
+fn norm(a: Line) -> f64 = dot(a, a)
+
+fn both(a: Line, b: Line) -> f64 with OutOfBounds = dot(a, b)
+```
+
+`norm` proves it: no test, no effect. `both` cannot, so the sizes are
+compared once, before `dot` starts, and its row says so. Without
+`with OutOfBounds`, `both` is `E080`.
+
 A method of a capability may refine its parameters and its result too,
 by an earlier parameter or by `self`, the receiver. Each satisfaction
 proves the result, and each call may use it. The prelude's `Updating` does so

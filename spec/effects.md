@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.65
+**Status:** Draft v0.3.66
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.65.** New Rule E3.6.e.14 (owner's decision of 2026-12-30): a requirement on a parameter may name the effect of a call that does not prove it, `b: is Line + sameSizeAs(a) else OutOfBounds`.
 
 **Changes from v0.3.64.** New Rule E3.6.e.13 (owner's decision of 2026-12-30): a refinement of a value known by a bound, by its size or its sides.
 
@@ -563,6 +565,27 @@ fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                        // E107
 2. **It is written** after the capabilities of the bound, `b: is Line + sameSizeAs(a)`, or on a named parameter, `b: L is RandomAccess of (f64, u64) + sameSizeAs(a)`. `b: Line is sameSizeAs(a)` declares a type parameter named `Line`, which is `T004`.
 3. **The type that the generator constrains** says what `Self.width` is. In a `cap of Image`, with `Image` a bound of `Grid`, it is the member; in a `cap of Volume`, with `Volume` a data type, it is the field. So a value whose type has a field named `width` that is not its side is refined by its side.
 4. **A field known by a bound**, `Self.re.width`, is not read yet.
+
+**Rule E3.6.e.14 (A requirement that an effect stands for).** (Owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 3.) A refined parameter of a top-level `fn` may end in `else` and an effect:
+
+```fixed
+fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 =
+    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+
+fn norm(a: Line) -> f64 = dot(a, a)                                   // proved: no effect
+fn both(a: Line, b: Line) -> f64 with OutOfBounds = dot(a, b)         // not proved: tested
+fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                         // E080
+```
+
+1. **The body** takes the requirement as true, as without `else`. The effect is not in the row of `dot`.
+2. **A call that proves the requirement** is the call without `else`: no test and no effect.
+3. **A call that does not** evaluates the arguments, tests the requirements with an `else` that it does not prove, from the left, and then calls the function. A requirement that is proved adds neither a test nor an effect. Where a test fails the call performs the effect, before any work of the body, also where the body would not have needed the requirement. The effect is in the row of the caller, and `E080` there names the requirement that is not proved. A requirement without `else` is still `E107` where it is not proved.
+4. **The test** is the props of the generator, of the value of the argument. So each prop consists of comparisons, `&&`, `||`, `!`, `implies`, `if`, arithmetic and calls. A `forall` is no test, and neither is a prop that uses a top-level name which a parameter of the function hides. The test performs nothing: arithmetic in a prop cannot overflow (`spec/properties.md` Rule P4.2, `E103`).
+5. **The effect** has one operation, without parameters, of type `!`: `OutOfBounds`, `DivideByZero`, `Overflow`, or one that the program declares so.
+6. **`E115`** is an `else` that breaks point 4 or 5, or that is in another place: on a parameter of a member, of a local `fn` or without a refinement of its own.
+7. **Only a call by name** may test. `x |> f(y)`, and `f` used as a value, are `E107` where a function type does not state the requirement; write the lambda. A `pub fn` of a package may not have a requirement, with or without `else`.
+
+As built (`typer/Requirements.scala`): the call calls a function `dot$tested$b`, which tests and calls `dot`. The prover shows the requirement in it from the test, so the test is the requirement. The reports of the compiler name that function.
 
 ### 4.1 Composition with `+` (Rule E4.1)
 
