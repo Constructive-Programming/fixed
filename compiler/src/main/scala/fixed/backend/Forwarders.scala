@@ -20,14 +20,12 @@ private[backend] object Forwarders:
         val passed = byName(c.fn).params.map(p => p: Atom).zip(c.args).toMap
         end(to.copy(args = to.args.map(a => passed.getOrElse(a, a))), seen + c.fn)
       }
-    def walk(e: Expr, self: String): Expr =
-      e match
-        case Let(x, c: Rhs.Call, b) => Let(x, Some(end(c, Set.empty)).filter(_.fn == self).getOrElse(c), walk(b, self))
-        case Let(x, r, b)           => Let(x, r.mapBranches(walk(_, self)), walk(b, self))
-        case Expr.Dup(x, b)         => Expr.Dup(x, walk(b, self))
-        case Expr.Drop(x, b)        => Expr.Drop(x, walk(b, self))
-        case Ret(_)                 => e
-    fns.map(f => f.copy(body = walk(f.body, f.name)))
+    fns.map(f =>
+      f.copy(body = Core.mapLets(f.body) {
+        case (_, c: Rhs.Call) => Some(end(c, Set.empty)).filter(_.fn == f.name).getOrElse(c)
+        case (_, r)           => r
+      })
+    )
 
   /** The call that is all `f` does, of a function that takes and gives values of the same types. */
   private def onward(f: Fn, byName: Map[String, Fn]): Option[Rhs.Call] =
