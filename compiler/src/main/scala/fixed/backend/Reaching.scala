@@ -114,8 +114,8 @@ final private[backend] class Reaching(fns: List[Fn]):
       case FlatValues.Joined(as)               => cell(words, as)
       case FlatValues.Word(o, i)               => of(f, o).flatMap(c => if c.code == words then part(c, i) else Set(c))
       case Rhs.Call("fx_array_new", _, true)   => cell("", Nil)
-      case Rhs.Call(Arrays.Own | Arrays.Alone, a :: _, true)       => of(f, a)
-      case Rhs.Call(g, a :: _ :: v :: _, true) if Arrays.writes(g) =>
+      case Rhs.Call(Arrays.Own | Arrays.Alone | Arrays.Part, a :: _, true) => of(f, a)
+      case Rhs.Call(g, a :: _ :: v :: _, true) if Arrays.writes(g)         =>
         of(f, a).foreach(c => put(Place.Part(c, anywhere), of(f, v)))
         Set.empty
       case Rhs.Call(g, _, true) if Reaching.plain(g) => Set.empty

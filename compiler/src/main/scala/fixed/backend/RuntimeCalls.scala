@@ -25,9 +25,7 @@ object RuntimeCalls:
       "fx_str_concat",
       append,
       "fx_str_eq",
-      "fx_bytes_empty",
-      "fx_bytes_cons",
-      "fx_bytes_slice"
+      Arrays.Part
     ) ++ EmitArrays.reads ++ Accessors.runtime ++ Variants.operations
 
   private def builds(what: String, by: String = "", owns: Set[Int] = Set.empty) = Call(fresh = true, owns, what, by)
@@ -43,9 +41,6 @@ object RuntimeCalls:
       "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
       "fx_read_all" -> builds("byte buffer", "`readAll`"),
       "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
-      "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
-      "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
-      "fx_bytes_slice" -> builds("byte buffer", "`Bytes.tail`"),
       "fx_table" -> builds("capability table"),
       "fx_alloc" -> builds("cell"),
       "fx_alloc_at" -> builds("cell"),
@@ -61,6 +56,7 @@ object RuntimeCalls:
       "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
       "fx_suppressed_payload" -> reads("`payload` of a suppressed failure"),
       "fx_array_new" -> builds("array", "`tabulate`"),
+      Arrays.Part -> builds("array", "`Sequencing`", Set(0)),
       Arrays.Own -> builds("array", "`set`", Set(0)),
       Arrays.Alone -> builds("array", "`set`", Set(0)),
       "fx_ev_get" -> builds("handler clause"),

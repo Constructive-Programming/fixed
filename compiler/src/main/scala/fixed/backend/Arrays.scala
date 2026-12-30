@@ -135,16 +135,12 @@ private[backend] trait Arrays:
       )
     )
 
-  /** The access to an array of bytes. */
-  protected val oneByte = Access("8", Right(1))
+  /** The prelude's `$block` or `$unset` with `as`, whose result is an array of type `t`. */
+  protected def arrayMade(name: String, as: List[Atom], t: Type, span: Span)(k: Rhs => Expr): Expr =
+    val f = if name == "$block" then Arrays.Part else "fx_array_new"
+    arrayAccess(t, span).fold(k(Rhs.Move(as.head)))(_.sized(w => k(Rhs.Call(f, as :+ w, runtime = true))))
 
-  /** `Bytes.tail` of `bytes`. */
-  protected def byteTail(bytes: Atom): Rhs =
-    val (one, all) =
-      (Atom.IntC(1, CType.Int(64, signed = false)), Atom.IntC(Long.MaxValue, CType.Int(64, signed = false)))
-    Rhs.Call("fx_bytes_slice", List(bytes, one, all), runtime = true)
-
-  /** `get(i)`, and `head()` of `Bytes` with 0: `some` of the element where `i` is below the size, else `none`, built with the constructors the
+  /** `get(i)`: `some` of the element where `i` is below the size, else `none`, built with the constructors the
     * result's representation maps them to.
     */
   protected def arrayGet(m: Trees.MethodCall, r: Atom, i: Atom, access: Access, sc: Scope)(k: K): Expr =
@@ -260,7 +256,8 @@ private[backend] trait Arrays:
 private[backend] object Arrays:
 
   /** The capabilities whose members [[Arrays.arrayMember]] lowers on an array: positional access and `LittleEndian`.
-    * `Sequencing`, `Eq`, `Ord` and `Clone` on an `Array of u8` are a byte string's (`Satisfied.isBytesType`).
+    * `Sequencing` is the prelude's; `Eq`, `Ord` and `Clone` on an `Array of u8` are a byte string's
+    * (`Satisfied.isBytesType`).
     */
   val positional: Set[String] = Set("Indexed", "Sized", "DenseIndexed", "RandomAccess", "Updating", "LittleEndian")
 
@@ -297,6 +294,9 @@ private[backend] object Arrays:
 
   /** The end of the name of the loop that fills a new array ([[Arrays.arrayTabulate]]). */
   val loop: String = ".tabulateLoop"
+
+  /** Gives a new array of a part of the one it takes, after as many elements that are not set as it is told. */
+  val Part: String = "fx_array_part"
 
   /** Gives an array to write to: the one it takes where that is held alone, else a copy. */
   val Own: String = "fx_array_own"
