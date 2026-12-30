@@ -509,7 +509,9 @@ const types = {
     // declaration: `effect Fail of E:` must stop at the body colon.
     $.of_simple_arg
   ),
-  of_simple_arg: $ => choice($._type, $.number, $.string, $.char, $.boolean),
+  of_simple_arg: $ => choice($._type, $._of_number, $.string, $.char, $.boolean),
+  // A value of an `of` clause may be negative: `Tag of ("mm", u64, -5)`.
+  _of_number: $ => seq(optional('-'), $.number),
   of_arg: $ =>
     choice(
       prec(
@@ -523,7 +525,7 @@ const types = {
       ),
       prec(2, seq(choice($.identifier, $.type_identifier), '=', $._expression)),
       $._type,
-      $.number,
+      $._of_number,
       $.string,
       $.char,
       $.boolean
