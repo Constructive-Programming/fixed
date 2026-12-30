@@ -29,6 +29,76 @@ def problems (n : Nat) (fns : String) : Option (List String) := (parsed n fns).m
 #guard problems 1 "fn f 2 bx 0 oc 0 L bk r fx_reuse 0 0 0 1 bx L br i oc L by u bk 1 _ R by R _ R br" =
   some ["f: branches of br leave bk owned differently"]
 
+/-- The first field of what it borrows, or nothing at all. -/
+def lentPart := "fl part 2 bx 1 oc 0 L br i oc L bt g bx 0 R bt L oe P R oe R br "
+
+-- A lent result is read where what it is a part of lives, and has no reference that a caller could give up.
+#guard problems 2 (lentPart ++ "fn f 2 bx 0 oc 0 L by c part 2 bx oc L oe r fx_print 0 1 0 1 by X bx R _") = some []
+#guard problems 2 (lentPart ++ "fn f 2 bx 0 oc 0 L by c part 2 bx oc D by X bx R by") = some []
+#guard problems 2 (lentPart ++ "fn f 2 bx 0 oc 0 L by c part 2 bx oc X bx L oe r fx_print 0 1 0 1 by R _") =
+  some ["f: by is lent to fx_print after its last reference is gone"]
+#guard problems 2 (lentPart ++ "fn f 2 bx 0 oc 0 L by c part 2 bx oc X by X bx R _") =
+  some ["f: by is dropped, but it is not owned"]
+#guard problems 2 (lentPart ++ "fn f 2 bx 1 oc 0 L by c part 2 bx oc R by") = some ["f: by is returned, but it is not owned"]
+#guard problems 2 (lentPart ++ "fl f 2 bx 1 oc 0 L by c part 2 bx oc R by") = some []
+
+-- Where it aborts, it gives nothing.
+#guard problems 1 "fl f 2 bx 1 oc 0 L br i oc L bt g bx 0 R bt L oa r fx_abort_arith 1 0 0 0 R _ R br" = some []
+
+-- What a function lends is a part of what it borrows, and it owns nothing of it.
+#guard problems 1 "fl f 1 bx 0 R bx" = some ["f: lends bx, which it does not borrow"]
+#guard problems 1 "fl f 0 L bx k 0 1 _ R bx" = some ["f: lends bx, which is no part of what it borrows"]
+#guard problems 1 "fl f 1 bx 1 L by g bx 0 D by R by" = some ["f: lends by, which is no part of what it borrows"]
+#guard problems 1 "fl f 0 L bx k 0 0 R bx" = some []
+
+/-- One of the two it borrows. -/
+def lentEither := "fl either 3 bx 1 by 1 oc 0 L br i oc R bx R by R br "
+
+-- The result is a part of either argument, so both have to live.
+#guard problems 2 (lentEither ++ "fn f 2 bx 0 by 0 L bz c either 3 bx by _ L oe r fx_print 0 1 0 1 bz X bx X by R _") = some []
+#guard problems 2 (lentEither ++ "fn f 2 bx 0 by 0 L bz c either 3 bx by _ X by L oe r fx_print 0 1 0 1 bz X bx R _") =
+  some ["f: bz is lent to fx_print after its last reference is gone"]
+
+-- A branch lends its result too, on all its paths or on none.
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc L bt g bx 0 R bt R \" L oe r fx_print 0 1 0 1 br X bx R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc L bt g bx 0 R bt L bs k 0 0 R bs L oe r fx_print 0 1 0 1 br X bx R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc L bt g bx 0 R bt R \" X bx L oe r fx_print 0 1 0 1 br R _" =
+  some ["f: br is lent to fx_print after its last reference is gone"]
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc L bt g bx 0 R bt L bk k 0 1 _ R bk L oe r fx_print 0 1 0 1 br X bx R _" =
+  some ["f: branches of br leave it owned differently"]
+
+-- What is owned before the branch is lent where another branch asks for that, and handed over where all do.
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc R bx L bs k 0 0 R bs L oe r fx_print 0 1 0 1 br X bx R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc R bx X bx L bs k 0 0 R bs X br R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc R bx L bs k 0 0 R bs X br R _" =
+  some ["f: br is dropped, but it is not owned"]
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc R bx X bx L bs k 0 0 R bs L oe r fx_print 0 1 0 1 br X bx R _" =
+  some ["f: bx is dropped, but it is not owned"]
+
+-- A part of a frame cell or of a counted one is not a frame cell's once a hole is filled.
+#guard problems 1 "fn f 1 oc 0 L ba k 1 1 _ L bb k 0 1 _ L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 L br i oc R bb R ba \
+  L ou f hx _ X bx X bb X br R _" = some ["f: br is dropped, but it is not owned"]
+
+/-- Two words lent as one: the first field of what it borrows, and a scalar. -/
+def lentWords := "fl words 2 bx 1 oc 0 L bt g bx 0 L ww r fx_words_lent 0 3 0 2 bt oc R ww "
+
+-- A word taken out of them has a reference only where one is made for it, and lives as long as what it is a part of.
+#guard problems 2 (lentWords ++ "fn f 2 bx 0 oc 0 L ww c words 2 bx oc L by g ww 0 L oe r fx_print 0 1 0 1 by X bx R _") = some []
+#guard problems 2 (lentWords ++ "fn f 2 bx 0 oc 0 L ww c words 2 bx oc L by g ww 0 D by X bx R by") = some []
+#guard problems 2 (lentWords ++ "fn f 2 bx 0 oc 0 L ww c words 2 bx oc L by g ww 0 X bx L oe r fx_print 0 1 0 1 by R _") =
+  some ["f: by is lent to fx_print after its last reference is gone"]
+#guard problems 2 (lentWords ++ "fn f 2 bx 0 oc 0 L ww c words 2 bx oc X bx L by g ww 0 R _") =
+  some ["f: ww is read after its last reference is gone"]
+#guard problems 2 (lentWords ++ "fn f 2 bx 1 oc 0 L ww c words 2 bx oc R ww") = some ["f: ww is returned, but it is lent"]
+#guard problems 2 (lentWords ++ "fl f 2 bx 1 oc 0 L ww c words 2 bx oc R ww") = some []
+#guard problems 1 "fl f 1 bx 0 L ww r fx_words_lent 0 1 0 1 bx R ww" = some ["f: lends ww, which it does not borrow"]
+
+-- A branch lends several words as it lends one.
+#guard problems 1 "fn f 2 bx 0 oc 0 L wv i oc L bt g bx 0 L ww r fx_words_lent 0 1 0 1 bt R ww L wu r fx_words_lent 0 0 0 1 _ R wu \
+  L by g wv 0 L oe r fx_print 0 1 0 1 by X bx R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L wv i oc L bt g bx 0 L ww r fx_words_lent 0 1 0 1 bt R ww L bk k 0 1 _ L wu r fx_words 0 0 0 1 bk R wu \
+  L by g wv 0 L oe r fx_print 0 1 0 1 by X bx R _" = some ["f: branches of wv leave it owned differently"]
+
 /-- `made` may abort, and then returns no reference. -/
 def made := "fn made 0 L oa p 1 0 L ot r fx_aborting 0 0 0 0 L br i ot R _ L bc k 0 1 _ R bc R br "
 
@@ -333,6 +403,11 @@ def right : List (Nat × String) := [
   (3, s!"{make} fd f 1 bx 0 R bx fn main 0 L bv d 1 make 0 L by d 1 f 1 bv L bz c make 0 L bw c f 1 bz X bw R _"),
   (2, s!"fn f 2 bc 0 bx 0 X bc L by k 0 1 bx R by fn main 0 {value 0} L bc l 1 f 0 0 L by v 2 bc bv R by"),
   (1, s!"fn main 0 {value 0} L by r fx_push 0 0 0 1 bv R by"),
+  (2, s!"{lentPart} fn main 0 {value 0} L by c part 2 bv _ L oe r fx_print 0 1 0 1 by X bv R _"),
+  (2, s!"{lentPart} fn main 0 {value 0} L by c part 2 bv _ D by X bv R by"),
+  (3, s!"{lentPart} fl again 1 bx 1 L by c part 2 bx _ R by fn main 0 {value 0} L by c again 1 bv D by X bv R by"),
+  (2, s!"{lentEither} fn main 0 L bv k 0 1 _ L bw k 0 1 _ L by c either 3 bv bw _ D by X bv X bw R by"),
+  (2, s!"{lentWords} fn main 0 {value 0} L ww c words 2 bv _ L by g ww 0 L oe r fx_print 0 1 0 1 by D by X bv R by"),
   (2, reused "fx_reuse" "d 1"),
   (2, s!"{list} fn main 0 {holedIn 1} L by d 1 step 2 bx hx L bz g by 0 " ++
     "L bq r fx_hole 0 0 0 0 L bp k 0 1 bq L hp h bp 0 L bo c step 2 bp hp X bo R _"),

@@ -272,8 +272,7 @@ object Frames:
     val (areas, frame, framed) =
       place(facts, memory, indirect, exported, Core.reach(fips, fns.map(f => f.name -> f).toMap))
     val own = areas.map((f, in) => f -> owned(in))
-    val caught = fns.flatMap(f => Core.lets(f.body).collect { case (_, Rhs.Catch(g, _)) => g }).toSet
-    val bareParams = bareParameters(facts, caught ++ indirect + "main")
+    val bareParams = bareParameters(facts, Results.unseen(fns))
     val bareRoots = bareCells(facts, own, frame, bareParams)
     val bare = facts.map((f, fs) => f -> fs.group(bareRoots(f)))
     val bareOf = bareClones(facts, bare)

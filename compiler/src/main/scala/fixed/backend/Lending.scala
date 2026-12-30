@@ -7,8 +7,16 @@ package fixed.backend
   */
 object Lending:
 
-  /** An analysis with its regions ([[Regions]]) built and placed, and its reference-counted code. */
-  final case class Prepared(a: Analysed, built: Regions.Built, placed: Frames, counted: List[Fn]):
+  /** An analysis with its regions ([[Regions]]) built and placed, its reference-counted code, and which functions of that
+    * lend their result, with the parameters it is a part of ([[Results]]).
+    */
+  final case class Prepared(
+      a: Analysed,
+      built: Regions.Built,
+      placed: Frames,
+      counted: List[Fn] = Nil,
+      lends: Map[String, Set[Int]] = Map.empty.withDefaultValue(Set.empty)
+  ):
     def lent(f: String): Set[Int] = built.borrowed.getOrElse(placed.origin(f), Set.empty)
     def version(f: String): String = Regions.origin(placed.origin(f))
 
@@ -16,7 +24,6 @@ object Lending:
   def apply(
       x: Analysed,
       frames: Boolean,
-      rc: (Analysed, Map[String, Set[Int]], Frames) => List[Fn],
       exported: Set[String] = Set.empty
   ): Prepared =
     def prepare(lending: Set[String], routed: Set[(String, String)]): Prepared =
@@ -28,7 +35,7 @@ object Lending:
       val built = regions.copy(borrowed =
         Consume.onFrames(regions.fns, regions.borrowed, regions.spare, placed.framed)
       )
-      Prepared(y, built, placed, rc(y, built.borrowed, placed))
+      Backend.counted(Prepared(y, built, placed), exported)
 
     @annotation.tailrec
     def settle(lending: Set[String]): Prepared =

@@ -110,7 +110,9 @@ library, that proves properties of small models of Fixed.
   the array does, a caller that only reads it needs no count, and one that keeps
   it makes the reference itself (`result_live`, `read_same`, `take_drop`). So parallel
   lanes may call such a function on an array of strings that they share
-  (`lane_same`). This is proved for the model; the compiler does not do it yet.
+  (`lane_same`). The compiler does this for every
+  function that returns a part of what it borrows. That it places the counts as the
+  model does is checked on every test program, not proved.
 
 - **Values of several words.** The compiler and the runtimes compute the size of a
   type as the model does, and are tested against it.

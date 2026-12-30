@@ -23,7 +23,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       s"fn main() -> () with Console${if effects.isEmpty then "" else s" + $effects"} =\n" +
       "    Console.printLine(row(20, Q.Q(1, 2), L.C(Q.Q(3, 4), L.E)).size().show())\n"
     val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
-    val own = Lanes.calls(Lending(a, frames = true, Backend.rc)).filterNot((f, _) => f.startsWith("$"))
+    val own = Lanes.calls(Lending(a, frames = true)).filterNot((f, _) => f.startsWith("$"))
     own.values.flatten.map(_.refused).toList.distinct match
       case List(why) => why
       case whys      => fail(s"one loop expected: $whys")
@@ -51,7 +51,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       def lanes(lane: String) =
         val a = Backend.analyse(Native.compiled("<unit>", program(lane)), budget = budget, flat = flat)
           .fold(ds => fail(s"lowering failed: $ds"), identity)
-        Forks.refusals(Lending(a, frames = true, Backend.rc)).size
+        Forks.refusals(Lending(a, frames = true)).size
       assertEquals(lanes("read(moved(q, 1), 3)"), 0)
       assertEquals(lanes("again(q, [1, 2, 3])"), 0, "the first round reads `q`, the others own what they get")
       assertEquals(lanes("read(kept(q, 1), 3)"), if flat then 0 else 1, "a flat `q` is its words: no count changes")
@@ -90,7 +90,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
           if ret == "T" then "\"t\"" else "x.show()"
         })\n"
     val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
-    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList
+    val sites = Forks.calls(Lending(a, frames = true)).values.flatten.toList
     sites.filter(_.loop.takeWhile(c => c != '#' && c != '!') == "f").map(_.refused).distinct
 
   test("Rule Q5.13.a: calls of itself that need no result of each other are sides; others are not"):
@@ -214,7 +214,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "fn main() -> () with Console = Console.printLine(f(make(4), P.P(1, 2)).show())\n"
     val a =
       Backend.analyse(Native.compiled("<unit>", src), flat = false).fold(ds => fail(s"lowering failed: $ds"), identity)
-    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.filter(_.loop.startsWith("f#"))
+    val sites = Forks.calls(Lending(a, frames = true)).values.flatten.filter(_.loop.startsWith("f#"))
     assertEquals(sites.map(_.refused).toList.distinct, List(None))
 
   test("Rule Q5.13.a: generic code forks as other code does, but where a lane would count a value of an unknown type"):
@@ -228,7 +228,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(size(t).wrappingAdd(size(s)).show().concat(find(t, 2).show()).concat(find(s, \"b\")))\n"
     val a = Backend.analyse(Native.compiled("<unit>", src), budget = 0)
       .fold(ds => fail(s"lowering failed: $ds"), identity)
-    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList.distinctBy(_.loop)
+    val sites = Forks.calls(Lending(a, frames = true)).values.flatten.toList.distinctBy(_.loop)
     assertEquals(sites.map(_.refused).distinct, List(None))
     assertEquals(sites.filter(_.loop == "size").map(_.open), List(None))
     val counted = sites.filter(_.loop != "size").flatMap(_.open)
@@ -262,7 +262,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
           Native.compiled("<unit>", src),
           steps = steps
         ).fold(ds => fail(s"lowering failed: $ds"), identity)
-      val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList
+      val sites = Forks.calls(Lending(a, frames = true)).values.flatten.toList
       val building = sites.filterNot(_.loop.startsWith("Q.fold")).filterNot(_.loop.contains("tabulate"))
       assertEquals(building.map(_.refused).distinct, List(None), sites.map(_.loop))
 
@@ -272,8 +272,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(sum(t).wrappingAdd(sum(t)).show())\n"
     val built = Lending(
       Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity),
-      frames = true,
-      Backend.rc
+      frames = true
     )
     val (framed, others) = Forks.calls(built).values.flatten.toList.partition(s => built.placed.takes(s.loop))
     assertEquals((framed ++ others).map(_.refused).distinct, List(None))
@@ -308,19 +307,25 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   private val keeping = "fn keep(a: String) -> List of String = List.Cons(a, List.Nil)\n\n" +
     "fn size(a: List of String, b: u64) -> u64 = a.fold(b, (n, _) -> n.wrappingAdd(1))\n\n"
 
-  test("Rule Q5.13.e.1: a lane that takes apart or copies what is made outside it is E113, once, with the reason"):
+  test(
+    "Rule Q5.13.e.1: a lane that copies what is made outside it, or keeps a part of it in what it makes, is E113, once, with the reason"
+  ):
     assertEquals(asked("(par total(xs).wrappingAdd(total(upto(3)))).show()"), Nil)
-    assertEquals(asked("(par total(tail(xs)).wrappingAdd(total(xs))).show()").map(_._3), List("total(tail(xs))"))
+    assertEquals(asked("(par total(tail(xs)).wrappingAdd(total(xs))).show()"), Nil)
+    assertEquals(asked("total(par pick(tail(xs), total(xs))).show()", picking), Nil)
     List(
-      "total(par pick(tail(xs), total(xs))).show()" -> "tail(xs)",
+      "(par total(List.Cons(1, tail(xs))).wrappingAdd(total(xs))).show()" -> "total(List.Cons(1, tail(xs)))",
       "(par size(twice(s), total(xs))).show()" -> "twice(s)",
       "(par size(some(s, 3), total(xs))).show()" -> "some(s, 3)",
       "(par (total(xs) == total(List.Cons(1, xs)))).show()" -> "total(List.Cons(1, xs))"
     ).foreach { (body, lane) =>
-      val found = asked(body, "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n" + copying + keeping)
+      val found = asked(body, copying + keeping)
       assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, lane)), found)
       assert(found.head._2.contains("changes the count of"), found)
     }
+
+  /** One that gives back the list it is given. */
+  private val picking = "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n"
 
   /** Functions that keep the string they are given twice, or on one of their paths. */
   private val copying = "fn twice(a: String) -> List of String = List.Cons(a, List.Cons(a, List.Nil))\n\n" +
@@ -409,7 +414,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assert(asking.sizeIs > 9, asking.map(_._1))
     val lost = asking.flatMap { (name, src) =>
       val shared = Backend.analyse(Native.compiled(s"$name.fixed", src), budget = Mode.NoSpecialise.budget)
-        .fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true, Backend.rc))
+        .fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true))
       val run = Core.running(shared.counted)
       Forks.lanes(shared).filter((f, _) => run(f)).values.flatten
         .flatMap(s => s.refused.orElse(s.open).map(why => s"$name: ${s.loop}: $why"))
@@ -535,7 +540,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
         |    Console.printLine(a.at(0).wrappingAdd(a.at(1)).wrappingAdd(a.at(2)).wrappingAdd(a.at(3)).show())
         |""".stripMargin
     val a = Backend.analyse(Native.compiled("lanes_tabulate_ms", src)).fold(ds => fail(s"$ds"), identity)
-    val sites = Lanes.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList
+    val sites = Lanes.calls(Lending(a, frames = true)).values.flatten.toList
     assert(sites.nonEmpty, "the tabulate loop is a fork site")
     assert(sites.forall(_.refused.isEmpty), sites)
     assertEquals(runLanes("lanes_tabulate_ms", src, 1), (0, "10\n", ""))

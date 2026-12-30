@@ -384,6 +384,13 @@ object FlatValues:
   val join = "fx_words"
   val word = "fx_word"
 
+  /** The same where no reference changes hands: the words joined are lent, and so is each taken out ([[Results]]). Reference
+    * counting writes these.
+    */
+  val joinLent = "fx_words_lent"
+  val wordLent = "fx_word_lent"
+  val operations: Set[String] = Set(join, word, joinLent, wordLent)
+
   /** The read and the write of an array's element of a flat type ([[Arrays.flat]]). */
   private val read = s"fx_array_get_${Arrays.flat}"
   private val write = s"fx_array_put_${Arrays.flat}"
@@ -408,17 +415,17 @@ object FlatValues:
   object Joined:
     def unapply(rhs: Rhs): Option[List[Atom]] =
       rhs match
-        case Rhs.Call(`join`, as, true) => Some(as)
-        case _                          => None
+        case Rhs.Call(`join` | `joinLent`, as, true) => Some(as)
+        case _                                       => None
 
   /** The joined words that `rhs` reads one of, and which. */
   object Word:
-    def apply(of: Atom, i: Int): Rhs =
-      Rhs.Call(word, List(of, Atom.IntC(i, CType.Int(32, signed = false))), runtime = true)
+    def apply(of: Atom, i: Int, lent: Boolean = false): Rhs =
+      Rhs.Call(if lent then wordLent else word, List(of, Atom.IntC(i, CType.Int(32, signed = false))), runtime = true)
     def unapply(rhs: Rhs): Option[(Atom, Int)] =
       rhs match
-        case Rhs.Call(`word`, List(of, Atom.IntC(i, _)), true) => Some((of, i.toInt))
-        case _                                                 => None
+        case Rhs.Call(`word` | `wordLent`, List(of, Atom.IntC(i, _)), true) => Some((of, i.toInt))
+        case _                                                              => None
 
   /** `ws` taken out of `all`, before `rest`. */
   private def taking(all: Var, ws: List[Var])(rest: Expr): Expr =

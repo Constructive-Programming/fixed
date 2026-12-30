@@ -245,7 +245,7 @@ class FrameSuite extends fixed.SlowTests:
       val a = Backend.analyse(unit(modes.resolve("frame_lent.fixed")), mode.budget, scalar = false, flat = false)
         .fold(ds => fail(s"$ds"), identity)
       def lent(frames: Boolean) =
-        val p = Lending(a, frames, Backend.rc)
+        val p = Lending(a, frames)
         p.placed.fns.filter(f => p.lent(f.name).exists(f.params(_).ctype.counted))
           .map(_.name.replaceFirst("[!#].*", "")).filterNot(_.startsWith("handle.")).toSet
       assertEquals(lent(frames = true), Set("check", "last", "sole"))
@@ -256,7 +256,7 @@ class FrameSuite extends fixed.SlowTests:
   private def claimed(also: String*): String =
     val a = Backend.analyse(unit(modes.resolve("frame_lent.fixed")), scalar = false, flat = false)
       .fold(ds => fail(s"$ds"), identity)
-    val p = Lending(a, frames = true, Backend.rc)
+    val p = Lending(a, frames = true)
     val more = p.placed.fns.filter(f => also.contains(f.name.replaceFirst("[!#].*", ""))).map(_.name -> 0)
     assert(more.sizeIs >= also.size, s"$also")
     EmitLLVM(p.placed.copy(framed = p.placed.framed ++ more), internal = false, a.arithmetic).program(p.counted)

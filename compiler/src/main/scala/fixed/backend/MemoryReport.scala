@@ -74,7 +74,7 @@ object MemoryReport:
   def json(unit: CompilationUnit, a: Analysed, frames: Boolean = true): String = toJson(model(unit, a, frames))
 
   private def model(unit: CompilationUnit, a: Analysed, frames: Boolean): Value =
-    val prepared = Lending(a, frames, Backend.rc)
+    val prepared = Lending(a, frames)
     val placed = prepared.placed
     val (forked, lanes) = (Forks.calls(prepared), Lanes.calls(prepared))
     def where(f: String, x: String) =

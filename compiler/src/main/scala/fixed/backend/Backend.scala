@@ -207,7 +207,7 @@ object Backend:
       val j = judged.getOrElse(a)
       FipCheck(j) match
         case Nil =>
-          val built = Lending(a, frames, rc, exports.keySet)
+          val built = Lending(a, frames, exports.keySet)
           val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined)
           val lanes = if parallel then Lanes(built) else Map.empty
           val forks = if parallel then Forks(Reductions(built, total))
@@ -216,7 +216,7 @@ object Backend:
           /** The code the check reads: the code built, or the default mode's analysis's (`judged`) with frames placed
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
             */
-          lazy val read = if judged.isEmpty && frames then built else Lending(j, frames = true, rc, exports.keySet)
+          lazy val read = if judged.isEmpty && frames then built else Lending(j, frames = true, exports.keySet)
           val refused = if j.fns.exists(f => Forks.lane(f.name)) then Forks.refusals(read) else Nil
           (if j.fips.isEmpty then refused
            else
@@ -271,11 +271,18 @@ object Backend:
       }
     )
 
-  /** Reference-counted code of `placed`, borrowing as `borrowed` says. */
-  private[backend] def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames): List[Fn] =
-    val lent = (f: String) => borrowed.getOrElse(placed.origin(f), Set.empty)
-    Aborts(CurrentHandlers.restored(placed.fns), a.arithmetic.isDefined).map(f =>
-      Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty))
+  /** `p` with its code reference-counted. No function that code outside it calls (`exported`), and none of a `fip fn`'s
+    * versions, lends its result, nor one that builds it in its caller's area.
+    */
+  private[backend] def counted(p: Lending.Prepared, exported: Set[String]): Lending.Prepared =
+    val fns = Aborts(CurrentHandlers.restored(p.placed.fns), p.a.arithmetic.isDefined)
+    val unseen = Results.unseen(fns) ++ exported
+    val owning = (f: String) =>
+      unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))
+    val lends = Results(fns, p.lent, owning).withDefaultValue(Set.empty)
+    p.copy(
+      counted = fns.map(f => Rc(f, p.lent, p.placed.frame.getOrElse(f.name, Set.empty), lends = lends)),
+      lends = lends
     )
 
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the

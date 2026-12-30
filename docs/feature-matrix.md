@@ -81,6 +81,8 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 - "Keeps a shared string" is the one row where the memory model alone keeps calls in order (Rule MM17.3). A lane of a `par` may pass the
   string on: the parent makes the reference before the fork (Rule MM17.1.a, 2026-12-27).
 - Since 2026-12-29 an array holds strings and records, so a `tabulate` can return them; it was `B005`.
+- Since 2026-12-30 a lane may give back a part of a shared value (`spec/memory_management.md` Rule PR8.5), so `fold`, `map`, `parMap`
+  and `parFoldMap` read an array of strings, or of records with strings, in lanes.
 - The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table. A `par` does not
   lose them: the clones it needs are built in every build mode (`spec/compilation_model.md` Rule CM5.5 item 5, 2026-12-29). Until then
   `--no-specialise` and a spent budget ran it in order with no word.
@@ -421,7 +423,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
-| 18 | A checked `+` of signed numbers, and a sum over an array of strings or other counted values, stay in order: the first would need the least and the greatest sum of each run, the second a function that returns an element without counting it (decided 2026-12-30, `docs/plans/parallel-lanes.md`, "Borrowed results"). For the same reason `map` over such an array stays in order, and `parMap` and `parFoldMap` are `E113` | in order, or refused | 1 |
+| 18 | A checked `+` of signed numbers stays in order: it would need the least and the greatest sum of each run. So does a loop whose value so far is an element of the array it reads, such as the longest string (decided 2026-12-30, `docs/plans/parallel-lanes.md`, "Borrowed results", step 4), and `xs.parFoldMap((x) -> x)` is `E113` | in order, or refused | 1 |
 | 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.

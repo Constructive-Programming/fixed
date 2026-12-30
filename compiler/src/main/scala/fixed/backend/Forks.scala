@@ -182,7 +182,7 @@ private[backend] object Forks:
         at,
         s"$what cannot run in parallel: $why",
         Some(
-          "a lane may read what is made outside it, or pass it on whole into its result, but not take it apart to keep a part"
+          "a lane may read what is made outside it, and give back a part of it, but not keep a part of it in what it makes"
         )
       )
     ).toList.distinct.sortBy(_.span.start)
@@ -616,7 +616,9 @@ private[backend] object Forks:
         )
         val to = s"%to$i = getelementptr inbounds i64, ptr %out, i64 ${first(i)}"
         s"side$i:\n$room  $to\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($passed)\n  $put\n${noted(i)}" +
-          s"  ret void\nfree$i:\n${freed(r.ret, i, first(i), vars)}  ret void\n"
+          s"  ret void\nfree$i:\n${
+              if p.lends(all(i).call.fn).isEmpty then freed(r.ret, i, first(i), vars) else ""
+            }  ret void\n"
       }
       val sides = runs.indices.flatMap(i => List(s"i64 $i, label %side$i", s"i64 ${-1 - i}, label %free$i")).tail
       def kind(w: Var) = s"%k${vars.indexOf(w)}"
@@ -658,7 +660,9 @@ private[backend] object Forks:
           (if sizing(s.x.ctype).isDefined then Size.most else s.x.ctype.words.size)
       )
 
-    /** The IR that frees the result of side `i`, of type `t`, in `out` from word `first` on, and leaves null there. */
+    /** The IR that frees the result of side `i`, of type `t`, in `out` from word `first` on, and leaves null there. A side
+      * that lends its result ([[Results]]) has none to free.
+      */
     private def freed(t: CType, i: Int, first: Int, vars: List[Var]): String =
       val parts = t.words
       val all = parts.map(EmitLLVM.llType).mkString("{ ", ", ", " }")

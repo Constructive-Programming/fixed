@@ -111,8 +111,9 @@ arguments, and calls of the function to itself. It leaves out:
 - the caller's side: that it keeps the value, or its frame, until the call is over, also where the call was a tail call;
 - the native stack, and time. That borrowing pays on a frame is measured, not proved.
 
-**A result that is borrowed** (`Runtime/Results.lean`; decided, not built: `docs/plans/parallel-lanes.md`, "Borrowed
-results"). The model is code without its counts: that `Rc.scala` will place them so is not in it. A cell that a function
+**A result that is borrowed** (`Runtime/Results.lean`; `spec/memory_management.md` Rule PR8.5). The model is code
+without its counts: that `Rc.scala` places them so is not in it, but checked on the code of each test program
+(`Counting/Check.lean`). That a fork frees no result that is lent where another side fails is tested, not proved. A cell that a function
 owns is there while the call runs; when it ends is not modelled, only that its reference is no borrowed result. A flat
 value of several words, of which some are references, is no single result there. For lanes, `lane_same` is about one
 call, and `Reduce.lean` about the value of a loop that is cut; the two are not joined.

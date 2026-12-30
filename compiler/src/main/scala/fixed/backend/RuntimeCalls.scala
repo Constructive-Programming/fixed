@@ -96,6 +96,8 @@ object RuntimeCalls:
       Map(
         FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""),
         FlatValues.word -> reads(),
+        FlatValues.joinLent -> reads(),
+        FlatValues.wordLent -> reads(),
         "fx_slot_fit" -> builds("value", owns = Set(0))
       ) ++
       Variants.operations.map(_ -> reads()) ++

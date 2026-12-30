@@ -106,15 +106,15 @@ the call, so that a short loop inside another costs what it did; and one that co
 A loop whose call of itself is proved safe by what its round found stays in order (`Needs.Of.next`, 2026-12-30): a run that
 starts in the middle would read where no round before it has tested.
 
-Left: signed checked sums; a list that was built, which has no middle to start from; steps that read strings out of an
-array ("Borrowed results" below); the shared version of generic code, where `combine` is called through a table.
+Left: signed checked sums; a list that was built, which has no middle to start from; a value so far that is an element of
+the array ("Borrowed results" below, step 4); the shared version of generic code, where `combine` is called through a table.
 
 ## Borrowed results (owner's decisions of 2026-12-30)
 
-`ws.fold(0, (a, s) -> …)` over an array of strings stays in order, and the reason is not the string. The library reads an
-element with `$element(a, i)`, and the result of a function is always owned: it duplicates the string, and the step drops
-it. The same loop over positions, with `ws.at(i)`, counts nothing and runs in lanes. `map` of such an array stays in order
-for the same reason, and `parMap` and `parFoldMap` are `E113` there, also for `(w) -> w.concat("!")`, which
+`ws.fold(0, (a, s) -> …)` over an array of strings stayed in order, and the reason was not the string. The library reads an
+element with `$element(a, i)`, and the result of a function was always owned: it duplicated the string, and the step dropped
+it. The same loop over positions, with `ws.at(i)`, counted nothing and ran in lanes. `map` of such an array stayed in order
+for the same reason, and `parMap` and `parFoldMap` were `E113` there, also for `(w) -> w.concat("!")`, which
 `spec/stdlib.md` Rule S4.18 allows. Of 100 searches through a million strings, on a busy machine: `fold` 484 ms with one lane
 and 469 with 16; `at` 405 and 186.
 
@@ -131,16 +131,38 @@ Order of work:
 
 1. **Done** (2026-12-30). Lean model, `Memory/Runtime/Results.lean`, on top of `Borrow.lean`, which is about borrowed arguments and
    has plain values as results.
-2. The set of functions that lend: the greatest one that agrees with itself, on the code before counts (`Consume`). Then `Rc`, for
-   calls and branches, and the count checker (`formal/Counting`), whose functions all own their results today. The rule
-   goes into `spec/memory_management.md` with it.
-3. `fold`, `map`, `parMap` and `parFoldMap` of an array of strings and of records with strings, in lanes; measurements.
+2. **Done** (2026-12-30). The set of functions that lend (`Results.scala`): the greatest one that agrees with itself, on the
+   code before counts. `Rc` for calls, branches and values of several words, and the count checker (`formal/Counting`). The
+   rule is `spec/memory_management.md` Rule PR8.5.
+3. **Done** (2026-12-30). `fold`, `map`, `parMap` and `parFoldMap` of an array of strings and of records with strings, in lanes.
 4. A borrowed value so far.
 
-What to watch: a function called through a closure or a table, exported, or reached by a `fip fn` owns its result, as such a
-one owns its parameters; demand inference counts a result as kept (`Demands`), so a parameter whose part is returned is not
-one that is only read; and a call that was the last thing a function did may be so no more, if the caller has to hold the
-value until the result is read.
+What the work showed:
+
+- **A fork must know which results are lent.** Where one side fails, the runtime frees the results of the others. A lent one is
+  not the side's to free: it was freed under its owner until the test `modes/lent_aborts` was written.
+- **A text that may grow** was owned by every function that ends in a `concat` of it. So `(w) -> w.concat("!")` took a reference
+  to each element. It is owned now only where some call gives the text for the last time (Rule PR8.2.b).
+- **The checker had a hole**, found by its random programs: a part of a cell on a frame counted as owned after a fill. Fixed.
+
+Measured on an array of a million elements, best of 15 runs, in ms, making the array included (33 with one lane, 17 with 16).
+The machine was in use, and the times with 16 lanes say little beyond the order of size.
+
+| Program | before, 1 lane | before, 16 | now, 1 | now, 16 |
+|---|---|---|---|---|
+| 100 × `ws.fold`, strings | 289 | 295 | 223 | 94 |
+| 100 × `ps.fold`, records with a string | 309 | 307 | 248 | 121 |
+| 50 × `ws.map((w) -> one(w == "777"))` | 171 | 166 | 147 | 63 |
+| 10 × `ws.map((w) -> w.concat("!"))` | 166 | 157 | 156 | 145 |
+| 10 × `ws.parMap((w) -> w.concat("!"))` | `E113` | `E113` | 155 | 144 |
+
+The benchmarks of `bench/` execute the same number of instructions as before, and the time to compile did not change.
+
+**Open: lanes that make what the parent frees.** The last two rows gain nothing, and their memory grows. A freed block goes to
+the lists of the thread that frees it. The parent frees the strings of each round, and the lanes of the next round take new
+memory: 60 rounds of `ws.map((w) -> w.concat("!"))` need 80 MB with one lane and 1.6 GB with 16. It is not new: a
+`tabulate` that makes strings does the same (41 MB and 1.7 GB before this change). A free list that threads share, or blocks
+that go back to the thread that made them, would end it.
 
 ## What a lane needs of the code before it (owner's decision of 2026-12-30)
 

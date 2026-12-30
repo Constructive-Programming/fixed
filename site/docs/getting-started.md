@@ -131,9 +131,9 @@ A program uses several threads where there is enough work, without being asked:
 
 - for the elements of a large array (`tabulate`);
 - for the subtrees of a tree that a `fold` reads, or that an `unfold` builds;
-- for the `map` of an array, and of a tree that the program still uses afterwards. A tree
-  that it does not use again is rewritten in place, on one thread: ask with `parMap` if the
-  function is expensive;
+- for the `map` of an array, also one of strings or of records with strings, and of a tree
+  that the program still uses afterwards. A tree that it does not use again is rewritten in
+  place, on one thread: ask with `parMap` if the function is expensive;
 - for a sum, a count, or another `foldMap` over a range or an array, if the way to combine is
   known to be associative: `wrappingAdd`, an unsigned `+`, or any `Monoid`, whose laws the
   compiler checks. A sum of floats stays in order, since its result depends on the grouping;

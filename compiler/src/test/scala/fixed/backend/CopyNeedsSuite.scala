@@ -16,13 +16,13 @@ class CopyNeedsSuite extends munit.FunSuite:
     flat = false
   ).fold(ds => fail(s"$ds"), identity)
 
-  private def report(a: Analysed) = CopyNeeds(a, Lending(a, frames = true, Backend.rc).built)
+  private def report(a: Analysed) = CopyNeeds(a, Lending(a, frames = true).built)
 
   /** `first` with other code, as a copy of it. */
   private def excess(code: Atom.Var => Expr): List[(Int, String)] =
     val f = analysed.fns.find(_.name.startsWith("first")).getOrElse(fail("no `first`"))
     val copy = f.copy(name = s"${f.name}#copy", body = code(f.params.head), version = Some(Version(f.instance, false)))
-    CopyNeeds(analysed.copy(fns = copy :: analysed.fns), Lending(analysed, frames = true, Backend.rc).built).excess
+    CopyNeeds(analysed.copy(fns = copy :: analysed.fns), Lending(analysed, frames = true).built).excess
       .filter(_.fn == copy.name).map(e => (e.param, e.said))
 
   private val part: Atom.Var = Atom.Var("part", CType.Boxed)

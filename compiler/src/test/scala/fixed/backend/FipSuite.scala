@@ -527,7 +527,7 @@ class FipSuite extends fixed.SlowTests:
     assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
     assertEquals(
       RuntimeCalls.table.keySet -- exported,
-      Set(Accessors.openGet, FlatValues.join, FlatValues.word) ++ Variants.operations ++ EmitArrays.accesses.keySet,
+      Set(Accessors.openGet) ++ FlatValues.operations ++ Variants.operations ++ EmitArrays.accesses.keySet,
       "only the accessor, the words of a value, its mark and the accesses of an array are emitted inline"
     )
 

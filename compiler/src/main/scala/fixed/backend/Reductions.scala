@@ -336,7 +336,8 @@ object Reductions:
     val known = l.f.ret match
       case _: CType.Slot => false
       case _             => true
-    far && known && !takes && !p.placed.takes(l.f.name) && (l.acc until l.acc + l.words).forall(!p.lent(l.f.name)(_))
+    far && known && !takes && !p.placed.takes(l.f.name) && p.lends(l.f.name).isEmpty &&
+    (l.acc until l.acc + l.words).forall(!p.lent(l.f.name)(_))
 
   /** The calls of `l` in `f` that may be long, by the variables they give. */
   private def long(p: Lending.Prepared, f: Fn, l: Loop, least: Int): List[String] =
@@ -366,7 +367,7 @@ object Reductions:
     val safe = total ++ made.filter(m => m.needs.forall(total)).flatMap(m => List(m.l.runs, m.l.cut, m.l.far, m.l.part))
     val lent = made.flatMap(_.lent(p.lent)).toMap
     val counted = (fs: List[Fn]) =>
-      Aborts.tested(fs, p.a.arithmetic.isDefined, safe).map(Rc(_, f => lent.getOrElse(f, p.lent(f)), Set.empty))
+      Aborts.tested(fs, p.a.arithmetic.isDefined, safe).map(Rc(_, f => lent.getOrElse(f, p.lent(f)), lends = p.lends))
     val extra = made.flatMap(_.fns)
     Built(
       p.copy(

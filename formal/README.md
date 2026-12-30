@@ -296,9 +296,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   (`spare_reads`); a parameter of need zero is not used (`zero_unused`). `growing_iff`, `spare_short`: the search for
   texts that may grow finds all of them and no other. `added_right`: each parameter that the rule adds is spare and gets
   a value on a frame at every call. Examples show a program that breaks each condition.
-- `Results.lean`: functions whose result is a part of what they borrow, with no count of it (`docs/plans/parallel-lanes.md`,
-  "Borrowed results"; decided, not built). `Lends` is the check that the compiler is to make; it takes a set of functions for
-  granted, and any set that passes will do, so a function that calls itself may be in it. `run_fine`, `result_live`: the
+- `Results.lean`: functions whose result is a part of what they borrow, with no count of it
+  (`spec/memory_management.md` Rule PR8.5; built in `Results.scala` and `Rc.scala`). `Lends` is the check that the
+  compiler makes; it takes a set of functions for granted, and any set that passes will do, so a function that calls itself may be in it. `run_fine`, `result_live`: the
   result is a part of an argument or a constant, it lives as long as they do, and code that goes on with it reads no freed
   cell. `run_kept`: it is the same in any heap that keeps what is owned. `read_same`: a caller that only reads it needs no
   `dup` and `drop`; `take_ok`, `take_drop`: one that keeps it makes the reference first, and may then give the value up.
@@ -438,16 +438,16 @@ parts, a list its length and its items. A line that starts with `#` is left out.
 no space in it: `CountedCore.scala` writes `_` for each.
 
 - *Program:* `program <name> <list of functions called through a pointer> <list of functions>`.
-- *Function:* `fn <name> <list of parameters> <expression>`, or `fd` in place of `fn` for one
-  with a **destination** (Rule MM7.1). The destination is hidden: it is not among the
-  parameters. A parameter is a variable and 1 if it is borrowed, else 0.
+- *Function:* `fn <name> <list of parameters> <expression>`, or `fl` in place of `fn` for one
+  that **lends its result** (Rule PR8.5), or `fd` for one with a **destination** (Rule MM7.1).
+  The destination is hidden: it is not among the parameters. A parameter is a variable and 1 if it is borrowed, else 0.
 - *Variable:* its class and its name in one word, the same word each time: `b` a reference,
-  `s` a slot, `h` the address of a hole, `o` none of these. An *atom* is a variable, `+` or
+  `s` a slot, `h` the address of a hole, `w` several words that travel together, `o` none of these. An *atom* is a variable, `+` or
   `-` for a known condition, `"` for a string literal, or `_` for what else holds no reference.
   The address of a hole is a parameter or an argument only after the cell with the hole.
-  The mark of a flat value (Rule CM3.9) is written as a string literal: both are static. Words that travel together are
-  one variable of class `o`. What a join takes over and what a word taken out of it gives are followed; that each word
-  is taken once is not.
+  The mark of a flat value (Rule CM3.9) is written as a string literal: both are static. What a join of words (`w`) takes over
+  and what a word taken out of it gives are followed; that each word is taken once is not. Words joined by
+  `fx_words_lent` are lent: the join takes nothing over, and a word is read out of them with `g`, as a field.
 - *Place:* **0** the heap, **1** the function's own frame, **2** its destination, which only an
   `fd` has. A cell without fields is static, whatever its place.
 - *Expression:* `R a` a result, of the function or of a branch; `D x e` a `dup`, then `e`; `X x e` a `drop`; `L x r e` binds

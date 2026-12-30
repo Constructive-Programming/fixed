@@ -11,8 +11,9 @@ import fixed.{CompilationUnit, Compiler}
   * where a function built does more with a parameter than it was compiled for ([[CopyNeeds]]).
   *
   * The format is a list of words, each construct a letter and its parts, a list its length first. A variable is its class
-  * (`b` a reference, `s` a slot, `h` a hole's address, `o` none of these) and its name. A place is 0, the heap, 1, the
-  * function's own frame, or 2, its destination ([[Frames.Area]]).
+  * (`b` a reference, `s` a slot, `h` a hole's address, `w` several words, `o` none of these) and its name. A place is 0, the heap, 1, the
+  * function's own frame, or 2, its destination ([[Frames.Area]]). A function begins with `fn`, with `fd` if it has a
+  * destination, and with `fl` if it lends its result ([[Results]]). A word of several that are lent is written as a field.
   */
 object CountedCore:
   import Atom.Var
@@ -56,7 +57,7 @@ object CountedCore:
       .fold(
         ds => s"# $name: ${ds.headOption.fold("")(_.message.takeWhile(_ != '\n'))}" -> None,
         a =>
-          val lent = Lending(a, mode.frames, Backend.rc)
+          val lent = Lending(a, mode.frames)
           val built =
             if mode.parallel then
               Reductions(lent, Aborts.total(lent.placed.fns, a.arithmetic.isDefined)).p
@@ -75,10 +76,11 @@ object CountedCore:
 
     private def cls(t: CType): String =
       t match
-        case CType.Boxed   => "b"
-        case _: CType.Slot => "s"
-        case CType.Hole    => "h"
-        case _             => "o"
+        case CType.Boxed    => "b"
+        case _: CType.Slot  => "s"
+        case CType.Hole     => "h"
+        case _: CType.Words => "w"
+        case _              => "o"
 
     private def v(x: Var): String = cls(x.ctype) + word(x.name)
 
@@ -98,7 +100,8 @@ object CountedCore:
     def fn(f: Fn): String =
       val lent = built.lent(f.name)
       val ps = f.params.zipWithIndex.map((p, i) => s"${v(p)} ${bit(lent(i))}")
-      s"${if built.placed.takes(f.name) then "fd" else "fn"} ${word(f.name)} ${list(ps)}\n${expr(f.body, place(f.name, _))}"
+      val kind = if built.placed.takes(f.name) then "fd" else if built.lends(f.name).nonEmpty then "fl" else "fn"
+      s"$kind ${word(f.name)} ${list(ps)}\n${expr(f.body, place(f.name, _))}"
 
     /** Where `f` builds `x`. */
     private def place(f: String, x: String): String =
@@ -121,8 +124,9 @@ object CountedCore:
         case Rhs.Call(f, as, false)           =>
           val to = place(x.name)
           s"${if to == "0" then "c" else s"d $to"} ${word(f)} ${atoms(as)}"
-        case Rhs.Catch(f, as)      => s"t ${word(f)} ${atoms(as)}"
-        case Rhs.Call(f, as, true) =>
+        case Rhs.Call(FlatValues.wordLent, List(o, Atom.IntC(i, _)), true) => s"g ${atom(o)} $i"
+        case Rhs.Catch(f, as)                                              => s"t ${word(f)} ${atoms(as)}"
+        case Rhs.Call(f, as, true)                                         =>
           s"r ${word(f)} ${bit(Aborts.records(f))} ${lent(f, as)} ${mask(f, as)} ${atoms(as)}"
         case Rhs.If(c, t, e)                     => s"i ${atom(c)}\n${expr(t, place)}\n${expr(e, place)}"
         case Rhs.Con(_, as) if x.ctype.immediate => s"p 0 ${atoms(as)}"

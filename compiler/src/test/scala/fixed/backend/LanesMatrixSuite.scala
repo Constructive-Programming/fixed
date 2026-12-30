@@ -18,7 +18,7 @@ class LanesMatrixSuite extends munit.FunSuite, EmitHarness, MatrixTests:
         case Right(_) =>
           val a =
             Backend.analyse(unit, mode.budget, steps = mode.steps).fold(ds => fail(s"lowering failed: $ds"), identity)
-          val p = Lending(a, frames = true, Backend.rc)
+          val p = Lending(a, frames = true)
           val sites = List(Forks.calls(p), Lanes.calls(p), Forks.lanes(p)).flatMap(_.values.flatten)
           val name = src.hashCode.abs.toString
           val builds = List(mode, mode.copy(parallel = false)).map(_ -> false)

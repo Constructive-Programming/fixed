@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.62
+**Status:** Draft v0.3.63
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.62.** Rule S4.18: `parMap` and `parFoldMap` take arrays of strings and of records with strings, where the function keeps no part of its argument (`spec/memory_management.md` Rule PR8.5). Before, they were `E113`.
 
 **Changes from v0.3.61.** Rule S4.9.k (owner's decision of 2026-12-30): `Integral` gives laws and no range. What v0.3.61 said, that a type that satisfies it is a range of integers with 0 to 127, is withdrawn: `Integral` removes no effect (`spec/effects.md` Rule E3.6.e.13).
 
@@ -1508,7 +1510,7 @@ cap Parallel extends Functor + Folding:
 
 - Computations that are not the same function over many parts are for `par`, which is syntax and no member: `par f(a(x), b(y))`. It has no function form, since a tuple has two elements (`spec/type_system.md` Rule 5.12), so a function could return the results of two sides at most.
 - `parFoldMap` needs the props of `Monoid` `proved` or `assumed`, which Rule S4.18.b asks of every satisfaction. Where one is assumed and does not hold, the result may differ from the sequential one.
-- `f` may not keep a counted part of its argument, nor a counted value made outside it, in its result: `words.parMap((w) -> Entry.Entry(w, 1))` is `E113` (`spec/memory_management.md` Rule MM17.3). It may read them, and build a new value from them, as `w.concat("!")` does.
+- `f` may not keep a counted part of its argument, nor a counted value made outside it, in its result: `words.parMap((w) -> Entry.Entry(w, 1))` is `E113` (`spec/memory_management.md` Rule MM17.3). It may read them, and build a new value from them: `words.parMap((w) -> w.concat("!"))` and `people.parFoldMap((p) -> p.name.concat("!"))` run in lanes over arrays of strings and of records with strings (`spec/memory_management.md` Rule PR8.5).
 - There are no task handles. A `fork` whose `join` comes later could be joined twice, or never, and its value would cross threads outside a fork.
 - `race` is not one of these: its result depends on timing, so it performs `Concurrent` (`spec/effects.md` Rule E4.7).
 

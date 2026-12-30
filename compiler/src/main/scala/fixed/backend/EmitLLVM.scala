@@ -936,7 +936,7 @@ object EmitLLVM:
 
   /** The operations that are no plain calls of a runtime function with one type. */
   private def special(f: String): Boolean =
-    f == FlatValues.join || f == FlatValues.word || f == Accessors.instance || Accessors.placed(f) ||
+    FlatValues.operations(f) || f == Accessors.instance || Accessors.placed(f) ||
       Variants.operations(f) || Rc.moving(f)
 
   /** Whether `r` runs code of the program as a call and nothing after it. */

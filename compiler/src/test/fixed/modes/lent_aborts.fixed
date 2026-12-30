@@ -1,0 +1,37 @@
+// A lane that lends its result holds no reference to it: where another lane fails, nothing frees it
+// (`spec/memory_management.md` Rules PR8.5, MM17.1.a).
+use std.io.Console
+
+data Names:
+    Nobody
+    Somebody(name: String, others: Names)
+
+rec fn names(n: u64) -> Names = if n == 0: Names.Nobody else: Names.Somebody(n.show(), names(n.wrappingSub(1)))
+
+rec fn from(ns: Names, s: String) -> String =
+    match ns:
+        Names.Nobody => "none"
+        Names.Somebody(n, more) => if n == s: n else: from(more, s)
+
+rec fn num(n: u64, all: u64) -> u64 with Fail of String =
+    if n == 0: (if all > 2000: Fail.fail("too many") else: all) else: num(n.wrappingSub(1), all)
+
+fn all(a: String, b: String, c: String, n: u64) -> String = a.concat(b).concat(c).concat(n.show())
+
+fn three(ns: Names, n: u64) -> String with Fail of String =
+    par all(from(ns, "3"), from(ns, "2"), from(ns, "1"), num(n, n))
+
+fn tried(ns: Names, n: u64) -> String =
+    handle three(ns, n):
+        Fail.fail(e) => e
+        return(s) => s
+
+rec fn again(ns: Names, n: u64, last: String) -> String =
+    if n == 0: last else: again(ns, n.wrappingSub(1), tried(ns, if n.wrappingMul(2) > 100: 2001 else: n))
+
+fn main() -> () with Console =
+    let ns = names(2000)
+    Console.printLine(tried(ns, 2001))
+    Console.printLine(tried(ns, 2000))
+    Console.printLine(again(ns, 200, ""))
+    Console.printLine(from(ns, "1").concat(from(ns, "2")).concat(from(ns, "3")))

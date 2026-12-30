@@ -53,7 +53,14 @@ object Kept:
     val judged = Core.reach(byName.keySet.filter(fip), byName)
     val eligible = fns.filterNot(f => judged(f.name) || Regions.direct(f.body).exists(fip))
     val read = eligible.flatMap(f => Consume.read(demands, f).map(f.name -> _)).toSet
-    val walked = if lanesOnly then Set.empty else walks(eligible.map(f => plain(f.name)))
+    val owns = eligible.map(f => plain(f.name))
+
+    /** Those that a function lends its result out of, once it borrows all it is given ([[Results]]). */
+    val lends = {
+      val unseen = Results.unseen(fns)
+      Results(owns, f => byName(f).params.indices.toSet, f => fip(f) || unseen(f)).withDefaultValue(Set.empty)
+    }
+    val walked = if lanesOnly then Set.empty else walks(owns, lends)
 
     /** The parameters that a copy's calls borrow: those that pay, then those their function only reads. */
     val pays = (if lanesOnly then Set.empty else walked ++ read).groupBy(_._1).values.flatMap(_.toList.sortBy(p =>
@@ -64,8 +71,7 @@ object Kept:
       * caller, a last use would free the value in a second walk.
       */
     val rebuilt = pays -- read
-    val owns = eligible.map(f => plain(f.name))
-    val lendable = lendableIn(owns, _ => true)
+    val lendable = lendableIn(owns, _ => true, lends)
 
     /** Those that a call of the function itself leaves uncounted all the way down: the function reads them, and so does
       * whatever it passes them or a part of them to, no text among them may grow in it ([[Consume.growing]]), and no round
@@ -77,13 +83,16 @@ object Kept:
       rounds(owns.map(f => f.name -> lent.getOrElse(f.name, Set.empty)).toMap).toList.flatMap((f, at) =>
         at.map(f -> _)
       ).toSet
-    val settled = Core.fix(read -- Consume.growing(owns))(among => lendableIn(owns, jumps(among)))
+    val settled = Core.fix(read -- Consume.growing(owns))(among => lendableIn(owns, jumps(among), lends))
 
-    /** The parameters that every call of a function lends it, which its lanes would share: those it only passes on. */
+    /** The parameters that every call of a function lends it, which its lanes would share: those it only passes on, and
+      * does not return, as a loop does the array that it fills.
+      */
+    val stay = lendableIn(owns, _ => true, Results.none)
     val always = eligible.map { f =>
       val again = Regions.calls(f.body).filter(_._2 == f.name).map(_._3)
       val forks = Forks.standing(f).filter(i => again.forall(_(i) == f.params(i)))
-      f.name -> (Lanes.standing(f) ++ Reductions.standing(f) ++ forks).filter(i => (lendable -- settled)((f.name, i)))
+      f.name -> (Lanes.standing(f) ++ Reductions.standing(f) ++ forks).filter(i => (stay -- settled)((f.name, i)))
     }.toMap.withDefaultValue(Set.empty)
 
     /** The code of `v`, its calls that keep an argument going to copies, and the copies it calls. A copy's call of its
@@ -92,15 +101,16 @@ object Kept:
       */
     def version(v: Version): (Fn, Set[Version]) =
       val (f, own) = (byName(v._1), plain(v._1))
-      val source = Consume.lentVars(own, if Forks.lane(f.name) then f.params.indices.toSet else v._2)
+      val source = Consume.lentVars(own, if Forks.lane(f.name) then f.params.indices.toSet else v._2, lends)
       val loops = Consume.tailCalls(f.body, f.name).map((x, _) => x -> (f.name, Consume.inLoop(own, v._2)))
-      val shares = Forks.lane(f.name) || Lanes.loop(f).isDefined
+      val shares = Forks.lane(f.name) || Lanes.loop(f).isDefined || Reductions.standing(f).nonEmpty ||
+        Forks.standing(f).nonEmpty
       val worth = if v._2.isEmpty then rebuilt else pays
-      val lends = if v._2.nonEmpty then lendable else if shares then lendable -- settled else Set.empty
-      val kept = held(own, source).groupMap((x, g, _) => (x, g))((_, g, i) => (g, i))
+      val spares = if v._2.nonEmpty then lendable else if shares then lendable -- settled else Set.empty
+      val kept = held(own, source, lends).groupMap((x, g, _) => (x, g))((_, g, i) => (g, i))
       val to = Regions.calls(f.body).map { (x, g, _) =>
         val (at, rest) = kept.getOrElse((x, g), Nil).partition(worth)
-        val lent = (at ++ rest).filter(lends)
+        val lent = (at ++ rest).filter(spares)
         val walk = if at.isEmpty then Set.empty else Consume.inLoop(plain(g), at.map(_._2).toSet)
         x -> (g, walk ++ lent.map(_._2) ++ always(g))
       }.toMap ++ loops
@@ -117,9 +127,8 @@ object Kept:
       made.toList.filter(_._1._2.nonEmpty).map(_._2).sortBy(_.name)
 
   /** The arguments `f` holds beyond a direct call, `lent` being borrowed: (the call's variable, callee, index). */
-  private def held(f: Fn, lent: Set[Atom.Var]): List[(String, String, Int)] =
-    val holder = Core.lets(f.body).collect { case (x, Accessors.Read(o: Atom.Var, _)) => x -> o }.toMap
-    Consume.liveAfter(f.body, lent, holder)
+  private def held(f: Fn, lent: Set[Atom.Var], lends: Results.Lends): List[(String, String, Int)] =
+    Consume.liveAfter(f.body, lent, Results.holders(f.body, lends), lends = lends)
 
   /** `f` with only what counts as a use of a value: not the cell a `Reuse` names, which has given up what it held by
     * then ([[Rc]]), so that a part moved out of it is not held by it, and not an argument [[Consume]] erases.
@@ -137,25 +146,27 @@ object Kept:
     }
 
   /** Each counted parameter of `f`, with the variables that hold it or a part of it. */
-  private def sources(f: Fn): List[(Int, Set[Atom.Var])] =
-    f.params.indices.toList.filter(f.params(_).ctype.counted).map(i => i -> Consume.lentVars(f, Set(i)))
+  private def sources(f: Fn, lends: Results.Lends): List[(Int, Set[Atom.Var])] =
+    f.params.indices.toList.filter(f.params(_).ctype.counted).map(i => i -> Consume.lentVars(f, Set(i), lends))
 
   /** The parameters whose value a version that borrows them leaves as it is: it reads them and their parts, and passes
     * them only to such parameters and to functions of the runtime that borrow them (Rule PR8.2.b). One that is stored,
-    * returned, or given to code that is not known would be duplicated there. The greatest such set `among` those given.
+    * or given to code that is not known would be duplicated there, and one that is returned, but where the function lends
+    * its result out of this parameter alone. The greatest such set `among` those given.
     */
-  private def lendableIn(fns: List[Fn], among: Param => Boolean): Set[Param] =
+  private def lendableIn(fns: List[Fn], among: Param => Boolean, lends: Results.Lends): Set[Param] =
     val passed = fns.flatMap { f =>
       val lets = Core.lets(f.body)
-      val ends = (f.body :: lets.flatMap((_, rhs) => Core.branches(rhs))).flatMap(FipHeap.tails)
-      sources(f).flatMap { (i, source) =>
+      sources(f, lends).flatMap { (i, source) =>
         val takes = (as: List[Atom]) => as.flatMap(Core.vars).exists(source)
-        val kept = takes(ends) || lets.exists((_, rhs) =>
-          rhs match
-            case _: Rhs.If | _: Rhs.Switch | _: Rhs.Catch | _: Rhs.Prim | Accessors.Read(_, _) => false
-            case Rhs.Call(g, as, runtime) => runtime && takes(RuntimeCalls.args(g, as)._2)
-            case other                    => takes(Core.atoms(other))
-        )
+        val own = lets.filterNot((x, _) => source(x)).flatMap((_, rhs) => Core.branches(rhs))
+        val kept = takes((if lends(f.name) == Set(i) then own else f.body :: own).flatMap(FipHeap.tails)) ||
+          lets.exists((_, rhs) =>
+            rhs match
+              case _: Rhs.If | _: Rhs.Switch | _: Rhs.Catch | _: Rhs.Prim | Accessors.Read(_, _) => false
+              case Rhs.Call(g, as, runtime) => runtime && takes(RuntimeCalls.args(g, as)._2)
+              case other                    => takes(Core.atoms(other))
+          )
         val to = Regions.calls(f.body).flatMap((_, g, as) =>
           as.zipWithIndex.filter((a, _) => takes(List(a))).map((a, j) => (a, (g, j)))
         )
@@ -167,10 +178,10 @@ object Kept:
   /** The parameters that a copy saves counts on: those walked by a recursion, which passes itself a part of the value on
     * the part's last use, and those passed on whole or in part, on the last use, to one.
     */
-  private def walks(fns: List[Fn]): Set[Param] =
+  private def walks(fns: List[Fn], lends: Results.Lends): Set[Param] =
     val steps = fns.flatMap { f =>
-      val kept = held(f, Set.empty).toSet
-      sources(f).flatMap { (i, source) =>
+      val kept = held(f, Set.empty, lends).toSet
+      sources(f, lends).flatMap { (i, source) =>
         Regions.calls(f.body).flatMap((x, g, as) =>
           as.zipWithIndex.collect {
             case (v: Atom.Var, j) if source(v) && !kept((x, g, j)) => ((f.name, i), (g, j), v != f.params(i))
