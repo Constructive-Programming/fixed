@@ -145,8 +145,8 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       ir(name, src, Mode.Default).linesIterator.count(_.contains(boundsAbort))
     assertEquals(
       List("filter_chain", "filter_grid", "phantom_fbp").map(tested),
-      List(3, 3, 1),
-      "the histogram's loop has two versions"
+      List(2, 2, 1),
+      "those of the histogram"
     )
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
@@ -260,19 +260,27 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       .takeWhile(_ != "}").toList
     assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 1, code.mkString("\n"))
 
-  test("a small function with two or three calls is put in their place, one that calls itself or has more is not"):
+  test("a function is put in the place of its calls while its copies stay small, not one that calls itself"):
     val src = header + "fn small(x: u64) -> u64 = if x > 3: x / 3 else: x + 1\n\n" +
       "rec fn down(x: u64) -> u64 with Diverge = if x > 3: down(x / 3).wrappingAdd(1) else: x\n\n" +
       "fn often(x: u64) -> u64 = if x > 7: x / 7 else: x + 3\n\n" +
+      s"fn large(x: u64) -> u64 = x${List.tabulate(30)(i => s".wrappingAdd(x / ${i + 3})").mkString}\n\n" +
       "fn main() -> () with Console + Diverge =\n" +
-      List("small(9)", "small(2)", "down(9)", "down(2)")
+      List("small(9)", "small(2)", "down(9)", "down(2)", "large(1)", "large(2)")
         .appendedAll(List.tabulate(4)(i => s"often($i)")).map(e => s"    Console.printLine($e.show())\n").mkString
     val marked = ir("in_place", src, Mode.Default).linesIterator.filter(_.startsWith("define ")).toList
-    List("small" -> true, "down" -> false, "often" -> false).foreach { (f, is) =>
+    List("small" -> true, "down" -> false, "often" -> true, "large" -> false).foreach { (f, is) =>
       val defined = marked.filter(_.matches(s"""define [^"]*"fx_u_$f[!@"].*"""))
       assert(defined.nonEmpty && defined.forall(_.contains(" alwaysinline {") == is), s"$f: ${defined.mkString("\n")}")
     }
-    check("in_place", src, "3\n3\n4\n2\n3\n4\n5\n6\n")
+    check("in_place", src, "3\n3\n4\n2\n1\n2\n3\n4\n5\n6\n")
+
+  test("a program's code has only functions that something in it names"):
+    for name <- List("forks_known", "lanes_between", "unfold_build") do
+      val source = java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")
+      val code = ir(name, java.nio.file.Files.readString(source), Mode.Default)
+      val named = "@\"fx_u_[^\"]*\"".r.findAllIn(code).toList.groupMapReduce(identity)(_ => 1)(_ + _)
+      assertEquals(named.filter(_._2 == 1).keySet - "@\"fx_u_main\"", Set.empty[String], name)
 
   /** The versions of `callee` that `caller`, or the version of it so named, calls in `modes/<name>.fixed`, each by the entries it leaves out. */
   private def called(name: String, callee: String): String => List[String] =

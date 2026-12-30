@@ -89,7 +89,7 @@ final class EmitLLVM(
     rows.withValue(counted)(module(counted.fns))
 
   private def module(fns: List[Fn]): String =
-    if internal then inlined ++= LoopHints.inlined(fns)
+    if internal && fns.exists(_.name == "main") then inlined ++= LoopHints.inlined(fns)
     signatures ++= fns.map(f => f.name -> f)
     fns.foreach { fn =>
       if Core.lets(fn.body).exists {

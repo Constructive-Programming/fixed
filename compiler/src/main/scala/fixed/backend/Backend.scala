@@ -219,21 +219,31 @@ object Backend:
                FipCalls(read) ++ refused
           ) match
             case Nil =>
+              val entries = exports.map((f, symbol) => forks.second.getOrElse(f, f) -> symbol)
+
+              /** A final binary has only the code that runs, and an inliner that counts calls sees no others. A witness
+                * names the printer of its type. A library keeps all it has.
+                */
+              lazy val linked =
+                if a.fns.exists(_.name == "main") then
+                  forks.from(entries.keySet ++ a.diagnosticWitnesses.values.map(_._1) + "main")
+                else forks
               Right(internal =>
+                val run = if internal then linked else forks
                 Deep.run(EmitLLVM(
-                  forks.placed,
+                  run.placed,
                   internal,
                   a.arithmetic,
                   forks.total,
                   a.diagnosticWitnesses,
                   a.diagnosticNames,
-                  exports.map((f, symbol) => forks.second.getOrElse(f, f) -> symbol),
+                  entries,
                   a.failureKeys,
                   lanes,
-                  forks.offers,
+                  run.offers,
                   a.pkg,
                   a.flat
-                ).program(forks.counted))
+                ).program(run.counted))
               )
             case problems => Left(problems)
         case problems => Left(problems)

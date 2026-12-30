@@ -54,11 +54,11 @@ private[backend] object LoopHints:
   /** Whether `f`'s first parameter is the new array only its loop holds (`Arrays.arrayTabulate`): `noalias`. */
   def fresh(f: Fn): Boolean = f.name.startsWith("Array of ") && Steps.origin(f.name).endsWith(Arrays.loop)
 
-  /** ponytail: a body's count of `let`s and of call sites, whatever they cost; weigh them if code size suffers. */
-  private val (small, few) = (24, 3)
+  /** The most `let`s that the copies of one function add. ponytail: a `let` counts one, whatever it costs. */
+  private val growth = 48
 
-  /** The functions put in place of their calls, with the mark each carries: small ones that a few calls name, nothing
-    * else names, and that never reach themselves. LLVM puts a function with one call in place unasked.
+  /** The functions put in place of their calls, with the mark each carries: those whose copies stay within [[growth]],
+    * that nothing but a call names, and that never reach themselves. LLVM puts a function with one call in place unasked.
     */
   def inlined(fns: List[Fn]): Map[String, String] =
     val byName = fns.map(f => f.name -> f).toMap
@@ -66,6 +66,6 @@ private[backend] object LoopHints:
     val sites = lets.collect { case Rhs.Call(g, _, false) => g }.groupMapReduce(identity)(_ => 1)(_ + _)
     val named = Core.indirectEntries(fns) ++ lets.collect { case Rhs.Catch(g, _) => g } + "main"
     fns.filter { f =>
-      sites.get(f.name).exists(n => n > 1 && n <= few) && !named(f.name) &&
-      Core.lets(f.body).sizeIs <= small && !Core.reach(Core.callees(f.body), byName)(f.name)
+      sites.get(f.name).exists(n => n > 1 && (n - 1) * Core.lets(f.body).size <= growth) && !named(f.name) &&
+      !Core.reach(Core.callees(f.body), byName)(f.name)
     }.map(_.name -> " alwaysinline").toMap

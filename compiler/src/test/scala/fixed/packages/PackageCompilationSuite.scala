@@ -272,6 +272,17 @@ class PackageCompilationSuite extends munit.FunSuite:
       assert(loadedB.llvmIr.exists(_.contains("@\"math.core::addOne\"")))
     }
 
+  test("Rule CM5.5: a library's functions are not marked to be put in the place of their calls"):
+    withTempDir("fixed-pkg-inline-"): dir =>
+      val src = "fn small(x: u64) -> u64 = if x > 3: x / 3 else: x.wrappingAdd(1)\n\n" +
+        "pub fn twice(x: u64) -> u64 = small(x).wrappingAdd(small(x / 2))\n"
+      writeFile(dir.resolve("lib/lib.fixed"), src)
+      val manifest = writeFile(dir.resolve("lib/fixed.json"), manifestJson("lib", List("lib.fixed")))
+      val out = dir.resolve("out")
+      assert(PackageCompiler.compile(manifest, out).isRight)
+      val code = PackageCodec.readPackage(out).toOption.get.llvmIr.get
+      assert(code.contains("fx_u_small") && !code.contains("alwaysinline"), code)
+
   test("Rule MM7.1: a `pub fn` takes the area for its result inside its package only, and may call back"):
     withTempDir("fixed-pkg-dest") { dir =>
       val lists =
