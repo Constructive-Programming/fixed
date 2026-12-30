@@ -76,10 +76,17 @@ fn volume(
 fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 =
     v.cells.at((z * v.height + y) * v.width + x)
 
+type Samples = RandomAccess of (f32, u64)
+
+fn atLeast(n: u64) -> cap of Samples =
+    prop enough: n <= Self.size()
+
 // The `values` from the one at `start`, as a volume.
-fn readVolume(values: is RandomAccess of (f32, u64), start: u64, width: u64, height: u64, depth: u64)
-    -> Volume is sized(width, height, depth) with Overflow + OutOfBounds =
-    volume(width, height, depth, (x, y, z) -> values.at(start + (z * height + y) * width + x).toF64())
+fn readVolume(
+    start: u64, width: u64, height: u64, depth: u64,
+    values: is Samples + atLeast(start + width * height * depth) else OutOfBounds
+) -> Volume is sized(width, height, depth) with Overflow =
+    volume(width, height, depth, (x, y, z) -> values.at(start + ((z * height + y) * width + x)).toF64())
 
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i, build) ->
@@ -237,9 +244,9 @@ fn main() -> () with Console + Overflow + OutOfBounds =
     let values = F32s.F32s(Console.readAll())
     let (places, side) = (120, 100)
     let (width, height) = (192, 243)
-    let geometry = readVolume(values, 0, 3, 4, places)
-    let projections = readVolume(values, places * 12, width, height, places)
-    let truth = readVolume(values, places * (12 + width * height), side, side, side)
+    let geometry = readVolume(0, 3, 4, places, values)
+    let projections = readVolume(places * 12, width, height, places, values)
+    let truth = readVolume(places * (12 + width * height), side, side, side, values)
     let first = place(geometry, 0)
     let q = filtered(weighted(projections, geometry), length(first.right) * first.near / first.far)
     let back = backProjected(q, matrices(geometry, width, height), side, 0.4)

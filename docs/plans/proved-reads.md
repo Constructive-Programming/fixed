@@ -95,6 +95,8 @@ That table was made before the first of these decisions of the owner (2026-12-30
   The first programs to use it are `phantom_fbp`, `sirt` and `phantom_cone`: `rmse` requires two values of one size, `else
   OutOfBounds`. Their `main` does not prove it, so it tests once, and `rmse` reads without a test.
   `psnr` of `lodopab_fbp` and `walnut_fdk` requires the same, and a `truth` that is not empty (`notEmpty()`).
+  Their `readImage` and `readVolume` require input of the size they read (`atLeast(start + width * height)`), so a file
+  that is too short aborts before any work, at the requirement.
 
 ## Cost to a program
 
