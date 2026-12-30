@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.66
+**Status:** Draft v0.3.67
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.66.** Rule E3.6.e.13, point 4 (owner's decision of 2026-12-30): a refinement of a data value reads the size or the sides of a field known by a bound.
 
 **Changes from v0.3.65.** New Rule E3.6.e.14 (owner's decision of 2026-12-30): a requirement on a parameter may name the effect of a call that does not prove it, `b: is Line + sameSizeAs(a) else OutOfBounds`.
 
@@ -564,7 +566,7 @@ fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                        // E107
 1. **What the prover knows of the argument** is what it knows for a read (`spec/stdlib.md` Rules S4.16.e and S4.16.f): the size or sides of what `tabulate` builds and of what `set` gives, on every type, by the laws of Rule S4.16.i.
 2. **It is written** after the capabilities of the bound, `b: is Line + sameSizeAs(a)`, or on a named parameter, `b: L is RandomAccess of (f64, u64) + sameSizeAs(a)`. `b: Line is sameSizeAs(a)` declares a type parameter named `Line`, which is `T004`.
 3. **The type that the generator constrains** says what `Self.width` is. In a `cap of Image`, with `Image` a bound of `Grid`, it is the member; in a `cap of Volume`, with `Volume` a data type, it is the field. So a value whose type has a field named `width` that is not its side is refined by its side.
-4. **A field known by a bound**, `Self.re.width`, is not read yet.
+4. **A field known by a bound** is read too: in a `cap of Wave`, with `data Wave: Wave(re: Image, im: Image)`, `Self.re.width` is the width of the field. It is known of a parameter with the refinement, of a call whose result states it, and of a constructor call by its arguments. An invariant of the data type (`spec/properties.md` Rule P3.2) does not read such a field yet.
 
 **Rule E3.6.e.14 (A requirement that an effect stands for).** (Owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 3.) A refined parameter of a top-level `fn` may end in `else` and an effect:
 

@@ -346,7 +346,8 @@ object Invariants:
               name,
               inner = inner - 1
             )).flatten
-            f.name -> variable(s, of, name).map((n, vt, x) => (List(n -> vt), x)).orElse(nested)
+            f.name ->
+              variable(s, of, name).map((n, vt, x) => (List(n -> vt), x)).orElse(nested).orElse(sides(s, of, name))
           }
           (
             typed.flatMap(_._2.toList.flatMap(_._1)),
@@ -364,6 +365,27 @@ object Invariants:
       val size = s"$name.${Ranges.sizeOf}"
       Some((size, VarType.U64, Value.Sized(Term.Var(size), Some(name))))
     case _ => None
+
+  /** The fields of the variant that the constructor call `c` of the data type `data` builds: name, type and argument. */
+  def fields(s: TyperState, data: Option[SymbolId], c: Trees.StaticCall): List[(String, Type, Tree)] =
+    data.toList.flatMap(s.symbols.variantsOf).filter(_.name == c.method).flatMap(v => s.symbols.fieldsOf(v.id))
+      .zip(c.args.toList.flatten).map((f, a) => (f.name, f.info, a))
+
+  /** What a field reads of a value of type `t`, where that is a bound: its size or its sides, or nothing. A field of
+    * data has those of its own type, and the array has more ([[variable]]).
+    */
+  def measures(s: TyperState, t: Type): List[String] =
+    if Ranges.dataType(s, t).nonEmpty then Nil else Ranges.measuresOf(s, t)
+
+  /** The value named `name` of the bound `t`, by [[measures]], as the goals of a read name them; it is of no variant. */
+  private def sides(s: TyperState, t: Type, name: String): Option[(List[(String, VarType)], Value)] =
+    Option(measures(s, t)).filter(_.nonEmpty).map { ms =>
+      val vt = Ranges.sizeType(s, t).filter(_ => ms == List(Ranges.sizeOf)).getOrElse(VarType.U64)
+      (
+        ms.map(m => s"$name.$m" -> vt),
+        Value.Data("", ms.map(m => m.stripSuffix("()") -> Value.Num(Term.Var(s"$name.$m"))))
+      )
+    }
 
   /** The variable `n` of type `vt` as a value. */
   private def valueOf(n: String, vt: VarType): Value =

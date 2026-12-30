@@ -66,6 +66,43 @@ class BoundRefinementSuite extends munit.FunSuite:
       "fn g(a: Line, b: Line) -> f64 = if a.size() <= b.size(): dot(a, b) else: 0.0" -> List(E107 -> "b")
     )
 
+  test("a refinement of a data value reads the sizes and the sides of its fields that are known by a bound"):
+    val types = """data Wave:
+                  |    Wave(re: Image, im: Image)
+                  |
+                  |fn squares(n: u64) -> cap of Wave =
+                  |    prop real: Self.re.width == n && Self.re.height == n
+                  |    prop imaginary: Self.im.width == n && Self.im.height == n
+                  |
+                  |fn ones(w: u64, h: u64) -> Image with Overflow = Grid.tabulate(w, h, (_x, _y) -> 1.0)
+                  |
+                  |fn even(n: u64) -> Wave is squares(n) with Overflow = Wave.Wave(ones(n, n), ones(n, n))
+                  |
+                  |fn sum(n: u64, w: Wave is squares(n)) -> f64 =
+                  |    upto(n).fold(0.0, (rows, y) -> upto(n).fold(rows, (s, x) -> s + w.re.at(x, y) * w.im.at(y, x)))
+                  |
+                  |data Two:
+                  |    Two(a: Line, b: Line)
+                  |
+                  |fn alike() -> cap of Two =
+                  |    prop long: Self.a.size() == Self.b.size()
+                  |
+                  |fn both(t: Two is alike()) -> f64 = dot(t.a, t.b)
+                  |
+                  |fn made(a: Line, b: Line) -> f64 = if a.size() == b.size(): both(Two.Two(a, b)) else: 0.0
+                  |""".stripMargin
+    accepted(
+      types,
+      s"$types\nfn g(n: u64) -> f64 with Overflow =\n    let w = even(n)\n    sum(n, w) + sum(n, even(n))",
+      s"$types\nfn g(n: u64) -> f64 with Overflow = sum(n, Wave.Wave(ones(n, n), ones(n, n)))"
+    )
+    refused(
+      types.replace("ones(n, n))", "ones(n, 3))") -> List(E107 -> "Wave.Wave(ones(n, n), ones(n, 3))"),
+      s"$types\nfn g(n: u64, w: Wave) -> f64 = sum(n, w)" -> List(E107 -> "w"),
+      s"$types\nfn g(n: u64, m: u64, w: Wave is squares(m)) -> f64 = sum(n, w)" -> List(E107 -> "w"),
+      s"$types\nfn g(a: Line, b: Line) -> f64 = both(Two.Two(a, b))" -> List(E107 -> "Two.Two(a, b)")
+    )
+
   test("the sides of a grid known by a bound are proved at a call, and are those its `tabulate` was given"):
     def made(w: String, h: String) = s"Grid.tabulate($w, $h, (_x, _y) -> 1.0)"
     accepted(
@@ -82,8 +119,12 @@ class BoundRefinementSuite extends munit.FunSuite:
     )
 
   test("a field with the name of a side is not the side"):
-    accepted(s"${odd()}fn g(o: Odd) -> f64 = if o.width == o.tall: diagonal(o) else: 0.0")
-    refused(s"${odd()}fn g(o: Odd) -> f64 = if o.width == o.height: diagonal(o) else: 0.0" -> List(E107 -> "o"))
+    val made = s"${odd()}fn made(n: u64) -> Odd is square() = Odd.Odd(n, 0, n)"
+    accepted(s"${odd()}fn g(o: Odd) -> f64 = if o.width == o.tall: diagonal(o) else: 0.0", made)
+    refused(
+      s"${odd()}fn g(o: Odd) -> f64 = if o.width == o.height: diagonal(o) else: 0.0" -> List(E107 -> "o"),
+      made.replace("(n, 0, n)", "(n, n, 0)") -> List(E107 -> "Odd.Odd(n, n, 0)")
+    )
 
   test("the `tabulate` of a grid type gives the sides it takes, or is an error"):
     val swapped = odd("Odd.Odd(h, 0, w)")

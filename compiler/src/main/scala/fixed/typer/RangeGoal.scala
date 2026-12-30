@@ -197,8 +197,10 @@ final private[typer] class RangeGoal(
     val data = s.typeOf(t).filter(Invariants.value(s, _, "").isDefined)
     (t, data) match
       case (c: Trees.StaticCall, Some(ty)) if DataEquality.builds(s, ty, c.method) =>
-        val fields = Invariants.value(s, ty, "").toList.flatMap(_._2.fields.map(_._1))
-        Invariants.Value.Data(c.method, fields.zip(c.args.toList.flatten.map(operand(_, scope))))
+        def read(of: Type, a: Tree) = Invariants.measures(s, of) match
+          case Nil => operand(a, scope)
+          case ms  => measuring(a, scope, ms, of, VarType.U64)
+        Invariants.Value.Data(c.method, Invariants.fields(s, dataOf(c, scope), c).map((f, of, a) => f -> read(of, a)))
       case (_, Some(ty)) =>
         val v = held(path(t, scope).getOrElse(s"#${opaque.next()}"), ty)
         t match
@@ -493,13 +495,8 @@ final private[typer] class RangeGoal(
           read.collectFirst { case (_, v, of) if value == Term.Var(v) => of }.getOrElse(value)
         }
       )
-    case c @ Trees.StaticCall(_, v, Some(args), _) if arrays && dataOf(c, scope).isDefined =>
-      val fields = dataOf(c, scope).toList.flatMap(s.symbols.variantsOf).filter(_.name == v)
-        .flatMap(d => s.symbols.fieldsOf(d.id).map(_.name))
-      ownSize(t, m, scope).orElse(fields.zip(args).filterNot(_ => ofGrid(s, dataOf(c, scope), m)).collectFirst {
-        case (`m`, a)                       => term(a, scope)
-        case (f, a) if m.startsWith(s"$f.") => size(a, m.stripPrefix(s"$f."), scope, vt)
-      }.flatten)
+    case c @ Trees.StaticCall(_, _, Some(_), _) if arrays && dataOf(c, scope).isDefined =>
+      ownSize(t, m, scope).orElse(Option.when(!ofGrid(s, dataOf(c, scope), m))(field(c, m, scope, vt)).flatten)
     case _ =>
       path(t, scope).map { p =>
         val v = if ofGrid(s, dataOf(t, scope), m) then s"$p.$m()" else s"$p.$m"
@@ -520,10 +517,19 @@ final private[typer] class RangeGoal(
   private def part(t: Tree, d: Option[SymbolId], m: String, scope: Map[String, SymbolId], vt: VarType): Option[Term] =
     if !ofGrid(s, d, m) then size(t, sides.find(side => m == s"$side()").getOrElse(m), scope, vt)
     else
-      path(t, scope).map { p =>
-        vars(s"$p.$m") = vt
-        Term.Var(s"$p.$m")
-      }
+      t match
+        case c: Trees.StaticCall => field(c, m, scope, vt)
+        case _                   => path(t, scope).map { p =>
+            vars(s"$p.$m") = vt
+            Term.Var(s"$p.$m")
+          }
+
+  /** The field `m` of what the constructor call `c` builds, or the part of a field that `m` spells. */
+  private def field(c: Trees.StaticCall, m: String, scope: Map[String, SymbolId], vt: VarType): Option[Term] =
+    Invariants.fields(s, dataOf(c, scope), c).collectFirst {
+      case (`m`, _, a)                       => term(a, scope)
+      case (f, _, a) if m.startsWith(s"$f.") => size(a, m.stripPrefix(s"$f."), scope, vt)
+    }.flatten
 
   /** The data type of `t`, which may be a name with no type of its own. */
   private def dataOf(t: Tree, scope: Map[String, SymbolId]): Option[SymbolId] =

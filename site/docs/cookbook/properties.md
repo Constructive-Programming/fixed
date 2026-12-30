@@ -823,6 +823,17 @@ fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
 the arrays or by a test, `if a.size() == b.size(): dot(a, b) else: 0.0`;
 otherwise the call is `E107`.
 
+A refinement of a data value reads the sizes of its fields the same way:
+
+```fixed
+data Wave:
+    Wave(re: Image, im: Image)
+
+fn squares(n: u64) -> cap of Wave =
+    prop real: Self.re.width == n && Self.re.height == n
+    prop imaginary: Self.im.width == n && Self.im.height == n
+```
+
 With `else` and an effect, a call that does not prove the requirement
 tests it, and performs the effect if the test fails:
 

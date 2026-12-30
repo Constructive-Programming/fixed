@@ -78,7 +78,8 @@ That table was made before the first of these decisions of the owner (2026-12-30
 - **A refinement in place of a proof at the call.** The compiler part is built (`spec/effects.md` Rule E3.6.e.13). A
   function such as `rmse` or `bilinear` states what it needs of its parameters, as `voxel` in `phantom_cone` does:
   `b: is Line + sameSizeAs(a)`. `Grid` has the law `built`, so a grid made with `tabulate(n, n, f)` is square on every
-  type. A field known by a bound (`w.re.width`, as in `mri_sense`) is not read yet. The programs change one at a time.
+  type. A refinement of a data value reads a field known by a bound (`Self.re.width`, for `mri_sense`). The programs
+  change one at a time.
 - **Stage 3 is a pair of functions from one declaration.** Built (`typer/Requirements.scala`, `spec/effects.md` Rule
   E3.6.e.14). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
   OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested
