@@ -198,7 +198,7 @@ private[backend] object Panics:
               case None => combine(cases.map((_, c) => expr(c, env)))
         case Rhs.Call(f, as, runtime) =>
           if runtime then
-            if Panics.panicRuntime(f) then Res(true, UnknownVal, false)
+            if Panics.ends(f) then Res(true, UnknownVal, false)
             else Res(false, UnknownVal, true)
           else
             val args = as.map(eval(_, env))
@@ -294,5 +294,6 @@ private[backend] object Panics:
           case _ => Some((constant(a).getOrElse(UnknownVal), spent))
       }
 
-  private def panicRuntime(f: String): Boolean =
+  /** Whether the runtime function `f` ends the program, or begins the message it ends with. */
+  def ends(f: String): Boolean =
     f.startsWith("fx_panic") || f == "fx_unreachable"

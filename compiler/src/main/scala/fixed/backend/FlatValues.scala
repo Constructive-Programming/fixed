@@ -419,6 +419,15 @@ object FlatValues:
   private def taking(all: Var, ws: List[Var])(rest: Expr): Expr =
     ws.zipWithIndex.foldRight(rest) { case ((w, i), b) => Let(w, Word(all, i), b) }
 
+  /** `as`, arguments of a closure, for `k`, a call of its code that takes each word of a value alone; `base` names them. */
+  def apart(base: String, as: List[Atom])(k: List[Atom] => Expr): Expr =
+    as.zipWithIndex.foldLeft(k) {
+      case (k, (v @ Var(_, CType.Words(ts)), i)) =>
+        val ws: List[Var] = ts.zipWithIndex.map((t, j) => Var(s"$base.a$i.$j", t))
+        more => taking(v, ws)(k(ws ++ more))
+      case (k, (a, _)) => more => k(a :: more)
+    }(Nil)
+
   /** `fns` with the parameters that are joined words as one parameter for each word, but for code that is called without
     * being known: once the closures that code calls are known ([[Steps]], [[Dispatch]]), most of it is not.
     */

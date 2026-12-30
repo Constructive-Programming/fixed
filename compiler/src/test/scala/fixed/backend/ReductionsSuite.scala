@@ -54,6 +54,7 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
     List(
       loop("<", "n", s"$test\n        else: $next") -> false,
       loop("<", "n", s"let _ = $test else: 0\n        $next") -> false,
+      loop("<", "n", s"let _ = if i + 1 >= a.size(): unreachable else: 0\n        $next") -> false,
       loop("<=", "a.size()", s"let w = a.at(i / 2 + 1) * 3\n        $next") -> true
     ).foreach { (before, is) =>
       val src = program("start(Updating.tabulate(4, (i) -> i), n)", before)

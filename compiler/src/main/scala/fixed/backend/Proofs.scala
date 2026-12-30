@@ -35,18 +35,10 @@ final private[backend] class Proofs(
   def free(x: Var): Boolean = spans(x.name) != Span.NoSpan && !sites(spans(x.name))
 
   /** Whether the call `y` in `f`, which runs `steps` first, must wait for something of `between`, the first side and
-    * what follows it before `y`, that `steps` does not have.
+    * what follows it before `y`, that `steps` does not have. `loops`: `y` calls the next round of the loop `f`, and
+    * `between` is the rest of the round. What that does itself comes after the code it needs, so only `y` counts.
     */
-  def wait(f: Fn, between: List[(Var, Rhs)], steps: List[(Var, Rhs)], y: Var): Boolean =
-    wait(f, between, steps, y, alone = false)
-
-  /** Whether `y`, by which a round of the loop `f` calls the next, is proved safe by code of `round`, the rest of it: the
-    * next one then can't start without this one. What the round itself does comes after the code it needs.
-    */
-  def next(f: Fn, round: List[(Var, Rhs)], y: Var): Boolean =
-    wait(f, round, Nil, y, alone = !copied(y.name))
-
-  private def wait(f: Fn, between: List[(Var, Rhs)], steps: List[(Var, Rhs)], y: Var, alone: Boolean): Boolean =
+  def wait(f: Fn, between: List[(Var, Rhs)], steps: List[(Var, Rhs)], y: Var, loops: Boolean = false): Boolean =
     def at(ls: List[(Var, Rhs)]) = ls.map((x, _) => spans(x.name.stripSuffix(".on")))
     def nested(ls: List[(Var, Rhs)]) = ls.flatMap((x, r) => (x, r) :: Core.branches(r).flatMap(Core.lets))
     val mine = spans(y.name) :: at(nested(steps))
@@ -57,7 +49,7 @@ final private[backend] class Proofs(
     val lateAt = at(late)
     val inlined = lateAt.contains(Span.NoSpan) || late.exists((x, _) => copied(x.name))
     def runs(r: Relied)(t: Span) =
-      mine.contains(t) || !alone && !known(t) && {
+      mine.contains(t) || !(loops && !copied(y.name)) && !known(t) && {
         val (own, end) = (!copied(y.name) && r.unit.encloses(spans(y.name)), spans(y.name).end)
         here.exists(_.encloses(t)) && !lateAt.exists(_.encloses(t)) && !(own && t.start >= end)
       }
@@ -79,10 +71,10 @@ private[backend] object Proofs:
     case (x, _)           => Some(x)
   }
 
-  /** Whether `r` itself may stop: a call, a check, or a branch that has one. */
+  /** Whether `r` itself may stop: a call, a check, `unreachable`, or a branch that has one. */
   private def stops(r: Rhs): Boolean =
     r match
-      case Rhs.Call(g, _, runtime)               => !runtime || Aborts.records(g)
-      case _: Rhs.CallClosure | _: Rhs.CallTable => true
-      case _                                     =>
+      case Rhs.Call(g, _, runtime) => !runtime || Aborts.records(g) || Panics.ends(g)
+      case _: Rhs.CallClosure | _: Rhs.CallTable | _: Rhs.Catch | _: Rhs.Panic => true
+      case _                                                                   =>
         Between.checks(r) || Core.branches(r).exists(Core.lets(_).exists((_, r) => stops(r)))

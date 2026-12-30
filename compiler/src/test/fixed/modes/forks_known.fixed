@@ -345,6 +345,33 @@ rec fn climbs(a: Array of u64, i: u64 is below(a), n: u64, acc: u64) -> u64 with
         let _ = if i + 1 >= a.size(): Fail.fail(8) else: 0
         climbs(a, i + 1, n, acc.wrappingAdd(v))
 
+// `unreachable` stops as an abort does: here the last element ends the loop, or the call before, sooner.
+rec fn vouched(a: Array of u64, i: u64 is below(a), n: u64, acc: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if i >= n: acc
+    else:
+        let v = slow(9, a.at(i))
+        let _ = if a.at(i) == 3: Fail.fail(i) else: 0
+        let w = if i + 1 >= a.size(): unreachable else: 1
+        vouched(a, i + 1, n, acc.wrappingAdd(v).wrappingAdd(w))
+
+rec fn walled(a: Array of u64, i: u64 is below(a), n: u64, acc: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if i >= n: acc
+    else:
+        let v = slow(9, a.at(i))
+        let _ = if a.at(i) == 3: Fail.fail(i) else: 0
+        if i + 1 >= a.size():
+            let _z = slow(3, v)
+            unreachable
+        else: walled(a, i + 1, n, acc.wrappingAdd(v))
+
+rec fn trusted(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: if i < a.size(): slow(1000000, z) else: Fail.fail(9)
+    else:
+        let x = trusted(k - 1, i, a, z)
+        let w = if i >= a.size(): unreachable else: 1
+        let y = trusted(k - 1, i, a, a.at(i) % 4)
+        x.wrappingAdd(y).wrappingAdd(w)
+
 fn shown(r: () -> u64 with Fail of u64 + OutOfBounds + Overflow + DivideByZero + Diverge) -> String with Diverge =
     handle r():
         Fail.fail(e) => s"failed $e"
@@ -384,4 +411,7 @@ fn main() -> () with Console + Diverge =
         Console.printLine(shown(() -> copies(3, n, a, 2)))
         Console.printLine(shown(() -> parts(3, n, Updating.tabulate(6, (i) -> i), 2).i))
         Console.printLine(shown(() -> rounds(n, a)))
-        Console.printLine(shown(() -> if 0 < a.size(): climbs(a, 0, n, 0) else: 0)))
+        Console.printLine(shown(() -> if 0 < a.size(): climbs(a, 0, n, 0) else: 0))
+        Console.printLine(shown(() -> if 0 < a.size(): vouched(a, 0, n, 0) else: 0))
+        Console.printLine(shown(() -> if 0 < a.size(): walled(a, 0, n, 0) else: 0))
+        Console.printLine(shown(() -> trusted(3, n, a, 2))))
