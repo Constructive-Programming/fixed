@@ -1,15 +1,16 @@
 package fixed.core
 
-/** Local bindings overlay the global scope. Facts and enclosing lambda elements retain their defining scopes.
-  * `callee` allows references to refined functions in call position. `paths` traces pattern binders to the scrutinee.
-  * `receiving` identifies the enclosing operation clause and whether it handles the prelude's Fail.fail.
-  * A nested function starts outside that clause. `filling` is the `tabulate` call whose arguments are typed; `filled`
-  * holds each position parameter of each enclosing `tabulate` lambda, the count it is below, the call and the scope
-  * around it. `passing` holds the lambdas passed for a parameter with a refined function type, by the call that is
-  * typed, with that type's parameters; `met` what each parameter of an enclosing such lambda met. `folding`, `steady`: a [[Steady]] value's step, passed.
-  * `cases`: each callback of the derived `fold` or `para` that is typed, with the value it takes apart and the path of
-  * each of its parameters that is a field of it. `seedBounds`: the bounds of the seed components of an `unfold` step,
-  * by its seed parameter; `unfolding`: the step lambda whose arguments are being typed, with those bounds.
+/** Local bindings overlay the global scope. Facts and enclosing lambda elements retain their defining scopes. `passed`:
+  * the facts that code before gave because it did not stop, with that code. `callee` allows references to refined
+  * functions in call position. `paths` traces pattern binders to the scrutinee. `receiving`: the enclosing operation
+  * clause and whether it handles the prelude's Fail.fail. `filling`: the `tabulate` call whose arguments are typed;
+  * `filled`: each position parameter of each enclosing `tabulate` lambda, the count it is below, the call and the scope
+  * around it. `passing`: the lambdas passed for a parameter with a refined function type, by the call that is typed,
+  * with that type's parameters; `met`: what each parameter of an enclosing such lambda met. `folding`, `steady`: a
+  * [[Steady]] value's step, passed. `cases`: each callback of a derived `fold` or `para` that is typed, with the value
+  * it takes apart and the path of each of its parameters that is a field of it. `seedBounds`: the bounds of the seed
+  * components of an `unfold` step, by its seed parameter; `unfolding`: the step lambda whose arguments are being typed,
+  * with those bounds. `inside`: the nested `fn`s and the lambdas with a name that the code is in, innermost first.
   */
 final case class Context(
     local: Map[String, SymbolId],
@@ -17,6 +18,7 @@ final case class Context(
     owner: SymbolId,
     resume: Option[(Type, Type)] = None,
     facts: List[(fixed.ast.Tree, Map[String, SymbolId])] = Nil,
+    passed: List[(fixed.ast.Tree, fixed.util.Span)] = Nil,
     elements: List[(SymbolId, Elem, Map[String, SymbolId])] = Nil,
     elementLambda: Option[(fixed.ast.Tree, Elem)] = None,
     callee: Option[fixed.util.Span] = None,
@@ -33,12 +35,14 @@ final case class Context(
     seedBounds: Map[SymbolId, List[SeedBound]] = Map.empty,
     unfolding: Option[(fixed.ast.Tree, List[SeedBound])] = None,
     cases: List[(fixed.ast.Tree, SymbolId, List[Option[String]])] = Nil,
-    body: Option[SymbolId] = None
+    body: Option[SymbolId] = None,
+    inside: List[fixed.util.Span] = Nil
 ):
   /** The `fn` or the member's `body` that the code is in. */
   def caller: SymbolId = body.getOrElse(owner)
 
-  def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
+  def bind(name: String, id: SymbolId): Context =
+    if name == "_" then this else copy(local = local.updated(name, id))
 
   def lookup(name: String): Option[SymbolId] =
     val found = local.get(name)

@@ -105,6 +105,25 @@ The same holds for a call of a member, `One.One.step(i, n)`, where the
 type is known and the program holds the one body that runs. Through a
 bound, `x: is Step`, any body may run, so its effects stay.
 
+A nested function, or a lambda with a name, that is only ever called runs
+only from those calls, so it knows what holds at each of them. And the
+code after an `if` that stops knows that it did not stop:
+
+```fixed
+fn shift(a: Array of u64, i: u64, n: u64) -> u64 with OutOfBounds =
+    let next = (k: u64) -> a.at(k + 1)
+    if i < n && n < a.size(): next(i) else: 0
+
+fn after(i: u64, n: u64) -> u64 with Fail of u64 =
+    let _ = if i < n: 0 else: Fail.fail(i)
+    i + 1
+```
+
+Neither performs `Overflow`, and the read in `next` has no test. A name
+that is passed on, as in `xs.map(next)`, may be called from anywhere, so
+its code then knows only what its own place says ([`effects.md` Rule
+E3.6.e.14](../effects.md)).
+
 A lambda given to the derived `fold` knows the invariants of the value
 it takes the fields of, as a case of a `match` does: with
 `prop ok: forall (w: Self) -> 0 < w.i`, `w.fold((i, k) -> k / i)` divides
@@ -154,6 +173,25 @@ laws and props like this one in the prelude
 The built-in integer types are `Integral`; floats are not. A type of
 your own writes `T satisfies Integral` and an `assume prop` for each
 law, which the prover cannot show of its operators.
+
+Generic code over `Integral` is checked like any other. The prover takes
+the type parameter for a range of integers that it does not know, with 0
+to 127 in it, so what it shows holds of every type a caller may pass:
+
+```fixed
+fn next(i: N is Integral, n: N) -> N = if i < n: i + 1 else: i
+
+fn far(i: N is Integral) -> N with Overflow = i + 200
+
+fn byte(i: u8) -> u8 = if i < 9: far(i) else: 0
+```
+
+`next` performs no `Overflow`: `i + 1` is at most `n`. Nothing in `far`
+says that 200 fits, so it keeps the effect, and `byte` loses it again,
+since at `u8` the sum is below 256. A type of your own that is `Integral`
+promises to be such a range ([`effects.md` Rule
+E3.6.e.13](../effects.md)). With `Numeric` alone the type may be a float,
+and nothing is shown.
 
 The prover uses every prop of the file that is proved or assumed when it
 decides whether an operation or a read needs a check. You do not name it

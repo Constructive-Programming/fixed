@@ -127,4 +127,35 @@ fn app(x: F) -> u64 =
 fn ends(n: u64) -> u64 = if n == 0: 1 else: app(F.F((y) -> app(y)))
 @call ends(0)
 @more
-=> yes (gap 1) | yes (gap 1)
+=> E080 | E080
+
+## row the same with Diverge
+@code
+data F:
+    F(f: F -> u64 with Diverge)
+
+fn app(x: F) -> u64 with Diverge =
+    match x:
+        F.F(f) => f(x)
+
+fn ends(n: u64) -> u64 with Diverge = if n == 0: 1 else: app(F.F((y) -> app(y)))
+@call ends(0)
+@more  + Diverge
+=> yes | E113
+
+## row through an operation that gives a function of its own effect
+@code
+effect Next:
+    fn next -> (() -> u64 with Next)
+
+fn again() -> u64 with Next = (Next.next())()
+
+fn ends(n: u64) -> u64 =
+    if n == 0: 1
+    else:
+        handle again():
+            Next.next() => resume(again)
+            return(v) => v
+@call ends(0)
+@more
+=> E080 | E080

@@ -72,7 +72,21 @@ object Namer:
     val (entered, decls) = mapAccum(program, items)(enterTopLevel)
     val typed = typeAll(entered, decls.flatten)
     val table = unshadowed(typed.table, typed.global)
-    (table.copy(scope = typed.global, prelude = stdlib.global, modules = base.modules), typed.diags.reverse)
+    (
+      table.copy(scope = typed.global, prelude = stdlib.global, modules = base.modules),
+      typed.diags.reverse ++ repeated(unit)
+    )
+
+  /** `T003` at each parameter of a `fn` or a lambda in `unit` with the name of one before it, but `_`
+    * (`spec/type_system.md` Rule 4.3.d): what is known of a parameter is known by its name.
+    */
+  private def repeated(unit: Tree): List[Diagnostic] =
+    Trees.subtrees(unit).collect {
+      case fn: Trees.FnLike    => fn.params.map(p => p.name -> p.span)
+      case l: Trees.LambdaExpr => l.params.map(p => p.name -> p.span)
+    }.flatMap(ps => ps.filter(_._1 != "_").diff(ps.distinctBy(_._1))).map((name, at) =>
+      Diagnostic(Severity.Error, DiagCode.T003, at, s"duplicate definition: parameter $name", None)
+    )
 
   /** A prelude declaration whose name a top-level declaration of the program takes is renamed
     * `prelude.<name>`: the backend names functions, generated code and tables after it, and the two

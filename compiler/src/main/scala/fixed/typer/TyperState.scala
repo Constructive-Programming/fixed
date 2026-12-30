@@ -24,9 +24,8 @@ final case class ClauseInfo(
 
 /** Threaded typer state (`docs/plans/phase-3-typer.md` §3.4): the type side table, the symbol table (local bindings join
   * it), the unifier and the diagnostics so far (newest first). `rigidBounds` are the bounds of a capability member's own
-  * type parameters while one of its bodies is typed, with `Self`, `Part` and the capability's arguments substituted
-  * (`Declarations.memberBody`); the unifier reads them too ([[unifying]]). Member bodies do not nest, so the map is
-  * empty outside one. `inPrelude` holds while the prelude's own code is typed (`TyperPhase.inPrelude`). `constants`: the
+  * type parameters while one of its bodies is typed (`Declarations.memberBody`); the unifier reads them too
+  * ([[unifying]]). `inPrelude` holds while the prelude's own code is typed (`TyperPhase.inPrelude`). `constants`: the
   * values of constant `let` bindings by symbol; `lets`: the initialiser of each `let` binding by symbol, with its scope;
   * `folded`: each constant operation with its value; `assumed`: each operation or literal decided before its type was
   * known, and whether it divides ([[Ranges]]); `propOps`: such operations of prop bodies. `unused`: each effect a `fn`
@@ -46,13 +45,13 @@ final case class ClauseInfo(
   * ([[Elements]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]). `ownSizes`: the size or the
   * sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the laws of a size that a
   * satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may know as it knows
-  * a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place, where typing it once found it
-  * ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call
-  * ([[Invariants]]). `effectful`: the constants whose value performs an effect that ends with the evaluation of it
-  * (`spec/type_system.md` Rule 5.13, item 2). `released`: the arithmetic effects that a `release` may perform, which no
-  * table removes. `fnBodies`: the declaration of each top-level `fn` by its symbol, for the helpers a bounded unfold's
-  * seed bounds inline ([[UnfoldBounds]]). `unfoldBounds`: each bounded `unfold` of this round whose step keeps seed
-  * bounds ([[UnfoldBounds]]). `written`: the result as written of each `fn` whose body settled it ([[Results]]).
+  * a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place ([[Unfolding.Choices]]). `invariants`: the
+  * props of each data type; `predicates`: what a condition may call ([[Invariants]]). `effectful`: the constants whose
+  * value performs an effect (`spec/type_system.md` Rule 5.13, item 2). `released`: the arithmetic effects that a
+  * `release` may perform, which no table removes. `fnBodies`: the declaration of each top-level `fn`; `unfoldBounds`:
+  * each bounded `unfold` of this round whose step keeps seed bounds ([[UnfoldBounds]]). `written`: the result as written
+  * of each `fn` whose body settled it ([[Results]]). `knots`: the fields and operations whose use performs `Diverge`
+  * ([[Positivity]]). `locals`: the calls of each local function, by its span; none where a use is no call ([[LocalCalls]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -108,7 +107,9 @@ final case class TyperState(
     released: Set[SymbolId] = Set.empty,
     fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
     unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
-    written: Map[SymbolId, Type] = Map.empty
+    written: Map[SymbolId, Type] = Map.empty,
+    knots: Set[SymbolId] = Set.empty,
+    locals: Map[Span, Option[List[LocalCall]]] = Map.empty
 ):
   /** This state with the table `next`, which extends its own, and a type table of its own. */
   def on(next: SymbolTable): TyperState = copy(types = types.copied, symbols = next, members = MemberTables(next))

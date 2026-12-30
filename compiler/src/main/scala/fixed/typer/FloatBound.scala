@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.ast.*
-import fixed.core.{SymbolId, Type}
-import fixed.prover.VarType
+import fixed.core.{Context, SymbolId, Type}
+import fixed.prover.{CmpOp, Formula, Term, VarType}
 import fixed.util.Span
 
 /** One side of a float `u` that a condition states (`spec/effects.md` Rule E3.6.e.7): `value`, a literal or the integer
@@ -69,3 +69,53 @@ private[typer] object FloatBound:
       s.typeOf(e).map(s.unifier.resolve).collect { case Type.PrimType(p) => p }.flatMap(VarType.integer)
         .map(vt => Right(e -> vt) -> at)
     case _ => None
+
+/** What the conditions known at the site of `goal` say of floats and their truncations; `named`: that `goal` reads the
+  * site's own code, not that of an element, whose bindings are renamed and have no bound.
+  */
+final private[typer] class FloatBounds(
+    s: TyperState,
+    ctx: Context,
+    goal: RangeGoal,
+    named: () => Boolean
+):
+  /** The bounds of the float `u` in `scope`, a binding or a field read ([[FloatBound]]), each with the code before the
+    * site that it comes from.
+    */
+  private def of(u: Tree, scope: Map[String, SymbolId]): List[(FloatBound, List[Span])] =
+    goal.path(u, scope).filter(_ => named()).toList.flatMap(p =>
+      for
+        (c, at) <- ctx.facts
+        (x, b) <- Ranges.conjuncts(c).flatMap(FloatBound.in(s, _, at)) if goal.path(x, at).contains(p)
+      yield b -> goal.ran(c, ctx)
+    )
+
+  /** Whether the float `u` truncated is in the range of `vt`, by the conditions known here (Rule E3.6.e.7). */
+  def truncates(u: Tree, vt: VarType): Boolean =
+    val known = of(u, ctx.local).filter(_._1.within(vt))
+    goal.reliance.needed(known.flatMap(_._2))
+    known.map(_._1.upper).distinct.sizeIs == 2
+
+  /** The floats whose bounds are being read: an integer that one is compared with may be its own truncation. */
+  private val reading = scala.collection.mutable.Set.empty[String]
+
+  /** The float `u` truncated to a `vt`, one variable wherever it is written. It is at least each integer `u` is known to
+    * be at least; where `u` is not negative, it is below each that `u` is below, since it is not above `u`.
+    */
+  def truncated(u: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
+    goal.path(u, scope).filter(_ => FloatBound.isFloat(s, u)).fold(goal.fresh(vt)) { p =>
+      val name = s"$p.truncated(${vt.spelling})"
+      goal.vars(name) = vt
+      if reading.add(name) then
+        val known = of(u, scope)
+        val above = known.collect { case (b, code) if b.positive => code }
+        for
+          (b, code) <- known if !b.upper || above.nonEmpty
+          e <- b.integer.flatMap(goal.term(_, _))
+          op = if !b.upper then CmpOp.Ge else if b.strict then CmpOp.Lt else CmpOp.Le
+        do
+          val bound = goal.reliance.on(code, List(Formula.Cmp(op, Term.Var(name), e)))
+          goal.hyps ++= goal.reliance.on(if above.contains(Nil) then Nil else above.flatten, bound)
+        val _ = reading.remove(name)
+      Term.Var(name)
+    }

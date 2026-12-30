@@ -72,7 +72,7 @@ object Aborts:
         Let(flag, read, Let(x, inner, tested(rhs, x, body, rt, ids, known, pending = true)))
       case Let(x, rhs @ Rhs.Call(f, _, true), Expr.Ret(_)) if always(f) => Let(x, rhs, Expr.Ret(Atom.UnitC))
       case Let(x, rhs, body) if body != Expr.Ret(x) && leavesOne(rhs)   =>
-        val out: Atom.Var = Atom.Var(s"exit.${ids.next()}", rt)
+        val out: Atom.Var = Atom.Var(s"exit.0${ids.next()}", rt)
         val moved = rhs.mapBranches(b => go(if stops(b) then b else followed(b, x, body), rt, ids, known))
         Let(out, moved, Expr.Ret(out))
       case Let(x, rhs, body) =>
@@ -115,8 +115,8 @@ object Aborts:
 
   /** `rest`, which returns an `rt`, behind the `n`th test of its function: skipped if the program is aborting. */
   private[backend] def check(rt: CType, rest: Expr, n: Int): Expr =
-    val flag: Atom.Var = Atom.Var(s"aborting.$n", CType.Bool)
-    val out: Atom.Var = Atom.Var(s"exit.$n", rt)
+    val flag: Atom.Var = Atom.Var(s"aborting.0$n", CType.Bool)
+    val out: Atom.Var = Atom.Var(s"exit.0$n", rt)
     Let(
       flag,
       Rhs.Call(test, Nil, runtime = true),

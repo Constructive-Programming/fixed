@@ -191,7 +191,7 @@ private[backend] object Lanes:
   final case class Verdict(refused: Option[String], open: Map[Atom.Var, String], gifts: Map[Int, Int] = Map.empty)
 
   /** What `p` lets a lane do. */
-  final class Check(p: Lending.Prepared):
+  final class Check(val p: Lending.Prepared):
     val byName = p.counted.map(f => f.name -> f).toMap
     private val dispatched = p.counted.filter(f => Dispatch.calls(f.name)).flatMap(f => Core.callees(f.body))
       .map(Steps.origin).toSet
@@ -418,7 +418,7 @@ private[backend] object Lanes:
     * and the bound, and calls `f` for parts of them through a function that reads the other arguments from a record on
     * this stack, which is released after: the call may be in a loop.
     */
-  def call(x: String, f: String, loop: Loop, args: List[String], n: Int): Emitted =
+  def call(x: String, f: String, loop: Loop, args: List[String], n: String): Emitted =
     val name = s"@fx_lane.$n"
     val types = args.map(_.takeWhile(_ != ' '))
     val env = types.mkString("{ ", ", ", " }")

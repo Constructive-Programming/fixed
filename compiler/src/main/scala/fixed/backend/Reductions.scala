@@ -166,15 +166,11 @@ object Reductions:
           case Let(x, Rhs.Call(f.name, as, false), Ret(y))              => x == y && next(as)
           case _ if fails(e)                                            => true
           case Let(x, r, Ret(y)) if x == y && Core.branches(r).nonEmpty => Core.branches(r).forall(go)
-          case Let(_, r, b)    => !(r +: Core.branches(r).flatMap(Core.lets).map(_._2)).exists(calls(f.name)) && go(b)
+          case Let(_, r, b)    => !(r +: Core.branches(r).flatMap(Core.lets).map(_._2)).exists(again(f.name)) && go(b)
           case Expr.Drop(_, b) => go(b)
           case Expr.Dup(_, b)  => go(b)
           case Ret(_)          => false
       go(e)
-
-    private def calls(f: String)(r: Rhs): Boolean = r match
-      case Rhs.Call(`f`, _, false) | Rhs.Catch(`f`, _) => true
-      case _                                           => false
 
     /** Whether `e` ends the program or the function here. */
     private def fails(e: Expr): Boolean = e match
@@ -287,7 +283,29 @@ object Reductions:
       val all = built(p, total, sized).p
       val check = Lanes.Check(all)
       val runs = all.counted.map(f => f.name -> f).toMap
-      sized.map((l, n) => (l, n, check.why(runs(l.runs), None).refused))
+      sized.map((l, n) =>
+        (l, n, Option.when(ahead(p, l))(early).orElse(check.why(runs(l.runs), None).refused))
+      )
+
+  private val early = "a round holds a check that is proved safe only once the round before it has got that far"
+
+  /** Whether what a round of `l` does is proved safe by code of the round before it that may stop: a run would start
+    * without that code ([[Proofs]]). A branch that does not come to the next round ends the loop (`rounds`).
+    */
+  private def ahead(p: Lending.Prepared, l: Loop): Boolean =
+    val round = Core.lets(l.count.step)
+    val next = again(l.f.name)
+    def beside(x: Var) = round.map((_, r) => Core.branches(r).map(Core.lets)).exists(sides =>
+      sides.exists(_.exists(_._1 == x)) && sides.exists(!_.exists((_, r) => next(r)))
+    )
+    round.exists((x, r) =>
+      next(r) &&
+        (p.a.proofs.wait(l.f, round.filterNot(_._1 == x), Nil, x, loops = true) || !p.a.proofs.free(x) && beside(x))
+    )
+
+  private def again(f: String)(r: Rhs): Boolean = r match
+    case Rhs.Call(`f`, _, false) | Rhs.Catch(`f`, _) => true
+    case _                                           => false
 
   /** The calls of loops that carry a value from round to round, by caller, and why each stays in order, if it does. */
   def calls(p: Lending.Prepared): Map[String, List[Lanes.Site]] =

@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
-import fixed.prover.{CmpOp, Formula, Obligation, Products, Props, Prover, Result, Term, VarType}
+import fixed.prover.{CmpOp, Formula, IntSort, Obligation, Products, Props, Prover, Result, Term, VarType}
 import fixed.typer.RangeGoal.{maxBranches, maxBranchings, reading, zeroC}
 import fixed.typer.Ranges.{
   bounded,
@@ -16,7 +16,6 @@ import fixed.typer.Ranges.{
   ofGrid,
   sides,
   sizeOf,
-  sizeType,
   spelled,
   tails
 }
@@ -40,7 +39,7 @@ final private[typer] class RangeGoal(
     branches: Boolean = false,
     receiver: Option[Tree] = None
 ):
-  val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
+  val vars = scala.collection.mutable.LinkedHashMap.empty[String, IntSort]
   val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
   private val opaque = Iterator.from(1)
   private val instances = Iterator.from(1)
@@ -51,12 +50,19 @@ final private[typer] class RangeGoal(
     * equality ([[premise]]).
     */
   private val naming = scala.collection.mutable.Stack[SymbolId => String](spelled(s, _))
-  def name(id: SymbolId): String = ctx.paths.get(id).fold(alias(id).getOrElse(naming.top(id))) { (d, suffix) =>
+  private val ids = scala.collection.mutable.Map.empty[String, SymbolId]
+  def name(id: SymbolId): String = ctx.paths.get(id).fold(alias(id).getOrElse {
+    ids(naming.top(id)) = id
+    naming.top(id)
+  }) { (d, suffix) =>
     val root = name(d)
     if typed(s.symbols(d).info).isEmpty then premise(d)
     invariants(root, s.symbols(d).info, suffix)
     root + suffix
   }
+
+  /** The premises that hold because code before this site returned. */
+  private[typer] val reliance = Reliance(s, ctx, site)
 
   /** The initialiser of the `let` that binds `id`, not an integer or a `bool`, and its scope. */
   private def letOf(id: SymbolId): Option[(Tree, Map[String, SymbolId])] =
@@ -74,18 +80,25 @@ final private[typer] class RangeGoal(
     if suffix.nonEmpty && invariantsOf.add(root + suffix.takeWhile(_ != '.')) then
       val (vs, fs) = Invariants.facts(s, t, root, suffix, accepted)
       vars ++= vs
-      hyps ++= fs
+      hyps ++= reliance.on(ids.get(root.takeWhile(c => c != '.' && c != '/')).toList.flatMap(reliance.bound), fs)
 
-  def inRange(v: Term, vt: VarType): Formula =
-    Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(vt.lo)), Formula.Cmp(CmpOp.Le, v, Term.Const(vt.hi)))
+  def inRange(v: Term, vt: IntSort): Formula =
+    Formula.And(Formula.Cmp(CmpOp.Ge, v, least(vt)), Formula.Cmp(CmpOp.Le, v, vt.greatest))
 
-  /** The type of the prover a Fixed type has: a primitive one, or the assumed literal variable. */
-  private def typed(t: Type): Option[VarType] = s.unifier.resolve(t) match
+  /** The least value of `vt`, whose limits this goal then names ([[IntegerParams]]). */
+  def least(vt: IntSort): Term =
+    vars ++= IntegerParams.limits(vt)
+    vt.least
+
+  /** The type of the prover a Fixed type has: a primitive one, a type parameter of integers, or the assumed literal
+    * variable.
+    */
+  private[typer] def typed(t: Type): Option[IntSort] = s.unifier.resolve(t) match
     case Type.PrimType(p)                               => VarType.named(p)
     case Type.TypeVar(id) if assumed.exists(_._1 == id) => assumed.map(_._2)
-    case _                                              => None
+    case other                                          => IntegerParams.sort(s, other)
 
-  private def intType(t: Tree): Option[VarType] = s.types.get(t).flatMap(typed).filter(_ != VarType.Bool)
+  private def intType(t: Tree): Option[IntSort] = s.types.get(t).flatMap(typed).filter(_ != VarType.Bool)
 
   /** Binding `id`'s variable, if it is an integer. */
   private def variable(id: SymbolId): Option[Term] =
@@ -106,10 +119,12 @@ final private[typer] class RangeGoal(
     */
   private def premise(id: SymbolId): Unit =
     if premised.add(id -> name(id)) then
-      (Elements.declared(s, id)(using ctx) ++ returnedTo(id)).foreach(stated(_, bound(id)))
-      s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach(v =>
-        hyps += Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)
-      )
+      Elements.declared(s, id)(using ctx).foreach(stated(_, bound(id)))
+      returnedTo(id).foreach(stated(_, bound(id), reliance.bound(id)))
+      s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach { v =>
+        typed(s.symbols(id).info).foreach(vars(name(id)) = _)
+        hyps ++= reliance.on(reliance.bound(id), List(Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)))
+      }
       UnfoldBounds.assumeSeed(this, id)
 
   /** What the call that initialises binding `id`, not an integer, states of its result: an integer's is stated with its
@@ -132,7 +147,7 @@ final private[typer] class RangeGoal(
       val (a, scope) = m.args.find(_._1 == p).fold(named(p))((_, a, scope) => (a, scope))
       (Refinements.measuredAs(s, m, p), a) match
         case (List(`sizeOf`), _) =>
-          val vt = sizeType(s, s.symbols(p).info).getOrElse(indexType(m))
+          val vt = IntegerParams.ofSize(s, s.symbols(p).info).getOrElse(indexType(m))
           Invariants.Value.Sized(size(a, sizeOf, scope, vt).getOrElse(fresh(vt)))
         case (both @ _ :: _, _) =>
           def side(m: String) = Invariants.Value.Num(size(a, m, scope, VarType.U64).getOrElse(fresh(VarType.U64)))
@@ -146,13 +161,13 @@ final private[typer] class RangeGoal(
     Trees.Ident(n, Span.NoSpan) -> Map(n -> id)
 
   /** The type of the size of the receiver of the member call that met `m`: that of the refined index. */
-  private def indexType(m: Met): VarType =
+  private def indexType(m: Met): IntSort =
     m.args.find((p, _, _) => s.symbols.refinementsOf(p).nonEmpty).flatMap((_, i, _) => intType(i)).getOrElse(
       VarType.U64
     )
 
-  private def stated(m: Met, self: => Invariants.Value): Unit =
-    m.refinements.foreach(r => claim(m.copy(refinements = List(r)), self).foreach(hyps ++= _))
+  private def stated(m: Met, self: => Invariants.Value, by: List[Span] = Nil): Unit =
+    m.refinements.foreach(r => claim(m.copy(refinements = List(r)), self).foreach(hyps ++= reliance.on(by, _)))
 
   /** Binding `id` as a value: an integer, a `bool`, an array by its size or a data value by its fields. */
   private def bound(id: SymbolId): Invariants.Value =
@@ -168,7 +183,7 @@ final private[typer] class RangeGoal(
       vars ++= vs
       invariants(name, t, ".")
       v
-    }).orElse(sizeType(s, t).map { vt =>
+    }).orElse(IntegerParams.ofSize(s, t).map { vt =>
       val size = s"$name.$sizeOf"
       vars.getOrElseUpdate(size, vt)
       Invariants.Value.Sized(Term.Var(size))
@@ -184,8 +199,9 @@ final private[typer] class RangeGoal(
       case (_, Some(ty)) =>
         val v = held(path(t, scope).getOrElse(s"#${opaque.next()}"), ty)
         t match
-          case _: Trees.Apply | _: Trees.MemberCall => result(t, scope).foreach(stated(_, v))
-          case _                                    => ()
+          case _: Trees.Apply | _: Trees.MemberCall =>
+            result(t, scope).foreach(stated(_, v, reliance.code(t, scope)))
+          case _ => ()
         v
       case _ => value(t, scope)
 
@@ -208,14 +224,14 @@ final private[typer] class RangeGoal(
           v
         }
 
-  private def fresh(vt: VarType): Term = Term.Var(freshName(vt))
+  private[typer] def fresh(vt: IntSort): Term = Term.Var(freshName(vt))
 
-  private def freshName(vt: VarType): String =
+  private def freshName(vt: IntSort): String =
     val name = s"#${opaque.next()}"
     vars(name) = vt
     name
 
-  private def binding(n: String, scope: Map[String, SymbolId]): Option[(String, VarType)] =
+  private def binding(n: String, scope: Map[String, SymbolId]): Option[(String, IntSort)] =
     scope.get(n).orElse(ctx.global.get(n)).filter { id =>
       val k = s.symbols(id).kind
       k == SymKind.ValueParam || k == SymKind.Local
@@ -232,7 +248,7 @@ final private[typer] class RangeGoal(
   def term(t: Tree, scope: Map[String, SymbolId], sure: Boolean = true): Option[Term] =
     import Trees.BinOperator.*
     def ranged(v: Term) =
-      if sure then intType(t).foreach(vt => hyps += inRange(v, vt))
+      if sure then intType(t).foreach(vt => hyps ++= reliance.on(List(t.span), List(inRange(v, vt))))
       v
     t match
       case Trees.IntLit(v, _) => Some(Term.Const(v))
@@ -261,7 +277,7 @@ final private[typer] class RangeGoal(
         }
       case Trees.BinOp(op @ (Div | Mod), a, b, _) if sure && !isLiteral(b) =>
         intType(t).zip(term(a, scope)).zip(term(b, scope)).map { case ((vt, x), y) =>
-          val (q, r) = divided(x, y, vt)
+          val (q, r) = divided(x, y, vt, t.span)
           if op == Div then q else r
         }
 
@@ -274,7 +290,7 @@ final private[typer] class RangeGoal(
             val neg = Term.Sub(zeroC, y)
             hyps += Formula.Implies(gt(y, zeroC), Formula.And(lt(r, y), gt(r, neg)))
             hyps += Formula.Implies(lt(y, zeroC), Formula.And(gt(r, y), lt(r, neg)))
-            hyps += Formula.Cmp(CmpOp.Neq, y, zeroC)
+            hyps ++= reliance.on(List(t.span), List(Formula.Cmp(CmpOp.Neq, y, zeroC)))
           }
           term(a, scope, sure).foreach(x =>
             hyps += Formula.Implies(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Ge, r, zeroC))
@@ -302,7 +318,7 @@ final private[typer] class RangeGoal(
           .orElse(intType(m).map(rangeOnly(m, scope, _)))
       case m @ Trees.MethodCall(u, op @ ("truncateToI64" | "truncateToU64" | "truncateToU8"), None | Some(Nil), _)
           if sure && arrays && member(m, "Float", op) =>
-        intType(m).map(truncated(u, scope, _))
+        intType(m).collect { case vt: VarType => floats.truncated(u, scope, vt) }
       case m @ Trees.MethodCall(a, _, None | Some(Nil), _)
           if measured(m).isDefined && (sure || path(a, scope).isDefined) =>
         intType(m).flatMap(vt =>
@@ -314,42 +330,8 @@ final private[typer] class RangeGoal(
       case _: Trees.Apply | _: Trees.MemberCall if sure => called(t, scope)
       case _                                            => intType(t).map(rangeOnly(t, scope, _))
 
-  /** The bounds that the conditions known at this site state of the float `u` in `scope`, a binding or a field read
-    * ([[FloatBound]]). An element's own bindings, which are renamed, have none.
-    */
-  private def floatBounds(u: Tree, scope: Map[String, SymbolId]): List[FloatBound] =
-    path(u, scope).filter(_ => naming.size == 1).toList.flatMap(p =>
-      for
-        (c, at) <- ctx.facts
-        (x, b) <- conjuncts(c).flatMap(FloatBound.in(s, _, at)) if path(x, at).contains(p)
-      yield b
-    )
-
-  /** Whether the float `u` truncated is in the range of `vt`, by the conditions known here (Rule E3.6.e.7). */
-  def truncates(u: Tree, vt: VarType): Boolean =
-    val (above, below) = floatBounds(u, ctx.local).filter(_.within(vt)).partition(_.upper)
-    above.nonEmpty && below.nonEmpty
-
-  /** The floats whose bounds are being read: an integer that one is compared with may be its own truncation. */
-  private val truncating = scala.collection.mutable.Set.empty[String]
-
-  /** The float `u` truncated to a `vt`, one variable wherever it is written. It is at least each integer `u` is known to
-    * be at least; where `u` is not negative, it is below each that `u` is below, since it is not above `u`.
-    */
-  def truncated(u: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
-    path(u, scope).filter(_ => FloatBound.isFloat(s, u)).fold(fresh(vt)) { p =>
-      val name = s"$p.truncated(${vt.spelling})"
-      vars(name) = vt
-      if truncating.add(name) then
-        val known = floatBounds(u, scope)
-        for
-          b <- known if !b.upper || known.exists(_.positive)
-          e <- b.integer.flatMap(term(_, _))
-        do
-          hyps += Formula.Cmp(if !b.upper then CmpOp.Ge else if b.strict then CmpOp.Lt else CmpOp.Le, Term.Var(name), e)
-        val _ = truncating.remove(name)
-      Term.Var(name)
-    }
+  /** What the conditions known here say of floats and their truncations. */
+  private[typer] val floats = FloatBounds(s, ctx, this, () => naming.size == 1)
 
   /** Counts the `if`s and `match`es read, at most [[maxBranchings]]. */
   private val branchings = Iterator.from(1)
@@ -365,12 +347,12 @@ final private[typer] class RangeGoal(
   /** [[branched]] for what `read` gives of each branch, a value of type `vt`, after `before` read each name in `t`. One
     * that is the same in every branch is the value.
     */
-  private def branches(t: Tree, vt: VarType)(
+  private def branches(t: Tree, vt: IntSort)(
       read: (Tree, Map[String, SymbolId]) => Option[Term]
   )(before: String => Any): Option[Term] =
     s.contextOf(t).map(_.facts.size).flatMap(leaves(s, t, _)) match
       case Some(List((end, facts, local))) =>
-        facts.foreach(known)
+        facts.foreach(known(_, _, reliance.code(t, local)))
         read(end, local)
       case Some(ends) if ends.nonEmpty && ends.size <= maxBranches && branchings.next() <= maxBranchings =>
         Trees.subtrees(t).collect { case Trees.Ident(n, _) => n }.distinct.foreach(before)
@@ -378,7 +360,7 @@ final private[typer] class RangeGoal(
         val (values, cases) = ends.map { (end, facts, local) =>
           val value = scala.collection.mutable.ListBuffer.empty[Term]
           val held = within {
-            facts.foreach(known)
+            facts.foreach(known(_, _))
             value ++= read(end, local)
             value.foreach(x => hyps += Formula.Cmp(CmpOp.Eq, v, x))
           }
@@ -387,7 +369,8 @@ final private[typer] class RangeGoal(
         values.distinct match
           case List(List(one)) => Some(one)
           case _               =>
-            hyps += cases.reduce(Formula.Or(_, _))
+            hyps += reliance.of(cases.reduce(Formula.Or(_, _)), cases)
+            val _ = reliance.on(reliance.code(t, ctx.local), hyps.lastOption)
             Some(v)
       case _ => None
 
@@ -404,7 +387,7 @@ final private[typer] class RangeGoal(
     invariantsOf.filterInPlace(checked)
     measuredOnce.filterInPlace(sizes)
     divisions.filterInPlace((d, _) => divided(d))
-    added.reduceOption(Formula.And(_, _)).getOrElse(Formula.Lit(true))
+    reliance.of(added.reduceOption(Formula.And(_, _)).getOrElse(Formula.Lit(true)), added)
 
   /** The quotient and the remainder of each division read, by its operands: `i / n` and `i % n` are of one division. */
   private val divisions = scala.collection.mutable.Map.empty[(Term, Term), (Term, Term)]
@@ -412,12 +395,15 @@ final private[typer] class RangeGoal(
   /** The quotient `q` and the remainder `r` of `x / y` or `x % y` on type `vt` that ran, so `y != 0` and the quotient
     * fits (else it aborted): `x == q * y + r`, `r` nearer zero than `y` and of `x`'s sign (truncating).
     */
-  private def divided(x: Term, y: Term, vt: VarType): (Term, Term) =
+  private def divided(x: Term, y: Term, vt: IntSort, at: Span): (Term, Term) =
     divisions.getOrElseUpdate(
       (x, y), {
         val (q, r) = (fresh(vt), fresh(vt))
-        hyps += Formula.Cmp(CmpOp.Neq, y, zeroC)
-        hyps ++= Products.division(x, y, Products.unsigned(Obligation(vars.toList, Nil, Formula.Lit(true))))(q, r)
+        val unsigned = Products.unsigned(Obligation(vars.toList, Nil, Formula.Lit(true)))
+        hyps ++= reliance.on(
+          List(at),
+          Formula.Cmp(CmpOp.Neq, y, zeroC) +: Products.division(x, y, unsigned)(q, r)
+        )
         (q, r)
       }
     )
@@ -451,7 +437,7 @@ final private[typer] class RangeGoal(
     * `tabulate(n, f)` and `tabulate(w, h, f)` the argument, of `a.set(i, v)` that of `a`, and of a call the one its
     * callee's table states.
     */
-  private def size(t: Tree, m: String, scope: Map[String, SymbolId], vt: VarType): Option[Term] = t match
+  private def size(t: Tree, m: String, scope: Map[String, SymbolId], vt: IntSort): Option[Term] = t match
     case c @ Trees.StaticCall(_, "tabulate", Some(args), _) if arrays && s.types.isTabulate(c) =>
       relied += c
       if args.size > 2 then lawless += c
@@ -476,7 +462,7 @@ final private[typer] class RangeGoal(
           relied += t
           if sides.contains(m) then lawless += t
           val (r, read) = applied(tb, z.vars, args)
-          hyps ++= z.hyps.map(Obligation.renamed(_, r))
+          hyps ++= reliance.on(reliance.code(t, scope), z.hyps.map(Obligation.renamed(_, r)))
           val value = Obligation.renamed(z.value, r)
           read.collectFirst { case (_, v, of) if value == Term.Var(v) => of }.getOrElse(value)
         }
@@ -491,21 +477,24 @@ final private[typer] class RangeGoal(
     case _ =>
       path(t, scope).map { p =>
         val v = if ofGrid(s, dataOf(t, scope), m) then s"$p.$m()" else s"$p.$m"
-        vars(v) = vt
+        vars(v) =
+          IntegerParams.typeIn(s, t, scope).filter(_ => m == sizeOf).flatMap(IntegerParams.ofSize(s, _)).getOrElse(vt)
         if measuredOnce.add(v) then
           val from = t match
             case Trees.Ident(n, _) if arrays =>
               scope.get(n).flatMap(startOf).flatMap((init, at) => size(init, m, at, vt))
             case _ => None
-          (ownSize(t, m, scope).toList ++ from.filter(_ != Term.Var(v)))
-            .foreach(z => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
+          hyps ++= reliance.on(
+            reliance.code(t, scope),
+            (ownSize(t, m, scope).toList ++ from.filter(_ != Term.Var(v))).map(Formula.Cmp(CmpOp.Eq, Term.Var(v), _))
+          )
         Term.Var(v)
       }
 
   /** What `t` has for `m`, a part of a value of data type `d` as its variable's name spells it: a size, a side or a
     * field, which is no side of a grid type with a field of that name.
     */
-  private def part(t: Tree, d: Option[SymbolId], m: String, scope: Map[String, SymbolId], vt: VarType): Option[Term] =
+  private def part(t: Tree, d: Option[SymbolId], m: String, scope: Map[String, SymbolId], vt: IntSort): Option[Term] =
     if !ofGrid(s, d, m) then size(t, sides.find(side => m == s"$side()").getOrElse(m), scope, vt)
     else
       path(t, scope).map { p =>
@@ -515,10 +504,7 @@ final private[typer] class RangeGoal(
 
   /** The data type of `t`, which may be a name with no type of its own. */
   private def dataOf(t: Tree, scope: Map[String, SymbolId]): Option[SymbolId] =
-    val of = t match
-      case Trees.Ident(n, _) => scope.get(n).map(s.symbols(_).info)
-      case _                 => s.typeOf(t)
-    of.flatMap(dataType(s, _))
+    IntegerParams.typeIn(s, t, scope).flatMap(dataType(s, _))
 
   /** The sizes the data types give themselves that this goal read ([[OwnSizes.Own.through]]). */
   def sizesRead: Set[OwnSizes.Key] = ownRead.toSet
@@ -555,7 +541,7 @@ final private[typer] class RangeGoal(
 
   /** Whether the value of `body` has the size or side `m` of `x`, a binding in scope there, and the calls relied on. */
   def keeps(body: Tree, x: String, m: String): Option[List[Tree]] =
-    val vt = ctx.local.get(x).flatMap(id => sizeType(s, s.symbols(id).info)).getOrElse(VarType.U64)
+    val vt = ctx.local.get(x).flatMap(id => IntegerParams.ofSize(s, s.symbols(id).info)).getOrElse(VarType.U64)
     size(Trees.Ident(x, body.span), m, ctx.local, vt).zip(size(body, m, ctx.local, vt)).filter { (a, b) =>
       a == b || !unknown(b) && {
         assumeFacts()
@@ -579,10 +565,10 @@ final private[typer] class RangeGoal(
     */
   private def applied(
       table: EffectTable,
-      vs: List[(String, VarType)],
+      vs: List[(String, IntSort)],
       args: List[Argument]
   ): (String => String, List[(String, String, Term)]) =
-    val r = adopt(vs, table.params, terms(args))
+    val r = adopt(vs, table.params, args)
     val read =
       for
         (q, a, scope) <- args
@@ -623,7 +609,8 @@ final private[typer] class RangeGoal(
     vs.isEmpty || premises.exists(h => vs.exists(Obligation.names(h)))
 
   /** The obligation left of a read's `goal` that nothing here can prove. */
-  private def unasked(goal: Formula): Option[Obligation] = entry(goal).orElse(Some(Obligation(Nil, Nil, goal)))
+  private def unasked(goal: Formula): Option[Obligation] =
+    reliance.handed(Option.unless(atCalls(goal, reading))(entry(goal).getOrElse(Obligation(Nil, Nil, goal))))
 
   /** The positions that the `tabulate`s around this site pass are below their counts, and those below 2^63: the array
     * is allocated before the first one, the runtime refuses a longer one, and no side of a grid with a cell exceeds it.
@@ -642,7 +629,7 @@ final private[typer] class RangeGoal(
     * to their arguments and what it reads of the others to the same of theirs, which it gives too ([[applied]]).
     */
   def taken(call: EffectTables.Call, e: Obligation): (Formula, List[(String, String, Term)]) =
-    val (r, read) = applied(call.table, e.vars.collect { case (n, vt: VarType) => n -> vt }, call.args)
+    val (r, read) = applied(call.table, e.vars.collect { case (n, vt: IntSort) => n -> vt }, call.args)
     hyps ++= e.hypotheses.map(Obligation.renamed(_, r))
     assumeFacts()
     (Obligation.renamed(e.goal, r), read)
@@ -678,7 +665,7 @@ final private[typer] class RangeGoal(
   private def called(a: Tree, scope: Map[String, SymbolId]): Option[Term] =
     def made = members.valued(a)(argument(_, scope))(
       returned(a, scope).orElse(intType(a).map(rangeOnly(a, scope, _))).map { v =>
-        result(a, scope).foreach(stated(_, Invariants.Value.Num(v)))
+        result(a, scope).foreach(stated(_, Invariants.Value.Num(v), reliance.code(a, scope)))
         v
       }
     )
@@ -700,7 +687,7 @@ final private[typer] class RangeGoal(
   /** An integer of type `vt` known by its type's range only: one variable wherever it is written where it is a
     * field read or, in a prop body, a call with named arguments ([[callName]]), else a fresh one.
     */
-  private def rangeOnly(t: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
+  private def rangeOnly(t: Tree, scope: Map[String, SymbolId], vt: IntSort): Term =
     path(t, scope).orElse(callName(t, scope)).fold(fresh(vt)) { name =>
       vars(name) = vt
       Term.Var(name)
@@ -712,7 +699,7 @@ final private[typer] class RangeGoal(
     else None
 
   /** A field read on a binding, `p.x` or `p.a.b`: the same value wherever it is written. */
-  private def path(t: Tree, scope: Map[String, SymbolId]): Option[String] = t match
+  private[typer] def path(t: Tree, scope: Map[String, SymbolId]): Option[String] = t match
     case Trees.Ident(n, _) => scope.get(n).orElse(ctx.global.get(n)).map { id =>
         if typed(s.symbols(id).info).isEmpty then premise(id)
         name(id)
@@ -767,21 +754,22 @@ final private[typer] class RangeGoal(
     ctx.local.values.filter(id => s.symbols.refinementsOf(id).nonEmpty || ctx.met.contains(id)).toList.sortBy(_.toInt)
       .foreach(premise)
 
-  private def known(c: Tree, scope: Map[String, SymbolId]): Unit =
+  private def known(c: Tree, scope: Map[String, SymbolId], by: List[Span] = Nil): Unit =
     conjuncts(c).foreach { t =>
-      formula(t, scope, true, true).foreach(hyps += _)
+      hyps ++= reliance.on(by, formula(t, scope, true, true))
       for (a, b) <- DataEquality.operands(s, t); ty <- s.typeOf(a) do
         for v <- DataEquality.variants(s, ty); (x, y) <- whole(a, ty, v, scope).zip(whole(b, ty, v, scope)) do
-          hyps ++= DataEquality.same(x, y)
+          hyps ++= reliance.on(by, DataEquality.same(x, y))
         for e <- DataEquality.written(s, ctx, ty) if accepted(e.prop) do
-          hyps ++= Invariants.read(s.symbols, e.says, Map(e.a -> operand(a, scope), e.b -> operand(b, scope))).toOption
-      if receiver.nonEmpty then Ranges.reads(t).foreach(ran(_, scope))
+          val says = Invariants.read(s.symbols, e.says, Map(e.a -> operand(a, scope), e.b -> operand(b, scope)))
+          hyps ++= reliance.on(by, says.toOption)
+      if receiver.nonEmpty then Passed.reads(t).foreach(ran(_, scope, by))
     }
 
   /** The call `m` of an `at` ran: its position is in range, as the built-in array's `at` stops past the end. A program's
     * own need not, so this is a premise only where `m`'s receiver is one of [[receivers]].
     */
-  private def ran(m: Trees.MethodCall, scope: Map[String, SymbolId]): Unit =
+  private def ran(m: Trees.MethodCall, scope: Map[String, SymbolId], by: List[Span]): Unit =
     val measures =
       if member(m, "DenseIndexed", "at") then List(sizeOf) else if member(m, "Grid", "at") then sides else Nil
     for
@@ -789,11 +777,10 @@ final private[typer] class RangeGoal(
       (i, side) <- m.args.toList.flatten.zip(measures)
       n <- size(m.receiver, side, scope, VarType.U64)
       x <- term(i, scope)
-    do placed(n, x)
+    do hyps ++= reliance.on(by, placed(n, x))
 
   /** The position `x` is one below `n`. */
-  def placed(n: Term, x: Term): Unit =
-    hyps ++= List(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, x, n))
+  def placed(n: Term, x: Term): List[Formula] = List(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, x, n))
 
   /** The value `receiver` and those it is made of by `set`, all of one type and of one size where that is the built-in
     * array. What is taken of them needs no check that it is ([[onCalls]]): the goal is a refinement of the type's own
@@ -809,8 +796,11 @@ final private[typer] class RangeGoal(
       case _                 => Nil
     (t, scope) :: from
 
+  /** The code before the site that ran if the condition `c`, known at `at`, holds. */
+  private[typer] def ran(c: Tree, at: Context): List[Span] = at.passed.collect { case (p, code) if p eq c => code }
+
   private def facts(at: Context): Unit =
-    at.facts.foreach(known)
+    at.facts.foreach((c, scope) => known(c, scope, ran(c, at)))
     at.elements.foreach((p, e, around) => element(variable(p), e, around.values.toSet))
 
   /** `x` (a parameter bound in a lambda whose surrounding scope holds the bindings `shared`) is an
@@ -821,35 +811,47 @@ final private[typer] class RangeGoal(
     */
   private def element(x: Option[Term], e: Elem, shared: Set[SymbolId]): Unit =
     val outer = naming.top
-    val args = terms(e.args)
     e.from.fold {
       val inst = instances.next()
       naming.push(id => if shared(id) then outer(id) else s"${outer(id)}~$inst")
       x.zip(term(e.head, e.at.local)).foreach((v, h) => hyps += Formula.Cmp(CmpOp.Eq, v, h))
       facts(e.at)
       val _ = naming.pop()
-    }(id => s.known.summaries.get(id).foreach(summarised(x, _, args)))
-
-  /** Each parameter of a call with its argument as a term, where it is one. */
-  private def terms(args: List[(SymbolId, Tree, Map[String, SymbolId])]): List[(SymbolId, Term)] =
-    args.flatMap((q, a, scope) => term(a, scope).map(q -> _))
+    }(id => s.known.summaries.get(id).foreach(summarised(x, _, e.args)))
 
   /** `x` is an element of a builder's summary `sm`, at a call whose arguments are `args`. */
-  private def summarised(x: Option[Term], sm: Summary, args: List[(SymbolId, Term)]): Unit =
+  private def summarised(x: Option[Term], sm: Summary, args: List[Argument]): Unit =
     val r = adopt(sm.vars, sm.params, args)
     x.foreach(v => hyps += Formula.Cmp(CmpOp.Eq, v, Term.Var(r(sm.elem))))
     hyps ++= sm.hyps.map(Obligation.renamed(_, r))
 
   /** The variables `vs` of a callee whose parameters' variables are `params`, at a call whose arguments are `args`,
-    * renamed apart as a new instance, become this goal's, each parameter among them equal to its argument; the
-    * renaming.
+    * renamed apart as a new instance, become this goal's, each parameter among them equal to its argument, where that is
+    * a term, and each at the type the call gives its type parameter ([[IntegerParams.at]]), whose limits are those of
+    * the caller's type parameter or equal to an integer type's; the renaming. A binding around the callee, a nested
+    * `fn`, is the same value here.
     */
-  private def adopt(vs: List[(String, VarType)], params: Map[SymbolId, String], args: List[(SymbolId, Term)]) =
+  private def adopt(vs: List[(String, IntSort)], params: Map[SymbolId, String], args: List[Argument]) =
+    val passed = args.flatMap((q, a, scope) => term(a, scope).map(q -> _))
     val inst = instances.next()
-    val r = (n: String) => s"$n~$inst"
-    vs.foreach((n, vt) => vars(r(n)) = vt)
+    val at = IntegerParams.at(s, args, inst)(typed)
+    val limits = vs.map(_._2).distinct.flatMap(vt =>
+      IntegerParams.limits(vt).map(_._1).zip(List(at(vt).least, at(vt).greatest))
+    ).toMap
+    val scope = (ctx.local.values.toSet -- params.keys).map(id => spelled(s, id) -> id).toMap
+    val r = (n: String) =>
+      val (root, part) = n.span(_ != '.')
+      (limits.get(n), scope.get(root).filter(_ => !part.contains('~'))) match
+        case (Some(Term.Var(own)), _) => own
+        case (_, Some(id))            => naming.top(id) + part
+        case _                        => s"$n~$inst"
+    vs.foreach((n, vt) => vars(r(n)) = at(vt))
     val declared = vs.map(_._1).toSet
-    args.foreach((q, v) =>
+    limits.toList.sortBy(_._1).collect {
+      case (n, limit: Term.Const) if declared(n) =>
+        hyps += Formula.Cmp(CmpOp.Eq, Term.Var(r(n)), limit)
+    }
+    passed.foreach((q, v) =>
       params.get(q).filter(declared).foreach(n => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(r(n)), v))
     )
     r
@@ -873,24 +875,42 @@ final private[typer] class RangeGoal(
 
   /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone): [[GoalProof]]. */
   def decide(goal: Formula, effect: String): (Result, Obligation) =
-    GoalProof(s, site, effect, vars.toList, hyps.toVector, divisions.toMap)(goal, members.instances(vars.contains))
+    val (found, ob) = proof(goal, effect, vars.toList, hyps.toVector)
+    (if !found.proved && atCalls(goal, effect) then Result.Proved(found.steps) else found, ob)
+
+  private def proof(
+      goal: Formula,
+      effect: String,
+      over: List[(String, IntSort)],
+      known: Vector[Formula],
+      at: List[LocalCall] = Nil
+  ) =
+    val (vs, premises) = ranges(over, known)
+    reliance.proof(premises, at)(
+      GoalProof(s, site, effect, vs, _, divisions.toMap)(goal, members.instances(vars.contains))
+    )
+
+  /** Whether the calls of the local functions around this goal prove it ([[LocalCalls]]); they are then relied on. */
+  private def atCalls(goal: Formula, effect: String): Boolean =
+    LocalCalls.prove(s, ctx.inside, vars.toList, hyps.toVector, effect == reading)((vs, known, at) =>
+      proof(goal, effect, vs, known, at)._1.proved
+    ).map(rely).isDefined
+
+  /** The variables and the premises, with what is known of the types of integers among them ([[IntegerParams.ranged]]). */
+  private def ranges(over: List[(String, IntSort)], premises: Vector[Formula]) =
+    val (vs, known) = IntegerParams.ranged(over)
+    (vs, known.filterNot(premises.toSet).toVector ++ premises)
 
   /** `None` where `goal`, which removes `effect`, is proved; else the obligation left, an entry of a table. */
   def left(goal: Formula, effect: String): Option[Obligation] =
-    SignBit.unbounded(goal, entry(goal)).orElse(decide(goal, effect) match
-      case (Result.Proved(_), _) => None
-      case (_, ob)               => Some(ob))
+    reliance.handed(SignBit.unbounded(goal, entry(goal)).fold(decide(goal, effect) match
+      case (found, _) if found.proved => None
+      case (_, ob)                    => Some(ob))(ob => Option.unless(atCalls(goal, effect))(ob)))
 
   /** The obligation of `goal` over this goal's premises that it depends on ([[Obligation.linked]]). */
-  def entry(goal: Formula): Option[Obligation] = Obligation.linked(vars.toList, hyps.toVector, goal)
-
-  /** The entry of a site reached under this goal's premises: their negation, none without a premise. */
-  def unreachable(): Option[Obligation] =
-    assumeFacts()
-    hyps.reduceOption(Formula.And(_, _)).map(Formula.Not(_)).map { goal =>
-      val used = Obligation.mentioned(Obligation(Nil, Nil, goal))
-      Obligation(vars.toList.filter((n, _) => used(n)), Nil, goal)
-    }
+  def entry(goal: Formula): Option[Obligation] =
+    val (vs, premises) = ranges(vars.toList, hyps.toVector)
+    Obligation.linked(vs, premises, goal)
 
   /** The variables of the integer parameters `params`. */
   def paramVars(params: List[SymbolId]): Map[SymbolId, String] =
@@ -903,7 +923,7 @@ final private[typer] class RangeGoal(
     tableAt(t, scope).flatMap((tb, args) =>
       tb.returned.map { rt =>
         val (r, _) = applied(tb, rt.vars, args)
-        hyps ++= rt.hyps.map(Obligation.renamed(_, r))
+        hyps ++= reliance.on(reliance.code(t, scope), rt.hyps.map(Obligation.renamed(_, r)))
         Obligation.renamed(rt.value, r)
       }
     )
@@ -956,7 +976,7 @@ final private[typer] class RangeGoal(
 
   /** The variables and premises of `ob` join this goal's; its goal. */
   def adopted(ob: Obligation): Formula =
-    ob.vars.foreach { case (n, vt: VarType) => vars(n) = vt; case _ => () }
+    ob.vars.foreach { case (n, vt: IntSort) => vars(n) = vt; case _ => () }
     hyps ++= ob.hypotheses
     ob.goal
 

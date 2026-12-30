@@ -7,8 +7,10 @@ import scala.sys.process.{Process, ProcessLogger}
 import scala.util.Using
 
 import fixed.CompilationUnit
-import fixed.ast.Trees.SatisfiesDecl
+import fixed.ast.Trees
+import fixed.ast.Trees.{LambdaExpr, SatisfiesDecl}
 import fixed.core.{EffectRow, SymKind, SymbolId, Type, render}
+import fixed.typer.{Stdlib, TyperPhase}
 import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
 /** Versioned Core and what M10 inferred about it; `fips` are the `fip fn` instances, `candidates`
@@ -54,7 +56,8 @@ final case class Analysed(
     clauses: Set[Span] = Set.empty,
     /** The code of the associative operations that lanes may regroup, each with the code of its identity. */
     laws: Map[String, String] = Map.empty,
-    infer: List[Fn] => DemandTable = Demands.untyped(_).run()
+    infer: List[Fn] => DemandTable = Demands.untyped(_).run(),
+    proofs: Proofs = Proofs.none
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -307,26 +310,40 @@ object Backend:
       lower = s.lower
       words <- if flat then FlatValues(s.fns, lower) else Right(s.fns)
     yield
+      val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
+      val trees = unit.tree.toList ++ Stdlib.prelude ++ unit.externalModules.values.flatten
+      val proofs = Proofs(
+        (unit.typing.toList :+ TyperPhase.prelude).flatMap(_.goals.relied),
+        trees.flatMap(Trees.subtrees).collect { case l: LambdaExpr => l.span },
+        spans,
+        lower.copied,
+        lower.gone
+      )
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
       val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet, unit.constantSteps)
       val lifted = Lifted(evaluated, versionRoots.toSet)
-      val copied = Steps(lifted, lower.fips.contains, steps, Some(lower)).map(Retests(_))
+      val copied = Steps(lifted, lower.fips.contains, steps, Some(lower)).map(Retests(_, proofs.free))
       val closures = Dispatch.closures(copied, versionRoots)
       val called =
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
       val spread = Forwarders(if flat then FlatValues.spread(called) else called)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
+      val inFip = Core.reach(spread.map(_.name).filter(fip).toSet, spread.map(f => f.name -> f).toMap)
+      val apart = spread.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
       val inlined =
-        if !recursiveInline then spread
+        if !recursiveInline then apart
         else
           val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
           val tracked = (v: String) => lower.types.get(v).exists(trackedType)
           val copyMeta = (from: Atom.Var, to: Atom.Var) =>
+            lower.copied += to.name
             lower.types.get(from.name).foreach(lower.types(to.name) = _)
             lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
-          RecursiveInline(spread, fip, tracked, copyMeta)
+          val before = apart.map(f => f.name -> f.body).toMap
+          RecursiveInline(apart, inFip, tracked, copyMeta)
+            .map(f => f.copy(body = before.get(f.name).fold(f.body)(lower.rewritten(_, f.body))))
       val cleaned = CurrentHandlers.stripUnusedEvidence(inlined)
       val fns =
         Yields(
@@ -367,7 +384,6 @@ object Backend:
         )
       )
       val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
-      val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val all = Kept(versioned, fip, table, lanesOnly = !ownership || budget <= 0)
       val memory = Memory(all, table, spans, closures.built).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
@@ -402,7 +418,8 @@ object Backend:
         flat,
         unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet,
         (for case ((t, "combine"), f) <- lower.monoids.toList; z <- lower.monoids.get((t, "zero")) yield f -> z).toMap,
-        Demands.analyse(lower, _, render)._2
+        Demands.analyse(lower, _, render)._2,
+        proofs
       )
   }
 

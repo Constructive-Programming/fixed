@@ -1,8 +1,8 @@
 # P11 — Metaprogramming: code and props that no one wrote as such
 
 **Status:** Direction decided, 2026-12-26. Level 0 is built, and constants (`spec/type_system.md` Rule 5.13), by a separate decision of the same day. Derivations in the language (§7) are agreed on 2026-12-27; the two members are built (`spec/type_system.md` Rule 7.4.k), and since 2026-12-28 `==`, `compare` and `show` are default bodies of the prelude that use them (`spec/stdlib.md` Rule S4.7.e). Level 1 (§5) is agreed on the same day and built on 2026-12-29.
-**Decided by the owner (2026-12-26 and 27):** the order of the levels (§3); a compile-time function may run forever, and a limit on steps with a flag stops it (§5); a type asks for a derivation, except `==`, `compare`, `show` and `map`, which stay automatic (§6); derivations should move into the language where they can (§7); syntax macros are not ruled out (§8); data that holds a function of itself does not perform `Diverge` for now, and the proof that a function ends is to be exposed as an attribute (§9).
-**Affects (when adopted):** `spec/type_system.md` (Rule 5.13, §7.4, OQ-T5), `spec/properties.md`, `spec/compilation_model.md` (Rule CM5.9, §7.1), `spec/stdlib.md`, `spec/syntax_grammar.ebnf`. The cuts it answers to are 10 to 12 of `docs/feature-matrix.md`.
+**Decided by the owner (2026-12-26 and 27):** the order of the levels (§3); a compile-time function may run forever, and a limit on steps with a flag stops it (§5); a type asks for a derivation, except `==`, `compare`, `show` and `map`, which stay automatic (§6); derivations should move into the language where they can (§7); syntax macros are not ruled out (§8); the proof that a function ends is to be exposed as an attribute, and data that holds a function of itself was not to perform `Diverge` until then (§9; both are built since 2026-12-30).
+**Affects (when adopted):** `spec/type_system.md` (Rules 5.13, 7.4.n, §7.4), `spec/properties.md`, `spec/compilation_model.md` (Rule CM5.9, §7.1), `spec/stdlib.md`, `spec/syntax_grammar.ebnf`. The cuts it answers to are 10 to 12 of `docs/feature-matrix.md`.
 
 Sections say what is **decided** and what is **proposed**. Only the first binds.
 
@@ -137,19 +137,28 @@ This is the mechanism of level 2, with the prelude as its first user. It needs n
 
 Gap 1: data that holds a function of itself lets an endless computation into a lane, and the result then depends on the number of threads. A rule was proposed by which a call of such a function performs `Diverge`.
 
-**Decided:** not now. OQ-T5 stays as it is. First the compiler's proof that a function ends is exposed as an attribute.
+**Decided first** (owner, 2026-12-26): not now. First the compiler's proof that a function ends is exposed as an attribute.
 
-**Open:** what the attribute looks like, who reads it, and whether a lane asks for it (OQ-P11.3). Gap 1 stays open until then.
+**Decided** (2026-12-30, by the author on the owner's request to close gap 1; to be confirmed by the owner): **the attribute is the row.** A function without `Diverge` ends; one with it may not. OQ-P11.3 asked four things of the attribute, and the row answers each:
+
+| Question | Answer |
+|---|---|
+| name and place | `Diverge`, in the row, where every other thing a call may do stands |
+| inferred or written | as every effect: inferred for a lambda, written for a `fn`, and an error (`E080`) where it is missing |
+| across a package border | it is in the interface already |
+| data that holds a function of itself | what takes the function out performs `Diverge` (`spec/type_system.md` Rule 7.4.n) |
+
+A mark of its own, `ends fn` or a line in the interface, would say the same thing a second time, and the two could disagree. The rule marks the use of the field, not the call of the function, which is an ordinary value once it is taken out. It covers two more ways to the same loop: an effect whose operation gives a function that performs that effect, and data behind a capability.
 
 ## 10. Questions
 
 - ~~**OQ-P11.1 — The form of a derivation.**~~ A default body with `foldFields` or `foldFieldsWith` (§7; owner, 2026-12-27).
 - ~~**OQ-P11.2 — `map`.** Whether a type asks for it.~~ No, it stays automatic (owner, 2026-12-27).
-- **OQ-P11.3 — The attribute for an ending function.** Its name and place, whether it is inferred or written, whether it crosses a package border, and what it says of data that holds a function of itself.
+- ~~**OQ-P11.3 — The attribute for an ending function.**~~ The row: no `Diverge` (§9; 2026-12-30, to be confirmed by the owner).
 - ~~**OQ-P11.4 — The limit.**~~ An error, `--constant-steps`, for both kinds of constant (§5; owner, 2026-12-27).
 
 ## 11. Next
 
 1. Derivations (§7), `==` first: the laws of its step as props of the prelude, with the induction in Lean; then its body in the prelude (owner, 2026-12-28). Built for `==`, `compare` and `show`. The laws of the step of `compare` are not stated yet.
 2. Level 1 (§5): built. No benchmark uses it yet.
-3. A proposal for the attribute of §9.
+3. ~~A proposal for the attribute of §9.~~ Built, 2026-12-30.

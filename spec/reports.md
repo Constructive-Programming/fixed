@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.2.42
+**Status:** Draft v0.2.43
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.2.42.** Rule RP4.1: a function without `Diverge` is total also where data or an effect gives it itself (`spec/type_system.md` Rule 7.4.n). No count changes.
 
 **Changes from v0.2.41.** Rule RP5.5: `W119`, an advisory warning when a parameter fixes a concrete type or capability intersection more tightly than the function needs, with verified suggested signatures and machine-readable `edits` in `--format json` output (`warnings`); controlled by `--warn-parameter-specificity=<off|default|all>` and `--no-warn-parameter-specificity` (`docs/plans/parameter-specificity.md`).
 
@@ -183,7 +185,7 @@ The **cardinality** of a type is the number of values it has. For a finite type 
 
 - A sum adds: a `data` type's cardinality is the sum over its variants.
 - A product multiplies: a variant's cardinality is the product over its fields.
-- A function type exponentiates: `|A -> B| = |B|^|A|`, evaluated in the carrier of Rule RP4.1.a. The expression is exact in Fixed for a function without `Diverge` in its row, because such a function is total and pure: there is no non-termination and no exception to add (apart from the known gap of `spec/type_system.md` OQ-T5, data that holds a function of itself, and an `unfold` until Rule 7.4.i is built).
+- A function type exponentiates: `|A -> B| = |B|^|A|`, evaluated in the carrier of Rule RP4.1.a. The expression is exact in Fixed for a function without `Diverge` in its row, because such a function is total and pure: there is no non-termination and no exception to add (`spec/type_system.md` Rules 7.4.h, 7.4.i and 7.4.n).
 - A row adds outcomes to the result (owner's decision, fourth round of P6): `|A -> B with R| = (|B| + outcomes(R))^|A|`. `outcomes(R)` is the sum over the abortive effects of `R`, and an abortive effect counts the sum, over its operations, of the count of the operation's arguments, since a call that performs the operation ends with those values in place of a result. So `Diverge` gives 1 (the call may not return, `spec/type_system.md` Rule 7.4.h), `Overflow` 1 and `DivideByZero` 1 (the position is hidden from the program, `spec/effects.md` Rule E3.6.j), `Fail of E` gives `|E|`, and `Decode` gives `|u64|`, the offset its handler receives (`spec/stdlib.md` Rule S3.7.a). `bool -> bool` counts 4, and `bool -> bool with Diverge` counts 9. This is the **pure count** of the function: the total pure results, including the abortive outcomes, before any resumable effect is applied; `outcomes(R)` counts only the abortive effects. An effect removed by proof (`spec/effects.md` Rules E3.6.e to E3.6.e.3) is not in the row and adds nothing, so the count falls when an effect is proved away.
 - An effect adds to the result: `A -> B with Fail of E` counts as `A -> (B + E)`. A function whose row contains an effect with a resuming operation (`Console`) counts as `ε₀` times its pure count: the count of the same function type with the resumable effects removed from the row, abortive outcomes still included. Each resumable effect contributes a factor `ε₀`; since `ε₀ · ε₀ = ε₀`, the row contributes one such factor. So `bool -> bool with Console` is `4ε₀`, `bool -> bool with Console + Diverge` is `9ε₀`, and `String -> bool with Console` is `ε₀ · ω = ε₀`. A resuming operation may run and resume arbitrarily many times, so the handler's meaning is an unbounded sequence of pure results; that is the `ε₀` tier. The unnamed row variable of a function type without a `with` clause (`spec/effects.md` Rule E8.5) counts as no effect; a written row variable keeps the count symbolic. The coefficient distinguishes functions whose pure count is finite. Where the pure count is infinite the coefficient is dropped and the function counts one `ε₀` (owner's decision, for now): this is a rule of this bullet, apart from the arithmetic of Rule RP4.1.b, where a product with `ε₀` keeps its coefficients.
 - `String` counts as `ω` (countably infinite).

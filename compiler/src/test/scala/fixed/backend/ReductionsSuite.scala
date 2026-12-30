@@ -43,6 +43,28 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
       "(if upto(n).fold(0, (a, i) -> a + (if slow(i) > 500: 1 else: 0 - 1)) > 0: 1 else: 0)"
     ).foreach(body => assert(!cut(body), body))
 
+  test("Rule Q5.13.a: a loop is not cut where a round reads by what the one before it tested"):
+    def loop(index: String, end: String, step: String) =
+      s"fn within(a: Array of u64) -> cap of u64 =\n    prop b: Self $index a.size()\n\n" +
+        "rec fn turn(a: Array of u64, i: u64 is within(a), n: u64, t: u64) -> u64 with Overflow =\n" +
+        s"    if i >= $end: t\n    else:\n        let v = slow(a.at(i))\n        $step\n\n" +
+        "fn start(a: Array of u64, n: u64) -> u64 with Overflow = if 0 < a.size(): turn(a, 0, n, 0) else: 0\n\n"
+    val next = "turn(a, i + 1, n, t + v)"
+    val test = "if i + 1 >= a.size(): OutOfBounds.outOfBounds()"
+    List(
+      loop("<", "n", s"$test\n        else: $next") -> false,
+      loop("<", "n", s"let _ = $test else: 0\n        $next") -> false,
+      loop("<", "n", s"let _ = if i + 1 >= a.size(): unreachable else: 0\n        $next") -> false,
+      loop("<=", "a.size()", s"let w = a.at(i / 2 + 1) * 3\n        $next") -> true
+    ).foreach { (before, is) =>
+      val src = program("start(Updating.tabulate(4, (i) -> i), n)", before)
+      assertEquals(
+        ir("reductions", src.replace("Overflow", "Overflow + OutOfBounds"), Mode.Default).contains("#runs"),
+        is,
+        before
+      )
+    }
+
   test("Rule Q5.13.a: a value so far of a type that only a witness tells is not cut: its width is not known"):
     val body = "(Updating.tabulate(n, (i) -> i) is Array of u64).fold(0, (a, x) -> a + slow(x))"
     assert(!cut(body, mode = Mode.NoSpecialise))

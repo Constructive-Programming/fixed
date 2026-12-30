@@ -168,10 +168,11 @@ object Typer:
       case None     => (s.error(DiagCode.T001, span, s"not found: $name"), Type.NeverType)
       case Some(id) =>
         val d = s.symbols(id)
+        val used = Ranges.reference(s, id, span)
         d.kind match
-          case SymKind.ValueParam | SymKind.Local => (Ranges.reference(s, id, span), d.info)
+          case SymKind.ValueParam | SymKind.Local => (used, d.info)
           case SymKind.Fn                         =>
-            Members.instantiate(Ranges.reference(s, id, span), d.info, Members.Subst(IntMap.empty, Set(id)))
+            Members.instantiate(used, d.info, Members.Subst(IntMap.empty, Set(id)))
           case _ => (s.error(DiagCode.T008, span, s"$name is not a value"), Type.NeverType)
 
   private def typedAll(s: TyperState, trees: List[Tree])(using Context): (TyperState, List[Type]) =
@@ -256,7 +257,7 @@ object Typer:
     val s3 = t.args match
       case List(a) => checkTrace(s2, s1.errors, sink, a)
       case _       => s2
-    (Ranges.established(Ranges.builderCall(s3, t), t), ty)
+    (Ranges.established(Ranges.builderCall(LocalCalls.called(s3, t), t), t), ty)
 
   /** A plain `unfold` ([[Unfolding]]) of the data type `b` names. */
   private def typedUnfolded(s: TyperState, e: Tree, b: Trees.Built)(using ctx: Context): (TyperState, Type) =
@@ -309,8 +310,7 @@ object Typer:
     val (s1, _) = typedExpr(s, t.cond, Proto.ExpectedType(bool))
     val (s2, thenType) = typedExpr(s1, t.thenBranch, pt)(using ctx.knowing(t.cond))
     val decided = Some(thenType).filter(s2.unifier.resolve(_) != Type.NeverType)
-    val negated = Trees.UnaryOp(Trees.UnaryOperator.Not, t.cond, t.cond.span)
-    val (s3, elseType) = typedExpr(s2, t.elseBranch, pt.orExpect(decided))(using ctx.knowing(negated))
+    val (s3, elseType) = typedExpr(s2, t.elseBranch, pt.orExpect(decided))(using ctx.knowing(Passed.negated(t)))
     (s3, pt.orElse(decided.getOrElse(elseType)))
 
   /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type, chosen by [[Choice.choose]];
@@ -731,20 +731,20 @@ object Typer:
           (si3, ci1, m)
         case let: Trees.LetExpr =>
           val (si1, ci1) = typedLet(si, let)(using ci)
-          (si1.record(let, Type.UnitType), Ranges.after(let.init, ci1), Type.UnitType)
+          (si1.record(let, Type.UnitType), Passed.after(si1, let.init, ci, ci1), Type.UnitType)
         case fn: Trees.FnDecl =>
           val (si1, ci1) = Patterns.nestedFn(si, fn)(using ci)
           (si1, ci1, Type.UnitType)
         case e =>
           val expect = if lastStmt.exists(_ eq stmt) then pt else Proto.Wildcard
           val (si1, ty) = typedExpr(si, e, expect)(using ci)
-          (si1, Ranges.after(e, ci), ty)
+          (si1, Passed.after(si1, e, ci, ci), ty)
     }
     (s1, last)
 
   /** `let pat = init`: types `init` and binds the pattern's names. */
   private def typedLet(s: TyperState, let: Trees.LetExpr)(using ctx: Context): (TyperState, Context) =
-    val (s1, t) = typedExpr(s, let.init, Proto.Wildcard)
+    val (s1, t) = typedExpr(s, let.init, Proto.Wildcard)(using LocalCalls.initialiser(let))
     val (s3, ctx1) = Patterns.bindIrrefutable(s1, let.pattern, t, "let binding")
     val bound = let.pattern match
       case Trees.BinderPat(name, _) => ctx1.lookup(name)
@@ -755,7 +755,19 @@ object Typer:
   def typedFnBody(s: TyperState, id: SymbolId, fn: Trees.FnLike)(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
       val params = s.symbols.membersOf(id).filter(d => d.kind == SymKind.ValueParam || d.kind == SymKind.TypeParam)
-      val inner = Context(ctx.local ++ params.map(d => d.name -> d.id), ctx.global, id)
+      val inner = Context(
+        params.foldLeft(ctx)((c, d) => c.bind(d.name, d.id)).local,
+        ctx.global,
+        id,
+        facts = ctx.facts,
+        passed = ctx.passed,
+        elements = ctx.elements,
+        paths = ctx.paths,
+        filled = ctx.filled,
+        met = ctx.met,
+        steady = ctx.steady,
+        inside = ctx.inside
+      )
       val d = s.symbols(id)
       val (ret, fx) = d.info match
         case Type.ArrowType(_, ret, fx) => (Some(ret), fx)

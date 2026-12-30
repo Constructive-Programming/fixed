@@ -483,6 +483,30 @@ rec fn meet(i: u64, n: u64) -> u64 with Diverge + Overflow =
     if i == n: i else: meet(i + 1, n)
 ```
 
+A function can also run for ever without calling itself by name: it takes
+a function out of a value, and gives it that value.
+
+```fixed
+data F:
+    F(f: F -> u64 with Diverge)
+
+fn app(x: F) -> u64 with Diverge =
+    match x:
+        F.F(f) => f(x)
+```
+
+To take `f` out performs `Diverge`, so the row of `app` says so. Without
+it:
+
+```text
+error[E080]: effect Diverge is not declared by app
+  hint: what uses `F.f` performs `Diverge`: a function can be given itself there
+```
+
+The same holds for an effect whose operation gives a function that
+performs that effect. A function under the result of a field,
+`children: u64 -> Tree`, is no such case.
+
 `Diverge` has no handler, so it reaches `main`'s row. Codata, for
 unbounded processes, is an open question
 ([implementation plan, "Codata"](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)).

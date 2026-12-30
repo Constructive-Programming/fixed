@@ -118,10 +118,14 @@ object TyperPhase extends Phase:
       consulted = Set.empty,
       openOps = Nil,
       onArrays = Nil,
+      locals = Map.empty,
       openArgs = Nil,
       decoded = Nil,
       widened = Nil
     )
+
+  /** The errors of what the prover does not show. */
+  private val proofs = Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)
 
   /** The rounds of `tree` from the typed prelude `base`, or of the prelude itself where there is none; the last state.
     * A round whose call took a premise in a cycle, or a table the round did not find, removes no effect: a table
@@ -135,16 +139,17 @@ object TyperPhase extends Phase:
       source: Option[CompilationUnit] = None,
       stepRows: Map[Span, EffectRow] = Map.empty
   ): TyperState =
-    val start = base.fold(BuilderFacts.empty)(_.known)
+    val start = base.fold(BuilderFacts.empty)(_.known.copy(locals = Map.empty))
     val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
     val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
     val released = Resources.released(symbols, EffectTables.arithmetic.flatMap(symbols.prelude.get))
+    val knots = Positivity.knots(symbols)
     val publicFnSpans = fns.filter(d => symbols.isPublic(d.id)).map(_.span).toSet
     val effects = fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum
     val stated = itemsOf(tree).collect { case d: Trees.CapDecl => fixed.prover.Props.declaredIn(d.body).size }.sum
     val equalities = fixed.prover.Props.declaredIn(itemsOf(tree)).size
-    val bound = (fns.size + bodies.symbols.size + 2) * (effects + 2) + 1 + 2 * (stated + equalities)
+    val bound = (fns.size + bodies.symbols.size + 2) * (effects + 2) + 1 + 2 * (stated + equalities + 1)
     @scala.annotation.tailrec
     def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts, floats: Set[Span]): TyperState =
       assert(round <= bound, s"typing did not settle within $bound rounds")
@@ -161,7 +166,8 @@ object TyperPhase extends Phase:
               lateFloats = floats,
               bodies = bodies,
               stepRows = stepRows,
-              released = released
+              released = released,
+              knots = knots
             ),
           base.isEmpty,
           resourceUnit,
@@ -174,21 +180,30 @@ object TyperPhase extends Phase:
         laws = unit.filter(_ => stated > 0).toList.flatMap(MemberLaws.of(ended, _, itemsOf(tree))),
         equalities = unit.toList.flatMap(DataEquality.written(ended, _, itemsOf(tree)))
       )
-      val clean = known.laws.forall(learnt.laws.contains) && known.equalities.forall(learnt.equalities.contains) &&
+      val clean = known.laws.forall(learnt.laws.contains) &&
+        known.locals.forall((at, calls) => learnt.locals.get(at).contains(calls)) &&
+        known.equalities.forall(learnt.equalities.contains) &&
         !typed.consulted.exists(_.cyclic(learnt)) &&
         typed.consulted.forall(_.tableHeld(learnt))
       val more =
         if clean then typed.unused.reverse.filterNot((at, _) => publicFnSpans(at)).groupMap(_._1)(_._2)
         else Map.empty
-      val untyped =
-        typed.diags.exists(d => d.isError && !Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)(d.code))
+      val untyped = typed.diags.exists(d => d.isError && !proofs(d.code))
       val solved = Ranges.floats(typed)
       val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
       val held = typed.steady.keySet == known.steady.keySet && learnt.ownSizes == known.ownSizes &&
         learnt.laws == known.laws && learnt.equalities == known.equalities &&
-        learnt.unfoldBounds == known.unfoldBounds
-      if (clean && more.isEmpty && solved == floats && settled && held) || untyped
-      then finished(typed, removed, goals)
+        learnt.unfoldBounds == known.unfoldBounds && learnt.locals == known.locals
+      if untyped then
+
+        /** Local functions whose calls the next round would know, and those calls: what is not proved there may be then. */
+        val open = learnt.locals.toSet.diff(known.locals.toSet).flatMap((at, calls) => at :: calls.map(_.at))
+        finished(
+          typed.copy(diags = typed.diags.filterNot(d => proofs(d.code) && open.exists(_.encloses(d.span)))),
+          removed,
+          goals
+        )
+      else if clean && more.isEmpty && solved == floats && settled && held then finished(typed, removed, goals)
       else
         until(
           round + 1,

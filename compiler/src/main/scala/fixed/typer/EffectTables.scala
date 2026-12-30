@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Tree
 import fixed.core.{Context, EffectBound, EffectRow, SymKind, SymbolId}
-import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
+import fixed.prover.{CmpOp, Formula, IntSort, Obligation, Term}
 import fixed.util.Span
 
 /** An entry of an [[EffectTable]]: the obligation whose proof shows that the site at `at` performs nothing. */
@@ -35,16 +35,16 @@ final case class EffectTable(
 )
 
 /** The result of a `fn` as the term `value` over its parameters, with the variables and premises true at its return. */
-final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], value: Term):
+final case class Returned(vars: List[(String, IntSort)], hyps: List[Formula], value: Term):
 
   /** That variable `name` is this result, as a message shows it. */
   def shown(name: String): String =
     Obligation.show(Obligation(Nil, hyps, Formula.Cmp(CmpOp.Eq, Term.Var(name), value)))
 
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn`, and each body of a member
-  * ([[MemberBodies]]), and arithmetic effect it performs, an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
-  * generic operation, a lambda) makes the effect never removable. A call proves the callee's entries
-  * ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
+  * ([[MemberBodies]]), and arithmetic effect it performs, an entry per site, over the `fn`'s parameters; a site without
+  * one (a closure, a capability member, a cycle, a lambda) makes the effect never removable. A call proves the callee's
+  * entries ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
   */
 object EffectTables:
   /** The effects a table covers. */

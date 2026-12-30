@@ -140,7 +140,8 @@ A program uses several threads where there is enough work, without being asked:
 - for a function of your own that calls itself more than once, where no call needs
   the result of another. What it calls between them may run beside them. Checked
   arithmetic between them, as in `sum(l) + v + sum(r)`, does not keep them in order,
-  and neither does an `if` or a `match` that calls no function and builds nothing.
+  and neither does an `if` or a `match` that needs none of their results and holds no
+  such call itself.
 
 `fixed compile program.fixed --explain-memory` says of each of these whether it runs so,
 under `forks`, and if not, what keeps it in order and where that stands in the source.

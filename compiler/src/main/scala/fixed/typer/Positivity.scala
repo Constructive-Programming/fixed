@@ -2,78 +2,60 @@ package fixed.typer
 
 import scala.annotation.tailrec
 
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type, TypeF, render}
-import fixed.util.Span
+import fixed.core.{Denotation, SymKind, SymbolId, SymbolTable, Type, TypeF}
 
-/** Strict positivity of `data` declarations (`docs/decisions/P7-stratified-verification.md` §2, closing
-  * `OQ-T5` for proof-relevant types). The group of a `data` type is the strongly connected component of
-  * the field-dependency graph among `SymKind.Data` symbols that contains it; a type of the group may occur
-  * in a field directly, under a tuple, `cap of` or `is`, in the codomain of an arrow whose domain and
-  * effect row do not mention the group (`Branch(children: u64 -> Tree)` is an infinitely branching tree),
-  * or as an argument of a `data` type that is strictly positive in that parameter position (`List of
-  * (Rose of A)`, through `List`'s `Cons(head: A, tail: List of A)`).
+/** The knots of a program (`spec/type_system.md` Rule 7.4.n): the fields and the effect operations through which a
+  * function can be given itself, so that a computation without an end needs no function that calls itself by name. What
+  * reads such a field, or calls such an operation, performs `Diverge`.
   *
-  * It may not occur in the domain of an arrow at any depth — double negation is positive but not strictly
-  * positive (`data Cont: C(k: (Cont -> u64) -> u64)`) — in an arrow's effect row, as an argument of a
-  * `data` type that is not strictly positive there (`data Neg of X: MkNeg(f: X -> u64)` applied to the
-  * group), or as an argument of an opaque type constructor (`F of Bad`) or of an applied unifier
-  * variable, whose positivity cannot be inferred. The parameter check is coinductive: a query in progress is
-  * assumed positive, which terminates on `List`'s own `tail: List of A`.
-  *
-  * Not wired into [[TyperPhase]]: the proof kernel and the `prop` verifier call [[checkData]] on the types
-  * a proof mentions, so the `OQ-T5` gap of Rule 7.4.h stays as it is.
+  * The parameter check is coinductive: a query in progress is assumed positive, which terminates on `List`'s own
+  * `tail: List of A`.
   */
 object Positivity:
 
-  /** One field that breaks strict positivity, with the reason its type is rejected. */
-  final case class Violation(data: SymbolId, variant: String, field: String, span: Span, reason: String)
+  /** The knots of `symbols`. */
+  def knots(symbols: SymbolTable): Set[SymbolId] =
+    val graph = Graph(symbols)
+    graph.uses.keySet.flatMap(graph.knots)
 
-  /** The violations of `data` and its mutually recursive group, in declaration order. */
-  def checkData(symbols: SymbolTable, data: SymbolId): List[Violation] =
-    if symbols(data).kind != SymKind.Data then Nil
-    else
-      val recursive = stronglyConnected(symbols, data)
-      recursive.toList.sortBy(_.toInt).flatMap(member => checkMember(symbols, recursive, member))
+  /** The parts of data type or effect `id`: its fields, or its operations. */
+  private def parts(symbols: SymbolTable, id: SymbolId): List[Denotation] =
+    if symbols(id).kind == SymKind.Effect then
+      symbols.membersOf(id).filter(_.kind == SymKind.Operation).toList
+    else symbols.variantsOf(id).flatMap(v => symbols.fieldsOf(v.id)).toList
 
-  /** Whether `data` and its mutually recursive group pass [[checkData]]. */
-  def isStrictlyPositive(symbols: SymbolTable, data: SymbolId): Boolean =
-    checkData(symbols, data).isEmpty
+  final private class Graph(symbols: SymbolTable):
 
-  /** The violations `data`'s own fields contribute to the group `recursive`. */
-  private def checkMember(symbols: SymbolTable, recursive: Set[SymbolId], data: SymbolId): List[Violation] =
-    val scan = Scan(symbols, recursive)
-    for
-      variant <- symbols.variantsOf(data).toList
-      field <- symbols.fieldsOf(variant.id).toList
-      reason <- scan.violations(field.info)
-    yield Violation(data, variant.name, field.name, field.span, reason)
+    /** The data types that satisfy each capability, or one that extends it. */
+    private val satisfiers: Map[SymbolId, List[SymbolId]] =
+      symbols.denotations.filter(_.kind == SymKind.Data).flatMap(d =>
+        symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).flatMap(Members.ancestors(symbols, _))
+          .collect { case Type.CapRef(c, _, _) => c -> d.id }
+      ).distinct.groupMap(_._1)(_._2)
 
-  /** Every field type of `data`'s variants, in declaration order. */
-  private def fieldTypes(symbols: SymbolTable, data: SymbolId): Iterator[Type] =
-    symbols.variantsOf(data).flatMap(variant => symbols.fieldsOf(variant.id)).map(_.info)
+    /** What each data type and effect mentions, directly or through arguments and type aliases. */
+    val uses: Map[SymbolId, Set[SymbolId]] =
+      val scan = Scan(symbols, satisfiers, Set.empty)
+      symbols.denotations.filter(d => d.kind == SymKind.Data || d.kind == SymKind.Effect)
+        .map(d => d.id -> parts(symbols, d.id).flatMap(f => scan.refs(f.info)).toSet).toMap
 
-  /** The `data` types `data`'s fields mention, directly or through arguments and type aliases. */
-  private def dependencies(symbols: SymbolTable, data: SymbolId): Set[SymbolId] =
-    val scan = Scan(symbols, Set.empty)
-    fieldTypes(symbols, data).flatMap(scan.dataRefs).toSet
-
-  /** `start` and every `data` type reachable from it through field types. */
-  private def reachable(symbols: SymbolTable, start: SymbolId): Set[SymbolId] =
+    /** `ids` and every declaration reachable from them. */
     @tailrec
-    def loop(frontier: List[SymbolId], seen: Set[SymbolId]): Set[SymbolId] =
-      frontier match
-        case Nil                        => seen
-        case data :: rest if seen(data) => loop(rest, seen)
-        case data :: rest               =>
-          val next = dependencies(symbols, data).diff(seen)
-          loop(next.toList ::: rest, seen + data)
-    loop(List(start), Set.empty)
+    private def closed(ids: Set[SymbolId]): Set[SymbolId] =
+      val next = ids ++ ids.flatMap(uses.getOrElse(_, Set.empty))
+      if next == ids then ids else closed(next)
 
-  /** The strongly connected component of the field-dependency graph that contains `data`. */
-  private def stronglyConnected(symbols: SymbolTable, data: SymbolId): Set[SymbolId] =
-    val nodes = reachable(symbols, data)
-    val closed = nodes.map(node => node -> reachable(symbols, node)).toMap
-    nodes.filter(node => closed.getOrElse(node, Set.empty).contains(data))
+    /** The strongly connected component that contains `id`, or nothing where `id` is on no cycle. */
+    private def group(id: SymbolId): Set[SymbolId] =
+      closed(Set(id)).filter(n => closed(uses.getOrElse(n, Set.empty)).contains(id))
+
+    /** The knots that are parts of `id` itself. */
+    def knots(id: SymbolId): List[SymbolId] =
+      val recursive = group(id)
+      def knot(d: Denotation) =
+        if symbols(id).kind == SymKind.Data then Scan(symbols, satisfiers, recursive).negative(d.info)
+        else Scan(symbols, satisfiers, recursive.filter(symbols(_).kind == SymKind.Effect)).operation(d.info)
+      if recursive.isEmpty then Nil else parts(symbols, id).filter(knot).map(_.id)
 
   /** One traversal of a field type for occurrences of `targets`: the group's symbols when a field is
     * checked, or one type parameter when its positivity is decided. `assumed` holds the parameter
@@ -81,48 +63,43 @@ object Positivity:
     */
   final private case class Scan(
       symbols: SymbolTable,
+      satisfiers: Map[SymbolId, List[SymbolId]],
       targets: Set[SymbolId],
       assumed: Set[(Int, Int)] = Set.empty,
       aliases: Set[SymbolId] = Set.empty
   ):
 
-    /** Why `t` is not strictly positive, or `Nil`. */
-    def violations(t: Type): List[String] =
-      t match
-        case Type.ArrowType(lhs, rhs, fx) =>
-          val domain =
-            if mentions(lhs) then List(s"`${symbols.render(lhs)}` occurs in the domain of an arrow") else Nil
-          val row =
-            if fx.args.exists(mentions) then List("the effect row of an arrow mentions the recursive group")
-            else Nil
-          domain ::: row ::: violations(rhs)
-        case Type.AppliedVar(_, args) =>
-          if args.exists(mentions) then
-            List(s"`${symbols.render(t)}` passes the group to an abstract type constructor")
-          else Nil
-        case Type.TypeRef(sym, args) => reference(sym, args)
-        case other                   => other.children.flatMap(violations)
+    /** Whether `t` is not strictly positive. */
+    def negative(t: Type): Boolean = t match
+      case Type.ArrowType(lhs, rhs, fx) =>
+        mentions(lhs) || fx.args.exists(mentions) || fx.effects.exists(e => targets(e.sym)) || negative(rhs)
+      case Type.AppliedVar(_, args) => args.exists(mentions)
+      case Type.TypeRef(sym, args)  => reference(sym, args)
 
-    /** A `TypeRef`: aliases expand, `data` arguments need positive parameters, targets are allowed. */
-    private def reference(sym: SymbolId, args: List[Type]): List[String] =
-      val kind = symbols(sym).kind
-      if kind == SymKind.TypeAlias then
-        if aliases(sym) then Nil else copy(aliases = aliases + sym).violations(symbols(sym).info)
-      else if kind == SymKind.Data then dataArguments(sym, args)
-      else if targets(sym) then args.flatMap(violations)
-      else if args.exists(mentions) then
-        List(s"`${symbols.render(Type.TypeRef(sym, args))}` passes the group to an opaque type constructor")
-      else Nil
+      /** A value of a capability may be of any data type that satisfies it. */
+      case Type.CapRef(cap, args, _) if args.exists(mentions) =>
+        satisfiers.getOrElse(cap, Nil).exists(d => !parameters(d).indices.forall(strictlyPositiveIn(d, _))) ||
+        args.exists(negative)
+      case other => other.children.exists(negative)
 
-    /** A `data` type's arguments: one that mentions a target needs a strictly positive parameter. */
-    private def dataArguments(data: SymbolId, args: List[Type]): List[String] =
-      args.zipWithIndex.flatMap { (arg, index) =>
-        if !mentions(arg) then Nil
-        else if strictlyPositiveIn(data, index) then violations(arg)
-        else
-          val rendered = symbols.render(arg)
-          List(s"`$rendered` is argument ${index + 1} of `${symbols(data).name}`, not strictly positive there")
-      }
+    /** Whether an operation of type `t` is a knot, `targets` the effects of its group: its result holds a function that
+      * performs one of them, or a parameter does and is no such function itself. A handler that gets one and runs it in a
+      * handler again is a function that calls itself.
+      */
+    def operation(t: Type): Boolean = t match
+      case Type.ArrowType(ps, result, _) =>
+        mentions(result) || ps.children.exists {
+          case Type.ArrowType(l, r, fx) => (l :: r :: fx.args).exists(mentions)
+          case p                        => mentions(p)
+        }
+      case _ => false
+
+    /** A `TypeRef`: aliases expand, a `data` argument that mentions a target needs a strictly positive parameter. */
+    private def reference(sym: SymbolId, args: List[Type]): Boolean = symbols(sym).kind match
+      case SymKind.TypeAlias => !aliases(sym) && copy(aliases = aliases + sym).negative(symbols(sym).info)
+      case SymKind.Data      =>
+        args.zipWithIndex.exists((a, i) => mentions(a) && (!strictlyPositiveIn(sym, i) || negative(a)))
+      case _ => args.exists(if targets(sym) then negative else mentions)
 
     /** Whether `data` is strictly positive in parameter `index` of its `of` list, coinductively. */
     private def strictlyPositiveIn(data: SymbolId, index: Int): Boolean =
@@ -132,7 +109,7 @@ object Positivity:
         parameters(data).lift(index) match
           case Some(param) if symbols(param).kind == SymKind.TypeParam =>
             val inner = copy(targets = Set(param), assumed = assumed + key, aliases = Set.empty)
-            fieldTypes(symbols, data).flatMap(inner.violations).isEmpty
+            !parts(symbols, data).exists(f => inner.negative(f.info))
           case _ => false
 
     /** `data`'s `of` parameters in order: the positions an application fills. */
@@ -148,12 +125,16 @@ object Positivity:
       t.any {
         case TypeF.TypeRefF(sym, args) if targets(sym) || symbols(sym).kind == SymKind.TypeAlias && !aliases(sym) =>
           targets(sym) || args.contains(true) || copy(aliases = aliases + sym).mentions(symbols(sym).info)
+        case TypeF.CapRefF(cap, args, _) => args.contains(true) || satisfiers.getOrElse(cap, Nil).exists(targets)
+        case TypeF.ArrowTypeF(l, r, fx)  => l || r || fx.args.contains(true) || fx.effects.exists(e => targets(e.sym))
       }
 
-    /** The `data` symbols `t` mentions anywhere, expanding aliases: the edges of the dependency graph. */
-    def dataRefs(t: Type): List[SymbolId] =
+    /** The data types and effects `t` mentions anywhere, expanding aliases: the edges of the graph. */
+    def refs(t: Type): List[SymbolId] =
       t.folded {
         case TypeF.TypeRefF(id, args) if symbols(id).kind == SymKind.TypeAlias && !aliases(id) =>
-          copy(aliases = aliases + id).dataRefs(symbols(id).info) ::: args.flatten
+          copy(aliases = aliases + id).refs(symbols(id).info) ::: args.flatten
         case TypeF.TypeRefF(id, args) if symbols(id).kind == SymKind.Data => id :: args.flatten
+        case TypeF.CapRefF(cap, args, _) => satisfiers.getOrElse(cap, Nil) ::: args.flatten
+        case TypeF.ArrowTypeF(l, r, fx)  => l ::: r ::: fx.args.flatten ::: fx.effects.map(_.sym)
       }

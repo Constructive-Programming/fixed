@@ -28,6 +28,13 @@ object Effects:
   def perform(s: TyperState, fx: EffectRow, span: Span): TyperState =
     if fx.effects.isEmpty then s else s.copy(row = fx.effects.map(_ -> span) ++ s.row)
 
+  /** The row of what may not end. */
+  def diverge(s: TyperState): EffectRow = EffectRow(s.symbols.prelude.get("Diverge").map(EffectBound(_, Nil)).toList)
+
+  /** The row of using the fields or the operation `parts`: that of what may not end if one is a knot ([[Positivity]]). */
+  def using(s: TyperState, parts: Iterable[SymbolId]): EffectRow =
+    if parts.exists(s.knots) then diverge(s) else EffectRow.empty
+
   /** [[perform]] by a call at `span` that gives each parameter type its argument: what a row variable stands for is
     * performed at the argument, where only one speaks of it.
     */
@@ -169,7 +176,12 @@ object Effects:
           if Resources.isCleanup(si.symbols, e) && abstractCleanup(si, e) then si
           else if c.constant && evaluated(si, e.sym) then si.copy(effectful = si.effectful + c.owner)
           else
-            si.error(DiagCode.E080, span, s"effect ${show(si, e)} is not declared by ${c.owner}", Rows.hint(si, e.args))
+            si.error(
+              DiagCode.E080,
+              span,
+              s"effect ${show(si, e)} is not declared by ${c.owner}",
+              Rows.undeclared(si, e)
+            )
         }
       }
     }

@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.prover.{Formula, Laws, Obligation, Products, Prover, Result, Term, VarType}
+import fixed.prover.{Formula, IntSort, Laws, Obligation, Products, Prover, Result, Term}
 import fixed.util.Span
 
 /** How the prover is asked for a goal at `site` that removes `effect`, over the variables `vars` and the premises `hyps`
@@ -10,7 +10,7 @@ final private[typer] class GoalProof(
     s: TyperState,
     site: Span,
     effect: String,
-    vars: List[(String, VarType)],
+    vars: List[(String, IntSort)],
     hyps: Vector[Formula],
     divisions: Map[(Term, Term), (Term, Term)]
 ):
@@ -19,11 +19,11 @@ final private[typer] class GoalProof(
     * laws of the members it reads add, `members`: variables and premises ([[MemberLaws]]). Each is a goal of its own, so
     * an edit of a prop leaves the first as it was.
     */
-  def apply(goal: Formula, members: => (Iterable[(String, VarType)], Iterable[Formula])): (Result, Obligation) =
+  def apply(goal: Formula, members: => (Iterable[(String, IntSort)], Iterable[Formula])): (Result, Obligation) =
     Obligation.linked(vars, hyps, goal).fold((Ranges.closed(goal), Obligation(Nil, Nil, goal))) { ob =>
       val reading = effect == RangeGoal.reading
       val result = decided(ob, if reading then "reading" else "goal")(settle(reading))
-      (if proved(result) then result else lawful(ob).orElse(byMembers(goal, members)).getOrElse(result), ob)
+      (if result.proved then result else lawful(ob).orElse(byMembers(goal, members)).getOrElse(result), ob)
     }
 
   /** `ob` decided by `search`, which differs from asking for `ob` itself only where it has products. */
@@ -42,7 +42,7 @@ final private[typer] class GoalProof(
     lazy val linear = asks(Products.linear(ob)) match
       case Result.Refuted(_, steps, _) => Result.Open(Prover.unchecked, steps)
       case other                       => other
-    if products && (reading || (plain == ob && proved(linear))) then linear
+    if products && (reading || (plain == ob && linear.proved)) then linear
     else
       asks(plain) match
         case proved: Result.Proved                  => proved
@@ -53,11 +53,11 @@ final private[typer] class GoalProof(
   /** The proof of `goal` with what the laws of the members it reads add, where they add premises. */
   private def byMembers(
       goal: Formula,
-      members: (Iterable[(String, VarType)], Iterable[Formula])
+      members: (Iterable[(String, IntSort)], Iterable[Formula])
   ): Option[Result] =
     val (made, stated) = members
     Obligation.linked((vars ++ made).distinct, hyps ++ stated, goal).filter(_ => stated.nonEmpty)
-      .map(decided(_, "members")((ob, asks) => asks(Products.linear(ob)))).filter(proved)
+      .map(decided(_, "members")((ob, asks) => asks(Products.linear(ob)))).filter(_.proved)
 
   /** The proof of `ob`, which nothing else proves, with the instances of the props at the top level that it matches
     * (`spec/properties.md` Rule P7.2.c): of all of them, else of each alone, so that a prop takes no proof from
@@ -79,11 +79,7 @@ final private[typer] class GoalProof(
       s.goals.decide(goal, site, effect, way) { (o, asks) =>
         val read = Products.divided(o, named.toMap, written)
         (laws :: laws.filter(_ => laws.sizeIs > 1).map(List(_))).iterator
-          .flatMap(Laws.applied(_, read)).map((matched, _) => asks(Products.linear(matched))).find(proved)
+          .flatMap(Laws.applied(_, read)).map((matched, _) => asks(Products.linear(matched))).find(_.proved)
           .getOrElse(Result.Open(Prover.unchecked, 0))
       }
-    }.filter(proved)
-
-  private def proved(r: Result): Boolean = r match
-    case _: Result.Proved => true
-    case _                => false
+    }.filter(_.proved)

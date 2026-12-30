@@ -1,0 +1,35 @@
+use std.io.Console
+
+// A type parameter of integers in the prover (spec/effects.md Rule E3.6.e.13): what a condition proves in generic code
+// holds at each integer type, and an entry is decided at the type of the call.
+
+fn next(i: N is Integral, n: N) -> N = if i < n: i + 1 else: i
+
+fn far(i: N is Integral) -> N with Overflow = i + 200
+
+fn cell(i: N is Integral, a: RandomAccess of (u64, N)) -> u64 with OutOfBounds =
+    if 0 <= i && i < a.size(): a.at(i) else: 77
+
+fn low(i: N is Integral + ToInteger) -> u8 = if 0 <= i && i < 99: i.toU8() else: 99
+
+rec fn count(i: N is Integral, n: N, steps: u64) -> u64 =
+    if i < n: count(i + 1, n, steps.wrappingAdd(1)) else: steps
+
+fn both(i: N is Integral, n: N) -> N =
+    let (a, b) = par (next(i, n), next(n, i))
+    if a < b: b else: a
+
+fn byte(i: u8) -> u8 = if i < 56: far(i) else: 0
+
+fn sevens(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i % 7)
+
+fn main() -> () with Console + OutOfBounds =
+    Console.printLine(next(254, u8.max).show())
+    Console.printLine(next(i8.max, i8.max).show())
+    Console.printLine(both((3 is i32), 9).show())
+    Console.printLine(byte(55).show())
+    Console.printLine(cell(2, sevens(3)).show())
+    Console.printLine(cell(3, sevens(3)).show())
+    Console.printLine(low((-5 is i16)).show())
+    Console.printLine(low((98 is u64)).show())
+    Console.printLine(count((-128 is i8), 127, 0).show())

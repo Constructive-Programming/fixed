@@ -19,7 +19,7 @@ private[typer] object SignBit:
   /** What it finds for `t`, a truncation to `u64` that fits. */
   def ofTruncation(s: TyperState, t: Trees.MethodCall)(using ctx: Context): ReadGoal =
     val g = goalAt(s, t)
-    clear(g, g.truncated(t.receiver, ctx.local, VarType.U64))
+    clear(g, g.floats.truncated(t.receiver, ctx.local, VarType.U64))
 
   private def goalAt(s: TyperState, t: Trees.MethodCall)(using ctx: Context) =
     RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)

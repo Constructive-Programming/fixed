@@ -1,5 +1,5 @@
 /- Lanes whose elements may not end (`spec/quantities.md` Rule Q5.13.a.1), and data that holds a function of itself
-   (`spec/type_system.md` OQ-T5).
+   (`spec/type_system.md` Rule 7.4.n).
 
    `Parallel.lean` takes an element for a function of its index that ends. Here an element may be `none`: it runs for
    ever. In order it is reached only if everything before it returned. The join waits for each lane that has
@@ -37,7 +37,11 @@ theorem lanes_hang (e : ε) : ∃ f : Nat → Option (Except ε α),
 
 /-! ## Data that holds a function of itself
 
-   `data Rec: R(f: Rec -> A)` gives a constructor and a pattern: `make` and `open`, with `open (make f) = f`. -/
+   `data Rec: R(f: Rec -> A)` gives a constructor and a pattern: `make` and `open`, with `open (make f) = f`.
+
+   An effect whose operation gives a function that performs it, `fn ask -> (() -> A with Ask)`, gives the same two. `D`
+   is then the handler of `Ask`: a function that performs `Ask` is a function of it, `D → A`; `make f` is the handler
+   that resumes with `f`; and `open` is the operation. -/
 
 /-- With such data each function `g` has a value that it leaves as it is, made without recursion. -/
 theorem fixed_point {D : Type} (make : (D → α) → D) (opened : D → D → α) (h : ∀ f, opened (make f) = f)

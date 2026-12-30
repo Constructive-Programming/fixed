@@ -47,7 +47,9 @@ final class EmitLLVM(
 ) extends EmitSlots,
       EmitArrays, EmitBits:
   private[backend] val out = new StringBuilder
-  private[backend] val ids = Iterator.from(1)
+
+  /** What makes the emitter's own names differ: no variable of the program has a number with a zero before it. */
+  private[backend] val ids = Iterator.from(1).map(n => s"0$n")
   private[backend] val aliases = mutable.Map.empty[String, String]
 
   /** The `fx_hole()` results left out of the function being emitted ([[unmarked]]). */

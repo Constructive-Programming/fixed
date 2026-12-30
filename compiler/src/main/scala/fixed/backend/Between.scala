@@ -1,6 +1,5 @@
 package fixed.backend
 
-import fixed.backend.Atom.Var
 import fixed.backend.Expr.Let
 
 /** What may stand between two calls that are sides of a fork ([[Forks]]), and what a side repeats of it: an `if` or a
@@ -46,7 +45,7 @@ private[backend] object Between:
   private val quit: Expr =
     val word = CType.Int(64, signed = true)
     val none = List(Atom.IntC(Long.MinValue, word), Atom.IntC(0, word), Atom.StaticWitness("imm8"))
-    Let(Var("fx.quit", CType.Unit), Rhs.Call("fx_abort", none, runtime = true), Expr.Ret(Atom.UnitC))
+    Let(Atom.Var("fx.quit", CType.Unit), Rhs.Call("fx_abort", none, runtime = true), Expr.Ret(Atom.UnitC))
 
   /** Whether nothing in `r` can fail but a check of arithmetic, and it calls no function of the program. */
   def quiet(r: Rhs): Boolean =

@@ -10,7 +10,7 @@ columns, and slices or the marks in a cell.
 
 **How a cell was filled.** About 630 small programs, one or more a cell, made from templates. A program was type checked, and
 where the cell is about running it was built by default and with `--no-specialise`, and each build was run with one lane and with
-eight. Results and exit codes had to agree; the one program where they do not is gap 1. Verdicts about lanes and tests come from
+eight. Results and exit codes had to agree, and do since gap 1 is closed. Verdicts about lanes and tests come from
 `--explain-memory` and `--explain-effects`, counts from `--stats`. A cell is one shape of program, so "yes" means that this
 shape works, not that all do.
 
@@ -85,13 +85,14 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
   lose them: the clones it needs are built in every build mode (`spec/compilation_model.md` Rule CM5.5 item 5, 2026-12-29). Until then
   `--no-specialise` and a spent budget ran it in order with no word.
 - **Position of the step.** A call of another function *between* the two calls forks since 2026-12-29: it is a side of its own, or,
-  where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). Since 2026-12-30 an `if` or a
-  `match` between them forks too, where it only computes or fails. One that calls a function or builds a value does not yet, and the
-  report says so, and where (gap 5):
+  where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). Since 2026-12-30 so does an `if` or
+  a `match` between them, whatever its branches do. One keeps the order that needs the result of the first call, that holds a call of the
+  function itself, or that stands in a `fip fn`, and the report says so, and where:
 
 ```
-Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))        // forks
-Tree.Node(run(i - 1), if i > k: far(i) else: 2, run(i - 1))   // runs in order
+Tree.Node(run(i - 1), if i > k: far(i) else: 2, run(i - 1))   // forks
+let l = run(i - 1)
+Tree.Node(l, if size(l) > k: far(i) else: 2, run(i - 1))      // runs in order
 ```
 
 - **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Since 2026-12-30
@@ -108,10 +109,7 @@ let p = Known.Known(i, x, a)     // its invariant is i < a.size(), proved by x
 let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1, i, a, i)
 ```
 
-  They ran in lanes until 2026-12-26, and with an `i` out of range `y` read at `a[i]` with no test before `x` failed: `SIGSEGV`. The pass that
-  leaves out the box now marks a call that loses such a read (`backend/Relied.scala`, `modes/forks_known`). The same held for a `match` on
-  the box and for a small function put in place of its call. A pair, or data without an invariant, still costs no lanes.
-  An argument that the callee uses only as a proof was another way until 2026-12-29: it is erased, and now leaves the same mark.
+  In lanes, with an `i` out of range, `y` would read at `a[i]` before `x` failed (`spec/quantities.md` Rule Q5.13.a, `modes/forks_known`).
 
 ## Cut 2: obligation × position of the code × source of the fact
 
@@ -125,10 +123,10 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
 | in a lambda that is passed on | yes | yes | yes | yes | yes | yes | yes |
 | in a `handle`, in a member's body | yes | yes | yes | yes | yes | yes | yes |
 | in a function at the top level that is called | yes | yes | yes | test | `E107` | `E111` | test |
-| in a nested function | **gap** | **gap** | **gap** | yes | **gap** | **gap** | **gap** |
-| in a lambda bound by `let`, on its parameter | **gap** | **gap** | **gap** | test | **gap** | **gap** | **gap** |
-| after `let _ = if i < n: 0 else: Fail.fail(1)` | **gap** | **gap** | **gap** | test | **gap** | **gap** | **gap** |
-| in generic code, `i: N is Integral` | **gap** | **gap** | **gap** | **gap** | **gap** | **gap** | **gap** |
+| in a nested function (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
+| in a lambda bound by `let`, on its parameter (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
+| after `let _ = if i < n: 0 else: Fail.fail(1)` (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
+| in generic code, `i: N is Integral` (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
 
 **Second face: the operation is in the same place.** The rows are where the fact comes from. All 49 cells are "yes", but one:
 the read by a prop, where the fact is a refined result, is `E107`, as its refinement holds a remainder, `a.size() % 8 == 0`, and
@@ -136,8 +134,8 @@ a remainder in a refinement is not matched with the same one in a condition (gap
 the `else` of its opposite, a refined parameter, a refined result, an invariant read through a field, one read through a
 pattern, and the refined parameter of a lambda.
 
-- So *where a fact comes from* hardly matters, and *where the code is* does. Three positions lose everything, and generic code
-  loses the most.
+- So neither *where a fact comes from* nor *where the code is* matters much. A nested function and a lambda bound by `let` know what holds at
+  each of their calls (Rule E3.6.e.14), and the code after an `if` that aborts its condition (Rule E3.6.d, item 2): gap 9, until 2026-12-30.
 - "test" for a function that is called: its own body keeps the test, and the version that a proved call runs has none
   (`spec/stdlib.md` Rule S4.16.g).
 
@@ -145,20 +143,19 @@ pattern, and the refined parameter of a lambda.
 
 | Fact and use | Known type | Generic, itself | Generic, called at `u32` |
 |---|---|---|---|
-| condition and operation in one body | yes | **gap** | **gap** |
-| condition at the call, operation in the callee | yes | · | **gap** |
-| division by a constant argument | yes | · | **gap** |
+| condition and operation in one body | yes | yes | yes |
+| condition at the call, operation in the callee | yes | · | yes |
+| division by a constant argument | yes | · | yes |
 | refined argument | yes | yes | yes |
-| refined result, then `+ 1` | yes | **gap**: `E107`, the condition in its body proves no refinement (2026-12-29; it was accepted unproved) | **gap** |
-| a count up to a bound ends | yes | **gap** (`T027`) | · |
+| refined result, then `+ 1` | yes | yes | yes |
+| a count up to a bound ends | yes | yes | · |
 | law of the program's own capability, `area() < 100` | yes, by the member's body | yes, where every satisfaction upholds it | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
 | callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)`, where a `u64` is expected | · | · | yes |
 | the same, its result bound by `let` | · | · | **gap** 20; yes with `k: u64` |
 
-- A generic function's own body may be right to keep `Overflow`: `N` has no largest value there. The third column is
-  another matter, since at `u32` everything is known. The table of entries (`spec/effects.md` Rule E3.6.e.4) is not read at the
-  type of the call.
+- Generic code over `Integral` is read as integers of an unknown range that has 0 to 127 (Rule E3.6.e.13; gap 6, until 2026-12-30).
+  With the bound `Numeric` alone nothing is proved, since the type may be a float.
 - A `prop` of a capability is used to prove other props, and by no goal of the code, also where it is `assume`d. A prop at the top
   level is used.
 - Elements of a `List` that the function builds carry facts; elements of an array that it fills do not.
@@ -191,28 +188,13 @@ programs, the pure generic `a.set`, did not type check as written.)
 | filling an array, `f(a.set(i, v), i + 1)` | `T027` | · |
 | an `unfold` of a record that a `match` takes apart | yes | yes |
 | the same, the record read by its fields | yes | yes |
-| through data that holds a function of itself | yes, with no `Diverge` | **gap**: may hang |
+| through data that holds a function of itself, also behind a capability | `E080` without `Diverge` | · |
+| the same `with Diverge` | yes | seq, or `E113` |
+| through an operation that gives a function of its own effect | `E080` without `Diverge` | · |
+| through one that takes such a function, `fork` | as the handler goes, which calls itself | as the handler |
 
-The last row is OQ-T5, accepted by the owner until it becomes a problem. With lanes it is one. The left side fails, and a handler
-turns that into a value; the right side never ends. In order, the right side is never started:
-
-```
-data F:
-    F(f: F -> u64)
-
-fn app(x: F) -> u64 =
-    match x:
-        F.F(f) => f(x)
-
-fn ends(n: u64) -> u64 = if n == 0: 1 else: app(F.F((y) -> app(y)))
-
-handle (par Two.Two(fails(n), ends(n))).a:   // `fails` performs `Fail`
-    Fail.fail(e) => e
-    return(v) => v
-```
-
-It hung in 3 of 40 runs with eight lanes, and in 5 of 20 where the call is in a loop; never with one lane, and never without `par`.
-Rule Q5.13.c promises the result of the sequential program, and rests on Rule Q5.13.a.1, that nothing without end enters a lane.
+The last four rows are Rule 7.4.n of `spec/type_system.md` (gap 1, until 2026-12-30): Rule Q5.13.a.1 lets nothing without end into a lane.
+The row behind a capability is tested by `PositivitySuite`.
 
 ## Cut 6: contract × contract × memory
 
@@ -332,7 +314,7 @@ failure, and 64 KiB for 1,000 calls is 65 bytes a call. A pending failure is one
 | Classes with laws (Haskell) | is a form | `Parallel`: `Monoid` owes its laws | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
 | Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes |
-| Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
+| Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in | `T027` | · |
 | Random testing (QuickCheck), as the falsifier | a false `assume` is `E102` | · | · | · |
 
 Rust is named in the documents for coherence only. The nearest things here are `consume`, resources and inferred borrowing;
@@ -348,7 +330,7 @@ no lifetime is ever written. That is the largest difference in use: when a borro
 | Haskell's laws and Bend's forks | Taken for loops over a range or an array: a sum, a count, or a `foldMap` over any `Monoid`, whose laws are proved or assumed, runs in lanes (site 3 of Rule Q5.13.a). Not for a signed checked `+` (gap 18). |
 | Lean's shared counts and Bend's forks | Not taken: atomic counts for marked values would allow "keeps a shared string" in every form. A `par` allows it without: the parent counts before the fork. |
 | ParLang's closures and Bend's forks | They fit in a program compiled from its source: a `par` is judged by the closures that can reach its calls, and by no other. In a package a lane may not call a closure at all (gap 16). |
-| Agda's totality and Koka's closures | OQ-T5; harmless alone, a hang with lanes. |
+| Agda's totality and Koka's closures | They fit through the row: to take a function out of data that it can be given to performs `Diverge`, and so does an operation that gives one of its own effect. |
 
 ## Cut 10: who wrote the code × obligation × source of the fact
 
@@ -409,15 +391,12 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
 | 34 | A resource inside a type given for a bound, `rest(xs)` with `fn rest(xs: C is Sequencing of H) -> C = xs.tail()`: the call through the bound does not show that the member hands on a part of `xs`, so the part is released twice. The same call on a `List of H` is `E072` | wrong result | 6 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 6 | A generic function: conditions in its body prove nothing, and its entries are not read at the type of the call | lost proofs | 2, 3 |
-| 9 | Facts do not reach a nested function, a lambda bound by `let`, or the code after an early abort | lost proofs | 2 |
 | 12 | Elements of an array that the function fills carry no facts; those of a `List` do | lost proofs | 3 |
 | 20 | A lambda whose parameter gets its type from a literal, `once(5, (k) -> …)`, is judged before that type is known; not where the context expects a primitive type of the call (`spec/type_system.md` Rule 10.2.1) | lost proofs | 3 |
 | 21 | A remainder in a refinement, `n % 8 == 0`, is not matched with the same condition | lost proofs | 2 |
@@ -435,7 +414,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 5 | An `if` or a `match` between two own calls that calls a function or builds a value: no lanes. A call of another function forks since 2026-12-29; an `if` that only computes or fails, and checked arithmetic on the first result, since 2026-12-30. The report names what is left | in order | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
@@ -452,13 +430,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
 | 22 | A type the compiler chooses, `-> is Folding of u64`: `B005` for a `pub fn` or `pub let` of a package, and for a field, an element of a list, the result of a member and that of a nested `fn`, unless it is the type the compiler takes for the bound; the result of a top-level `fn` and a constant work in one program (2026-12-29) | refused | 7 |
 
-Suggestions:
-
-- **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
-  data would perform `Diverge`; the lanes then refuse it by the rule they have. Decided by the
-  owner (2026-12-26): not now; first the proof that a function ends is exposed as an attribute (`docs/decisions/P11-metaprogramming.md`, §9).
-- **6 and 7** make the prover and generics one feature, in place of two that hide from each other. They need no new syntax.
-
 ## What the Lean proofs say of each interaction
 
 `formal/` proves things of small models, not of the compiler ([README](../formal/README.md)). For the interactions of this page:
@@ -467,9 +438,9 @@ Suggestions:
 |---|---|---|
 | order of lanes × aborts | `Parallel.same_result`, `par_same` | the first abort in order counts, if every element ends |
 | `Diverge` × lanes | `Divergence.lanes_same`, `lanes_hang` | that condition is needed: without it a fork hides an abort for ever |
-| data that holds a function of itself × totality | `Divergence.no_self_data` | gap 1: where such data exists, not every function returns, whatever the rows say |
+| data that holds a function of itself × totality | `Divergence.no_self_data` | where such data can be used, not every function returns. So its use performs `Diverge` (`spec/type_system.md` Rule 7.4.n) |
 | removed checks × lanes | `Facts.lanes_same`, `lanes_wrong`, `lanes_after` | a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more. It need not wait for a check that it does not use (`ahead_ok`) |
-| early abort × facts | `Facts.after_ok` | gap 9 can be closed for an `if` that aborts: a lane after one takes it again (`repeated_ok`). It cannot for a check of arithmetic on an earlier result, which a lane does not wait for; `LanesSuite` pins that no proof uses one |
+| early abort × facts | `Facts.after_ok` | the code after an `if` that aborts knows its condition: a lane after one takes it again (`repeated_ok`). It does not know that a check of arithmetic on an earlier result passed, which a lane does not wait for; `LanesSuite` pins that no proof uses one |
 | derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |
 | derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
 | derivations × laws | `Derivation.laws`, `same_fields`, `orders`, `agree`, `ord_laws`, `array_laws`, `array_orders` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own. The same for `compare`, which gives `Equal` exactly where `==` holds, so every law of `Ord` holds. The derived members run these steps (`spec/stdlib.md` Rule S4.7.e), and so do those of an array, whose elements are its fields (Rule S4.7.f) |
@@ -479,7 +450,7 @@ Suggestions:
 | measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
 | measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gap 13: the recursion ends, so to accept it is sound. The second is accepted since 2026-12-27 (`spec/type_system.md` Rule 7.4.h, case 1); it was gap 10 |
 | generics × packages | `Packages.export_needs_witness` | no code without the witness is right for two types with one representation, so an importer passes it |
-| generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
+| generics × prover | `Packages.at_instance` | what is proved for every witness may be used at each type, as Rule E3.6.e.13 of `spec/effects.md` does |
 | resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |
 | counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |
 | counts × lanes that keep a value | `Runtime.Fork.keep_ok`, `Fork.Ok.unseen` | plain counts are enough where the parent makes the references before the fork |

@@ -68,11 +68,10 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
             else (ps ++ ws, bound, code)
           case _ => (ps :+ p, env, code)
     }
-    val noted = lower.noted(f.body, Map.empty)
     f.copy(
       params = params,
       ret = result(f.ret),
-      body = lower.marked(loaded(f, walk(noted, env, Next.End(f.ret)))(taken))
+      body = loaded(f, walk(f.body, env, Next.End(f.ret)))(taken)
     )
 
   /** `code` before what follows the loads of `f`'s captures, which stay first ([[Lifted.loaded]]). */
@@ -295,13 +294,6 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
           val puts = at.zip(ws).map((j, w) => access("put", w.tpe, List(one(a, env), j, w)))
           puts.init.foldRight(Let(x, puts.last, k(env)))(Let(lower.fresh("put", CType.Unit), _, _))
         )
-      case (Rhs.Call(note, _, true), _) if Relied.note(rhs).isDefined =>
-        val read = Relied.note(rhs).toList.flatten.map {
-          case v @ Var(_, t: CType.Flat) if t.words.sizeIs != 1 => joined(v, t)
-          case Var(n, t: CType.Flat)                            => Var(n, t.words.head)
-          case a                                                => a
-        }
-        Let(x, Rhs.Call(note, read, runtime = true), k(env))
       case (Rhs.Hole(c, slot, past), _) =>
         holes(x.name) = (c, slot, past)
         fitted(past)(p => Let(x, Rhs.Hole(c, slot, p), k(env)))
@@ -426,6 +418,15 @@ object FlatValues:
   /** `ws` taken out of `all`, before `rest`. */
   private def taking(all: Var, ws: List[Var])(rest: Expr): Expr =
     ws.zipWithIndex.foldRight(rest) { case ((w, i), b) => Let(w, Word(all, i), b) }
+
+  /** `as`, arguments of a closure, for `k`, a call of its code that takes each word of a value alone; `base` names them. */
+  def apart(base: String, as: List[Atom])(k: List[Atom] => Expr): Expr =
+    as.zipWithIndex.foldLeft(k) {
+      case (k, (v @ Var(_, CType.Words(ts)), i)) =>
+        val ws: List[Var] = ts.zipWithIndex.map((t, j) => Var(s"$base.a$i.$j", t))
+        more => taking(v, ws)(k(ws ++ more))
+      case (k, (a, _)) => more => k(a :: more)
+    }(Nil)
 
   /** `fns` with the parameters that are joined words as one parameter for each word, but for code that is called without
     * being known: once the closures that code calls are known ([[Steps]], [[Dispatch]]), most of it is not.

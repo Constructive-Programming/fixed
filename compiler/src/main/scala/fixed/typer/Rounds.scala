@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.ast.Tree
 import fixed.core.SymbolId
-import fixed.prover.{Formula, Obligation, PropsLock, Prover, Result, VarType}
+import fixed.prover.{Formula, IntSort, Obligation, PropsLock, Prover, Result}
 import fixed.util.{DiagCode, Diagnostic, Span}
 
 /** What a builder's elements satisfy, stated over its parameters (decision 9 of the round of 2026-11-24: the facts of
@@ -13,7 +13,7 @@ import fixed.util.{DiagCode, Diagnostic, Span}
   */
 final case class Summary(
     params: Map[SymbolId, String],
-    vars: List[(String, VarType)],
+    vars: List[(String, IntSort)],
     elem: String,
     hyps: List[Formula]
 )
@@ -22,7 +22,8 @@ final case class Summary(
   * each call of a `fn` by name, caller first, the effect summary table of each `fn`, and each `fold` whose steps keep
   * the size of what they pass on, with the calls that rests on ([[Folds]]), the size each data type gives itself ([[OwnSizes]]),
   * the props of the program's capabilities with the types that uphold them ([[MemberLaws]]), those of the `==` that
-  * the program writes ([[DataEquality]]), and each bounded `unfold`'s seed bounds ([[UnfoldBounds]]).
+  * the program writes ([[DataEquality]]), each bounded `unfold`'s seed bounds ([[UnfoldBounds]]), and the calls of each
+  * local function in which a goal needs them ([[LocalCalls]]).
   */
 final case class BuilderFacts(
     summaries: Map[SymbolId, Summary],
@@ -32,7 +33,8 @@ final case class BuilderFacts(
     ownSizes: OwnSizes.Table = Map.empty,
     laws: List[MemberLaw] = Nil,
     equalities: List[DataEquality.Written] = Nil,
-    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty
+    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
+    locals: Map[Span, List[LocalCall]] = Map.empty
 ):
   private lazy val callees = calls.groupMap(_._1)(_._2)
 
@@ -63,7 +65,24 @@ final class RangeGoals(
   private val known = mutable.HashMap.from(recorded)
   private val round = mutable.TreeMap.empty[String, Result]
   private val exhausted = mutable.Set.empty[(Span, String)]
+
+  /** The local functions with a goal of this round that their own premises do not prove ([[LocalCalls]]). */
+  private[typer] val inside = mutable.Set.empty[Span]
   private val answers = mutable.HashMap.empty[Obligation, Result]
+
+  /** The proofs of this round that hold only once earlier code has returned ([[Reliance]]). */
+  private[fixed] val relied = mutable.ListBuffer.empty[Relied]
+
+  /** The sites of [[relied]]: what such code gives holds no sooner than its own proof. */
+  private[typer] val relying = mutable.Set.empty[Span]
+  private val stops = java.util.IdentityHashMap[Tree, List[Span]]()
+
+  /** `found`, the code in `t` that may stop, once in a round. */
+  private[typer] def stopping(t: Tree)(found: => List[Span]): List[Span] = stops.computeIfAbsent(t, _ => found)
+  private val asides = scala.util.DynamicVariable(false)
+
+  /** `ask`, whose goals are none of the round: they decide what may run in lanes, not what the program means. */
+  private[typer] def aside[A](ask: => A): A = asides.withValue(true)(ask)
 
   /** How often a round asked for a goal, known or not: how often the unit's bodies were typed. */
   private[fixed] val asked = java.util.concurrent.atomic.AtomicInteger()
@@ -84,10 +103,10 @@ final class RangeGoals(
       known(key) = r
       r
     }
-    round(key) = result
+    if !asides.value then round(key) = result
     result match
-      case Result.Open(Prover.exhausted, _) => exhausted += at -> effect
-      case _                                => ()
+      case Result.Open(Prover.exhausted, _) if !asides.value => exhausted += at -> effect
+      case _                                                 => ()
     result match
       case Result.Refuted(values, n, data) =>
         val old = names.map(_.swap)
@@ -121,6 +140,10 @@ final class RangeGoals(
   def start(): Unit =
     round.clear()
     exhausted.clear()
+    inside.clear()
+    relied.clear()
+    relying.clear()
+    stops.clear()
 
   /** The goals of every round and those `recorded`, by key. */
   private[fixed] def all: List[(String, Result)] = known.toList

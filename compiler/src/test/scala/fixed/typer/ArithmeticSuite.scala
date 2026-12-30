@@ -118,10 +118,11 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     val int = apply + "fn g() -> i64 = apply((n) -> n + 1, 2)\n"
     assertEquals(diags(int), List(undeclared("Overflow", "g")), "a literal that defaults to an integer keeps it")
     assertEquals(lambdaRow(int, "(n) ->"), List("Overflow"))
-    val local = (ty: String, args: String) => s"fn g() -> $ty =\n    let h = (x, y) -> x * y - 7 / x\n    h($args)\n"
+    val local = (ty: String, args: String) =>
+      s"fn g(a: $ty, b: $ty) -> $ty =\n    let h = (x, y) -> x * y - 7 / x\n    h($args)\n"
     assertEquals(diags(local("f64", "1.5, 2.5")), Nil)
     assertEquals(lambdaRow(local("f32", "1.5, 2.5"), "(x, y)"), Nil)
-    assertEquals(lambdaRow(local("i64", "1, 2"), "(x, y)").toSet, Set("Overflow", "DivideByZero"))
+    assertEquals(lambdaRow(local("i64", "a, b"), "(x, y)").toSet, Set("Overflow", "DivideByZero"))
     val let = (ty: String) =>
       s"fn g(b: bool, y: $ty) -> $ty =\n    let a = if b: 1 else: 2\n    let c = a * a - 10 / a\n    a.mul(c) + y\n"
     assertEquals(diags(let("f64")), Nil, "a let without annotation, and a member")

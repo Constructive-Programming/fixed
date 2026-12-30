@@ -58,21 +58,19 @@ private[backend] object RecursiveInline:
 
   /** Expand eligible self-recursive functions in `fns`.
     *
-    * @param fip      functions declared `fip fn` (top-level or nested); skipped along with their reach
+    * @param inFip    the functions that run in a `fip fn` (top-level or nested); skipped
     * @param tracked  whether a variable's source type carries an affine or linear resource obligation
     * @param onFresh  metadata hook copying source type/span from an original binder to its fresh alpha-renamed copy
     */
   def apply(
       fns: List[Fn],
-      fip: String => Boolean = _ => false,
+      inFip: Set[String] = Set.empty,
       tracked: String => Boolean = _ => false,
       onFresh: (Var, Var) => Unit = (_, _) => ()
   ): List[Fn] =
-    val table = fns.view.map(fn => fn.name -> fn).toMap
     val indirect = Core.indirectEntries(fns) + "main"
-    val fipReached = Core.reach(table.keySet.filter(fip), table)
     val pure = deterministicPure(fns, tracked)
-    fns.map(f => if eligible(f, pure, indirect, fipReached) then expand(f, onFresh) else f)
+    fns.map(f => if eligible(f, pure, indirect, inFip) then expand(f, onFresh) else f)
 
   /** Whether `t` is an uncounted scalar, immediate, or tuple of such words (no references, slots, witnesses, tables, or holes). */
   private def scalarLike(t: CType): Boolean =
@@ -111,9 +109,9 @@ private[backend] object RecursiveInline:
       f: Fn,
       pure: Set[String],
       indirect: Set[String],
-      fipReached: Set[String]
+      inFip: Set[String]
   ): Boolean =
-    if !pure(f.name) || indirect(f.name) || fipReached(f.name) || Forks.lane(f.name) then false
+    if !pure(f.name) || indirect(f.name) || inFip(f.name) || Forks.lane(f.name) then false
     else
       val lets = Core.lets(f.body)
       val nonTail = countNonTailSelfCalls(f.body, f.name, inTail = true)

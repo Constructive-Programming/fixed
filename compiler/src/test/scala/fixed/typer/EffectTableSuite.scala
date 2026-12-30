@@ -97,7 +97,8 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val inLambda = "fn w(n: u64) -> u64 = upto(n).map((x) -> if x < 10: triple(x) else: 0).fold(0, (a, x) -> a)\n"
     assertEquals(diags(triple + upto + inLambda), Nil)
     val nested = "fn o() -> u64 =\n    fn t(m: u64) -> u64 with Overflow = m * 3\n    t(5)\n"
-    assertEquals(diags(nested), Nil)
+    val unused = (DiagCode.W081, "unused declared effect Overflow, removed from its row")
+    assertEquals(diags(nested), List(unused), "its only call proves it in the body (Rule E3.6.e.14)")
     val neg = "fn neg(n: i64) -> i64 with Overflow = if n == i64.min: Overflow.overflow() else: -n\n"
     assertEquals(diags(neg + "fn u() -> i64 = neg(5)\n"), Nil)
     assertEquals(diags(neg + "fn u() -> i64 = neg(i64.min)\n"), List(undeclared("Overflow", "u")))

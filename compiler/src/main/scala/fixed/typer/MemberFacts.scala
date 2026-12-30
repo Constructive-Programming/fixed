@@ -2,7 +2,8 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Argument, Context, Denotation, Met, SymKind, SymbolId, SymbolicTerm, Type, render}
-import fixed.typer.Ranges.{after, establish, passed, returning, run, unproved, usedAsValue, valueParams}
+import fixed.typer.Passed.after
+import fixed.typer.Ranges.{establish, passed, returning, run, unproved, usedAsValue, valueParams}
 
 /** The refinements that a capability writes on a member's parameters and on its result (`spec/effects.md` Rule E3.6.e):
   * a call establishes the former and may use the latter, a body the reverse. They are those of the capability that
@@ -25,14 +26,14 @@ object MemberFacts:
       case refined =>
         val args = selfArgument(s, id, t.receiver, ctx) ++
           passed(params, t.args.toList.flatten)
-        val known = t.args.toList.flatten.foldLeft(after(t.receiver, ctx))((c, a) => after(a, c))
+        val known = t.args.toList.flatten.foldLeft(after(s, t.receiver, ctx, ctx))((c, a) => after(s, a, c, c))
         val asked = args.filter((p, _, _) => refined.contains(p)).flatMap((p, a, _) =>
           val (own, others) = s.symbols.refinementsOf(p).partition(ofSelf(s, _).nonEmpty)
           List((p, a, own, Some(t.receiver)), (p, a, others, None))
         )
         asked.foldLeft(s) { case (si, (p, a, rs, receiver)) =>
           val of = si.typeOf(a).filter { case _: Type.TypeVar => false; case _ => true }
-          establish(si, Met(rs, args), of.getOrElse(si.symbols(p).info), a, receiver)(using known)
+          establish(si, Met(rs, args), of.getOrElse(si.symbols(p).info), a, t.span, receiver)(using known)
         }
 
   /** The member that first declares `member`, with its value parameters. */

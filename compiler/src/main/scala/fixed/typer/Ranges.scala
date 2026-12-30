@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Argument, Context, EffectBound, EffectRow, Elem, Met, SymKind, SymbolId, Type, render}
-import fixed.prover.{CmpOp, Formula, Obligation, Prover, Result, Term, VarType}
+import fixed.prover.{CmpOp, Formula, IntSort, Obligation, Prover, Result, Term, VarType}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** The arithmetic effects of integer operations (`spec/effects.md` §3.6). An operation `+`, `-`,
@@ -54,20 +54,24 @@ object Ranges:
       case _                                                                   => false
     resolved match
       case Type.PrimType(n) =>
-        bounded(n).fold(s) { vt =>
-          if constant(s, t) then folded(s, t, unsolved = false)
-          else
-            val (overflow, zero, left) = decide(s, t, vt, None)
-            if !ctx.erased then s.types.recordRead(t, left.toMap.get("Overflow").flatMap(unneeded(s, t, vt, _)))
-            left.foldLeft(kept(s, t, resolved, Resolution.Arith(!overflow, div && !zero))) { case (si, (e, ob)) =>
-              effect(si, e).fold(si)(b => EffectTables.enter(si, t.span, b.sym, List(ob)))
-            }
-        }
+        bounded(n).fold(s)(vt =>
+          if constant(s, t) then folded(s, t, unsolved = false) else asked(s, t, resolved, vt, div)
+        )
       case Type.NeverType                                               => s
       case Type.TypeVar(id) if s.unifier.defaults.get(id).contains(f64) => s
       case Type.TypeVar(_) if constant(s, t)                            => folded(s, t, unsolved = true)
       case Type.TypeVar(id) if s.unifier.numericVars(id)                => unsolved(s, t, id, div)
-      case _ => kept(s, t, resolved, Resolution.Arith(true, div))
+      case _                                                            =>
+        IntegerParams.sort(s, resolved).filterNot(_ => ctx.erased)
+          .fold(kept(s, t, resolved, Resolution.Arith(true, div)))(asked(s, t, resolved, _, div))
+
+  /** The operation or literal `t` on `ty`, the integers `vt`, performs what the prover does not remove, an entry each. */
+  private def asked(s: TyperState, t: Tree, ty: Type, vt: IntSort, div: Boolean)(using ctx: Context): TyperState =
+    val (overflow, zero, left) = decide(s, t, vt, None)
+    if !ctx.erased then s.types.recordRead(t, left.toMap.get("Overflow").flatMap(unneeded(s, t, vt, _)))
+    left.foldLeft(kept(s, t, ty, Resolution.Arith(!overflow, div && !zero))) { case (si, (e, ob)) =>
+      effect(si, e).fold(si)(b => EffectTables.enter(si, t.span, b.sym, List(ob)))
+    }
 
   /** The `checks` of operation `t` on `ty` that no rule removed: performed in code that runs; in a prop body, which
     * never runs, `E103` (`spec/properties.md` Rule P4.2).
@@ -81,7 +85,7 @@ object Ranges:
     * holds at every bounded integer type the variable may take ([[settle]] covers the others).
     */
   private def unsolved(s: TyperState, t: Tree, id: Int, div: Boolean)(using ctx: Context): TyperState =
-    val proved = VarType.values.toList.filter(_ != VarType.Bool).map(decide(s, t, _, Some(id)))
+    val proved = VarType.values.toList.filter(_ != VarType.Bool).map(vt => decide(s, t, vt, Some(id -> vt)))
     val (overflow, zero) = (proved.forall(_._1), div && proved.forall(_._2))
     val left = kept(s, t, s.unifier.defaults.getOrElse(id, Type.TypeVar(id)), Resolution.Arith(!overflow, div && !zero))
     if overflow || zero then deferred(left, t, div) else left
@@ -92,16 +96,16 @@ object Ranges:
   private def deferred(s: TyperState, t: Tree, div: Boolean)(using ctx: Context): TyperState =
     if ctx.erased then s.copy(propOps = (t, div) :: s.propOps) else s.copy(assumed = (t, div) :: s.assumed)
 
-  /** An integer literal of a type parameter's type reaches it through `fromI64` (Rule E3.6.c, item 2);
-    * one whose type is not known yet is [[settle]]d. In a prop body it performs nothing: that it fits is a condition
-    * of the prop (`spec/properties.md` Rule P4.2).
+  /** An integer literal of a type parameter's type reaches it through `fromI64` (Rule E3.6.c, item 2), which performs
+    * nothing where every type of integers has it; one whose type is not known yet is [[settle]]d. In a prop body it
+    * performs nothing: that it fits is a condition of the prop (`spec/properties.md` Rule P4.2).
     */
   def literal(s: TyperState, lit: Tree, t: Type)(using ctx: Context): TyperState =
     s.unifier.resolve(t) match
       case _ if ctx.erased         => s
       case Type.TypeVar(_)         => s.copy(assumed = (lit, false) :: s.assumed)
       case r if !requirement(s, r) => s
-      case _                       => perform(s, lit, true, false)
+      case r => IntegerParams.sort(s, r).fold(perform(s, lit, true, false))(asked(s, lit, r, _, false))
 
   /** Whether an operation or a literal at `t` performs the requirement's row: at a type parameter or a capability, and at
     * a program's data type that satisfies `Numeric`, whose members the operation runs.
@@ -121,7 +125,9 @@ object Ranges:
       }
     }
     s.assumed.foldLeft(props) { case (si, (t, div)) =>
-      val generic = si.typeOf(t).exists(requirement(si, _))
+      def has(ty: Type) = Some(t).collect { case Trees.IntLit(v, _) => v }.exists(v => 0 <= v && v <= VarType.I8.hi) &&
+        IntegerParams.sort(si, ty).isDefined
+      val generic = si.typeOf(t).exists(ty => requirement(si, ty) && !has(ty))
       val fx = effect(si, "Overflow").toList ++ effect(si, "DivideByZero").filter(_ => div)
       val row = late(si, t.span, if generic then fx else Nil)
       if row eq si then si else row.copy(types = row.types.resolved(t, Resolution.Arith(true, div)))
@@ -164,8 +170,10 @@ object Ranges:
           val gone = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, e) => e }
           dropped(s, t.span, gone)
         }
-      case (None, Type.PrimType(n)) if s.symbols.preludeName(s.symbols(member).owner) == "ToInteger" =>
-        VarType.target(s.symbols(member).name).filterNot(to => bounded(n).exists(to.holds)).fold(s)(converted(s, t, _))
+      case (None, ty) if s.symbols.preludeName(s.symbols(member).owner) == "ToInteger" =>
+        VarType.target(s.symbols(member).name).filterNot(to =>
+          IntegerParams.sort(s, ty).forall { case v: VarType => to.holds(v); case _ => false }
+        ).fold(s)(converted(s, t, _))
       case _ => s
 
   /** `t`, the conversion of an integer to `to`, which may not have its value: the range goal of an operation, whose
@@ -361,7 +369,7 @@ object Ranges:
     * E3.6.e.7). The row keeps `Overflow`.
     */
   private def truncation(s: TyperState, t: Trees.MethodCall, vt: VarType)(using ctx: Context): Option[ReadGoal] =
-    val fits = FloatBound.isFloat(s, t.receiver) && RangeGoal(s, ctx, None, t.span).truncates(t.receiver, vt)
+    val fits = FloatBound.isFloat(s, t.receiver) && RangeGoal(s, ctx, None, t.span).floats.truncates(t.receiver, vt)
     Option.when(fits)(ReadGoal(None, Nil))
 
   /** What a goal knows of an array, its size, and of a grid, its sides: each a value that never changes, named
@@ -380,12 +388,13 @@ object Ranges:
     def of(c: Type): Boolean = c match
       case Type.CapRef(c, _, _) => root.exists(r => s.members.closure(c).contains(r.toInt))
       case _                    => false
-    bounds(s, upper(s, t)).exists(b => of(b) || s.symbols.satisfactionsOf(b).exists(of))
+    boundsOf(s, t).exists(b => of(b) || s.symbols.satisfactionsOf(b).exists(of))
 
-  /** `t`, or the bound of the type parameter it is. */
-  private def upper(s: TyperState, t: Type): Type = s.unifier.resolve(t) match
-    case Type.TypeRef(p, _) if s.symbols(p).kind == SymKind.TypeParam => Type.IsBound(Members.boundsOf(s.symbols, p))
-    case other                                                        => other
+  /** [[bounds]] of `t`, or of the bound of the type parameter it is. */
+  private[typer] def boundsOf(s: TyperState, t: Type): List[Type] = s.unifier.resolve(t) match
+    case Type.TypeRef(p, _) if s.symbols(p).kind == SymKind.TypeParam =>
+      bounds(s, Type.IsBound(Members.boundsOf(s.symbols, p)))
+    case other => bounds(s, other)
 
   /** Whether `m` is a side that a program's grid type `d` gives itself: a field of `d` may have that name. */
   private[typer] def ofGrid(s: TyperState, d: Option[SymbolId], m: String): Boolean =
@@ -395,13 +404,6 @@ object Ranges:
   private[typer] def dataType(s: TyperState, t: Type): Option[SymbolId] = Some(s.unifier.resolve(t)).collect {
     case Type.TypeRef(d, _) if s.symbols(d).kind == SymKind.Data => d
   }
-
-  /** The integer type of the size of a value of type `t`, where a bound of `t` says that it has one. */
-  private[typer] def sizeType(s: TyperState, t: Type): Option[VarType] =
-    s.symbols.prelude.get("Sized").flatMap { sized =>
-      bounds(s, upper(s, t)).collect { case c: Type.CapRef => Members.argumentsAt(s, Some(c), sized, Nil)._1 }
-        .collectFirst { case List(_, Type.PrimType(p)) => p }.flatMap(bounded)
-    }
 
   /** `t`, or the capabilities of the bound it is, its aliases expanded. */
   private[typer] def bounds(s: TyperState, t: Type): List[Type] = Members.expandAliases(
@@ -468,7 +470,7 @@ object Ranges:
     val s = Invariants.site(s0, owner, t)
     val byName = EffectTables.arithmetic.exists(s.symbols.prelude.get(_).contains(owner))
     (t.method, t.args) match
-      case _ if byName => EffectTables.enter(s, t.span, owner, RangeGoal(s, ctx, None, t.span).unreachable().toList)
+      case _ if byName => EffectTables.enter(s, t.span, owner, unreachable(RangeGoal(s, ctx, None, t.span)).toList)
       case ("fromUtf8", _) if s.symbols.prelude.get("String").contains(owner) => Elements.text(s, t)
       case _ if !s.symbols.prelude.get("List").contains(owner)                => s
       case ("Cons", Some(List(h, _)))                        => s.copy(types = s.types.withLayer(t, Elem(h, ctx)))
@@ -485,11 +487,10 @@ object Ranges:
       case _                                                                        => false
 
   private def unfoldElements(s: TyperState, t: Tree, step: Trees.LambdaExpr): TyperState =
-    def never(r: Tree) = s.typeOf(r).contains(Type.NeverType)
     val made = tails(step.body).filterNot {
       case Trees.StaticCall(_, Unfolding.skip, _, _)             => true
-      case Trees.StaticCall(_, Unfolding.done, Some(List(r)), _) => never(r)
-      case r                                                     => empty(r) || never(r)
+      case Trees.StaticCall(_, Unfolding.done, Some(List(r)), _) => Elements.never(s, r)
+      case r                                                     => empty(r) || Elements.never(s, r)
     }
     has(s, t, made match { case List(r) => s.types.layerOf(r); case _ => None })
 
@@ -575,13 +576,10 @@ object Ranges:
           si,
           Met(s.symbols.refinementsOf(p).filterNot(TypeParamRefinements.stands(s, _, args, a)), args),
           s.symbols(p).info,
-          a
+          a,
+          t.span
         )
       }
-
-  /** The context of what runs after `t`: each read `a.at(i)` that `t` certainly ran has passed. */
-  def after(t: Tree, ctx: Context): Context =
-    ctx.copy(facts = reads(t).map(_ -> ctx.local) ++ ctx.facts)
 
   private[typer] def isLiteral(t: Tree): Boolean = Trees.bare(t) match
     case _: Trees.IntLit => true
@@ -594,21 +592,6 @@ object Ranges:
   private[typer] def conjuncts(t: Tree): List[Tree] = t match
     case Trees.BinOp(Trees.BinOperator.And, a, b, _) => conjuncts(a) ++ conjuncts(b)
     case _                                           => List(t)
-
-  /** The calls of an `at` in `t` that ran if `t` did. */
-  private[typer] def reads(t: Tree): List[Trees.MethodCall] = t match
-    case m: Trees.MethodCall =>
-      val inner = (m.receiver :: m.args.toList.flatten).flatMap(reads)
-      if m.method == "at" then m :: inner else inner
-    case Trees.BinOp(Trees.BinOperator.And | Trees.BinOperator.Or, a, _, _) => reads(a)
-    case Trees.BinOp(_, a, b, _)                                            => reads(a) ++ reads(b)
-    case Trees.UnaryOp(_, a, _)                                             => reads(a)
-    case Trees.Ascribed(a, _, _)                                            => reads(a)
-    case Trees.IfExpr(c, _, _, _)                                           => reads(c)
-    case Trees.TupleExpr(es, _)                                             => es.flatMap(reads)
-    case Trees.Apply(_, as, _)                                              => as.flatMap(reads)
-    case Trees.StaticCall(_, _, as, _)                                      => as.toList.flatten.flatMap(reads)
-    case _                                                                  => Nil
 
   /** In a prop body, a call by name, or of a capability's member, whose arguments are bindings, field reads, integer
     * literals or such calls: the same value wherever it is written at one type, since no effect but an arithmetic one,
@@ -647,24 +630,31 @@ object Ranges:
   /** Each value of type `ret` that `body` returns has the refinements of `met`. */
   private[typer] def returning(s: TyperState, met: Met, ret: Type, body: Tree)(using ctx: Context): TyperState =
     tails(body).filterNot(s.typeOf(_).contains(Type.NeverType)).foldLeft(s)((si, e) =>
-      establish(si, met, ret, e)(using si.contextOf(e).getOrElse(ctx))
+      establish(si, met, ret, e, e.span)(using si.contextOf(e).getOrElse(ctx))
     )
 
-  /** `arg`, of type `ty`, has the refinements of `m`, or is `E107`. Where nothing else proves them, the proof may take
-    * what one of a read may ([[read]]): the size of what the built-in array's `tabulate` builds and the positions it
-    * passes among it. The types of those calls may not be known yet, so they are checked when the unit's are
-    * ([[checkArrays]]).
+  /** `arg`, of type `ty`, has the refinements of `m` in the code at `at`, or is `E107`. Where nothing else proves them,
+    * the proof may take what one of a read may ([[read]]): the size of what the built-in array's `tabulate` builds and
+    * the positions it passes among it. The types of those calls may not be known yet, so they are checked when the
+    * unit's are ([[checkArrays]]).
     */
-  private[typer] def establish(s: TyperState, met: Met, ty: Type, arg: Tree, receiver: Option[Tree] = None)(using
-      Context
+  private[typer] def establish(s: TyperState, met: Met, ty: Type, arg: Tree, at: Span, receiver: Option[Tree] = None)(
+      using Context
   ): TyperState =
     val (elements, own) = met.refinements.partition(_.elements)
-    valued(Elements.establish(s, met.copy(refinements = elements), arg), met.copy(refinements = own), ty, arg, receiver)
+    valued(
+      Elements.establish(s, met.copy(refinements = elements), arg),
+      met.copy(refinements = own),
+      ty,
+      arg,
+      at,
+      receiver
+    )
 
   def named(s: TyperState, m: Met): String = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")}"
 
   /** [[establish]] for the refinements of the value itself. */
-  private def valued(s: TyperState, m: Met, ty: Type, arg: Tree, receiver: Option[Tree])(using
+  private def valued(s: TyperState, m: Met, ty: Type, arg: Tree, at: Span, receiver: Option[Tree])(using
       ctx: Context
   ): TyperState =
     val on = s"${named(s, m)} on ${s.symbols.render(ty)}"
@@ -672,7 +662,7 @@ object Ranges:
     val number = TypeParamRefinements.number(s, ty, arg, open.nonEmpty)
     def asked(arrays: Boolean) =
       val g =
-        RangeGoal(s, ctx, open, arg.span, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
+        RangeGoal(s, ctx, open, at, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
       val self = g.operand(arg, ctx.local)
       val claims = self match
         case Invariants.Value.Unknown           => Left(unread)
@@ -709,9 +699,7 @@ object Ranges:
 
   private val unread = "an argument is not an integer the prover reads"
 
-  private def proved(found: Either[String, (Result, Obligation)]): Boolean = found match
-    case Right((Result.Proved(_), _)) => true
-    case _                            => false
+  private def proved(found: Either[String, (Result, Obligation)]): Boolean = found.exists(_._1.proved)
 
   /** `E107` for each call that [[establish]] took for one of the built-in array and that is not, once types are solved. */
   def checkArrays(s: TyperState): TyperState =
@@ -773,10 +761,11 @@ object Ranges:
     * where the call establishes the refinement; named as a value, its calls would not (`E107`).
     */
   def reference(s: TyperState, id: SymbolId, span: Span)(using ctx: Context): TyperState =
-    if ctx.callee.contains(span) || ctx.erased then s
+    if ctx.callee.contains(span) then s
     else
+      val named = LocalCalls.named(s, id)
       val own = valueParams(s, id).map(p => s"parameter ${s.symbols(p).name}" -> s.symbols.refinementsOf(p))
-      own.find(_._2.nonEmpty).fold(s)((parameter, rs) => usedAsValue(s, parameter, rs, id, span))
+      own.find(_._2.nonEmpty && !ctx.erased).fold(named)((parameter, rs) => usedAsValue(named, parameter, rs, id, span))
 
   private[typer] def usedAsValue(
       s: TyperState,
@@ -800,7 +789,8 @@ object Ranges:
       s.tables,
       s.steady,
       s.ownSizes,
-      unfoldBounds = s.unfoldBounds
+      unfoldBounds = s.unfoldBounds,
+      locals = LocalCalls.found(s)
     )
 
   /** The result of `fn` `id` whose body is `body`, as a term over its parameters ([[EffectTables.found]]). */
@@ -911,10 +901,10 @@ object Ranges:
     * `Overflow` and the one of `DivideByZero`, and the entry of each goal not proved, by effect
     * ([[EffectTables]]). `assumed`: the literal variable taken as `vt`.
     */
-  private def decide(s: TyperState, t: Tree, vt: VarType, assumed: Option[Int])(using
+  private def decide(s: TyperState, t: Tree, vt: IntSort, assumed: Option[(Int, VarType)])(using
       ctx: Context
   ): (Boolean, Boolean, List[(String, Obligation)]) =
-    val g = RangeGoal(s, ctx, assumed.map(_ -> vt), t.span)
+    val g = RangeGoal(s, ctx, assumed, t.span)
     val (overflow, zero) = goals(g, t, vt)
     g.assumeFacts()
     val (o, z) = (overflow.map(g.left(_, "Overflow")), zero.map(g.left(_, "DivideByZero")))
@@ -930,7 +920,7 @@ object Ranges:
     * premises of a read ([[read]]): a proof removes the check and not the effect (Rule E3.6.e.6). The prelude's
     * operations keep their checks.
     */
-  private def unneeded(s: TyperState, t: Tree, vt: VarType, plain: Obligation)(using ctx: Context): Option[ReadGoal] =
+  private def unneeded(s: TyperState, t: Tree, vt: IntSort, plain: Obligation)(using ctx: Context): Option[ReadGoal] =
     import Trees.BinOperator.*
     t match
       case Trees.BinOp(Add | Sub | Mul, _, _, _) | _: Trees.MethodCall if !s.inPrelude =>
@@ -939,7 +929,7 @@ object Ranges:
       case _ => None
 
   /** The range goals of `t` at type `vt` in `g`: the one of `Overflow` and the one of `DivideByZero`. */
-  private def goals(g: RangeGoal, t: Tree, vt: VarType)(using ctx: Context): (Option[Formula], Option[Formula]) =
+  private def goals(g: RangeGoal, t: Tree, vt: IntSort)(using ctx: Context): (Option[Formula], Option[Formula]) =
     import Trees.BinOperator.*
     def inRange(v: Term) = g.inRange(v, vt)
     t match
@@ -952,22 +942,20 @@ object Ranges:
           case Mul => (both.map((p, q) => inRange(Term.Mul(p, q))), None)
           case _   =>
             val notMinByMinusOne = both.map((p, q) =>
-              Formula.Or(Formula.Cmp(CmpOp.Neq, p, Term.Const(vt.lo)), Formula.Cmp(CmpOp.Neq, q, Term.Const(-1)))
+              Formula.Or(Formula.Cmp(CmpOp.Neq, p, g.least(vt)), Formula.Cmp(CmpOp.Neq, q, Term.Const(-1)))
             )
             (
-              if vt.lo < 0 then notMinByMinusOne else Some(Formula.Lit(true)),
+              if vt.least == RangeGoal.zeroC then Some(Formula.Lit(true)) else notMinByMinusOne,
               y.map(Formula.Cmp(CmpOp.Neq, _, RangeGoal.zeroC))
             )
       case Trees.UnaryOp(_, a, _) =>
-        val opnd = g.term(a, ctx.local)
-        (
-          opnd.map(p =>
-            if vt.lo < 0 then Formula.Cmp(CmpOp.Neq, p, Term.Const(vt.lo))
-            else Formula.Cmp(CmpOp.Eq, p, RangeGoal.zeroC)
-          ),
-          None
-        )
+        def fits(p: Term) = vt match
+          case v: VarType if v.lo < 0 => Formula.Cmp(CmpOp.Neq, p, v.least)
+          case _: VarType             => Formula.Cmp(CmpOp.Eq, p, RangeGoal.zeroC)
+          case _                      => inRange(Term.Sub(RangeGoal.zeroC, p))
+        (g.term(a, ctx.local).map(fits), None)
       case Trees.MethodCall(a, _, _, _) => (g.term(a, ctx.local).map(inRange), None)
+      case Trees.IntLit(v, _)           => (Some(inRange(Term.Const(v))), None)
       case _                            => (None, None)
 
   /** Whether the path at `at`, with the conditions and facts `ctx` holds, is excluded by the
@@ -982,11 +970,16 @@ object Ranges:
       at: Span,
       accepted: Span => Boolean
   ): Boolean =
-    RangeGoal(s, ctx, None, at, accepted).unreachable().exists { ob =>
-      val result = if ob.vars.isEmpty then closed(ob.goal) else unit.prover(ob, unit.proverSteps)
-      result match
-        case _: Result.Proved => true
-        case _                => false
+    unreachable(RangeGoal(s, ctx, None, at, accepted)).exists { ob =>
+      (if ob.vars.isEmpty then closed(ob.goal) else unit.prover(ob, unit.proverSteps)).proved
+    }
+
+  /** The entry of a site reached under the premises of `g`, a goal there: their negation, none without a premise. */
+  private def unreachable(g: RangeGoal): Option[Obligation] =
+    g.assumeFacts()
+    g.hyps.reduceOption(Formula.And(_, _)).map(Formula.Not(_)).map { goal =>
+      val used = Obligation.mentioned(Obligation(Nil, Nil, goal))
+      Obligation(g.vars.toList.filter((n, _) => used(n)), Nil, goal)
     }
 
   /** A goal without a variable, evaluated. */

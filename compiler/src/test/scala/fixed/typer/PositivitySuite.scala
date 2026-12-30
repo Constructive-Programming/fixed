@@ -1,104 +1,105 @@
 package fixed.typer
 
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
-import fixed.util.{SourceFile, Span}
+import fixed.util.{DiagCode, SourceFile, Span}
 import fixed.{CompilationUnit, Compiler}
 
-/** Strict positivity of `data` declarations (closing `OQ-T5` for proof-relevant types): direct and
-  * nested occurrences, higher-order codomains and strictly positive data parameters pass; arrow
-  * domains, effect rows and non-positive data parameters do not, including the double-negated,
-  * mutually recursive and indirect shapes.
-  */
+/** The knots of a program (`spec/type_system.md` Rule 7.4.n). */
 class PositivitySuite extends munit.FunSuite:
 
-  /** Compile `source`, which must have no diagnostic. */
-  private def compiled(source: String): CompilationUnit =
+  /** The names of the knots of `source`, which must have no diagnostic. */
+  private def knots(source: String): Set[String] =
     val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<test>.fixed", source)))
-    assertEquals(unit.diagnostics, Nil)
-    unit
+    assertEquals(unit.diagnostics, Nil, source)
+    Positivity.knots(unit.symbols).map(unit.symbols(_).name)
 
-  /** `(data, variant, field, reason)` for each violation of the top-level `data` type `name`. */
-  private def violations(source: String, name: String): List[(String, String, String, String)] =
-    val unit = compiled(source)
-    Positivity
-      .checkData(unit.symbols, unit.symbols.scope(name))
-      .map(v => (unit.symbols(v.data).name, v.variant, v.field, v.reason))
-
-  private def positive(source: String, name: String): Unit =
-    assertEquals(violations(source, name), Nil, source)
-
-  private def negative(source: String, name: String): List[(String, String, String, String)] =
-    val found = violations(source, name)
-    assert(found.nonEmpty, source)
-    found
+  private def positive(source: String): Unit = assertEquals(knots(source), Set.empty, source)
 
   test("a direct occurrence, a tuple field and a non-recursive function field are strictly positive"):
-    positive("data L:\n    E\n    C(h: u64, t: L)\n", "L")
-    positive("data Twin:\n    MkTwin(pair: (Twin, u64))\n", "Twin")
-    positive("data Handler:\n    H(f: u64 -> u64)\n", "Handler")
+    positive("data L:\n    E\n    C(h: u64, t: L)\n")
+    positive("data Twin:\n    MkTwin(pair: (Twin, u64))\n")
+    positive("data Handler:\n    H(f: u64 -> u64)\n")
 
   test("an occurrence in the codomain of an arrow is strictly positive when the domain is not recursive"):
-    positive("data Tree:\n    Leaf\n    Branch(children: u64 -> Tree)\n", "Tree")
-
-  test("a rose tree is strictly positive through List's strictly positive element parameter"):
-    positive("data Rose of A:\n    Rose(v: A, kids: List of (Rose of A))\n", "Rose")
+    positive("data Tree:\n    Leaf\n    Branch(children: u64 -> Tree)\n")
 
   test("a positive data type applied to the group and mutual positive recursion are strictly positive"):
-    positive("data Box of A:\n    Box(v: A)\n\ndata UsesBox:\n    U(b: Box of UsesBox)\n", "UsesBox")
-    positive("data Even:\n    Zero\n    Succ(o: Odd)\n\ndata Odd:\n    Next(e: Even)\n", "Even")
+    positive("data Rose of A:\n    Rose(v: A, kids: List of (Rose of A))\n")
+    positive("data Box of A:\n    Box(v: A)\n\ndata UsesBox:\n    U(b: Box of UsesBox)\n")
+    positive("data Even:\n    Zero\n    Succ(o: Odd)\n\ndata Odd:\n    Next(e: Even)\n")
 
-  test("a direct negative occurrence in an arrow's domain is rejected"):
-    val List((owner, variant, field, reason)) = negative("data Rec:\n    R(f: Rec -> u64)\n", "Rec"): @unchecked
-    assertEquals((owner, variant, field), ("Rec", "R", "f"))
-    assert(reason.contains("domain of an arrow"), reason)
+  test("an occurrence in an arrow's domain, at any depth, or in its effect row is a knot"):
+    assertEquals(knots("data Rec:\n    R(f: Rec -> u64)\n"), Set("f"))
+    assertEquals(knots("data Cont:\n    C(k: (Cont -> u64) -> u64)\n"), Set("k"))
+    assertEquals(knots("data Rec:\n    R(f: u64 -> u64 with Fail of Rec)\n"), Set("f"))
+    assertEquals(knots("data A:\n    MkA(f: B -> u64)\n\ndata B:\n    MkB(a: A)\n"), Set("f"))
 
-  test("double negation is positive but not strictly positive"):
-    val source = "data Cont:\n    C(k: (Cont -> u64) -> u64)\n"
-    val List((owner, variant, field, _)) = negative(source, "Cont"): @unchecked
-    assertEquals((owner, variant, field), ("Cont", "C", "k"))
-
-  test("an occurrence in an arrow's effect row is rejected"):
-    val List((_, _, _, reason)) = negative("data Rec:\n    R(f: u64 -> u64 with Fail of Rec)\n", "Rec"): @unchecked
-    assert(reason.contains("effect row"), reason)
-
-  test("mutual negative recursion is rejected from either declaration"):
-    val source = "data A:\n    MkA(f: B -> u64)\n\ndata B:\n    MkB(a: A)\n"
-    val List((owner, variant, field, _)) = negative(source, "A"): @unchecked
-    assertEquals((owner, variant, field), ("A", "MkA", "f"))
-    assertEquals(negative(source, "B"), negative(source, "A"))
-
-  test("a negative helper data makes the application to the group non-positive"):
+  test("an argument of a data type that is not strictly positive there, or of a type variable, is a knot"):
     val source = "data Neg of X:\n    MkNeg(f: X -> u64)\n\ndata Bad:\n    MkBad(n: Neg of Bad)\n"
-    val List((owner, variant, field, reason)) = negative(source, "Bad"): @unchecked
-    assertEquals((owner, variant, field), ("Bad", "MkBad", "n"))
-    assert(reason.contains("not strictly positive"), reason)
-    positive(source, "Neg")
+    assertEquals(knots(source), Set("n"))
+    assertEquals(knots("data Bad:\n    Mk(f: F of Bad)\n"), Set("f"))
 
-  test("a field that applies a type variable to the group is rejected"):
-    val List((owner, variant, field, reason)) = negative("data Bad:\n    Mk(f: F of Bad)\n", "Bad"): @unchecked
-    assertEquals((owner, variant, field), ("Bad", "Mk", "f"))
-    assert(reason.contains("opaque type constructor"), reason)
-
-  test("an abstract type constructor applied to the group is rejected conservatively"):
+  test("an abstract type constructor applied to the group is a knot"):
     /** The Namer never stores an `AppliedVar` in a field, so the table is built directly. */
     val (withData, data) =
       SymbolTable.empty.enter("Bad", SymbolId.Root, SymKind.Data, Type.UnitType, Span.NoSpan)
     val (withVariant, variant) = withData.enter("Mk", data, SymKind.Variant, Type.UnitType, Span.NoSpan)
-    val applied = Type.AppliedVar(0, List(Type.TypeRef(data, Nil)))
-    val (table, _) = withVariant.enter("f", variant, SymKind.Field, applied, Span.NoSpan)
-    val List(violation) = Positivity.checkData(table, data): @unchecked
-    assertEquals((table(violation.data).name, violation.variant, violation.field), ("Bad", "Mk", "f"))
-    assert(violation.reason.contains("abstract type constructor"), violation.reason)
-    val (clean, _) =
-      withVariant.enter("g", variant, SymKind.Field, Type.AppliedVar(0, List(Type.PrimType("u64"))), Span.NoSpan)
-    assertEquals(Positivity.checkData(clean, data), Nil, "an applied variable over anything but the group is fine")
+    def over(t: Type) =
+      Positivity.knots(withVariant.enter("f", variant, SymKind.Field, Type.AppliedVar(0, List(t)), Span.NoSpan)._1)
+    assert(over(Type.TypeRef(data, Nil)).nonEmpty)
+    assertEquals(over(Type.PrimType("u64")), Set.empty)
 
-  test("a symbol that is not a data type has no violations"):
-    val unit = compiled("fn f() -> u64 = 0\n")
-    assertEquals(Positivity.checkData(unit.symbols, unit.symbols.scope("f")), Nil)
+  test("an operation whose result performs its effect is a knot, a parameter that performs it is none"):
+    assertEquals(knots("effect Ask:\n    fn ask -> (() -> u64 with Ask)\n"), Set("ask"))
+    positive("effect Fork:\n    fn fork(f: () -> u64 with Fork) -> u64\n")
+    assertEquals(knots("effect Ask:\n    fn put(f: (() -> u64 with Ask) -> u64) -> u64\n"), Set("put"))
+    assertEquals(knots("effect Ask:\n    fn put(fs: List of (() -> u64 with Ask)) -> u64\n"), Set("put"))
+    val two = "effect A:\n    fn a -> (() -> u64 with B)\n\neffect B:\n    fn b -> (() -> u64 with A)\n"
+    assertEquals(knots(two), Set("a", "b"))
 
-  test("isStrictlyPositive agrees with checkData"):
-    val good = compiled("data L:\n    E\n    C(h: u64, t: L)\n")
-    assert(Positivity.isStrictlyPositive(good.symbols, good.symbols.scope("L")))
-    val bad = compiled("data Rec:\n    R(f: Rec -> u64)\n")
-    assert(!Positivity.isStrictlyPositive(bad.symbols, bad.symbols.scope("Rec")))
+  test("a field whose function performs an effect that gives the data type is the knot, not the operation"):
+    assertEquals(knots("data D:\n    D(f: () -> u64 with Ask)\n\neffect Ask:\n    fn ask -> D\n"), Set("f"))
+
+  test("a field typed by a capability is a knot where a data type that satisfies it is not strictly positive"):
+    val foo = "cap Foo:\n    fn run(p: Part) -> u64\n\ndata D:\n    D(x: is Foo of D)\n\n"
+    val held =
+      "data Neg of X:\n    N(f: X -> u64)\n\nNeg satisfies Foo:\n    fn run(p: X) = match self:\n        Neg.N(f) => f(p)\n"
+    assertEquals(knots(foo + held), Set("x"))
+    positive(foo + "data Box of X:\n    B(v: X)\n\nBox satisfies Foo:\n    fn run(p: X) = 1\n")
+
+  test("a function of a capability in a data type that satisfies it is a knot"):
+    val runs = "cap Runs:\n    fn go -> u64\n\ndata Pack of X:\n    P(f: X -> u64)\n\n"
+    val w = "data W:\n    W(p: Pack of (is Runs))\n\nW satisfies Runs:\n    fn go -> u64 = 1\n"
+    assertEquals(knots(runs + w), Set("p"))
+    positive(runs + w.replace("Pack of", "List of"))
+
+  /** The errors of `fn a`, whose parameter `x` holds a function of its own type in the field `f`. */
+  private def uses(body: String, ret: String = "u64"): List[DiagCode] =
+    val data = "data F(f: F -> u64, n: u64)\n\n"
+    val source = s"${data}fn a(x: F) -> $ret =\n" + body.linesIterator.map("    " + _).mkString("", "\n", "\n")
+    Compiler.compile(CompilationUnit(SourceFile.fromString("<test>.fixed", source))).diagnostics
+      .filter(_.isError).map(_.code).toList.distinct
+
+  test("Rule 7.4.n, item 4: what takes the function out performs `Diverge`, and nothing else does"):
+    List(
+      "match x:\n    F.F(_f, n) => n",
+      "match x:\n    F { f: g, n: n } => g(x).wrappingAdd(n)",
+      "let F.F(g, _) = x\ng(x)",
+      "let g = x.f()\nx.n",
+      "x.fold((_f, n) -> n)"
+    ).foreach(body => assertEquals(uses(body), List(DiagCode.E080), body))
+    List("match x:\n    F.F(_, n) => n", "match x:\n    F { n: n, .. } => n", "x.n").foreach(body =>
+      assertEquals(uses(body), Nil, body)
+    )
+    assertEquals(uses("F.F((_y) -> 1, x.n)", "F"), Nil, "built")
+    assertEquals(uses("[x]", "List of F"), Nil, "passed on")
+
+  test("Rule 7.4.n, item 5: the hint names each knot"):
+    val source = "data F:\n    F(f: F -> u64)\n\ndata G:\n    G(g: G -> u64)\n\n" +
+      "fn a(x: F) -> u64 =\n    match x:\n        F.F(f) => f(x)\n"
+    val found = Compiler.compile(CompilationUnit(SourceFile.fromString("<test>.fixed", source))).diagnostics
+    assertEquals(found.map(_.code).toList, List(DiagCode.E080))
+    assert(found.flatMap(_.suggestion).exists(h => h.contains("`F.f` or `G.g`")), found)
+
+  test("the prelude has no knot"):
+    positive("fn f() -> u64 = 0\n")
