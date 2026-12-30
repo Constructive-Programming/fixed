@@ -22,9 +22,14 @@ private[backend] object Results:
   type Known = Map[Var, Set[Var]]
 
   /** The functions among `fns` that lend their result, where each borrows the parameters `borrowed`, but not those that
-    * `owning` says own it: the greatest set that agrees with itself.
+    * `owning` says own it: the greatest set that agrees with itself. `known`: what others lend, which `fns` call.
     */
-  def apply(fns: List[Fn], borrowed: String => Set[Int], owning: String => Boolean): Map[String, Set[Int]] =
+  def apply(
+      fns: List[Fn],
+      borrowed: String => Set[Int],
+      owning: String => Boolean,
+      known: Lends = none
+  ): Map[String, Set[Int]] =
     val may = fns.filter(f => f.ret.refs && !owning(f.name)).flatMap { f =>
       val at = f.params.indices.filter(i => f.params(i).ctype.counted && borrowed(f.name)(i))
       Option.when(at.nonEmpty)(f -> at.map(i => f.params(i) -> i).toMap)
@@ -35,8 +40,9 @@ private[backend] object Results:
     def settle(found: Consume.Borrowed): Consume.Borrowed =
       val next = may.flatMap { (f, at) =>
         found.get(f.name).flatMap { _ =>
-          val known = parts(f.body, at.keySet.map(p => p -> Set(p)).toMap, found.get, reused(f.body))
-          whose(Core.result(f.body), known, own = false).map(ps => f.name -> ps.flatMap(at.get))
+          val lends = (g: String) => found.get(g).orElse(some(known)(g))
+          val inside = parts(f.body, at.keySet.map(p => p -> Set(p)).toMap, lends, reused(f.body))
+          whose(Core.result(f.body), inside, own = false).map(ps => f.name -> ps.flatMap(at.get))
         }
       }.toMap
       if next != found then settle(next)

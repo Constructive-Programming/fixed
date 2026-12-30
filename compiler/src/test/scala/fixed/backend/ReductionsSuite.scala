@@ -47,6 +47,39 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
       "(if upto(n).fold(0, (a, i) -> a + (if slow(i) > 500: 1 else: 0 - 1)) > 0: 1 else: 0)"
     ).foreach(body => assert(!cut(body), body))
 
+  private val people = "data Person(name: String, age: u64)\n\n" +
+    "fn people(n: u64) -> Array of Person = Updating.tabulate(n, (i) -> Person.Person(i.show(), slow(i)))\n\n" +
+    "fn worst(x: u64) -> u64 with Overflow = x + 1\n\n"
+
+  private def oldest(step: String) = s"people(n).fold(Person.Person(\"\", 3), (best, p) -> $step).age"
+
+  test("Rule Q5.13.a: a step that takes the first of the highest by a key is cut, with no identity"):
+    List(
+      "upto(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: a)",
+      "upto(n).fold(5000, (a, i) -> if a <= slow(i): a else: slow(i))",
+      "upto(n).fold(0, (a, i) -> if slow(i) > 7 && slow(i) > a: slow(i) else: a)",
+      "upto(n).fold(0, (a, i) -> if slow(i) > 7: (if slow(i) > a: slow(i) else: a) else: a)",
+      oldest("if p.age > best.age: p else: best"),
+      oldest("if best.name <= p.name: best else: p"),
+      oldest("if slow(p.age) < slow(best.age): p else: best"),
+      oldest("if p.age.wrappingMul(n) > best.age.wrappingMul(n): p else: best"),
+      oldest("if worst(p.age) > worst(best.age): p else: best")
+    ).foreach(body => assert(cut(body, people), body))
+
+  test("Rule Q5.13.a: a step that chooses in another way is not cut"):
+    List(
+      "upto(n).fold(0, (a, i) -> if slow(i) >= a: slow(i) else: a)",
+      "upto(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: a.wrappingAdd(1))",
+      "upto(n).fold(0, (a, i) -> if slow(i) > a.wrappingAdd(i): slow(i) else: a)",
+      "upto(n).fold(0, (a, i) -> if slow(i) > a: i else: a)",
+      "upto(n).fold(0, (a, i) -> if slow(i) > a: slow(i) else: (if worst(a) > 0: a else: 0))",
+      "upto(n).fold(0, (a, i) -> if slow(i) > a && worst(i) > 9: slow(i) else: a)",
+      oldest("if p.age >= best.age: p else: best"),
+      oldest("if slow(p.age) > best.age: p else: best"),
+      oldest("if p.age > best.age: Person.Person(p.name, 0) else: best"),
+      oldest("if p.age > best.age: Person.Person(p.name.concat(best.name), p.age) else: best")
+    ).foreach(body => assert(!cut(body, people), body))
+
   test("Rule Q5.13.a: a loop is not cut where a round reads by what the one before it tested"):
     def loop(index: String, end: String, step: String) =
       s"fn within(a: Array of u64) -> cap of u64 =\n    prop b: Self $index a.size()\n\n" +

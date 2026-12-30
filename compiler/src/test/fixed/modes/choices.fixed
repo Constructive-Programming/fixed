@@ -1,0 +1,115 @@
+// Loops that keep the value so far or take another one (`spec/quantities.md` Rule Q5.13.a, site 3): the first of the
+// highest by a key. Lanes run the first ones, and every result is the loop's in order: of equal keys the first counts, the
+// start too. The last ones look alike and stay in order. A value that is an element is lent, so its array is printed after.
+use std.io.Console
+
+data Person(name: String, age: u64)
+
+data Point(x: u64, y: u64)
+
+rec fn spin(k: u64, x: u64) -> u64 = if k == 0: x else: spin(k - 1, x.wrappingMul(31).wrappingAdd(k))
+
+// Long enough for a fork at few rounds.
+fn costly(x: u64) -> u64 = spin(20, x) % 97
+
+fn people(n: u64) -> Array of Person = Updating.tabulate(n, (i) -> Person.Person(i.show(), costly(i)))
+
+fn words(n: u64) -> Array of String = Updating.tabulate(n, (i) -> costly(i).show())
+
+fn points(n: u64) -> Array of Point = Updating.tabulate(n, (i) -> Point.Point(costly(i), costly(i.wrappingAdd(7))))
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+fn worth(p: Person) -> u64 = costly(p.age)
+
+fn show(p: Person) -> String = p.name.concat(":").concat(p.age.show())
+
+fn oldest(ps: Array of Person, start: Person) -> Person =
+    ps.fold(start, (best, p) -> if costly(p.age) > costly(best.age): p else: best)
+
+fn youngest(ps: Array of Person, start: Person) -> Person =
+    ps.fold(start, (best, p) -> if worth(best) <= worth(p): best else: p)
+
+fn greatest(n: u64) -> u64 = upto(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: best)
+
+fn least(n: u64) -> u64 = upto(n).fold(1000, (best, i) -> if best > costly(i): costly(i) else: best)
+
+fn apart(a: u64, b: u64) -> u64 = if a > b: a.wrappingSub(b) else: b.wrappingSub(a)
+
+fn far(p: Point, q: Point) -> u64 = apart(p.x, q.x).wrappingAdd(costly(apart(p.y, q.y)))
+
+// The key looks at a value that the step captures.
+fn nearest(ps: Array of Point, to: Point) -> Point =
+    ps.fold(Point.Point(100000, 0), (best, p) -> if far(p, to) < far(best, to): p else: best)
+
+// Only some of the elements.
+fn oldestOdd(ps: Array of Person, start: Person) -> Person =
+    ps.fold(start, (best, p) ->
+        if costly(p.age) % 2 == 1:
+            if p.age > best.age: p else: best
+        else: best)
+
+fn last(ws: Array of String, start: String) -> String =
+    ws.fold(start, (best, w) -> if w > best: w else: best)
+
+fn first(ws: Array of String, start: String, k: u64) -> String =
+    ws.fold(start, (best, w) -> if costly(k) < 1000 && w < best: w else: best)
+
+fn check(x: u64, bad: u64) -> u64 with Fail of String = if x >= bad: Fail.fail(x.show()) else: costly(x)
+
+// The key may fail: the first failure in order counts.
+fn careful(ps: Array of Person, bad: u64) -> String =
+    handle show(ps.fold(Person.Person("none", 0), (best, p) ->
+        if check(p.age, bad) > check(best.age, bad): p else: best)):
+        Fail.fail(s) => "at ".concat(s)
+        return(v) => v
+
+// In order: the last of the highest; a fresh value; two keys; a key of the position; and a step that changes what it keeps.
+fn lastOldest(ps: Array of Person) -> Person =
+    ps.fold(Person.Person("none", 0), (best, p) -> if costly(p.age) >= costly(best.age): p else: best)
+
+fn made(n: u64) -> String =
+    upto(n).fold("", (best, i) -> if costly(i).show() > best: costly(i).show() else: best)
+
+fn mixed(ps: Array of Person) -> Person =
+    ps.fold(Person.Person("none", 0), (best, p) -> if costly(p.age) > best.age: p else: best)
+
+fn drifting(n: u64) -> u64 = upto(n).fold(0, (best, i) -> if costly(i) > best.wrappingAdd(i) % 97: costly(i) else: best)
+
+fn fading(n: u64) -> u64 = upto(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: best.wrappingSub(1))
+
+fn guarded(n: u64, bad: u64) -> String =
+    handle upto(n).fold(0, (best, i) -> if costly(i) > best: costly(i) else: check(best, bad)).show():
+        Fail.fail(s) => "at ".concat(s)
+        return(v) => v
+
+fn main() -> () with Console =
+    let ps = people(400)
+    let none = Person.Person("none", 0)
+    Console.printLine(show(oldest(ps, none)))
+    Console.printLine(show(oldest(ps, oldest(ps, none))))
+    Console.printLine(show(oldest(ps, Person.Person("start", oldest(ps, none).age))))
+    Console.printLine(show(oldest(people(1), none)))
+    Console.printLine(show(oldest(people(0), none)))
+    Console.printLine(show(youngest(ps, none)))
+    Console.printLine(show(youngest(ps, ps.fold(none, (_, p) -> p))))
+    Console.printLine(greatest(400).show())
+    Console.printLine(least(400).show())
+    let q = nearest(points(400), Point.Point(50, 50))
+    Console.printLine(q.x.show().concat(",").concat(q.y.show()))
+    Console.printLine(show(oldestOdd(ps, none)))
+    let ws = words(400)
+    Console.printLine(last(ws, ""))
+    Console.printLine(last(ws, "~"))
+    Console.printLine(first(ws, "~", 3))
+    Console.printLine(careful(ps, 1000))
+    Console.printLine(careful(ps, 90))
+    Console.printLine(careful(ps, 0))
+    Console.printLine(show(lastOldest(ps)))
+    Console.printLine(made(400))
+    Console.printLine(show(mixed(ps)))
+    Console.printLine(drifting(400).show())
+    Console.printLine(fading(400).show())
+    Console.printLine(guarded(400, 60))
+    Console.printLine(ps.fold(0, (n, p) -> n.wrappingAdd(p.age)).show())
+    Console.printLine(ws.fold("", (_, w) -> w))

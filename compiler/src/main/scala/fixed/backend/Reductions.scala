@@ -26,11 +26,13 @@ object Reductions:
   def mark(f: String): Option[String] =
     if f.endsWith(tests) then Some(" alwaysinline") else Option.when(f.endsWith(lanes))(" noinline")
 
-  /** What combines: a scalar operation with its identity, or the functions of a satisfaction of `Monoid`. `partial`: it may
-    * overflow. */
+  /** What combines: a scalar operation with its identity, the functions of a satisfaction of `Monoid`, or a choice of one of
+    * two ([[Choice]]), which needs no identity: each run starts with what the loop starts with. `partial`: it may overflow.
+    */
   enum Op:
     case Scalar(op: PrimOp, unit: BigInt, partial: Boolean)
     case Law(combine: String, zero: String)
+    case Pick(choice: Choice)
 
   /** How `f` counts: while parameter `index` is below `bound`, a parameter or the size, which `size` finds, of an array
     * that is one, it goes on with `step`; `test` is the name of the comparison and `out` of the result. `needs` puts what
@@ -68,12 +70,16 @@ object Reductions:
         case _ => None
 
   /** A loop: how it counts, the first position of its accumulator and how many words that has, and whether a run needs
-    * another end than the loop's own bound: the step reads that bound, or it is an array's size.
+    * another end than the loop's own bound: the step reads that bound, it is an array's size, or a run only borrows its
+    * value so far (`lent`), which is one of the values that the loop came by (`spec/memory_management.md` Rule PR8.5).
     */
   final case class Loop(f: Fn, count: Count, acc: Int, words: Int, op: Op, own: Boolean):
     val runs: String = s"${f.name}#runs"
     val cut: String = f.name + tests
     val far: String = f.name + lanes
+
+    /** What chooses between the results of two runs, for an [[Op.Pick]]. */
+    val pick: String = s"${f.name}#pick"
 
     /** The loop a run is: `f`, or a copy that ends where another parameter says. */
     val part: String = if own then s"${f.name}#part" else f.name
@@ -81,7 +87,12 @@ object Reductions:
     def counts: CType = f.params(index).ctype
     def partial: Boolean = op match
       case Op.Scalar(_, _, partial) => partial
-      case _: Op.Law                => false
+      case _                        => false
+    def lent: Boolean = lends(op, f)
+
+  private def lends(op: Op, f: Fn): Boolean = op match
+    case _: Op.Pick => f.ret.refs
+    case _          => false
 
   /** The parameters that `f`, a loop that counts up to a bound, passes on unchanged but for the bound: it holds them until
     * it ends, so it borrows those it only reads whatever its callers do ([[Consume]]), and lanes share them.
@@ -104,9 +115,15 @@ object Reductions:
     Core.lets(f.body).collect { case (_, Rhs.Call(f.name, as, false)) => as }
 
   /** The value so far: the names of its words, in order, and of all of them together. `spent`: those of what it was before,
-    * which nothing may use again.
+    * and what was computed of it to compare it ([[Choice]]), which nothing else may use; `open`: those of the latter that
+    * may fail, or not end, and are not compared yet.
     */
-  final private case class Value(parts: List[Set[String]], whole: Set[String], spent: Set[String] = Set.empty):
+  final private case class Value(
+      parts: List[Set[String]],
+      whole: Set[String],
+      spent: Set[String] = Set.empty,
+      open: Set[String] = Set.empty
+  ):
     def names: Set[String] = whole ++ parts.flatten ++ spent
     def in(as: List[Atom]): Boolean = as.flatMap(Core.vars).exists(v => names(v.name))
     def is(a: Atom): Boolean = a match
@@ -118,6 +135,8 @@ object Reductions:
     def all(as: List[Atom]): Boolean = as.sizeIs == parts.size && as.zipWithIndex.forall(part)
     def also(x: Var, i: Int): Value = copy(parts = parts.updated(i, parts(i) + x.name))
     def together(x: Var): Value = copy(whole = whole + x.name)
+    def measured(x: Var, r: Rhs): Value =
+      copy(spent = spent + x.name, open = if Choice.quiet(r) then open else open + x.name)
 
   private object Value:
     def of(x: Var, words: Int): Value =
@@ -132,21 +151,65 @@ object Reductions:
     private lazy val zeros = fns.filter(_.params.isEmpty).map(f => code(f) -> f.name).toMap
     private def law(g: String): Option[String] = byName.get(g).flatMap(f => laws.get(code(f))).flatMap(zeros.get)
 
+    /** Functions, each with its first parameter for the value so far, and its parameters that are the same in every round. */
+    private type Followed = Map[(String, Int), Map[String, Atom]]
+
+    /** Where a step is followed: the functions it is in, each with its parameters that are the same in every round, and the
+      * one here, whose value so far starts at parameter `acc`.
+      */
+    final private case class In(
+        within: Followed,
+        same: Map[String, Atom],
+        f: Fn,
+        acc: Int
+    ):
+
+      /** What each name stands for: the first that is given the same, which for the same operands computes the same. */
+      private lazy val named: (Map[String, Atom], Map[String, Rhs]) =
+        val (names, defs, _) = Core.lets(f.body).foldLeft(
+          (Map.empty[String, Atom], Map.empty[String, Rhs], Map.empty[Rhs, Atom])
+        ) { case ((names, defs, first), (x, r)) =>
+          val now = r.mapAtoms(to(names, _))
+          now match
+            case Rhs.Move(a) => (names + (x.name -> a), defs, first)
+            case _           =>
+              first.get(now).filter(_ => Choice.computes(now)) match
+                case Some(a) => (names + (x.name -> a), defs, first)
+                case None    => (names, defs + (x.name -> now), first + (now -> x))
+        }
+        (names, defs)
+      private def to(names: Map[String, Atom], a: Atom): Atom = a match
+        case Var(x, _) => names.getOrElse(x, a)
+        case _         => a
+      def root(a: Atom): Atom = to(named._1, a)
+      def defs: Map[String, Rhs] = named._2
+      def fixed(a: Atom): Option[Atom] = root(a) match
+        case Var(x, _) => same.get(x)
+        case constant  => Some(constant)
+
     def loops: List[Loop] = fns.flatMap(loop)
 
     private def loop(f: Fn): Option[Loop] =
       for
         (c, changing) <- counted(f)
+        if known(f.ret)
         words = f.ret.words.size
         acc <- changing.minOption
         if changing == (acc until acc + words).toSet && f.params.slice(acc, acc + words).map(_.ctype) == f.ret.words
         if rounds(f, c.step, c.index, changing)
-        if walk(c.done, start(f, acc, words), Set.empty).contains(Nil)
-        ops <- linear(f.name, acc, words, Set.empty)
+        same = f.params.zipWithIndex.collect { case (p, k) if k != c.index && !changing(k) => p.name -> p }.toMap
+        if walk(c.done, start(f, acc, words), In(Map.empty, same, f, acc)).contains(Nil)
+        ops <- linear(f.name, acc, words, Map.empty, same)
         op <- one(ops)
       yield
         val again = if c.size.isEmpty then selves(f).size else 0
-        Loop(f, c, acc, words, op, c.size.isDefined || Core.operands(c.step).count(_ == c.bound) > again)
+        val own = c.size.isDefined || Core.operands(c.step).count(_ == c.bound) > again
+        Loop(f, c, acc, words, op, own || lends(op, f))
+
+    /** Whether code knows how many words a `t` has. */
+    private def known(t: CType): Boolean = t match
+      case _: CType.Slot => false
+      case _             => true
 
     /** One operation for all of `ops`: a sum that is known not to overflow is one with a sum that is checked. */
     private def one(ops: List[Op]): Option[Op] =
@@ -154,6 +217,7 @@ object Reductions:
         case Op.Scalar(PrimOp.Checked(op, _, _, _), _, _) => PrimOp.Exact(op)
         case Op.Scalar(op, _, _)                          => op
         case Op.Law(_, zero)                              => zero
+        case pick: Op.Pick                                => pick
       } match
         case List(_) => ops.find { case Op.Scalar(_, _, partial) => partial; case _ => false }.orElse(ops.headOption)
         case _       => None
@@ -187,34 +251,43 @@ object Reductions:
       Value(names, if words == 1 then names.head else Set.empty)
 
     /** The operations by which `g` makes its result of its parameters from `acc` on; none if it does anything else with
-      * them. `within`: the functions that this is being asked of.
+      * them. `within`: the functions that this is being asked of; `same`: what those parameters of `g` are that are the
+      * same in every round. A call of itself with others is asked again for those that agree.
       */
-    private def linear(g: String, acc: Int, words: Int, within: Set[(String, Int)]): Option[List[Op]] =
-      if within((g, acc)) then Some(Nil)
+    private def linear(
+        g: String,
+        acc: Int,
+        words: Int,
+        within: Followed,
+        same: Map[String, Atom]
+    ): Option[List[Op]] =
+      val before = within.get((g, acc))
+      val now = before.fold(same)(_.filter((x, a) => same.get(x).contains(a)))
+      if before.contains(now) then Some(Nil)
       else
         byName.get(g).filter(f => f.ret.words == f.params.slice(acc, acc + words).map(_.ctype)).flatMap(f =>
-          walk(f.body, start(f, acc, words), within + (g -> acc))
+          walk(f.body, start(f, acc, words), In(within + ((g, acc) -> now), now, f, acc))
         )
 
     /** The operations between `at`, the value so far, and the result of `e`, each path using it once and for nothing else. */
-    private def walk(e: Expr, at: Value, within: Set[(String, Int)]): Option[List[Op]] =
-      def past(x: Var, b: Expr) = if at.names(x.name) then None else walk(b, at, within)
+    private def walk(e: Expr, at: Value, in: In): Option[List[Op]] =
+      def past(x: Var, b: Expr) = if at.names(x.name) then None else walk(b, at, in)
       e match
         case _ if fails(e)                => Some(Nil)
-        case Ret(a)                       => Option.when(at.is(a))(Nil)
+        case Ret(a)                       => Option.when(at.is(a) && at.open.isEmpty)(Nil)
         case Expr.Dup(x, b)               => past(x, b)
         case Expr.Drop(x, b)              => past(x, b)
-        case Let(x, r, b) if !uses(r, at) => walk(b, at, within)
+        case Let(x, r, b) if !uses(r, at) => walk(b, at, in)
         case Let(x, r, b)                 =>
-          val then_ = (ops: List[Op]) =>
-            walk(b, Value.of(x, at.parts.size).copy(spent = at.names), within).map(ops ++ _)
-          r match
+          def on(ops: List[Op]) = walk(b, Value.of(x, at.parts.size).copy(spent = at.names), in).map(ops ++ _)
+          val then_ = (ops: List[Op]) => if at.open.isEmpty then on(ops) else None
+          val combined = r match
             case Rhs.Move(a) if at.is(a) =>
-              walk(b, if at.parts.sizeIs == 1 then at.also(x, 0) else at.together(x), within)
+              walk(b, if at.parts.sizeIs == 1 then at.also(x, 0) else at.together(x), in)
             case Rhs.Move(a) =>
-              at.parts.indices.find(at.part(a, _)).flatMap(i => walk(b, at.also(x, i), within))
-            case FlatValues.Word(a, i) if at.is(a)   => walk(b, at.also(x, i), within)
-            case FlatValues.Joined(ws) if at.all(ws) => walk(b, at.together(x), within)
+              at.parts.indices.find(at.part(a, _)).flatMap(i => walk(b, at.also(x, i), in))
+            case FlatValues.Word(a, i) if at.is(a)   => walk(b, at.also(x, i), in)
+            case FlatValues.Joined(ws) if at.all(ws) => walk(b, at.together(x), in)
             case Rhs.Prim(op, List(l, r)) if at.is(l) && !at.in(List(r)) || at.is(r) && !at.in(List(l)) =>
               scalar(op, x.ctype).flatMap(o => then_(List(o)))
             case Rhs.Call(g, as, false) =>
@@ -223,11 +296,74 @@ object Reductions:
               if k < 0 || !at.all(mine.map(_._1)) || at.in(others.map(_._1)) then None
               else
                 law(g).filter(_ => k == 0).map(z => List(Op.Law(g, z)))
-                  .orElse(linear(g, k, at.parts.size, within)).flatMap(then_)
+                  .orElse(linear(g, k, at.parts.size, in.within, passed(g, as, in))).flatMap(then_)
+            case Rhs.If(t, yes, no) if at.in(List(t)) =>
+              choice(t, yes, no, at, in).flatMap(on)
             case _: Rhs.If | _: Rhs.Switch if !at.in(Core.atoms(r)) =>
-              val all = Core.branches(r).map(walk(_, at, within))
+              val all = Core.branches(r).map(walk(_, at, in))
               if all.forall(_.isDefined) then then_(all.flatten.flatten) else None
             case _ => None
+          if combined.isEmpty && (Choice.computes(r) || Choice.tests(r)) && branches(b) then
+            walk(b, at.measured(x, r), in)
+          else combined
+
+    /** The parameters of `g` that are the same in every round where it is called with `as`. */
+    private def passed(g: String, as: List[Atom], in: In): Map[String, Atom] =
+      byName.get(g).fold(Map.empty)(_.params.zip(as).flatMap((p, a) => in.fixed(a).map(p.name -> _)).toMap)
+
+    /** Whether an `if` follows in `e`. */
+    private def branches(e: Expr): Boolean = e match
+      case Let(_, _: Rhs.If, _) => true
+      case Let(_, _, b)         => branches(b)
+      case _                    => false
+
+    /** That an `if` chooses between `at` and a value that does not depend on it, with the operations of the next round where
+      * its branches go on with that. The branches do no more than name the values: what one did besides would depend on
+      * where a run starts.
+      */
+    private def choice(t: Atom, yes: Expr, no: Expr, at: Value, in: In): Option[List[Op]] =
+      val n = at.parts.size
+
+      /** The call of itself that `e` ends with. */
+      def next(e: Expr) = Core.lets(e).lastOption.collect {
+        case (x, Rhs.Call(in.f.name, as, false)) if Core.result(e) == x => x -> as
+      }
+
+      /** The value that `e` goes on with: its words, or the name of all of them. */
+      def value(e: Expr): Either[Atom, List[Atom]] =
+        val all = next(e).map((_, as) => as.slice(in.acc, in.acc + n)).orElse(
+          in.root(Core.result(e)) match
+            case Var(x, _) => in.defs.get(x).collect { case FlatValues.Joined(ws) => ws }
+            case _         => None
+        ).orElse(Option.when(n == 1)(List(Core.result(e))))
+        all.map(_.map(in.root)).toRight(in.root(Core.result(e)))
+      def keeps(e: Expr) = value(e).fold(at.is, at.all)
+      def old(a: Atom) = Some(at.parts.indices.indexWhere(at.part(in.root(a), _))).filter(_ >= 0)
+      def of(e: Expr)(a: Atom): Option[Int] =
+        val it = in.root(a)
+        value(e) match
+          case Right(ws) => Some(ws.indexOf(it)).filter(_ >= 0)
+          case Left(all) => Some(it).collect { case Var(x, _) => in.defs.get(x) }.flatten.collect {
+              case FlatValues.Word(`all`, i) => i
+            }
+      val free = (a: Atom) => !at.in(List(a))
+      def plain(e: Expr, known: Set[String]) =
+        val last = next(e).map(_._1)
+        Core.lets(e).forall((x, r) =>
+          last.contains(x) || Choice.quiet(r) || Core.vars(in.root(x)).exists(v => v != x && known(v.name))
+        )
+      for
+        (kept, other, taken) <-
+          if keeps(no) then Some((no, yes, true)) else Option.when(keeps(yes))((yes, no, false))
+        if value(other).fold(List(_), identity).forall(free) &&
+          !Core.lets(other).exists((x, r) => !next(other).exists(_._1 == x) && uses(r, at))
+        found <- Choice.Of(in.defs, in.fixed)(in.root(t), taken, old, of(other), free)
+        if at.open.subsetOf(found.old) && plain(kept, Set.empty) && plain(other, found.other)
+        after = List(kept, other).flatMap(next).map((_, as) =>
+          linear(in.f.name, in.acc, n, in.within, passed(in.f.name, as, in))
+        )
+        if after.forall(_.isDefined)
+      yield Op.Pick(found.choice) :: after.flatten.flatten
 
     private def uses(r: Rhs, at: Value): Boolean =
       at.in(Core.atoms(r)) || Core.branches(r).exists(_.freeVars.exists(v => at.names(v.name)))
@@ -327,20 +463,18 @@ object Reductions:
     ).groupBy(_.caller)
 
   private val other =
-    "it does more with the value so far than combine it with another by an operation known to be associative, or is short"
+    "it does more with the value so far than combine it with another by an operation known to be associative, or take the " +
+      "first of the highest, or is short"
 
-  /** Whether `l` counts far enough, takes its accumulator over, knows its type and returns in registers or on the heap. */
+  /** Whether `l` counts far enough, takes its accumulator over and returns in registers or on the heap. */
   private def fits(p: Lending.Prepared, l: Loop): Boolean =
     val takes = l.op match
       case Op.Law(f, z) => p.placed.takes(f) || p.placed.takes(z)
-      case _: Op.Scalar => false
+      case _            => false
     val far = l.counts match
       case CType.Int(bits, _) => bits >= 32
       case _                  => false
-    val known = l.f.ret match
-      case _: CType.Slot => false
-      case _             => true
-    far && known && !takes && !p.placed.takes(l.f.name) && p.lends(l.f.name).isEmpty &&
+    far && !takes && !p.placed.takes(l.f.name) && p.lends(l.f.name).isEmpty &&
     (l.acc until l.acc + l.words).forall(!p.lent(l.f.name)(_))
 
   /** The calls of `l` in `f` that may be long, by the variables they give. */
@@ -367,37 +501,68 @@ object Reductions:
     val byName = p.placed.fns.map(f => f.name -> f).toMap
     val plain = p.placed.fns.map(toCut(byName))
     val now = plain.map(f => f.name -> f).toMap
-    val made = loops.map((l, n) => Make(l.copy(f = now(l.f.name)), n))
+    val here = loops.map((l, n) => l.copy(f = now(l.f.name)) -> n)
+    val kept = here.map(_._1).filter(_.lent).flatMap(l => choosing(p, l.f, now)).distinctBy(_.name)
+    val made = here.map(Make(_, _, kept.map(_.name).toSet))
     val safe = total ++ made.filter(m => m.needs.forall(total)).flatMap(m => List(m.l.runs, m.l.cut, m.l.far, m.l.part))
-    val lent = made.flatMap(_.lent(p.lent)).toMap
+    val lent = made.flatMap(_.lent(p.lent)).toMap ++ kept.map(f => f.name -> references(f))
+    val extra = made.flatMap(_.fns) ++ kept
+    val borrowed = (f: String) => lent.getOrElse(f, p.lent(f))
+    val runs = made.filter(_.l.lent).flatMap(m => List(m.l.runs, m.l.part, m.l.pick)).toSet ++ kept.map(_.name)
+    val lends = (p.lends ++ Results(extra, borrowed, !runs(_), p.lends)).withDefaultValue(Set.empty)
     val counted = (fs: List[Fn]) =>
-      Aborts.tested(fs, p.a.arithmetic.isDefined, safe).map(Rc(_, f => lent.getOrElse(f, p.lent(f)), lends = p.lends))
-    val extra = made.flatMap(_.fns)
+      Aborts.tested(fs, p.a.arithmetic.isDefined, safe).map(Rc(_, borrowed, lends = lends))
     Built(
       p.copy(
         built = p.built.copy(borrowed = p.built.borrowed ++ lent),
         placed = p.placed.copy(fns = plain ++ extra),
-        counted = p.counted.map(toCut(byName)) ++ counted(extra)
+        counted = p.counted.map(toCut(byName)) ++ counted(extra),
+        lends = lends
       ),
       safe,
       counted(made.map(_.leaf)).map(f => f.name -> f).toMap,
       made.collect { case m if m.l.partial => m.l.runs }.toSet
     )
 
+  /** The functions through which the step of `f` hands on a value that its runs borrow, each as one that borrows all that it
+    * is given ([[chooses]]); one that lends its result does already.
+    */
+  private def choosing(p: Lending.Prepared, f: Fn, byName: Map[String, Fn]): List[Fn] =
+    val hand = (g: String) =>
+      byName.get(g).filter(h => h.ret.words == f.ret.words && g != f.name && p.lends(g).isEmpty && !p.placed.takes(g))
+    val reached =
+      Core.fix(List(f))(fs => (fs ++ fs.flatMap(h => Regions.direct(h.body)).flatMap(hand)).distinctBy(_.name))
+    reached.filter(_.name != f.name).map(h => h.copy(name = chooses(h.name), body = lending(h.body, hand(_).isDefined)))
+
+  private def chooses(f: String): String = s"$f#chooses"
+
+  /** `e` with calls of [[choosing]] ones for those that `hand` on. */
+  private def lending(e: Expr, hand: String => Boolean): Expr = Core.mapLets(e) {
+    case (_, Rhs.Call(g, as, false)) if hand(g) => Rhs.Call(chooses(g), as, runtime = false)
+    case (_, r)                                 => r
+  }
+
+  private def references(f: Fn): Set[Int] = f.params.indices.filter(f.params(_).ctype.counted).toSet
+
   /** The functions of loop `l`, cut only where it has `least` rounds. */
-  final private class Make(val l: Loop, least: Int):
+  final private class Make(val l: Loop, least: Int, chosen: Set[String]):
     private val ids = Iterator.from(1)
     private val f = l.f
     private val (i, n) = (f.params(l.index), l.count.bound)
     private val acc = f.params.slice(l.acc, l.acc + l.words)
     private val to: Var = if l.own then Var("run.to", n.ctype) else n
-    private val rest = f.params.patch(l.acc, Nil, l.words) ++ Option.when(l.own)(to)
+    private val choice = Some(l.op).collect { case Op.Pick(c) => c }
+    private val others = f.params.patch(l.acc, Nil, l.words)
+
+    /** The parameters of a run: with what the loop starts with, where that takes the place of an identity. */
+    private val rest = (if choice.isEmpty then others else f.params) ++ Option.when(l.own)(to)
 
     /** The functions that these call. */
     val needs: List[String] = f.name ::
       (l.op match
         case Op.Law(g, z) => List(g, z)
-        case _            => Nil)
+        case Op.Pick(c)   => c.calls
+        case _: Op.Scalar => Nil)
 
     private def fresh(t: CType): Var = Var(s"run.${ids.next()}", t)
     private def number(k: BigInt, t: CType) = Atom.IntC(k, t)
@@ -416,12 +581,20 @@ object Reductions:
     private def unit(k: List[Atom] => Expr): Expr = l.op match
       case Op.Scalar(_, unit, _) => k(List(number(unit, f.ret)))
       case Op.Law(_, zero)       => let(f.ret, Rhs.Call(zero, Nil, runtime = false))(words(_)(k))
+      case _: Op.Pick            => k(acc)
 
     /** Both combined; what overflows is the highest value. */
     private def combined(a: List[Atom], b: List[Atom]): Rhs = l.op match
       case Op.Scalar(PrimOp.Checked(op, _, _, _), _, _) => Rhs.Prim(PrimOp.Saturating(op, ""), a ++ b)
       case Op.Scalar(op, _, _)                          => Rhs.Prim(op, a ++ b)
       case Op.Law(g, _)                                 => Rhs.Call(g, a ++ b, runtime = false)
+      case _: Op.Pick                                   => Rhs.Call(l.pick, a ++ b ++ others, runtime = false)
+
+    private val pick: Option[Fn] = choice.map { c =>
+      val (a, b) = (acc.map(w => fresh(w.ctype)), acc.map(w => fresh(w.ctype)))
+      def one(ws: List[Atom]) = if l.words == 1 then Ret(ws.head) else result(FlatValues.Joined(ws))
+      Fn(l.pick, a ++ b ++ others, f.ret, c.taken(a, b, fresh)(t => result(Rhs.If(t, one(b), one(a)))))
+    }
 
     private def runs(from: Atom, end: Atom): Rhs =
       Rhs.Call(l.runs, rest.map(p => if p == i then from else if p == to then end else p), runtime = false)
@@ -459,6 +632,7 @@ object Reductions:
               )
             )
           )
+        else if choice.isDefined then result(runs(i, n))
         else let(f.ret, runs(i, n))(r => words(r)(ws => result(combined(acc, ws))))
       Fn(l.far, f.params, f.ret, l.count.sized(body))
 
@@ -476,26 +650,26 @@ object Reductions:
       * relies on: that a position is in an array.
       */
     private val part: Option[Fn] = Option.when(l.own) {
-      val next = Core.mapLets(l.count.step) {
+      val again = Core.mapLets(l.count.step) {
         case (_, Rhs.Call(f.name, as, false)) => Rhs.Call(l.part, as :+ to, runtime = false)
         case (_, r)                           => r
       }
+      val next = lending(again, g => l.lent && chosen(chooses(g)))
       val body = let(CType.Bool, Rhs.Prim(PrimOp.Lt, List(to, n)))(c =>
         let(n.ctype, Rhs.If(c, Ret(to), Ret(n)))(end => l.count.body(end, i, next))
       )
       Fn(l.part, f.params :+ to, f.ret, l.count.sized(body))
     }
 
-    val fns: List[Fn] = halves :: first :: far :: part.toList
+    val fns: List[Fn] = halves :: first :: far :: part.toList ++ pick
 
     /** The parameters of [[fns]] that are borrowed: those that the loop, which `lent` says it of, borrows. */
     def lent(lent: String => Set[Int]): List[(String, Set[Int])] =
       val its = lent(f.name)
-      List(
-        l.runs -> f.params.indices.filterNot(k => k >= l.acc && k < l.acc + l.words).zipWithIndex.collect {
-          case (k, j) if its(k) => j
-        }.toSet,
-        l.cut -> its,
-        l.far -> its,
-        l.part -> its
-      )
+      val run = its ++ (if l.lent then acc.indices.filter(acc(_).ctype.counted).map(_ + l.acc) else Nil)
+      val named =
+        (f.params.indices.map(k => f.params(k) -> run(k)) ++
+          pick.map(_.params.take(2 * l.words).map(p => p -> p.ctype.counted)).getOrElse(Nil)).toMap
+      def of(ps: List[Var]) = ps.indices.filter(k => named.getOrElse(ps(k), false)).toSet
+      List(l.runs -> of(rest), l.cut -> its, l.far -> its, l.part -> (if l.lent then run else its)) ++
+        pick.map(g => l.pick -> of(g.params))

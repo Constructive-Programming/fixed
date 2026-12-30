@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.93
+**Status:** Draft v0.5.94
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.93.** Rule PR8.5: a loop whose value so far is itself an element, such as the longest string of an array, borrows it and lends its result, and may run in lanes (`spec/quantities.md` Rule Q5.13.a, site 3).
 
 **Changes from v0.5.92.** New Rule PR7.3.b: what a large array holds is freed in lanes, where each lane frees only what nothing else holds. New Rule MM17.2.a: blocks that one thread freed are memory for all threads, so a program whose lanes make what their caller frees no longer grows with each loop.
 
@@ -976,7 +978,7 @@ What is lent out of a value lives as long as that value, so a caller may hold a 
 
 Proved for the model, in `formal/Fixed/Memory/Runtime/Results.lean`: the result is a part of an argument or a constant and is alive while they are (`run_fine`, `result_live`); a caller that only reads it needs no count (`read_same`), and one that keeps it makes the reference first (`take_ok`, `take_drop`); a lane may make such a call at any moment and the parent makes the reference at the join (`lane_same`, `join_take`). The code built is checked by `formal/Fixed/Counting`, on each test program.
 
-*Not built:* a loop whose value so far is itself a borrowed element, such as the longest string of an array, stays in order (`docs/plans/parallel-lanes.md`, "Borrowed results"). So does a step that keeps many elements (Rule MM17.3).
+A loop whose value so far is itself an element, such as the longest string of an array, borrows that value and lends its result. Lanes run it where `spec/quantities.md` Rule Q5.13.a, site 3, allows: each run lends the element it found, and the parent makes one reference if it keeps the last one. A step that keeps many elements stays in order (Rule MM17.3).
 
 ## 14. Effect-handler memory
 

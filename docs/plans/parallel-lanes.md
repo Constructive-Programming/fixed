@@ -138,7 +138,8 @@ Order of work:
    code before counts. `Rc` for calls, branches and values of several words, and the count checker (`formal/Counting`). The
    rule is `spec/memory_management.md` Rule PR8.5.
 3. **Done** (2026-12-30). `fold`, `map`, `parMap` and `parFoldMap` of an array of strings and of records with strings, in lanes.
-4. A borrowed value so far. **Started** (2026-12-30): the model is done, see "A borrowed value so far" below.
+4. A borrowed value so far. **Done** (2026-12-30) for the first of the highest by a key; the first match is open. See "A
+   borrowed value so far" below.
 
 What the work showed:
 
@@ -164,12 +165,12 @@ The last two rows gained nothing with 16 lanes, and their memory grew; the next 
 
 ## A borrowed value so far
 
-Step 4 above: the longest string, the highest by a key, the first match. The model is done (`formal/Fixed/Reduce.lean`); the
-compiler is not.
+Step 4 above: the longest string, the highest by a key, the first match. The model has all of them
+(`formal/Fixed/Reduce.lean`), the compiler all but the first match (`backend/Choice.scala`, `backend/Reductions.scala`).
 
 What these loops have in common is a step that either keeps the value so far or takes another one, and never makes one of
 both. So the result is one of the values that the loop came by, and it is lent if they are. The rule is about that shape. It
-is not about strings, and it holds for numbers: the greatest of `f(i)` is such a loop, and stays in order today.
+is not about strings, and it holds for numbers: the greatest of `f(i)` is such a loop, and stayed in order before.
 
 1. **The highest by a key**: `if key(new) > key(best): new else best`, with the same `key` on both sides. There is no
    identity, and none is needed: each run starts with what the loop starts with (`call_pick`). The key is any function of
@@ -178,14 +179,32 @@ is not about strings, and it holds for numbers: the greatest of `f(i)` is such a
    place of an equal value found before (`last_differs`). Such a loop stays in order.
 3. **The first match**: `match found: Some(_) => found, None => find(new)`. `None` is the identity (`call_first`).
 
-What the compiler needs:
+**Built** (2026-12-30; `spec/quantities.md` Rule Q5.13.a, site 3):
 
-1. The loop borrows its value so far and lends its result. `Consume` takes a parameter that is returned as owned; it is
-   not where the function lends (`Results.scala`), and each depends on the other.
-2. `Reductions` recognises the two shapes, on the code before counts, and makes the operation that joins two runs out of
-   the step's own test.
-3. The parent makes one reference at the join, if it keeps the result (`Results.join_take`). Rule PR8.5 gives this already.
+1. The loop in order keeps its code. For the runs the compiler makes copies of the loop, and of the functions of its step, that
+   borrow the value so far and lend their result. Which functions lend is computed again with the copies (`Results.scala`).
+2. The operation that joins two runs is made of the step's own test, with the values of both runs in it. So the key must be
+   the same code on both sides, be it in a branch, behind `&&` or in a function of its own.
+3. The parent makes one reference at the join, if it keeps the result (`Results.join_take`). Rule PR8.5 gave this already.
+4. The key may fail. If a run fails, the loop runs again in order, as a checked sum does.
 
+What stays in order, beside the last of the highest: a step whose branch does work of its own that can fail, since a run may
+take a branch that the loop does not; and the shared version of generic code, where a value is one word of unknown kind.
+
+Checked with random steps, half of them near misses (another key on one side, `>=`, a value changed on the way), 16 lanes
+against `--no-parallel`: no difference. The same programs find the wrong sum above in the compiler of the day before.
+
+Measured on an array of a million records: 100 searches for the highest by a key, and 30 for the greatest string. Best of
+25 runs in ms. The machine was in use, less so than for the tables above.
+
+| | 1 lane | 4 | 8 | 16 |
+|---|---|---|---|---|
+| before | 450 | | | 451 |
+| now | 251 | 97 | 89 | 92 |
+
+One lane gains too: a run borrows the elements it takes, where the loop in order counted each. The program made 131 million
+references before and makes 1 million now. Why more than 4 lanes gain little was not looked into. The benchmarks of
+`bench/` execute the same number of instructions as before, and the time to compile did not change.
 **Open: the first match does work that the loop in order does not.** In order, `find` is not called after the first match. A
 run that starts later does not know of one, so a match near the start costs a whole run where it cost next to nothing.
 Two ways: runs over stretches that double in length, each stretch in lanes, which stops after the one with the match and

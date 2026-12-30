@@ -85,7 +85,7 @@ library, that proves properties of small models of Fixed.
   the sequential program, and if several parts fail, the failure that comes
   first in that order is the one reported. A sum is cut into runs only if the way to combine is associative, and
   if one run fails the loop runs again in order (`Reduce.call_same`). A search for the first of the highest
-  values, or for the first match, could be cut in the same way (`call_pick`, `call_first`); the compiler does not do so yet. A `race`, whose result does depend
+  values is cut in the same way (`call_pick`). One for the first match could be (`call_first`); the compiler does not do so yet. A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
   Lanes also free what a large array holds. A lane frees only what nothing else refers to, so
   no two lanes want the same cell (`once`), and the caller frees the rest (`ends_ok`).

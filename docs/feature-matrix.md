@@ -423,7 +423,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
-| 18 | A checked `+` of signed numbers stays in order: it would need the least and the greatest sum of each run. So does a loop whose value so far is an element of the array it reads, such as the longest string (decided 2026-12-30, `docs/plans/parallel-lanes.md`, "Borrowed results", step 4), and `xs.parFoldMap((x) -> x)` is `E113` | in order, or refused | 1 |
+| 18 | A checked `+` of signed numbers stays in order: it would need the least and the greatest sum of each run. So does a loop that looks for the first match, or for the last of the highest (`docs/plans/parallel-lanes.md`, "A borrowed value so far"), and `xs.parFoldMap((x) -> x)` is `E113` | in order, or refused | 1 |
 | 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
@@ -453,7 +453,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
 | associative `op` × lanes | `Reduce.call_same` | however the range is cut, the runs give the fold, given associativity and an identity; also where steps or `op` may fail, if a failure runs the loop again in order |
 | the same, where `op` may overflow | `Reduce.assoc_unsigned`, `signed_differs`, `product_differs` | right for a checked unsigned sum, as built; **wrong for a signed one** (gap 18) and for a checked product, which stay in order |
-| a value so far that is an element × lanes | `Reduce.call_pick`, `call_first`, `last_differs`; `Results.join_take` | right for the first of the highest by a key and for the first match; **wrong for the last of the highest**, if each run starts with what the loop starts with. Not built yet: such a loop stays in order |
+| a value so far that is an element × lanes | `Reduce.call_pick`, `call_first`, `last_differs`; `Results.join_take` | right for the first of the highest by a key and for the first match; **wrong for the last of the highest**, if each run starts with what the loop starts with, so that stays in order. The first match is not built |
 | measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
 | measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gap 13: the recursion ends, so to accept it is sound. The second is accepted since 2026-12-27 (`spec/type_system.md` Rule 7.4.h, case 1); it was gap 10 |
 | generics × packages | `Packages.export_needs_witness` | no code without the witness is right for two types with one representation, so an importer passes it |

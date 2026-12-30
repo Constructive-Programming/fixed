@@ -413,6 +413,7 @@ object FlatValues:
 
   /** The words joined by `rhs`. */
   object Joined:
+    def apply(ws: List[Atom]): Rhs = Rhs.Call(join, ws, runtime = true)
     def unapply(rhs: Rhs): Option[List[Atom]] =
       rhs match
         case Rhs.Call(`join` | `joinLent`, as, true) => Some(as)
