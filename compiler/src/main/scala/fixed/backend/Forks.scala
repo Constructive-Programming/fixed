@@ -90,11 +90,11 @@ private[backend] object Forks:
       copy(counted = counted.filter(f => run(f.name)), offers = offered)
 
   /** Why the call of `side` in `f` waits for what stands `between` though it reads none of that: it, or one of the steps
-    * it runs first, relies on what an earlier one states ([[Proofs.wait]]), or it is of code that [[apart]] took
+    * it runs first, relies on what an earlier one states ([[Needs]]), or it is of code that [[apart]] took
     * out and no lane may run.
     */
   private def stays(check: Lanes.Check, f: Fn, between: List[(Var, Rhs)], side: Side): Option[String] =
-    if check.p.a.proofs.wait(f, between, side.steps, side.x) then
+    if Needs.Of(f).wait(between, side.steps, side.x) then
       Some("its next call of itself relies on what an earlier one states")
     else
       check.byName.get(side.call.fn).filter(_.name.contains(part))
@@ -260,9 +260,9 @@ private[backend] object Forks:
     searched(f, None)(_ == f.name).filter(_.apart).flatMap(_.stop).headOption.fold(List(f)) { (x, _) =>
       val (code, copy) = f.name.splitAt(Steps.origin(f.name).length)
       Core.lets(f.body).collectFirst { case (`x`, r) => Let(x, r, Expr.Ret(x)) }.fold(List(f)) { body =>
-        val own = Fn(s"$code$part${x.name}$copy", body.freeVars.toList.sortBy(_.name), x.ctype, body)
+        val own = Fn(s"$code$part${x.name}$copy", body.freeVars.toList.sortBy(_.name), x.ctype, Needs.own(body))
         val call = Rhs.Call(own.name, own.params, runtime = false)
-        own :: apart(f.copy(body = Core.mapLets(f.body)((y, r) => if y == x then call else r)))
+        own :: apart(f.copy(body = Needs.without(f.body, x, call)))
       }
     }
 
@@ -351,7 +351,8 @@ private[backend] object Forks:
         case Expr.Drop(_, b) => follow(b, late, steps, failing, past)
         case Let(flag, Rhs.Call(Aborts.test, _, true), Let(_, Rhs.If(c, _, on), _)) if c == flag =>
           follow(on, late, steps, failing, past)
-        case Let(x, r, b) =>
+        case Let(x, r: Rhs.Needs, b) => follow(b, late, steps, failing, (x, r) :: past)
+        case Let(x, r, b)            =>
           val early = names(Core.atoms(r)).intersect(late).isEmpty
           def after(failing: Option[Var]) = follow(b, late + x.name, steps, failing, (x, r) :: past)
           def step(r: Rhs) = follow(b, late, (x, r) :: steps, failing, (x, r) :: past)

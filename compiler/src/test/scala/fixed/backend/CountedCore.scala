@@ -106,10 +106,11 @@ object CountedCore:
 
     private def expr(e: Expr, place: String => String): String =
       e match
-        case Expr.Ret(a)         => s"R ${atom(a)}"
-        case Expr.Dup(x, b)      => s"D ${v(x)} ${expr(b, place)}"
-        case Expr.Drop(x, b)     => s"X ${v(x)} ${expr(b, place)}"
-        case Expr.Let(x, rhs, b) => s"L ${v(x)} ${right(x, rhs, place)}\n${expr(b, place)}"
+        case Expr.Ret(a)                  => s"R ${atom(a)}"
+        case Expr.Dup(x, b)               => s"D ${v(x)} ${expr(b, place)}"
+        case Expr.Drop(x, b)              => s"X ${v(x)} ${expr(b, place)}"
+        case Expr.Let(_, _: Rhs.Needs, b) => expr(b, place)
+        case Expr.Let(x, rhs, b)          => s"L ${v(x)} ${right(x, rhs, place)}\n${expr(b, place)}"
 
     private def right(x: Var, rhs: Rhs, place: String => String): String =
       rhs match
@@ -130,12 +131,12 @@ object CountedCore:
         case Rhs.Switch(s, cases)                => s"s ${atom(s)} ${list(cases.map((_, c) => "\n" + expr(c, place)))}"
         case Rhs.Closure(c, as, only)            =>
           s"l ${list(List(c, only).filter(_.nonEmpty).map(word))} ${place(x.name)} ${atoms(as)}"
-        case Rhs.CallClosure(c, as, _)  => s"v ${atoms(c :: as)}"
-        case Rhs.CallTable(_, _, as, _) => s"v ${atoms(as)}"
-        case Rhs.Reuse(c, _, as, _)     => s"u ${atom(c)} ${atoms(as)}"
-        case Rhs.Hole(c, slot, _)       => s"h ${atom(c)} $slot"
-        case Rhs.Fill(h, a)             => s"f ${atom(h)} ${atom(a)}"
-        case _: Rhs.Panic               => "P"
+        case Rhs.CallClosure(c, as, _)   => s"v ${atoms(c :: as)}"
+        case Rhs.CallTable(_, _, as, _)  => s"v ${atoms(as)}"
+        case Rhs.Reuse(c, _, as, _)      => s"u ${atom(c)} ${atoms(as)}"
+        case Rhs.Hole(c, slot, _)        => s"h ${atom(c)} $slot"
+        case Rhs.Fill(h, a)              => s"f ${atom(h)} ${atom(a)}"
+        case _: Rhs.Panic | _: Rhs.Needs => "P"
 
     /** The mask of the arguments that runtime function `f` only borrows. */
     private def lent(f: String, as: List[Atom]): Int = as.indices.filter(RuntimeCalls.lent(f)).map(1 << _).sum

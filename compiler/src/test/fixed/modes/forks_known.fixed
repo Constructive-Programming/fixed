@@ -187,6 +187,19 @@ rec fn handled(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is kn
         else: 4
         x.wrappingAdd(handled(k - 1, i, a, j)).wrappingAdd(c)
 
+// The same with a read that needs only the test before the `handle`.
+rec fn guarded(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0: base(i, a, j)
+    else:
+        let x = guarded(k - 1, i, a, j)
+        let _ = if i < a.size(): 0 else: die(k)
+        let c = if k > 1:
+            handle slow(4, a.at(i)):
+                Fail.fail(e) => e
+                return(v) => v
+        else: 6
+        x.wrappingAdd(guarded(k - 1, i, a, j)).wrappingAdd(c)
+
 // A read of `p` needs no test, and so the one of `a` after it does.
 rec fn second(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
     if k == 0: base(i, a, j)
@@ -310,6 +323,25 @@ rec fn gated(k: u64, i: u64, a: Array of u64, z: u64) -> Two with Fail of u64 + 
         let y = gated(k - 1, i, a, p.a.at(p.i) % 4)
         Two.Two(x.i.wrappingAdd(y.i), 2)
 
+// The two calls run side by side: `p` is built before both, by a function whose code takes the place of its call.
+rec fn ahead(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with OutOfBounds + Overflow =
+    if k == 0: slow(1000000, z)
+    else:
+        let p = summed(upto(3), i, a, z % 2)
+        let x = ahead(k - 1, i, a, z)
+        let y = ahead(k - 1, i, a, p.a.at(p.i))
+        x.wrappingAdd(y).wrappingAdd(p.s)
+
+// And here: what `gate` states of its result needs `gate`, and nothing needs that.
+rec fn gates(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(1000000, z)
+    else:
+        let e = shows(0, a)
+        let x = gates(k - 1, i, a, z)
+        let c = gate(upto(2), i, a, 0, e)
+        let y = gates(k - 1, i, a, z)
+        x.wrappingAdd(y).wrappingAdd(c)
+
 fn turns(xs: List of u64, h: u64, a: Array of u64, s: u64, _q: u64 is knows(h, a)) -> u64 with OutOfBounds =
     xs.fold(s, (t, e) -> t.wrappingAdd(slow(9, a.at(h).wrappingAdd(e))))
 
@@ -401,6 +433,7 @@ fn main() -> () with Console + Diverge =
         Console.printLine(shown(() -> dies(4, n, a, 2)))
         Console.printLine(shown(() -> reads(4, n, a, 2)))
         Console.printLine(shown(() -> handled(4, n, a, 2)))
+        Console.printLine(shown(() -> guarded(4, n, a, 2)))
         Console.printLine(shown(() -> second(4, n, a, 2)))
         Console.printLine(shown(() -> wide(4, n, a, 2)))
         Console.printLine(shown(() -> less(3, n, Updating.tabulate(5, (i) -> i), 1)))
@@ -408,6 +441,8 @@ fn main() -> () with Console + Diverge =
         Console.printLine(shown(() -> ended(4, n.wrappingSub(1))))
         Console.printLine(shown(() -> within(3, n, a, 2)))
         Console.printLine(shown(() -> gated(3, n, a, 2).i))
+        Console.printLine(shown(() -> ahead(3, n, Updating.tabulate(6, (i) -> i), 2)))
+        Console.printLine(shown(() -> gates(3, n, a, 2)))
         Console.printLine(shown(() -> copies(3, n, a, 2)))
         Console.printLine(shown(() -> parts(3, n, Updating.tabulate(6, (i) -> i), 2).i))
         Console.printLine(shown(() -> rounds(n, a)))

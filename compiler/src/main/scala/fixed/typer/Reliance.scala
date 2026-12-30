@@ -8,10 +8,11 @@ import fixed.core.{Context, SymbolId, Type}
 import fixed.prover.{Formula, Obligation, Result}
 import fixed.util.Span
 
-/** A proof in the `fn` or the member's body at `unit`, that takes a check from the code at one of `sites` and holds only
-  * once all of `code`, which may stop, has returned: found where it is asked for, by asking the prover again.
+/** A proof that takes a check from the code at one of `sites` and holds only once all of `code`, which may stop, has
+  * returned: some of `on`, which the proof may read, found where it is asked for, by asking the prover again. `callee`:
+  * the sites are names of what calls run, and the proof is of that code: that it ends, or an entry of its table.
   */
-final class Relied(val unit: Span, val sites: List[Span], found: => Set[Span]):
+final class Relied(val sites: List[Span], val on: Seq[Span], val callee: Boolean, found: => Set[Span]):
   lazy val code: Set[Span] = found
 
 /** The premises of a range goal at `site` that hold because code before it returned: what a call states of its result,
@@ -19,7 +20,7 @@ final class Relied(val unit: Span, val sites: List[Span], found: => Set[Span]):
   * run what a proof from them made safe (`spec/quantities.md` Rule Q5.13.a), so each such proof is kept for the backend
   * ([[RangeGoals.relied]]). What cannot stop is true of its result whether it has run or not.
   */
-final private[typer] class Reliance(s: TyperState, ctx: Context, site: Span):
+final private[typer] class Reliance(s: TyperState, ctx: Context, site: Span, callee: Boolean):
   private val from = mutable.Map.empty[Formula, List[Span]]
 
   /** The premises `hyps`, which come from `code`. */
@@ -64,7 +65,8 @@ final private[typer] class Reliance(s: TyperState, ctx: Context, site: Span):
 
   private def keep(sites: List[Span], code: Seq[Span])(needed: => Set[Span]): Unit =
     if code.nonEmpty then
-      s.goals.relied += Relied(s.symbols(ctx.caller).span, sites, needed)
+      lazy val found = needed
+      sites.groupBy(at => callee && at == site).foreach((name, at) => s.goals.relied += Relied(at, code, name, found))
       s.goals.relying ++= sites
 
   /** The code that has returned where `t` has a value, and may stop or has a proof that relies on such code: that in `t`,

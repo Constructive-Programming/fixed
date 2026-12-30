@@ -4,7 +4,7 @@ import fixed.backend.Atom.Var
 import fixed.backend.Expr.Let
 
 /** Removes the bounds test of `at` where an earlier read of the same array and index passed (`spec/stdlib.md`
-  * Rule S4.16.h), with a test or proved in range (`proved`: by what no lane can run ahead of, [[Proofs.free]]). An `at`
+  * Rule S4.16.h), with a test or proved in range by what no lane can run ahead of ([[Needs.Of.free]]). An `at`
   * that fails leaves the function before what follows it ([[Aborts]]), and an array's size never changes, so where the
   * second call runs its index is in range.
   */
@@ -15,7 +15,7 @@ private[backend] object Retests:
 
   private val Get = "fx_array_get_(.*)".r
 
-  def apply(f: Fn, proved: Var => Boolean): Fn = f.copy(body = go(f.body, Set.empty)(using tests(f), proved))
+  def apply(f: Fn): Fn = f.copy(body = go(f.body, Set.empty)(using tests(f), Needs.Of(f).free))
 
   /** What each flag of `f` that compares an index with an array's size tests, as the prelude's `at` does. */
   private def tests(f: Fn): Map[Atom, (Atom, Atom)] =

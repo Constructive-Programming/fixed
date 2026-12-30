@@ -449,8 +449,8 @@ object Rc:
         case Rhs.Field(_, _, _) | Rhs.Hole(_, _, _) => Nil
         case Rhs.Fill(_, v)                         => counted(List(v))
         case Rhs.If(c, t, f)                        => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
-        case Rhs.Switch(s, cases)         => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
-        case _: Rhs.Static | _: Rhs.Panic => Nil
+        case Rhs.Switch(s, cases) => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
+        case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Needs => Nil
 
     /** Counted variables `rhs` only borrows. */
     private def reads(rhs: Rhs): Set[Var] =

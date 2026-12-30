@@ -10,7 +10,7 @@ private[backend] object Between:
   /** Whether a side can repeat `r`: it computes from what stays the function's, and builds nothing. */
   def repeats(r: Rhs): Boolean =
     r match
-      case _: Rhs.Prim | _: Rhs.Move | _: Rhs.Static | Accessors.Read(_, _) | FlatValues.Word(_, _) |
+      case _: Rhs.Prim | _: Rhs.Move | _: Rhs.Static | _: Rhs.Needs | Accessors.Read(_, _) | FlatValues.Word(_, _) |
           FlatValues.Joined(_) => true
       case Rhs.Call(g, _, true)      => RuntimeCalls.compares(g)
       case _: Rhs.If | _: Rhs.Switch => Core.branches(r).forall(computes)

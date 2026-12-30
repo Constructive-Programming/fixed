@@ -57,7 +57,20 @@ class PackageCompilationSuite extends munit.FunSuite:
       backend.Core.lets(f.body).exists { (_, r) => r match { case _: backend.Rhs.Static => true; case _ => false } }
     )
     assert(cells.nonEmpty)
-    fns.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(f)))
+    fns.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(asked(f))))
+
+  /** `f` with only the code that its proofs were found to need ([[backend.Needs]]). */
+  private def asked(f: backend.Fn): backend.Fn =
+    f.copy(body = backend.Core.mapLets(f.body) {
+      case (_, backend.Rhs.Needs(n)) => backend.Rhs.Needs(n.copy(on = n.on.filter(_.needed)))
+      case (_, r)                    => r
+    })
+
+  test("a package's bodies say what the proof of a check that they do not have needs, and read it back"):
+    val src = Files.readString(Path.of("compiler/src/test/fixed/modes/forks_known.fixed"))
+    val fns = backend.Backend.analyse(backend.Native.compiled("<unit>", src)).fold(ds => fail(ds.toString), _.fns)
+    assert(fns.exists(f => backend.Needs.in(f.body).exists(_.on.exists(_.needed))))
+    fns.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(asked(f))))
 
   test("a computed constant is a literal in the interface, and an importer proves with it"):
     withTempDir("fixed-pkg-computed") { dir =>

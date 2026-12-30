@@ -214,6 +214,7 @@ private[backend] object Panics:
           val r = callFunction(f, as.map(eval(_, env)))
           Res(r.panic, r.value, true)
         case Rhs.Panic(_, discharged) => Res(!discharged, UnknownVal, false)
+        case _: Rhs.Needs             => Res(false, UnknownVal, false)
 
     private def constructed(tag: Int, fs: List[Atom], env: Map[String, Val]): Val =
       ConVal(tag, fs.map(eval(_, env)))

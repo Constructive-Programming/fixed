@@ -47,7 +47,11 @@ private[backend] object LoopHints:
 
   /** The positions of the parameters `f` compares first, where it ends once the first reaches the second. */
   def bounds(f: Fn): Option[(Int, Int)] = f.body match
-    case Expr.Let(c, Rhs.Prim(PrimOp.Ge, List(i: Atom.Var, n: Atom.Var)), Expr.Let(_, Rhs.If(t, _, _), _)) if t == c =>
+    case Needs.Past(
+          _,
+          Expr.Let(c, Rhs.Prim(PrimOp.Ge, List(i: Atom.Var, n: Atom.Var)), Expr.Let(_, Rhs.If(t, _, _), _))
+        )
+        if t == c =>
       Some((f.params.indexOf(i), f.params.indexOf(n))).filter((a, b) => a >= 0 && b >= 0)
     case _ => None
 

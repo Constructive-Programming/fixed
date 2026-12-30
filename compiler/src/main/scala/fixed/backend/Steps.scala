@@ -207,18 +207,18 @@ object Steps:
                   * closure value: known closures can be propagated or materialised at the use.
                   */
                 Some(Set.empty)
-              case Rhs.Closure(code, caps, _)     => closureFlow(code, caps)
-              case Rhs.If(c, _, _)                => safeOne(c)
-              case Rhs.Switch(s, _)               => safeOne(s)
-              case Rhs.Con(_, fs)                 => safe(fs)
-              case Rhs.Field(o, _, _)             => safeOne(o)
-              case Rhs.CallTable(t, _, as, _)     => safe(t :: as)
-              case Rhs.Catch(fn, as) if hasFn(fn) => flowArgs(fn, as)
-              case Rhs.Catch(_, as)               => safe(as)
-              case Rhs.Reuse(c, _, fs, _)         => safe(c :: fs)
-              case Rhs.Hole(c, _, _)              => safeOne(c)
-              case Rhs.Fill(h, v)                 => safe(List(h, v))
-              case _: Rhs.Static | _: Rhs.Panic   => Some(Set.empty)
+              case Rhs.Closure(code, caps, _)                  => closureFlow(code, caps)
+              case Rhs.If(c, _, _)                             => safeOne(c)
+              case Rhs.Switch(s, _)                            => safeOne(s)
+              case Rhs.Con(_, fs)                              => safe(fs)
+              case Rhs.Field(o, _, _)                          => safeOne(o)
+              case Rhs.CallTable(t, _, as, _)                  => safe(t :: as)
+              case Rhs.Catch(fn, as) if hasFn(fn)              => flowArgs(fn, as)
+              case Rhs.Catch(_, as)                            => safe(as)
+              case Rhs.Reuse(c, _, fs, _)                      => safe(c :: fs)
+              case Rhs.Hole(c, _, _)                           => safeOne(c)
+              case Rhs.Fill(h, v)                              => safe(List(h, v))
+              case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Needs => Some(Set.empty)
             val branches = Core.branches(rhs).foldLeft(Option(Set.empty[(String, Int)])) { (acc, br) =>
               for got <- acc; more <- scan(br) yield got ++ more
             }
@@ -603,7 +603,7 @@ object Steps:
           codeFn <- base.get(code)
           if capVars.size == captures.size && codeFn.params.tail.size == args.size
           result <- rest match
-            case Expr.Let(r, Rhs.Call(callee, callArgs, false), Expr.Ret(ret)) if ret == r =>
+            case Needs.Past(_, Expr.Let(r, Rhs.Call(callee, callArgs, false), Expr.Ret(ret))) if ret == r =>
               Some((r, callee, callArgs))
             case _ => None
         yield (capVars, codeFn, result._2, result._3)

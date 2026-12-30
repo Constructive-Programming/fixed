@@ -162,8 +162,8 @@ private[backend] object DirectEvidence:
       dropped: List[(String, Int)]
   ): Option[Plan] =
     def plain(rhs: Rhs): Boolean = rhs match
-      case Rhs.Move(_) | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field | _: Rhs.Closure | _: Rhs.Static => true
-      case _                                                                                      => false
+      case Rhs.Move(_) | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field | _: Rhs.Closure | _: Rhs.Static | _: Rhs.Needs => true
+      case _ => false
     def go(
         cur: Expr,
         kept: List[(Var, Rhs)],

@@ -295,7 +295,7 @@ final class Demands(
       case Rhs.Switch(s, cases)       =>
         val tagged = (tag: Int) => Core.refsVar(s).fold(ctx)(v => ctx.copy(tags = ctx.tags.updated(v.name, tag)))
         cases.foldLeft(uses(List(s), Need.read))((acc, c) => join(acc, walk(c._2, tagged(c._1), fn)))
-      case _: Rhs.Static | _: Rhs.Panic => Map.empty
+      case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Needs => Map.empty
 
   /** A call of user function `f`: each argument meets its parameter's need, or the shared
     * version's need where it is not exclusive at this call (`ctx.after` is what is live after it).

@@ -26,8 +26,8 @@ private[backend] trait ScalarReplace:
       val others = readers - f.name
       fns(f.name) =
         f.copy(body = Core.fix(f.body) { b =>
-          val more = rewritten(b, inlined(b, others))
-          rewritten(more, replaced(met(more)))
+          val more = inlined(b, others)
+          replaced(met(more))
         })
     }
 
@@ -92,7 +92,8 @@ private[backend] trait ScalarReplace:
     def go(e: Expr): Expr =
       e match
         case Expr.Let(r, Rhs.Call(g, as, false), k) if readers.get(g).exists(c => fits(r, c, as) && worth(r, c, as)) =>
-          splice(rename(readers(g).body, readers(g).params.zip(as).toMap), r, go(k))
+          val code = rename(readers(g).body, readers(g).params.zip(as).toMap)
+          splice(code, r, Needs.instead(go(k), r, code))
         case Expr.Let(x, rhs, k) => Expr.Let(x, rhs.mapBranches(go), go(k))
         case _                   => e
     go(body)
@@ -119,13 +120,18 @@ private[backend] trait ScalarReplace:
     */
   private def met(e: Expr): Expr =
     e match
-      case Expr.Let(x, join @ (_: Rhs.If | _: Rhs.Switch), Expr.Let(r, Rhs.Switch(s, cases), b))
+      case Expr.Let(x, join @ (_: Rhs.If | _: Rhs.Switch), Needs.Past(notes, Expr.Let(r, Rhs.Switch(s, cases), b)))
           if s == x && !b.freeVars(x) =>
         val tags = Core.branches(join).map(builds)
         val once = tags.flatten.map(chosen(_, cases)).combinations(2).forall(p => p(0) ne p(1))
         if tags.forall(_.isDefined) && once then
-          Expr.Let(r, join.mapBranches(b => into(met(b), x, cases)), met(b))
-        else Expr.Let(x, join.mapBranches(met), Expr.Let(r, Rhs.Switch(s, cases.map((t, c) => t -> met(c))), met(b)))
+          Expr.Let(r, join.mapBranches(b => into(met(b), x, cases.map((t, c) => t -> notes(c)))), met(b))
+        else
+          Expr.Let(
+            x,
+            join.mapBranches(met),
+            notes(Expr.Let(r, Rhs.Switch(s, cases.map((t, c) => t -> met(c))), met(b)))
+          )
       case Expr.Let(x, rhs, b) => Expr.Let(x, rhs.mapBranches(met), met(b))
       case _                   => e
 

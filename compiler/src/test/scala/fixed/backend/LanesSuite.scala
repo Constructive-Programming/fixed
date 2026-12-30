@@ -182,7 +182,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     val src = Files.readString(Path.of("compiler/src/test/fixed/modes/forks_known.fixed"))
     val forks =
       "@fx_fork\\(ptr @\"fx::run:([a-z]+):".r.findAllMatchIn(ir("forks_known", src, Mode.Default)).map(_.group(1)).toSet
-    assertEquals(forks, Set("early"), "the test of `early` is one that each side makes for itself")
+    assertEquals(forks, Set("early", "ahead", "gates"), "each side of `early` makes the test for itself")
 
   test("Rule Q5.13.a: no proof uses that a check of an earlier result passed, so a side need not wait for one"):
     val src = header + "fn below(a: Array of u64) -> cap of u64 =\n    prop b: Self < a.size()\n\n" +
