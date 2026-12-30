@@ -128,15 +128,15 @@ fn backProjected(n: u64, q: is Image + ofSides(n, n), cs: is Values + ofSize(n),
         ) * scale
     )
 
-fn sameSizeAs(a: Values) -> cap of Values =
-    prop long: Self.size() == a.size()
-
-fn rmse(a: Values, b: is Values + sameSizeAs(a) else OutOfBounds) -> f64 =
-    let sum = upto(a.size()).fold(0.0, (acc, i) ->
-        let d = a.at(i) - b.at(i)
-        acc + d * d
+// The root of the mean square difference of two images of `n` by `n`.
+fn rmse(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n)) -> f64 with Overflow =
+    let sum = upto(n).fold(0.0, (rows, y) ->
+        upto(n).fold(rows, (acc, x) ->
+            let d = a.at(x, y) - b.at(x, y)
+            acc + d * d
+        )
     )
-    (sum / a.size().toF64()).sqrt()
+    (sum / (n * n).toF64()).sqrt()
 
 // The grey of a value: 0 .. 1 over the 256 levels, and the nearest end outside.
 fn grey(v: f64) -> u8 with Overflow =
@@ -151,10 +151,10 @@ fn writePgm(img: Image) -> () with Console + Overflow =
     Console.printLine("255")
     upto(cells.size()).fold((), (_, i) -> Console.writeByte(grey(cells.at(i))))
 
-fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
     let img = phantom(n)
     let (cs, sn) = (cosines(n), sines(n))
     let back = backProjected(n, filtered(n, radon(n, img, cs, sn)), cs, sn)
     if Console.readLine() == "pgm": writePgm(back)
-    else: Console.printLine(rmse(back.pixels, img.pixels).show())
+    else: Console.printLine(rmse(n, back, img).show())

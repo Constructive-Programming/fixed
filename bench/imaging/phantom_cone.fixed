@@ -242,17 +242,17 @@ fn backProjected(q: Volume is cube(), o: Orbit is around(q))
         sum * (f64.pi / n.toF64())
     )
 
-type Values = RandomAccess of (f64, u64)
-
-fn sameSizeAs(a: Values) -> cap of Values =
-    prop long: Self.size() == a.size()
-
-fn rmse(a: Values, b: is Values + sameSizeAs(a) else OutOfBounds) -> f64 =
-    let sum = upto(a.size()).fold(0.0, (acc, i) ->
-        let d = a.at(i) - b.at(i)
-        acc + d * d
+// The root of the mean square difference of two volumes with the same sides.
+fn rmse(a: Volume, b: Volume is like(a)) -> f64 =
+    let sum = upto(a.depth).fold(0.0, (planes, z) ->
+        upto(a.height).fold(planes, (rows, y) ->
+            upto(a.width).fold(rows, (acc, x) ->
+                let d = voxel(a, x, y, z) - voxel(b, x, y, z)
+                acc + d * d
+            )
+        )
     )
-    (sum / a.size().toF64()).sqrt()
+    (sum / a.cells.size().toF64()).sqrt()
 
 // The grey of a value: 0 .. 1 over the 256 levels, and the nearest end outside.
 fn grey(v: f64) -> u8 with Overflow =
@@ -269,10 +269,10 @@ fn writePgm(img: Volume is cube()) -> () with Console + Overflow =
         Console.writeByte(grey(voxel(img, i % img.width, i / img.width, img.depth / 2)))
     )
 
-fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
     let img = phantom(n)
     let o = orbit(img)
     let back = backProjected(filtered(weighted(projected(img, o))), o)
     if Console.readLine() == "pgm": writePgm(back)
-    else: Console.printLine(rmse(back.cells, img.cells).show())
+    else: Console.printLine(rmse(back, img).show())

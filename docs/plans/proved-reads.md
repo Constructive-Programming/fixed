@@ -82,8 +82,8 @@ That table was made before the first of these decisions of the owner (2026-12-30
   `b: is Line + sameSizeAs(a)`. The signature of `Grid.tabulate` states its sides, so a grid made with
   `tabulate(n, n, f)` is square on every type. A refinement of a data value reads a field known by a bound
   (`Self.re.width`, for `mri_sense`). The programs change one at a time: in `phantom_fbp` and `sirt`, `bilinear` requires a
-  square image and `radon`, `filtered` and `backProjected` say their sides, so only `main` still names the effect, for the
-  test before `rmse`. In `registration` no function names it: `halved` returns an image of `ofSides(n / 2, n / 2)`, since an
+  square image and `radon`, `filtered` and `backProjected` say their sides, and `rmse` takes two images of `n` by `n`, so no
+  function names the effect; nor in `phantom_cone`, whose `rmse` takes two volumes with the same sides. In `registration` no function names it: `halved` returns an image of `ofSides(n / 2, n / 2)`, since an
   argument of a refinement may be arithmetic (`spec/type_system.md` Rule 6.3.3), and `information` requires the 1024
   cells that `pairs` states. In `filter_grid` and `filter_chain` no function names it either: `weighed` requires 25
   weights and a position of the image, and `level` gives one of 256 levels. The generator `ofSize` is in the prelude
@@ -100,9 +100,8 @@ That table was made before the first of these decisions of the owner (2026-12-30
   once before the call, and `OutOfBounds` enters the caller's row. Both share one body, so nothing has to show that
   they agree. A call that fails the test stops before any work, also where it would not have reached the bad read.
   A `pub fn` of a package cannot have a requirement yet: only the version that tests could be exported.
-  The first programs to use it are `phantom_fbp`, `sirt` and `phantom_cone`: `rmse` requires two values of one size, `else
-  OutOfBounds`. Their `main` does not prove it, so it tests once, and `rmse` reads without a test.
-  `psnr` of `lodopab_fbp` and `walnut_fdk` requires the same, and a `truth` that is not empty (`notEmpty()`).
+  `psnr` of `lodopab_fbp` and `walnut_fdk` uses it: it requires two values of one size, and a `truth` that is not empty
+  (`notEmpty()`). Their `main` does not prove it, so it tests once, and `psnr` reads without a test.
   Their `readImage` and `readVolume` require input of the size they read (`atLeast(start + width * height)`), so a file
   that is too short aborts before any work, at the requirement.
 

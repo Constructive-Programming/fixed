@@ -113,22 +113,22 @@ fn backProjected(n: u64, q: is Image + ofSides(n, n), cs: is Values + ofSize(n),
         )
     )
 
-fn sameSizeAs(a: Values) -> cap of Values =
-    prop long: Self.size() == a.size()
-
-fn rmse(a: Values, b: is Values + sameSizeAs(a) else OutOfBounds) -> f64 =
-    let sum = upto(a.size()).fold(0.0, (acc, i) ->
-        let d = a.at(i) - b.at(i)
-        acc + d * d
+// The root of the mean square difference of two images of `n` by `n`.
+fn rmse(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n)) -> f64 with Overflow =
+    let sum = upto(n).fold(0.0, (rows, y) ->
+        upto(n).fold(rows, (acc, x) ->
+            let d = a.at(x, y) - b.at(x, y)
+            acc + d * d
+        )
     )
-    (sum / a.size().toF64()).sqrt()
+    (sum / (n * n).toF64()).sqrt()
 
 // `a / b`, and 0 where no line or no pixel gave `b` a weight.
 fn over(a: f64, b: f64) -> f64 = if (0.0).ieeeLt(b): a / b else: 0.0
 
 fn constant(n: u64, v: f64) -> is Image + ofSides(n, n) with Overflow = Grid.tabulate(n, n, (_x, _y) -> v)
 
-fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
     let img = phantom(n)
     let (cs, sn) = (cosines(n), sines(n))
@@ -141,4 +141,4 @@ fn main() -> () with Console + Decode + Overflow + OutOfBounds =
         let back = backProjected(n, rest, cs, sn)
         Grid.tabulate(n, n, (x, y) -> f.at(x, y) + over(back.at(x, y), weights.at(x, y)))
     )
-    Console.printLine(rmse(found.pixels, img.pixels).show())
+    Console.printLine(rmse(n, found, img).show())
