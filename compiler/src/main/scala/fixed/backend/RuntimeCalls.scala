@@ -28,6 +28,9 @@ object RuntimeCalls:
       Arrays.Part
     ) ++ EmitArrays.reads ++ Accessors.runtime ++ Variants.operations
 
+  /** Whether `f` is pure and only reads its arguments. */
+  def compares(f: String): Boolean = pure(f) && table.get(f).exists(c => !c.fresh && c.owns.isEmpty)
+
   private def builds(what: String, by: String = "", owns: Set[Int] = Set.empty) = Call(fresh = true, owns, what, by)
   private def reads(by: String = "") = Call(fresh = false, Set.empty, "", by)
   private def takes(argument: Int, by: String = "") = Call(fresh = false, Set(argument), "", by)

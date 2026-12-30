@@ -118,7 +118,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode known
-=> lanes | lanes | in order (gap 5) | lanes | lanes
+=> lanes | lanes | lanes | lanes | lanes
 
 ## row compares shared values of a type variable
 @params k: Z is Eq, j: Z
@@ -132,7 +132,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode shared
-=> in order (gap 19) | in order (gap 19) | in order (gap 5) | in order (gap 19) | lanes
+=> in order (gap 19) | in order (gap 19) | in order (gap 19) | in order (gap 19) | lanes
 
 ## row keeps a shared string
 @params k: String
@@ -216,7 +216,7 @@ fn main() -> () with Console =
     let s = "ab".concat("c")
     Console.printLine($shown)
 @mode shared
-=> in order (gap 19) | in order (gap 19) | in order (gap 5) | in order (gap 19) | lanes
+=> in order (gap 19) | in order (gap 19) | in order (gap 19) | in order (gap 19) | lanes
 
 ## row may fail
 @params k: u64
@@ -234,7 +234,7 @@ fn main() -> () with Console =
         return(v) => v
     )
 @mode known
-=> lanes | lanes | in order (gap 5) | lanes | lanes
+=> lanes | lanes | lanes | lanes | lanes
 
 ## row fails and handles it
 @params k: u64

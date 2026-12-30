@@ -102,19 +102,38 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       List("arithmetic between its calls of itself may fail"),
       "no one would release the second text"
     )
-    val some = List("an `if` or a `match` stands between its calls of itself")
-    assertEquals(why("f(l, n).wrappingAdd(if v > 3: v else: 7).wrappingAdd(f(r, n))"), some)
+    val some = List("an `if` or a `match` between its calls of itself does more than compute")
+    assertEquals(why("f(l, n).wrappingAdd(if v > 3: far(v) else: 7).wrappingAdd(f(r, n))"), some)
     val decides = List("a condition decides whether its next call of itself runs")
     assertEquals(why("let a = f(l, n)\nif a > 3: f(r, n) else: a"), decides)
+    assertEquals(why("let a = f(l, n)\nif n > 3: f(r, n) else: a"), decides)
+    val fails = "let a = f(l, n)\nlet b = if a > 3: OutOfBounds.outOfBounds() else: a\nb.wrappingAdd(f(r, n))"
+    assertEquals(why(fails, "OutOfBounds"), decides)
     val needs = List("a call between its calls of itself needs the result of an earlier one")
     assertEquals(why("far(f(l, n)).wrappingAdd(f(r, n))"), needs)
     val src = tree + "rec fn f(t: T) -> u64 =\n    match t:\n        T.E => 1\n" +
-      "        T.N(l, v, r) => f(l).wrappingAdd(if v > 3: v else: 7).wrappingAdd(f(r))\n\n" +
+      "        T.N(l, v, r) => f(l).wrappingAdd(if v > 3: far(v) else: 7).wrappingAdd(f(r))\n\n" +
       "fn main() -> () with Console = Console.printLine(f(make(4)).show())\n"
     val unit = Native.compiled("<unit>", src)
     val report = MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
     val line = src.take(src.indexOf("if v")).count(_ == '\n') + 1
     assert(report.contains(s"${some.head}, at $line:42"), report)
+
+  test("Rule Q5.13.a: an `if` or a `match` that only computes is a step, also where it fails, and a side repeats it"):
+    val at = "f(l, n).wrappingAdd(f(r, $))"
+    val first = "let a = f(l, n)\n"
+    List(
+      "f(l, n).wrappingAdd(if v > 3: v else: 7).wrappingAdd(f(r, n))" -> "",
+      at.replace("$", "if v > 3: v else: 7") -> "",
+      at.replace("$", "if v > 3: v * 2 else: 7") -> "Overflow",
+      at.replace("$", "match r:\n    T.E => 1\n    T.N(_, w, _) => w\n") -> "",
+      s"${first}let b = if a > v: a - v else: v\nb.wrappingAdd(f(r, n))" -> "Overflow",
+      s"${first}let b = if v > 9: OutOfBounds.outOfBounds() else: v\na.wrappingAdd(b).wrappingAdd(f(r, b))" ->
+        "OutOfBounds",
+      s"${first}if v > 9: OutOfBounds.outOfBounds() else: a.wrappingAdd(f(r, v))" -> "OutOfBounds",
+      s"$first(match r:\n    T.E => OutOfBounds.outOfBounds()\n    T.N(_, w, _) => w\n).wrappingAdd(a).wrappingAdd(f(r, v))" ->
+        "OutOfBounds"
+    ).foreach((node, effects) => assertEquals(walk(node, effects), List(None), node))
 
   test("Rule Q5.13.a: a call of another function between two sides is one too, or a step of the side that needs it"):
     def sides(node: String) =

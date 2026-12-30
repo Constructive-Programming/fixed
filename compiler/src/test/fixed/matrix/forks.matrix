@@ -62,7 +62,42 @@ data Tr:
 
 rec fn run(i: u64) -> Tr = if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), if i > 3: 1 else: 2, run(i - 1))
 @call run(6).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
+=> lanes
+
+## row an if that fails between them
+@code
+data Tr:
+    Lf
+    Nd(l: Tr, v: u64, r: Tr)
+
+rec fn run(i: u64) -> Tr with Fail of u64 =
+    if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), if i > 9: Fail.fail(i) else: i, run(i - 1))
+
+fn kept(i: u64) -> u64 =
+    handle run(i).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)):
+        Fail.fail(e) => e
+        return(v) => v
+@call kept(6)
+=> lanes
+
+## row an if with a call between them
+@code
+rec fn far(n: u64) -> u64 = if n == 0: 7 else: far(n - 1)
+
+rec fn run(i: u64) -> u64 =
+    if i == 0: 1 else: run(i - 1).wrappingAdd(if i > 3: far(i) else: 2).wrappingAdd(run(i / 2))
+@call run(6)
 => in order (gap 5)
+
+## row an if on the first
+@code
+rec fn run(i: u64) -> u64 =
+    if i == 0: 1
+    else:
+        let x = run(i - 1)
+        if x > 90: x else: x.wrappingAdd(run(i / 2))
+@call run(6)
+=> in order
 
 ## row the same if after them
 @code

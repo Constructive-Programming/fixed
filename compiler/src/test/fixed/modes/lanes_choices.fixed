@@ -1,0 +1,101 @@
+// An `if` or a `match` between two calls that a function makes of itself does not keep them in order (spec/quantities.md
+// Rule Q5.13.a): the result, and the failure that comes first, are those of the sequential program.
+use std.io.Console
+
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+
+data Best:
+    No
+    Is(value: u64)
+
+fn left(i: u64) -> u64 = i.wrappingMul(2)
+fn right(i: u64) -> u64 = i.wrappingMul(2).wrappingAdd(1)
+
+fn text(t: Tree of A, f: A -> String) -> String =
+    t.fold(() -> ".", (l, v, r) -> l.concat(f(v)).concat(r))
+
+// The value of a node is chosen where one writes it, and so is the argument of the second call.
+rec fn grown(d: u64, i: u64) -> Tree of u64 =
+    if d == 0: Tree.Leaf
+    else: Tree.Node(grown(d - 1, left(i)), if i > 5: 7 else: i, grown(d - 1, right(i)))
+
+rec fn chosen(d: u64, i: u64) -> Tree of u64 =
+    if d == 0: Tree.Leaf
+    else:
+        let l = chosen(d - 1, left(i))
+        let v = if i % 3 == 0: 0 else: if i % 3 == 1: i else: i / 2
+        Tree.Node(l, v, chosen(if v == 0: 0 else: d - 1, if v > 4: v else: i.wrappingMul(3)))
+
+// It takes a value apart, and the second call gets one that is chosen or put together.
+rec fn parts(d: u64, best: Best, pair: (u64, u64)) -> Tree of u64 =
+    if d == 0: Tree.Leaf
+    else:
+        let l = parts(d - 1, best, pair)
+        let n = match best:
+            Best.No => d
+            Best.Is(b) => b
+        let (a, b) = pair
+        let w = if n > 2: a else: b
+        Tree.Node(l, w, parts(if n == d: d - 1 else: d / 2, best, if n > 3: pair else: (w.wrappingAdd(1), b)))
+
+// It fails between the calls, and at the leaves.
+rec fn walk(d: u64, i: u64, bad: u64, leaf: u64) -> Tree of u64 with Fail of String =
+    if d == 0: if i == leaf: Fail.fail("leaf ".concat(i.show())) else: Tree.Leaf
+    else:
+        let l = walk(d - 1, left(i), bad, leaf)
+        let v = if i == bad: Fail.fail("node ".concat(i.show())) else: i
+        Tree.Node(l, v, walk(d - 1, right(i), bad, leaf))
+
+// Two of three branches go on, one with a check of its own; an array is read where the index allows it.
+rec fn mixed(d: u64, i: u64, xs: Array of u64, bad: u64) -> u64 with Overflow + OutOfBounds + Fail of u64 =
+    if d == 0: i % 7
+    else:
+        let a = mixed(d - 1, left(i), xs, bad)
+        let v = if i % 5 == 0: xs.at(i % 8) else: if i == bad: Fail.fail(i) else: i - bad / 40
+        let b = mixed(d - 1, right(i), xs, bad)
+        let w = if a > b: a - b else: b - a
+        w.wrappingAdd(v).wrappingAdd(mixed(d - 1, v, xs, bad))
+
+rec fn known(k: u64, i: u64, name: String) -> u64 with Fail of String =
+    if k == 0: i % 9
+    else:
+        let a = known(k - 1, left(i), name)
+        let v = if name == "none": Fail.fail("none") else: if name == "one": 1 else: i
+        a.wrappingAdd(v).wrappingAdd(known(k - 1, right(i), name))
+
+fn walked(bad: u64, leaf: u64) -> String =
+    handle walk(4, 1, bad, leaf):
+        Fail.fail(e) => e
+        return(t) => text(t, (v) -> v.show())
+
+fn mixes(size: u64, bad: u64) -> String =
+    handle mixed(4, 1, Updating.tabulate(size, (i) -> i.wrappingMul(3)), bad):
+        Overflow.overflow() => "overflow"
+        OutOfBounds.outOfBounds() => "outside"
+        Fail.fail(e) => "node ".concat(e.show())
+        return(n) => n.show()
+
+fn knows(name: String) -> String =
+    handle known(4, 1, name):
+        Fail.fail(e) => e.concat("!")
+        return(n) => n.show()
+
+fn main() -> () with Console =
+    Console.printLine(text(grown(4, 1), (v) -> v.show()))
+    Console.printLine(text(chosen(5, 1), (v) -> v.show()))
+    Console.printLine(text(parts(4, Best.No, (10, 20)), (v) -> v.show()))
+    Console.printLine(text(parts(4, Best.Is(3), (10, 20)), (v) -> v.show()))
+    Console.printLine(walked(0, 0))
+    Console.printLine(walked(3, 0))
+    Console.printLine(walked(3, 19))
+    Console.printLine(walked(3, 27))
+    Console.printLine(walked(6, 25))
+    Console.printLine(mixes(8, 0))
+    Console.printLine(mixes(3, 0))
+    Console.printLine(mixes(8, 6))
+    Console.printLine(mixes(8, 400))
+    Console.printLine(knows("one"))
+    Console.printLine(knows("two"))
+    Console.printLine(knows("none"))
