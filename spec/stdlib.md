@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.59
+**Status:** Draft v0.3.60
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.3.59.** Rule S4.18.b: the compiler may regroup a `foldMap` over a range or an array (`spec/quantities.md` Rule Q5.13.a, site 3).
 
 **Changes from v0.3.58.** Rules S4.14.b and S4.14.c (new) and Rule S4.16.c: `Array of A` satisfies `Sequencing` for every `A` it can hold. Before, only `Array of u8` did, and `cons`, `empty`, `head` and `tail` at another element were `B005`. The tail given to a `cons` may be a sequence of any type and of any element. Before, one of another type than the result gave wrong values or stopped the program where its elements were not `u8`, and so did a `cons` with a body that reads its tail.
 
@@ -1487,7 +1489,7 @@ fn $combined(parts: C is Folding of A, f: A -> (M is Monoid)) -> M =
 - A type that does not write `find` gets the one above. It calls `pred` on the parts in order, up to the first that `pred` accepts, and on none after it. A list also stops there.
 - A type of a program that satisfies `Folding` need not write `fold` and `foldRight` (`spec/type_system.md` Rule 7.4.l).
 
-**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; so is a `combine` over `wrappingSub`, of which no law speaks. The laws of a `combine` that calls itself, as the append of a list does, are shown by induction (`spec/properties.md` Rule P7.2.d).
+**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; so is a `combine` over `wrappingSub`, of which no law speaks. The laws of a `combine` that calls itself, as the append of a list does, are shown by induction (`spec/properties.md` Rule P7.2.d). The compiler relies on these laws: where equal values are one value (`Substitutive`), it may compute a `foldMap` over a range or an array in runs and combine their results, with the same result (`spec/quantities.md` Rule Q5.13.a, site 3). An assumed law that does not hold gives a result that may differ from run to run.
 
 **`cap Parallel`** (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
 

@@ -1,0 +1,135 @@
+// Counted loops cut into runs (`spec/quantities.md` Rule Q5.13.a, site 3): the step only combines what it has with a value
+// of its own. The result is the loop's, and so is the failure: a run may overflow where the loop does not come to, or
+// fail after the loop has overflowed.
+use std.io.Console
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+rec fn spin(k: u64, x: u64) -> u64 = if k == 0: x else: spin(k - 1, x.wrappingMul(6364136223846793005).wrappingAdd(k))
+
+fn costly(i: u64) -> u64 = spin(3, i) % 1000
+
+fn sum(n: u64, from: u64) -> u64 with Overflow = upto(n).fold(from, (a, i) -> a + costly(i))
+
+fn wrapped(n: u64, from: u64) -> u64 = upto(n).fold(from, (a, i) -> a.wrappingAdd(costly(i)))
+
+fn product(n: u64) -> u64 = upto(n).fold(1, (a, i) -> a.wrappingMul(costly(i).wrappingMul(2).wrappingAdd(1)))
+
+fn cheap(n: u64) -> u64 with Overflow = upto(n).fold(0, (a, i) -> a + i % 7)
+
+// The accumulator is used on some paths, once or twice.
+fn count(n: u64) -> u64 with Overflow =
+    upto(n).fold(0, (a, i) ->
+        let x = costly(i)
+        if x > 900: a + 1 + x else: if x > 500: a + 1 else: a
+    )
+
+// The step reads the bound, and one loop is in another.
+fn nested(n: u64) -> u64 with Overflow =
+    upto(n).fold(7, (a, i) -> upto(i).fold(a, (b, j) -> b + (costly(i.wrappingAdd(j)) + n)))
+
+// These are no such loops: the step looks at the accumulator, or does not combine.
+fn capped(n: u64) -> u64 = upto(n).fold(0, (a, i) -> if a > 5000: a else: a + costly(i))
+
+fn alternating(n: u64) -> u64 with Overflow = upto(n).fold(0, (a, i) -> if a > costly(i): a - costly(i) else: costly(i) - a)
+
+fn signed(n: u64) -> i64 with Overflow = upto(n).fold(0, (a, i) -> if i % 2 == 0: a - 5 else: a + 7)
+
+// Positions from `big` on add half of what fits, from `zero` on divide by zero, and from `bad` on fail.
+fn failing(n: u64, big: u64, zero: u64, bad: u64) -> u64 with Fail of String + Overflow + DivideByZero =
+    upto(n).fold(1, (a, i) ->
+        let own = if i >= bad: Fail.fail("at ".concat(i.show())) else: costly(i) / (if i >= zero: 0 else: 1)
+        a + (if i >= big: 9223372036854775807 else: own)
+    )
+
+fn failure(n: u64, big: u64, zero: u64, bad: u64) -> String =
+    handle failing(n, big, zero, bad).show():
+        Fail.fail(s) => s
+        Overflow.overflow() => "overflow"
+        DivideByZero.divideByZero() => "divide"
+        return(v) => v
+
+// The lanes read a list, and each position builds and frees one.
+fn shared(n: u64) -> u64 with Overflow =
+    let xs = List.Cons(1, List.Cons(2, List.Nil))
+    upto(n).fold(0, (a, i) -> a + xs.fold(costly(i), (s, x) -> s + x)) + xs.fold(0, (s, x) -> s + x)
+
+// Any `Monoid`, since its laws hold: a sum, the ends of a range in two words, text, and a record that holds text.
+data Sum: Sum(n: u64)
+Sum satisfies Monoid:
+    Self.fn zero = Sum.Sum(0)
+    fn combine(other: Self) = Sum.Sum(self.n.wrappingAdd(other.n))
+
+data Span: Span(lo: u64, hi: u64)
+Span satisfies Monoid:
+    Self.fn zero = Span.Span(18446744073709551615, 0)
+    fn combine(other: Self) = Span.Span(if self.lo < other.lo: self.lo else: other.lo, if self.hi < other.hi: other.hi else: self.hi)
+
+data Log: Log(text: String, lines: u64)
+Log satisfies Monoid:
+    Self.fn zero = Log.Log("", 0)
+    fn combine(other: Self) = Log.Log(self.text.concat(other.text), self.lines.wrappingAdd(other.lines))
+    assume prop associates
+    assume prop zeroLeft
+    assume prop zeroRight
+
+fn mapped(n: u64) -> u64 = upto(n).foldMap((i) -> Sum.Sum(costly(i))).n
+
+fn spanned(n: u64) -> String =
+    let s = upto(n).foldMap((i) -> Span.Span(costly(i), costly(i)))
+    s.lo.show().concat("..").concat(s.hi.show())
+
+fn text(n: u64) -> String = upto(n).foldMap((i) -> (i % 10).show())
+
+fn logged(n: u64) -> Log = upto(n).foldMap((i) -> if costly(i) > 800: Log.Log((i % 10).show(), 1) else: Log.Log("", 0))
+
+// The step may fail: the first failure is the loop's.
+fn careful(n: u64, bad: u64) -> String =
+    handle upto(n).foldMap((i) -> if i >= bad: Fail.fail(i.show()) else: Sum.Sum(i)).n.show():
+        Fail.fail(s) => "at ".concat(s)
+        return(v) => v
+
+// An array's size is the bound, which no step counts past.
+fn numbers(n: u64) -> Array of u64 = (Updating.tabulate(n, (i) -> costly(i)) is Array of u64)
+
+fn arrays(n: u64) -> u64 with Overflow =
+    let a = numbers(n)
+    a.fold(0, (s, x) -> s + x) + a.foldMap((x) -> Sum.Sum(x.wrappingMul(3))).n
+
+fn names(n: u64) -> String =
+    let a = (Updating.tabulate(n, (i) -> (i % 7).show()) is Array of String)
+    a.foldMap((s) -> s).concat(a.fold(0, (k, s) -> if s == "3": k.wrappingAdd(1) else: k).show())
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(sum(300, 0).show())
+    Console.printLine(sum(300, 5).show())
+    Console.printLine(sum(1, 5).show())
+    Console.printLine(sum(0, 5).show())
+    Console.printLine(wrapped(300, 18446744073709551615).show())
+    Console.printLine(product(300).show())
+    Console.printLine(cheap(100000).show())
+    Console.printLine(count(300).show())
+    Console.printLine(nested(40).show())
+    Console.printLine(capped(300).show())
+    Console.printLine(alternating(300).show())
+    Console.printLine(signed(301).show())
+    Console.printLine(failure(200, 200, 200, 200))
+    Console.printLine(failure(200, 199, 200, 200))
+    Console.printLine(failure(200, 198, 200, 200))
+    Console.printLine(failure(200, 10, 20, 30))
+    Console.printLine(failure(200, 150, 20, 190))
+    Console.printLine(failure(200, 150, 190, 153))
+    Console.printLine(failure(200, 180, 190, 100))
+    Console.printLine(failure(200, 199, 190, 191))
+    Console.printLine(failure(200, 0, 0, 0))
+    Console.printLine(shared(300).show())
+    Console.printLine(mapped(300).show())
+    Console.printLine(spanned(300))
+    Console.printLine(text(120))
+    Console.printLine(logged(300).text)
+    Console.printLine(logged(300).lines.show())
+    Console.printLine(careful(300, 300))
+    Console.printLine(careful(300, 140))
+    Console.printLine(arrays(300).show())
+    Console.printLine(arrays(0).show())
+    Console.printLine(names(50))

@@ -108,6 +108,7 @@ object RuntimeCalls:
         "fx_hole",
         "fx_lanes",
         "fx_fork",
+        Forks.retried,
         "fx_dup",
         "fx_panic_arith",
         "fx_panic_decode",

@@ -47,7 +47,11 @@ object CountedCore:
       .fold(
         ds => s"# $name: ${ds.headOption.fold("")(_.message.takeWhile(_ != '\n'))}",
         a =>
-          val built = Lending(a, mode.frames, Backend.rc)
+          val lent = Lending(a, mode.frames, Backend.rc)
+          val built =
+            if mode.parallel then
+              Reductions(lent, Aborts.total(lent.placed.fns, a.arithmetic.isDefined)).p
+            else lent
           val text = Printer(built, a.arithmetic.isDefined)
           val indirect = Core.indirectEntries(built.counted).toList.sorted.map(word)
           val fns = built.counted.map(text.fn)

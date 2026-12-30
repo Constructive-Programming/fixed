@@ -83,7 +83,7 @@ object Kept:
     val always = eligible.map { f =>
       val again = Regions.calls(f.body).filter(_._2 == f.name).map(_._3)
       val forks = Forks.standing(f).filter(i => again.forall(_(i) == f.params(i)))
-      f.name -> (Lanes.standing(f) ++ forks).filter(i => (lendable -- settled)((f.name, i)))
+      f.name -> (Lanes.standing(f) ++ Reductions.standing(f) ++ forks).filter(i => (lendable -- settled)((f.name, i)))
     }.toMap.withDefaultValue(Set.empty)
 
     /** The code of `v`, its calls that keep an argument going to copies, and the copies it calls. A copy's call of its

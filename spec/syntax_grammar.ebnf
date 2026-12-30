@@ -3,9 +3,14 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.32
+   Status:        DRAFT v0.4.33
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-28
+   Last revised:  2026-12-29
+
+   Refinements in v0.4.33
+   ----------------------
+   HandlerClause: the parameter list of an operation clause is optional,
+   as the compiler has always read it (`Overflow.overflow => …`).
 
    Refinements in v0.4.32
    ----------------------
@@ -1530,7 +1535,7 @@ HandlerClauseList
     ;
 
 HandlerClause
-    = UPPER_IDENT "." LOWER_IDENT "(" HandlerParamList? ")" "=>" BlockTail
+    = UPPER_IDENT "." LOWER_IDENT ( "(" HandlerParamList? ")" )? "=>" BlockTail
     | "return" "(" Pattern ")" "=>" BlockTail
     ;
 
