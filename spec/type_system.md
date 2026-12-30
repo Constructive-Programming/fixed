@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.57
+**Status:** Draft v0.5.58
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.57.** Rule 6.3.4 (new; owner's decision of 2026-12-30): no type satisfies a refinement, so `One satisfies Above(5)` is `T010`. Before, the compiler took such a block and read nothing of it.
 
 **Changes from v0.5.56.** Rule 7.4.b.1 (owner's request of 2026-12-30): as built, a step whose only effect is `OutOfBounds` fuses where each of its reads is proved in range.
 
@@ -984,6 +986,23 @@ fn clamp(lo: i64, hi: i64, x: i64) -> i64 is between(lo, hi) = ...   // paramete
 let upper = config.maxAge()
 fn validateAge3(age: u8 is between(0, upper)) -> u8 = age   // error: neither constant nor parameter
 fn pick(i: u64 is below(n), n: u64) -> u64 = ...   // error: n is written after i
+```
+
+#### 6.3.4 Nothing satisfies a refinement (Rule 6.3.4)
+
+*(Owner's decision of 2026-12-30.)* A capability has no arguments of its own. `cap Above(n: u64)` is sugar for a function that generates a refinement (§6.3), so `Above(5)` refines a type, as `u64 is above(5)` does, and is nothing that a type satisfies. A `satisfies` declaration names a capability without such parameters; a value in its `of` clause is another thing (`cap Fix of (n: u64, A)`, `One satisfies Fix of (3, u8)`). Anything else is `error[T010]`, at the name after `satisfies`: a refinement with its arguments, whatever they are (`One satisfies Above(5)`, `u64 satisfies above(5)`), the same without them (`One satisfies Above`), and a primitive or data type.
+
+A condition with a value belongs to a member. Its satisfactions are then checked where their bodies return (`spec/effects.md` Rule E3.6.e):
+
+```fixed
+fn above(n: u64) -> cap of u64 =
+    prop big: n <= Self
+
+cap Mk:
+    fn mk(i: u64) -> u64 is above(5)
+
+One satisfies Mk:
+    fn mk(i: u64) -> u64 = if i < 5: 5 else: i      // `= 0` is E107
 ```
 
 ### 6.4 Capability classification

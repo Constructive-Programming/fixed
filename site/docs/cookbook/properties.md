@@ -217,6 +217,11 @@ an open prop an error, refine the result:
 `fn mk(i: u64) -> u64 is positive()`
 ([`properties.md` Rule P3.1.a](../properties.md)).
 
+A value belongs in that refinement, not in the capability. `cap Above(n: u64)`
+is a function that generates a refinement, and no type satisfies a refinement:
+`One satisfies Above(5)` is `error[T010]`
+([`type_system.md` Rule 6.3.4](../type_system.md)).
+
 The laws of the prelude's capabilities, and of those you import from another
 package, are checked in the same way for each type of yours that satisfies one. Where the warning names such a law, test
 it, and write `assume prop` with its name in the satisfaction to trust it.

@@ -75,6 +75,11 @@ class PackageLawsSuite extends SlowTests:
     assertEquals(assumed, Map("One.Mk.big" -> PropStatus.Assumed))
     assertEquals(codes(big, one("5", "    assume prop bigger\n")), List(DiagCode.T001))
 
+  test("no type satisfies a capability of the package with arguments, which is a refinement"):
+    val refined = one("i").replace("satisfies Mk", "satisfies Mk(5)")
+    assertEquals(codes(big.replace("cap Mk", "cap Mk(n: u64)"), refined), List(DiagCode.T010))
+    assertEquals(codes(big, refined), List(DiagCode.T010))
+
   test("a law that the capability itself assumes is trusted for every type"):
     assertEquals(codes(big.replace("prop big", "assume prop big"), one("i")), Nil)
 

@@ -151,14 +151,29 @@ object Declarations:
   /** `T satisfies C`: every mapping names a constructor requirement `C` itself declares (Rule
     * 8.1.a) at most once, a constructor mapping's variant fields fit the requirement's
     * parameters, and every such requirement is mapped or `impossible` (Rule 8.1.b). Requirements
-    * inherited through `extends` are covered by their own satisfactions or by derivation.
+    * inherited through `extends` are covered by their own satisfactions or by derivation. What is no capability,
+    * a refinement among it (Rule 6.3.4), is `T010`: nothing else reads such a block.
     */
   private def satisfies(s: TyperState, d: Trees.SatisfiesDecl): TyperState =
+    def refused(why: String, hint: String) =
+      s.error(DiagCode.T010, d.capRef.span, s"${d.typeName} cannot satisfy $why", Some(hint))
+    def refinement(name: String) = refused(
+      s"`$name`: what takes arguments refines a type, and no type satisfies a refinement",
+      "state the condition on a member of a capability without arguments, as in " +
+        "`cap Mk: fn mk(i: u64) -> u64 is above(5)`; a body that does not meet it is `E107`"
+    )
+    def other(name: String) = refused(s"`$name`: it is not a capability", "name a capability after `satisfies`")
     d.capRef match
-      case Trees.CapRef(capName, _, _) =>
-        s.symbols.scope.get(capName).flatMap(s.symbols.capability) match
-          case None      => s
-          case Some(cap) => mappings(s, d, cap)
+      case Trees.CapRef(name, _, _) =>
+        val named = s.symbols.scope.get(name)
+        named.flatMap(s.symbols.capability) match
+          case Some(cap) if s.ownLaws.exists((c, own) => c == cap && own.valueParams.nonEmpty) => refinement(name)
+          case Some(cap)                                                                       => mappings(s, d, cap)
+          case None if named.exists(s.symbols(_).kind == SymKind.Data)                         => other(name)
+          case None                                                                            => s
+      case Trees.RefinementCall(name, _, _) => refinement(name)
+      case Trees.PrimitiveType(name, _)     =>
+        other(name)
       case _ => s
 
   private def mappings(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): TyperState =
