@@ -17,9 +17,9 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, build(i + 1))
     )
 
-// The `f32` values of `raw` from the one at `start`, as an image.
-fn readImage(raw: Bytes, start: u64, width: u64, height: u64) -> Image with Overflow + OutOfBounds =
-    Grid.tabulate(width, height, (x, y) -> raw.f32Le((start + y * width + x) * 4).toF64())
+// The `values` from the one at `start`, as an image.
+fn readImage(values: is RandomAccess of (f32, u64), start: u64, width: u64, height: u64) -> Image with Overflow + OutOfBounds =
+    Grid.tabulate(width, height, (x, y) -> values.at(start + y * width + x).toF64())
 
 // Half the side of the image and half the length of the detector, its diagonal, in metres.
 fn halfSide() -> f64 = 0.13
@@ -90,11 +90,11 @@ fn psnr(a: Values, truth: is Values + notEmpty() + sameSizeAs(a) else OutOfBound
     10.0 * ((most - least) * (most - least) * n.toF64() / sum).log() / (10.0).log()
 
 fn main() -> () with Console + Overflow + OutOfBounds =
-    let raw = Console.readAll()
+    let values = F32s.F32s(Console.readAll())
     let (angles, detectors) = (1000, 513)
     let side = 362
     let step = 2.0 * halfDetector() / detectors.toF64()
-    let sino = readImage(raw, 0, detectors, angles)
-    let truth = readImage(raw, angles * detectors, side, side)
+    let sino = readImage(values, 0, detectors, angles)
+    let truth = readImage(values, angles * detectors, side, side)
     let image = backProjected(filtered(sino, step), side, step)
     Console.printLine(psnr(image.pixels, truth.pixels).show())

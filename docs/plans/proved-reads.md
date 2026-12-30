@@ -39,7 +39,9 @@ the built-in array reads without a test, and it does not rest on a program's law
 
 - Which reads compile without a test (Rules S4.16.e to S4.16.h).
 - `u16Le` and `f32Le` keep the effect on a type that is not known: `LittleEndian` has no size and no law. On the
-  built-in array a proved one performs nothing.
+  built-in array a proved one performs nothing. A program reads the values by position instead, through `U16s` or `F32s`
+  (`spec/stdlib.md` Rule S4.16.j; owner's decision of 2026-12-30), as `beer_lambert`, `lodopab_fbp` and `walnut_fdk` do.
+  So `beer_lambert` names no `OutOfBounds`. It runs 7.5 % more instructions, and the other two no more than before.
 - A read that only the caller can prove (Rule S4.16.g) keeps the effect in the callee's row in stage 1.
 
 ## Stages
