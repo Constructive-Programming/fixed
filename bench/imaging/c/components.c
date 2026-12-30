@@ -26,10 +26,9 @@ static void run(void) {
         if (i % n > 0 && m[i - 1]) join(parent, i - 1, i);
         if (i >= n && m[i - n]) join(parent, i - n, i);
     }
-    for (uint64_t i = 0; i < size; i++) parent[i] = parent[parent[i]];
     uint64_t *a = calloc(size, sizeof *a);
     for (uint64_t i = 0; i < size; i++)
-        if (m[i]) a[parent[i]]++;
+        if (m[i]) a[root(parent, i)]++;
     uint64_t squares = 0;
     for (uint64_t i = 0; i < size; i++) squares += a[i] * a[i];
     printf("%" PRIu64 "\n", squares);

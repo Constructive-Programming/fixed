@@ -1,6 +1,6 @@
 // Connected components of a synthetic n × n mask, 4-connected: a union-find over one array of parents, linked in one
-// pass over the pixels and flattened in a second, then the area of each component. The other kernels read at positions
-// computed from the pixel; here most positions are read from memory, and the array is read and written in the same loop.
+// pass over the pixels, then the area of each component, where each pixel counts at its root. The other kernels read at
+// positions computed from the pixel; here most are read from memory, and one loop reads and writes the array.
 // `root` needs no `Diverge`: its test `p < i` proves that the position decreases (spec/type_system.md Rule 7.4.i).
 // The result is the sum of the squares of the areas.
 // Size: side n; input: n (2048)
@@ -8,6 +8,7 @@ use std.io.Console
 
 type Labels = RandomAccess of (u64, u64) + Updating of (u64, u64)
 type Mask = RandomAccess of (bool, u64) + Updating of (bool, u64)
+type Marks = RandomAccess of (bool, u64)
 
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
@@ -39,37 +40,36 @@ fn joined(parent: Labels, a: u64 is within(parent), b: u64 is within(parent)) ->
     else if rb < ra: parent.set(ra, rb)
     else: parent
 
-fn mask(n: u64) -> Mask with Arithmetic =
+fn mask(n: u64) -> is Mask + ofSize(n * n) with Arithmetic =
     Updating.tabulate(n * n, (i) ->
         let (x, y) = (i % n, i / n)
         (x * x / 64 + y * y / 32 + x * y / 48) % 16 < 9
     )
 
 // Each step passes on labels of one size, so it links its pixel without a test.
-fn labelled(m: is RandomAccess of (bool, u64), n: u64) -> Labels with Overflow + OutOfBounds =
+fn labelled(n: u64, m: is Marks + ofSize(n * n)) -> is Labels + ofSize(n * n) with Overflow =
     let own = Updating.tabulate(n * n, (i) -> i)
-    let linked = upto(n * n).fold(own, (parent, i) ->
+    upto(n * n).fold(own, (parent, i) ->
         if !m.at(i): parent
         else:
             let left = if i % n > 0 && m.at(i - 1): joined(parent, i - 1, i) else: parent
             if i >= n && m.at(i - n): joined(left, i - n, i) else: left
     )
-    upto(n * n).fold(linked, (parent, i) -> parent.set(i, parent.at(parent.at(i))))
 
-fn zeros(n: u64) -> Labels = Updating.tabulate(n, (_i) -> 0)
+fn zeros(n: u64) -> is Labels + ofSize(n) = Updating.tabulate(n, (_i) -> 0)
 
-fn areas(m: is RandomAccess of (bool, u64), labels: is RandomAccess of (u64, u64)) -> Labels with Overflow + OutOfBounds =
-    upto(m.size()).fold(zeros(m.size()), (a, i) ->
+fn areas(n: u64, m: is Marks + ofSize(n), labels: is RandomAccess of (u64, u64) + ofSize(n)) -> Labels with Overflow =
+    upto(n).fold(zeros(n), (a, i) ->
         if m.at(i):
-            let l = labels.at(i)
+            let l = root(labels, i)
             let c = a.at(l)
             a.set(l, c + 1)
         else: a
     )
 
-fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+fn main() -> () with Console + Decode + Arithmetic =
     let n = readSize()
     let m = mask(n)
-    let a = areas(m, labelled(m, n))
+    let a = areas(n * n, m, labelled(n, m))
     let squares = upto(a.size()).fold(0, (s, i) -> s + a.at(i) * a.at(i))
     Console.printLine(squares.show())

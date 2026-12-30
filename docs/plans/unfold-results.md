@@ -1,7 +1,8 @@
 # What an `unfold` keeps, carried to the result of its `fold`
 
 **Status:** 2026-12-30. Both facts are built (`typer/UnfoldBounds.scala`, `typer/UnfoldResults.scala`), and
-`components.fixed` has the program below. It still declares `with OutOfBounds` (order, item 4).
+`components.fixed` has the program below. No function of it names `OutOfBounds` since the same day: the areas are
+counted at `root(labels, i)`, a position by its type.
 
 ## The program
 

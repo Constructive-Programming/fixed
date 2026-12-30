@@ -341,6 +341,10 @@ source and not in the program:
   `filter_chain` and `filter_grid` are below 1. C written with two loops
   would not divide either.
 
+Two programs changed after these measurements. `components` and its C
+version have one pass less over the labels, and `mri_sense` proves its
+reads, so it runs about a third of the instructions counted here.
+
 **Where they are not.** `mri_sense` takes 1.70 times the cycles of C and
 3.39 times the instructions. The rest are within 13%.
 
