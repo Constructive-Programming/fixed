@@ -103,8 +103,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       List("arithmetic between its calls of itself may fail"),
       "no one would release the second text"
     )
-    val some = List("an `if` or a `match` between its calls of itself does more than compute")
-    assertEquals(why("f(l, n).wrappingAdd(if v > 3: far(v) else: 7).wrappingAdd(f(r, n))"), some)
+    val some = List("an `if` or a `match` between its calls of itself needs the result of an earlier one")
+    assertEquals(why("let a = f(l, n)\n(if a > 3: far(v) else: 7).wrappingAdd(f(r, n))"), some)
     val decides = List("a condition decides whether its next call of itself runs")
     assertEquals(why("let a = f(l, n)\nif a > 3: f(r, n) else: a"), decides)
     assertEquals(why("let a = f(l, n)\nif n > 3: f(r, n) else: a"), decides)
@@ -113,12 +113,12 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     val needs = List("a call between its calls of itself needs the result of an earlier one")
     assertEquals(why("far(f(l, n)).wrappingAdd(f(r, n))"), needs)
     val src = tree + "rec fn f(t: T) -> u64 =\n    match t:\n        T.E => 1\n" +
-      "        T.N(l, v, r) => f(l).wrappingAdd(if v > 3: far(v) else: 7).wrappingAdd(f(r))\n\n" +
+      "        T.N(l, v, r) => far(f(l)).wrappingAdd(f(r))\n\n" +
       "fn main() -> () with Console = Console.printLine(f(make(4)).show())\n"
     val unit = Native.compiled("<unit>", src)
     val report = MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
-    val line = src.take(src.indexOf("if v")).count(_ == '\n') + 1
-    assert(report.contains(s"${some.head}, at $line:42"), report)
+    val line = src.take(src.indexOf("far(f(l)")).count(_ == '\n') + 1
+    assert(report.contains(s"${needs.head}, at $line:25"), report)
 
   test("Rule Q5.13.a: an `if` or a `match` that only computes is a step, also where it fails, and a side repeats it"):
     val at = "f(l, n).wrappingAdd(f(r, $))"
@@ -148,6 +148,19 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assertEquals(sides("f(l, n).wrappingAdd(f(r, far(v)))"), List(2))
     assertEquals(sides("f(l, n).wrappingAdd(f(r, n)).wrappingAdd(far(v))"), List(2), "it has the results by then")
     assertEquals(sides("f(r, far(f(l, n)))"), Nil)
+
+  test("Rule Q5.13.a: so is an `if` or a `match` that calls a function, or builds a value and may fail"):
+    val some = "if v > 3: far(v) else: 7"
+    List(
+      s"f(l, n).wrappingAdd($some).wrappingAdd(f(r, n))" -> "",
+      s"f(l, n).wrappingAdd(f(r, $some))" -> "",
+      "let a = f(l, n)\nlet b = match r:\n    T.E => far(n)\n    T.N(_, w, _) => w\na.wrappingAdd(b).wrappingAdd(f(r, n))" ->
+        "",
+      "let a = f(l, n)\nlet b = if v > 3: T.E else: if v == 9: OutOfBounds.outOfBounds() else: T.N(T.E, v, T.E)\n" +
+        "a.wrappingAdd(f(r, n)).wrappingAdd(b.fold(() -> 0, (_, w, _) -> w))" -> "OutOfBounds",
+      s"let a = f(l, n)\nlet b = $some\nlet c = f(l, b)\nlet d = $some\na.wrappingAdd(c).wrappingAdd(d).wrappingAdd(f(r, n))" ->
+        ""
+    ).foreach((node, effects) => assertEquals(walk(node, effects), List(None), node))
 
   test("Rule Q5.13.a: no proof uses that a check of an earlier result passed, so a side need not wait for one"):
     val src = header + "fn below(a: Array of u64) -> cap of u64 =\n    prop b: Self < a.size()\n\n" +

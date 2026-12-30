@@ -87,7 +87,7 @@ rec fn far(n: u64) -> u64 = if n == 0: 7 else: far(n - 1)
 rec fn run(i: u64) -> u64 =
     if i == 0: 1 else: run(i - 1).wrappingAdd(if i > 3: far(i) else: 2).wrappingAdd(run(i / 2))
 @call run(6)
-=> in order (gap 5)
+=> lanes
 
 ## row an if on the first
 @code

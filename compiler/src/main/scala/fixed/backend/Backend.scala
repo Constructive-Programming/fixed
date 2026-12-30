@@ -318,15 +318,17 @@ object Backend:
         else Dispatch(copied, closures, lower.diagnosticNames.get)
       val spread = Forwarders(if flat then FlatValues.spread(called) else called)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
+      val inFip = Core.reach(spread.map(_.name).filter(fip).toSet, spread.map(f => f.name -> f).toMap)
+      val apart = spread.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
       val inlined =
-        if !recursiveInline then spread
+        if !recursiveInline then apart
         else
           val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
           val tracked = (v: String) => lower.types.get(v).exists(trackedType)
           val copyMeta = (from: Atom.Var, to: Atom.Var) =>
             lower.types.get(from.name).foreach(lower.types(to.name) = _)
             lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
-          RecursiveInline(spread, fip, tracked, copyMeta)
+          RecursiveInline(apart, fip, tracked, copyMeta)
       val cleaned = CurrentHandlers.stripUnusedEvidence(inlined)
       val fns =
         Yields(

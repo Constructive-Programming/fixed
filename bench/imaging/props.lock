@@ -380,6 +380,7 @@
 {"kind":"goal","file":"median_filter.fixed","key":"f8840e0d88aab096c9198752af11ecc5","status":"open","steps":26,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"bfe8c9ce71c40e4f20dc1a1cbd26f4d8"}
 {"kind":"goal","file":"median_filter.fixed","key":"f9d5e2340a02c12111309386076fc88f","status":"refuted","steps":14,"prover":"princess-2026-05-20+32","check":"cb91e640b4427b371c8a99e80e4e6c92"}
 {"kind":"goal","file":"mri_sense.fixed","key":"0584f97db356358a8ed672026f49ac06","status":"refuted","steps":19,"prover":"princess-2026-05-20+32","check":"2b44dc092fca4cf32c88a43f25ff4da2"}
+{"kind":"goal","file":"mri_sense.fixed","key":"062285efb6e80ec89928e2a770ba8eca","status":"refuted","steps":10,"prover":"princess-2026-05-20+32","check":"c7ba2c01d06216955925bcc89fd29b1d"}
 {"kind":"goal","file":"mri_sense.fixed","key":"087d9e5ea8f8bb8fe306b097eb901712","status":"open","steps":75,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"ce6972eb4ad3650e5766f132ee5cdded"}
 {"kind":"goal","file":"mri_sense.fixed","key":"0b2a24f8131af578b21881eee853287e","status":"refuted","steps":19,"prover":"princess-2026-05-20+32","check":"a9db8264a1324b220175a5dac54d1719"}
 {"kind":"goal","file":"mri_sense.fixed","key":"0bfe2fa196e824ce598acf85157d145a","status":"open","steps":75,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"b07dc2270f84967748996f342db5b5cf"}
@@ -392,6 +393,7 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"3c5c3133c62e9e153de252ba3041af14","status":"open","steps":75,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"b3a215d795da32c5c365feecb4e0afdf"}
 {"kind":"goal","file":"mri_sense.fixed","key":"4238a7af51508f43f67cdd9e23891db3","status":"open","steps":75,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"c734ecb6cecc64771a1f564675d86e45"}
 {"kind":"goal","file":"mri_sense.fixed","key":"4c91df34392f0e68c0df08332655a8fb","status":"refuted","steps":11,"prover":"princess-2026-05-20+32","check":"facbd6df6e7ab94a5dbdef767c81100a"}
+{"kind":"goal","file":"mri_sense.fixed","key":"503466e45671c40cd5d3860bc10832b1","status":"refuted","steps":10,"prover":"princess-2026-05-20+32","check":"fe0ff6e87eba632ebbf111db985d0fd9"}
 {"kind":"goal","file":"mri_sense.fixed","key":"5554270a16ee1c6884525e5f57e6ef25","status":"proved","steps":2,"prover":"princess-2026-05-20+32","check":"38c8716d2fd99ba6cfa391751c1f0420"}
 {"kind":"goal","file":"mri_sense.fixed","key":"58e1df894dc611078f4bcfee5da4dd02","status":"open","steps":56,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"2dd40606c9be5dcc90405ed26e1877b9"}
 {"kind":"goal","file":"mri_sense.fixed","key":"5907ff7aed5c2d889ea08c10961724ed","status":"refuted","steps":20,"prover":"princess-2026-05-20+32","check":"3d4a3fc17bd8096240114e4924dbe006"}
@@ -411,6 +413,7 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"838687a6d24b57d3fe2da48c6aa82730","status":"open","steps":69,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"8c8d9c7b1ac2320a0cbc70085224a426"}
 {"kind":"goal","file":"mri_sense.fixed","key":"83b0dce89cea4485b8fe9e1db04f6494","status":"refuted","steps":13,"prover":"princess-2026-05-20+32","check":"006c000268f056d9306c70e5065e3a60"}
 {"kind":"goal","file":"mri_sense.fixed","key":"86ef55b165fc7a7b456f66b3861bac1a","status":"open","steps":75,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"92cc51ce4a20bca2dd4c3bf83a3daaf6"}
+{"kind":"goal","file":"mri_sense.fixed","key":"8d0f538c0ab5143a8e69a992eef0b54f","status":"proved","steps":2,"prover":"princess-2026-05-20+32","check":"01e21b6385fe8c0751a838ba536f35c2"}
 {"kind":"goal","file":"mri_sense.fixed","key":"8d1d05563650fcc0fe7626d99cfeea00","status":"open","steps":56,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"f1045bf6da2003e7f62ef77c57daf66e"}
 {"kind":"goal","file":"mri_sense.fixed","key":"8df0cecd61573168b2351bca7b6dffb3","status":"proved","steps":28,"prover":"princess-2026-05-20+32","check":"391f43f02fcf7872bfe7bb31ffe29954"}
 {"kind":"goal","file":"mri_sense.fixed","key":"91011b78a5e1e331dbe7309154e391a2","status":"proved","steps":28,"prover":"princess-2026-05-20+32","check":"e7b8d96ae7fe4a582be377785f8e729c"}
@@ -454,6 +457,7 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"f46e9bf1ca66a9b737f36b268ed958ee","status":"refuted","steps":11,"prover":"princess-2026-05-20+32","check":"d86e2d79c81549394c6e23638cda9fd3"}
 {"kind":"goal","file":"mri_sense.fixed","key":"f54729536138f91a65e88e1c182d5571","status":"refuted","steps":13,"prover":"princess-2026-05-20+32","check":"85eff0abf708e70ebf32e7d5d81b2272"}
 {"kind":"goal","file":"mri_sense.fixed","key":"f565a22035a89eb6c96947908e2275a4","status":"open","steps":71,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"29d6bd0e3ed7599afeda321cbe01b7a4"}
+{"kind":"goal","file":"mri_sense.fixed","key":"f5a08c217337d080de5a5bbdfac49129","status":"refuted","steps":19,"prover":"princess-2026-05-20+32","check":"7306d48bd794d58cd4438fb692d9edca"}
 {"kind":"goal","file":"mri_sense.fixed","key":"f6b1361df521dd96ea037dfc53a59dbc","status":"refuted","steps":19,"prover":"princess-2026-05-20+32","check":"be0703e102b174498d12619d6e6390d3"}
 {"kind":"goal","file":"mri_sense.fixed","key":"fc0f2e88e8042462630201e2b9ddfd1e","status":"refuted","steps":13,"prover":"princess-2026-05-20+32","check":"5b9c144c0d01c54b7551351cc756351e"}
 {"kind":"goal","file":"mri_sense.fixed","key":"fddf0d129d0ba1cbb14a31885ba7b338","status":"open","steps":65,"prover":"princess-2026-05-20+32","reason":"countermodel has uninterpreted symbols","check":"4c6716caedb9706d564af5c94568ef7f"}

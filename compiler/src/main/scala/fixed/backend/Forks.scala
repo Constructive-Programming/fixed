@@ -61,8 +61,10 @@ private[backend] object Forks:
     */
   final private case class Side(steps: List[(Var, Rhs)], call: Rhs.Call, x: Var, ahead: Boolean = false)
 
-  /** The sides of a fork; and where the search for more ended before the last call of the function, with why. */
-  final private case class Found(sides: List[Side], stop: Option[(Var, String)] = None)
+  /** The sides of a fork; and where the search for more ended before the last call of the function, with why, and whether a
+    * call of a function in that place would be one of the sides (`apart`).
+    */
+  final private case class Found(sides: List[Side], stop: Option[(Var, String)] = None, apart: Boolean = false)
 
   /** The program with the second versions, `second` of each function that has one, those that cannot abort (`total`),
     * and the IR of the calls that forks make of the runtime (`offers`), with the functions that the IR of each calls
@@ -236,6 +238,19 @@ private[backend] object Forks:
   /** The lanes of each `par` in `f` that are calls one after another. */
   private def pars(f: Fn, byName: Map[String, Fn]): List[List[Side]] = sited(f, byName)(lane)
 
+  /** `f`, and as a function of its own each `if` and `match` in it that keeps two calls of itself in order for no more than
+    * what it does: it calls a function, or builds a value and may fail. A call between them is a side.
+    */
+  def apart(f: Fn): List[Fn] =
+    searched(f, Map.empty)(_ == f.name).filter(_.apart).flatMap(_.stop).headOption.fold(List(f)) { (x, _) =>
+      val (code, copy) = f.name.splitAt(Steps.origin(f.name).length)
+      Core.lets(f.body).collectFirst { case (`x`, r) => Let(x, r, Expr.Ret(x)) }.fold(List(f)) { body =>
+        val part = Fn(s"$code:if.${x.name}$copy", body.freeVars.toList.sortBy(_.name), x.ctype, body)
+        val call = Rhs.Call(part.name, part.params, runtime = false)
+        part :: apart(f.copy(body = Core.mapLets(f.body)((y, r) => if y == x then call else r)))
+      }
+    }
+
   /** The forks at the calls in `f` of functions that `first` admits, `byName` giving their signatures. */
   private def sited(f: Fn, byName: Map[String, Fn])(first: String => Boolean): List[List[Side]] =
     searched(f, byName)(first).map(_.sides).filter(_.nonEmpty)
@@ -291,15 +306,19 @@ private[backend] object Forks:
     def again(e: Expr): Boolean = RecursiveInline.hasSelfCall(e, own)
 
     /** The end of the search at `x`, bound to `r` before `b`, if a call of the function follows, or is in `r`. */
-    def ended(x: Var, r: Rhs, b: Expr, late: Boolean): Found =
+    def ended(x: Var, r: Rhs, b: Expr, late: Boolean, apart: Boolean): Found =
       val inside = Core.branches(r).exists(again) || late && Between.quits(r)
       val why = r match
-        case _ if inside                       => "a condition decides whether its next call of itself runs"
-        case Rhs.Call(g, _, false) if g == own => "its next call of itself needs the result of an earlier one"
-        case _: Rhs.If | _: Rhs.Switch => "an `if` or a `match` between its calls of itself does more than compute"
-        case _: Rhs.Call if late       => "a call between its calls of itself needs the result of an earlier one"
-        case _                         => "a call between its calls of itself is not for lanes"
-      Found(Nil, Option.when(inside || again(b) || r == Rhs.Call(own, Core.atoms(r), false))(x -> why))
+        case _ if inside                        => "a condition decides whether its next call of itself runs"
+        case Rhs.Call(g, _, false) if g == own  => "its next call of itself needs the result of an earlier one"
+        case _: Rhs.If | _: Rhs.Switch if apart =>
+          "an `if` or a `match` between its calls of itself does more than compute"
+        case _: Rhs.If | _: Rhs.Switch =>
+          "an `if` or a `match` between its calls of itself needs the result of an earlier one"
+        case _: Rhs.Call if late => "a call between its calls of itself needs the result of an earlier one"
+        case _                   => "a call between its calls of itself is not for lanes"
+      val stop = Option.when(inside || again(b) || r == Rhs.Call(own, Core.atoms(r), false))(x -> why)
+      Found(Nil, stop, apart && !inside && stop.isDefined)
 
     /** `late`: the variables that hold a result of a side or a part of one; `steps`: the others so far, the last first;
       * `check`: the first check of a late one so far.
@@ -341,7 +360,8 @@ private[backend] object Forks:
               follow(Aborts.followed(on, x, b), late, test :: steps, check)
             case _ if early && Between.repeats(r) && inner(r).intersect(late).isEmpty => step(Between.repeated(r))
             case _ if Between.quiet(r) => after(check.orElse(Option.when(Between.checks(r))(x)))
-            case _                     => ended(x, r, b, !early)
+            case _                     =>
+              ended(x, r, b, !early, early && Core.branches(r).nonEmpty && inner(r).intersect(late).isEmpty)
     if !fits(c, first) then Found(Nil)
     else
       val found = follow(rest, Set(first.name), Nil, None)

@@ -85,13 +85,14 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
   lose them: the clones it needs are built in every build mode (`spec/compilation_model.md` Rule CM5.5 item 5, 2026-12-29). Until then
   `--no-specialise` and a spent budget ran it in order with no word.
 - **Position of the step.** A call of another function *between* the two calls forks since 2026-12-29: it is a side of its own, or,
-  where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). Since 2026-12-30 an `if` or a
-  `match` between them forks too, where it only computes or fails. One that calls a function or builds a value does not yet, and the
-  report says so, and where (gap 5):
+  where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). Since 2026-12-30 so does an `if` or
+  a `match` between them, whatever its branches do. Only one that needs the result of the first call keeps the order, and the report says
+  so, and where:
 
 ```
-Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))        // forks
-Tree.Node(run(i - 1), if i > k: far(i) else: 2, run(i - 1))   // runs in order
+Tree.Node(run(i - 1), if i > k: far(i) else: 2, run(i - 1))   // forks
+let l = run(i - 1)
+Tree.Node(l, if size(l) > k: far(i) else: 2, run(i - 1))      // runs in order
 ```
 
 - **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Since 2026-12-30
@@ -422,7 +423,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 5 | An `if` or a `match` between two own calls that calls a function or builds a value: no lanes. A call of another function forks since 2026-12-29; an `if` that only computes or fails, and checked arithmetic on the first result, since 2026-12-30. The report names what is left | in order | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
