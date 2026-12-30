@@ -1,0 +1,89 @@
+use std.io.Console
+
+// A type parameter of integers in the prover (spec/effects.md Rule E3.6.e.13): what a condition proves in generic code
+// holds at each integer type, an entry is decided at the type of the call, and `Few`, which says that it is a range of
+// integers and is none, since 3 + 1 has no value, performs an effect that the row of `next` does not name.
+
+data Few:
+    Few(v: i64)
+
+Few satisfies Numeric:
+    Self.fn fromI64(n: i64) -> Few with Overflow = Few.Few(n)
+    fn add(other: Few) -> Few with Overflow =
+        if self.v > 2: Overflow.overflow() else: Few.Few(self.v + other.v)
+    fn sub(other: Few) -> Few with Overflow = Few.Few(self.v - other.v)
+    fn mul(other: Few) -> Few with Overflow = Few.Few(self.v * other.v)
+    fn div(other: Few) -> Few with Arithmetic = Few.Few(self.v / other.v)
+    fn rem(other: Few) -> Few with Arithmetic = Few.Few(self.v % other.v)
+    fn negate -> Few with Overflow = Few.Few(-self.v)
+    fn wrappingAdd(other: Few) -> Few = Few.Few(self.v.wrappingAdd(other.v))
+    fn wrappingSub(other: Few) -> Few = Few.Few(self.v.wrappingSub(other.v))
+    fn wrappingMul(other: Few) -> Few = Few.Few(self.v.wrappingMul(other.v))
+    fn wrappingNegate -> Few = Few.Few(self.v.wrappingNegate())
+    fn wrappingDiv(other: Few) -> Few with DivideByZero = Few.Few(self.v.wrappingDiv(other.v))
+    fn wrappingRem(other: Few) -> Few with DivideByZero = Few.Few(self.v.wrappingRem(other.v))
+    fn saturatingAdd(other: Few) -> Few = Few.Few(self.v.saturatingAdd(other.v))
+    fn saturatingSub(other: Few) -> Few = Few.Few(self.v.saturatingSub(other.v))
+    fn saturatingMul(other: Few) -> Few = Few.Few(self.v.saturatingMul(other.v))
+    fn saturatingNegate -> Few = Few.Few(self.v.saturatingNegate())
+    fn saturatingDiv(other: Few) -> Few with DivideByZero = Few.Few(self.v.saturatingDiv(other.v))
+
+Few satisfies Integral:
+    assume prop addCommutes
+    assume prop addAssociates
+    assume prop addZero
+    assume prop subtracts
+    assume prop mulCommutes
+    assume prop mulAssociates
+    assume prop mulOne
+    assume prop distributes
+    assume prop shifts
+    assume prop scales
+    assume prop grows
+    assume prop discrete
+    assume prop divides
+    assume prop remainsBelow
+    assume prop remainsAbove
+    assume prop remainsPositive
+    assume prop remainsNegative
+    assume prop wrapAddZero
+    assume prop wrapMulOne
+
+fn next(i: N is Integral, n: N) -> N = if i < n: i + 1 else: i
+
+fn far(i: N is Integral) -> N with Overflow = i + 200
+
+fn cell(i: N is Integral, a: RandomAccess of (u64, N)) -> u64 with OutOfBounds =
+    if 0 <= i && i < a.size(): a.at(i) else: 77
+
+fn low(i: N is Integral + ToInteger) -> u8 = if 0 <= i && i < 99: i.toU8() else: 99
+
+rec fn count(i: N is Integral, n: N, steps: u64) -> u64 =
+    if i < n: count(i + 1, n, steps.wrappingAdd(1)) else: steps
+
+fn both(i: N is Integral, n: N) -> N =
+    let (a, b) = par (next(i, n), next(n, i))
+    if a < b: b else: a
+
+fn byte(i: u8) -> u8 = if i < 56: far(i) else: 0
+
+fn few(k: i64) -> i64 =
+    let r = handle next(Few.Few(k), Few.Few(9)):
+        Overflow.overflow() => Few.Few(-1)
+        return(x) => x
+    r.v
+
+fn sevens(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i % 7)
+
+fn main() -> () with Console + OutOfBounds =
+    Console.printLine(next(254, u8.max).show())
+    Console.printLine(next(i8.max, i8.max).show())
+    Console.printLine(both((3 is i32), 9).show())
+    Console.printLine(byte(55).show())
+    Console.printLine(cell(2, sevens(3)).show())
+    Console.printLine(cell(3, sevens(3)).show())
+    Console.printLine(low((-5 is i16)).show())
+    Console.printLine(low((98 is u64)).show())
+    Console.printLine(count((-128 is i8), 127, 0).show())
+    Console.printLine(few(2).show())
+    Console.printLine(few(3).show())

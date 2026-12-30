@@ -128,7 +128,7 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
 | in a nested function | **gap** | **gap** | **gap** | yes | **gap** | **gap** | **gap** |
 | in a lambda bound by `let`, on its parameter | **gap** | **gap** | **gap** | test | **gap** | **gap** | **gap** |
 | after `let _ = if i < n: 0 else: Fail.fail(1)` | **gap** | **gap** | **gap** | test | **gap** | **gap** | **gap** |
-| in generic code, `i: N is Integral` | **gap** | **gap** | **gap** | **gap** | **gap** | **gap** | **gap** |
+| in generic code, `i: N is Integral` (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
 
 **Second face: the operation is in the same place.** The rows are where the fact comes from. All 49 cells are "yes", but one:
 the read by a prop, where the fact is a refined result, is `E107`, as its refinement holds a remainder, `a.size() % 8 == 0`, and
@@ -136,8 +136,7 @@ a remainder in a refinement is not matched with the same one in a condition (gap
 the `else` of its opposite, a refined parameter, a refined result, an invariant read through a field, one read through a
 pattern, and the refined parameter of a lambda.
 
-- So *where a fact comes from* hardly matters, and *where the code is* does. Three positions lose everything, and generic code
-  loses the most.
+- So *where a fact comes from* hardly matters, and *where the code is* does. Three positions lose everything.
 - "test" for a function that is called: its own body keeps the test, and the version that a proved call runs has none
   (`spec/stdlib.md` Rule S4.16.g).
 
@@ -145,20 +144,21 @@ pattern, and the refined parameter of a lambda.
 
 | Fact and use | Known type | Generic, itself | Generic, called at `u32` |
 |---|---|---|---|
-| condition and operation in one body | yes | **gap** | **gap** |
-| condition at the call, operation in the callee | yes | · | **gap** |
-| division by a constant argument | yes | · | **gap** |
+| condition and operation in one body | yes | yes | yes |
+| condition at the call, operation in the callee | yes | · | yes |
+| division by a constant argument | yes | · | yes |
 | refined argument | yes | yes | yes |
-| refined result, then `+ 1` | yes | **gap**: `E107`, the condition in its body proves no refinement (2026-12-29; it was accepted unproved) | **gap** |
-| a count up to a bound ends | yes | **gap** (`T027`) | · |
+| refined result, then `+ 1` | yes | yes | yes |
+| a count up to a bound ends | yes | yes | · |
 | law of the program's own capability, `area() < 100` | yes, by the member's body | yes, where every satisfaction upholds it | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
 | callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)`, where a `u64` is expected | · | · | yes |
 | the same, its result bound by `let` | · | · | **gap** 20; yes with `k: u64` |
 
-- A generic function's own body may be right to keep `Overflow`: `N` has no largest value there. The third column is
-  another matter, since at `u32` everything is known. The table of entries (`spec/effects.md` Rule E3.6.e.4) is not read at the
-  type of the call.
+- Generic code was the position that lost the most until 2026-12-30 (gap 6). A type parameter with the bound `Integral` is now
+  read as integers of an unknown range that has 0 to 127 (`spec/effects.md` Rule E3.6.e.13): the condition `i < n` proves
+  `i + 1` for every type, and `i + 200` is decided at the type of the call, where it is right at `u8` and an `Overflow` at `i8`.
+  With the bound `Numeric` alone nothing is proved, since the type may be a float.
 - A `prop` of a capability is used to prove other props, and by no goal of the code, also where it is `assume`d. A prop at the top
   level is used.
 - Elements of a `List` that the function builds carry facts; elements of an array that it fills do not.
@@ -416,7 +416,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 6 | A generic function: conditions in its body prove nothing, and its entries are not read at the type of the call | lost proofs | 2, 3 |
 | 9 | Facts do not reach a nested function, a lambda bound by `let`, or the code after an early abort | lost proofs | 2 |
 | 12 | Elements of an array that the function fills carry no facts; those of a `List` do | lost proofs | 3 |
 | 20 | A lambda whose parameter gets its type from a literal, `once(5, (k) -> …)`, is judged before that type is known; not where the context expects a primitive type of the call (`spec/type_system.md` Rule 10.2.1) | lost proofs | 3 |
@@ -457,7 +456,6 @@ Suggestions:
 - **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
   data would perform `Diverge`; the lanes then refuse it by the rule they have. Decided by the
   owner (2026-12-26): not now; first the proof that a function ends is exposed as an attribute (`docs/decisions/P11-metaprogramming.md`, §9).
-- **6 and 7** make the prover and generics one feature, in place of two that hide from each other. They need no new syntax.
 
 ## What the Lean proofs say of each interaction
 
@@ -479,7 +477,7 @@ Suggestions:
 | measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
 | measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gap 13: the recursion ends, so to accept it is sound. The second is accepted since 2026-12-27 (`spec/type_system.md` Rule 7.4.h, case 1); it was gap 10 |
 | generics × packages | `Packages.export_needs_witness` | no code without the witness is right for two types with one representation, so an importer passes it |
-| generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
+| generics × prover | `Packages.at_instance` | what is proved for every witness may be used at each type, as Rule E3.6.e.13 of `spec/effects.md` does |
 | resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |
 | counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |
 | counts × lanes that keep a value | `Runtime.Fork.keep_ok`, `Fork.Ok.unseen` | plain counts are enough where the parent makes the references before the fork |

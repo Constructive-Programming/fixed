@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.60
+**Status:** Draft v0.3.61
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.60.** Rule S4.9.k (owner's request of 2026-12-30, gap 6 of `docs/feature-matrix.md`): a type that satisfies `Integral` is a range of integers with 0 to 127, on which the prover relies in generic code (`spec/effects.md` Rule E3.6.e.13).
 
 **Changes from v0.3.59.** Rule S4.18.b: the compiler may regroup a `foldMap` over a range or an array (`spec/quantities.md` Rule Q5.13.a, site 3).
 
@@ -957,6 +959,7 @@ pub cap Integral extends Numeric + Ord:
 - Five are the laws of division (owner's decision of 2026-12-23). `/` truncates toward zero, so the remainder is nearer zero than the divisor and has the sign of the dividend. They determine `a / b` and `a % b` wherever `b` is not zero, and say nothing where it is.
 - The six whose names start with `wrap` are the laws of the members that wrap (owner's request of 2026-12-27). Wrapping arithmetic is total, so they hold of every value. The prover uses them at an integer type, where a prop calls these members.
 - What a literal other than 0 and 1 stands for is no law.
+- **A type that satisfies `Integral` is a range of integers** *(author's choice, to be confirmed by the owner)*. It has 0 to 127 and every integer between two of its values, a literal is the integer it writes, and the order is that of the integers. `+`, `-`, `*`, `/`, `%` and `negate` give the integer's result, and perform `Overflow` only where that is outside the range and `DivideByZero` only where the divisor is 0; a member that wraps gives the same result wherever it is in the range; and a conversion of `ToInteger` keeps the integer. The range may have no end. The integer types are so by construction. A program's type says it of itself by satisfying `Integral`: no law can, since a law speaks of an operation only where it has a value. The prover relies on it in generic code (`spec/effects.md` Rule E3.6.e.13, which says what follows where it is not so).
 
 **Rule S4.9.k.1 (Products, for the prover).** The prover decides sums by itself and knows of a product only what a prop says. The prelude has four props at the top level (`spec/properties.md` Rule P4.3.b) that say it:
 
