@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.60
+**Status:** Draft v0.5.61
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.60.** Rule 6.3.4 (owner's decision of 2026-12-30): nothing satisfies an alias that is a bound, so `One satisfies Both` with `type Both = Ca + Cb` is `T010`. Before, the compiler took such a block and checked nothing in it.
 
 **Changes from v0.5.59.** §6.3.3, "A parameter as an argument" (owner's decision of 2026-12-30): in the function type of a parameter of a capability's member too, static or not.
 
@@ -996,6 +998,19 @@ fn pick(i: u64 is below(n), n: u64) -> u64 = ...   // error: n is written after 
 #### 6.3.4 Nothing satisfies a refinement (Rule 6.3.4)
 
 *(Owner's decision of 2026-12-30.)* A capability has no arguments of its own. `cap Above(n: u64)` is sugar for a function that generates a refinement (§6.3), so `Above(5)` refines a type, as `u64 is above(5)` does, and is nothing that a type satisfies. A `satisfies` declaration names a capability without such parameters; a value in its `of` clause is another thing (`cap Fix of (n: u64, A)`, `One satisfies Fix of (3, u8)`). Anything else is `error[T010]`, at the name after `satisfies`: a refinement with its arguments, whatever they are (`One satisfies Above(5)`, `u64 satisfies above(5)`), the same without them (`One satisfies Above`), and a primitive or data type.
+
+An alias of several capabilities, or of one with its arguments, is a bound (§5.8) and not a capability, so `satisfies` does not take it either *(owner's decision of 2026-12-30)*. The hint names the two ways to write it: one `satisfies` for each capability, or a capability that extends them. An alias of a capability's name alone (`type Map = Indexed`) is that capability, and a type satisfies it.
+
+```fixed
+type Both = Ca + Cb
+One satisfies Both: …                 // error[T010]
+
+One satisfies Ca: …                   // one for each
+One satisfies Cb: …
+
+cap Whole extends Ca + Cb             // or one for all, by a capability
+One satisfies Whole: …
+```
 
 A condition with a value belongs to a member. Its satisfactions are then checked where their bodies return (`spec/effects.md` Rule E3.6.e):
 

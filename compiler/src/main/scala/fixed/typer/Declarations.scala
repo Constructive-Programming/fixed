@@ -162,6 +162,16 @@ object Declarations:
       "state the condition on a member of a capability without arguments, as in " +
         "`cap Mk: fn mk(i: u64) -> u64 is above(5)`; a body that does not meet it is `E107`"
     )
+    def alias(name: String, of: Type) =
+      val parts = Members.expandAliases(s.symbols, List(of).flatMap { case Type.IsBound(bs) => bs; case t => List(t) })
+      val each = parts.map(s.symbols.render)
+      if parts.isEmpty || !parts.forall { case _: Type.CapRef => true; case _ => false } then other(name)
+      else
+        val whole = if each.sizeIs > 1 then s", or declare `cap $name extends ${each.mkString(" + ")}`" else ""
+        refused(
+          s"`$name`: it is an alias of ${each.mkString(" + ")}, which is a bound",
+          s"write ${each.map(c => s"`${d.typeName} satisfies $c`").mkString(" and ")}$whole"
+        )
     def other(name: String) = refused(s"`$name`: it is not a capability", "name a capability after `satisfies`")
     d.capRef match
       case Trees.CapRef(name, _, _) =>
@@ -169,8 +179,10 @@ object Declarations:
         named.flatMap(s.symbols.capability) match
           case Some(cap) if s.ownLaws.exists((c, own) => c == cap && own.valueParams.nonEmpty) => refinement(name)
           case Some(cap)                                                                       => mappings(s, d, cap)
-          case None if named.exists(s.symbols(_).kind == SymKind.Data)                         => other(name)
-          case None                                                                            => s
+          case None                                                                            =>
+            named.map(s.symbols(_)).fold(s)(n =>
+              if n.kind == SymKind.TypeAlias then alias(name, n.info) else other(name)
+            )
       case Trees.RefinementCall(name, _, _) => refinement(name)
       case Trees.PrimitiveType(name, _)     =>
         other(name)

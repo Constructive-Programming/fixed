@@ -280,3 +280,26 @@ class SatisfiesSuite extends munit.FunSuite, TyperTestSupport:
     val member = "cap Mk:\n    fn mk(i: u64) -> u64 is above(5)\n\nOne satisfies Mk:\n    fn mk(i: u64) -> u64 = "
     assertEquals(refused(member, "if i < 5: 5 else: i\n"), Nil, "the way that the hint names")
     assertEquals(refused(member, "0\n").map(_._1), List(DiagCode.E107))
+
+  test("Rule 6.3.4: no type satisfies an alias of capabilities, which is a bound; its hint names what to write"):
+    val lib = "data One:\n    One\n\ncap Ca:\n    fn a -> u64\n\ncap Cb of A:\n    fn b -> A\n\n"
+    def found(code: String) =
+      fixed.compileCode(s"$lib$code\nfn main() -> () = ()\n").diagnostics.map(d =>
+        (d.code, d.message, d.suggestion)
+      ).toList
+    def refused(name: String, of: String, hint: String) =
+      (DiagCode.T010, s"One cannot satisfy `$name`: it is an alias of $of, which is a bound", Some(hint))
+    val wrong = ":\n    fn a = \"text\".nothing(zzz)\n    fn b = 2\n"
+    val each = "write `One satisfies Ca` and `One satisfies Cb of u64`"
+    assertEquals(
+      found(s"type Both = Ca + Cb of u64\n\nOne satisfies Both$wrong"),
+      List(refused("Both", "Ca + Cb of u64", s"$each, or declare `cap Both extends Ca + Cb of u64`"))
+    )
+    assertEquals(
+      found("type Solo = Cb of u64\n\nOne satisfies Solo:\n    fn b = 2\n"),
+      List(refused("Solo", "Cb of u64", "write `One satisfies Cb of u64`"))
+    )
+    assertEquals(found("type Same = Ca\n\nOne satisfies Same:\n    fn a = 1\n"), Nil, "an alias of a name is that name")
+    val whole = "cap Both extends Ca + Cb of u64\n\nOne satisfies Both:\n    fn a = 1\n    fn b = 2\n"
+    assertEquals(found(whole), Nil, "the way that the hint names")
+    assertEquals(found(whole.replace("= 2", "= true")).map(_._1), List(DiagCode.T002))

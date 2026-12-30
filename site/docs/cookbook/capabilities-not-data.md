@@ -66,8 +66,10 @@ has no `Part` (`T034`).
 ## Bundle capabilities
 
 A `type` alias names a bundle of capabilities. It is an alias only:
-it creates no new type and no wrapper. From
-`examples/02_collections.fixed`:
+it creates no new type and no wrapper. It is a bound, so a type does
+not satisfy it (`error[T010]`): write one `satisfies` for each of its
+capabilities, or declare `cap Whole extends Ca + Cb` and satisfy that.
+From `examples/02_collections.fixed`:
 
 ```fixed
 type ArrayLike = Sequencing + RandomAccess + Sized + Empty
