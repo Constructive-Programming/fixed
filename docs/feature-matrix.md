@@ -86,7 +86,7 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
   `--no-specialise` and a spent budget ran it in order with no word.
 - **Position of the step.** A call of another function *between* the two calls forks since 2026-12-29: it is a side of its own, or,
   where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). With an `if`, a `match` or a closure
-  between them the function is still no fork site, and the report does not say so. This is the order in which one writes a node (gap 5):
+  between them the function is still no fork site; since 2026-12-30 the report says so, and where. This is the order in which one writes a node (gap 5):
 
 ```
 Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
@@ -428,7 +428,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 5 | A step between two own calls that is an `if`, a `match` or a closure: no lanes, and no word in the report. A call of another function forks since 2026-12-29 | silent | 1 |
+| 5 | A step between two own calls that is an `if`, a `match` or a closure: no lanes. A call of another function forks since 2026-12-29, and the report names the step since 2026-12-30 | in order | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
@@ -492,8 +492,8 @@ it waits.
 1. **Position of the code** (cut 2). It decides more than the kind of fact.
 2. **Order of evaluation** (cut 1). The same three expressions fork or do not by which comes second.
 3. **Number of threads.** It should be observable by time only, so each program should be tested with one and with many.
-4. **Silence.** `par`, `fip` and refinements fail aloud. Forks, reuse and removed tests fail quietly: only the reports tell, and gaps 5
-   and 18 are missing there too.
+4. **Silence.** `par`, `fip` and refinements fail aloud. Forks, reuse and removed tests fail quietly: only the reports tell, and gap 18
+   is missing there too.
 5. **The whole program.** `E113` judges a call of a closure by the closures that can reach it, wherever they are made. One that
    cannot reach it changes nothing. All calls of one function count as one, so a new call of it with another closure can still
    refuse an old `par`. Within a package this is decided before the link.

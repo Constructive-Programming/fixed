@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.40
+**Status:** Draft v0.6.41
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.6.40.** Rule Q5.13.d: the memory report names what keeps the calls that a function makes of itself in order. It said nothing of them before.
 
 **Changes from v0.6.39.** Rule Q5.13.a: a call of another function between two calls that `f` makes of itself is a side as they are, or belongs to the side that needs its result. Before, as built, it kept them in order: a tree whose node computes its value between its two children, by an `unfold`, a `map` or a recursion, was built on one thread. Rule Q5.13.d says when the `map` of a tree rewrites the tree instead of forking.
 
@@ -451,7 +453,7 @@ The function arguments of a `fold` are closures that run once per node, so the b
 
 Proved for the model (`formal/Fixed/Parallel.lean`, `same_result`): any order of the elements over any lanes ends as the sequential loop does.
 
-**Rule Q5.13.d (the fork decision).** Whether an admissible site actually forks is a cost decision of the compiler and runtime (granularity), observable only as timing. Forking is on by default; `--no-parallel` builds a program that never forks, with the same results. It is in the measurement lane (`spec/properties.md` Rules P7.8, P7.9): it may use costs measured in a profile (`spec/compilation_model.md` Rule CM8.6), because every choice is correct. The memory report (`spec/memory_management.md` §19) states for every `fold`, `unfold` and `tabulate` whether it is a fork site and, when it is not, the reason: the effect that makes a row non-empty, or the prop that is neither `proved` nor `assumed` and its status, or that the satisfaction of `op` is not known at the site (Rule Q5.13.a, `spec/properties.md` Rule P7.8.c), or the lent value whose count a lane would change (`spec/memory_management.md` Rule MM17.1).
+**Rule Q5.13.d (the fork decision).** Whether an admissible site actually forks is a cost decision of the compiler and runtime (granularity), observable only as timing. Forking is on by default; `--no-parallel` builds a program that never forks, with the same results. It is in the measurement lane (`spec/properties.md` Rules P7.8, P7.9): it may use costs measured in a profile (`spec/compilation_model.md` Rule CM8.6), because every choice is correct. The memory report (`spec/memory_management.md` §19) states for every `fold`, `unfold` and `tabulate` whether it is a fork site and, when it is not, the reason: the effect that makes a row non-empty, or the prop that is neither `proved` nor `assumed` and its status, or that the satisfaction of `op` is not known at the site (Rule Q5.13.a, `spec/properties.md` Rule P7.8.c), or the lent value whose count a lane would change (`spec/memory_management.md` Rule MM17.1). It states the same of each function that calls itself twice or more on a path, at the calls that others make of it: where no two of those calls are sides, it names what stands between them and its place in the source.
 
 *What is built, counted loops (site 4).* The compiler decides whether a loop is admissible; the runtime decides, at each run, whether to fork. The parent starts the loop itself and measures it. It wakes other threads only if the rest is worth more than about 100 µs of work, and lanes take runs of positions of about 20 µs each from one counter, so that elements of unequal cost do not leave threads idle. A `tabulate` inside a lane runs in that lane, and one whose bound is a constant of at most 1 is no site. The number of threads is that of the processors the process may use; the environment variable `FIXED_RT_LANES=n` sets it, and 1 means sequential. The test build runs every admissible loop in lanes, one position at a time, whatever it costs.
 

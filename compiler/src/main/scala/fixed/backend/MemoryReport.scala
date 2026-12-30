@@ -84,11 +84,12 @@ object MemoryReport:
         case Some(Frames.Area.Dest) => "Dest(result): the area the caller gives, or the heap"
         case None                   => "Heap"
     val renamed = placed.fns.map(f => f.name -> f).toMap
-    val at = (sp: Span) =>
-      if sp == Span.NoSpan then Value.Str("-")
-      else
+    val place = (sp: Span) =>
+      Option.when(sp != Span.NoSpan) {
         val (l, c) = sp.file.getOrElse(unit.source).lineColumn(sp.start)
-        Value.Str(sp.file.fold("")(_.path + ":") + s"$l:$c")
+        sp.file.fold("")(_.path + ":") + s"$l:$c"
+      }
+    val at = (sp: Span) => Value.Str(place(sp).getOrElse("-"))
     val fork = (loop: String, sp: Span, refused: Option[String], why: String) =>
       Value.Obj(
         List(
@@ -137,7 +138,8 @@ object MemoryReport:
           sites.getOrElse(f.name, Nil).map(s =>
             val unless =
               s.open.fold("")(why => s"; in order where a type given at run time is a reference, since it then $why")
-            fork(s.loop, a.spans(s.x), s.refused, s"$what only read what they share, and only abort$unless")
+            val by = s.by.flatMap(x => place(a.spans(x))).fold("")(", at " + _)
+            fork(s.loop, a.spans(s.x), s.refused.map(_ + by), s"$what only read what they share, and only abort$unless")
           )
         )
       val frameCalls = renamed.get(f.name).toList.flatMap(g => Core.lets(g.body)).collect {

@@ -137,6 +137,9 @@ A program uses several threads where there is enough work, without being asked:
 - for a function of your own that calls itself more than once, where no call needs
   the result of another. What it calls between them may run beside them.
 
+`fixed compile program.fixed --explain-memory` says of each of these whether it runs so,
+under `forks`, and if not, what keeps it in order and where that stands in the source.
+
 This holds in baseline generic code too, where a function is not specialised
 for the type, except where a lane would `dup`, `drop` or store a shared value
 whose witness says it is a reference, or the call goes through a capability

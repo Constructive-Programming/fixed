@@ -51,7 +51,7 @@ data Tr:
 
 rec fn run(i: u64) -> Tr = if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), if i > 3: 1 else: 2, run(i - 1))
 @call run(6).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
-=> silent (gap 5)
+=> in order (gap 5)
 
 ## row the same if after them
 @code
@@ -110,7 +110,7 @@ fn kept(i: u64) -> u64 =
         OutOfBounds.outOfBounds() => 0
         return(v) => v
 @call kept(3)
-=> silent
+=> in order
 
 ## row the same, read by a match
 @code
@@ -141,7 +141,7 @@ fn kept(i: u64) -> u64 =
         OutOfBounds.outOfBounds() => 0
         return(v) => v
 @call kept(3)
-=> silent
+=> in order
 
 ## row the same, by a function that takes the first
 @code
@@ -176,7 +176,7 @@ fn kept(i: u64) -> u64 =
         OutOfBounds.outOfBounds() => 0
         return(v) => v
 @call kept(3)
-=> silent
+=> in order
 
 ## row the same, by an argument that is not used
 @code
@@ -204,7 +204,7 @@ fn kept(i: u64) -> u64 =
         OutOfBounds.outOfBounds() => 0
         return(v) => v
 @call kept(3)
-=> silent
+=> in order
 
 ## row a value beside the first in plain data
 @code

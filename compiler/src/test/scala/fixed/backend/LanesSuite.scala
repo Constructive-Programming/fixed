@@ -90,9 +90,25 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test("Rule Q5.13.a: calls of itself that need no result of each other are sides; others are not"):
     assertEquals(walk("f(l, n).wrappingAdd(f(r, v))"), List(None))
     assertEquals(walk("let a = f(l, n)\nlet b = f(r, n * 2)\na + b", "Overflow"), List(None))
-    assertEquals(walk("f(r, f(l, n))"), Nil)
-    assertEquals(walk("let a = f(l, n)\nlet b = a + 1\nb.wrappingAdd(f(r, n))", "Overflow"), Nil, "a + 1 fails first")
     assertEquals(walk("if n == 0: f(l, n) else: f(r, n)"), Nil)
+
+  test("Rule Q5.13.d: the report says of calls of itself that run in order what keeps them so, and where"):
+    def why(node: String, effects: String = "") = walk(node, effects).flatten
+    assertEquals(why("f(r, f(l, n))"), List("its next call of itself needs the result of an earlier one"))
+    assertEquals(why("(f(l, n) + v) * f(r, n)", "Overflow"), List("arithmetic between its calls of itself may fail"))
+    val some = List("an `if` or a `match` stands between its calls of itself")
+    assertEquals(why("f(l, n).wrappingAdd(if v > 3: v else: 7).wrappingAdd(f(r, n))"), some)
+    val decides = List("a condition decides whether its next call of itself runs")
+    assertEquals(why("let a = f(l, n)\nif a > 3: f(r, n) else: a"), decides)
+    val needs = List("a call between its calls of itself needs the result of an earlier one")
+    assertEquals(why("far(f(l, n)).wrappingAdd(f(r, n))"), needs)
+    val src = tree + "rec fn f(t: T) -> u64 =\n    match t:\n        T.E => 1\n" +
+      "        T.N(l, v, r) => f(l).wrappingAdd(if v > 3: v else: 7).wrappingAdd(f(r))\n\n" +
+      "fn main() -> () with Console = Console.printLine(f(make(4)).show())\n"
+    val unit = Native.compiled("<unit>", src)
+    val report = MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+    val line = src.take(src.indexOf("if v")).count(_ == '\n') + 1
+    assert(report.contains(s"${some.head}, at $line:42"), report)
 
   test("Rule Q5.13.a: a call of another function between two sides is one too, or a step of the side that needs it"):
     def sides(node: String) =
