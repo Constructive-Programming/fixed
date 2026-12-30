@@ -89,6 +89,9 @@ That table was made before the first of these decisions of the owner (2026-12-30
   weights and a position of the image, and `level` gives one of 256 levels. The generator `ofSize` is in the prelude
   (`spec/stdlib.md` Rule S4.14.b). `median_filter` names it nowhere: `median` takes a position of the image, and `main`
   walks the sides of the image it reads.
+  In `mri_sense` the functions on whole images require square ones (`Wave is square(n) else OutOfBounds`), tested once at
+  a call that does not prove it: 25 % fewer instructions. The butterflies and the solver keep the effect, as a `fold` does
+  not keep the sizes of the fields of a data value yet, and so does what reads the maps stored in the tree of coils.
 - **Stage 3 is a pair of functions from one declaration.** Built (`typer/Requirements.scala`, `spec/effects.md` Rule
   E3.6.e.14). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
   OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested
