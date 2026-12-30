@@ -82,7 +82,11 @@ private[backend] trait CleanupPlacement:
     val outer = sc0.pending.filterNot(p => armed.exists(_ eq p.binder))
     val sc = withPending(binders, List(body), sc0.copy(pending = outer))
     val result = Option.when(items.nonEmpty && ownedArgument(body, sc0))(typeOf(body, sc0))
-    exitScoped(items, rt, sc, body.span, result)((s, ret) => expr(body, s)(ret))(Expr.Ret(_))
+
+    /** An excluded branch of a linear clause may end in anything, not only the operation's result. */
+    if branch.exists(b => clauseTails.containsKey(b) && pathExcluded(b)) then
+      panic(s"unreachable at ${position(body.span)}", body, sc)(Expr.Ret(_))
+    else exitScoped(items, rt, sc, body.span, result)((s, ret) => expr(body, s)(ret))(Expr.Ret(_))
 
   /** `region` (the rest of a scope, of Core type `rt`) with `owned` (in acquisition order) cleaned when it ends,
     * normally or by an abort, each once, last acquired first ([[scoped]]). Where owners acquired earlier are still

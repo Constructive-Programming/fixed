@@ -509,7 +509,7 @@ final class Lower(
       case b: Trees.BinOp                      => binOp(b, sc)(k)
       case Trees.Ascribed(e, l: Trees.Lane, _) => lane(e, l, sc)(k)
       case Trees.Ascribed(e, _, _)             =>
-        unit.typeOf(t).foreach(fits(typeOf(e, sc), _, sc, t.span))
+        declared(t).foreach(fits(typeOf(e, sc), _, sc, t.span))
         expr(e, sc)(k)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0 => intLit(-l.value, l, sc)(k)
       case u: Trees.UnaryOp                                                           => unaryOp(u, sc)(k)
@@ -549,20 +549,25 @@ final class Lower(
           case Some(lit) => panicMessage(u, lit, sc)(k)
           case None      => panic(s"unreachable at ${position(u.span)}", u, sc)(k)
       case Trees.Resume(v, span) =>
-        if inLinearClause.value then expr(v.getOrElse(Trees.UnitLit(span)), sc)(k)
+        val argTree = v.getOrElse(Trees.UnitLit(span))
+        if clauseTails.containsKey(t) then expr(argTree, sc)(k)
         else
-          val argTree = v.getOrElse(Trees.UnitLit(span))
           inCapturingClause.value match
             case Some(target) =>
               def call(arg: Atom): Rhs = target match
                 case CapturingResume.Closure(kFn)     => Rhs.CallClosure(kFn, List(arg))
                 case CapturingResume.Direct(code, fs) => Rhs.Call(code, fs :+ arg, runtime = false)
               expr(argTree, sc)(arg => bind(call(arg), t, sc)(k))
-            case None => unsupported(span, "`resume` outside a handler clause", k)
+
+            /** The check of a linear clause skips an excluded path, where a `resume` may be anywhere. */
+            case None if pathExcluded(t) => panic(s"unreachable at ${position(span)}", t, sc)(k)
+            case None                    => unsupported(span, "`resume` outside a handler clause", k)
       case other => unsupported(other.span, other.getClass.getSimpleName, k)
 
-  /** Whether lowering a verified linear clause body, where a direct tail `resume(v)` yields v. */
-  private[backend] val inLinearClause = scala.util.DynamicVariable(false)
+  /** The trees in tail position of the verified linear clauses, with the type of their value: a direct tail
+    * `resume(v)` yields `v`, so it is the operation's result and not the answer that the typer gives them.
+    */
+  private[backend] val clauseTails = java.util.IdentityHashMap[Tree, Type]()
 
   /** How a capturing handler clause reaches its continuation while its body is lowered. */
   private[backend] enum CapturingResume:
@@ -575,9 +580,9 @@ final class Lower(
   /** The continuation target of the capturing handler clause whose body is being lowered, if any. */
   private[backend] val inCapturingClause = scala.util.DynamicVariable(Option.empty[CapturingResume])
 
-  /** Lower a clause body with `resume` targeting `resume` (or a linear/return clause when `None`). */
+  /** Lower a clause body with `resume` targeting `resume` (none in a linear, abortive or return clause). */
   private[backend] def inClause[A](resume: Option[CapturingResume])(body: => A): A =
-    inLinearClause.withValue(false)(inCapturingClause.withValue(resume)(body))
+    inCapturingClause.withValue(resume)(body)
 
   /** Bind `a` widened to `t` and hand it to `rest`. */
   private[backend] def widenFor(a: Atom, t: CType)(rest: Atom => Expr): Expr =
@@ -930,7 +935,9 @@ final class Lower(
 
   private[backend] def fresh(base: String, t: CType): Var = Var(s"$base.${ids.next()}", t)
 
-  private[backend] def typeOf(t: Tree, sc: Scope): Type = typeAt(unit.typeOf(t).getOrElse(Type.NeverType), sc)
+  private[backend] def typeOf(t: Tree, sc: Scope): Type = typeAt(declared(t).getOrElse(Type.NeverType), sc)
+
+  private def declared(t: Tree): Option[Type] = Option(clauseTails.get(t)).orElse(unit.typeOf(t))
 
   /** A typer type `t` at the scope's concrete types. */
   private[backend] def typeAt(t: Type, sc: Scope): Type = concrete(t, sc.sigma, sc.bounds)

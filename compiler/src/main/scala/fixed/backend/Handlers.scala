@@ -792,13 +792,21 @@ private[backend] trait Handlers:
     * arguments; its body returns the value of the clause's direct tail `resume`.
     */
   private def linearClause(c: Trees.OperationClause, info: ClauseInfo, sc: Scope)(k: Var => Expr): Expr =
+    def yields(t: Tree): Unit =
+      val _ = clauseTails.put(t, info.result)
+      t match
+        case Trees.Block(stmts, _)     => stmts.lastOption.foreach(yields)
+        case Trees.DoExpr(stmts, _)    => stmts.lastOption.foreach(yields)
+        case Trees.IfExpr(_, a, b, _)  => List(a, b).foreach(yields)
+        case Trees.MatchExpr(_, cs, _) => cs.foreach(c => yields(c.body))
+        case Trees.Ascribed(e, _, _)   => yields(e)
+        case _                         => ()
+    yields(c.body)
     val (vs, ts) = clauseParams(c, info, sc)
     val ret = typeAt(info.result, sc)
     closure(
       vs,
-      inLinearClause.withValue(true)(inCapturingClause.withValue(None)(
-        bindParams(c.params, vs, ts, sc)(inner => tail(c.body, inner))
-      )),
+      inClause(None)(bindParams(c.params, vs, ts, sc)(inner => tail(c.body, inner))),
       ctype(ret, c.span),
       handler = true
     )(k)
@@ -848,12 +856,12 @@ private[backend] trait Handlers:
       resultType: CType
   ): Expr =
     def body(cs: Scope) = tailCleaned(rc.body, cs, Some(rc), None, resultType)
-    inLinearClause.withValue(false)(inCapturingClause.withValue(None)(
+    inClause(None)(
       rc.param match
         case p: Trees.WildcardPat if dropsPart(p, subjectType, sc) =>
           droppedValue(v, subjectType, sc, p.span)(body(sc))
         case p => bindPattern(p, Scrutinee(v, subjectType), sc)(body)
-    ))
+    )
 
   /** The parameters of a clause and their types. */
   private def clauseParams(c: Trees.OperationClause, info: ClauseInfo, sc: Scope): (List[Var], List[Type]) =
@@ -896,13 +904,7 @@ private[backend] trait Handlers:
         /** The clause owns the payload: what its binders still hold at its end is cleaned there, also when the body
           * aborts ([[tailCleaned]], the analysis's exit plan for the clause).
           */
-        def body(cs: Scope) = inLinearClause.withValue(false)(inCapturingClause.withValue(None)(tailCleaned(
-          c.body,
-          cs,
-          Some(c),
-          None,
-          resultType
-        )))
+        def body(cs: Scope) = inClause(None)(tailCleaned(c.body, cs, Some(c), None, resultType))
         def bound(p: Tree, v: Var)(cs: Scope) = p match
           case _: Trees.WildcardPat if dropsPart(p, typeOf(p, sc), cs) =>
             droppedValue(v, typeOf(p, sc), cs, p.span)(body(cs))
