@@ -484,8 +484,7 @@ object UnfoldTermination:
         Some(Dir.Up)
       case Trees.BinOp(Sub, l, r, _) if counts(l, rem) && posConst(r).isDefined =>
         Some(Dir.Down)
-      case Trees.BinOp(Div, l, r, _)
-          if vt.lo >= 0 && counts(l, rem) && posConst(r).exists(_ >= 2) =>
+      case Trees.BinOp(Div, l, r, _) if vt.lo >= 0 && counts(l, rem) && posConst(r).exists(_ >= 2) =>
         Some(Dir.Down)
       case Trees.IntLit(v, _) if vt.lo >= 0 && v == 0 =>
         Some(Dir.Down)
@@ -532,11 +531,9 @@ object UnfoldTermination:
     cond match
       case Trees.Ascribed(inner, _, _)                  => holds(inner, negated)
       case Trees.UnaryOp(Trees.UnaryOperator.Not, c, _) => holds(c, !negated)
-      case Trees.BinOp(And, l, r, _) if !negated        =>
-        holds(l, false) || holds(r, false)
-      case Trees.BinOp(Or, l, r, _) if negated =>
-        holds(l, true) || holds(r, true)
-      case Trees.BinOp(op, l, r, _) =>
+      case Trees.BinOp(And, l, r, _) if !negated        => holds(l, false) || holds(r, false)
+      case Trees.BinOp(Or, l, r, _) if negated          => holds(l, true) || holds(r, true)
+      case Trees.BinOp(op, l, r, _)                     =>
         val effOp = if !negated then op else negateCmp(op)
         val cOnLeft = counts(l, r)
         val cOnRight = counts(r, l)
