@@ -834,6 +834,13 @@ Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is i
 Each type that satisfies the capability proves it in its own body, or the
 body is `E107`.
 
+For any value with a `size`, the prelude has `ofSize`. This function gives
+256 counts, and its callers may read each of them without `OutOfBounds`:
+
+```fixed
+fn zeros() -> is Counts + ofSize(256) = Updating.tabulate(256, (_i) -> 0)
+```
+
 A refinement of a data value reads the sizes of its fields the same way:
 
 ```fixed

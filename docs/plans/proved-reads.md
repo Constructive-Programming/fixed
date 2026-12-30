@@ -85,7 +85,9 @@ That table was made before the first of these decisions of the owner (2026-12-30
   square image and `radon`, `filtered` and `backProjected` say their sides, so only `main` still names the effect, for the
   test before `rmse`. In `registration` no function names it: `halved` returns an image of `ofSides(n / 2, n / 2)`, since an
   argument of a refinement may be arithmetic (`spec/type_system.md` Rule 6.3.3), and `information` requires the 1024
-  cells that `pairs` states.
+  cells that `pairs` states. In `filter_grid` and `filter_chain` no function names it either: `weighed` requires 25
+  weights and a position of the image, and `level` gives one of 256 levels. The generator `ofSize` is in the prelude
+  (`spec/stdlib.md` Rule S4.14.b).
 - **Stage 3 is a pair of functions from one declaration.** Built (`typer/Requirements.scala`, `spec/effects.md` Rule
   E3.6.e.14). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
   OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested

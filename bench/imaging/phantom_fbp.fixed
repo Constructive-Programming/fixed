@@ -62,9 +62,6 @@ fn phantom(n: u64) -> is Image + ofSides(n, n) with Overflow =
 
 type Values = RandomAccess of (f64, u64)
 
-fn ofSize(n: u64) -> cap of Values =
-    prop long: Self.size() == n
-
 fn cosines(n: u64) -> is Line + ofSize(n) = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
 
 fn sines(n: u64) -> is Line + ofSize(n) = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())

@@ -145,8 +145,8 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       ir(name, src, Mode.Default).linesIterator.count(_.contains(boundsAbort))
     assertEquals(
       List("filter_chain", "filter_grid", "phantom_fbp").map(tested),
-      List(3, 3, 1),
-      "the histogram's loop has two versions"
+      List(0, 0, 1),
+      "the filters state every size; the main of `phantom_fbp` tests the sizes before `rmse`"
     )
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):

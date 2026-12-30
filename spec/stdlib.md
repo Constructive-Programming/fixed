@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.66
+**Status:** Draft v0.3.67
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.66.** New Rule S4.14.b (owner's decision of 2026-12-30): the generator `ofSize`.
 
 **Changes from v0.3.65.** New Rule S4.16.j (owner's decision of 2026-12-30): `U16s` and `F32s`, bytes read as numbers by position.
 
@@ -1188,6 +1190,15 @@ An ordered sequence of `Part`s. `cons` and `empty` are its constructor requireme
 - A satisfaction that counts does so with `wrappingAdd`, which performs nothing and, by the assumption, never wraps. One that counts with `n + 1` performs `Overflow`, which the requirement does not allow (`E080`).
 - `Sized` promises no cost. A `List` satisfies it, and its `size` visits each element; an `Array` reads its size. A program does not choose between the two: it asks for what it does with the value, such as `RandomAccess` for reads by position, and the compiler takes a representation that has it.
 - The prelude's body for a `List` is `self.foldRight(0, (_x, n) -> n.wrappingAdd(1))`. A prop may read it (`spec/properties.md` Rule P4.2.c), so `forall (a: List of u64, f: u64 -> u64) -> a.map(f).size == a.size` is `proved`. What runs is the generated loop.
+
+**Rule S4.14.b (A stated size).** (Owner's decision of 2026-12-30.) The generator `ofSize` says how many elements a value has, as `ofSides` does for the sides of a `Grid` (Rule S4.16.f):
+
+```fixed
+fn ofSize(n: u64) -> cap of (C is Sized of (A, u64)) =
+    prop long: Self.size() == n
+```
+
+`-> is Counts + ofSize(256)` states it of a result, and `w: is Values + ofSize(25)` requires it of a parameter (`spec/effects.md` Rule E3.6.e). It is in the prelude until the standard library has modules (`docs/plans/implementation-plan.md`, item 59).
 
 ### 4.15 `cap Decimal` and `data BigDecimal`
 

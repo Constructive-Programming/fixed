@@ -15,9 +15,6 @@ type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
 type Values = RandomAccess of (u64, u64)
 
-fn ofSize(n: u64) -> cap of Values =
-    prop long: Self.size() == n
-
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 

@@ -250,7 +250,7 @@ User cycles in millions, each change alone by hand-edited code, then both as bui
 | `phantom_fbp` | 853.7 | 857.0 | 834.4 | 847.0 | 840.0 |
 | `lodopab_fbp` | 2220.6 | 2302.8 | 2272.1 | 2303.3 | 2276.2 |
 
-The checks left in `filter_chain` (the histogram's test and count, the truncations, the zero divisor) take 3.7 of its 60 million cycles together. They need facts of a fold's accumulator, so they stay.
+The checks left in `filter_chain` (the histogram's test and count, the truncations, the zero divisor) take 3.7 of its 60 million cycles together. They need facts of a fold's accumulator, so they stay. (Since 2026-12-30 no bounds test is left: the program states the size of the counts, and `level` holds its result below 256; `docs/plans/proved-reads.md`.)
 
 **The same program over `Grid`** (S10, built 2026-12-22). `filter_chain` written with `Grid.tabulate` and `img.at(x, y)` took 76.8 million cycles, 1.28 times C, against 58.7 for the flat form of `bench/imaging`. Two checks in the pixel loop explain it. Either one makes LLVM load the 25 weights of the blur again for each pixel, so the two changes gain more together:
 

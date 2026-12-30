@@ -155,6 +155,13 @@ class MemberRefinementSuite extends munit.FunSuite:
       "fn six(i: u64 is indexBelow(5)) -> u64 = i\nfn f() -> Own = Updating.tabulate(6, six)" -> List(E107 -> "six")
     )
 
+  test("the prelude's ofSize states the size of a result and requires that of a parameter, on every type"):
+    val read = "fn last(w: is RandomAccess of (u64, u64) + ofSize(3)) -> u64 = w.at(2)\n"
+    def of(n: Int) = read +
+      s"fn made() -> is Own + ofSize(3) = Updating.tabulate($n, (i) -> i)\nfn f() -> u64 = last(made())"
+    accepted(of(3))
+    refused(of(4) -> List(E107 -> "Updating.tabulate(4, (i) -> i)"))
+
   test("a side of a program's grid is what its body gives, not a field of that name"):
     val own = framed("self")
     accepted(s"${own}fn f(r: Raster of u64) -> Framed =\n" +

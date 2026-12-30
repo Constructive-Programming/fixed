@@ -138,6 +138,10 @@ cap Empty:
 cap Sized of (Part, Size is Numeric):
     fn size -> Size
 
+// A refinement: exactly `n` elements (spec/stdlib.md Rule S4.14.b).
+fn ofSize(n: u64) -> cap of (C is Sized of (A, u64)) =
+    prop long: Self.size() == n
+
 // Only an explicit satisfaction connects size to successful zero-based lookup (Rule S4.16).
 type DenseIndex = Numeric + PartialOrd
 
