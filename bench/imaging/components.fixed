@@ -26,14 +26,14 @@ data Path:
     Up(rest: Path)
 
 // The first pixel of the component of `i`: each parent comes before its child, so the walk ends, and is a position.
-fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 is within(parent) with OutOfBounds =
+fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 is within(parent) =
     Path.unfold(i, (i, build) ->
         let p = parent.at(i)
         if p < i: Path.Up(build(p)) else: Path.First(i)
     ).fold((i) -> i, (i) -> i)
 
 // The components of `a` and `b` made one, under the earlier first pixel.
-fn joined(parent: Labels, a: u64 is within(parent), b: u64 is within(parent)) -> Labels with OutOfBounds =
+fn joined(parent: Labels, a: u64 is within(parent), b: u64 is within(parent)) -> Labels =
     let (ra, rb) = (root(parent, a), root(parent, b))
     if ra < rb: parent.set(rb, ra)
     else if rb < ra: parent.set(ra, rb)

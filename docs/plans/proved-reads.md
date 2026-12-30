@@ -1,6 +1,6 @@
 # A proved read performs nothing
 
-**Status:** 2026-12-30. Approved by the owner. Stage 1 is built (`typer/OwnSizes.scala`); stage 2 is next.
+**Status:** 2026-12-30. Approved by the owner. Stages 1 (`typer/OwnSizes.scala`) and 2 (`typer/Reads.scala`) are built; stage 3 is to be decided.
 
 ## The problem
 

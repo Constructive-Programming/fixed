@@ -58,7 +58,7 @@ fn sobel(img: Image) -> Image with Overflow + OutOfBounds =
         (gx * gx + gy * gy).sqrt()
     )
 
-fn greatest(img: RandomAccess of (f32, u64)) -> f32 with OutOfBounds =
+fn greatest(img: RandomAccess of (f32, u64)) -> f32 =
     upto(img.size()).fold(0.0, (m, i) -> if m.ieeeLt(img.at(i)): img.at(i) else: m)
 
 fn level(v: f32, scale: f32) -> u64 with Overflow = (v * scale).truncateToU64()
@@ -85,7 +85,7 @@ fn equalised(img: RandomAccess of (f32, u64)) -> Line with Overflow + OutOfBound
     let total = img.size().toF32()
     Updating.tabulate(img.size(), (i) -> cdf.at(level(img.at(i), scale)).toF32() * 255.0 / total)
 
-fn checksum(img: is RandomAccess of (f32, u64)) -> f64 with OutOfBounds =
+fn checksum(img: is RandomAccess of (f32, u64)) -> f64 =
     upto(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
 
 fn main() -> () with Console + Decode + Overflow + OutOfBounds =

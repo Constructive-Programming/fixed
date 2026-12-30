@@ -29,7 +29,7 @@ fn diagonal(g: Raster of u64) -> Raster of u64 =
 
 fn boxes(n: u64) -> Boxed = Updating.tabulate(n, (i) -> i)
 
-fn bumped(b: Boxed) -> Boxed with OutOfBounds + Overflow =
+fn bumped(b: Boxed) -> Boxed with Overflow =
     upto(b.size()).fold(b, (c, i) -> c.set(i, c.at(i) + 1))
 
 fn squares() -> Raster of u64 with Overflow = Grid.tabulate(3, 2, (_x, _y) -> 0)

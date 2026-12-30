@@ -76,7 +76,7 @@ fn volume(
             f(i % width, i / width % height, i / width / height)
         ))
 
-fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 with OutOfBounds =
+fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 =
     v.cells.at((z * v.height + y) * v.width + x)
 
 // The size: the first line of standard input (0 if it is not a number).
@@ -148,7 +148,7 @@ fn between(a: f64, b: f64, f: f64) -> f64 = a * (1.0 - f) + b * f
 
 // The four neighbours of column `x + fx` and row `y + fy` in plane `z`, weighted.
 fn bilinear(v: Volume, x: u64 is beforeColumn(v), y: u64 is beforeRow(v), z: u64 is plane(v), fx: f64, fy: f64)
-    -> f64 with OutOfBounds =
+    -> f64 =
     between(
         between(voxel(v, x, y, z), voxel(v, x + 1, y, z), fx),
         between(voxel(v, x, y + 1, z), voxel(v, x + 1, y + 1, z), fx),
@@ -156,7 +156,7 @@ fn bilinear(v: Volume, x: u64 is beforeColumn(v), y: u64 is beforeRow(v), z: u64
     )
 
 // The volume at (u, v, w), in cells, between its eight neighbours; 0 past the edge.
-fn trilinear(img: Volume, u: f64, v: f64, w: f64) -> f64 with Overflow + OutOfBounds =
+fn trilinear(img: Volume, u: f64, v: f64, w: f64) -> f64 with Overflow =
     if (0.0).ieeeLe(u) && u.ieeeLt((img.width - 1).toF64()) &&
         (0.0).ieeeLe(v) && v.ieeeLt((img.height - 1).toF64()) &&
         (0.0).ieeeLe(w) && w.ieeeLt((img.depth - 1).toF64()):
@@ -170,7 +170,7 @@ fn trilinear(img: Volume, u: f64, v: f64, w: f64) -> f64 with Overflow + OutOfBo
 // Plane k, row j, column i: the integral along the ray from the source at angle k to that cell of the detector. The
 // ray is cut at n equal depths, `depth` being the distance towards the source.
 fn projected(img: Volume is cube(), o: Orbit is around(img))
-    -> Volume is like(img) with Overflow + OutOfBounds =
+    -> Volume is like(img) with Overflow =
     let n = img.width
     let half = n.toF64() / 2.0
     // Every ray has its samples at the same depths.
@@ -191,7 +191,7 @@ fn projected(img: Volume is cube(), o: Orbit is around(img))
     )
 
 // Each projection times the cosine of the angle between its ray and the central one.
-fn weighted(p: Volume is cube()) -> Volume is like(p) with Overflow + OutOfBounds =
+fn weighted(p: Volume is cube()) -> Volume is like(p) with Overflow =
     let n = p.width
     volume(n, n, n, (i, j, k) ->
         let (a, b) = (centre(i, n), centre(j, n))
@@ -207,7 +207,7 @@ fn ramLak(n: u64) -> Array of f64 =
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(p: Volume is cube()) -> Volume is like(p) with Overflow + OutOfBounds =
+fn filtered(p: Volume is cube()) -> Volume is like(p) with Overflow =
     let n = p.width
     let h = ramLak(n)
     volume(n, n, n, (i, j, k) ->
@@ -217,7 +217,7 @@ fn filtered(p: Volume is cube()) -> Volume is like(p) with Overflow + OutOfBound
 // The rays from each place through a column of voxels differ only in height, so how much each grows from the voxel to
 // the detector, and the detector column it meets, are computed once for the column.
 fn backProjected(q: Volume is cube(), o: Orbit is around(q))
-    -> Volume is like(q) with Overflow + OutOfBounds =
+    -> Volume is like(q) with Overflow =
     let n = q.width
     let half = n.toF64() / 2.0
     let last = (n - 1).toF64()
@@ -256,7 +256,7 @@ fn grey(v: f64) -> u8 with Overflow =
     else: (v * 255.0).truncateToU8()
 
 // The slice in the middle of the volume, as an image.
-fn writePgm(img: Volume is cube()) -> () with Console + Overflow + OutOfBounds =
+fn writePgm(img: Volume is cube()) -> () with Console + Overflow =
     Console.printLine("P5")
     Console.printLine(img.width.show().concat(" ").concat(img.height.show()))
     Console.printLine("255")

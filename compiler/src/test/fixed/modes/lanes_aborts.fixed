@@ -8,12 +8,12 @@ type Row = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn total(a: Row) -> u64 with Overflow + OutOfBounds = upto(a.size()).fold(0, (s, i) -> s + a.at(i))
+fn total(a: Row) -> u64 with Overflow = upto(a.size()).fold(0, (s, i) -> s + a.at(i))
 
 // Every position from `bad` on fails, each with its own position.
 fn from(n: u64, bad: u64) -> Row with Fail of u64 = Updating.tabulate(n, (i) -> if i >= bad: Fail.fail(i) else: i)
 
-fn lowest(n: u64, bad: u64) -> u64 with Overflow + OutOfBounds =
+fn lowest(n: u64, bad: u64) -> u64 with Overflow =
     handle total(from(n, bad)):
         Fail.fail(i) => 1000 + i
         return(v) => v
@@ -25,20 +25,20 @@ fn named(n: u64, bad: u64) -> Row with Fail of String =
         if i >= bad: Fail.fail(s.concat("!")) else: if s == "at 7": 100 else: i
     )
 
-fn message(n: u64, bad: u64) -> String with Overflow + OutOfBounds =
+fn message(n: u64, bad: u64) -> String with Overflow =
     handle total(named(n, bad)).show():
         Fail.fail(s) => s
         return(v) => v
 
 // Overflow from position 3 on, division by zero at 5.
-fn arithmetic(n: u64, k: u64) -> String with OutOfBounds =
+fn arithmetic(n: u64, k: u64) -> String =
     handle total(Updating.tabulate(n, (i) -> (k - i) / (5 - i))).show():
         Overflow.overflow() => "overflow"
         DivideByZero.divideByZero() => "divide"
         return(v) => v
 
 // Each position handles its own failure, so none leaves a lane.
-fn inside(n: u64) -> u64 with Overflow + OutOfBounds =
+fn inside(n: u64) -> u64 with Overflow =
     total(Updating.tabulate(n, (i) ->
         handle check(i):
             Fail.fail(s) => if s == "three 6": 1000 else: 1

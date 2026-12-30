@@ -137,7 +137,7 @@ fn grey(v: f64) -> u8 with Overflow =
     else if (1.0).ieeeLe(v): 255
     else: (v * 255.0).truncateToU8()
 
-fn writePgm(img: Image) -> () with Console + Overflow + OutOfBounds =
+fn writePgm(img: Image) -> () with Console + Overflow =
     let cells = img.pixels
     Console.printLine("P5")
     Console.printLine(img.width.show().concat(" ").concat(img.height.show()))

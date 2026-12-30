@@ -17,13 +17,13 @@ Liar satisfies Updating of (u64, u64):
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn total(a: Image) -> u64 with Overflow + OutOfBounds = upto(a.size()).fold(0, (s, i) -> s + a.at(i))
+fn total(a: Image) -> u64 with Overflow = upto(a.size()).fold(0, (s, i) -> s + a.at(i))
 
 fn double(a: Image) -> Image with Overflow + OutOfBounds = Updating.tabulate(a.size(), (i) -> a.at(i) * 2)
 
-fn guarded(a: Image, i: u64) -> u64 with OutOfBounds = if i < a.size(): a.at(i) else: 0
+fn guarded(a: Image, i: u64) -> u64 = if i < a.size(): a.at(i) else: 0
 
-fn local() -> u64 with Overflow + OutOfBounds =
+fn local() -> u64 with Overflow =
     let b = Updating.tabulate(8, (i) -> i)
     let c = b.set(7, 70)
     if total(c) > 0: c.at(7) else: 0

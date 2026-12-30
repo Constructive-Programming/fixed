@@ -3,7 +3,7 @@
 // crossed, after, inner, taller).
 use std.io.Console
 
-fn cell(n: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+fn cell(n: u64, x: u64, y: u64) -> u64 with Overflow =
     let b = Updating.tabulate(n * n, (i) -> i)
     if x < n && y < n: b.at(y * n + x) else: 1000
 
@@ -20,7 +20,7 @@ fn turned(n: u64, k: u64) -> u64 with Arithmetic + OutOfBounds =
         b.at(x * n + y))
     if k < c.size(): c.at(k) else: 1000
 
-fn wide(w: u64, h: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+fn wide(w: u64, h: u64, x: u64, y: u64) -> u64 with Overflow =
     let b = Updating.tabulate(w * h, (i) -> i)
     if x < w && y < h: b.at(y * w + x) else: 1000
 
@@ -39,7 +39,7 @@ fn crossed(w: u64, h: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
         b.at(y * w + x)
     else: 1000
 
-fn paired(n: u64, i: u64) -> u64 with Arithmetic + OutOfBounds =
+fn paired(n: u64, i: u64) -> u64 with Arithmetic =
     let b = Updating.tabulate(n * n, (j) -> j)
     let (x, y) = (i % n, i / n)
     if i < n * n: b.at(y * n + x) else: 1000

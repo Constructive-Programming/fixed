@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.61
+**Status:** Draft v0.3.62
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.3.61.** Rule S4.16.e (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 2): a read whose position is proved performs no `OutOfBounds`, on every type.
 
 **Changes from v0.3.60.** Rules S4.16.b and S4.16.i (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 1): `validIndex` is a law that a satisfaction has to discharge, `E112` where it stays open (before, `W116`), and the compiler shows it of the bodies of `get` and `size`. An `at` that a type writes itself has a value at each position, or is `E112`.
 
@@ -1397,13 +1399,18 @@ For `a.u16Le(i)` and `a.f32Le(i)` (Rule S4.16.d) the goal is that the last byte 
 
 Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array; the size that `tabulate` and `set` give is also a law of every type (Rule S4.16.i), but the positions that `tabulate` passes are not. A read without a test rests on none of a program's laws: the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
-The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
+Where the goal is proved, the read performs no `OutOfBounds` either, and the effect leaves its row as `Overflow` does (`spec/effects.md` Rule E3.6.e). This holds on every type, known or not: each satisfaction discharges `validIndex`, and an `at` of its own has a value at each position (Rules S4.16.b and S4.16.i). Two reads keep the effect:
+
+- one whose proof takes the positions that a `tabulate` passes, or the sides of what `Grid.tabulate` builds, where the type built is not known to be the built-in one: no law states those;
+- `u16Le` and `f32Le` on a type that is not known to be the built-in array: `LittleEndian` has no law.
+
+The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
 
 ```fixed
-fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test
+fn total(a: Image) -> f64 = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))                     // no test, no effect
 fn past(a: Image, i: u64) -> f64 with OutOfBounds = if i <= a.size(): a.at(i) else: 0.0          // tested
 fn counts(raw: Bytes) -> f64 with OutOfBounds =
-    upto(raw.size() / 2).fold(0.0, (s, i) -> s + raw.u16Le(i * 2).toF64())                       // no test
+    upto(raw.size() / 2).fold(0.0, (s, i) -> s + raw.u16Le(i * 2).toF64())                       // no test; `Bytes` is a bound, so the effect stays
 ```
 
 **Rule S4.16.f (Values by column and row).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.5.)

@@ -415,7 +415,7 @@ object Typer:
     val s3 = winner.origin match
       case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
         requireBound(s2, memberBound(resolved, t, cap))
-      case Resolution.CapMember(_, m) => MemberFacts.met(Ranges.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
+      case Resolution.CapMember(_, m) => MemberFacts.met(Reads.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
       case _                          => s2
     val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
     val called = Ranges.builderCall(s3.copy(types = recorded), t)

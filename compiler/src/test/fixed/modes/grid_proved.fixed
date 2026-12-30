@@ -59,7 +59,7 @@ fn sides(o: Odd, g: Raster of u64) -> u64 with OutOfBounds =
 fn caught(read: () -> u64 with Overflow + OutOfBounds) -> String with Overflow =
     boundsOrNone(read).fold((v) -> v.show(), () -> "caught")
 
-fn main() -> () with Console + Overflow + OutOfBounds =
+fn main() -> () with Console + Overflow =
     let g = ramp(3, 2)
     Console.printLine(caught(() -> inside(g, 2, 1) + inside(g, 3, 1)))
     Console.printLine(caught(() -> swapped(g, 1, 2)))

@@ -822,8 +822,7 @@ final class Lower(
       entry.read(tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span))),
       ctype(ret, l.span),
       row.exists(_.isEmpty),
-      diag = Some(s"lambda @ ${diagLocation(l.span)}"),
-      reads = row.exists(_.forall(e => symbols.prelude.get("OutOfBounds").contains(e.sym)))
+      diag = Some(s"lambda @ ${diagLocation(l.span)}")
     )(k)
 
   /** A row variable that stands for no effect: solved to none, or left to what no value ever had. */

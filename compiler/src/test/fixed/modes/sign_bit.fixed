@@ -39,7 +39,7 @@ fn below(u: f64, n: u64) -> u64 with Overflow =
 fn free(u: f64, n: u64) -> u64 with Overflow =
     if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: 1000
 
-fn main() -> () with Console + Overflow + OutOfBounds =
+fn main() -> () with Console + Overflow =
     Console.printLine(any(u64.max).show())
     Console.printLine(line(4).at(3).show())
     Console.printLine(centre(u64.max, 4).show())

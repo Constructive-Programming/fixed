@@ -14,7 +14,7 @@ Cell satisfies Updating of (A, u64):
 
 fn make() -> is Updating of (f32, u64) = Updating.tabulate(1, (_) -> 2.5)
 
-fn main() -> () with Console + OutOfBounds =
+fn main() -> () with Console =
     let c = make()
     Console.printLine(c.at(0).show())
     Console.printLine(c.set(0, 1.5).at(0).show())

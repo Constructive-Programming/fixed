@@ -179,7 +179,7 @@ measurement):
   the static prover removes the effect, and an `unfold` whose
   termination is not established performs `Diverge` and is not fused.
   A step that reads an array is fused where the prover shows every
-  position in range, although its row keeps `OutOfBounds`: in a walk
+  position in range, since such a read has no effect: in a walk
   that goes on only while `p < i`, each `i` is at most the first one.
   The result of the `fold` can promise a refinement too, `-> u64 is
   within(parent)`: the compiler proves it of each leaf the step returns

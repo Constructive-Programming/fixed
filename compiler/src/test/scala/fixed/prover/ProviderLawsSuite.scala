@@ -58,6 +58,23 @@ class ProviderLawsSuite extends SlowTests:
     )
     fails.foreach(p => assert(compileCode(p).diagnostics.map(_.code).contains(DiagCode.E112), p))
 
+  test("a read whose position is proved performs no OutOfBounds, on every type; another one does"):
+    val words = "is RandomAccess of (u64, u64)"
+    val free = List(
+      s"fn f(a: $words) -> u64 = if 0 < a.size(): a.at(0) else: 0\n",
+      "fn f(a: is DenseIndexed of (u64, u64)) -> u64 = if 1 < a.size(): a.at(1) else: 0\n",
+      "fn f(g: is Grid of u64) -> u64 = if 1 < g.width && 1 < g.height: g.at(1, 1) else: 0\n",
+      "fn f(b: Array of u8) -> u16 = if 1 < b.size(): b.u16Le(0) else: 0\n"
+    )
+    free.foreach(p => assertEquals(compileCode(p).diagnostics.map(_.code), Nil, p))
+    val performs = List(
+      s"fn f(a: $words, i: u64) -> u64 = a.at(i)\n",
+      s"fn f(a: $words, i: u64) -> u64 = if i <= a.size(): a.at(i) else: 0\n",
+      "fn f(b: is DenseIndexed of (u8, u64) + LittleEndian) -> u16 = if 1 < b.size(): b.u16Le(0) else: 0\n",
+      s"fn f(a: $words) -> $words + Updating of (u64, u64) = Updating.tabulate(a.size(), (i) -> a.at(i))\n"
+    )
+    performs.foreach(p => assertEquals(compileCode(p).diagnostics.map(_.code), List(DiagCode.E080), p))
+
   test("DenseIndexed.validIndex is per satisfaction, including through extends, and is E112 where it stays open"):
     val code =
       """|cap Positions extends DenseIndexed of (u64, u64)

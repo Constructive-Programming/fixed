@@ -139,8 +139,18 @@ and `size` here. Where it cannot, the type gets `error[E112]`: write
 that writes its own `at` has to give a value at each position too.
 
 `at` aborts with `OutOfBounds` when the position is outside the array.
-Where the compiler proves that it is inside, the packed array reads
-with no test ([`stdlib.md` Rule S4.16.e](../stdlib.md)):
+Where the compiler proves that it is inside, the read has no such
+effect, on any type, and the packed array reads with no test
+([`stdlib.md` Rule S4.16.e](../stdlib.md)):
+
+```fixed
+fn total(a: is RandomAccess of (u64, u64)) -> u64 =
+    if 1 < a.size(): a.at(0).wrappingAdd(a.at(1)) else: 0
+```
+
+A position that `tabulate` passes is proved too, and the read has no
+test. The signature still names the effect where the type that is built
+is not known, because no law says which positions its `tabulate` passes:
 
 ```fixed
 fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with OutOfBounds =

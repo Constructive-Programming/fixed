@@ -55,7 +55,7 @@ fn shard(first: u32, stride: u32) -> u32 with Arithmetic =
         else: sum
     )
 
-fn digest(a: is RandomAccess of (u32, u64), seed: u32) -> u32 with Overflow + OutOfBounds =
+fn digest(a: is RandomAccess of (u32, u64), seed: u32) -> u32 with Overflow =
     indices(a.size()).fold(seed, (h, i) -> (step(h) + a.at(i)) % 65521)
 
 fn branch(a: Words, k: u32) -> u32 with Overflow + OutOfBounds =

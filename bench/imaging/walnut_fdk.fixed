@@ -73,7 +73,7 @@ fn volume(
             f(i % width, i / width % height, i / width / height)
         ))
 
-fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 with OutOfBounds =
+fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 =
     v.cells.at((z * v.height + y) * v.width + x)
 
 // The `f32` values of `raw` from the one at `start`, as a volume.
@@ -109,10 +109,10 @@ fn length(a: Vec) -> f64 = dot(a, a).sqrt()
 data Place:
     Place(source: Vec, middle: Vec, right: Vec, down: Vec, normal: Vec, far: f64, near: f64)
 
-fn vec(geometry: Volume is vectors(), i: u64 is below(4), k: u64 is plane(geometry)) -> Vec with OutOfBounds =
+fn vec(geometry: Volume is vectors(), i: u64 is below(4), k: u64 is plane(geometry)) -> Vec =
     Vec.Vec(voxel(geometry, 0, i, k), voxel(geometry, 1, i, k), voxel(geometry, 2, i, k))
 
-fn place(geometry: Volume is vectors(), k: u64 is plane(geometry)) -> Place with OutOfBounds =
+fn place(geometry: Volume is vectors(), k: u64 is plane(geometry)) -> Place =
     let source = vec(geometry, 0, k)
     let middle = along(vec(geometry, 1, k), source, -1.0)
     let (right, down) = (vec(geometry, 2, k), vec(geometry, 3, k))
@@ -126,11 +126,11 @@ fn middleOf(n: u64) -> f64 = (n.toF64() - 1.0) / 2.0
 
 // Coordinate `c` of the ray from the source of place k to the cell `a` columns and `b` rows from the detector's middle.
 fn ray(geometry: Volume is vectors(), c: u64 is below(3), k: u64 is plane(geometry), a: f64, b: f64)
-    -> f64 with OutOfBounds =
+    -> f64 =
     voxel(geometry, c, 1, k) - voxel(geometry, c, 0, k) + voxel(geometry, c, 2, k) * a + voxel(geometry, c, 3, k) * b
 
 // The projections times the cosine of the angle between each ray and the normal of the detector.
-fn weighted(p: Volume, geometry: Volume is vectors() + places(p)) -> Volume is like(p) with Overflow + OutOfBounds =
+fn weighted(p: Volume, geometry: Volume is vectors() + places(p)) -> Volume is like(p) with Overflow =
     let far = Updating.tabulate(p.depth, (k) -> place(geometry, k).far) is Array of f64
     volume(p.width, p.height, p.depth, (i, j, k) ->
         let (a, b) = (i.toF64() - middleOf(p.width), j.toF64() - middleOf(p.height))
@@ -148,7 +148,7 @@ fn ramLak(n: u64, step: f64) -> Array of f64 =
     )
 
 // The rows of each projection filtered; `step` is that of the detector scaled to pass through the axis.
-fn filtered(p: Volume, step: f64) -> Volume is like(p) with Overflow + OutOfBounds =
+fn filtered(p: Volume, step: f64) -> Volume is like(p) with Overflow =
     let h = ramLak(p.width, step)
     volume(p.width, p.height, p.depth, (i, j, k) ->
         upto(p.width).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
@@ -168,7 +168,7 @@ fn direction(at: Place, r: u64, width: u64, height: u64) -> Vec =
 
 // Plane k: the 3 × 4 matrix of place k, its last column for the position of the source.
 fn matrices(geometry: Volume is vectors(), width: u64, height: u64)
-    -> Volume is matricesOf(geometry) with Overflow + OutOfBounds =
+    -> Volume is matricesOf(geometry) with Overflow =
     volume(4, 3, geometry.depth, (c, r, k) ->
         let at = place(geometry, k)
         let d = direction(at, r, width, height)
@@ -180,7 +180,7 @@ fn matrices(geometry: Volume is vectors(), width: u64, height: u64)
 
 // Row `r` of matrix `k` at a point.
 fn applied(m: Volume is fourWide(), r: u64 is row(m), k: u64 is plane(m), px: f64, py: f64, pz: f64)
-    -> f64 with OutOfBounds =
+    -> f64 =
     voxel(m, 0, r, k) * px + voxel(m, 1, r, k) * py + voxel(m, 2, r, k) * pz + voxel(m, 3, r, k)
 
 // Between `a` and `b`, at `f` of the way.
@@ -188,7 +188,7 @@ fn between(a: f64, b: f64, f: f64) -> f64 = a * (1.0 - f) + b * f
 
 // The four neighbours of column `x + fx` and row `y + fy` in plane `z`, weighted.
 fn bilinear(v: Volume, x: u64 is beforeColumn(v), y: u64 is beforeRow(v), z: u64 is plane(v), fx: f64, fy: f64)
-    -> f64 with OutOfBounds =
+    -> f64 =
     between(
         between(voxel(v, x, y, z), voxel(v, x + 1, y, z), fx),
         between(voxel(v, x, y + 1, z), voxel(v, x + 1, y + 1, z), fx),
@@ -196,7 +196,7 @@ fn bilinear(v: Volume, x: u64 is beforeColumn(v), y: u64 is beforeRow(v), z: u64
     )
 
 // The volume of side n, its cells `cell` millimetres wide about the origin.
-fn backProjected(q: Volume, m: Volume is matricesOf(q), n: u64, cell: f64) -> Volume with Overflow + OutOfBounds =
+fn backProjected(q: Volume, m: Volume is matricesOf(q), n: u64, cell: f64) -> Volume with Overflow =
     let (right, bottom) = ((q.width - 1).toF64(), (q.height - 1).toF64())
     volume(n, n, n, (x, y, z) ->
         let (px, py) = ((x.toF64() - middleOf(n)) * cell, (y.toF64() - middleOf(n)) * cell)

@@ -167,4 +167,4 @@ class ParamRefinementSuite extends munit.FunSuite, EmitHarness:
     assertEquals(checks(program), 0)
     val open =
       compileCode(program.replace("y: u64 is row(v)", "y: u64")).diagnostics.filter(_.isError).map(_.message).distinct
-    assertEquals(open, List("effect Overflow is not declared by voxel"))
+    assertEquals(open, List("OutOfBounds", "Overflow").map(e => s"effect $e is not declared by voxel"))

@@ -36,7 +36,7 @@ fn noisy(n: u64) -> Image with Overflow =
     )
 
 // The smaller of the values at `i` and `j` in place `i`, the greater in place `j`.
-fn ordered(w: Window, i: u64 is within(w), j: u64 is within(w)) -> Window with OutOfBounds =
+fn ordered(w: Window, i: u64 is within(w), j: u64 is within(w)) -> Window =
     let (a, b) = (w.at(i), w.at(j))
     if b.ieeeLt(a): w.set(i, b).set(j, a) else: w
 

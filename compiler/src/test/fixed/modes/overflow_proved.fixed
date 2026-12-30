@@ -11,7 +11,7 @@ fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
     else if x + d - 2 >= n: n - 1
     else: x + d - 2
 
-fn square(n: u64) -> u64 with Overflow + OutOfBounds =
+fn square(n: u64) -> u64 with Overflow =
     let b = Updating.tabulate(n * n, (i) -> i)
     if n > 1: near(n - 1, 4, n) + b.at(0) else: 0
 

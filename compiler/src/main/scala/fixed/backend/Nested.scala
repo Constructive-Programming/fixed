@@ -42,8 +42,7 @@ private[backend] trait Nested:
     )
 
   /** A closure over `body`: a code function taking the closure first, then `params`. Its captures
-    * ([[captures]]) are loaded from the closure on entry. With `pure`, its code is in `pureCode`, and with `reads`, a
-    * row of `OutOfBounds` alone, where no read in the body needs its test ([[Arrays.safeReads]]); with `fip`, the
+    * ([[captures]]) are loaded from the closure on entry. With `pure`, its code is in `pureCode`; with `fip`, the
     * contract, name and position of a nested `fip fn`, it is in `nestedFips`, unless it captures a witness or a
     * table: code of a generic function's baseline version, which is checked through its clones.
     */
@@ -57,8 +56,7 @@ private[backend] trait Nested:
       name: Option[String] = None,
       codeName: Option[String] = None,
       diag: Option[String] = None,
-      handler: Boolean = false,
-      reads: Boolean = false
+      handler: Boolean = false
   )(k: Var => Expr): Expr =
     val code = codeName.getOrElse(s"lambda.${ids.next()}")
     if handler then handlerCodes += code
@@ -69,7 +67,7 @@ private[backend] trait Nested:
       if diverging(s.name) then diverging += code
     }
     val lowered = owner.withValue(code)(body)
-    if pure || reads && Arrays.safeReads(lowered) then pureCode += code
+    if pure then pureCode += code
     val captures = this.captures(lowered, self.toList ++ params)
     val witnessed = captures.exists(c => c.ctype == CType.Witness || c.ctype == CType.Table)
     fip.filterNot(_ => witnessed).foreach { case (level, (name, at)) =>
