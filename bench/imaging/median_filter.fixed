@@ -40,17 +40,16 @@ fn ordered(w: Window, i: u64 is within(w), j: u64 is within(w)) -> Window =
     let (a, b) = (w.at(i), w.at(j))
     if b.ieeeLt(a): w.set(i, b).set(j, a) else: w
 
-fn median(img: Image, x: u64, y: u64) -> f32 with Overflow + OutOfBounds =
+fn median(img: Image, x: u64 is columnOf(img), y: u64 is rowOf(img)) -> f32 with Overflow =
     let window = Updating.tabulate(25, (i) -> img.at(near(x, i % 5, img.width), near(y, i / 5, img.height)))
     range(0, 13).fold(window, (w, i) -> range(i + 1, 25).fold(w, (v, j) -> ordered(v, i, j))).at(12)
 
-fn filtered(img: Image) -> Image with Overflow + OutOfBounds =
+fn filtered(img: Image) -> Image with Overflow =
     Grid.tabulate(img.width, img.height, (x, y) -> median(img, x, y))
 
-fn main() -> () with Console + Decode + Overflow + OutOfBounds =
-    let n = readSize()
-    let img = filtered(noisy(n))
-    let sum = range(0, n).fold(0.0, (acc, y) ->
-        range(0, n).fold(acc, (s, x) -> s + (img.at(x, y) - clean(x, y)).abs().toF64())
+fn main() -> () with Console + Decode + Overflow =
+    let img = filtered(noisy(readSize()))
+    let sum = range(0, img.height).fold(0.0, (acc, y) ->
+        range(0, img.width).fold(acc, (s, x) -> s + (img.at(x, y) - clean(x, y)).abs().toF64())
     )
     Console.printLine(sum.show())

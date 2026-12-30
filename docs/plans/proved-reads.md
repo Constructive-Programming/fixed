@@ -87,7 +87,8 @@ That table was made before the first of these decisions of the owner (2026-12-30
   argument of a refinement may be arithmetic (`spec/type_system.md` Rule 6.3.3), and `information` requires the 1024
   cells that `pairs` states. In `filter_grid` and `filter_chain` no function names it either: `weighed` requires 25
   weights and a position of the image, and `level` gives one of 256 levels. The generator `ofSize` is in the prelude
-  (`spec/stdlib.md` Rule S4.14.b).
+  (`spec/stdlib.md` Rule S4.14.b). `median_filter` names it nowhere: `median` takes a position of the image, and `main`
+  walks the sides of the image it reads.
 - **Stage 3 is a pair of functions from one declaration.** Built (`typer/Requirements.scala`, `spec/effects.md` Rule
   E3.6.e.14). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
   OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested
