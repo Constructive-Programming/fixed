@@ -541,11 +541,11 @@ What the first programs with such members showed, all repaired:
 
 A package can export `pub Tree satisfies Parallel` since members take `Cleanup of T` for their own type parameters (2026-12-29).
 
-## Proposal: a lane keeps what it is lent (2026-12-30, not decided)
+## Proposal: a lane keeps what it is lent (2026-12-30, agreed, waits for the design of `race`)
 
-**Not to be built yet** (owner, 2026-12-30): it is to be reviewed together with the other open work on lanes and concurrency,
-which the end of this section lists. Until then Rules MM17.1.a, MM17.2 and MM17.3 of `spec/memory_management.md` stand as
-they are.
+**Not to be built yet** (owner, 2026-12-30): the owner agrees with it once the design of `race` and of cancelled lanes is
+settled. The end of this section has the answers and the other open work on lanes and concurrency that it touches. Until then
+Rules MM17.1.a, MM17.2 and MM17.3 of `spec/memory_management.md` stand as they are.
 
 **The problem.** A lane changes no count of a value it is lent (decision 4). So it cannot put such a value into its result,
 except where the parent can make the reference before the fork (Rule MM17.1.a): the value is whole, a `par` passes it on, and
@@ -559,11 +559,11 @@ every path uses it equally often. What that gives (2026-12-30; `ws` an array of 
 | `ps.parMap((p) -> p.name)`, and with `Row.Row(p.age, p.name)` | `E113` | runs in lanes |
 | `ws.parMap((w) -> if short(w): w.concat("0") else: w)` | `E113` | runs in lanes |
 | `Updating.tabulate(n, (i) -> Row.Row(i, label))` | in order | runs in lanes |
-| `ws.parMap((w) -> w.bytes().size())` | `E113` | `E113`: what holds `w` ends in the lane |
+| `ws.parMap((w) -> w.bytes().size())` | `E113` | runs in lanes if a lane may give a reference back (point 4 below) |
 
 **The rule.** A lane may put a value it was lent, or a part of one, into its result, on any path and any number of times. The
 one condition is on what holds the value, a cell or the result of a call: the lane hands it on. It does not drop it, take it
-apart or test its count.
+apart or test its count. Point 4 of the answers below lifts the first of these three.
 
 **Why it is sound.** What a lane does depends on the counts of its own cells only, so no lane reads the count that changes,
 and the lender keeps the value alive until the lanes have ended. It follows that a reference can be made at any moment of the
@@ -614,8 +614,7 @@ rule.
 **What it does not do.** A value that a lane keeps for a while and gives up again (`w.bytes().size()`), one that it takes
 apart to rebuild it (a tree with one more element), and reuse in place inside lanes. For the first there are two ways: the
 compiler sees that the cell ends in the lane and makes no reference for it, or a lane may give a reference back. The model
-allows the second at any moment (`release_gain`), but a drop would have to tell a lent cell from one of the lane's own, at
-run time.
+allows the second at any moment (`release_gain`), and the owner agrees with it (point 4 below).
 
 ### To review with it
 
@@ -631,14 +630,28 @@ run time.
 | Lanes that call closures or members of a package | gap 16 of `docs/feature-matrix.md` | A version for lanes of a function that keeps its argument has the same obstacle |
 | `tabulate` on the GPU | step 8 of the order of work | One work item an element has no lane to add up in, so a captured value would cost what the first row of the table shows |
 
-**To decide**, in this order:
+**The owner's answers** (2026-12-30). Nothing of this is built before the design of point 1 is settled.
 
-1. Does `race` wait until the side that lost has stopped? If it does, all lanes end before their parent goes on, and one
-   memory rule does for `par`, for cancelled lanes and for `race`. Recommended.
-2. Where does a lane look whether it is cancelled? Between two elements, or two runs, costs least and leaves nothing in hand.
-3. May a lane change a count with an atomic addition, as above? Recommended, once 1 is settled.
-4. May a lane also give a reference back? Not recommended before a program needs it, since every drop in a lane would pay for
-   the test.
+1. **`race` cancels the other side.** It is not enough that it waits until that side ends by itself.
+2. **How a lane sees that it is cancelled is left for later**, with the design of cancelled lanes. The first proposal is that
+   it is observed as an effect, an interruption.
+3. **A lane may change a count with an atomic addition**, once point 1 is settled.
+4. **A lane may give a reference back**, once point 1 is settled. So the condition on what holds the value falls away for a
+   lane that drops it, and `ws.parMap((w) -> w.bytes().size())` can run in lanes. Taking it apart to reuse its cell stays
+   refused.
+
+What follows for the design (author's notes, not decided and not modelled):
+
+- **An interruption that is an abortive effect needs little that is new.** Such effects may enter a lane already (Rule
+  Q5.13.a.1), and a lane that aborts drops what it owns. With point 4 that includes the references it made to lent values, so
+  a cancelled lane may have such a cell in hand.
+- **A lane still runs between the moment it is cancelled and the moment it sees that.** Until then it reads what it was lent.
+  So either the program goes on after `race` only when the cancelled side has stopped, or what the side was lent has to live
+  without its lender, with the counts of `spec/memory_management.md` §17.4. This is what is left to settle of point 1.
+- **A drop in a lane may need no test for a lent cell.** While a lane holds a reference it made, the count is 2 or more: its
+  own and that of the lender. So a count of 1 says that the cell is the lane's alone, and it may be freed; any other is
+  lowered by an atomic subtraction. This does not hold for a captured value whose additions the lane has still to add, so the
+  two ways of counting need a design that fits both.
 
 ## Numbered refusals
 
@@ -681,7 +694,7 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   Now a parameter that is only read has a copy for lanes too, unless everything it reaches only reads it
   (`Kept.settled`).
 - **Results that keep a lent value.** A `par` has this for whole values (Rule MM17.1.a). For the rest see "Proposal: a lane keeps
-  what it is lent" above (2026-12-30, not decided).
+  what it is lent" above (2026-12-30, agreed, waits for the design of `race`).
 - **Reuse in place inside lanes.** Decision 4 loses it for the input of a parallel tree fold: the new tree
   is built before the old one is dropped. It needs a fact that a whole tree has no sharing, not only its
   root: from types (an affine capability), from how the tree was built (the result of an `unfold` whose
@@ -709,8 +722,9 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   - `parFind`, for the same reason;
   - `race`, which cancels the side that lost.
 
-  To settle: at which points a lane looks, and what that costs a tight loop; what a cancelled lane releases, and in which
-  order. In the runtime today a lane skips work that has not started after a failure at a lower position (Rule Q5.13.c), but nothing
+  The first proposal for how a lane sees it is an effect, an interruption (owner, 2026-12-30). To settle: at which
+  points a lane looks, and what that costs a tight loop; what a cancelled lane releases, and in which order. In the
+  runtime today a lane skips work that has not started after a failure at a lower position (Rule Q5.13.c), but nothing
   stops a step that runs. What it has to do with values that a lane keeps is in "To review with it" above.
 - **`Concurrent`**: its operations with async I/O; how the side that lost a `race` is stopped, at which
   points it looks, and when its resources are released (`docs/plans/resource-ownership.md`). In the model
