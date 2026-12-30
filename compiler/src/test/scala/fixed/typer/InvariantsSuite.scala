@@ -45,6 +45,38 @@ class InvariantsSuite extends munit.FunSuite:
     List(raster("2, 2", "c"), raster("100, 100", ramp("10")), raster("3, 4", ramp("13")), raster("0, 7", ramp("1")))
       .foreach(code => assertEquals(errors(code).size, 1, code))
 
+  test("Rule 7.3.c: a constructor call upholds the invariant at the `of` values of the type expected"):
+    val low =
+      "data Low of (lo: u64 = 1, hi: u64 = 9):\n    Low(i: u64)\n    prop ok: forall (w: Self) -> w.lo <= w.i && w.i <= hi\n"
+    val holder = "data Holder of (k: u64):\n    Holder(r: Low of (k, 9))\n"
+    assertEquals(
+      errors(low +
+        "fn f() -> Low of (0, 5) = Low.Low(0)\nfn g(i: u64 is within(2, 5)) -> Low of (2, 9) = Low.Low(i)\n" +
+        "fn within(a: N is Numeric + Ord, b: N) -> cap of N =\n    prop within: a <= Self && Self <= b\n"),
+      Nil
+    )
+    val refuted = (i: Int) => s"prop Low.ok does not hold for this value: counterexample: i = $i"
+    assertEquals(
+      errors(low + holder + "fn f() -> Low of (2, 9) = Low.Low(1)\nfn g() -> Low = Low.Low(0)\n" +
+        "fn h() -> Holder of (3) = Holder.Holder(Low.Low(2))\nfn k(n: u64) -> Low of (n, 9) = Low.Low(4)\n"),
+      List(
+        "Low.Low(1)" -> refuted(1),
+        "Low.Low(0)" -> refuted(0),
+        "Low.Low(2)" -> refuted(2),
+        "Low.Low(4)" -> refuted(4)
+      )
+    )
+
+  test("Rule P3.2.a: an `of` value whose type is a type parameter is no number for the prover"):
+    val gen = "data Gen of (N is Numeric + Ord, lo: N = 16, hi: N = 24):\n    Gen(value: N)\n" +
+      "    prop order: forall (g: Self) -> g.lo < g.hi || g.value < g.value\n"
+    assertEquals(errors(gen + "fn f(x: u8) -> Gen of u8 = Gen.Gen(x)\n"), Nil)
+    assertEquals(
+      errors(gen + "fn f(x: N is Numeric + Ord) -> Gen of N = Gen.Gen(x)\n").map(_._1),
+      List("Gen.Gen(x)"),
+      "a type's own order may have 24 before 16"
+    )
+
   test("a branch, a refinement of the parameter, or a constant proves the invariant at the call"):
     val code = pos + positive +
       "fn branch(n: u8) -> Pos = if n > 0: Pos.Pos(n) else: Pos.Pos(1)\n" +

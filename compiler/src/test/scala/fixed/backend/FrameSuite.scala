@@ -199,15 +199,12 @@ class FrameSuite extends fixed.SlowTests:
     test(s"frame cells that only code compiled for them reaches have no count word ($mode)"):
       /** Every cell that `frame_bare` builds in its own function's area is bare: 8 bytes of descriptor
         * and 8 per field, 8 bytes less than with the count word. The 1,003 boxes that `make` builds in
-        * its caller's area have the count word: 6,015 cells, 136,424 bytes. By default the 1,000 layers of
-        * `steps`'s `unfold`, which the direct copy of its step builds in the loop's area ([[Steps]]), and the 1,000 cells
-        * of the list are frame cells too: 32 bytes each.
+        * its caller's area have the count word. No list is built for `steps`: its `unfold` performs no effect.
         */
-      val steps = if mode == Mode.Default then 2000L else 0L
       List(false, true).foreach { checks =>
         val (out, counts, ir) = ran("frame_bare", mode, checks)
         assertEquals(out, Files.readString(modes.resolve("frame_bare.expected")))
-        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L + steps, 136424L + 32 * steps), checks)
+        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L, 136424L), checks)
         assert(!ir.contains("call ptr @fx_frame_alloc("), "a cell of its function's own area has a count word")
       }
 

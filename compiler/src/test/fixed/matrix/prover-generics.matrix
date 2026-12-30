@@ -239,7 +239,7 @@ fn run(n: u64) -> u64 =
 fn run(n: u64) -> u64 with OutOfBounds =
     let a = Updating.tabulate(9, (i) -> i % 5)
     if n < 9: a.at(n) + 1 else: 0
-=> E080 (gap 12)
+=> yes
 
 ## row value a fold carries
 @code fn run(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> if s < 10: s + 1 else: s)
@@ -291,7 +291,7 @@ fn once(x: A, f: A -> A) -> A = f(x)
 fn run() -> u64 =
     let r = once(5, (k) -> if k == 0: 0 else: k - 1)
     r
-=> E080 (gap 20)
+=> yes
 
 ## row the same, its parameter annotated
 @code
@@ -318,4 +318,4 @@ fn below(n: u64) -> cap of u64 =
 fn same(n: u64, i: u64 is below(n)) -> u64 = i
 
 fn run(n: u64, i: u64) -> u64 = if i < 8 && n % 8 == 0: same(n, i) else: 0
-=> E107 (gap 21)
+=> yes

@@ -211,7 +211,7 @@ object Cardinality:
     val operations = operationsOf(symbols, effect)
     if operations.isEmpty then Some(Count.One)
     else
-      val sigma = symbols.typeParamsOf(effect.sym).zip(effect.args).toMap
+      val sigma = symbols.argumentsOf(effect.sym, effect.args)
       sum(operations.map(op => product(operands(substitute(op.info, sigma)).map(ofType(symbols, _)))))
 
   private[fixed] def operands(info: Type): List[Type] =
@@ -224,7 +224,7 @@ object Cardinality:
     symbols.builtinData(sym) || symbols.prelude.get("SuppressedFailure").contains(sym)
 
   private[fixed] def typeSubst(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Map[SymbolId, Type] =
-    symbols.typeParamsOf(sym).zip(args).toMap
+    symbols.argumentsOf(sym, args)
 
   private def refCount(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Option[Count] =
     val denotation = symbols(sym)

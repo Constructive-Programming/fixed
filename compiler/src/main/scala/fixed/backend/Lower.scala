@@ -872,7 +872,7 @@ final class Lower(
 
   /** A variant's field types for data arguments `args`; inside a layer, recursive fields hold the seed. */
   private[backend] def fieldTypes(data: SymbolId, args: List[Type], variant: SymbolId): List[Type] =
-    val sigma = symbols.typeParamsOf(data).zip(args).toMap
+    val sigma = symbols.argumentsOf(data, args)
     symbols.fieldsOf(variant).map(f => concrete(f.info, sigma)).toList
 
   /** The field types of each variant of `data` for the arguments `args`. */
@@ -952,7 +952,7 @@ final class Lower(
               replaced match
                 case Type.TypeRef(d, dargs)
                     if symbols(d).kind == SymKind.Data &&
-                      symbols.typeParamsOf(d).size == args.size + dargs.dropRight(args.size).size =>
+                      symbols.parametersOf(d).size == args.size + dargs.dropRight(args.size).size =>
                   Type.TypeRef(d, dargs.dropRight(args.size) ++ args.map(subst(_, seen)))
                 case other => other
         case other => other.mapChildren(subst(_, seen))

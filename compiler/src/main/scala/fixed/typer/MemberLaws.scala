@@ -61,7 +61,7 @@ object MemberLaws:
     case i: Trees.Implies                            => holds(s, i.consequent)
     case Trees.BinOp(Trees.BinOperator.And, a, b, _) => holds(s, a) && holds(s, b)
     case _                                           =>
-      s.contextOf(t).exists(ctx => RangeGoal(s, ctx, None, t.span, branches = true).holds(t))
+      s.contextOf(t).exists(ctx => RangeGoal(s, ctx, t.span, branches = true).holds(t))
 
   /** `t` with nodes of its own, since the types of a tree are recorded by its identity. */
   private def copied(t: Tree): Tree = t match

@@ -599,6 +599,21 @@ parameter that has the same refinement. A refinement
 costs nothing at run time: nothing wraps the value. `cap Between(min:
 N is Ord, max: N) of N` is sugar for the function `between`.
 
+A generator may be made of others, joined with `+`, after its own props if
+it has any ([`properties.md`](../properties.md) Rule P3.4):
+
+```fixed
+fn from(low: u64) -> cap of u64 =
+    prop above: low <= Self
+
+fn upto(high: u64) -> cap of u64 =
+    prop under: Self <= high
+
+fn percent() -> cap of u64 = from(1) + upto(100)
+
+fn share(p: u64 is percent()) -> u64 = 100 / p
+```
+
 A `data` type can take value parameters in its `of` clause. Different
 bounds then give different types:
 
@@ -606,12 +621,23 @@ bounds then give different types:
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
 
-    assume prop inRange: forall (b: Self) ->
+    prop inRange: forall (b: Self) ->
         b.lo <= b.value && b.value <= b.hi
+
+fn clamp(n: i64) -> Bounded of (i64, 0, 10) =
+    if n < 0: Bounded.Bounded(0)
+    else if n > 10: Bounded.Bounded(10)
+    else: Bounded.Bounded(n)
+
+fn left(b: Bounded of (i64, 0, 10)) -> i64 = b.hi - b.value
 ```
 
-`Bounded of (i64, 0, 10)` and `Bounded of (i64, 16, 24)` are distinct
-types. Unlike a refinement, `Bounded` wraps its value in a variant.
+`Bounded of (i64, 0, 10)` and `Bounded of i64`, which has the defaults
+16 and 24, are distinct types. A constructor call takes the values from
+the type expected of it, else the defaults. `b.hi` is the 10 of the type
+of `b`: no value stores it, and the prover knows it, so `left` performs
+no `Overflow`. Unlike a refinement, `Bounded` wraps its value in a
+variant.
 
 ## Data invariants
 
@@ -633,9 +659,7 @@ fn make(n: u8) -> Pos = if n > 0: Pos.Pos(n) else: Pos.Pos(1)
 
 A site the prover neither proves nor refutes is `E111` too, with a hint
 that names the three ways out: a branch that states the condition, a
-refinement of the parameter, or `assume prop` on the data type. Above,
-`Bounded` takes the third: the prover does not read its `of` parameters.
-Under `assume prop` a site is an error only where no value of it can
+refinement of the parameter, or `assume prop` on the data type. Under `assume prop` a site is an error only where no value of it can
 satisfy the prop (`Pos.Pos(0)`, or `Pos.Pos(n)` under `if n == 0`);
 `Pos.Pos(n)` with an unknown `n` passes on the program's word. Once the
 package compiles, an invariant is `proved` (or `assumed`), a premise of
@@ -718,7 +742,18 @@ fn scaled(n: u64) -> u64 with Overflow =
 the refinement ([`effects.md`](../effects.md) Rule E3.6.e.11). The prelude's
 `ascii()` is a `u8` below 128. The compiler proves it where the elements come
 from: what the function of a `tabulate` returns, the value of a `set`, and
-the parameters and results that say so.
+the parameters and results that say so. In return it knows it of each
+element that `a.at(i)` gives, or that a `map` or a `fold` takes:
+
+```fixed
+fn low() -> cap of u64 =
+    prop under: Self < 5
+
+fn total(a: Array of u64 is low()) -> u64 =
+    a.fold(0, (sum, x) -> sum.wrappingAdd(x * 2))
+
+fn remainders(n: u64) -> u64 = total(Updating.tabulate(n, (i) -> i % 5))
+```
 
 Text can so be made of bytes without a test at run time, and without a
 function that trusts its caller: `String.fromUtf8` performs `Decode`, and

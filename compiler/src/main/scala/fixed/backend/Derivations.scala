@@ -234,7 +234,7 @@ private[backend] trait Derivations:
     */
   private def inPlace(name: String, at: List[Type], args: List[Atom], rest: Option[K => Expr])(k: K): Expr =
     val (id, fn) = decls(name)
-    val sigma = symbols.typeParamsOf(id).zip(at).toMap
+    val sigma = symbols.argumentsOf(id, at)
     val left = fn.params.lastOption.map(_.name).zip(rest).toMap
     def bound(params: List[(String, Atom)], sc: Scope): Expr =
       params match

@@ -53,10 +53,12 @@ object Typer:
         (u.message.fold(s)(typedExpr(s, _, Proto.Wildcard)._1), Type.NeverType)
       case Trees.Interpolated(_, args, _) =>
         (typedAll(s, args)._1, Type.TypeRef(s.symbols.prelude("String"), Nil))
-      case Trees.Pipe(lhs, rhs, span)                     => typedPipe(s, lhs, rhs, span)
-      case Trees.Ascribed(e, _: Trees.Lane, _)            => Effects.lane(s)(typedExpr(_, e, pt))
-      case Trees.Ascribed(e, b: Trees.Built, _)           => typedUnfolded(s, e, b)
-      case t: Trees.Ascribed                              => Ascriptions.typed(s, t)
+      case Trees.Pipe(lhs, rhs, span)           => typedPipe(s, lhs, rhs, span)
+      case Trees.Ascribed(e, _: Trees.Lane, _)  => Effects.lane(s)(typedExpr(_, e, pt))
+      case Trees.Ascribed(e, b: Trees.Built, _) => typedUnfolded(s, e, b)
+      case t: Trees.Ascribed                    =>
+        val (s1, ty) = Ascriptions.typed(s, t)
+        (Ranges.ascribed(s1, t), ty)
       case t: Trees.LambdaExpr                            => Lambdas.typed(s, t, pt)
       case t: Trees.MethodCall                            => typedMethodCall(s, t, pt = pt)
       case t: Trees.StaticCall if Suppressed.lookup(s, t) => Suppressed.typedLookup(s, t)
@@ -73,11 +75,12 @@ object Typer:
 
   /** `tree`, whose own type is `t`, at prototype `pt`. */
   private def typedAs(s1: TyperState, tree: Tree, t: Type, pt: Proto)(using ctx: Context): (TyperState, Type) =
-    val recorded = check(s1, tree.span, t, pt, tree).record(tree, t)
+    val recorded = OpenTypes.known(check(s1, tree.span, t, pt, tree).record(tree, t), tree.span, t)
     val checked = recorded.copy(types = recorded.types.withContext(tree, ctx))
     tree match
-      case _: Trees.IntLit => (Ranges.literal(checked, tree, t), t)
-      case _               => (checked, t)
+      case _: Trees.IntLit                                    => (Ranges.literal(checked, tree, t), t)
+      case c: Trees.StaticCall if checked.types.isTabulate(c) => (checked.copy(open = (c.span, t) :: checked.open), t)
+      case _                                                  => (checked, t)
 
   /** Reconcile an inferred type with the prototype; a function value's row meets the expected one. */
   private def check(s: TyperState, span: Span, t: Type, pt: Proto, tree: Tree): TyperState =
@@ -264,7 +267,7 @@ object Typer:
     val (s1, of) = (ctx.self.filter(_ => b.of == "Self"), ctx.lookup(b.of)) match
       case (Some(self), _)  => (s, self)
       case (None, Some(id)) =>
-        val (si, args) = Members.freshArgs(s, id)
+        val (si, args) = Members.builtArgs(s, id, None)
         (si, Type.TypeRef(id, args))
       case (None, None) => (s, Type.NeverType)
     (typedExpr(s1, e, Proto.ExpectedType(of))._1, of)
@@ -337,7 +340,7 @@ object Typer:
                 chosen(s2, t, resolved, Members.candidates(s2, s2.unifier.resolve(resolved), t.method), pt)
               case Nil if only.isEmpty && Suppressed.entryMethod(s1, resolved, t) => Suppressed.typedEntry(s1, t, pt)
               case Nil                                                            =>
-                literalMember(s1, t, resolved, only)
+                ValueArguments.read(s1, t, resolved).orElse(literalMember(s1, t, resolved, only))
                   .getOrElse(only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _)))
               case candidates => chosen(s1, t, resolved, candidates, pt)
 
@@ -347,7 +350,7 @@ object Typer:
   private def introduced(s: TyperState, t: Trees.MethodCall, resolved: Type): Option[TyperState] =
     (resolved, Members.introducing(s, t.method)) match
       case (Type.TypeVar(id), List(cap)) if s.unifier.choices(id) =>
-        val at = Type.CapRef(cap, s.symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))
+        val at = Type.CapRef(cap, s.symbols.ownArguments(cap))
         val (s1, bound) = Members.instantiate(s, at, Members.Subst(IntMap.empty, Set(cap)))
         val (u, v) = s1.unifier.choice(List(bound))
         s1.copy(unifier = u).tryUnify(resolved, v)
@@ -563,7 +566,7 @@ object Typer:
     s1.fresh
 
   /** A type with no unresolved variable, bound or capability. */
-  private def concrete(t: Type): Boolean =
+  private[typer] def concrete(t: Type): Boolean =
     !t.unresolved && !t.contains(Type.NeverType)
 
   /** A bound a concrete type may satisfy, rather than a type of its own. */
@@ -627,7 +630,7 @@ object Typer:
   ): (TyperState, Type) =
     given Context = Ranges.filling(s0, owner, t)
     val s = Floats.built(s0, t.span, Some(owner))
-    val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
+    val at = pt.expected.map(s.unifier.resolve)
     val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
     val several = if resolved.isEmpty then Members.staticCandidates(s, owner, t.method) else Nil
     val instance = s.symbols(owner).kind == SymKind.Cap &&
@@ -681,7 +684,7 @@ object Typer:
       (Ranges.built(s5, owner, t), resultType)
     else
       Unfolding.refused(t).filter(_ => s.symbols(owner).kind == SymKind.Data)
-        .fold(staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))) {
+        .fold(staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, at)))) {
           (at, what, how) => (s.error(DiagCode.T006, at, what, Some(how)), Type.NeverType)
         }
 

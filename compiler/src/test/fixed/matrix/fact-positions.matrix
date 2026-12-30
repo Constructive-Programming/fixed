@@ -114,7 +114,7 @@ fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = D.D(1).step(i, n, a)
 fn callee(i: u64, n: u64, a: Arr) -> u64 with Overflow + DivideByZero + OutOfBounds = $op
 
 fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = if $when: callee(i, n, a) else: 0
-=> yes | yes | yes | test | E107 | E111 | test
+=> yes | yes | yes | yes | E107 | E111 | yes
 
 ## row nested function
 @code

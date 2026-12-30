@@ -233,7 +233,7 @@ private[fixed] object Premises:
       : Map[SymbolId, Type] =
     val recvArgs = selfOf(unit, d.typeName).toList.flatMap(_.children)
     val clause = fixed.typer.Declarations.clauseOf(s.symbols, d, recvArgs)._2
-    unit.symbols.typeParamsOf(cap).zip(Members.argumentsAt(s, clause, cap, recvArgs)._1).toMap
+    unit.symbols.argumentsOf(cap, Members.argumentsAt(s, clause, cap, recvArgs)._1)
 
   /** The default body of the program's capability member `m`. */
   private def defaultOf(unit: CompilationUnit, m: Denotation): Option[Trees.InstanceMethod] =
@@ -278,7 +278,7 @@ private[fixed] object Premises:
 
   /** `Self` in a capability's props: its bound at its own parameters, as the typer types them. */
   private[fixed] def capSelf(unit: CompilationUnit, cap: SymbolId): Type =
-    Type.IsBound(List(Type.CapRef(cap, unit.symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))))
+    Type.IsBound(List(Type.CapRef(cap, unit.symbols.ownArguments(cap))))
 
   /** Whether `t` satisfies `cap`. */
   private def satisfies(unit: CompilationUnit, t: Type, cap: SymbolId): Boolean =

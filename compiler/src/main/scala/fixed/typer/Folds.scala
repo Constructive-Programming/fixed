@@ -72,7 +72,7 @@ object Folds:
         acc <- at.local.get(x)
         passed = s.unifier.resolve(s.symbols(acc).info)
         found = Ranges.measuresOf(s, passed).map(m =>
-          RangeGoal(s, at.copy(steady = at.steady - acc), None, l.body.span, arrays = true, branches = true)
+          RangeGoal(s, at.copy(steady = at.steady - acc), l.body.span, arrays = true, branches = true)
             .keeps(l.body, x, m)
         )
         if found.nonEmpty && found.forall(_.isDefined)

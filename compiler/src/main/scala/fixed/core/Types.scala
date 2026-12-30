@@ -87,8 +87,9 @@ enum Type:
   /** This type with each type parameter in `by`, applied to no arguments, replaced. */
   def substituted(by: Map[SymbolId, Type]): Type =
     this match
-      case TypeRef(p, Nil) if by.contains(p) => by(p)
-      case other                             => other.mapChildren(_.substituted(by))
+      case TypeRef(p, Nil) if by.contains(p)                    => by(p)
+      case ValueArg(SymbolicTerm.BoundVar(p)) if by.contains(p) => by(p)
+      case other                                                => other.mapChildren(_.substituted(by))
 
   /** This type with each type parameter in `by` replaced by another, also where it is applied. */
   def renamed(by: Map[SymbolId, SymbolId]): Type =

@@ -151,7 +151,7 @@ object UnfoldBounds:
       case Type.TypeRef(d, dargs) if s.symbols(d).kind == SymKind.Data && s.symbols.variantsOf(d).toList.sizeIs == 1 =>
         val v = s.symbols.variantsOf(d).next()
         val fields = s.symbols.fieldsOf(v.id).toList
-        val sigma = s.symbols.typeParamsOf(d).zip(dargs).toMap
+        val sigma = s.symbols.argumentsOf(d, dargs)
         val ctorArgs = Trees.bare(seedArg) match
           case Trees.StaticCall(_, m, Some(as), _) if m == v.name && as.size == fields.size => Some(as)
           case _                                                                            => None

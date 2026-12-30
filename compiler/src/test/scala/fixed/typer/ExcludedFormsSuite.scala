@@ -142,6 +142,35 @@ class ExcludedFormsSuite extends munit.FunSuite:
       "data W of (A is Map of (u8, K)):\n    W(a: A)\nfn f(_w: W of u8, _p: (Maybe) of u8) -> u64 = 1\n"
     assertEquals(diags(decls + right), Nil)
 
+  test("Rules 7.3.a-c: a value argument is a literal of its parameter's type, and `w.lo` the one the type has"):
+    val low = "data Low of (lo: u64 = 1, hi: u64 = 9):\n    Low(i: u64)\n"
+    val gen = "data Gen of (N is Numeric, hi: N = 300):\n    Gen(value: N)\n"
+    val made = "cap Made:\n    fn least -> u64\n"
+    val unknown = "lo is not known here: the type Low of (lo, hi) has no number for it"
+    List(
+      "fn f(w: Low of (2, 9)) -> Low = w\n" -> ("w", DiagCode.T002, "expected Low of (1, 9), got Low of (2, 9)"),
+      "fn f(w: Low of (-1, 9)) -> u64 = w.i\n" ->
+        ("Low of (-1, 9)", DiagCode.T002, "Low of (-1, 9): -1 is not a value of lo, a u64"),
+      "fn f(w: Low of (u64, 9)) -> u64 = w.i\n" ->
+        ("Low of (u64, 9)", DiagCode.T002, "Low of (u64, 9): u64 is not a value of lo, a u64"),
+      gen + "fn f(g: Gen of u8) -> u8 = g.value\n" ->
+        ("Gen of u8", DiagCode.T002, "Gen of (u8, 300): 300 is not a value of hi, a u8"),
+      gen + "fn f(x: u8) -> u8 = Gen.Gen(x).hi\n" ->
+        ("Gen.Gen(x).hi", DiagCode.T023, "300 is out of the range of u8 (0 to 255)"),
+      "data Bad of (n: u8 = 300):\n    Bad(i: u64)\n" ->
+        ("data Bad", DiagCode.T002, "Bad of (300): 300 is not a value of n, a u8"),
+      "data Bad of (n: u64 = 1 + 1):\n    Bad(i: u64)\n" ->
+        ("1 + 1", DiagCode.T005, "the default of n is not a literal"),
+      made + "Low satisfies Made:\n    fn least = self.lo\n" -> ("self.lo", DiagCode.T005, unknown)
+    ).foreach { case (code, (at, expected, message)) =>
+      assertEquals(diags(low + code), List((expected, (low + code).lastIndexOf(at), message)), code)
+    }
+
+    /** A field of the name is the field, also in the prop that proves the division. */
+    val same = "data Same of (i: u64 = 5):\n    Same(i: u64)\n\n    prop ok: forall (w: Self) -> w.i > 6 && i < 6\n" +
+      "fn f(w: Same) -> u64 = 100 / (w.i - 6)\n"
+    assertEquals(diags(same), Nil)
+
   test("§5.6: a branch, element or other value of type ! decides no type"):
     /** A value of type `!` fits every type and fixes nothing: `x`, `z` and the elements of `ys` are
       * `String`s, which `need` does not take.

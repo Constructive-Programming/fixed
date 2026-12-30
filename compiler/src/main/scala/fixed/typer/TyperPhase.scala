@@ -52,25 +52,18 @@ object TyperPhase extends Phase:
       val wrong = if known eq state then Nil else known.diags.filter(_.isError)
       unit.copy(typing = Some(known), goals = decided).report(namerDiags ++ state.diags ++ recursion ++ wrong)
 
-  /** `state`, where it has no error, typed again until each anonymous result that a body fixes to a concrete type has it
-    * ([[Results]]). An error then is one that the bounds hid: the values that a body returns have two types. Then the
-    * same for the results that are of a type parameter of their `fn`, which each call says the type of: that a value has
-    * a type only later in the caller can lose a proof, and then such results stay bounds.
-    *
-    * ponytail: one result that loses a proof keeps all of the second kind bounds, `B005` where the backend needs the
-    * type; settle them one by one if a program meets it.
+  /** `state`, where it has no error, typed again until each anonymous result that a body fixes to a type has it
+    * ([[Results]]). An error then is one that the bounds hid: the values that a body returns have two types.
     */
   @scala.annotation.tailrec
   private def settled(tree: Tree, table: SymbolTable, state: TyperState)(typed: SymbolTable => TyperState): TyperState =
-    def found(params: Boolean) = if state.errors == 0 then Results.settled(state, itemsOf(tree), params) else Map.empty
-    val concrete = found(false)
-    val results = if concrete.isEmpty then found(true) else concrete
-    val next = Results.in(table, results)
-    val again = if results.isEmpty then state else typed(next)
-    if results.isEmpty || concrete.isEmpty && again.errors > 0 then state
+    val results = if state.errors == 0 then Results.settled(state, itemsOf(tree)) else Map.empty
+    if results.isEmpty then state
     else
       val written =
         results.map((id, _) => id -> state.symbols(id).info).collect { case (id, a: Type.ArrowType) => id -> a.rhs }
+      val next = Results.in(table, results)
+      val again = typed(next)
       settled(tree, next, again.copy(written = written ++ state.written))(typed)
 
   /** Type every top-level `fn` body and check the declarations, the program's in its scope and the
@@ -85,12 +78,12 @@ object TyperPhase extends Phase:
     *
     * A summary depends on the summaries of the builders it calls outside a cycle, never on a proof
     * or a row, so the summaries are stable after at most one round more than the `fn`s are; the
-    * removed effects only grow, at most once per declared effect; [[Ranges.floats]] needs one round
-    * more. Between two removals the effect summary tables are stable after one round more than the
+    * removed effects only grow, at most once per declared effect; a type that one round solves is
+    * known to the next ([[OpenTypes]]), which may solve more. Between two removals the effect summary tables are stable after one round more than the
     * `fn`s are ([[EffectTables]]). Hence the bound below.
     *
     * The prelude's bodies, the same in every unit, are typed once ([[prelude]]). A
-    * round where every call took the summary the round found ends the rounds ([[Ranges.settled]]).
+    * round that took what it found, summaries and types, ends the rounds.
     */
   def typeBodies(tree: Tree, symbols: SymbolTable, goals: RangeGoals = RangeGoals()): TyperState =
     rounds(tree, symbols, goals, Some(prelude))
@@ -112,15 +105,11 @@ object TyperPhase extends Phase:
       boundChecks = Nil,
       lanes = Nil,
       folded = Nil,
-      assumed = Nil,
-      propOps = Nil,
       unused = Nil,
       consulted = Set.empty,
-      openOps = Nil,
-      onArrays = Nil,
+      solved = Map.empty,
+      open = Nil,
       locals = Map.empty,
-      openArgs = Nil,
-      decoded = Nil,
       widened = Nil
     )
 
@@ -128,8 +117,7 @@ object TyperPhase extends Phase:
   private val proofs = Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)
 
   /** The rounds of `tree` from the typed prelude `base`, or of the prelude itself where there is none; the last state.
-    * A round whose call took a premise in a cycle, or a table the round did not find, removes no effect: a table
-    * [[Ranges.settle]] made weaker could have removed it.
+    * A round whose call took a premise in a cycle, or a table or a type the round did not find, removes no effect.
     */
   private def rounds(
       tree: Tree,
@@ -151,7 +139,12 @@ object TyperPhase extends Phase:
     val equalities = fixed.prover.Props.declaredIn(itemsOf(tree)).size
     val bound = (fns.size + bodies.symbols.size + 2) * (effects + 2) + 1 + 2 * (stated + equalities + 1)
     @scala.annotation.tailrec
-    def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts, floats: Set[Span]): TyperState =
+    def until(
+        round: Int,
+        removed: Map[Span, List[EffectBound]],
+        known: BuilderFacts,
+        solved: Map[Span, Type]
+    ): TyperState =
       assert(round <= bound, s"typing did not settle within $bound rounds")
       goals.start()
       val table = symbols.denotations.foldLeft(symbols)(without(removed))
@@ -163,7 +156,7 @@ object TyperPhase extends Phase:
               removed = removed,
               known = known,
               goals = goals,
-              lateFloats = floats,
+              solved = solved,
               bodies = bodies,
               stepRows = stepRows,
               released = released,
@@ -185,33 +178,38 @@ object TyperPhase extends Phase:
         known.equalities.forall(learnt.equalities.contains) &&
         !typed.consulted.exists(_.cyclic(learnt)) &&
         typed.consulted.forall(_.tableHeld(learnt))
+      val now = OpenTypes.solved(typed)
       val more =
-        if clean then typed.unused.reverse.filterNot((at, _) => publicFnSpans(at)).groupMap(_._1)(_._2)
+        if clean && now == solved then typed.unused.reverse.filterNot((at, _) => publicFnSpans(at)).groupMap(_._1)(_._2)
         else Map.empty
       val untyped = typed.diags.exists(d => d.isError && !proofs(d.code))
-      val solved = Ranges.floats(typed)
       val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
       val held = typed.steady.keySet == known.steady.keySet && learnt.ownSizes == known.ownSizes &&
         learnt.laws == known.laws && learnt.equalities == known.equalities &&
         learnt.unfoldBounds == known.unfoldBounds && learnt.locals == known.locals
       if untyped then
 
-        /** Local functions whose calls the next round would know, and those calls: what is not proved there may be then. */
-        val open = learnt.locals.toSet.diff(known.locals.toSet).flatMap((at, calls) => at :: calls.map(_.at))
+        /** What the next round would know more of: what is not proved, or not performed, there may be then. */
+        val open = learnt.locals.toSet.diff(known.locals.toSet).flatMap((at, calls) => at :: calls.map(_.at)) ++
+          now.collect { case (at, _: Type.PrimType) if !solved.contains(at) => at }
         finished(
-          typed.copy(diags = typed.diags.filterNot(d => proofs(d.code) && open.exists(_.encloses(d.span)))),
+          typed.copy(diags =
+            typed.diags.filterNot(d =>
+              (proofs + DiagCode.W081)(d.code) && open.exists(at => at.encloses(d.span) || d.span.encloses(at))
+            )
+          ),
           removed,
           goals
         )
-      else if clean && more.isEmpty && solved == floats && settled && held then finished(typed, removed, goals)
+      else if clean && more.isEmpty && now == solved && settled && held then finished(typed, removed, goals)
       else
         until(
           round + 1,
           more.foldLeft(removed) { case (r, (at, es)) => r.updated(at, r.getOrElse(at, Nil) ++ es) },
           learnt.copy(summaries = learnt.summaries ++ start.summaries),
-          solved
+          now
         )
-    until(1, Map.empty, start, Set.empty)
+    until(1, Map.empty, start, Map.empty)
 
   /** The last round's state, with a `W081` for each removed effect and the lock's note on an undeclared effect whose
     * range goal ran out of budget.
@@ -389,5 +387,7 @@ object TyperPhase extends Phase:
 
   private def typeFnBody(s: TyperState, fn: Trees.FnDecl): TyperState =
     s.symbols.scope.get(fn.name).filter(s.symbols(_).kind == SymKind.Fn) match
-      case Some(id) => Typer.typedFnBody(s, id, fn)(using Context(Map.empty, s.symbols.scope, id))
-      case None     => s
+      case Some(id) =>
+        val (composed, own) = Refinements.composed(s, id, fn)
+        Typer.typedFnBody(composed, id, own)(using Context(Map.empty, s.symbols.scope, id))
+      case None => s

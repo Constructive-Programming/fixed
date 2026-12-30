@@ -4837,7 +4837,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "number"
+          "name": "_of_number"
         },
         {
           "type": "SYMBOL",
@@ -4850,6 +4850,27 @@
         {
           "type": "SYMBOL",
           "name": "boolean"
+        }
+      ]
+    },
+    "_of_number": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "-"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "number"
         }
       ]
     },
@@ -4943,7 +4964,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "number"
+          "name": "_of_number"
         },
         {
           "type": "SYMBOL",

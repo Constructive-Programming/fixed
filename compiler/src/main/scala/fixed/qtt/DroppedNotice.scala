@@ -20,7 +20,7 @@ object DroppedNotice extends Phase:
       case _                                                                                   => Nil
     for
       e <- stmts
-      if e match { case _: Trees.LetExpr | _: Trees.FnDecl => false; case _ => true }
+      if e match { case _: Trees.LetExpr | _: Trees.FnDecl | _: Trees.PropDecl => false; case _ => true }
       ty <- unit.typeOf(e).toList
       if ty match { case Type.UnitType | Type.NeverType | _: Type.TypeVar => false; case _ => true }
     yield Diagnostic(

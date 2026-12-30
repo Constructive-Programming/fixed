@@ -443,7 +443,7 @@ object Totality:
       }
 
     private def noteDataArgs(d: SymbolId, args: List[Type]): Unit =
-      val params = symbols.typeParamsOf(d)
+      val params = symbols.parametersOf(d)
       if params.nonEmpty then
         if params.size != args.size then params.foreach(q => noteInstances(q, None))
         else

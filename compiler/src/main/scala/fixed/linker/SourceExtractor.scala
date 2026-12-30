@@ -157,7 +157,7 @@ object SourceExtractor:
     }.toMap
 
   private def unitInstance(symbols: SymbolTable, d: Denotation): Type.TypeRef =
-    Type.TypeRef(d.id, List.fill(symbols.typeParamsOf(d.id).size)(Type.UnitType))
+    Type.TypeRef(d.id, symbols.parametersOf(d.id).map(_ => Type.UnitType))
 
   private def dataSatisfies(unit: CompilationUnit, d: Denotation, cap: SymbolId): Boolean =
     val symbols = unit.symbols

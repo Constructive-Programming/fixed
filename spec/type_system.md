@@ -2,9 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.57
+**Status:** Draft v0.5.59
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.58.** Rules 7.3.a to 7.3.c, as built: the default of an `of` value parameter is a literal, a literal that is no value of its parameter's type is `T002`, a constructor call takes the values from the type expected of it, else the defaults, and `b.lo` is the literal that the type of `b` has. Where the type leaves it open, `b.lo` is `T005` in code that runs. Before, a call built a type without its values, so no value of `Bounded of (i64, 0, 10)` could be made, and `b.lo` was not found.
+
+**Changes from v0.5.57.** Rule 6.3.0: a cap-generating function may be made of others (`spec/properties.md` Rule P3.4).
 
 **Changes from v0.5.56.** Rules 7.4.n and 4.3.d are the owner's decisions of 2026-12-30: what takes a function that can be given itself out of its value performs `Diverge`, for now, and a second parameter of one name is an error. Rule 4.3.d: `_` names a parameter of a lambda only.
 
@@ -879,7 +883,7 @@ fn validateAge(age: u8 is between(0, 150)) -> u8 = age
 //                       ^^^^^^^^^^^^^^^^ RefinementCall (per grammar §10)
 ```
 
-Per the grammar (`syntax_grammar.ebnf` §10 — `CapBound = CapRef | RefinementCall | PrimitiveType`), a `RefinementCall` is exactly `LOWER_IDENT "(" ArgList? ")"` — the lowercase generator name applied to value-args. The result is a refinement cap that the typer treats as if it were a Marker-classified cap with the generator's prop body as obligation.
+Per the grammar (`syntax_grammar.ebnf` §10 — `CapBound = CapRef | RefinementCall | PrimitiveType`), a `RefinementCall` is exactly `LOWER_IDENT "(" ArgList? ")"` — the lowercase generator name applied to value-args. The result is a refinement cap that the typer treats as if it were a Marker-classified cap with the generator's prop body as obligation. That body may end in such calls itself, joined with `+`, whose obligations it then has too (`spec/properties.md` Rule P3.4).
 
 **What may stand before `is`** (owner's decision, fourth round of P6). A refinement applies to any type that is already known, not only to a type parameter: a primitive type (`u8 is between(0, 150)`), a declared type (`Bytes is validUtf8()`), an applied type in parentheses (`(List of u8) is nonEmpty()`); grammar `RefinedType`. Where the name before `is` is a type in scope and every bound of the chain is a refinement call, the form refines that type and binds no name, so Rule 4.3.d (`T004`) does not apply to it. Without parentheses an `is` after `of` belongs to the argument: `List of u8 is positive()` refines the element. (Both readings confirmed by the owner.) As built, the parser reads a primitive type before `is` (`u64 is between(0, 150)`, the same tree as `is u64 + between(0, 150)`), and a data type in scope before `is` and refinement calls (`Volume is sized(w, h, d)`), not yet a parenthesised type; of the refinements of an element, those of an `Array` of integers are built (`Array of u8 is ascii()`, `spec/effects.md` Rule E3.6.e.11); where a refinement is established, `spec/effects.md` Rule E3.6.e ("Where a refinement is established", as built). A type parameter, named or not, may have refinement calls among its bounds (`age: N is Numeric + between(0, 150)`, `distance: Distance is between(0, 1000)` where `Distance` is no declared type, `a: is Show + between(0, 9)`): the refinement is of the value of that parameter of the signature, and not of another one of the same type `N`. Item 12 of the same rule says how it is proved.
 
@@ -1241,9 +1245,11 @@ Bounded of (N, , 30)        — INVALID: no positional skip in v0.2
 Bounded of (N, hi=30)       — INVALID: no named application in v0.2
 ```
 
-Omitting an arg with no declared default is a compile error.
+Omitting an arg with no declared default is a compile error (`T006`).
 
-**Rule 7.3.b (QTT for of value-params).** `of` value-params are quantity 0 by default — type-level, erased at runtime: no value stores them. Where the value of the parameter is statically known, the compiler materialises it as a compile-time constant at access sites (so `b.lo` in `b.lo <= b.value` becomes the constant for `b`'s type). A baseline version that is compiled for every value of the parameter and reads it receives it as a hidden argument instead (`spec/compilation_model.md` Rule CM4.4). See `spec/quantities.md` for the full rule. Note that the "non-phantom" qualifier present in earlier drafts was redundant — `phantom` only ever applied to type parameters; all `of` value-params are erased uniformly.
+An argument is a literal, a negative number included, or the name of a value parameter in scope, as in `next: Chain of (A, by)` in the declaration of `Chain of (A, by: u64)`. A default is a literal (`T005` for any other expression). Each is checked against the type of its parameter, with the type arguments put in: `Bounded of (u8, 0, 300)` is `T002`, "300 is not a value of hi, a u8", and so is `Bounded of (N, N)`. Two types with different values are different types; `Bounded of N` and `Bounded of (N, 16, 24)` are one.
+
+**Rule 7.3.b (QTT for of value-params).** `of` value-params are quantity 0 by default — type-level, erased at runtime: no value stores them. Where the value of the parameter is statically known, the compiler materialises it as a compile-time constant at access sites (so `b.lo` in `b.lo <= b.value` becomes the constant for `b`'s type). So `b.lo` may be read wherever the type of `b` has its value: with `b: Bounded of (i64, 0, 10)`, `b.lo` is the literal `0` at the type `i64`, in code and in props, for the checks and effects around it too. Where the type leaves the value open, which is so in the members that `Bounded satisfies …` gives, and at `Bounded of (N, lo, 9)` with `lo` a parameter of the function, `b.lo` is `T005`, "lo is not known here", in code that runs (`spec/compilation_model.md` Rule CM4.4 has what would be needed). A field of the name `lo` is the field. See `spec/quantities.md` for the full rule. Note that the "non-phantom" qualifier present in earlier drafts was redundant — `phantom` only ever applied to type parameters; all `of` value-params are erased uniformly.
 
 **Rule 7.3.c (Constructor calls).** A variant constructor call passes only the variant's **declared fields** positionally. The values of the data type's `of` value-params come from the type at which the variant is being constructed:
 
@@ -1251,6 +1257,8 @@ Omitting an arg with no declared default is a compile error.
 let x = Bounded.Bounded(5) is Bounded of (i64, 0, 10)
 //                 ^value=5, lo=0, hi=10 from the ascribed type (Rule 5.11)
 ```
+
+That type is the one expected of the call: an ascription, the declared type of a parameter, a result or a field. Where none is expected, or one that is not known to be of the data type, the values are the defaults, as in `Bounded of N`: after `let y = Bounded.Bounded(20)`, `y` is a `Bounded of (i64, 16, 24)`. A parameter without a default stays open until a use of the value fixes it. The invariants of the type are checked at the call with these values (`spec/properties.md` Rule P3.2.a).
 
 ### 7.4 Auto-derived capabilities (resolves OQ3)
 

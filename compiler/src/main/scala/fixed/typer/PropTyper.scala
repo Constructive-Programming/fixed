@@ -199,7 +199,7 @@ object PropTyper:
   def dataProps(s: TyperState, d: Trees.DataDecl): TyperState =
     s.symbols.dataNamed(d.name).fold(s) { data =>
       val params = s.symbols.typeParamsOf(data)
-      val self = Type.TypeRef(data, params.map(Type.TypeRef(_, Nil)))
+      val self = Members.declaredSelf(s.symbols, data)
       val ambient = Ambient(self, valueParams(s, data), Nil, d.span)
       props(s, Props.declaredIn(d.props), ambient, inScope(s, data, params))
     }
@@ -386,7 +386,7 @@ object PropTyper:
 
   /** What `Part` stands for at `self`: a capability's first parameter, or a type's element. */
   private def partOf(self: Type): Option[Type] = self match
-    case Type.TypeRef(_, args)                       => args.lastOption
+    case Type.TypeRef(_, args)                       => Satisfaction.typeArgs(args).lastOption
     case Type.CapRef(_, args, _)                     => args.headOption
     case Type.IsBound(List(Type.CapRef(_, args, _))) => args.headOption
     case _                                           => None

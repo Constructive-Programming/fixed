@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.53
+**Status:** Draft v0.3.54
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.53.** Rule CM4.4, as built: the values of an `of` clause are no part of the type that code is made for, so types that differ in them share their code, and the hidden argument is not built. An interface has the value parameters of a data type with their defaults (Rule CM7.1); before, it left them out.
 
 **Changes from v0.3.52.** Rule CM7.3: a shipped body says what the proof of a check that it does not have needs (`spec/quantities.md` Rule Q5.13.a).
 
@@ -494,6 +496,8 @@ The layout of an evidence vector for a signature follows the canonical order of 
 ### 4.4 `of` value parameters in baseline code (Rule CM4.4)
 
 An `of` value parameter (`spec/type_system.md` §7.3) is erased from every value's representation, as before. A baseline version that **reads** one (`b.lo`) cannot treat it as a compile-time constant, because it is compiled for all values of the parameter. It receives the value as a hidden argument with demand `read`. A clone for a known value uses the constant. A function that does not read the parameter receives nothing.
+
+**As built.** The typer puts the literal where `b.lo` is read, so the code that follows never asks for the value, and the backend leaves it out of its types: `Bounded of (i64, 0, 10)` and `Bounded of (i64, 5, 100)` share every version. The hidden argument is not built, so a read in code that is compiled for all values is an error of the typer (`T005`, `spec/type_system.md` Rule 7.3.b). The interface of a package writes the value parameters of a `pub data` with their types and defaults, in the order of its `of` clause.
 
 ### 4.5 Who picks the representation of a result (Rule CM4.5)
 

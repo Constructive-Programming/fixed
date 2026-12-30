@@ -42,7 +42,7 @@ private[backend] trait Immediates:
     val rows = classified.toList.map { case ((d, args), of) => (d, if args.forall(known) then args else Nil) -> of }
     (rows.distinctBy(_._1).map { case ((d, args), (imm, why)) =>
       val open = args.isEmpty && parameterised(d) &&
-        least(d, symbols.typeParamsOf(d).toList.map(Type.TypeRef(_, Nil))).exists(_ <= 8)
+        least(d, symbols.ownArguments(d)).exists(_ <= 8)
       val layout = imm.fold(if open then "witness" else "cell")(i => s"imm${i.width}")
       (if args.isEmpty then symbols(d).name else symbols.render(Type.TypeRef(d, args)), layout, why)
     } ++ arrayLayouts.map((t, why) => (t, "cell", why))).sortBy(_._1)

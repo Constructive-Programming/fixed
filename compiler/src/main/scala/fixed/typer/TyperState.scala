@@ -22,36 +22,32 @@ final case class ClauseInfo(
     receives: Boolean = false
 )
 
-/** Threaded typer state (`docs/plans/phase-3-typer.md` §3.4): the type side table, the symbol table (local bindings join
-  * it), the unifier and the diagnostics so far (newest first). `rigidBounds` are the bounds of a capability member's own
-  * type parameters while one of its bodies is typed (`Declarations.memberBody`); the unifier reads them too
-  * ([[unifying]]). `inPrelude` holds while the prelude's own code is typed (`TyperPhase.inPrelude`). `constants`: the
-  * values of constant `let` bindings by symbol; `lets`: the initialiser of each `let` binding by symbol, with its scope;
-  * `folded`: each constant operation with its value; `assumed`: each operation or literal decided before its type was
-  * known, and whether it divides ([[Ranges]]); `propOps`: such operations of prop bodies. `unused`: each effect a `fn`
-  * at a span declares and its body cannot perform; `removed`: those the compiler removed from the rows of the `fn`s at
-  * those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]). `goals`: the unit's range goals,
-  * decided once across rounds; `known`: what the previous round learnt about builders, and the summaries of builders
-  * this round typed before a call needed them; `calls`: each call of a `fn` by name this round, caller first;
-  * `consulted`: each call that may take a premise, with the summary and the effect summary table it took
-  * ([[TyperPhase.typeBodies]]); `entries`: the entries of the sites of this round that perform an arithmetic effect, by
-  * site and effect; `tables`: the effect summary table of each `fn` this round typed ([[EffectTables]]). `lateFloats`:
-  * the operations and `Numeric` member calls the round before found to be on `f32` or `f64` although their type was a
-  * variable when typed; `openOps`: each one of this round whose type was a variable when typed, with that type
-  * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the
-  * errors are `E107` ([[typeErrors]]); `onArrays`: each call that a proof of `E107` took for one of the built-in array,
-  * with the error where it is not ([[Ranges.checkArrays]]); `openArgs`: each argument of a type not known when its
-  * refinement was proved ([[TypeParamRefinements.later]]); `decoded`: each `String.fromUtf8` shown to need no `Decode`
-  * ([[Elements]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]). `ownSizes`: the size or the
-  * sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the laws of a size that a
-  * satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member bodies, which a call may know as it knows
-  * a `fn`. `stepRows`: the row of the step of each plain `unfold` at a place ([[Unfolding.Choices]]). `invariants`: the
-  * props of each data type; `predicates`: what a condition may call ([[Invariants]]). `effectful`: the constants whose
-  * value performs an effect (`spec/type_system.md` Rule 5.13, item 2). `released`: the arithmetic effects that a
-  * `release` may perform, which no table removes. `fnBodies`: the declaration of each top-level `fn`; `unfoldBounds`:
-  * each bounded `unfold` of this round whose step keeps seed bounds ([[UnfoldBounds]]). `written`: the result as written
-  * of each `fn` whose body settled it ([[Results]]). `knots`: the fields and operations whose use performs `Diverge`
-  * ([[Positivity]]). `locals`: the calls of each local function, by its span; none where a use is no call ([[LocalCalls]]).
+/** Threaded typer state (`docs/plans/phase-3-typer.md` §3.4): the type side table, the symbol table (local bindings
+  * join it), the unifier and the diagnostics so far (newest first). `rigidBounds` are the bounds of a capability
+  * member's own type parameters while one of its bodies is typed (`Declarations.memberBody`); the unifier reads them
+  * too ([[unifying]]). `inPrelude` holds while the prelude's own code is typed (`TyperPhase.inPrelude`). `constants`:
+  * the values of constant `let` bindings by symbol; `lets`: the initialiser of each `let` binding by symbol, with its
+  * scope; `folded`: each constant operation with its value. `unused`: each effect a `fn` at a span declares and its
+  * body cannot perform; `removed`: those the compiler removed from the rows of the `fn`s at those spans
+  * (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]). `goals`: the unit's range goals, decided once across
+  * rounds; `known`: what the previous round learnt about builders, and the summaries of builders this round typed
+  * before a call needed them; `calls`: each call of a `fn` by name this round, caller first; `consulted`: each call
+  * that may take a premise, with the summary and the effect summary table it took ([[TyperPhase.typeBodies]]);
+  * `entries`: the entries of the sites of this round that perform an arithmetic effect, by site and effect; `tables`:
+  * the effect summary table of each `fn` this round typed ([[EffectTables]]). `solved`: the type that the round
+  * before found for what stood at a place with a type not known yet; `open`: each such type of this round
+  * ([[OpenTypes]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the
+  * errors are `E107` ([[typeErrors]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]).
+  * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`;
+  * `shown`: the laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member
+  * bodies, which a call may know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a
+  * place ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call
+  * ([[Invariants]]). `effectful`: the constants whose value performs an effect (`spec/type_system.md` Rule 5.13, item
+  * 2). `released`: the arithmetic effects that a `release` may perform, which no table removes. `fnBodies`: the
+  * declaration of each top-level `fn`; `unfoldBounds`: each bounded `unfold` of this round whose step keeps seed
+  * bounds ([[UnfoldBounds]]). `written`: the result as written of each `fn` whose body settled it ([[Results]]).
+  * `knots`: the fields and operations whose use performs `Diverge` ([[Positivity]]). `locals`: the calls of each
+  * local function, by its span; none where a use is no call ([[LocalCalls]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -71,8 +67,6 @@ final case class TyperState(
     constants: IntMap[BigInt] = IntMap.empty,
     lets: Map[SymbolId, (Tree, Map[String, SymbolId])] = Map.empty,
     folded: List[(Tree, Either[String, BigInt])] = Nil,
-    assumed: List[(Tree, Boolean)] = Nil,
-    propOps: List[(Tree, Boolean)] = Nil,
     unused: List[(Span, EffectBound)] = Nil,
     removed: Map[Span, List[EffectBound]] = Map.empty,
     goals: RangeGoals = RangeGoals(),
@@ -81,12 +75,9 @@ final case class TyperState(
     consulted: Set[Took] = Set.empty,
     entries: Map[(Span, SymbolId), List[Obligation]] = Map.empty,
     tables: Map[SymbolId, EffectTable] = Map.empty,
-    lateFloats: Set[Span] = Set.empty,
-    openOps: List[(Span, Type)] = Nil,
+    solved: Map[Span, Type] = Map.empty,
+    open: List[(Span, Type)] = Nil,
     unproved: Int = 0,
-    onArrays: List[(Tree, Diagnostic)] = Nil,
-    openArgs: List[(Tree, Boolean, Diagnostic)] = Nil,
-    decoded: List[(Tree, List[Tree])] = Nil,
     needs: List[Merges.Need] = Nil,
     equivalences: List[Merges.Equivalence] = Nil,
     mergesUsed: Set[Span] = Set.empty,
@@ -199,8 +190,7 @@ final case class TyperState(
   /** Check a body's effect row when the unit finishes. */
   def checkRow(c: RowCheck): TyperState = copy(rowChecks = c :: rowChecks)
 
-  /** Give an operation or literal decided before its type was known, whose type is a type parameter or capability, the
-    * requirement's row ([[Ranges.settle]]); check the arguments of every applied type the program writes against the
+  /** Check the arguments of every applied type the program writes against the
     * bounds of the type's parameters; check the effect rows recorded while typing (their arguments may solve literal
     * variables); let the obligations that hold solve the capability arguments they meet; default unsolved literal
     * variables; discharge the capability obligations; re-check the deferred bound checks; check integer literals against
@@ -208,7 +198,7 @@ final case class TyperState(
     * nothing fixed (`T029`); and order the diagnostics. Recorded types stay as typed; `typeOf` substitutes on read.
     */
   def finish: TyperState =
-    val wellFormed = symbols.written.reverse.foldLeft(Elements.settle(Ranges.settle(this))) { case (si, (t, span)) =>
+    val wellFormed = symbols.written.reverse.foldLeft(this) { case (si, (t, span)) =>
       Declarations.block(Satisfaction.checkWritten(si, t, span), t)
     }
     val compared = obligations.reverse.foldLeft(wellFormed) { case (si, (value, bound, span)) =>
@@ -227,7 +217,9 @@ final case class TyperState(
     }
     val bounded = boundChecks.reverse.foldLeft(checked.copy(boundChecks = Nil))(Typer.requireBound(_, _, last = true))
     val ranged =
-      LiteralChecks.emptyLists(TypeParamRefinements.checkOpen(Ranges.checkFolded(LiteralChecks.literalRanges(bounded))))
+      LiteralChecks.emptyLists(
+        TypeParamRefinements.checkTrusted(Ranges.checkFolded(LiteralChecks.literalRanges(bounded)))
+      )
     ranged.copy(diags = ranged.diags.reverse)
 
 object TyperState:

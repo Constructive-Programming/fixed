@@ -2,7 +2,9 @@ package fixed.typer
 
 import scala.collection.immutable.{BitSet, IntMap}
 
-import fixed.core.{Denotation, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type, TypeF, render}
+import fixed.core.{
+  Denotation, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, TypeF, render
+}
 import fixed.util.mapAccum
 
 /** Signature lookup for the typer: instantiation of generic signatures, instance members (data
@@ -170,6 +172,13 @@ object Members:
             TyperState.lenses.varBounds.modify(_.updated(n, bounds))(s1)
           case _ => s1
         go(withBounds, Type.TypeRef(id, args), sub, m1)
+      case Type.ValueArg(SymbolicTerm.BoundVar(p)) if m.contains(p.toInt) => (s, m, m(p.toInt))
+
+      /** A value parameter of a data type; one of a function is the argument the call gives, which no type knows. */
+      case Type.ValueArg(SymbolicTerm.BoundVar(p))
+          if sub.freshOwners(s.symbols(p).owner) && s.symbols(s.symbols(p).owner).kind == SymKind.Data =>
+        val (s1, v) = s.fresh
+        (s1, m.updated(p.toInt, v), v)
       case Type.SelfType(of) => rebuild(of.toList)(xs => selfOf(sub.self.getOrElse(t), xs.headOption))
       case Type.PartType     =>
         sub.part.orElse(m.get(PartKey)) match
@@ -187,7 +196,7 @@ object Members:
   /** The element type of a container type: its last argument, or its bound's (`M is Monad of A`). */
   def elementOf(s: TyperState, t: Type): Option[Type] =
     s.unifier.resolve(t) match
-      case Type.TypeRef(_, args) if args.nonEmpty                           => args.lastOption
+      case Type.TypeRef(_, args) if Satisfaction.typeArgs(args).nonEmpty    => args.lastOption
       case Type.TypeRef(id, Nil) if s.symbols(id).kind == SymKind.TypeParam => boundElement(boundsOf(s, id))
       case Type.CapRef(_, args, _) if args.nonEmpty                         => args.lastOption
       case Type.IsBound(bs)                                                 => boundElement(bs)
@@ -284,7 +293,7 @@ object Members:
   def ancestors(symbols: SymbolTable, bound: Type): List[Type] =
     def reach(b: Type, seen: Set[SymbolId]): List[Type] = b match
       case Type.CapRef(c, args, _) if !seen(c) =>
-        val at = symbols.typeParamsOf(c).zip(args).toMap
+        val at = symbols.argumentsOf(c, args)
         val supers = symbols(c).info match
           case Type.IsBound(bs) if at.size == symbols.typeParamsOf(c).size => expandAliases(symbols, bs)
           case _                                                           => Nil
@@ -312,9 +321,9 @@ object Members:
       case t @ Type.PrimType(_)                                           =>
         s.symbols.satisfactionsOf(t) ++ numeric.filter(_ => isNumeric(s, t))
       case t @ Type.CapRef(_, _, _) => List(t)
-      case Type.IsBound(bs)         => bs
       case Type.TypeVar(id)         => s.unifier.boundsOf(id) ++ numeric.filter(_ => s.unifier.numericVars(id))
       case Type.AppliedVar(id, _)   => s.unifier.boundsOf(id)
+      case Type.IsBound(bs)         => bs
       case _                        => Nil
 
   /** A field of a single-variant data type, as a zero-argument member. */
@@ -323,7 +332,7 @@ object Members:
       case variant :: Nil =>
         val fields = s.symbols.fieldsOf(variant.id).toList
         fields.find(_.name == name).map { f =>
-          val (s1, t) = instantiate(s, f.info, Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set.empty))
+          val (s1, t) = instantiate(s, f.info, Subst(Subst.of(s.symbols.parametersOf(data), args), Set.empty))
           val found = (s1, Type.ArrowType(Type.TupleType(Nil), t, Effects.using(s1, List(f.id))))
           val origin = Resolution.Field(variant.id, fields.indexOf(f))
           Candidate(origin, () => found, Candidate.Own, origin)
@@ -345,12 +354,12 @@ object Members:
       partOverride: Option[Type] = None
   ): List[Candidate] =
     val recvArgs = recv match
-      case Type.TypeRef(_, as) => as
+      case Type.TypeRef(_, as) => Satisfaction.typeArgs(as)
       case _                   => Nil
 
     /** A data type's `satisfies` clause names its parameters (`Box satisfies Holds of A`): here, the receiver's. */
     val own = recv match
-      case Type.TypeRef(d, as) if s.symbols(d).kind == SymKind.Data => s.symbols.typeParamsOf(d).zip(as).toMap
+      case Type.TypeRef(d, as) if s.symbols(d).kind == SymKind.Data => s.symbols.argumentsOf(d, as)
       case _                                                        => Map.empty
     val summands = expandAliases(s.symbols, caps).collect { case r: Type.CapRef =>
       r.copy(args = r.args.map(_.substituted(own)))
@@ -507,7 +516,7 @@ object Members:
         else if form == Paras.Form.Eager then List(f.info, folded)
         else List(f.info, Type.ArrowType(Type.TupleType(Nil), folded, row))
       }
-      val sub = Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set(v.id))
+      val sub = Subst(Subst.of(s.symbols.parametersOf(data), args), Set(v.id))
 
       /** One instantiation, so the original and folded types of a field share their fresh variables. */
       val (si1, fields) = instantiate(si, Type.TupleType(declared), sub)
@@ -517,10 +526,11 @@ object Members:
     (s1, Type.ArrowType(Type.TupleType(cases), r, EffectRow(entry :: read.effects)))
 
   /** The static member `name` of the data type, effect, type parameter or capability `owner`,
-    * instantiated: the first of [[staticCandidates]] where it is a capability's member. `layer`
-    * decides whether a constructor builds the data type or one layer of it (inside a derived `unfold`).
+    * instantiated: the first of [[staticCandidates]] where it is a capability's member. `at`, the type expected of the
+    * call, decides whether a constructor builds the data type or one layer of it (inside a derived `unfold`), and gives
+    * the values of its `of` clause.
     */
-  def static(s: TyperState, owner: SymbolId, name: String, layer: Option[Type.Layer]): Option[(TyperState, Type)] =
+  def static(s: TyperState, owner: SymbolId, name: String, at: Option[Type]): Option[(TyperState, Type)] =
     val d = s.symbols(owner)
     d.kind match
       case SymKind.Effect =>
@@ -529,9 +539,9 @@ object Members:
         }
       case SymKind.Data =>
         s.symbols.variantsOf(owner).find(_.name == name) match
-          case Some(v) => Some(construct(s, owner, v.id, layer))
+          case Some(v) => Some(construct(s, owner, v.id, at))
           case None if name == "fromUtf8" && s.symbols.prelude.get("String").contains(owner) => Some(stringFromUtf8(s))
-          case None if unfolding(name) => Some(derivedUnfold(s, owner, name, layer))
+          case None if unfolding(name) => Some(derivedUnfold(s, owner, name, at))
           case None                    => staticCandidates(s, owner, name).headOption.map(_())
       case _ => staticCandidates(s, owner, name).headOption.map(_())
 
@@ -578,10 +588,10 @@ object Members:
       s: TyperState,
       data: SymbolId,
       variant: SymbolId,
-      layer: Option[Type.Layer]
+      at: Option[Type]
   ): (TyperState, Type) =
-    val (s1, args) = freshArgs(s, data)
-    val (result, declared) = layer match
+    val (s1, args) = builtArgs(s, data, at)
+    val (result, declared) = at match
       case Some(Type.Layer(`data`, _, seed)) =>
         (Type.Layer(data, args, seed), foldedSelf(s.symbols, data, _, seed))
       case _ => (Type.TypeRef(data, args), identity[Type])
@@ -613,16 +623,16 @@ object Members:
       s: TyperState,
       data: SymbolId,
       name: String,
-      layer: Option[Type.Layer]
+      at: Option[Type]
   ): (TyperState, Type) =
-    val (withParams, params) = freshArgs(s, data)
+    val (withParams, params) = builtArgs(s, data, at)
     val (withOwn, own) = withParams.fresh
     val (done, entry) = Rows.fresh(withOwn)
     val row = EffectRow(List(entry))
     val target = Type.TypeRef(data, params)
     val u64 = Type.PrimType("u64")
     def arrow(args: List[Type], result: Type) = Type.ArrowType(Type.TupleType(args), result, row)
-    val seed = layer.fold(own)(_.seed)
+    val seed = at.collect { case l: Type.Layer => l.seed }.getOrElse(own)
     val made = Type.Layer(data, params, seed)
     val whole = arrow(List(seed, arrow(List(seed), target)), target)
     val step = arrow(List(seed), made)
@@ -653,11 +663,23 @@ object Members:
     val (s1, _, args) =
       rebuildAll(
         s,
-        s.symbols.typeParamsOf(owner).map(Type.TypeRef(_, Nil)),
+        s.symbols.ownArguments(owner),
         Subst(IntMap.empty, Set(owner)),
         IntMap.empty
       )
     (s1, args)
+
+  /** The arguments of a value of `data` built where type `at` is expected (Rule 7.3.c): its value arguments are those of
+    * `at`, or their defaults where it is another type or not known.
+    */
+  def builtArgs(s: TyperState, data: SymbolId, at: Option[Type]): (TyperState, List[Type]) =
+    val (s1, fresh) = freshArgs(s, data)
+    val known = at.collect {
+      case Type.TypeRef(`data`, as) if as.size == fresh.size => as
+      case Type.Layer(`data`, as, _)                         => as
+    }.getOrElse(s.symbols.defaultsOf(data).zip(fresh).map((d, v) => d.getOrElse(v)))
+    val values = known.take(s.symbols.valueParamsOf(data).size)
+    (s1, values ++ fresh.drop(values.size))
 
   /** The field types of `variant` at `args`, each declared type first passed through `declared`. */
   def fieldTypes(
@@ -667,7 +689,7 @@ object Members:
       variant: SymbolId,
       declared: Type => Type = identity
   ): (TyperState, List[Type]) =
-    val sub = Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set(variant))
+    val sub = Subst(Subst.of(s.symbols.parametersOf(data), args), Set(variant))
     mapAccum(s, s.symbols.fieldsOf(variant).toList)((si, f) => instantiate(si, declared(f.info), sub))
 
   /** `Self` as declared: `data` at its own type parameters. Only a field of this type is recursive
@@ -675,7 +697,7 @@ object Members:
     * field `M of (B, A)` in `M of (A, B)`. Decided before instantiation, where they differ.
     */
   def declaredSelf(symbols: SymbolTable, data: SymbolId): Type =
-    Type.TypeRef(data, symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil)))
+    Type.TypeRef(data, symbols.ownArguments(data))
 
   /** Declared field type `t` of `data` with each recursive position replaced by `by`: `Self`, and
     * `Self` inside the last argument of a data type a derived member maps through ([[through]]).

@@ -386,17 +386,13 @@ object UnfoldTermination:
     s.unifier.resolve(t) match
       case Type.PrimType(n) =>
         VarType.named(n).filter(_ != VarType.Bool).map(vt => CounterTarget(path.map(_._1), vt, path)).toList
-      case Type.TypeVar(id) if s.unifier.numericVars(id) =>
-        val vt = s.unifier.defaults.get(id).collect { case Type.PrimType(n) => VarType.named(n) }.flatten
-          .filter(_ != VarType.Bool)
-        vt.map(v => CounterTarget(path.map(_._1), v, path)).toList
       case Type.TupleType(es) =>
         es.zipWithIndex.flatMap { case (e, i) => counterPaths(s, e, path :+ (i -> None), seen) }
       case Type.TypeRef(d, args) if s.symbols(d).kind == SymKind.Data && !seen(d) =>
         val vs = s.symbols.variantsOf(d).toList
         if vs.size != 1 then Nil
         else
-          val sigma = s.symbols.typeParamsOf(d).zip(args).toMap
+          val sigma = s.symbols.argumentsOf(d, args)
           val nextSeen = seen + d
           s.symbols.fieldsOf(vs.head.id).toList.zipWithIndex.flatMap { case (f, i) =>
             counterPaths(s, f.info.substituted(sigma), path :+ (i -> Some(d)), nextSeen)
