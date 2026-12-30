@@ -79,7 +79,9 @@ That table was made before the first of these decisions of the owner (2026-12-30
   function such as `rmse` or `bilinear` states what it needs of its parameters, as `voxel` in `phantom_cone` does:
   `b: is Line + sameSizeAs(a)`. The signature of `Grid.tabulate` states its sides, so a grid made with
   `tabulate(n, n, f)` is square on every type. A refinement of a data value reads a field known by a bound
-  (`Self.re.width`, for `mri_sense`). The programs change one at a time.
+  (`Self.re.width`, for `mri_sense`). The programs change one at a time: in `phantom_fbp` and `sirt`, `bilinear` requires a
+  square image and `radon`, `filtered` and `backProjected` say their sides, so only `main` still names the effect, for the
+  test before `rmse`.
 - **Stage 3 is a pair of functions from one declaration.** Built (`typer/Requirements.scala`, `spec/effects.md` Rule
   E3.6.e.14). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
   OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested

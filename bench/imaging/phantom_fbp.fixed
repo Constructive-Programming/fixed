@@ -53,19 +53,27 @@ fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
 // The centre of cell `i` of `n` across [-1, 1].
 fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
 
-fn phantom(n: u64) -> Image with Overflow =
+fn phantom(n: u64) -> is Image + ofSides(n, n) with Overflow =
     let es = sheppLogan
     Grid.tabulate(n, n, (x, y) ->
         let (px, py) = (centre(x, n), centre(y, n))
         es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py))
     )
 
-fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
+type Values = RandomAccess of (f64, u64)
 
-fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())
+fn ofSize(n: u64) -> cap of Values =
+    prop long: Self.size() == n
+
+fn cosines(n: u64) -> is Line + ofSize(n) = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
+
+fn sines(n: u64) -> is Line + ofSize(n) = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())
+
+fn square() -> cap of Image =
+    prop sides: Self.width == Self.height
 
 // The image at column `u`, row `w` (in pixels), between its four neighbours; 0 past the edge.
-fn bilinear(img: Image, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
+fn bilinear(img: is Image + square(), u: f64, w: f64) -> f64 with Overflow =
     let last = (img.width - 1).toF64()
     if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(w) && w.ieeeLt(last):
         let (x, y) = (u.truncateToU64(), w.truncateToU64())
@@ -75,8 +83,8 @@ fn bilinear(img: Image, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
         0.0
 
 // Row k, column d: the integral along the line at distance `centre(d, n)` from the centre, at angle k.
-fn radon(img: Image, cs: is RandomAccess of (f64, u64), sn: is RandomAccess of (f64, u64)) -> Image with Overflow + OutOfBounds =
-    let n = img.width
+fn radon(n: u64, img: is Image + ofSides(n, n), cs: is Values + ofSize(n), sn: is Values + ofSize(n))
+    -> is Image + ofSides(n, n) with Overflow =
     let half = n.toF64() / 2.0
     let step = 2.0 / n.toF64()
     Grid.tabulate(n, n, (d, k) ->
@@ -99,21 +107,20 @@ fn ramLak(n: u64) -> Line =
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(sino: Image) -> Image with Overflow =
-    let n = sino.width
+fn filtered(n: u64, sino: is Image + ofSides(n, n)) -> is Image + ofSides(n, n) with Overflow =
     let h = ramLak(n)
-    Grid.tabulate(n, sino.height, (d, k) ->
+    Grid.tabulate(n, n, (d, k) ->
         upto(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
     )
 
-fn backProjected(q: Image, cs: is RandomAccess of (f64, u64), sn: is RandomAccess of (f64, u64)) -> Image with Overflow + OutOfBounds =
-    let n = q.width
+fn backProjected(n: u64, q: is Image + ofSides(n, n), cs: is Values + ofSize(n), sn: is Values + ofSize(n))
+    -> is Image + ofSides(n, n) with Overflow =
     let half = n.toF64() / 2.0
     let last = (n - 1).toF64()
     let scale = f64.pi / n.toF64()
     Grid.tabulate(n, n, (x, y) ->
         let (px, py) = (centre(x, n), centre(y, n))
-        upto(q.height).fold(0.0, (acc, k) ->
+        upto(n).fold(0.0, (acc, k) ->
             let u = (px * cs.at(k) + py * sn.at(k) + 1.0) * half - 0.5
             if (0.0).ieeeLe(u) && u.ieeeLt(last):
                 let d = u.truncateToU64()
@@ -123,8 +130,6 @@ fn backProjected(q: Image, cs: is RandomAccess of (f64, u64), sn: is RandomAcces
                 acc
         ) * scale
     )
-
-type Values = RandomAccess of (f64, u64)
 
 fn sameSizeAs(a: Values) -> cap of Values =
     prop long: Self.size() == a.size()
@@ -153,6 +158,6 @@ fn main() -> () with Console + Decode + Overflow + OutOfBounds =
     let n = readSize()
     let img = phantom(n)
     let (cs, sn) = (cosines(n), sines(n))
-    let back = backProjected(filtered(radon(img, cs, sn)), cs, sn)
+    let back = backProjected(n, filtered(n, radon(n, img, cs, sn)), cs, sn)
     if Console.readLine() == "pgm": writePgm(back)
     else: Console.printLine(rmse(back.pixels, img.pixels).show())
