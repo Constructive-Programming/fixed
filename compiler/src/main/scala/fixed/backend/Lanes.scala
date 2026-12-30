@@ -191,7 +191,7 @@ private[backend] object Lanes:
   final case class Verdict(refused: Option[String], open: Map[Atom.Var, String], gifts: Map[Int, Int] = Map.empty)
 
   /** What `p` lets a lane do. */
-  final class Check(p: Lending.Prepared):
+  final class Check(val p: Lending.Prepared):
     val byName = p.counted.map(f => f.name -> f).toMap
     private val dispatched = p.counted.filter(f => Dispatch.calls(f.name)).flatMap(f => Core.callees(f.body))
       .map(Steps.origin).toSet

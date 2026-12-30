@@ -1,7 +1,7 @@
 # P11 — Metaprogramming: code and props that no one wrote as such
 
 **Status:** Direction decided, 2026-12-26. Level 0 is built, and constants (`spec/type_system.md` Rule 5.13), by a separate decision of the same day. Derivations in the language (§7) are agreed on 2026-12-27; the two members are built (`spec/type_system.md` Rule 7.4.k), and since 2026-12-28 `==`, `compare` and `show` are default bodies of the prelude that use them (`spec/stdlib.md` Rule S4.7.e). Level 1 (§5) is agreed on the same day and built on 2026-12-29.
-**Decided by the owner (2026-12-26 and 27):** the order of the levels (§3); a compile-time function may run forever, and a limit on steps with a flag stops it (§5); a type asks for a derivation, except `==`, `compare`, `show` and `map`, which stay automatic (§6); derivations should move into the language where they can (§7); syntax macros are not ruled out (§8); data that holds a function of itself does not perform `Diverge` for now, and the proof that a function ends is to be exposed as an attribute (§9).
+**Decided by the owner (2026-12-26 and 27):** the order of the levels (§3); a compile-time function may run forever, and a limit on steps with a flag stops it (§5); a type asks for a derivation, except `==`, `compare`, `show` and `map`, which stay automatic (§6); derivations should move into the language where they can (§7); syntax macros are not ruled out (§8); the proof that a function ends is to be exposed as an attribute, and data that holds a function of itself was not to perform `Diverge` until then (§9; both are built since 2026-12-30).
 **Affects (when adopted):** `spec/type_system.md` (Rules 5.13, 7.4.n, §7.4), `spec/properties.md`, `spec/compilation_model.md` (Rule CM5.9, §7.1), `spec/stdlib.md`, `spec/syntax_grammar.ebnf`. The cuts it answers to are 10 to 12 of `docs/feature-matrix.md`.
 
 Sections say what is **decided** and what is **proposed**. Only the first binds.
@@ -148,11 +148,7 @@ Gap 1: data that holds a function of itself lets an endless computation into a l
 | across a package border | it is in the interface already |
 | data that holds a function of itself | what takes the function out performs `Diverge` (`spec/type_system.md` Rule 7.4.n) |
 
-A mark of its own, `ends fn` or a line in the interface, would say the same thing a second time, and the two could disagree. Lanes, constants, props and fusion read the row already, so none of them changes.
-
-The rule marks the use of the field, not the call of the function, as was first proposed. A function that has been taken out is an ordinary value: it can be passed to code that knows nothing of the data and called there.
-
-Two more ways to the same loop came up, and one rule covers all three: an effect whose operation gives a function that performs that effect (Landin's knot, with a handler in place of a memory cell), and data behind a capability. On `364d4d2f` each ended in a stack overflow, or never, with no `Diverge` in any row.
+A mark of its own, `ends fn` or a line in the interface, would say the same thing a second time, and the two could disagree. The rule marks the use of the field, not the call of the function, which is an ordinary value once it is taken out. It covers two more ways to the same loop: an effect whose operation gives a function that performs that effect, and data behind a capability.
 
 ## 10. Questions
 

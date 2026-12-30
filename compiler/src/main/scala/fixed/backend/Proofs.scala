@@ -1,0 +1,59 @@
+package fixed.backend
+
+import fixed.backend.Atom.Var
+import fixed.typer.Relied
+import fixed.util.Span
+
+/** What the proofs of the typer say of a side of a fork, which starts before the first one has returned
+  * (`spec/quantities.md` Rule Q5.13.a). A proof takes a check from the code at its site, and may hold only once code
+  * before that has returned (`relied`): the side may not run the site ahead of it, though it reads no result of it.
+  *
+  * Code is found by its place in the source: `spans` of a variable is where the program computes it. `copied`: the
+  * variables of code put in place of a call. A call that is gone has returned once all of that has.
+  */
+final private[backend] class Proofs(relied: => List[Relied], spans: String => Span, copied: String => Boolean):
+  private lazy val all = relied
+  private lazy val sites = all.flatMap(_.sites).toSet
+
+  /** Whether nothing before the code of `x` must have returned for what a proof says of it. */
+  def free(x: Var): Boolean = spans(x.name) != Span.NoSpan && !sites(spans(x.name))
+
+  /** Whether the call `y` in `f`, which runs `steps` first, must wait for something of `between`, the first side and
+    * what follows it before `y`, that `steps` does not have.
+    */
+  def wait(f: Fn, between: List[(Var, Rhs)], steps: List[(Var, Rhs)], y: Var): Boolean =
+    def at(ls: List[(Var, Rhs)]) = ls.map((x, _) => spans(x.name.stripSuffix(".on")))
+    def nested(ls: List[(Var, Rhs)]) = ls.flatMap((x, r) => (x, r) :: Core.branches(r).flatMap(Core.lets))
+    val mine = spans(y.name) :: at(nested(steps))
+    val near = all.filter(r => mine.exists(r.unit.encloses))
+    near.nonEmpty && {
+      val again = steps.map(_._1.name.stripSuffix(".on")).toSet
+      val late = nested(between.filterNot((x, _) => again(x.name))).filter((_, r) => Proofs.stops(r))
+      val known = at(Core.lets(f.body)).toSet
+      val lateAt = at(late)
+      val inlined = lateAt.contains(Span.NoSpan) || late.exists((x, _) => copied(x.name))
+      def runs(r: Relied)(t: Span) =
+        if known(t) then mine.contains(t)
+        else
+          val (own, end) = (!copied(y.name) && r.unit.encloses(spans(y.name)), spans(y.name).end)
+          !lateAt.exists(_.encloses(t)) && !(own && t.start >= end)
+      def waits(c: Span) =
+        lateAt.contains(c) || !known(c) && !sites(c) && (inlined || lateAt.exists(_.encloses(c)))
+
+      /** What these rely on, and what the values they read of were built or computed with. */
+      def through(rs: Set[Relied]): Set[Relied] =
+        val code = rs.flatMap(_.code)
+        rs ++ all.filter(_.sites.exists(code))
+      Core.fix(near.filter(r => r.sites.exists(runs(r))).toSet)(through).exists(_.code.exists(waits))
+    }
+
+private[backend] object Proofs:
+  val none: Proofs = Proofs(Nil, _ => Span.NoSpan, _ => false)
+
+  /** Whether `r` itself may stop: a call, a check, or a branch that has one. */
+  private def stops(r: Rhs): Boolean =
+    r match
+      case Rhs.Call(g, _, runtime)               => !runtime || Aborts.records(g)
+      case _: Rhs.CallClosure | _: Rhs.CallTable => true
+      case _                                     =>
+        Between.checks(r) || Core.branches(r).exists(Core.lets(_).exists((_, r) => stops(r)))

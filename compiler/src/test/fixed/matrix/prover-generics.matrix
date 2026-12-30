@@ -92,14 +92,7 @@ fn run(i: u64) -> u64 with Fail of u64 = low(9, i) + 1
 @code rec fn run(i: N is Integral, n: N) -> N = if i < n: run(i + 1, n) else: i
 => yes
 
-## row literal that not every integer type has, at u8
-@code
-fn far(i: N is Integral) -> N with Overflow = i + 200
-
-fn run(i: u8) -> u8 = if i < 9: far(i) else: 0
-=> yes
-
-## row the same, at i8
+## row literal that not every integer type has, at i8
 @code
 fn far(i: N is Integral) -> N with Overflow = i + 200
 
@@ -110,9 +103,21 @@ fn run(i: i8) -> i8 = if i < 9: far(i) else: 0
 @code fn run(i: N is Integral) -> N = if i > 0: -i else: i
 => E080
 
-## row condition and a conversion
-@code fn run(i: N is Integral + ToInteger) -> u8 = if 0 <= i && i < 99: i.toU8() else: 0
+## row literal that every integer type has
+@code fn run(i: N is Integral) -> N = if i < 0: 127 else: i
 => yes
+
+## row literal that i8 has not
+@code fn run(i: N is Integral) -> N = if i < 0: 128 else: i
+=> E080
+
+## row conversion without a condition
+@code fn run(i: N is Integral + ToInteger) -> u8 = i.toU8()
+=> E080
+
+## row a.at(i) without a condition
+@code fn run(i: N is Integral, a: RandomAccess of (u64, N)) -> u64 with OutOfBounds = a.at(i)
+=> test
 
 ## row two generic functions, called at u8
 @code

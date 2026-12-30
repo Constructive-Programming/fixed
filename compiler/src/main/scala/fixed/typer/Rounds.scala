@@ -70,6 +70,20 @@ final class RangeGoals(
   private[typer] val inside = mutable.Set.empty[Span]
   private val answers = mutable.HashMap.empty[Obligation, Result]
 
+  /** The proofs of this round that hold only once earlier code has returned ([[Reliance]]). */
+  private[fixed] val relied = mutable.ListBuffer.empty[Relied]
+
+  /** The sites of [[relied]]: what such code gives holds no sooner than its own proof. */
+  private[typer] val relying = mutable.Set.empty[Span]
+  private val stops = java.util.IdentityHashMap[Tree, List[Span]]()
+
+  /** `found`, the code in `t` that may stop, once in a round. */
+  private[typer] def stopping(t: Tree)(found: => List[Span]): List[Span] = stops.computeIfAbsent(t, _ => found)
+  private val asides = scala.util.DynamicVariable(false)
+
+  /** `ask`, whose goals are none of the round: they decide what may run in lanes, not what the program means. */
+  private[typer] def aside[A](ask: => A): A = asides.withValue(true)(ask)
+
   /** How often a round asked for a goal, known or not: how often the unit's bodies were typed. */
   private[fixed] val asked = java.util.concurrent.atomic.AtomicInteger()
 
@@ -89,10 +103,10 @@ final class RangeGoals(
       known(key) = r
       r
     }
-    round(key) = result
+    if !asides.value then round(key) = result
     result match
-      case Result.Open(Prover.exhausted, _) => exhausted += at -> effect
-      case _                                => ()
+      case Result.Open(Prover.exhausted, _) if !asides.value => exhausted += at -> effect
+      case _                                                 => ()
     result match
       case Result.Refuted(values, n, data) =>
         val old = names.map(_.swap)
@@ -127,6 +141,9 @@ final class RangeGoals(
     round.clear()
     exhausted.clear()
     inside.clear()
+    relied.clear()
+    relying.clear()
+    stops.clear()
 
   /** The goals of every round and those `recorded`, by key. */
   private[fixed] def all: List[(String, Result)] = known.toList

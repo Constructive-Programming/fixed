@@ -124,6 +124,9 @@ object TyperPhase extends Phase:
       widened = Nil
     )
 
+  /** The errors of what the prover does not show. */
+  private val proofs = Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)
+
   /** The rounds of `tree` from the typed prelude `base`, or of the prelude itself where there is none; the last state.
     * A round whose call took a premise in a cycle, or a table the round did not find, removes no effect: a table
     * [[Ranges.settle]] made weaker could have removed it.
@@ -185,15 +188,22 @@ object TyperPhase extends Phase:
       val more =
         if clean then typed.unused.reverse.filterNot((at, _) => publicFnSpans(at)).groupMap(_._1)(_._2)
         else Map.empty
-      val untyped =
-        typed.diags.exists(d => d.isError && !Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)(d.code))
+      val untyped = typed.diags.exists(d => d.isError && !proofs(d.code))
       val solved = Ranges.floats(typed)
       val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
       val held = typed.steady.keySet == known.steady.keySet && learnt.ownSizes == known.ownSizes &&
         learnt.laws == known.laws && learnt.equalities == known.equalities &&
         learnt.unfoldBounds == known.unfoldBounds && learnt.locals == known.locals
-      if (clean && more.isEmpty && solved == floats && settled && held) || untyped
-      then finished(typed, removed, goals)
+      if untyped then
+
+        /** Local functions whose calls the next round would know, and those calls: what is not proved there may be then. */
+        val open = learnt.locals.toSet.diff(known.locals.toSet).flatMap((at, calls) => at :: calls.map(_.at))
+        finished(
+          typed.copy(diags = typed.diags.filterNot(d => proofs(d.code) && open.exists(_.encloses(d.span)))),
+          removed,
+          goals
+        )
+      else if clean && more.isEmpty && solved == floats && settled && held then finished(typed, removed, goals)
       else
         until(
           round + 1,

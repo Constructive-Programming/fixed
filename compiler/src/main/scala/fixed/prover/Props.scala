@@ -460,9 +460,7 @@ object Props extends Phase:
   private[fixed] def shows(unit: CompilationUnit, p: Trees.PropDecl, self: Type): Boolean =
     obligation(unit, Premises.Home(p.name, List(p), Some(self), Nil, None), p, Nil).map(_.matching(Nil)).exists { l =>
       val found = prove(unit, l.withPremises(l.premises.filter(_.law).map(_.name).toSet), unit.proverSteps)
-      orInduct(unit, l, Set.empty)(found)._1 match
-        case _: Result.Proved => true
-        case _                => false
+      orInduct(unit, l, Set.empty)(found)._1.proved
     }
 
   /** The obligation of `p`, declared in `own`, and its candidate premises, the `bodies` of its calls among them; `Left` with the reason outside the

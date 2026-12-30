@@ -9,6 +9,6 @@ changes, for better or worse, fails its test (`compiler/src/test/scala/fixed/mat
 - `@site lambda` in a file about lanes asks for the verdict on the lambdas of the cell, in place of that on `run`.
 - `=>` ends a row with one verdict a column, in the order of the columns.
 
-A verdict is `yes`, the codes of the errors, or a word that the suite of the file explains. `(gap 9)` after it says that the
+A verdict is `yes`, the codes of the errors, or a word that the suite of the file explains. `(gap 8)` after it says that the
 verdict is wrong, and names the gap in the document. Whoever closes a gap changes the verdict and takes the mark away; when no
 cell has the number any more, its line leaves the document too. Numbers are not used again.

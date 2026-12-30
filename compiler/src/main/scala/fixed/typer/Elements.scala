@@ -144,7 +144,7 @@ private[typer] object Elements:
   /** `m` as said of one element. */
   def single(m: Met): Met = m.copy(refinements = m.refinements.map(_.copy(elements = false)))
 
-  private def never(s: TyperState, e: Tree): Boolean = s.typeOf(e).contains(Type.NeverType)
+  private[typer] def never(s: TyperState, e: Tree): Boolean = s.typeOf(e).contains(Type.NeverType)
   private def at(s: TyperState, e: Tree)(using ctx: Context): Context = s.contextOf(e).getOrElse(ctx)
   private def isString(s: TyperState, t: Type): Boolean = s.unifier.resolve(t) match
     case Type.TypeRef(d, _) => s.symbols.prelude.get("String").contains(d)

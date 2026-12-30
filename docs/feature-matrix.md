@@ -86,8 +86,8 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
   `--no-specialise` and a spent budget ran it in order with no word.
 - **Position of the step.** A call of another function *between* the two calls forks since 2026-12-29: it is a side of its own, or,
   where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). Since 2026-12-30 so does an `if` or
-  a `match` between them, whatever its branches do. Only one that needs the result of the first call keeps the order, and the report says
-  so, and where:
+  a `match` between them, whatever its branches do. One keeps the order that needs the result of the first call, that holds a call of the
+  function itself, or that stands in a `fip fn`, and the report says so, and where:
 
 ```
 Tree.Node(run(i - 1), if i > k: far(i) else: 2, run(i - 1))   // forks
@@ -109,12 +109,10 @@ let p = Known.Known(i, x, a)     // its invariant is i < a.size(), proved by x
 let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1, i, a, i)
 ```
 
-  They ran in lanes until 2026-12-26, and with an `i` out of range `y` read at `a[i]` with no test before `x` failed: `SIGSEGV`. The pass that
-  leaves out the box now marks a call that loses such a read (`backend/Relied.scala`, `modes/forks_known`). The same held for a `match` on
-  the box and for a small function put in place of its call. A pair, or data without an invariant, still costs no lanes.
-  An argument that the callee uses only as a proof was another way until 2026-12-29: it is erased, and now leaves the same mark.
-  A step that can fail was a third way until 2026-12-30: a side runs it first though it does not need its value, so `y` read `a[i]` before `x`
-  failed in `let _ = if p.a.at(p.i) > 90: Fail.fail(1) else: 0`. Such a step has the mark now too.
+  They ran in lanes until 2026-12-26, and with an `i` out of range `y` read at `a[i]` with no test before `x` failed: `SIGSEGV`. Since
+  2026-12-30 the compiler records of each proof which code before it must have returned (`typer/Reliance.scala`), and a call whose proofs, or
+  those of the steps it runs first, need the first call or what stands between waits for it (`backend/Proofs.scala`, `modes/forks_known`).
+  Any other call still costs no lanes.
 
 ## Cut 2: obligation × position of the code × source of the fact
 
@@ -139,9 +137,8 @@ a remainder in a refinement is not matched with the same one in a condition (gap
 the `else` of its opposite, a refined parameter, a refined result, an invariant read through a field, one read through a
 pattern, and the refined parameter of a lambda.
 
-- So neither *where a fact comes from* nor *where the code is* matters much. Until 2026-12-30 three positions lost everything:
-  a nested function, a lambda bound by `let`, and the code after an early abort (gap 9). A function with a name that is only called now knows
-  what holds at each of its calls (`spec/effects.md` Rule E3.6.e.14), and the code after an `if` that aborts knows its condition (Rule E3.6.d, item 2).
+- So neither *where a fact comes from* nor *where the code is* matters much. A nested function and a lambda bound by `let` know what holds at
+  each of their calls (Rule E3.6.e.14), and the code after an `if` that aborts its condition (Rule E3.6.d, item 2): gap 9, until 2026-12-30.
 - "test" for a function that is called: its own body keeps the test, and the version that a proved call runs has none
   (`spec/stdlib.md` Rule S4.16.g).
 
@@ -160,9 +157,7 @@ pattern, and the refined parameter of a lambda.
 | callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)`, where a `u64` is expected | · | · | yes |
 | the same, its result bound by `let` | · | · | **gap** 20; yes with `k: u64` |
 
-- Generic code was the position that lost the most until 2026-12-30 (gap 6). A type parameter with the bound `Integral` is now
-  read as integers of an unknown range that has 0 to 127 (`spec/effects.md` Rule E3.6.e.13): the condition `i < n` proves
-  `i + 1` for every type, and `i + 200` is decided at the type of the call, where it is right at `u8` and an `Overflow` at `i8`.
+- Generic code over `Integral` is read as integers of an unknown range that has 0 to 127 (Rule E3.6.e.13; gap 6, until 2026-12-30).
   With the bound `Numeric` alone nothing is proved, since the type may be a float.
 - A `prop` of a capability is used to prove other props, and by no goal of the code, also where it is `assume`d. A prop at the top
   level is used.
@@ -201,9 +196,8 @@ programs, the pure generic `a.set`, did not type check as written.)
 | through an operation that gives a function of its own effect | `E080` without `Diverge` | · |
 | through one that takes such a function, `fork` | as the handler goes, which calls itself | as the handler |
 
-The last four rows are Rule 7.4.n of `spec/type_system.md` (2026-12-30). Before, such a program was accepted with no `Diverge`, and a
-lane could wait for it for ever, where the sequential program ends by an abort before it: gap 1. Rule Q5.13.c promises the result of
-the sequential program, and rests on Rule Q5.13.a.1, that nothing without end enters a lane.
+The last four rows are Rule 7.4.n of `spec/type_system.md` (gap 1, until 2026-12-30): Rule Q5.13.a.1 lets nothing without end into a lane.
+The row behind a capability is tested by `PositivitySuite`.
 
 ## Cut 6: contract × contract × memory
 

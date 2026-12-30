@@ -125,7 +125,7 @@ object Ranges:
       }
     }
     s.assumed.foldLeft(props) { case (si, (t, div)) =>
-      def has(ty: Type) = Some(t).collect { case Trees.IntLit(v, _) => v }.exists(IntegerParams.everywhere) &&
+      def has(ty: Type) = Some(t).collect { case Trees.IntLit(v, _) => v }.exists(v => 0 <= v && v <= VarType.I8.hi) &&
         IntegerParams.sort(si, ty).isDefined
       val generic = si.typeOf(t).exists(ty => requirement(si, ty) && !has(ty))
       val fx = effect(si, "Overflow").toList ++ effect(si, "DivideByZero").filter(_ => div)
@@ -369,7 +369,7 @@ object Ranges:
     * E3.6.e.7). The row keeps `Overflow`.
     */
   private def truncation(s: TyperState, t: Trees.MethodCall, vt: VarType)(using ctx: Context): Option[ReadGoal] =
-    val fits = FloatBound.isFloat(s, t.receiver) && RangeGoal(s, ctx, None, t.span).truncates(t.receiver, vt)
+    val fits = FloatBound.isFloat(s, t.receiver) && RangeGoal(s, ctx, None, t.span).floats.truncates(t.receiver, vt)
     Option.when(fits)(ReadGoal(None, Nil))
 
   /** What a goal knows of an array, its size, and of a grid, its sides: each a value that never changes, named
@@ -487,11 +487,10 @@ object Ranges:
       case _                                                                        => false
 
   private def unfoldElements(s: TyperState, t: Tree, step: Trees.LambdaExpr): TyperState =
-    def never(r: Tree) = s.typeOf(r).contains(Type.NeverType)
     val made = tails(step.body).filterNot {
       case Trees.StaticCall(_, Unfolding.skip, _, _)             => true
-      case Trees.StaticCall(_, Unfolding.done, Some(List(r)), _) => never(r)
-      case r                                                     => empty(r) || never(r)
+      case Trees.StaticCall(_, Unfolding.done, Some(List(r)), _) => Elements.never(s, r)
+      case r                                                     => empty(r) || Elements.never(s, r)
     }
     has(s, t, made match { case List(r) => s.types.layerOf(r); case _ => None })
 
@@ -577,7 +576,8 @@ object Ranges:
           si,
           Met(s.symbols.refinementsOf(p).filterNot(TypeParamRefinements.stands(s, _, args, a)), args),
           s.symbols(p).info,
-          a
+          a,
+          t.span
         )
       }
 
@@ -630,24 +630,31 @@ object Ranges:
   /** Each value of type `ret` that `body` returns has the refinements of `met`. */
   private[typer] def returning(s: TyperState, met: Met, ret: Type, body: Tree)(using ctx: Context): TyperState =
     tails(body).filterNot(s.typeOf(_).contains(Type.NeverType)).foldLeft(s)((si, e) =>
-      establish(si, met, ret, e)(using si.contextOf(e).getOrElse(ctx))
+      establish(si, met, ret, e, e.span)(using si.contextOf(e).getOrElse(ctx))
     )
 
-  /** `arg`, of type `ty`, has the refinements of `m`, or is `E107`. Where nothing else proves them, the proof may take
-    * what one of a read may ([[read]]): the size of what the built-in array's `tabulate` builds and the positions it
-    * passes among it. The types of those calls may not be known yet, so they are checked when the unit's are
-    * ([[checkArrays]]).
+  /** `arg`, of type `ty`, has the refinements of `m` in the code at `at`, or is `E107`. Where nothing else proves them,
+    * the proof may take what one of a read may ([[read]]): the size of what the built-in array's `tabulate` builds and
+    * the positions it passes among it. The types of those calls may not be known yet, so they are checked when the
+    * unit's are ([[checkArrays]]).
     */
-  private[typer] def establish(s: TyperState, met: Met, ty: Type, arg: Tree, receiver: Option[Tree] = None)(using
-      Context
+  private[typer] def establish(s: TyperState, met: Met, ty: Type, arg: Tree, at: Span, receiver: Option[Tree] = None)(
+      using Context
   ): TyperState =
     val (elements, own) = met.refinements.partition(_.elements)
-    valued(Elements.establish(s, met.copy(refinements = elements), arg), met.copy(refinements = own), ty, arg, receiver)
+    valued(
+      Elements.establish(s, met.copy(refinements = elements), arg),
+      met.copy(refinements = own),
+      ty,
+      arg,
+      at,
+      receiver
+    )
 
   def named(s: TyperState, m: Met): String = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")}"
 
   /** [[establish]] for the refinements of the value itself. */
-  private def valued(s: TyperState, m: Met, ty: Type, arg: Tree, receiver: Option[Tree])(using
+  private def valued(s: TyperState, m: Met, ty: Type, arg: Tree, at: Span, receiver: Option[Tree])(using
       ctx: Context
   ): TyperState =
     val on = s"${named(s, m)} on ${s.symbols.render(ty)}"
@@ -655,7 +662,7 @@ object Ranges:
     val number = TypeParamRefinements.number(s, ty, arg, open.nonEmpty)
     def asked(arrays: Boolean) =
       val g =
-        RangeGoal(s, ctx, open, arg.span, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
+        RangeGoal(s, ctx, open, at, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
       val self = g.operand(arg, ctx.local)
       val claims = self match
         case Invariants.Value.Unknown           => Left(unread)
@@ -692,9 +699,7 @@ object Ranges:
 
   private val unread = "an argument is not an integer the prover reads"
 
-  private def proved(found: Either[String, (Result, Obligation)]): Boolean = found match
-    case Right((Result.Proved(_), _)) => true
-    case _                            => false
+  private def proved(found: Either[String, (Result, Obligation)]): Boolean = found.exists(_._1.proved)
 
   /** `E107` for each call that [[establish]] took for one of the built-in array and that is not, once types are solved. */
   def checkArrays(s: TyperState): TyperState =
@@ -965,10 +970,7 @@ object Ranges:
       accepted: Span => Boolean
   ): Boolean =
     unreachable(RangeGoal(s, ctx, None, at, accepted)).exists { ob =>
-      val result = if ob.vars.isEmpty then closed(ob.goal) else unit.prover(ob, unit.proverSteps)
-      result match
-        case _: Result.Proved => true
-        case _                => false
+      (if ob.vars.isEmpty then closed(ob.goal) else unit.prover(ob, unit.proverSteps)).proved
     }
 
   /** The entry of a site reached under the premises of `g`, a goal there: their negation, none without a premise. */

@@ -76,6 +76,15 @@ class NamerSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags.map(_.code), List(DiagCode.T003, DiagCode.T001))
     assert(triples(table).exists((n, k, _) => n == "Nada" && k == SymKind.TypeParam), triples(table))
 
+  test("Rule 4.3.d: two parameters of one name are T003, and `_` names nothing"):
+    def errors(src: String) = indexString(src + "\n")._2.map(_.code)
+    assertEquals(errors("fn f(x: u64, x: u64) -> u64 = x"), List(DiagCode.T003))
+    assertEquals(
+      errors("fn f() -> u64 =\n    let g = (x: u64, y: u64, x: u64) -> x\n    g(1, 2, 3)"),
+      List(DiagCode.T003)
+    )
+    assertEquals(errors("fn f() -> u64 =\n    let g = (_: u64, _: u64) -> 1\n    g(1, 2)"), Nil)
+
   test("use std.io.X binds the stdlib declaration; unknown modules stay opaque imports"):
     val (table, diags) = indexString("use std.io.Console\nuse acme.Widget\n")
     assertEquals(diags, Nil)

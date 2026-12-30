@@ -42,9 +42,9 @@ final case class Returned(vars: List[(String, IntSort)], hyps: List[Formula], va
     Obligation.show(Obligation(Nil, hyps, Formula.Cmp(CmpOp.Eq, Term.Var(name), value)))
 
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn`, and each body of a member
-  * ([[MemberBodies]]), and arithmetic effect it performs, an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
-  * generic operation, a lambda) makes the effect never removable. A call proves the callee's entries
-  * ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
+  * ([[MemberBodies]]), and arithmetic effect it performs, an entry per site, over the `fn`'s parameters; a site without
+  * one (a closure, a capability member, a cycle, a lambda) makes the effect never removable. A call proves the callee's
+  * entries ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
   */
 object EffectTables:
   /** The effects a table covers. */

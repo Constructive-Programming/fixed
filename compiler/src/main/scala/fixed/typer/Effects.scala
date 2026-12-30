@@ -176,7 +176,12 @@ object Effects:
           if Resources.isCleanup(si.symbols, e) && abstractCleanup(si, e) then si
           else if c.constant && evaluated(si, e.sym) then si.copy(effectful = si.effectful + c.owner)
           else
-            si.error(DiagCode.E080, span, s"effect ${show(si, e)} is not declared by ${c.owner}", Rows.hint(si, e))
+            si.error(
+              DiagCode.E080,
+              span,
+              s"effect ${show(si, e)} is not declared by ${c.owner}",
+              Rows.undeclared(si, e)
+            )
         }
       }
     }

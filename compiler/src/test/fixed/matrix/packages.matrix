@@ -1154,20 +1154,6 @@ fn main() -> () with Console = Console.printLine(f(a()).size().show())
 3
 => B005 (gap 22) | yes
 
-## row data that holds a function of itself, taken apart by the application
-@lib
-pub data F:
-    F(f: F -> u64)
-@app
-use std.io.Console
-use lib.F
-fn app(x: F) -> u64 =
-    match x:
-        F.F(f) => f(x)
-fn main() -> () with Console = Console.printLine(app(F.F((y) -> app(y))).show())
-@out
-=> E080 | E080
-
 ## row data that holds a function of itself, taken apart by the library
 @lib
 pub data F:

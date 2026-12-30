@@ -500,7 +500,7 @@ it:
 
 ```text
 error[E080]: effect Diverge is not declared by app
-  hint: a function can be given itself through `F.f`, so what uses that may not end
+  hint: what uses `F.f` performs `Diverge`: a function can be given itself there
 ```
 
 The same holds for an effect whose operation gives a function that

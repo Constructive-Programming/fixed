@@ -128,14 +128,16 @@ private[typer] object Rows:
     val operations = s.symbols.membersOf(effect).filter(_.kind == SymKind.Operation)
     s.symbols(effect).kind == SymKind.Effect && operations.exists(o => !Members.abortive(s.symbols, effect, o.name))
 
-  /** What to write where one of the types `ts` that do not agree has the unnamed row variable. */
-  def hint(s: TyperState, e: EffectBound): Option[String] =
+  /** What to say where effect `e` is not declared: of `Diverge`, which knots of the program perform it (Rule 7.4.n). */
+  def undeclared(s: TyperState, e: EffectBound): Option[String] =
     if Effects.diverge(s).effects.contains(e) then
-      s.knots.headOption.map(s.symbols(_)).map(k =>
-        s"a function can be given itself through `${s.symbols(k.owner).name}.${k.name}`, so what uses that may not end"
+      val knots = s.knots.toList.sortBy(_.toInt).map(s.symbols(_)).map(k => s"`${s.symbols(k.owner).name}.${k.name}`")
+      Option.when(knots.nonEmpty)(
+        s"what uses ${knots.mkString(" or ")} performs `Diverge`: a function can be given itself there"
       )
     else hint(s, e.args)
 
+  /** What to write where one of the types `ts` that do not agree has the unnamed row variable. */
   def hint(s: TyperState, ts: List[Type]): Option[String] =
     Option.when(ts.exists(s.unifier.zonk(_).any {
       case TypeF.TypeRefF(id, _) if s.symbols.isUnnamedRow(id) => true

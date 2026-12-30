@@ -731,14 +731,14 @@ object Typer:
           (si3, ci1, m)
         case let: Trees.LetExpr =>
           val (si1, ci1) = typedLet(si, let)(using ci)
-          (si1.record(let, Type.UnitType), Passed.after(si1, let.init, ci1), Type.UnitType)
+          (si1.record(let, Type.UnitType), Passed.after(si1, let.init, ci, ci1), Type.UnitType)
         case fn: Trees.FnDecl =>
           val (si1, ci1) = Patterns.nestedFn(si, fn)(using ci)
           (si1, ci1, Type.UnitType)
         case e =>
           val expect = if lastStmt.exists(_ eq stmt) then pt else Proto.Wildcard
           val (si1, ty) = typedExpr(si, e, expect)(using ci)
-          (si1, Passed.after(si1, e, ci), ty)
+          (si1, Passed.after(si1, e, ci, ci), ty)
     }
     (s1, last)
 
@@ -756,10 +756,11 @@ object Typer:
     fn.body.fold(s) { body =>
       val params = s.symbols.membersOf(id).filter(d => d.kind == SymKind.ValueParam || d.kind == SymKind.TypeParam)
       val inner = Context(
-        ctx.local ++ params.map(d => d.name -> d.id),
+        params.foldLeft(ctx)((c, d) => c.bind(d.name, d.id)).local,
         ctx.global,
         id,
         facts = ctx.facts,
+        passed = ctx.passed,
         elements = ctx.elements,
         paths = ctx.paths,
         filled = ctx.filled,

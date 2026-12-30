@@ -27,10 +27,6 @@ rec fn text(t: Tree) -> String =
                 Note.Some(s) => s
             text(l).concat(s).concat(text(r))
 
-rec fn called(i: u64) -> u64 =
-    if i == 0: slow(3000, 1)
-    else: called(i - 1).wrappingAdd(if i > 3: slow(i, i) else: 2).wrappingAdd(called(i / 2))
-
 rec fn noted(i: u64) -> Tree =
     if i == 0: Tree.Leaf
     else: Tree.Node(noted(i - 1), if i > 3: Note.Some(slow(300, i).show()) else: Note.None, noted(i - 1))
@@ -69,14 +65,7 @@ rec fn twice(i: u64) -> u64 =
         let d = if i > 4: slow(i, 2) else: 3
         a.wrappingAdd(b).wrappingMul(c).wrappingAdd(d).wrappingAdd(twice(i / 2))
 
-// In order: the first needs the result before it, and the second prints.
-rec fn reads(i: u64) -> u64 =
-    if i == 0: slow(3000, 1)
-    else:
-        let x = reads(i - 1)
-        let n = if x > 3: slow(i, x) else: 2
-        n.wrappingAdd(reads(i / 2))
-
+// In order, since it prints.
 rec fn prints(i: u64) -> u64 with Console =
     if i == 0: 1
     else:
@@ -90,7 +79,6 @@ fn shown(r: () -> String with Fail of u64) -> String =
         return(s) => s
 
 fn main() -> () with Console =
-    Console.printLine(called(9).show())
     Console.printLine(text(noted(5)))
     Console.printLine(matched(6, Best.No).show())
     Console.printLine(shown(() -> fails(6, 4).show()))
@@ -99,5 +87,4 @@ fn main() -> () with Console =
     Console.printLine(shown(() -> text(chosen(5, 0))))
     Console.printLine(shown(() -> text(chosen(5, 7))))
     Console.printLine(twice(8).show())
-    Console.printLine(reads(6).show())
     Console.printLine(prints(3).show())

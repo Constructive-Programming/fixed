@@ -89,14 +89,32 @@ private[backend] object Forks:
       val offered = offers.filter((g, _) => !leads.contains(g) || made(g))
       copy(counted = counted.filter(f => run(f.name)), offers = offered)
 
+  /** Why the last of a function's calls in lanes with the first one stays in order, if it does: what stands between them,
+    * and what it runs first.
+    */
+  private type Stays = (Fn, List[(Var, Rhs)], List[(Var, Rhs)], Var, Rhs.Call) => Option[String]
+
+  private val nothing: Stays = (_, _, _, _, _) => None
+
+  /** It relies on what an earlier one states ([[Proofs.wait]]), or is of code that [[apart]] took out and no lane may run. */
+  private def stays(check: Lanes.Check): Stays = (f, between, steps, x, c) =>
+    if check.p.a.proofs.wait(f, between, steps, x) then
+      Some("its next call of itself relies on what an earlier one states")
+    else
+      check.byName.get(c.fn).filter(_.name.contains(part)).flatMap(check.why(_, None, Some(c.args)).refused)
+        .map(why => s"an `if` or a `match` between its calls of itself is not for lanes: $why")
+
+  /** What the name of a function that [[apart]] makes has. */
+  private val part = ":if."
+
   /** A call in a function, bound to `x`, of `loop`, a function that calls itself more than once on a path; and why it
     * stays sequential, if so.
     */
   def calls(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
     val why = verdicts(p).view.mapValues(v => (v.refused, v.open.values.headOption, None)).toMap
-    val byName = p.counted.map(f => f.name -> f).toMap
+    val check = Lanes.Check(p)
     val lost = p.counted.filterNot(f => why.contains(f.name)).flatMap(f =>
-      searched(f, byName)(_ == f.name).flatMap(_.stop).headOption
+      searched(f, check.byName, stays(check))(_ == f.name).flatMap(_.stop).headOption
         .map((at, reason) => f.name -> (Some(reason), None, Some(at.name)))
     )
     val all = why ++ lost
@@ -122,7 +140,7 @@ private[backend] object Forks:
     p.counted.map { f =>
       val asked = asks(f)
       val alone = (asked ++ behind(f)).groupBy((_, g) => par(g)).filter(_._2.sizeIs < 2).keySet
-      val found = pars(f, byName).flatMap(_.map(s => s.x.name -> s)).toMap
+      val found = pars(f, byName, stays(check)).flatMap(_.map(s => s.x.name -> s)).toMap
       f.name -> asked.filter((_, g) => steps(g) || !alone(par(g))).map((x, g) =>
         if steps(g) then Lanes.Site(f.name, x, g, filling(g, byName, check))
         else
@@ -214,13 +232,13 @@ private[backend] object Forks:
   private def verdicts(p: Lending.Prepared): Map[String, Lanes.Verdict] =
     val check = Lanes.Check(p)
     import check.byName
-    p.counted.filter(forks(_, byName)).map(f =>
+    p.counted.filter(forks(_, byName, stays(check))).map(f =>
       f.name ->
         (if hole(f) then Lanes.Verdict(Some("its result goes into a cell of its caller"), Map.empty)
          else if bare(f, p.placed) then
            Lanes.Verdict(Some("its calls of itself build cells without a count word"), Map.empty)
          else
-           val between = sited(f, byName)(_ == f.name).flatten.filter(_.call.fn != f.name).distinctBy(_.x)
+           val between = sited(f, byName, stays(check))(_ == f.name).flatten.filter(_.call.fn != f.name).distinctBy(_.x)
            val all = check.why(f, None) :: between.map(s => check.why(byName(s.call.fn), None, Some(s.call.args)))
            Lanes.Verdict(all.flatMap(_.refused).headOption, all.flatMap(_.open).toMap))
     ).toMap
@@ -231,35 +249,36 @@ private[backend] object Forks:
   def standing(f: Fn): Set[Int] =
     if Regions.origin(f.name) == f.name && !hole(f) && hasSelfFork(f) then f.params.indices.toSet else Set.empty
 
-  private[backend] def hasSelfFork(f: Fn): Boolean = forks(f, Map(f.name -> f))
+  private[backend] def hasSelfFork(f: Fn): Boolean = forks(f, Map(f.name -> f), nothing)
 
-  private def forks(f: Fn, byName: Map[String, Fn]): Boolean = sited(f, byName)(_ == f.name).nonEmpty
+  private def forks(f: Fn, byName: Map[String, Fn], stays: Stays): Boolean =
+    sited(f, byName, stays)(_ == f.name).nonEmpty
 
   /** The lanes of each `par` in `f` that are calls one after another. */
-  private def pars(f: Fn, byName: Map[String, Fn]): List[List[Side]] = sited(f, byName)(lane)
+  private def pars(f: Fn, byName: Map[String, Fn], stays: Stays): List[List[Side]] = sited(f, byName, stays)(lane)
 
   /** `f`, and as a function of its own each `if` and `match` in it that keeps two calls of itself in order for no more than
     * what it does: it calls a function, or builds a value and may fail. A call between them is a side.
     */
   def apart(f: Fn): List[Fn] =
-    searched(f, Map.empty)(_ == f.name).filter(_.apart).flatMap(_.stop).headOption.fold(List(f)) { (x, _) =>
+    searched(f, Map.empty, nothing)(_ == f.name).filter(_.apart).flatMap(_.stop).headOption.fold(List(f)) { (x, _) =>
       val (code, copy) = f.name.splitAt(Steps.origin(f.name).length)
       Core.lets(f.body).collectFirst { case (`x`, r) => Let(x, r, Expr.Ret(x)) }.fold(List(f)) { body =>
-        val part = Fn(s"$code:if.${x.name}$copy", body.freeVars.toList.sortBy(_.name), x.ctype, body)
-        val call = Rhs.Call(part.name, part.params, runtime = false)
-        part :: apart(f.copy(body = Core.mapLets(f.body)((y, r) => if y == x then call else r)))
+        val own = Fn(s"$code$part${x.name}$copy", body.freeVars.toList.sortBy(_.name), x.ctype, body)
+        val call = Rhs.Call(own.name, own.params, runtime = false)
+        own :: apart(f.copy(body = Core.mapLets(f.body)((y, r) => if y == x then call else r)))
       }
     }
 
   /** The forks at the calls in `f` of functions that `first` admits, `byName` giving their signatures. */
-  private def sited(f: Fn, byName: Map[String, Fn])(first: String => Boolean): List[List[Side]] =
-    searched(f, byName)(first).map(_.sides).filter(_.nonEmpty)
+  private def sited(f: Fn, byName: Map[String, Fn], stays: Stays)(first: String => Boolean): List[List[Side]] =
+    searched(f, byName, stays)(first).map(_.sides).filter(_.nonEmpty)
 
-  private def searched(f: Fn, byName: Map[String, Fn])(first: String => Boolean): List[Found] =
+  private def searched(f: Fn, byName: Map[String, Fn], stays: Stays)(first: String => Boolean): List[Found] =
     def in(e: Expr, taken: Set[String]): List[Found] =
       e match
         case Let(x, c @ Rhs.Call(g, _, false), b) if first(g) && !taken(x.name) =>
-          val found = sides(x, c, b, byName)
+          val found = sides(x, c, b, byName)(stays(f, _, _, _, _))
           found :: in(b, taken ++ found.sides.map(_.x.name))
         case Let(_, r, b)    => Core.branches(r).flatMap(in(_, taken)) ++ in(b, taken)
         case Expr.Dup(_, b)  => in(b, taken)
@@ -275,20 +294,21 @@ private[backend] object Forks:
     Regions.calls(f.body).exists((x, g, _) => g == f.name && placed.bare.getOrElse(g, Set.empty)(x))
 
   /** The sides of the fork at the call `c`, bound to `first`: it and those calls in `rest`, what follows it, that belong
-    * with it, surely run once it has returned, and need neither its result nor each other's, nor rely on what they state
-    * ([[Relied.mark]]); none if there is no such call. A lane belongs with those of its `par`, a call with those of the same
-    * function and the calls of others between them: a tree's `f(value)` between its left and its right. One of them on
-    * plain words is a step of the sides that need its result, as `right(i)` in `f(left(i)) + f(right(i))`.
+    * with it, surely run once it has returned, and need neither its result nor each other's, nor are kept from it by
+    * `stays` ([[Stays]]); none if there is no such call. A lane belongs with those of its `par`, a call with those of
+    * the same function and the calls of others between them: a tree's `f(value)` between its left and its right. One of them
+    * on plain words is a step of the sides that need its result, as `right(i)` in `f(left(i)) + f(right(i))`.
     *
     * An `if` or a `match` that only computes is a step too, and each side that needs it repeats it ([[Between]]). What can
     * fail between them is their steps, which each side runs first, one that ends by an abort of its own included, and
     * checks of the results of earlier sides, as in `sum(l) + v + sum(r)`. A side does not wait for these
     * ([[Side.ahead]]): the function makes them once the sides have run, and a side that failed runs again where its call
-    * stands. So what fails first is the same in lanes. No proof uses that such a check passed, so the side relies on none.
-    * Its result is plain words, which need no release if one fails. The same holds of a side before one that needs the
-    * result of another function's call, which may fail before both.
+    * stands. So what fails first is the same in lanes. Its result is plain words, which need no release if one fails. The
+    * same holds of a side before one that needs the result of another function's call, which may fail before both.
     */
-  private def sides(first: Var, c: Rhs.Call, rest: Expr, byName: Map[String, Fn]): Found =
+  private def sides(first: Var, c: Rhs.Call, rest: Expr, byName: Map[String, Fn])(
+      stays: (List[(Var, Rhs)], List[(Var, Rhs)], Var, Rhs.Call) => Option[String]
+  ): Found =
     val own = c.fn
     val names = (as: List[Atom]) => as.flatMap(Core.vars).map(_.name).toSet
     val belongs =
@@ -318,24 +338,28 @@ private[backend] object Forks:
         case _: Rhs.Call if late => "a call between its calls of itself needs the result of an earlier one"
         case _                   => "a call between its calls of itself is not for lanes"
       val stop = Option.when(inside || again(b) || r == Rhs.Call(own, Core.atoms(r), false))(x -> why)
-      Found(Nil, stop, apart && !inside && stop.isDefined)
+      Found(Nil, stop, apart && !inside)
 
     /** `late`: the variables that hold a result of a side or a part of one; `steps`: the others so far, the last first;
-      * `check`: the first check of a late one so far.
+      * `check`: the first check of a late one so far; `past`: all since the first side, that included.
       */
-    def follow(e: Expr, late: Set[String], steps: List[(Var, Rhs)], check: Option[Var]): Found =
+    def follow(
+        e: Expr,
+        late: Set[String],
+        steps: List[(Var, Rhs)],
+        check: Option[Var],
+        past: List[(Var, Rhs)]
+    ): Found =
       e match
         case Expr.Ret(_)     => Found(Nil)
-        case Expr.Dup(_, b)  => follow(b, late, steps, check)
-        case Expr.Drop(_, b) => follow(b, late, steps, check)
+        case Expr.Dup(_, b)  => follow(b, late, steps, check, past)
+        case Expr.Drop(_, b) => follow(b, late, steps, check, past)
         case Let(flag, Rhs.Call(Aborts.test, _, true), Let(_, Rhs.If(c, _, on), _)) if c == flag =>
-          follow(on, late, steps, check)
-        case Let(x, _, b) if Relied.mark(x) =>
-          Found(Nil, Option.when(again(b))(x -> "its next call of itself relies on what an earlier one states"))
+          follow(on, late, steps, check, past)
         case Let(x, r, b) =>
           val early = names(Core.atoms(r)).intersect(late).isEmpty
-          def after(check: Option[Var]) = follow(b, late + x.name, steps, check)
-          def step(r: Rhs) = follow(b, late, (x, r) :: steps, check)
+          def after(check: Option[Var]) = follow(b, late + x.name, steps, check, (x, r) :: past)
+          def step(r: Rhs) = follow(b, late, (x, r) :: steps, check, (x, r) :: past)
           r match
             case c: Rhs.Call if !c.runtime && belongs(c.fn) && early && fits(c, x) =>
               if check.isDefined && Core.refsVar(x).isDefined then
@@ -348,23 +372,25 @@ private[backend] object Forks:
                 val more = if words then step(r) else after(check)
                 val has = (s: Side) => s.steps.exists(_._1 == x)
                 val (use, others) = more.sides.partition(has)
+                val before = needed(steps, c.args)
                 if use.nonEmpty && others.forall(s => Core.refsVar(s.x).isEmpty) then
                   more.copy(sides = more.sides.map(s => s.copy(ahead = s.ahead || !has(s))))
                 else
-                  val before = needed(steps, c.args)
                   val ahead = check.isDefined || before.exists((_, r) => Between.quits(r))
-                  more.copy(sides = Side(before, c, x, ahead) :: more.sides.takeWhile(!has(_)))
+                  stays(past, before, x, c).fold(
+                    more.copy(sides = Side(before, c, x, ahead) :: more.sides.takeWhile(!has(_)))
+                  )(why => Found(Nil, Option.when(c.fn == own || again(b))(x -> why)))
             case _: Rhs.If | _: Rhs.Switch if early && Aborts.leavesOne(r) =>
               val on = Core.branches(r).filterNot(Aborts.stops).head
               val test = Var(s"${x.name}.on", CType.Unit) -> Between.deciding(r)
-              follow(Aborts.followed(on, x, b), late, test :: steps, check)
+              follow(Aborts.followed(on, x, b), late, test :: steps, check, past)
             case _ if early && Between.repeats(r) && inner(r).intersect(late).isEmpty => step(Between.repeated(r))
             case _ if Between.quiet(r) => after(check.orElse(Option.when(Between.checks(r))(x)))
             case _                     =>
               ended(x, r, b, !early, early && Core.branches(r).nonEmpty && inner(r).intersect(late).isEmpty)
     if !fits(c, first) then Found(Nil)
     else
-      val found = follow(rest, Set(first.name), Nil, None)
+      val found = follow(rest, Set(first.name), Nil, None, List(first -> c))
       val more = found.sides.take(most - 1)
       more.take(more.lastIndexWhere(s => lane(c.fn) || s.call.fn == c.fn) + 1) match
         case Nil  => found.copy(sides = Nil)
@@ -385,15 +411,15 @@ private[backend] object Forks:
       else
         val each = all.map(s => judged(check, byName(s.call.fn), s))
         Option.when(each.forall(_.refused.isEmpty))(Terms(each.flatMap(_.open.keySet).toSet, each.map(_.gifts)))
-    val asked = p.counted.filter(f => pars(f, byName).exists(may(f, _).isDefined)).toSet
-    val back = asked.map(f => f.name -> loop(f, byName)).toMap
+    val asked = p.counted.filter(f => pars(f, byName, stays(check)).exists(may(f, _).isDefined)).toSet
+    val back = asked.map(f => f.name -> loop(f, byName, stays(check))).toMap
     val second = (selves.keySet ++ back.values.flatten).map(f => f -> s"$f#lanes").toMap
     val inPlace = asked.map(_.name) -- second.keySet
     if second.isEmpty && inPlace.isEmpty then Built(p.placed, p.counted, total)
     else
       val to = (g: String) => second.getOrElse(g, g)
       def split(f: Fn) =
-        Split(f, to, p, total, back.get(f.name).exists(_.isEmpty), cut.partial(f.name))(may(f, _), byName)
+        Split(f, to, p, total, back.get(f.name).exists(_.isEmpty), cut.partial(f.name))(may(f, _), byName, stays(check))
       val forked = p.counted.filter(f => second.contains(f.name) || inPlace(f.name)).map(f => f -> split(f))
       val others = p.counted.filterNot(f => inPlace(f.name)).map(f =>
         if second.contains(f.name) then cut.leaves.getOrElse(f.name, f) else f.copy(body = Regions.retarget(f.body, to))
@@ -430,10 +456,10 @@ private[backend] object Forks:
   /** The functions that direct calls lead to from the lanes of the `par`s in `f` and on to `f`, `f` included; none if they do
     * not lead there. A loop whose steps have a `par` calls itself, but no lane does.
     */
-  private def loop(f: Fn, byName: Map[String, Fn]): Set[String] =
+  private def loop(f: Fn, byName: Map[String, Fn], stays: Stays): Set[String] =
     val to = byName.view.mapValues(g => Regions.direct(g.body).toSet).toMap
     val from = to.toList.flatMap((g, hs) => hs.map(_ -> g)).groupMap(_._1)(_._2)
-    val lanes = pars(f, byName).flatten.map(_.call.fn).toSet
+    val lanes = pars(f, byName, stays).flatten.map(_.call.fn).toSet
     def reached(start: Set[String], next: String => Iterable[String]) = Core.fix(start)(s => s ++ s.flatMap(next))
     reached(lanes, to.getOrElse(_, Nil)) & reached(Set(f.name), from.getOrElse(_, Nil))
 
@@ -455,7 +481,8 @@ private[backend] object Forks:
       again: Boolean
   )(
       may: List[Side] => Option[Terms],
-      byName: Map[String, Fn]
+      byName: Map[String, Fn],
+      stays: Stays
   ):
     /** The functions of the sides, the areas of the calls in them, and which cannot abort. */
     val sides = mutable.ListBuffer.empty[Fn]
@@ -474,7 +501,7 @@ private[backend] object Forks:
       e match
         case Let(x, _, b) if as.contains(x.name)                            => Let(x, as(x.name), go(b, as))
         case Let(x, r @ Rhs.Call(g, _, false), b) if g == f.name || lane(g) =>
-          val all = Forks.sides(x, r, b, byName).sides
+          val all = Forks.sides(x, r, b, byName)(stays(f, _, _, _, _)).sides
           (if all.isEmpty then None else may(all)).fold(Let(x, r, go(b, as)))(terms => fork(all, b, as, terms))
         case Let(x, r, b)    => Let(x, r.mapBranches(go(_, as)), go(b, as))
         case Expr.Dup(x, b)  => Expr.Dup(x, go(b, as))

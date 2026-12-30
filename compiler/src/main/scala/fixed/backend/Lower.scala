@@ -51,7 +51,7 @@ final class Lower(
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     private[backend] val flat: Boolean = false
 ) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, Fusion, Arith, Operators,
-      ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
+      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
@@ -141,6 +141,9 @@ final class Lower(
     */
   val types: mutable.Map[String, Type] = mutable.HashMap.empty
   val spans: mutable.Map[String, Span] = mutable.HashMap.empty
+
+  /** The variables of code put in place of a call. */
+  val copied: mutable.Set[String] = mutable.HashSet.empty
 
   /** Types of nested `fip fn` parameters, for the check alone: in [[types]] they would change the program's demands. */
   val fipTypes: mutable.Map[String, Type] = mutable.HashMap.empty

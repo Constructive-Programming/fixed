@@ -432,3 +432,7 @@ enum Result:
   case Open(reason: String, steps: Long)
 
   def steps: Long
+
+  def proved: Boolean = this match
+    case _: Proved => true
+    case _         => false

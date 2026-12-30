@@ -10,9 +10,6 @@ import fixed.prover.{CmpOp, Formula, IntSort, Sort, Term, VarType}
   */
 private[typer] object IntegerParams:
 
-  /** Whether every type of integers has the value `v`. */
-  def everywhere(v: BigInt): Boolean = 0 <= v && v <= VarType.I8.hi
-
   /** `t` as integers of the prover: an integer type, or such a type parameter. */
   def sort(s: TyperState, t: Type): Option[IntSort] = t match
     case Type.PrimType(p)   => VarType.integer(p)

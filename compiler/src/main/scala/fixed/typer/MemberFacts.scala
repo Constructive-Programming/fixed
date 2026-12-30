@@ -26,14 +26,14 @@ object MemberFacts:
       case refined =>
         val args = selfArgument(s, id, t.receiver, ctx) ++
           passed(params, t.args.toList.flatten)
-        val known = t.args.toList.flatten.foldLeft(after(s, t.receiver, ctx))((c, a) => after(s, a, c))
+        val known = t.args.toList.flatten.foldLeft(after(s, t.receiver, ctx, ctx))((c, a) => after(s, a, c, c))
         val asked = args.filter((p, _, _) => refined.contains(p)).flatMap((p, a, _) =>
           val (own, others) = s.symbols.refinementsOf(p).partition(ofSelf(s, _).nonEmpty)
           List((p, a, own, Some(t.receiver)), (p, a, others, None))
         )
         asked.foldLeft(s) { case (si, (p, a, rs, receiver)) =>
           val of = si.typeOf(a).filter { case _: Type.TypeVar => false; case _ => true }
-          establish(si, Met(rs, args), of.getOrElse(si.symbols(p).info), a, receiver)(using known)
+          establish(si, Met(rs, args), of.getOrElse(si.symbols(p).info), a, t.span, receiver)(using known)
         }
 
   /** The member that first declares `member`, with its value parameters. */

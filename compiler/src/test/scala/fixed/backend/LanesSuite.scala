@@ -7,9 +7,8 @@ import fixed.util.DiagCode
 /** Which loops may run in parallel lanes, and that a program cannot tell that they do (`spec/quantities.md` Rule Q5.13,
   * `docs/plans/parallel-lanes.md`). The checked build runs each such loop in lanes, whatever it costs, one position at a
   * time; the plain one those worth it. `modes/lanes_aborts` is about aborts a handler sees, and `modes/forks` about the
-  * calls a function makes of itself, `modes/forks_known` about those that rely on what the first of them states of its
-  * result, `modes/facts_lanes` about what a condition before them, or the call of a function with a name, states,
-  * `modes/par` about the lanes a program asks for.
+  * calls a function makes of itself, `modes/forks_known` about those that rely on what the first of them, or a
+  * condition between them, states, `modes/par` about the lanes a program asks for.
   */
 class LanesSuite extends munit.FunSuite, EmitHarness:
 
@@ -76,9 +75,15 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   /** Why the function `f` of the tree `t` and the number `n`, whose case for a node is `node`, runs its calls of itself
     * one after another: `None` if lanes may run them, nothing if it has no calls to run so.
     */
-  private def walk(node: String, effects: String = "", ret: String = "u64", leaf: String = "n"): List[Option[String]] =
+  private def walk(
+      node: String,
+      effects: String = "",
+      ret: String = "u64",
+      leaf: String = "n",
+      before: String = ""
+  ): List[Option[String]] =
     val row = if effects.isEmpty then "" else s" with $effects"
-    val src = tree + s"rec fn f(t: T, n: u64) -> $ret$row =\n    match t:\n        T.E => $leaf\n" +
+    val src = tree + before + s"rec fn f(t: T, n: u64) -> $ret$row =\n    match t:\n        T.E => $leaf\n" +
       s"        T.N(l, v, r) =>\n${node.linesIterator.map("            " + _).mkString("\n")}\n\n" +
       s"fn main() -> () with Console${if effects.isEmpty then "" else s" + $effects"} =\n" +
       s"    let t = make(4)\n    let x = f(t, 1)\n    Console.printLine(${
@@ -108,6 +113,10 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     val decides = List("a condition decides whether its next call of itself runs")
     assertEquals(why("let a = f(l, n)\nif a > 3: f(r, n) else: a"), decides)
     assertEquals(why("let a = f(l, n)\nif n > 3: f(r, n) else: a"), decides)
+    assertEquals(
+      why("let a = f(l, n)\nlet b = if n > 3: f(r, 1) else: far(v)\na.wrappingAdd(b).wrappingAdd(f(r, n))"),
+      decides
+    )
     val fails = "let a = f(l, n)\nlet b = if a > 3: OutOfBounds.outOfBounds() else: a\nb.wrappingAdd(f(r, n))"
     assertEquals(why(fails, "OutOfBounds"), decides)
     val needs = List("a call between its calls of itself needs the result of an earlier one")
@@ -161,6 +170,19 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       s"let a = f(l, n)\nlet b = $some\nlet c = f(l, b)\nlet d = $some\na.wrappingAdd(c).wrappingAdd(d).wrappingAdd(f(r, n))" ->
         ""
     ).foreach((node, effects) => assertEquals(walk(node, effects), List(None), node))
+
+  test("Rule Q5.13.a: what lanes may not run of an `if` ends the sides before it, and leaves those"):
+    val node = "let s = n.show()\nlet a = f(l, n)\nlet b = f(r, n)\n" +
+      "let c = if n > 2: O.Some(if far(v) == 8: \"a\" else: s) else: O.None\n" +
+      "let d = match c:\n    O.Some(t) => if t == \"a\": 1 else: 2\n    O.None => 3\n" +
+      "a.wrappingAdd(b).wrappingMul(d).wrappingAdd(f(l, d))"
+    assertEquals(walk(node, before = "data O:\n    None\n    Some(text: String)\n\n"), List(None))
+
+  test("Rule Q5.13.a: a call that relies on another, or on a condition between them, does not run beside it"):
+    val src = Files.readString(Path.of("compiler/src/test/fixed/modes/forks_known.fixed"))
+    val forks =
+      "@fx_fork\\(ptr @\"fx::run:([a-z]+):".r.findAllMatchIn(ir("forks_known", src, Mode.Default)).map(_.group(1)).toSet
+    assertEquals(forks, Set("early"), "the test of `early` is one that each side makes for itself")
 
   test("Rule Q5.13.a: no proof uses that a check of an earlier result passed, so a side need not wait for one"):
     val src = header + "fn below(a: Array of u64) -> cap of u64 =\n    prop b: Self < a.size()\n\n" +

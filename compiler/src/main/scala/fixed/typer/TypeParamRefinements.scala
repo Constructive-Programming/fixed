@@ -11,8 +11,8 @@ import fixed.util.{DiagCode, Diagnostic, Severity}
 private[typer] object TypeParamRefinements:
 
   /** `a` names a parameter that has refinement `r` itself (`spec/type_system.md` Rule 6.3.1), with the parameters that `r`
-    * names standing for the bindings that `args` passes. It holds of a type parameter, whose values the prover does not
-    * read.
+    * names standing for the bindings that `args` passes. It holds of a type parameter too, whose values the prover reads
+    * only where its bound reaches `Integral` ([[IntegerParams]]).
     */
   def stands(s: TyperState, r: Type.RefinementType, args: List[Argument], a: Tree)(using ctx: Context) =
     val passed = r.valueArgs.map {

@@ -957,6 +957,7 @@ private[backend] trait Fusion:
   /** A fresh variable like `x`, with its type and span. */
   private def copyOf(x: Var): Var =
     val y = fresh(x.name.takeWhile(_ != '.'), x.ctype)
+    copied += y.name
     types.get(x.name).foreach(types(y.name) = _)
     spans.get(x.name).foreach(spans(y.name) = _)
     if yieldClosures(x.name) then yieldClosures += y.name
