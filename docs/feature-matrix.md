@@ -85,15 +85,19 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
   lose them: the clones it needs are built in every build mode (`spec/compilation_model.md` Rule CM5.5 item 5, 2026-12-29). Until then
   `--no-specialise` and a spent budget ran it in order with no word.
 - **Position of the step.** A call of another function *between* the two calls forks since 2026-12-29: it is a side of its own, or,
-  where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). With an `if`, a `match` or a closure
-  between them the function is still no fork site, and the report does not say so. This is the order in which one writes a node (gap 5):
+  where the second call needs its result, a step of that side (`spec/quantities.md` Rule Q5.13.a). Since 2026-12-30 an `if` or a
+  `match` between them forks too, where it only computes or fails. One that calls a function or builds a value does not yet, and the
+  report says so, and where (gap 5):
 
 ```
-Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
+Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))        // forks
+Tree.Node(run(i - 1), if i > k: far(i) else: 2, run(i - 1))   // runs in order
 ```
 
-- **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Two
-  calls on the parts of a tree that the function takes apart do not (gap 17), and neither does a loop or a `fold` that sums (gap 18).
+- **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Since 2026-12-30
+  that holds for checked `+` and `*` too, also where a check stands between the calls, as in `sum(l) + v + sum(r)`. Two
+  calls on the parts of a tree that the function takes apart do not (gap 17). A loop that sums over a range or an
+  array is cut into runs, but not where the sum is a signed checked one (gap 18).
 - **An `unfold` whose step looks at a part it built** forks too, since 2026-12-29.
 - **What the prover used does matter, and the fork asks for it.** `y` needs no value of `x` here, but its index is in range only because
   `x` returned, so the two calls run in order:
@@ -341,7 +345,7 @@ no lifetime is ever written. That is the largest difference in use: when a borro
 | Koka's reuse and Bend's forks | They compete for one tree: reuse needs to own it, lanes only borrow. Today own calls that rebuild their argument stay in order. |
 | Koka's rows and Bend's forks | They fit: the row says what may enter a lane. |
 | Liquid Haskell and Swift | They conflict: a table hides the type that the fact needs. Clones give it back to the backend, and the prover runs before them. |
-| Haskell's laws and Bend's forks | The largest gain not taken: `associates` of `+` is proved for `Integral`, and no loop or `fold` that sums runs in lanes (site 3 of Rule Q5.13.a; gap 18). |
+| Haskell's laws and Bend's forks | Taken for loops over a range or an array: a sum, a count, or a `foldMap` over any `Monoid`, whose laws are proved or assumed, runs in lanes (site 3 of Rule Q5.13.a). Not for a signed checked `+` (gap 18). |
 | Lean's shared counts and Bend's forks | Not taken: atomic counts for marked values would allow "keeps a shared string" in every form. A `par` allows it without: the parent counts before the fork. |
 | ParLang's closures and Bend's forks | They fit in a program compiled from its source: a `par` is judged by the closures that can reach its calls, and by no other. In a package a lane may not call a closure at all (gap 16). |
 | Agda's totality and Koka's closures | OQ-T5; harmless alone, a hang with lanes. |
@@ -431,11 +435,11 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 5 | A step between two own calls that is an `if`, a `match` or a closure: no lanes, and no word in the report. A call of another function forks since 2026-12-29 | silent | 1 |
+| 5 | An `if` or a `match` between two own calls that calls a function or builds a value: no lanes. A call of another function forks since 2026-12-29; an `if` that only computes or fails, and checked arithmetic on the first result, since 2026-12-30. The report names what is left | in order | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
-| 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
+| 18 | A checked `+` of signed numbers, and a sum over an array of strings or other counted values, stay in order: the first would need the least and the greatest sum of each run, the second a read that does not count (gap 17) | in order | 1 |
 | 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
@@ -443,7 +447,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 8 | An array holds no resource, as it runs no release: `B005`, or `E085` where generic code would keep one | refused | 6 |
-| 32 | `Sequencing` of an array of anything but `u8`: `B005` | refused | 6 |
 | 11 | Interfaces of packages carry no refinements, `pub prop` or arithmetic entries | refused | 7 |
 | 27 | An argument of a generator that is computed, `is from(1 + 1)`, or a `let` of a body: `T005`, though Rule 6.3.3 admits both. A constant, `let two: u64 = 1 + 1` at the top level, works | refused | 10 |
 | 31 | A default body in a `pub cap` is not in the interface: `T010`, "missing twice", for an importer's type | refused | 12 |
@@ -465,14 +468,14 @@ Suggestions:
 | order of lanes × aborts | `Parallel.same_result`, `par_same` | the first abort in order counts, if every element ends |
 | `Diverge` × lanes | `Divergence.lanes_same`, `lanes_hang` | that condition is needed: without it a fork hides an abort for ever |
 | data that holds a function of itself × totality | `Divergence.no_self_data` | gap 1: where such data exists, not every function returns, whatever the rows say |
-| removed checks × lanes | `Facts.lanes_same`, `lanes_wrong`, `lanes_after` | a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more |
-| early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. An `if` between two calls ends the fork today (gap 5), so a lane does not rely on one; whoever closes gap 5 has to keep that |
+| removed checks × lanes | `Facts.lanes_same`, `lanes_wrong`, `lanes_after` | a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more. It need not wait for a check that it does not use (`ahead_ok`) |
+| early abort × facts | `Facts.after_ok` | gap 9 can be closed for an `if` that aborts: a lane after one takes it again (`repeated_ok`). It cannot for a check of arithmetic on an earlier result, which a lane does not wait for; `LanesSuite` pins that no proof uses one |
 | derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |
 | derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
 | derivations × laws | `Derivation.laws`, `same_fields`, `orders`, `agree`, `ord_laws`, `array_laws`, `array_orders` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own. The same for `compare`, which gives `Equal` exactly where `==` holds, so every law of `Ord` holds. The derived members run these steps (`spec/stdlib.md` Rule S4.7.e), and so do those of an array, whose elements are its fields (Rule S4.7.f) |
 | `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
-| associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |
-| the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |
+| associative `op` × lanes | `Reduce.call_same` | however the range is cut, the runs give the fold, given associativity and an identity; also where steps or `op` may fail, if a failure runs the loop again in order |
+| the same, where `op` may overflow | `Reduce.assoc_unsigned`, `signed_differs`, `product_differs` | right for a checked unsigned sum, as built; **wrong for a signed one** (gap 18) and for a checked product, which stay in order |
 | measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
 | measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gap 13: the recursion ends, so to accept it is sound. The second is accepted since 2026-12-27 (`spec/type_system.md` Rule 7.4.h, case 1); it was gap 10 |
 | generics × packages | `Packages.export_needs_witness` | no code without the witness is right for two types with one representation, so an importer passes it |
@@ -496,8 +499,7 @@ it waits.
 1. **Position of the code** (cut 2). It decides more than the kind of fact.
 2. **Order of evaluation** (cut 1). The same three expressions fork or do not by which comes second.
 3. **Number of threads.** It should be observable by time only, so each program should be tested with one and with many.
-4. **Silence.** `par`, `fip` and refinements fail aloud. Forks, reuse and removed tests fail quietly: only the reports tell, and gaps 5
-   and 18 are missing there too.
+4. **Silence.** `par`, `fip` and refinements fail aloud. Forks, reuse and removed tests fail quietly: only the reports tell.
 5. **The whole program.** `E113` judges a call of a closure by the closures that can reach it, wherever they are made. One that
    cannot reach it changes nothing. All calls of one function count as one, so a new call of it with another closure can still
    refuse an old `par`. Within a package this is decided before the link.

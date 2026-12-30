@@ -57,8 +57,9 @@ private[backend] object LoopHints:
   /** The most `let`s that the copies of one function add. ponytail: a `let` counts one, whatever it costs. */
   private val growth = 48
 
-  /** The functions put in place of their calls, with the mark each carries: those whose copies stay within [[growth]],
-    * that nothing but a call names, and that never reach themselves. LLVM puts a function with one call in place unasked.
+  /** The functions put in place of their calls, with the mark each carries: in a program, those whose copies stay within
+    * [[growth]], that nothing but a call names, and that never reach themselves. LLVM puts a function with one call in
+    * place unasked. The parts of a loop cut into runs have marks of their own ([[Reductions.mark]]).
     */
   def inlined(fns: List[Fn]): Map[String, String] =
     val byName = fns.map(f => f.name -> f).toMap
@@ -66,6 +67,7 @@ private[backend] object LoopHints:
     val sites = lets.collect { case Rhs.Call(g, _, false) => g }.groupMapReduce(identity)(_ => 1)(_ + _)
     val named = Core.indirectEntries(fns) ++ lets.collect { case Rhs.Catch(g, _) => g } + "main"
     fns.filter { f =>
-      sites.get(f.name).exists(n => n > 1 && (n - 1) * Core.lets(f.body).size <= growth) && !named(f.name) &&
+      byName.contains("main") && sites.get(f.name).exists(n => n > 1 && (n - 1) * Core.lets(f.body).size <= growth) &&
+      !named(f.name) &&
       !Core.reach(Core.callees(f.body), byName)(f.name)
-    }.map(_.name -> " alwaysinline").toMap
+    }.map(_.name -> " alwaysinline").toMap ++ fns.flatMap(f => Reductions.mark(f.name).map(f.name -> _))

@@ -50,7 +50,7 @@ Tr satisfies Sums:
     fn half = self.fold(() -> 1, (l, v, r) -> v.wrappingAdd(l).wrappingAdd(r))
 @expr t.work
 @shown r.show()
-=> 1/511/4/0/0 | 1/511/0/4/0
+=> 1/0/4/0/0 | 1/0/0/4/0
 
 ## row unfold, written
 @code

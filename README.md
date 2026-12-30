@@ -522,4 +522,4 @@ Core sources:
 
 ## License
 
-Copyright 2026 Constructive Programming. Licensed under the Apache License, Version 2.0 ([`LICENSE`](LICENSE)).
+Copyright 2026 Constructive Programming. MIT licensed ([`LICENSE`](LICENSE)). A program that `fixed` builds contains its runtime: give the text of `LICENSE` with the program if you pass it on.

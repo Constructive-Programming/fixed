@@ -473,17 +473,29 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Divergence.no_self_data
 
-/-- info: 'Fixed.Reduce.runs_same' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Reduce.call_same' depends on axioms: [propext] -/
 #guard_msgs in
-#print axioms Fixed.Reduce.runs_same
+#print axioms Fixed.Reduce.call_same
 
-/-- info: 'Fixed.Reduce.unsigned_same' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'Fixed.Reduce.linear_loop' depends on axioms: [propext] -/
 #guard_msgs in
-#print axioms Fixed.Reduce.unsigned_same
+#print axioms Fixed.Reduce.linear_loop
+
+/-- info: 'Fixed.Reduce.assoc_total' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Reduce.assoc_total
+
+/-- info: 'Fixed.Reduce.assoc_unsigned' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Reduce.assoc_unsigned
 
 /-- info: 'Fixed.Reduce.signed_differs' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Fixed.Reduce.signed_differs
+
+/-- info: 'Fixed.Reduce.product_differs' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Reduce.product_differs
 
 /-- info: 'Fixed.Measure.remove' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -520,6 +532,10 @@ import Fixed.Packages
 /-- info: 'Fixed.Facts.lanes_after' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Facts.lanes_after
+
+/-- info: 'Fixed.Facts.ahead_ok' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.ahead_ok
 
 /-- info: 'Fixed.Derived.fold_knows' depends on axioms: [propext] -/
 #guard_msgs in
@@ -693,9 +709,13 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.write_acyclic
 
-/-- info: 'Fixed.Memory.Runtime.copy_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'Fixed.Memory.Runtime.part_elements' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
-#print axioms Fixed.Memory.Runtime.copy_ok
+#print axioms Fixed.Memory.Runtime.part_elements
+
+/-- info: 'Fixed.Memory.Runtime.part_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.part_ok
 
 /-- info: 'Fixed.Address.address_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

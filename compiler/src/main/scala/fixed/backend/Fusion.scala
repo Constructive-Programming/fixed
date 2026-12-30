@@ -4,6 +4,7 @@ import scala.collection.mutable
 
 import fixed.backend.Atom.Var
 import fixed.backend.Fusion.Kind
+import fixed.backend.PlainLets.{calls, counts, plain}
 import fixed.core.{SymbolId, Type}
 import fixed.typer.Unfolding
 import fixed.util.Span
@@ -59,7 +60,7 @@ private[backend] trait Fusion:
     */
   private[backend] val holeless = mutable.Set.empty[String]
 
-  /** The code of each lambda whose effect row is empty. */
+  /** The code of each lambda and each member of a satisfaction whose effect row is empty. */
   private[backend] val pureCode = mutable.Set.empty[String]
 
   /** Variables bound to `D.unfold(...)` calls whose termination was not proved (Rule 7.4.i). */
@@ -183,7 +184,7 @@ private[backend] trait Fusion:
         val (consumer, data, args) = (derivedKinds.contains(g), foldOf(g, as)) match
           case (_, Some((_, d, xs :: _))) => (None, Some(d), List(xs))
           case (true, _)                  => (None, None, Nil)
-          case _                          => fns.get(g).fold((None, None, Nil))(c => (Some(c), folded(c.body), as))
+          case _                          => fns.get(g).fold((None, None, Nil))(c => (Some(c), folded(c), as))
         val structure = (d: SymbolId) => (v: Var) => types.get(v.name).flatMap(dataOf).exists(_._1 == d)
         data.flatMap(d =>
           fresh(args, view, _ => true).find(structure(d)).map(xs => reason(xs, d, view, consumer))
@@ -246,12 +247,21 @@ private[backend] trait Fusion:
   private def made(xs: Var, view: View): Option[String] =
     view.defs.get(xs.name).collect { case Rhs.Call(g, _, false) => g }
 
-  /** The data type of a derived fold on the spine of `e` (not in a branch), if there is one. */
-  private def folded(e: Expr): Option[SymbolId] =
-    e match
-      case Expr.Let(_, Rhs.Call(u, as, false), b) => foldOf(u, as).map(_._2).orElse(folded(b))
-      case Expr.Let(_, _, b)                      => folded(b)
-      case _                                      => None
+  /** The data type of a derived fold on the spine of `f` (not in a branch), or of a function that this hands a
+    * parameter of `f` to, if there is one.
+    */
+  private def folded(f: Fn, seen: Set[String] = Set.empty): Option[SymbolId] =
+    def go(e: Expr): Option[SymbolId] = e match
+      case Expr.Let(_, Rhs.Call(u, as, false), b) =>
+        foldOf(u, as).map(_._2).orElse(
+          fns.get(u).filter(_ =>
+            !derivedKinds.contains(u) && !Forks.lane(u) && !seen(u) && as.exists(f.params.contains)
+          )
+            .flatMap(folded(_, seen + f.name))
+        ).orElse(go(b))
+      case Expr.Let(_, _, b) => go(b)
+      case _                 => None
+    go(f.body)
 
   /** A derived fold or left fold `g` called with `as`: its kind, data type, and the arguments from
     * the structure on.
@@ -358,28 +368,32 @@ private[backend] trait Fusion:
           val ls = spine(body)
           val found = examined.withValue(examined.value + c.name)(ls.indices.iterator.flatMap { i =>
             site(ls(i)._1, ls(i)._2, within).filter(s =>
-              s.dropped.exists(produced) && ls.take(i).forall((y, q) => s.dropped(y.name) || plain(q, closures = true))
+              s.dropped.exists(produced) && ls.take(i).forall((y, q) => s.dropped(y.name) || early(q))
+            ).flatMap(rewrite(inlined, _)).orElse(
+              if ls.take(i).forall((_, q) => early(q)) then consumed(inlined, ls(i)._1, ls(i)._2, within) else None
             )
           }.nextOption())
-          found.flatMap(rewrite(inlined, _)).map { g =>
+          found.map { g =>
             inlinedInto(c.name) = inlinedInto(c.name) + f.name
             g
           }
         }
       case _ => None
 
+  /** Whether the let of `rhs` may stand before a fold in a consumer: it has no effect. */
+  private def early(rhs: Rhs): Boolean = rhs match
+    case Rhs.Call(g, _, false) => pureCode(g)
+    case _                     => plain(rhs, closures = true)
+
   /** The function `g`, called with `arity` arguments of which some are fresh producers', if it may
-    * be a consumer: it folds on its spine, does not reach itself, and is monomorphic
+    * be a consumer: it is no lane of a `par`, which stays a call of its own, folds on its spine, does not reach itself, and is monomorphic
     * ([[monomorphicOrNeeded]]).
     */
   private def candidate(g: String, arity: Int, produced: Boolean): Option[Fn] =
     fns.get(g).filter(c =>
-      produced && c.params.size == arity && folded(c.body).isDefined &&
+      produced && !Forks.lane(g) && c.params.size == arity && folded(c).isDefined &&
         !Core.reach(Core.callees(c.body), fns).contains(g)
     ).filter(c => monomorphicOrNeeded(c, c.params ++ Core.lets(c.body).map(_._1)))
-
-  private def counts(e: Expr): Map[String, Int] =
-    Core.operands(e).flatMap(Core.vars).groupMapReduce(_.name)(_ => 1)(_ + _)
 
   private def site(r: Var, rhs: Rhs, view: View): Option[Site] =
     rhs match
@@ -582,38 +596,6 @@ private[backend] trait Fusion:
             }
           )
         )
-
-  /** A builder's body `e` as the lets of its calls, the lets among them that may run later, at
-    * the fold (plain ones and closures used once, by `uses`, wherever they stand), and the variable
-    * it returns: the calls are a builder's `unfold`, a transformer's `map`, or calls of other
-    * builders and transformers ([[producer]] decides).
-    */
-  private def calls(e: Expr, uses: Map[String, Int]): Option[(List[(Var, Rhs)], List[(Var, Rhs)], Var)] =
-    e match
-      case Expr.Let(x, q: Rhs.Call, b) if !q.runtime => calls(b, uses).map((cs, ls, y) => ((x, q) :: cs, ls, y))
-      case Expr.Let(x, q, b) if plain(q, closures = uses.get(x.name).contains(1)) =>
-        calls(b, uses).map((cs, ls, y) => (cs, (x, q) :: ls, y))
-      case Expr.Ret(y: Var) => Some((Nil, Nil, y))
-      case _                => None
-
-  /** A `Move`, `Prim` but a checked one, `Con` or `Field`, or with `closures` a closure: a let
-    * without effects that cannot abort, so it may run later than written. An integer `Div` or `Rem`
-    * that is not `Checked` had its divisor proved (`spec/effects.md` Rule E3.6.d), so it stays.
-    */
-  private def plain(rhs: Rhs, closures: Boolean): Boolean =
-    rhs match
-      case Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _) => false
-      case _: Rhs.Move | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field             => true
-      case _: Rhs.Closure                                                    => closures
-      case Rhs.If(_, t, f) => plainBranch(t, closures) && plainBranch(f, closures)
-      case _               => false
-
-  /** A branch of a plain conditional let: plain lets ending in a return, no calls or effects. */
-  private def plainBranch(e: Expr, closures: Boolean): Boolean =
-    e match
-      case Expr.Let(_, q, b) => plain(q, closures) && plainBranch(b, closures)
-      case Expr.Ret(_)       => true
-      case _                 => false
 
   private def reads(rhs: Rhs, n: String): Boolean = Core.atoms(rhs).flatMap(Core.vars).exists(_.name == n)
 

@@ -134,8 +134,16 @@ A program uses several threads where there is enough work, without being asked:
 - for the `map` of an array, and of a tree that the program still uses afterwards. A tree
   that it does not use again is rewritten in place, on one thread: ask with `parMap` if the
   function is expensive;
+- for a sum, a count, or another `foldMap` over a range or an array, if the way to combine is
+  known to be associative: `wrappingAdd`, an unsigned `+`, or any `Monoid`, whose laws the
+  compiler checks. A sum of floats stays in order, since its result depends on the grouping;
 - for a function of your own that calls itself more than once, where no call needs
-  the result of another. What it calls between them may run beside them.
+  the result of another. What it calls between them may run beside them. Checked
+  arithmetic between them, as in `sum(l) + v + sum(r)`, does not keep them in order,
+  and neither does an `if` or a `match` that calls no function and builds nothing.
+
+`fixed compile program.fixed --explain-memory` says of each of these whether it runs so,
+under `forks`, and if not, what keeps it in order and where that stands in the source.
 
 This holds in baseline generic code too, where a function is not specialised
 for the type, except where a lane would `dup`, `drop` or store a shared value

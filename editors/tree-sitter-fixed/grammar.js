@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.24).
+ * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.33).
  *
  * This grammar is tuned for highlighting, not for conformance: it accepts
  * the shapes the spec allows without trying to be the reference parser. The
@@ -315,6 +315,7 @@ const expressions = {
     $.type_identifier,
     $.number,
     $.string,
+    $.interpolated_string,
     $.char,
     $.boolean,
     $.unit,
@@ -375,10 +376,7 @@ const expressions = {
         $.type_identifier,
         '.',
         $.identifier,
-        '(',
-        optional(commaSep1($.handler_param)),
-        optional(','),
-        ')',
+        optional(seq('(', optional(commaSep1($.handler_param)), optional(','), ')')),
         '=>',
         $.block_tail
       ),
@@ -451,7 +449,8 @@ const types = {
         $._type_atom,
         repeat(
           choice(
-            seq('->', $._type_atom, optional($.with_clause)),
+            seq('->', $._type_atom),
+            $.with_clause,
             seq('of', $.of_args),
             seq('is', $.cap_bound_chain),
             seq('+', $.cap_bound),
@@ -541,7 +540,8 @@ const types = {
 };
 
 const tokens = {
-  identifier: $ => /[a-z_][A-Za-z0-9_]*/,
+  // The prelude's own functions start with `$`; no other source may use such a name.
+  identifier: $ => /\$?[a-z_][A-Za-z0-9_]*/,
   type_identifier: $ => /[A-Z][A-Za-z0-9_]*/,
   number: $ =>
     token(
@@ -551,6 +551,21 @@ const tokens = {
       )
     ),
   string: $ => token(seq('"', repeat(choice(/[^"\\\n]/, /\\./)), '"')),
+  // `s"…"`, `f"…"`, `raw"…"`, a program's own prefix, `unreachable"…"`: the prefix touches
+  // the quote, so both are one token. A layout after a hole (`$n%5d`) is read as text.
+  interpolated_string: $ => seq(
+    $.interpolation_start,
+    repeat(choice($.string_content, $.escape_sequence, $.interpolation)),
+    alias(token.immediate('"'), $.interpolation_end)
+  ),
+  interpolation_start: $ => /[a-z_][A-Za-z0-9_]*"/,
+  string_content: $ => token.immediate(prec(1, /[^"\\$\n]+/)),
+  // A `$` after a `\` opens a hole: in `raw"C:\$file"` the `\` is an ordinary character.
+  escape_sequence: $ => token.immediate(choice(/\\[^$\n]?/, '$$')),
+  interpolation: $ => choice(
+    seq(token.immediate('$'), alias(token.immediate(/[a-z_][A-Za-z0-9_]*/), $.identifier)),
+    seq(token.immediate('${'), $._expression, '}')
+  ),
   char: $ => token(seq("'", choice(/[^'\\\n]/, /\\./), "'")),
   boolean: $ => choice('true', 'false'),
   unit: $ => seq('(', ')'),

@@ -90,6 +90,28 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # The highlighters read every program of the repository (editors/README.md, "Checks").
+  editors:
+    name: editor grammars
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The version that generated editors/tree-sitter-fixed/src.
+      - name: tree-sitter 0.26.13 and pygments
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tree-sitter.gz" \
+            https://github.com/tree-sitter/tree-sitter/releases/download/v0.26.13/tree-sitter-linux-x64.gz
+          echo "c9c8bef027658d60249ca4fc0663578ceb2e2029346bb8702e091e20d7716475  $RUNNER_TEMP/tree-sitter.gz" \
+            | sha256sum -c
+          gunzip "$RUNNER_TEMP/tree-sitter.gz"
+          chmod +x "$RUNNER_TEMP/tree-sitter"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install pygments==2.21.0
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - run: sh editors/check.sh
+        env:
+          TREE_SITTER: ${{ runner.temp }}/tree-sitter
+
   # The compiler built ahead of time gives what the JVM gives (docs/plans/incremental-compilation.md, step 2).
   native-image:
     name: native image

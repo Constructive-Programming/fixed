@@ -37,9 +37,13 @@ object Aborts:
   def apply(fns: List[Fn], arithmetic: Boolean = false): List[Fn] =
     if !fns.exists(f => aborts(f.body, arithmetic)) then fns
     else
-      val ids = Iterator.from(1)
-      val known = Known(arithmetic, total(fns, arithmetic))
-      fns.map(f => f.copy(body = go(f.body, f.ret, ids, known)))
+      tested(fns, arithmetic, total(fns, arithmetic))
+
+  /** `fns` with the tests, given the functions `total` of the program they belong to. */
+  def tested(fns: List[Fn], arithmetic: Boolean, total: Set[String]): List[Fn] =
+    val ids = Iterator.from(1)
+    val known = Known(arithmetic, total)
+    fns.map(f => f.copy(body = go(f.body, f.ret, ids, known)))
 
   /** What aborts: checked integer operations if `arithmetic`, and a call of a function that is not `total`. */
   final private case class Known(arithmetic: Boolean, total: Set[String])
@@ -81,7 +85,7 @@ object Aborts:
   /** Whether one branch of `rhs` goes on and every other one ends by an abort: what follows then belongs to that branch,
     * and no test is needed to skip it.
     */
-  private def leavesOne(rhs: Rhs): Boolean =
+  private[backend] def leavesOne(rhs: Rhs): Boolean =
     val branches = Core.branches(rhs)
     branches.sizeIs > 1 && branches.count(!stops(_)) == 1
 
@@ -129,6 +133,10 @@ object Aborts:
       (rhs match
         case Rhs.Call(_, _, runtime) => !runtime
         case _                       => true)
+
+  /** The same where checked arithmetic aborts if `arithmetic`, and all functions but those `total` may. */
+  private[backend] def mayAbort(rhs: Rhs, arithmetic: Boolean, total: Set[String]): Boolean =
+    mayAbort(rhs, Known(arithmetic, total))
 
   /** Whether an abort may be pending after `rhs`; after a branch, whether one may be after a binding inside it. */
   private def mayAbort(rhs: Rhs, known: Known): Boolean =

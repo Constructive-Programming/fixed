@@ -50,7 +50,9 @@ final case class Analysed(
     needs: Map[String, List[(Int, Int)]] = Map.empty,
     flat: Boolean = false,
     /** The places of the capabilities in `satisfies` clauses: a member that the compiler makes stands there. */
-    clauses: Set[Span] = Set.empty
+    clauses: Set[Span] = Set.empty,
+    /** The code of the associative operations that lanes may regroup, each with the code of its identity. */
+    laws: Map[String, String] = Map.empty
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -206,7 +208,8 @@ object Backend:
           val built = Lending(a, frames, rc, exports.keySet)
           val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined)
           val lanes = if parallel then Lanes(built) else Map.empty
-          val forks = if parallel then Forks(built, total) else Forks.Built(built.placed, built.counted, total)
+          val forks = if parallel then Forks(Reductions(built, total))
+          else Forks.Built(built.placed, built.counted, total)
 
           /** The code the check reads: the code built, or the default mode's analysis's (`judged`) with frames placed
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
@@ -395,7 +398,8 @@ object Backend:
         unevaluated,
         lower.exportedNeeds,
         flat,
-        unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet
+        unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet,
+        (for case ((t, "combine"), f) <- lower.monoids.toList; z <- lower.monoids.get((t, "zero")) yield f -> z).toMap
       )
   }
 

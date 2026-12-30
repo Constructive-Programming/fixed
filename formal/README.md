@@ -78,7 +78,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
-  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `same_value`: a value does not show what it
+  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `repeated_ok`: a lane may rely on a test
+  that it makes itself. `ahead_ok`: it need not wait for a check that it does not rely on. `same_value`: a value does not show what it
   relies on, so the compiler notes it before it rewrites (`backend/Relied.scala`).
 - `Derived.lean`: the members a declaration gives, on data with an invariant (`docs/feature-matrix.md`, cut 10). `fold_knows`: the function
   given to a derived `fold` may rely on the invariant. `map_keeps`: a `map` keeps it exactly if its function does.
@@ -96,8 +97,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `compare_by_position`: the loop over positions, with the sizes first or last, computes the derived members.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
-- `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
-  `unsigned_same` for a checked sum of unsigned numbers; `signed_differs`: for signed numbers the overflow moves.
+- `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, `backend/Reductions.scala`). `call_same`: however the range is cut, the
+  lanes' result is the loop's, or its failure, for an `op` that is associative as far as it returns, if the loop runs again in
+  order when a run fails. `assoc_unsigned`: a checked sum of unsigned numbers is. `signed_differs` and `product_differs`: a
+  signed sum and a checked product are not.
 - `RecursiveInline.lean`: bounded self-inlining and dominating pure-call sharing (`backend/RecursiveInline.scala`,
   `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
   operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing
@@ -298,7 +301,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   has the number of words of one element and its map, and that says of every word whether it is a reference, so a drop
   needs no type. `new_ok`: a new array is cleared, so it can be dropped before it is full. `read_ok`: a read borrows, as a
   field's does. `write_ok`, `write_acyclic`: a write takes its value over, releases the one before it, and makes no
-  cycle. `copy_ok`: a copy of a shared array counts each reference in it once more.
+  cycle. `part_ok`: an array of a part of another (`tail`, `cons`, a copy before a write) keeps every count right, whether
+  the references move, as where the old array is held alone, or are counted once more. `part_elements`: a block of
+  words is a block of elements, so the copy needs their size alone.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -349,7 +354,8 @@ takes an element for a function of its index; that the heap calls of a lane comp
 
 `Counting/` checks the other side: whether the `dup`, `drop` and reuse that
 `Rc.scala` places keep the ownership rules `legal` states. `CountedCore.scala`, in the
-compiler's tests, writes the Core the code generator is given, in four build modes;
+compiler's tests, writes the Core the code generator is given, the runs of cut loops
+included, in four build modes;
 `Counting/Check.lean` reads it and follows, function by function, which references each
 point owns, what it only borrows and from where, and whether an abort may be pending.
 It reports where

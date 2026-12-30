@@ -239,13 +239,14 @@ private[backend] trait Tables extends Satisfied:
     * It is built at [[memberTypes]], and the entry takes the hidden parameters of each.
     */
   private def bodyEntry(t: Type, cap: SymbolId, member: String, fromPrelude: Boolean): Option[String] =
-    val (own, args) = dataOf(t) match
+    val (own, args) = instanceOf(t) match
       case Some((data, args)) => (ownParams(data), args)
       case None               => (Nil, Nil)
     for
       d <- declared(cap, member) if hasBody(t, d.id, fromPrelude)
       head <- satisfier(t)
-      g <- satisfactionBody(head, d.id, own, memberTypes(d.id))
+      tail = instanceOf(t).fold(t)((data, _) => Type.TypeRef(data, own))
+      g <- satisfactionBody(head, d.id, own, if sequencingCons(d.id) then List(tail) else memberTypes(d.id))
     yield adapter(entryName(t, cap, member), g, args, own)
 
   /** The types that a table entry of `member` is built at, one for each type parameter of the member's own: the
@@ -302,7 +303,7 @@ private[backend] trait Tables extends Satisfied:
           }.getOrElse(args)
           val outer = symbols.typeParamsOf(cap).zip(capArgs).toMap
           panickingEntry(name, params.map(_.substituted(outer)), ctype(t, Span.NoSpan), message)
-        })
+        }).orElse(body(fromPrelude = true))
       case (_, "fold", Some(r)) if mappedFold(cap, t, arity).isDefined =>
         mappedFold(cap, t, arity).map(order =>
           adapter(
@@ -552,26 +553,6 @@ private[backend] trait Tables extends Satisfied:
       case ("concat", CType.Boxed)               => Some(runtime("fx_str_concat", List(self, other)))
       case ("size", CType.Boxed) if t == "Bytes" =>
         Some(of(List(self), Rhs.Call("fx_array_len", List(self), runtime = true), CType.Int(64, signed = false)))
-      case ("tail", CType.Boxed) if t == "Bytes" =>
-        Some(of(List(self), byteTail(self), CType.Boxed))
-      case ("head", CType.Boxed) if t == "Bytes" =>
-        val maybe = optionalU8Type
-        val mt = ctype(maybe, Span.NoSpan)
-        val opt = symbols.prelude("Optional")
-        val out = fresh("out", mt)
-        val tags = (capVariant(opt, "some", maybe).getOrElse(0), capVariant(opt, "none", maybe).getOrElse(1))
-        val (u64, u8) = (CType.Int(64, signed = false), CType.Int(8, signed = false))
-        val body =
-          tested(self, Atom.IntC(0, u64), oneByte, u8, tags, mt)(rhs => Expr.Let(out, rhs, Expr.Ret(out)))
-        Some((List(self), mt, body))
-      case ("empty", CType.Boxed) if t == "Bytes" =>
-        Some(of(Nil, Rhs.Call("fx_bytes_empty", Nil, runtime = true), CType.Boxed))
-      case ("cons", CType.Boxed) if t == "Bytes" =>
-        /** Entries receive the tail converted to this table's own type (`Lower.tableCall`,
-          * `Methods.bytesCons`), so `other` is a flat buffer, not a list or another sequence.
-          */
-        val h: Atom.Var = Atom.Var("h", CType.Int(8, signed = false))
-        Some(of(List(h, other), Rhs.Call("fx_bytes_cons", List(h, other), runtime = true), CType.Boxed))
       case ("show", CType.Boxed) => Some((List(self), c, Expr.Ret(self)))
       case ("clone", _)          => Some((List(self), c, Expr.Ret(self)))
       case _                     => None)

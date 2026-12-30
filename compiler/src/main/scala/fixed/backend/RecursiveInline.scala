@@ -161,7 +161,8 @@ private[backend] object RecursiveInline:
         Core.branches(rhs).map(countNonTailSelfCalls(_, target, branchTail)).sum +
           countNonTailSelfCalls(rest, target, inTail)
 
-  private def hasSelfCall(e: Expr, target: String): Boolean =
+  /** Whether `e` calls `target`, branches included. */
+  private[backend] def hasSelfCall(e: Expr, target: String): Boolean =
     Core.lets(e).exists {
       case (_, Rhs.Call(g, _, false)) => g == target
       case _                          => false
