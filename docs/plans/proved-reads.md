@@ -27,9 +27,10 @@ make this true of every type:
 2. **An `at` that a type writes itself keeps the promise.** Its body is checked once more with the position in range as
    a premise, and must then not perform `OutOfBounds`. The same check covers `at` of a `Grid`, which has no default
    body: with `x < g.width() && y < g.height()`, the branch of `Raster.at` that aborts is not reached.
-3. **The proof takes no law that does not exist.** A proof that rests on the sides of what `Grid.tabulate` builds holds of
-   the built-in types alone. On another type the row keeps the effect, as `E107` is refused there today. The positions
-   that `tabulate` passes were such a case too, until its signature stated them (below).
+3. **The proof takes no law that does not exist.** A proof that rests on the count of a `tabulate` being below 2^63 holds
+   of the built-in types alone. On another type the row keeps the effect, as `E107` is refused there. The positions
+   that `tabulate` passes and the sides of what `Grid.tabulate` builds were such cases too, until its signature stated
+   the former and the law `built` the latter (below).
 
 A false `assume prop validIndex` makes the row wrong, as any assumed claim does (Rule P7.8.a). The read stays safe: only
 the built-in array reads without a test, and it does not rest on a program's laws.
@@ -74,13 +75,14 @@ That table was made before the first of these decisions of the owner (2026-12-30
   `E107` otherwise, and the proof holds on every type. Any capability may state the same of a function it takes. Seven
   functions of `bench/` lost the effect: `gaussian` (twice), `sobel`, `halved`, `filtered` (twice) and `backProjected`. The
   others of the third row of the table also call a function that keeps it, or read what only a caller can prove.
-- **A refinement in place of a proof at the call.** Not built. A function such as `rmse` or `bilinear` states what it
-  needs of its parameters, as `voxel` in `phantom_cone` does. Today the prover does not read `.size()` of the refined
-  value itself where that value is known by a bound (`E107`, "outside the fragment"), so `b: Line is like(a)` needs an
-  extension of the compiler, whose design comes first. The programs then change one at a time.
-- **Stage 3 is kept, to be redesigned** (not built) around a pair of functions: one with the effect, and one that asks
-  for a proof and does not have the effect. Open: whether both are written or one is derived, and what shows that they
-  give the same result.
+- **A refinement in place of a proof at the call.** The compiler part is built (`spec/effects.md` Rule E3.6.e.13). A
+  function such as `rmse` or `bilinear` states what it needs of its parameters, as `voxel` in `phantom_cone` does:
+  `b: is Line + sameSizeAs(a)`. `Grid` has the law `built`, so a grid made with `tabulate(n, n, f)` is square on every
+  type. A field known by a bound (`w.re.width`, as in `mri_sense`) is not read yet. The programs change one at a time.
+- **Stage 3 is a pair of functions from one declaration** (not built). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
+  OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested
+  once before the call, and `OutOfBounds` enters the caller's row. Both share one body, so nothing has to show that
+  they agree. A call that fails the test stops before any work, also where it would not have reached the bad read.
 
 ## Cost to a program
 

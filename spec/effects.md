@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.64
+**Status:** Draft v0.3.65
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.64.** New Rule E3.6.e.13 (owner's decision of 2026-12-30): a refinement of a value known by a bound, by its size or its sides.
 
 **Changes from v0.3.63.** Rule E3.6.e (owner's decision of 2026-12-30): a member of a capability may refine the parameters of a function it takes, as `Updating.tabulate` does; each satisfaction's body proves them. A function with refined parameters may be passed where the function type states as much. The positions of a `tabulate` hold of every type.
 
@@ -390,7 +392,7 @@ fn percent(part: u64 is between(0, 1000000), whole: u64 is positive()) -> u64 =
 
   A premise about a result has those about the call's arguments with it: where they are not established, nothing follows. So a prop body, in which no call establishes anything, takes nothing from either, and the operations in it that need them stay `E103` (`spec/properties.md` Rule P4.2). A function parameter with a refinement is called, or passed on as above: named as another value, it is `E107`, as a `fn` with a refined parameter is.
 
-  A proof takes what a proof of a read may (Rule E3.6.e.6): the branches of an `if`, the size of what `tabulate` builds, the positions it passes to its lambda, and the size of what a `fold` passes on (Rule E3.6.e.9). The sizes hold of every type by its laws, and the positions by the signature of the member. The sides of what a grid's `tabulate` builds, and the limit of 2^63 of a count, hold of the built-in types alone, so where the type of that `tabulate` turns out to be another's, or stays open, the refinement is `E107` with the hint to write the type `Array of …`.
+  A proof takes what a proof of a read may (Rule E3.6.e.6): the branches of an `if`, the size of what `tabulate` builds, the positions it passes to its lambda, and the size of what a `fold` passes on (Rule E3.6.e.9). The sizes and the sides hold of every type by its laws, and the positions by the signature of the member. The limit of 2^63 of a count holds of the built-in types alone, so where the type of that `tabulate` turns out to be another's, or stays open, the refinement is `E107` with the hint to write the type `Array of …`.
 
   **Across packages.** The interface of a package has a signature's types without their refinements, so a caller in another package would not prove one. A refined parameter of a `pub fn`, and a refined parameter or result of a member of a `pub cap`, or a refined parameter of a function that such a member takes, in a package is therefore `E107`: a satisfaction in another package would not prove the last two. A refined result of a `pub fn` and a refined parameter of its function types are admitted, since the body proves those; what they say stays in the package. *(Author's choice, until interfaces carry refinements.)*
 
@@ -541,6 +543,26 @@ let b: u64 = validateAge(2999)       // E107: refinement between(0, 150) on N is
 ## 4. Effect rows
 
 An **effect row** is an unordered, duplicate-free **set** of `EffectBound`s, written `with E1 + E2 + ...`.
+
+**Rule E3.6.e.13 (A refinement of a value known by a bound).** (Owner's decision of 2026-12-30, `docs/plans/proved-reads.md`.) Where a generator constrains a bound with a size or sides, `Self.size()`, or `Self.width` and `Self.height`, in its props are those of the value:
+
+```fixed
+type Line = RandomAccess of (f64, u64)
+
+fn sameSizeAs(a: Line) -> cap of Line =
+    prop long: Self.size() == a.size()
+
+fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
+    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))        // no `OutOfBounds`
+
+fn both(a: Line, b: Line) -> f64 = if a.size() == b.size(): dot(a, b) else: 0.0
+fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                        // E107
+```
+
+1. **What the prover knows of the argument** is what it knows for a read (`spec/stdlib.md` Rules S4.16.e and S4.16.f): the size or sides of what `tabulate` builds and of what `set` gives, on every type, by the laws of Rule S4.16.i.
+2. **It is written** after the capabilities of the bound, `b: is Line + sameSizeAs(a)`, or on a named parameter, `b: L is RandomAccess of (f64, u64) + sameSizeAs(a)`. `b: Line is sameSizeAs(a)` declares a type parameter named `Line`, which is `T004`.
+3. **The type that the generator constrains** says what `Self.width` is. In a `cap of Image`, with `Image` a bound of `Grid`, it is the member; in a `cap of Volume`, with `Volume` a data type, it is the field. So a value whose type has a field named `width` that is not its side is refined by its side.
+4. **A field known by a bound**, `Self.re.width`, is not read yet.
 
 ### 4.1 Composition with `+` (Rule E4.1)
 

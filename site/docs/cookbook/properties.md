@@ -803,6 +803,24 @@ is accepted as `left(v, x)` is.
 `bench/imaging/walnut_fdk.fixed` reconstructs a volume of three sides
 this way, without a check in the loops that do it.
 
+A value known by a bound is refined by its size, or by its sides if it
+is a grid:
+
+```fixed
+type Line = RandomAccess of (f64, u64)
+
+fn sameSizeAs(a: Line) -> cap of Line =
+    prop long: Self.size() == a.size()
+
+fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
+    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+```
+
+`dot` reads both arrays at each position of `a` and performs no
+`OutOfBounds`. A caller shows that the sizes are equal, by how it built
+the arrays or by a test, `if a.size() == b.size(): dot(a, b) else: 0.0`;
+otherwise the call is `E107`.
+
 A method of a capability may refine its parameters and its result too,
 by an earlier parameter or by `self`, the receiver. Each satisfaction
 proves the result, and each call may use it. The prelude's `Updating` does so

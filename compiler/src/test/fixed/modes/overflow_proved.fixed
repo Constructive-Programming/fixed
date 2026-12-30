@@ -49,12 +49,12 @@ fn past(i: u64) -> u64 with Overflow = i * 2 + 4
 fn filled(n: u64) -> Counts with Overflow = Updating.tabulate(n, (i) -> most(i) + past(i))
 
 data Far:
-    Far(only: u64)
+    Far(only: u64, w: u64, h: u64)
 
 Far satisfies Grid of u64:
-    Self.fn tabulate(w: u64, h: u64, f: (u64, u64) -> u64) = Far.Far(if w > 0 && h > 0: f(w - 1, 0) else: 0)
-    fn width = 1
-    fn height = 1
+    Self.fn tabulate(w: u64, h: u64, f: (u64, u64) -> u64) = Far.Far(if w > 0 && h > 0: f(w - 1, 0) else: 0, w, h)
+    fn width = self.w
+    fn height = self.h
     fn at(_x: u64, _y: u64) = self.only
     fn set(_x: u64, _y: u64, _value: u64) = self
     fn pixels = zeros()

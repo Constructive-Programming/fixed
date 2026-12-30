@@ -1,0 +1,94 @@
+package fixed.typer
+
+import fixed.compileCode
+import fixed.util.DiagCode
+import fixed.util.DiagCode.*
+
+/** Refinements of a value known by a bound, by its size or its sides (`spec/effects.md` Rule E3.6.e.13). */
+class BoundRefinementSuite extends munit.FunSuite:
+  private val prelude =
+    """type Line = RandomAccess of (f64, u64)
+                          |type Image = Grid of f64
+                          |
+                          |fn upto(n: u64) -> List of u64 =
+                          |    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+                          |
+                          |fn sameSizeAs(a: Line) -> cap of Line =
+                          |    prop long: Self.size() == a.size()
+                          |
+                          |fn square() -> cap of Image =
+                          |    prop sides: Self.width == Self.height
+                          |
+                          |fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
+                          |    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+                          |
+                          |fn diagonal(img: is Image + square()) -> f64 = upto(img.width).fold(0.0, (s, i) -> s + img.at(i, i))
+                          |""".stripMargin
+
+  /** `Odd`, a grid with fields named as the sides, of which only the first is one, where `tabulate` gives this value. */
+  private def odd(built: String = "Odd.Odd(w, 0, h)") = s"""data Odd:
+                      |    Odd(width: u64, height: u64, tall: u64)
+                      |
+                      |Odd satisfies Grid of f64:
+                      |    Self.fn tabulate(w: u64, h: u64, _f: (u64, u64) -> f64) = $built
+                      |    fn width = self.width
+                      |    fn height = self.tall
+                      |    fn at(_x: u64, _y: u64) = 0.0
+                      |    fn set(_x: u64, _y: u64, _v: f64) = self
+                      |    fn pixels = ones(1)
+                      |
+                      |fn ones(n: u64) -> Array of f64 = Updating.tabulate(n, (_i) -> 1.0)
+                      |
+                      |""".stripMargin
+
+  /** The errors of `code` after the declarations above: each code with the text it is reported at. */
+  private def errors(code: String): List[(DiagCode, String)] =
+    val text = s"$prelude\n$code\nfn main() -> () = ()\n"
+    compileCode(text).diagnostics.filter(_.isError).map(d => (d.code, text.substring(d.span.start, d.span.end)))
+
+  private def accepted(codes: String*): Unit = codes.foreach(c => assertEquals(errors(c), Nil, c))
+
+  private def refused(cases: (String, List[(DiagCode, String)])*): Unit =
+    cases.foreach((c, es) => assertEquals(errors(c), es, c))
+
+  test("the size of a value known by a bound is proved at a call"):
+    val lines = "    let a = Updating.tabulate(n, (i) -> i.toF64())\n    let b = Updating.tabulate"
+    accepted(
+      s"fn g(n: u64) -> f64 =\n$lines(n, (_i) -> 1.0)\n    dot(a, b)",
+      "fn g(a: Line, b: Line) -> f64 = if a.size() == b.size(): dot(a, b) else: 0.0",
+      "fn g(a: Array of f64, b: Array of f64) -> f64 = if a.size() == b.size(): dot(a, b) else: 0.0",
+      "fn g(a: Line, b: is Line + sameSizeAs(a)) -> f64 = dot(a, b) + dot(b, a)",
+      "fn g(a: Line) -> f64 = dot(a, a)"
+    )
+    refused(
+      s"fn g(n: u64) -> f64 =\n$lines(9, (_i) -> 1.0)\n    dot(a, b)" -> List(E107 -> "b"),
+      "fn g(a: Line, b: Line) -> f64 = dot(a, b)" -> List(E107 -> "b"),
+      "fn g(a: Line, b: Line) -> f64 = if a.size() <= b.size(): dot(a, b) else: 0.0" -> List(E107 -> "b")
+    )
+
+  test("the sides of a grid known by a bound are proved at a call, and are those its `tabulate` was given"):
+    def made(w: String, h: String) = s"Grid.tabulate($w, $h, (_x, _y) -> 1.0)"
+    accepted(
+      s"fn g(n: u64) -> f64 with Overflow = diagonal(${made("n", "n")})",
+      s"fn g(n: u64) -> f64 with Overflow =\n    let img = ${made("n", "n")}\n    diagonal(img)",
+      "fn g(img: Image) -> f64 = if img.width == img.height: diagonal(img) else: 0.0",
+      s"fn made(n: u64) -> is Image + square() with Overflow = ${made("n", "n")}\n" +
+        "fn g(n: u64) -> f64 with Overflow =\n    let img = made(n)\n    diagonal(img)"
+    )
+    refused(
+      s"fn g(n: u64) -> f64 with Overflow = diagonal(${made("n", "3")})" -> List(E107 -> made("n", "3")),
+      "fn g(img: Image) -> f64 = diagonal(img)" -> List(E107 -> "img"),
+      s"fn g(n: u64) -> is Image + square() with Overflow = ${made("n", "3")}" -> List(E107 -> made("n", "3"))
+    )
+
+  test("a field with the name of a side is not the side"):
+    accepted(s"${odd()}fn g(o: Odd) -> f64 = if o.width == o.tall: diagonal(o) else: 0.0")
+    refused(s"${odd()}fn g(o: Odd) -> f64 = if o.width == o.height: diagonal(o) else: 0.0" -> List(E107 -> "o"))
+
+  test("the `tabulate` of a grid type gives the sides it takes, or is an error"):
+    val swapped = odd("Odd.Odd(h, 0, w)")
+    assertEquals(errors(swapped).map(_._1), List(E102))
+    val opaque = odd("Odd.Odd(w, 0, size(h))") +
+      "fn size(h: u64) -> u64 = upto(h).fold(0, (n, _i) -> n.wrappingAdd(1))\n"
+    assertEquals(errors(opaque).map(_._1), List(E112))
+    accepted(opaque.replace("fn pixels = ones(1)\n", "fn pixels = ones(1)\n    assume prop built\n"))

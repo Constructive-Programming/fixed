@@ -633,16 +633,17 @@ object Ranges:
       ctx: Context
   ): TyperState =
     val on = s"${named(s, m)} on ${s.symbols.render(ty)}"
-    val open = TypeParamRefinements.open(s, ty, arg)
+    val bySize = m.refinements.forall(Refinements.sized(s, _).nonEmpty)
+    val open = TypeParamRefinements.open(s, ty, arg).filterNot(_ => bySize)
     val number = TypeParamRefinements.number(s, ty, arg, open.nonEmpty)
     def asked(arrays: Boolean) =
       val g =
         RangeGoal(s, ctx, open, arg.span, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
       val self = g.operand(arg, ctx.local)
       val claims = self match
-        case Invariants.Value.Unknown           => Left(unread)
-        case _: Invariants.Value.Num if !number => Left(unread)
-        case _                                  => g.claim(m, self)
+        case Invariants.Value.Unknown if !bySize => Left(unread)
+        case _: Invariants.Value.Num if !number  => Left(unread)
+        case _                                   => g.claim(m, self, Some(arg -> ctx.local))
       val found = claims.map { cs =>
         g.assumeFacts()
         val goal = cs.reduce(Formula.And(_, _))

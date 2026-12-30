@@ -109,9 +109,11 @@ object OwnSizes:
       val vars = z.vars.map((n, vt) => r(n) -> vt)
       Own(Returned(vars, z.hyps.map(Obligation.renamed(_, r)), Obligation.renamed(z.value, r)), g.reliedOn, g.sizesRead)
 
-  /** Whether the value of `body`, at `g`'s site, has the size of the binding `n`'s value. */
-  private def sized(g: RangeGoal, body: Tree, n: String): Boolean =
-    g.sizeHere(body).zip(g.here(Trees.Ident(n, body.span))).exists((a, b) => g.shows(Formula.Cmp(CmpOp.Eq, a, b)))
+  /** Whether the value of `body`, at `g`'s site, has the binding `n`'s value for its size or side `m`. */
+  private def sized(g: RangeGoal, body: Tree, n: String, m: String = Ranges.sizeOf): Boolean =
+    g.sizeIn(body, m, g.ctx.local).zip(g.here(Trees.Ident(n, body.span))).exists((a, b) =>
+      g.shows(Formula.Cmp(CmpOp.Eq, a, b))
+    )
 
   /** `x` is a position below the size or side `n`. */
   private def within(x: Term, n: Term): Formula =
@@ -199,6 +201,9 @@ object OwnSizes:
     val built = body("Updating", "tabulate").exists((f, b) =>
       f.params.headOption.exists(n => goal(s, b).exists(sized(_, b, n.name)))
     )
+    val sided = body("Grid", "tabulate").exists((f, b) =>
+      f.params.zip(Ranges.sides).forall((n, m) => goal(s, b).exists(sized(_, b, n.name, m)))
+    )
     def gives(holds: (RangeGoal, Tree, Trees.FnLike) => Boolean) = body("Indexed", "get").exists((f, b) =>
       Ranges.tails(b).filterNot(s.typeOf(_).contains(Type.NeverType)).forall(e => goal(s, e).exists(holds(_, e, f)))
     )
@@ -207,5 +212,6 @@ object OwnSizes:
       "Updating.built" -> built,
       "Updating.kept" -> keeps("Updating", Ranges.sizeOf),
       "Updating.ended" -> gives(ends(s, _, _, _)),
+      "Grid.built" -> sided,
       "Grid.kept" -> Ranges.sides.forall(keeps("Grid", _))
     ).collect { case (law, true) => law }

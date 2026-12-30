@@ -323,7 +323,8 @@ object PropTyper:
       )
 
   /** `E100` for each effect of a prop body's `row` but an integer operation's own, and `E103` for each call of `body`
-    * whose row keeps one of those (Rule P4.2): nothing in a prop may abort.
+    * whose row keeps one of those (Rule P4.2): nothing in a prop may abort, but a static member that a law of the
+    * prelude names, of which the law speaks where it returns (Rule P4.2.d).
     */
   private def noEffects(s: TyperState, body: fixed.ast.Tree, row: List[(fixed.core.EffectBound, Span)]): TyperState =
     val (arithmetic, other) =
@@ -332,7 +333,10 @@ object PropTyper:
       si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
     }
     val calls = Trees.subtrees(body).collect { case c @ (_: Trees.Apply | _: Trees.MemberCall) => c.span -> c }.toMap
-    arithmetic.groupMap(_._2)(e => s.symbols.preludeName(e._1.sym)).toList.sortBy(_._1.start).foldLeft(s1) {
+    val spoken = calls.collect { case (at, _: Trees.StaticCall) if s.inPrelude => at }.toSet
+    arithmetic.filterNot(e => spoken(e._2)).groupMap(
+      _._2
+    )(e => s.symbols.preludeName(e._1.sym)).toList.sortBy(_._1.start).foldLeft(s1) {
       case (si, (span, fx)) => unprovedCall(si, span, calls.get(span), arithmeticEffects.filter(fx.contains))
     }
 
