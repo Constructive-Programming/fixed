@@ -81,7 +81,7 @@ object Aborts:
   /** Whether one branch of `rhs` goes on and every other one ends by an abort: what follows then belongs to that branch,
     * and no test is needed to skip it.
     */
-  private def leavesOne(rhs: Rhs): Boolean =
+  private[backend] def leavesOne(rhs: Rhs): Boolean =
     val branches = Core.branches(rhs)
     branches.sizeIs > 1 && branches.count(!stops(_)) == 1
 
@@ -129,6 +129,10 @@ object Aborts:
       (rhs match
         case Rhs.Call(_, _, runtime) => !runtime
         case _                       => true)
+
+  /** The same where checked arithmetic aborts if `arithmetic`, and all functions but those `total` may. */
+  private[backend] def mayAbort(rhs: Rhs, arithmetic: Boolean, total: Set[String]): Boolean =
+    mayAbort(rhs, Known(arithmetic, total))
 
   /** Whether an abort may be pending after `rhs`; after a branch, whether one may be after a binding inside it. */
   private def mayAbort(rhs: Rhs, known: Known): Boolean =

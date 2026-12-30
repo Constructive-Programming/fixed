@@ -1018,12 +1018,14 @@ void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *e
    To know, the site runs PAIRS calls with other threads and as many without, and compares the best times.
 
    A failure of a side in another thread is discarded, and the caller runs that side again when it gets there, all sides before
-   it done: the failure is then the one the sequential code has.
+   it done: the failure is then the one the sequential code has. Where the caller checks the result of a side before it would
+   run the next (`AHEAD`), that check comes first. So a failure of a side but the first is discarded in every thread, and
+   `fx_fork` returns how many sides ended before it: the caller then runs that side itself, after its checks.
 
    FX_CHECK_FREE (test builds): the first calls of each site fork at once, whatever they cost, and wait for takers. */
 
 #define MAX_SIDES 8
-enum { TESTED = 1, FLAT = 2, WORDS = 8 }; /* of the flags; from bit `WORDS` on, how many words the results have */
+enum { TESTED = 1, FLAT = 2, AHEAD = 4, WORDS = 8 }; /* of the flags; from bit `WORDS` on, how many words the results have */
 typedef int64_t fx_results[8 * MAX_SIDES];
 LANE fx_results fx_forked;
 
@@ -1079,6 +1081,19 @@ static void task_run(const void *x) {
     k->t->run(k->t->env, k->t->i, k->t->out, k->t->framed ? k->area : NULL);
 }
 
+/* Run `t`, which this thread has taken, with a failure discarded. */
+static void task_do(fx_task *t) {
+    const fx_split *in = forks.in;
+    int depth = forks.depth, base = forks.base;
+    forks.in = t->in, forks.depth = t->depth, forks.base = forks.mine->top;
+    fx_area area = {NULL, NULL, NULL}; /* on this stack: other threads read the task while the top moves */
+    bool ok = lane_try(task_run, &(fx_taken){t, &area});
+    if (ok) t->area = area;
+    else area_free(&area);
+    forks.in = in, forks.depth = depth, forks.base = base;
+    atomic_store_explicit(&t->state, ok ? DONE : FAILED, memory_order_release);
+}
+
 /* Take a task of any thread, and run it. Whether there was one. */
 static bool fork_help(void) {
     for (int i = 0; i <= lanes_limit() - 1; i++) {
@@ -1087,15 +1102,7 @@ static bool fork_help(void) {
         for (int k = 0; k < top; k++) {
             fx_task *t = &d->task[k];
             if (atomic_load_explicit(&t->state, memory_order_relaxed) != READY || !task_take(t, TAKEN)) continue;
-            const fx_split *in = forks.in;
-            int depth = forks.depth, base = forks.base;
-            forks.in = t->in, forks.depth = t->depth, forks.base = forks.mine->top;
-            fx_area area = {NULL, NULL, NULL}; /* on this stack: other threads read the task while the top moves */
-            bool ok = lane_try(task_run, &(fx_taken){t, &area});
-            if (ok) t->area = area;
-            else area_free(&area);
-            forks.in = in, forks.depth = depth, forks.base = base;
-            atomic_store_explicit(&t->state, ok ? DONE : FAILED, memory_order_release);
+            task_do(t);
             return true;
         }
     }
@@ -1163,22 +1170,26 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
     run(env, 0, out, dest ? dest[0] : NULL);
     for (i = 1; i < n && !failure; i++) {
         fx_task *t = &d->task[base + i - 1];
-        if (!task_take(t, FREE)) {
-            int state;
-            for (int tries = 0; (state = atomic_load_explicit(&t->state, memory_order_acquire)) < DONE;)
-                if (fork_help()) tries = 0;
-                else lane_pause(&tries);
-            atomic_store_explicit(&t->state, FREE, memory_order_relaxed);
-            if (state == DONE) {
-                if (t->framed) area_link(dest[i], &t->area);
-                continue;
-            }
+        if (flags & AHEAD && task_take(t, TAKEN)) task_do(t);
+        else if (!(flags & AHEAD) && task_take(t, FREE)) {
+            run(env, i, out, dest ? dest[i] : NULL);
+            continue;
         }
-        run(env, i, out, dest ? dest[i] : NULL);
+        int state;
+        for (int tries = 0; (state = atomic_load_explicit(&t->state, memory_order_acquire)) < DONE;)
+            if (fork_help()) tries = 0;
+            else lane_pause(&tries);
+        atomic_store_explicit(&t->state, FREE, memory_order_relaxed);
+        if (state == DONE) {
+            if (t->framed) area_link(dest[i], &t->area);
+        } else if (flags & AHEAD) break;
+        else run(env, i, out, dest ? dest[i] : NULL);
     }
-    if (failure) {
+    if (i < n || failure) {
         atomic_store(&here.stopped, true);
         forks_settle(base);
+    }
+    if (failure) {
         /* The caller drops the first result, as it does where the call after it fails. The others it sees only as far as it
            does not test for a failure: as null. */
         for (int64_t k = 1; k < i - 1; k++)

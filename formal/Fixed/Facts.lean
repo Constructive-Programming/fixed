@@ -107,4 +107,14 @@ theorem repeated_ok {p : Prop} [Decidable p] {x : Out ε α} {y : Out ε β} (e 
   refine lanes_same trivial (fun _ => hx) fun _ => ?_
   by_cases h : p <;> simp [checked, h, Out.bind, hy]
 
+/-- **A lane need not wait for a check that it does not rely on.** The check `q` of what the first call gives counts as a
+    part of that call: where it fails, its failure is the first, whatever the lane beside it did. That `y` is right
+    without `q` is a premise. Of a check of arithmetic it holds, as no proof uses that one passed. -/
+theorem ahead_ok {q : α → Prop} [∀ v, Decidable (q v)] {x : Out ε α} {y : Out ε β} (e : ε) (hx : x ≠ .wrong)
+    (hy : y ≠ .wrong) :
+    let first := x.bind fun v => checked (q v) e v
+    inLanes first y = inOrder first y ∧ inLanes first y ≠ .wrong := by
+  refine lanes_same trivial (fun _ => ?_) fun _ => hy
+  exact after_ok (post := fun _ => True) hx (fun _ _ => trivial) fun v _ => by unfold checked; split <;> simp
+
 end Fixed.Facts

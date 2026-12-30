@@ -521,6 +521,10 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Facts.lanes_after
 
+/-- info: 'Fixed.Facts.ahead_ok' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.ahead_ok
+
 /-- info: 'Fixed.Derived.fold_knows' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Derived.fold_knows
@@ -693,9 +697,13 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.write_acyclic
 
-/-- info: 'Fixed.Memory.Runtime.copy_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'Fixed.Memory.Runtime.part_elements' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
-#print axioms Fixed.Memory.Runtime.copy_ok
+#print axioms Fixed.Memory.Runtime.part_elements
+
+/-- info: 'Fixed.Memory.Runtime.part_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.part_ok
 
 /-- info: 'Fixed.Address.address_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

@@ -1158,23 +1158,6 @@ fx_string *fx_read_line(int64_t decode_effect) {
     return fx_str_from_utf8(decode_effect, fx_read_bytes());
 }
 
-/* ---- Bytes sequencing (Rule S3.7.a: flat buffer backing `Bytes satisfies Sequencing of u8`) ---- */
-
-/* The bytes from `lo` up to `hi`, none past the end. */
-fx_string *fx_bytes_slice(fx_string *b, uint64_t lo, uint64_t hi) {
-    if (hi > (uint64_t)b->len) hi = (uint64_t)b->len;
-    return lo < hi ? str_of(b->bytes + lo, (int64_t)(hi - lo)) : str_new(0);
-}
-
-fx_string *fx_bytes_empty(void) { return str_new(0); }
-
-fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
-    fx_string *s = str_new(t->len + 1);
-    s->bytes[0] = (char)h;
-    if (t->len > 0) bytes_copy(s->bytes + 1, t->bytes, t->len);
-    return s;
-}
-
 /* ---- the packed array (Array of A, docs/plans/phase-5.1-numeric-arrays.md §4.2) ----
 
    `len` elements from offset 24 on, followed by a zero byte: immediates packed at their width (1, 2, 4 or 8 bytes), little-endian,
@@ -1182,7 +1165,7 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
    that, from its witness (`fx_w_element`), is a number: its bytes, and above bit 8 the map of the references among its
    words. An array whose elements have some keeps that number in its header, for `fx_drop`, and is cleared when it is made,
    so that it can be dropped before it is full. It is laid out as `fx_string` is, so an
-   `Array of u8` is a byte string: `Bytes` (spec/stdlib.md Rule S3.7.a), `fx_bytes_*`, `fx_str_eq`, `fx_str_cmp` and
+   `Array of u8` is a byte string: `Bytes` (spec/stdlib.md Rule S3.7.a), `fx_str_eq`, `fx_str_cmp` and
    `fx_str_from_utf8` take it as it is. Reads borrow the array; a write takes it
    from `fx_array_own`, which gives it back where its count is 1 and else copies it once, then puts the element. The
    count test is counted as a reuse's is. No access tests its index: the code that makes it does. */
@@ -1211,19 +1194,44 @@ fx_array *fx_array_new(int64_t len, int64_t element) {
     return a;
 }
 
-/* A copy of `a`, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough to be
-   inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
-static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t element) {
-    STAT(count.test_fail++);
+/* For each reference in the elements of `a` from `lo` up to `hi`, `f`. */
+static inline void each_reference(fx_array *a, int64_t lo, int64_t hi, int64_t element, void (*f)(fx_header *)) {
+    int64_t words = (element & 255) / 8;
+    for (int64_t i = lo; i < hi; i++)
+        for (uint32_t map = (uint32_t)(element >> 8); map; map &= map - 1)
+            f(slot_at(&a->h, 1 + i * words + __builtin_ctz(map)));
+}
+
+/* A new array: `gap` elements that are not set, as `fx_array_new` leaves them, then those of `a` from `lo` up to `hi`,
+   none past its end. The caller's share of `a` is released. The elements are copied as one block, whatever they are. A
+   reference among them moves where `a` is held alone, whose other elements are dropped and whose cell then holds none,
+   and else counts once more (`formal/Fixed/Memory/Runtime/Arrays.lean`, `part_ok`). */
+fx_array *fx_array_part(fx_array *a, uint64_t gap, uint64_t lo, uint64_t hi, int64_t element) {
     int64_t width = element & 255;
-    fx_array *c = array_room(a->len, element);
-    bytes_copy(c->bytes, a->bytes, a->len * width);
-    if (element >> 8)
-        for (int64_t i = 0; i < a->len; i++)
-            for (uint32_t map = (uint32_t)(element >> 8); map; map &= map - 1)
-                fx_dup(slot_at(&a->h, 1 + i * (width / 8) + __builtin_ctz(map)));
+    if (hi > (uint64_t)a->len) hi = (uint64_t)a->len;
+    if (lo > hi) lo = hi;
+    int64_t n = (int64_t)(hi - lo), at = (int64_t)gap * width;
+    fx_array *c = array_room((int64_t)gap + n, element);
+    bytes_copy(c->bytes + at, a->bytes + (int64_t)lo * width, n * width);
+    if (element >> 8) {
+        bytes_clear(c->bytes, at);
+        if (a->h.rc == 1) {
+            each_reference(a, 0, (int64_t)lo, element, fx_drop);
+            each_reference(a, (int64_t)hi, a->len, element, fx_drop);
+            a->h.tag = 0;
+            a->h.refs = 0;
+        } else
+            each_reference(c, (int64_t)gap, (int64_t)gap + n, element, fx_dup);
+    }
     fx_drop(&a->h);
     return c;
+}
+
+/* A copy of `a` for a write, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough
+   to be inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
+static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t element) {
+    STAT(count.test_fail++);
+    return fx_array_part(a, 0, 0, (uint64_t)a->len, element);
 }
 
 /* `a` held alone, for a write: itself where its count is 1, else a copy, the caller's share of `a` released. */
