@@ -27,10 +27,12 @@ private[backend] object Forwarders:
       })
     )
 
-  /** The call that is all `f` does, of a function that takes and gives values of the same types. */
+  /** The call that is all `f` does, of a function that takes and gives values of the same types. What it needs ([[Needs]])
+    * the call of `f` needs too.
+    */
   private def onward(f: Fn, byName: Map[String, Fn]): Option[Rhs.Call] =
     f.body match
-      case Let(x, c: Rhs.Call, Ret(r)) if r == x && !c.runtime =>
+      case Needs.Past(_, Let(x, c: Rhs.Call, Ret(r))) if r == x && !c.runtime =>
         val plain = c.args.forall { case _: Atom.DynTable => false; case _ => true }
         val same = byName.get(c.fn).exists(g => g.ret == f.ret && g.params.map(_.ctype) == c.args.map(_.tpe))
         Option.when(plain && same)(c)

@@ -100,7 +100,7 @@ private[backend] trait Arrays:
         case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
         case ("at", List(i)) if inRange(m, sc) => indexed(i)((r, iv) => element("get", List(r, iv)))
         case ("set", List(i, v))               =>
-          indexed(i)((r, iv) => expr(v, sc)(vv => arrayPut(r, iv, vv, access)(k)))
+          indexed(i)((r, iv) => expr(v, sc)(vv => arrayPut(r, iv, vv, access, m.span)(k)))
         case ("get", List(i))                    => indexed(i)(arrayGet(m, _, _, access, sc)(k))
         case (le @ ("u16Le" | "f32Le"), List(i)) =>
           val f = le.toLowerCase
@@ -125,8 +125,9 @@ private[backend] trait Arrays:
     ).foldRight(k(Rhs.If(in, read, Expr.Let(abort, failed, Expr.Ret(Atom.UnitC)))))((l, b) => Expr.Let(l._1, l._2, b))
 
   /** `a`, consumed, with `v` at `i`, which the typer proved in range: written in place where `a` is held alone. */
-  private def arrayPut(a: Atom, i: Atom, v: Atom, access: Access)(k: Atom => Expr): Expr =
+  private def arrayPut(a: Atom, i: Atom, v: Atom, access: Access, span: Span)(k: Atom => Expr): Expr =
     val (own, put) = (fresh("own", CType.Boxed), fresh("put", CType.Unit))
+    List(own, put).foreach(x => spans(x.name) = span)
     access.sized(w =>
       Expr.Let(
         own,
@@ -193,7 +194,7 @@ private[backend] trait Arrays:
       member match
         case "size" =>
           built(List(self), u64)(returned(u64)(Rhs.Call("fx_array_len", List(self), runtime = true)))
-        case "set" => built(List(self, i, v), CType.Boxed)(arrayPut(self, i, v, access)(Expr.Ret(_)))
+        case "set" => built(List(self, i, v), CType.Boxed)(arrayPut(self, i, v, access, Span.NoSpan)(Expr.Ret(_)))
         case "get" =>
           val (maybe, optional) = (Type.TypeRef(symbols.prelude("Maybe"), own), symbols.prelude("Optional"))
           val rt = ctype(maybe, Span.NoSpan)

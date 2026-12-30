@@ -290,6 +290,7 @@ object Constants:
             val by = RuntimeCalls.table.get(f).map(_.by).filter(_.nonEmpty)
             refuse(s"it calls ${by.getOrElse(s"the runtime's `$f`")}")
           }
+        case _: Rhs.Needs                                => Whole(0)
         case _: Rhs.Catch                                => refuse("it handles an effect")
         case _: Rhs.Panic                                => refuse("it ends in a panic")
         case _: Rhs.Reuse | _: Rhs.Static | _: Rhs.Field => refuse("internal: it is evaluated after versions")

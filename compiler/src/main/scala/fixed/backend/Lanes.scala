@@ -22,7 +22,7 @@ private[backend] object Lanes:
   def loop(f: Fn): Option[Loop] =
     LoopHints.bounds(f).flatMap { (index, bound) =>
       f.body match
-        case Expr.Let(_, _, Expr.Let(r, Rhs.If(_, end, step), Expr.Ret(out))) if out == r =>
+        case Needs.Past(_, Expr.Let(_, _, Expr.Let(r, Rhs.If(_, end, step), Expr.Ret(out)))) if out == r =>
           uncounted(end) match
             case Expr.Ret(a: Atom.Var) =>
               Some(Loop(f.params.indexOf(a), index, bound)).filter(at => at.array >= 0 && fills(f, at, step))
@@ -373,13 +373,14 @@ private[backend] object Lanes:
       val built = Core.atoms(rhs).collectFirst { case _: Atom.DynTable => "builds a capability table" }
       built.toLeft(at).flatMap(_ =>
         rhs match
-          case Rhs.Move(a: Atom.Var) if at.has(a)                                              => moved(List(a), in, at)
-          case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Prim => Right(at)
-          case _: Rhs.If | _: Rhs.Switch                                                       => Right(at)
-          case FlatValues.Joined(ws)                                                           => moved(ws, in, at)
-          case Rhs.Call(g, as, false)                                                          => call(g, as, in, at)
-          case Rhs.Catch(g, as)                                                                => call(g, as, in, at)
-          case Rhs.Call(g, _, true) if !inLane(g)                                              =>
+          case Rhs.Move(a: Atom.Var) if at.has(a) => moved(List(a), in, at)
+          case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Needs | _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Prim =>
+            Right(at)
+          case _: Rhs.If | _: Rhs.Switch          => Right(at)
+          case FlatValues.Joined(ws)              => moved(ws, in, at)
+          case Rhs.Call(g, as, false)             => call(g, as, in, at)
+          case Rhs.Catch(g, as)                   => call(g, as, in, at)
+          case Rhs.Call(g, _, true) if !inLane(g) =>
             val by = RuntimeCalls.table.get(g).map(_.by).filter(_.nonEmpty)
             Left(s"calls ${by.getOrElse(s"the runtime's `$g`")}, which is not for lanes")
           case Rhs.Call(Accessors.build | Accessors.fit, as, true) => moved(as, in, at)

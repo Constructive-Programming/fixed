@@ -103,11 +103,45 @@ the halves of a range, whose calls of itself are the sides of an ordinary fork; 
 the call, so that a short loop inside another costs what it did; and one that combines the runs. A `Monoid` counts only if it is
 `Substitutive`: its laws are equations by `==`, and with a coarser `==` the result would depend on the timing of the lanes.
 `foldMap` over a range now fuses, or there would be a list and no loop.
-A loop whose call of itself is proved safe by what its round found stays in order (`Proofs.wait`, 2026-12-30): a run that
+A loop whose call of itself is proved safe by what its round found stays in order (`Needs.Of.next`, 2026-12-30): a run that
 starts in the middle would read where no round before it has tested.
 
 Left: signed checked sums; a list that was built, which has no middle to start from; steps that read strings out of an
 array; the shared version of generic code, where `combine` is called through a table.
+
+## What a lane needs of the code before it (owner's decision of 2026-12-30)
+
+A proof takes a check away, and may hold only because earlier code returned. No operand shows this, so a lane that starts
+early could read outside an array. The compiler first kept a list of such proofs beside the code, by place in the source,
+and the fork pass matched places with what was left after inlining, fusion and copying. Each pass that moved code was a new
+way to get this wrong.
+
+Now the need is in the code. Lowering puts a note before the check's place, `Rhs.Needs` (`backend/Needs.scala`), which
+names the `let`s that the proof reads. A note is not an operand: it keeps no dead code alive, costs nothing at run time and
+emits nothing. A pass that renames `let`s renames them in the notes, a pass that copies code copies its notes, and a pass
+that matches two `let`s in a row looks past them (`Needs.Past`). A name that is gone counts as code that has not returned,
+so a pass that forgets the notes costs a lane and never a check. The prover is asked for the exact need only where a lane
+depends on it, since asking for all of them doubled the time to compile the imaging kernels.
+
+What had to be right, each found by a program that lost a fork or read outside an array:
+
+- An abort test takes in what follows it under a new name (`Aborts.tested`).
+- Code that becomes a function of its own leaves its needs with its caller (`Needs.without`, `Needs.own`).
+- A value that is built and taken apart again is code that another pass may replace.
+- A check in a `handle` has no code of its own where the `handle` stands. The call of the handled code has its place.
+- A proof that reads only code which cannot stop still gets a note: in a loop, a test of the round before may be behind it.
+- A proof about the code that a call runs, that it ends or an entry of its table, orders the sides of a fork. For the next
+  round of a loop it says nothing, or no sum with a checked `+` would be cut.
+- Where a function's code takes the place of its call, a note that names the call names that code instead
+  (`Needs.instead`). Without this a value made before both sides kept them in order.
+- What a function states of its own result is proved at the call that it returns. That call needs nothing for it.
+- A pass that goes through a few `let`s it knows and stops at any other must know a note (`DirectEvidence`), or an
+  optimisation is lost.
+
+One cost is left. A function whose callers cannot all prove what a read in it needs has a second version, with the test
+(`spec/stdlib.md` Rule S4.16.g). The note of the read is in that version too, though its test is still there, so a loop of
+that version can stay in order. Of 1,291 random programs one loses the lanes of a loop this way and ten get more lanes. None
+of the 1,612 programs of the tests, the examples and the benchmarks changes by more than numbers and the order of operands.
 
 ## `par` (owner's decision of 2026-12-26)
 

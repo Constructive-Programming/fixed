@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.52
+**Status:** Draft v0.3.53
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-30
+
+**Changes from v0.3.52.** Rule CM7.3: a shipped body says what the proof of a check that it does not have needs (`spec/quantities.md` Rule Q5.13.a).
 
 **Changes from v0.3.51.** Rule CM5.5 (owner's decision of 2026-12-30): the code of a program holds only the functions that run, and what limits a function put in the place of its calls is the code its copies add, not the number of its calls. Neither holds for a library.
 
@@ -863,6 +865,7 @@ Present by default. A package ships the **Core of the baseline version** of ever
 
 - A switch in the package's manifest turns the body tier off. Importers then use floor entries and exported versions only, and the application link builds no clones of the package's functions.
 - Shipping a body makes it part of the ABI for importers that built clones of it at package compile (Rule CM6.7).
+- A shipped body has a note before each operation that a proof freed from a check, where that proof reads code before it: the names of that code, and which of it may stop. An importer that lets calls run in lanes has no proofs of the package to ask, so it follows the notes (`spec/quantities.md` Rule Q5.13.a). A note is no code: it computes nothing and holds nothing.
 - Default-bodied capability methods do not need the body tier to be usable: a satisfying type's table points at the compiled default (Rule CM4.2). They need it only to be specialised.
 
 Bodies ship by default because the application link can only clone what it can read; a package that withholds them gives up specialisation across its edge, not correctness.

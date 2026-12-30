@@ -7,7 +7,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
 import fixed.qtt.LinearEffects
-import fixed.typer.{Members, OperationCall}
+import fixed.typer.{Members, OperationCall, Stdlib, TyperPhase}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Metadata for a capturing handler site, passed from lowering to yield splitting. */
@@ -141,18 +141,6 @@ final class Lower(
     */
   val types: mutable.Map[String, Type] = mutable.HashMap.empty
   val spans: mutable.Map[String, Span] = mutable.HashMap.empty
-
-  /** The variables of code put in place of a call. */
-  val copied: mutable.Set[String] = mutable.HashSet.empty
-
-  /** The places of calls and values that some copy of their code no longer has, as other code took their place there. */
-  val gone: mutable.Set[Span] = mutable.HashSet.empty
-
-  /** `to`, which a pass made of `from`. */
-  def rewritten(from: Expr, to: Expr): Expr =
-    val left = Proofs.kept(to).map(_.name).toSet
-    gone ++= Proofs.kept(from).filterNot(x => left(x.name)).flatMap(x => spans.get(x.name))
-    to
 
   /** Types of nested `fip fn` parameters, for the check alone: in [[types]] they would change the program's demands. */
   val fipTypes: mutable.Map[String, Type] = mutable.HashMap.empty
@@ -303,6 +291,15 @@ final class Lower(
         val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
       roots.filterNot(_ == "main").foreach(r => attempt(root(r)).left.foreach(unlowered(r) = _))
       finishSuppressed()
+      val relied = (unit.typing.toList :+ TyperPhase.prelude).flatMap(_.goals.relied)
+      val span = spans.getOrElse(_, Span.NoSpan)
+      val trees = unit.tree.toList ++ Stdlib.prelude ++ unit.externalModules.values.flatten
+      lazy val lambdas = trees.flatMap(Trees.subtrees).collect { case l: Trees.LambdaExpr => l.span }
+      val around = mutable.HashMap.empty[Span, Option[Span]]
+      val lambda = (t: Span) =>
+        around.getOrElseUpdate(t, lambdas.filter(_.encloses(t)).minByOption(l => l.end - l.start))
+      val names = Iterator.from(1).map[Var](i => Var(s"needs.$i", CType.Unit))
+      fns.mapValuesInPlace((_, f) => Needs.placed(f, relied, span, lambda, names))
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
       if scalar then scalarReplace()

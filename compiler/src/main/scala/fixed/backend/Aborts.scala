@@ -1,5 +1,7 @@
 package fixed.backend
 
+import scala.collection.mutable
+
 import fixed.backend.Expr.Let
 
 /** After a potentially abortive call, test the failure flag and return a placeholder so drops still run; a call of a
@@ -42,11 +44,20 @@ object Aborts:
   /** `fns` with the tests, given the functions `total` of the program they belong to. */
   def tested(fns: List[Fn], arithmetic: Boolean, total: Set[String]): List[Fn] =
     val ids = Iterator.from(1)
-    val known = Known(arithmetic, total)
-    fns.map(f => f.copy(body = go(f.body, f.ret, ids, known)))
+    fns.map { f =>
+      val known = Known(arithmetic, total)
+      val body = go(f.body, f.ret, ids, known)
+      f.copy(body = Needs.renamed(body, known.into.get))
+    }
 
-  /** What aborts: checked integer operations if `arithmetic`, and a call of a function that is not `total`. */
-  final private case class Known(arithmetic: Boolean, total: Set[String])
+  /** What aborts: checked integer operations if `arithmetic`, and a call of a function that is not `total`. `into`: the
+    * branches that took in what follows them, under the name of that ([[Needs]]).
+    */
+  final private case class Known(
+      arithmetic: Boolean,
+      total: Set[String],
+      into: mutable.Map[String, String] = mutable.Map.empty
+  )
 
   /** The functions of `fns` proved unable to abort (`spec/memory_management.md` §7.1, holes): no
     * abort, no call of a closure or a table entry (its callee unknown), and calls only of proved
@@ -73,6 +84,7 @@ object Aborts:
       case Let(x, rhs @ Rhs.Call(f, _, true), Expr.Ret(_)) if always(f) => Let(x, rhs, Expr.Ret(Atom.UnitC))
       case Let(x, rhs, body) if body != Expr.Ret(x) && leavesOne(rhs)   =>
         val out: Atom.Var = Atom.Var(s"exit.0${ids.next()}", rt)
+        known.into(x.name) = out.name
         val moved = rhs.mapBranches(b => go(if stops(b) then b else followed(b, x, body), rt, ids, known))
         Let(out, moved, Expr.Ret(out))
       case Let(x, rhs, body) =>

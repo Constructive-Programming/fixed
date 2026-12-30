@@ -805,7 +805,9 @@ private[backend] trait Handlers:
 
   /** The variable bound to a `handle`'s subject result. */
   private def subjectVar(h: Trees.HandleExpr, subjectType: Type): Var =
-    named(h.returnClause.map(_.param), "subject", subjectType, h.span)
+    val v = named(h.returnClause.map(_.param), "subject", subjectType, h.span)
+    spans(v.name) = h.subject.span
+    v
 
   /** The result of a `handle` after its subject returns normally. */
   private def returnedClause(h: Trees.HandleExpr, v: Var, subjectType: Type, sc: Scope, resultType: CType): Expr =

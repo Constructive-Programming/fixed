@@ -27,6 +27,7 @@ private[backend] object PlainLets:
     rhs match
       case Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _) => false
       case _: Rhs.Move | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field             => true
+      case _: Rhs.Needs                                                      => true
       case _: Rhs.Closure                                                    => closures
       case Rhs.If(_, t, f) => plainBranch(t, closures) && plainBranch(f, closures)
       case _               => false

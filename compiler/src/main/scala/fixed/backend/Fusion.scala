@@ -291,7 +291,7 @@ private[backend] trait Fusion:
   final private def fuseAll(found: Boolean, lone: Boolean): Boolean =
     fns.values.toList.iterator.map(f => f.name -> fused(f, lone)).collectFirst { case (n, Some(g)) => n -> g } match
       case Some((n, g)) =>
-        fns(n) = g.copy(body = rewritten(fns(n).body, g.body))
+        fns(n) = g
         fuseAll(found = true, lone)
       case None => found
 
@@ -360,7 +360,7 @@ private[backend] trait Fusion:
           val body = rename(c.body, c.params.zip(as).toMap)
           def place(e: Expr): Expr =
             e match
-              case Expr.Let(`r`, _, b) => bound(body, b).getOrElse(e)
+              case Expr.Let(`r`, _, b) => bound(body, Needs.instead(b, r, body)).getOrElse(e)
               case Expr.Let(x, q, b)   => Expr.Let(x, q.mapBranches(place), place(b))
               case _                   => e
           val inlined = f.copy(body = place(f.body))
@@ -375,7 +375,7 @@ private[backend] trait Fusion:
           }.nextOption())
           found.map { g =>
             inlinedInto(c.name) = inlinedInto(c.name) + f.name
-            g.copy(body = rewritten(inlined.body, g.body))
+            g
           }
         }
       case _ => None
@@ -933,18 +933,21 @@ private[backend] trait Fusion:
 
   /** `e` with `sub` applied and every variable it binds renamed, but witnesses and tables. */
   private[backend] def rename(e: Expr, sub: Map[Var, Atom]): Expr =
-    def at(a: Atom): Atom =
-      a match
-        case v: Var               => sub.getOrElse(v, v)
-        case Atom.DynTable(l, cs) => Atom.DynTable(l, cs.map(at))
-        case _                    => a
-    e match
-      case Expr.Let(x, rhs, b) =>
-        val y = if hidden(x) then x else copyOf(x)
-        if unprovedUnfolds(x.name) then unprovedUnfolds += y.name
-        Expr.Let(y, rhs.mapAtoms(at).mapBranches(rename(_, sub)), rename(b, sub + (x -> y)))
-      case Expr.Ret(a) => Expr.Ret(at(a))
-      case _           => e
+    def go(e: Expr, sub: Map[Var, Atom])(named: (Var, Var) => Unit): Expr =
+      def at(a: Atom): Atom =
+        a match
+          case v: Var               => sub.getOrElse(v, v)
+          case Atom.DynTable(l, cs) => Atom.DynTable(l, cs.map(at))
+          case _                    => a
+      e match
+        case Expr.Let(x, rhs, b) =>
+          val y = if hidden(x) then x else copyOf(x)
+          named(x, y)
+          if unprovedUnfolds(x.name) then unprovedUnfolds += y.name
+          Expr.Let(y, rhs.mapAtoms(at).mapBranches(go(_, sub)(named)), go(b, sub + (x -> y))(named))
+        case Expr.Ret(a) => Expr.Ret(at(a))
+        case _           => e
+    Needs.copied(go(e, sub))
 
   /** A fresh variable of Core type `t` with the typer type of `from`, if it has one: what makes its
     * cell a candidate for reuse (`Demands`).
@@ -957,7 +960,6 @@ private[backend] trait Fusion:
   /** A fresh variable like `x`, with its type and span. */
   private def copyOf(x: Var): Var =
     val y = fresh(x.name.takeWhile(_ != '.'), x.ctype)
-    copied += y.name
     types.get(x.name).foreach(types(y.name) = _)
     spans.get(x.name).foreach(spans(y.name) = _)
     if yieldClosures(x.name) then yieldClosures += y.name

@@ -177,7 +177,7 @@ final private[typer] class Ranking(s: TyperState):
         for
           x <- e.args.headOption if params.get(e.to).exists(_.sizeIs == e.args.size)
           at <- s.contextOf(x)
-          range = RangeGoal(if c.prelude then ofPrelude else s, at, None, e.span, branches = true)
+          range = RangeGoal(if c.prelude then ofPrelude else s, at, None, e.span, branches = true, callee = true)
           own = c.params.map(p => Trees.Ident(p, Span.NoSpan))
           now <- term(m(c.node), own, whole(c.node), range)
           next <- term(m(e.to), e.args, at.local, range)

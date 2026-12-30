@@ -422,7 +422,7 @@ object Ranges:
 
   /** Entry `ob` for a read of the callee's table at `call`: what the prover finds of it from what the caller knows. */
   def readAt(s: TyperState, call: EffectTables.Call, ob: Obligation)(using ctx: Context): ReadGoal =
-    RangeGoal(s, ctx, None, call.at, arrays = true, branches = true).readAt(call, ob)
+    RangeGoal(s, ctx, None, call.at, arrays = true, branches = true, callee = true).readAt(call, ob)
 
   /** `recv.map(f)` on a `List` with a lambda: its elements are values of the lambda's body. */
   def mapped(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall): TyperState =
@@ -808,7 +808,7 @@ object Ranges:
   def instance(s: TyperState, call: EffectTables.Call, e: Obligation, effect: String)(using
       ctx: Context
   ): Option[Obligation] =
-    val g = RangeGoal(s, ctx, None, call.at)
+    val g = RangeGoal(s, ctx, None, call.at, callee = true)
     g.left(g.taken(call, e)._1, effect)
 
   private def summaryOf(s: TyperState, id: SymbolId, e: Elem): Option[Summary] =

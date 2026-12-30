@@ -68,10 +68,12 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
             else (ps ++ ws, bound, code)
           case _ => (ps :+ p, env, code)
     }
+    val body = loaded(f, walk(f.body, env, Next.End(f.ret)))(taken)
+    val bound = Core.lets(body).map(_._1.name).toSet
     f.copy(
       params = params,
       ret = result(f.ret),
-      body = loaded(f, walk(f.body, env, Next.End(f.ret)))(taken)
+      body = Needs.renamed(body, n => Some(all(n)).filter(!bound(n) && bound(_)))
     )
 
   /** `code` before what follows the loads of `f`'s captures, which stay first ([[Lifted.loaded]]). */
@@ -97,8 +99,11 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
       Var(n, w)
     }
 
+  /** The variable that has all words of `x` at once. */
+  private def all(x: String): String = s"$x.all"
+
   private def joined(x: Var, t: CType.Flat): Var =
-    val all = s"${x.name}.all"
+    val all = this.all(x.name)
     lower.spans.get(x.name).foreach(lower.spans(all) = _)
     Var(all, CType.Words(t.words))
 

@@ -33,9 +33,11 @@ object Reductions:
     case Law(combine: String, zero: String)
 
   /** How `f` counts: while parameter `index` is below `bound`, a parameter or the size, which `size` finds, of an array
-    * that is one, it goes on with `step`; `test` is the name of the comparison and `out` of the result.
+    * that is one, it goes on with `step`; `test` is the name of the comparison and `out` of the result. `needs` puts what
+    * its body starts with before other code.
     */
   final case class Count private[Reductions] (
+      needs: Expr => Expr,
       index: Int,
       bound: Var,
       size: Option[Rhs],
@@ -50,18 +52,19 @@ object Reductions:
     /** The loop's body with `end` for its bound and `next` for its step. */
     def body(end: Atom, i: Atom, next: Expr): Expr =
       val both = if ends == PrimOp.Ge then Rhs.If(test, done, next) else Rhs.If(test, next, done)
-      Let(test, Rhs.Prim(ends, List(i, end)), Let(out, both, Ret(out)))
+      needs(Let(test, Rhs.Prim(ends, List(i, end)), Let(out, both, Ret(out))))
 
   private object Count:
     def apply(f: Fn): Option[Count] =
-      val (size, rest) = f.body match
+      val Needs.Past(needs, body) = f.body
+      val (size, rest) = body match
         case Let(n, r @ Rhs.Call("fx_array_len", List(a: Var), true), b) if f.params.contains(a) => (Some(n -> r), b)
         case b                                                                                   => (None, b)
       rest match
         case Let(c, Rhs.Prim(op @ (PrimOp.Ge | PrimOp.Lt), List(i: Var, n: Var)), Let(out, Rhs.If(t, yes, no), Ret(r)))
             if t == c && r == out && f.params.contains(i) && size.fold(f.params.contains(n))(_._1 == n) =>
           val (done, step) = if op == PrimOp.Ge then (yes, no) else (no, yes)
-          Some(new Count(f.params.indexOf(i), n, size.map(_._2), c, out, op, done, step))
+          Some(new Count(needs, f.params.indexOf(i), n, size.map(_._2), c, out, op, done, step))
         case _ => None
 
   /** A loop: how it counts, the first position of its accumulator and how many words that has, and whether a run needs
@@ -284,24 +287,22 @@ object Reductions:
       val check = Lanes.Check(all)
       val runs = all.counted.map(f => f.name -> f).toMap
       sized.map((l, n) =>
-        (l, n, Option.when(ahead(p, l))(early).orElse(check.why(runs(l.runs), None).refused))
+        (l, n, Option.when(ahead(l))(early).orElse(check.why(runs(l.runs), None).refused))
       )
 
   private val early = "a round holds a check that is proved safe only once the round before it has got that far"
 
   /** Whether what a round of `l` does is proved safe by code of the round before it that may stop: a run would start
-    * without that code ([[Proofs]]). A branch that does not come to the next round ends the loop (`rounds`).
+    * without that code ([[Needs]]). A branch that does not come to the next round ends the loop (`rounds`).
     */
-  private def ahead(p: Lending.Prepared, l: Loop): Boolean =
+  private def ahead(l: Loop): Boolean =
     val round = Core.lets(l.count.step)
+    val needs = Needs.Of(l.f)
     val next = again(l.f.name)
     def beside(x: Var) = round.map((_, r) => Core.branches(r).map(Core.lets)).exists(sides =>
       sides.exists(_.exists(_._1 == x)) && sides.exists(!_.exists((_, r) => next(r)))
     )
-    round.exists((x, r) =>
-      next(r) &&
-        (p.a.proofs.wait(l.f, round.filterNot(_._1 == x), Nil, x, loops = true) || !p.a.proofs.free(x) && beside(x))
-    )
+    round.exists((x, r) => next(r) && needs.next(x, l.count.step, beside(x)))
 
   private def again(f: String)(r: Rhs): Boolean = r match
     case Rhs.Call(`f`, _, false) | Rhs.Catch(`f`, _) => true

@@ -400,6 +400,9 @@ private[backend] object RecursiveInline:
     def freshNamed(base: String, t: CType): Var = Var(s"$base$$ri${ids.next()}", t)
 
     def rename(e: Expr, sub: Map[Var, Atom]): Expr =
+      Needs.copied(renaming(e, sub, _))
+
+    def renaming(e: Expr, sub: Map[Var, Atom], named: (Var, Var) => Unit): Expr =
       def subAtom(a: Atom): Atom =
         a match
           case v: Var => sub.getOrElse(v, v)
@@ -410,11 +413,12 @@ private[backend] object RecursiveInline:
           case _             => v
       e match
         case Ret(a)          => Ret(subAtom(a))
-        case Expr.Dup(x, b)  => Expr.Dup(subVar(x), rename(b, sub))
-        case Expr.Drop(x, b) => Expr.Drop(subVar(x), rename(b, sub))
+        case Expr.Dup(x, b)  => Expr.Dup(subVar(x), renaming(b, sub, named))
+        case Expr.Drop(x, b) => Expr.Drop(subVar(x), renaming(b, sub, named))
         case Let(x, r, b)    =>
           val nx = freshVar(x)
-          Let(nx, r.mapAtoms(subAtom).mapBranches(rename(_, sub)), rename(b, sub.updated(x, nx)))
+          named(x, nx)
+          Let(nx, r.mapAtoms(subAtom).mapBranches(renaming(_, sub, named)), renaming(b, sub.updated(x, nx), named))
 
     final case class RoundState(expanded: Int = 0, shared: Int = 0, aborted: Boolean = false, steps: Int = 0):
       def tick: RoundState =
@@ -505,7 +509,8 @@ private[backend] object RecursiveInline:
                   val isTail = ctx.inTail && rest == Ret(x)
                   if ctx.expandLeft > 0 && !isTail then
                     val inlined = rename(origBody, f.params.zip(args).toMap)
-                    val sctx = SpliceCtx(x, rest, ctx.expandLeft - 1, ctx.expandLeft, ctx.retType, ctx.inTail)
+                    val after = Needs.instead(rest, x, inlined)
+                    val sctx = SpliceCtx(x, after, ctx.expandLeft - 1, ctx.expandLeft, ctx.retType, ctx.inTail)
                     spliceInlined(inlined, env, sctx, st.incExpanded)
                   else
                     val (nr, st1) = walk(rest, env.withCall(key, x), ctx, st)

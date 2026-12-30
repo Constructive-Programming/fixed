@@ -253,6 +253,7 @@ final class EmitLLVM(
     */
   private def rhs(x: Var, r: Rhs, label: Label, tail: Option[Fn]): Option[Label] =
     r match
+      case _: Rhs.Needs       => Some(label)
       case Rhs.Move(a)        => move(x, a); Some(label)
       case Rhs.Prim(op, args) => Some(prim(x, op, args, label))
       case c @ Rhs.Call(f, _, true) if EmitLLVM.slotted.contains(f) || Accessors.placed(f) =>

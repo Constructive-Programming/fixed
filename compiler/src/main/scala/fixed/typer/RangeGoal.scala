@@ -29,6 +29,7 @@ import fixed.util.Span
   * `branches`: an `if` or a `match` has its branches' values ([[branched]]), as in the result of a `fn` and in a read;
   * an arithmetic goal knows such an operand by its type's range. `receiver`: that of the
   * member call whose refinement is the goal, each of whose `at` that ran before had its position in range ([[ran]]).
+  * `callee`: the site is the name of what a call runs ([[Relied]]).
   */
 final private[typer] class RangeGoal(
     s: TyperState,
@@ -38,7 +39,8 @@ final private[typer] class RangeGoal(
     accepted: Span => Boolean = _ => true,
     arrays: Boolean = false,
     branches: Boolean = false,
-    receiver: Option[Tree] = None
+    receiver: Option[Tree] = None,
+    callee: Boolean = false
 ):
   val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
   val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
@@ -63,7 +65,7 @@ final private[typer] class RangeGoal(
   }
 
   /** The premises that hold because code before this site returned. */
-  private[typer] val reliance = Reliance(s, ctx, site)
+  private[typer] val reliance = Reliance(s, ctx, site, callee)
 
   /** The initialiser of the `let` that binds `id`, not an integer or a `bool`, and its scope. */
   private def letOf(id: SymbolId): Option[(Tree, Map[String, SymbolId])] =
