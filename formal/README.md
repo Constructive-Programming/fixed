@@ -267,6 +267,34 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   that each consumed a field would both own `t`. `runtime_lend`: a function of the runtime that takes an argument over
   does what one that borrows it does, followed by the caller's drop, so the compiler may choose. `Fork.runtime_ok`,
   `Fork.runtime_no`: a lane may call the second kind on anything, and the first only on what it owns.
+- `Borrow.lean`: a recursive function that only reads a tree, with an operation that may abort between its calls of itself
+  (`spec/memory_management.md` Rule PR8.2.c, which borrows such a parameter where every call passes a value on a frame;
+  built in `Consume.onFrames`). One code (`Walk`) is read twice, `owned` with its counts and `lent` without them.
+  `same_end`, `same_divergence`: both return the same value, stop at the same abort or both diverge, if the owning run is
+  not refused. `lent_live`, `lent_safe`: the borrowed run reads no freed cell, and after a return or an abort at any point
+  the caller's drop is legal. `same_heap`: that drop leaves the cells and counts that the owning run leaves. None of these
+  asks where the value lies. `frame_deep`: a value on a frame reaches only frame and static cells. `frame_free`: there the
+  owning run frees nothing, so borrowing keeps nothing longer; on the heap it does. `builds_ok`, `builds_stop`: the same
+  safety where the borrowing function also makes, keeps, reuses and drops cells or opens frames, if the borrowed value
+  has no open hole (`Whole`). `check_borrows`: all of it for the checked count of a tree, with no assumption on
+  its counts. `Examples` shows what breaks without each hypothesis, and why the two calls stay in order: `fork_hangs`,
+  `fork_differs`.
+- `Framed.lean`: which parameters surely get a value on a frame (`Frames.framed`, the condition of Rule PR8.2.c).
+  `framed_fixed`, `framed_most`: the compiler's repeated removal ends at the greatest set that agrees with itself;
+  `framed_not`: one argument that may be on the heap, or of unknown origin, keeps a parameter out. `framed_lands`: at
+  every direct call, in any legal run of the program, a parameter in the set gets a cell of an open frame or a static
+  one, because no call in between can free or change the class of a cell on a caller's frame (`step_rests`, `runs_ok`).
+  `framed_free`: so owning code would free nothing there and end alike. `onFrames_adds`: the rule adds only such
+  parameters. `lent_shared`: a heap cell that is borrowed and given on needs a `dup` and is then shared, which is why
+  callers of a `fip fn` and texts that grow are left out. The origins of each argument are an input; checked builds test
+  what the compiler makes of them, at every entry of such a function (`fx_framed`).
+- `Spare.lean`: which parameters a function only reads (`spare` of `Consume.scala`), the other condition of Rule PR8.2.c.
+  `hits_need`: demand inference (`Demands.scala`) is right; whatever a run does with a value, under other names, in parts
+  read out of it and in the functions it is given to, recursive ones included, the inferred need allows. So a spare
+  parameter is never stored, returned or handed to what keeps it, and no part of it is written in place without a test
+  (`spare_reads`); a parameter of need zero is not used (`zero_unused`). `growing_iff`, `spare_short`: the search for
+  texts that may grow finds all of them and no other. `added_right`: each parameter that the rule adds is spare and gets
+  a value on a frame at every call. Examples show a program that breaks each condition.
 - `Gifts.lean`: references that the parent makes for its lanes (Rule MM17.1.a). `give_ok`: any number of them, before the
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that
@@ -375,6 +403,8 @@ What it assumes of a function (where its arguments and its result may be, whethe
 destination is always an area, whether it may leave an abort pending) it first takes for
 granted and withdraws where a body or a call disagrees, until nothing changes.
 `Counting/Examples.lean` has small functions it accepts and the same with a fault.
+The last of them are the checked count of a tree, owned and borrowed (`Memory/Runtime/Borrow.lean`), aborted at every
+addition.
 
 ```sh
 sbt "compiler/Test/runMain fixed.backend.CountedCore /var/tmp/counted.txt compiler/src/test/fixed/modes examples bench"
@@ -384,6 +414,12 @@ cd formal && lake build counting && .lake/build/bin/counting /var/tmp/counted.tx
 With `FIXED_SOURCES=<directory>` set, the backend suites keep every program they compile
 there; named as one more path, those programs are checked too. CI does both, after the
 tests.
+
+The first command also fails where a copy of a function does more with a parameter than
+the compiler took from its original (`CopyNeeds.scala`): it infers the demands again from the
+copies and compares each parameter that is erased as unused or taken to be only read, and
+each spare one in the code that `Lending` built. `Memory/Runtime/Spare.lean` proves what such
+demands say of the code they are inferred from.
 
 ### The text
 

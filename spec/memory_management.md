@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.90
+**Status:** Draft v0.5.91
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.5.90.** New Rule PR8.2.c (owner's request of 2026-12-29): a function borrows a parameter that it only reads where every call gives it a value on a frame, so a sequential walk of such a tree, such as a checked count that hands its total on from one subtree to the next, tests no counts.
 
 **Changes from v0.5.89.** §13.4 and Rule MM18.1.a follow `spec/compilation_model.md` Rule CM4.3: a recursive nested function that is only called has no closure.
 
@@ -929,6 +931,17 @@ Clones built for other reasons (`spec/compilation_model.md` §5) have copies as 
 `concat` borrows both texts. Where the first one ends right after it, held by the function that calls, the compiler gives it to the call instead (owner's request of 2026-12-28). If no one else holds that text then, a test of its count at run time, the second is added in its cell; else it is copied and dropped. A text too long for a free list gets a block of at most a quarter more than it needs each time it outgrows one. So a loop that adds to the end of one text, `dots(n - 1, s.concat("."))`, takes time linear in the length and not quadratic. A parameter that ends as the first text of a `concat`, in the function itself or in one that it hands the text to, is owned for that reason, though the function only reads it: `fn dotted(s: String) -> String = s.concat(".")` adds to the text of a caller that does not use it again. A text that is only borrowed is copied: in a lane, one made outside it, whose count a lane must not change. On a GPU the block of a long text doubles instead, because its arena takes no such block back before the program ends.
 
 `==` and the order of strings, `printLine`, `parse`, the size, the first byte and the rest of a `Bytes`, the comparison of decimals, and the reads of an array borrow. The compiler has one table of these signatures (`backend/RuntimeCalls.scala`); a function that is not in it owns all it is given. A closure and an entry of a capability table still own every argument, since the call does not show which function runs.
+
+**Rule PR8.2.c (A value on a frame).** A parameter that a function only reads is borrowed, whatever its callers do with the argument afterwards, where every call surely gives it a cell of a frame or a static one. The frame frees such a value, so an owner would only test counts that say nothing. What is read out of a value on a frame is on one too (Rule MM4.2, "As built"), so a function that calls itself on parts of the parameter keeps the condition. An operation that may abort between those calls does not matter, and they run in order: to borrow is no leave to fork (`spec/quantities.md` Rule Q5.13). A function whose calls of itself are sides of a fork borrows what it only reads by Rule Q5.13, wherever the value lies; this rule is for the others, such as `v + f(r, f(l, n))`.
+
+- This is a rule about cost, not about safety: to borrow what is only read is sound wherever it lies. A value on the heap stays with the function that reads it last, which frees each cell as it goes: borrowed, the value would live until the call ends and take a second walk to free.
+- A cell in a destination may be on the heap, so it does not count as one on a frame. One call that may give a cell of the heap is enough for the function to own the parameter.
+- Not in a function that code outside the program's direct calls may call (`main`, the code of a closure, a table entry, an exported function), nor in one that a `fip fn` reaches or that calls a `fip fn` (Rule MM18.3). Not where a jump of a loop would have to drop the argument after the call (Rule PR8.2).
+- *Order.* Which cells are on a frame does not depend on what is borrowed, only on how values are used. So the compiler decides Rule PR8.2, places the cells (Rule MM7.1), adds the parameters of this rule, and then inserts the counts.
+
+Proved for the model, in `formal/Fixed/Memory/Runtime/Borrow.lean`: the borrowing walk ends as the owning one does (`same_end`), touches no freed cell and leaves the same heap (`lent_safe`, `same_heap`), wherever the value lies, and on a frame the owning walk frees nothing (`frame_free`). In `Framed.lean`: given where each argument comes from, the parameters found are the most that every call surely gives a value on a frame or a static one (`framed_lands`, `framed_most`). In `Spare.lean`: a parameter that the inferred demands say is only read is never stored, returned or written in place (`hits_need`, `spare_reads`). That this holds of the copies the compiler makes of a function is checked on each test program (`CopyNeeds.scala`), not proved.
+
+*Checked build.* With `FX_CHECK_FRAME`, a function stops where a parameter that every call surely gives a value on a frame or a static one gets a cell of the heap, or of a frame already reset (`fx_framed`). A slot is tested once its witness is known. The test is in the code of builds whose functions are not internal (`fixed ship --stats` and the tests), and does nothing without `FX_CHECK_FRAME`.
 
 ### 13.3 Borrows and regions (Rule MM13.3)
 

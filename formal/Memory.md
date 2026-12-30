@@ -87,6 +87,33 @@ place of taking it over (Rule PR8.2.b, `runtime_lend`), and a lane may then call
 `fx_fork`) is not modelled; ThreadSanitizer checks it on test programs. Counts that a lane logs for the
 parent (Rule MM17.3) are neither modelled nor built.
 
+**A sequential walk that borrows its tree** (Rule PR8.2.c, `Runtime/Borrow.lean`, `Framed.lean` and `Spare.lean`; built in
+`Consume.onFrames`). The model has one tree parameter, scalar results and
+arguments, and calls of the function to itself. It leaves out:
+
+- that `Rc.scala` places counts whose run is not refused (`same_end` assumes it; `check_ran` proves it for one function);
+- where the arguments of a call come from. `Framed.lean` proves that `Frames.framed` is right (`framed_lands`) if the
+  origins it is given are (`Facts.origins`), if a cell placed in a function's own area is there when it is passed on
+  (`Frames.place`), and if every call that is not direct goes to a function it knows to be open. A mistake there costs
+  time or memory, not safety: only `frame_free` and what follows from it ask where the value lies. Calls made in a lane
+  of a `par` are not in `Runs`. All of this is tested where a test program runs: a checked build stops when a parameter in
+  `Frames.framed` gets a cell of the heap or of a frame already reset (`fx_framed`);
+- some of what demand inference is given. `Spare.lean` proves `spare` of `Consume.apply` right (`spare_reads`) for a table
+  that one more round does not change. What a runtime function does with each argument (`RuntimeCalls`), which argument has
+  no other reference (`Demands.exclusive`) and which cell a constructor reuses (`Demands.reuse`) are inputs there. That the
+  rounds end is not proved. The result of a call or a branch is not followed: a `ret` counts as keeping it;
+- the versions: the needs are inferred before `Versions` and `Kept` copy functions, and `Consume` uses them for each copy
+  (`Fn.instance`). That a copy does no more with a parameter than its original is not proved but checked, on every program
+  of the corpora and of the backend suites (`CopyNeeds.scala`, `README.md`, "Counted code"): the needs are inferred
+  again from the code built;
+- that the Scala code is what `Framed.lean` and `Spare.lean` define: compared by reading. `added_right` also takes the
+  parameters to have the same numbers before and after the unused ones are erased, which `Consume.apply` translates;
+- the caller's side: that it keeps the value, or its frame, until the call is over, also where the call was a tail call;
+- the native stack, and time. That borrowing pays on a frame is measured, not proved.
+
+A frame cell with a counted field (Rule MM4.2, case 1) is not legal in `Runtime/`. Borrowing would still be safe there
+(`lent_live`), but the C code's `fx_drop_moved` counts nothing for the fields of a frame cell, so owning code would not.
+
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks
 the counted code of the test programs against those rules, holes, frame cells,

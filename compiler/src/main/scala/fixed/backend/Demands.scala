@@ -34,6 +34,9 @@ final case class Need(root: Demand, parts: Map[Need.Part, Demand]):
 
 object Demands:
 
+  /** The analysis over hand-built Core, with no source types. */
+  def untyped(fns: List[Fn]): Demands = Demands(fns, _ => None, (_, _) => None, (_, _) => None)
+
   /** The analysis over `fns`, its result, and each type lowering recorded by its part key rendering. */
   def analyse(
       lower: Lower,

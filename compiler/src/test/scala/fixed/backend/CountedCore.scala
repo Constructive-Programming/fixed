@@ -7,7 +7,8 @@ import fixed.{CompilationUnit, Compiler}
 
 /** The reference-counted Core of a program as text, for the checker in `formal/Fixed/Counting` (`formal/README.md`,
   * "Counted code"): what the code generator is given, with the operands that hold no reference left out. `main` writes the
-  * programs under the given paths, in the build modes that place counts differently, to the file named first.
+  * programs under the given paths, in the build modes that place counts differently, to the file named first. It fails
+  * where a function built does more with a parameter than it was compiled for ([[CopyNeeds]]).
   *
   * The format is a list of words, each construct a letter and its parts, a list its length first. A variable is its class
   * (`b` a reference, `s` a slot, `h` a hole's address, `o` none of these) and its name. A place is 0, the heap, 1, the
@@ -33,19 +34,27 @@ object CountedCore:
     val out =
       try files.map(f => pool.submit(() => source(f))).flatMap(_.get)
       finally pool.shutdown()
-    val _ = Files.writeString(Path.of(args.head), out.mkString("", "\n", "\n"))
+    val _ = Files.writeString(Path.of(args.head), out.map(_._1).mkString("", "\n", "\n"))
+    val needs = out.flatMap((_, r) => r)
+    println(
+      s"demands inferred again: ${needs.size} programs, ${needs.map(_.params).sum} parameters unused or only read, " +
+        s"${needs.map(_.copies).sum} of them of copies; ${needs.map(_.spare).sum} spare"
+    )
+    val excess = needs.flatMap(_.excess)
+    excess.foreach(e => Console.err.println(e))
+    if excess.nonEmpty then sys.exit(1)
 
   /** The program of `file` in each mode, or a comment where it has errors. */
-  private def source(file: String): List[String] =
+  private def source(file: String): List[(String, Option[CopyNeeds.Report])] =
     val u = Compiler.compile(CompilationUnit(SourceFile.fromString(file, Files.readString(Path.of(file)))))
-    if u.hasErrors then List(s"# $file: ${u.diagnostics.headOption.fold("")(_.message.takeWhile(_ != '\n'))}")
+    if u.hasErrors then List(s"# $file: ${u.diagnostics.headOption.fold("")(_.message.takeWhile(_ != '\n'))}" -> None)
     else modes.map((m, mode) => program(s"$file:$m", u, mode))
 
-  /** `u` built in `mode`: its functions, or a comment where the back end refuses it. */
-  def program(name: String, u: CompilationUnit, mode: Mode): String =
+  /** `u` built in `mode`: its functions, or a comment where the back end refuses it; and what [[CopyNeeds]] finds. */
+  private def program(name: String, u: CompilationUnit, mode: Mode): (String, Option[CopyNeeds.Report]) =
     Backend.analyse(u, mode.budget, mode.ownership, mode.fusion, mode.scalar, mode.steps, selections = mode.selections)
       .fold(
-        ds => s"# $name: ${ds.headOption.fold("")(_.message.takeWhile(_ != '\n'))}",
+        ds => s"# $name: ${ds.headOption.fold("")(_.message.takeWhile(_ != '\n'))}" -> None,
         a =>
           val lent = Lending(a, mode.frames, Backend.rc)
           val built =
@@ -55,7 +64,9 @@ object CountedCore:
           val text = Printer(built, a.arithmetic.isDefined)
           val indirect = Core.indirectEntries(built.counted).toList.sorted.map(word)
           val fns = built.counted.map(text.fn)
-          s"program ${word(name)} ${indirect.size} ${indirect.mkString(" ")} ${fns.size}\n" + fns.mkString("\n")
+          val code = s"program ${word(name)} ${indirect.size} ${indirect.mkString(" ")} ${fns.size}\n" +
+            fns.mkString("\n")
+          code -> Some(CopyNeeds(a, built.built))
       )
 
   private def word(s: String): String = s.replaceAll("\\s", "_")

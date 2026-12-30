@@ -87,6 +87,24 @@ library, that proves properties of small models of Fixed.
   if one run fails the loop runs again in order (`Reduce.call_same`). A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
 
+- **Reading a tree without owning it.** A function that only reads a tree may
+  borrow it, even when a checked operation that can abort stands between its
+  calls of itself: it returns the same value, or stops at the same error, reads
+  no freed cell, and leaves the same memory once its caller has dropped the tree
+  (`same_end`, `lent_safe`, `same_heap`). This holds wherever the tree lies. Where
+  it lies decides the cost: a tree on a frame is freed with the frame in any case,
+  while one on the heap lives longer when it is borrowed. Borrowing alone does
+  not let the two calls run at the same time. So
+  the compiler lends a tree to such a function where every call passes one that is
+  on a frame. How it finds these functions is proved too, given where each argument
+  comes from: at every direct call the value is on an open frame or static
+  (`framed_lands`), so owning it would free nothing (`framed_free`). Test builds
+  check this as they run: they stop where such a value is on the heap. That the
+  function only reads the tree is proved of the inference that says so: no run
+  stores or returns it, or writes a part of it in place (`hits_need`, `spare_reads`).
+  The compiler then copies functions; that no copy does more is checked on every
+  test program, not proved.
+
 - **Values of several words.** The compiler and the runtimes compute the size of a
   type as the model does, and are tested against it.
   Every type has a size, also in code that is compiled once for all types: it

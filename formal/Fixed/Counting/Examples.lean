@@ -377,4 +377,43 @@ def known (borrowed : Nat) (keep other after : String) :=
 #guard both 2 "fn g 1 bc 0 X bc R _ fn main 0 L bv k 0 1 _ L bc l 1 g 0 1 bv X bc L oq q bc g R _" =
   some (["main: bc is asked for its code after its last reference is gone"], some "asks the code of a freed cell")
 
+/-! ## A sequential walk that borrows its tree (`Memory/Runtime/Borrow.lean`)
+
+`check(t) = match t: Leaf => 1; Node(l, r) => 1 + check(l) + check(r)`, each addition a checked one that may abort. -/
+
+/-- Its code, `t` borrowed or owned; `node`: what follows the reads of the fields; `late`: what follows the last call. -/
+def walk (lent : Nat) (leaf node late : String) :=
+  s!"fn check 1 bt {lent} L bz s bt 3 {leaf} R _ {leaf} R _ L bl g bt 0 L br g bt 1 {node} L oa c check 1 bl " ++
+    "L o1 r fx_aborting 0 0 0 0 L x1 i o1 " ++ (if lent = 1 then "" else "X br ") ++ "R _ L oc p 1 1 oa " ++
+    "L o2 r fx_aborting 0 0 0 0 L x2 i o2 " ++ (if lent = 1 then "" else "X br ") ++ "R _ L ob c check 1 br " ++
+    s!"L o3 r fx_aborting 0 0 0 0 L x3 i o3 R _ {late} L od p 1 2 oc ob R od R x3 R x2 R x1 R bz "
+
+def walkLent := walk 1 "" "" ""
+def walkOwned := walk 0 "X bt" "L oe r fx_drop_moved 0 0 3 1 bt" ""
+
+/-- `Node(Node(v, v), v)` in `place`, walked and, if the walk borrows it, dropped; `v` has a field, so it is no static cell. -/
+def walked (place : Nat) (after : String) :=
+  s!"fn main 0 L b0 k 0 0 L b1 k {place} 1 b0 L b2 k {place} 1 b0 L b3 k {place} 2 b1 b2 L b4 k {place} 1 b0 " ++
+    s!"L b5 k {place} 2 b3 b4 L or c check 1 b5 {after} R _"
+
+/-- As `both`, with the number of runs that ended well: one without an abort, and one for an abort at each of the two
+    additions of each of the two nodes. -/
+def tally (fns : String) : Option (List String × Option String × Nat) :=
+  (parsed 2 fns).map fun p => let r := Run.paths p 60; (program p, r.bad.map (·.1), r.ended)
+
+-- Borrowed, on the heap and on a frame; and owned, as built today.
+#guard tally (walkLent ++ walked 0 "X b5") = some ([], none, 5)
+#guard tally (walkLent ++ walked 1 "") = some ([], none, 5)
+#guard tally (walkOwned ++ walked 0 "") = some ([], none, 5)
+-- Walked again by the same caller, if the first walk did not abort.
+#guard both 2 (walkLent ++ walked 0
+  "L ot r fx_aborting 0 0 0 0 L oi i ot R _ L os c check 1 b5 R _ X b5") = some ([], none)
+-- The caller forgets its drop, or drops the tree before the call; the walk ends a cell it borrows.
+#guard both 2 (walkLent ++ walked 0 "") =
+  some (["main: ends still owning [b5]"], some "ends owning 1 references")
+#guard both 2 (walkLent ++ (walked 0 "").replace "L or" "X b5 L or") =
+  some (["main: b5 is lent to check after its last reference is gone"], some "matches a freed cell")
+#guard both 2 (walk 1 "" "" "X bt" ++ walked 0 "X b5") =
+  some (["check: bt is dropped, but it is not owned"], some "drops a reference nobody owns")
+
 end Fixed.Counting.Examples

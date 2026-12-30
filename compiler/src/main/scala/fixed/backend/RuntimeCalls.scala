@@ -134,6 +134,8 @@ object RuntimeCalls:
         "fx_slot_copy",
         "fx_slot_dup",
         "fx_slot_drop",
+        "fx_framed",
+        "fx_slot_framed",
         "fx_unfit",
         "fx_data_get",
         "fx_data_tag",

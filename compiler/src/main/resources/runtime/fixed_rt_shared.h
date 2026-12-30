@@ -30,6 +30,19 @@ static inline void check_live(const fx_header *h) {
     (void)h;
 }
 
+/* `h`, a parameter that every call surely gives a cell of a frame, a static one or, once aborted, null
+   (spec/memory_management.md Rule PR8.2.c). FX_CHECK_FRAME (test builds) verifies the claim. */
+void fx_framed(const fx_header *h) {
+#ifdef FX_CHECK_FRAME
+    if (!h) return;
+    if (on_frame_stack(h)) {
+        int64_t check = ((const int64_t *)h)[-1];
+        if (check <= FRAME_DEAD && check > FRAME_BARE) fx_die("internal error: a frame cell used after its scope ended", 103);
+    } else if (h->rc >= 0) fx_die("internal error: a value on the heap where every call gives one on a frame", 103);
+#endif
+    (void)h;
+}
+
 /* ---- holes (spec/memory_management.md §7.1) ----
 
    A derived member that allocates a cell before some of its fields are known (a list built in
@@ -559,6 +572,13 @@ void fx_slot_drop(int64_t v, const fx_witness *w) {
     else if (from)
         for (int64_t i = 0; i < w->size.count; i++)
             if (w->size.map >> i & 1) fx_ref_drop(from[i]);
+}
+
+/* `fx_framed` of each reference among the words of `v`. */
+void fx_slot_framed(int64_t v, const fx_witness *w) {
+    const int64_t *from = w->size.count == 1 ? &v : (const int64_t *)(intptr_t)v;
+    for (int64_t i = 0; from && i < w->size.count; i++)
+        if (w->size.map >> i & 1) fx_framed((const fx_header *)(intptr_t)from[i]);
 }
 
 /* A value where there is room for `most` words only: itself, or a reference to a cell of its words. Its witness there; the
