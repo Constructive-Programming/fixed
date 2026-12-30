@@ -1,6 +1,7 @@
 package fixed.typer
 
 import fixed.prover.{Formula, IntSort, Laws, Obligation, Products, Prover, Result, Term}
+import fixed.typer.GoalProof.proved
 import fixed.util.Span
 
 /** How the prover is asked for a goal at `site` that removes `effect`, over the variables `vars` and the premises `hyps`
@@ -84,6 +85,7 @@ final private[typer] class GoalProof(
       }
     }.filter(proved)
 
-  private def proved(r: Result): Boolean = r match
+private[typer] object GoalProof:
+  def proved(r: Result): Boolean = r match
     case _: Result.Proved => true
     case _                => false

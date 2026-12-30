@@ -125,9 +125,9 @@ let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1
 | in a lambda that is passed on | yes | yes | yes | yes | yes | yes | yes |
 | in a `handle`, in a member's body | yes | yes | yes | yes | yes | yes | yes |
 | in a function at the top level that is called | yes | yes | yes | test | `E107` | `E111` | test |
-| in a nested function | **gap** | **gap** | **gap** | yes | **gap** | **gap** | **gap** |
-| in a lambda bound by `let`, on its parameter | **gap** | **gap** | **gap** | test | **gap** | **gap** | **gap** |
-| after `let _ = if i < n: 0 else: Fail.fail(1)` | **gap** | **gap** | **gap** | test | **gap** | **gap** | **gap** |
+| in a nested function (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
+| in a lambda bound by `let`, on its parameter (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
+| after `let _ = if i < n: 0 else: Fail.fail(1)` (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
 | in generic code, `i: N is Integral` (2026-12-30) | yes | yes | yes | yes | yes | yes | yes |
 
 **Second face: the operation is in the same place.** The rows are where the fact comes from. All 49 cells are "yes", but one:
@@ -136,7 +136,9 @@ a remainder in a refinement is not matched with the same one in a condition (gap
 the `else` of its opposite, a refined parameter, a refined result, an invariant read through a field, one read through a
 pattern, and the refined parameter of a lambda.
 
-- So *where a fact comes from* hardly matters, and *where the code is* does. Three positions lose everything.
+- So neither *where a fact comes from* nor *where the code is* matters much. Until 2026-12-30 three positions lost everything:
+  a nested function, a lambda bound by `let`, and the code after an early abort (gap 9). A function with a name that is only called now knows
+  what holds at each of its calls (`spec/effects.md` Rule E3.6.e.14), and the code after an `if` that aborts knows its condition (Rule E3.6.d, item 2).
 - "test" for a function that is called: its own body keeps the test, and the version that a proved call runs has none
   (`spec/stdlib.md` Rule S4.16.g).
 
@@ -401,7 +403,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
-| 9 | Facts do not reach a nested function, a lambda bound by `let`, or the code after an early abort | lost proofs | 2 |
 | 12 | Elements of an array that the function fills carry no facts; those of a `List` do | lost proofs | 3 |
 | 20 | A lambda whose parameter gets its type from a literal, `once(5, (k) -> …)`, is judged before that type is known; not where the context expects a primitive type of the call (`spec/type_system.md` Rule 10.2.1) | lost proofs | 3 |
 | 21 | A remainder in a refinement, `n % 8 == 0`, is not matched with the same condition | lost proofs | 2 |
@@ -446,7 +447,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | `Diverge` × lanes | `Divergence.lanes_same`, `lanes_hang` | that condition is needed: without it a fork hides an abort for ever |
 | data that holds a function of itself × totality | `Divergence.no_self_data` | where such data can be used, not every function returns. So its use performs `Diverge` (`spec/type_system.md` Rule 7.4.n) |
 | removed checks × lanes | `Facts.lanes_same`, `lanes_wrong`, `lanes_after` | a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more. It need not wait for a check that it does not use (`ahead_ok`) |
-| early abort × facts | `Facts.after_ok` | gap 9 can be closed for an `if` that aborts: a lane after one takes it again (`repeated_ok`). It cannot for a check of arithmetic on an earlier result, which a lane does not wait for; `LanesSuite` pins that no proof uses one |
+| early abort × facts | `Facts.after_ok` | the code after an `if` that aborts knows its condition: a lane after one takes it again (`repeated_ok`). It does not know that a check of arithmetic on an earlier result passed, which a lane does not wait for; `LanesSuite` pins that no proof uses one |
 | derived `fold` × prover | `Derived.fold_knows` | the function given to it may rely on the invariant, as the compiler lets it |
 | derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
 | derivations × laws | `Derivation.laws`, `same_fields`, `orders`, `agree`, `ord_laws`, `array_laws`, `array_orders` | laws of the step of `==` are laws of `==` on every type; that each field counts is a prop of its own. The same for `compare`, which gives `Equal` exactly where `==` holds, so every law of `Ord` holds. The derived members run these steps (`spec/stdlib.md` Rule S4.7.e), and so do those of an array, whose elements are its fields (Rule S4.7.f) |

@@ -705,4 +705,4 @@ object Patterns:
     val table = TyperPhase.without(s.removed)(rowed, rowed(id))
     val s1 = s.copy(symbols = table, types = s.types.resolved(fn, Resolution.NestedFn(id))).report(diags)
     val inner = ctx.bind(fn.name, id)
-    (Typer.typedFnBody(s1, id, fn)(using inner.copy(receiving = None)), inner)
+    (Typer.typedFnBody(s1, id, fn)(using inner.copy(receiving = None, inside = fn.span :: ctx.inside)), inner)

@@ -470,7 +470,7 @@ object Ranges:
     val s = Invariants.site(s0, owner, t)
     val byName = EffectTables.arithmetic.exists(s.symbols.prelude.get(_).contains(owner))
     (t.method, t.args) match
-      case _ if byName => EffectTables.enter(s, t.span, owner, RangeGoal(s, ctx, None, t.span).unreachable().toList)
+      case _ if byName => EffectTables.enter(s, t.span, owner, unreachable(RangeGoal(s, ctx, None, t.span)).toList)
       case ("fromUtf8", _) if s.symbols.prelude.get("String").contains(owner) => Elements.text(s, t)
       case _ if !s.symbols.prelude.get("List").contains(owner)                => s
       case ("Cons", Some(List(h, _)))                        => s.copy(types = s.types.withLayer(t, Elem(h, ctx)))
@@ -581,10 +581,6 @@ object Ranges:
         )
       }
 
-  /** The context of what runs after `t`: each read `a.at(i)` that `t` certainly ran has passed. */
-  def after(t: Tree, ctx: Context): Context =
-    ctx.copy(facts = reads(t).map(_ -> ctx.local) ++ ctx.facts)
-
   private[typer] def isLiteral(t: Tree): Boolean = Trees.bare(t) match
     case _: Trees.IntLit => true
     case _               => false
@@ -596,21 +592,6 @@ object Ranges:
   private[typer] def conjuncts(t: Tree): List[Tree] = t match
     case Trees.BinOp(Trees.BinOperator.And, a, b, _) => conjuncts(a) ++ conjuncts(b)
     case _                                           => List(t)
-
-  /** The calls of an `at` in `t` that ran if `t` did. */
-  private[typer] def reads(t: Tree): List[Trees.MethodCall] = t match
-    case m: Trees.MethodCall =>
-      val inner = (m.receiver :: m.args.toList.flatten).flatMap(reads)
-      if m.method == "at" then m :: inner else inner
-    case Trees.BinOp(Trees.BinOperator.And | Trees.BinOperator.Or, a, _, _) => reads(a)
-    case Trees.BinOp(_, a, b, _)                                            => reads(a) ++ reads(b)
-    case Trees.UnaryOp(_, a, _)                                             => reads(a)
-    case Trees.Ascribed(a, _, _)                                            => reads(a)
-    case Trees.IfExpr(c, _, _, _)                                           => reads(c)
-    case Trees.TupleExpr(es, _)                                             => es.flatMap(reads)
-    case Trees.Apply(_, as, _)                                              => as.flatMap(reads)
-    case Trees.StaticCall(_, _, as, _)                                      => as.toList.flatten.flatMap(reads)
-    case _                                                                  => Nil
 
   /** In a prop body, a call by name, or of a capability's member, whose arguments are bindings, field reads, integer
     * literals or such calls: the same value wherever it is written at one type, since no effect but an arithmetic one,
@@ -802,7 +783,8 @@ object Ranges:
       s.tables,
       s.steady,
       s.ownSizes,
-      unfoldBounds = s.unfoldBounds
+      unfoldBounds = s.unfoldBounds,
+      locals = LocalCalls.found(s)
     )
 
   /** The result of `fn` `id` whose body is `body`, as a term over its parameters ([[EffectTables.found]]). */
@@ -982,11 +964,19 @@ object Ranges:
       at: Span,
       accepted: Span => Boolean
   ): Boolean =
-    RangeGoal(s, ctx, None, at, accepted).unreachable().exists { ob =>
+    unreachable(RangeGoal(s, ctx, None, at, accepted)).exists { ob =>
       val result = if ob.vars.isEmpty then closed(ob.goal) else unit.prover(ob, unit.proverSteps)
       result match
         case _: Result.Proved => true
         case _                => false
+    }
+
+  /** The entry of a site reached under the premises of `g`, a goal there: their negation, none without a premise. */
+  private def unreachable(g: RangeGoal): Option[Obligation] =
+    g.assumeFacts()
+    g.hyps.reduceOption(Formula.And(_, _)).map(Formula.Not(_)).map { goal =>
+      val used = Obligation.mentioned(Obligation(Nil, Nil, goal))
+      Obligation(g.vars.toList.filter((n, _) => used(n)), Nil, goal)
     }
 
   /** A goal without a variable, evaluated. */

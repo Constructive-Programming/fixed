@@ -3,6 +3,7 @@ package fixed.typer
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
 import fixed.prover.{CmpOp, Formula, IntSort, Obligation, Products, Props, Prover, Result, Term, VarType}
+import fixed.typer.GoalProof.proved
 import fixed.typer.RangeGoal.{maxBranches, maxBranchings, reading, zeroC}
 import fixed.typer.Ranges.{
   bounded,
@@ -86,7 +87,7 @@ final private[typer] class RangeGoal(
   /** The type of the prover a Fixed type has: a primitive one, a type parameter of integers, or the assumed literal
     * variable.
     */
-  private def typed(t: Type): Option[IntSort] = s.unifier.resolve(t) match
+  private[typer] def typed(t: Type): Option[IntSort] = s.unifier.resolve(t) match
     case Type.PrimType(p)                               => VarType.named(p)
     case Type.TypeVar(id) if assumed.exists(_._1 == id) => assumed.map(_._2)
     case other                                          => IntegerParams.sort(s, other)
@@ -627,7 +628,8 @@ final private[typer] class RangeGoal(
     vs.isEmpty || premises.exists(h => vs.exists(Obligation.names(h)))
 
   /** The obligation left of a read's `goal` that nothing here can prove. */
-  private def unasked(goal: Formula): Option[Obligation] = entry(goal).orElse(Some(Obligation(Nil, Nil, goal)))
+  private def unasked(goal: Formula): Option[Obligation] =
+    Option.unless(atCalls(goal, reading))(entry(goal).getOrElse(Obligation(Nil, Nil, goal)))
 
   /** The positions that the `tabulate`s around this site pass are below their counts, and those below 2^63: the array
     * is allocated before the first one, the runtime refuses a longer one, and no side of a grid with a cell exceeds it.
@@ -716,7 +718,7 @@ final private[typer] class RangeGoal(
     else None
 
   /** A field read on a binding, `p.x` or `p.a.b`: the same value wherever it is written. */
-  private def path(t: Tree, scope: Map[String, SymbolId]): Option[String] = t match
+  private[typer] def path(t: Tree, scope: Map[String, SymbolId]): Option[String] = t match
     case Trees.Ident(n, _) => scope.get(n).orElse(ctx.global.get(n)).map { id =>
         if typed(s.symbols(id).info).isEmpty then premise(id)
         name(id)
@@ -779,7 +781,7 @@ final private[typer] class RangeGoal(
           hyps ++= DataEquality.same(x, y)
         for e <- DataEquality.written(s, ctx, ty) if accepted(e.prop) do
           hyps ++= Invariants.read(s.symbols, e.says, Map(e.a -> operand(a, scope), e.b -> operand(b, scope))).toOption
-      if receiver.nonEmpty then Ranges.reads(t).foreach(ran(_, scope))
+      if receiver.nonEmpty then Passed.reads(t).foreach(ran(_, scope))
     }
 
   /** The call `m` of an `at` ran: its position is in range, as the built-in array's `at` stops past the end. A program's
@@ -842,7 +844,8 @@ final private[typer] class RangeGoal(
   /** The variables `vs` of a callee whose parameters' variables are `params`, at a call whose arguments are `args`,
     * renamed apart as a new instance, become this goal's, each parameter among them equal to its argument, where that is
     * a term, and each at the type the call gives its type parameter ([[IntegerParams.at]]), whose limits are those of
-    * the caller's type parameter or equal to an integer type's; the renaming.
+    * the caller's type parameter or equal to an integer type's; the renaming. A binding around the callee, a nested
+    * `fn`, is the same value here.
     */
   private def adopt(vs: List[(String, IntSort)], params: Map[SymbolId, String], args: List[Argument]) =
     val passed = args.flatMap((q, a, scope) => term(a, scope).map(q -> _))
@@ -851,10 +854,13 @@ final private[typer] class RangeGoal(
     val limits = vs.map(_._2).distinct.flatMap(vt =>
       IntegerParams.limits(vt).map(_._1).zip(List(at(vt).least, at(vt).greatest))
     ).toMap
+    val scope = (ctx.local.values.toSet -- params.keys).map(id => spelled(s, id) -> id).toMap
     val r = (n: String) =>
-      limits.get(n) match
-        case Some(Term.Var(own)) => own
-        case _                   => s"$n~$inst"
+      val (root, part) = n.span(_ != '.')
+      (limits.get(n), scope.get(root).filter(_ => !part.contains('~'))) match
+        case (Some(Term.Var(own)), _) => own
+        case (_, Some(id))            => naming.top(id) + part
+        case _                        => s"$n~$inst"
     vs.foreach((n, vt) => vars(r(n)) = at(vt))
     val declared = vs.map(_._1).toSet
     limits.toList.sortBy(_._1).collect {
@@ -885,32 +891,34 @@ final private[typer] class RangeGoal(
 
   /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone): [[GoalProof]]. */
   def decide(goal: Formula, effect: String): (Result, Obligation) =
-    val (vs, premises) = ranges
+    val (found, ob) = proof(goal, effect, vars.toList, hyps.toVector)
+    (if !proved(found) && atCalls(goal, effect) then Result.Proved(found.steps) else found, ob)
+
+  private def proof(goal: Formula, effect: String, over: List[(String, IntSort)], known: Vector[Formula]) =
+    val (vs, premises) = ranges(over, known)
     GoalProof(s, site, effect, vs, premises, divisions.toMap)(goal, members.instances(vars.contains))
 
+  /** Whether the calls of the local functions around this goal prove it ([[LocalCalls]]); they are then relied on. */
+  private def atCalls(goal: Formula, effect: String): Boolean =
+    LocalCalls.prove(s, ctx.inside, vars.toList, hyps.toVector, effect == reading)((vs, known) =>
+      proved(proof(goal, effect, vs, known)._1)
+    ).map(rely).isDefined
+
   /** The variables and the premises, with what is known of the types of integers among them ([[IntegerParams.ranged]]). */
-  private def ranges: (List[(String, IntSort)], Vector[Formula]) =
-    val (vs, known) = IntegerParams.ranged(vars.toList)
-    (vs, known.filterNot(hyps.toSet).toVector ++ hyps)
+  private def ranges(over: List[(String, IntSort)], premises: Vector[Formula]) =
+    val (vs, known) = IntegerParams.ranged(over)
+    (vs, known.filterNot(premises.toSet).toVector ++ premises)
 
   /** `None` where `goal`, which removes `effect`, is proved; else the obligation left, an entry of a table. */
   def left(goal: Formula, effect: String): Option[Obligation] =
-    SignBit.unbounded(goal, entry(goal)).orElse(decide(goal, effect) match
-      case (Result.Proved(_), _) => None
-      case (_, ob)               => Some(ob))
+    SignBit.unbounded(goal, entry(goal)).fold(decide(goal, effect) match
+      case (found, _) if proved(found) => None
+      case (_, ob)                     => Some(ob))(ob => Option.unless(atCalls(goal, effect))(ob))
 
   /** The obligation of `goal` over this goal's premises that it depends on ([[Obligation.linked]]). */
   def entry(goal: Formula): Option[Obligation] =
-    val (vs, premises) = ranges
+    val (vs, premises) = ranges(vars.toList, hyps.toVector)
     Obligation.linked(vs, premises, goal)
-
-  /** The entry of a site reached under this goal's premises: their negation, none without a premise. */
-  def unreachable(): Option[Obligation] =
-    assumeFacts()
-    hyps.reduceOption(Formula.And(_, _)).map(Formula.Not(_)).map { goal =>
-      val used = Obligation.mentioned(Obligation(Nil, Nil, goal))
-      Obligation(vars.toList.filter((n, _) => used(n)), Nil, goal)
-    }
 
   /** The variables of the integer parameters `params`. */
   def paramVars(params: List[SymbolId]): Map[SymbolId, String] =

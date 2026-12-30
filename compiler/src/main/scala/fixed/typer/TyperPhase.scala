@@ -118,6 +118,7 @@ object TyperPhase extends Phase:
       consulted = Set.empty,
       openOps = Nil,
       onArrays = Nil,
+      locals = Map.empty,
       openArgs = Nil,
       decoded = Nil,
       widened = Nil
@@ -135,7 +136,7 @@ object TyperPhase extends Phase:
       source: Option[CompilationUnit] = None,
       stepRows: Map[Span, EffectRow] = Map.empty
   ): TyperState =
-    val start = base.fold(BuilderFacts.empty)(_.known)
+    val start = base.fold(BuilderFacts.empty)(_.known.copy(locals = Map.empty))
     val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
     val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
@@ -145,7 +146,7 @@ object TyperPhase extends Phase:
     val effects = fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum
     val stated = itemsOf(tree).collect { case d: Trees.CapDecl => fixed.prover.Props.declaredIn(d.body).size }.sum
     val equalities = fixed.prover.Props.declaredIn(itemsOf(tree)).size
-    val bound = (fns.size + bodies.symbols.size + 2) * (effects + 2) + 1 + 2 * (stated + equalities)
+    val bound = (fns.size + bodies.symbols.size + 2) * (effects + 2) + 1 + 2 * (stated + equalities + 1)
     @scala.annotation.tailrec
     def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts, floats: Set[Span]): TyperState =
       assert(round <= bound, s"typing did not settle within $bound rounds")
@@ -176,7 +177,9 @@ object TyperPhase extends Phase:
         laws = unit.filter(_ => stated > 0).toList.flatMap(MemberLaws.of(ended, _, itemsOf(tree))),
         equalities = unit.toList.flatMap(DataEquality.written(ended, _, itemsOf(tree)))
       )
-      val clean = known.laws.forall(learnt.laws.contains) && known.equalities.forall(learnt.equalities.contains) &&
+      val clean = known.laws.forall(learnt.laws.contains) &&
+        known.locals.forall((at, calls) => learnt.locals.get(at).contains(calls)) &&
+        known.equalities.forall(learnt.equalities.contains) &&
         !typed.consulted.exists(_.cyclic(learnt)) &&
         typed.consulted.forall(_.tableHeld(learnt))
       val more =
@@ -188,7 +191,7 @@ object TyperPhase extends Phase:
       val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
       val held = typed.steady.keySet == known.steady.keySet && learnt.ownSizes == known.ownSizes &&
         learnt.laws == known.laws && learnt.equalities == known.equalities &&
-        learnt.unfoldBounds == known.unfoldBounds
+        learnt.unfoldBounds == known.unfoldBounds && learnt.locals == known.locals
       if (clean && more.isEmpty && solved == floats && settled && held) || untyped
       then finished(typed, removed, goals)
       else

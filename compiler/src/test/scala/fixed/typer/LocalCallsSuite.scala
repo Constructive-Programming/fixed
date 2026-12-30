@@ -1,0 +1,73 @@
+package fixed.typer
+
+import fixed.util.DiagCode
+
+/** What a local function knows from its calls (`spec/effects.md` Rule E3.6.e.14), and the code after an early abort
+  * (Rule E3.6.d, item 2): the body of `fn a` performs no `Overflow`, or it does.
+  */
+class LocalCallsSuite extends munit.FunSuite, TyperTestSupport:
+
+  private def errors(body: String, row: String): List[DiagCode] =
+    val src = s"fn a(xs: Array of u64, i: u64, n: u64) -> u64$row =\n" +
+      body.linesIterator.map("    " + _).mkString("", "\n", "\n")
+    typedUnit(src).diags.filter(_.isError).map(_.code).distinct
+
+  private def proved(what: String, row: String = "")(body: String): Unit =
+    assertEquals(errors(body, row), Nil, s"$what\n$body")
+
+  private def kept(what: String, row: String = "")(body: String): Unit =
+    assertEquals(errors(body, row), List(DiagCode.E080), s"$what\n$body")
+
+  test("what holds at each call holds in the function"):
+    proved("a captured binding")("fn go(k: u64) -> u64 = k.wrappingAdd(i + 1)\nif i < n: go(1) else: 0")
+    proved("a parameter")("let f = (k: u64) -> k + 1\nif i < n: f(i) else: 0")
+    proved("both calls")("let f = (k: u64) -> k + 1\nif i < n: f(i) else: if n > 0: f(n - 1) else: 0")
+    proved("a call in another local function")(
+      "fn go(k: u64) -> u64 = k + 1\nlet on = (m: u64) -> go(m)\nif i < n: on(i) else: 0"
+    )
+    proved("the size of an argument")("let f = (ys: Array of u64) -> ys.size() - i\nif i < xs.size(): f(xs) else: 0")
+    proved("around the declaration")("if i < n:\n    fn go(k: u64) -> u64 = k.wrappingAdd(i + 1)\n    go(1)\nelse: 0")
+    proved("a call of itself proves it too", " with Diverge")(
+      "rec fn go(k: u64) -> u64 with Diverge = if k + 1 < n: go(k + 1) else: k\nif 0 < n: go(0) else: 0"
+    )
+
+  test("one call that does not prove it is enough"):
+    kept("the second call")("let f = (k: u64) -> k + 1\nlet x = if i < n: f(i) else: 0\nf(n)")
+    kept("a call of itself", " with Diverge")(
+      "rec fn go(k: u64) -> u64 with Diverge = if k > n: go(k + 1) else: go(k + 1)\nif i < n: go(i) else: 0"
+    )
+    kept("a run is not the one that started it", " with Diverge")(
+      "rec fn go(k: u64, m: u64) -> u64 with Diverge =\n    rec fn on(j: u64) -> u64 with Diverge = go(j, m)\n" +
+        "    if k < m: on(m) else: k + 1\ngo(i, n)"
+    )
+    kept("a name that hides the captured one")(
+      "fn go(k: u64) -> u64 =\n    let i = n\n    i + k\nif i < n: go(0).wrappingAdd(go(1)) else: 0"
+    )
+
+  test("a use that is no call, or no call at all, gives nothing"):
+    kept("passed on")("let f = (k: u64) -> k + 1\nlet ys = [n].map(f)\nif i < n: f(i) else: ys.size()")
+    kept("another name")("let f = (k: u64) -> k + 1\nlet g = f\nif i < n: f(i) else: g(n)")
+    kept("a pipe")("let f = (k: u64) -> k + 1\nif i < n: i |> f else: 0")
+    kept("not used")("fn go(k: u64) -> u64 = k + 1\ni")
+
+  test("a nested function keeps the effect that one call does not prove, and the others lose it"):
+    val go = "fn go(k: u64) -> u64 with Overflow = k.wrappingAdd(i + 1)\n"
+    kept("a call without the condition")(go + "if i < n: go(1) else: go(2)")
+    proved("the effect is handled there")(
+      go + "let x = handle go(2):\n    Overflow.overflow() => 0\n    return(v) => v\nif i < n: go(1) else: x"
+    )
+
+  test("the code after an `if` with a branch that does not return knows the other's condition"):
+    val fail = " with Fail of u64"
+    proved("the first branch", fail)("let _ = if i < n: 0 else: Fail.fail(1)\ni + 1")
+    proved("the second branch", fail)("let _ = if i >= n: Fail.fail(1) else: 0\ni + 1")
+    proved(
+      "one after another",
+      fail
+    )("let _ = if n == 0: Fail.fail(1) else: if i >= n: Fail.fail(2) else: 0\nn - 1 - i")
+    kept("the wrong way", fail)("let _ = if i < n: Fail.fail(1) else: 0\ni + 1")
+    kept("both return")("let _ = if i < n: 0 else: 1\ni + 1")
+    kept("not certain", fail)("let _ = if i < n: 0 else: if n > 5: Fail.fail(1) else: 2\ni + 1")
+    kept("a handler goes on")(
+      "let _ = handle (if i < n: 0 else: Fail.fail(1)):\n    Fail.fail(e) => e\n    return(v) => v\ni + 1"
+    )

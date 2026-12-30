@@ -8,7 +8,8 @@ import fixed.util.DiagCode
   * `docs/plans/parallel-lanes.md`). The checked build runs each such loop in lanes, whatever it costs, one position at a
   * time; the plain one those worth it. `modes/lanes_aborts` is about aborts a handler sees, and `modes/forks` about the
   * calls a function makes of itself, `modes/forks_known` about those that rely on what the first of them states of its
-  * result, `modes/par` about the lanes a program asks for.
+  * result, `modes/facts_lanes` about what a condition before them, or the call of a function with a name, states,
+  * `modes/par` about the lanes a program asks for.
   */
 class LanesSuite extends munit.FunSuite, EmitHarness:
 

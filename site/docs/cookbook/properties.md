@@ -105,6 +105,25 @@ The same holds for a call of a member, `One.One.step(i, n)`, where the
 type is known and the program holds the one body that runs. Through a
 bound, `x: is Step`, any body may run, so its effects stay.
 
+A nested function, or a lambda with a name, that is only ever called runs
+only from those calls, so it knows what holds at each of them. And the
+code after an `if` that stops knows that it did not stop:
+
+```fixed
+fn shift(a: Array of u64, i: u64, n: u64) -> u64 with OutOfBounds =
+    let next = (k: u64) -> a.at(k + 1)
+    if i < n && n < a.size(): next(i) else: 0
+
+fn after(i: u64, n: u64) -> u64 with Fail of u64 =
+    let _ = if i < n: 0 else: Fail.fail(i)
+    i + 1
+```
+
+Neither performs `Overflow`, and the read in `next` has no test. A name
+that is passed on, as in `xs.map(next)`, may be called from anywhere, so
+its code then knows only what its own place says ([`effects.md` Rule
+E3.6.e.14](../effects.md)).
+
 A lambda given to the derived `fold` knows the invariants of the value
 it takes the fields of, as a case of a `match` does: with
 `prop ok: forall (w: Self) -> 0 < w.i`, `w.fold((i, k) -> k / i)` divides

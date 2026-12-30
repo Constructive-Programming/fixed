@@ -1,0 +1,91 @@
+use std.io.Console
+
+rec fn slow(n: u64, s: u64) -> u64 = if n == 0: s else: slow(n - 1, (s % 1000003).wrappingMul(7).wrappingAdd(n))
+
+fn below(a: Array of u64) -> cap of u64 =
+    prop b: Self < a.size()
+
+fn knows(i: u64, a: Array of u64) -> cap of u64 =
+    prop k: 0 <= Self && i < a.size()
+
+data Known:
+    Known(i: u64, x: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> 0 <= w.x && w.i < w.a.size()
+
+// The test between the two calls does not read the first.
+rec fn early(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j))
+    else:
+        let x = early(k - 1, i, a, j)
+        let _ = if i < a.size(): 0 else: Fail.fail(k)
+        let y = early(k - 1, i, a, i)
+        x.wrappingAdd(y)
+
+// The test reads the first.
+rec fn late(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j)) .wrappingAdd(i)
+    else:
+        let x = late(k - 1, i, a, j)
+        let _ = if x < a.size(): 0 else: Fail.fail(k)
+        let y = late(k - 1, i, a, x)
+        x.wrappingAdd(y)
+
+// The second call is in a function with a name, which its call after the test proves.
+rec fn inner(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j))
+    else:
+        let go = (h: u64) -> inner(k - 1, i, a, h)
+        let x = go(j)
+        let _ = if i < a.size(): 0 else: Fail.fail(k)
+        x.wrappingAdd(go(i))
+
+// The call of the function with a name rests on the result of the first call.
+rec fn named(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let go = (b: Array of u64, h: u64) -> named(k - 1, i, b, h)
+        let x = named(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        x.wrappingAdd(go(p.a, p.i))
+
+// The same with a nested function that keeps the value.
+rec fn kept(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds + Diverge =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let x = kept(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        rec fn go() -> u64 with Fail of u64 + OutOfBounds + Diverge = kept(k - 1, i, p.a, p.i)
+        x.wrappingAdd(go())
+
+// A condition that always holds names the first result.
+rec fn holds(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let x = holds(k - 1, i, a, j)
+        let _ = if x >= 0: 0 else: Fail.fail(k)
+        let y = holds(k - 1, i, a, i)
+        x.wrappingAdd(y)
+
+fn shown(r: () -> u64 with Fail of u64 + OutOfBounds + Diverge) -> String with Diverge =
+    handle r():
+        Fail.fail(e) => s"failed $e"
+        OutOfBounds.outOfBounds() => "outside"
+        return(v) => v.show()
+
+fn main() -> () with Console + Diverge =
+    let a = Updating.tabulate(4, (i) -> i)
+    let far = u64.parse("900000000000").fold((n) -> n, (_) -> 1)
+    let _ = [3, far].map((i) ->
+        Console.printLine(shown(() -> early(4, i, a, 2)))
+        Console.printLine(shown(() -> late(4, i, a, 2)))
+        Console.printLine(shown(() -> inner(4, i, a, 2)))
+        Console.printLine(shown(() -> named(4, i, a, 2)))
+        Console.printLine(shown(() -> kept(4, i, a, 2)))
+        Console.printLine(shown(() -> holds(4, i, a, 2))))
