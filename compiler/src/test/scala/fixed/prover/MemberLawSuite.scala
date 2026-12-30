@@ -1,13 +1,13 @@
 package fixed.prover
 
-import fixed.compileCode
 import fixed.util.DiagCode
 import fixed.util.DiagCode.*
+import fixed.{SlowTests, compileCode}
 
 /** The props that a capability states of its members (`spec/properties.md` Rule P3.1.a): shown for each satisfaction,
   * and facts of the calls on a type that upholds them.
   */
-class MemberLawSuite extends munit.FunSuite:
+class MemberLawSuite extends SlowTests:
   private def compiled(props: String, one: String, code: String) =
     compileCode(
       s"""data One:
@@ -61,6 +61,34 @@ class MemberLawSuite extends munit.FunSuite:
     val small = "prop small: forall (x: Self, i: u64) -> x.mk(i) < 9"
     assertEquals(codes(s"$positive\n    $small", "i", ""), List(E102, E102), "one for each law")
     assertEquals(codes(s"$positive\n    $small", "3", s"${two.replace("= i\n", "= i.or(1)\n")}"), List(W116, W116))
+
+  test("`assume prop` in a satisfaction trusts the prop for its type only"):
+    val open = two.replace("= i\n\n", "= i.or(1)\n")
+    val trusted = s"$open    assume prop big\n\n"
+    val out = compiled(positive, least, s"$trusted${by("is Mk")}${by("Two").replace("fn f", "fn g")}")
+    assertEquals(out.diagnostics.toList, Nil)
+    assertEquals(out.props.map(v => v.name -> v.status), List("Mk.big" -> PropStatus.Assumed))
+    assertEquals(codes(positive, least, trusted.replace("prop big", "prop Mk.big")), Nil, "named by its capability")
+    val three = s"$open\n".replace("Two", "Three")
+    val left = compiled(positive, least, s"$trusted$three")
+    assertEquals(left.diagnostics.map(_.code).toList, List(W116), "the others are still checked")
+    assert(left.diagnostics.head.message.contains("open for Three"), left.diagnostics)
+    assertEquals(codes(positive, "i", trusted), List(E102))
+    assertEquals(codes(positive, least, s"$trusted$three${by("is Mk")}").toSet, Set(E080))
+
+  test("`assume prop` in a satisfaction covers no prop that the prover decides, and names one that is stated"):
+    val trust = "\n    assume prop big"
+    val broken = compiled(positive, s"i$trust", "")
+    assertEquals(broken.diagnostics.map(_.code).toList, List(E102))
+    assertEquals(broken.props.map(_.status), List(PropStatus.Failed))
+    val proved = compiled(positive, s"$least$trust", "")
+    assertEquals(proved.diagnostics.map(_.code).toList, List(W108))
+    assertEquals(proved.props.map(_.status), List(PropStatus.Proved))
+    assertEquals(codes(positive, s"$least${trust}ger", ""), List(T001))
+    assertEquals(codes(s"assume $positive", s"$least$trust", ""), List(T001), "the capability trusts it already")
+    val more = "cap More extends Mk:\n    fn more -> u64\n\ndata Two:\n    Two\n\nTwo satisfies More:\n"
+    val through = s"$more    fn more -> u64 = 0\n    fn mk(i: u64) -> u64 = i.or(1)\n    assume prop big\n\n"
+    assertEquals(codes(positive, least, through), Nil, "through `extends`")
 
   test("a satisfaction through `extends` answers for the prop, and a data invariant refutes nothing that it excludes"):
     val more = "cap More extends Mk:\n    fn more -> u64\n\nTwo satisfies More:\n    fn more -> u64 = 0\n"

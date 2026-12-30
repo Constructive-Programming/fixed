@@ -189,6 +189,8 @@ Leaving the index out cannot mean this: `Bounded of N` already means the default
 
 ## 9. Selection by an index
 
+> **Today** (owner's decision of 2026-12-30): a capability has no arguments of its own, `cap Row(s: Schema)` is a function that generates a refinement, and no type satisfies one. So `Done satisfies Row(Schema.End)` is refused with `T010` (`spec/type_system.md` Rule 6.3.4). This section proposes otherwise and is not decided. If it is taken, stage 5 brings the form, and with it the check of the capability's laws at the index of each satisfaction.
+
 A **computed type** is a type that follows from a value: the type of a row from its schema, the type of the arguments from a format. Fixed already has a process that finds a type nobody wrote: representation selection (`spec/type_system.md` §6.5). It takes a bound, forms the pool of satisfactions, drops those that are not viable and scores the rest. An index adds one step before the score:
 
 > The index decides which types are right. The score decides which of them is fastest.

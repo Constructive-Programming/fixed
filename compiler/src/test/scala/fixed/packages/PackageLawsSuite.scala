@@ -2,13 +2,14 @@ package fixed.packages
 
 import java.nio.file.{Files, Path}
 
+import fixed.SlowTests
 import fixed.prover.PropStatus
 import fixed.util.{DiagCode, Diagnostic}
 
 /** The props of a dependency's capability as obligations of a program's own types (`spec/properties.md` Rules P3.1.b
   * and P7.7.a, `spec/compilation_model.md` Rule CM7.2).
   */
-class PackageLawsSuite extends munit.FunSuite:
+class PackageLawsSuite extends SlowTests:
 
   private def withTempDir[T](body: Path => T): T =
     val dir = Files.createTempDirectory("fixed-pkg-laws")
@@ -73,6 +74,11 @@ class PackageLawsSuite extends munit.FunSuite:
     assertEquals(trusted, Nil)
     assertEquals(assumed, Map("One.Mk.big" -> PropStatus.Assumed))
     assertEquals(codes(big, one("5", "    assume prop bigger\n")), List(DiagCode.T001))
+
+  test("no type satisfies a capability of the package with arguments, which is a refinement"):
+    val refined = one("i").replace("satisfies Mk", "satisfies Mk(5)")
+    assertEquals(codes(big.replace("cap Mk", "cap Mk(n: u64)"), refined), List(DiagCode.T010))
+    assertEquals(codes(big, refined), List(DiagCode.T010))
 
   test("a law that the capability itself assumes is trusted for every type"):
     assertEquals(codes(big.replace("prop big", "assume prop big"), one("i")), Nil)

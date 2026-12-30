@@ -210,9 +210,17 @@ fn share(x: is Mk, i: u64, n: u64) -> u64 = n / x.mk(i)
 returns 0 for some `i` is `error[E102]`, with that `i`. Where the compiler
 can neither show the prop nor find such a value, the satisfaction gets
 `warning[W116]`: the prop is then open, and only calls on the types that
-uphold it use it. To make that an error too, refine the result:
+uphold it use it. Where you have tested it, write `assume prop big` in the
+satisfaction: that trusts the prop for this type, and the others are still
+checked. In the capability, `assume prop` trusts it for every type. To make
+an open prop an error, refine the result:
 `fn mk(i: u64) -> u64 is positive()`
 ([`properties.md` Rule P3.1.a](../properties.md)).
+
+A value belongs in that refinement, not in the capability. `cap Above(n: u64)`
+is a function that generates a refinement, and no type satisfies a refinement:
+`One satisfies Above(5)` is `error[T010]`
+([`type_system.md` Rule 6.3.4](../type_system.md)).
 
 The laws of the prelude's capabilities, and of those you import from another
 package, are checked in the same way for each type of yours that satisfies one. Where the warning names such a law, test

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.2.45
+**Status:** Draft v0.2.46
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-30
+
+**Changes from v0.2.45.** Rule RP5.5: `W108` also reports an `assume prop` in a satisfaction that names a prop of a capability of its own package which the prover shows for the type.
 
 **Changes from v0.2.44.** Rule RP5.5: `W116` no longer reports a satisfaction that breaks a prop of a capability of its own package; that is `E102` (`spec/properties.md` Rule P3.1.a).
 
@@ -443,7 +445,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W069` | a child capability's member that takes the parameter types of a parent's member of its name with another result: no argument tells them apart | — | `spec/type_system.md` Rule 6.2.c |
 | `W070` | an expression of a block, not its last, whose value nothing uses | — | `spec/quantities.md` Rule Q5.10.a |
 | `W092` | an unreachable `match` case, handler clause or `return(…)` clause | `E092` | `spec/pattern_matching.md` Rule M7.1, `spec/effects.md` §5.3 |
-| `W108` | an `assume prop` the static prover proves, or of a law that holds by construction (`spec/stdlib.md` Rule S4.8.a), so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
+| `W108` | an `assume prop` the static prover proves (in a satisfaction, for its type), or of a law that holds by construction (`spec/stdlib.md` Rule S4.8.a), so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W109` | *retired* (2026-11-26): a counterexample to an `assume prop` is `E102`; the number is never reused | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
 | `W112` | a program's own satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a primitive type: the type has it in the whole program, and a float's laws fail at NaN; one per block, whatever the state of its laws, but not on a block refused by `E109` | — | `spec/stdlib.md` Rule S4.9.f |
