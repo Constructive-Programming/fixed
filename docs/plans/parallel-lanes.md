@@ -138,8 +138,8 @@ Order of work:
    code before counts. `Rc` for calls, branches and values of several words, and the count checker (`formal/Counting`). The
    rule is `spec/memory_management.md` Rule PR8.5.
 3. **Done** (2026-12-30). `fold`, `map`, `parMap` and `parFoldMap` of an array of strings and of records with strings, in lanes.
-4. A borrowed value so far. **Done** (2026-12-30) for the first of the highest by a key; the first match is open. See "A
-   borrowed value so far" below.
+4. A borrowed value so far. **Done** (2026-12-30) for the first of the highest by a key; the first match waits for lanes that
+   can be cancelled. See "A borrowed value so far" below.
 
 What the work showed:
 
@@ -205,10 +205,10 @@ Measured on an array of a million records: 100 searches for the highest by a key
 One lane gains too: a run borrows the elements it takes, where the loop in order counted each. The program made 131 million
 references before and makes 1 million now. Why more than 4 lanes gain little was not looked into. The benchmarks of
 `bench/` execute the same number of instructions as before, and the time to compile did not change.
-**Open: the first match does work that the loop in order does not.** In order, `find` is not called after the first match. A
-run that starts later does not know of one, so a match near the start costs a whole run where it cost next to nothing.
-Two ways: runs over stretches that double in length, each stretch in lanes, which stops after the one with the match and
-does at most a few times the work; or leave the first match in order.
+**The first match waits for lanes that can be cancelled** (owner's decision of 2026-12-30). In order, `find` is not called
+after the first match. A run that starts later does not know of one, so a match near the start would cost a whole run where it
+cost next to nothing. A run that finds a match has to stop the runs after it. Stretches that double in length would only bound
+the waste, and were not chosen. The TODO is under "To explore" below; until then such a loop stays in order.
 
 ## Memory that lanes share (owner's decision of 2026-12-30)
 
@@ -607,7 +607,18 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   after 255 calls.
 - **Atomic counts** only for values that are shared by lanes, marked before the fork as Lean 4 does, if
   the log turns out worse. The marking walks the value.
+- [ ] **TODO: cancel a lane that runs** (owner's decision of 2026-12-30). To be designed with `Concurrent` and `race`, as
+  one mechanism for all that need it:
+  - the first match, where a run that finds one cancels the runs after it and never one before it. So its result is still
+    that of the loop in order, and it needs no `Concurrent`;
+  - `parFind`, for the same reason;
+  - `race`, which cancels the side that lost.
+
+  To settle: at which points a lane looks, and what that costs a tight loop; what a cancelled lane releases, and in which
+  order. In the runtime today a lane skips work that has not started after a failure at a lower position (Rule Q5.13.c), but nothing
+  stops a step that runs.
 - **`Concurrent`**: its operations with async I/O; how the side that lost a `race` is stopped, at which
   points it looks, and when its resources are released (`docs/plans/resource-ownership.md`). In the model
   a lane can drop what it owns at any point (`Fork.stop_ok`); payloads with obligations are not modelled.
-- **`parFind`**, the ordered form of a race: the lowest match wins. `same_result` should carry over.
+- **`parFind`**, the ordered form of a race: the lowest match wins. `same_result` should carry over. It waits for
+  the TODO above.

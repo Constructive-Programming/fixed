@@ -423,7 +423,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 14 | `fip` excludes `par` | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member: `xs.parFoldMap(g)` with `g` a parameter is refused too | refused | 7 |
 | 17 | A lane may not take a shared value apart, nor keep one, but whole in a `par`: a string that a call of itself returns, a tree it rebuilds, a string that `parMap` puts in each result | in order, or refused | 1 |
-| 18 | A checked `+` of signed numbers stays in order: it would need the least and the greatest sum of each run. So does a loop that looks for the first match, or for the last of the highest (`docs/plans/parallel-lanes.md`, "A borrowed value so far"), and `xs.parFoldMap((x) -> x)` is `E113` | in order, or refused | 1 |
+| 18 | A checked `+` of signed numbers stays in order: it would need the least and the greatest sum of each run. So does a loop that looks for the last of the highest, or for the first match, which waits for lanes that can be cancelled (`docs/plans/parallel-lanes.md`, "A borrowed value so far"), and `xs.parFoldMap((x) -> x)` is `E113` | in order, or refused | 1 |
 | 19 | The shared version of generic code: a `tabulate` without `par` does not test the witness, and neither it nor a derived `fold` looks through a table | in order | 1 |
 
 **E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
