@@ -434,7 +434,7 @@ A first version, one loop with a column that wraps, was tried by hand on the emi
 
 The other 20 programs of `bench` have no such loop, and their code is the same to the byte. Against C: `docs/baselines/imaging-2026-12-28-rows.md`. What it does not do: a width known at compile time, whose division is a multiplication already; a second width in one loop; a division in a function that the step calls in turn.
 
-**Small functions in the place of their calls** (built, 2026-12-23; `LoopHints.inlined`), which is C above for any code. A function of at most 24 `let`s with two or three calls, that never reaches itself and that nothing names as a value, is marked `alwaysinline`. LLVM's own limit left `joined` a call in the loop of `components`. The code of a library package and device code carry no mark. Before and after, the least of 9 interleaved runs on a loaded machine, million user cycles:
+**Small functions in the place of their calls** (built, 2026-12-23; `LoopHints.inlined`), which is C above for any code. A function of at most 24 `let`s with two or three calls (another limit since 2026-12-30, below), that never reaches itself and that nothing names as a value, is marked `alwaysinline`. LLVM's own limit left `joined` a call in the loop of `components`. The code of a library package and device code carry no mark. Before and after, the least of 9 interleaved runs on a loaded machine, million user cycles:
 
 | Kernel | Before | After | Instructions (M) |
 |---|---:|---:|---:|
@@ -466,6 +466,8 @@ Measured (`docs/baselines/imaging-2026-12-29-octree.md`): 984 million cycles, 1.
 
 That was at `5a729fa3`. With the compiler of `ecd0ee43` it takes 1058 million cycles to 973 of C, 1.09 times, at the same instructions: the first cause below is mended, so `cast` has two versions, and `cell` and `behind` have four calls where three are the most that `LoopHints.inlined` puts in place.
 
+Two of those four calls stand in the version of `passed` that nothing calls: 70 of the 260 functions in the program's code never ran. Since 2026-12-30 (owner's decision) the code of a program has only what `main` or a `pub fn` reaches (`Forks.Built.from`), and a function goes in the place of its calls while its copies add at most 48 `let`s, whatever their number. The kernel takes 964 million cycles to 975 of C, 0.99 times, and 1935 million instructions, and the code of the benchmarks is 29 % shorter before LLVM reads it. Over 31 benchmarks the mean of the cycles does not change by more than noise, and the programs grow by 0.1 %. A library has neither: its build does not see all calls, and its functions now carry no mark, as this document said before.
+
 What it found in the compiler, none of it worked around in the program:
 
 1. **An `unfold` whose step looks at what it built makes a closure for each part, and gets no lanes.** Mended the same day (`kryptt/unfold-lanes`). The build of the tree at `n` = 128 made 71,684 cells, of which 37,449 were closures, one for each cube it visits, and ran on one thread. The report said "one call for each level" and nothing of lanes. The causes, each behind the other:
@@ -475,7 +477,7 @@ What it found in the compiler, none of it worked around in the program:
    - The step then called itself through two functions that only call on, and `Forks` looks for direct calls. `Forwarders` makes such a call a direct one, where it leads back to its caller.
 
    Now the kernel makes 34,232 cells, none of them a closure, and no `dup`. The build of a tree of a cube of 512 alone takes 54 million cycles in place of 104, on one thread. The cycles of the whole kernel do not change on one thread, as the build is 2 % of them.
-2. **A seed that is a record is seen to run out only where a `match` takes it apart** (gap 36). With `at.side` in place of `match at: Cube.Cube(x, y, z, side)` the same `unfold` performs `Diverge`, though Rule 7.4.i, case 1, admits a counter in a single-variant wrapper. The check follows names and patterns to a part of the seed, and not the read of a field (`deref` in `typer/UnfoldTermination.scala`).
+2. **A seed that is a record is seen to run out only where a `match` takes it apart.** Mended on 2026-12-30. With `at.side` in place of `match at: Cube.Cube(x, y, z, side)` the same `unfold` performed `Diverge`, though Rule 7.4.i, case 1, admits a counter in a single-variant wrapper. The check followed names and patterns to a part of the seed; now it follows the read of a field too (`readInfo` in `typer/UnfoldTermination.scala`).
 
 ## 7. Decisions for the owner
 

@@ -332,8 +332,8 @@ machine. The [run of 2026-12-28](https://github.com/Constructive-Programming/fix
 on an AMD Ryzen Threadripper PRO 3955WX, has it at 1.08 times the cycles
 of C.
 
-`octree_cast` is newer than this run. On that Threadripper it takes 1.09
-times the cycles of C and 1.29 times the instructions. Its
+`octree_cast` is newer than this run. On that Threadripper it takes 0.99
+times the cycles of C and 1.24 times the instructions. Its
 [own record](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-29-octree.md),
 of a compiler a few hours older, has 1.02 times the cycles, and 30.7 ms on
 16 threads in place of 237.3. That compiler built the octree on one thread;

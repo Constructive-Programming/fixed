@@ -55,3 +55,34 @@ class UnfoldingSuite extends FunSuite:
 
   test("no program can write the names the compiler gives the forms"):
     assert(errors("fn f(n: u64) -> Nat = Nat.$unfold(n, (k) -> Nat.Zero)\n").nonEmpty)
+
+  test("Rule 7.4.i: a counter read by its field's name counts as one that a pattern binds"):
+    val header = "data At:\n    At(k: u64, v: u64)\n\ndata In:\n    In(at: At, w: u64)\n\n" +
+      "data Fn:\n    Fn(k: u64, f: u64 -> u64)\n\n"
+    def unfold(seed: String, step: String) =
+      header + s"fn made(n: u64) -> List of u64 with Overflow =\n    List.unfold($seed, (at, build) ->\n$step    )\n"
+    def refused(source: String) =
+      assertEquals(compileCode(source).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080), source)
+    def counted(next: String, on: String = "at.k == 0") =
+      unfold("At.At(n, 1)", s"        if $on: List.Nil else: List.Cons(at.v, build($next))\n")
+    accepted(counted("At.At(at.k - 1, at.v)"))
+    accepted(counted("At.At(at.k / 2, at.v)"))
+    accepted(counted("At.At(at.k + 1, at.v)", "at.k >= 9"))
+    accepted(unfold(
+      "In.In(At.At(n, 1), 2)",
+      "        let k = at.at.k\n        if k == 0: List.Nil else: List.Cons(at.w, build(In.In(At.At(k - 1, 1), at.w)))\n"
+    ))
+    accepted(unfold(
+      "In.In(At.At(n, 1), 2)",
+      "        match at.at:\n            At.At(k, v) =>\n" +
+        "                if k == 0: List.Nil else: List.Cons(v, build(In.In(At.At(k - 1, v), at.w)))\n"
+    ))
+    refused(counted("At.At(at.k, at.v)"))
+    refused(counted("At.At(at.k + 1, at.v)"))
+    refused(counted("At.At(at.k - 1, at.v)", "at.v == 0"))
+    refused(counted("At.At(at.v - 1, at.k)"))
+    refused(counted("at"))
+    refused(unfold(
+      "Fn.Fn(n, (x) -> x)",
+      "        if at.k == 0: List.Nil else: List.Cons(1, build(Fn.Fn((at.f)(9) - 1, at.f)))\n"
+    ))
