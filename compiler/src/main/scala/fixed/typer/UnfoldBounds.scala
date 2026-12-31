@@ -146,19 +146,21 @@ object UnfoldBounds:
         startOf(s, c, caller)(bounds.find(_.path == c.path))(termination.keeps(owner, step, at, _))
       })
 
-  /** `known` of component `c`, with its start as a bound where no recursive seed passes it, as `keeps` says, and nothing
-    * better is known.
+  /** `known` of component `c`, with its start as a bound on each side where no recursive seed passes it, as `keeps` says,
+    * and nothing better is known.
     */
   private def startOf(s: TyperState, c: Component, caller: Map[String, SymbolId])(known: Option[SeedBound])(
       keeps: CmpOp => Boolean
   ): Option[SeedBound] =
     val b = known.getOrElse(SeedBound(c.path, c.vt.spelling))
     val start = constInCaller(s, c.init, caller).toLeft(SeedTerm(c.init, caller))
-    if b.upper.isEmpty && b.upperFrom.isEmpty && keeps(CmpOp.Le) then
-      Some(b.copy(upper = start.left.toOption, upperFrom = start.toOption))
-    else if b.lower.isEmpty && b.lowerFrom.isEmpty && keeps(CmpOp.Ge) then
-      Some(b.copy(lower = start.left.toOption, lowerFrom = start.toOption))
-    else known
+    val above =
+      if b.upper.isEmpty && b.upperFrom.isEmpty && keeps(CmpOp.Le) then
+        Some(b.copy(upper = start.left.toOption, upperFrom = start.toOption))
+      else known
+    if b.lower.isEmpty && b.lowerFrom.isEmpty && keeps(CmpOp.Ge) then
+      Some(above.getOrElse(b).copy(lower = start.left.toOption, lowerFrom = start.toOption))
+    else above
 
   private def shapeOf(s: TyperState, seedType: Type, seedArg: Tree): Option[Shape] =
     s.unifier.resolve(seedType) match

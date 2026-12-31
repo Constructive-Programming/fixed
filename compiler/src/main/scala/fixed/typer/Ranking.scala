@@ -147,11 +147,14 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
         amounts.iterator.map(byAmount) ++ amounts.iterator.filter(m => calls.exists(tested(m)))
           .flatMap(m => List(byTest(m, CmpOp.Lt, CmpOp.Le), byTest(m, CmpOp.Gt, CmpOp.Ge)))
 
-    /** Each of `calls` as [[Ranking.keep]] asks. */
+    /** Each of `calls` as [[Ranking.keep]] asks. What is known of the seed of an `unfold` is not used: it comes from these
+      * answers, and one that rests on another could be there in every other round only.
+      */
     def keep(steps: List[Origins.Step], op: CmpOp): Boolean = calls.forall { (c, e) =>
       params(c.node).headOption.flatten.exists(id =>
-        holds(Map(c.node -> Amount.Part(Place(Left(id), steps), None)), c -> e)((now, next) =>
-          Formula.Cmp(op, next, now)
+        holds(Map(c.node -> Amount.Part(Place(Left(id), steps), None)), c -> e, _.copy(seedBounds = Map.empty))(
+          (now, next) =>
+            Formula.Cmp(op, next, now)
         )
       )
     }
@@ -268,7 +271,9 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
       * not pass its arguments, as where the function is a value, and none taken from members that a program's type may
       * write otherwise.
       */
-    private def holds(m: Map[Node, Amount], call: Call)(goal: (Term, Term) => Formula): Boolean =
+    private def holds(m: Map[Node, Amount], call: Call, known: Context => Context = identity)(
+        goal: (Term, Term) => Formula
+    ): Boolean =
       val (c, e) = call
       val shown =
         for
@@ -276,7 +281,7 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
           at <- s.contextOf(x)
           range = RangeGoal(
             if c.prelude then ofPrelude else s,
-            at,
+            known(at),
             e.span,
             callee = true,
             arrays = true,
