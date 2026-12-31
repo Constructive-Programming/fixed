@@ -1,7 +1,7 @@
 package fixed.typer
 
-import fixed.ast.*
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
+import fixed.ast.{Tree, Trees}
+import fixed.core.*
 import fixed.diagnostics.DiagCode
 import fixed.prover.{CmpOp, Formula, Obligation, Term}
 
@@ -137,7 +137,9 @@ object OwnSizes:
     */
   private def ends(s: TyperState, g: RangeGoal, e: Tree, f: Trees.FnLike): Boolean =
     optional(e).contains("none") || {
-      read(s, e, "Updating").foreach((a, j) => g.sizeHere(a).zip(g.here(j)).foreach(g.placed))
+      read(s, e, "Updating").foreach((a, j) =>
+        g.sizeHere(a).zip(g.here(j)).foreach((n, x) => g.hyps ++= g.placed(n, x))
+      )
       valid(g, f, List(Ranges.sizeOf)).exists(g.shows)
     }
 

@@ -19,7 +19,7 @@ object Refinements:
     case SymbolicTerm.LitBool(b)   => Value.Bool(Formula.Lit(b))
     case SymbolicTerm.BoundVar(p)  => bound(p)
     case SymbolicTerm.Op(op, l, r) => (value(l, bound), value(r, bound)) match
-        case (Value.Num(x), Value.Num(y)) => Value.Num(Conditions.arithmetic(op)(x, y))
+        case (Value.Num(x), Value.Num(y)) => Value.Num(Conditions.term(op)(x, y))
         case _                            => Value.Unknown
     case _ => Value.Unknown
 

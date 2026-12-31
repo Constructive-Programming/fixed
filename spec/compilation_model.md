@@ -4,7 +4,8 @@
 
 **Status:** Draft v0.3.56
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-30
+**Last revised:** 2026-12-29
+**Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
 
 **Changes from v0.3.55.** Rule CM7.2, as built: the compile of an importer checks its satisfactions against the props of an imported capability. A prop with `implies` or `if` no longer makes an interface unreadable. The format of the interface is unchanged.
 
@@ -103,8 +104,6 @@
 **Changes from v0.3.8.** The owner's decision of 2026-12-16 ("1c: A"; the coordinator's queue, item 53c), §4.3: a nested function that is not generic calls itself by name directly, not through its closure, and so does a function nested in it that names it.
 
 **Changes from v0.3.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-25, evening): the test build becomes the falsifier build of `fixed falsify`, which keeps property-based testing compiler-owned (Rules CM3.2, CM5.2, CM7.2, §8); measurement moves to `fixed bench`, `fixed test` and instrumented runs (Rule CM8.6); `fixed verify` is retired (Rule CM8.2).
-
-**Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
 
 ## 1. Scope
 

@@ -119,7 +119,7 @@ fn halves(from: u64) -> List of u64 =
     List.unfold(from, (m, build) -> if m == 0: List.Nil else: List.Cons(m, build(m / 2)))
 
 // The transform of each column, its rows left in bit-reversed order; `from` is half the width of the first round.
-fn forward(n: u64, w: Wave is square(n), from: u64, o: Circle is halfTurn(n)) -> Wave is square(n) with Arithmetic =
+fn forward(n: u64, w: Wave is square(n), from: u64, o: Circle is halfTurn(n)) -> Wave is square(n) with Overflow =
     halves(from).fold(w, (w, half) ->
         let step = n / (2 * half)
         upto(step).fold(w, (rows, b) ->
@@ -131,7 +131,7 @@ fn forward(n: u64, w: Wave is square(n), from: u64, o: Circle is halfTurn(n)) ->
     )
 
 // Back from bit-reversed order, but for a factor of `n`; `from` is how many blocks the first round has.
-fn inverse(n: u64, w: Wave is square(n), from: u64, o: Circle is halfTurn(n)) -> Wave is square(n) with Arithmetic =
+fn inverse(n: u64, w: Wave is square(n), from: u64, o: Circle is halfTurn(n)) -> Wave is square(n) with Overflow =
     halves(from).fold(w, (w, step) ->
         let half = n / (2 * step)
         upto(step).fold(w, (rows, b) ->
@@ -145,14 +145,14 @@ fn inverse(n: u64, w: Wave is square(n), from: u64, o: Circle is halfTurn(n)) ->
 fn turned(n: u64, w: Wave is square(n)) -> Wave is square(n) with Overflow =
     wave(n, (x, y) -> w.re.at(y, x), (x, y) -> w.im.at(y, x))
 
-fn spectrum(n: u64, w: Wave is square(n), o: Circle is halfTurn(n)) -> Wave is square(n) with Arithmetic =
+fn spectrum(n: u64, w: Wave is square(n), o: Circle is halfTurn(n)) -> Wave is square(n) with Overflow =
     forward(n, turned(n, forward(n, w, n / 2, o)), n / 2, o)
 
-fn image(n: u64, w: Wave is square(n), o: Circle is halfTurn(n)) -> Wave is square(n) with Arithmetic =
+fn image(n: u64, w: Wave is square(n), o: Circle is halfTurn(n)) -> Wave is square(n) with Overflow =
     inverse(n, turned(n, inverse(n, w, n / 2, o)), n / 2, o)
 
 // The bits of `i` below `n`, a power of two, in the other order.
-fn reversed(i: u64, n: u64) -> u64 with Arithmetic =
+fn reversed(i: u64, n: u64) -> u64 with Overflow =
     let (found, _) = halves(n / 2).fold((0, i), (at, _) ->
         let (found, rest) = at
         (found * 2 + rest % 2, rest / 2)
@@ -160,7 +160,7 @@ fn reversed(i: u64, n: u64) -> u64 with Arithmetic =
     found
 
 // The grid of the scan in the order of `spectrum`: what a sample weighs in the inverse, 0 where there is none.
-fn sampled(n: u64) -> is Image + ofSides(n, n) with Arithmetic =
+fn sampled(n: u64) -> is Image + ofSides(n, n) with Overflow =
     let scale = 1.0 / (n * n).toF64()
     Grid.tabulate(n, n, (x, y) ->
         let (kx, ky) = (reversed(y, n), reversed(x, n))
@@ -213,7 +213,7 @@ data Coils:
 // Coil `k` of `count` on a circle about the head.
 fn coil(
     n: u64, truth: is Image + ofSides(n, n), o: Circle is halfTurn(n), k: u64, count: u64
-) -> Coils with Arithmetic =
+) -> Coils with Overflow =
     let t = 2.0 * f64.pi * k.toF64() / count.toF64()
     let (ux, uy) = (t.cos(), t.sin())
     let size = (x: u64, y: u64) ->
@@ -226,7 +226,7 @@ fn coil(
 // Coils `k` to `k + m - 1`, `m` a power of two.
 fn coils(
     n: u64, truth: is Image + ofSides(n, n), o: Circle is halfTurn(n), k: u64, m: u64, count: u64
-) -> Coils with Arithmetic =
+) -> Coils with Overflow =
     Coils.unfold((k, m), (at, build) ->
         let (k, m) = at
         if m <= 1: coil(n, truth, o, k, count) else: Coils.Both(build((k, m / 2)), build((k + m / 2, m / 2)))
@@ -235,19 +235,19 @@ fn coils(
 // The image that the sampled part of the transform `s` gives through one coil.
 fn seenBy(
     n: u64, map: Wave, s: Wave, mask: is Image + ofSides(n, n), o: Circle is halfTurn(n)
-) -> Wave is square(n) with Arithmetic + OutOfBounds =
+) -> Wave is square(n) with Overflow + OutOfBounds =
     against(n, image(n, scaled(n, s, mask), o), map)
 
 // The images of all coils, added: the right side of the normal equations.
 fn gathered(
     n: u64, cs: Coils, mask: is Image + ofSides(n, n), o: Circle is halfTurn(n)
-) -> Wave with Arithmetic + OutOfBounds =
+) -> Wave with Overflow + OutOfBounds =
     cs.para((map, seen) -> seenBy(n, map, seen, mask, o), (_, left, _, right) -> par sum(n, left(), right()))
 
 // Their left side: `p` through each coil to its samples and back, added.
 fn normal(
     n: u64, cs: Coils, p: Wave is square(n), mask: is Image + ofSides(n, n), o: Circle is halfTurn(n)
-) -> Wave with Arithmetic + OutOfBounds =
+) -> Wave with Overflow + OutOfBounds =
     cs.para(
         (map, _) -> seenBy(n, map, spectrum(n, times(n, p, map), o), mask, o),
         (_, left, _, right) -> par sum(n, left(), right())
@@ -261,7 +261,7 @@ data Search:
 fn solved(
     n: u64, cs: Coils, mask: is Image + ofSides(n, n), o: Circle is halfTurn(n), x: Wave is square(n),
     b: Wave is square(n) else OutOfBounds, rounds: u64
-) -> Wave is square(n) with Arithmetic + OutOfBounds =
+) -> Wave is square(n) with Overflow + OutOfBounds =
     let last = upto(rounds).fold(Search.Search(x, b, b, dot(n, b, b)), (s, _) ->
         let q = normal(n, cs, s.p, mask, o)
         let a = s.rr / dot(n, s.p, q)
@@ -271,7 +271,7 @@ fn solved(
     )
     last.x
 
-fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+fn main() -> () with Console + Decode + Overflow + OutOfBounds =
     let n = readSize()
     let o = circle(n)
     let truth = phantom(n)

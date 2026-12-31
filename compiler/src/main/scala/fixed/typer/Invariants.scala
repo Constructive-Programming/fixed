@@ -63,7 +63,7 @@ object Invariants:
   def generators(symbols: SymbolTable, declared: Declared): PropsOf =
     declared.flatMap((ts, scope) =>
       for
-        case f: Trees.FnDecl <- ts if Namer.generates(f)
+        case f: Trees.FnDecl <- ts if Written.generates(f)
         id <- scope.get(f.name).filter(symbols(_).kind == SymKind.Fn).toList
       yield id -> PropDecls.ofFn(f)
     ).toMap
@@ -553,8 +553,8 @@ object Invariants:
           }
         case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) =>
           term(a, env).map(x => Value.Num(Term.Sub(Term.Const(0), x)))
-        case Trees.BinOp(op, a, b, _) if Conditions.operators.contains(op) =>
-          both(term(a, env), term(b, env))(Conditions.arithmetic(Conditions.operators(op))).map(Value.Num(_))
+        case Trees.BinOp(op, a, b, _) if Conditions.arithmetic.contains(op) =>
+          both(term(a, env), term(b, env))(Conditions.arithmetic(op)).map(Value.Num(_))
         case a @ Trees.Apply(Trees.Ident(f, _), args, _) if !env.contains(f) =>
           val vals = args.map(value(_, env).getOrElse(Value.Unknown))
           predicate(f, vals).map(Value.Bool(_)).toRight(outside(a))

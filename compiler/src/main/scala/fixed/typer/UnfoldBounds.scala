@@ -420,7 +420,7 @@ object UnfoldBounds:
     )(bound)
 
   /** The least and the greatest `x % k`, for `x` of type `vt` and a constant `k`, where the prover shows them from what
-    * the props of `Integral` say of a remainder ([[Products.division]]).
+    * the props of `Integral` say of a remainder ([[fixed.prover.Products.division]]).
     */
   private def remains(s: TyperState, vt: VarType, site: Span, k: BigInt)(using ctx: Context): Option[Trans] =
     val goal = RangeGoal(s, ctx, site)

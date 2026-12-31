@@ -533,7 +533,7 @@ object UnfoldTermination:
         Some(Dir.Down)
       case Trees.BinOp(Div, l, r, _) if vt.lo >= 0 && counts(l, rem) && posConst(r).exists(_ >= 2) =>
         Some(Dir.Down)
-      case Trees.BinOp(Mod, _, r, _) if vt.lo >= 0 && hasInfo(s, r, rem, LocalInfo.SeedField(path)) =>
+      case Trees.BinOp(Mod, _, r, _) if vt.lo >= 0 && counts(r, rem) =>
         Some(Dir.Down)
       case Trees.IntLit(v, _) if vt.lo >= 0 && v == 0 =>
         Some(Dir.Down)
@@ -566,8 +566,10 @@ object UnfoldTermination:
   ): Boolean =
     import Trees.BinOperator.*
     conds.exists(states(_) { (op, l, r, locals) =>
-      val cOnLeft = hasInfo(s, l, locals, LocalInfo.SeedField(path)) && !mentionsCounter(s, r, path, locals)
-      val cOnRight = hasInfo(s, r, locals, LocalInfo.SeedField(path)) && !mentionsCounter(s, l, path, locals)
+      def counts(c: Tree, bound: Tree) =
+        hasInfo(s, c, locals, LocalInfo.SeedField(path)) && !mentionsCounter(s, bound, path, locals)
+      val cOnLeft = counts(l, r)
+      val cOnRight = counts(r, l)
       val inside = List(l -> cOnRight, r -> cOnLeft).exists((bound, facing) => facing && isInside(bound, dir, vt))
       (dir, op) match
         case (Dir.Down, Gt) if cOnLeft                              => true

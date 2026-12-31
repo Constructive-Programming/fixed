@@ -197,7 +197,20 @@ private[backend] trait LowerEvidence:
     if ruleEffect(effect) || isCleanupEffect(effect) then false
     else
       val ak = LinearEffects.argsKey(symbols, e.args)
-      nonAbortiveOps(effect).exists(d => !unit.quantities.exists(_.operationLinear(effect, ak, d.name)))
+      nonAbortiveOps(effect).exists(d => opMayCapture(effect, ak, d.name))
+
+  /** Whether a clause that captures may answer operation `op` of `effect`, at the arguments `ak`: not if it is declared
+    * linear, nor if all its clauses resume last. A package has all the clauses of an effect only if it declares it and
+    * keeps it private (`spec/effects.md` Rule E3.5.c).
+    */
+  private[backend] def opMayCapture(effect: SymbolId, ak: String, op: String): Boolean =
+    val here = unit.packageName.isEmpty || unit.items.exists {
+      case e: Trees.EffectDecl => !e.isPublic && globals.get(e.name).contains(effect)
+      case _                   => false
+    }
+    !unit.quantities.exists(q =>
+      if here then q.operationLinear(effect, ak, op) else q.isOperationDeclaredLinear(effect, op)
+    )
 
   /** The effects the row variables of `row`, not yet at `sc`'s types, stand for here, with those of each cleanup, and
     * whether a variable of the enclosing function is left. What that one stands for is not among them, also where `sc`

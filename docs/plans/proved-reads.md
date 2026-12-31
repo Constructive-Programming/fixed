@@ -1,6 +1,6 @@
 # A proved read performs nothing
 
-**Status:** 2026-12-30. Approved by the owner. Stages 1 (`typer/OwnSizes.scala`) and 2 (`typer/Reads.scala`) are built; stage 3 is to be redesigned.
+**Status:** 2026-12-30. Approved by the owner. All three stages are built: 1 in `typer/OwnSizes.scala`, 2 in `typer/Reads.scala`, and 3, redesigned as a pair of functions, in `typer/Requirements.scala`. The problem below is as it was before them.
 
 ## The problem
 

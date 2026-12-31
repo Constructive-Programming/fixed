@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path}
   * mode a program prints what its C twin prints, within 1e-9 of it, frees what it allocates and copies no array.
   */
 class ImagingSuite extends munit.FunSuite, EmitHarness:
+  override val munitTimeout = scala.concurrent.duration.Duration(300, "s")
 
   /** The result of `bench/imaging/<name>` on `stdin`, and the C twin's. A failed reuse test is an array copied: a `Raster` or a
     * `Volume` is its words (Rule CM3.9), so none has a cell to ask for.

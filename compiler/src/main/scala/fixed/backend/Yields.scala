@@ -13,6 +13,9 @@ object Yields:
   /** The tag of the empty continuation sentinel: `Con(doneTag, Nil)`, a static cell. */
   val doneTag: Int = 0
 
+  /** The flag that says a call returned because it yields. */
+  val yielding: Rhs = Rhs.Call("fx_yielding", Nil, runtime = true)
+
   /** The generated resume dispatcher function. */
   val resume: String = "fx.resume"
 
@@ -112,9 +115,9 @@ object Yields:
     Core.fix(code.keySet)(proved)
 
   /** The functions of a program that may yield; none if no operation captures. */
-  def yielding(fns: List[Fn], sites: Map[String, YieldSite]): Set[String] =
+  def yieldingFunctions(fns: List[Fn], sites: Map[String, YieldSite]): Set[String] =
     if !hasYields(fns, YieldCtx(false, Set.empty, Set.empty)) then Set.empty
-    else Rewriter(fns, false, sites, Set.empty, Set.empty, true).yielding
+    else Rewriter(fns, false, sites, Set.empty, Set.empty, true).yieldingFunctions
 
   sealed private trait SlotTree
   final private case class Leaf(index: Int, ctype: CType) extends SlotTree
@@ -227,7 +230,7 @@ object Yields:
       if isPackage then !nonYieldingSet(f)
       else escaping.getOrElse(f, Set(AllSites)).nonEmpty
 
-    def yielding: Set[String] = original.map(_.name).filter(mayYield).toSet
+    def yieldingFunctions: Set[String] = original.map(_.name).filter(mayYield).toSet
 
     private def subjectEsc(s: Int, esc: Map[String, Set[Int]]): Set[Int] =
       subjectsOfSite.get(s) match
@@ -327,7 +330,7 @@ object Yields:
       val out = fresh("out", rt)
       Let(
         yld,
-        Rhs.Call("fx_yielding", Nil, runtime = true),
+        yielding,
         Let(out, Rhs.If(Atom.Var(yld.name, CType.Bool), wrap, cont), Ret(out))
       )
 
@@ -483,12 +486,6 @@ object Yields:
       case Dup(x, b)    => Dup(x, retargetResult(b, rt, wRet))
       case Drop(x, b)   => Drop(x, retargetResult(b, rt, wRet))
 
-    /** `ret` zero of a `Words` type as an expression returning it. */
-    private def zeroWordsReturn(t: CType): Expr =
-      val ts = words(t).getOrElse(Nil)
-      val z = fresh("zero", t)
-      Let(z, Rhs.Call(FlatValues.join, ts.map(_ => Atom.UnitC), runtime = true), Ret(z))
-
     /** Unbox `raw` (a `Slot` holding a `ref` box cell) into a value of type `t` (Words), returning it. */
     private def unboxWordsReturn(raw: Var, t: CType): Expr =
       val z = fresh("z", t)
@@ -502,44 +499,32 @@ object Yields:
       val fields = letWords(ws, (_, j) => Rhs.Field(box, j), joined)
       Let(box, Rhs.Move(raw), fields)
 
-    /** Resume `callback` yielding a `ref` box, unbox it into `x`, and then run `cont`; a yield or abort leaves `x`
-      * zero and still runs `cont`, so its handler dispatch sees the flags. */
-    private def wordsResume(x: Var, cont: Expr, callback: Var => Rhs): Expr =
+    /** Resume `rhs`, the subject of a `handle` whose value `x` has several words, as a `ref` box, unbox it into `x`, and
+      * then run `cont`. A yield goes on to `wrap`, or, where the `handle` may catch it (`None`), to `cont` as an abort
+      * does: `x` is then zero, and the dispatch in `cont` sees the flags. The one of an abort is read outside of the
+      * branch on it, which has a copy: after a branch that tests it, [[Aborts]] would leave the function before the
+      * dispatch. */
+    private def wordsResume(x: Var, wrap: Option[(CType, Expr)], cont: Expr)(rhs: Var => Rhs): Expr =
       val (wRef, raw) = wordSlot()
-      val yld = fresh("yld", CType.Bool)
-      val bad = fresh("bad", CType.Bool)
       val ab = fresh("ab", CType.Bool)
-      val ab2 = fresh("ab", CType.Bool)
-      val abExpr = Let(ab, Rhs.Call("fx_aborting", Nil, runtime = true), Let(ab2, Rhs.Move(ab), Ret(ab2)))
-      val badRhs = Rhs.If(Atom.Var(yld.name, CType.Bool), Ret(Atom.BoolC(true)), abExpr)
-      Let(
-        wRef,
-        Rhs.Move(Atom.StaticWitness("ref")),
-        Let(
-          raw,
-          callback(wRef),
-          Let(
-            yld,
-            Rhs.Call("fx_yielding", Nil, runtime = true),
-            Let(
-              bad,
-              badRhs,
-              Let(
-                x,
-                Rhs.If(Atom.Var(bad.name, CType.Bool), zeroWordsReturn(x.ctype), unboxWordsReturn(raw, x.ctype)),
-                cont
-              )
-            )
-          )
-        )
-      )
+      val aborts = fresh("aborts", CType.Bool)
+      val zero = Ret(Atom.UnitC)
+      def unboxed(to: Var, after: Expr) = Let(to, Rhs.If(aborts, zero, unboxWordsReturn(raw, x.ctype)), after)
+      def tested(after: Expr) = Let(ab, Rhs.Call(Aborts.test, Nil, runtime = true), Let(aborts, Rhs.Move(ab), after))
+      val after = wrap match
+        case Some((rt, frame)) => wrapOnYield(rt, frame)(tested(unboxed(x, cont)))
+        case None              =>
+          val yld = fresh("yld", CType.Bool)
+          val value = fresh("value", x.ctype)
+          Let(yld, yielding, tested(Let(x, Rhs.If(yld, zero, unboxed(value, Ret(value))), cont)))
+      Let(wRef, Rhs.Move(Atom.StaticWitness("ref")), Let(raw, rhs(wRef), after))
 
     private def resumeCatch(inner: Atom, p: FrameParams, x: Var): Rhs =
       resumeRhs(fromCatch = true, inner, p, atomWitness(x.ctype))
 
     private def resumeRhs(fromCatch: Boolean, inner: Atom, p: FrameParams, wRet: Atom): Rhs =
-      if isPackage then Rhs.CallClosure(inner, List(p.wArg, p.arg, wRet))
-      else if fromCatch then Rhs.Catch(resume, List(inner, p.wArg, p.arg, wRet))
+      if fromCatch then Rhs.Catch(resume, List(inner, p.wArg, p.arg, wRet))
+      else if isPackage then Rhs.CallClosure(inner, List(p.wArg, p.arg, wRet))
       else Rhs.Call(resume, List(inner, p.wArg, p.arg, wRet), runtime = false)
 
     private def frameFn(frameName: String, p: FrameParams, body: Expr): Fn =
@@ -575,7 +560,7 @@ object Yields:
 
       val body = unpackFrame(p, innerVar, live, x)(
         inner =>
-          if fromCatch then wordsResume(x, contRet, wRef => resumeCall(inner, wRef))
+          if fromCatch then wordsResume(x, Some((p.retT, wrap)), contRet)(resumeCall(inner, _))
           else
             val (wRef, raw) = wordSlot()
             Let(
@@ -602,7 +587,7 @@ object Yields:
       val bodyRet = retargetResult(bodyFinal, rt, p.wRet)
       val innerVar = fresh("inner", CType.Boxed)
       val body = unpackFrame(p, innerVar, live, x)(
-        inner => wordsResume(x, bodyRet, wRef => resumeRhs(fromCatch = true, inner, p, wRef)),
+        inner => wordsResume(x, None, bodyRet)(resumeRhs(fromCatch = true, inner, p, _)),
         inner => Let(x, resumeCatch(inner, p, x), bodyRet)
       )
       frameFn(frameName, p, body)
@@ -611,9 +596,11 @@ object Yields:
       case Atom.Var(n, _) => n == v.name
       case _              => false
 
-    private def isWordExtract(rhs: Rhs): Boolean = rhs match
-      case Rhs.Call(FlatValues.word, List(_, _), true) => true
-      case _                                           => false
+    /** Whether `rhs` may come between a `handle`'s subject and the tests of its flags: a word of the subject's value, or
+      * what a proof relies on ([[Needs]]). */
+    private def beforeTests(rhs: Rhs): Boolean = rhs match
+      case Rhs.Call(FlatValues.word, List(_, _), true) | _: Rhs.Needs => true
+      case _                                                          => false
 
     /** Replace the `fx_yielding` test in a capturing handle's after-body: with `wrap` when a yield may escape to an
       * outer prompt, or, with `None`, by the normal path (no outer yield is possible). */
@@ -626,7 +613,7 @@ object Yields:
             case None    => if tail == Ret(out) then Some(normal) else None
         case _ => None
       def go(e: Expr): Option[Expr] = e match
-        case Let(p, rhs, b) if isWordExtract(rhs) => go(b).map(Let(p, rhs, _))
+        case Let(p, rhs, b) if beforeTests(rhs) => go(b).map(Let(p, rhs, _))
         case Let(ab, rhs @ Rhs.Call("fx_aborting", Nil, true), Let(out, Rhs.If(c, abortBranch, rest), tail))
             if isVar(c, ab) =>
           go(rest).map(rest2 => Let(ab, rhs, Let(out, Rhs.If(c, abortBranch, rest2), tail)))
@@ -706,7 +693,7 @@ object Yields:
 
     private def isCapturingBody(body: Expr): Boolean =
       def walk(e: Expr): Boolean = e match
-        case Let(_, rhs, b) if isWordExtract(rhs)                                                       => walk(b)
+        case Let(_, rhs, b) if beforeTests(rhs)                                                         => walk(b)
         case Let(ab, Rhs.Call("fx_aborting", Nil, true), Let(_, Rhs.If(c, _, rest), _)) if isVar(c, ab) =>
           walk(rest)
         case Let(_, Rhs.Call("fx_yield_catch", List(_), true), rest) =>
@@ -814,11 +801,13 @@ object Yields:
           Let(
             slot,
             Rhs.Move(arg),
-            Let(out, Rhs.Catch(resume, List(k, wOp, slot, atomWitness(subject))), Ret(out))
+            Let(out, Rhs.Call(resume, List(k, wOp, slot, atomWitness(subject)), runtime = false), Ret(out))
           )
         )
       Fn(Yields.dispatcherName(site), List(k, arg), subject, body)
 
+    /** Runs the frame `k`: one of the program by its tag, one of a package as the closure it is. A `handle` resumes its
+      * subject by this function in a package too: it inspects the flags after a `Catch`, not after a closure's call. */
     private def makeDispatcher(genericFrames: List[(Int, Fn)]): Fn =
       val k: Var = Var("fx.resume.k", CType.Boxed)
       val wArg: Var = Var("fx.resume.w.arg", CType.Witness)
@@ -832,7 +821,8 @@ object Yields:
         tag -> Let(out, Rhs.Call(f.name, List(k, wArg, arg, wRet), runtime = false), Ret(out))
       }
       val res = fresh("res", retT)
-      Fn(resume, List(k, wArg, arg, wRet), retT, Let(res, Rhs.Switch(k, cases), Ret(res)))
+      val frame = if isPackage then Rhs.CallClosure(k, List(wArg, arg, wRet)) else Rhs.Switch(k, cases)
+      Fn(resume, List(k, wArg, arg, wRet), retT, Let(res, frame, Ret(res)))
 
     private def liveScalar(t: CType): Boolean = t match
       case CType.Int(_, _) | CType.Float(_) | CType.Bool | CType.Unit | CType.Witness | CType.Table |
@@ -895,7 +885,7 @@ object Yields:
           case _                                 => false
         }
       )
-      val all = if !isPackage && usesResume then all0 :+ makeDispatcher(generic) else all0
+      val all = if usesResume then all0 :+ makeDispatcher(generic) else all0
       val kframeSites: Map[Int, YieldSite] = siteMeta.collect {
         case (id, meta)
             if !isPackage && meta.local && meta.resumes.size == meta.opRets.size =>

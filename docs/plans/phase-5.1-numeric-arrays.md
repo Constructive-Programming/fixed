@@ -470,6 +470,8 @@ Two of those four calls stand in the version of `passed` that nothing calls: 70 
 
 Measured again at `29388a57` (`docs/baselines/imaging-2026-12-30-octree-parallel.md`): 951 million cycles, 0.98 times those of C, and 1935 million instructions, 1.24 times. It makes 34,232 cells and no `dup`. On 16 threads it takes 22.5 ms in place of 230.9, 10.3 times as fast, since the tree is built in parallel too.
 
+No read of `voxel` or `trilinear` can fail, and since 2026-12-31 their types say so (`docs/plans/proved-reads.md`): of the casters, only the build of the tree and the final sum still name `OutOfBounds`.
+
 What it found in the compiler, none of it worked around in the program:
 
 1. **An `unfold` whose step looks at what it built makes a closure for each part, and gets no lanes.** Mended the same day (`kryptt/unfold-lanes`). The build of the tree at `n` = 128 made 71,684 cells, of which 37,449 were closures, one for each cube it visits, and ran on one thread. The report said "one call for each level" and nothing of lanes. The causes, each behind the other:

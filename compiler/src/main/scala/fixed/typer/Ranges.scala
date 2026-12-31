@@ -556,7 +556,7 @@ object Ranges:
     val (elements, own) = met.refinements.partition(_.elements)
     val before = Elements.establish(s, met.copy(refinements = elements), arg)
     val itself = met.copy(refinements = own)
-    UnfoldResults.established(before, itself, ty, arg, valued(before, itself, ty, arg, at, receiver))
+    UnfoldResults.established(before, itself, ty, arg, at, valued(before, itself, ty, arg, at, receiver))
 
   def named(s: TyperState, m: Met): String = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")}"
 
@@ -577,7 +577,7 @@ object Ranges:
       val found = claims.map { cs =>
         g.assumeFacts()
         val goal = cs.reduce(Formula.And(_, _))
-        if arrays then g.placing(g.decide(goal, "E107"))((r, _) => r.proved) else g.decide(goal, "E107")
+        if arrays then g.placing(g.decide(goal, "E107"))(_._1.proved) else g.decide(goal, "E107")
       }
       (found, self, g.onCalls)
     if m.refinements.isEmpty then s
@@ -662,7 +662,7 @@ object Ranges:
     if ctx.callee.contains(span) then s
     else
       val named = LocalCalls.named(s, id)
-      valueParams(s, id).find(p => !ctx.erased && s.symbols.refinementsOf(p).nonEmpty).fold(named)(p =>
+      valueParams(s, id).find(s.symbols.refinementsOf(_).nonEmpty && !ctx.erased).fold(named)(p =>
         Callbacks.handed(named, id, span).getOrElse(usedAsValue(named, p, id, span))
       )
 

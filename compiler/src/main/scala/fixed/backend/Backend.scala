@@ -336,7 +336,7 @@ object Backend:
         lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
       val inlined = if recursiveInline then RecursiveInline(apart, inFip, tracked, copyMeta) else apart
       val yielding = if unit.packageName.isEmpty && recursiveInline then
-        Yields.yielding(inlined, lower.yieldSites.toMap)
+        Yields.yieldingFunctions(inlined, lower.yieldSites.toMap)
       else Set.empty[String]
       val rested = YieldRests.Mover(inlined, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
       val cleaned = CurrentHandlers.stripUnusedEvidence(rested)

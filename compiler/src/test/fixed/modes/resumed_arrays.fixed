@@ -1,0 +1,29 @@
+/// Operations in the function that fills an array: each shot of the continuation goes on with an array of its own.
+use std.io.Console
+
+multishot effect Gen:
+    fn gen(s: String) -> String
+
+fn made() -> Array of String with Gen = Updating.tabulate(2, (i) -> i.show().concat(Gen.gen("a")))
+
+fn mapped(xs: Array of u64) -> Array of String with Gen = xs.map((x) -> Gen.gen(x.show()))
+
+fn shown(v: Array of String) -> String = v.fold("", (acc, x) -> acc.concat(x).concat(";"))
+
+fn main() -> () with Console =
+    let first = handle made():
+        Gen.gen(o) =>
+            let w = resume("-")
+            let u = resume(o)
+            if shown(u) == "": u else: w
+    Console.printLine(shown(first))
+    let all = handle made():
+        Gen.gen(o) => resume("-").concat(resume(o))
+        return(a) => shown(a)
+    Console.printLine(all)
+    let numbers = handle mapped(Updating.tabulate(2, (i) -> i)):
+        Gen.gen(o) =>
+            let w = resume(o)
+            let u = resume("x")
+            if shown(u) == "": u else: w
+    Console.printLine(shown(numbers))

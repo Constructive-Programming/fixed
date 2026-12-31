@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.33).
+ * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.36).
  *
  * This grammar is tuned for highlighting, not for conformance: it accepts
  * the shapes the spec allows without trying to be the reference parser. The
@@ -233,7 +233,7 @@ const declarations = {
 
 const blocks = {
   decl_block: $ => seq(':', choice($.block, $._statement)),
-  block: $ => seq($._indent, repeat1($._statement), $._dedent),
+  block: $ => seq($._indent, repeat1(seq($._statement, optional($._newline))), $._dedent),
   block_tail: $ => choice($._expression, $.block),
 };
 

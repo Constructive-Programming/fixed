@@ -124,7 +124,7 @@ fn after(i: u64, n: u64) -> u64 with Fail of u64 =
 Neither performs `Overflow`, and the read in `next` has no test. A name
 that is passed on, as in `xs.map(next)`, may be called from anywhere, so
 its code then knows only what its own place says ([`effects.md` Rule
-E3.6.e.16](../effects.md)).
+E3.6.e.14](../effects.md)).
 
 A lambda given to the derived `fold` knows the invariants of the value
 it takes the fields of, as a case of a `match` does: with

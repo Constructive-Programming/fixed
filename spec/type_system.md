@@ -3,7 +3,7 @@
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
 **Status:** Draft v0.5.71
-**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
+**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.36.
 **Last revised:** 2026-12-30
 
 **Changes from v0.5.70.** Rule 7.4.i, shape 1 (owner's decision of 2026-12-30): a guard may include the number it compares with, so `if n < 2` serves as `if n <= 1` does. Before, the step needed `Diverge`.
@@ -18,7 +18,7 @@
 
 **Changes from v0.5.65.** Rule 6.3.4 (new; owner's decision of 2026-12-30): no type satisfies a refinement, so `One satisfies Above(5)` is `T010`. Before, the compiler took such a block and read nothing of it.
 
-**Changes from v0.5.64.** Rule 7.4.b.1 (owner's decision of 2026-12-30): the exception of v0.5.57 is gone. A step whose reads are proved in range has an empty row now, so it fuses as any other.
+**Changes from v0.5.64.** Rule 7.4.b.1 (owner's decision of 2026-12-30): the exception of v0.5.64 is gone. A step whose reads are proved in range has an empty row now, so it fuses as any other.
 
 **Changes from v0.5.63.** Rule 7.4.b.1 (owner's request of 2026-12-30): as built, a step whose only effect is `OutOfBounds` fuses where each of its reads is proved in range.
 

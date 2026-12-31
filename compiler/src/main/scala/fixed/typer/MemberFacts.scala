@@ -108,9 +108,8 @@ object MemberFacts:
         ofMember(member, c.args, _ => Nil)
       case (c: Trees.StaticCall, _)                                     => s.types.qualified(c).flatMap(promised(s, _))
       case (m: Trees.MethodCall, Some(Resolution.CapMember(_, member))) =>
-        val element = if s.memberOf(m).contains("DenseIndexed" -> "at") then Elements.of(s, m.receiver) else Nil
-        if element.nonEmpty then Some(Elements.single(Met(element.flatMap(_.refinements), element.flatMap(_.args))))
-        else ofMember(member, m.args, selfArgument(s, _, m.receiver, ctx))
+        val element = if s.memberOf(m).contains("DenseIndexed" -> "at") then Elements.each(s, m.receiver) else None
+        element.orElse(ofMember(member, m.args, selfArgument(s, _, m.receiver, ctx)))
       case _ => run(s, t).flatMap(stated)
 
   /** `E107` at member `m` where it restates a parent's with a refinement of its own. */

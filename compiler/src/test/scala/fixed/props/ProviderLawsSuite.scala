@@ -1,4 +1,4 @@
-package fixed.prover
+package fixed.props
 
 import java.nio.file.{Files, Path}
 
@@ -6,6 +6,7 @@ import scala.concurrent.duration.Duration
 import scala.concurrent.{Await, ExecutionContext, Future}
 
 import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.prover.PropStatus
 import fixed.{SlowTests, compileCode}
 
 /** The laws of the prelude's capabilities as obligations of a program's own types (`spec/properties.md` Rule P3.1.b). */

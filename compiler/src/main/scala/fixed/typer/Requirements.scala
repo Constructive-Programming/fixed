@@ -1,5 +1,6 @@
 package fixed.typer
 
+import cats.syntax.traverse.*
 import fixed.ast.*
 import fixed.ast.Trees.*
 import fixed.core.SymKind
@@ -76,16 +77,12 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
   /** `f` with a test of what it requires of its parameters `open`; its caller proves the others. */
   private def version(f: FnDecl, open: List[String]): Either[Diagnostic, FnDecl] =
     val required = f.params.filter(p => open.contains(p.name)).flatMap(p => elseOf(p).map(p -> _))
-    for tests <- all(required.map((p, e) => test(p, e, f.params.map(_.name).toSet)))
+    for tests <- required.traverse((p, e) => test(p, e, f.params.map(_.name).toSet))
     yield
       val at = required.head._2.span
       val call: Tree = Apply(Ident(f.name, at), f.params.map(p => Ident(p.name, at)), at)
       val body = tests.foldRight(call) { case ((cond, abort), rest) => IfExpr(cond, rest, abort, at) }
-      val row = f.withClause.toList.flatMap {
-        case WithClause(EffectRow(es, _), _) => es
-        case WithClause(e, _)                => List(e)
-        case _                               => Nil
-      }
+      val row = f.withClause.toList.flatMap(Written.effectList)
       val effects = required.map(_._2.effect).filterNot(e => row.exists(named(_) == named(e))).distinctBy(named)
       val params = f.params.map { p =>
         val ty = if open.contains(p.name) then unrefined(p.typeAnn) else without(p.typeAnn)
@@ -110,7 +107,7 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
         e.effect.span,
         s"${named(e.effect)} is no effect with one operation, without parameters, that aborts"
       ))
-      conds <- all(calls.map(condition(p.name, _, taken)))
+      conds <- calls.traverse(condition(p.name, _, taken))
     yield conds.reduce(BinOp(BinOperator.And, _, _, e.span)) ->
       StaticCall(named(e.effect), Selection(op, Some(Nil)), e.span)
 
@@ -122,17 +119,30 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
       case List(op: FnLike) if op.params.isEmpty && op.returnType.collect { case n: NeverType => n }.nonEmpty => op.name
     }
 
-  /** The props of the generator that `r` calls, of the value `self`, as code. */
-  private def condition(self: String, r: RefinementCall, taken: Set[String]): Either[Diagnostic, Tree] =
-    val generator = declared.collectFirst { case g: FnDecl if g.name == r.name && PropDecls.ofFn(g).nonEmpty => g }
-    generator.toRight(refused(r.span, s"no props of ${r.name} are known here")).flatMap { g =>
+  /** The props of the generator that `r` calls and of those that it is made from, of the value `self`, as code. One that
+    * is made from itself (`within`) has none.
+    */
+  private def condition(
+      self: String,
+      r: RefinementCall,
+      taken: Set[String],
+      within: Set[String] = Set.empty
+  ): Either[Diagnostic, Tree] =
+    val stated = declared.collectFirst {
+      case g: FnDecl if g.name == r.name && Written.generates(g) && !within(r.name) =>
+        (g, PropDecls.ofFn(g), Written.madeFrom(g))
+    }.filter((_, props, from) => props.nonEmpty || from.nonEmpty)
+    stated.toRight(refused(r.span, s"no props of ${r.name} are known here")).flatMap { (g, props, from) =>
       val env = g.params.map(_.name).zip(r.args).toMap + ("Self" -> Ident(self, r.span))
-      val props = PropDecls.ofFn(g).map(p => code(p.body, env, taken, r.span))
-      Either.cond(
-        props.forall(_.isDefined),
-        props.flatten.reduce(BinOp(BinOperator.And, _, _, r.span)),
-        refused(r.span, s"a prop of ${r.name} is no test: it is not made of comparisons, arithmetic and calls alone")
-      )
+      def in(t: Tree) = code(t, env, taken, r.span)
+      val own = props.traverse(p => in(p.body))
+      val calls = from.traverse(c => c.args.traverse(in).map(as => c.copy(args = as, span = r.span)))
+      for
+        (tests, others) <- own.zip(calls).toRight(
+          refused(r.span, s"a prop of ${r.name} is no test: it is not made of comparisons, arithmetic and calls alone")
+        )
+        more <- others.traverse(condition(self, _, taken, within + r.name))
+      yield (tests ++ more).reduce(BinOp(BinOperator.And, _, _, r.span))
     }
 
   /** The prop body `t` as code at `at` of the values `env` names; none where it binds a name of its own, or uses a
@@ -140,8 +150,7 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
     */
   private def code(t: Tree, env: Map[String, Tree], taken: Set[String], at: Span): Option[Tree] =
     def in(u: Tree) = code(u, env, taken, at)
-    def each(us: List[Tree]) = Option(us.map(in)).filter(_.forall(_.isDefined)).map(_.flatten)
-    def args(as: Option[List[Tree]]) = as.fold(Option(Option.empty[List[Tree]]))(each(_).map(Some(_)))
+    def args(as: Option[List[Tree]]) = as.traverse(_.traverse(in))
     t match
       case Block(List(e), _)     => in(e)
       case Ident(n, _)           => env.get(n).map(literal(_, at)).orElse(Option.when(!taken(n))(Ident(n, at)))
@@ -151,12 +160,12 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
       case Implies(a, b, _)      => in(a).zip(in(b)).map((x, y) =>
           BinOp(BinOperator.Or, UnaryOp(UnaryOperator.Not, x, at), y, at)
         )
-      case IfExpr(c, a, b, _)           => each(List(c, a, b)).collect { case List(x, y, z) => IfExpr(x, y, z, at) }
+      case IfExpr(c, a, b, _)           => in(c).zip(in(a)).zip(in(b)).map { case ((x, y), z) => IfExpr(x, y, z, at) }
       case MethodCall(a, m, as, _)      => in(a).zip(args(as)).map((x, xs) => MethodCall(x, Selection(m, xs), at))
       case StaticCall("Self", m, as, _) =>
         args(as).map(xs => MethodCall(literal(env("Self"), at), Selection(m, xs), at))
       case StaticCall(q, m, as, _) => args(as).map(xs => StaticCall(q, Selection(m, xs), at))
-      case Apply(Ident(f, _), as, _) if !env.contains(f) && !taken(f) => each(as).map(Apply(Ident(f, at), _, at))
+      case Apply(Ident(f, _), as, _) if !env.contains(f) && !taken(f) => as.traverse(in).map(Apply(Ident(f, at), _, at))
       case _                                                          => None
 
 private[typer] object Requirements:
@@ -224,9 +233,6 @@ private[typer] object Requirements:
     case IntLit(v, _)  => IntLit(v, at)
     case BoolLit(v, _) => BoolLit(v, at)
     case other         => mapChildren(other)(literal(_, at))
-
-  private def all[A](xs: List[Either[Diagnostic, A]]): Either[Diagnostic, List[A]] =
-    xs.collectFirst { case Left(d) => Left(d) }.getOrElse(Right(xs.flatMap(_.toOption)))
 
   private def refused(at: Span, why: String): Diagnostic =
     val hint = "write the requirement without `else`, and test it with an `if` at the call"

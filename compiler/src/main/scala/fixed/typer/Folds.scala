@@ -72,7 +72,7 @@ object Folds:
     (Ranges.measuresOf(s, t), Ranges.dataType(s, t).filterNot(within)) match
       case (Nil, Some(d)) if s.symbols.variantsOf(d).size == 1 =>
         val sigma = s.unifier.resolve(t) match
-          case Type.TypeRef(_, args) => s.symbols.typeParamsOf(d).zip(args).toMap
+          case Type.TypeRef(_, args) => s.symbols.argumentsOf(d, args)
           case _                     => Map.empty
         for
           v <- s.symbols.variantsOf(d).toList
@@ -114,8 +114,7 @@ object Folds:
       acc <- at.local.get(x)
       from = at.copy(steady = at.steady ++ outer + (acc -> Steady(init, scope, Nil)))
       found = parts(s, s.symbols(acc).info).map((m, vt) =>
-        RangeGoal(s, from, l.body.span, arrays = true, branches = true, inducing = Some(shown))
-          .keeps(l.body, x, m, Some(vt))
+        RangeGoal(s, from, l.body.span, arrays = true, inducing = Some(shown)).keeps(l.body, x, m, Some(vt))
       )
       if found.nonEmpty && found.forall(_.isDefined)
     yield found.flatten.flatten.distinct

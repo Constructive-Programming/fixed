@@ -32,10 +32,10 @@ object TyperPhase:
   def run(unit: Program, written: Tree, later: Later): Typed =
     val external = unit.externalModules
     val (plain, required, wrong) = Requirements.read(written)
-    if wrong.nonEmpty then Typed(written, TyperState(Namer.bare), Nil, wrong)
+    if wrong.nonEmpty then Typed(plain, TyperState(Namer.bare), Nil, wrong)
     else
       val uses = ConstantUses(plain, external, unit.computed)
-      typed(unit, FieldFolds(PartFolds(uses, external.values.flatten)), later, required)
+      typed(unit, FieldFolds(PartFolds(uses, external.values.flatten)), required, later)
 
   /** `written` typed with each `unfold` in the form that `choices` leaves it ([[Unfolding]]), and again where its types
     * show that one needs another; each of `tested` calls the version of its function that tests what `required` says.
@@ -44,8 +44,8 @@ object TyperPhase:
   private def typed(
       source: Program,
       plain: Tree,
-      later: Later,
       required: Requirements,
+      later: Later,
       choices: Unfolding.Choices = Unfolding.Choices(),
       tested: Requirements.Calls = Map.empty
   ): Typed =
@@ -59,8 +59,8 @@ object TyperPhase:
     val state = rounds(tree, symbols, goals, Some(prelude), Some(unit -> later), choices.rows)
     val needed = Unfolding.revised(choices, tree, state)
     val open = required.open(tree, state).removedAll(tested.keys)
-    if needed != choices then typed(source, plain, later, required, needed, tested)
-    else if open.nonEmpty then typed(source, plain, later, required, choices, tested ++ open)
+    if needed != choices then typed(source, plain, required, later, needed, tested)
+    else if open.nonEmpty then typed(source, plain, required, later, choices, tested ++ open)
     else
       val recursion = if state.errors == 0 then Totality.check(tree, state) else Nil
       val decided = goals.decided

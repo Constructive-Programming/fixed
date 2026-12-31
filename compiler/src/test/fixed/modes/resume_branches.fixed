@@ -1,0 +1,51 @@
+/// A clause that resumes last in each branch, where the operation's result and the answer have other types.
+use std.io.Console
+
+effect Ask:
+    multishot fn flag(n: u64) -> bool
+    fn small(n: u64) -> i8
+    fn found(n: u64) -> Maybe of u64
+
+fn flags() -> u64 with Ask = if Ask.flag(3) && !Ask.flag(8): 1 else: 2
+
+fn search() -> u64 with Ask = match Ask.found(3):
+    Maybe.Just(x) => x
+    Maybe.Nothing => match Ask.found(9):
+        Maybe.Just(y) => y.wrappingAdd(100)
+        Maybe.Nothing => 0
+
+fn append(a: List of u64, b: List of u64) -> List of u64 = a.foldRight(b, (x, rest) -> List.Cons(x, rest))
+
+fn main() -> () with Console =
+    let list = handle flags():
+        Ask.flag(n) => if n < 5: resume(true) else: resume(false)
+        Ask.small(_n) => resume(1)
+        Ask.found(_n) => resume(Maybe.Nothing)
+        return(r) => [r]
+    Console.printLine(list.show())
+    let fraction = handle Ask.small(8):
+        Ask.flag(_n) => resume(true)
+        Ask.small(n) =>
+            let m = n.wrappingMul(2)
+            if m < 10: resume(3) else: resume(-1)
+        Ask.found(_n) => resume(Maybe.Nothing)
+        return(r) => if r < 0: 1.5 else: 2.5
+    Console.printLine(fraction.show())
+    let text = handle search():
+        Ask.flag(_n) => resume(true)
+        Ask.small(_n) => resume(1)
+        Ask.found(n) => match n:
+            0 => resume(Maybe.Just(1))
+            k =>
+                let j = k.wrappingAdd(1)
+                if j < 5: resume(Maybe.Nothing) else: resume(Maybe.Just(j))
+        return(r) => "<".concat(r.show()).concat(">")
+    Console.printLine(text)
+
+    /// The other branch is never taken, so it may do what it likes with `resume`.
+    let taken = handle flags():
+        Ask.flag(_n) => if 0 < 1: resume(1 < 1) else: append(resume(true), resume(true))
+        Ask.small(_n) => resume(1)
+        Ask.found(_n) => resume(Maybe.Nothing)
+        return(r) => [r]
+    Console.printLine(taken.show())

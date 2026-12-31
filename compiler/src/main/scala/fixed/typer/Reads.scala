@@ -19,9 +19,9 @@ object Reads:
     * `f32Le`, which have no law, keep it on any type but these.
     */
   def read(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
-    def own(a: Tree) = s.typeOf(a).exists(of => isArray(s, of) || isOwn(s, of, "Raster"))
+    def own(a: Tree) = OpenTypes.of(s, a).exists(of => isArray(s, of) || isOwn(s, of, "Raster"))
     def in(bounds: List[String], last: Int = 0) =
-      val g = RangeGoal(s, ctx, t.span, arrays = true, branches = true)
+      val g = RangeGoal(s, ctx, t.span, arrays = true)
       val found = g.positionIn(t.receiver, t.args.toList.flatten.zip(bounds), last)
       s.types.recordRead(t, found)
       val sure = found.exists(_.left.isEmpty) && g.onCalls.forall(own) && (last == 0 || own(t.receiver))

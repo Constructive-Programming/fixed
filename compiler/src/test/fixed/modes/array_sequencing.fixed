@@ -1,16 +1,13 @@
 use std.io.Console
 
-// `Sequencing` of an array, for each kind of element: a number, a flat record, one that holds references, a string, a
-// list, a function, an array and a record too large to be flat. `shared` keeps the array, so its references are counted
-// once more; `alone` gives it up, so they move.
+// `Sequencing` of an array of flat elements: a number, a flat record and one that holds references
+// (`array_sequencing_references` has the others). `shared` keeps the array, so its references are counted once more;
+// `alone` gives it up, so they move.
 data Point:
     Point(x: f32, y: f32, z: f32)
 
 data Named:
     Named(id: u64, name: String, tags: List of u64)
-
-data Large:
-    Large(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, name: String)
 
 data Chain of A:
     Link(value: A, rest: Chain of A)
@@ -26,9 +23,7 @@ Chain satisfies Sequencing of A:
         Chain.Link(_, t) => t
         Chain.End => Chain.End
 
-fn texts(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
 fn octets(n: u64) -> Array of u8 = Updating.tabulate(n, (i) -> (i % 256).toU8())
-fn large(n: u64) -> Large = Large.Large(n, 1, 2, 3, 4, 5, 6, 7, n.show())
 fn named(n: u64) -> Named = Named.Named(n, n.show(), [n, n])
 
 fn joined(parts: List of String, by: String) -> String = parts.fold("", (all, p) -> if all == "": p else: all.concat(by).concat(p))
@@ -76,16 +71,10 @@ fn main() -> () with Console =
     both(() -> Updating.tabulate(3, (i) -> i % 2 == 0), true, (b) -> b.show())
     both(() -> Updating.tabulate(3, (i) -> Point.Point(i.toF32(), 0.5, 0.25)), Point.Point(9.0, 9.0, 9.0), (p) -> p.show())
     both(() -> Updating.tabulate(3, named), named(9), (n) -> n.show())
-    both(() -> Updating.tabulate(3, (i) -> "s".concat(i.show())), "nine", (s) -> s)
-    both(() -> Updating.tabulate(3, (i) -> [i, i.wrappingAdd(1)]), [9], (l) -> l.show())
-    both(() -> Updating.tabulate(3, (i) -> (n: u64) -> n.wrappingAdd(i)), (n) -> n.wrappingMul(9), (f) -> f(10).show())
-    both(() -> Updating.tabulate(3, (i) -> onto("in", texts(i))), texts(1), (a) -> a.show())
-    both(() -> Updating.tabulate(3, large), large(9), (l) -> l.show())
     Console.printLine(bytes(octets(3)).show())
     Console.printLine(points(Updating.tabulate(2, (i) -> Point.Point(i.toF32(), 0.0, 0.0))).show())
     Console.printLine(names(Updating.tabulate(2, named)).show())
     Console.printLine(from("a", ["b", "c"]).show())
-    Console.printLine(from(large(1), [large(2)]).show())
     Console.printLine(from(1 is u16, []).show())
     Console.printLine(fromChain(named(1), Chain.Link(named(2), Chain.Link(named(3), Chain.End))).show())
     Console.printLine(into("a", ["b", "c"], Chain.Link("z", Chain.End)).show())

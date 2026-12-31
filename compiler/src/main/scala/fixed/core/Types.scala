@@ -246,13 +246,13 @@ object EffectRowF:
   given Traverse[EffectRowF] = Basis.traverse
   val empty: EffectRow = EffectRowF(Nil)
 
-/** Whole-number operators permitted in a refinement argument. */
-enum ArithmeticOp(val symbol: String):
-  case Add extends ArithmeticOp("+")
-  case Sub extends ArithmeticOp("-")
-  case Mul extends ArithmeticOp("*")
-  case Div extends ArithmeticOp("/")
-  case Mod extends ArithmeticOp("%")
+/** The operators of arithmetic in a type. `symbol` is the source spelling. */
+enum Arithmetic(val symbol: String):
+  case Add extends Arithmetic("+")
+  case Sub extends Arithmetic("-")
+  case Mul extends Arithmetic("*")
+  case Div extends Arithmetic("/")
+  case Mod extends Arithmetic("%")
 
 /** A value argument in a type. `Op` is arithmetic on whole numbers (`spec/type_system.md` Rule 6.3.3). */
 enum SymbolicTerm:
@@ -262,7 +262,7 @@ enum SymbolicTerm:
   case LitBool(value: Boolean)
   case LitString(value: String)
   case BoundVar(sym: SymbolId)
-  case Op(op: ArithmeticOp, left: SymbolicTerm, right: SymbolicTerm)
+  case Op(op: Arithmetic, left: SymbolicTerm, right: SymbolicTerm)
 
   /** The parameters that the term names. */
   def names: List[SymbolId] = this match

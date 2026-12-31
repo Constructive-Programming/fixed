@@ -1,0 +1,29 @@
+/// An element of an array of records at an index that is itself a field of a record a call gives.
+use std.io.Console
+
+data Rec(n: u64, s: String, m: u64)
+
+data Big(a: u64, b: u64, c: u64)
+
+fn big(n: u64) -> Big = Big.Big(n, 10, n.wrappingSub(2))
+
+fn picked(n: u64) -> String with OutOfBounds =
+    let v = big(n)
+    let xs = Updating.tabulate(2, (i) -> Rec.Rec(i, "a".concat(i.show()), i)) is Array of Rec
+    xs.at(v.c).s
+
+fn put(n: u64) -> u64 =
+    let v = big(n)
+    let xs = Updating.tabulate(2, (i) -> Rec.Rec(i, "a", i)) is Array of Rec
+    let ys = if v.c < xs.size(): xs.set(v.c, Rec.Rec(40, "b", 2)) else: xs
+    ys.fold(0, (sum, r) -> sum.wrappingAdd(r.n))
+
+fn main() -> () with Console =
+    let r = handle picked(3):
+        OutOfBounds.outOfBounds() => "out"
+    Console.printLine(r)
+    let s = handle picked(9):
+        OutOfBounds.outOfBounds() => "out"
+    Console.printLine(s)
+    Console.printLine(put(2).show())
+    Console.printLine(put(3).show())

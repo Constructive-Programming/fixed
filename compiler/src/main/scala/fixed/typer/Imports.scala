@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
+import cats.Traverse
+import fixed.ast.{PropDecls, Tree, Trees}
 import fixed.core.*
 
 /** The satisfactions that dependency packages export (`spec/compilation_model.md` Rule CM7.1). In the source an
@@ -38,7 +39,7 @@ object Imports:
     for
       (pkg, decls) <- modules.toList
       case d: Trees.CapDecl <- decls
-      props = fixed.ast.PropDecls.declaredIn(d.body).filterNot(_.assumed) if props.nonEmpty
+      props = PropDecls.declaredIn(d.body).filterNot(_.assumed) if props.nonEmpty
       cap <- s.symbols.modules.get(pkg).flatMap(_.get(d.name)).toList if reached(cap.toInt)
     yield Laws(pkg, cap, d, props)
 
@@ -55,7 +56,7 @@ object Imports:
     * package does not export has an error here, which is dropped, and is `unread`.
     */
   def typed(s: TyperState): TyperState =
-    val (done, imported) = cats.Traverse[List].mapAccumulate(s, s.imported) { (si, l) =>
+    val (done, imported) = Traverse[List].mapAccumulate(s, s.imported) { (si, l) =>
       val scope = si.symbols.prelude ++ si.symbols.modules.getOrElse(l.pkg, Map.empty)
       l.props.foldLeft((si, l)) { case ((sj, lj), p) =>
         val next = PropTyper.capProps(sj.copy(symbols = sj.symbols.copy(scope = scope)), l.decl.copy(body = List(p)))

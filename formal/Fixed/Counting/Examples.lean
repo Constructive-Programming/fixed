@@ -118,6 +118,15 @@ def worded (from' : String) :=
 #guard problems 2 (made ++ worded "ov") = some []
 #guard problems 2 (made ++ worded "oz") = some ["f: fx_word makes a value while an abort may be pending"]
 
+/-- Its caller takes the cell apart unless `test`, which a copy of the test for an abort is, says that there is none:
+    then the word is one of zeros. -/
+def unpacked (test : String) :=
+  s!"fn f 1 oz 0 L bv c made 0 L oa r fx_aborting 0 0 0 0 L ob m oa L ww i oz X bv R _ L wu i {test} X bv R _ " ++
+    "L bx g bv 0 D bx X bv L wv r fx_words 0 0 0 1 bx R wv R wu " ++
+    "L bw r fx_word 0 0 0 2 ww _ L ot r fx_aborting 0 0 0 0 L ou i ot R _ X bw R _ R _"
+#guard problems 2 (made ++ unpacked "ob") = some []
+#guard problems 2 (made ++ unpacked "oz") = some ["f: fx_word makes a value while an abort may be pending"]
+
 /-- A frame for a yield is made only where the program yields, and then no abort is pending. -/
 def yielded (yes no : String) :=
   s!"fn f 0 L ov c made 0 L oy r fx_yielding 0 0 0 0 L oz i oy {yes} {no} R _"

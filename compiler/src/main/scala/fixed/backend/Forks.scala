@@ -37,7 +37,8 @@ private[backend] object Forks:
     */
   def laneName(at: Int, n: Int, steps: Boolean): String = s"par.$at.${if steps then "steps" else ""}$n"
 
-  private def steps(f: String): Boolean = f.startsWith("steps", par(f).length + 1)
+  /** Whether the steps of the `tabulate` that lane `f` is are the lanes. */
+  def steps(f: String): Boolean = lane(f) && f.startsWith("steps", par(f).length + 1)
 
   /** Whether `f` is a lane of a `par`, or a copy of one: `par` is a keyword, so no name of a program starts so. */
   def lane(f: String): Boolean = f.startsWith("par.")

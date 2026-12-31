@@ -5,6 +5,7 @@
 **Status:** Draft v0.2.49
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-30
+**Why this document exists.** Both analyses were proposed as optional plugins. Both turned out to be things the compiler needs for itself: counters are the input of measured selection and specialisation (`spec/properties.md` Rule P7.9), and counting inhabitants is already done three times (exhaustiveness, generators, layout). They are therefore compiler passes with reports, and tools outside the compiler read those reports and the package interface. The decisions are recorded in `docs/decisions/P5-reports-and-tools.md`.
 
 **Changes from v0.2.48.** Rule RP5.5: `E115`, an `else` on a requirement that cannot be tested, the next free number, class 8.
 
@@ -123,8 +124,6 @@
 **Changes from v0.2.12.** Rule RP5.5: the props line counts the four statuses (`props: P proved, A assumed, O open, F failed`, `spec/properties.md` Rule P7.7.b); `W108` and `W109` join the table of warning codes; `E100` and `E106` are among the codes the compiler emits.
 
 **Changes from v0.2.11.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the specification status `tested` is retired (Rule RP3.2); execution coverage comes from `fixed test --coverage` and instrumented runs (Rules RP3.2–RP3.4); Rule RP3.5 serves the falsifier; Rule RP4.3 cites finite enumeration in the prover (`spec/properties.md` Rule P7.3); Rule RP5.4 drops results obtained under another binding; Rule RP5.5 lists the commands of P8 (`fixed compile`, `link`, `ship`, `release`; `fixed falsify`, `test`, `bench`), retires `--no-pbt`, `--strict-pbt` and `fixed verify`, and keeps class `19` for `fixed falsify`.
-
-**Why this document exists.** Both analyses were proposed as optional plugins. Both turned out to be things the compiler needs for itself: counters are the input of measured selection and specialisation (`spec/properties.md` Rule P7.9), and counting inhabitants is already done three times (exhaustiveness, generators, layout). They are therefore compiler passes with reports, and tools outside the compiler read those reports and the package interface. The decisions are recorded in `docs/decisions/P5-reports-and-tools.md`.
 
 ## 1. Scope
 

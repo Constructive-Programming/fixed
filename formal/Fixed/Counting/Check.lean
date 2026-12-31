@@ -394,7 +394,14 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
         unless s.isFree y || s.own.contains (s.root y) do throw s!"{shown names y} is renamed, but not owned"
         return some { s with same := (x, s.root y) :: s.same }
       else some <$> takeAtom names s a "is converted"
-    | _ => return some (give (← takeAtom names s a "is renamed") x c static)
+    | _ =>
+      let s := give (← takeAtom names s a "is renamed") x c static
+      -- A copy of a test's result asks the same.
+      return some (match a with
+        | .var y _ => match s.tests.lookup y with
+          | some t => { s with tests := (x, t) :: s.tests }
+          | none => s
+        | _ => s)
   | .prim aborts => return some (if aborts then pend s x else s)
   | .call f to as => some <$> call g names s x c f to last as
   | .catch f as => some <$> call g names s x c f .heap false as
@@ -549,7 +556,7 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
     -- Several words that are not lent have owners that nothing names here.
     let constant := known.free && !(a matches .var _ .words)
     return if constant then { t' with free := x :: t'.free } else match a, t.pending with
-      | .var y .counted, .maybe zs =>
+      | .var y _, .maybe zs =>
         if (zs.map t.root).contains (t.root y) then { t' with pending := .maybe (x :: zs) } else t'
       | _, _ => t'
   let out := fun (a : Atom) (t : State) => do

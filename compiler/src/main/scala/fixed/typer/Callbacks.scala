@@ -37,7 +37,7 @@ object Callbacks:
         }
         val asked = passed(own, values)(using inner)
         asked.foldLeft(typed) { case (si, (o, v, _)) =>
-          establish(si, Met(si.symbols.refinementsOf(o), asked), si.symbols(o).info, v, v.span)(using
+          establish(si, Met(si.symbols.refinementsOf(o), asked), si.symbols(o).info, v, span)(using
             inner.copy(met = inner.met ++ met)
           )
         }

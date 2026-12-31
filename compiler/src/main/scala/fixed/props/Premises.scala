@@ -47,7 +47,7 @@ private[fixed] object Premises:
     case _                                                          => false
   }
 
-  /** The homes of `unit`'s props, in source order, named as [[Props.declared]] names them. */
+  /** The homes of `unit`'s props, in source order, named as [[PropDecls.declared]] names them. */
   def homes(unit: Program): List[Home] =
     val symbols = unit.symbols
     def closure(cap: SymbolId) = unit.typing.fold(List(cap))(_.members.closure(cap).toList.map(SymbolId(_)))

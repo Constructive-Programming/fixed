@@ -828,11 +828,21 @@ object PackageAnalysis:
       case r: Trees.NamedRef           => r.ofArg.fold(r.name)(a => s"${r.name} of ${renderTree(a)}")
       case Trees.IsBound(bs, _)        => s"is ${bs.map(renderTree).mkString(" + ")}"
       case Trees.NamedAlias(n, bs, _)  => s"$n is ${bs.map(renderTree).mkString(" + ")}"
+      case Trees.UnitType(_)           => "()"
       case Trees.TupleArrowLhs(es, _)  => s"(${es.map(renderTree).mkString(", ")})"
-      case Trees.EffectRow(es, _)      => es.map(renderTree).mkString("(", " + ", ")")
-      case Trees.WithClause(row, _)    => renderTree(row)
-      case Trees.Ident(n, _)           => n
-      case other                       =>
+      case a: Trees.ArrowType          =>
+        val from = a.lhs match
+          case Trees.TupleArrowLhs(ts, _) =>
+            ts.zipWithIndex
+              .map((t, i) => a.names.lift(i).flatten.fold("")(n => s"$n: ") + renderTree(t))
+              .mkString("(", ", ", ")")
+          case one => renderTree(one)
+        val row = a.withClause.fold("")(w => s" with ${renderTree(w)}")
+        s"($from -> ${renderTree(a.rhs)}$row)"
+      case Trees.EffectRow(es, _)   => es.map(renderTree).mkString("(", " + ", ")")
+      case Trees.WithClause(row, _) => renderTree(row)
+      case Trees.Ident(n, _)        => n
+      case other                    =>
         other.span.file match
           case Some(sf) if other.span.start >= 0 && other.span.end <= sf.length && other.span.start <= other.span.end =>
             sf.content.substring(other.span.start, other.span.end).trim

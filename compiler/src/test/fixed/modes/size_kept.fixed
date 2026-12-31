@@ -34,16 +34,6 @@ fn bumped(b: Boxed) -> Boxed with Overflow =
 
 fn squares() -> Raster of u64 with Overflow = Grid.tabulate(3, 2, (_x, _y) -> 0)
 
-// The array has no type of its own here: `ordered` gives back what it got, so only a bound says what that is.
-fn ordered(w: Own, i: u64 is within(w), j: u64 is within(w)) -> Own with OutOfBounds =
-    let (x, y) = (w.at(i), w.at(j))
-    if x < y: w.set(i, y).set(j, x) else: w
-
-fn falling() -> String with OutOfBounds =
-    let start = Updating.tabulate(4, (i) -> i.wrappingMul(3))
-    let a = upto(4).fold(start, (w, i) -> upto(i).fold(w, (v, j) -> ordered(v, j, i)))
-    joined(upto(4).map((i) -> a.at(i).show()))
-
 data Halves:
     Halves(left: Own, right: Own)
 
@@ -51,12 +41,21 @@ fn long(n: u64) -> cap of Halves =
     prop both: Self.left.size() == n && Self.right.size() == n
 
 // A data value passed on, by a fold in a fold: each step swaps the two values of its position.
-fn swapped(n: u64, p: Halves is long(n)) -> Halves is long(n) =
+fn exchanged(n: u64, p: Halves is long(n)) -> Halves is long(n) =
     upto(3).fold(p, (q, _k) -> upto(n).fold(q, (r, i) -> match r:
         Halves.Halves(a, b) =>
             let v = a.at(i)
             Halves.Halves(a.set(i, b.at(i)), b.set(i, v))
     ))
+// The array has no type of its own here: `swapped` gives back what it got, so only a bound says what that is.
+fn swapped(w: Own, i: u64 is within(w), j: u64 is within(w)) -> Own with OutOfBounds =
+    let (x, y) = (w.at(i), w.at(j))
+    if x < y: w.set(i, y).set(j, x) else: w
+
+fn falling() -> String with OutOfBounds =
+    let start = Updating.tabulate(4, (i) -> i.wrappingMul(3))
+    let a = upto(4).fold(start, (w, i) -> upto(i).fold(w, (v, j) -> swapped(v, j, i)))
+    joined(upto(4).map((i) -> a.at(i).show()))
 
 fn main() -> () with Console + Overflow + OutOfBounds =
     let a = last(Updating.tabulate(5, (i) -> i))
@@ -65,7 +64,7 @@ fn main() -> () with Console + Overflow + OutOfBounds =
     Console.printLine(joined(upto(3).map((i) -> b.at(i).show())))
     let g = diagonal(squares())
     Console.printLine(joined(upto(6).map((i) -> g.pixels.at(i).show())))
-    Console.printLine(falling())
-    let p = swapped(3, Halves.Halves(Updating.tabulate(3, (i) -> i), Updating.tabulate(3, (_i) -> 10)))
+    let p = exchanged(3, Halves.Halves(Updating.tabulate(3, (i) -> i), Updating.tabulate(3, (_i) -> 10)))
     Console.printLine(joined(upto(3).map((i) -> p.left.at(i).show())))
     Console.printLine(joined(upto(3).map((i) -> p.right.at(i).show())))
+    Console.printLine(falling())

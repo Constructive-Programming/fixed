@@ -204,7 +204,8 @@ private[backend] trait Arrays:
           )
         case "tabulate" =>
           val f = fresh("f", CType.Boxed)
-          val (name, witness) = tabulate(t, access, Span.NoSpan)
+          val (name, witness) =
+            tabulate(t, access, Span.NoSpan, resumed = unit.packageName.nonEmpty || anyCapturingClause)
           built(List(i, f), CType.Boxed)(
             result(Rhs.Call(name, List(i, f) ++ witness, runtime = false), CType.Boxed)
           )
@@ -218,28 +219,35 @@ private[backend] trait Arrays:
     arrayAccess(t, s.span) match
       case None         => unsupported(s.span, s"`${s.qualifier}.${s.method}` at ${symbols.render(t)}", k)
       case Some(access) =>
-        val (name, witness) = tabulate(t, access, s.span)
+        val resumed = !Forks.steps(owner.value) && s.args.exists(_.lastOption.exists(rowMayCapture(_, sc)))
+        val (name, witness) = tabulate(t, access, s.span, resumed)
         all(s.args.getOrElse(Nil), sc)(as => bind(Rhs.Call(name, as ++ witness, runtime = false), s, sc)(k))
 
-  /** The function that [[arrayTabulate]] calls, and the element's witness, which it takes last, if it needs one. */
-  private def tabulate(t: Type, access: Access, span: Span): (String, List[Atom.Var]) =
+  /** The function that [[arrayTabulate]] calls, and the element's witness, which it takes last, if it needs one. Where
+    * `f` may suspend the loop, each shot of a continuation that is `resumed` more than once goes on with the same array:
+    * it writes to one of its own. The steps that a `par` runs in lanes are never suspended (`E113`).
+    */
+  private def tabulate(t: Type, access: Access, span: Span, resumed: Boolean): (String, List[Atom.Var]) =
     val elem = arrayElement(t).fold(CType.Unit)(ctype(_, span))
     val u64 = CType.Int(64, signed = false)
     val witness = access.width.left.toOption.toList
     val array = if witness.isEmpty then symbols.render(t) else "Array of _"
-    val name = s"$array${Arrays.tabulate}"
-    val loop = s"$array${Arrays.loop}"
+    val shots = if resumed then "Resumed" else ""
+    val name = s"$array${Arrays.tabulate}$shots"
+    val loop = s"$array${Arrays.loop}$shots"
     instance(loop) {
       val (a, i, n, f) = (fresh("a", CType.Boxed), fresh("i", u64), fresh("n", u64), fresh("f", CType.Boxed))
       val (done, v, put, next) =
         (fresh("done", CType.Bool), fresh("v", elem), fresh("put", CType.Unit), fresh("i", u64))
-      val again = Expr.Let(
+      def again(to: Atom) = Expr.Let(
         next,
         Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(i, Atom.IntC(1, u64))),
-        result(Rhs.Call(loop, List(a, next, n, f) ++ witness, runtime = false), CType.Boxed)
+        result(Rhs.Call(loop, List(to, next, n, f) ++ witness, runtime = false), CType.Boxed)
       )
-      val step =
-        Expr.Let(v, Rhs.CallClosure(f, List(i)), Expr.Let(put, access.call("put", List(a, i, v)), again))
+      val stored =
+        if resumed then arrayPut(a, i, v, access, span)(again)
+        else Expr.Let(put, access.call("put", List(a, i, v)), again(a))
+      val step = Expr.Let(v, Rhs.CallClosure(f, List(i)), stored)
       val body =
         Expr.Let(done, Rhs.Prim(PrimOp.Ge, List(i, n)), result(Rhs.If(done, Expr.Ret(a), step), CType.Boxed))
       Fn(loop, List(a, i, n, f) ++ witness, CType.Boxed, body)

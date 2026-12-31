@@ -67,12 +67,12 @@ private[typer] object ValueArguments:
   private def literal(t: SymbolicTerm, at: Span): Option[Tree] =
     def signed(minus: Boolean, l: Tree) = if minus then Trees.UnaryOp(Trees.UnaryOperator.Neg, l, at) else l
     t match
-      case SymbolicTerm.LitInt(v)                        => Some(signed(v < 0, Trees.IntLit(v.abs, at)))
-      case SymbolicTerm.LitFloat(v)                      => Some(signed(v < 0, Trees.FloatLit(v.abs, at)))
-      case SymbolicTerm.LitBool(b)                       => Some(Trees.BoolLit(b, at))
-      case SymbolicTerm.LitChar(c)                       => Some(Trees.CharLit(c, at))
-      case SymbolicTerm.LitString(v)                     => Some(Trees.StringLit(v, at))
-      case _: SymbolicTerm.BoundVar | _: SymbolicTerm.Op => None
+      case SymbolicTerm.LitInt(v)    => Some(signed(v < 0, Trees.IntLit(v.abs, at)))
+      case SymbolicTerm.LitFloat(v)  => Some(signed(v < 0, Trees.FloatLit(v.abs, at)))
+      case SymbolicTerm.LitBool(b)   => Some(Trees.BoolLit(b, at))
+      case SymbolicTerm.LitChar(c)   => Some(Trees.CharLit(c, at))
+      case SymbolicTerm.LitString(v) => Some(Trees.StringLit(v, at))
+      case _                         => None
 
   /** Whether `t` only reads a name, so that it can be left out. */
   private def named(t: Tree): Boolean = t match

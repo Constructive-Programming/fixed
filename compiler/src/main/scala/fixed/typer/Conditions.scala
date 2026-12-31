@@ -1,32 +1,32 @@
 package fixed.typer
 
 import fixed.ast.{IntLiteral, Tree, Trees}
-import fixed.core.ArithmeticOp
+import fixed.core.Arithmetic
 import fixed.prover.{CmpOp, Formula, Term}
 
 /** The operators of a condition as the prover has them. */
 object Conditions:
-  val operators: Map[Trees.BinOperator, ArithmeticOp] =
-    import Trees.BinOperator as B
-    Map(
-      B.Add -> ArithmeticOp.Add,
-      B.Sub -> ArithmeticOp.Sub,
-      B.Mul -> ArithmeticOp.Mul,
-      B.Div -> ArithmeticOp.Div,
-      B.Mod -> ArithmeticOp.Mod
-    )
-
-  def arithmetic(op: ArithmeticOp): (Term, Term) => Term = op match
-    case ArithmeticOp.Add => Term.Add.apply
-    case ArithmeticOp.Sub => Term.Sub.apply
-    case ArithmeticOp.Mul => Term.Mul.apply
-    case ArithmeticOp.Div => Term.Div.apply
-    case ArithmeticOp.Mod => Term.Mod.apply
-
   /** The comparison operators of Fixed and the prover's. */
   val comparison: Map[Trees.BinOperator, CmpOp] =
     import Trees.BinOperator as B
     Map(B.Eq -> CmpOp.Eq, B.Neq -> CmpOp.Neq, B.Lt -> CmpOp.Lt, B.Le -> CmpOp.Le, B.Gt -> CmpOp.Gt, B.Ge -> CmpOp.Ge)
+
+  /** The arithmetic operators of Fixed as a type has them. */
+  val inType: Map[Trees.BinOperator, Arithmetic] =
+    import Trees.BinOperator as B
+    import Arithmetic.*
+    Map(B.Add -> Add, B.Sub -> Sub, B.Mul -> Mul, B.Div -> Div, B.Mod -> Mod)
+
+  /** The arithmetic operators of a type as the prover has them. */
+  def term(op: Arithmetic): (Term, Term) => Term = op match
+    case Arithmetic.Add => Term.Add.apply
+    case Arithmetic.Sub => Term.Sub.apply
+    case Arithmetic.Mul => Term.Mul.apply
+    case Arithmetic.Div => Term.Div.apply
+    case Arithmetic.Mod => Term.Mod.apply
+
+  /** The arithmetic operators of Fixed and the prover's. */
+  val arithmetic: Map[Trees.BinOperator, (Term, Term) => Term] = inType.map((b, op) => b -> term(op))
 
   /** `a && b`, `a || b` and `a implies b`: the operands, and the formula the connective makes of theirs. */
   object Connective:
