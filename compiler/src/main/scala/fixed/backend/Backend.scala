@@ -347,7 +347,8 @@ object Backend:
           lower.yieldSites.toMap,
           lower.yieldClosures.toSet,
           lower.yieldTables.toSet,
-          lower.flat
+          lower.flat,
+          Core.running(cleaned, versionRoots)
         )
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a

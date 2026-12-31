@@ -46,17 +46,22 @@ object Yields:
       case Rhs.Call(f, _, true)      => Some(pkg && Exports.imported(f))
       case _                         => None
 
+  /** Only the functions `running` have frames: `fx.resume` calls the code of each frame, so one of a function that
+    * never runs would make that code run as far as a later pass can tell (`E113`).
+    */
   def apply(
       fns: List[Fn],
       isPackage: Boolean = false,
       sites: Map[String, YieldSite] = Map.empty,
       closures: Set[String] = Set.empty,
       tables: Set[String] = Set.empty,
-      flat: Boolean = true
+      flat: Boolean = true,
+      running: String => Boolean = _ => true
   ): List[Fn] =
     val propagated = if isPackage then propagateClosures(fns, closures) else closures
     val ctx = YieldCtx(isPackage, propagated, tables)
-    if !hasYields(fns, ctx) then fns else Rewriter(fns, isPackage, sites, propagated, tables, flat).run()
+    val (run, idle) = fns.partition(f => isPackage || running(f.name))
+    if !hasYields(fns, ctx) then fns else Rewriter(run, idle, isPackage, sites, propagated, tables, flat).run()
 
   /** In a package, close the marked closure variables under `Move` aliases and positional forwarding through direct
     * calls and handler-subject catches, so a renamed or forwarded marker can never drop a capturing call.
@@ -117,7 +122,7 @@ object Yields:
   /** The functions of a program that may yield; none if no operation captures. */
   def yieldingFunctions(fns: List[Fn], sites: Map[String, YieldSite]): Set[String] =
     if !hasYields(fns, YieldCtx(false, Set.empty, Set.empty)) then Set.empty
-    else Rewriter(fns, false, sites, Set.empty, Set.empty, true).yieldingFunctions
+    else Rewriter(fns, Nil, false, sites, Set.empty, Set.empty, true).yieldingFunctions
 
   sealed private trait SlotTree
   final private case class Leaf(index: Int, ctype: CType) extends SlotTree
@@ -125,6 +130,7 @@ object Yields:
 
   final private class Rewriter(
       original: List[Fn],
+      idle: List[Fn],
       isPackage: Boolean,
       sites: Map[String, YieldSite],
       yieldClosures: Set[String],
@@ -877,7 +883,7 @@ object Yields:
         else extra += makeFallbackWrapper(site, subject, opRet)
       }
       val generic = pending.values.filterNot(f => concreteTags(f.tag)).toList.map(f => f.tag -> buildGeneric(f))
-      val all0 = split ++ concreteFns.values.toList ++ generic.map(_._2) ++ extra.toList
+      val all0 = split ++ concreteFns.values.toList ++ generic.map(_._2) ++ extra.toList ++ idle
       val usesResume = all0.exists(f =>
         Core.lets(f.body).exists {
           case (_, Rhs.Call(`resume`, _, false)) => true

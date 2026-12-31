@@ -405,10 +405,10 @@ object Core:
       case _                            => Nil
     }.toSet
 
-  /** The functions of `fns` that run: those `main` reaches, or all where there is no `main`. */
-  def running(fns: List[Fn]): Set[String] =
+  /** The functions of `fns` that run: those `main` and `roots` reach, or all where there is no `main`. */
+  def running(fns: List[Fn], roots: Iterable[String] = Nil): Set[String] =
     val byName = fns.map(f => f.name -> f).toMap
-    if byName.contains("main") then reach(Set("main"), byName) else byName.keySet
+    if byName.contains("main") then reach(roots.toSet + "main", byName) else byName.keySet
 
   /** Every function reachable from `from`, closures' code included. */
   def reach(from: Set[String], byName: collection.Map[String, Fn]): Set[String] =
