@@ -1739,7 +1739,9 @@ Whitespace       = (* space; tab is a v0.3 error *) ;
      Top-level item:
        `use`, `using`, `fn`, `fip`, `cap`, `data`, `effect`, `linear`,
        `affine`, `multishot`, `type`, `mod`, `pub`, UPPER_IDENT (start of a
-       satisfies declaration), EOF.
+       satisfies declaration), EOF. After an item with an error, what is
+       left of it on indented lines is skipped first: an item starts on a
+       line that is not indented.
 
      Block body:
        NEWLINE at the block's indent, DEDENT, plus any top-level anchor.
