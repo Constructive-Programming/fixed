@@ -57,7 +57,7 @@ object Typer:
         (typedAll(s, args)._1, Type.TypeRef(s.symbols.prelude("String"), Nil))
       case Trees.Pipe(lhs, rhs, span)           => typedPipe(s, lhs, rhs, span)
       case Trees.Ascribed(e, _: Trees.Lane, _)  => Effects.lane(s)(typedExpr(_, e, pt))
-      case Trees.Ascribed(e, b: Trees.Built, _) => typedUnfolded(s, e, b)
+      case Trees.Ascribed(e, b: Trees.Built, _) => typedUnfolded(s, e, b, pt)
       case t: Trees.Ascribed                    =>
         val (s1, ty) = Ascriptions.typed(s, t)
         (Ranges.ascribed(s1, t), ty)
@@ -265,14 +265,19 @@ object Typer:
     (Ranges.established(Ranges.builderCall(LocalCalls.called(s3, t), t), t), ty)
 
   /** A plain `unfold` ([[Unfolding]]) of the data type `b` names. */
-  private def typedUnfolded(s: TyperState, e: Tree, b: Trees.Built)(using ctx: Context): (TyperState, Type) =
+  private def typedUnfolded(s: TyperState, e: Tree, b: Trees.Built, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, of) = (ctx.self.filter(_ => b.of == "Self"), ctx.lookup(b.of)) match
       case (Some(self), _)  => (s, self)
       case (None, Some(id)) =>
         val (si, args) = Members.builtArgs(s, id, None)
         (si, Type.TypeRef(id, args))
       case (None, None) => (s, Type.NeverType)
-    (typedExpr(s1, e, Proto.ExpectedType(of))._1, of)
+    (typedExpr(expecting(s1, of, pt), e, Proto.ExpectedType(of))._1, of)
+
+  /** The type `t` of a codata value known as `pt` expects it, before the functions in it extend its row (Rule 7.7.b). */
+  private def expecting(s: TyperState, t: Type, pt: Proto): TyperState = (t, pt.expected) match
+    case (Type.TypeRef(data, _), Some(e)) if Codata.is(s.symbols, data) => s.tryUnify(e, t).getOrElse(s)
+    case _                                                              => s
 
   /** Apply a function type to `args`; `None` is a member selected without `(...)`, which reads a
     * zero-parameter member. A result type not known yet is the primitive type that `pt` expects, if it does,
@@ -689,17 +694,32 @@ object Typer:
         case _ => (s4, ty)
       (Ranges.built(s5, owner, t), resultType)
     else
-      Unfolding.refused(t).filter(_ => s.symbols(owner).kind == SymKind.Data)
-        .fold(staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, at)))) {
-          (at, what, how) => (s.error(DiagCode.T006, at, what, Some(how)), Type.NeverType)
-        }
+      if Codata.is(s.symbols, owner) && (t.method == "unfold" || t.method == "unfoldN") then
+        (
+          Codata.refused(s.symbols, owner, t).foldLeft(s)((si, no) => si.error(no.code, no.at, no.what, Some(no.how))),
+          Type.NeverType
+        )
+      else
+        Unfolding.refused(t).filter(_ => s.symbols(owner).kind == SymKind.Data)
+          .fold(staticMember(s, t, owner, pt, resolved.orElse(Members.static(s, owner, t.method, at)))) {
+            (at, what, how) => (s.error(DiagCode.T006, at, what, Some(how)), Type.NeverType)
+          }
 
   /** `T.m(args)` with `m` found (or not) as `found`. */
-  private def staticMember(s: TyperState, t: Trees.StaticCall, owner: SymbolId, found: Option[(TyperState, Type)])(
+  private def staticMember(
+      s: TyperState,
+      t: Trees.StaticCall,
+      owner: SymbolId,
+      pt: Proto,
+      found: Option[(TyperState, Type)]
+  )(
       using Context
   ): (TyperState, Type) =
     found match
-      case Some((s1, member)) =>
+      case Some((s0, member)) =>
+        val s1 = member match
+          case Type.ArrowType(_, r, _) => expecting(s0, r, pt)
+          case _                       => s0
         s1.types.recordMethod(t, member)
         val (s2, ty) = applyArgs(s1, member, t.args, t.span)(using UnfoldBounds.passing(s1, t))
         val s3 =

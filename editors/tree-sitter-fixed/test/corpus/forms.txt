@@ -668,3 +668,56 @@ fn t(a: Tag of ("mm", u64, -5), b: Low of 3) -> u64 = 0
     (block_tail
       (postfix_expression
         (number)))))
+
+==================
+Codata declarations
+==================
+
+pub codata Stream of (E, A):
+    step: Step of (E, A) with E
+
+codata Lazy of A: force: A
+
+fn codata(codata: u64) -> u64 = codata
+
+---
+
+(source_file
+  (codata_decl
+    (type_identifier)
+    (of_args
+      (of_simple_arg
+        (type_identifier)
+        (type_identifier)))
+    (codata_block
+      (observation
+        (identifier)
+        (type_identifier)
+        (of_args
+          (of_simple_arg
+            (type_identifier)
+            (type_identifier)
+            (with_clause
+              (effect_row
+                (effect_bound
+                  (type_identifier)))))))))
+  (codata_decl
+    (type_identifier)
+    (of_args
+      (of_simple_arg
+        (type_identifier)))
+    (observation
+      (identifier)
+      (type_identifier)))
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (primitive_type
+          (identifier))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (identifier)))))

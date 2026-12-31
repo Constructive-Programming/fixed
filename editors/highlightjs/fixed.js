@@ -30,7 +30,7 @@
 
   return function fixed(hljs) {
     // Fixed v0.4.26 has 36 reserved words. `assume`, `strict`, `singular`,
-    // `rec` and `consume` are contextual and are handled by the modes below.
+    // `codata`, `rec` and `consume` are contextual and are handled by the modes below.
     const KEYWORDS = {
       keyword:
         "if else match handle do let resume return " +
@@ -84,7 +84,7 @@
         sequence([/\bsingular\b/, /\s+/, /\bcap\b/, /\s+/, UPPER], { 1: "keyword", 3: "keyword", 5: "title.class" }),
         sequence([/\brec\b/, /\s+/, /(?=(?:fn|Self)\b)/], { 1: "keyword" }),
         sequence([/\bconsume\b/, /\s+/, /[a-z_][A-Za-z0-9_]*(?=\s*:)/], { 1: "keyword" }),
-        sequence([/\b(cap|data|effect|type)\b/, /\s+/, UPPER], { 1: "keyword", 3: "title.class" }),
+        sequence([/\b(cap|data|codata|effect|type)\b/, /\s+/, UPPER], { 1: "keyword", 3: "title.class" }),
         sequence([/\bassume\b/, /\s+/, /\bprop\b/, /\s+/, LOWER], { 1: "keyword", 3: "keyword", 5: "title.function" }),
         sequence([/\bprop\b/, /\s+/, LOWER], { 1: "keyword", 3: "title.function" }),
         sequence([/\b[A-Z][A-Za-z0-9_]*\b/, /\s+/, /\bsatisfies\b/, /\s+/, UPPER], { 1: "title.class", 3: "keyword", 5: "title.class" }),

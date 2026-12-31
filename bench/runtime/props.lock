@@ -146,6 +146,8 @@
 {"kind":"budget","file":"records.fixed","budget":100000,"check":"250a631f45b6b3b18e85b367c6a9507d"}
 {"kind":"budget","file":"scratch_tree.fixed","budget":100000,"check":"f26f8a3d3926749a796f33ebfaa4e730"}
 {"kind":"budget","file":"shared_map.fixed","budget":100000,"check":"ea0c9d7764f8e6656ed3631213a7ffaa"}
+{"kind":"budget","file":"stream.fixed","budget":100000,"check":"e81c5f2860d203e84110763b15be7c1d"}
+{"kind":"budget","file":"stream_search.fixed","budget":100000,"check":"808572d6b39812e733a6d04fd6b25500"}
 {"kind":"budget","file":"strings.fixed","budget":100000,"check":"00a1d13ecfc8a93607c7ccc3e66f029f"}
 {"kind":"budget","file":"temps.fixed","budget":100000,"check":"45afba896745874f607860289899990d"}
 {"kind":"budget","file":"tree_twice.fixed","budget":100000,"check":"5d7f14616063868e7355655739ed9c24"}

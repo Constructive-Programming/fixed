@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.96
+**Status:** Draft v0.5.97
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-30
+**Last revised:** 2026-12-31
+
+**Changes from v0.5.96.** The memory report lists codata that is built, under `unfused` (`spec/type_system.md` Rule 7.7.d).
 
 **Changes from v0.5.95.** Rule MM14.2: a failure that owns nothing is not made on the heap. Rule MM14.3: a yield saves fewer continuation cells, as calls between an operation and its handler are merged. No program changes its result.
 
@@ -1259,6 +1261,7 @@ An RC operation at a concrete type names the value, and the operation and why: `
 - per data type lowered: its layout (`imm1` to `imm8`, `cell`, or `witness` where its arguments' witnesses decide it) and why (`spec/compilation_model.md` Rule CM3.5); a built-in `Array of A` is a `cell`, with its header (16 bytes), `len` at 16, and its elements packed from offset 24 at the width of the element type;
 - per `fold` / `unfold`: whether it is a fork site and, when it is not, the reason (`spec/quantities.md` Rule Q5.13.d);
 - per function: each fold left unfused whose structure a call builds for it (a derived fold, or a call of a function that folds on its spine, whose argument is the result of a call used once), at the fold or the call, with the reason (`spec/type_system.md` Rule 7.4.b.1): a step or `map` function with an effect in its row or that may reach a language panic (condition 4, nothing is promised); when the blocking effect is `Overflow` or `DivideByZero`, each unproved arithmetic site is reported as `unproved Overflow at line:col` or `unproved DivideByZero at line:col` from the final typer state; a consumer that is a baseline version whose type arguments are not known there (nothing is promised in a baseline version, Rule 7.4.b.1); a producer that is not an `unfold`, a builder or a transformer fusion inlines, or a structure on the way that is used again (condition 2); a consumer that fusion does not inline; or no fused form built for the shape. The last two name where the compiler falls short of the rule, when the site meets its conditions. With `--no-fusion` nothing is listed;
+- per function: each value of codata that it builds, also under `unfused`, where the value is made, with what needs it as a value (`spec/type_system.md` Rule 7.7.d);
 - per `unfold` and `unfoldN` whose step has another form than the first three of `spec/type_system.md` Rule 7.4.b: that it takes one native frame for each level, and the part of the step that is the reason (`unfolds` in the report);
 - per call of `para` that builds a function for each recursive field (`spec/type_system.md` Rule 7.4.g): the callback that is not known at the call, or that a callback does more with such a function than call it (`paras` in the report).
 

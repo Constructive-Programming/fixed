@@ -73,8 +73,8 @@ final class EmitLLVM(
   /** The jumps back to the emitted function's `loop` block: each one's own block, and what it passes to the phis. */
   private val jumps = mutable.ListBuffer.empty[(Label, List[String])]
 
-  /** The loops LLVM unrolls ([[LoopHints.short]]). */
-  private val short = mutable.Map.empty[String, Int]
+  /** The loops LLVM is told something of ([[LoopHints]]). */
+  private val hinted = mutable.Map.empty[String, (LoopHints.Hint, Int)]
   private val inlined = mutable.Map.empty[String, String].withDefaultValue("")
 
   /** The loops that count columns and rows, which the code emitted then does not divide for. */
@@ -87,9 +87,9 @@ final class EmitLLVM(
   private val kframeFns = mutable.Set.empty[String]
 
   def program(fns: List[Fn]): String =
-    short ++= LoopHints.short(fns)
+    hinted ++= LoopHints(fns)
     entries ++= Core.indirectEntries(fns)
-    val counted = Rows(fns, entries.toSet ++ exports.keySet ++ short.keySet)
+    val counted = Rows(fns, entries.toSet ++ exports.keySet ++ hinted.keySet)
     if counted.loops.nonEmpty then declared("rows") = Rows.declarations
     rows.withValue(counted)(module(counted.fns))
 
@@ -112,7 +112,7 @@ final class EmitLLVM(
     val globals = strings.map((s, name) => EmitLLVM.stringGlobal(name, s)).mkString + cells.lines +
       statics.values.mkString + built
     val decls = (EmitLLVM.always ++ declared.values).mkString("\n")
-    s"${InstanceIds.lines(failureKeys)}${if flat then ClosureLink.flat else ""}${EmitLLVM.types}$globals\n$decls\n\n$bodies${LoopHints.nodes(short.values)}"
+    s"${InstanceIds.lines(failureKeys)}${if flat then ClosureLink.flat else ""}${EmitLLVM.types}$globals\n$decls\n\n$bodies${LoopHints.nodes(hinted.values)}"
 
   /** Emit `fn`. When it is an indirect entry ([[Core.indirectEntries]]), a closure's code or a table entry, every parameter
     * after the closure or table, and the result, is an `i64` slot (Rule CM3.3(3)), so it narrows its parameters on entry
@@ -150,6 +150,9 @@ final class EmitLLVM(
     val (result, end) = value(fn.body, Label(if slots then "entry" else "loop"), Some(fn))
     val retType = if slots then "i64" else EmitLLVM.llType(fn.ret)
     if end.nonEmpty then leave(fn, result, Core.result(fn.body))
+    LoopHints.meeting(fn, jumps.toList, hinted.get(fn.name)).foreach { (block, jump) =>
+      line(block); jumps.clear(); jumps += jump
+    }
     val renamed = if jumps.isEmpty then "" else ".in"
     val params = fn.params.zipWithIndex.map { (p, i) =>
       val alone = if i == 0 && LoopHints.fresh(fn) then " noalias" else ""
@@ -157,7 +160,7 @@ final class EmitLLVM(
     } ++ Option.when(placing(fn))(s"i64 $resultAt") ++
       Option.when(placed.takes(fn.name))("ptr %fx.dest")
     val phis = fn.params.zipWithIndex.map { (p, i) =>
-      val from = jumps.map((l, as) => s"[ ${as(i)}, %${l.name} ]").mkString(", ")
+      val from = LoopHints.incoming(jumps, i)
       val first = row.fold(s"%${p.name}.in, %entry")(Rows.first(_, p))
       s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ $first ], $from\n"
     }
@@ -208,7 +211,7 @@ final class EmitLLVM(
         val next = carried(tail.fold(Nil)(_.params), args)
         jumps += label -> next
         reset()
-        line(rows.value.loops.get(f).fold(s"  br label %loop${LoopHints.named(short.get(f))}")(r =>
+        line(rows.value.loops.get(f).fold(LoopHints.back(tail, hinted.get(f)))(r =>
           Rows.back(r, next(tail.fold(-1)(_.params.indexOf(r.index))))
         ))
         ("", None)

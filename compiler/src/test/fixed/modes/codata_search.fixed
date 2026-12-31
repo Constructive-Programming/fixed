@@ -1,0 +1,87 @@
+// Streams whose steps have no `Skip` (spec/type_system.md Rule 7.7.d): `filtered` and `flat` look for their next element in
+// a recursive function that returns the step. Fused and not, with effects in the search, one of them resumed twice, and with
+// stages chosen at run time.
+use std.io.Console
+
+fn mix(acc: u64, x: u64) -> u64 = acc.wrappingMul(31).wrappingAdd(x)
+fn odd(n: u64) -> bool = n.and(1) == 1
+data Step of (E, A):
+    Done
+    Emit(head: A, rest: Stream of (E, A))
+codata Stream of (E, A):
+    step: Step of (E, A) with E + Diverge
+fn range(n: u64) -> Stream of (E, u64) =
+    Stream.unfold(0, (i, build) -> if i >= n: Step.Done else: Step.Emit(i, build(i.wrappingAdd(1))))
+rec fn sought(s: Stream of (E, A), keep: A -> bool with E) -> Step of (E, A) with E + Diverge =
+    match s.step:
+        Step.Done => Step.Done
+        Step.Emit(a, r) => if keep(a): Step.Emit(a, r) else: sought(r, keep)
+fn filtered(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match sought(t, keep):
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(a, build(r)))
+fn mapped(s: Stream of (E, A), f: A -> B with E) -> Stream of (E, B) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(f(a), build(r)))
+data Flat of (E, A, B):
+    Within(inner: Stream of (E, B), outer: Stream of (E, A))
+    Between(outer: Stream of (E, A))
+rec fn opened(p: Flat of (E, A, B), f: A -> Stream of (E, B) with E) -> Maybe of (Tuple of (B, Flat of (E, A, B))) with E + Diverge =
+    match p:
+        Flat.Within(inner, outer) =>
+            match inner.step:
+                Step.Done => opened(Flat.Between(outer), f)
+                Step.Emit(b, r) => Maybe.Just((b, Flat.Within(r, outer)))
+        Flat.Between(outer) =>
+            match outer.step:
+                Step.Done => Maybe.Nothing
+                Step.Emit(a, r) => opened(Flat.Within(f(a), r), f)
+fn flat(s: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Stream of (E, B) =
+    Stream.unfold(Flat.Between(s), (p, build) ->
+        match opened(p, f):
+            Maybe.Nothing => Step.Done
+            Maybe.Just(q) =>
+                let (b, next) = q
+                Step.Emit(b, build(next)))
+rec fn checksum(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
+    match s.step:
+        Step.Done => acc
+        Step.Emit(a, r) => checksum(r, acc.wrappingMul(31).wrappingAdd(a) % 1000003)
+
+rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
+    match s.step:
+        Step.Done => acc
+        Step.Emit(a, r) => total(r, mix(acc, a))
+rec fn firsts(s: Stream of (E, u64), k: u64, acc: u64) -> u64 with E + Diverge =
+    if k == 0: acc
+    else:
+        match s.step:
+            Step.Done => acc
+            Step.Emit(a, r) => firsts(r, k.wrappingSub(1), mix(acc, a))
+effect Ask:
+    fn ask() -> u64
+multishot effect Coin:
+    fn flip() -> bool
+fn sums(xs: List of Stream of ((), u64)) -> u64 with Diverge = xs.fold(0, (acc, s) -> mix(acc, total(s, 1)))
+fn main() -> () with Console + Diverge =
+    let n = 1000
+    let odds = range(n) |> filtered((x) -> odd(x))
+    Console.printLine(total(odds |> mapped((x) -> x.wrappingMul(3)), 0).show())
+    Console.printLine(total(odds |> flat((x) -> range(2) |> mapped((k) -> x.wrappingAdd(k))), 0).show())
+    Console.printLine(total(odds |> filtered((x) -> x % 3 == 0) |> flat((x) -> range(x % 4)), 0).show())
+    Console.printLine(((total(odds, 0), firsts(odds, 3, 1)), total(range(9) |> filtered((x) -> x > 9), 7)).show())
+    Console.printLine(sums([range(3), odds, range(n) |> filtered((x) -> x < 5)]).show())
+    let chosen = [3, 4].fold(odds, (t, i) -> t |> mapped((x) -> x.wrappingMul(i)) |> filtered((x) -> x % 5 != 0))
+    Console.printLine(total(chosen, 0).show())
+    let asked = handle total(range(n) |> filtered((x) -> x.and(7) == Ask.ask()) |> mapped((x) -> x.wrappingAdd(Ask.ask())), 0):
+        Ask.ask() => resume(n.wrappingSub(993))
+    Console.printLine(asked.show())
+    let stopped = handle total(range(n) |> filtered((x) -> if x > 20: Ask.ask() == 0 else: odd(x)), 0):
+        Ask.ask() => 11
+    Console.printLine(stopped.show())
+    let many = handle total(range(6) |> filtered((x) -> if odd(x): Coin.flip() else: true) |> mapped((x) -> x.wrappingAdd(7)), 0):
+        Coin.flip() => resume(true).wrappingMul(3).wrappingAdd(resume(false))
+    Console.printLine(many.show())

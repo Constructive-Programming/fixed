@@ -117,11 +117,12 @@ object InterfaceLoader:
 
     iface.exports.dataTypes.foreach { d =>
       val ofPart = renderOf(d.typeParams)
-      emit(s"pub data ${d.name}$ofPart:")
-      d.variants.foreach { v =>
+      val observed = d.variants.find(_.name == Trees.codataVariant(d.name))
+      emit(s"pub ${if observed.isEmpty then "data" else "codata"} ${d.name}$ofPart:")
+      observed.fold(d.variants.foreach { v =>
         val fs = if v.fields.isEmpty then "" else s"(${v.fields.map(renderParam).mkString(", ")})"
         emit(s"  ${v.name}$fs")
-      }
+      })(_.fields.foreach(f => emit(s"  ${f.name}: ${f.tpe.stripPrefix("() -> ")}")))
       emitProps(emit, d.props)
     }
 

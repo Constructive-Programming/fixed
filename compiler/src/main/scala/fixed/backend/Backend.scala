@@ -313,7 +313,8 @@ object Backend:
     for
       s <- Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat)
       lower = s.lower
-      words <- if flat then FlatValues(s.fns, lower) else Right(s.fns)
+      fused = if fusion then CodataFusion(s.fns, lower) else s.fns
+      words <- if flat then FlatValues(fused, lower) else Right(fused)
     yield
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val versionRoots =

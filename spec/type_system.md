@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.71
-**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.36.
-**Last revised:** 2026-12-30
+**Status:** Draft v0.5.72
+**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.37.
+**Last revised:** 2026-12-31
+
+**Changes from v0.5.71.** New §7.7, Rules 7.7.a to 7.7.d: `codata`, a type given by its observations; `unfold` makes its values, `T036` is a `build` used too early, and known values fuse.
 
 **Changes from v0.5.70.** Rule 7.4.i, shape 1 (owner's decision of 2026-12-30): a guard may include the number it compares with, so `if n < 2` serves as `if n <= 1` does. Before, the step needed `Diverge`.
 
@@ -1781,6 +1783,59 @@ If a variant field's type uses a non-parametric `of` argument (e.g., a `data Exp
 
 Per-variant type narrowing in match cases (the GADT feature in Haskell, OCaml, and similar languages) is queued for v0.3. When introduced, it will require explicit syntax distinguishing parametric from existentially-narrowed parameters (proposed direction: `data Expr where { LitInt :: Int -> Expr Int; ... }`-style or equivalent Fixed-flavoured syntax).
 
+### 7.7 Codata: types given by observation (resolves plan ODQ #12)
+
+A `data` type says how its values are built. A `codata` type says what can be asked of a value: each **observation** is computed when it is asked for, and again each time. So a value may stand for something without an end, such as a stream.
+
+```fixed
+data Step of (E, A):
+    Done
+    Skip(rest: Stream of (E, A))
+    Emit(head: A, rest: Stream of (E, A))
+
+codata Stream of (E, A):
+    step: Step of (E, A) with E
+```
+
+**Rule 7.7.a (declaration).** `codata T of (…):` has one observation or more, each `name: Type` with an optional row. A parameter that stands in a row is a parameter for a row, and an argument for it is a row (`spec/effects.md` Rule E8.6). `codata` is a word before a type name at the start of a declaration, also after `pub`, and an identifier elsewhere. A codata type has no variant: `T.V(…)`, a `match` on a value of `T`, and the derived members `fold`, `para`, `show`, `==` and `compare` do not exist for it.
+
+**Rule 7.7.b (`unfold`).** `T.unfold(seed, (s, build) -> …)` is the one way to make a value. It runs nothing: an observation runs the step on the seed. The step is a lambda written at the call (`T006` otherwise).
+
+1. With one observation, the step gives its result. With several, each branch of the step ends in `T.T(e1, …, en)`, the results in the order of the declaration (`T006`). An observation runs the statements before that end and its own `ei`, and no other result.
+2. `build(s2)` is the value made from the next seed. It may stand only as the result of an observation, or in one inside constructors, tuples and lists. Any other use is `T036`: `build(s).step` in a step asks for a result before there is one, which might never come. An observation of a value made by `unfold` therefore returns if the step does.
+3. There is no `unfoldN`: a value has no depth to limit (`T006`).
+
+**Rule 7.7.c (observation).** `x.name` runs the observation and performs its row. What it gives is **no part** of `x`: a function that calls itself on `rest` does not end by Rule 7.4.h, so a consumer of a whole stream has `Diverge`, as `total` below. An observation whose type can give a function its own value is a knot, by Rule 7.4.n.
+
+```fixed
+rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
+    match s.step:
+        Step.Done => acc
+        Step.Skip(r) => total(r, acc)
+        Step.Emit(a, r) => total(r, acc.wrappingAdd(a))
+```
+
+**Rule 7.7.d (fusion).** Where a function of the program observes a codata value whose `unfold` the compiler knows, that value is not built: the step runs in place and the parts of its seed are variables. The value may come through any functions of the program, and the seed may hold other codata, so `range(n) |> filtered(p) |> mapped(f) |> total` is one loop without a cell. Effects are performed in the same order as without fusion, since only what an observation asks for runs.
+
+1. A function that calls itself gets a copy for each form of the known values it is given. Two forms are the same if they differ only in values that a run computes.
+2. A function that calls itself only as the last thing it does, and returns codata or data with codata in it, takes what follows its call along: its copy does that at each of its ends, where the result is known. So a stage may look for its next element in a recursive function that returns the step, and a `Step` needs no variant that says "nothing yet". The two forms give the same loops:
+
+   ```fixed
+   rec fn sought(s: Stream of (E, A), keep: A -> bool with E) -> Step of (E, A) with E + Diverge =
+       match s.step:
+           Step.Done => Step.Done
+           Step.Emit(a, r) => if keep(a): Step.Emit(a, r) else: sought(r, keep)
+   ```
+
+   The search may not end, so the observation then has `Diverge` in its row: `step: Step of (E, A) with E + Diverge`.
+3. A value is built where it is not known: it is chosen by a `fold` or a branch that joins before a call that cannot be copied, stored in data or a closure that is kept, returned from a function that stays (one that calls itself and then does more with the result), given to a closure or an imported function, or its form grows with each call. Such a value is one closure over the open parts of all its known stages, not one for each stage.
+4. The clauses of a handler around a loop that fusion made are parameters of the loop, not looked up for each element, where the loop has one call and nothing it reaches reads another handler (`spec/effects.md` Rule E7.8).
+5. The copies have bounds, so compilation ends. A bound that is met leaves ordinary code with the same result.
+6. `--explain-memory` lists each value that is built and why, under `unfused` (`spec/memory_management.md` §19).
+7. The bodies of an imported package are not known: a stage of a package is a closure for its importer.
+
+*As built:* `typer/Codata.scala` (Rules 7.7.b and 7.7.c), `backend/CodataFusion.scala` (Rule 7.7.d, with its bounds), `backend/DirectEvidence.scala` (item 4). `backend/LoopHints.scala` gives a fused loop one jump back and keeps LLVM from making vectors of a loop that only looks for the next element; neither changes what a program does. `--no-fusion` turns the pass off. Results at `docs/baselines/streams-2026-12-31.md`, decision at `docs/decisions/P14-codata.md`.
+
 ## 8. `satisfies`
 
 A capability declares **what must exist**, not what does exist. The `Self.fn ctor(...) -> Self` declarations inside a cap body are **constructor requirements** — they specify that any type satisfying the cap must provide an implementation. Capabilities do not have constructors of their own; construction is always grounded in a concrete `data` type. A `satisfies` declaration is the mapping that names which data variants implement which cap requirements.
@@ -2169,7 +2224,6 @@ Subtyping in Fixed is intentionally narrow:
 
 - Effect handler composition syntax (plan ODQ #6). Defer to `spec/effects.md`.
 - FFI boundary semantics (plan ODQ #5). Out of scope for the type system spec.
-- Codata as a third declaration form alongside `data` and `cap` (plan ODQ #12). Defer to a future spec doc.
 - Error-message wording rules (plan ODQ #4). Implementation-side, not normative for typing.
 
 ## 12. Cross-references

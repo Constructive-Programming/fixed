@@ -132,7 +132,8 @@ final case class TyperState(
       paramBounds = p => rigidBounds.getOrElse(p.toInt, Members.boundsOf(symbols, p)),
       ancestors = Members.ancestors(symbols, _),
       rowVars = symbols(_).kind == SymKind.TypeParam,
-      inferredEffects = Resources.cleanupEffect(symbols).contains
+      inferredEffects = Resources.cleanupEffect(symbols).contains,
+      rowParam = Rows.parameter(symbols, _, _)
     )
 
   /** Unify `expected` with `actual` without reporting: the extended state, if they unify and every

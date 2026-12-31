@@ -279,6 +279,9 @@ object Core:
   def calls(fns: List[Fn], runtime: String): Boolean =
     fns.exists(f => lets(f.body).exists { case (_, Rhs.Call(`runtime`, _, true)) => true; case _ => false })
 
+  /** The codes of the closures that `f` makes. */
+  def closures(f: Fn): List[String] = lets(f.body).collect { case (_, made: Rhs.Closure) => made.code }
+
   /** Every `let` of `e` that has code, branches included, in order. */
   def lets(e: Expr): List[(Atom.Var, Rhs)] =
     e match

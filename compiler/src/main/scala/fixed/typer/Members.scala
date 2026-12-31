@@ -259,7 +259,7 @@ object Members:
         s.symbols.prelude.get("Tuple").toList.flatMap(t => candidates(s, Type.TypeRef(t, ts), name))
       case t @ Type.TypeRef(id, args) if s.symbols(id).kind == SymKind.Data =>
         field(s, id, args, name).toList ++ capMember(s, capabilities(s, t), t, name) ++
-          Paras.form(name).filter(_ => s.symbols.variantsOf(id).nonEmpty).map { form =>
+          Paras.form(name).filter(_ => s.symbols.variantsOf(id).nonEmpty && !Codata.is(s.symbols, id)).map { form =>
             val origin = Resolution.DerivedFold(id, form)
             Candidate(origin, () => derivedFold(s, id, args, form), Candidate.Derived, origin)
           }
@@ -333,8 +333,15 @@ object Members:
         val fields = s.symbols.fieldsOf(variant.id).toList
         fields.find(_.name == name).map { f =>
           val (s1, t) = instantiate(s, f.info, Subst(Subst.of(s.symbols.parametersOf(data), args), Set.empty))
-          val found = (s1, Type.ArrowType(Type.TupleType(Nil), t, Effects.using(s1, List(f.id))))
-          val origin = Resolution.Field(variant.id, fields.indexOf(f))
+          val observes = Codata.is(s.symbols, data)
+          val using = Effects.using(s1, List(f.id))
+          val read = t match
+            case Type.ArrowType(l, r, fx) if observes => Type.ArrowType(l, r, EffectRow(fx.effects ++ using.effects))
+            case _                                    => Type.ArrowType(Type.TupleType(Nil), t, using)
+          val found = (s1, read)
+          val origin =
+            if observes then Resolution.Observe(variant.id, fields.indexOf(f))
+            else Resolution.Field(variant.id, fields.indexOf(f))
           Candidate(origin, () => found, Candidate.Own, origin)
         }
       case _ => None

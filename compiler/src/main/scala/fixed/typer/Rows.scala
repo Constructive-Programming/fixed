@@ -16,6 +16,21 @@ private[typer] object Rows:
   /** The prelude's name of the row variable that stands in rows made while typing. No program can write it. */
   val key: String = "with"
 
+  /** Parameter `i` of data type `data` where it is a row: a function in the data takes its effects from it. */
+  def parameter(symbols: SymbolTable, data: SymbolId, i: Int): Option[SymbolId] =
+    def row(d: SymbolId, j: Int, seen: Set[(SymbolId, Int)]): Boolean =
+      symbols.parametersOf(d).lift(j).exists(p =>
+        def in(t: Type): Boolean = t match
+          case Type.ArrowType(l, r, fx) => fx.effects.exists(_.sym == p) || in(l) || in(r)
+          case Type.TypeRef(of, as)     =>
+            as.zipWithIndex.exists((a, k) =>
+              if a == Type.TypeRef(p, Nil) then !seen((of, k)) && row(of, k, seen + (of -> k)) else in(a)
+            )
+          case other => other.children.exists(in)
+        symbols.variantsOf(d).exists(v => symbols.fieldsOf(v.id).exists(f => in(f.info)))
+      )
+    symbols.parametersOf(data).lift(i).filter(_ => symbols(data).kind == SymKind.Data && row(data, i, Set(data -> i)))
+
   /** Whether `t` has a function type without a `with` clause in it. A generic one has `Cleanup` entries of its own. */
   private def plain(t: Type): Boolean =
     t.writtenFunction match
@@ -133,7 +148,9 @@ private[typer] object Rows:
   /** What to say where effect `e` is not declared: of `Diverge`, which knots of the program perform it (Rule 7.4.n). */
   def undeclared(s: TyperState, e: EffectBound): Option[String] =
     if Effects.diverge(s).effects.contains(e) then
-      val knots = s.knots.toList.sortBy(_.toInt).map(s.symbols(_)).map(k => s"`${s.symbols(k.owner).name}.${k.name}`")
+      val knots = s.knots.toList.sortBy(_.toInt).map(s.symbols(_)).map(k =>
+        s"`${s.symbols(k.owner).name.stripPrefix("$")}.${k.name}`"
+      )
       Option.when(knots.nonEmpty)(
         s"what uses ${knots.mkString(" or ")} performs `Diverge`: a function can be given itself there"
       )

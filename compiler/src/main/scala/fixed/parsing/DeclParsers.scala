@@ -24,12 +24,13 @@ private[parsing] object DeclParsers:
       tree match
         case c: Trees.CapDecl => (next, c.copy(isSingular = true, span = span(s.current.span, c.span)))
         case _                => (next, tree)
-    case TokenKind.KwUse  => parseUseDecl(s)
-    case TokenKind.KwFn   => parseFnLike(s, FnKind.Free)
-    case TokenKind.KwFip  => parseFipFn(s)
-    case TokenKind.KwLet  => parseConstant(s)
-    case TokenKind.KwCap  => s.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest)
-    case TokenKind.KwData => parseDataDecl(s)
+    case TokenKind.LowerIdent if atCodata(s) => parseCodataDecl(s)
+    case TokenKind.KwUse                     => parseUseDecl(s)
+    case TokenKind.KwFn                      => parseFnLike(s, FnKind.Free)
+    case TokenKind.KwFip                     => parseFipFn(s)
+    case TokenKind.KwLet                     => parseConstant(s)
+    case TokenKind.KwCap                     => s.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest)
+    case TokenKind.KwData                    => parseDataDecl(s)
     case TokenKind.KwEffect | TokenKind.KwLinear | TokenKind.KwAffine | TokenKind.KwMultishot =>
       parseEffectDecl(s)
     case TokenKind.KwType     => parseTypeAlias(s)
@@ -84,11 +85,12 @@ private[parsing] object DeclParsers:
     lead(s1) match
       case TokenKind.LowerIdent if s1.current.lexeme == "singular" && s1.peek(1).kind == TokenKind.KwCap =>
         mark(parseTopItem(s1))
-      case TokenKind.KwFn   => mark(parseFnLike(s1, FnKind.Free))
-      case TokenKind.KwFip  => mark(parseFipFn(s1))
-      case TokenKind.KwLet  => mark(parseConstant(s1))
-      case TokenKind.KwCap  => mark(s1.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest))
-      case TokenKind.KwData => mark(parseDataDecl(s1))
+      case TokenKind.LowerIdent if atCodata(s1) => mark(parseCodataDecl(s1))
+      case TokenKind.KwFn                       => mark(parseFnLike(s1, FnKind.Free))
+      case TokenKind.KwFip                      => mark(parseFipFn(s1))
+      case TokenKind.KwLet                      => mark(parseConstant(s1))
+      case TokenKind.KwCap                      => mark(s1.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest))
+      case TokenKind.KwData                     => mark(parseDataDecl(s1))
       case TokenKind.KwEffect | TokenKind.KwLinear | TokenKind.KwAffine | TokenKind.KwMultishot =>
         mark(parseEffectDecl(s1))
       case TokenKind.KwType                                                 => mark(parseTypeAlias(s1))
@@ -475,6 +477,36 @@ private[parsing] object DeclParsers:
         Trees.TypeRef(name, of, at)
       case _ => Trees.mapChildren(t)(in)
     v.copy(fields = v.fields.map(f => f.copy(f.binding.copy(typeAnn = in(f.typeAnn)))))
+
+  /** `codata` is a word like any other but before the name of a type. */
+  private def atCodata(s: ParserState): Boolean =
+    s.current.lexeme == "codata" && s.peek(1).kind == TokenKind.UpperIdent
+
+  /** CodataDecl  ::= "codata" UPPER_IDENT OfClause? ":" (Observation | INDENT Observation+ DEDENT)
+    *   Observation ::= LOWER_IDENT ":" TypeExpr ("with" EffectRow)?
+    * A data type of one variant no program can name ([[Trees.codataVariant]]), whose fields are functions.
+    */
+  private def parseCodataDecl(s0: ParserState)(using reporter: Reporter): Parsed[Tree] =
+    val (s1, startTok) = consume(s0)
+    val (s2, nameTok) = expect(s1, TokenKind.UpperIdent, "codata type name")
+    val (s3, params) = parseOptionalDataOfClause(s2)
+    val (s4, _) = expect(s3, TokenKind.Colon, "`:` and the observations of the type")
+    val (s5, seen) = parseMemberList(s4, List.empty[Trees.FieldDecl], "member", needsOne = true) { (state, acc) =>
+      val (st, field) = parseObservation(state)
+      (st, field :: acc)
+    }
+    val whole = span(startTok.span, s5.current.span)
+    val variant = Trees.DataVariant(Trees.codataVariant(nameTok.lexeme), seen.reverse, nameTok.span)
+    (s5, Trees.DataDecl(nameTok.lexeme, params, List(ofItself(nameTok.lexeme, params)(variant)), Nil, whole))
+
+  private def parseObservation(s0: ParserState)(using Reporter): Parsed[Trees.FieldDecl] =
+    val (s1, nameTok) = expect(s0, TokenKind.LowerIdent, "observation name")
+    val (s2, _) = expect(s1, TokenKind.Colon, "`:`")
+    val (s3, result) = parseTypeExpr(s2)
+    val (s4, row) = parseOptionalWithClause(s3)
+    val at = span(nameTok.span, s4.current.span)
+    val delayed = Trees.ArrowType(Trees.UnitType(result.span), result, row, at)
+    (s4, Trees.FieldDecl(Trees.Binding(nameTok.lexeme, delayed, None), at))
 
   private[parsing] def parseOptionalDataOfClause(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
     accept(s0, TokenKind.KwOf) match

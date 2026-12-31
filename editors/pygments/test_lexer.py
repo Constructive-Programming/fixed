@@ -50,6 +50,8 @@ def test_names_and_primitive_types():
 def test_contextual_modifiers():
     declaration = Keyword.Declaration
     assert tokens("singular cap Resource")[0] == (declaration, "singular")
+    assert tokens("codata Stream of A:")[0] == (declaration, "codata")
+    assert tokens("codata + 1")[0] == (Name, "codata")
     assert tokens("rec fn f(rec: u64)")[0] == (declaration, "rec")
     assert (Name.Variable, "rec") in tokens("rec fn f(rec: u64)")
     assert (declaration, "consume") in tokens("fn drop(consume h: H) -> ()")

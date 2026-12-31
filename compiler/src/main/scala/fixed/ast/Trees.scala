@@ -185,6 +185,11 @@ object Trees:
     def unapply(t: DataDecl): (String, List[Tree], List[DataVariant], List[PropDecl], Span) =
       (t.name, t.ofParams, t.variants, t.props, t.span)
 
+  /** The one variant of `codata name` (`spec/type_system.md` §7.7): no program can write the name, so none builds or
+    * matches a value of it. Its fields are the observations, each a function without parameters.
+    */
+  def codataVariant(name: String): String = s"$$$name"
+
   final case class EffectDecl(
       modifier: Option[ResumptionKind] = None,
       name: String,
