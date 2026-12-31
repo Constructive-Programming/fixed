@@ -65,9 +65,9 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     val tested = code.count(_.contains(boundsAbort))
     (code.count(_.startsWith("  %array.get_64.")) / 2 - tested, tested)
 
-  /** `total`, `double`, `guarded` and `local` read with no test; `past`, `shadowed`, `sized` and `through` keep it. */
+  /** `total`, `double`, `guarded`, `local` and `through` read with no test; `past`, `shadowed` and `sized` keep it. */
   test("Rule S4.16.e: a read whose index is proved in range has no test"):
-    assertEquals(reads("array_in_range"), (4, 4))
+    assertEquals(reads("array_in_range"), (5, 3))
 
   test("Rule S4.16.e: a little-endian read whose last byte is proved in range has no test"):
     val path = java.nio.file.Path.of("compiler/src/test/fixed/modes/bytes_in_range.fixed")
@@ -167,8 +167,8 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       ir(name, src, Mode.Default).linesIterator.count(_.contains(boundsAbort))
     assertEquals(
       List("filter_chain", "filter_grid", "phantom_fbp").map(tested),
-      List(2, 2, 1),
-      "those of the histogram"
+      List(0, 0, 0),
+      "each program states every size"
     )
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):

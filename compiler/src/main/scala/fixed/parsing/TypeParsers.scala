@@ -112,7 +112,12 @@ private[parsing] object TypeParsers:
     case TokenKind.KwSelf =>
       val (s1, tok) = consume(s)
       val (s2, ofArg) = s1.optionally(TokenKind.KwOf)(parseOfArg)
-      (s2, Trees.SelfType(ofArg, ofArg.fold(tok.span)(a => span(tok.span, a.span))))
+      val self = Trees.SelfType(ofArg, ofArg.fold(tok.span)(a => span(tok.span, a.span)))
+      if ofArg.nonEmpty || s2.current.kind != TokenKind.KwIs then (s2, self)
+      else
+        /** `Self is sides(w, h)`: `Self` with refinements, as a primitive type has them. */
+        val (s3, refinements) = parseCapBoundChain(s2.advance)
+        (s3, Trees.IsBound(self :: refinements, span(tok.span, s3.current.span)))
     case TokenKind.KwIs =>
       parseIsBound(s)
     case TokenKind.KwCap =>

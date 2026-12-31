@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.33).
+ * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.36).
  *
  * This grammar is tuned for highlighting, not for conformance: it accepts
  * the shapes the spec allows without trying to be the reference parser. The
@@ -190,7 +190,7 @@ const declarations = {
   type_params: $ => seq('<', commaSep1($.type_identifier), optional(','), '>'),
   fn_params: $ => seq('(', optional(commaSep1($.fn_param)), optional(','), ')'),
   // `consume`, `rec` and `singular` are contextual: identifiers wherever the modifier does not fit.
-  fn_param: $ => seq(optional('consume'), field('name', choice($.identifier, alias('consume', $.identifier))), ':', field('type', $._type), optional($.with_clause), optional(seq('=', $._expression))),
+  fn_param: $ => seq(optional('consume'), field('name', choice($.identifier, alias('consume', $.identifier))), ':', field('type', $._type), optional(seq('else', $.effect_bound)), optional($.with_clause), optional(seq('=', $._expression))),
   _return_type: $ => choice(
     $._type,
     seq('cap', optional(choice(seq('of', $.of_args), seq('extends', $.cap_bound_chain))))

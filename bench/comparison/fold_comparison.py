@@ -15,7 +15,7 @@ FOLDS = HERE / "folds"
 def program(name):
     prefix = (FOLDS / "indices.fixed.inc").read_text() + "\n"
     if name in ("histogram", "simple"):
-        kernel = (memory.DIR / "histogram.fixed").read_text().split("rec fn count(", 1)[0]
+        kernel = memory.arithmetic_histogram().split("rec fn count(", 1)[0]
         if name == "simple":
             kernel = memory.replace_once(kernel, "prng(prng(i.wrappingAdd(1).wrappingMul(2654435761).wrappingAdd(7)))",
                                          "i.wrappingAdd(1).wrappingMul(2654435761).wrappingAdd(7)")

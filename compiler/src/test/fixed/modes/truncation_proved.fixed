@@ -6,20 +6,20 @@ use std.io.Console
 
 type Cells = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
-fn inside(a: Cells, u: f64) -> u64 with Overflow + OutOfBounds =
+fn inside(a: Cells, u: f64) -> u64 with Overflow =
     let last = (a.size() - 1).toF64()
     if (0.0).ieeeLe(u) && u.ieeeLt(last):
         let i = u.truncateToU64()
         a.at(i) + a.at(i + 1)
     else: 1000
 
-fn lifted(a: Cells, u: f64) -> u64 with Overflow + OutOfBounds =
+fn lifted(a: Cells, u: f64) -> u64 with Overflow =
     if (1.0).ieeeLe(u) && u.ieeeLt(a.size().toF64()): a.at(u.truncateToU64() - 1) else: 1000
 
 fn signed(u: f64, n: i64) -> i64 with Overflow =
     if (-9.5).ieeeLt(u) && u.ieeeLt(n.toF64()): u.truncateToI64() else: 1000
 
-fn narrow(a: Cells, u: f32) -> u64 with Overflow + OutOfBounds =
+fn narrow(a: Cells, u: f32) -> u64 with Overflow =
     if (0.0).ieeeLe(u) && u.ieeeLt(a.size().toF32()): a.at(u.truncateToU64()) else: 1000
 
 fn widest(u: f64, n: u64) -> u64 with Overflow =

@@ -22,7 +22,12 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
   /** Every data type of the program, the prelude and the stdlib modules, whether in scope or not:
     * a program's declaration of the same name hides a prelude type's name, not its satisfactions.
     */
-  private val topLevelData: List[Denotation] = Representation.topData(symbols)
+  /** The data types that a bound may stand for: not those that read an array's bytes, which only their constructors make
+    * (`spec/stdlib.md` Rule S4.16.j).
+    */
+  private val topLevelData: List[Denotation] =
+    val readers = Set("U16s", "F32s").flatMap(symbols.prelude.get)
+    Representation.topData(symbols).filterNot(d => readers(d.id))
 
   /** `t` with every capability bound replaced by its representation, where one exists. The values of a data type's `of`
     * clause are no part of what represents it: the typer has put each where it is read (Rule 7.3.b), so types that differ

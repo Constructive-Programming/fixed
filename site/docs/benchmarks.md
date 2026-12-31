@@ -206,10 +206,12 @@ Peak resident memory of the whole process, its runtime included:
 - Fixed and Rust stop on integer overflow in these builds, and C, Goose,
   Blood and Bend were built with their release defaults. C uses `snprintf`
   and `strtoul` for the text, which do more than this workload needs.
-- Fibonacci and the tree shapes are `rec fn` in Fixed, which the compiler
-  accepts with a warning. Written as an `unfold` and a `fold`, the tree
-  shapes are not fused today: the tree of calls is built, which takes
-  0.4 seconds and 2.6 GiB.
+- Fibonacci and the tree shapes were `rec fn` in Fixed when this was
+  measured. Now each is an `unfold` and a `fold`, which the compiler fuses
+  into such a function; the number of instructions is about the same. The
+  step of the tree shapes adds with `wrappingAdd`. A sum that can overflow
+  is an effect, and a step with an effect is not fused: the tree of calls
+  would be built, which takes 0.4 seconds and 2.6 GiB.
 - Binary trees are read twice on purpose. Read once, the Fixed version is
   fused and allocates nothing.
 - Medians of 9 runs in random order, start of the process included, on an
@@ -354,6 +356,10 @@ source and not in the program:
   `filter_chain` and `filter_grid` are below 1. C written with two loops
   would not divide either.
 
+Two programs changed after these measurements. `components` and its C
+version have one pass less over the labels, and `mri_sense` proves its
+reads, so it runs about a third of the instructions counted here.
+
 **Where they are not.** `mri_sense` takes 1.70 times the cycles of C and
 3.39 times the instructions. The rest are within 13%.
 
@@ -413,8 +419,8 @@ The workflow
 [`benchmarks.yml`](https://github.com/Constructive-Programming/fixed/actions/workflows/benchmarks.yml)
 runs on a GitHub-hosted machine every Monday, and on demand. It
 measures the runtime programs and ten imaging kernels against C;
-continuations, binary trees, number kernels and bit manipulation,
-with parallel N-Queens, against ports in Rust, Bend, Goose and Blood
+a search written with effects, binary trees, number kernels and bit
+manipulation, with parallel N-Queens, against ports in Rust, Bend, Goose and Blood
 where there is one; and the front-end suite. Each native
 program runs 21 times in random order after a warm-up, and every
 answer is checked. The Fixed program for binary trees uses `unfold` and

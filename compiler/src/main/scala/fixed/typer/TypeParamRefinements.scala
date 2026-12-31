@@ -14,14 +14,14 @@ private[typer] object TypeParamRefinements:
     * read.
     */
   def stands(s: TyperState, r: Type.RefinementType, args: List[Argument], a: Tree)(using ctx: Context) =
-    val passed = r.valueArgs.map {
-      case SymbolicTerm.BoundVar(q) =>
-        args.collectFirst { case (`q`, Trees.Ident(n, _), scope) => scope.get(n) }.flatten.map(SymbolicTerm.BoundVar(_))
-      case literal => Some(literal)
-    }
+    val passed = r.valueArgs.flatMap(_.names).flatMap(q =>
+      args.collectFirst { case (`q`, Trees.Ident(n, _), scope) => scope.get(n) }.flatten.map(q -> _)
+    ).toMap
     a match
-      case Trees.Ident(n, _) if passed.forall(_.isDefined) =>
-        ctx.lookup(n).exists(s.symbols.refinementsOf(_).contains(r.copy(valueArgs = passed.flatten)))
+      case Trees.Ident(n, _) if r.valueArgs.flatMap(_.names).forall(passed.contains) =>
+        ctx.lookup(n).exists(s.symbols.refinementsOf(_).contains(r.copy(valueArgs =
+          r.valueArgs.map(_.renamed(passed))
+        )))
       case _ => false
 
   def typeParam(s: TyperState, t: Type): Boolean = t match

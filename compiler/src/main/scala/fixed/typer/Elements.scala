@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{SymKind, SymbolId, SymbolicTerm, Type}
-import fixed.prover.{Formula, Obligation, Result, Term, VarType}
+import fixed.core.{SymKind, SymbolId, Type}
+import fixed.prover.{Formula, Obligation, Term, VarType}
 import fixed.source.Span
 import fixed.typer.Ranges.{bounded, isArray, tails, unproved}
 
@@ -105,7 +105,7 @@ private[typer] object Elements:
     case l: Trees.LambdaExpr => every(tails(l.body).filterNot(never(s, _)))(e => has(s, e, m)(using at(s, e)))
     case Trees.Ident(n, _)   =>
       val fixed = ctx.lookup(n).filter(s.symbols(_).kind == SymKind.Fn).toList.flatMap(s.symbols.refinementsOf)
-        .filter(r => !r.elements && !r.valueArgs.exists { case _: SymbolicTerm.BoundVar => true; case _ => false })
+        .filter(r => !r.elements && r.valueArgs.forall(_.names.isEmpty))
       follows(s, f, List(Met(fixed, Nil)), m)
     case _ => Left(f.span -> unknown)
 
@@ -126,7 +126,8 @@ private[typer] object Elements:
       case Type.ArrowType(_, ret, _) => ret
     }.map(s.unifier.resolve).flatMap { case Type.PrimType(p) => bounded(p); case _ => None }.getOrElse(VarType.I64)
     val value = Invariants.Value.Num(Term.Var(element))
-    val _ = g.adopted(Obligation(List(element -> vt), List(g.inRange(Term.Var(element), vt)), Formula.Lit(true)))
+    val _ =
+      g.adopted(Obligation(List(element -> vt), List(Conditions.inRange(Term.Var(element), vt)), Formula.Lit(true)))
     known.flatMap(q => g.claim(single(q), value).toOption).foreach(fs =>
       g.adopted(Obligation(Nil, fs, Formula.Lit(true)))
     )
@@ -136,10 +137,8 @@ private[typer] object Elements:
   private def decided(g: RangeGoal, at: Tree, v: Invariants.Value, m: Met, why: String): Shown =
     g.claim(single(m), v).left.map(at.span -> _).flatMap { fs =>
       g.assumeFacts()
-      g.positions()
-      g.decide(fs.reduce(Formula.And(_, _)), "E107")._1 match
-        case _: Result.Proved => Right(g.onCalls)
-        case _                => Left(at.span -> why)
+      val goal = fs.reduce(Formula.And(_, _))
+      Either.cond(g.placing(g.decide(goal, "E107")._1.proved)(identity), g.onCalls, at.span -> why)
     }
 
   /** `m` as said of one element. */

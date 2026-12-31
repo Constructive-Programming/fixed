@@ -3,6 +3,7 @@ package fixed.typer
 import cats.syntax.all.*
 import fixed.ast.*
 import fixed.core.{SymbolId, Type}
+import fixed.prover.CmpOp
 
 import Totality.{Code, Edge, Node}
 
@@ -20,33 +21,31 @@ final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
 
   /** Whether the plain `unfold` ([[Unfolding]]) by `step` ends. */
   def plain(step: Tree): Boolean = ends(step)(l =>
-    s.contextOf(l.body).flatMap(at => l.params.lastOption.flatMap(p => at.local.get(p.name)).flatMap(calls(l.body, _)))
+    s.contextOf(l.body).flatMap(at => l.params.lastOption.flatMap(p => at.local.get(p.name)).flatMap(built(l.body, _)))
   )
+
+  /** Whether every next seed of the layered `unfold` of `data` by `step` has, at `steps`, a value that is `op` the one
+    * there in the seed it comes from.
+    */
+  def keeps(data: SymbolId, step: Trees.LambdaExpr, steps: List[Origins.Step], op: CmpOp): Boolean =
+    layers(data, step.body).exists(next => ranking.keep(calls(step, next), steps, op))
 
   /** Whether each lambda that `step` may be ends, whose next seeds are `seeds`, or none where one is not seen. */
   private def ends(step: Tree)(seeds: Trees.LambdaExpr => Option[List[Tree]]): Boolean = step match
     case Trees.Ascribed(inner, _, _) => ends(inner)(seeds)
     case Trees.IfExpr(_, a, b, _)    => ends(a)(seeds) && ends(b)(seeds)
-    case l: Trees.LambdaExpr         =>
-      val node = Node.Fn(SymbolId(-1))
-      val fn = Trees.FnDecl(
-        Trees.FnSig(
-          "",
-          Nil,
-          l.params.take(1).map(p => Trees.FnParam(Trees.Binding(p.name, p, None), p.span)),
-          None,
-          None,
-          Some(l.body)
-        ),
-        l.span
-      )
-      seeds(l).exists(next =>
-        ranking.ends(next.map(seed =>
-          Code(node, "", fn, prelude = false, None) ->
-            Edge(node, seed.span, List(seed), Map.empty, Map.empty, call = true, table = false, open = false)
-        ))
-      )
-    case _ => false
+    case l: Trees.LambdaExpr         => seeds(l).exists(next => ranking.ends(calls(l, next)))
+    case _                           => false
+
+  /** The calls of `step`, as a function of the seed, to itself with each of `next`. */
+  private def calls(step: Trees.LambdaExpr, next: List[Tree]): List[Ranking.Call] =
+    val node = Node.Fn(SymbolId(-1))
+    val seed = step.params.take(1).map(p => Trees.FnParam(Trees.Binding(p.name, p, None), p.span))
+    val fn = Trees.FnDecl(Trees.FnSig("", Nil, seed, None, None, Some(step.body)), step.span)
+    next.map(e =>
+      Code(node, "", fn, prelude = false, None) ->
+        Edge(node, e.span, List(e), Map.empty, Map.empty, call = true, table = false, open = false)
+    )
 
   private def returns(t: Tree): List[Tree] = Ranges.returns(s, t)
 
@@ -80,7 +79,7 @@ final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
     }
 
   /** The seed of each call of `build` in `t`; none where it is used otherwise. */
-  private def calls(t: Tree, build: SymbolId): Option[List[Tree]] =
+  private def built(t: Tree, build: SymbolId): Option[List[Tree]] =
     def builds(f: Tree) = f match
       case Trees.Ident(n, _) => n == s.symbols(build).name && s.contextOf(f).forall(_.local.get(n).contains(build))
       case _                 => false
@@ -89,6 +88,6 @@ final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
       case Trees.Pipe(e, f, _)        => Some(f -> e)
       case _                          => None
     passed.filter((f, _) => builds(f)) match
-      case Some((_, e))   => calls(e, build).map(returns(e) ++ _)
+      case Some((_, e))   => built(e, build).map(returns(e) ++ _)
       case _ if builds(t) => None
-      case _              => Trees.children(t).flatTraverse(calls(_, build))
+      case _              => Trees.children(t).flatTraverse(built(_, build))

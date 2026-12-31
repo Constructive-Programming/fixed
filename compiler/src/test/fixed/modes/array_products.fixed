@@ -3,16 +3,16 @@
 // crossed, after, inner, taller).
 use std.io.Console
 
-fn cell(n: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+fn cell(n: u64, x: u64, y: u64) -> u64 with Overflow =
     let b = Updating.tabulate(n * n, (i) -> i)
     if x < n && y < n: b.at(y * n + x) else: 1000
 
-fn same(n: u64, k: u64) -> u64 with Arithmetic + OutOfBounds =
+fn same(n: u64, k: u64) -> u64 with Arithmetic =
     let b = Updating.tabulate(n * n, (i) -> i * 3)
     let c = Updating.tabulate(n * n, (i) -> b.at(i / n * n + i % n))
     if k < c.size(): c.at(k) else: 1000
 
-fn turned(n: u64, k: u64) -> u64 with Arithmetic + OutOfBounds =
+fn turned(n: u64, k: u64) -> u64 with Arithmetic =
     let b = Updating.tabulate(n * n, (i) -> i)
     let c = Updating.tabulate(n * n, (i) ->
         let y = i / n
@@ -20,7 +20,7 @@ fn turned(n: u64, k: u64) -> u64 with Arithmetic + OutOfBounds =
         b.at(x * n + y))
     if k < c.size(): c.at(k) else: 1000
 
-fn wide(w: u64, h: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+fn wide(w: u64, h: u64, x: u64, y: u64) -> u64 with Overflow =
     let b = Updating.tabulate(w * h, (i) -> i)
     if x < w && y < h: b.at(y * w + x) else: 1000
 
@@ -39,7 +39,7 @@ fn crossed(w: u64, h: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
         b.at(y * w + x)
     else: 1000
 
-fn paired(n: u64, i: u64) -> u64 with Arithmetic + OutOfBounds =
+fn paired(n: u64, i: u64) -> u64 with Arithmetic =
     let b = Updating.tabulate(n * n, (j) -> j)
     let (x, y) = (i % n, i / n)
     if i < n * n: b.at(y * n + x) else: 1000
@@ -63,7 +63,7 @@ fn taller(n: u64, i: u64) -> u64 with Arithmetic + OutOfBounds =
 fn caught(read: () -> u64 with Arithmetic + OutOfBounds) -> String with Arithmetic =
     boundsOrNone(read).fold((v) -> v.show(), () -> "caught")
 
-fn main() -> () with Console + Arithmetic + OutOfBounds =
+fn main() -> () with Console + Arithmetic =
     Console.printLine((paired(3, 8) + cell(4, 3, 3) + cell(4, 0, 2) + cell(4, 4, 0) + cell(0, 0, 0)).show())
     Console.printLine((same(5, 24) + same(5, 25) + same(0, 0)).show())
     Console.printLine((turned(4, 1) + turned(4, 15)).show())

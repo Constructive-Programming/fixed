@@ -72,7 +72,7 @@ private[typer] object ValueArguments:
       case SymbolicTerm.LitBool(b)   => Some(Trees.BoolLit(b, at))
       case SymbolicTerm.LitChar(c)   => Some(Trees.CharLit(c, at))
       case SymbolicTerm.LitString(v) => Some(Trees.StringLit(v, at))
-      case _: SymbolicTerm.BoundVar  => None
+      case _                         => None
 
   /** Whether `t` only reads a name, so that it can be left out. */
   private def named(t: Tree): Boolean = t match

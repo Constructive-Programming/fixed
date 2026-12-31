@@ -102,6 +102,8 @@ final case class TyperState(
     fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
     unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
     written: Map[SymbolId, Type] = Map.empty,
+    imported: List[Imports.Laws] = Nil,
+    ownLaws: List[(SymbolId, Trees.CapDecl)] = Nil,
     knots: Set[SymbolId] = Set.empty,
     locals: Map[Span, Option[List[LocalCall]]] = Map.empty
 ):

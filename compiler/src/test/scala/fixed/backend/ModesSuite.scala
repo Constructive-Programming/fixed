@@ -20,7 +20,7 @@ abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
     "borrow_loops" -> ((6L, 25L), (20L, 53L)),
     "borrow_excl" -> ((9L, 22L), (18L, 31L)),
     "borrow_deep" -> ((0L, 1499004L), (0L, 1499004L)),
-    "known_steps" -> ((0L, 24L), (19L, 58L)),
+    "known_steps" -> ((0L, 23L), (19L, 57L)),
     "fip_moves" -> ((4L, 26L), (9L, 35L)),
     "match_guards" -> ((0L, 40L), (0L, 40L)),
     "held_parts" -> ((90105L, 91253L), (179863L, 181011L)),

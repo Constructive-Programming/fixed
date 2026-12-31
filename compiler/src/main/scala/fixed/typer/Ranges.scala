@@ -188,11 +188,7 @@ object Ranges:
     * them.
     */
   def passing(s: TyperState, t: Trees.Apply)(using ctx: Context): Context =
-    val args = arguments(s, t)
-    val lambdas = args.collect { case (p, l: Trees.LambdaExpr, _) =>
-      l -> valueParams(s, p).map(q => q -> Met(s.symbols.refinementsOf(q), args))
-    }.filter(_._2.nonEmpty)
-    if lambdas.isEmpty then ctx else ctx.copy(passing = lambdas)
+    Callbacks.passing(s, arguments(s, t))
 
   /** Each parameter of the `fn` call `t` names with its argument. */
   private def arguments(s: TyperState, t: Trees.Apply)(using ctx: Context): List[Argument] =
@@ -250,39 +246,6 @@ object Ranges:
       case (_: Trees.BinderPat, _) => (s, bound)
       case (pattern, init)         =>
         s -> s.typeOf(init).fold(bound)(t => Guards.paths(s, Guards.Scrutinee.of(s, init, t), pattern, bound))
-
-  /** `t`, a call of capability member `member`: for `a.at(i)` with `a` a binding, whether the prover shows
-    * `0 <= i < a.size()` (`spec/stdlib.md` Rule S4.16.e), and for `g.at(x, y)` on a grid that `x` is below its width
-    * and `y` below its height (Rule S4.16.f). For `a.u16Le(i)` and `a.f32Le(i)` it is asked of the value's last byte: an
-    * element has a byte or more, so `a.size()` is at most the bytes of the storage. The proof may take the size of what the built-in array's
-    * `tabulate` and `set` build, and the positions its `tabulate` passes, which nothing proves of a program's own
-    * type; so it is recorded with those calls, for the backend to read where every type is known. The row keeps
-    * `OutOfBounds`.
-    */
-  def read(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
-    def in(bounds: List[String], last: Int = 0) =
-      RangeGoal(s, ctx, t.span, arrays = true)
-        .positionIn(t.receiver, t.args.toList.flatten.zip(bounds), last)
-    if !ctx.erased then
-      (s.symbols.preludeName(s.symbols(member).owner), s.symbols(member).name) match
-        case ("DenseIndexed", "at")     => s.types.recordRead(t, in(List(sizeOf)))
-        case ("LittleEndian", "u16Le")  => s.types.recordRead(t, in(List(sizeOf), last = 1))
-        case ("LittleEndian", "f32Le")  => s.types.recordRead(t, in(List(sizeOf), last = 3))
-        case ("Grid", "at")             => s.types.recordRead(t, in(sides))
-        case ("Float", "truncateToI64") => s.types.recordRead(t, truncation(s, t, VarType.I64))
-        case ("Float", "truncateToU64") =>
-          s.types.recordRead(t, truncation(s, t, VarType.U64).map(_ => SignBit.ofTruncation(s, t)))
-        case ("ToFloat", "toF64" | "toF32") => s.types.recordRead(t, SignBit.ofConversion(s, t))
-        case ("Float", "truncateToU8")      => s.types.recordRead(t, truncation(s, t, VarType.U8))
-        case _                              => ()
-    s
-
-  /** For `t`, the truncation of a float to a `vt`: whether the conditions known there show that it fits (Rule
-    * E3.6.e.7). The row keeps `Overflow`.
-    */
-  private def truncation(s: TyperState, t: Trees.MethodCall, vt: VarType)(using ctx: Context): Option[ReadGoal] =
-    val fits = FloatBound.isFloat(s, t.receiver) && RangeGoal(s, ctx, t.span).floats.truncates(t.receiver, vt)
-    Option.when(fits)(ReadGoal(None, Nil))
 
   /** What a goal knows of an array, its size, and of a grid, its sides: each a value that never changes, named
     * `a.size()`, `g.width` and `g.height` for the binding or the field `a` or `g`.
@@ -346,7 +309,7 @@ object Ranges:
   private[typer] def isArray(s: TyperState, t: Type): Boolean = isOwn(s, s.unifier.resolve(t), "Array")
 
   /** Whether `t` is the prelude's data type `name`. */
-  private def isOwn(s: TyperState, t: Type, name: String): Boolean = t match
+  private[typer] def isOwn(s: TyperState, t: Type, name: String): Boolean = t match
     case Type.TypeRef(d, _) => s.symbols.prelude.get(name).contains(d)
     case _                  => false
 
@@ -382,6 +345,19 @@ object Ranges:
     case Some(("Sized", "size"))                      => Some(sizeOf)
     case Some(("Grid", side)) if sides.contains(side) => Some(side)
     case _                                            => None
+
+  /** The last expression of `body`, and its scope. */
+  private[typer] def returning(s: TyperState, body: Tree)(using ctx: Context): Option[(Map[String, SymbolId], Tree)] =
+    body match
+      case Trees.Block(ss, _) if ss.nonEmpty => s.contextOf(ss.last).map(_.local -> ss.last)
+      case other                             => Some(ctx.local -> other)
+
+  /** The data type of `t`, which may be a name with no type of its own. */
+  private[typer] def dataOf(s: TyperState, t: Tree, scope: Map[String, SymbolId]): Option[SymbolId] =
+    val of = t match
+      case Trees.Ident(n, _) => scope.get(n).map(s.symbols(_).info)
+      case _                 => s.typeOf(t)
+    of.flatMap(dataType(s, _))
 
   /** Each branch of `t` that returns: its last expression, the conditions known there beside the `outer` ones known at
     * `t`, and its scope; none where the typer recorded no context.
@@ -592,14 +568,9 @@ object Ranges:
       using Context
   ): TyperState =
     val (elements, own) = met.refinements.partition(_.elements)
-    valued(
-      Elements.establish(s, met.copy(refinements = elements), arg),
-      met.copy(refinements = own),
-      ty,
-      arg,
-      at,
-      receiver
-    )
+    val before = Elements.establish(s, met.copy(refinements = elements), arg)
+    val itself = met.copy(refinements = own)
+    UnfoldResults.established(before, itself, ty, arg, at, valued(before, itself, ty, arg, at, receiver))
 
   def named(s: TyperState, m: Met): String = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")}"
 
@@ -608,18 +579,19 @@ object Ranges:
       ctx: Context
   ): TyperState =
     val on = s"${named(s, m)} on ${s.symbols.render(ty)}"
+    val bySize = m.refinements.forall(Refinements.sized(s, _).nonEmpty)
     val number = TypeParamRefinements.number(s, ty, arg)
     def asked(arrays: Boolean) =
       val g = RangeGoal(s, ctx, at, arrays = arrays, receiver = receiver.filter(_ => arrays))
       val self = g.operand(arg, ctx.local)
       val claims = self match
-        case Invariants.Value.Unknown           => Left(unread)
-        case _: Invariants.Value.Num if !number => Left(unread)
-        case _                                  => g.claim(m, self)
+        case Invariants.Value.Unknown if !bySize => Left(unread)
+        case _: Invariants.Value.Num if !number  => Left(unread)
+        case _                                   => g.claim(m, self, Some(arg -> ctx.local))
       val found = claims.map { cs =>
         g.assumeFacts()
-        if arrays then g.positions()
-        g.decide(cs.reduce(Formula.And(_, _)), "E107")
+        val goal = cs.reduce(Formula.And(_, _))
+        if arrays then g.placing(g.decide(goal, "E107"))(_._1.proved) else g.decide(goal, "E107")
       }
       (found, self, g.onCalls)
     if m.refinements.isEmpty then s
@@ -697,25 +669,22 @@ object Ranges:
     Option.when(arrays)(asked(true)).flatten.orElse(asked(false)).get
 
   /** `id`, a `fn` or a parameter, named at `span`: one with a refined parameter is named only as the function of a call,
-    * where the call establishes the refinement; named as a value, its calls would not (`E107`).
+    * where the call establishes the refinement, or passed for a parameter whose function type states as much
+    * ([[Callbacks.handed]]); named as another value, its calls would not (`E107`).
     */
   def reference(s: TyperState, id: SymbolId, span: Span)(using ctx: Context): TyperState =
     if ctx.callee.contains(span) then s
     else
       val named = LocalCalls.named(s, id)
-      val own = valueParams(s, id).map(p => s"parameter ${s.symbols(p).name}" -> s.symbols.refinementsOf(p))
-      own.find(_._2.nonEmpty && !ctx.erased).fold(named)((parameter, rs) => usedAsValue(named, parameter, rs, id, span))
+      valueParams(s, id).find(s.symbols.refinementsOf(_).nonEmpty && !ctx.erased).fold(named)(p =>
+        Callbacks.handed(named, id, span).getOrElse(usedAsValue(named, p, id, span))
+      )
 
-  private[typer] def usedAsValue(
-      s: TyperState,
-      parameter: String,
-      refinements: List[Type.RefinementType],
-      id: SymbolId,
-      span: Span
-  ): TyperState =
-    val rs = refinements.map(s.symbols.render).mkString(" + ")
+  /** `E107` at `span`, where `id`, whose parameter `p` has a refinement, is a value. */
+  private[typer] def usedAsValue(s: TyperState, p: SymbolId, id: SymbolId, span: Span): TyperState =
+    val rs = s.symbols.refinementsOf(p).map(s.symbols.render).mkString(" + ")
     val name = s.symbols(id).name
-    val msg = s"refinement $rs on $parameter of $name is not proved here: " +
+    val msg = s"refinement $rs on parameter ${s.symbols(p).name} of $name is not proved here: " +
       s"$name is used as a value, and a refinement is established only at a call by name"
     unproved(s, span, msg)
 
@@ -869,7 +838,7 @@ object Ranges:
   /** The range goals of `t` at type `vt` in `g`: the one of `Overflow` and the one of `DivideByZero`. */
   private def goals(g: RangeGoal, t: Tree, vt: VarType)(using ctx: Context): (Option[Formula], Option[Formula]) =
     import Trees.BinOperator.*
-    def inRange(v: Term) = g.inRange(v, vt)
+    def inRange(v: Term) = Conditions.inRange(v, vt)
     t match
       case Trees.BinOp(op, a, b, _) =>
         val (x, y) = (g.term(a, ctx.local), g.term(b, ctx.local))

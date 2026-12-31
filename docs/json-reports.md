@@ -62,6 +62,7 @@ Key invariants:
   - `"counterexample"`: emitted only when `v.counterexample` is non-empty (`failed` props).
 - **`derived`**: what the derived `==` of each data type of the file states (`spec/properties.md` Rule P3.2.b), one entry for each variant with fields, in the order of the source. It holds by construction: it has no status, and `counts` leaves it out.
 - **`--require-proved` & errors**: `require_proved` records `unit.requireProved`; `errors` lists error diagnostics deterministically with `{code, class, location, message}` (including `E102` class `11` and `E106` class `20`), while preserving `counts` and `props`.
+- **Conditions**: a prop of a cap-generating function that names `Self` has no record in `props` and is in no count (`spec/properties.md` Rule P3.4.a).
 - **Deterministic ordering**: `files` preserves CLI argument order; `props` sorts by `(location.file, span.start, span.end, name)`; `dependencies` sorts lexicographically; `errors` sorts by `(location, code, class, message)`.
 
 ## Effect Summary Tables (`spec/effects.md` Rule E3.6.e.4)

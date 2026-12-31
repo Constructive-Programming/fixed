@@ -6,7 +6,7 @@ type Row = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn text(r: Row) -> String with OutOfBounds = join(upto(r.size()).map((i) -> r.at(i).show()), " ")
+fn text(r: Row) -> String = join(upto(r.size()).map((i) -> r.at(i).show()), " ")
 
 // The width is known not to be 0.
 fn proved(n: u64, w: u64) -> Row =
@@ -27,7 +27,7 @@ fn cube(w: u64, h: u64, d: u64) -> Row with Overflow =
             (i / w / h).wrappingMul(100).wrappingAdd((i / w % h).wrappingMul(10)).wrappingAdd(i % w)
         )
 
-fn main() -> () with Console + Overflow + DivideByZero + OutOfBounds =
+fn main() -> () with Console + Overflow + DivideByZero =
     Console.printLine(text(proved(7, 3)))
     Console.printLine(text(proved(6, 3)))
     Console.printLine(text(proved(4, 1)))

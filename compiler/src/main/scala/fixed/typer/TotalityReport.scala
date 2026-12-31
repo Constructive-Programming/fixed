@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.*
 import fixed.core.*
 import fixed.diagnostics.*
 

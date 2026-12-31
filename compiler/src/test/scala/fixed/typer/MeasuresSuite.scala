@@ -774,6 +774,91 @@ class MeasuresSuite extends munit.FunSuite:
       |""".stripMargin
   )
 
+  private val tested = List(
+    "a smaller value, whatever it is" ->
+      """
+      |rec fn walk(i: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    if p < i: walk(p, next) else: i
+      |""".stripMargin,
+    "a greater value" ->
+      """
+      |rec fn walk(i: u64, next: u64 -> u64) -> u64 =
+      |    let p = next(i)
+      |    if i >= p: i else: walk(p, next)
+      |""".stripMargin,
+    "under another name" ->
+      """
+      |rec fn walk(i: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    let q = p
+      |    if p < i: walk(q, next) else: i
+      |""".stripMargin,
+    "a field, and a counter beside it" ->
+      """
+      |data At:
+      |    At(i: i64, k: u64)
+      |
+      |rec fn walk(s: At, next: i64 -> i64) -> i64 =
+      |    let p = next(s.i)
+      |    if p > s.i: walk(At.At(p, s.k), next)
+      |    else if s.k > 0: walk(At.At(s.i, s.k - 1), next)
+      |    else: s.i
+      |""".stripMargin,
+    "two functions" ->
+      """
+      |rec fn one(i: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    if p > i: two(p, next) else: i
+      |
+      |rec fn two(i: i64, next: i64 -> i64) -> i64 = one(i, next)
+      |""".stripMargin
+  )
+
+  private val testedOpen = List(
+    "it may stay" ->
+      """
+      |rec fn walk(i: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    if p <= i: walk(p, next) else: i
+      |""".stripMargin,
+    "both ways" ->
+      """
+      |rec fn walk(i: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    if p < i: walk(p, next) else if p > i: walk(p, next) else: i
+      |""".stripMargin,
+    "both ways, in two functions" ->
+      """
+      |rec fn one(i: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    if p > i: two(p, next) else: i
+      |
+      |rec fn two(i: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    if p < i: one(p, next) else: i
+      |""".stripMargin,
+    "another value of the same name" ->
+      """
+      |rec fn walk(i: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    if p < i:
+      |        let p = next(p)
+      |        walk(p, next)
+      |    else: i
+      |""".stripMargin,
+    "less than another value" ->
+      """
+      |rec fn walk(i: i64, n: i64, next: i64 -> i64) -> i64 =
+      |    let p = next(i)
+      |    if p < n: walk(p, n, next) else: i
+      |""".stripMargin,
+    "no test, up to the end of the type" ->
+      """
+      |rec fn walk(i: i64) -> i64 with Overflow = walk(i + 1)
+      |""".stripMargin
+  )
+
   private val unfolds = List(
     "an array filled" ->
       """
@@ -864,6 +949,10 @@ class MeasuresSuite extends munit.FunSuite:
   test("a generic function is judged at the types it is called with"):
     all(generic)
     all(genericOpen, DiagCode.T027)
+
+  test("a next value that a test compares falls, or rises, in its type"):
+    all(tested)
+    all(testedOpen, DiagCode.T027)
 
   test("Rule 7.4.i: an `unfold` ends by the measures of a recursive function"):
     all(unfolds)

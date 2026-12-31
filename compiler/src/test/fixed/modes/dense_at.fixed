@@ -7,6 +7,7 @@ data Two:
 Two satisfies RandomAccess of (u64, u64):
     fn size = 2
     fn get(key: u64) = if key == 0: Optional.some(self.a) else: if key == 1: Optional.some(self.b) else: Optional.none
+    assume prop validIndex
 
 fn sum(c: C is RandomAccess of (u64, u64)) -> u64 with OutOfBounds + Overflow = c.at(0) + c.at(1)
 

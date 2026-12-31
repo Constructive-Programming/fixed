@@ -965,7 +965,9 @@ void *fx_table(const void *layout, int64_t entries, int64_t n, ...) {
    A failure is one cell, an ordinary counted value: its payload in slot 0, a reference where its witness says so
    (`fx_w_ref`, or the witness of a value of parameter type that is one), else bits that nobody counts; the effect's id
    in slot 1; in slot 2 the failures suppressed on it, last first, each linked to the next by its own slot 2. So a drop
-   releases it as it does any cell. Its tag says what else is known. `failure` is the pending one, NULL if there is none:
+   releases it as it does any cell. Its tag says what else is known. One that owns nothing, such as that of an operation
+   without arguments, is not on the heap but in `own_failure`, one for each thread, if that is free; it leaves it before
+   it is linked to another, so a link always leads to a counted cell. `failure` is the pending one, NULL if there is none:
    a program is aborting while it is set. Model: `formal/Fixed/Memory/Runtime/Failure.lean`. */
 
 enum {
@@ -981,12 +983,43 @@ static inline fx_header *suppressed(fx_header *f) { return slot_at(f, 2); }
 static inline void suppress(fx_header *f, fx_header *last) { failure_slots(f)[2] = slot_of(last); }
 static inline int64_t effect_of(fx_header *f) { return failure_slots(f)[1]; }
 
+static DEVICE struct {
+    fx_header h;
+    int64_t slots[3];
+} own_failure;
+static DEVICE bool own_failure_used;
+
+static fx_header *failure_cell(uint32_t tag, uint32_t refs, int64_t payload, int64_t effect) {
+    fx_header *f = (fx_header *)fx_alloc(tag, refs, 3 * sizeof(int64_t));
+    failure_slots(f)[0] = payload;
+    failure_slots(f)[1] = effect;
+    suppress(f, 0);
+    return f;
+}
+
 static void fail(uint32_t tag, int64_t effect, int64_t payload, const fx_witness *w) {
-    fx_header *f = (fx_header *)fx_alloc(tag, w && w->kind ? 5 : 4, 3 * sizeof(int64_t));
+    bool counted = w && w->kind;
+    fx_header *held = counted ? (fx_header *)(uintptr_t)payload : 0;
+    if (tag != PLAIN || own_failure_used || (held && held->rc != -1)) {
+        failure = failure_cell(tag, counted ? 5 : 4, payload, effect);
+        return;
+    }
+    own_failure_used = true;
+    fx_header *f = &own_failure.h;
+    f->rc = -1;
+    f->tag = PLAIN;
+    f->refs = counted ? 5 : 4;
     failure_slots(f)[0] = payload;
     failure_slots(f)[1] = effect;
     suppress(f, 0);
     failure = f;
+}
+
+/* `f` as a cell that can be linked to another. No failure is pending. */
+static fx_header *linkable(fx_header *f) {
+    if (f != &own_failure.h) return f;
+    own_failure_used = false;
+    return failure_cell(PLAIN, f->refs, failure_slots(f)[0], effect_of(f));
 }
 
 void fx_abort(int64_t effect, int64_t payload, const fx_witness *w) { fail(PLAIN, effect, payload, w); }
@@ -1009,11 +1042,13 @@ fx_header *fx_abort_suspend(void) {
 void fx_abort_resume(fx_header *kept) {
     if (!kept) return;
     if (failure) {
-        fx_header *last = suppressed(failure), *end = last;
-        suppress(failure, suppressed(kept));
+        fx_header *later = linkable(fx_abort_suspend());
+        kept = linkable(kept);
+        fx_header *last = suppressed(later), *end = last;
+        suppress(later, suppressed(kept));
         while (end && suppressed(end)) end = suppressed(end);
-        if (end) suppress(end, failure);
-        suppress(kept, end ? last : failure);
+        if (end) suppress(end, later);
+        suppress(kept, end ? last : later);
     }
     failure = kept;
 }
@@ -1031,6 +1066,10 @@ void fx_suppressed_plain(fx_header *f) {
 }
 
 static void failure_end(fx_header *f) {
+    if (f == &own_failure.h) {
+        own_failure_used = false;
+        return;
+    }
     for (fx_header *s = suppressed(f); s; s = suppressed(s)) fx_suppressed_plain(s);
     fx_drop(f);
 }

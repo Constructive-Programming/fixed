@@ -414,13 +414,17 @@ object Typer:
       sj.types.recordMethod(t, member)
       val (sk, taking) = Folds.taking(sj, c.origin, resolved, t)
       applyArgs(sk, member, t.args, t.span, pt)(using
-        Folds.passing(sk, c.origin, t)(using Ranges.elementArg(sk, resolved, c.origin, t)(using taking))
+        Folds.passing(sk, c.origin, t)(using
+          Ranges.elementArg(sk, resolved, c.origin, t)(using
+            MemberFacts.passing(sk, c.origin, Some(t.receiver), t.args)(using taking)
+          )
+        )
       )
     val (winner, (s2, result)) = Choice.choose(s1, candidates, t.args, t.span, Members.mergesOn(s1, resolved))(attempt)
     val s3 = winner.origin match
       case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
         requireBound(s2, memberBound(resolved, t, cap))
-      case Resolution.CapMember(_, m) => MemberFacts.met(Ranges.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
+      case Resolution.CapMember(_, m) => MemberFacts.met(Reads.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
       case _                          => s2
     val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
     val called = Ranges.builderCall(s3.copy(types = recorded), t)
@@ -642,7 +646,7 @@ object Typer:
       val (winner, (s2, ty)) = Choice.choose(s, several, t.args, t.span) { c =>
         val (si, member) = c()
         si.types.recordMethod(t, member)
-        applyArgs(si, member, t.args, t.span)
+        applyArgs(si, member, t.args, t.span)(using MemberFacts.passing(si, c.origin, None, t.args))
       }
 
       /** `Self.m(…)` is on the body's own `Self`. */
@@ -811,9 +815,10 @@ object Typer:
   )(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
       val known = s.bodies.symbolOf(fn)
-      val (s1, inner) = known.fold(s.enterLocals(ctx, locals, body.span))(id =>
+      val (s0, inner) = known.fold(s.enterLocals(ctx, locals, body.span))(id =>
         Ranges.within(s.copy(symbols = s.symbols.refine(id, sig)), id, locals)
       )
+      val s1 = MemberFacts.taking(s0, member, fn, inner)
       val (s2, row) = typedResult(s1, body, Some(sig.rhs), s1.unifier.resolve(sig.rhs) == Type.NeverType)(using
         MemberFacts.implementing(s1, member, fn, inner)
       )

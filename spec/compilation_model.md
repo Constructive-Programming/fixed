@@ -2,9 +2,12 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.55
+**Status:** Draft v0.3.56
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-30
+**Last revised:** 2026-12-29
+**Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
+
+**Changes from v0.3.55.** Rule CM7.2, as built: the compile of an importer checks its satisfactions against the props of an imported capability. A prop with `implies` or `if` no longer makes an interface unreadable. The format of the interface is unchanged.
 
 **Changes from v0.3.54.** The notes on the implementation name the files where they are now (`docs/plans/architecture.md`). No rule changes.
 
@@ -101,8 +104,6 @@
 **Changes from v0.3.8.** The owner's decision of 2026-12-16 ("1c: A"; the coordinator's queue, item 53c), §4.3: a nested function that is not generic calls itself by name directly, not through its closure, and so does a function nested in it that names it.
 
 **Changes from v0.3.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-25, evening): the test build becomes the falsifier build of `fixed falsify`, which keeps property-based testing compiler-owned (Rules CM3.2, CM5.2, CM7.2, §8); measurement moves to `fixed bench`, `fixed test` and instrumented runs (Rule CM8.6); `fixed verify` is retired (Rule CM8.2).
-
-**Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
 
 ## 1. Scope
 
@@ -681,7 +682,7 @@ Nothing copies the demanded part of a shared value implicitly: the shared entry 
 | `--no-ownership-clones` | as default, without ownership clones other than those a `fip fn` body requests, and without the copies `F#kept[…]` but those that lanes need | as default |
 | with measured data (Rule CM8.6) | as default, with measured weights and the hot-function multiplier | as default, with measured weights |
 
-`--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. `--no-recursive-inline` turns off bounded recursive self-inlining and dominating pure-call sharing (Rule CM5.5) for differential testing and measurement. Every mode produces a correct program.
+`--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. `--no-recursive-inline` turns off bounded recursive self-inlining and dominating pure-call sharing (Rule CM5.5), and the merging of continuation frames (`spec/memory_management.md` Rule MM14.3), for differential testing and measurement. Every mode produces a correct program.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4 (Code generation), and "The CLI" (commands and flags).
 
@@ -864,6 +865,8 @@ An importer that builds clones of a body into its own code (Rule CM7.3) also rec
 `prop` bodies are part of the interface tier, not of the body tier, and are not optional. A package that declares `D satisfies C` for an imported `C` must verify `C`'s props for `D` (`spec/properties.md` Rule P7.7.a), so it needs them.
 
 They are stored as **typed expressions**: the pure subset a prop body may use (`spec/properties.md` §4 — no effects, `forall`, `implies`, `match`, `if`, calls), with every name resolved and every node typed. The static prover reads this form directly. For the falsifier (`fixed falsify`, `spec/properties.md` §8) the importer lowers it to Core like any other code.
+
+As built, the importer writes each expression back as source and types it again, with the names that the package exports and the prelude's in scope. A prop that names anything else does not type there and stays open (`spec/properties.md` Rule P3.1.b). The importer's `props.lock` records the result under a key that covers the prop, so a prop that changes is proved again.
 
 ### 7.3 Body tier (Rule CM7.3)
 

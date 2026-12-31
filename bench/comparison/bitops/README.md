@@ -18,7 +18,7 @@ All prior control programs and measurements under [`bench/comparison/continuatio
 
 ## 1. Histogram: 4-Way Controlled Comparison
 
-Driver: [`bench_histogram.py`](bench_histogram.py) · Sources: [`histogram_xor_only.fixed`](histogram/histogram_xor_only.fixed), [`histogram_native.fixed`](histogram/histogram_native.fixed) · Raw data: [`histogram/samples.csv`](histogram/samples.csv), [`histogram/results.csv`](histogram/results.csv), [`histogram/counters.json`](histogram/counters.json), [`histogram/ir_summary.json`](histogram/ir_summary.json).
+Driver: [`bench_histogram.py`](bench_histogram.py) · Control `arith`: `git show fb3b7c71:bench/comparison/memory/histogram.fixed` · Sources: [`histogram_xor_only.fixed`](histogram/histogram_xor_only.fixed), [`histogram_native.fixed`](histogram/histogram_native.fixed) · Raw data: [`histogram/samples.csv`](histogram/samples.csv), [`histogram/results.csv`](histogram/results.csv), [`histogram/counters.json`](histogram/counters.json), [`histogram/ir_summary.json`](histogram/ir_summary.json).
 
 All runs validated against exact checksums (`2^22`: `2193965948`, `2^24`: `3619189904`), 9 randomized rounds + 1 warmup, pinned CPU affinity.
 
@@ -101,6 +101,8 @@ root with the compiler classpath described below. This writes
 [counters](histogram/specificity/counters.json) separately from the original sweep.
 
 ## 2. N=13 Queens: Mask-Only & Lowest-Set-Bit Enumeration
+
+CI runs none of the variants below, but [`queens.fixed`](queens/queens.fixed), which takes a board of any size and is written for the reader, with [`BitSet`](../../../docs/plans/bit-set.md) for its sets of columns and diagonals, on `u64` up to 64 rows and on `BitArray` above: a search tree whose nodes put a queen on the lowest free place or pass it over, with `n * n` squares as the bound of its depth. It has no forced moves and no table of prefixes, and also builds no tree.
 
 Driver: [`bench_queens.py`](bench_queens.py) · Reference sources: [`queens_mask_plain_tabulate.fixed`](queens/queens_mask_plain_tabulate.fixed), [`queens_lowbit_plain_tabulate.fixed`](queens/queens_lowbit_plain_tabulate.fixed), [`queens_lowbit_handlers_tabulate.fixed`](queens/queens_lowbit_handlers_tabulate.fixed), [`queens_lowbit_foldsetbits_tabulate.fixed`](queens/queens_lowbit_foldsetbits_tabulate.fixed) · Raw data: [`queens/samples.csv`](queens/samples.csv), [`queens/results.csv`](queens/results.csv), [`queens/search_metrics.json`](queens/search_metrics.json), [`queens/counters.json`](queens/counters.json), [`queens/fusion_summary.json`](queens/fusion_summary.json).
 

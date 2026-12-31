@@ -1,7 +1,7 @@
 // Rule E3.6.e.6: arithmetic proved in range by more than its row reads has no check (near, square, small), and near
 // misses keep theirs and overflow (far, wide, loops). Rule S4.16.h: the second read and the write at an index already
 // tested have no test (bump), those at another index or of another array keep it (other, apart). Rule S4.16.e: a position
-// of `tabulate` is below 2^63 (most), not lower (past); a program type that breaks the laws of `Grid` passes any (Far).
+// of an array's `tabulate` is below 2^63 (most), not lower (past); a program's own passes any below its count (Far).
 use std.io.Console
 
 type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
@@ -11,7 +11,7 @@ fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
     else if x + d - 2 >= n: n - 1
     else: x + d - 2
 
-fn square(n: u64) -> u64 with Overflow + OutOfBounds =
+fn square(n: u64) -> u64 with Overflow =
     let b = Updating.tabulate(n * n, (i) -> i)
     if n > 1: near(n - 1, 4, n) + b.at(0) else: 0
 
@@ -49,19 +49,19 @@ fn past(i: u64) -> u64 with Overflow = i * 2 + 4
 fn filled(n: u64) -> Counts with Overflow = Updating.tabulate(n, (i) -> most(i) + past(i))
 
 data Far:
-    Far(only: u64)
+    Far(only: u64, w: u64, h: u64)
 
 Far satisfies Grid of u64:
-    Self.fn tabulate(_w: u64, _h: u64, f: (u64, u64) -> u64) = Far.Far(f(u64.max, 0))
-    fn width = 1
-    fn height = 1
+    Self.fn tabulate(w: u64, h: u64, f: (u64, u64) -> u64) = Far.Far(if w > 0 && h > 0: f(w - 1, 0) else: 0, w, h)
+    fn width = self.w
+    fn height = self.h
     fn at(_x: u64, _y: u64) = self.only
     fn set(_x: u64, _y: u64, _value: u64) = self
     fn pixels = zeros()
 
-fn next(x: u64) -> u64 with Overflow = x + 1
+fn next(x: u64) -> u64 with Overflow = x * 2
 
-fn beyond() -> Far with Overflow = Grid.tabulate(1, 1, (x, _y) -> next(x))
+fn beyond() -> Far with Overflow = Grid.tabulate(u64.max, 1, (x, _y) -> next(x))
 
 fn tried(which: u64, n: u64) -> u64 with Diverge =
     handle (if which == 0: far(n) else: if which == 1: wide(n) else: if which == 2: loops(n, 1) else: beyond().only):

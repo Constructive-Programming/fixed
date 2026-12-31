@@ -58,9 +58,9 @@ rec fn round(s: String, ds: List of u64, t: u64) -> u64 =
         List.Cons(d, rest) => round(d.show(), rest, mix(t, weight(s, d)))
 fn strings(s: String) -> u64 = par mix(weight(s, 50), round(s, upto(50), 0))
 
-fn total(a: Line) -> u64 with OutOfBounds = upto(a.size()).fold(0, (s, i) -> mix(s, a.at(i)))
+fn total(a: Line) -> u64 = upto(a.size()).fold(0, (s, i) -> mix(s, a.at(i)))
 
-fn main() -> () with Console + OutOfBounds =
+fn main() -> () with Console =
     let p = Pose.Pose(3, 4, "n".concat(5.show()))
     Console.printLine(both(p).show())
     Console.printLine(total(line(p, 500)).show())

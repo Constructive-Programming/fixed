@@ -34,6 +34,11 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
         .map(_.collect { case (call, false) => call }).find(_.sizeIs < cycle.size).exists(ends)
     }
 
+  /** Whether each of `calls`, of one function to itself, passes, at `steps` of the first argument, a value that is `op`
+    * the one there in the parameter.
+    */
+  def keep(calls: List[Call], steps: List[Origins.Step], op: CmpOp): Boolean = Cycle(calls).keep(steps, op)
+
   /** The first comparison read at `calls`. */
   def tried(calls: List[Call]): Option[Tried] =
     val in = Cycle(calls)
@@ -84,6 +89,10 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
     private def argument(p: Place, e: Edge): Option[Tree] =
       position(p, e.to).filter(_ => !e.derived && params(e.to).sizeIs == e.args.size).map(e.args)
 
+    /** What call `e` passes for `p`. */
+    private def next(p: Place, e: Edge): Option[Found] =
+      argument(p, e).flatMap(x => s.contextOf(x).flatMap(at => places.at(x, at.local, p.steps)))
+
     /** `t` in `scope`, code of `c`, as an amount; a `let` is what it is bound to. */
     private def read(t: Tree, scope: Scope, c: Code): Option[Amount] = t match
       case Trees.IntLit(v, _)                                  => Some(Amount.Number(v))
@@ -107,14 +116,27 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
         case _                   => true
       })(Amount.Fixed(t, scope))
 
-    /** The comparisons known at call `e` of `c`, their sides as amounts. */
-    def compared(c: Code, e: Edge): List[(Trees.BinOperator, Amount, Amount)] =
+    /** The comparisons known at call `e`, each with its scope. */
+    private def comparisons(e: Edge): List[(Trees.BinOp, Scope)] =
       for
         at <- e.args.flatMap(s.contextOf).take(1)
         (condition, scope) <- at.facts
-        case Trees.BinOp(op, a, b, _) <- Trees.subtrees(condition) if Conditions.comparison.contains(op)
-        (x, y) <- read(a, scope, c).zip(read(b, scope, c))
-      yield (op, x, y)
+        case t: Trees.BinOp <- Trees.subtrees(condition) if Conditions.comparison.contains(t.op)
+      yield t -> scope
+
+    /** Those of them whose sides are amounts, for a call of `c`. */
+    def compared(c: Code, e: Edge): List[(Trees.BinOperator, Amount, Amount)] =
+      comparisons(e).flatMap((t, scope) => read(t.lhs, scope, c).zip(read(t.rhs, scope, c)).map((t.op, _, _)))
+
+    /** Whether a comparison known at a call names the value that it passes for the part `m`. */
+    private def tested(m: Map[Node, Amount])(call: Call): Boolean = m(call._2.to) match
+      case Amount.Part(p, None) =>
+        next(p, call._2).flatMap {
+          case Found.At(q)          => Some(q)
+          case Found.Code(t, scope) => places.of(t, scope)
+          case Found.Other          => None
+        }.exists(q => comparisons(call._2).exists((t, in) => List(t.lhs, t.rhs).exists(places.of(_, in).contains(q))))
+      case _ => false
 
     /** The measures to try: each parameter by its parts, each value in it by its weight, each integer in it, and the
       * distance between the sides of each comparison known at a call, in either order; of the other functions of the
@@ -122,7 +144,17 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
       */
     def measures: Iterator[Measure] =
       lines.iterator.map(inParts) ++ values.iterator.flatMap(m => weights.map(byWeight(m, _))) ++
-        amounts.iterator.map(byAmount)
+        amounts.iterator.map(byAmount) ++ amounts.iterator.filter(m => calls.exists(tested(m)))
+          .flatMap(m => List(byTest(m, CmpOp.Lt, CmpOp.Le), byTest(m, CmpOp.Gt, CmpOp.Ge)))
+
+    /** Each of `calls` as [[Ranking.keep]] asks. */
+    def keep(steps: List[Origins.Step], op: CmpOp): Boolean = calls.forall { (c, e) =>
+      params(c.node).headOption.flatten.exists(id =>
+        holds(Map(c.node -> Amount.Part(Place(Left(id), steps), None)), c -> e)((now, next) =>
+          Formula.Cmp(op, next, now)
+        )
+      )
+    }
 
     /** Each parameter with those the other functions pass for it, whole or in part. */
     private def lines: List[Map[Node, Int]] =
@@ -181,14 +213,12 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
       */
     private def passed(a: Amount, c: Code, e: Edge): Option[Amount] = a match
       case Amount.Part(p, size) =>
-        argument(p, e).flatMap(x =>
-          s.contextOf(x).flatMap(at => places.at(x, at.local, p.steps)).flatMap {
-            case Found.At(q) => Option.when(position(q, c.node).isDefined)(Amount.Part(q, size))
-            case Found.Code(t, scope) if size.isDefined => part(t, size, scope, c)
-            case Found.Code(t, scope)                   => read(t, scope, c).orElse(named(t, scope, c).nextOption())
-            case Found.Other                            => None
-          }
-        )
+        next(p, e).flatMap {
+          case Found.At(q) => Option.when(position(q, c.node).isDefined)(Amount.Part(q, size))
+          case Found.Code(t, scope) if size.isDefined => part(t, size, scope, c)
+          case Found.Code(t, scope)                   => read(t, scope, c).orElse(named(t, scope, c).nextOption())
+          case Found.Other                            => None
+        }
       case Amount.Made(op, l, r) => passed(l, c, e).zip(passed(r, c, e)).map(Amount.Made(op, _, _))
       case other                 => Some(other)
 
@@ -221,6 +251,13 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
       )
       if falls then Some(true) else Option.when(holds(m, call)((now, next) => Formula.Cmp(CmpOp.Le, next, now)))(false)
 
+    /** By what the integer `m` of each function is `strictly` from it on, or `weakly`: it has finitely many values. Only
+      * a call that tests the value it passes counts as one that ends so. Another, `f(n + 1)`, ends by an abort.
+      */
+    private def byTest(m: Map[Node, Amount], strictly: CmpOp, weakly: CmpOp)(call: Call): Option[Boolean] =
+      def passes(op: CmpOp) = holds(m, call)((now, next) => Formula.Cmp(op, next, now))
+      if tested(m)(call) && passes(strictly) then Some(true) else Option.when(passes(weakly))(false)
+
     /** The state for a call in the prelude's code: no budget of a package decides its goals and no lock records them, but
       * the compiler brings their results ([[Stdlib.goals]]). The prelude's own state decides them with its other goals.
       */
@@ -247,7 +284,7 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
           )
           now <- term(m(c.node), range)((p, size) => valueAt(p, size, range))
           next <- term(m(e.to), range)((p, size) =>
-            argument(p, e).flatMap(places.at(_, at.local, p.steps)).flatMap {
+            next(p, e).flatMap {
               case Found.At(q)          => valueAt(q, size, range)
               case Found.Code(t, scope) => size.fold(range.term(t, scope))(range.sizeIn(t, _, scope))
 
@@ -321,8 +358,6 @@ private[typer] object Ranking:
     case Part(p: Place, size: Option[String])
     case Made(op: Trees.BinOperator, l: Amount, r: Amount)
 
-  private val arithmetic: Map[Trees.BinOperator, (Term, Term) => Term] = Map(
-    Trees.BinOperator.Add -> Term.Add.apply,
-    Trees.BinOperator.Sub -> Term.Sub.apply,
-    Trees.BinOperator.Mul -> Term.Mul.apply
-  )
+  private val arithmetic: Map[Trees.BinOperator, (Term, Term) => Term] =
+    import Trees.BinOperator.*
+    Conditions.arithmetic.view.filterKeys(Set(Add, Sub, Mul)).toMap
