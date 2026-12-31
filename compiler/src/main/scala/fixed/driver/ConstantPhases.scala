@@ -28,6 +28,7 @@ private[driver] object StagedConstants:
   private def staged(unit: CompilationUnit): CompilationUnit =
     val (computed, refused) = rounds(unit, Map.empty, Map.empty)
     val arguments = unit.items.flatMap(Trees.subtrees).collect { case r: Trees.RefinementCall => r.args }.flatten
+      .flatMap(Trees.subtrees)
     val needed = arguments.collect { case Trees.Ident(n, at) if refused.contains(n) => (n, at) }
     unit.copy(computed = computed).report(needed.distinctBy(_._1).map((n, at) =>
       refused(n) match

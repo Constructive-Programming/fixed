@@ -100,7 +100,7 @@ class PropBodiesSuite extends fixed.SlowTests:
     assertEquals(open("self.x == other.x && self.y == other.y"), Nil)
     assertEquals(
       open("self.x <= other.x"),
-      List(DiagCode.W116 -> "prop Same.sym is open for P: the prover does not show it of the bodies that P gives")
+      List(DiagCode.E102 -> "prop failed: Same.sym for P; counterexample: a = P(0, false), b = P(1, false)")
     )
 
   test("no function removes a check of its own by a prop that its body shows"):

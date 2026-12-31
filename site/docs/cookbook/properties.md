@@ -31,7 +31,9 @@ unless the prover proves it (`warning[W108]`) or refutes it: a
 counterexample is `error[E102]` and the prop is `failed`, as for any
 prop. `--require-proved` makes
 every assumed or open prop `error[E106]`, and each build reports
-`props: P proved, A assumed, O open, F failed`. A prop body never
+`props: P proved, A assumed, O open, F failed`. A prop that says which
+values a refinement has (`prop inRange: Self < n` in a `fn -> cap`) is
+a condition and no claim, so neither concerns it. A prop body never
 runs, but its arithmetic has its type's meaning, as in code: every
 `+`, `-`, `*`, `/`, `%` and unary `-` in it must be shown free of
 `Overflow` and `DivideByZero` from what holds where it stands (the
@@ -122,7 +124,7 @@ fn after(i: u64, n: u64) -> u64 with Fail of u64 =
 Neither performs `Overflow`, and the read in `next` has no test. A name
 that is passed on, as in `xs.map(next)`, may be called from anywhere, so
 its code then knows only what its own place says ([`effects.md` Rule
-E3.6.e.14](../effects.md)).
+E3.6.e.16](../effects.md)).
 
 A lambda given to the derived `fold` knows the invariants of the value
 it takes the fields of, as a case of a `match` does: with
@@ -236,11 +238,41 @@ One satisfies Mk:
 fn share(x: is Mk, i: u64, n: u64) -> u64 = n / x.mk(i)
 ```
 
-`share` declares no `DivideByZero`. A satisfaction with a body that may
-return 0 gets `warning[W116]`: the prop is then open, and only calls on
-the types that uphold it use it. To make that an error, refine the
-result: `fn mk(i: u64) -> u64 is positive()`
+`share` declares no `DivideByZero`. A satisfaction with a body that
+returns 0 for some `i` is `error[E102]`, with that `i`. Where the compiler
+can neither show the prop nor find such a value, the satisfaction gets
+`warning[W116]`: the prop is then open, and only calls on the types that
+uphold it use it. Where you have tested it, write `assume prop big` in the
+satisfaction: that trusts the prop for this type, and the others are still
+checked. In the capability, `assume prop` trusts it for every type. To make
+an open prop an error, refine the result:
+`fn mk(i: u64) -> u64 is positive()`
 ([`properties.md` Rule P3.1.a](../properties.md)).
+
+A capability may take a value in its `of` clause, and its props may name
+it. Each satisfaction is then checked with its own value:
+
+```fixed
+cap Fix of (n: u64, A):
+    fn count -> u64
+    prop exact: forall (c: Self) -> c.count() == n
+
+One satisfies Fix of (3, u8):
+    fn count = 3
+```
+
+With `fn count = 4` this is `error[E102]`, and the counterexample says `n = 3`.
+
+A condition on a result belongs in a refinement, not in the capability. `cap Above(n: u64)`
+is a function that generates a refinement, and no type satisfies a refinement:
+`One satisfies Above(5)` is `error[T010]`
+([`type_system.md` Rule 6.3.4](../type_system.md)).
+
+The laws of the prelude's capabilities, and of those you import from another
+package, are checked in the same way for each type of yours that satisfies one. Where the warning names such a law, test
+it, and write `assume prop` with its name in the satisfaction to trust it.
+The laws of `Integral`, `Monoid`, `Updating`, `Grid` and the orders ask for
+more: a type that does not show one is refused.
 
 `forall` quantifies over values, and `suchThat` restricts them:
 
@@ -844,17 +876,84 @@ is accepted as `left(v, x)` is.
 `bench/imaging/walnut_fdk.fixed` reconstructs a volume of three sides
 this way, without a check in the loops that do it.
 
+A value known by a bound is refined by its size, or by its sides if it
+is a grid:
+
+```fixed
+type Line = RandomAccess of (f64, u64)
+
+fn sameSizeAs(a: Line) -> cap of Line =
+    prop long: Self.size() == a.size()
+
+fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
+    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+```
+
+`dot` reads both arrays at each position of `a` and performs no
+`OutOfBounds`. A caller shows that the sizes are equal, by how it built
+the arrays or by a test, `if a.size() == b.size(): dot(a, b) else: 0.0`;
+otherwise the call is `E107`.
+
+A member that builds a value may say this of its result. `Grid` does, so
+a caller of `Grid.tabulate(n, n, f)` has a square grid on every type:
+
+```fixed
+Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A)
+    -> Self is ofSides(width, height) with Overflow
+```
+
+Each type that satisfies the capability proves it in its own body, or the
+body is `E107`.
+
+For any value with a `size`, the prelude has `ofSize`. This function gives
+256 counts, and its callers may read each of them without `OutOfBounds`:
+
+```fixed
+fn zeros() -> is Counts + ofSize(256) = Updating.tabulate(256, (_i) -> 0)
+```
+
+A refinement of a data value reads the sizes of its fields the same way:
+
+```fixed
+data Wave:
+    Wave(re: Image, im: Image)
+
+fn squares(n: u64) -> cap of Wave =
+    prop real: Self.re.width == n && Self.re.height == n
+    prop imaginary: Self.im.width == n && Self.im.height == n
+```
+
+With `else` and an effect, a call that does not prove the requirement
+tests it, and performs the effect if the test fails:
+
+```fixed
+fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 =
+    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
+
+fn norm(a: Line) -> f64 = dot(a, a)
+
+fn both(a: Line, b: Line) -> f64 with OutOfBounds = dot(a, b)
+```
+
+`norm` proves it: no test, no effect. `both` cannot, so the sizes are
+compared once, before `dot` starts, and its row says so. Without
+`with OutOfBounds`, `both` is `E080`.
+
 A method of a capability may refine its parameters and its result too,
 by an earlier parameter or by `self`, the receiver. Each satisfaction
 proves the result, and each call may use it. The prelude's `Updating` does so
-with the generator `within`, whose values are the positions of `c`:
+with the generators `within`, whose values are the positions of `c`, and
+`indexBelow`, whose values are the positions of what has `n` of them:
 
 ```fixed
 fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
     prop inside: 0 <= Self && Self < c.size()
 
+fn indexBelow(n: N is Integral) -> cap of N =
+    prop inside: 0 <= Self && Self < n
+
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
     prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
     prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
@@ -864,6 +963,8 @@ cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
 Each call of `set` proves its index. A function that receives an index
 can ask the same of its own callers, `i: u64 is within(a)`, and promise
 it of its result, as `root` in `bench/imaging/components.fixed` does.
+`tabulate` promises its function a position at each call, and each type
+that writes a `tabulate` proves it.
 
 The three laws say what a size is, so a proof can use them. After
 `let b = a.set(i, v)`, an index of `a` is one of `b`, and what a `fold`

@@ -69,7 +69,7 @@ pub cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 
 // Building and replacing by position.                                                   (D2)
 pub cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
 ```
 
@@ -250,7 +250,7 @@ User cycles in millions, each change alone by hand-edited code, then both as bui
 | `phantom_fbp` | 853.7 | 857.0 | 834.4 | 847.0 | 840.0 |
 | `lodopab_fbp` | 2220.6 | 2302.8 | 2272.1 | 2303.3 | 2276.2 |
 
-The checks left in `filter_chain` (the histogram's test and count, the truncations, the zero divisor) take 3.7 of its 60 million cycles together. They need facts of a fold's accumulator, so they stay.
+The checks left in `filter_chain` (the histogram's test and count, the truncations, the zero divisor) take 3.7 of its 60 million cycles together. They need facts of a fold's accumulator, so they stay. (Since 2026-12-30 no bounds test is left: the program states the size of the counts, and `level` holds its result below 256; `docs/plans/proved-reads.md`.)
 
 **The same program over `Grid`** (S10, built 2026-12-22). `filter_chain` written with `Grid.tabulate` and `img.at(x, y)` took 76.8 million cycles, 1.28 times C, against 58.7 for the flat form of `bench/imaging`. Two checks in the pixel loop explain it. Either one makes LLVM load the 25 weights of the blur again for each pixel, so the two changes gain more together:
 
@@ -296,7 +296,7 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 | `registration` | size `n` (256) on stdin | the phantom, and a second image of it turned, shifted and with other values for each tissue; rigid registration by mutual information: a pattern search at half the size, then at the full one, whose cost is a closure and whose six costs of a round run in one `par` (added 2026-12-26) | the target registration error, the most a corner is off, in pixels: equal to the C twin's within 1e-9 relative, 0.381 at `n` = 256; below 1 at `n` = 64 (`ImagingSuite`) |
 | `mri_sense` | size `n` (256), a power of two, on stdin | the phantom seen by eight coils and its Fourier transform at a quarter of the grid's points; CG-SENSE, ten rounds of conjugate gradients with a two-dimensional radix-2 FFT and its inverse for each coil in each; the coils are a tree whose halves run in a `par` (added 2026-12-27) | the RMSE of the magnitude against the phantom equal to the C twin's within 1e-9 relative, 0.00211 at `n` = 256; below 0.003 at `n` = 32 (`ImagingSuite`) |
 | `octree_cast` | size `n` (128), a power of two, on stdin | the three-dimensional phantom of `phantom_cone` on `n`³ voxels; an octree of its uniform parts, built from the leaves up by an `unfold`; the image of `2n` × `2n` rays that go from leaf to leaf, with a sample every half voxel and a closure for the colour of a value (added 2026-12-29; "A volume cast through an octree" below) | the mean of the image equal to the C twin's within 1e-9 relative; with `check` on a second line, the number of pixels that differ in any bit from the caster that visits every sample: 0 at `n` = 1 to 128 (`ImagingSuite` up to 32) |
-| `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `u16Le` | sum equal to the C twin's within 1e-9 relative |
+| `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `U16s` | sum equal to the C twin's within 1e-9 relative |
 | `components` | size `n` (2048) | a synthetic mask; 4-connected components by union-find in one array of parents; their areas (added after S12) | the sum of the squared areas equal to the C twin's |
 | `lodopab_fbp` | one measured sinogram and its ground truth, raw `f32` on stdin (below) | the reconstruction half of `phantom_fbp` at 1000 angles × 513 detectors, to 362 × 362 | PSNR equal to the C twin's within 1e-9 relative |
 | `phantom_cone` | size `n` (64) on stdin | a three-dimensional Shepp–Logan phantom; its cone-beam projections from `n` places on a circle, on a flat detector of `n` × `n`, by ray sampling with trilinear interpolation; FDK reconstruction (cosine weights, Ram-Lak in space along the rows, distance-weighted back-projection with bilinear interpolation) | the RMSE against the phantom equal to the C twin's within 1e-9 relative, 0.0846 at `n` = 64; below 0.12 at `n` = 24 (`ImagingSuite`) |

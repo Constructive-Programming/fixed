@@ -1,12 +1,12 @@
 # Bit manipulation in Fixed
 
-**Proposal · 29 December 2026** · [Benchmark findings](benchmark-opportunities.md#1-native-word-operations) · [Combined measurements](../../bench/comparison/continuations/integrated/RESULTS.md)
+**Proposal · 29 December 2026** · [Benchmark findings](benchmark-opportunities.md#1-native-word-operations) · [Combined measurements](../../bench/comparison/continuations/integrated/RESULTS.md) · Follow-up: [Sets of small numbers](bit-set.md), whose first stage is built
 
 Give fixed-width integers named bit operations, width queries, bit inspection, set-bit folds and rotations. All primitives are pure. A fold carries its callback’s effects. Keep the existing meanings of arithmetic, Boolean operators and integer conversions.
 
 ## What users would write
 
-These are proposed examples. The first is the entire mixing step in the [histogram](../../bench/comparison/memory/histogram.fixed). The second can operate on any provider of the capability, with the caller choosing the representation.
+These were proposed examples. The first is the entire mixing step in the [histogram](../../bench/comparison/memory/histogram.fixed). The second can operate on any provider of the capability, with the caller choosing the representation.
 
 ```fixed
 fn mix(x: N is Bits) -> N =

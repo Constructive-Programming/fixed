@@ -6,7 +6,11 @@
 use std.io.Console
 
 type Image = RandomAccess of (f32, u64) + Updating of (f32, u64)
+type Values = RandomAccess of (f32, u64)
 type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+// Row `y` of `h` rows of `w` cells, and cell `x` of it, lie within the `w * h` cells.
+prop rowFits: forall (x: N is Integral, w: N, y: N, h: N) -> x < w && y < h && 0 <= w implies y * w + x < w * h
 
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
@@ -25,11 +29,13 @@ fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
     else if x + d - 2 >= n: n - 1
     else: x + d - 2
 
-fn gradient(n: u64) -> Image with Arithmetic =
+fn gradient(n: u64) -> is Image + ofSize(n * n) with Overflow =
     Updating.tabulate(n * n, (i) -> ((i % n * 3 + i / n * 5 + (i % n) * (i / n) / 64) % 256).toF32())
 
 // The sum of the 5×5 neighbourhood of pixel i, each weighed by `w` at its place.
-fn weighed(img: is RandomAccess of (f32, u64), w: is RandomAccess of (f32, u64), n: u64, i: u64) -> f32 with Arithmetic + OutOfBounds =
+fn weighed(
+    n: u64, img: is Values + ofSize(n * n), w: is Values + ofSize(25), i: u64 is indexBelow(n * n)
+) -> f32 =
     let x = i % n
     let y = i / n
     upto(5).fold(0.0, (acc, dy) ->
@@ -38,18 +44,18 @@ fn weighed(img: is RandomAccess of (f32, u64), w: is RandomAccess of (f32, u64),
     )
 
 // The Gaussian's 5×5 weights: products of 1 4 6 4 1, over 256.
-fn gaussian() -> Image with OutOfBounds =
+fn gaussian() -> is Image + ofSize(25) =
     let one = line(1.0, 4.0, 6.0)
     Updating.tabulate(25, (i) -> one.at(i / 5) * one.at(i % 5) / 256.0)
 
-fn line(a: f32, b: f32, c: f32) -> Image =
+fn line(a: f32, b: f32, c: f32) -> is Image + ofSize(5) =
     Updating.tabulate(5, (i) -> if i == 2: c else if i == 1 || i == 3: b else: a)
 
-fn blur(img: is RandomAccess of (f32, u64), n: u64) -> Image with Arithmetic + OutOfBounds =
+fn blur(n: u64, img: is Values + ofSize(n * n)) -> is Image + ofSize(n * n) =
     let w = gaussian()
-    Updating.tabulate(n * n, (i) -> weighed(img, w, n, i))
+    Updating.tabulate(n * n, (i) -> weighed(n, img, w, i))
 
-fn sobel(img: is RandomAccess of (f32, u64), n: u64) -> Image with Arithmetic + OutOfBounds =
+fn sobel(n: u64, img: is Values + ofSize(n * n)) -> Image =
     Updating.tabulate(n * n, (i) ->
         let (x, y) = (i % n, i / n)
         let (l, r) = (near(x, 1, n), near(x, 3, n))
@@ -62,44 +68,47 @@ fn sobel(img: is RandomAccess of (f32, u64), n: u64) -> Image with Arithmetic + 
         (gx * gx + gy * gy).sqrt()
     )
 
-fn greatest(img: is RandomAccess of (f32, u64)) -> f32 with OutOfBounds =
+fn greatest(img: Values) -> f32 =
     upto(img.size()).fold(0.0, (m, i) -> if m.ieeeLt(img.at(i)): img.at(i) else: m)
 
-fn level(v: f32, scale: f32) -> u64 with Overflow = (v * scale).truncateToU64()
+// The level of a value, of 256.
+fn level(v: f32, scale: f32) -> u64 with Overflow =
+    let l = (v * scale).truncateToU64()
+    if l < 256: l else: 255
 
-fn histogram(img: is RandomAccess of (f32, u64), scale: f32) -> Counts with Overflow + OutOfBounds =
+fn histogram(img: Values, scale: f32) -> is Counts + ofSize(256) with Overflow =
     upto(img.size()).fold(zeros(), (h, i) ->
         let b = level(img.at(i), scale)
         let c = h.at(b)
         h.set(b, c + 1)
     )
 
-fn zeros() -> Counts = Updating.tabulate(256, (_i) -> 0)
+fn zeros() -> is Counts + ofSize(256) = Updating.tabulate(256, (_i) -> 0)
 
 // Each count replaced by the sum of those up to it.
-fn cumulative(h: Counts) -> Counts with Overflow + OutOfBounds =
+fn cumulative(h: is Counts + ofSize(256)) -> is Counts + ofSize(256) with Overflow =
     upto(255).fold(h, (c, i) ->
         let next = c.at(i) + c.at(i + 1)
         c.set(i + 1, next)
     )
 
-fn equalised(img: is RandomAccess of (f32, u64)) -> Image with Overflow + OutOfBounds =
+fn equalised(img: Values) -> Image with Overflow =
     let scale = 255.0 / greatest(img)
     let cdf = cumulative(histogram(img, scale))
     let total = img.size().toF32()
     Updating.tabulate(img.size(), (i) -> cdf.at(level(img.at(i), scale)).toF32() * 255.0 / total)
 
-fn checksum(img: is RandomAccess of (f32, u64)) -> f64 with OutOfBounds =
+fn checksum(img: Values) -> f64 =
     upto(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
 
-fn writePgm(img: is RandomAccess of (f32, u64), n: u64) -> () with Console + Overflow + OutOfBounds =
+fn writePgm(img: Values, n: u64) -> () with Console + Overflow =
     Console.printLine("P5")
     Console.printLine(n.show().concat(" ").concat(n.show()))
     Console.printLine("255")
     upto(img.size()).fold((), (_, i) -> Console.writeByte(img.at(i).truncateToU8()))
 
-fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
-    let img = equalised(sobel(blur(gradient(n), n), n))
+    let img = equalised(sobel(n, blur(n, gradient(n))))
     if Console.readLine() == "pgm": writePgm(img, n)
     else: Console.printLine(checksum(img).show())

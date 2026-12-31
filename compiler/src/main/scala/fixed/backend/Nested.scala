@@ -62,12 +62,12 @@ private[backend] trait Nested:
     if handler then handlerCodes += code
     name.foreach(nestedNames(code) = _)
     diag.foreach(diagNames(code) = _)
-    if pure then pureCode += code
     self.foreach { s =>
       selfCode(s.name) = code
       if diverging(s.name) then diverging += code
     }
     val lowered = owner.withValue(code)(body)
+    if pure then pureCode += code
     val captures = this.captures(lowered, self.toList ++ params)
     val witnessed = captures.exists(c => c.ctype == CType.Witness || c.ctype == CType.Table)
     fip.filterNot(_ => witnessed).foreach { case (level, (name, at)) =>

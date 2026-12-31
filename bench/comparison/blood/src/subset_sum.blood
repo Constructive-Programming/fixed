@@ -1,0 +1,20 @@
+namespace suite.subset_sum
+
+fn ways(weights: [u64], left: u64) -> u64 {
+    if weights.len() == 0 { return if left == 0 { 1u64 } else { 0u64 } }
+    let w = weights[0]
+    let rest = weights[1..]
+    if w > left { ways(rest, left) }
+    else { ways(rest, left - w) + ways(rest, left) }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let bytes = std.sys.Stdio.read_all_bytes(32)?
+        let n = std.num.parse_u64(std.text.from_utf8_lossy(bytes.view_of()).trim())?
+        let weights: Vec<u64> = Vec.with_capacity(n)
+        for i in 0..n { weights.push(i + 1) }
+        std.sys.Stdio.write_out("${ways(weights.view_of(), n * (n + 1) / 4)}\n")?
+        0
+    } catch { _ => 1 }
+}

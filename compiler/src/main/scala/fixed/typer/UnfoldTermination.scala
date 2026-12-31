@@ -14,7 +14,7 @@ import fixed.prover.VarType
   *   1. **A counter**: the seed is, or holds in a single-variant wrapper / tuple, a bounded integer
   *      that every recursive seed moves strictly toward a bound by a non-zero constant without
   *      wraparound, and every path reaching a recursive seed has a guard ensuring the bound has
-  *      not been reached or passed.
+  *      not been reached or passed; or that the guard itself compares with the new one (`p < i`).
   *   2. **A structure**: every recursive seed is a strict sub-value of the step's seed parameter
   *      (bound by matching the seed or a sub-value of it).
   *
@@ -193,7 +193,7 @@ object UnfoldTermination:
   /** Verify `sc` actually constructs a variant of `expectedData` (not a same-named variant of a
     * different type or a static method).
     */
-  private def isDataConstructor(s: TyperState, sc: Trees.StaticCall, expectedData: SymbolId): Boolean =
+  private[typer] def isDataConstructor(s: TyperState, sc: Trees.StaticCall, expectedData: SymbolId): Boolean =
     s.typeOf(sc).exists {
       case Type.Layer(d, _, _) => d == expectedData
       case Type.TypeRef(d, _)  => d == expectedData
@@ -399,8 +399,31 @@ object UnfoldTermination:
           }
       case _ => Nil
 
-  private enum Dir:
+  enum Dir:
     case Up, Down
+
+  /** The direction in which every recursive seed of `step` moves the integer component of the seed at `path`, if it
+    * moves at all: `Down` where none makes it greater, `Up` where none makes it less. No guard for the end is needed.
+    */
+  def moves(s: TyperState, data: SymbolId, step: Trees.LambdaExpr, path: List[Int]): Option[Dir] =
+    for
+      seed <- step.params.headOption
+      at = Map(seed.name -> LocalInfo.SeedField(Nil))
+      sites <- collectSites(step.body, WalkCtx(s, data, Nil, at))
+      target <- s.typeOf(seed).toList.flatMap(counterPaths(s, _, Nil, Set.empty)).find(_.path == path)
+      found <- sites.foldLeft(Option(Set.empty[Dir])) { (acc, site) =>
+        for
+          before <- acc
+          (next, env) <- extractAtPath(s, site.expr, target.steps, site.locals)
+          dir <-
+            if hasInfo(s, next, env, LocalInfo.SeedField(path)) then Some(Nil)
+            else
+              stepDirection(s, next, path, target.vt, env)
+                .orElse(comparedDirection(s, next, path, env, site.conds)).map(List(_))
+        yield before ++ dir
+      }
+      if found.size == 1
+    yield found.head
 
   /** Check whether every recursive seed in `sites` moves the counter at `path` strictly toward a
     * bound in one consistent direction without silent wraparound.
@@ -422,7 +445,35 @@ object UnfoldTermination:
     extractAtPath(s, site.expr, target.steps, site.locals).flatMap { case (nextCounter, nextEnv) =>
       stepDirection(s, nextCounter, target.path, target.vt, nextEnv).filter { dir =>
         hasBoundGuard(s, dir, target.path, target.vt, site.conds)
-      }
+      }.orElse(comparedDirection(s, nextCounter, target.path, nextEnv, site.conds))
+    }
+
+  /** The direction that a condition states of the next counter itself: `p` in `let p = e; if p < c: … build(p)` is below
+    * `c`, whatever `e` is, and an integer type has finitely many values below it. The two names must be of one `let`,
+    * the same object here: a name bound again may have another value.
+    */
+  private def comparedDirection(
+      s: TyperState,
+      next: Tree,
+      path: List[Int],
+      env: Map[String, LocalInfo],
+      conds: List[Cond]
+  ): Option[Dir] =
+    def bound(t: Tree, in: Map[String, LocalInfo]): Option[LocalInfo.Alias] = t match
+      case Trees.Ascribed(inner, _, _) => bound(inner, in)
+      case Trees.Ident(n, _)           => in.get(n).collect { case a: LocalInfo.Alias => a }
+      case _                           => None
+    bound(next, env).flatMap { p =>
+      def past(small: Tree, large: Tree, in: Map[String, LocalInfo], dir: Dir) =
+        val (moved, counter) = if dir == Dir.Down then (small, large) else (large, small)
+        bound(moved, in).exists(_ eq p) && hasInfo(s, counter, in, LocalInfo.SeedField(path))
+      List(Dir.Down, Dir.Up).find(dir =>
+        conds.exists(states(_) {
+          case (Trees.BinOperator.Lt, l, r, in) => past(l, r, in, dir)
+          case (Trees.BinOperator.Gt, l, r, in) => past(r, l, in, dir)
+          case _                                => false
+        })
+      )
     }
 
   /** Extract the expression placed at `steps` inside a new seed expression `t`, together with the
@@ -454,6 +505,7 @@ object UnfoldTermination:
     *   - `c - k` (k > 0) -> Down
     *   - `k * c + m` or `m + k * c` (k >= 1, m > 0) on unsigned types -> Up (e.g. heap indexing `2 * i + 1`)
     *   - `c / k` (k >= 2) on unsigned types -> Down (strictly smaller for c > 0)
+    *   - `x % c` on unsigned types -> Down (a remainder is below its divisor, as in Euclid's algorithm)
     *   - constant `0` on unsigned types -> Down (strictly smaller when guarded by c > 0 / c != 0)
     *   - `if cond: a else: b` where both branches move in the same direction
     */
@@ -481,6 +533,8 @@ object UnfoldTermination:
         Some(Dir.Down)
       case Trees.BinOp(Div, l, r, _) if vt.lo >= 0 && counts(l, rem) && posConst(r).exists(_ >= 2) =>
         Some(Dir.Down)
+      case Trees.BinOp(Mod, _, r, _) if vt.lo >= 0 && hasInfo(s, r, rem, LocalInfo.SeedField(path)) =>
+        Some(Dir.Down)
       case Trees.IntLit(v, _) if vt.lo >= 0 && v == 0 =>
         Some(Dir.Down)
       case Trees.IfExpr(_, a, b, _) =>
@@ -499,6 +553,8 @@ object UnfoldTermination:
   /** Whether the branch conditions `conds` establish a bound on the counter in direction `dir`:
     *   - For `Dir.Down`: `c > lo`, `lo < c`, `!(c <= lo)`, `!(lo >= c)`, or (unsigned) `c != 0` / `!(c == 0)`
     *   - For `Dir.Up`: `c < hi`, `hi > c`, `!(c >= hi)`, `!(hi <= c)`
+    *   - The same with `c >= k` or `c <= k`, for a number `k` that is not the last one of the type in that direction:
+    *     `c >= 2` is `c > 1`
     * Each condition is checked in the lexical environment where it was evaluated.
     */
   private def hasBoundGuard(
@@ -508,39 +564,44 @@ object UnfoldTermination:
       vt: VarType,
       conds: List[Cond]
   ): Boolean =
-    conds.exists(c => condBounds(s, dir, path, vt, c.expr, negated = false, c.env))
+    import Trees.BinOperator.*
+    conds.exists(states(_) { (op, l, r, locals) =>
+      val cOnLeft = hasInfo(s, l, locals, LocalInfo.SeedField(path)) && !mentionsCounter(s, r, path, locals)
+      val cOnRight = hasInfo(s, r, locals, LocalInfo.SeedField(path)) && !mentionsCounter(s, l, path, locals)
+      val inside = List(l -> cOnRight, r -> cOnLeft).exists((bound, facing) => facing && isInside(bound, dir, vt))
+      (dir, op) match
+        case (Dir.Down, Gt) if cOnLeft                              => true
+        case (Dir.Down, Lt) if cOnRight                             => true
+        case (Dir.Down, Neq) if vt.lo >= 0 && cOnLeft && isZero(r)  => true
+        case (Dir.Down, Neq) if vt.lo >= 0 && cOnRight && isZero(l) => true
+        case (Dir.Up, Lt) if cOnLeft                                => true
+        case (Dir.Up, Gt) if cOnRight                               => true
+        case (Dir.Down, Ge) | (Dir.Up, Le) if cOnLeft               => inside
+        case (Dir.Down, Le) | (Dir.Up, Ge) if cOnRight              => inside
+        case _                                                      => false
+    })
 
-  private def condBounds(
-      s: TyperState,
-      dir: Dir,
-      path: List[Int],
-      vt: VarType,
-      cond: Tree,
-      negated: Boolean,
-      locals: Map[String, LocalInfo]
+  /** Whether `t` is a number with another one of the type `vt` after it in direction `dir`. */
+  private def isInside(t: Tree, dir: Dir, vt: VarType): Boolean = t match
+    case Trees.IntLit(v, _)          => if dir == Dir.Down then v > vt.lo else v < vt.hi
+    case Trees.Ascribed(inner, _, _) => isInside(inner, dir, vt)
+    case _                           => false
+
+  /** Whether `cond` states a comparison that `holds` accepts, with the environment to read its sides in: by itself, in a
+    * conjunction, or negated.
+    */
+  private def states(cond: Cond)(
+      holds: (Trees.BinOperator, Tree, Tree, Map[String, LocalInfo]) => Boolean
   ): Boolean =
     import Trees.BinOperator.*
-    def holds(c: Tree, negated: Boolean) = condBounds(s, dir, path, vt, c, negated, locals)
-    def counts(c: Tree, bound: Tree) =
-      hasInfo(s, c, locals, LocalInfo.SeedField(path)) && !mentionsCounter(s, bound, path, locals)
-    cond match
-      case Trees.Ascribed(inner, _, _)                  => holds(inner, negated)
-      case Trees.UnaryOp(Trees.UnaryOperator.Not, c, _) => holds(c, !negated)
-      case Trees.BinOp(And, l, r, _) if !negated        => holds(l, false) || holds(r, false)
-      case Trees.BinOp(Or, l, r, _) if negated          => holds(l, true) || holds(r, true)
-      case Trees.BinOp(op, l, r, _)                     =>
-        val effOp = if !negated then op else negateCmp(op)
-        val cOnLeft = counts(l, r)
-        val cOnRight = counts(r, l)
-        (dir, effOp) match
-          case (Dir.Down, Gt) if cOnLeft                              => true
-          case (Dir.Down, Lt) if cOnRight                             => true
-          case (Dir.Down, Neq) if vt.lo >= 0 && cOnLeft && isZero(r)  => true
-          case (Dir.Down, Neq) if vt.lo >= 0 && cOnRight && isZero(l) => true
-          case (Dir.Up, Lt) if cOnLeft                                => true
-          case (Dir.Up, Gt) if cOnRight                               => true
-          case _                                                      => false
-      case _ => false
+    def in(t: Tree, negated: Boolean): Boolean = t match
+      case Trees.Ascribed(inner, _, _)                  => in(inner, negated)
+      case Trees.UnaryOp(Trees.UnaryOperator.Not, c, _) => in(c, !negated)
+      case Trees.BinOp(And, l, r, _) if !negated        => in(l, false) || in(r, false)
+      case Trees.BinOp(Or, l, r, _) if negated          => in(l, true) || in(r, true)
+      case Trees.BinOp(op, l, r, _)                     => holds(if negated then negateCmp(op) else op, l, r, cond.env)
+      case _                                            => false
+    in(cond.expr, false)
 
   private def negateCmp(op: Trees.BinOperator): Trees.BinOperator =
     import Trees.BinOperator.*

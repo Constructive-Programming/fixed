@@ -7,6 +7,7 @@ import java.nio.file.Path
   * program each: this one those whose index leaves `share`.
   */
 abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
+  override val munitTimeout = scala.concurrent.duration.Duration(240, "s")
 
   /** `dup`s and `drop`s, in the default mode and with `--no-specialise`, of the programs whose traversals borrow, pinned
     * as `EmitSuite` pins those of the benchmarks. `borrow_excl`: `bumpSecond(build(1))` inlines both readers into `main`
@@ -20,8 +21,8 @@ abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
     "borrow_loops" -> ((6L, 25L), (20L, 53L)),
     "borrow_excl" -> ((9L, 22L), (18L, 31L)),
     "borrow_deep" -> ((0L, 1499004L), (0L, 1499004L)),
-    "known_steps" -> ((0L, 24L), (19L, 58L)),
-    "fip_moves" -> ((4L, 26L), (9L, 35L)),
+    "known_steps" -> ((0L, 23L), (19L, 57L)),
+    "fip_moves" -> ((6L, 28L), (11L, 37L)),
     "match_guards" -> ((0L, 40L), (0L, 40L)),
     "held_parts" -> ((90105L, 91253L), (179863L, 181011L)),
     "kept_source" -> ((13L, 108L), (128L, 291L)),

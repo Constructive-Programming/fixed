@@ -6,6 +6,8 @@ The [runner](../memory.py) fetches seven checksum-pinned files, builds the refer
 
 Median of seven fresh processes. Peak RSS includes runtime, code, stacks and resident data. CPU includes user and system time. Lower is better for both.
 
+The Fixed rows of Range, Stack packed, Histogram and Simple keys, and the text below about them, measure older programs. On 2026-12-30 the three programs became folds that need no bounds test, and the histogram took the XOR and shifts of the language. It then ran 49 million instructions in place of 4,748 million, and the packed stack 19 million in place of 33 million. The old sources are last in commit `fb3b7c71`.
+
 | Workload | Program | CPU ms | Peak MiB | Wall ms |
 |---|---|---:|---:|---:|
 | Trees | Fixed | 103.94 | 9.87 | 105.29 |
@@ -54,7 +56,7 @@ Fixed's linked stack allocated four million 32-byte frame cells. Packed storage 
 
 [Fixed](histogram.fixed) · [Bend runtime benchmark](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bench/runtime/histogram/main.bend)
 
-The upstream knobs are set to D=22, B=0 and R=1. One worker builds 4,194,304 u32 keys, counts 256 buckets and folds them in order. With one block, Fixed updates the final counts directly. Bend retains its single-row intermediate table and column reduction. The original key formula includes two xorshift rounds and returns checksum 2,193,965,948. Fixed implements word XOR arithmetically because this revision lacks a native integer XOR operator. The original workload was about 22 times slower in Fixed despite comparable RSS.
+The upstream knobs are set to D=22, B=0 and R=1. One worker builds 4,194,304 u32 keys, counts 256 buckets and folds them in order. With one block, Fixed updates the final counts directly. Bend retains its single-row intermediate table and column reduction. The original key formula includes two xorshift rounds and returns checksum 2,193,965,948. The measured Fixed program implements word XOR arithmetically, because the language had no integer XOR then (`git show fb3b7c71:bench/comparison/memory/histogram.fixed`). The original workload was about 22 times slower in Fixed despite comparable RSS.
 
 The control removes both xorshift rounds from both key generators, keeping the multiply, addition, low byte, materialized array, counts and final digest. Fixed then took 9.0 ms and Bend 9.6 ms. The control changes key order and distribution too, so it cannot price a single XOR instruction. Fixed recorded 4,194,304 exclusive updates for the original histogram. Prioritize direct word XOR and shifts, then rerun the original before tuning the array implementation.
 

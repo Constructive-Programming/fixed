@@ -1,0 +1,42 @@
+// Rule S4.16.j: bytes read as `u16` or `f32` values by position. A read below the size performs nothing; the bytes left
+// after the last value are none; a field typed by a bound still holds an array.
+use std.io.Console
+
+data Shot:
+    Shot(counts: is RandomAccess of (u16, u64))
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+fn total(counts: is RandomAccess of (u16, u64)) -> f64 =
+    upto(counts.size()).fold(0.0, (s, i) -> s + counts.at(i).toF64())
+
+fn sum(values: is RandomAccess of (f32, u64)) -> f64 =
+    upto(values.size()).fold(0.0, (s, i) -> s + values.at(i).toF64())
+
+// 258 and 65535 as `u16`, then a byte too many.
+fn counts() -> Array of u8 = Updating.tabulate(5, (i) -> if i == 0: 2 else if i == 1: 1 else: 255)
+
+// 1.5 and -2.0 as `f32`, then three bytes too many.
+fn values() -> Array of u8 =
+    Updating.tabulate(11, (i) ->
+        if i == 2 || i == 7: 192
+        else if i == 3: 63
+        else: 0
+    )
+
+fn none() -> Array of u8 = Updating.tabulate(1, (_i) -> 7)
+
+fn sevens(n: u64) -> Array of u16 = Updating.tabulate(n, (_i) -> 7)
+
+fn main() -> () with Console + OutOfBounds =
+    let (c, v) = (U16s.U16s(counts()), F32s.F32s(values()))
+    Console.printLine(c.size().show())
+    Console.printLine(c.at(0).show())
+    Console.printLine(total(c).show())
+    Console.printLine(c.get(2).isDefined().show())
+    Console.printLine(v.size().show())
+    Console.printLine(v.at(0).show())
+    Console.printLine(sum(v).show())
+    Console.printLine(total(U16s.U16s(none())).show())
+    Console.printLine(total(Shot.Shot(sevens(3)).counts).show())

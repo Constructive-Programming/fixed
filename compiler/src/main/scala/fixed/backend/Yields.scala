@@ -111,6 +111,11 @@ object Yields:
     def proved(s: Set[String]) = s.filter(f => !code(f).exists((_, r) => leaves(r, s)))
     Core.fix(code.keySet)(proved)
 
+  /** The functions of a program that may yield; none if no operation captures. */
+  def yielding(fns: List[Fn], sites: Map[String, YieldSite]): Set[String] =
+    if !hasYields(fns, YieldCtx(false, Set.empty, Set.empty)) then Set.empty
+    else Rewriter(fns, false, sites, Set.empty, Set.empty, true).yielding
+
   sealed private trait SlotTree
   final private case class Leaf(index: Int, ctype: CType) extends SlotTree
   final private case class Node(children: List[SlotTree]) extends SlotTree
@@ -221,6 +226,8 @@ object Yields:
     private def mayYield(f: String): Boolean =
       if isPackage then !nonYieldingSet(f)
       else escaping.getOrElse(f, Set(AllSites)).nonEmpty
+
+    def yielding: Set[String] = original.map(_.name).filter(mayYield).toSet
 
     private def subjectEsc(s: Int, esc: Map[String, Set[Int]]): Set[Int] =
       subjectsOfSite.get(s) match

@@ -258,3 +258,48 @@ class SatisfiesSuite extends munit.FunSuite, TyperTestSupport:
       )
     )
     assertEquals(ds.last.message, "Box of A: A does not satisfy Numeric, the bound of Box's parameter A")
+
+  test("Rule 6.3.4: no type satisfies a refinement, nor what is no capability"):
+    val lib =
+      "data One:\n    One\n\ncap Above(n: u64):\n    fn mk(i: u64) -> u64\n\ncap Other:\n    fn other -> u64\n\n" +
+        "fn above(n: u64) -> cap of u64 =\n    prop big: n <= Self\n\n"
+    def refused(clause: String, body: String): List[(DiagCode, String)] =
+      val code = s"$lib$clause$body\nfn main() -> () = ()\n"
+      val found = fixed.compileCode(code).diagnostics.filter(_.isError).toList
+      found.map(d => d.code -> code.substring(d.span.start).takeWhile(!Set(':', '\n')(_)))
+    val untyped = ":\n    fn mk(i: u64) -> u64 = \"text\".nothing(zzz)\n"
+    for
+      name <- List("Above(5)", "Above(5, \"x\", 7)", "above(5)", "Show(5)", "u64")
+      body <- List(untyped, "\n")
+    do assertEquals(refused(s"One satisfies $name", body), List(DiagCode.T010 -> name), name)
+    assertEquals(refused("u64 satisfies above(5)", untyped), List(DiagCode.T010 -> "above(5)"))
+    assertEquals(refused("One satisfies One", "\n"), List(DiagCode.T010 -> "One"))
+    assertEquals(refused("One satisfies Above", ":\n    fn mk(i: u64) -> u64 = i\n"), List(DiagCode.T010 -> "Above"))
+    val valued = "cap Fix of (n: u64, A):\n    fn get -> A\n\nOne satisfies Fix of (3, u8):\n    fn get = 1\n"
+    assertEquals(refused(valued, ""), Nil, "a value in the `of` clause is no argument of a refinement")
+    val member = "cap Mk:\n    fn mk(i: u64) -> u64 is above(5)\n\nOne satisfies Mk:\n    fn mk(i: u64) -> u64 = "
+    assertEquals(refused(member, "if i < 5: 5 else: i\n"), Nil, "the way that the hint names")
+    assertEquals(refused(member, "0\n").map(_._1), List(DiagCode.E107))
+
+  test("Rule 6.3.4: no type satisfies an alias of capabilities, which is a bound; its hint names what to write"):
+    val lib = "data One:\n    One\n\ncap Ca:\n    fn a -> u64\n\ncap Cb of A:\n    fn b -> A\n\n"
+    def found(code: String) =
+      fixed.compileCode(s"$lib$code\nfn main() -> () = ()\n").diagnostics.map(d =>
+        (d.code, d.message, d.suggestion)
+      ).toList
+    def refused(name: String, of: String, hint: String) =
+      (DiagCode.T010, s"One cannot satisfy `$name`: it is an alias of $of, which is a bound", Some(hint))
+    val wrong = ":\n    fn a = \"text\".nothing(zzz)\n    fn b = 2\n"
+    val each = "write `One satisfies Ca` and `One satisfies Cb of u64`"
+    assertEquals(
+      found(s"type Both = Ca + Cb of u64\n\nOne satisfies Both$wrong"),
+      List(refused("Both", "Ca + Cb of u64", s"$each, or declare `cap Both extends Ca + Cb of u64`"))
+    )
+    assertEquals(
+      found("type Solo = Cb of u64\n\nOne satisfies Solo:\n    fn b = 2\n"),
+      List(refused("Solo", "Cb of u64", "write `One satisfies Cb of u64`"))
+    )
+    assertEquals(found("type Same = Ca\n\nOne satisfies Same:\n    fn a = 1\n"), Nil, "an alias of a name is that name")
+    val whole = "cap Both extends Ca + Cb of u64\n\nOne satisfies Both:\n    fn a = 1\n    fn b = 2\n"
+    assertEquals(found(whole), Nil, "the way that the hint names")
+    assertEquals(found(whole.replace("= 2", "= true")).map(_._1), List(DiagCode.T002))

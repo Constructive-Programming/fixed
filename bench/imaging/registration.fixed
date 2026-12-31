@@ -13,6 +13,8 @@ use std.io.Console
 type Image = Grid of f64
 type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
 
+type Values = RandomAccess of (u64, u64)
+
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
@@ -67,12 +69,12 @@ fn other(v: f64) -> f64 = 4.0 * v * (1.0 - v)
 data Pose:
     Pose(x: f64, y: f64, angle: f64)
 
-fn still(n: u64) -> Image with Overflow =
+fn still(n: u64) -> is Image + ofSides(n, n) with Overflow =
     let es = sheppLogan
     Grid.tabulate(n, n, (x, y) -> head(es, centre(x, n), centre(y, n)))
 
 // The image that pose `t` lays over the still one.
-fn moving(n: u64, t: Pose) -> Image with Overflow =
+fn moving(n: u64, t: Pose) -> is Image + ofSides(n, n) with Overflow =
     let es = sheppLogan
     let (c, s) = (t.angle.cos(), t.angle.sin())
     Grid.tabulate(n, n, (x, y) ->
@@ -81,13 +83,16 @@ fn moving(n: u64, t: Pose) -> Image with Overflow =
     )
 
 // Half the size: each pixel the mean of four.
-fn halved(img: Image) -> Image with Overflow + OutOfBounds =
-    Grid.tabulate(img.width / 2, img.height / 2, (x, y) ->
+fn halved(n: u64, img: is Image + ofSides(n, n)) -> is Image + ofSides(n / 2, n / 2) with Overflow =
+    Grid.tabulate(n / 2, n / 2, (x, y) ->
         (img.at(2 * x, 2 * y) + img.at(2 * x + 1, 2 * y) + img.at(2 * x, 2 * y + 1) + img.at(2 * x + 1, 2 * y + 1)) / 4.0
     )
 
+fn square() -> cap of Image =
+    prop sides: Self.width == Self.height
+
 // The image at column `u`, row `w` (in pixels), between its four neighbours; 0 past the edge.
-fn bilinear(img: Image, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
+fn bilinear(img: is Image + square(), u: f64, w: f64) -> f64 with Overflow =
     let last = (img.width - 1).toF64()
     if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(w) && w.ieeeLt(last):
         let (x, y) = (u.truncateToU64(), w.truncateToU64())
@@ -101,17 +106,17 @@ fn level(v: f64) -> u64 with Overflow =
     let l = (v * 31.0 + 0.5).truncateToU64()
     if l < 32: l else: 31
 
-fn zeros(n: u64) -> Counts = Updating.tabulate(n, (_i) -> 0)
+fn zeros(n: u64) -> is Counts + ofSize(n) = Updating.tabulate(n, (_i) -> 0)
 
 // How many pixels of the still image at each level lie under each level of the moving one, laid over it by pose `t`.
-fn pairs(a: Image, b: Image, t: Pose) -> Counts with Overflow + OutOfBounds =
-    let (w, h) = (a.width, a.height)
+fn pairs(n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n), t: Pose)
+    -> is Counts + ofSize(1024) with Overflow =
     let (c, s) = (t.angle.cos(), t.angle.sin())
-    let half = w.toF64() / 2.0
-    upto(h).fold(zeros(1024), (rows, y) ->
-        let py = centre(y, h) - t.y
-        upto(w).fold(rows, (counts, x) ->
-            let px = centre(x, w) - t.x
+    let half = n.toF64() / 2.0
+    upto(n).fold(zeros(1024), (rows, y) ->
+        let py = centre(y, n) - t.y
+        upto(n).fold(rows, (counts, x) ->
+            let px = centre(x, n) - t.x
             let v = bilinear(b, (px * c + py * s + 1.0) * half - 0.5, (py * c - px * s + 1.0) * half - 0.5)
             let i = level(a.at(x, y)) * 32 + level(v)
             let k = counts.at(i)
@@ -119,10 +124,10 @@ fn pairs(a: Image, b: Image, t: Pose) -> Counts with Overflow + OutOfBounds =
         )
     )
 
-fn sums(f: u64 -> u64 with Arithmetic + OutOfBounds) -> Counts with Arithmetic + OutOfBounds = Updating.tabulate(32, f)
+fn sums(f: (u64 is indexBelow(32)) -> u64 with Arithmetic) -> is Counts + ofSize(32) with Arithmetic = Updating.tabulate(32, f)
 
 // The mutual information of the two levels of a pair, in nats.
-fn information(counts: is RandomAccess of (u64, u64)) -> f64 with Arithmetic + OutOfBounds =
+fn information(counts: is Values + ofSize(1024)) -> f64 with Arithmetic =
     let rows = sums((r) -> upto(32).fold(0, (s, c) -> s + counts.at(r * 32 + c)))
     let columns = sums((c) -> upto(32).fold(0, (s, r) -> s + counts.at(r * 32 + c)))
     let all = upto(32).fold(0, (s, r) -> s + rows.at(r)).toF64()
@@ -143,10 +148,10 @@ fn better(a: Found, b: Found) -> Found = if b.cost.ieeeLt(a.cost): b else: a
 fn least(a: Found, b: Found, c: Found, d: Found, e: Found, f: Found) -> Found =
     better(better(better(better(better(a, b), c), d), e), f)
 
-fn tried(cost: Pose -> f64 with Arithmetic + OutOfBounds, p: Pose) -> Found with Arithmetic + OutOfBounds = Found.Found(cost(p), p)
+fn tried(cost: Pose -> f64 with Arithmetic, p: Pose) -> Found with Arithmetic = Found.Found(cost(p), p)
 
 // `rounds` rounds of the search from `best`, with steps of `step`.
-fn search(cost: Pose -> f64 with Arithmetic + OutOfBounds, start: Found, first: f64, rounds: u64) -> Found with Arithmetic + OutOfBounds =
+fn search(cost: Pose -> f64 with Arithmetic, start: Found, first: f64, rounds: u64) -> Found with Arithmetic =
     let (found, _) = upto(rounds).fold((start, first), (at, _) ->
         let (best, step) = at
         let (x, y) = (best.pose.x, best.pose.y)
@@ -164,8 +169,10 @@ fn search(cost: Pose -> f64 with Arithmetic + OutOfBounds, start: Found, first: 
     found
 
 // The pose that lays `b` over `a`, from `start`.
-fn registered(a: Image, b: Image, start: Pose, step: f64, rounds: u64) -> Pose with Arithmetic + OutOfBounds =
-    let cost = (t: Pose) -> 0.0 - information(pairs(a, b, t))
+fn registered(
+    n: u64, a: is Image + ofSides(n, n), b: is Image + ofSides(n, n), start: Pose, step: f64, rounds: u64
+) -> Pose with Arithmetic =
+    let cost = (t: Pose) -> 0.0 - information(pairs(n, a, b, t))
     search(cost, tried(cost, start), step, rounds).pose
 
 // How far apart two poses put the corner (px, py).
@@ -176,12 +183,12 @@ fn apart(t: Pose, u: Pose, px: f64, py: f64) -> f64 =
 
 fn greater(a: N is Float, b: N) -> N = if a.ieeeLt(b): b else: a
 
-fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+fn main() -> () with Console + Decode + Arithmetic =
     let n = readSize()
     let truth = Pose.Pose(0.07, -0.05, 0.14)
     let (a, b) = (still(n), moving(n, truth))
-    let coarse = registered(halved(a), halved(b), Pose.Pose(0.0, 0.0, 0.0), 0.0625, 20)
-    let found = registered(a, b, coarse, 0.0078125, 20)
+    let coarse = registered(n / 2, halved(n, a), halved(n, b), Pose.Pose(0.0, 0.0, 0.0), 0.0625, 20)
+    let found = registered(n, a, b, coarse, 0.0078125, 20)
     let most = greater(
         greater(apart(found, truth, 1.0, 1.0), apart(found, truth, -1.0, 1.0)),
         greater(apart(found, truth, 1.0, -1.0), apart(found, truth, -1.0, -1.0))

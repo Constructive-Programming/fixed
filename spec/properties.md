@@ -2,9 +2,29 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.4.58
+**Status:** Draft v0.4.68
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-30
+
+**Changes from v0.4.67.** Rule P4.2.d is removed (owner's decision of 2026-12-30): the prelude's `Grid` has no law `built`, since the signature of `tabulate` states the sides (`spec/stdlib.md` Rule S4.16.f). Nothing in a prop may abort, in the prelude too.
+
+**Changes from v0.4.66.** New Rule P3.4.a (owner's decision of 2026-12-30): a prop of a cap-generating function that names `Self` is a condition, with no verdict of its own.
+
+**Changes from v0.4.65.** §4.1: the test of a requirement with an `else` (`spec/effects.md` Rule E3.6.e.16) is code made from the props of its generator.
+
+**Changes from v0.4.64.** New Rule P4.2.d: the law `built` of the prelude's `Grid` speaks of a `tabulate` that returns.
+
+**Changes from v0.4.63.** Rule P3.1.a (owner's decision of 2026-12-30): a prop that names a value parameter of its capability is shown for the value that each satisfaction gives it, `One satisfies Fix of (3, u8)`. Before, it always stayed open.
+
+**Changes from v0.4.62.** Rule P3.1.a (owner's decision of 2026-12-30): `assume prop <name>` in a satisfaction trusts a prop of a capability of its own package for that type only, as it does for one of the prelude or of another package. Before, it was `T001`.
+
+**Changes from v0.4.61.** Rule P3.1.b (owner's decision of 2026-12-30): `DenseIndexed`'s `validIndex` is a law that code relies on, so it is `E112` where it stays open.
+
+**Changes from v0.4.60.** Rule P3.1.a (owner's decision of 2026-12-30): a satisfaction that breaks a prop of a capability of its own package is `E102` with the counterexample, as it is for a capability of the prelude or of another package. Before, it was `W116`, as one that the prover leaves open still is.
+
+**Changes from v0.4.59.** Rules P3.1.b and P7.7.a, as built: the props of a capability of another package are obligations of a satisfaction, as those of the prelude are. Before, a satisfaction that broke one compiled without a report.
+
+**Changes from v0.4.58.** Rule P3.1.b (new; owner's decision of 2026-12-29): the laws of every capability of the prelude are obligations of a program's type that satisfies it, and one that stays open is `W116`.
 
 **Changes from v0.4.57.** Rule P3.2.a: an invariant is a premise of a prop at each list of arguments that the prop gives the data type, `forall (b: Box of u64) -> …`, where it was one at the type's own parameters only. An argument of a constructor that is an `if` or a `match` has the values of its branches, and one that is a field of `bool` or a field of a value without a name is read. Before, each of these was any value of its type, so the call was `E111`. Rule P7.2: a premise is taken at a field of a variant only where the value is of that variant. Before, the invariant of a type that has no value was taken at the head of a list that may be empty, so a false prop could be `proved`. The prover's version is `+33`.
 
@@ -222,10 +242,24 @@ fn share(x: is Mk, i: u64, n: u64) -> u64 = n / x.mk(i)
 
 The prover alone says nothing of `big`: for it, `mk` is a function it does not know. So the compiler also tries the prop for each satisfaction of the program, with `Self` as its type, and a call of a member there has the value that the body it runs returns (`spec/effects.md` Rule E3.6.e.4). Where that does not show it, the prop is tried as one that the satisfaction states, with the definitions of the bodies (Rule P4.2.b): so `forall (a: Self, b: Self) -> a.same(b) == b.same(a)` is shown of a record whose `same` compares its fields.
 
-- **Status.** The prop is `proved` where every satisfaction upholds it, and there is one. A satisfaction that does not is `warning[W116]`, at the satisfaction, and the prop stays open. It is not an error: the program says more than the compiler can show. `assume prop` in the capability trusts the prop for every type.
-- **Use.** A range goal that reads a call of a member takes the instances of the props that name the call: `share` performs nothing. On a value of a known type, a prop counts where that type upholds it, whatever the others do. On a value known only by a bound, it counts where the program has a satisfaction, every one of them upholds it, and the capability is not `pub`, since another package could satisfy it with other bodies. A capability that no type satisfies has no such fact: a false prop of it would else hide the `E103` of its other props. As at the top level (Rule P7.2.c), nothing is named where the prop is used.
+- **Value parameters** *(owner's decision of 2026-12-30)*. In a prop of `cap Fix of (n: u64, A)`, `n` is what the satisfaction gives for it: `One satisfies Fix of (3, u8)` is asked for `c.count() == 3` where the prop says `c.count() == n`, and a counterexample names `n = 3`. The value may come through `extends` (`cap Three extends Fix of (3, u8)`). As built, it is an integer or a `bool`; a prop that names another stays open. Such a prop is checked for each satisfaction and is no fact of a call, because two values of one bound's capability may have different `n`.
+- **Status.** The prop is `proved` where every satisfaction upholds it, and there is one. `assume prop` in the capability trusts the prop for every type, and no satisfaction is then asked for it. Else a satisfaction for which the prover does not show the prop is reported there, once for each prop:
+  - **Refuted** *(owner's decision of 2026-12-30)*: `error[E102]: prop failed: Mk.big for Two; counterexample: x = Two, i = 0`, and the prop is `failed`. The satisfaction breaks what its capability states, as under Rule P3.1.b.
+  - **Open** is `warning[W116]`, and the prop stays open. It is not an error: the program says more than the compiler can show.
+  - **Assumed** *(owner's decision of 2026-12-30)*: `assume prop big` in the satisfaction, or `assume prop Mk.big` where two capabilities state a prop of that name, trusts an open prop for that type only. The others are still checked. The prop is `assumed` where each satisfaction upholds or assumes it, and one at least assumes it. As everywhere, `assume` covers only what the prover leaves undecided: a refuted prop is `E102`, at the `assume`, and one that the prover shows for the type is `warning[W108]`. A prop that the capability itself assumes asks nothing of a satisfaction, so naming it there is `T001`.
+- **Use.** A range goal that reads a call of a member takes the instances of the props that name the call: `share` performs nothing. On a value of a known type, a prop counts where that type upholds or assumes it, whatever the others do. On a value known only by a bound, it counts where the program has a satisfaction, every one of them upholds or assumes it, and the capability is not `pub`, since another package could satisfy it with other bodies. A capability that no type satisfies has no such fact: a false prop of it would else hide the `E103` of its other props. As at the top level (Rule P7.2.c), nothing is named where the prop is used.
 - **No circle.** What a body of the member may run takes nothing from the prop, by the names that the bodies mention: the proof for a satisfaction would else rest on itself. *(Author's choice.)*
 - **Limits, as built.** The binders are of `Self`, of integer types, or of types that the prop only passes on or asks the size of. A prop that reads a field, compares two values with `==`, or calls another function is no fact of a call.
+
+**Rule P3.1.b (A program's satisfaction of a capability of the prelude).** *(Owner's decision of 2026-12-29.)* Each prop that a capability of the prelude states is an obligation of every satisfaction in the program that reaches the capability, directly or through `extends`. It is read with `Self` as the type, takes the definitions of the bodies the satisfaction gives (Rule P4.2.b), and has a status of its own, under the name `T.Cap.prop`:
+
+- **Refuted** is `error[E102]` with the counterexample, at the satisfaction.
+- **Open** is `warning[W116]` at the satisfaction, one for each law. `assume prop <name>` in the satisfaction trusts it; the status is then `assumed`. A type with two satisfactions that reach the capability owes the law at each.
+- **Open is refused** for the laws that code relies on: those of `Integral` (`spec/stdlib.md` Rule S4.9.k), `Monoid` (Rule S4.18.b), `DenseIndexed`, `Updating` and `Grid` (Rule S4.16.i), and of `Eq` and the orders (Rules S4.7 and S4.8.a). They are `error[E112]` until proved or, where their rules allow it, assumed.
+
+The satisfactions that the prelude itself writes are the prelude's to keep, and report nothing in a program that uses them.
+
+The props of a capability of another package are obligations in the same way (Rule P7.7.a), and one that stays open is never refused. A prop that the capability writes with `assume` is trusted for every type, and no obligation. A prop that names what its package does not export cannot be read by the importer, so it is open. As built, such a prop is no fact of a call in the importer (Rule P3.1.a), whatever its status.
 
 ### 3.2 Data members (Rule P3.2)
 
@@ -346,6 +380,8 @@ A function that is made from itself, directly or through others, states nothing,
 
 The body of a `fn -> cap` is the *only* fn body that holds `prop` declarations — a refinement cap's body is, in effect, a list of obligations, and it produces no value. Every other fn body ends in a value-producing expression per Rule M9.1's logic and may not contain a `prop` (§3.3).
 
+**Rule P3.4.a (A condition is no claim).** A prop of a cap-generating function that names `Self` says which values the refinement has. It is proved where a refinement is established (`spec/effects.md` Rule E3.6.e), and is neither true nor false by itself. So it has no verdict: it is not in the counts of Rule P7.7.b, in the JSON records or in `props.lock`, and `--require-proved` does not ask for it. A prop there that does not name `Self` is a claim as any other.
+
 ### 3.5 Cost props (Rule P3.5) — deferred
 
 > **Status: deferred to a future release** (owner's decision of 2026-12-22). The compiler rejects a cost prop, and the cost checker that this document names beside the static prover does not exist yet. What the rules here say of cost props describes that release (`spec/cost.md` §1).
@@ -361,7 +397,7 @@ A cost prop is a prop in every other respect: it is excluded from the compiled a
 
 ### 4.1 Prop bodies are excluded from the compiled artifact (recap)
 
-Per `spec/quantities.md` Rule Q5.5 (v0.2), prop bodies are **not included in the compiled artifact** (the program binary). References to bindings inside a prop body therefore do not contribute to the binding's runtime quantity in the artifact — if a binding is used only inside props, it has quantity 0 in the artifact and is erased.
+Per `spec/quantities.md` Rule Q5.5 (v0.2), prop bodies are **not included in the compiled artifact** (the program binary). References to bindings inside a prop body therefore do not contribute to the binding's runtime quantity in the artifact — if a binding is used only inside props, it has quantity 0 in the artifact and is erased. The test of a requirement with an `else` (`spec/effects.md` Rule E3.6.e.16) is no exception: it is code of its own, with the text of the props, at a call that does not prove them.
 
 A prop body has quantity 0 and never runs in the compiled program. The falsifier (`fixed falsify`, §8), which runs it, compiles the body separately into a **falsifier build** — a distinct compilation context from the program binary. Inside the falsifier build, bindings have their normal quantities determined by all uses (the body genuinely runs there). The falsifier build is not part of the production binary, and nothing of its runs enters `props.lock` but the `failed` record of a counterexample to an `assume prop` (Rule P7.1, step 4). It is a link unit of its own: its link step binds the choice points the prop bodies reach (`spec/compilation_model.md` Rule CM8.4), and may bind them differently from an application.
 
@@ -701,7 +737,7 @@ A status answers two separate questions. **May the compiler rely on the prop?** 
 
 **Rule P7.7.a (inheritance and satisfactions).** A prop inherited through `extends` (§10) is verified per satisfaction (`spec/type_system.md` Rule 8.4), so its status is recorded per `(prop, satisfaction)` pair. A link unit may hold several satisfactions of one `(type, capability)`; each is its own pair. A child's prop with the name of a parent's is a prop of its own (§10.2) and has its own status; the parent's prop is verified for the same satisfaction as any other.
 
-The pair is verified in the package that declares the satisfaction, which may not be the package that declares the capability. The status is recorded in that package's interface (`spec/compilation_model.md` Rule CM7.1). An importer takes a recorded status as it stands and does not verify the prop again.
+The pair is verified in the package that declares the satisfaction, which may not be the package that declares the capability. The status is recorded in that package's interface (`spec/compilation_model.md` Rule CM7.1). An importer takes a recorded status as it stands and does not verify the prop again. A prop that is refuted or open is reported by that package's compile (Rule P3.1.b).
 
 `--require-proved` applies to the props verified in the package being built; the verdict line of Rule P7.7.b counts the statuses recorded by dependencies separately.
 

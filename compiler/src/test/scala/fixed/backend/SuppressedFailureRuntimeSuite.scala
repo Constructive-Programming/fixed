@@ -65,6 +65,17 @@ class SuppressedFailureRuntimeSuite extends FailureRuntime:
     run("suppressed_primary", raised + end)
     run("suppressed_taken", raised + suppressed(List(9)) + end)
 
+  test("a failure that owns nothing keeps its payload and effect when another is linked to it, or it to another"):
+    def bare(effect: Int) = abort(effect, bits, "@fx_w_imm8")
+    val taken = List(2, 3).map(_ -> bits).toMap
+    run(
+      "suppressed_bare",
+      bare(1) + cleanup(bare(2)) + cleanup(bare(3)) + catches(1) + suppressed(List(3, 2), taken) + end +
+        cell("k") + abort(4, "%k") + cleanup(bare(5)) + catches(4) + suppressed(List(5), Map(5 -> bits)) + end +
+        bare(6) + cleanup(cell("m") + abort(7, "%m")) + catches(6) + suppressed(List(7), Map(7 -> "%m")) + end +
+        bare(8) + catches(8) + end
+    )
+
   test("immediate bits that nobody takes are not released as a reference"):
     run(
       "suppressed_bits",

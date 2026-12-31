@@ -83,6 +83,7 @@ class MemberRefinementSuite extends munit.FunSuite:
        |    fn get(i: u64) = $get
        |    Self.fn tabulate(n: u64, f: u64 -> u64) = $tabulate
        |    fn set(i: u64, v: u64) = $set
+       |    assume prop validIndex
        |$more
        |""".stripMargin
 
@@ -107,7 +108,10 @@ class MemberRefinementSuite extends munit.FunSuite:
     def broken(code: String) = compileCode(s"$prelude$code\nfn main() -> () = ()\n").diagnostics
       .filter(_.code == E112).flatMap(d => List("built", "kept", "ended").filter(l => d.message.contains(s".$l`")))
     assertEquals(broken(boxed()), Nil)
-    assertEquals(broken(boxed(tabulate = "Boxed.Boxed(Updating.tabulate(3, f))")), List("built"))
+    assertEquals(
+      broken(boxed(tabulate = "Boxed.Boxed(Updating.tabulate(3, (i) -> if i < n: f(i) else: 0))")),
+      List("built")
+    )
     assertEquals(broken(boxed(set = "Boxed.Boxed(zeros(3))")), List("kept"))
     assertEquals(broken(boxed(get = "Optional.some(3)")), List("ended"))
     assertEquals(broken(boxed(get = "Optional.some(3)", more = "    assume prop ended")), Nil)
@@ -123,11 +127,40 @@ class MemberRefinementSuite extends munit.FunSuite:
        |    Self.fn tabulate(w: u64, h: u64, f: (u64, u64) -> u64) = Framed.Framed(Grid.tabulate(w, h, f), h, 0)
        |    fn width = self.inner.width
        |    fn height = self.tall
-       |    fn at(x: u64, y: u64) = self.inner.at(x, y)
+       |    fn at(x: u64, y: u64) = if y < self.inner.height: self.inner.at(x, y) else: 0
        |    fn pixels = self.inner.pixels
        |    fn set(x: u64, y: u64, v: u64) = $set
        |
        |""".stripMargin
+
+  test("a body proves what the member states of a function it takes, at each call and wherever it passes it on"):
+    val built = "    assume prop built"
+    def makes(body: String) = "cap Mk:\n    Self.fn make(n: u64, f: (u64 is indexBelow(n)) -> u64) -> Self\n\n" +
+      s"data Kept:\n    Kept(n: u64, f: u64 -> u64)\n\nKept satisfies Mk:\n    $body\n"
+    def made(body: String) = makes(s"Self.fn make(n: u64, f: u64 -> u64) = $body")
+    val zero = "Kept.Kept(n, (i) -> i)"
+    accepted(
+      boxed("Boxed.Boxed(self.cells.set(i, v))", tabulate = "Boxed.Boxed(Updating.tabulate(n, (i) -> f(i)))"),
+      made(s"if n > 0: Kept.Kept(f(n - 1), (i) -> i) else: $zero"),
+      "fn small(i: u64 is indexBelow(5)) -> u64 = i\nfn f() -> Own = Updating.tabulate(5, small)",
+      "fn f(g: Grid of u64) -> Grid of u64 = Grid.tabulate(g.width, g.height, (x, y) -> g.at(x, y))"
+        .replace("-> Grid of u64 =", "-> Grid of u64 with Overflow =")
+    )
+    refused(
+      boxed(tabulate = "Boxed.Boxed(Updating.tabulate(n, (i) -> f(i + 1)))", more = built) -> List(E107 -> "i + 1"),
+      boxed(tabulate = "Boxed.Boxed(Updating.tabulate(n.wrappingAdd(1), f))", more = built) -> List(E107 -> "f"),
+      made(s"if f(n) > 3: $zero else: $zero") -> List(E107 -> "n"),
+      made("Kept.Kept(n, f)") -> List(E107 -> "f", E080 -> "f"),
+      makes("Kept as make") -> List(E107 -> "Kept as make"),
+      "fn six(i: u64 is indexBelow(5)) -> u64 = i\nfn f() -> Own = Updating.tabulate(6, six)" -> List(E107 -> "six")
+    )
+
+  test("the prelude's ofSize states the size of a result and requires that of a parameter, on every type"):
+    val read = "fn last(w: is RandomAccess of (u64, u64) + ofSize(3)) -> u64 = w.at(2)\n"
+    def of(n: Int) = read +
+      s"fn made() -> is Own + ofSize(3) = Updating.tabulate($n, (i) -> i)\nfn f() -> u64 = last(made())"
+    accepted(of(3))
+    refused(of(4) -> List(E107 -> "Updating.tabulate(4, (i) -> i)"))
 
   test("a side of a program's grid is what its body gives, not a field of that name"):
     val own = framed("self")
@@ -158,6 +191,53 @@ class MemberRefinementSuite extends munit.FunSuite:
       s"${upto}fn f(a: Own) -> Own = upto(9).fold(a, (b, i) -> b.set(i, 1))" ->
         List(E107 -> "i"),
       s"${upto}fn f(a: Own, z: Own) -> Own = upto(a.size()).fold(z, (b, i) -> b.set(i, 1))" -> List(E107 -> "i")
+    )
+
+  test("Rule E3.6.e.9: a step of a `fold` may build its value anew, with the size the `fold` starts from"):
+    def f(start: String, step: String) =
+      s"${upto}fn f(n: u64) -> Own = if n > 2: upto(9).fold(zeros($start), (b, i) -> $step) else: zeros(n)"
+    accepted(f("n", "zeros(n).set(2, b.at(2))"), f("n", "if i < 3: b.set(2, 1) else: zeros(n).set(2, b.at(2))"))
+    refused(
+      f("n - 1", "zeros(n).set(0, b.at(2))") -> List(E080 -> "(b, i) -> zeros(n).set(0, b.at(2))"),
+      f("n", "zeros(n - 1).set(0, b.at(2))") -> List(E080 -> "(b, i) -> zeros(n - 1).set(0, b.at(2))")
+    )
+
+  private val two = s"""${upto}data Two:
+                       |    Two(a: Own, b: Own, n: u64)
+                       |
+                       |data Deep:
+                       |    Deep(t: Two, k: u64)
+                       |
+                       |fn both(n: u64) -> cap of Two =
+                       |    prop long: Self.a.size() == n && Self.b.size() == n
+                       |
+                       |fn put(n: u64, t: Two is both(n), i: u64 is indexBelow(n)) -> Two is both(n) = match t:
+                       |    Two.Two(a, b, k) => Two.Two(a.set(i, 1), b.set(i, 2), k)
+                       |
+                       |fn made(n: u64) -> Two = Two.Two(zeros(n), zeros(n), 0)
+                       |
+                       |""".stripMargin
+
+  test("Rule E3.6.e.9: a data value that a `fold` passes on keeps the sizes of its fields, where every step keeps all"):
+    def f(fold: String) = s"${two}fn f(n: u64, t: Two is both(n), u: Two) -> Two is both(n) = $fold"
+    accepted(
+      f("upto(n).fold(t, (s, i) -> match s:\n    Two.Two(a, b, k) => Two.Two(a.set(i, 1), b.set(i, k), k)\n    )"),
+      f("upto(n).fold(t, (s, i) -> Two.Two(s.a.set(i, 1), s.b, i))"),
+      f("upto(n).fold(t, (s, i) -> if i < 3: s else: put(n, s, i))"),
+      f("upto(3).fold(t, (s, _j) -> upto(n).fold(s, (r, i) -> put(n, r, i)))"),
+      f("\n    let d = upto(n).fold(Deep.Deep(t, 0), (d, i) -> Deep.Deep(put(n, d.t, i), d.k))\n    d.t")
+    )
+    def bad(step: String, init: String = "t") =
+      val fold = s"upto(n).fold($init, $step)"
+      f(fold) -> List(E107 -> fold)
+    refused(
+      bad("(s, i) -> Two.Two(s.a, s.b, i)", "u"),
+      bad("(s, i) -> Two.Two(made(3).a, s.b, i)"),
+      bad("(s, i) -> if i < 3: s else: made(i)"),
+      bad("(s, j) -> upto(n).fold(s, (r, i) -> Two.Two(made(j).a, r.b, i))"),
+      bad("(s, i) -> match u:\n    Two.Two(a, _b, _k) => Two.Two(a, s.b, i)\n    "),
+      s"${two}fn f(t: Two) -> Two = upto(t.a.size()).fold(t, (s, i) -> Two.Two(s.b, s.a.set(i, 1), 0))" ->
+        List(E107 -> "i")
     )
 
   test("Rule E3.6.e: `Grid.set` needs both coordinates proved, by a test or what built the grid"):
@@ -193,8 +273,7 @@ class MemberRefinementSuite extends munit.FunSuite:
   test("a refinement is proved only at a call, and only on a method's parameter and result"):
     refused(
       "fn f(a: Own) -> (u64, u64) -> Own = a.set" -> List(E107 -> "a.set"),
-      "cap Low:\n    Self.fn low(n: u64 is below(3)) -> Self" -> List(E107 -> "u64 is below(3))"),
-      "cap Low:\n    fn low(f: (u64 is below(3)) -> u64) -> Self" -> List(E107 -> "u64 is below(3))")
+      "cap Low:\n    Self.fn low(n: u64 is below(3)) -> Self" -> List(E107 -> "u64 is below(3))")
     )
 
   private val promise = "cap Mk:\n    fn mk(n: u64) -> u64 is over(n)\n\n"

@@ -78,7 +78,7 @@ final case class Analysed(
   * ([[Lanes]]), with the same results; with `flat` off (`--no-flat-values`, for measurement), a
   * record or a variant is a cell and not the words of its fields ([[FlatValues]]); with `recursiveInline` off
   * (`--no-recursive-inline`, for differential testing and measurement), bounded self-inlining and dominating
-  * pure-call sharing are skipped ([[RecursiveInline]]). With `internal` off (the
+  * pure-call sharing are skipped ([[RecursiveInline]]), and continuation frames are not merged ([[YieldRests]]). With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -329,16 +329,17 @@ object Backend:
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
       val inFip = Core.reach(spread.map(_.name).filter(fip).toSet, spread.map(f => f.name -> f).toMap)
       val apart = spread.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
-      val inlined =
-        if !recursiveInline then apart
-        else
-          val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
-          val tracked = (v: String) => lower.types.get(v).exists(trackedType)
-          val copyMeta = (from: Atom.Var, to: Atom.Var) =>
-            lower.types.get(from.name).foreach(lower.types(to.name) = _)
-            lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
-          RecursiveInline(apart, inFip, tracked, copyMeta)
-      val cleaned = CurrentHandlers.stripUnusedEvidence(inlined)
+      val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
+      val tracked = (v: String) => lower.types.get(v).exists(trackedType)
+      val copyMeta = (from: Atom.Var, to: Atom.Var) =>
+        lower.types.get(from.name).foreach(lower.types(to.name) = _)
+        lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
+      val inlined = if recursiveInline then RecursiveInline(apart, inFip, tracked, copyMeta) else apart
+      val yielding = if unit.packageName.isEmpty && recursiveInline then
+        Yields.yielding(inlined, lower.yieldSites.toMap)
+      else Set.empty[String]
+      val rested = YieldRests.Mover(inlined, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
+      val cleaned = CurrentHandlers.stripUnusedEvidence(rested)
       val fns =
         Yields(
           cleaned,

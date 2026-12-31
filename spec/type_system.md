@@ -2,9 +2,29 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.61
+**Status:** Draft v0.5.71
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
 **Last revised:** 2026-12-30
+
+**Changes from v0.5.70.** Rule 7.4.i, shape 1 (owner's decision of 2026-12-30): a guard may include the number it compares with, so `if n < 2` serves as `if n <= 1` does. Before, the step needed `Diverge`.
+
+**Changes from v0.5.69.** Rule 6.3.3 (owner's decision of 2026-12-30): an argument of a refinement may be arithmetic, also on parameters: `ofSides(n / 2, n / 2)`.
+
+**Changes from v0.5.68.** Rule 6.3.0, "What may stand before `is`" (owner's decision of 2026-12-30): `Self` may.
+
+**Changes from v0.5.67.** Rule 6.3.4 (owner's decision of 2026-12-30): nothing satisfies an alias that is a bound, so `One satisfies Both` with `type Both = Ca + Cb` is `T010`. Before, the compiler took such a block and checked nothing in it.
+
+**Changes from v0.5.66.** §6.3.3, "A parameter as an argument" (owner's decision of 2026-12-30): in the function type of a parameter of a capability's member too, static or not.
+
+**Changes from v0.5.65.** Rule 6.3.4 (new; owner's decision of 2026-12-30): no type satisfies a refinement, so `One satisfies Above(5)` is `T010`. Before, the compiler took such a block and read nothing of it.
+
+**Changes from v0.5.64.** Rule 7.4.b.1 (owner's decision of 2026-12-30): the exception of v0.5.57 is gone. A step whose reads are proved in range has an empty row now, so it fuses as any other.
+
+**Changes from v0.5.63.** Rule 7.4.b.1 (owner's request of 2026-12-30): as built, a step whose only effect is `OutOfBounds` fuses where each of its reads is proved in range.
+
+**Changes from v0.5.62.** Rule 7.4.i, shape 1 (owner's request of 2026-12-29): a counter may also go to any value that the guard compares with it, `let p = e` and `if p < i`, so a walk whose next position is read from memory ends without `Diverge`.
+
+**Changes from v0.5.61.** Rule 7.4.i, shape 1 (owner's request of 2026-12-29): an unsigned counter may also go to a remainder of itself, `x % c`, so Euclid's algorithm written with `unfold` ends without `Diverge`.
 
 **Changes from v0.5.60.** §5.4, as built: `Self` in the type of a field is the data type with its own parameters, and `Self of B` has `B` for the last ones. Before, a field of type `Self` took no value (`T002`).
 
@@ -889,7 +909,7 @@ fn validateAge(age: u8 is between(0, 150)) -> u8 = age
 
 Per the grammar (`syntax_grammar.ebnf` §10 — `CapBound = CapRef | RefinementCall | PrimitiveType`), a `RefinementCall` is exactly `LOWER_IDENT "(" ArgList? ")"` — the lowercase generator name applied to value-args. The result is a refinement cap that the typer treats as if it were a Marker-classified cap with the generator's prop body as obligation. That body may end in such calls itself, joined with `+`, whose obligations it then has too (`spec/properties.md` Rule P3.4).
 
-**What may stand before `is`** (owner's decision, fourth round of P6). A refinement applies to any type that is already known, not only to a type parameter: a primitive type (`u8 is between(0, 150)`), a declared type (`Bytes is validUtf8()`), an applied type in parentheses (`(List of u8) is nonEmpty()`); grammar `RefinedType`. Where the name before `is` is a type in scope and every bound of the chain is a refinement call, the form refines that type and binds no name, so Rule 4.3.d (`T004`) does not apply to it. Without parentheses an `is` after `of` belongs to the argument: `List of u8 is positive()` refines the element. (Both readings confirmed by the owner.) As built, the parser reads a primitive type before `is` (`u64 is between(0, 150)`, the same tree as `is u64 + between(0, 150)`), and a data type in scope before `is` and refinement calls (`Volume is sized(w, h, d)`), not yet a parenthesised type; of the refinements of an element, those of an `Array` of integers are built (`Array of u8 is ascii()`, `spec/effects.md` Rule E3.6.e.11); where a refinement is established, `spec/effects.md` Rule E3.6.e ("Where a refinement is established", as built). A type parameter, named or not, may have refinement calls among its bounds (`age: N is Numeric + between(0, 150)`, `distance: Distance is between(0, 1000)` where `Distance` is no declared type, `a: is Show + between(0, 9)`): the refinement is of the value of that parameter of the signature, and not of another one of the same type `N`. Item 12 of the same rule says how it is proved.
+**What may stand before `is`** (owner's decision, fourth round of P6). A refinement applies to any type that is already known, not only to a type parameter: a primitive type (`u8 is between(0, 150)`), a declared type (`Bytes is validUtf8()`), an applied type in parentheses (`(List of u8) is nonEmpty()`); grammar `RefinedType`. Where the name before `is` is a type in scope and every bound of the chain is a refinement call, the form refines that type and binds no name, so Rule 4.3.d (`T004`) does not apply to it. Without parentheses an `is` after `of` belongs to the argument: `List of u8 is positive()` refines the element. (Both readings confirmed by the owner.) As built, the parser reads a primitive type before `is` (`u64 is between(0, 150)`, the same tree as `is u64 + between(0, 150)`), `Self` in the signature of a capability's member (`Self is ofSides(width, height)`), and a data type in scope before `is` and refinement calls (`Volume is sized(w, h, d)`), not yet a parenthesised type; of the refinements of an element, those of an `Array` of integers are built (`Array of u8 is ascii()`, `spec/effects.md` Rule E3.6.e.11); where a refinement is established, `spec/effects.md` Rule E3.6.e ("Where a refinement is established", as built). A type parameter, named or not, may have refinement calls among its bounds (`age: N is Numeric + between(0, 150)`, `distance: Distance is between(0, 1000)` where `Distance` is no declared type, `a: is Show + between(0, 9)`): the refinement is of the value of that parameter of the signature, and not of another one of the same type `N`. Item 12 of the same rule says how it is proved.
 
 **Two spellings** (owner's decision, fourth round of P6). A chain that starts with a known type and continues with refinement calls only means the same refinement: `String + minLength(3) + maxLength(32)` is `String is minLength(3) + maxLength(32)`. Both are accepted, in a signature and on the right of a `type` alias (`type Username = String is minLength(3) + maxLength(32)`). The alias names the refined type: it has every member of `String`, a `Username` passes where a `String` is wanted, and a `String` passes where a `Username` is wanted once the props are `proved` or `assumed` (§8.5.1). A chain that mixes a type with a capability (`String + Show`) stays an error: `+` otherwise joins capabilities only. No capability stands in for `String` (`spec/stdlib.md` OQ-S3).
 
@@ -973,11 +993,19 @@ A top-level constant is admitted however its value is computed (Rule 5.13, item 
 
 - on a parameter, and on a parameter of its function type, one written **before** it: `fn pick(n: u64, i: u64 is below(n)) -> u64`, `f: (u64 is below(n)) -> f64`. The parameters of a function type may have names, and then one written before it **in the same function type** too: `f: (k: u64 is below(n), i: u64 is below(k)) -> f64`. Such a name hides one of the `fn`, is in scope in the rest of that parameter list and nowhere else, and is no part of the type: `(k: u64) -> u64` is `(u64) -> u64`, a lambda names its parameters as it likes, and a function type written elsewhere (a field, a result) may have names too, which only a reader uses;
 - on the result, any parameter: `-> Volume is sized(width, height, depth)`;
-- on a parameter of a capability's method, one written before it, or `self`: `fn set(index: I is within(self), value: A) -> Self`.
+- on a parameter of a capability's method, one written before it, or `self`: `fn set(index: I is within(self), value: A) -> Self`;
+- on a parameter of a function type that a member of a capability takes, static or not, the same: `Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self`.
 
 The argument stands for the value of that parameter in the call. It is a premise about it in the body, and an obligation with the argument passed for it at the call (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"). Nothing is evaluated, so the termination argument of this rule is unchanged. A refinement with a parameter takes no part in the identity of a type (Rule 6.3.1 compares only refinements that are part of one) nor in the choice of a representation, and is erased. A later parameter is `T001`, since it is not in scope yet; any other value of the run is an error: `T005` where a name is not a parameter (`refinement argument side is not a parameter`). The relaxation earlier versions planned ("any total expression") stays withdrawn as a plan; it would also have to say what `Diverge` and effects mean in such an expression (Rule 7.4.h).
 
-**As built.** An argument is a literal, signed or not, a parameter, or `self` in a capability's method. Neither a `let` nor arithmetic over constants is read yet, though the table admits them.
+**Arithmetic as an argument** (owner's decision of 2026-12-30). An argument may be `+`, `-`, `*`, `/`, `%` or a negation on integer literals, constants and parameters of the signature: `-> is Image + ofSides(n / 2, n / 2)`, `a: is Line + ofSize(n * 2 + 1)`.
+
+- It is on whole numbers, as in a prop, and performs nothing: `below(n - 1)` admits no value where `n` is 0, and `n + 1` does not overflow. Only the test of a requirement with an `else` computes it, in the type of `n`, so that the function has to declare the effect (`spec/effects.md` Rule E3.6.e.16).
+- A parameter in it is of a primitive integer type or an alias of one; any other is `T005`. So is a parameter whose type is a type parameter, `N is Integral` too.
+- `/` and `%` divide by a constant. A divisor that is not one is `T005`, and 0 is `T025`.
+- Of constants alone it is the literal that it gives: `below(2 * 3)` is `below(6)`.
+
+**As built.** An argument is a literal, signed or not, a top-level constant, a parameter, arithmetic on these, or `self` in a capability's method. A local `let` is not read.
 
 **Aliases with value parameters.** A type alias may take value parameters (`type PortRange(min: u16, max: u16) = u16 + between(min, max)`; grammar `TypeAliasParams`). The alias is expanded where it is used, and the rule above is checked on the expansion: `PortRange(1024, 2048)` is `u16 + between(1024, 2048)` and is legal; `PortRange(lo, 9000)` with `lo` an earlier parameter of the signature is `u16 + between(lo, 9000)` and is as legal as it. Inside the alias's own declaration its parameters stand for the constants of each use. (Owner's decision, fourth round of P6.)
 
@@ -992,6 +1020,36 @@ fn clamp(lo: i64, hi: i64, x: i64) -> i64 is between(lo, hi) = ...   // paramete
 let upper = config.maxAge()
 fn validateAge3(age: u8 is between(0, upper)) -> u8 = age   // error: neither constant nor parameter
 fn pick(i: u64 is below(n), n: u64) -> u64 = ...   // error: n is written after i
+```
+
+#### 6.3.4 Nothing satisfies a refinement (Rule 6.3.4)
+
+*(Owner's decision of 2026-12-30.)* A capability has no arguments of its own. `cap Above(n: u64)` is sugar for a function that generates a refinement (§6.3), so `Above(5)` refines a type, as `u64 is above(5)` does, and is nothing that a type satisfies. A `satisfies` declaration names a capability without such parameters; a value in its `of` clause is another thing (`cap Fix of (n: u64, A)`, `One satisfies Fix of (3, u8)`). Anything else is `error[T010]`, at the name after `satisfies`: a refinement with its arguments, whatever they are (`One satisfies Above(5)`, `u64 satisfies above(5)`), the same without them (`One satisfies Above`), and a primitive or data type.
+
+An alias of several capabilities, or of one with its arguments, is a bound (§5.8) and not a capability, so `satisfies` does not take it either *(owner's decision of 2026-12-30)*. The hint names the two ways to write it: one `satisfies` for each capability, or a capability that extends them. An alias of a capability's name alone (`type Map = Indexed`) is that capability, and a type satisfies it.
+
+```fixed
+type Both = Ca + Cb
+One satisfies Both: …                 // error[T010]
+
+One satisfies Ca: …                   // one for each
+One satisfies Cb: …
+
+cap Whole extends Ca + Cb             // or one for all, by a capability
+One satisfies Whole: …
+```
+
+A condition with a value belongs to a member. Its satisfactions are then checked where their bodies return (`spec/effects.md` Rule E3.6.e):
+
+```fixed
+fn above(n: u64) -> cap of u64 =
+    prop big: n <= Self
+
+cap Mk:
+    fn mk(i: u64) -> u64 is above(5)
+
+One satisfies Mk:
+    fn mk(i: u64) -> u64 = if i < 5: 5 else: i      // `= 0` is E107
 ```
 
 ### 6.4 Capability classification
@@ -1365,7 +1423,7 @@ State of the implementation: `typer/Unfolding.scala` chooses the form before the
    - **Empty observable effect rows.** The step of the `unfold` or `unfoldN`, and the function of every `map` between it and the `fold`, have an empty effect row (owner's decision, 2026-11-23). With an effect there, fusion would change the order in which effects are performed: unfused, every step runs before the fold starts; fused, they alternate. A step or `map` function whose integer arithmetic can overflow or divide by zero performs `Overflow` or `DivideByZero` (`spec/effects.md` §3.6), so it is fused only when its row is empty again: the prover removes the effect (`spec/effects.md` Rule E3.6.e), or the function handles the effect itself (owner's decision, 2026-11-23: `docs/decisions/P6-resolution-round-2026-11-20.md`, "Fusion: three points (2026-11-23)"). An `unfoldN` whose step has an empty row has no `Diverge` of its own and is eligible for fusion, while one whose step has any effect (including `Diverge`) is not fused.
    - **No reachable language panic.** The step and every intermediate transformer, together with every known function or callback they call transitively, must be free of reachable language panics, including `unreachable` (Rule 5.6) and calls to an `impossible` constructor mapping (Rule 8.2). The analysis follows known callbacks and calls, and treats unknown callbacks, indirect table calls and unrecorded functions conservatively as possibly panicking. A panic path may be discharged only when relevant facts in the facts lane actually exclude that path: only `proved` or explicitly `assumed` props (`spec/properties.md` Rule P7.8), relevant to the value and path, may discharge it (`spec/properties.md` Rule P9.2). Unrelated, open or failed props never discharge a panic; assumptions are the programmer's explicit responsibility as in Rule P7.8.a. The fold's own functions may have effects and may panic; only the producer and transformations before the fold are required to be panic-free.
 
-Outside this class the compiler is permitted, but not required, to fuse.
+Outside this class the compiler is permitted, but not required, to fuse. A step or a `map` function that reads an array has an empty row where every read in it is proved in range (`spec/stdlib.md` Rule S4.16.e), so it is in the class.
 
 The report's open questions are decided: effects by condition 4; panics by an internal may-panic analysis independent of public effect rows (owner approved issue 08; arithmetic panics remain governed by `Overflow` and `DivideByZero` and are excluded by the empty-row requirement, condition 4); the wording of condition 1 by the owner's decision of 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 18), which adopts the report's proposed wording with consumers and transformers ("Consumers: a fold of a parameter", "Rule 7.4.b.1, condition 1"), generic ones included: condition 1 above. A generic builder, consumer or transformer is fused in its clone for the call's type arguments, where it is monomorphic; that clone is a mandatory specialisation (`spec/compilation_model.md` Rule CM5.5, item 1), so the guarantee holds in every build mode, `--no-specialise` included, at a call whose type arguments are known. In a baseline version, where they mention its own type parameters, the call is not required to fuse; a clone of that version for known types fuses it again *(author's choice: the guarantee holds where the types are known, as for the data type below; inlining a baseline version through its tables is not built)*. Where a fold of a fresh structure is left unfused, the memory report says so and why (`spec/memory_management.md` §19). A step or `map` function with an effect, an arithmetic one included, is not fused (condition 4). A step or `map` function with integer arithmetic has an empty row in two ways: the static prover proves its operations in range, or it handles the effect itself and is total again (`arithmeticOrNone`, `arithmeticOrError`, or, for `+`, `-`, `*` and negation, a `wrapping…` or `saturating…` member in place of the operator; their `/` and `%` still need a divisor proved nonzero or a handler); `docs/baselines/runtime-2026-11-24-arithmetic.md`, "Fusion". The prover's premises include the range of the elements a `map` function receives, where the list's builder is in view (`spec/effects.md` Rule E3.6.d, item 4): `upto(n).map((x) -> x + 1)` fuses, and `upto(n).map((x) -> x * 3)` fuses under a condition that bounds `n`; a `map` over a parameter does not see its elements (`docs/baselines/runtime-2026-11-24-ranges.md`). The compiler's flag `--no-fusion` turns fusion off, against the rule, for measurement.
 
@@ -1581,7 +1639,7 @@ Rule 7.4.h still says which recursion is accepted. A function that it refuses is
 
 The program states no measure (owner's decision, fourth round of P6: shapes now, an explicit measure later). The static check establishes termination, with the status `proved`, for the steps of these shapes, and for no other:
 
-1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))` or `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`.
+1. **A counter.** The seed is, or holds in a tuple or single-variant wrapper, a bounded integer that every recursive seed moves strictly toward a bound in one consistent direction without silent wraparound — by adding or subtracting a non-zero constant (`i + k`, `k - c`), or on an unsigned type by scaling and adding a positive constant (`k * i + m` with `k >= 1, m > 0`), dividing by a constant `>= 2` (`k / 2`), taking a remainder by the counter itself (`x % c`, which is below `c`), or resetting to `0` — and every path reaching a recursive seed is guarded so the bound has not been reached or passed: `(i, build) -> if i >= hi: Nil else: Cons(i, build(i + 1))`, `(k, build) -> if k == 0: Zero else: Succ(build(k - 1))`, or `(pair, build) -> let (x, y) = pair; if y == 0: Nil else: Cons(y, build((y, x % y)))`. The guard is strict (`k > e`, `i < e`) for any `e`, or includes a number that is not the last of the type in the direction of the move: the `else` of `if n < 2` says `n >= 2`, which is `n > 1`, and `u >= 0` says nothing of an unsigned `u`. The guard may also state the move itself, whatever the next value is made of: with `let p = e`, a call `build(p)` under `p < i` moves down and one under `p > i` moves up, and an integer type has finitely many values on either side. The guard and the seed must name one `let`, since a name bound again may have another value: `(i, build) -> let p = parent.at(i); if p < i: Up(build(p)) else: First(i)`.
 2. **A structure.** Every new recursive seed is a strict sub-value of the seed, in the sense of Rule 7.4.h: a step that matches the seed `xs` and returns `Nil` for `Nil` and `Cons(f(h), build(t))` for `Cons(h, t)`.
 
 A step of another shape leaves traversal-induced `Diverge` in the row; the program declares it, uses `unfoldN` below, or assumes a prop (`assume prop`, `spec/properties.md`). A way to state a measure in the program is open (OQ-T4).

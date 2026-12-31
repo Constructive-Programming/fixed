@@ -28,6 +28,42 @@ object Imports:
       }.toList
     yield Satisfied(pkg, self, cap, args, d)
 
+  /** The capabilities of dependency packages that a satisfaction among `items` reaches, each with its package and the
+    * props it states of every type that satisfies it (`spec/properties.md` Rule P7.7.a). A prop that the capability
+    * assumes is none: it is trusted for every type.
+    */
+  def laws(s: TyperState, modules: Map[String, List[Tree]], items: List[Tree]): List[Laws] =
+    lazy val reached = items.collect { case d: Trees.SatisfiesDecl => d }.flatMap(Merges.capOf(s, _))
+      .flatMap(s.members.closure(_)).toSet
+    for
+      (pkg, decls) <- modules.toList
+      case d: Trees.CapDecl <- decls
+      props = fixed.ast.PropDecls.declaredIn(d.body).filterNot(_.assumed) if props.nonEmpty
+      cap <- s.symbols.modules.get(pkg).flatMap(_.get(d.name)).toList if reached(cap.toInt)
+    yield Laws(pkg, cap, d, props)
+
+  /** The props that `cap` of package `pkg` states, among them those the importer cannot read (`unread`, by name). */
+  final case class Laws(
+      pkg: String,
+      cap: SymbolId,
+      decl: Trees.CapDecl,
+      props: List[Trees.PropDecl],
+      unread: Set[String] = Set.empty
+  )
+
+  /** `s` with the props of `s.imported` typed, in the scope of the package that states them. One that names what its
+    * package does not export has an error here, which is dropped, and is `unread`.
+    */
+  def typed(s: TyperState): TyperState =
+    val (done, imported) = cats.Traverse[List].mapAccumulate(s, s.imported) { (si, l) =>
+      val scope = si.symbols.prelude ++ si.symbols.modules.getOrElse(l.pkg, Map.empty)
+      l.props.foldLeft((si, l)) { case ((sj, lj), p) =>
+        val next = PropTyper.capProps(sj.copy(symbols = sj.symbols.copy(scope = scope)), l.decl.copy(body = List(p)))
+        if next.errors > sj.errors then (sj, lj.copy(unread = lj.unread + p.name)) else (next, lj)
+      }
+    }
+    done.copy(symbols = done.symbols.copy(scope = s.symbols.scope), imported = imported)
+
   val memberPrefix = "$member$"
 
   /** The name under which a package exports the body of `member` for the type named `self`. */

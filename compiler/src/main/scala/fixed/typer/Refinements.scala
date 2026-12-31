@@ -15,10 +15,13 @@ object Refinements:
 
   /** The argument `t` of a refinement or a type as a value; one that names a parameter is what `bound` gives. */
   def value(t: SymbolicTerm, bound: SymbolId => Value): Value = t match
-    case SymbolicTerm.LitInt(v)   => Value.Num(Term.Const(v))
-    case SymbolicTerm.LitBool(b)  => Value.Bool(Formula.Lit(b))
-    case SymbolicTerm.BoundVar(p) => bound(p)
-    case _                        => Value.Unknown
+    case SymbolicTerm.LitInt(v)    => Value.Num(Term.Const(v))
+    case SymbolicTerm.LitBool(b)   => Value.Bool(Formula.Lit(b))
+    case SymbolicTerm.BoundVar(p)  => bound(p)
+    case SymbolicTerm.Op(op, l, r) => (value(l, bound), value(r, bound)) match
+        case (Value.Num(x), Value.Num(y)) => Value.Num(Conditions.arithmetic(op)(x, y))
+        case _                            => Value.Unknown
+    case _ => Value.Unknown
 
   /** The claim of `r` on the value `self`: every prop of its generator and of those that it is made from; `Left` with why
     * it is outside the fragment. An argument that names a parameter is what `bound` gives. `accepted` keeps only the props a facts-lane decision may
@@ -98,14 +101,19 @@ object Refinements:
     val base = n.replaceAll("[#~][0-9]+", "")
     if base.isEmpty || base.startsWith(".") then s"_$base" else base
 
+  /** The type of the value that `r` refines, as its generator writes it, where that is a bound with a size or sides:
+    * `Self.width` is then the member. Of a data type it is a field, which need not be the side of that name.
+    */
+  def sized(s: TyperState, r: Type.RefinementType): Option[Type] = s.symbols(r.generator).info match
+    case Type.ArrowType(_, Type.CapType(Some(t)), _) =>
+      Some(t).filter(t => Ranges.dataType(s, t).isEmpty && Ranges.measuresOf(s, t).nonEmpty)
+    case _ => None
+
   /** What a refinement of `m` that names `p` may read of it: its size or its sides, where the parameter of the
     * generator has a bound with one; else nothing.
     */
   def measuredAs(s: TyperState, m: Met, p: SymbolId): List[String] =
     m.refinements.flatMap(r => Ranges.valueParams(s, r.generator).zip(r.valueArgs)).collectFirst {
       case (q, SymbolicTerm.BoundVar(`p`)) =>
-        val t = s.symbols(q).info
-        if Ranges.reaches(s, t, "Grid") then Ranges.sides
-        else if Ranges.reaches(s, t, "Sized") then List(Ranges.sizeOf)
-        else Nil
+        Ranges.measuresOf(s, s.symbols(q).info)
     }.getOrElse(Nil)
