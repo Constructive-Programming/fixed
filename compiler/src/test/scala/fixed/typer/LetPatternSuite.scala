@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Patterns in a `let` (`spec/pattern_matching.md` Rules M4.2, M4.3), a handler clause and a do-bind (Rule M10.1): a
   * refutable one is `E090`, before the backend; an irrefutable one binds without a test. `modes/let_patterns` and

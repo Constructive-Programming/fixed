@@ -1,0 +1,87 @@
+// Functions and branches that give a part of what they borrow (`spec/memory_management.md` Rule PR8.5): an element of an
+// array, a field, one of two arguments, the last cell of a list, several words at once. The caller reads the result, or
+// keeps it after what it is a part of; what the parts belong to is printed after, so nothing may change it. The arrays
+// are long enough for lanes, which read the elements and count nothing.
+use std.io.Console
+
+data Person(name: String, age: u64)
+
+data Two(left: String, right: String)
+
+data Names:
+    Nobody
+    Somebody(name: String, others: Names)
+
+fn words(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
+
+fn people(n: u64) -> Array of Person = Updating.tabulate(n, (i) -> Person.Person(i.show(), i))
+
+fn pairs(n: u64) -> Array of Two = Updating.tabulate(n, (i) -> Two.Two(i.show(), i.wrappingMul(2).show()))
+
+fn one(b: bool) -> u64 = if b: 1 else: 0
+
+fn named(ps: Array of Person, w: String) -> u64 = ps.fold(0, (n, p) -> if p.name == w: n.wrappingAdd(p.age) else: n)
+
+fn name(p: Person) -> String = p.name
+
+fn either(first: bool, a: String, b: String) -> String = if first: a else: b
+
+fn older(a: Person, b: Person) -> Person = if a.age > b.age: a else: b
+
+fn head(ns: Names, other: String) -> String =
+    match ns:
+        Names.Nobody => other
+        Names.Somebody(n, _) => n
+
+rec fn last(ns: Names, other: String) -> String =
+    match ns:
+        Names.Nobody => other
+        Names.Somebody(n, more) =>
+            match more:
+                Names.Nobody => n
+                Names.Somebody(_, _) => last(more, other)
+
+fn rest(ns: Names) -> Names =
+    match ns:
+        Names.Nobody => Names.Nobody
+        Names.Somebody(_, more) => more
+
+fn starts(ns: Names, s: String) -> u64 =
+    match ns:
+        Names.Nobody => 0
+        Names.Somebody(n, _) => one(n == s)
+
+fn count(ns: Names) -> u64 = ns.fold(() -> 0, (_, n) -> n.wrappingAdd(1))
+
+fn held(ps: Array of Person, i: u64) -> Person with OutOfBounds = ps.at(i)
+
+fn kept(i: u64) -> String with OutOfBounds = held(people(9), i).name
+
+fn main() -> () with Console + OutOfBounds =
+    let ws = words(5000)
+    let ps = people(5000)
+    let qs = pairs(5000)
+    Console.printLine(ws.fold(0, (n, w) -> n.wrappingAdd(one(w == "4321"))).show())
+    Console.printLine(ws.parFoldMap((w) -> if w == "77": w.concat(".") else: ""))
+    Console.printLine(ws.map((w) -> w.concat("!")).fold(0, (n, w) -> n.wrappingAdd(one(w == "4321!"))).show())
+    Console.printLine(ws.parMap((w) -> w.concat("?")).fold(0, (n, w) -> n.wrappingAdd(one(w == "4321?"))).show())
+    Console.printLine(named(ps, "4000").wrappingAdd(named(ps, "17")).show())
+    Console.printLine(named(ps.parMap((p) -> Person.Person(p.name.concat("x"), p.age)), "4000x").show())
+    Console.printLine(named(ps.map((p) -> older(p, p)), "4000").show())
+    Console.printLine(qs.fold(0, (n, q) -> n.wrappingAdd(one(q.right == "998"))).show())
+    Console.printLine(qs.parFoldMap((q) -> if q.left == "499": q.right.concat(".") else: ""))
+    Console.printLine(ws.at(4321).concat(ps.at(4000).name).concat(qs.at(499).right))
+    Console.printLine(words(12).fold("", (t, w) -> t.concat(w)).concat(ws.at(3)))
+    let a = Person.Person("a".concat(1.show()), 30)
+    let b = Person.Person("b".concat(2.show()), 40)
+    let c = older(a, b)
+    Console.printLine(name(c).concat(name(a)).concat(name(b)))
+    let s = either(a.age > 35, name(a), name(b))
+    Console.printLine(s.concat("+"))
+    Console.printLine(s)
+    let ns = Names.Somebody("x".concat(1.show()), Names.Somebody("y".concat(2.show()), Names.Nobody))
+    Console.printLine(head(ns, "none").concat(last(ns, "none")).concat(last(rest(rest(ns)), "none")))
+    Console.printLine((par starts(rest(ns), "y2").wrappingAdd(starts(ns, "x1"))).show())
+    let more = Names.Somebody(last(ns, "none"), rest(ns))
+    Console.printLine(count(more).show().concat(head(more, "none")).concat(last(more, "none")))
+    Console.printLine(count(ns).show().concat(kept(7)))

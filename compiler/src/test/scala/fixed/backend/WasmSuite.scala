@@ -4,9 +4,9 @@ import java.nio.file.{Files, Path}
 
 import scala.sys.process.{Process, ProcessLogger}
 
+import fixed.driver.{CompilationUnit, Compiler}
 import fixed.matrix.MatrixTests
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** `fixed ship --target=wasm32-wasip1`: the emitted IR and the runtime through wasi-sdk, run by a
   * WASI runtime. The suite needs a WASI sysroot (`WASI_SDK_PATH` or `WASI_SYSROOT`, as `fixed ship`

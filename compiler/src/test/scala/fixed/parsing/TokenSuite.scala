@@ -1,6 +1,7 @@
 package fixed.parsing
 
-import fixed.util.{Reporter, SourceFile}
+import fixed.diagnostics.Reporter
+import fixed.source.SourceFile
 import munit.FunSuite
 
 class TokenSuite extends FunSuite:

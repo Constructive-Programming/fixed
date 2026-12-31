@@ -19,7 +19,7 @@ object ReadSites:
   final case class Site(
       key: String,
       owner: String,
-      span: fixed.util.Span,
+      span: fixed.source.Span,
       param: Option[String],
       effects: Boolean = false
   )
@@ -92,7 +92,7 @@ object ReadSites:
 
   /** The walk of one owner's body, with the parameters it may read through. */
   final private case class Walk(s: TyperState, data: SymbolId, o: Owner, params: Set[String]):
-    private def site(span: fixed.util.Span, param: Option[String]) = Site(o.key, o.name, span, param)
+    private def site(span: fixed.source.Span, param: Option[String]) = Site(o.key, o.name, span, param)
 
     private def typed(t: Tree) = s.typeOf(t).exists(Substitution.isData(_, data))
 

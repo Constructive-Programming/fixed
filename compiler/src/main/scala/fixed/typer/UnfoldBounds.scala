@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.ast.*
 import fixed.core.*
 import fixed.prover.*
-import fixed.util.Span
+import fixed.source.Span
 
 /** Seed invariants of a bounded `unfold` (`spec/effects.md` Rule E3.6.d): what a step keeps of the integer
   * components of its seed, so that its range goals prove the arithmetic it does on them.
@@ -179,7 +179,7 @@ object UnfoldBounds:
       case Type.TypeRef(d, dargs) if s.symbols(d).kind == SymKind.Data && s.symbols.variantsOf(d).toList.sizeIs == 1 =>
         val v = s.symbols.variantsOf(d).next()
         val fields = s.symbols.fieldsOf(v.id).toList
-        val sigma = s.symbols.typeParamsOf(d).zip(dargs).toMap
+        val sigma = s.symbols.argumentsOf(d, dargs)
         val ctorArgs = Trees.bare(seedArg) match
           case Trees.StaticCall(_, m, Some(as), _) if m == v.name && as.size == fields.size => Some(as)
           case _                                                                            => None
@@ -420,15 +420,16 @@ object UnfoldBounds:
     )(bound)
 
   /** The least and the greatest `x % k`, for `x` of type `vt` and a constant `k`, where the prover shows them from what
-    * the props of `Integral` say of a remainder ([[Products.division]]).
+    * the props of `Integral` say of a remainder ([[fixed.prover.Products.division]]).
     */
   private def remains(s: TyperState, vt: VarType, site: Span, k: BigInt)(using ctx: Context): Option[Trans] =
-    val goal = RangeGoal(s, ctx, None, site)
+    val goal = RangeGoal(s, ctx, site)
     val List(x, q, r) = List("x", "q", "r").map { n =>
       goal.vars(n) = vt
       Term.Var(n)
     }: @unchecked
-    goal.hyps ++= Products.division(x, Term.Const(k), if vt.lo >= 0 then goal.vars.keySet.toSet else Set.empty)(q, r)
+    goal.hyps ++=
+      IntegralLaws.products.division(x, Term.Const(k), if vt.lo >= 0 then goal.vars.keySet.toSet else Set.empty)(q, r)
     val (low, high) = (if vt.lo >= 0 then BigInt(0) else 1 - k, k - 1)
     val within = Formula.And(Formula.Cmp(CmpOp.Ge, r, Term.Const(low)), Formula.Cmp(CmpOp.Le, r, Term.Const(high)))
     Option.when(k > 0 && goal.proves(within, "Overflow"))(Trans.Reset(low, high))

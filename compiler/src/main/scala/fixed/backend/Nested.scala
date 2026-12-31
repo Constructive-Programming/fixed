@@ -5,8 +5,8 @@ import scala.collection.mutable
 import fixed.ast.Trees
 import fixed.backend.Atom.Var
 import fixed.core.{SymKind, Type}
+import fixed.source.Span
 import fixed.typer.Resolution
-import fixed.util.Span
 
 /** Closures and nested functions (`spec/compilation_model.md`): a closure's code takes the closure first and loads
   * its captures from it; a nested `fn` is a closure bound to its name. In its own body, and in the functions nested

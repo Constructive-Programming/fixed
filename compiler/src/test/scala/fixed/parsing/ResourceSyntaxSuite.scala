@@ -1,7 +1,7 @@
 package fixed.parsing
 
 import fixed.ast.Trees
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
 /** Parser: the resource-ownership surface (`docs/plans/resource-ownership.md`): `singular cap`, `consume`

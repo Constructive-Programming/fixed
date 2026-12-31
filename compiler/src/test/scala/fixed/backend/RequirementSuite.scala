@@ -1,9 +1,9 @@
 package fixed.backend
 
 import fixed.compileCode
-import fixed.util.DiagCode.*
+import fixed.diagnostics.DiagCode.*
 
-/** A requirement that an effect stands for where a call does not prove it (`spec/effects.md` Rule E3.6.e.14). */
+/** A requirement that an effect stands for where a call does not prove it (`spec/effects.md` Rule E3.6.e.16). */
 class RequirementSuite extends munit.FunSuite, EmitHarness:
   private val prelude =
     """use std.io.Console
@@ -43,6 +43,16 @@ class RequirementSuite extends munit.FunSuite, EmitHarness:
     assertEquals(errors("fn g(a: Line, b: Line) -> f64 = dot(a, b)"), List(E080 -> "dot(a, b)"))
     assertEquals(errors("fn g(a: Line, b: Line) -> f64 with OutOfBounds = a |> dot(b)"), List(E107 -> "dot"))
     assertEquals(errors("prop p: forall (n: u64) -> n > 3 implies part(n, 3, 1) == n - 3"), Nil)
+
+  test("a requirement by a generator made from others has the props of each"):
+    val both = "fn inner(n: u64) -> cap of u64 = indexBelow(n) + above(0)\n\n" +
+      "fn mid(n: u64, i: u64 is inner(n) else OutOfBounds) -> u64 = n / i\n"
+    List(
+      "fn g(n: u64) -> u64 = if n > 3: mid(n, 3) else: 0" -> Nil,
+      "fn g(n: u64) -> u64 with OutOfBounds = mid(n, 3)" -> Nil,
+      "fn g(n: u64, i: u64) -> u64 = if i < n: mid(n, i) else: 0" -> List(E080 -> "mid(n, i)"),
+      "fn g(n: u64, i: u64) -> u64 = if i > 0: mid(n, i) else: 0" -> List(E080 -> "mid(n, i)")
+    ).foreach((c, want) => assertEquals(errors(s"$both\n$c"), want, c))
 
   test("the error of a call says which requirement is not proved, and no warning speaks of the test"):
     val unit = compileCode(s"$prelude\nfn g(a: Line, b: Line) -> f64 = dot(a, b)\n\nfn main() -> () = ()\n")

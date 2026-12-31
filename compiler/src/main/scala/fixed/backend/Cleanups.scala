@@ -6,9 +6,10 @@ import fixed.ast.Tree
 import fixed.ast.Trees.FnDecl
 import fixed.backend.Atom.Var
 import fixed.core.{EffectBound, EffectRow, SymbolId, Type, render}
+import fixed.diagnostics.DiagCode
 import fixed.qtt.{LinearEffects, Ownership, OwnershipTable}
+import fixed.source.Span
 import fixed.typer.{Members, Resources}
-import fixed.util.{DiagCode, Span}
 
 /** Executable resource cleanup (`docs/plans/resource-ownership.md`, item 52), in every build mode.
   *
@@ -448,14 +449,14 @@ private[backend] trait Cleanups:
     * wins: the runtime suppresses on it the one the cleanup let escape (`fx_abort_resume`).
     */
   private def setAside(cleanup: K => Expr)(rest: Expr): Expr =
+    aside(after => caught(CType.Unit)(cleanup)(_ => after))(rest)
+
+  /** `code`, given what follows it, with a pending failure kept aside, then `rest`. */
+  private[backend] def aside(code: Expr => Expr)(rest: Expr): Expr =
     val kept = fresh("kept", CType.Boxed)
-    Expr.Let(
-      kept,
-      Rhs.Call(Cleanups.suspend, Nil, runtime = true),
-      caught(CType.Unit)(cleanup)(_ =>
-        Expr.Let(fresh("rt", CType.Unit), Rhs.Call(Cleanups.resume, List(kept), runtime = true), rest)
-      )
-    )
+    val resumed =
+      Expr.Let(fresh("rt", CType.Unit), Rhs.Call(Cleanups.resume, List(kept), runtime = true), rest)
+    Expr.Let(kept, Rhs.Call(Cleanups.suspend, Nil, runtime = true), code(resumed))
 
   /** Clean `acquired` (in acquisition order), last first, each attempted once whatever the others do: with a pending
     * abort kept aside, and as its own function under `Catch`, so that a failing cleanup neither stops the next one nor

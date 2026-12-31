@@ -70,6 +70,12 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     val errors = results("mri_sense", "32\n".getBytes)
     assert(errors.forall(_ < 0.003), errors)
 
+  /** With `check` the program casts each ray with the octree and without it, and prints how many pixels differ. */
+  test("octree_cast: the image is that of the caster that visits every sample, to the last bit"):
+    assert(results("octree_cast", "32\n".getBytes).forall(_ > 0.01))
+    for n <- List(1, 2, 4, 8, 32) do
+      assertEquals(results("octree_cast", s"$n\ncheck\n".getBytes).distinct, List(0.0), s"n = $n")
+
   test("phantom_fbp: the reconstruction is near the phantom"):
     val errors = results("phantom_fbp", "64\n".getBytes)
     assert(errors.forall(_ < 0.1), errors)

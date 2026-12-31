@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.ast.Trees
 import fixed.core.{Type, render}
-import fixed.util.Span
+import fixed.source.Span
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an immediate `A` that
   * is no resource, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
@@ -50,7 +50,8 @@ private[backend] trait Arrays:
               n => s"${n & 255} from the element type${if n < 256 then "" else ", with references"}"
             )
         case None =>
-          problems += problem(fixed.util.DiagCode.B005, span, s"`Array of ${symbols.render(e)}` is not supported yet")
+          problems +=
+            problem(fixed.diagnostics.DiagCode.B005, span, s"`Array of ${symbols.render(e)}` is not supported yet")
       access
     }
 
@@ -100,7 +101,7 @@ private[backend] trait Arrays:
         case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
         case ("at", List(i)) if inRange(m, sc) => indexed(i)((r, iv) => element("get", List(r, iv)))
         case ("set", List(i, v))               =>
-          indexed(i)((r, iv) => expr(v, sc)(vv => arrayPut(r, iv, vv, access)(k)))
+          indexed(i)((r, iv) => expr(v, sc)(vv => arrayPut(r, iv, vv, access, m.span)(k)))
         case ("get", List(i))                    => indexed(i)(arrayGet(m, _, _, access, sc)(k))
         case (le @ ("u16Le" | "f32Le"), List(i)) =>
           val f = le.toLowerCase
@@ -125,8 +126,9 @@ private[backend] trait Arrays:
     ).foldRight(k(Rhs.If(in, read, Expr.Let(abort, failed, Expr.Ret(Atom.UnitC)))))((l, b) => Expr.Let(l._1, l._2, b))
 
   /** `a`, consumed, with `v` at `i`, which the typer proved in range: written in place where `a` is held alone. */
-  private def arrayPut(a: Atom, i: Atom, v: Atom, access: Access)(k: Atom => Expr): Expr =
+  private def arrayPut(a: Atom, i: Atom, v: Atom, access: Access, span: Span)(k: Atom => Expr): Expr =
     val (own, put) = (fresh("own", CType.Boxed), fresh("put", CType.Unit))
+    List(own, put).foreach(x => spans(x.name) = span)
     access.sized(w =>
       Expr.Let(
         own,
@@ -135,16 +137,12 @@ private[backend] trait Arrays:
       )
     )
 
-  /** The access to an array of bytes. */
-  protected val oneByte = Access("8", Right(1))
+  /** The prelude's `$block` or `$unset` with `as`, whose result is an array of type `t`. */
+  protected def arrayMade(name: String, as: List[Atom], t: Type, span: Span)(k: Rhs => Expr): Expr =
+    val f = if name == "$block" then Arrays.Part else "fx_array_new"
+    arrayAccess(t, span).fold(k(Rhs.Move(as.head)))(_.sized(w => k(Rhs.Call(f, as :+ w, runtime = true))))
 
-  /** `Bytes.tail` of `bytes`. */
-  protected def byteTail(bytes: Atom): Rhs =
-    val (one, all) =
-      (Atom.IntC(1, CType.Int(64, signed = false)), Atom.IntC(Long.MaxValue, CType.Int(64, signed = false)))
-    Rhs.Call("fx_bytes_slice", List(bytes, one, all), runtime = true)
-
-  /** `get(i)`, and `head()` of `Bytes` with 0: `some` of the element where `i` is below the size, else `none`, built with the constructors the
+  /** `get(i)`: `some` of the element where `i` is below the size, else `none`, built with the constructors the
     * result's representation maps them to.
     */
   protected def arrayGet(m: Trees.MethodCall, r: Atom, i: Atom, access: Access, sc: Scope)(k: K): Expr =
@@ -197,7 +195,7 @@ private[backend] trait Arrays:
       member match
         case "size" =>
           built(List(self), u64)(returned(u64)(Rhs.Call("fx_array_len", List(self), runtime = true)))
-        case "set" => built(List(self, i, v), CType.Boxed)(arrayPut(self, i, v, access)(Expr.Ret(_)))
+        case "set" => built(List(self, i, v), CType.Boxed)(arrayPut(self, i, v, access, Span.NoSpan)(Expr.Ret(_)))
         case "get" =>
           val (maybe, optional) = (Type.TypeRef(symbols.prelude("Maybe"), own), symbols.prelude("Optional"))
           val rt = ctype(maybe, Span.NoSpan)
@@ -260,7 +258,8 @@ private[backend] trait Arrays:
 private[backend] object Arrays:
 
   /** The capabilities whose members [[Arrays.arrayMember]] lowers on an array: positional access and `LittleEndian`.
-    * `Sequencing`, `Eq`, `Ord` and `Clone` on an `Array of u8` are a byte string's (`Satisfied.isBytesType`).
+    * `Sequencing` is the prelude's; `Eq`, `Ord` and `Clone` on an `Array of u8` are a byte string's
+    * (`Satisfied.isBytesType`).
     */
   val positional: Set[String] = Set("Indexed", "Sized", "DenseIndexed", "RandomAccess", "Updating", "LittleEndian")
 
@@ -297,6 +296,9 @@ private[backend] object Arrays:
 
   /** The end of the name of the loop that fills a new array ([[Arrays.arrayTabulate]]). */
   val loop: String = ".tabulateLoop"
+
+  /** Gives a new array of a part of the one it takes, after as many elements that are not set as it is told. */
+  val Part: String = "fx_array_part"
 
   /** Gives an array to write to: the one it takes where that is held alone, else a copy. */
   val Own: String = "fx_array_own"

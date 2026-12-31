@@ -2,8 +2,9 @@ package fixed.qtt
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, Type}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 import fixed.typer.Resolution
-import fixed.util.{DiagCode, Span}
 
 /** Moves of a walk: uses of owners, partial moves through field selection, the ends of scopes and the joins of
   * exclusive arms.
@@ -127,7 +128,7 @@ abstract private[qtt] class WalkMoves(
         t match
           case Type.TypeRef(d, args)
               if symbols(d).kind == fixed.core.SymKind.Data && (top && isSelf || types.releaseRow(d, args).isEmpty) =>
-            val by = symbols.typeParamsOf(d).zip(args).toMap
+            val by = symbols.argumentsOf(d, args)
             val fs = symbols.variantsOf(d).toList.flatMap(v => symbols.fieldsOf(v.id)).map(f =>
               f.name -> f.info.substituted(by)
             )

@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): a call whose callee's entries the caller proves does
   * not perform the callee's arithmetic effect; every other call does, and so does a call of a `fn` whose table has a
@@ -97,7 +97,8 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val inLambda = "fn w(n: u64) -> u64 = upto(n).map((x) -> if x < 10: triple(x) else: 0).fold(0, (a, x) -> a)\n"
     assertEquals(diags(triple + upto + inLambda), Nil)
     val nested = "fn o() -> u64 =\n    fn t(m: u64) -> u64 with Overflow = m * 3\n    t(5)\n"
-    assertEquals(diags(nested), Nil)
+    val unused = (DiagCode.W081, "unused declared effect Overflow, removed from its row")
+    assertEquals(diags(nested), List(unused), "its only call proves it in the body (Rule E3.6.e.14)")
     val neg = "fn neg(n: i64) -> i64 with Overflow = if n == i64.min: Overflow.overflow() else: -n\n"
     assertEquals(diags(neg + "fn u() -> i64 = neg(5)\n"), Nil)
     assertEquals(diags(neg + "fn u() -> i64 = neg(i64.min)\n"), List(undeclared("Overflow", "u")))
@@ -139,7 +140,8 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
       "fn on(b: Image, i: u64) -> u64 with Overflow + OutOfBounds = cell(b, 1, i, 0)\n" +
       "rec fn loop(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = a.at(i) + loop(a, i + 1)\n" +
       "fn main() -> () = ()\n"
-    val unit = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("t.fixed", code)))
+    val unit =
+      fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString("t.fixed", code)))
     assertEquals(unit.diagnostics.filter(_.isError), Nil)
     val s = unit.typing.get
     val tables = s.tables.collect { case (f, t) if s.symbols(f).span.file.isEmpty => s.symbols(f).name -> t }
@@ -156,7 +158,8 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
       "fn swapped(n: u64) -> u64 with Overflow + OutOfBounds = if n > 0: cell(ramp(n, 5), 4, n - 1) else: 0\n" +
       "fn column(g: Image, x: u64) -> u64 with OutOfBounds = if x < g.width: cell(g, x, 0) else: 0\n" +
       "fn main() -> () = ()\n"
-    val unit = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("t.fixed", code)))
+    val unit =
+      fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString("t.fixed", code)))
     assertEquals(unit.diagnostics.filter(_.isError), Nil)
     val s = unit.typing.get
     val tables = s.tables.collect { case (f, t) if s.symbols(f).span.file.isEmpty => s.symbols(f).name -> t }
@@ -222,8 +225,9 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(local + user(255, 129)), List(undeclared("Overflow", "u")))
     assertEquals(diags(local + user(10, 246)), Nil)
     assertEquals(diags(local + user(10, 247)), List(undeclared("Overflow", "u")))
-    val inline = "fn u(x: u8, b: bool) -> u8 =\n    let y = if b: 1 else: 2\n    y + 1\n"
-    assertEquals(diags(inline), List(undeclared("Overflow", "u")), "an if in the body itself: its type's range")
+    val own = (k: Int) => s"fn u(x: u8, b: bool) -> u8 =\n    let y = if b: 1 else: 2\n    y + $k\n"
+    assertEquals(diags(own(253)), Nil, "an `if` in the body itself")
+    assertEquals(diags(own(254)), List(undeclared("Overflow", "u")))
 
   test("near misses: a let in one branch, a wrapping operation, a body of several branches, a captured name"):
     val branch = "fn br(n: u8, b: bool) -> u8 with Overflow =\n    if b:\n        let m = n + 100\n        m + 100\n" +
@@ -254,7 +258,10 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
 
   test("a goal at a call is a range goal of the unit, recorded for props.lock"):
     def goals(code: String) =
-      fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("t.fixed", code))).goals.map(_._2)
+      fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString(
+        "t.fixed",
+        code
+      ))).goals.map(_._2)
     def proved(rs: List[fixed.prover.Result]) = rs.count { case _: fixed.prover.Result.Proved => true; case _ => false }
     val (without, withCall) = (goals(triple), goals(triple + "fn fifteen() -> u64 = triple(5)\n"))
     assertEquals(
@@ -354,7 +361,8 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val inner = "fn inner(n: u64, k: u64) -> u64 with Overflow =\n    let h = H.H(n)\n    "
     List("k + 1\n", "k\n").foreach { body =>
       val code = h + inner + body + "fn outer(n: u64) -> u64 = inner(n, 5)\n"
-      val unit = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("<unit>", code)))
+      val unit =
+        fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString("<unit>", code)))
       val errors = unit.diagnostics.filter(_.isError).map(d => (d.code, d.message))
       assertEquals(errors, List(undeclared("Overflow", "outer")), body)
     }

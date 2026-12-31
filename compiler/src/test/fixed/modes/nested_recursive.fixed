@@ -35,9 +35,32 @@ fn leaves(xs: List of Tree) -> u64 with Overflow =
             Tree.Node(l, r) => count(count(acc, l), r)
     xs.fold(0, count)
 
+data Two:
+    Two(v: u64, w: u64)
+
+data Three:
+    Three(v: u64, name: String, on: bool)
+
+// A parameter of several words, alone and between others (spec/compilation_model.md Rule CM3.9).
+fn pairs(n: u64) -> Two with Overflow =
+    rec fn turn(i: u64, acc: Two) -> Two with Overflow =
+        if i >= n: acc
+        else: turn(i + 1, Two.Two(acc.v + i, acc.w + n))
+    turn(0, Two.Two(0, 1))
+
+fn mixed(n: u64) -> String with Overflow =
+    rec fn turn(a: Three, i: u64, b: Two) -> String with Overflow =
+        if i >= n: s"${a.v} ${a.name} ${a.on} ${b.v} ${b.w}"
+        else: turn(Three.Three(a.v + b.v, s"${a.name}$i", !a.on), i + 1, Two.Two(b.w, b.v + i))
+    let p = Two.Two(1, 2)
+    turn(Three.Three(0, "n", true), 0, p).concat(" ").concat(turn(Three.Three(p.w, "m", false), 1, p))
+
 fn main() -> () with Console + Overflow =
     let t = Tree.Node(Tree.Node(Tree.Leaf(1), Tree.Leaf(2)), Tree.Leaf(3))
     Console.printLine(total(t).show())
     Console.printLine(shown(t))
     Console.printLine(sizes([t, Tree.Leaf(9)]).show())
     Console.printLine(leaves([t, Tree.Leaf(9)]).show())
+    let two = pairs(5)
+    Console.printLine(s"${two.v} ${two.w}")
+    Console.printLine(mixed(4))

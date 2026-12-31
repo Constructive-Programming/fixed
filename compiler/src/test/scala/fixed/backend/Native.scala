@@ -2,8 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** Compiling a test program, running it shipped with the runtime's counters on, reading its IR. */
 object Native:

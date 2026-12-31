@@ -68,7 +68,7 @@ object Prover:
     * a range goal is asked ([[Products]], [[Laws]], `GoalProof`) or what a status means changes); part of the key of a
     * recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+32"
+  val version: String = "princess-2026-05-20+33"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -187,7 +187,7 @@ object Prover:
     if ob.free && Obligation.hasUninterpreted(ob) then Witness.search(ob, budget) else None
 
   /** `r` with `spent` steps more. */
-  private[prover] def after(spent: Long)(r: Result): Result = r match
+  private[fixed] def after(spent: Long)(r: Result): Result = r match
     case Result.Proved(n)       => Result.Proved(spent + n)
     case r: Result.Refuted      => r.copy(steps = spent + r.steps)
     case Result.Open(reason, n) => Result.Open(reason, spent + n)
@@ -274,10 +274,10 @@ object Prover:
 
   /** A premise (Rule P7.2), instantiated: each binder at every ground term of its sort that the goal and the other
     * hypotheses name, at most [[maxInstances]] combinations in a fixed order. An instance of a universal statement is
-    * implied by it, so this only weakens the hypothesis; and the claim stays free of quantifiers, so that the search for
-    * a countermodel ends and its steps stay cheap (a quantified premise made each step slower than the last). A
-    * premise whose binder has no ground term contributes nothing; one that names a variable besides its binders leaves
-    * the obligation outside the fragment (`prepare`).
+    * implied by it where the values are there ([[Obligation.present]]), so this only weakens the hypothesis; and the
+    * claim stays free of quantifiers, so that the search for a countermodel ends and its steps stay cheap (a quantified
+    * premise made each step slower than the last). A premise whose binder has no ground term contributes nothing; one
+    * that names a variable besides its binders leaves the obligation outside the fragment (`prepare`).
     */
   private def premise(
       binders: List[(String, Sort)],
@@ -286,10 +286,14 @@ object Prover:
       tr: Translation
   ): Either[String, IFormula] =
     val defines = ob.definitions.contains(Formula.All(binders, body))
-    instances(binders, if defines then built(ob) else ground(ob), ob, tr).flatMap { combos =>
-      all(combos.take(maxInstances).map(combo => formula(body, tr.copy(env = tr.env ++ combo))))
-        .map(_.foldLeft[IFormula](IBoolLit(true))(_ & _))
-    }
+    val combos = instances(binders, if defines then built(ob) else ground(ob), ob).take(maxInstances)
+    all(combos.map { combo =>
+      for
+        env <- all(combo.map((n, t) => term(t, tr).map(n -> _)))
+        there <- all((if defines then Nil else Obligation.present(combo.map(_._2))).map(formula(_, tr)))
+        says <- formula(body, tr.copy(env = tr.env ++ env))
+      yield there.foldRight(says)(_ ==> _)
+    }).map(_.foldLeft[IFormula](IBoolLit(true))(_ & _))
 
   /** The most instances of one premise. */
   private val maxInstances: Int = 64
@@ -297,19 +301,10 @@ object Prover:
   /** Every combination of the ground terms of the obligation at each binder's sort, the first binder varying slowest;
     * none when a binder has no ground term.
     */
-  private def instances(
-      binders: List[(String, Sort)],
-      terms: List[Term],
-      ob: Obligation,
-      tr: Translation
-  ): Either[String, List[Map[String, ITerm]]] =
-    binders.foldLeft[Either[String, List[Map[String, ITerm]]]](Right(List(Map.empty))) { case (acc, (n, sort)) =>
-      acc.flatMap { combos =>
-        all(terms.filter(sortOf(ob, _).contains(sort)).take(maxTerms).map(v => term(v, tr).map(n -> _))).map {
-          bindings =>
-            for combo <- combos; (k, v) <- bindings yield combo.updated(k, v)
-        }
-      }
+  private def instances(binders: List[(String, Sort)], terms: List[Term], ob: Obligation): List[List[(String, Term)]] =
+    binders.foldLeft(List(List.empty[(String, Term)])) { case (combos, (n, sort)) =>
+      val values = terms.filter(sortOf(ob, _).contains(sort)).take(maxTerms)
+      for combo <- combos; v <- values yield combo :+ (n -> v)
     }
 
   /** The most terms a binder of a premise stands for, the first in order of appearance. */
@@ -353,7 +348,7 @@ object Prover:
     case _ => isValue(ob, a) && sortOf(ob, a).contains(f)
 
   /** Every term `f` mentions, outermost first; a `bool` variable as a term. */
-  private[prover] def formulaTerms(f: Formula): List[Term] =
+  private[fixed] def formulaTerms(f: Formula): List[Term] =
     Plated.universe(f: Term | Formula)(using Obligation.parts).collect {
       case t: Term            => t
       case Formula.BoolVar(n) => Term.Var(n)

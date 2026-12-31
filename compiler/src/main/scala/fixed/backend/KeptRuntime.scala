@@ -7,7 +7,7 @@ import scala.collection.concurrent.TrieMap
 import scala.sys.process.{Process, ProcessLogger}
 import scala.util.Try
 
-import fixed.util.ArtifactJson
+import fixed.json.ArtifactJson
 
 /** The bitcode of the C runtime, kept from one build to the next. A directory that cannot be used costs the time to
   * compile the runtime and nothing else, and it can be deleted at any time.

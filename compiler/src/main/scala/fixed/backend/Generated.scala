@@ -2,9 +2,9 @@ package fixed.backend
 
 import fixed.backend.Atom.Var
 import fixed.core.{SymbolId, Type, render}
+import fixed.source.Span
 import fixed.typer.Paras.Form
 import fixed.typer.Unfolding
-import fixed.util.Span
 
 /** Members the compiler derives or generates as Core functions: Rule 7.4.a `fold` (through functors
   * per Rule 7.4.a.1) and Rule 7.4.g `para`, Rule 7.4.b `unfold`, Rule 7.4.c `map`, and for list-shaped data
@@ -402,7 +402,9 @@ private[backend] trait Generated:
     val held = into.filter(_ => cleanable(built, making.sc))
     def closed(rest: Expr): Expr = held.fold(rest) { i =>
       val end = fresh("end", CType.Boxed)
-      Expr.Let(end, Rhs.Con(emptyTag(data), Nil), Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, end), rest))
+      aside(after =>
+        Expr.Let(end, Rhs.Con(emptyTag(data), Nil), Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, end), after))
+      )(rest)
     }
     inTurn(steps, making.sc, held.map(_.head -> built).toList, closed)(k)
 
@@ -923,7 +925,7 @@ private[backend] trait Generated:
     symbols.variantsOf(data).exists(v => symbols.fieldsOf(v.id).exists(f => other(f.info)))
 
   /** The type parameters of `data`, as types. */
-  protected def ownParams(data: SymbolId): List[Type] = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
+  protected def ownParams(data: SymbolId): List[Type] = symbols.ownArguments(data)
 
   protected def declaredSelf(data: SymbolId): Type = fixed.typer.Members.declaredSelf(symbols, data)
 

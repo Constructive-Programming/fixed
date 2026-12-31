@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.prover.{CmpOp, Formula, Props, Term, VarType}
+import fixed.ast.IntLiteral
+import fixed.prover.{CmpOp, Formula, Term, VarType}
 
 /** Sound prover range facts for built-in fixed-width integer bit operations (`spec/stdlib.md`
   * Rule S4.9.m, proved in `formal/Fixed/BitOps.lean`). Restricted strictly to prelude capability
@@ -52,7 +53,7 @@ private[typer] object BitRanges:
       case (Some(("Bits", "shiftRightLogical")), Some(List(d)), Some(inVt)) if inVt.lo == 0 =>
         boundedByRecv { v =>
           d match
-            case Props.IntLiteral(k) if k >= 0 =>
+            case IntLiteral(k) if k >= 0 =>
               val w = width(inVt)
               val bound =
                 if k >= w then Formula.Cmp(CmpOp.Eq, v, Term.Const(0))

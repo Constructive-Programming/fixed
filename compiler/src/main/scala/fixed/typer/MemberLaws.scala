@@ -1,10 +1,9 @@
 package fixed.typer
 
-import fixed.CompilationUnit
-import fixed.ast.{Tree, Trees}
+import fixed.ast.*
 import fixed.core.*
-import fixed.prover.{Formula, Law, Laws, Premises, Products, PropStatus, Props, Term, VarType}
-import fixed.util.Span
+import fixed.prover.{Formula, Law, Laws, Products, PropStatus, Term, VarType}
+import fixed.source.Span
 
 /** A prop that capability `cap` of the program states of its members (`spec/properties.md` Rule P3.1.a), as `law` where
   * a goal may take instances of it. `shown`: what the prover makes of the prop for each satisfaction of the program that
@@ -39,14 +38,14 @@ object MemberLaws:
   /** The props of the program's capabilities among `items`, after a round that typed them to `s`: each is typed again
     * with `Self` the type of a satisfaction, whose calls take the tables of the bodies they run.
     */
-  def of(s: TyperState, unit: CompilationUnit, items: List[Tree]): List[MemberLaw] =
+  def of(s: TyperState, unit: Program, items: List[Tree], evidence: PropEvidence): List[MemberLaw] =
     lazy val runs = mentions(items)
     for
       case d: Trees.CapDecl <- items
       cap <- s.symbols.scope.get(d.name).toList
-      p <- Props.declaredIn(d.body)
+      p <- PropDecls.declaredIn(d.body)
     yield
-      val law = Laws.ofMembers(unit.copy(typing = Some(s)), p, Premises.capSelf(unit.copy(typing = Some(s)), cap))
+      val law = evidence.memberLaw(unit.typed(s), p, PropTyper.capSelf(s.symbols, cap))
       val shown =
         for
           case t: Trees.SatisfiesDecl <- items
@@ -56,7 +55,7 @@ object MemberLaws:
           if p.assumed then MemberLaw.Shown(t.span, of, PropStatus.Assumed)
           else
             val trust = PropTyper.assumption(s, t, c, of, d.name -> p.name)
-            val (status, broken) = upholds(s, unit, at(s, p, d, cap, t), cap, t, of) match
+            val (status, broken) = upholds(s, unit, at(s, p, d, cap, t), cap, t, of, evidence) match
               case (PropStatus.Open, _) if trust.nonEmpty => (PropStatus.Assumed, None)
               case decided                                => decided
             MemberLaw.Shown(trust.getOrElse(t.span), of, status, trust.nonEmpty, broken)
@@ -100,24 +99,25 @@ object MemberLaws:
     */
   private def upholds(
       s: TyperState,
-      unit: CompilationUnit,
+      unit: Program,
       p: Trees.PropDecl,
       cap: SymbolId,
       t: Trees.SatisfiesDecl,
-      of: Type
-  ): (PropStatus, Option[String]) =
+      of: Type,
+      evidence: PropEvidence
+  ): PropEvidence.Verdict =
     val own = p.copy(body = copied(p.body))
     val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, t.typeName)
     if typed.errors > 0 then (PropStatus.Open, None)
     else if holds(typed, own.body) then (PropStatus.Proved, None)
-    else Props.shows(unit.copy(typing = Some(typed)), own, of)
+    else evidence.shows(unit.typed(typed), own, of)
 
   private def holds(s: TyperState, t: Tree): Boolean = t match
     case f: Trees.ForallExpr                         => holds(s, f.body)
     case i: Trees.Implies                            => holds(s, i.consequent)
     case Trees.BinOp(Trees.BinOperator.And, a, b, _) => holds(s, a) && holds(s, b)
     case _                                           =>
-      s.contextOf(t).exists(ctx => RangeGoal(s, ctx, None, t.span, branches = true).holds(t))
+      s.contextOf(t).exists(ctx => RangeGoal(s, ctx, t.span).holds(t))
 
   /** `t` with nodes of its own, since the types of a tree are recorded by its identity. */
   private def copied(t: Tree): Tree = t match

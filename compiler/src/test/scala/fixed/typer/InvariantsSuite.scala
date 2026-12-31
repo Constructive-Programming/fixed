@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.compileCode
+import fixed.diagnostics.DiagCode
 import fixed.prover.PropStatus
-import fixed.util.DiagCode
 
 /** The invariants of a data type (`spec/properties.md` Rule P3.2): checked where a value is built, `E111` where the
   * prover refutes one or does not show it (under `assume`, only where no value of the site can satisfy it), and
@@ -44,6 +44,38 @@ class InvariantsSuite extends munit.FunSuite:
     ).foreach(code => assertEquals(errors(code), Nil, code))
     List(raster("2, 2", "c"), raster("100, 100", ramp("10")), raster("3, 4", ramp("13")), raster("0, 7", ramp("1")))
       .foreach(code => assertEquals(errors(code).size, 1, code))
+
+  test("Rule 7.3.c: a constructor call upholds the invariant at the `of` values of the type expected"):
+    val low =
+      "data Low of (lo: u64 = 1, hi: u64 = 9):\n    Low(i: u64)\n    prop ok: forall (w: Self) -> w.lo <= w.i && w.i <= hi\n"
+    val holder = "data Holder of (k: u64):\n    Holder(r: Low of (k, 9))\n"
+    assertEquals(
+      errors(low +
+        "fn f() -> Low of (0, 5) = Low.Low(0)\nfn g(i: u64 is within(2, 5)) -> Low of (2, 9) = Low.Low(i)\n" +
+        "fn within(a: N is Numeric + Ord, b: N) -> cap of N =\n    prop within: a <= Self && Self <= b\n"),
+      Nil
+    )
+    val refuted = (i: Int) => s"prop Low.ok does not hold for this value: counterexample: i = $i"
+    assertEquals(
+      errors(low + holder + "fn f() -> Low of (2, 9) = Low.Low(1)\nfn g() -> Low = Low.Low(0)\n" +
+        "fn h() -> Holder of (3) = Holder.Holder(Low.Low(2))\nfn k(n: u64) -> Low of (n, 9) = Low.Low(4)\n"),
+      List(
+        "Low.Low(1)" -> refuted(1),
+        "Low.Low(0)" -> refuted(0),
+        "Low.Low(2)" -> refuted(2),
+        "Low.Low(4)" -> refuted(4)
+      )
+    )
+
+  test("Rule P3.2.a: an `of` value whose type is a type parameter is no number for the prover"):
+    val gen = "data Gen of (N is Numeric + Ord, lo: N = 16, hi: N = 24):\n    Gen(value: N)\n" +
+      "    prop order: forall (g: Self) -> g.lo < g.hi || g.value < g.value\n"
+    assertEquals(errors(gen + "fn f(x: u8) -> Gen of u8 = Gen.Gen(x)\n"), Nil)
+    assertEquals(
+      errors(gen + "fn f(x: N is Numeric + Ord) -> Gen of N = Gen.Gen(x)\n").map(_._1),
+      List("Gen.Gen(x)"),
+      "a type's own order may have 24 before 16"
+    )
 
   test("a branch, a refinement of the parameter, or a constant proves the invariant at the call"):
     val code = pos + positive +
@@ -283,11 +315,83 @@ class InvariantsSuite extends munit.FunSuite:
     assertEquals(undeclared(pos + "fn f(d: Pos) -> u8 = 10 / d.k\n"), Nil, "a parameter")
     val mk = "fn mk() -> Pos = Pos.Pos(3)\n"
     assertEquals(undeclared(pos + mk + "fn f() -> u8 =\n    let p = mk()\n    10 / p.k\n"), Nil, "a function's result")
-    assertEquals(undeclared(pos + mk + "fn f() -> u8 = 10 / mk().k\n"), List(zero), "not built: a read of a call")
+    assertEquals(undeclared(pos + mk + "fn f() -> u8 = 10 / mk().k\n"), Nil, "a read of a call")
     assertEquals(undeclared(pos + "fn f(d: Pos) -> u8 = match d:\n    e => 10 / e.k\n"), Nil, "a binder of the value")
     assertEquals(undeclared(pos + "fn f(d: Pos) -> u8 = match d:\n    Pos.Pos(k) => 10 / k\n"), Nil, "a match binder")
     val bd = "fn f(b: BigDecimal) -> i64 = match b:\n    BigDecimal.Split(c, _) => 100 / c\n    _ => 0\n"
     assertEquals(undeclared(bd), Nil, "the prelude's `splitCanonical`: a coefficient is not zero")
+
+  test("Rule E3.6.d: a field read of a value without a name knows its invariants, or its fields"):
+    val code = pos + "data Q:\n    Q(k: u8)\ndata Two:\n    Two(p: Pos, q: Q)\nfn two(t: Two) -> Two = t\n" +
+      "fn q(k: u8) -> Q = Q.Q(k)\n"
+    val shown = List(
+      "(if n > 3: p else: Pos.Pos(1)).k",
+      "(match n:\n        0 => p\n        _ => two(Two.Two(p, Q.Q(0))).p).k",
+      "two(Two.Two(p, Q.Q(0))).p.k",
+      "Two.Two(p, Q.Q(0)).p.k",
+      "Q.Q(3).k",
+      "Two.Two(p, Q.Q(if n > 3: n else: 1)).q.k"
+    )
+    val open = List("q(n).k", "Q.Q(n).k", "two(Two.Two(p, Q.Q(1))).q.k", "(if n > 3: Q.Q(1) else: q(n)).k")
+    val f = (e: String) => s"${code}fn f(n: u8, p: Pos) -> u8 = 10 / $e\n"
+    val bound = (e: String) => s"${code}fn f(n: u8, p: Pos) -> u8 =\n    let d = $e\n    10 / d\n"
+    shown.foreach(e => assertEquals((undeclared(f(e)), undeclared(bound(e))), (Nil, Nil), e))
+    open.foreach(e => assertEquals((undeclared(f(e)), undeclared(bound(e))), (List(zero), List(zero)), e))
+    val built = (k: String) => s"${code}fn f(n: u8) -> u8 =\n    let d = Q.Q($k)\n    10 / d.k\n"
+    assertEquals((undeclared(built("3")), undeclared(built("n"))), (Nil, List(zero)), "a `let` of a value built there")
+
+  test("Rule E3.6.d: a `bool` field is read in a condition, and where a value is built"):
+    val flag = "data Flag:\n    Flag(ok: bool, n: u8)\n    prop ok: self.ok implies self.n > 0\n"
+    assertEquals(undeclared(flag + "fn f(p: Flag) -> u8 = if p.ok: 10 / p.n else: 0\n"), Nil)
+    assertEquals(undeclared(flag + "fn f(p: Flag) -> u8 = if p.ok: 0 else: 10 / p.n\n"), List(zero))
+    assertEquals(undeclared(flag + "fn f(p: Flag, q: Flag) -> u8 = if q.ok: 10 / p.n else: 0\n"), List(zero))
+    assertEquals(errors(flag + "fn f(p: Flag) -> Flag = Flag.Flag(p.ok, p.n)\n"), Nil)
+    assertEquals(errors(flag + "fn f(p: Flag, q: Flag) -> Flag = Flag.Flag(p.ok, q.n)\n").size, 1)
+
+  test("Rule P3.2.a: an `if` or a `match` as the argument of a constructor has the values of its branches"):
+    val at = (e: String) => s"${pos}fn f(n: u8) -> Pos = Pos.Pos($e)\n"
+    val bound = (e: String) => s"${pos}fn f(n: u8) -> Pos =\n    let j = $e\n    Pos.Pos(j)\n"
+    List("if n < 4: 3 else: 5", "if n < 2: 2 else: n", "match n:\n        0 => 2\n        m => m").foreach(e =>
+      assertEquals((errors(at(e)), errors(bound(e))), (Nil, Nil), e)
+    )
+    List("if n < 4: n else: 5", "match n:\n        1 => 2\n        m => m").foreach(e =>
+      assertEquals((errors(at(e)).size, errors(bound(e)).size), (1, 1), e)
+    )
+
+  test("Rule P3.2.a: an invariant is a premise of a prop at the arguments that the prop gives the type"):
+    val types = "data Box of T:\n    Box(n: u8, x: T)\n    prop pos: self.n > 0\n" +
+      "data From of (lo: u8, T):\n    From(i: u8, x: T)\n    prop above: self.i >= lo\n"
+    val v = statuses(types + """prop one: forall (b: Box of u64) -> b.n > 0
+                               |prop two: forall (a: Box of u64, b: Box of bool) -> a.n > 0 && b.n > 0
+                               |prop any: forall (b: Box of X) -> b.n > 0
+                               |prop inner: forall (b: Box of (Box of u64)) -> b.x.n > 0
+                               |prop from: forall (a: From of (3, u64)) -> a.i > 2
+                               |prop far: forall (b: Box of u64) -> b.n > 1
+                               |prop off: forall (a: From of (3, u64), b: From of (2, u64)) -> b.i > 2
+                               |""".stripMargin)
+    val (proved, open) = (List("one", "two", "any", "inner", "from"), List("far", "off"))
+    assertEquals(proved.map(v), proved.map(_ => PropStatus.Proved))
+    assertEquals(open.map(v), open.map(_ => PropStatus.Open))
+
+  test("Rule P7.2: an invariant says nothing of the head of a list that is empty"):
+    val types = "data Never:\n    Never(i: u64)\n    prop no: self.i < 0\n" +
+      "data Low of (lo: u64, hi: u64):\n    Low(i: u64)\n    prop within: lo <= self.i && self.i <= hi\n" +
+      "data Maybe of T:\n    Without\n    With(n: T, y: u64)\n"
+    def heads(name: String, of: String, none: String, some: String) =
+      s"prop $name: forall (xs: List of $of, x: u64) -> match xs:\n    List.Nil => $none\n" +
+        s"    List.Cons(h, _) => $some\n" +
+        s"prop ${name}In: forall (m: Maybe of $of, x: u64) -> match m:\n    Maybe.Without => $none\n" +
+        s"    Maybe.With(h, _) => $some\n"
+    val v = statuses(
+      types + heads("never", "Never", "x > 5", "h.i == h.i") +
+        heads("empty", "(Low of (9, 3))", "x > 5", "h.i == h.i") +
+        heads("low", "(Low of (3, 9))", "true", "h.i >= 3") +
+        "prop second: forall (xs: List of (Low of (3, 9))) -> match xs:\n" +
+        "    List.Cons(_, List.Cons(h, _)) => h.i <= 9\n    _ => true\n"
+    )
+    val (proved, open) = (List("low", "lowIn", "second"), List("never", "neverIn", "empty", "emptyIn"))
+    assertEquals(proved.map(v), proved.map(_ => PropStatus.Proved))
+    assertEquals(open.map(v), open.map(_ => PropStatus.Open))
 
   test("soundness of the premise: another type with the same field, another variant, a shadowing binder"):
     val q = "data Q:\n    Q(k: u8)\n"

@@ -6,7 +6,7 @@ The lexer is deliberately lexical: Fixed has contextual keywords (``is``,
 wherever they occur rather than attempting a parse.
 """
 
-from pygments.lexer import RegexLexer, bygroups, words
+from pygments.lexer import RegexLexer, bygroups, include, words
 from pygments.token import (
     Comment,
     Keyword,
@@ -113,7 +113,9 @@ class FixedLexer(RegexLexer):
             ),
             (r"\b(using)\b", Keyword.Namespace),
 
-            # Literals.
+            # Literals. A name that touches the quote makes the string an
+            # interpolated one.
+            (r'[a-z_][A-Za-z0-9_]*"', String.Double, "interpolated"),
             (r'"', String.Double, "string"),
             (r"'", String.Char, "char"),
             (
@@ -210,6 +212,8 @@ class FixedLexer(RegexLexer):
             (r"\b([a-z_][A-Za-z0-9_]*)(?=\s*\()", Name.Function),
             (r"\b[A-Z][A-Za-z0-9_]*\b", Name.Class),
             (r"[a-z_][A-Za-z0-9_]*", Name),
+            # The prelude's own functions start with `$`.
+            (r"\$(?=[a-z_])", Name.Function),
 
             # Operators and punctuation.
             (r"->|=>|\|>|<-", Operator),
@@ -222,6 +226,23 @@ class FixedLexer(RegexLexer):
             (r'[^"\\]+', String.Double),
             (r"\\(?:u\{[0-9A-Fa-f]+\}|.)", String.Escape),
             (r'"', String.Double, "#pop"),
+        ],
+        "interpolated": [
+            (r'[^"\\$\n]+', String.Double),
+            (r"\\[^$\n]?|\$\$", String.Escape),
+            (r"(\$)([a-z_][A-Za-z0-9_]*)", bygroups(String.Interpol, Name)),
+            (r"\$\{", String.Interpol, "hole"),
+            (r'"', String.Double, "#pop"),
+        ],
+        "hole": [
+            (r"\}", String.Interpol, "#pop"),
+            (r"\{", Punctuation, "braces"),
+            include("root"),
+        ],
+        "braces": [
+            (r"\}", Punctuation, "#pop"),
+            (r"\{", Punctuation, "#push"),
+            include("root"),
         ],
         "char": [
             (r"[^'\\]", String.Char),

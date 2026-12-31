@@ -2,10 +2,10 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.backend.Native.bump
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
+import fixed.driver.CompilationUnit
 
 /** The `fip` contract and the memory report (`docs/plans/phase-3.4-qtt.md` 3.4.M5,
   * `spec/memory_management.md` §18–§19).
@@ -527,7 +527,7 @@ class FipSuite extends fixed.SlowTests:
     assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
     assertEquals(
       RuntimeCalls.table.keySet -- exported,
-      Set(Accessors.openGet, FlatValues.join, FlatValues.word) ++ Variants.operations ++ EmitArrays.accesses.keySet,
+      Set(Accessors.openGet) ++ FlatValues.operations ++ Variants.operations ++ EmitArrays.accesses.keySet,
       "only the accessor, the words of a value, its mark and the accesses of an array are emitted inline"
     )
 
@@ -708,7 +708,8 @@ class FipSuite extends fixed.SlowTests:
     val swap = "fn main() -> () with Console + Overflow =\n    fip fn swap(p: Q) -> Q =\n        match p:\n" +
       "            Q.Q(a, b) => Q.Q(b, a)\n    let p = Q.Q(L.C(1, L.E), L.E)\n    let r = swap(p)\n" +
       "    Console.printLine((first(p.a) * 10 + first(r.a)).show())\n"
-    val ir = (src: String) => compiled(unit(list + q + src)).fold(ds => fail(s"$ds"), identity)
+    val every = Mode.Default.copy(internal = false)
+    val ir = (src: String) => compiled(unit(list + q + src), every).fold(ds => fail(s"$ds"), identity)
     val direct = (src: String) => ir(src).split("\ndefine ").filter(_.takeWhile(_ != '(').contains("@direct\""))
     assertEquals(direct(swap.replace("fip fn", "fn")).map(_.contains("fx_dup")).toList, List(true), "it borrows `p`")
     assertEquals(
@@ -851,7 +852,7 @@ class FipSuite extends fixed.SlowTests:
       list + types + good.stripPrefix("fip ") +
         s"fn main() -> () with Console + Overflow =\n    Console.printLine(($call).show())\n"
     )
-    val ir = compiled(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
+    val ir = compiled(plain, Mode.Default.copy(scalar = false, internal = false)).fold(ds => fail(s"$ds"), identity)
     val (_, body) = Native.definitions(ir)("@\"fx_u_inside\"")
     assert(!body.contains("fx_dup"), body)
     assert(!body.contains("fx_unreachable"), body)
@@ -868,7 +869,7 @@ class FipSuite extends fixed.SlowTests:
     val src = types + bodies + "fn main() -> () = ()\n"
     val ds = compiled(unit(src)).left.toOption.toList.flatten
     val at = ds.map(d =>
-      (fixed.util.SourceFile.fromString("t", src).lineColumn(d.span.start), d.message.replaceAll(".*: `", "`"))
+      (fixed.source.SourceFile.fromString("t", src).lineColumn(d.span.start), d.message.replaceAll(".*: `", "`"))
     )
     assertEquals(
       at.sortBy(_._1),

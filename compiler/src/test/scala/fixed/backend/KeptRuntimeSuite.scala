@@ -5,8 +5,8 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import scala.sys.process.Process
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** The runtime's bitcode is taken from an earlier build only where all that decides it is the same, and a build leaves no files behind. */
 class KeptRuntimeSuite extends munit.FunSuite:

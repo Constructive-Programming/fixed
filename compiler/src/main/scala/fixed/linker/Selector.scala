@@ -4,10 +4,11 @@ import java.math.{MathContext, RoundingMode}
 
 import scala.collection.mutable
 
+import fixed.diagnostics.*
 import fixed.linker.AppLock.{Entry, LockFile, ScoringMode}
 import fixed.linker.LinkModel.*
 import fixed.linker.Objective.{CandidateRow, EvalResult}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.source.Span
 
 /** Whole-program representation selector for application linking
   * (`spec/compilation_model.md` Rules CM8.3–CM8.5, `spec/cost.md` Rules CT8.1–CT8.3,

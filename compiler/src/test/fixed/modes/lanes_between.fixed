@@ -1,0 +1,117 @@
+// What a function calls between two calls of itself runs beside them (spec/quantities.md Rule Q5.13.a): the result, and
+// the failure that comes first, are those of the sequential program.
+use std.io.Console
+
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, value: A, right: Tree of A)
+
+Tree satisfies Functor
+
+rec fn steps(n: u64, s: u64) -> u64 =
+    if n == 0: s else: steps(n - 1, (s % 1000003).wrappingMul(31).wrappingAdd(n))
+
+rec fn name(n: u64, s: String) -> String = if n == 0: s else: name(n - 1, s.concat(n.show()))
+
+fn left(i: u64) -> u64 = i.wrappingMul(2)
+fn right(i: u64) -> u64 = i.wrappingMul(2).wrappingAdd(1)
+
+rec fn numbers(d: u64, i: u64) -> Tree of u64 =
+    if d == 0: Tree.Leaf else: Tree.Node(numbers(d - 1, left(i)), steps(i % 7, i), numbers(d - 1, right(i)))
+
+rec fn names(d: u64, i: u64) -> Tree of String =
+    if d == 0: Tree.Leaf else: Tree.Node(names(d - 1, left(i)), name(i % 4, "n"), names(d - 1, right(i)))
+
+fn text(t: Tree of A, f: A -> String) -> String =
+    t.fold(() -> ".", (l, v, r) -> l.concat(f(v)).concat(r))
+
+// The middle call reads an array that all three share.
+rec fn sums(d: u64, i: u64, xs: Array of u64) -> u64 =
+    if d == 0: i % 5 else: sums(d - 1, left(i), xs).wrappingAdd(sum(xs, i)).wrappingAdd(sums(d - 1, right(i), xs))
+
+fn sum(xs: Array of u64, i: u64) -> u64 = xs.fold(i, (a, x) -> steps(2, a.wrappingAdd(x)))
+
+// It fails at some nodes, and so does the call after it.
+rec fn checked(n: u64, bad: u64, i: u64) -> u64 with Fail of String =
+    if n == 0:
+        if i % 16 == bad: Fail.fail("value ".concat(i.show())) else: i
+    else: checked(n - 1, bad, i)
+
+rec fn walk(d: u64, bad: u64, end: u64, i: u64) -> u64 with Fail of String =
+    if d == 0:
+        if i == end: Fail.fail("leaf ".concat(i.show())) else: 1
+    else:
+        walk(d - 1, bad, end, left(i)).wrappingAdd(checked(3, bad, i)).wrappingAdd(walk(d - 1, bad, end, right(i)))
+
+fn said(bad: u64, end: u64) -> String =
+    handle walk(5, bad, end, 1).show():
+        Fail.fail(e) => e
+        return(s) => s
+
+// It takes a value that nobody uses after it, and one that the last call needs too.
+rec fn gives(d: u64, s: String) -> String =
+    if d == 0: s
+    else:
+        let own = name(d, "o")
+        gives(d - 1, s).concat(name(1, own)).concat(name(1, s)).concat(gives(d - 1, s))
+
+// Two results of other calls, one that needs the first.
+rec fn chain(d: u64, i: u64) -> u64 =
+    if d == 0: i
+    else:
+        let a = chain(d - 1, left(i))
+        let b = steps(3, i)
+        let c = steps(2, a)
+        a.wrappingAdd(b).wrappingAdd(c).wrappingAdd(chain(d - 1, right(i)))
+
+// The last call needs what `half` gives, which may fail before the second one does.
+fn half(n: u64, bad: u64) -> u64 with Fail of String = if n == bad: Fail.fail("half ".concat(n.show())) else: n / 2
+
+rec fn late(d: u64, i: u64, bad: u64, leaf: u64) -> u64 with Fail of String =
+    if d == 0: if i == leaf: Fail.fail("leaf ".concat(i.show())) else: i % 9
+    else:
+        let a = late(d - 1, left(i), bad, leaf)
+        let h = half(i, bad)
+        let b = late(d - 1, right(i), bad, leaf)
+        a.wrappingAdd(b).wrappingAdd(late(d - 1, h, bad, leaf))
+
+// The same with texts, which are released where a call before them fails.
+rec fn said_late(d: u64, i: u64, bad: u64, leaf: u64) -> String with Fail of String =
+    if d == 0: if i == leaf: Fail.fail("leaf ".concat(i.show())) else: i.show()
+    else:
+        let a = said_late(d - 1, left(i), bad, leaf)
+        let h = half(i, bad)
+        let b = said_late(d - 1, right(i), bad, leaf)
+        a.concat(b).concat(said_late(d - 1, h, bad, leaf))
+
+fn lately(bad: u64, leaf: u64) -> String =
+    handle late(3, 1, bad, leaf):
+        Fail.fail(e) => e
+        return(n) => n.show()
+
+fn spoken(bad: u64, leaf: u64) -> String =
+    handle said_late(3, 1, bad, leaf):
+        Fail.fail(e) => e
+        return(s) => s
+
+fn main() -> () with Console =
+    Console.printLine(text(numbers(4, 1), (v) -> v.show()))
+    Console.printLine(text(names(4, 1), (v) -> v))
+    Console.printLine(sums(5, 1, Updating.tabulate(9, (i) -> i)).show())
+    Console.printLine(said(99, 99))
+    Console.printLine(said(3, 99))
+    Console.printLine(said(99, 41))
+    Console.printLine(said(5, 41))
+    Console.printLine(said(1, 32))
+    Console.printLine(gives(3, "s"))
+    Console.printLine(chain(5, 1).show())
+    let kept = names(3, 1)
+    Console.printLine(text(kept.map((s) -> name(2, s)), (v) -> v))
+    Console.printLine(text(kept, (v) -> v))
+    Console.printLine(lately(0, 99))
+    Console.printLine(lately(3, 99))
+    Console.printLine(lately(2, 11))
+    Console.printLine(lately(1, 13))
+    Console.printLine(spoken(100, 99))
+    Console.printLine(spoken(2, 11))
+    Console.printLine(spoken(1, 13))

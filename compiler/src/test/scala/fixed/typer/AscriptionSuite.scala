@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** `e is T` (`spec/type_system.md` Rule 5.11). */
 class AscriptionSuite extends munit.FunSuite, TyperTestSupport:

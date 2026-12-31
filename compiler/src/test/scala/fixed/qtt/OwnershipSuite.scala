@@ -1,9 +1,10 @@
 package fixed.qtt
 
 import fixed.ast.Trees
+import fixed.compileCode
 import fixed.core.Type
-import fixed.util.DiagCode
-import fixed.{CompilationUnit, compileCode}
+import fixed.diagnostics.DiagCode
+import fixed.driver.CompilationUnit
 
 /** Item 52 (`docs/plans/resource-ownership.md`): inferred parameter ownership, structural `Cleanup of T`, effect
   * validation of cleanup at call sites, and move / duplication / control-flow safety, without specialization.

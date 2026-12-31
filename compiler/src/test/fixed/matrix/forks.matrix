@@ -38,6 +38,17 @@ rec fn run(i: u64) -> Two =
 @call run(6)
 => lanes
 
+## row added, with a check between them
+@code
+rec fn run(i: u64) -> u64 with Overflow = if i == 0: 1 else: run(i - 1) + i + run(i - 1)
+
+fn kept(i: u64) -> u64 =
+    handle run(i):
+        Overflow.overflow() => 0
+        return(v) => v
+@call kept(6)
+=> lanes
+
 ## row multiplied
 @code rec fn run(i: u64) -> u64 = if i == 0: 2 else: run(i - 1).wrappingMul(run(i - 1))
 @call run(3)
@@ -51,7 +62,42 @@ data Tr:
 
 rec fn run(i: u64) -> Tr = if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), if i > 3: 1 else: 2, run(i - 1))
 @call run(6).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
-=> silent (gap 5)
+=> lanes
+
+## row an if that fails between them
+@code
+data Tr:
+    Lf
+    Nd(l: Tr, v: u64, r: Tr)
+
+rec fn run(i: u64) -> Tr with Fail of u64 =
+    if i == 0: Tr.Lf else: Tr.Nd(run(i - 1), if i > 9: Fail.fail(i) else: i, run(i - 1))
+
+fn kept(i: u64) -> u64 =
+    handle run(i).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)):
+        Fail.fail(e) => e
+        return(v) => v
+@call kept(6)
+=> lanes
+
+## row an if with a call between them
+@code
+rec fn far(n: u64) -> u64 = if n == 0: 7 else: far(n - 1)
+
+rec fn run(i: u64) -> u64 =
+    if i == 0: 1 else: run(i - 1).wrappingAdd(if i > 3: far(i) else: 2).wrappingAdd(run(i / 2))
+@call run(6)
+=> lanes
+
+## row an if on the first
+@code
+rec fn run(i: u64) -> u64 =
+    if i == 0: 1
+    else:
+        let x = run(i - 1)
+        if x > 90: x else: x.wrappingAdd(run(i / 2))
+@call run(6)
+=> in order
 
 ## row the same if after them
 @code
@@ -110,7 +156,7 @@ fn kept(i: u64) -> u64 =
         OutOfBounds.outOfBounds() => 0
         return(v) => v
 @call kept(3)
-=> silent
+=> in order
 
 ## row the same, read by a match
 @code
@@ -141,7 +187,7 @@ fn kept(i: u64) -> u64 =
         OutOfBounds.outOfBounds() => 0
         return(v) => v
 @call kept(3)
-=> silent
+=> in order
 
 ## row the same, by a function that takes the first
 @code
@@ -176,7 +222,35 @@ fn kept(i: u64) -> u64 =
         OutOfBounds.outOfBounds() => 0
         return(v) => v
 @call kept(3)
-=> silent
+=> in order
+
+## row the same, by an argument that is not used
+@code
+fn below(a: Array of u64) -> cap of u64 =
+    prop b: Self < a.size()
+
+fn knows(i: u64, a: Array of u64) -> cap of u64 =
+    prop k: 0 <= Self && i < a.size()
+
+fn taken(i: u64, a: Array of u64, _x: u64 is knows(i, a)) -> u64 is below(a) = i
+
+rec fn run(k: u64, i: u64, a: Array of u64, h: u64, x: u64 is knows(h, a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let v = a.at(taken(h, a, x))
+        if i < a.size(): v else: Fail.fail(v)
+    else:
+        let y = run(k - 1, i, a, h, x)
+        let z = run(k - 1, i, a, i, y)
+        y.wrappingAdd(z)
+
+fn kept(i: u64) -> u64 =
+    let a = Updating.tabulate(4, (i) -> i)
+    handle (if 2 < a.size(): run(6, i, a, 2, 0) else: 0):
+        Fail.fail(e) => e
+        OutOfBounds.outOfBounds() => 0
+        return(v) => v
+@call kept(3)
+=> in order
 
 ## row a value beside the first in plain data
 @code
@@ -202,3 +276,25 @@ rec fn run(k: u64, i: u64) -> u64 =
 @code fn run(n: u64) -> u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1))).fold(0, (s, x) -> s.wrappingAdd(x))
 @call run(6)
 => silent (gap 18)
+
+## row an unfold whose step looks at a part it built
+@code
+data Tr:
+    Lf(v: u64)
+    Nd(l: Tr, r: Tr)
+
+data At:
+    At(k: u64, v: u64)
+
+fn joined(l: Tr, r: Tr) -> Tr =
+    match l:
+        Tr.Lf(v) => if v == 0: l else: Tr.Nd(l, r)
+        Tr.Nd(_, _) => Tr.Nd(l, r)
+
+fn run(k: u64) -> Tr =
+    Tr.unfold(At.At(k, 1), (at, build) ->
+        match at:
+            At.At(k, v) => if k == 0: Tr.Lf(v) else: joined(build(At.At(k - 1, v)), build(At.At(k - 1, v.wrappingAdd(1)))))
+@call run(6).fold((v) -> v, (l, r) -> l.wrappingAdd(r))
+@site lambda
+=> lanes

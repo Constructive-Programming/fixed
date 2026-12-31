@@ -2,7 +2,8 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.Type
-import fixed.util.{DiagCode, Span}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** Which of several members of one name a use takes (`spec/type_system.md` Rule 6.2.b). */
 private[typer] object Choice:

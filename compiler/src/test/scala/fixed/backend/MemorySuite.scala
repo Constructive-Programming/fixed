@@ -1,7 +1,7 @@
 package fixed.backend
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
+import fixed.driver.CompilationUnit
 import fixed.qtt.HandlerKind
 
 /** Escape sets, lifetime classes, cohesive groups, garbage-free carry, handler kinds and fork
@@ -37,7 +37,7 @@ class MemorySuite extends munit.FunSuite:
       "data Q:\n    Q(p: P)\n\nfn wrap(x: u64) -> Q = Q.Q(P.P(x, x))\n\n" +
       "fn get(q: Q) -> u64 =\n    match q:\n        Q.Q(p) => p.a\n\n"
     val a = analysed(code, "local(1) + make(2).a + get(wrap(3))")
-    assertEquals(classes(a, "local"), List("Frame(local)"))
+    assertEquals(classes(a, "local"), List("Frame(local!0)"), "the version without the check that `local(1)` proves")
     assertEquals(classes(a, "make"), List("Dest(result)"))
     assertEquals(classes(a, "wrap"), List("Dest(result)", "Dest(result)"))
 
@@ -97,7 +97,7 @@ class MemorySuite extends munit.FunSuite:
     val a = analysed(code, "count(make(3)) + checked(make(2)) + sum([1, 2])", fusion = false)
     val fact = (fn: String) => a.memory.forks.find(_._1.startsWith(fn)).flatMap(_._2.headOption).getOrElse(fail(fn))
     List("count", "checked", "make").foreach(fn => assert(fact(fn).tree, fact(fn)))
-    assert(!fact("sum").tree && fact("sum").reason.contains("associative"), fact("sum"))
+    assert(!fact("sum").tree && fact("sum").reason.contains("no middle"), fact("sum"))
 
   test("handler kinds from clause shapes (Rule MM14.1)"):
     val ask = "use std.io.Console\n\neffect Ask:\n    fn ask -> u64\n\neffect Stop:\n    fn stop -> !\n\n"

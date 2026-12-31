@@ -5,7 +5,9 @@ import java.nio.file.{Files, Path}
 
 import fixed.ast.{ResumptionKind, Trees}
 import fixed.core.SymKind
-import fixed.util.{ArtifactJson, DiagCode}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompiledPackage, PackageCompiler}
+import fixed.json.ArtifactJson
 
 /** Effect and per-operation resumption contracts in package interfaces (Rule CM7.1). */
 class MultishotPackageSuite extends munit.FunSuite:
@@ -234,7 +236,7 @@ class MultishotPackageSuite extends munit.FunSuite:
       assert(plain.isRight, s"a plain value failed: $plain")
       app("owner", "Handle", "Handle.Handle(Pulse.pulse())") match
         case Left(PackageError.CompilationFailed(ds, _)) =>
-          assertEquals(ds.filter(_.severity == fixed.util.Severity.Error).map(_.code), List(DiagCode.E072))
+          assertEquals(ds.filter(_.severity == fixed.diagnostics.Severity.Error).map(_.code), List(DiagCode.E072))
         case other => fail(s"expected E072, got $other")
     }
 

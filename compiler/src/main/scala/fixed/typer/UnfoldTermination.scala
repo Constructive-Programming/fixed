@@ -43,9 +43,8 @@ object UnfoldTermination:
   def check(s: TyperState, data: SymbolId, call: Trees.StaticCall): TyperState =
     if proved(s, data, call) then s
     else
-      val diverge = s.symbols.prelude.get("Diverge").map(EffectBound(_, Nil)).toList
       val recorded = s.copy(types = s.types.resolved(call, Resolution.UnprovedUnfold))
-      Effects.perform(recorded, EffectRow(diverge), call.span)
+      Effects.perform(recorded, Effects.diverge(s), call.span)
 
   /** A condition captured with the lexical environment in force where the condition was evaluated,
     * so later shadowing of names cannot alter what the condition referred to.
@@ -94,7 +93,7 @@ object UnfoldTermination:
     sites match
       case None        => false
       case Some(Nil)   => true
-      case Some(found) => structural(found) || counter(s, seedTy, found)
+      case Some(found) => structural(s, found) || counter(s, seedTy, found)
 
   /** Whether a plain `unfold` ([[Unfolding]]) of `seedArg` is proved to terminate: every use of `build` in `step` is a
     * call, wherever it stands, and the seeds of all of them shrink as those of a layered step do.
@@ -122,7 +121,7 @@ object UnfoldTermination:
       case Trees.Pipe(e, f, _) if builds(f)        => next(e)
       case i: Trees.IfExpr                         => all(List(seeds(i.cond, w), bothBranches(i, w)(seeds)))
       case Trees.MatchExpr(on, cases, _)           =>
-        val info = infoOf(on, w.locals)
+        val info = infoOf(w.s, on, w.locals)
         all(seeds(on, w) :: cases.map { c =>
           val in = w.withLocals(bindPattern(w.s, c.pattern, info, w.locals))
           all(List(every(c.guard.toList, in), seeds(c.body, c.guard.fold(in)(in.withCond))))
@@ -145,7 +144,7 @@ object UnfoldTermination:
   /** `w` for the statements after `stmt`: what it binds is known. */
   private def after(stmt: Tree, w: WalkCtx): WalkCtx =
     w.withLocals(stmt match
-      case l: Trees.LetExpr => bindPattern(w.s, l.pattern, infoOf(l.init, w.locals), w.locals)
+      case l: Trees.LetExpr => bindPattern(w.s, l.pattern, infoOf(w.s, l.init, w.locals), w.locals)
       case b: Trees.DoBind  => bindPattern(w.s, b.pattern, LocalInfo.Other, w.locals)
       case f: Trees.FnDecl  => w.locals.updated(f.name, LocalInfo.Other)
       case _                => w.locals)
@@ -163,7 +162,7 @@ object UnfoldTermination:
       case Trees.DoExpr(stmts, _)           => collectBlock(stmts, w)
       case ifE: Trees.IfExpr                => bothBranches(ifE, w)(collectSites)
       case Trees.MatchExpr(scrut, cases, _) =>
-        val scrutInfo = infoOf(scrut, w.locals)
+        val scrutInfo = infoOf(w.s, scrut, w.locals)
         cases.foldLeft(Option(List.empty[RecSite])) { (accOpt, c) =>
           for
             acc <- accOpt
@@ -269,11 +268,22 @@ object UnfoldTermination:
       case _ =>
         if w.s.typeOf(arg).contains(Type.NeverType) then Some(Nil) else None
 
-  private def infoOf(t: Tree, locals: Map[String, LocalInfo]): LocalInfo =
+  private def infoOf(s: TyperState, t: Tree, locals: Map[String, LocalInfo]): LocalInfo =
     t match
-      case Trees.Ascribed(inner, _, _) => infoOf(inner, locals)
+      case Trees.Ascribed(inner, _, _) => infoOf(s, inner, locals)
       case Trees.Ident(n, _)           => locals.getOrElse(n, LocalInfo.Other)
-      case other                       => LocalInfo.Alias(other, locals)
+      case other                       => readInfo(s, other, locals).getOrElse(LocalInfo.Alias(other, locals))
+
+  /** What the field that `t` reads is, where `t` reads one of a part of the seed: what a pattern there would bind. Only
+    * single-variant data has fields that are read by name.
+    */
+  private def readInfo(s: TyperState, t: Tree, locals: Map[String, LocalInfo]): Option[LocalInfo] =
+    t match
+      case read: Trees.MethodCall if read.args.forall(_.isEmpty) =>
+        s.types.resolution(read).collect { case Resolution.Field(_, i) => i }.flatMap(i =>
+          deref(s, read.receiver, locals)._2.map(fieldInfo(_, keepPath = true)(i))
+        )
+      case _ => None
 
   /** Bind pattern variables given the scrutinee's `LocalInfo`. */
   private def fieldInfo(scrut: LocalInfo, keepPath: Boolean)(i: Int): LocalInfo =
@@ -319,22 +329,28 @@ object UnfoldTermination:
       case _ => locals
 
   /** Shape 2: every recursive seed is a strict sub-value of the step's seed parameter. */
-  private def structural(sites: List[RecSite]): Boolean =
-    sites.forall(site => hasInfo(site.expr, site.locals, LocalInfo.StrictSub))
+  private def structural(s: TyperState, sites: List[RecSite]): Boolean =
+    sites.forall(site => hasInfo(s, site.expr, site.locals, LocalInfo.StrictSub))
 
-  /** Unwrap ascriptions and local aliases, switching to each alias's defining lexical environment. */
+  /** Unwrap ascriptions and local aliases, and follow the read of a field, switching to each alias's
+    * defining lexical environment.
+    */
   @annotation.tailrec
-  private def deref(t: Tree, locals: Map[String, LocalInfo]): (Tree, Option[LocalInfo], Map[String, LocalInfo]) =
+  private def deref(
+      s: TyperState,
+      t: Tree,
+      locals: Map[String, LocalInfo]
+  ): (Tree, Option[LocalInfo], Map[String, LocalInfo]) =
     t match
-      case Trees.Ascribed(inner, _, _) => deref(inner, locals)
+      case Trees.Ascribed(inner, _, _) => deref(s, inner, locals)
       case Trees.Ident(n, _)           =>
         locals.get(n) match
-          case Some(LocalInfo.Alias(e, defEnv)) => deref(e, defEnv)
+          case Some(LocalInfo.Alias(e, defEnv)) => deref(s, e, defEnv)
           case other                            => (t, other, locals)
-      case other => (other, None, locals)
+      case other => (other, readInfo(s, other, locals), locals)
 
-  private def hasInfo(t: Tree, locals: Map[String, LocalInfo], want: LocalInfo): Boolean =
-    deref(t, locals)._2.contains(want)
+  private def hasInfo(s: TyperState, t: Tree, locals: Map[String, LocalInfo], want: LocalInfo): Boolean =
+    deref(s, t, locals)._2.contains(want)
 
   /** Shape 1: bounded integer counter.
     *
@@ -370,17 +386,13 @@ object UnfoldTermination:
     s.unifier.resolve(t) match
       case Type.PrimType(n) =>
         VarType.named(n).filter(_ != VarType.Bool).map(vt => CounterTarget(path.map(_._1), vt, path)).toList
-      case Type.TypeVar(id) if s.unifier.numericVars(id) =>
-        val vt = s.unifier.defaults.get(id).collect { case Type.PrimType(n) => VarType.named(n) }.flatten
-          .filter(_ != VarType.Bool)
-        vt.map(v => CounterTarget(path.map(_._1), v, path)).toList
       case Type.TupleType(es) =>
         es.zipWithIndex.flatMap { case (e, i) => counterPaths(s, e, path :+ (i -> None), seen) }
       case Type.TypeRef(d, args) if s.symbols(d).kind == SymKind.Data && !seen(d) =>
         val vs = s.symbols.variantsOf(d).toList
         if vs.size != 1 then Nil
         else
-          val sigma = s.symbols.typeParamsOf(d).zip(args).toMap
+          val sigma = s.symbols.argumentsOf(d, args)
           val nextSeen = seen + d
           s.symbols.fieldsOf(vs.head.id).toList.zipWithIndex.flatMap { case (f, i) =>
             counterPaths(s, f.info.substituted(sigma), path :+ (i -> Some(d)), nextSeen)
@@ -404,10 +416,10 @@ object UnfoldTermination:
           before <- acc
           (next, env) <- extractAtPath(s, site.expr, target.steps, site.locals)
           dir <-
-            if isCounter(next, path, env) then Some(Nil)
+            if hasInfo(s, next, env, LocalInfo.SeedField(path)) then Some(Nil)
             else
-              stepDirection(next, path, target.vt, env)
-                .orElse(comparedDirection(next, path, env, site.conds)).map(List(_))
+              stepDirection(s, next, path, target.vt, env)
+                .orElse(comparedDirection(s, next, path, env, site.conds)).map(List(_))
         yield before ++ dir
       }
       if found.size == 1
@@ -431,9 +443,9 @@ object UnfoldTermination:
     */
   private def analyzeCounterSite(s: TyperState, target: CounterTarget, site: RecSite): Option[Dir] =
     extractAtPath(s, site.expr, target.steps, site.locals).flatMap { case (nextCounter, nextEnv) =>
-      stepDirection(nextCounter, target.path, target.vt, nextEnv).filter { dir =>
-        hasBoundGuard(dir, target.path, target.vt, site.conds)
-      }.orElse(comparedDirection(nextCounter, target.path, nextEnv, site.conds))
+      stepDirection(s, nextCounter, target.path, target.vt, nextEnv).filter { dir =>
+        hasBoundGuard(s, dir, target.path, target.vt, site.conds)
+      }.orElse(comparedDirection(s, nextCounter, target.path, nextEnv, site.conds))
     }
 
   /** The direction that a condition states of the next counter itself: `p` in `let p = e; if p < c: … build(p)` is below
@@ -441,6 +453,7 @@ object UnfoldTermination:
     * the same object here: a name bound again may have another value.
     */
   private def comparedDirection(
+      s: TyperState,
       next: Tree,
       path: List[Int],
       env: Map[String, LocalInfo],
@@ -453,7 +466,7 @@ object UnfoldTermination:
     bound(next, env).flatMap { p =>
       def past(small: Tree, large: Tree, in: Map[String, LocalInfo], dir: Dir) =
         val (moved, counter) = if dir == Dir.Down then (small, large) else (large, small)
-        bound(moved, in).exists(_ eq p) && isCounter(counter, path, in)
+        bound(moved, in).exists(_ eq p) && hasInfo(s, counter, in, LocalInfo.SeedField(path))
       List(Dir.Down, Dir.Up).find(dir =>
         conds.exists(states(_) {
           case (Trees.BinOperator.Lt, l, r, in) => past(l, r, in, dir)
@@ -475,7 +488,7 @@ object UnfoldTermination:
     steps match
       case Nil                     => Some((t, locals))
       case (idx, expected) :: rest =>
-        val (u, _, rem) = deref(t, locals)
+        val (u, _, rem) = deref(s, t, locals)
         (expected, u) match
           case (None, Trees.TupleExpr(es, _)) => es.lift(idx).flatMap(extractAtPath(s, _, rest, rem))
           case (Some(d), sc @ Trees.StaticCall(_, _, Some(args), _)) if isDataConstructor(s, sc, d) =>
@@ -497,29 +510,37 @@ object UnfoldTermination:
     *   - `if cond: a else: b` where both branches move in the same direction
     */
   private def stepDirection(
+      s: TyperState,
       expr: Tree,
       path: List[Int],
       vt: VarType,
       locals: Map[String, LocalInfo]
   ): Option[Dir] =
     import Trees.BinOperator.*
-    val (u, _, rem) = deref(expr, locals)
-    val upTerm = (x: Tree) => isCounter(x, path, rem) || (vt.lo >= 0 && isScaledCounter(x, path, rem))
+    val (u, _, rem) = deref(s, expr, locals)
+    def counts(x: Tree, in: Map[String, LocalInfo]) = hasInfo(s, x, in, LocalInfo.SeedField(path))
+
+    /** Whether `x` is `k * c` or `c * k` for a constant `k >= 1`, so that `x + m` with `m > 0` is above any unsigned `c`. */
+    def scaled(x: Tree) = deref(s, x, rem) match
+      case (Trees.BinOp(Mul, l, r, _), _, in) =>
+        (counts(l, in) && posConst(r).isDefined) || (counts(r, in) && posConst(l).isDefined)
+      case _ => false
+    val upTerm = (x: Tree) => counts(x, rem) || (vt.lo >= 0 && scaled(x))
     u match
       case Trees.BinOp(Add, l, r, _) if (upTerm(l) && posConst(r).isDefined) || (upTerm(r) && posConst(l).isDefined) =>
         Some(Dir.Up)
-      case Trees.BinOp(Sub, l, r, _) if isCounter(l, path, rem) && posConst(r).isDefined =>
+      case Trees.BinOp(Sub, l, r, _) if counts(l, rem) && posConst(r).isDefined =>
         Some(Dir.Down)
-      case Trees.BinOp(Div, l, r, _) if vt.lo >= 0 && isCounter(l, path, rem) && posConst(r).exists(_ >= 2) =>
+      case Trees.BinOp(Div, l, r, _) if vt.lo >= 0 && counts(l, rem) && posConst(r).exists(_ >= 2) =>
         Some(Dir.Down)
-      case Trees.BinOp(Mod, _, r, _) if vt.lo >= 0 && isCounter(r, path, rem) =>
+      case Trees.BinOp(Mod, _, r, _) if vt.lo >= 0 && counts(r, rem) =>
         Some(Dir.Down)
       case Trees.IntLit(v, _) if vt.lo >= 0 && v == 0 =>
         Some(Dir.Down)
       case Trees.IfExpr(_, a, b, _) =>
         for
-          da <- stepDirection(a, path, vt, rem)
-          db <- stepDirection(b, path, vt, rem)
+          da <- stepDirection(s, a, path, vt, rem)
+          db <- stepDirection(s, b, path, vt, rem)
           if da == db
         yield da
       case _ => None
@@ -529,19 +550,6 @@ object UnfoldTermination:
     case Trees.Ascribed(inner, _, _) => posConst(inner)
     case _                           => None
 
-  /** Whether `t` is `k * c` or `c * k` for a constant `k >= 1` (so `k * c + m` with `m > 0`
-    * strictly increases any unsigned `c`).
-    */
-  private def isScaledCounter(t: Tree, path: List[Int], locals: Map[String, LocalInfo]): Boolean =
-    deref(t, locals) match
-      case (Trees.BinOp(Trees.BinOperator.Mul, l, r, _), _, rem) =>
-        (isCounter(l, path, rem) && posConst(r).isDefined) ||
-        (isCounter(r, path, rem) && posConst(l).isDefined)
-      case _ => false
-
-  private def isCounter(t: Tree, path: List[Int], locals: Map[String, LocalInfo]): Boolean =
-    hasInfo(t, locals, LocalInfo.SeedField(path))
-
   /** Whether the branch conditions `conds` establish a bound on the counter in direction `dir`:
     *   - For `Dir.Down`: `c > lo`, `lo < c`, `!(c <= lo)`, `!(lo >= c)`, or (unsigned) `c != 0` / `!(c == 0)`
     *   - For `Dir.Up`: `c < hi`, `hi > c`, `!(c >= hi)`, `!(hi <= c)`
@@ -550,6 +558,7 @@ object UnfoldTermination:
     * Each condition is checked in the lexical environment where it was evaluated.
     */
   private def hasBoundGuard(
+      s: TyperState,
       dir: Dir,
       path: List[Int],
       vt: VarType,
@@ -557,8 +566,10 @@ object UnfoldTermination:
   ): Boolean =
     import Trees.BinOperator.*
     conds.exists(states(_) { (op, l, r, locals) =>
-      val cOnLeft = isCounter(l, path, locals) && !mentionsCounter(r, path, locals)
-      val cOnRight = isCounter(r, path, locals) && !mentionsCounter(l, path, locals)
+      def counts(c: Tree, bound: Tree) =
+        hasInfo(s, c, locals, LocalInfo.SeedField(path)) && !mentionsCounter(s, bound, path, locals)
+      val cOnLeft = counts(l, r)
+      val cOnRight = counts(r, l)
       val inside = List(l -> cOnRight, r -> cOnLeft).exists((bound, facing) => facing && isInside(bound, dir, vt))
       (dir, op) match
         case (Dir.Down, Gt) if cOnLeft                              => true
@@ -610,7 +621,7 @@ object UnfoldTermination:
     case Trees.Ascribed(inner, _, _) => isZero(inner)
     case _                           => false
 
-  private def mentionsCounter(t: Tree, path: List[Int], locals: Map[String, LocalInfo]): Boolean =
-    val (u, info, rem) = deref(t, locals)
+  private def mentionsCounter(s: TyperState, t: Tree, path: List[Int], locals: Map[String, LocalInfo]): Boolean =
+    val (u, info, rem) = deref(s, t, locals)
     if info.contains(LocalInfo.SeedField(path)) then true
-    else Trees.children(u).exists(mentionsCounter(_, path, rem))
+    else Trees.children(u).exists(mentionsCounter(s, _, path, rem))

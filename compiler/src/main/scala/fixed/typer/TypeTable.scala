@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Elem, SymbolId, Type}
+import fixed.core.{SymbolId, Type}
 
 /** The type side table, keyed by tree identity.
   *
@@ -20,7 +20,7 @@ final class TypeTable private (
     layers: java.util.IdentityHashMap[Tree, Elem],
     boundElements: java.util.HashMap[Int, Elem],
     selves: java.util.IdentityHashMap[Tree, Type],
-    contexts: java.util.IdentityHashMap[Tree, fixed.core.Context],
+    contexts: java.util.IdentityHashMap[Tree, fixed.typer.Context],
     clauses: java.util.IdentityHashMap[Tree, ClauseInfo],
     before: Option[TypeTable] = None
 ):
@@ -30,18 +30,18 @@ final class TypeTable private (
 
   def get(tree: Tree): Option[Type] = Option(entries.get(tree)).orElse(Option(made.get(tree)))
 
-  /** The types of the trees that the prover makes ([[fixed.prover.PropFunctions]]), which are not among [[trees]]. */
+  /** The types of the trees that the prover makes ([[fixed.props.PropFunctions]]), which are not among [[trees]]. */
   private val made = java.util.IdentityHashMap[Tree, Type]()
 
   def make(tree: Tree, t: Type): Unit =
     val _ = made.put(tree, t)
 
   /** Record the lexical typing context of `tree`, for the path facts an internal analysis reads. */
-  def withContext(tree: Tree, ctx: fixed.core.Context): TypeTable =
+  def withContext(tree: Tree, ctx: fixed.typer.Context): TypeTable =
     val _ = contexts.put(tree, ctx)
     this
 
-  def contextOf(tree: Tree): Option[fixed.core.Context] = Option(contexts.get(tree))
+  def contextOf(tree: Tree): Option[fixed.typer.Context] = Option(contexts.get(tree))
 
   /** Record the resolved effect instance and signature of handler clause `tree`. */
   def withClause(tree: Tree, info: ClauseInfo): TypeTable =
@@ -216,6 +216,6 @@ object TypeTable:
       java.util.IdentityHashMap[Tree, Elem](),
       java.util.HashMap[Int, Elem](),
       java.util.IdentityHashMap[Tree, Type](),
-      java.util.IdentityHashMap[Tree, fixed.core.Context](),
+      java.util.IdentityHashMap[Tree, fixed.typer.Context](),
       java.util.IdentityHashMap[Tree, ClauseInfo]()
     )

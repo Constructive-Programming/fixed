@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.util.Span
+import fixed.source.Span
 
 /** The uses of constants, the top-level `let`s, before the names are indexed (`spec/type_system.md` Rule 5.13). A
   * constant is a function without parameters, so a use of its name is a call of it. One whose type is a primitive and

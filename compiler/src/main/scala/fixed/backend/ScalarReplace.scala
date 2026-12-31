@@ -14,8 +14,7 @@ import fixed.backend.Atom.Var
   * it builds and the caller only reads the result. Which calls are inlined is a matter of cost
   * only: what makes the pass sound is the last check, on the code after inlining, that a cell's
   * every use is a field read or a `match`. Every later pass sees ordinary code; a cell that is
-  * kept is placed as before ([[Memory]], [[Frames]]). A call that thereby stops reading what a proof
-  * of its arguments relies on is marked ([[Relied]]).
+  * kept is placed as before ([[Memory]], [[Frames]]).
   */
 private[backend] trait ScalarReplace:
   this: Lower =>
@@ -26,7 +25,10 @@ private[backend] trait ScalarReplace:
     fns.values.toList.filterNot(f => fips.contains(f.name)).foreach { f =>
       val others = readers - f.name
       fns(f.name) =
-        f.copy(body = marked(Core.fix(noted(f.body, others))(b => replaced(met(inlined(b, others))))))
+        f.copy(body = Core.fix(f.body) { b =>
+          val more = inlined(b, others)
+          replaced(met(more))
+        })
     }
 
   /** A function whose calls may be inlined: it calls no user function, builds no closure, takes no
@@ -90,7 +92,8 @@ private[backend] trait ScalarReplace:
     def go(e: Expr): Expr =
       e match
         case Expr.Let(r, Rhs.Call(g, as, false), k) if readers.get(g).exists(c => fits(r, c, as) && worth(r, c, as)) =>
-          splice(rename(readers(g).body, readers(g).params.zip(as).toMap), r, go(k))
+          val code = rename(readers(g).body, readers(g).params.zip(as).toMap)
+          splice(code, r, Needs.instead(go(k), r, code))
         case Expr.Let(x, rhs, k) => Expr.Let(x, rhs.mapBranches(go), go(k))
         case _                   => e
     go(body)
@@ -117,13 +120,18 @@ private[backend] trait ScalarReplace:
     */
   private def met(e: Expr): Expr =
     e match
-      case Expr.Let(x, join @ (_: Rhs.If | _: Rhs.Switch), Expr.Let(r, Rhs.Switch(s, cases), b))
+      case Expr.Let(x, join @ (_: Rhs.If | _: Rhs.Switch), Needs.Past(notes, Expr.Let(r, Rhs.Switch(s, cases), b)))
           if s == x && !b.freeVars(x) =>
         val tags = Core.branches(join).map(builds)
         val once = tags.flatten.map(chosen(_, cases)).combinations(2).forall(p => p(0) ne p(1))
         if tags.forall(_.isDefined) && once then
-          Expr.Let(r, join.mapBranches(b => into(met(b), x, cases)), met(b))
-        else Expr.Let(x, join.mapBranches(met), Expr.Let(r, Rhs.Switch(s, cases.map((t, c) => t -> met(c))), met(b)))
+          Expr.Let(r, join.mapBranches(b => into(met(b), x, cases.map((t, c) => t -> notes(c)))), met(b))
+        else
+          Expr.Let(
+            x,
+            join.mapBranches(met),
+            notes(Expr.Let(r, Rhs.Switch(s, cases.map((t, c) => t -> met(c))), met(b)))
+          )
       case Expr.Let(x, rhs, b) => Expr.Let(x, rhs.mapBranches(met), met(b))
       case _                   => e
 

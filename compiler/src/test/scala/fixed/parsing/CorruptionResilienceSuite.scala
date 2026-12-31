@@ -5,7 +5,7 @@ import java.util.concurrent.{Executors, TimeUnit, TimeoutException}
 import scala.util.Random
 
 import fixed.ast.Trees
-import fixed.util.SourceFile
+import fixed.source.SourceFile
 import munit.FunSuite
 
 /** Corruption-resilience property test (fixed seed, so reproducible): `Iterations` times, insert a

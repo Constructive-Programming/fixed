@@ -29,6 +29,76 @@ def problems (n : Nat) (fns : String) : Option (List String) := (parsed n fns).m
 #guard problems 1 "fn f 2 bx 0 oc 0 L bk r fx_reuse 0 0 0 1 bx L br i oc L by u bk 1 _ R by R _ R br" =
   some ["f: branches of br leave bk owned differently"]
 
+/-- The first field of what it borrows, or nothing at all. -/
+def lentPart := "fl part 2 bx 1 oc 0 L br i oc L bt g bx 0 R bt L oe P R oe R br "
+
+-- A lent result is read where what it is a part of lives, and has no reference that a caller could give up.
+#guard problems 2 (lentPart ++ "fn f 2 bx 0 oc 0 L by c part 2 bx oc L oe r fx_print 0 1 0 1 by X bx R _") = some []
+#guard problems 2 (lentPart ++ "fn f 2 bx 0 oc 0 L by c part 2 bx oc D by X bx R by") = some []
+#guard problems 2 (lentPart ++ "fn f 2 bx 0 oc 0 L by c part 2 bx oc X bx L oe r fx_print 0 1 0 1 by R _") =
+  some ["f: by is lent to fx_print after its last reference is gone"]
+#guard problems 2 (lentPart ++ "fn f 2 bx 0 oc 0 L by c part 2 bx oc X by X bx R _") =
+  some ["f: by is dropped, but it is not owned"]
+#guard problems 2 (lentPart ++ "fn f 2 bx 1 oc 0 L by c part 2 bx oc R by") = some ["f: by is returned, but it is not owned"]
+#guard problems 2 (lentPart ++ "fl f 2 bx 1 oc 0 L by c part 2 bx oc R by") = some []
+
+-- Where it aborts, it gives nothing.
+#guard problems 1 "fl f 2 bx 1 oc 0 L br i oc L bt g bx 0 R bt L oa r fx_abort_arith 1 0 0 0 R _ R br" = some []
+
+-- What a function lends is a part of what it borrows, and it owns nothing of it.
+#guard problems 1 "fl f 1 bx 0 R bx" = some ["f: lends bx, which it does not borrow"]
+#guard problems 1 "fl f 0 L bx k 0 1 _ R bx" = some ["f: lends bx, which is no part of what it borrows"]
+#guard problems 1 "fl f 1 bx 1 L by g bx 0 D by R by" = some ["f: lends by, which is no part of what it borrows"]
+#guard problems 1 "fl f 0 L bx k 0 0 R bx" = some []
+
+/-- One of the two it borrows. -/
+def lentEither := "fl either 3 bx 1 by 1 oc 0 L br i oc R bx R by R br "
+
+-- The result is a part of either argument, so both have to live.
+#guard problems 2 (lentEither ++ "fn f 2 bx 0 by 0 L bz c either 3 bx by _ L oe r fx_print 0 1 0 1 bz X bx X by R _") = some []
+#guard problems 2 (lentEither ++ "fn f 2 bx 0 by 0 L bz c either 3 bx by _ X by L oe r fx_print 0 1 0 1 bz X bx R _") =
+  some ["f: bz is lent to fx_print after its last reference is gone"]
+
+-- A branch lends its result too, on all its paths or on none.
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc L bt g bx 0 R bt R \" L oe r fx_print 0 1 0 1 br X bx R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc L bt g bx 0 R bt L bs k 0 0 R bs L oe r fx_print 0 1 0 1 br X bx R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc L bt g bx 0 R bt R \" X bx L oe r fx_print 0 1 0 1 br R _" =
+  some ["f: br is lent to fx_print after its last reference is gone"]
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc L bt g bx 0 R bt L bk k 0 1 _ R bk L oe r fx_print 0 1 0 1 br X bx R _" =
+  some ["f: branches of br leave it owned differently"]
+
+-- What is owned before the branch is lent where another branch asks for that, and handed over where all do.
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc R bx L bs k 0 0 R bs L oe r fx_print 0 1 0 1 br X bx R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc R bx X bx L bs k 0 0 R bs X br R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc R bx L bs k 0 0 R bs X br R _" =
+  some ["f: br is dropped, but it is not owned"]
+#guard problems 1 "fn f 2 bx 0 oc 0 L br i oc R bx X bx L bs k 0 0 R bs L oe r fx_print 0 1 0 1 br X bx R _" =
+  some ["f: bx is dropped, but it is not owned"]
+
+-- A part of a frame cell or of a counted one is not a frame cell's once a hole is filled.
+#guard problems 1 "fn f 1 oc 0 L ba k 1 1 _ L bb k 0 1 _ L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 L br i oc R bb R ba \
+  L ou f hx _ X bx X bb X br R _" = some ["f: br is dropped, but it is not owned"]
+
+/-- Two words lent as one: the first field of what it borrows, and a scalar. -/
+def lentWords := "fl words 2 bx 1 oc 0 L bt g bx 0 L ww r fx_words_lent 0 3 0 2 bt oc R ww "
+
+-- A word taken out of them has a reference only where one is made for it, and lives as long as what it is a part of.
+#guard problems 2 (lentWords ++ "fn f 2 bx 0 oc 0 L ww c words 2 bx oc L by g ww 0 L oe r fx_print 0 1 0 1 by X bx R _") = some []
+#guard problems 2 (lentWords ++ "fn f 2 bx 0 oc 0 L ww c words 2 bx oc L by g ww 0 D by X bx R by") = some []
+#guard problems 2 (lentWords ++ "fn f 2 bx 0 oc 0 L ww c words 2 bx oc L by g ww 0 X bx L oe r fx_print 0 1 0 1 by R _") =
+  some ["f: by is lent to fx_print after its last reference is gone"]
+#guard problems 2 (lentWords ++ "fn f 2 bx 0 oc 0 L ww c words 2 bx oc X bx L by g ww 0 R _") =
+  some ["f: ww is read after its last reference is gone"]
+#guard problems 2 (lentWords ++ "fn f 2 bx 1 oc 0 L ww c words 2 bx oc R ww") = some ["f: ww is returned, but it is lent"]
+#guard problems 2 (lentWords ++ "fl f 2 bx 1 oc 0 L ww c words 2 bx oc R ww") = some []
+#guard problems 1 "fl f 1 bx 0 L ww r fx_words_lent 0 1 0 1 bx R ww" = some ["f: lends ww, which it does not borrow"]
+
+-- A branch lends several words as it lends one.
+#guard problems 1 "fn f 2 bx 0 oc 0 L wv i oc L bt g bx 0 L ww r fx_words_lent 0 1 0 1 bt R ww L wu r fx_words_lent 0 0 0 1 _ R wu \
+  L by g wv 0 L oe r fx_print 0 1 0 1 by X bx R _" = some []
+#guard problems 1 "fn f 2 bx 0 oc 0 L wv i oc L bt g bx 0 L ww r fx_words_lent 0 1 0 1 bt R ww L bk k 0 1 _ L wu r fx_words 0 0 0 1 bk R wu \
+  L by g wv 0 L oe r fx_print 0 1 0 1 by X bx R _" = some ["f: branches of wv leave it owned differently"]
+
 /-- `made` may abort, and then returns no reference. -/
 def made := "fn made 0 L oa p 1 0 L ot r fx_aborting 0 0 0 0 L br i ot R _ L bc k 0 1 _ R bc R br "
 
@@ -60,6 +130,14 @@ def frame := "L bk r fx_yield_take 0 0 0 0 L bf k 0 1 bk L ou r fx_yield_put 0 0
 def holed := "L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 "
 
 #guard problems 1 s!"fn f 1 bv 0 {holed} L ou f hx bv R bx" = some []
+
+/-- An abort ends the cell at `place`, whose hole stays open where there is none, and `last` is what follows. -/
+def ended (place : Nat) (last : String) :=
+  s!"fn f 0 L bm r fx_hole 0 0 0 0 L bx k {place} 1 bm L hx h bx 0 L bv c made 0 L ot r fx_aborting 0 0 0 0 L ou i ot " ++
+    "L bk r fx_abort_suspend 0 0 0 0 L be k 0 0 L oy f hx be L oz r fx_abort_resume 0 0 0 1 bk R _ R _ " ++
+    s!"L ow r fx_aborting 0 0 0 0 L oa i ow {last} R _"
+#guard problems 2 (made ++ ended 0 "X bx R _ L ob f hx bv X bx R _") = some []
+#guard problems 2 (made ++ ended 1 "R _ X bv L bd k 0 0 L ob f hx bd R _") = some []
 
 -- Faults the random programs of `CountingRuns.lean` found this checker missing. A hole left open in a branch,
 -- or on one side of it.
@@ -325,6 +403,11 @@ def right : List (Nat × String) := [
   (3, s!"{make} fd f 1 bx 0 R bx fn main 0 L bv d 1 make 0 L by d 1 f 1 bv L bz c make 0 L bw c f 1 bz X bw R _"),
   (2, s!"fn f 2 bc 0 bx 0 X bc L by k 0 1 bx R by fn main 0 {value 0} L bc l 1 f 0 0 L by v 2 bc bv R by"),
   (1, s!"fn main 0 {value 0} L by r fx_push 0 0 0 1 bv R by"),
+  (2, s!"{lentPart} fn main 0 {value 0} L by c part 2 bv _ L oe r fx_print 0 1 0 1 by X bv R _"),
+  (2, s!"{lentPart} fn main 0 {value 0} L by c part 2 bv _ D by X bv R by"),
+  (3, s!"{lentPart} fl again 1 bx 1 L by c part 2 bx _ R by fn main 0 {value 0} L by c again 1 bv D by X bv R by"),
+  (2, s!"{lentEither} fn main 0 L bv k 0 1 _ L bw k 0 1 _ L by c either 3 bv bw _ D by X bv X bw R by"),
+  (2, s!"{lentWords} fn main 0 {value 0} L ww c words 2 bv _ L by g ww 0 L oe r fx_print 0 1 0 1 by D by X bv R by"),
   (2, reused "fx_reuse" "d 1"),
   (2, s!"{list} fn main 0 {holedIn 1} L by d 1 step 2 bx hx L bz g by 0 " ++
     "L bq r fx_hole 0 0 0 0 L bp k 0 1 bq L hp h bp 0 L bo c step 2 bp hp X bo R _"),
@@ -368,5 +451,44 @@ def known (borrowed : Nat) (keep other after : String) :=
 -- Asked for its code after its end.
 #guard both 2 "fn g 1 bc 0 X bc R _ fn main 0 L bv k 0 1 _ L bc l 1 g 0 1 bv X bc L oq q bc g R _" =
   some (["main: bc is asked for its code after its last reference is gone"], some "asks the code of a freed cell")
+
+/-! ## A sequential walk that borrows its tree (`Memory/Runtime/Borrow.lean`)
+
+`check(t) = match t: Leaf => 1; Node(l, r) => 1 + check(l) + check(r)`, each addition a checked one that may abort. -/
+
+/-- Its code, `t` borrowed or owned; `node`: what follows the reads of the fields; `late`: what follows the last call. -/
+def walk (lent : Nat) (leaf node late : String) :=
+  s!"fn check 1 bt {lent} L bz s bt 3 {leaf} R _ {leaf} R _ L bl g bt 0 L br g bt 1 {node} L oa c check 1 bl " ++
+    "L o1 r fx_aborting 0 0 0 0 L x1 i o1 " ++ (if lent = 1 then "" else "X br ") ++ "R _ L oc p 1 1 oa " ++
+    "L o2 r fx_aborting 0 0 0 0 L x2 i o2 " ++ (if lent = 1 then "" else "X br ") ++ "R _ L ob c check 1 br " ++
+    s!"L o3 r fx_aborting 0 0 0 0 L x3 i o3 R _ {late} L od p 1 2 oc ob R od R x3 R x2 R x1 R bz "
+
+def walkLent := walk 1 "" "" ""
+def walkOwned := walk 0 "X bt" "L oe r fx_drop_moved 0 0 3 1 bt" ""
+
+/-- `Node(Node(v, v), v)` in `place`, walked and, if the walk borrows it, dropped; `v` has a field, so it is no static cell. -/
+def walked (place : Nat) (after : String) :=
+  s!"fn main 0 L b0 k 0 0 L b1 k {place} 1 b0 L b2 k {place} 1 b0 L b3 k {place} 2 b1 b2 L b4 k {place} 1 b0 " ++
+    s!"L b5 k {place} 2 b3 b4 L or c check 1 b5 {after} R _"
+
+/-- As `both`, with the number of runs that ended well: one without an abort, and one for an abort at each of the two
+    additions of each of the two nodes. -/
+def tally (fns : String) : Option (List String × Option String × Nat) :=
+  (parsed 2 fns).map fun p => let r := Run.paths p 60; (program p, r.bad.map (·.1), r.ended)
+
+-- Borrowed, on the heap and on a frame; and owned, as built today.
+#guard tally (walkLent ++ walked 0 "X b5") = some ([], none, 5)
+#guard tally (walkLent ++ walked 1 "") = some ([], none, 5)
+#guard tally (walkOwned ++ walked 0 "") = some ([], none, 5)
+-- Walked again by the same caller, if the first walk did not abort.
+#guard both 2 (walkLent ++ walked 0
+  "L ot r fx_aborting 0 0 0 0 L oi i ot R _ L os c check 1 b5 R _ X b5") = some ([], none)
+-- The caller forgets its drop, or drops the tree before the call; the walk ends a cell it borrows.
+#guard both 2 (walkLent ++ walked 0 "") =
+  some (["main: ends still owning [b5]"], some "ends owning 1 references")
+#guard both 2 (walkLent ++ (walked 0 "").replace "L or" "X b5 L or") =
+  some (["main: b5 is lent to check after its last reference is gone"], some "matches a freed cell")
+#guard both 2 (walk 1 "" "" "X bt" ++ walked 0 "X b5") =
+  some (["check: bt is dropped, but it is not owned"], some "drops a reference nobody owns")
 
 end Fixed.Counting.Examples

@@ -1,6 +1,6 @@
 # A proved read performs nothing
 
-**Status:** 2026-12-30. Approved by the owner. Stages 1 (`typer/OwnSizes.scala`) and 2 (`typer/Reads.scala`) are built; stage 3 is to be redesigned.
+**Status:** 2026-12-30. Approved by the owner. All three stages are built: 1 in `typer/OwnSizes.scala`, 2 in `typer/Reads.scala`, and 3, redesigned as a pair of functions, in `typer/Requirements.scala`. The problem below is as it was before them.
 
 ## The problem
 
@@ -81,7 +81,7 @@ That table was made before the first of these decisions of the owner (2026-12-30
   `E107` otherwise, and the proof holds on every type. Any capability may state the same of a function it takes. Seven
   functions of `bench/` lost the effect: `gaussian` (twice), `sobel`, `halved`, `filtered` (twice) and `backProjected`. The
   others of the third row of the table also call a function that keeps it, or read what only a caller can prove.
-- **A refinement in place of a proof at the call.** The compiler part is built (`spec/effects.md` Rule E3.6.e.13). A
+- **A refinement in place of a proof at the call.** The compiler part is built (`spec/effects.md` Rule E3.6.e.15). A
   function such as `rmse` or `bilinear` states what it needs of its parameters, as `voxel` in `phantom_cone` does:
   `b: is Line + sameSizeAs(a)`. The signature of `Grid.tabulate` states its sides, so a grid made with
   `tabulate(n, n, f)` is square on every type. A refinement of a data value reads a field known by a bound
@@ -91,7 +91,7 @@ That table was made before the first of these decisions of the owner (2026-12-30
   argument of a refinement may be arithmetic (`spec/type_system.md` Rule 6.3.3), and `information` requires the 1024
   cells that `pairs` states. In `filter_grid` and `filter_chain` no function names it either: `weighed` requires 25
   weights and a position of the image, and `level` gives one of 256 levels. The generator `ofSize` is in the prelude
-  (`spec/stdlib.md` Rule S4.14.b). `median_filter` names it nowhere: `median` takes a position of the image, and `main`
+  (`spec/stdlib.md` Rule S4.14.d). `median_filter` names it nowhere: `median` takes a position of the image, and `main`
   walks the sides of the image it reads. In `components` a label read from memory is no proved position, so `areas` counts
   each pixel at `root(labels, i)`, whose type says that it is one. The pass that flattened the labels is gone, there and
   in the C twin.
@@ -101,7 +101,7 @@ That table was made before the first of these decisions of the owner (2026-12-30
   tree of coils does not say the size of the maps in it. At size 256 it runs 1.8 billion instructions, from 5.5, and 0.8
   billion cycles, from 1.4.
 - **Stage 3 is a pair of functions from one declaration.** Built (`typer/Requirements.scala`, `spec/effects.md` Rule
-  E3.6.e.14). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
+  E3.6.e.16). `fn dot(a: Line, b: is Line + sameSizeAs(a) else
   OutOfBounds) -> f64`: where a call proves the requirement, it performs nothing; where not, the requirement is tested
   once before the call, and `OutOfBounds` enters the caller's row. Both share one body, so nothing has to show that
   they agree. A call that fails the test stops before any work, also where it would not have reached the bad read.

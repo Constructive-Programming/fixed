@@ -1,9 +1,10 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.{PropDecls, Tree, Trees}
 import fixed.core.{SymKind, SymbolId, Type}
-import fixed.prover.{Props, VarType}
-import fixed.util.{DiagCode, Span}
+import fixed.diagnostics.DiagCode
+import fixed.prover.VarType
+import fixed.source.Span
 
 /** An integer literal of a prop body at a type parameter (`spec/properties.md` Rule P4.2, owner's decision of
   * 2026-11-30, item 7) is a condition of the prop, which speaks of the types in which its literals fit. It is checked
@@ -27,7 +28,7 @@ object PropLiterals:
 
   /** The integer literals of the props of `items` whose type is a type parameter. */
   private def literals(s: TyperState, items: List[Tree]): List[Lit] =
-    Props.declared(items).flatMap { (name, p) =>
+    PropDecls.declared(items).flatMap { (name, p) =>
       LiteralChecks.signedLiterals(Trees.subtrees(p.body)).flatMap((_, v, l) =>
         s.typeOf(l).collect { case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeParam => Lit(v, id, name) }
       )

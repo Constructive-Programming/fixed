@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Context, Type}
+import fixed.core.Type
 import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
 
 /** The goal `n < 2^63` of a conversion between a float and the `u64` `n` (`spec/effects.md` Rule E3.6.e.10): where it is
@@ -19,10 +19,10 @@ private[typer] object SignBit:
   /** What it finds for `t`, a truncation to `u64` that fits. */
   def ofTruncation(s: TyperState, t: Trees.MethodCall)(using ctx: Context): ReadGoal =
     val g = goalAt(s, t)
-    clear(g, g.truncated(t.receiver, ctx.local, VarType.U64))
+    clear(g, g.floats.truncated(t.receiver, ctx.local, VarType.U64))
 
   private def goalAt(s: TyperState, t: Trees.MethodCall)(using ctx: Context) =
-    RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)
+    RangeGoal(s, ctx, t.span, arrays = true)
 
   private def clear(g: RangeGoal, n: Term) = g.fits(Formula.Cmp(CmpOp.Le, n, limit), None)
 

@@ -2,8 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** The programs of the site's tour (`site/docs/tour.md`). Each `fixed` block is followed by a `text` block: what the
   * program prints, or the error that refuses it.

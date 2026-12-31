@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.{DiagCode, Diagnostic}
+import fixed.diagnostics.{DiagCode, Diagnostic}
 
 /** Rule 7.4.h: a named function that can reach itself in the static call graph of named functions
   * is accepted when its recursion is structural (every call passes, in one position, a strict

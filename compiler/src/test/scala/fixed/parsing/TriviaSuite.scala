@@ -2,7 +2,8 @@ package fixed.parsing
 
 import scala.util.matching.Regex
 
-import fixed.util.{Reporter, SourceFile}
+import fixed.diagnostics.Reporter
+import fixed.source.SourceFile
 import munit.FunSuite
 
 /** Phase 2.1 M4 — trivia retention.

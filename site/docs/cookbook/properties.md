@@ -107,6 +107,25 @@ The same holds for a call of a member, `One.One.step(i, n)`, where the
 type is known and the program holds the one body that runs. Through a
 bound, `x: is Step`, any body may run, so its effects stay.
 
+A nested function, or a lambda with a name, that is only ever called runs
+only from those calls, so it knows what holds at each of them. And the
+code after an `if` that stops knows that it did not stop:
+
+```fixed
+fn shift(a: Array of u64, i: u64, n: u64) -> u64 with OutOfBounds =
+    let next = (k: u64) -> a.at(k + 1)
+    if i < n && n < a.size(): next(i) else: 0
+
+fn after(i: u64, n: u64) -> u64 with Fail of u64 =
+    let _ = if i < n: 0 else: Fail.fail(i)
+    i + 1
+```
+
+Neither performs `Overflow`, and the read in `next` has no test. A name
+that is passed on, as in `xs.map(next)`, may be called from anywhere, so
+its code then knows only what its own place says ([`effects.md` Rule
+E3.6.e.14](../effects.md)).
+
 A lambda given to the derived `fold` knows the invariants of the value
 it takes the fields of, as a case of a `match` does: with
 `prop ok: forall (w: Self) -> 0 < w.i`, `w.fold((i, k) -> k / i)` divides
@@ -156,6 +175,17 @@ laws and props like this one in the prelude
 The built-in integer types are `Integral`; floats are not. A type of
 your own writes `T satisfies Integral` and an `assume prop` for each
 law, which the prover cannot show of its operators.
+
+A law says what a result is, not that there is one. So `Integral` removes
+no effect: in generic code `i + 1` performs `Overflow` whatever you test
+before it, because nothing says which integers `N` has. At a type you name,
+the prover knows the range:
+
+```fixed
+fn next(i: N is Integral, n: N) -> N with Overflow = if i < n: i + 1 else: i
+
+fn next8(i: u8, n: u8) -> u8 = if i < n: i + 1 else: i
+```
 
 The prover uses every prop of the file that is proved or assumed when it
 decides whether an operation or a read needs a check. You do not name it
@@ -601,6 +631,21 @@ parameter that has the same refinement. A refinement
 costs nothing at run time: nothing wraps the value. `cap Between(min:
 N is Ord, max: N) of N` is sugar for the function `between`.
 
+A generator may be made of others, joined with `+`, after its own props if
+it has any ([`properties.md`](../properties.md) Rule P3.4):
+
+```fixed
+fn from(low: u64) -> cap of u64 =
+    prop above: low <= Self
+
+fn upto(high: u64) -> cap of u64 =
+    prop under: Self <= high
+
+fn percent() -> cap of u64 = from(1) + upto(100)
+
+fn share(p: u64 is percent()) -> u64 = 100 / p
+```
+
 A `data` type can take value parameters in its `of` clause. Different
 bounds then give different types:
 
@@ -608,12 +653,23 @@ bounds then give different types:
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
 
-    assume prop inRange: forall (b: Self) ->
+    prop inRange: forall (b: Self) ->
         b.lo <= b.value && b.value <= b.hi
+
+fn clamp(n: i64) -> Bounded of (i64, 0, 10) =
+    if n < 0: Bounded.Bounded(0)
+    else if n > 10: Bounded.Bounded(10)
+    else: Bounded.Bounded(n)
+
+fn left(b: Bounded of (i64, 0, 10)) -> i64 = b.hi - b.value
 ```
 
-`Bounded of (i64, 0, 10)` and `Bounded of (i64, 16, 24)` are distinct
-types. Unlike a refinement, `Bounded` wraps its value in a variant.
+`Bounded of (i64, 0, 10)` and `Bounded of i64`, which has the defaults
+16 and 24, are distinct types. A constructor call takes the values from
+the type expected of it, else the defaults. `b.hi` is the 10 of the type
+of `b`: no value stores it, and the prover knows it, so `left` performs
+no `Overflow`. Unlike a refinement, `Bounded` wraps its value in a
+variant.
 
 ## Data invariants
 
@@ -635,15 +691,19 @@ fn make(n: u8) -> Pos = if n > 0: Pos.Pos(n) else: Pos.Pos(1)
 
 A site the prover neither proves nor refutes is `E111` too, with a hint
 that names the three ways out: a branch that states the condition, a
-refinement of the parameter, or `assume prop` on the data type. Above,
-`Bounded` takes the third: the prover does not read its `of` parameters.
-Under `assume prop` a site is an error only where no value of it can
+refinement of the parameter, or `assume prop` on the data type. Under `assume prop` a site is an error only where no value of it can
 satisfy the prop (`Pos.Pos(0)`, or `Pos.Pos(n)` under `if n == 0`);
 `Pos.Pos(n)` with an unknown `n` passes on the program's word. Once the
 package compiles, an invariant is `proved` (or `assumed`), a premise of
 the props that name the type (in either form, `self` or `forall`), and
 a fact wherever a field of a value is
-read: `fn f(d: Pos) -> u8 = 10 / d.k` performs no `DivideByZero`. A `Variant as ctor` mapping is a site
+read: `fn f(d: Pos) -> u8 = 10 / d.k` performs no `DivideByZero`. The
+value needs no name, so `10 / make(n).k` performs none either. For a
+type with parameters the invariant holds at every list of arguments: with
+`prop pos: self.n > 0` in `data Box of T`, the prop
+`forall (b: Box of u64) -> b.n > 0` is `proved`. At the head of a list
+the invariant holds in the case where the list has one, and says nothing
+of an empty list. A `Variant as ctor` mapping is a site
 too: the invariant must hold there for every value of the fields.
 
 An invariant may be a call of a top-level `fn` that gives a `bool` and
@@ -720,7 +780,18 @@ fn scaled(n: u64) -> u64 with Overflow =
 the refinement ([`effects.md`](../effects.md) Rule E3.6.e.11). The prelude's
 `ascii()` is a `u8` below 128. The compiler proves it where the elements come
 from: what the function of a `tabulate` returns, the value of a `set`, and
-the parameters and results that say so.
+the parameters and results that say so. In return it knows it of each
+element that `a.at(i)` gives, or that a `map` or a `fold` takes:
+
+```fixed
+fn low() -> cap of u64 =
+    prop under: Self < 5
+
+fn total(a: Array of u64 is low()) -> u64 =
+    a.fold(0, (sum, x) -> sum.wrappingAdd(x * 2))
+
+fn remainders(n: u64) -> u64 = total(Updating.tabulate(n, (i) -> i % 5))
+```
 
 Text can so be made of bytes without a test at run time, and without a
 function that trusts its caller: `String.fromUtf8` performs `Decode`, and

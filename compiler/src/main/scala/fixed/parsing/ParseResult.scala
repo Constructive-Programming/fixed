@@ -1,7 +1,7 @@
 package fixed.parsing
 
 import fixed.ast.Tree
-import fixed.util.Diagnostic
+import fixed.diagnostics.Diagnostic
 
 /** A parse's result: the tree (always present; failed productions become `Trees.Error`
   * nodes), its diagnostics in source order, and the preserved trivia.

@@ -1,7 +1,8 @@
 package fixed.qtt
 
-import fixed.util.DiagCode
-import fixed.{CompilationUnit, compileCode}
+import fixed.compileCode
+import fixed.diagnostics.DiagCode
+import fixed.driver.CompilationUnit
 
 /** Ownership of a data type whose `Resource` or `AffineResource` satisfaction is inherited through a capability that
   * extends it (item 52, Rule 8.4.e): the same moves, duplicate-use rejection, cleanup effects and inferred

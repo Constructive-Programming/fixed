@@ -1,7 +1,8 @@
 package fixed.qtt
 
-import fixed.util.DiagCode
-import fixed.{CompilationUnit, compileCode}
+import fixed.compileCode
+import fixed.diagnostics.DiagCode
+import fixed.driver.CompilationUnit
 
 /** Ownership safety across multi-shot effect operations (`docs/plans/resource-ownership.md`). */
 class MultishotOwnershipSuite extends munit.FunSuite:

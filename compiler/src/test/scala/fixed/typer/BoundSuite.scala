@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Capability bounds: a value of a type parameter has the members of its bounds and no others,
   * so `show`, `==`, `<` and `clone` need a bound (spec Rule 5.1.3, P6 D10, `T022`); anonymous and

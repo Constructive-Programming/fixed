@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.Diagnostic
+import fixed.diagnostics.Diagnostic
 
 /** The callers' half of the `fip` contract (Rule MM18.3; the owner's ruling on item 62-2, item 70): a `fip fn` owns
   * its parameters ([[Consume]]), and no caller, `fip` or not, duplicates a value to hand it to one. In the
@@ -35,10 +35,17 @@ object FipCalls:
     val callees = Map.from(p.counted.map(f => (f.name, f)))
     val run = Core.reach(a.fips.keySet.toSet + "main", callees)
     p.counted.filter(f => run(f.name) && !Dispatch.calls(f.name)).map(f =>
-      Caller(a, f, callees, p.lent, p.version(f.name))
+      Caller(a, f, callees, p.lent, p.lends, p.version(f.name))
     )
 
-  final private case class Caller(a: Analysed, f: Fn, byName: Map[String, Fn], lent: String => Set[Int], of: String):
+  final private case class Caller(
+      a: Analysed,
+      f: Fn,
+      byName: Map[String, Fn],
+      lent: String => Set[Int],
+      lends: Results.Lends,
+      of: String
+  ):
 
     /** The calls [[calls]] refused for a duplication, as (caller, the call's variable, callee). */
     val duplicated = scala.collection.mutable.ListBuffer.empty[(String, String, String)]
@@ -125,6 +132,6 @@ object FipCalls:
 
     private def broken(at: Atom.Var, g: String, what: String) = FipCheck.broken(a, g, FipCheck.at(a, at, f, g), what)
 
-    /** The values `f` borrows: its borrowed parameters and what it reads out of them ([[Rc.lentFields]]). */
+    /** The values `f` borrows: its borrowed parameters and what it reads out of them ([[Results.lentParts]]). */
     private lazy val borrowed: Set[Atom.Var] =
-      Rc.lentFields(f.body, f.params.zipWithIndex.collect { case (p, i) if lent(f.name)(i) => p }.toSet)
+      Consume.lentVars(f, lent(f.name), lends)

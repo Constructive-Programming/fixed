@@ -2,7 +2,8 @@ package fixed.parsing
 
 import fixed.ast.Tree
 import fixed.ast.Trees.*
-import fixed.util.{DiagCode, Reporter, SourceFile}
+import fixed.diagnostics.{DiagCode, Reporter}
+import fixed.source.SourceFile
 
 /** Interpolated string literals: what each stands for (`spec/stdlib.md` Rule S4.10.b) and where one ends. */
 class InterpolationSuite extends munit.FunSuite:

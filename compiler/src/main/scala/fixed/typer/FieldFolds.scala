@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees.*
 import fixed.ast.{Tree, Trees}
-import fixed.util.Span
+import fixed.source.Span
 
 /** The derivations a unit writes (`spec/type_system.md` Rule 7.4.k): `self.foldFields(…)` and
   * `self.foldFieldsWith(other, …)`, before the names are indexed. In a satisfaction of a data type of the unit each is

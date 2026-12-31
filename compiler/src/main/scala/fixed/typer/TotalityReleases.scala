@@ -4,7 +4,7 @@ import scala.annotation.tailrec
 import scala.collection.mutable
 
 import fixed.core.{SymKind, SymbolId, Type}
-import fixed.util.Span
+import fixed.source.Span
 
 import Totality.{Code, Node}
 
@@ -63,7 +63,7 @@ private[typer] trait TotalityReleases extends TotalityTypes:
   /** Every release body, each type's and each instantiation's: what a cleanup the check cannot follow may run. */
   private def allReleases: List[Node] = codes.toList.map(_.node).filter(Totality.isRelease(symbols, _))
 
-  private def ownArgs(d: SymbolId): List[Type] = symbols.typeParamsOf(d).map(Type.TypeRef(_, Nil))
+  private def ownArgs(d: SymbolId): List[Type] = symbols.ownArguments(d)
 
   /** What cleaning up a value of type `t` runs, as entries over the type parameters `t` names: a data type with its
     * own `release`, at its arguments (`D of args`), or the cleanup of a type parameter left open (`Param`). Only stored
@@ -90,7 +90,7 @@ private[typer] trait TotalityReleases extends TotalityTypes:
         case Type.TypeRef(d, _) if isData(d) && ownRelease(d) => Set(capped(t))
         case Type.TypeRef(d, args) if isData(d)               =>
           reachable += d
-          val sub = symbols.typeParamsOf(d).zip(args).toMap
+          val sub = symbols.argumentsOf(d, args)
           sums(d).flatMap {
             case Param(p) if sub.contains(p) => entries(sub(p))
             case e                           => Set(capped(e.substituted(sub)))
@@ -118,7 +118,7 @@ private[typer] trait TotalityReleases extends TotalityTypes:
 
   /** The payload type of the abortive operation of effect instance `e`, if it has one. */
   private def abortPayload(e: fixed.core.EffectBound): Option[Type] =
-    Resources.abortivePayload(symbols, e.sym).map(_.substituted(symbols.typeParamsOf(e.sym).zip(e.args).toMap))
+    Resources.abortivePayload(symbols, e.sym).map(_.substituted(symbols.argumentsOf(e.sym, e.args)))
 
   /** Rule 7.4.h.1: a release whose failure may escape it, and so be suppressed on a pending one, reaches the cleanup
     * of that failure's payload; a function that builds an owner reaches its cleanup. These calls are the compiler's,
@@ -126,7 +126,7 @@ private[typer] trait TotalityReleases extends TotalityTypes:
     */
   protected def escapingPayloads(c: Code): Unit =
     Totality.releasedData(symbols, c.node).foreach { d =>
-      val args = symbols.typeParamsOf(d).map(q => c.at.getOrElse(q, Type.TypeRef(q, Nil)))
+      val args = ownArgs(d).map(_.substituted(c.at))
       Resources.releaseRow(symbols, d, args).toList.flatMap(Resources.rowEntries(symbols, _)).foreach { e =>
         abortPayload(e).foreach(p => bounded += (() => releasesOf(p).foreach(cleanupEdge(c, _, c.fn.span))))
       }

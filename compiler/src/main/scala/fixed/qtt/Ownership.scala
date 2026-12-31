@@ -6,8 +6,9 @@ import scala.collection.mutable
 
 import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
-import fixed.typer.{MemberTables, Members, Satisfaction, Stdlib}
-import fixed.util.Diagnostic
+import fixed.diagnostics.Diagnostic
+import fixed.source.Span
+import fixed.typer.{MemberTables, Members, Program, Satisfaction, Stdlib}
 
 /** The analysis results, keyed by tree identity. */
 final class OwnershipTable private[qtt] (
@@ -80,7 +81,7 @@ object OwnershipTable:
   /** A fresh, empty identity table. */
   private def none[A]: java.util.IdentityHashMap[Tree, A] = java.util.IdentityHashMap()
 
-  def of(unit: fixed.CompilationUnit): OwnershipTable = unit.quantities.fold(empty)(_.ownership)
+  def of(unit: Quantified): OwnershipTable = unit.quantities.fold(empty)(_.ownership)
 
 /** Resource ownership on typed trees (`docs/plans/resource-ownership.md`): infers each function's contract, checks
   * moves, duplication and cleanup effects, and tables the cleanup the backend must run.
@@ -107,8 +108,12 @@ object Ownership:
     val types = Types(symbols)
     types.effects(types.cleanup(t))
 
+  /** The effects that the releases of each function of `unit` perform, by the function's span. */
+  def cleanups(unit: Program): Map[Span, List[EffectBound]] =
+    run(unit)._1.summaries.map((id, summary) => unit.symbols(id).span -> summary.cleanupEffects)
+
   def run(
-      unit: fixed.CompilationUnit,
+      unit: Program,
       handlers: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None
   ): (OwnershipTable, List[Diagnostic]) =
     if unit.typing.isEmpty then (OwnershipTable.empty, Nil)
@@ -118,7 +123,7 @@ object Ownership:
   * diagnostics and tables of the last round.
   */
 final private[qtt] class Analysis(
-    val unit: fixed.CompilationUnit,
+    val unit: Program,
     val imports: Map[(String, String), ImportedContract],
     val handlerKinds: Option[java.util.IdentityHashMap[Tree, HandlerKind]] = None
 ):

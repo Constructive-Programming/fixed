@@ -47,7 +47,9 @@ final class EmitLLVM(
 ) extends EmitSlots,
       EmitArrays, EmitBits:
   private[backend] val out = new StringBuilder
-  private[backend] val ids = Iterator.from(1)
+
+  /** What makes the emitter's own names differ: no variable of the program has a number with a zero before it. */
+  private[backend] val ids = Iterator.from(1).map(n => s"0$n")
   private[backend] val aliases = mutable.Map.empty[String, String]
 
   /** The `fx_hole()` results left out of the function being emitted ([[unmarked]]). */
@@ -77,6 +79,9 @@ final class EmitLLVM(
 
   /** The loops that count columns and rows, which the code emitted then does not divide for. */
   private val rows = scala.util.DynamicVariable(Rows.Counted(Nil, Map.empty, Map.empty))
+
+  /** The parameters of the emitted function to test ([[framed]]): on entry, or once the witness of a slot is computed. */
+  private val claimed = mutable.ListBuffer.empty[Var]
 
   /** Functions whose local continuation frames live in `fx_kframe`, marked on entry and reset at every return. */
   private val kframeFns = mutable.Set.empty[String]
@@ -136,6 +141,12 @@ final class EmitLLVM(
     val headAt = out.length
     if !slots then line(if row.isEmpty then "  br label %loop\nloop:" else "loop:")
     val loopAt = out.length
+    claimed.clear()
+    if !internal then
+      claimed ++=
+        fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && placed.framed((fn.name, i)) => p }
+      val computed = Core.lets(fn.body).map(_._1).toSet
+      claimed.filterNot(Core.witnessOf(_).exists(computed)).foreach(framed)
     val (result, end) = value(fn.body, Label(if slots then "entry" else "loop"), Some(fn))
     val retType = if slots then "i64" else EmitLLVM.llType(fn.ret)
     if end.nonEmpty then leave(fn, result, Core.result(fn.body))
@@ -231,13 +242,18 @@ final class EmitLLVM(
             leave(fn, if unit then "0" else operand(x), x)
           }
           ("", None)
-        else rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None))(value(body, _, tail))
+        else
+          rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None)) { next =>
+            if x.ctype == CType.Witness then claimed.filter(Core.witnessOf(_).contains(x)).foreach(framed)
+            value(body, next, tail)
+          }
 
   /** Emit `x = r`, starting in block `label`; the block emission continues in, none where every branch
     * of `r` jumped back to `loop` or returned. `tail`: as for [[value]], for the branches of `r`.
     */
   private def rhs(x: Var, r: Rhs, label: Label, tail: Option[Fn]): Option[Label] =
     r match
+      case _: Rhs.Needs       => Some(label)
       case Rhs.Move(a)        => move(x, a); Some(label)
       case Rhs.Prim(op, args) => Some(prim(x, op, args, label))
       case c @ Rhs.Call(f, _, true) if EmitLLVM.slotted.contains(f) || Accessors.placed(f) =>
@@ -920,7 +936,7 @@ object EmitLLVM:
 
   /** The operations that are no plain calls of a runtime function with one type. */
   private def special(f: String): Boolean =
-    f == FlatValues.join || f == FlatValues.word || f == Accessors.instance || Accessors.placed(f) ||
+    FlatValues.operations(f) || f == Accessors.instance || Accessors.placed(f) ||
       Variants.operations(f) || Rc.moving(f)
 
   /** Whether `r` runs code of the program as a call and nothing after it. */

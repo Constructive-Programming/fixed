@@ -4,8 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import fixed.Main
 import fixed.backend.Native
+import fixed.cli.Commands
 import fixed.matrix.{CheckMatrixSuite, MatrixTests}
 
 /** The cut of `docs/feature-matrix.md` about the border between two packages: each program as a library and an
@@ -54,6 +54,6 @@ class PackagesMatrixSuite extends munit.FunSuite, MatrixTests:
   /** Run `fixed` with `args`; the codes of its errors, or `bad package` for one with no code. */
   private def command(args: String*): Either[String, Unit] =
     val err = ByteArrayOutputStream()
-    val status = Console.withOut(ByteArrayOutputStream())(Console.withErr(err)(Main.run(args.toArray)))
+    val status = Console.withOut(ByteArrayOutputStream())(Console.withErr(err)(Commands.run(args.toArray)))
     val codes = """error\[(\w+)\]""".r.findAllMatchIn(err.toString(UTF_8)).map(_.group(1)).toList.distinct.sorted
     Either.cond(status == 0, (), if codes.isEmpty then "bad package" else codes.mkString(" "))

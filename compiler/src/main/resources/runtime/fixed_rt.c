@@ -207,10 +207,10 @@ static bool on_frame_stack(const void *p);
    A heap cell is a block of `words` 8-byte words, header included. A block of up to LIST_WORDS
    words comes from the free list of its size: a freed block goes on the list of its size and the
    next allocation of that size takes it; an empty list is served by bumping through a chunk of
-   CHUNK_BYTES from `malloc`. A larger block (a long string) comes from `malloc` and goes back to
+   CHUNK_BYTES. A larger block (a long string) comes from `malloc` and goes back to
    `free`; its header says `words` 0. Every kind of cell (constructors, closures, strings) takes
    the same path by its size. Memory on the lists is returned to the system only at exit, so a
-   program that frees many cells of one size and then allocates another keeps both.
+   program without lanes that frees many cells of one size and then allocates another keeps both.
 
    The reference map does not give the size (it marks reference slots only; a scalar slot, or a
    slot past 31, leaves no bit), so the header stores it: the 32-bit tag word is a 16-bit tag and
@@ -230,7 +230,13 @@ static bool on_frame_stack(const void *p);
 
    FX_MALLOC: every cell from `malloc` and back to `free`, so that AddressSanitizer sees each one.
 
-   Each thread has its own lists and chunk: a lane frees only cells it made. */
+   Each thread has its own lists and chunk. Lanes make what their caller frees, and would take new memory for the next
+   loop. So once a program has lanes, a thread gives blocks back to the chunks they are from, BATCH at a time: those it
+   freed last, at every BATCH-th free of a size, if that many are on its list. A chunk whose blocks are all back is whole.
+   A thread whose chunk is full bumps through a whole one, or takes the blocks of its size that some chunk has, before it
+   asks the system. A whole chunk is also contiguous again, and serves any size: blocks in the order they were freed in
+   made each access a cache miss (docs/plans/parallel-lanes.md, "Memory that lanes share"). A thread that frees about as
+   much as it allocates keeps its blocks, and takes no lock. */
 
 #ifdef FX_MALLOC
 #define LIST_WORDS 0
@@ -240,10 +246,26 @@ static bool on_frame_stack(const void *p);
 #define MIN_WORDS 3
 #define CHUNK_BYTES ((size_t)256 << 10)
 #define FREED (-((int64_t)1 << 60))
+#ifdef FX_CHECK_FREE
+#define BATCH 4
+#else
+#define BATCH 256
+#endif
+
+/* A chunk is aligned to its size, so that a block finds it, and starts with this. All but `before` is under `spare_lock`. */
+typedef struct fx_block_chunk {
+    struct fx_block_chunk *before; /* the chunk its thread took before it from the system: reachable for leak checkers */
+    struct fx_block_chunk *next;   /* in `whole_chunks` */
+    uint32_t used, spare;          /* words: of all its blocks, 0 while a thread bumps through it; of those in `list` */
+    uint32_t named;                /* bit `w` is set where `spare[w]` names it */
+    uint32_t blocks[LIST_WORDS + 1];
+    fx_header *list[LIST_WORDS + 1]; /* `blocks[w]` free ones of `w` words, on no thread's list */
+} fx_block_chunk;
 
 static LANE fx_header *free_list[LIST_WORDS + 1];
+static LANE uint8_t freed[LIST_WORDS + 1]; /* blocks of the size this thread freed, as far as BATCH, which divides 256, asks */
 static LANE char *heap_top, *heap_limit;
-static LANE void *heap_chunks; /* each chunk's first word holds the chunk before it: reachable for leak checkers */
+static LANE fx_block_chunk *heap_chunk, *heap_chunks; /* the one it bumps through, or null; the last it took from the system */
 
 static void *room(int64_t bytes) {
     void *p = malloc((size_t)bytes);
@@ -261,24 +283,123 @@ static void bytes_clear(void *to, int64_t n) {
 }
 static int bytes_cmp(const void *a, const void *b, int64_t n) { return n ? memcmp(a, b, (size_t)n) : 0; }
 
-/* Bump through a new chunk from now on. */
-static void heap_chunk_new(void) {
-    char *c = room(CHUNK_BYTES);
-    *(void **)c = heap_chunks;
-    heap_chunks = c;
-    heap_top = c + 8;
-    heap_limit = c + CHUNK_BYTES;
+#ifndef __wasm__
+static _Atomic bool lanes_on; /* this program has started lanes */
+
+/* What threads share, under `spare_lock`. */
+static pthread_mutex_t spare_lock = PTHREAD_MUTEX_INITIALIZER;
+static fx_block_chunk *whole_chunks; /* none of their blocks is in use or on a thread's list */
+static struct {
+    fx_block_chunk **chunk; /* the `n` chunks that got blocks of this size back since they were last here, in memory for `most` */
+    size_t n, most;
+} spare[LIST_WORDS + 1];
+
+static fx_block_chunk *chunk_of(const fx_header *h) { return (fx_block_chunk *)((uintptr_t)h & ~(CHUNK_BYTES - 1)); }
+
+/* `c` has got a block back, or no thread bumps through it any more: is it whole? */
+static void chunk_check(fx_block_chunk *c) {
+    if (!c->used || c->spare != c->used) return;
+    memset(c->list, 0, sizeof c->list);
+    memset(c->blocks, 0, sizeof c->blocks);
+    c->used = c->spare = 0;
+    c->next = whole_chunks;
+    whole_chunks = c;
 }
 
-/* A new block of `words` words: from the current chunk or a new one, or from `malloc` beyond LIST_WORDS. */
+/* This thread has freed BATCH blocks of `words` words: give the last ones to their chunks, if its list still has that many. */
+static __attribute__((noinline)) void batch_give(size_t words) {
+    struct {
+        fx_header *first, *last;
+        uint32_t n;
+    } run[BATCH];
+    int runs = 0;
+    fx_header *h = free_list[words];
+    for (int i = 0; i < BATCH; i++) {
+        if (!h) return;
+        if (!runs || chunk_of(run[runs - 1].last) != chunk_of(h)) run[runs++].first = h, run[runs - 1].n = 0;
+        run[runs - 1].last = h;
+        run[runs - 1].n++;
+        memcpy(&h, h + 1, sizeof(void *));
+    }
+    free_list[words] = h;
+    pthread_mutex_lock(&spare_lock);
+    for (int i = 0; i < runs; i++) {
+        fx_block_chunk *c = chunk_of(run[i].first);
+        memcpy(run[i].last + 1, &c->list[words], sizeof(void *));
+        c->list[words] = run[i].first;
+        c->blocks[words] += run[i].n;
+        c->spare += run[i].n * (uint32_t)words;
+        if (!(c->named >> words & 1)) {
+            c->named |= 1u << words;
+            if (spare[words].n == spare[words].most) {
+                spare[words].most = spare[words].most ? 2 * spare[words].most : 64;
+                spare[words].chunk = realloc(spare[words].chunk, spare[words].most * sizeof(fx_block_chunk *));
+                if (!spare[words].chunk) {
+                    pthread_mutex_unlock(&spare_lock);
+                    fx_die("out of memory", 102);
+                }
+            }
+            spare[words].chunk[spare[words].n++] = c;
+        }
+        chunk_check(c);
+    }
+    pthread_mutex_unlock(&spare_lock);
+}
+
+#endif
+
+/* This thread's list of `words` is empty and its chunk full: it leaves the chunk for another, or for a list of blocks. */
+static void heap_refill(size_t words) {
+    fx_block_chunk *c = NULL;
+    uint32_t used = heap_chunk ? (uint32_t)((heap_top - (char *)(heap_chunk + 1)) / 8) : 0;
+#ifndef __wasm__
+    if (atomic_load_explicit(&lanes_on, memory_order_relaxed)) {
+        pthread_mutex_lock(&spare_lock);
+        if (heap_chunk) heap_chunk->used = used, chunk_check(heap_chunk);
+        c = whole_chunks;
+        if (c) whole_chunks = c->next;
+        while (!c && spare[words].n && !free_list[words]) {
+            fx_block_chunk *from = spare[words].chunk[--spare[words].n];
+            free_list[words] = from->list[words];
+            from->list[words] = NULL;
+            from->spare -= from->blocks[words] * (uint32_t)words;
+            from->blocks[words] = 0;
+            from->named &= ~(1u << words);
+        }
+        pthread_mutex_unlock(&spare_lock);
+    } else
+#endif
+        if (heap_chunk) heap_chunk->used = used;
+    heap_chunk = c;
+    heap_top = heap_limit = NULL;
+    if (free_list[words]) return;
+    if (!c) {
+        c = aligned_alloc(CHUNK_BYTES, CHUNK_BYTES);
+        if (!c) fx_die("out of memory", 102);
+        *c = (fx_block_chunk){.before = heap_chunks};
+        heap_chunk = heap_chunks = c;
+    }
+    heap_top = (char *)(c + 1);
+    heap_limit = (char *)c + CHUNK_BYTES;
+}
+
+/* A block of `words` words, whose list is empty: from this thread's chunk or another, or from `malloc` beyond LIST_WORDS. */
 static __attribute__((noinline)) fx_header *block_new(size_t words) {
     if (words > LIST_WORDS) {
         fx_header *h = room((int64_t)(8 * words));
         h->words = 0;
         return h;
     }
-    if ((size_t)(heap_limit - heap_top) < 8 * words) heap_chunk_new();
-    fx_header *h = (fx_header *)heap_top;
+    if ((size_t)(heap_limit - heap_top) < 8 * words) heap_refill(words);
+    fx_header *h = free_list[words];
+    if (h) {
+#ifdef FX_CHECK_FREE
+        if (h->rc != FREED) fx_die("internal error: a freed cell was counted or written", 103);
+#endif
+        memcpy(&free_list[words], h + 1, sizeof(void *));
+        return h;
+    }
+    h = (fx_header *)heap_top;
     heap_top += 8 * words;
     h->words = (uint16_t)words;
     return h;
@@ -297,10 +418,17 @@ static void block_free(fx_header *h) {
 #endif
     memcpy((char *)(h + 1), &free_list[words], sizeof(void *));
     free_list[words] = h;
+#ifndef __wasm__
+    if (atomic_load_explicit(&lanes_on, memory_order_relaxed) && !(++freed[words] & (BATCH - 1))) batch_give(words);
+#endif
 }
 
 #define DEVICE LANE
 #define GLOBAL
+#ifndef __wasm__
+#define FX_ENDS /* `elements_end`, at the end of this file, releases the elements that nothing else holds */
+static bool elements_end(fx_header *a);
+#endif
 #include "fixed_rt_shared.h"
 
 /* ---- arithmetic effects at `main` (spec/effects.md Rule E3.6.j) ----
@@ -799,6 +927,7 @@ typedef struct {
     fx_task task[SLOTS];
 } fx_deque;
 static fx_deque deques[MAX_LANES]; /* the program's own thread has the first */
+static LANE bool runs_first; /* the next fork is the first of a loop */
 static LANE struct {
     fx_deque *mine;
     const fx_split *in; /* the innermost fork this thread is in a side of */
@@ -919,6 +1048,7 @@ static int lanes_limit(void) {
    caller, 1 GiB where that has no limit. */
 static void lanes_start(int n) {
     if (lanes_started >= n) return;
+    atomic_store_explicit(&lanes_on, true, memory_order_relaxed);
     struct rlimit system;
     size_t size = stack_size();
     if (!size) size = getrlimit(RLIMIT_STACK, &system) || system.rlim_cur == RLIM_INFINITY ? (size_t)1 << 30 : (size_t)system.rlim_cur;
@@ -1000,6 +1130,82 @@ void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *e
     }
     return lanes_measured(a, from, to, run, env, site);
 }
+
+/* ---- the end of an array whose elements hold references ----
+
+   Once a program has lanes, its elements are released in lanes where `fx_lanes` finds that worth it: what lanes made is
+   then freed in lanes too, and each has blocks for the next loop. A build with `--no-parallel` never has any. A lane takes a reference only to a cell of count 1. Nothing else refers to that
+   cell, so no other thread reads its count, and what it refers to is the lane's to look at in turn. A cell of a higher
+   count stays as it is, and so does the reference to it: a dead cell that has one is left for the caller, which goes on
+   as `free_cell` does (spec/memory_management.md Rule PR7.3.b, formal/Fixed/Memory/Runtime/Ends.lean). */
+typedef struct {
+    fx_header *a;
+    _Atomic(fx_header *) left; /* dead cells with a reference to a shared one, linked as `pending` links them */
+    _Atomic bool shared;       /* an element is one */
+} fx_end;
+
+/* Take the reference in `slot`, onto `dead`, if it is the only one to its cell: false if the cell is shared. */
+static inline bool end_take(int64_t *slot, fx_header **dead) {
+    fx_header *c = (fx_header *)(uintptr_t)*slot;
+    if (!c) return true;
+    check_live(c);
+    if (c->rc != 1) return c->rc < 0;
+    STAT(count.drop++);
+    *slot = 0;
+    c->rc = (int64_t)(intptr_t)*dead;
+    *dead = c;
+    return true;
+}
+
+static bool end_elements(fx_header *a, int64_t from, int64_t to, fx_header **dead) {
+    int64_t words = (a->refs & 255) / 8, *slot = (int64_t *)(a + 1) + 1 + from * words;
+    bool all = true;
+    for (int64_t i = from; i < to; i++, slot += words)
+        for (uint32_t map = a->refs >> 8; map; map &= map - 1) all &= end_take(slot + __builtin_ctz(map), dead);
+    return all;
+}
+
+static void *end_part(const void *env, int64_t from, int64_t to) {
+    fx_end *e = (fx_end *)env;
+    for (int64_t i = from; i < to; i++) {
+        fx_header *dead = NULL;
+        if (!end_elements(e->a, i, i + 1, &dead)) atomic_store_explicit(&e->shared, true, memory_order_relaxed);
+        while (dead) {
+            fx_header *h = dead;
+            dead = (fx_header *)(intptr_t)h->rc;
+            bool all = true;
+            if (h->tag == ARRAY_TAG && h->refs) all = end_elements(h, 0, *(const int64_t *)(h + 1), &dead);
+            else
+                for (uint32_t refs = h->refs; refs; refs &= refs - 1)
+                    all &= end_take((int64_t *)(h + 1) + __builtin_ctz(refs), &dead);
+            if (all) {
+                block_free(h);
+                STAT(count.free++);
+                continue;
+            }
+            fx_header *next = atomic_load_explicit(&e->left, memory_order_relaxed);
+            do h->rc = (int64_t)(intptr_t)next;
+            while (!atomic_compare_exchange_weak_explicit(&e->left, &next, h, memory_order_relaxed, memory_order_relaxed));
+        }
+    }
+    return e->a;
+}
+
+/* Release the elements of the dead array `a`: false if it still has some, for the caller. */
+static bool elements_end(fx_header *a) {
+    static fx_site site; /* only the program's own thread uses it */
+    fx_end e = {.a = a};
+    int64_t len = *(const int64_t *)(a + 1);
+    if (failure || !atomic_load_explicit(&lanes_on, memory_order_relaxed)) end_part(&e, 0, len);
+    else fx_lanes(a, 0, len, end_part, &e, &site);
+    for (fx_header *h = e.left, *next; h; h = next) {
+        next = (fx_header *)(intptr_t)h->rc;
+        h->rc = (int64_t)(intptr_t)pending;
+        pending = h;
+    }
+    return !e.shared;
+}
+
 /* ---- a fork of independent calls ----
 
    `fx_fork` runs the `n` sides of a call site that would run them one after another: `run(env, i, out, dest)` runs side `i`
@@ -1017,13 +1223,20 @@ void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *e
    So does one whose calls are longer, but below DOUBT_NS, and gain nothing: waking the others may cost more than they save.
    To know, the site runs PAIRS calls with other threads and as many without, and compares the best times.
 
+   The sides of a loop cut into runs whose sum may overflow (`AGAIN`, `Reductions`) may fail where the loop in order does not,
+   or otherwise. There a failure of any side is discarded, and the fork gives the highest value for each result, as it does
+   where the first fork of a loop (after `fx_runs`) runs nothing. The caller, which gets it for the whole loop too, then
+   runs the loop in order.
+
    A failure of a side in another thread is discarded, and the caller runs that side again when it gets there, all sides before
-   it done: the failure is then the one the sequential code has.
+   it done: the failure is then the one the sequential code has. Where the caller checks the result of a side before it would
+   run the next (`AHEAD`), that check comes first. So a failure of a side but the first is discarded in every thread, and
+   `fx_fork` returns how many sides ended before it: the caller then runs that side itself, after its checks.
 
    FX_CHECK_FREE (test builds): the first calls of each site fork at once, whatever they cost, and wait for takers. */
 
 #define MAX_SIDES 8
-enum { TESTED = 1, FLAT = 2, WORDS = 8 }; /* of the flags; from bit `WORDS` on, how many words the results have */
+enum { TESTED = 1, FLAT = 2, AHEAD = 4, AGAIN = 8, WORDS = 8 }; /* of the flags; from bit `WORDS` on, how many words the results have */
 typedef int64_t fx_results[8 * MAX_SIDES];
 LANE fx_results fx_forked;
 
@@ -1079,6 +1292,19 @@ static void task_run(const void *x) {
     k->t->run(k->t->env, k->t->i, k->t->out, k->t->framed ? k->area : NULL);
 }
 
+/* Run `t`, which this thread has taken, with a failure discarded. */
+static void task_do(fx_task *t) {
+    const fx_split *in = forks.in;
+    int depth = forks.depth, base = forks.base;
+    forks.in = t->in, forks.depth = t->depth, forks.base = forks.mine->top;
+    fx_area area = {NULL, NULL, NULL}; /* on this stack: other threads read the task while the top moves */
+    bool ok = lane_try(task_run, &(fx_taken){t, &area});
+    if (ok) t->area = area;
+    else area_free(&area);
+    forks.in = in, forks.depth = depth, forks.base = base;
+    atomic_store_explicit(&t->state, ok ? DONE : FAILED, memory_order_release);
+}
+
 /* Take a task of any thread, and run it. Whether there was one. */
 static bool fork_help(void) {
     for (int i = 0; i <= lanes_limit() - 1; i++) {
@@ -1087,15 +1313,7 @@ static bool fork_help(void) {
         for (int k = 0; k < top; k++) {
             fx_task *t = &d->task[k];
             if (atomic_load_explicit(&t->state, memory_order_relaxed) != READY || !task_take(t, TAKEN)) continue;
-            const fx_split *in = forks.in;
-            int depth = forks.depth, base = forks.base;
-            forks.in = t->in, forks.depth = t->depth, forks.base = forks.mine->top;
-            fx_area area = {NULL, NULL, NULL}; /* on this stack: other threads read the task while the top moves */
-            bool ok = lane_try(task_run, &(fx_taken){t, &area});
-            if (ok) t->area = area;
-            else area_free(&area);
-            forks.in = in, forks.depth = depth, forks.base = base;
-            atomic_store_explicit(&t->state, ok ? DONE : FAILED, memory_order_release);
+            task_do(t);
             return true;
         }
     }
@@ -1131,13 +1349,27 @@ static void forks_leave(void) {
     if (forks.on) forks_settle(forks.base);
 }
 
+/* Run side `i` here, for a caller that does all again if this fails: whether it did not. */
+static bool side_try(fx_sides run, const void *env, int64_t i, int64_t *out) {
+    const fx_split *in = forks.in;
+    int depth = forks.depth, base = forks.base;
+    fx_task t = {.run = run, .env = env, .i = i, .out = out};
+    forks.base = forks.mine->top;
+    bool ok = lane_try(task_run, &(fx_taken){&t, NULL});
+    forks.in = in, forks.depth = depth, forks.base = base;
+    return ok;
+}
+
+/* `fx_fork` in a side, or at the root: -1 if a side failed and the caller does all again. */
 static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flags, fx_area *const *dest) {
     fx_deque *d = forks.mine;
     int base = d->top;
     if (forks.depth >= root.limit || base + n > SLOTS) return 0;
-    if (flags & TESTED)
+    bool again = flags & AGAIN, failed = false;
+    if (flags & (TESTED | AGAIN))
         for (const fx_split *s = forks.in; s; s = s->outer)
             if (atomic_load_explicit(&s->stopped, memory_order_relaxed)) {
+                if (again) return -1;
                 memset(fx_forked, 0, sizeof fx_forked);
                 fx_abort(INT64_MIN, 0, NULL); /* no handler has this effect */
                 return 1;
@@ -1160,25 +1392,32 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
 #ifdef FX_CHECK_FREE
     for (int64_t t = now_ns(); root.patient && atomic_load(&d->task[base].state) == READY && now_ns() - t < 20000;) sched_yield();
 #endif
-    run(env, 0, out, dest ? dest[0] : NULL);
-    for (i = 1; i < n && !failure; i++) {
+    if (again) failed = !side_try(run, env, 0, out);
+    else run(env, 0, out, dest ? dest[0] : NULL);
+    for (i = 1; i < n && !failure && !failed; i++) {
         fx_task *t = &d->task[base + i - 1];
-        if (!task_take(t, FREE)) {
-            int state;
-            for (int tries = 0; (state = atomic_load_explicit(&t->state, memory_order_acquire)) < DONE;)
-                if (fork_help()) tries = 0;
-                else lane_pause(&tries);
-            atomic_store_explicit(&t->state, FREE, memory_order_relaxed);
-            if (state == DONE) {
-                if (t->framed) area_link(dest[i], &t->area);
-                continue;
-            }
+        if (flags & AHEAD && task_take(t, TAKEN)) task_do(t);
+        else if (!(flags & AHEAD) && task_take(t, FREE)) {
+            if (again) failed = !side_try(run, env, i, out);
+            else run(env, i, out, dest ? dest[i] : NULL);
+            continue;
         }
-        run(env, i, out, dest ? dest[i] : NULL);
+        int state;
+        for (int tries = 0; (state = atomic_load_explicit(&t->state, memory_order_acquire)) < DONE;)
+            if (fork_help()) tries = 0;
+            else lane_pause(&tries);
+        atomic_store_explicit(&t->state, FREE, memory_order_relaxed);
+        if (state == DONE) {
+            if (t->framed) area_link(dest[i], &t->area);
+        } else if (again) failed = true;
+        else if (flags & AHEAD) break;
+        else run(env, i, out, dest ? dest[i] : NULL);
     }
-    if (failure) {
+    if (i < n || failure || failed) {
         atomic_store(&here.stopped, true);
         forks_settle(base);
+    }
+    if (failure) {
         /* The caller drops the first result, as it does where the call after it fails. The others it sees only as far as it
            does not test for a failure: as null. */
         for (int64_t k = 1; k < i - 1; k++)
@@ -1187,6 +1426,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
     atomic_store_explicit(&d->top, base, memory_order_relaxed);
     forks.depth--;
     forks.in = here.outer;
+    if (failed) return -1;
     memcpy(fx_forked, out, (size_t)(flags >> WORDS) * sizeof *out);
     return i;
 }
@@ -1241,7 +1481,7 @@ fork_root(fx_sides run, const void *env, int64_t n, int32_t flags, fx_calls *sit
 
 /* `flags`: TESTED if the caller tests for a failure after each side, FLAT, and how many words the results have. `dest`:
    for each side the area its result goes to, null for the heap; null if all are. */
-int64_t fx_fork(fx_sides run, const void *env, int64_t n, int32_t flags, fx_calls *site, fx_area *const *dest) {
+static inline int64_t fork_offer(fx_sides run, const void *env, int64_t n, int32_t flags, fx_calls *site, fx_area *const *dest) {
     if (forks.on) return fork_sides(run, env, n, flags, dest);
     if (lane_exit || lanes_limit() < 2) return 0;
     if (site->skip) {
@@ -1250,6 +1490,16 @@ int64_t fx_fork(fx_sides run, const void *env, int64_t n, int32_t flags, fx_call
     }
     return fork_root(run, env, n, flags, site, dest);
 }
+int64_t fx_fork(fx_sides run, const void *env, int64_t n, int32_t flags, fx_calls *site, fx_area *const *dest) {
+    if (!(flags & AGAIN)) return fork_offer(run, env, n, flags, site, dest);
+    bool first = runs_first;
+    runs_first = false;
+    int64_t done = fork_offer(run, env, n, flags, site, dest);
+    if (done > 0 || (done == 0 && !first)) return done;
+    memset(fx_forked, 0xff, (size_t)(flags >> WORDS) * sizeof *fx_forked);
+    return n;
+}
+void fx_runs(void) { runs_first = true; }
 #else
 typedef int64_t fx_results[64];
 fx_results fx_forked;
@@ -1257,9 +1507,12 @@ int64_t fx_fork(
     void (*run)(const void *, int64_t, int64_t *, fx_area *), const void *env, int64_t n, int32_t flags, void *site,
     fx_area *const *dest
 ) {
-    (void)run, (void)env, (void)n, (void)flags, (void)site, (void)dest;
-    return 0;
+    (void)run, (void)env, (void)site, (void)dest;
+    if (!(flags & 8)) return 0; /* `AGAIN` */
+    memset(fx_forked, 0xff, (size_t)(flags >> 8) * sizeof *fx_forked);
+    return n;
 }
+void fx_runs(void) {}
 
 void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *env, fx_site *site) {
     (void)a, (void)site;

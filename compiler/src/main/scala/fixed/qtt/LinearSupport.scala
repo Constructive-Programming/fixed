@@ -1,10 +1,10 @@
 package fixed.qtt
 
-import fixed.CompilationUnit
 import fixed.ast.*
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, TypeF, render}
-import fixed.typer.{Members, Stdlib, TyperState}
-import fixed.util.{Diagnostic, Span}
+import fixed.diagnostics.Diagnostic
+import fixed.source.Span
+import fixed.typer.{Members, Program, Stdlib, TyperState}
 
 import LinearEffects.OpKey
 
@@ -42,7 +42,7 @@ object LinearEffects:
     }.flatten
 
   /** The declared effects of the unit, its imported interfaces, the prelude, and stdlib modules. */
-  def declaredEffects(unit: CompilationUnit, symbols: SymbolTable): List[(Trees.EffectDecl, SymbolId)] =
+  def declaredEffects(unit: Program, symbols: SymbolTable): List[(Trees.EffectDecl, SymbolId)] =
     val own = effectsIn(unit.items, symbols.scope, symbols)
     val imported = unit.externalModules.toList.sortBy(_._1).flatMap { (pkg, items) =>
       val scope = symbols.modules.getOrElse(pkg, symbols.scope)
@@ -55,18 +55,18 @@ object LinearEffects:
     (own ++ imported ++ effectsIn(Stdlib.prelude, symbols.prelude, symbols) ++ stdlib).distinctBy(_._2)
 
   private def effectSymbols(
-      unit: CompilationUnit,
+      unit: Program,
       symbols: SymbolTable,
       matches: Trees.EffectDecl => Boolean
   ): Set[SymbolId] =
     declaredEffects(unit, symbols).collect { case (d, sym) if matches(d) => sym }.toSet
 
   /** The declared linear effects of the unit, its imported interfaces, stdlib modules, and the prelude. */
-  def declaredLinear(unit: CompilationUnit, symbols: SymbolTable): Set[SymbolId] =
+  def declaredLinear(unit: Program, symbols: SymbolTable): Set[SymbolId] =
     effectSymbols(unit, symbols, _.isLinear)
 
   /** The declared multi-shot effects of the unit, its imported interfaces, stdlib modules, and the prelude. */
-  def declaredMultishot(unit: CompilationUnit, symbols: SymbolTable): Set[SymbolId] =
+  def declaredMultishot(unit: Program, symbols: SymbolTable): Set[SymbolId] =
     effectSymbols(unit, symbols, _.isMultishot)
 
   /** The effects with at least one operation whose declared contract is `multishot`. */
@@ -83,7 +83,7 @@ object LinearEffects:
     ResumptionKind.effective(e.modifier, Trees.resumptionOf(m), Members.abortive(symbols, effect, m.name))
 
   /** The effective declared resumption contracts of every resumable operation, by `(effect, operation)`. */
-  def declaredContracts(unit: CompilationUnit, symbols: SymbolTable): Map[(SymbolId, String), ResumptionKind] =
+  def declaredContracts(unit: Program, symbols: SymbolTable): Map[(SymbolId, String), ResumptionKind] =
     declaredEffects(unit, symbols).flatMap { (e, sym) =>
       e.members.collect { case m: Trees.FnLike =>
         effectiveContract(e, m, sym, symbols).map((sym, m.name) -> _)
@@ -93,7 +93,7 @@ object LinearEffects:
   /** Declaration-level rule E3.5 problems for the unit's own effects: abortive operations with a linear contract,
     * explicit modifiers on abortive operations, and conflicting per-operation modifiers under a uniform effect.
     */
-  def declarationProblems(unit: CompilationUnit, symbols: SymbolTable): List[(Span, String)] =
+  def declarationProblems(unit: Program, symbols: SymbolTable): List[(Span, String)] =
     effectsIn(unit.items, symbols.scope, symbols).flatMap { (e, sym) =>
       e.members.toList.collect { case m: Trees.FnLike => m }.flatMap { m =>
         val abortive = Members.abortive(symbols, sym, m.name)
@@ -128,7 +128,7 @@ object LinearEffects:
     }
 
   /** The `impossible as ctor` mappings of a unit's satisfactions, by data type, capability and constructor. */
-  def impossibleConstructors(unit: CompilationUnit, symbols: SymbolTable): Map[(SymbolId, SymbolId, String), String] =
+  def impossibleConstructors(unit: Program, symbols: SymbolTable): Map[(SymbolId, SymbolId, String), String] =
     unit.items.collect { case d: Trees.SatisfiesDecl => d }.flatMap { d =>
       val data = symbols.scope.get(d.typeName).filter(symbols(_).kind == SymKind.Data)
       val cap = d.capRef match
@@ -156,7 +156,7 @@ final case class LinearResult(
   * its subject, never a global fact about an operation.
   */
 object LinearCheck:
-  def run(unit: CompilationUnit, symbols: SymbolTable, typing: TyperState): LinearResult =
+  def run(unit: Quantified, symbols: SymbolTable, typing: TyperState): LinearResult =
     LinearChecker(unit, symbols, typing).run()
 
 final private[qtt] case class Issue(

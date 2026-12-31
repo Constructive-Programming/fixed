@@ -38,7 +38,7 @@ theorem false_premise {p : Prop} [Decidable p] (h : ¬p) (v : α) : (unchecked p
 
 /-- **After what ended.** `post` is what `x` gives where it returns: the refinement of its result, or the
     condition that an early abort tested. What follows may rely on it. So it is sound to hand such facts to the
-    code after an early abort, which the compiler does not do yet (gap 9 of `docs/feature-matrix.md`). -/
+    code after an early abort (Rule E3.6.d, item 2). -/
 theorem after_ok {x : Out ε α} {k : α → Out ε β} {post : α → Prop} (hx : x ≠ .wrong)
     (hp : ∀ v, x = .ok v → post v) (hk : ∀ v, post v → k v ≠ .wrong) : x.bind k ≠ .wrong := by
   cases x with
@@ -106,5 +106,15 @@ theorem repeated_ok {p : Prop} [Decidable p] {x : Out ε α} {y : Out ε β} (e 
       inLanes x ((checked p e ()).bind fun _ => y) ≠ .wrong := by
   refine lanes_same trivial (fun _ => hx) fun _ => ?_
   by_cases h : p <;> simp [checked, h, Out.bind, hy]
+
+/-- **A lane need not wait for a check that it does not rely on.** The check `q` of what the first call gives counts as a
+    part of that call: where it fails, its failure is the first, whatever the lane beside it did. That `y` is right
+    without `q` is a premise. Of a check of arithmetic it holds, as no proof uses that one passed. -/
+theorem ahead_ok {q : α → Prop} [∀ v, Decidable (q v)] {x : Out ε α} {y : Out ε β} (e : ε) (hx : x ≠ .wrong)
+    (hy : y ≠ .wrong) :
+    let first := x.bind fun v => checked (q v) e v
+    inLanes first y = inOrder first y ∧ inLanes first y ≠ .wrong := by
+  refine lanes_same trivial (fun _ => ?_) fun _ => hy
+  exact after_ok (post := fun _ => True) hx (fun _ _ => trivial) fun v _ => by unfold checked; split <;> simp
 
 end Fixed.Facts

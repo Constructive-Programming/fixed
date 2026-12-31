@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, SourceFile}
+import fixed.diagnostics.DiagCode
+import fixed.source.SourceFile
 
 /** Singular coherence through `extends` (Rule 8.4.e, `E066`): a satisfaction of a capability that extends a singular
   * one reaches it, so inheritance can neither satisfy it for a foreign type nor install a second, conflicting release.

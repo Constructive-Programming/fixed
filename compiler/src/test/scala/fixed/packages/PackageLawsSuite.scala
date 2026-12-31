@@ -3,8 +3,9 @@ package fixed.packages
 import java.nio.file.{Files, Path}
 
 import fixed.SlowTests
+import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.driver.{CompiledPackage, PackageCompiler}
 import fixed.prover.PropStatus
-import fixed.util.{DiagCode, Diagnostic}
 
 /** The props of a dependency's capability as obligations of a program's own types (`spec/properties.md` Rules P3.1.b
   * and P7.7.a, `spec/compilation_model.md` Rule CM7.2).

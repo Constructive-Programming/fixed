@@ -2,7 +2,7 @@ package fixed.qtt
 
 import fixed.compileCode
 import fixed.core.Type
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 class OwnershipShapeSuite extends munit.FunSuite:
   private val base = """use std.io.Console

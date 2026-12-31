@@ -1,0 +1,30 @@
+// Every member that the built-in array has from `Folding`, `Functor` and `Parallel`, called on an array and through a
+// bound: the prelude's bodies, at a word, a small number and a string.
+use std.io.Console
+
+fn upto(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i.wrappingMul(3))
+
+fn words(n: u64) -> Array of String = Updating.tabulate(n, (i) -> s"w$i")
+
+fn text(xs: C is Folding of A, f: A -> String) -> String = xs.foldRight("", (x, acc) -> f(x).concat(";").concat(acc))
+
+fn each(xs: C is Functor of A, f: A -> B) -> C of B = xs.map(f)
+
+fn lanes(xs: C is Parallel of u64) -> String = xs.parMap((x) -> x.wrappingAdd(1)).parFoldMap((x) -> x.show().concat(","))
+
+fn main() -> () with Console =
+    let xs = upto(5)
+    Console.printLine(text(xs, (x) -> x.show()))
+    Console.printLine(text(xs.map((x) -> x.wrappingMul(2)), (x) -> x.show()))
+    Console.printLine(text(xs.map((x) -> x % 2 == 0), (x) -> x.show()))
+    Console.printLine(text(xs.map((x) -> (x, x.show())), (p) -> p.show()))
+    Console.printLine(text(words(3).map((w) -> w.concat("!")), (w) -> w))
+    Console.printLine(text(each(xs, (x) -> s"<$x>"), (w) -> w))
+    Console.printLine(text(each(words(3), (w: String) -> w.bytes().size()), (n) -> n.show()))
+    Console.printLine(xs.map((x) -> x.wrappingAdd(1)).fold(0, (n: u64, x) -> n.wrappingMul(10).wrappingAdd(x)).show())
+    Console.printLine(xs.find((x) -> x > 7).fold((x) -> x.show(), () -> "none"))
+    Console.printLine(xs.find((x) -> x > 70).fold((x) -> x.show(), () -> "none"))
+    Console.printLine(xs.foldMap((x) -> x.show()))
+    Console.printLine(xs.parMap((x) -> x.wrappingMul(5)).parFoldMap((x) -> x.show().concat(".")))
+    Console.printLine(lanes(xs))
+    Console.printLine(upto(0).map((x) -> x.wrappingAdd(1)).size().show())

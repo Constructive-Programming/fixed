@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.render
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** The sum of capabilities (`spec/type_system.md` Rule 6.2): member identity, and the resolution of
   * a name that several members answer to.
@@ -145,7 +145,7 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(
       typedUnit(code).diags.map(d => (d.severity, d.code, d.span.start, d.message)),
       List((
-        fixed.util.Severity.Warning,
+        fixed.diagnostics.Severity.Warning,
         DiagCode.W069,
         code.indexOf("fn get -> String"),
         "Sub.get takes the parameter types of Base.get with another result: no argument tells them apart, " +
@@ -349,7 +349,7 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
     check("{TaskQueue push -> a, -push}", "-push", DiagCode.T003, "`push` is named twice in this block")
     val twice = blockCaps + "fn f(x: is TaskQueue + {TaskQueue -front}) -> u8 = 0\n"
     assertEquals(
-      Namer.index(parsed(fixed.util.SourceFile.fromString("<unit>", twice)))._2.map(d =>
+      Namer.index(parsed(fixed.source.SourceFile.fromString("<unit>", twice)))._2.map(d =>
         (d.code, d.span.start, d.message)
       ),
       List((
@@ -400,7 +400,7 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
   test("Rule 6.2.f: a block is not written after satisfies, nor on a name that is not a capability"):
     val code = blockCaps + "data Q:\n    Q(a: u8)\nQ satisfies {TaskQueue -front}\n"
     assertEquals(
-      Namer.index(parsed(fixed.util.SourceFile.fromString("<unit>", code)))._2.map(d =>
+      Namer.index(parsed(fixed.source.SourceFile.fromString("<unit>", code)))._2.map(d =>
         (d.code, d.span.start, d.message)
       ),
       List((
@@ -411,7 +411,7 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
     )
     val data = "data D:\n    D\nfn f(x: is {D m -> n}) -> u8 = 0\n"
     assertEquals(
-      Namer.index(parsed(fixed.util.SourceFile.fromString("<unit>", data)))._2.map(d =>
+      Namer.index(parsed(fixed.source.SourceFile.fromString("<unit>", data)))._2.map(d =>
         (d.code, d.span.start, d.message)
       ),
       List((DiagCode.T005, data.indexOf("{D m -> n}"), "a block of D, which is not a capability"))
@@ -427,7 +427,7 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
     for decl <- List("cap B extends TaskQueue + {TaskQueue -front}\n", "type B = TaskQueue + {TaskQueue -front}\n") do
       val code = blockCaps + decl
       assertEquals(
-        Namer.index(parsed(fixed.util.SourceFile.fromString("<unit>", code)))._2.map(d => (d.code, d.span.start)),
+        Namer.index(parsed(fixed.source.SourceFile.fromString("<unit>", code)))._2.map(d => (d.code, d.span.start)),
         List((DiagCode.T003, code.indexOf("{TaskQueue -front}"))),
         decl
       )

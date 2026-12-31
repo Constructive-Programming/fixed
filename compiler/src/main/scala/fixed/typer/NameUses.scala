@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.util.Span
+import fixed.source.Span
 
 /** The replacement of names where they are used, before the names are indexed: a parameter, a `let`, a nested function
   * or a pattern hides a name as it hides a function.

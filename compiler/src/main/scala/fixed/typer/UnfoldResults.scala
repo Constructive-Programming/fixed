@@ -1,7 +1,8 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Met, SymbolId, Type}
+import fixed.core.{SymbolId, Type}
+import fixed.source.Span
 
 /** The refinement of what a derived `fold` gives of an `unfold` it is called on (`spec/effects.md` Rule E3.6.e, "Where a
   * refinement is established"). By induction on the value that the `unfold` builds: an integer field has the refinement
@@ -29,10 +30,19 @@ object UnfoldResults:
 
   /** `direct`, `s` after the prover was asked for the refinements of `met` on `arg` itself, unless it did not show them
     * and `arg` is a `fold` of an `unfold`: then they are established of each value they rest on, with `E107` at the ones
-    * that the functions of the `fold` return without them.
+    * that the functions of the `fold` return without them. The result has them once the code of `arg` has returned, on
+    * which the code at `at` relies ([[Reliance]]).
     */
-  def established(s: TyperState, met: Met, ty: Type, arg: Tree, direct: TyperState): TyperState =
-    if direct.errors == s.errors then direct else inducted(s, met, ty, arg).getOrElse(direct)
+  def established(s: TyperState, met: Met, ty: Type, arg: Tree, at: Span, direct: TyperState)(using
+      ctx: Context
+  ): TyperState =
+    if direct.errors == s.errors then direct
+    else
+      inducted(s, met, ty, arg).fold(direct) { found =>
+        val reliance = Reliance(s, ctx, at, callee = false)
+        reliance.needed(reliance.code(arg, ctx.local))
+        found
+      }
 
   private def inducted(s: TyperState, met: Met, ty: Type, arg: Tree): Option[TyperState] =
     for
@@ -43,7 +53,7 @@ object UnfoldResults:
       steps = fold.args.toList.flatten.collect { case l: Trees.LambdaExpr => l } if steps.size == variants.size
     yield
       def shown(si: TyperState, e: Tree, more: Map[SymbolId, Met]): TyperState =
-        s.contextOf(e).fold(si)(at => Ranges.establish(si, met, ty, e)(using at.copy(met = at.met ++ more)))
+        s.contextOf(e).fold(si)(at => Ranges.establish(si, met, ty, e, e.span)(using at.copy(met = at.met ++ more)))
       variants.zip(steps).foldLeft(s) { case (before, (v, step)) =>
         val values = made.filter(_.method == v.name).map(_.args.getOrElse(Nil))
         val (after, having) = s.symbols.fieldsOf(v.id).toList.zipWithIndex.foldLeft((before, Set.empty[Int])) {

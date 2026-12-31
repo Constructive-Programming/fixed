@@ -1,9 +1,9 @@
 package fixed.typer
 
-import fixed.ast.*
+import fixed.ast.{Tree, Trees}
 import fixed.core.*
+import fixed.diagnostics.DiagCode
 import fixed.prover.{CmpOp, Formula, Obligation, Term}
-import fixed.util.DiagCode
 
 /** What the program's data types say of their own sizes (`spec/stdlib.md` Rule S4.16.c): the `size` a satisfaction gives a
   * type, or the `width` and the `height`, as a term over the type's fields, and which laws of `DenseIndexed`, `Updating`
@@ -96,7 +96,7 @@ object OwnSizes:
     found.toMap
 
   private def goal(s: TyperState, at: Tree): Option[RangeGoal] =
-    s.contextOf(at).map(RangeGoal(s, _, None, at.span, arrays = true, branches = true))
+    s.contextOf(at).map(RangeGoal(s, _, at.span, arrays = true))
 
   private def own(s: TyperState, body: Tree): Option[Own] =
     for
@@ -137,7 +137,9 @@ object OwnSizes:
     */
   private def ends(s: TyperState, g: RangeGoal, e: Tree, f: Trees.FnLike): Boolean =
     optional(e).contains("none") || {
-      read(s, e, "Updating").foreach((a, j) => g.sizeHere(a).zip(g.here(j)).foreach(g.placed))
+      read(s, e, "Updating").foreach((a, j) =>
+        g.sizeHere(a).zip(g.here(j)).foreach((n, x) => g.hyps ++= g.placed(n, x))
+      )
       valid(g, f, List(Ranges.sizeOf)).exists(g.shows)
     }
 

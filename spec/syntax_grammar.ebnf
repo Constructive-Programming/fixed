@@ -3,20 +3,30 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.34
+   Status:        DRAFT v0.4.36
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
    Last revised:  2026-12-30
 
-   Refinements in v0.4.34
+   Refinements in v0.4.36
    ----------------------
    `RefinedType` may start with `Self` (owner's decision of 2026-12-30):
    `-> Self is ofSides(width, height)`.
 
-   Refinements in v0.4.33
+   Refinements in v0.4.35
    ----------------------
    `FnParam` may end its type in `else` and an effect (owner's decision
-   of 2026-12-30; spec/effects.md Rule E3.6.e.14): what a call performs
+   of 2026-12-30; spec/effects.md Rule E3.6.e.16): what a call performs
    that does not prove the refinement of the parameter.
+
+   Refinements in v0.4.34
+   ----------------------
+   OfArg: a number may be negative (`Signed of (-3, 9)`), as the default
+   of an OfValueParam could be already.
+
+   Refinements in v0.4.33
+   ----------------------
+   HandlerClause: the parameter list of an operation clause is optional,
+   as the compiler has always read it (`Overflow.overflow => …`).
 
    Refinements in v0.4.32
    ----------------------
@@ -1124,7 +1134,7 @@ OfArgList
    The parser disambiguates on the next token after the leading IDENT:
      - `IDENT : ...`        → OfValueParam with type
      - `IDENT = ...`        → OfValueParam with default but no type
-     - LITERAL              → LiteralExpr
+     - LITERAL, `-`         → LiteralExpr, a number with its sign
      - otherwise            → TypeExpr.
    Phantom-ness of type parameters is inferred from usage (see
    spec/type_system.md §5.9), not declared via syntax. *)
@@ -1132,7 +1142,7 @@ OfArgList
    argument (`Resource of (Console + Fail of IOError)`, spec/effects.md §8.4). *)
 OfArg
     = OfValueParam
-    | LiteralExpr
+    | "-"? LiteralExpr
     | EffectBound "+" EffectBound ( "+" EffectBound )*
     | TypeExpr
     ;
@@ -1541,7 +1551,7 @@ HandlerClauseList
     ;
 
 HandlerClause
-    = UPPER_IDENT "." LOWER_IDENT "(" HandlerParamList? ")" "=>" BlockTail
+    = UPPER_IDENT "." LOWER_IDENT ( "(" HandlerParamList? ")" )? "=>" BlockTail
     | "return" "(" Pattern ")" "=>" BlockTail
     ;
 

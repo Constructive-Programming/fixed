@@ -1,0 +1,90 @@
+// An `if` or a `match` that calls a function, or builds a value and may fail, does not keep the calls around it in order
+// either: it is a side of its own, or a step of the side that needs it (spec/quantities.md Rule Q5.13.a).
+use std.io.Console
+
+data Best:
+    No
+    Is(value: u64)
+
+data Note:
+    None
+    Some(text: String)
+
+data Tree:
+    Leaf
+    Node(left: Tree, note: Note, right: Tree)
+
+rec fn slow(n: u64, s: u64) -> u64 = if n == 0: s else: slow(n - 1, (s % 1000003).wrappingMul(7).wrappingAdd(n))
+
+fn odd(n: u64) -> u64 with Fail of u64 = if n % 7 == 3: Fail.fail(n) else: n
+
+rec fn text(t: Tree) -> String =
+    match t:
+        Tree.Leaf => "."
+        Tree.Node(l, n, r) =>
+            let s = match n:
+                Note.None => "-"
+                Note.Some(s) => s
+            text(l).concat(s).concat(text(r))
+
+rec fn noted(i: u64) -> Tree =
+    if i == 0: Tree.Leaf
+    else: Tree.Node(noted(i - 1), if i > 3: Note.Some(slow(300, i).show()) else: Note.None, noted(i - 1))
+
+// The next call of itself takes what the `match` gives.
+rec fn matched(i: u64, best: Best) -> u64 =
+    if i == 0: slow(3000, match best:
+        Best.No => 1
+        Best.Is(n) => n
+    )
+    else:
+        let x = matched(i - 1, best)
+        let n = match best:
+            Best.No => 7
+            Best.Is(k) => slow(k, i)
+        x.wrappingAdd(matched(i - 1, Best.Is(n % 100)))
+
+// It fails in a function that it calls, at the leaves, and in a branch of its own beside one that builds a value.
+rec fn fails(i: u64, at: u64) -> u64 with Fail of u64 =
+    if i == 0: if at == 20: Fail.fail(at) else: slow(3000, at)
+    else: fails(i - 1, at).wrappingAdd(if i > 3: odd(at) else: 2).wrappingAdd(fails(i - 1, at.wrappingAdd(1)))
+
+rec fn chosen(i: u64, at: u64) -> Tree with Fail of u64 =
+    if i == 0: Tree.Leaf
+    else:
+        let l = chosen(i - 1, at)
+        let n = if i > 3: Note.None else: if at == 9: Fail.fail(i) else: Note.Some(at.show())
+        Tree.Node(l, n, chosen(i - 1, at.wrappingAdd(1)))
+
+rec fn twice(i: u64) -> u64 =
+    if i < 2: slow(2000, i)
+    else:
+        let a = twice(i - 1)
+        let b = if i > 3: slow(i, 1) else: 2
+        let c = twice(i - 2)
+        let d = if i > 4: slow(i, 2) else: 3
+        a.wrappingAdd(b).wrappingMul(c).wrappingAdd(d).wrappingAdd(twice(i / 2))
+
+// In order, since it prints.
+rec fn prints(i: u64) -> u64 with Console =
+    if i == 0: 1
+    else:
+        let x = prints(i - 1)
+        if i > 1: Console.printLine(i.show()) else: ()
+        x.wrappingAdd(prints(i - 1))
+
+fn shown(r: () -> String with Fail of u64) -> String =
+    handle r():
+        Fail.fail(e) => "failed ".concat(e.show())
+        return(s) => s
+
+fn main() -> () with Console =
+    Console.printLine(text(noted(5)))
+    Console.printLine(matched(6, Best.No).show())
+    Console.printLine(shown(() -> fails(6, 4).show()))
+    Console.printLine(shown(() -> fails(6, 9).show()))
+    Console.printLine(shown(() -> fails(6, 15).show()))
+    Console.printLine(shown(() -> text(chosen(5, 0))))
+    Console.printLine(shown(() -> text(chosen(5, 7))))
+    Console.printLine(twice(8).show())
+    Console.printLine(prints(3).show())

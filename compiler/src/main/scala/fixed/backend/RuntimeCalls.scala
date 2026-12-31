@@ -25,10 +25,11 @@ object RuntimeCalls:
       "fx_str_concat",
       append,
       "fx_str_eq",
-      "fx_bytes_empty",
-      "fx_bytes_cons",
-      "fx_bytes_slice"
+      Arrays.Part
     ) ++ EmitArrays.reads ++ Accessors.runtime ++ Variants.operations
+
+  /** Whether `f` is pure and only reads its arguments. */
+  def compares(f: String): Boolean = pure(f) && table.get(f).exists(c => !c.fresh && c.owns.isEmpty)
 
   private def builds(what: String, by: String = "", owns: Set[Int] = Set.empty) = Call(fresh = true, owns, what, by)
   private def reads(by: String = "") = Call(fresh = false, Set.empty, "", by)
@@ -43,9 +44,6 @@ object RuntimeCalls:
       "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
       "fx_read_all" -> builds("byte buffer", "`readAll`"),
       "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
-      "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
-      "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
-      "fx_bytes_slice" -> builds("byte buffer", "`Bytes.tail`"),
       "fx_table" -> builds("capability table"),
       "fx_alloc" -> builds("cell"),
       "fx_alloc_at" -> builds("cell"),
@@ -61,6 +59,7 @@ object RuntimeCalls:
       "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
       "fx_suppressed_payload" -> reads("`payload` of a suppressed failure"),
       "fx_array_new" -> builds("array", "`tabulate`"),
+      Arrays.Part -> builds("array", "`Sequencing`", Set(0)),
       Arrays.Own -> builds("array", "`set`", Set(0)),
       Arrays.Alone -> builds("array", "`set`", Set(0)),
       "fx_ev_get" -> builds("handler clause"),
@@ -97,6 +96,8 @@ object RuntimeCalls:
       Map(
         FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""),
         FlatValues.word -> reads(),
+        FlatValues.joinLent -> reads(),
+        FlatValues.wordLent -> reads(),
         "fx_slot_fit" -> builds("value", owns = Set(0))
       ) ++
       Variants.operations.map(_ -> reads()) ++
@@ -109,6 +110,7 @@ object RuntimeCalls:
         "fx_hole",
         "fx_lanes",
         "fx_fork",
+        Forks.retried,
         "fx_dup",
         "fx_panic_arith",
         "fx_panic_decode",
@@ -134,6 +136,8 @@ object RuntimeCalls:
         "fx_slot_copy",
         "fx_slot_dup",
         "fx_slot_drop",
+        "fx_framed",
+        "fx_slot_framed",
         "fx_unfit",
         "fx_data_get",
         "fx_data_tag",

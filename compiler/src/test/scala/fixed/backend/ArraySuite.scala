@@ -1,7 +1,8 @@
 package fixed.backend
 
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `set` writes in place on an array held
   * alone and copies a shared one once, with no test; a read past the end aborts with `OutOfBounds` (Rule S4.16.b); an array of a
@@ -139,6 +140,27 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "tested"
     )
 
+  test("Rule S4.16.g: the body of a member has a version for the calls that prove its reads or operations"):
+    val path = java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "member_callers.fixed")
+    val body = """define [^"]*"fx_u_([\w ]+) satisfies \w+: ([\w.]+)(![0-9,]+)?"""".r
+    val made = body.findAllMatchIn(ir("member_callers", java.nio.file.Files.readString(path), Mode.Default))
+      .map(m => s"${m.group(1)}.${m.group(2)}${Option(m.group(3)).getOrElse("")}").toSet
+    assertEquals(
+      made.filter(v => List("One", "Box", "Named").exists(v.startsWith)).toList.sorted,
+      List(
+        "Box of String.step!0",
+        "Box of bool.step",
+        "Named.next!0",
+        "Named.step!0",
+        "One.Self.pick!0",
+        "One.next!0",
+        "One.step",
+        "One.step!0",
+        "One.walk",
+        "One.walk!0,1"
+      )
+    )
+
   test("Rule S4.16.g: the kernels' reads in the neighbourhood of a pixel have no test"):
     def tested(name: String) =
       val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))
@@ -260,19 +282,27 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       .takeWhile(_ != "}").toList
     assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 1, code.mkString("\n"))
 
-  test("a small function with two or three calls is put in their place, one that calls itself or has more is not"):
+  test("a function is put in the place of its calls while its copies stay small, not one that calls itself"):
     val src = header + "fn small(x: u64) -> u64 = if x > 3: x / 3 else: x + 1\n\n" +
       "rec fn down(x: u64) -> u64 with Diverge = if x > 3: down(x / 3).wrappingAdd(1) else: x\n\n" +
       "fn often(x: u64) -> u64 = if x > 7: x / 7 else: x + 3\n\n" +
+      s"fn large(x: u64) -> u64 = x${List.tabulate(30)(i => s".wrappingAdd(x / ${i + 3})").mkString}\n\n" +
       "fn main() -> () with Console + Diverge =\n" +
-      List("small(9)", "small(2)", "down(9)", "down(2)")
+      List("small(9)", "small(2)", "down(9)", "down(2)", "large(1)", "large(2)")
         .appendedAll(List.tabulate(4)(i => s"often($i)")).map(e => s"    Console.printLine($e.show())\n").mkString
     val marked = ir("in_place", src, Mode.Default).linesIterator.filter(_.startsWith("define ")).toList
-    List("small" -> true, "down" -> false, "often" -> false).foreach { (f, is) =>
+    List("small" -> true, "down" -> false, "often" -> true, "large" -> false).foreach { (f, is) =>
       val defined = marked.filter(_.matches(s"""define [^"]*"fx_u_$f[!@"].*"""))
       assert(defined.nonEmpty && defined.forall(_.contains(" alwaysinline {") == is), s"$f: ${defined.mkString("\n")}")
     }
-    check("in_place", src, "3\n3\n4\n2\n3\n4\n5\n6\n")
+    check("in_place", src, "3\n3\n4\n2\n1\n2\n3\n4\n5\n6\n")
+
+  test("a program's code has only functions that something in it names"):
+    for name <- List("forks_known", "lanes_between", "unfold_build") do
+      val source = java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")
+      val code = ir(name, java.nio.file.Files.readString(source), Mode.Default)
+      val named = "@\"fx_u_[^\"]*\"".r.findAllIn(code).toList.groupMapReduce(identity)(_ => 1)(_ + _)
+      assertEquals(named.filter(_._2 == 1).keySet - "@\"fx_u_main\"", Set.empty[String], name)
 
   /** The versions of `callee` that `caller`, or the version of it so named, calls in `modes/<name>.fixed`, each by the entries it leaves out. */
   private def called(name: String, callee: String): String => List[String] =
@@ -333,17 +363,19 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     }
     val _ = check("array_hidden", res + generic + plain + "    Console.printLine(count(() -> \"a\").show())\n", "2\n")
 
-  test("a member of Sequencing that no array but one of u8 has yet is B005, also for a field of a data type"):
+  test("Rule S4.16.c: tail and cons of an array make one cell, also of a field of a data type"):
     val made = header + "data Box:\n    Box(a: Array of u64)\n\n" +
       "fn made(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)\n\nfn main() -> () with Console =\n"
-    List("made(3).tail().show()", "Box.Box(made(3)).a.tail().show()").foreach { e =>
-      val ds = lowered("array_members", made + s"    Console.printLine($e)\n").fold(identity, _ => fail(s"lowered: $e"))
-      assertEquals(ds.filter(_.isError).map(_.code).distinct, List(DiagCode.B005), s"$e: $ds")
+    val size = check("array_tail_none", made + "    Console.printLine(made(3).size().show())\n", "3\n")
+    List("made(3).tail()" -> "2\n", "Box.Box(made(3)).a.tail()" -> "2\n", "Array.cons(7, made(3))" -> "4\n").foreach {
+      (e, out) =>
+        val counts = check("array_tail", made + s"    Console.printLine(($e).size().show())\n", out)
+        counts.foreach((m, c) => assertEquals(c("allocs"), size(m)("allocs") + 1, s"$m: $e"))
     }
 
   test("Rule S4.7.f: an array has ==, an order and show only where its elements have them, also inside a data type"):
     def refused(body: String, element: String = "f64", value: String = "i.toF64()"): List[String] =
-      fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString(
+      fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString(
         "array_lacks.fixed",
         "data Box:\n    Box(a: Array of f64)\n\n" +
           s"fn a(n: u64) -> Array of ($element) = Updating.tabulate(n, (i) -> $value)\n\n$body\n\nfn main() -> () = ()\n"

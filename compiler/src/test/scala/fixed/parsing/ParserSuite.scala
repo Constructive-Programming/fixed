@@ -1,7 +1,6 @@
 package fixed.parsing
-
 import fixed.ast.{Tree, Trees}
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
 /** Parser: expressions and statements; corpus-triage regressions are in [[ParserTriageSuite]]. */

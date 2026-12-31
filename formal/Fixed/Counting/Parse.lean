@@ -47,6 +47,7 @@ def cls (w : String) : Cls :=
   match w.toList.head? with
   | some 'b' | some 's' => .counted
   | some 'h' => .hole
+  | some 'w' => .words
   | _ => .other
 
 def variable' : P (Var × Cls) := do
@@ -102,14 +103,14 @@ end
 
 def fn : P Fn := do
   let kind ← word
-  unless kind == "fn" || kind == "fd" do throw "expected a function"
+  unless kind == "fn" || kind == "fd" || kind == "fl" do throw "expected a function"
   modify fun s => { s with ids := {}, names := #[] }
   let name ← word
   let params ← many do
     let (x, c) ← variable'
     return { var := x, cls := c, borrowed := ← flag }
   let body ← expr
-  return { name, dest := kind == "fd", params, body, names := (← get).names }
+  return { name, dest := kind == "fd", lends := kind == "fl", params, body, names := (← get).names }
 
 partial def programs (done : Array Program := #[]) : P (Array Program) := do
   let s ← get

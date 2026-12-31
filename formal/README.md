@@ -78,7 +78,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
-  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `same_value`: a value does not show what it
+  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `repeated_ok`: a lane may rely on a test
+  that it makes itself. `ahead_ok`: it need not wait for a check that it does not rely on. `same_value`: a value does not show what it
   relies on, so the compiler notes it before it rewrites (`backend/Relied.scala`).
 - `Derived.lean`: the members a declaration gives, on data with an invariant (`docs/feature-matrix.md`, cut 10). `fold_knows`: the function
   given to a derived `fold` may rely on the invariant. `map_keeps`: a `map` keeps it exactly if its function does.
@@ -95,9 +96,14 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `array_laws` and `array_orders`: the same for arrays, whose elements are their fields (Rule S4.7.f). `same_by_position` and
   `compare_by_position`: the loop over positions, with the sizes first or last, computes the derived members.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
-  `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
-- `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
-  `unsigned_same` for a checked sum of unsigned numbers; `signed_differs`: for signed numbers the overflow moves.
+  `lanes_hang` shows why. `no_self_data`: where a function can be given itself, through data or an effect,
+  not every function returns a value, so what uses such a field or operation performs `Diverge` (`spec/type_system.md` Rule 7.4.n).
+- `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, `backend/Reductions.scala`). `call_same`: however the range is cut, the
+  lanes' result is the loop's, or its failure, for an `op` that is associative as far as it returns, if the loop runs again in
+  order when a run fails. `assoc_unsigned`: a checked sum of unsigned numbers is. `signed_differs` and `product_differs`: a
+  signed sum and a checked product are not. A search is cut too (`backend/Choice.scala`): `call_pick`, for the first of the highest by an order such as that of a key (`order_key`), without an identity, since
+  each run starts with what the loop starts with; `last_differs`, not for the last of them; `call_first`, for the first match (not built;
+  docs/plans/parallel-lanes.md, "A borrowed value so far").
 - `RecursiveInline.lean`: bounded self-inlining and dominating pure-call sharing (`backend/RecursiveInline.scala`,
   `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
   operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing
@@ -264,10 +270,52 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   that each consumed a field would both own `t`. `runtime_lend`: a function of the runtime that takes an argument over
   does what one that borrows it does, followed by the caller's drop, so the compiler may choose. `Fork.runtime_ok`,
   `Fork.runtime_no`: a lane may call the second kind on anything, and the first only on what it owns.
+- `Borrow.lean`: a recursive function that only reads a tree, with an operation that may abort between its calls of itself
+  (`spec/memory_management.md` Rule PR8.2.c, which borrows such a parameter where every call passes a value on a frame;
+  built in `Consume.onFrames`). One code (`Walk`) is read twice, `owned` with its counts and `lent` without them.
+  `same_end`, `same_divergence`: both return the same value, stop at the same abort or both diverge, if the owning run is
+  not refused. `lent_live`, `lent_safe`: the borrowed run reads no freed cell, and after a return or an abort at any point
+  the caller's drop is legal. `same_heap`: that drop leaves the cells and counts that the owning run leaves. None of these
+  asks where the value lies. `frame_deep`: a value on a frame reaches only frame and static cells. `frame_free`: there the
+  owning run frees nothing, so borrowing keeps nothing longer; on the heap it does. `builds_ok`, `builds_stop`: the same
+  safety where the borrowing function also makes, keeps, reuses and drops cells or opens frames, if the borrowed value
+  has no open hole (`Whole`). `check_borrows`: all of it for the checked count of a tree, with no assumption on
+  its counts. `Examples` shows what breaks without each hypothesis, and why the two calls stay in order: `fork_hangs`,
+  `fork_differs`.
+- `Framed.lean`: which parameters surely get a value on a frame (`Frames.framed`, the condition of Rule PR8.2.c).
+  `framed_fixed`, `framed_most`: the compiler's repeated removal ends at the greatest set that agrees with itself;
+  `framed_not`: one argument that may be on the heap, or of unknown origin, keeps a parameter out. `framed_lands`: at
+  every direct call, in any legal run of the program, a parameter in the set gets a cell of an open frame or a static
+  one, because no call in between can free or change the class of a cell on a caller's frame (`step_rests`, `runs_ok`).
+  `framed_free`: so owning code would free nothing there and end alike. `onFrames_adds`: the rule adds only such
+  parameters. `lent_shared`: a heap cell that is borrowed and given on needs a `dup` and is then shared, which is why
+  callers of a `fip fn` and texts that grow are left out. The origins of each argument are an input; checked builds test
+  what the compiler makes of them, at every entry of such a function (`fx_framed`).
+- `Spare.lean`: which parameters a function only reads (`spare` of `Consume.scala`), the other condition of Rule PR8.2.c.
+  `hits_need`: demand inference (`Demands.scala`) is right; whatever a run does with a value, under other names, in parts
+  read out of it and in the functions it is given to, recursive ones included, the inferred need allows. So a spare
+  parameter is never stored, returned or handed to what keeps it, and no part of it is written in place without a test
+  (`spare_reads`); a parameter of need zero is not used (`zero_unused`). `growing_iff`, `spare_short`: the search for
+  texts that may grow finds all of them and no other. `added_right`: each parameter that the rule adds is spare and gets
+  a value on a frame at every call. Examples show a program that breaks each condition.
+- `Results.lean`: functions whose result is a part of what they borrow, with no count of it
+  (`spec/memory_management.md` Rule PR8.5; built in `Results.scala` and `Rc.scala`). `Lends` is the check that the
+  compiler makes; it takes a set of functions for granted, and any set that passes will do, so a function that calls itself may be in it. `run_fine`, `result_live`: the
+  result is a part of an argument or a constant, it lives as long as they do, and code that goes on with it reads no freed
+  cell. `run_kept`: it is the same in any heap that keeps what is owned. `read_same`: a caller that only reads it needs no
+  `dup` and `drop`; `take_ok`, `take_drop`: one that keeps it makes the reference first, and may then give the value up.
+  `builds_lend`: the function may make and drop cells of its own meanwhile. `lane_same`, `join_take`: a lane may make such
+  a call at any moment, and may give the result to the parent, which makes one reference at the join. `Examples`: the sum of
+  the lengths of an array's strings and the longest of them, in halves, and what breaks without each condition.
 - `Gifts.lean`: references that the parent makes for its lanes (Rule MM17.1.a). `give_ok`: any number of them, before the
   fork. `Fork.Ok.unseen`: no other lane can tell what a cell holds that such a reference was moved into. `Fork.keep_ok`:
   at the join every count is exact, and is the one from before. `Fork.take_back`: the parent can drop what a lane that
   aborted did not use. In the model the lane leaves a hole and the parent fills it at the join; the code writes at once.
+- `Keeps.lean`: the model of a proposal, which the compiler does not follow (`docs/plans/parallel-lanes.md`, "Proposal: a lane
+  keeps what it is lent"). A lane makes the reference itself. `Fork.Ok.keep`: a reference to a value from before the fork can be
+  made at any moment. `Fork.Ok.keep_step`: it changes places with any step of any lane. `Fork.run_join`: however the steps and
+  the references are mixed, the run ends as if the parent had made them all at the join. `release_gain`: one can be given back at
+  any moment.
 - `Flat.lean`: values of several words (`spec/compilation_model.md` Rule CM3.9), which own the references among
   their words and have no count. `share_ok`, `unshare_ok`: a `dup` and a `drop` of one keep every count exact. `cell_map`:
   the map of a cell that holds such values follows from their sizes, so a drop of it needs no type. `mark_ok`,
@@ -298,7 +346,12 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   has the number of words of one element and its map, and that says of every word whether it is a reference, so a drop
   needs no type. `new_ok`: a new array is cleared, so it can be dropped before it is full. `read_ok`: a read borrows, as a
   field's does. `write_ok`, `write_acyclic`: a write takes its value over, releases the one before it, and makes no
-  cycle. `copy_ok`: a copy of a shared array counts each reference in it once more.
+  cycle. `part_ok`: an array of a part of another (`tail`, `cons`, a copy before a write) keeps every count right, whether
+  the references move, as where the old array is held alone, or are counted once more. `part_elements`: a block of
+  words is a block of elements, so the copy needs their size alone.
+- `Ends.lean`: dead cells freed in lanes (`spec/memory_management.md` Rule PR7.3.b). A lane takes a reference only to a cell
+  of count 1. `EndStep.ok`: every step keeps the counts exact. `once`: one slot only refers to such a cell, so no two lanes
+  want it. `ends_ok`: the caller frees what the lanes left, whatever the order they worked in.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -349,7 +402,8 @@ takes an element for a function of its index; that the heap calls of a lane comp
 
 `Counting/` checks the other side: whether the `dup`, `drop` and reuse that
 `Rc.scala` places keep the ownership rules `legal` states. `CountedCore.scala`, in the
-compiler's tests, writes the Core the code generator is given, in four build modes;
+compiler's tests, writes the Core the code generator is given, the runs of cut loops
+included, in four build modes;
 `Counting/Check.lean` reads it and follows, function by function, which references each
 point owns, what it only borrows and from where, and whether an abort may be pending.
 It reports where
@@ -369,6 +423,8 @@ What it assumes of a function (where its arguments and its result may be, whethe
 destination is always an area, whether it may leave an abort pending) it first takes for
 granted and withdraws where a body or a call disagrees, until nothing changes.
 `Counting/Examples.lean` has small functions it accepts and the same with a fault.
+The last of them are the checked count of a tree, owned and borrowed (`Memory/Runtime/Borrow.lean`), aborted at every
+addition.
 
 ```sh
 sbt "compiler/Test/runMain fixed.backend.CountedCore /var/tmp/counted.txt compiler/src/test/fixed/modes examples bench"
@@ -379,6 +435,12 @@ With `FIXED_SOURCES=<directory>` set, the backend suites keep every program they
 there; named as one more path, those programs are checked too. CI does both, after the
 tests.
 
+The first command also fails where a copy of a function does more with a parameter than
+the compiler took from its original (`CopyNeeds.scala`): it infers the demands again from the
+copies and compares each parameter that is erased as unused or taken to be only read, and
+each spare one in the code that `Lending` built. `Memory/Runtime/Spare.lean` proves what such
+demands say of the code they are inferred from.
+
 ### The text
 
 A list of words, with spaces or ends of lines between them. A construct is a letter and its
@@ -386,16 +448,16 @@ parts, a list its length and its items. A line that starts with `#` is left out.
 no space in it: `CountedCore.scala` writes `_` for each.
 
 - *Program:* `program <name> <list of functions called through a pointer> <list of functions>`.
-- *Function:* `fn <name> <list of parameters> <expression>`, or `fd` in place of `fn` for one
-  with a **destination** (Rule MM7.1). The destination is hidden: it is not among the
-  parameters. A parameter is a variable and 1 if it is borrowed, else 0.
+- *Function:* `fn <name> <list of parameters> <expression>`, or `fl` in place of `fn` for one
+  that **lends its result** (Rule PR8.5), or `fd` for one with a **destination** (Rule MM7.1).
+  The destination is hidden: it is not among the parameters. A parameter is a variable and 1 if it is borrowed, else 0.
 - *Variable:* its class and its name in one word, the same word each time: `b` a reference,
-  `s` a slot, `h` the address of a hole, `o` none of these. An *atom* is a variable, `+` or
+  `s` a slot, `h` the address of a hole, `w` several words that travel together, `o` none of these. An *atom* is a variable, `+` or
   `-` for a known condition, `"` for a string literal, or `_` for what else holds no reference.
   The address of a hole is a parameter or an argument only after the cell with the hole.
-  The mark of a flat value (Rule CM3.9) is written as a string literal: both are static. Words that travel together are
-  one variable of class `o`. What a join takes over and what a word taken out of it gives are followed; that each word
-  is taken once is not.
+  The mark of a flat value (Rule CM3.9) is written as a string literal: both are static. What a join of words (`w`) takes over
+  and what a word taken out of it gives are followed; that each word is taken once is not. Words joined by
+  `fx_words_lent` are lent: the join takes nothing over, and a word is read out of them with `g`, as a field.
 - *Place:* **0** the heap, **1** the function's own frame, **2** its destination, which only an
   `fd` has. A cell without fields is static, whatever its place.
 - *Expression:* `R a` a result, of the function or of a branch; `D x e` a `dup`, then `e`; `X x e` a `drop`; `L x r e` binds

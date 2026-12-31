@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.BitSet
 
 import fixed.ast.Trees
-import fixed.core.{Denotation, EffectRow, SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.*
 
 /** A member reached from a root capability: its declaring `cap`, the arguments `cap` had in the
   * `extends` clause that reached it, in terms of the root's type parameters (`None` at the root:
@@ -136,7 +136,7 @@ object MemberTables:
     case _                     => SymKind.Method
 
   /** The instance and static methods `cap` declares itself. */
-  private[typer] def methods(symbols: SymbolTable, cap: SymbolId): Iterator[Denotation] =
+  def methods(symbols: SymbolTable, cap: SymbolId): Iterator[Denotation] =
     symbols.membersOf(cap).filter(m => m.kind == SymKind.Method || m.kind == SymKind.StaticMethod)
 
   /** `cap` and what its `extends` chain reaches, depth first, with the arguments written there,
@@ -154,7 +154,7 @@ object MemberTables:
 
   /** `cap`'s parameters as an `extends` clause wrote them, if it did. */
   private def at(symbols: SymbolTable, cap: SymbolId, written: Option[List[Type]]): Map[SymbolId, Type] =
-    written.fold(Map.empty[SymbolId, Type])(symbols.typeParamsOf(cap).zip(_).toMap)
+    written.fold(Map.empty[SymbolId, Type])(symbols.argumentsOf(cap, _))
 
   /** The member `m` restates: of its name, kind and [[signature]], reached by its capability's chain;
     * none where `m` would restate two at once, which would merge them.

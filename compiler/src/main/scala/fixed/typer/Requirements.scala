@@ -3,10 +3,10 @@ package fixed.typer
 import fixed.ast.*
 import fixed.ast.Trees.*
 import fixed.core.SymKind
-import fixed.prover.Props
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.{DiagCode, Diagnostic, Severity}
+import fixed.source.Span
 
-/** A requirement that an effect stands for where a call does not prove it (`spec/effects.md` Rule E3.6.e.14): `fn dot(a:
+/** A requirement that an effect stands for where a call does not prove it (`spec/effects.md` Rule E3.6.e.16): `fn dot(a:
   * Line, b: is Line + sameSizeAs(a) else OutOfBounds)`. The program is typed as if there were no `else`. Each call that
   * leaves such a requirement open then calls another function, `dot$tested$b`, that tests it and calls `dot`:
   *
@@ -122,17 +122,37 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
       case List(op: FnLike) if op.params.isEmpty && op.returnType.collect { case n: NeverType => n }.nonEmpty => op.name
     }
 
-  /** The props of the generator that `r` calls, of the value `self`, as code. */
-  private def condition(self: String, r: RefinementCall, taken: Set[String]): Either[Diagnostic, Tree] =
-    val generator = declared.collectFirst { case g: FnDecl if g.name == r.name && Props.ofFn(g).nonEmpty => g }
-    generator.toRight(refused(r.span, s"no props of ${r.name} are known here")).flatMap { g =>
+  /** The props of the generator that `r` calls and of those that it is made from, of the value `self`, as code. One that
+    * is made from itself (`within`) has none.
+    */
+  private def condition(
+      self: String,
+      r: RefinementCall,
+      taken: Set[String],
+      within: Set[String] = Set.empty
+  ): Either[Diagnostic, Tree] =
+    val stated = declared.collectFirst {
+      case g: FnDecl if g.name == r.name && Written.generates(g) && !within(r.name) =>
+        (
+          g,
+          PropDecls.ofFn(g),
+          g.body.flatMap(Written.generatorSum).toList.flatten.collect { case c: RefinementCall => c }
+        )
+    }.filter((_, props, from) => props.nonEmpty || from.nonEmpty)
+    stated.toRight(refused(r.span, s"no props of ${r.name} are known here")).flatMap { (g, props, from) =>
       val env = g.params.map(_.name).zip(r.args).toMap + ("Self" -> Ident(self, r.span))
-      val props = Props.ofFn(g).map(p => code(p.body, env, taken, r.span))
-      Either.cond(
-        props.forall(_.isDefined),
-        props.flatten.reduce(BinOp(BinOperator.And, _, _, r.span)),
-        refused(r.span, s"a prop of ${r.name} is no test: it is not made of comparisons, arithmetic and calls alone")
-      )
+      def in(t: Tree) = code(t, env, taken, r.span)
+      val own = props.map(p => in(p.body))
+      val calls =
+        from.map(c => Option(c.args.map(in)).filter(_.forall(_.isDefined)).map(as => c.copy(args = as.flatten)))
+      for
+        _ <- Either.cond(
+          (own ++ calls).forall(_.isDefined),
+          (),
+          refused(r.span, s"a prop of ${r.name} is no test: it is not made of comparisons, arithmetic and calls alone")
+        )
+        more <- all(calls.flatten.map(c => condition(self, c.copy(span = r.span), taken, within + r.name)))
+      yield (own.flatten ++ more).reduce(BinOp(BinOperator.And, _, _, r.span))
     }
 
   /** The prop body `t` as code at `at` of the values `env` names; none where it binds a name of its own, or uses a

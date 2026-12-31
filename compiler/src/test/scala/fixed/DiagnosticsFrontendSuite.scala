@@ -1,9 +1,10 @@
 package fixed
 
 import fixed.ast.Trees
+import fixed.diagnostics.DiagCode
 import fixed.parsing.Parser
 import fixed.prover.PropStatus
-import fixed.util.{DiagCode, SourceFile}
+import fixed.source.SourceFile
 
 /** Parsing, typing and prover treatment of `unreachable`'s message and the two diagnostic sinks
   * (`spec/diagnostics.md` Rules DG3.1, DG3.2; `spec/type_system.md` §5.6).

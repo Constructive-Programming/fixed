@@ -2,13 +2,13 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Which loops may run in parallel lanes, and that a program cannot tell that they do (`spec/quantities.md` Rule Q5.13,
   * `docs/plans/parallel-lanes.md`). The checked build runs each such loop in lanes, whatever it costs, one position at a
   * time; the plain one those worth it. `modes/lanes_aborts` is about aborts a handler sees, and `modes/forks` about the
-  * calls a function makes of itself, `modes/forks_known` about those that rely on what the first of them states of its
-  * result, `modes/par` about the lanes a program asks for.
+  * calls a function makes of itself, `modes/forks_known` about those that rely on what the first of them, or a
+  * condition between them, states, `modes/par` about the lanes a program asks for.
   */
 class LanesSuite extends munit.FunSuite, EmitHarness:
 
@@ -23,7 +23,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       s"fn main() -> () with Console${if effects.isEmpty then "" else s" + $effects"} =\n" +
       "    Console.printLine(row(20, Q.Q(1, 2), L.C(Q.Q(3, 4), L.E)).size().show())\n"
     val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
-    val own = Lanes.calls(Lending(a, frames = true, Backend.rc)).filterNot((f, _) => f.startsWith("$"))
+    val own = Lanes.calls(Lending(a, frames = true)).filterNot((f, _) => f.startsWith("$"))
     own.values.flatten.map(_.refused).toList.distinct match
       case List(why) => why
       case whys      => fail(s"one loop expected: $whys")
@@ -51,7 +51,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       def lanes(lane: String) =
         val a = Backend.analyse(Native.compiled("<unit>", program(lane)), budget = budget, flat = flat)
           .fold(ds => fail(s"lowering failed: $ds"), identity)
-        Forks.refusals(Lending(a, frames = true, Backend.rc)).size
+        Forks.refusals(Lending(a, frames = true)).size
       assertEquals(lanes("read(moved(q, 1), 3)"), 0)
       assertEquals(lanes("again(q, [1, 2, 3])"), 0, "the first round reads `q`, the others own what they get")
       assertEquals(lanes("read(kept(q, 1), 3)"), if flat then 0 else 1, "a flat `q` is its words: no count changes")
@@ -69,29 +69,135 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     ).foreach((why, reason) => assert(why.exists(_.contains(reason)), s"$reason: $why"))
 
   private val tree = header + "data T:\n    E\n    N(l: T, v: u64, r: T)\n\n" +
-    "fn make(d: u64) -> T = T.unfold(d, (k, build) -> if k == 0: T.E else: T.N(build(k - 1), k, build(k - 1)))\n\n"
+    "fn make(d: u64) -> T = T.unfold(d, (k, build) -> if k == 0: T.E else: T.N(build(k - 1), k, build(k - 1)))\n\n" +
+    "rec fn far(n: u64) -> u64 = if n == 0: 7 else: far(n - 1)\n\n"
 
   /** Why the function `f` of the tree `t` and the number `n`, whose case for a node is `node`, runs its calls of itself
     * one after another: `None` if lanes may run them, nothing if it has no calls to run so.
     */
-  private def walk(node: String, effects: String = "", ret: String = "u64", leaf: String = "n"): List[Option[String]] =
+  private def walk(
+      node: String,
+      effects: String = "",
+      ret: String = "u64",
+      leaf: String = "n",
+      before: String = ""
+  ): List[Option[String]] =
     val row = if effects.isEmpty then "" else s" with $effects"
-    val src = tree + s"rec fn f(t: T, n: u64) -> $ret$row =\n    match t:\n        T.E => $leaf\n" +
+    val src = tree + before + s"rec fn f(t: T, n: u64) -> $ret$row =\n    match t:\n        T.E => $leaf\n" +
       s"        T.N(l, v, r) =>\n${node.linesIterator.map("            " + _).mkString("\n")}\n\n" +
       s"fn main() -> () with Console${if effects.isEmpty then "" else s" + $effects"} =\n" +
       s"    let t = make(4)\n    let x = f(t, 1)\n    Console.printLine(${
           if ret == "T" then "\"t\"" else "x.show()"
         })\n"
     val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
-    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList
+    val sites = Forks.calls(Lending(a, frames = true)).values.flatten.toList
     sites.filter(_.loop.takeWhile(c => c != '#' && c != '!') == "f").map(_.refused).distinct
 
   test("Rule Q5.13.a: calls of itself that need no result of each other are sides; others are not"):
     assertEquals(walk("f(l, n).wrappingAdd(f(r, v))"), List(None))
     assertEquals(walk("let a = f(l, n)\nlet b = f(r, n * 2)\na + b", "Overflow"), List(None))
-    assertEquals(walk("f(r, f(l, n))"), Nil)
-    assertEquals(walk("let a = f(l, n)\nlet b = a + 1\nb.wrappingAdd(f(r, n))", "Overflow"), Nil, "a + 1 fails first")
     assertEquals(walk("if n == 0: f(l, n) else: f(r, n)"), Nil)
+    assertEquals(walk("(f(l, n) + v) * f(r, n)", "Overflow"), List(None), "a side does not wait for a check")
+
+  test("Rule Q5.13.d: the report says of calls of itself that run in order what keeps them so, and where"):
+    def why(node: String, effects: String = "") = walk(node, effects).flatten
+    assertEquals(why("f(r, f(l, n))"), List("its next call of itself needs the result of an earlier one"))
+    val text = "let (a, s) = f(l, n)\nlet m = a + v\nlet (b, t) = f(r, n)\n(m + b, s.concat(t))"
+    assertEquals(
+      walk(text, "Overflow", "(u64, String)", "(n, n.show())").flatten,
+      List("arithmetic between its calls of itself may fail"),
+      "no one would release the second text"
+    )
+    val some = List("an `if` or a `match` between its calls of itself needs the result of an earlier one")
+    assertEquals(why("let a = f(l, n)\n(if a > 3: far(v) else: 7).wrappingAdd(f(r, n))"), some)
+    val decides = List("a condition decides whether its next call of itself runs")
+    assertEquals(why("let a = f(l, n)\nif a > 3: f(r, n) else: a"), decides)
+    assertEquals(why("let a = f(l, n)\nif n > 3: f(r, n) else: a"), decides)
+    assertEquals(
+      why("let a = f(l, n)\nlet b = if n > 3: f(r, 1) else: far(v)\na.wrappingAdd(b).wrappingAdd(f(r, n))"),
+      decides
+    )
+    val fails = "let a = f(l, n)\nlet b = if a > 3: OutOfBounds.outOfBounds() else: a\nb.wrappingAdd(f(r, n))"
+    assertEquals(why(fails, "OutOfBounds"), decides)
+    val needs = List("a call between its calls of itself needs the result of an earlier one")
+    assertEquals(why("far(f(l, n)).wrappingAdd(f(r, n))"), needs)
+    val src = tree + "rec fn f(t: T) -> u64 =\n    match t:\n        T.E => 1\n" +
+      "        T.N(l, v, r) => far(f(l)).wrappingAdd(f(r))\n\n" +
+      "fn main() -> () with Console = Console.printLine(f(make(4)).show())\n"
+    val unit = Native.compiled("<unit>", src)
+    val report = MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+    val line = src.take(src.indexOf("far(f(l)")).count(_ == '\n') + 1
+    assert(report.contains(s"${needs.head}, at $line:25"), report)
+
+  test("Rule Q5.13.a: an `if` or a `match` that only computes is a step, also where it fails, and a side repeats it"):
+    val at = "f(l, n).wrappingAdd(f(r, $))"
+    val first = "let a = f(l, n)\n"
+    List(
+      "f(l, n).wrappingAdd(if v > 3: v else: 7).wrappingAdd(f(r, n))" -> "",
+      at.replace("$", "if v > 3: v else: 7") -> "",
+      at.replace("$", "if v > 3: v * 2 else: 7") -> "Overflow",
+      at.replace("$", "match r:\n    T.E => 1\n    T.N(_, w, _) => w\n") -> "",
+      s"${first}let b = if a > v: a - v else: v\nb.wrappingAdd(f(r, n))" -> "Overflow",
+      s"${first}let b = if v > 9: OutOfBounds.outOfBounds() else: v\na.wrappingAdd(b).wrappingAdd(f(r, b))" ->
+        "OutOfBounds",
+      s"${first}if v > 9: OutOfBounds.outOfBounds() else: a.wrappingAdd(f(r, v))" -> "OutOfBounds",
+      s"$first(match r:\n    T.E => OutOfBounds.outOfBounds()\n    T.N(_, w, _) => w\n).wrappingAdd(a).wrappingAdd(f(r, v))" ->
+        "OutOfBounds"
+    ).foreach((node, effects) => assertEquals(walk(node, effects), List(None), node))
+
+  test("Rule Q5.13.a: a call of another function between two sides is one too, or a step of the side that needs it"):
+    def sides(node: String) =
+      val at = "i64 ([0-9]), i32".r
+      val src = tree +
+        s"rec fn f(t: T, n: u64) -> u64 =\n    match t:\n        T.E => n\n        T.N(l, v, r) => $node\n\n" +
+        "fn main() -> () with Console = Console.printLine(f(make(4), 1).show())\n"
+      ir("lanes_between", src, Mode.Default).linesIterator.filter(_.contains("@fx_fork(ptr @\"fx::run:f:"))
+        .flatMap(l => at.findFirstMatchIn(l).map(_.group(1).toInt)).toList
+    assertEquals(sides("f(l, n).wrappingAdd(far(v)).wrappingAdd(f(r, n))"), List(3))
+    assertEquals(sides("f(l, n).wrappingAdd(f(r, far(v)))"), List(2))
+    assertEquals(sides("f(l, n).wrappingAdd(f(r, n)).wrappingAdd(far(v))"), List(2), "it has the results by then")
+    assertEquals(sides("f(r, far(f(l, n)))"), Nil)
+
+  test("Rule Q5.13.a: so is an `if` or a `match` that calls a function, or builds a value and may fail"):
+    val some = "if v > 3: far(v) else: 7"
+    List(
+      s"f(l, n).wrappingAdd($some).wrappingAdd(f(r, n))" -> "",
+      s"f(l, n).wrappingAdd(f(r, $some))" -> "",
+      "let a = f(l, n)\nlet b = match r:\n    T.E => far(n)\n    T.N(_, w, _) => w\na.wrappingAdd(b).wrappingAdd(f(r, n))" ->
+        "",
+      "let a = f(l, n)\nlet b = if v > 3: T.E else: if v == 9: OutOfBounds.outOfBounds() else: T.N(T.E, v, T.E)\n" +
+        "a.wrappingAdd(f(r, n)).wrappingAdd(b.fold(() -> 0, (_, w, _) -> w))" -> "OutOfBounds",
+      s"let a = f(l, n)\nlet b = $some\nlet c = f(l, b)\nlet d = $some\na.wrappingAdd(c).wrappingAdd(d).wrappingAdd(f(r, n))" ->
+        ""
+    ).foreach((node, effects) => assertEquals(walk(node, effects), List(None), node))
+
+  test("Rule Q5.13.a: what lanes may not run of an `if` ends the sides before it, and leaves those"):
+    val node = "let s = n.show()\nlet a = f(l, n)\nlet b = f(r, n)\n" +
+      "let c = if n > 2: O.Some(if far(v) == 8: \"a\" else: s) else: O.None\n" +
+      "let d = match c:\n    O.Some(t) => if t == \"a\": 1 else: 2\n    O.None => 3\n" +
+      "a.wrappingAdd(b).wrappingMul(d).wrappingAdd(f(l, d))"
+    assertEquals(walk(node, before = "data O:\n    None\n    Some(text: String)\n\n"), List(None))
+
+  test("Rule Q5.13.a: a call that relies on another, or on a condition between them, does not run beside it"):
+    val src = Files.readString(Path.of("compiler/src/test/fixed/modes/forks_known.fixed"))
+    val forks =
+      "@fx_fork\\(ptr @\"fx::run:([a-z]+):".r.findAllMatchIn(ir("forks_known", src, Mode.Default)).map(_.group(1)).toSet
+    assertEquals(forks, Set("early", "ahead", "gates"), "each side of `early` makes the test for itself")
+
+  test("Rule Q5.13.a: no proof uses that a check of an earlier result passed, so a side need not wait for one"):
+    val src = header + "fn below(a: Array of u64) -> cap of u64 =\n    prop b: Self < a.size()\n\n" +
+      "rec fn f(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Overflow =\n" +
+      "    if k == 0: j\n    else:\n        let x = f(k - 1, i, a, j)\n        let d = a.size() - 1 - x - i\n" +
+      "        d.wrappingAdd(f(k - 1, i, a, i))\n\n" +
+      "fn main() -> () with Console + Overflow =\n    let a = Updating.tabulate(4, (i) -> i)\n" +
+      "    Console.printLine((if 2 < a.size(): f(3, 1, a, 2) else: 0).show())\n"
+    val unit = fixed.driver.Compiler.compile(
+      fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString("lanes_check_proves.fixed", src))
+    )
+    assertEquals(
+      unit.diagnostics.filter(_.severity == fixed.diagnostics.Severity.Error).map(_.code).toList,
+      List(DiagCode.E107)
+    )
 
   test("Rule Q5.13.a: a function with sides that writes or takes its argument apart stays sequential, with the reason"):
     List(
@@ -108,7 +214,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "fn main() -> () with Console = Console.printLine(f(make(4), P.P(1, 2)).show())\n"
     val a =
       Backend.analyse(Native.compiled("<unit>", src), flat = false).fold(ds => fail(s"lowering failed: $ds"), identity)
-    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.filter(_.loop.startsWith("f#"))
+    val sites = Forks.calls(Lending(a, frames = true)).values.flatten.filter(_.loop.startsWith("f#"))
     assertEquals(sites.map(_.refused).toList.distinct, List(None))
 
   test("Rule Q5.13.a: generic code forks as other code does, but where a lane would count a value of an unknown type"):
@@ -122,7 +228,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(size(t).wrappingAdd(size(s)).show().concat(find(t, 2).show()).concat(find(s, \"b\")))\n"
     val a = Backend.analyse(Native.compiled("<unit>", src), budget = 0)
       .fold(ds => fail(s"lowering failed: $ds"), identity)
-    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList.distinctBy(_.loop)
+    val sites = Forks.calls(Lending(a, frames = true)).values.flatten.toList.distinctBy(_.loop)
     assertEquals(sites.map(_.refused).distinct, List(None))
     assertEquals(sites.filter(_.loop == "size").map(_.open), List(None))
     val counted = sites.filter(_.loop != "size").flatMap(_.open)
@@ -133,14 +239,40 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     val runs = parts.filter(_.contains("void @\"fx::run:T of A.fold"))
     assert(runs.nonEmpty && runs.forall(_.contains("call void @\"fx::slot:drop\"(ptr %a")), "a result no one takes")
 
+  /** The step has more than [[Steps.defaultSize]] operations, takes a record of several words and looks at what `build`
+    * gives, so the prelude's `$unfolded` builds the tree (`spec/type_system.md` Rule 7.4.b).
+    */
+  test("Rule Q5.13.a: an `unfold` whose step looks at the parts it built runs them in lanes, and builds no closure"):
+    def child(dx: String, dy: String) = s"build(Sq.Sq(x.wrappingAdd($dx), y.wrappingAdd($dy), s / 2))"
+    val src = header + "data Q:\n    Same(v: u64)\n    Four(a: Q, b: Q, c: Q, d: Q)\n\n" +
+      "data Sq:\n    Sq(x: u64, y: u64, s: u64)\n\n" +
+      "fn joined(a: Q, b: Q, c: Q, d: Q) -> Q =\n    match a:\n" +
+      "        Q.Same(v) => if v == 0: a else: Q.Four(a, b, c, d)\n" +
+      "        Q.Four(_, _, _, _) => Q.Four(a, b, c, d)\n\n" +
+      "fn make(n: u64, m: u64) -> Q =\n    Q.unfold(Sq.Sq(0, 0, n), (at, build) ->\n        match at:\n" +
+      "            Sq.Sq(x, y, s) =>\n" +
+      "                if s <= 1: Q.Same(x.wrappingMul(y).wrappingAdd(m).wrappingMul(x.wrappingAdd(y).wrappingAdd(3)))\n" +
+      s"                else: joined(${child("0", "0")}, ${child("s / 2", "0")}, ${child("0", "s / 2")}, ${child("s / 2", "s / 2")})\n" +
+      "    )\n\n" +
+      "fn sum(q: Q) -> u64 =\n    q.fold((v) -> v, (a, b, c, d) -> a.wrappingAdd(b).wrappingAdd(c).wrappingAdd(d))\n\n" +
+      "fn main() -> () with Console =\n    let q = make(16, 1)\n    Console.printLine(sum(q).wrappingAdd(sum(q)).show())\n"
+    for steps <- List(Some(Steps.defaultSize), None) do
+      val a =
+        Backend.analyse(
+          Native.compiled("<unit>", src),
+          steps = steps
+        ).fold(ds => fail(s"lowering failed: $ds"), identity)
+      val sites = Forks.calls(Lending(a, frames = true)).values.flatten.toList
+      val building = sites.filterNot(_.loop.startsWith("Q.fold")).filterNot(_.loop.contains("tabulate"))
+      assertEquals(building.map(_.refused).distinct, List(None), sites.map(_.loop))
+
   test("Rule MM17.1: a tree built in its reader's frame is built in lanes, each side told its area"):
     val src = tree + "fn sum(t: T) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))\n\n" +
       "fn main() -> () with Console =\n    let t = make(9)\n" +
       "    Console.printLine(sum(t).wrappingAdd(sum(t)).show())\n"
     val built = Lending(
       Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity),
-      frames = true,
-      Backend.rc
+      frames = true
     )
     val (framed, others) = Forks.calls(built).values.flatten.toList.partition(s => built.placed.takes(s.loop))
     assertEquals((framed ++ others).map(_.refused).distinct, List(None))
@@ -175,19 +307,25 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   private val keeping = "fn keep(a: String) -> List of String = List.Cons(a, List.Nil)\n\n" +
     "fn size(a: List of String, b: u64) -> u64 = a.fold(b, (n, _) -> n.wrappingAdd(1))\n\n"
 
-  test("Rule Q5.13.e.1: a lane that takes apart or copies what is made outside it is E113, once, with the reason"):
+  test(
+    "Rule Q5.13.e.1: a lane that copies what is made outside it, or keeps a part of it in what it makes, is E113, once, with the reason"
+  ):
     assertEquals(asked("(par total(xs).wrappingAdd(total(upto(3)))).show()"), Nil)
-    assertEquals(asked("(par total(tail(xs)).wrappingAdd(total(xs))).show()").map(_._3), List("total(tail(xs))"))
+    assertEquals(asked("(par total(tail(xs)).wrappingAdd(total(xs))).show()"), Nil)
+    assertEquals(asked("total(par pick(tail(xs), total(xs))).show()", picking), Nil)
     List(
-      "total(par pick(tail(xs), total(xs))).show()" -> "tail(xs)",
+      "(par total(List.Cons(1, tail(xs))).wrappingAdd(total(xs))).show()" -> "total(List.Cons(1, tail(xs)))",
       "(par size(twice(s), total(xs))).show()" -> "twice(s)",
       "(par size(some(s, 3), total(xs))).show()" -> "some(s, 3)",
       "(par (total(xs) == total(List.Cons(1, xs)))).show()" -> "total(List.Cons(1, xs))"
     ).foreach { (body, lane) =>
-      val found = asked(body, "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n" + copying + keeping)
+      val found = asked(body, copying + keeping)
       assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, lane)), found)
       assert(found.head._2.contains("changes the count of"), found)
     }
+
+  /** One that gives back the list it is given. */
+  private val picking = "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n"
 
   /** Functions that keep the string they are given twice, or on one of their paths. */
   private val copying = "fn twice(a: String) -> List of String = List.Cons(a, List.Cons(a, List.Nil))\n\n" +
@@ -276,7 +414,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assert(asking.sizeIs > 9, asking.map(_._1))
     val lost = asking.flatMap { (name, src) =>
       val shared = Backend.analyse(Native.compiled(s"$name.fixed", src), budget = Mode.NoSpecialise.budget)
-        .fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true, Backend.rc))
+        .fold(ds => fail(s"lowering failed: $ds"), Lending(_, frames = true))
       val run = Core.running(shared.counted)
       Forks.lanes(shared).filter((f, _) => run(f)).values.flatten
         .flatMap(s => s.refused.orElse(s.open).map(why => s"$name: ${s.loop}: $why"))
@@ -312,7 +450,9 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       "        List.Cons(x, t) => par walk(n, t).wrappingAdd(walk(x, t))\n\nfn main() -> () with Console =\n" +
       "    Console.printLine(upto(9).fold(1, (s, i) -> par total(upto(i)).wrappingAdd(total(upto(s % 9)))).show())\n" +
       "    Console.printLine(walk(1, upto(5)).show())\n"
-    val flags = ir("par_flat", src, Mode.Default).linesIterator.filter(_.contains("call i64 @fx_fork(")).toList
+    val flags = ir("par_flat", src, Mode.Default).linesIterator.filter(l =>
+      l.contains("call i64 @fx_fork(") && !l.contains("#runs")
+    ).toList
       .map(_.replaceFirst(".* i64 2, i32 ([0-9]+),.*", "$1").toInt & 2)
     assertEquals(flags.sorted, List(0, 2))
     assert(!ir("par_flat", src, Mode.Default.copy(parallel = false)).contains("call i64 @fx_fork("))
@@ -346,6 +486,16 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       assert(err.contains("overflow at forks_panic.fixed"), err)
     }
 
+  test("a check of a side's result comes before what a later side does, status 101"):
+    val src = slow + "rec fn f(d: u64, i: u64) -> u64 with Overflow + DivideByZero =\n" +
+      "    if d == 0: if i == 36: slow(i) / (i - 36) else: if i == 34: 18446744073709551600 else: slow(i) % 9\n" +
+      "    else: f(d - 1, i.wrappingMul(2)) + 20 + f(d - 1, i.wrappingMul(2).wrappingAdd(1))\n\n" +
+      "fn main() -> () with Console + Overflow + DivideByZero =\n    Console.printLine(f(5, 1).show())\n"
+    runs("forks_check", src, "", modes.flatMap(m => List(m -> false, m -> true))).foreach { (code, out, err) =>
+      assertEquals((code, out), (101, ""), err)
+      assert(err.contains("overflow at forks_check.fixed"), err)
+    }
+
   test("a panic in a lane of a `par` is the program's: that of the first lane in order, status 101"):
     val src = slow + "fn low(n: u64) -> u64 with Overflow = slow(n) - slow(n) - n\n\n" +
       "fn none(n: u64) -> u64 with DivideByZero = n / (n - n)\n\n" +
@@ -376,6 +526,26 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       Native.exec(Seq(exe.toAbsolutePath.toString), Array.emptyByteArray, exe, Map("FIXED_RT_LANES" -> lanes.toString))
     (status, String(out, "UTF-8"), String(err, "UTF-8"))
 
+  test("Rule MM17.2: what lanes made and the caller frees is memory for the next lanes"):
+    val src = header +
+      """rec fn again(xs: Array of String, n: u64, t: u64) -> u64 =
+        |    if n == 0: t else: again(xs, n.wrappingSub(1), t.wrappingAdd(xs.map((w) -> w.concat("!")).size()))
+        |
+        |fn main() -> () with Console =
+        |    Console.printLine(again(Updating.tabulate(100000, (i) -> i.show()), 50, 0).show())
+        |""".stripMargin
+    val exe = Backend
+      .ship(ir("lanes_memory", src, Mode.Default), dir.resolve("lanes_memory"), checks = false, stats = false)
+      .fold(d => fail(d.message), identity)
+    val peaks = List("1", "8").map { lanes =>
+      val env = Map("FIXED_RT_LANES" -> lanes, "FIXED_RT_STATS" -> "1")
+      val (code, out, err) = Native.exec(Seq(exe.toAbsolutePath.toString), Array.emptyByteArray, exe, env)
+      val stats = String(err, "UTF-8")
+      assertEquals((code, String(out, "UTF-8")), (0, "5000000\n"), stats)
+      "\"peak_rss_kb\":(\\d+)".r.findFirstMatchIn(stats).fold(fail(stats))(_.group(1).toLong)
+    }
+    assert(peaks(1) < 3 * peaks.head, peaks)
+
   test("Rule Q5.13: Updating.tabulate accepts a lane-local multishot handler"):
     val src = header +
       """multishot effect Choose:
@@ -390,7 +560,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
         |    Console.printLine(a.at(0).wrappingAdd(a.at(1)).wrappingAdd(a.at(2)).wrappingAdd(a.at(3)).show())
         |""".stripMargin
     val a = Backend.analyse(Native.compiled("lanes_tabulate_ms", src)).fold(ds => fail(s"$ds"), identity)
-    val sites = Lanes.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList
+    val sites = Lanes.calls(Lending(a, frames = true)).values.flatten.toList
     assert(sites.nonEmpty, "the tabulate loop is a fork site")
     assert(sites.forall(_.refused.isEmpty), sites)
     assertEquals(runLanes("lanes_tabulate_ms", src, 1), (0, "10\n", ""))
@@ -428,7 +598,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
         |        Choose.flip() => resume(true)
         |    Console.printLine(r.show())
         |""".stripMargin
-    val unit = fixed.Compiler.compile(
-      fixed.CompilationUnit(fixed.util.SourceFile.fromString("lanes_par_ms_unhandled.fixed", src))
+    val unit = fixed.driver.Compiler.compile(
+      fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString("lanes_par_ms_unhandled.fixed", src))
     )
     assert(unit.hasErrors && unit.diagnostics.exists(_.code == DiagCode.E113), unit.diagnostics)

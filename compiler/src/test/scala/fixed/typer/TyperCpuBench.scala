@@ -1,6 +1,6 @@
 package fixed.typer
 import fixed.parsing.Parser
-import fixed.util.SourceFile
+import fixed.source.SourceFile
 
 /** Throwaway typer micro-bench; not JMH. Measures thread CPU time per corpus pass (Namer + body
   * typing), which stays meaningful while the machine has other load. Run via

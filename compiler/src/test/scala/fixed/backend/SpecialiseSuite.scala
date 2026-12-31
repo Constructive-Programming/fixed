@@ -2,7 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.{CompilationUnit, Main}
+import fixed.cli.Commands
+import fixed.driver.CompilationUnit
 
 /** Clones of the type axis chosen by score within one budget per function, shared with the
   * ownership axis (`spec/compilation_model.md` Rules CM5.3 to CM5.6, CM5.8), read from the Core of
@@ -104,6 +105,18 @@ class SpecialiseSuite extends fixed.SlowTests:
       "fn main() -> () with Console =\n    Console.printLine(outer([1, 2], 3).show())\n"
   )
 
+  test("a clone that calls itself with its own `E` calls the clone, not the baseline version"):
+    val a = Program(
+      "use std.io.Console\n\ndata P:\n    P(a: u64, b: u64)\n\n" +
+        "rec fn many(n: u64, seed: S, f: S -> S with E) -> S with E = if n == 0: seed else: many(n - 1, f(seed), f)\n\n" +
+        "fn main() -> () with Console + Overflow =\n" +
+        "    Console.printLine(many(5, P.P(1, 2), (p) -> P.P(p.a + p.b, p.b)).a.show())\n"
+    ).analysed
+    val clones = a.fns.filter(_.name.startsWith("many[P]"))
+    val called = clones.flatMap(f => Core.lets(f.body)).collect { case (_, Rhs.Call(g, _, false)) => g }
+      .filter(_.startsWith("many"))
+    assert(called.nonEmpty && called.forall(_.startsWith("many[P]")), s"${clones.map(_.name)} call $called")
+
   test("a clone calls a clone of its callee if one was built, else the callee's baseline version"):
     val roomy = nested.analysed
     assert(Built(roomy, "inner").size > Built(roomy, "outer").size)
@@ -202,13 +215,13 @@ class SpecialiseSuite extends fixed.SlowTests:
     */
   test("--budget parses a budget anywhere, 0 as --no-specialise's mode, and keeps a malformed one; 0 changes the code"):
     val src = Program(Files.readString(Path.of("bench/runtime/records.fixed")))
-    val (mode, rest) = Main.modeOf(List("ship", "--budget", "0", "f.fixed"))
+    val (mode, rest) = Commands.modeOf(List("ship", "--budget", "0", "f.fixed"))
     assertEquals(rest, List("ship", "f.fixed"))
-    assertEquals(mode, Main.modeOf(List("--no-specialise"))._1)
-    assertEquals(Main.modeOf(List("--budget", "8"))._1, Mode(8))
-    val (bad, kept) = Main.modeOf(List("--budget", "x"))
+    assertEquals(mode, Commands.modeOf(List("--no-specialise"))._1)
+    assertEquals(Commands.modeOf(List("--budget", "8"))._1, Mode(8))
+    val (bad, kept) = Commands.modeOf(List("--budget", "x"))
     assertEquals((bad.budget, kept), (Mode.Default.budget, List("--budget", "x")))
-    assertEquals(Main.modeOf(List("--budget", "-1")), (Mode.Default, List("--budget", "-1")))
+    assertEquals(Commands.modeOf(List("--budget", "-1")), (Mode.Default, List("--budget", "-1")))
     val ir = (m: Mode) => Backend.compile(src.unit, m).fold(ds => fail(s"$ds"), identity)
     assertNotEquals(ir(mode), ir(Mode.Default))
 

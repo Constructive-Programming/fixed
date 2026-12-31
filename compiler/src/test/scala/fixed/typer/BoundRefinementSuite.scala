@@ -1,10 +1,10 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.DiagCode
-import fixed.util.DiagCode.*
+import fixed.diagnostics.DiagCode
+import fixed.diagnostics.DiagCode.*
 
-/** Refinements of a value known by a bound, by its size or its sides (`spec/effects.md` Rule E3.6.e.13). */
+/** Refinements of a value known by a bound, by its size or its sides (`spec/effects.md` Rule E3.6.e.15). */
 class BoundRefinementSuite extends munit.FunSuite:
   private val prelude =
     """type Line = RandomAccess of (f64, u64)

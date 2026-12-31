@@ -2,7 +2,7 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** `clone` honoured as written (`spec/memory_management.md` Rule MM5.5.a) on `clone_heap` of
   * `modes`: a heap cell for every `clone`, none on a frame; the class the memory analysis gives the

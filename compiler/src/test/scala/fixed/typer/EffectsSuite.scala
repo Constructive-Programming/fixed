@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
+import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.source.SourceFile
 
 /** Effect rows (`docs/plans/phase-3.2-effects.md`): declared-row checks, ambient pass-through,
   * handler subtraction, coverage and abortive `resume`.

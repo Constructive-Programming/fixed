@@ -4,8 +4,9 @@ import java.nio.file.Files
 
 import scala.sys.process.{Process, ProcessLogger}
 
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** End-to-end verification of `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation`
   * (`docs/plans/bit-manipulation.md`, `spec/stdlib.md` §4.9.m).

@@ -7,8 +7,9 @@ import scala.util.DynamicVariable
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymbolId, Type, TypeF, render}
-import fixed.typer.{Members, Resolution}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
+import fixed.typer.{Members, Program, Resolution}
 
 /** One enclosing `handle` as seen from its subject. */
 final private[qtt] case class HandleFrame(
@@ -61,7 +62,7 @@ abstract private[qtt] class WalkBase(
   protected type Env = Map[String, Bound]
 
   protected val analysis: Analysis = round.analysis
-  protected val unit: fixed.CompilationUnit = analysis.unit
+  protected val unit: Program = analysis.unit
   protected val symbols: fixed.core.SymbolTable = analysis.symbols
   protected val types: Types = analysis.types
   protected val scope: Map[String, SymbolId] = symbols.scopeFor(inPrelude)
@@ -223,7 +224,7 @@ abstract private[qtt] class WalkBase(
       case Type.TypeRef(sym, _) if symbols(sym).kind == SymKind.Effect                     => (Set(sym), Set.empty)
       case Type.TypeRef(sym, Nil) if symbols(sym).kind == SymKind.TypeParam                => (Set.empty, Set(sym))
       case Type.TypeRef(sym, args) if symbols(sym).kind == SymKind.TypeAlias && !seen(sym) =>
-        val by = symbols.typeParamsOf(sym).zip(args).toMap
+        val by = symbols.argumentsOf(sym, args)
         effectPartsOfType(symbols(sym).info.substituted(by), seen + sym)
       case Type.TupleType(items) => combineParts(items.map(effectPartsOfType(_, seen)))
       case Type.IsBound(bs)      => combineParts(bs.map(effectPartsOfType(_, seen)))
@@ -473,7 +474,7 @@ abstract private[qtt] class WalkBase(
     * mandatory obligation (Rule Q7.6.b); an affine-only or plain payload needs no release.
     */
   private def resourcePayload(e: EffectBound): Option[Type] =
-    val by = symbols.typeParamsOf(e.sym).zip(e.args.map(zonk)).toMap
+    val by = symbols.argumentsOf(e.sym, e.args.map(zonk))
     fixed.typer.Resources.abortivePayload(symbols, e.sym).map(_.substituted(by)).filter(owes)
 
   /** Whether a payload of type `t` needs a release: a concrete owner, or a type over the function's own type
@@ -701,7 +702,7 @@ abstract private[qtt] class WalkBase(
 
   private def fieldTypeByName(t: Option[Type], name: String): Option[Type] =
     dataOf(t).flatMap { (d, args) =>
-      val by = symbols.typeParamsOf(d).zip(args).toMap
+      val by = symbols.argumentsOf(d, args)
       symbols.variantsOf(d).flatMap(v => symbols.fieldsOf(v.id)).find(_.name == name).map(_.info.substituted(by))
     }
 

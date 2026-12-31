@@ -5,10 +5,10 @@ import java.util.concurrent.atomic.AtomicReference
 import scala.util.boundary
 import scala.util.boundary.{Label, break}
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.backend.Expr.{Let, Ret}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Evaluation of the program's constants, the top-level `let`s (`spec/compilation_model.md` Rule CM5.9). A constant is
   * a function without parameters and without effects, so its code can run here, over Core before versions: its result
@@ -31,7 +31,7 @@ object Constants:
   /** The bytes of an array of a constant at most. */
   private val storage = 1 << 20
 
-  /** The calls and branches of one constant that wait for one in them at most: the stack of [[fixed.util.Deep]] has room
+  /** The calls and branches of one constant that wait for one in them at most: the stack of [[fixed.stack.Deep]] has room
     * for more, so that the same program is refused on every machine.
     */
   private val depth = 100_000
@@ -65,7 +65,7 @@ object Constants:
     )
 
   /** The words of the value of each of the constants `names` of the typed `unit`, or why it has none. */
-  def evaluated(unit: CompilationUnit, names: Set[String]): Map[String, Either[String, List[Rhs]]] =
+  def evaluated(unit: Checked, names: Set[String]): Map[String, Either[String, List[Rhs]]] =
     val found =
       for
         s <- Specialise(unit, Versions.budget, roots = names.toList.sorted, flat = true)
@@ -89,11 +89,11 @@ object Constants:
         parts.zip(words).foldRight(all: Expr)((p, b) => Let(p._1, p._2, b))
 
   /** The constants `unit` declares, each with its position. */
-  def declared(unit: CompilationUnit): Map[String, Span] =
+  def declared(unit: Checked): Map[String, Span] =
     unit.items.collect { case f: Trees.FnDecl if f.isConstant => f.name -> f.span }.toMap
 
   /** `W115` at each constant that the code of `a` evaluates at each use. */
-  def warnings(unit: CompilationUnit, a: Analysed): List[Diagnostic] =
+  def warnings(unit: Checked, a: Analysed): List[Diagnostic] =
     declared(unit).toList.sortBy(_._2.start).flatMap { (name, at) =>
       a.unevaluated.get(name).map(why =>
         Diagnostic(Severity.Warning, DiagCode.W115, at, s"`$name` is evaluated at each use, not once: $why")
@@ -290,6 +290,7 @@ object Constants:
             val by = RuntimeCalls.table.get(f).map(_.by).filter(_.nonEmpty)
             refuse(s"it calls ${by.getOrElse(s"the runtime's `$f`")}")
           }
+        case _: Rhs.Needs                                => Whole(0)
         case _: Rhs.Catch                                => refuse("it handles an effect")
         case _: Rhs.Panic                                => refuse("it ends in a panic")
         case _: Rhs.Reuse | _: Rhs.Static | _: Rhs.Field => refuse("internal: it is evaluated after versions")

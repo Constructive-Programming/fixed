@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Context, Proto, Type}
+import fixed.core.Type
 
 /** The type of `!a` (`spec/stdlib.md` §4.5): on `bool` the machine's negation; on another type, which must satisfy
   * `Boolean`, `a.not`, of `a`'s type. An operand whose type nothing fixes, or that is not `Boolean`, is `bool` (T002).

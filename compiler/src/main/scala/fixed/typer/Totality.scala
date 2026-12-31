@@ -4,7 +4,8 @@ import scala.collection.mutable
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.util.{Diagnostic, Span}
+import fixed.diagnostics.Diagnostic
+import fixed.source.Span
 
 /** Rule 7.4.h: a named function that can reach itself in the static call graph of named functions
   * is recursive, and is accepted only when the recursion is structural or the function has
@@ -443,7 +444,7 @@ object Totality:
       }
 
     private def noteDataArgs(d: SymbolId, args: List[Type]): Unit =
-      val params = symbols.typeParamsOf(d)
+      val params = symbols.parametersOf(d)
       if params.nonEmpty then
         if params.size != args.size then params.foreach(q => noteInstances(q, None))
         else

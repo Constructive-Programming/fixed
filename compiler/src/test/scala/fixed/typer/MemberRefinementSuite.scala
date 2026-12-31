@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.DiagCode
-import fixed.util.DiagCode.*
+import fixed.diagnostics.DiagCode
+import fixed.diagnostics.DiagCode.*
 
 /** Refinements on the parameters of a capability's method, `Updating.set` among them (`spec/effects.md` Rule E3.6.e,
   * `spec/stdlib.md` Rule S4.16.c): proved at each call, and no `Overflow` or `OutOfBounds` stands for a proof.

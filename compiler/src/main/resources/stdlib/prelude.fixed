@@ -138,7 +138,7 @@ cap Empty:
 cap Sized of (Part, Size is Numeric):
     fn size -> Size
 
-// A refinement: exactly `n` elements (spec/stdlib.md Rule S4.14.b).
+// A refinement: exactly `n` elements (spec/stdlib.md Rule S4.14.d).
 fn ofSize(n: u64) -> cap of (C is Sized of (A, u64)) =
     prop long: Self.size() == n
 
@@ -520,8 +520,13 @@ cap Text:
 fn $text(utf8: Array of u8) -> String
 fn $bytes(text: String) -> Array of u8
 fn $code(c: char) -> u32
-// The bytes of `b` from `lo` up to `hi`, by the runtime: none past its end.
-fn $slice(b: Array of u8, lo: u64, hi: u64) -> Array of u8
+// An array of `size` elements that are not set.
+fn $unset(size: u64) -> Array of A
+// `gap` elements that are not set, then those of `a` from `lo` up to `hi`, none past its end: one new array, by the
+// runtime. Who leaves a gap sets it before it is read.
+fn $block(a: Array of A, gap: u64, lo: u64, hi: u64) -> Array of A
+// A tail given to an array's `cons`, which each caller has made an array.
+fn $array(t: is Sequencing of A) -> Array of A
 // The bits of a float and the float of these bits.
 fn $bits(x: f64) -> u64
 fn $float(bits: u64) -> f64
@@ -565,7 +570,7 @@ fn $trimmed(text: String, wide: bool) -> String =
     let lo = $spaceEnd(b, b.size(), wide)
     let hi = $spaceStart(b, lo, b.size(), wide)
     if hi.wrappingSub(lo) == b.size(): text
-    else: $text($slice(b, lo, hi))
+    else: $text($block(b, 0, lo, hi))
 
 // `n` and how many of the last `left` bytes of `b` begin a character.
 fn $characters(b: Array of u8, left: u64, n: u64) -> u64 =
@@ -1233,11 +1238,19 @@ String satisfies Show
 String satisfies Concat
 String satisfies Eq
 String satisfies Ord
-// The packed array (docs/plans/phase-5.1-numeric-arrays.md §4.2, §4.4): every member provided by the compiler.
+// The packed array (docs/plans/phase-5.1-numeric-arrays.md §4.2, §4.4). The compiler provides its members, but those of
+// `Sequencing`, which are written here over a copy of a block of elements (spec/stdlib.md Rule S4.14.c).
 Array satisfies RandomAccess of (A, u64)
 Array satisfies Updating of (A, u64)
 Array satisfies LittleEndian
-Array satisfies Sequencing of A
+Array satisfies Sequencing of A:
+    fn head = self.get(0)
+    fn tail = $block(self, 0, 1, u64.max)
+    // The test always holds: it is there for the proof of `set`.
+    Self.fn cons(h: A, t: is Sequencing of A) =
+        let a = $block($array(t), 1, 0, u64.max)
+        if 0 < a.size(): a.set(0, h) else: a
+    Self.fn empty = $unset(0)
 Array satisfies Folding:
     fn fold(init: R, f: (R, Part) -> R) = $foldFrom(self, 0, init, f)
     fn foldRight(init: R, f: (Part, R) -> R) = $foldBelow(self, self.size(), init, f)

@@ -17,6 +17,13 @@ The [language rules](../specification.md) can be ahead of the implementation.
 | [Results in the caller's area](result-areas.md) | Follow the separate stages for placing returned values in caller-owned storage. | [Memory rules](../../spec/memory_management.md) |
 | [Resource ownership](resource-ownership.md) | Design draft on responsibility for deterministic cleanup. | [Quantities](../../spec/quantities.md) |
 
+## The compiler itself
+
+| Topic | What the plan covers | Related material |
+|---|---|---|
+| [Architecture](architecture.md) | The packages of the compiler, what each may use and how `sbt check` holds them to it. | [The rules](../../wiremap/model.txt) |
+| [Incremental compilation](incremental-compilation.md) | What a build keeps from the one before. Steps 1–4 are built. | [Reports](../../spec/reports.md) |
+
 ## Compiler milestones
 
 These plans preserve the scope of each milestone. For later changes to the original

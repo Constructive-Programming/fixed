@@ -2,7 +2,8 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.{Names, SymKind, SymbolId, Type, render}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Two members that are one through a bound, and the equivalences that allow it (`spec/type_system.md` Rules 6.2.c,
   * 6.2.g and 6.2.h; owner's decision of 2026-11-26, "The sum of capabilities", items 3 to 6).
@@ -216,7 +217,7 @@ object Merges:
 
   /** The type a satisfaction's `Self` is: its data type at its own parameters, or the primitive type. */
   private def expectedSelf(s: TyperState, self: Type): Type = self match
-    case Type.TypeRef(id, _) => Type.TypeRef(id, s.symbols.typeParamsOf(id).map(Type.TypeRef(_, Nil)))
+    case Type.TypeRef(id, _) => Type.TypeRef(id, s.symbols.ownArguments(id))
     case other               => other
 
   /** The effects a member call performs, as its callee's signature declares them. */

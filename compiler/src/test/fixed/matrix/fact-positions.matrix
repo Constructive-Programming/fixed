@@ -114,25 +114,25 @@ fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = D.D(1).step(i, n, a)
 fn callee(i: u64, n: u64, a: Arr) -> u64 with Overflow + DivideByZero + OutOfBounds = $op
 
 fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = if $when: callee(i, n, a) else: 0
-=> yes | yes | yes | test | E107 | E111 | test
+=> yes | yes | yes | yes | E107 | E111 | yes
 
 ## row nested function
 @code
 fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
     fn go(k: u64) -> u64 with OutOfBounds = k.wrappingAdd($op)
     if $when: go(1) else: 0
-=> E080 (gap 9) | E080 (gap 9) | E080 (gap 9) | yes | E107 (gap 9) | E111 (gap 9) | E080 (gap 9)
+=> yes | yes | yes | yes | yes | yes | yes
 
 ## row lambda bound by let
 @code
 fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
     let f = (i: u64) -> $op
     if $when: f(i) else: 0
-=> E080 (gap 9) | E080 (gap 9) | E080 (gap 9) | test (gap 9) | E107 (gap 9) | E111 (gap 9) | E080 (gap 9)
+=> yes | yes | yes | yes | yes | yes | yes
 
 ## row after an early abort
 @code
 fn run(i: u64, n: u64, a: Arr) -> u64 with Fail of u64 + OutOfBounds =
     let _ = if $when: 0 else: Fail.fail(1)
     $op
-=> E080 (gap 9) | E080 (gap 9) | E080 (gap 9) | test (gap 9) | E107 (gap 9) | E111 (gap 9) | E080 (gap 9)
+=> yes | yes | yes | yes | yes | yes | yes

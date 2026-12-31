@@ -4,10 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import fixed.Main
 import fixed.backend.Native
-import fixed.cli.{CommonOptions, ShipConfig}
-import fixed.linker.LinkCli
+import fixed.cli.{Commands, CommonOptions, LinkCli, ShipConfig}
 
 /** Multi-shot continuations across packages compiled apart: a library exports a capturing effect and a function
   * that performs it, and its importer installs the handler; a library that also handles the effect locally keeps
@@ -35,7 +33,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
     )
     val _ = Files.writeString(src.resolve("src.fixed"), source)
     val out = dir.resolve(name)
-    val (status, errors) = quiet(Main.run(Array("compile", src.toString, "-o", out.toString)))
+    val (status, errors) = quiet(Commands.run(Array("compile", src.toString, "-o", out.toString)))
     assertEquals(status, 0, errors)
     out
 

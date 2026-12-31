@@ -2,6 +2,7 @@ package fixed.backend
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, Type, render}
+import fixed.source.Span
 import fixed.typer.{Members, ReadEntry, Resources, Satisfaction}
 
 /** Calls to top-level functions and through capability tables ([[Lower]]): the callee a call resolves to, an instance
@@ -11,33 +12,21 @@ import fixed.typer.{Members, ReadEntry, Resources, Satisfaction}
 private[backend] trait Callees:
   this: Lower =>
 
-  /** A `Sequencing.cons` call's tail, when its table is at a type parameter and the tail's static
-    * type is a different `Sequencing` type: convert the tail to the receiver's own type first, so
-    * every satisfaction's `cons` receives a tail in its own representation (for `Bytes`, a flat
-    * buffer, never a list or other sequence read as one). Returns the tail, its type, and the
-    * capability whose table holds the receiver's `Sequencing` members.
+  /** The arguments `as`, of types `types`, of a call of static `member` on type `on`: the tail of a `Sequencing.cons` as
+    * a value of `on`, which every `cons` receives ([[sequencingCons]]).
     */
-  private def convertConsTail(
-      call: TableCall,
-      tree: Tree,
-      sc: Scope,
-      args: List[Atom]
-  ): Option[(Atom, Type, SymbolId)] =
-    val TableCall(on, cap, member, _) = call
-    val declaredOwnedBySequencing =
-      declared(cap, member).exists(d => symbols.preludeName(d.owner) == "Sequencing")
-    val argTypes = tree match
-      case s: Trees.StaticCall => s.args.getOrElse(Nil).map(typeOf(_, sc))
-      case m: Trees.MethodCall => m.args.getOrElse(Nil).map(typeOf(_, sc))
-      case _                   => Nil
-    val tailType = argTypes.lift(1)
-    val holder = boundCaps(on).find(c =>
-      Tables.reached(symbols, c).contains(symbols.prelude("Sequencing")) && declares(c, cap, member)
-    )
-    Option.when(
-      member == "cons" && args.size == 2 && declaredOwnedBySequencing &&
-        tailType.exists(t => !sameCapabilityType(t, on)) && holder.isDefined
-    )((args(1), tailType.get, holder.get))
+  protected def consTail(on: Type, member: Option[SymbolId], types: List[Type], as: List[Atom], span: Span)(
+      k: List[Atom] => Expr
+  ): Expr =
+    (types, as) match
+      case (List(elem, from), List(h, t)) if member.exists(sequencingCons) =>
+        sequenceAs(from, t, on, elem, span)(own => k(List(h, own)))
+      case _ => k(as)
+
+  private def argTypes(tree: Tree, sc: Scope): List[Type] =
+    tree match
+      case c: (Trees.StaticCall | Trees.MethodCall) => c.args.getOrElse(Nil).map(typeOf(_, sc))
+      case _                                        => Nil
 
   /** Two types with the same runtime representation for a capability value: a type parameter at
     * arguments is still that parameter (`T of u8` and `T` are one slot).
@@ -69,13 +58,9 @@ private[backend] trait Callees:
         )
         if capturing then markYieldTable(table)
         val at = Option.when(positioned(cap, member))(Atom.StrC(position(tree.span)))
-        val converted = convertConsTail(call, tree, sc, args)
-        converted.fold(bind(Rhs.CallTable(table, i, args ++ at), tree, sc)(k)) { (tail, srcType, held) =>
-          val target = sequencingAccessAt(on, held, table, tree.span)
-          sequenceConvert(srcType, tail, on, target, tree.span) { t =>
-            bind(Rhs.CallTable(table, i, args.updated(1, t) ++ at), tree, sc)(k)
-          }
-        }
+        consTail(on, declared(cap, member).map(_.id), argTypes(tree, sc), args, tree.span)(as =>
+          bind(Rhs.CallTable(table, i, as ++ at), tree, sc)(k)
+        )
       case _ =>
         written(on, cap, member) match
           case Some((f, ws)) => bind(Rhs.Call(f, ws ++ args, runtime = false), tree, sc)(k)
@@ -239,14 +224,40 @@ private[backend] trait Callees:
             instance(callee)(function(decls(name), Scope(Map.empty, sigma, b), callee, Nil, entries))
           )
         )
-        Right((callee, ws))
+
+        /** A result that this function's caller chooses ([[baselineOf]]) is no result of a callee that chose its own. */
+        Either.cond(
+          !isTypeParam(resultType) || fns.get(callee).forall(_.ret.slot),
+          (callee, ws),
+          s"$callText, which chooses the type of its result"
+        )
 
   /** Each type parameter of function `id` at the type its reference `ref` has here; `()` where that does not fix it. */
   private[backend] def solvedAt(id: SymbolId, ref: Tree, sc: Scope): Map[SymbolId, Type] =
     val params = symbols.typeParamsOf(id)
     val solved =
       TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _), boundArgs)
-    params.map(p => p -> solved.getOrElse(p, Type.UnitType)).toMap
+    params.map(p => p -> solved.get(p).fold(Type.UnitType)(performed(p, _))).toMap
+
+  /** `t`, which type parameter `p` stands for; if `p` is a row, without the variables that the typer leaves for effects
+    * still to come: a call that hands on its own `E` has `E` and such a variable, and that is `E`.
+    */
+  private def performed(p: SymbolId, t: Type): Type =
+    def effects(t: Type): List[Type] =
+      t match
+        case Type.TupleType(es)          => es.flatMap(effects)
+        case Type.UnitType               => Nil
+        case Type.TypeVar(id) if id >= 0 =>
+          zonked(t) match
+            case _: Type.TypeVar => Nil
+            case solved          => effects(solved)
+        case e => List(e)
+    if !TypeOps.rowVariable(symbols, p) then t
+    else
+      effects(t).distinct match
+        case Nil     => Type.UnitType
+        case List(e) => e
+        case es      => Type.TupleType(es)
 
   /** The arguments of `cap` that each declared satisfaction of `t` that writes them all gives. */
   private def boundArgs(t: Type, cap: SymbolId): List[List[Type]] =
@@ -267,7 +278,10 @@ private[backend] trait Callees:
       info: Type,
       written: Option[Type]
   ): (Map[SymbolId, Type], Boolean) =
-    val source = written.fold(Map.empty[SymbolId, Type])(TypeOps.solve(params.toSet, info, _, Map.empty))
+    val source =
+      written.fold(Map.empty[SymbolId, Type])(TypeOps.solve(params.toSet, info, _, Map.empty)).map((p, t) =>
+        p -> performed(p, t)
+      )
     val own = params.map(Type.TypeRef(_, Nil))
     val types = params.zip(own).map((p, self) =>
       p -> source.get(p).map(TypeOps.subst(_, frame.value)).filter(typeParamsIn(_).nonEmpty).getOrElse(self)

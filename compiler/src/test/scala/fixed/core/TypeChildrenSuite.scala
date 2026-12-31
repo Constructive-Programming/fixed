@@ -14,7 +14,7 @@ class TypeChildrenSuite extends munit.FunSuite:
     assertEquals(caseCount, samples.map(_.ordinal).max + 1, "the count is of cases, not of other members")
 
   test("mapChildren keeps a capability's block, which equality does not see"):
-    val names = Names(List(Names.Item(Some("m"), Some("n"), fixed.util.Span(0, 1))))
+    val names = Names(List(Names.Item(Some("m"), Some("n"), fixed.source.Span(0, 1))))
     val adapted = CapRef(sym, List(a), names)
     adapted.mapChildren(wrap) match
       case r: CapRef => assertEquals(r.names.items, names.items)

@@ -267,7 +267,7 @@ before the comparison above.
 
 ## Imaging kernels
 
-Twelve programs over the packed array of numbers, each with a C version
+Thirteen programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
@@ -290,6 +290,12 @@ Twelve programs over the packed array of numbers, each with a C version
   has a quarter of the samples, by conjugate gradients (CG-SENSE). Each of
   ten rounds takes a two-dimensional Fourier transform and its inverse
   for each coil. The coils are a tree, and a `par` runs its halves.
+- `octree_cast`: the image of a 128³ phantom, 256 × 256 rays with a
+  sample every half voxel, cast through an octree of the volume's uniform
+  parts. The tree is built by an `unfold`, and a closure gives each value
+  its colour and opacity. The image is that of the caster that visits
+  every sample, to the last bit: a second line of input, `check`, casts
+  both and counts the pixels that differ.
 - `beer_lambert`: 4,194,304 raw `u16` detector counts from standard
   input to line integrals.
 - `lodopab_fbp`: one measured CT slice of
@@ -327,6 +333,13 @@ over C, on one thread:
 machine. The [run of 2026-12-28](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-28-rows.md),
 on an AMD Ryzen Threadripper PRO 3955WX, has it at 1.08 times the cycles
 of C.
+
+`octree_cast` is newer than this run. On that Threadripper it takes 0.98
+times the cycles of C and 1.24 times the instructions. On 16 threads it
+takes 22.5 ms in place of 230.9, since it builds the octree in parallel
+too; the C version is sequential. The
+[run of 2026-12-30](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-30-octree-parallel.md)
+has these numbers, and all thirteen kernels on that machine.
 
 **Why they are close to C.** Most of these checks and cells are in the
 source and not in the program:

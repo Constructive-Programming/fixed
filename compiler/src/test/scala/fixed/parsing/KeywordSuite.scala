@@ -2,7 +2,7 @@ package fixed.parsing
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
 /** One keyword list (the owner's decision of 2026-12-16, "point 4: A"): the scanner reserves exactly the words of the

@@ -1,9 +1,9 @@
 package fixed.typer
 
 import fixed.ast.Tree
-import fixed.core.{Context, EffectBound, EffectRow, SymKind, SymbolId}
+import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId}
 import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
-import fixed.util.Span
+import fixed.source.Span
 
 /** An entry of an [[EffectTable]]: the obligation whose proof shows that the site at `at` performs nothing. */
 final case class Entry(at: Span, ob: Obligation)
@@ -41,16 +41,30 @@ final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], va
   def shown(name: String): String =
     Obligation.show(Obligation(Nil, hyps, Formula.Cmp(CmpOp.Eq, Term.Var(name), value)))
 
+object Returned:
+
+  /** The result `v` with those of `vars` that it or a premise names, as a branch left has others; none if it is
+    * [[unknown]].
+    */
+  def of(v: Term, vars: List[(String, VarType)], hyps: List[Formula]): Option[Returned] =
+    val used = hyps.flatMap(Obligation.names).toSet ++ Obligation.names(Formula.Cmp(CmpOp.Eq, v, v))
+    Option.unless(unknown(v, hyps))(Returned(vars.filter((n, _) => used(n)), hyps, v))
+
+  /** A variable no premise of `hyps` says anything of. */
+  def unknown(v: Term, hyps: List[Formula]): Boolean = v match
+    case Term.Var(n) => n.startsWith("#") && !hyps.exists(Obligation.names(_)(n))
+    case _           => false
+
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn`, and each body of a member
-  * ([[MemberBodies]]), and arithmetic effect it performs, an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
-  * generic operation, a lambda) makes the effect never removable. A call proves the callee's entries
-  * ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
+  * ([[MemberBodies]]), and arithmetic effect it performs, an entry per site, over the `fn`'s parameters; a site without
+  * one (a closure, a capability member, a cycle, a lambda) makes the effect never removable. A call proves the callee's
+  * entries ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
   */
 object EffectTables:
   /** The table of what call `t` runs ([[Ranges.run]]), outside a cycle, and its parameters with their arguments; none in
     * a prop body for a `fn` with a refined parameter, which its table takes as true and nothing establishes there.
     */
-  def at(s: TyperState, t: Tree)(using ctx: Context): Option[(EffectTable, List[fixed.core.Argument])] =
+  def at(s: TyperState, t: Tree)(using ctx: Context): Option[(EffectTable, List[Argument])] =
     for
       (id, args) <- Ranges.run(s, t) if !s.known.reaches(id, ctx.caller)
       if !ctx.erased || args.forall((p, _, _) => s.symbols.refinementsOf(p).isEmpty)
@@ -123,18 +137,11 @@ object EffectTables:
       val table = EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned, reads, sizes, data)
       s.copy(tables = s.tables.updated(fn, table))
 
-  /** The tables of `s`, effects `fx` of the `fn`s around `at` (a site found late) never removable. */
-  def unstated(s: TyperState, at: Span, fx: List[SymbolId]): Map[SymbolId, EffectTable] =
-    s.tables.map { (fn, tb) =>
-      val weaker = tb.copy(entries = tb.entries.map((e, es) => e -> (if fx.contains(e) then None else es)))
-      fn -> (if s.symbols(fn).span.encloses(at) then weaker else tb)
-    }
-
   /** Whether `fn` is the unit's own: a span of the prelude or a library names its file. */
   private def ofUnit(s: TyperState, fn: SymbolId): Boolean = s.symbols(fn).span.file.isEmpty
 
   /** The tables of the unit's own `fn`s, in source order (`fixed compile <file> --explain-effects`). */
-  def report(s: TyperState, source: fixed.util.SourceFile): String =
+  def report(s: TyperState, source: fixed.source.SourceFile): String =
     def at(sp: Span) =
       val (line, column) = source.lineColumn(sp.start)
       s"${source.path}:$line:$column"

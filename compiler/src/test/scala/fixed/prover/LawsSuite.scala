@@ -1,7 +1,8 @@
 package fixed.prover
 
 import fixed.compileCode
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
+import fixed.props.Premises
 
 /** The laws of `StrictPartialOrd`, `PartialOrd` and `Ord` (`spec/stdlib.md` §4.8): premises where a bound has them (`spec/properties.md`
   * Rule P7.2), and discharged by each satisfaction that declares an order of its own.

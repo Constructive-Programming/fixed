@@ -6,10 +6,11 @@ import scala.jdk.CollectionConverters.*
 import scala.sys.process.{Process, ProcessLogger}
 import scala.util.Using
 
-import fixed.CompilationUnit
 import fixed.ast.Trees.SatisfiesDecl
-import fixed.core.{EffectRow, SymKind, SymbolId, Type, render}
-import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
+import fixed.core.*
+import fixed.diagnostics.*
+import fixed.source.Span
+import fixed.stack.Deep
 
 /** Versioned Core and what M10 inferred about it; `fips` are the `fip fn` instances, `candidates`
   * the clone candidates of each function, on both axes, `typeClones` each clone of the type
@@ -19,7 +20,8 @@ import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
   * ([[Arith]]) instead of ending the program. `described` names a variable in a diagnostic, as the
   * program wrote it ([[Lower.described]]). `nested` names the code of each nested `fip fn` and gives its position, and
   * `unlowered` says why each extra root of the `fip` check did not lower ([[Lower.roots]]), and `unevaluated` why each
-  * constant the program uses is not static data ([[Constants]]).
+  * constant the program uses is not static data ([[Constants]]). `infer` gives the demands of other code with the same
+  * variables, for a check that a copy of a function does no more with a parameter than `demands` says (`CopyNeeds`).
   */
 final case class Analysed(
     fns: List[Fn],
@@ -50,7 +52,10 @@ final case class Analysed(
     needs: Map[String, List[(Int, Int)]] = Map.empty,
     flat: Boolean = false,
     /** The places of the capabilities in `satisfies` clauses: a member that the compiler makes stands there. */
-    clauses: Set[Span] = Set.empty
+    clauses: Set[Span] = Set.empty,
+    /** The code of the associative operations that lanes may regroup, each with the code of its identity. */
+    laws: Map[String, String] = Map.empty,
+    infer: List[Fn] => DemandTable = Demands.untyped(_).run()
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -106,7 +111,7 @@ object Mode:
 object Backend:
 
   /** LLVM IR for `unit`, which must have passed the typer without errors. */
-  def compile(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
+  def compile(unit: Checked, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
     build(unit, mode).map(_._2)
 
   /** The warnings of the build of `unit` and its LLVM IR, or its problems, warnings included. The `fip` contract
@@ -114,7 +119,7 @@ object Backend:
     * `main` does not reach is judged too, lowered as an extra root of that analysis only, so that it adds nothing
     * to the program built; one the check has no code for is `W114` ([[FipCheck.unchecked]]).
     */
-  def build(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], (List[Diagnostic], String)] =
+  def build(unit: Checked, mode: Mode = Mode.Default): Either[List[Diagnostic], (List[Diagnostic], String)] =
     linkages(unit, mode).map((warnings, ir) => warnings -> ir(mode.internal))
 
   /** [[build]] with the LLVM IR for either linkage of the program's functions ([[Mode.internal]], not read here): the
@@ -122,7 +127,7 @@ object Backend:
     * tests of what it says of cells.
     */
   private[backend] def linkages(
-      unit: CompilationUnit,
+      unit: Checked,
       mode: Mode,
       verdict: Mode = Mode.Default
   ): Either[List[Diagnostic], (List[Diagnostic], Boolean => String)] =
@@ -203,15 +208,16 @@ object Backend:
       val j = judged.getOrElse(a)
       FipCheck(j) match
         case Nil =>
-          val built = Lending(a, frames, rc, exports.keySet)
+          val built = Lending(a, frames, exports.keySet)
           val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined)
           val lanes = if parallel then Lanes(built) else Map.empty
-          val forks = if parallel then Forks(built, total) else Forks.Built(built.placed, built.counted, total)
+          val forks = if parallel then Forks(Reductions(built, total))
+          else Forks.Built(built.placed, built.counted, total)
 
           /** The code the check reads: the code built, or the default mode's analysis's (`judged`) with frames placed
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
             */
-          lazy val read = if judged.isEmpty && frames then built else Lending(j, frames = true, rc, exports.keySet)
+          lazy val read = if judged.isEmpty && frames then built else Lending(j, frames = true, exports.keySet)
           val refused = if j.fns.exists(f => Forks.lane(f.name)) then Forks.refusals(read) else Nil
           (if j.fips.isEmpty then refused
            else
@@ -219,21 +225,31 @@ object Backend:
                FipCalls(read) ++ refused
           ) match
             case Nil =>
+              val entries = exports.map((f, symbol) => forks.second.getOrElse(f, f) -> symbol)
+
+              /** A final binary has only the code that runs, and an inliner that counts calls sees no others. A witness
+                * names the printer of its type. A library keeps all it has.
+                */
+              lazy val linked =
+                if a.fns.exists(_.name == "main") then
+                  forks.from(entries.keySet ++ a.diagnosticWitnesses.values.map(_._1) + "main")
+                else forks
               Right(internal =>
+                val run = if internal then linked else forks
                 Deep.run(EmitLLVM(
-                  forks.placed,
+                  run.placed,
                   internal,
                   a.arithmetic,
                   forks.total,
                   a.diagnosticWitnesses,
                   a.diagnosticNames,
-                  exports.map((f, symbol) => forks.second.getOrElse(f, f) -> symbol),
+                  entries,
                   a.failureKeys,
                   lanes,
-                  forks.offers,
+                  run.offers,
                   a.pkg,
                   a.flat
-                ).program(forks.counted))
+                ).program(run.counted))
               )
             case problems => Left(problems)
         case problems => Left(problems)
@@ -256,11 +272,18 @@ object Backend:
       }
     )
 
-  /** Reference-counted code of `placed`, borrowing as `borrowed` says. */
-  private[backend] def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames): List[Fn] =
-    val lent = (f: String) => borrowed.getOrElse(placed.origin(f), Set.empty)
-    Aborts(CurrentHandlers.restored(placed.fns), a.arithmetic.isDefined).map(f =>
-      Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty))
+  /** `p` with its code reference-counted. No function that code outside it calls (`exported`), and none of a `fip fn`'s
+    * versions, lends its result, nor one that builds it in its caller's area.
+    */
+  private[backend] def counted(p: Lending.Prepared, exported: Set[String]): Lending.Prepared =
+    val fns = Aborts(CurrentHandlers.restored(p.placed.fns), p.a.arithmetic.isDefined)
+    val unseen = Results.unseen(fns) ++ exported
+    val owning = (f: String) =>
+      unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))
+    val lends = Results(fns, p.lent, owning).withDefaultValue(Set.empty)
+    p.copy(
+      counted = fns.map(f => Rc(f, p.lent, p.placed.frame.getOrElse(f.name, Set.empty), lends = lends)),
+      lends = lends
     )
 
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the
@@ -274,7 +297,7 @@ object Backend:
     * `owning`, versioning treats a `fip fn` as any other function.
     */
   def analyse(
-      unit: CompilationUnit,
+      unit: Checked,
       budget: Int = Versions.budget,
       ownership: Boolean = true,
       fusion: Boolean = true,
@@ -292,6 +315,7 @@ object Backend:
       lower = s.lower
       words <- if flat then FlatValues(s.fns, lower) else Right(s.fns)
     yield
+      val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val versionRoots =
         (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
       val (evaluated, unevaluated) = Constants(words, Constants.declared(unit).keySet, unit.constantSteps)
@@ -301,18 +325,20 @@ object Backend:
       val called =
         if unit.packageName.nonEmpty then copied
         else Dispatch(copied, closures, lower.diagnosticNames.get)
-      val spread = if flat then FlatValues.spread(called) else called
+      val spread = Forwarders(if flat then FlatValues.spread(called) else called)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
+      val inFip = Core.reach(spread.map(_.name).filter(fip).toSet, spread.map(f => f.name -> f).toMap)
+      val apart = spread.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
       val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
       val tracked = (v: String) => lower.types.get(v).exists(trackedType)
       val copyMeta = (from: Atom.Var, to: Atom.Var) =>
         lower.types.get(from.name).foreach(lower.types(to.name) = _)
         lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
-      val inlined = if recursiveInline then RecursiveInline(spread, fip, tracked, copyMeta) else spread
+      val inlined = if recursiveInline then RecursiveInline(apart, inFip, tracked, copyMeta) else apart
       val yielding = if unit.packageName.isEmpty && recursiveInline then
         Yields.yielding(inlined, lower.yieldSites.toMap)
       else Set.empty[String]
-      val rested = YieldRests.Mover(inlined, yielding, f => fip(f) || Forks.lane(f), tracked, copyMeta).run()
+      val rested = YieldRests.Mover(inlined, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
       val cleaned = CurrentHandlers.stripUnusedEvidence(rested)
       val fns =
         Yields(
@@ -353,7 +379,6 @@ object Backend:
         )
       )
       val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
-      val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val all = Kept(versioned, fip, table, lanesOnly = !ownership || budget <= 0)
       val memory = Memory(all, table, spans, closures.built).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
@@ -386,13 +411,15 @@ object Backend:
         unevaluated,
         lower.exportedNeeds,
         flat,
-        unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet
+        unit.items.collect { case s: SatisfiesDecl => s.capRef.span }.toSet,
+        (for case ((t, "combine"), f) <- lower.monoids.toList; z <- lower.monoids.get((t, "zero")) yield f -> z).toMap,
+        Demands.analyse(lower, _, render)._2
       )
   }
 
   /** Hand-built Core with no source types (tests): its versions, demands and memory facts. */
   def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {
-    val demands = Demands(fns, _ => None, (_, _) => None, (_, _) => None)
+    val demands = Demands.untyped(fns)
     val table = demands.run()
     val versions = Versions(demands, table, fns, fips.contains, Versions.budget)
     val all = versions.run()

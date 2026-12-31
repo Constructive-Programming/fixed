@@ -3,8 +3,8 @@ package fixed.typer
 import scala.collection.immutable.BitSet
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Denotation, EffectRow, SymKind, SymbolId, Type, TypeF, render}
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.core.{Denotation, EffectRow, SymKind, SymbolId, Type, TypeF, render}
+import fixed.diagnostics.*
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
   * run after body typing: `satisfies` blocks against their capability, inherited-member conflicts
@@ -380,7 +380,7 @@ object Declarations:
                   scala.collection.immutable.IntMap.empty,
                   Set(req.id, req.owner),
                   Some(self),
-                  args.lastOption
+                  Satisfaction.typeArgs(args).lastOption
                 )
               )
             val (s3, fields) = Members.fieldTypes(s2, data, args, v.id)
@@ -446,7 +446,7 @@ object Declarations:
     Merges.capOf(s, d).fold(s) { cap =>
       /** Rigid, like a capability's default body: the body is compiled once for every argument. */
       val self = s.symbols.dataNamed(d.typeName) match
-        case Some(data) => Type.TypeRef(data, s.symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil)))
+        case Some(data) => Type.TypeRef(data, s.symbols.ownArguments(data))
         case None       => Type.PrimType(d.typeName)
       val recvArgs = self match
         case Type.TypeRef(_, args) => args
@@ -639,7 +639,7 @@ object Declarations:
       d: Trees.SatisfiesDecl
   ): (Map[(SymbolId, List[Type]), (String, SymbolId)], Map[(SymbolId, List[Type]), List[(String, SymbolId)]]) =
     instance(s, d).fold((Map.empty, Map.empty)) { (c, args) =>
-      val outer = s.symbols.typeParamsOf(c).zip(args).toMap
+      val outer = s.symbols.argumentsOf(c, args)
       def key(e: MemberEntry) =
         val at = e.written.fold(args)(_.map(_.substituted(outer))).take(s.symbols.typeParamsOf(e.cap).size)
         (s.members.identity(e.member.id), at)

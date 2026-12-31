@@ -6,7 +6,7 @@ import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, SymbolTable}
 import fixed.parsing.Parser
 import fixed.prover.{PropsLock, Result}
-import fixed.util.SourceFile
+import fixed.source.SourceFile
 
 /** The standard library under `resources/stdlib/`, parsed once. `prelude` is in
   * scope everywhere; each module is reachable through `use <module>.<Name>`.

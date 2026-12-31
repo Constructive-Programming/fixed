@@ -2,7 +2,7 @@
   "name": "tree-sitter-fixed",
   "version": "0.1.0",
   "description": "Tree-sitter grammar for the Fixed programming language",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "keywords": ["tree-sitter", "parser", "fixed"],
   "repository": {
     "type": "git",

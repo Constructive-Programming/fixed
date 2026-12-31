@@ -1,23 +1,23 @@
 package fixed.packages
 
-import fixed.CompilationUnit
 import fixed.ast.{ResumptionKind, Tree, Trees}
 import fixed.backend.{Analysed, Need, ParamEscape}
-import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.{Cardinality, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type, render}
+import fixed.json.ArtifactJson
 import fixed.prover.{PropStatus, PropVerdict}
+import fixed.qtt.Quantified
 import fixed.typer.{ConstantUses, Members}
-import fixed.util.ArtifactJson
 
 /** Extracts the interface tier (CM7.1/CM7.2), choice points (CM8.1), usage summaries (CM8.3),
   * and optional body tier (CM7.3) from a compiled package's typed unit and backend analysis.
   */
-private[packages] object PackageAnalysis:
+object PackageAnalysis:
 
   private val LoopWeight = 8L
 
   def buildArtifact(
       manifest: PackageManifest,
-      unit: CompilationUnit,
+      unit: Quantified,
       analysed: Option[Analysed],
       llvmIr: Option[String],
       deps: List[InterfaceTier],
@@ -76,7 +76,7 @@ private[packages] object PackageAnalysis:
 
   private def extractExports(
       pkg: String,
-      unit: CompilationUnit,
+      unit: Quantified,
       symbols: SymbolTable,
       analysed: Option[Analysed],
       verdicts: Map[String, PropVerdict]
@@ -158,7 +158,8 @@ private[packages] object PackageAnalysis:
           }
           ExportedVariant(v.name, fds)
         }
-        val rep = immMap.getOrElse(d.name, if tps.nonEmpty then "param-dependent" else "cell")
+        val rep =
+          immMap.getOrElse(d.name, if idOpt.exists(symbols.typeParamsOf(_).nonEmpty) then "param-dependent" else "cell")
         val witnessSym = s"$pkg::${d.name}$$witness"
         val accSyms = variants.flatMap(v =>
           s"$pkg::${d.name}.${v.name}.make" :: v.fields.map(f => s"$pkg::${d.name}.${f.name}")
@@ -247,12 +248,24 @@ private[packages] object PackageAnalysis:
 
     PackageExports(fns, datas, caps, effects, aliases, satisfies)
 
-  /** The declaration `name`, and its type parameters; a data type or a capability writes their bounds there. */
+  /** The declaration `name`, and its parameters; a data type or a capability writes their bounds there, and a data type
+    * its value parameters.
+    */
   private def declTypeParams(symbols: SymbolTable, name: String, kind: SymKind): (Option[SymbolId], List[String]) =
     val idOpt = symbols.scope.get(name).filter(symbols(_).kind == kind)
     val shown =
       if kind == SymKind.Data || kind == SymKind.Cap then withBounds(symbols, _) else symbols(_: SymbolId).name
-    (idOpt, idOpt.toList.flatMap(symbols.typeParamsOf).map(shown))
+    val params = idOpt.toList.flatMap(id => symbols.asWritten(id, symbols.ownArguments(id))).collect {
+      case Type.TypeRef(p, _)                      => shown(p)
+      case Type.ValueArg(p: SymbolicTerm.BoundVar) => valueParam(symbols, p.sym)
+    }
+    (idOpt, params)
+
+  /** The value parameter `p` of a data type as its declaration writes it (`lo: u64 = 1`). */
+  private def valueParam(symbols: SymbolTable, p: SymbolId): String =
+    val data = symbols(p).owner
+    val default = symbols.valueParamsOf(data).zip(symbols.defaultsOf(data)).collectFirst { case (`p`, Some(d)) => d }
+    s"${symbols(p).name}: ${symbols.render(symbols(p).info)}${default.fold("")(d => s" = ${symbols.render(d)}")}"
 
   /** The type parameter `p` as a declaration writes it, with its bounds. */
   private def withBounds(symbols: SymbolTable, p: SymbolId): String =
@@ -309,7 +322,7 @@ private[packages] object PackageAnalysis:
     case ParamEscape.Unbounded  => "global"
 
   private def extractTypedProp(
-      unit: CompilationUnit,
+      unit: Quantified,
       symbols: SymbolTable,
       qualName: String,
       p: Trees.PropDecl,
@@ -318,7 +331,7 @@ private[packages] object PackageAnalysis:
     val status = verdicts.get(qualName).fold("open")(_.status.word)
     TypedProp(p.name, p.assumed, status, lowerPropExpr(unit, symbols, p.body))
 
-  private def lowerPropExpr(unit: CompilationUnit, symbols: SymbolTable, t: Tree): TypedPropExpr =
+  private def lowerPropExpr(unit: Quantified, symbols: SymbolTable, t: Tree): TypedPropExpr =
     val tpe = unit.typeOf(t).fold("unknown")(symbols.render)
     t match
       case Trees.IntLit(v, _)       => TypedPropExpr.IntLit(v.toString, tpe)
@@ -353,7 +366,7 @@ private[packages] object PackageAnalysis:
       case other                   => TypedPropExpr.Raw(renderTree(other), tpe)
 
   /** Extract undecided choice points (`spec/compilation_model.md` Rule CM8.1). */
-  private def extractChoicePoints(pkg: String, unit: CompilationUnit, symbols: SymbolTable): List[ChoicePointSummary] =
+  private def extractChoicePoints(pkg: String, unit: Quantified, symbols: SymbolTable): List[ChoicePointSummary] =
     val fromFns = unit.items.collect { case f: Trees.FnDecl =>
       f.returnType.toList.flatMap { retTree =>
         val bounds = anonymousBounds(retTree)
@@ -409,7 +422,7 @@ private[packages] object PackageAnalysis:
     */
   private def extractUsageSummaries(
       pkg: String,
-      unit: CompilationUnit,
+      unit: Quantified,
       symbols: SymbolTable,
       choicePoints: List[ChoicePointSummary]
   ): UsageSummaries =

@@ -19,6 +19,8 @@ inductive Value where
   /-- A reuse token; `none` where the cell was held elsewhere too. -/
   | token (p : Option Addr)
   | flag (b : Bool)
+  /-- Several words lent as one. -/
+  | words (vs : List Value)
   deriving Repr, Inhabited, BEq
 
 inductive Stop where
@@ -275,6 +277,9 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
       | some .hole => bad "reads a hole"
       | some _ => return .word
       | none => throw (.outside "no such field")
+    | .words vs => return vs.getD i .word
+    -- Of several words, all zero after an abort.
+    | .word => return .word
     | _ => throw (.outside "a field of no cell")
   | .switch v cases => do
     match ← look env v with
@@ -314,6 +319,7 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
     let vs ← as.mapM (look env)
     match f with
     | "fx_hole" => return .marker
+    | "fx_words_lent" => return .words vs
     | "fx_aborting" => return .flag (← get).pending
     | "fx_abort_catch" =>
       if (← get).pending then

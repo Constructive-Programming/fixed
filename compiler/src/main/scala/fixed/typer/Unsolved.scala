@@ -2,7 +2,8 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.util.{DiagCode, Span}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** The type variables inference leaves unsolved as a data type's arguments in the types it records (Rule 5.9.a). One
   * that carries no bound is `()`: no value of it is built, as a phantom type parameter is erased. `P.P(3)` for

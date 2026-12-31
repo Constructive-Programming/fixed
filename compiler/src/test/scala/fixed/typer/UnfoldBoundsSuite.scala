@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.compileCode
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
 /** Seed bounds of bounded unfolds (`UnfoldBounds`): what each step keeps as a case of a bounded loop, and the

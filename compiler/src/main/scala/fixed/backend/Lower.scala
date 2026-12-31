@@ -2,13 +2,13 @@ package fixed.backend
 
 import scala.collection.mutable
 
-import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.*
+import fixed.diagnostics.*
 import fixed.qtt.LinearEffects
-import fixed.typer.{Members, OperationCall}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.source.Span
+import fixed.typer.{Members, OperationCall, Stdlib, TyperPhase}
 
 /** Metadata for a capturing handler site, passed from lowering to yield splitting. */
 final case class YieldSite(
@@ -42,7 +42,7 @@ final case class YieldSite(
   * cell that is only read is not built, after fusion ([[ScalarReplace]]).
   */
 final class Lower(
-    private[backend] val unit: CompilationUnit,
+    private[backend] val unit: Checked,
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
     scalar: Boolean = true,
@@ -51,7 +51,7 @@ final class Lower(
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     private[backend] val flat: Boolean = false
 ) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, Fusion, Arith, Operators,
-      ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
+      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
@@ -162,6 +162,9 @@ final class Lower(
   val diverging: mutable.Set[String] = mutable.HashSet.empty
   private[backend] def diverges(row: fixed.core.EffectRow): Boolean =
     row.effects.exists(e => symbols.prelude.get("Diverge").contains(e.sym))
+
+  /** The code of `zero` and `combine` of each type lowered whose `combine` lanes may regroup ([[Reductions]]). */
+  val monoids: mutable.Map[(Type, String), String] = mutable.HashMap.empty
 
   /** The name in the source of each nested function's code, `fip` or not, for messages. */
   val nestedNames: mutable.Map[String, String] = mutable.HashMap.empty
@@ -279,7 +282,7 @@ final class Lower(
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 
   /** Every function instance reachable from `main` (or from `roots` in a library package), or the problems found. */
-  def program: Either[List[Diagnostic], List[Fn]] = fixed.util.Deep.run {
+  def program: Either[List[Diagnostic], List[Fn]] = fixed.stack.Deep.run {
     if !decls.contains("main") && roots.isEmpty then
       Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else
@@ -288,6 +291,15 @@ final class Lower(
         val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
       roots.filterNot(_ == "main").foreach(r => attempt(root(r)).left.foreach(unlowered(r) = _))
       finishSuppressed()
+      val relied = (unit.typing.toList :+ TyperPhase.prelude).flatMap(_.goals.relied)
+      val span = spans.getOrElse(_, Span.NoSpan)
+      val trees = unit.tree.toList ++ Stdlib.prelude ++ unit.externalModules.values.flatten
+      lazy val lambdas = trees.flatMap(Trees.subtrees).collect { case l: Trees.LambdaExpr => l.span }
+      val around = mutable.HashMap.empty[Span, Option[Span]]
+      val lambda = (t: Span) =>
+        around.getOrElseUpdate(t, lambdas.filter(_.encloses(t)).minByOption(l => l.end - l.start))
+      val names = Iterator.from(1).map[Var](i => Var(s"needs.$i", CType.Unit))
+      fns.mapValuesInPlace((_, f) => Needs.placed(f, relied, span, lambda, names))
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
       if scalar then scalarReplace()
@@ -602,10 +614,10 @@ final class Lower(
           case _         => unsupported(t.span, "`trace` without one message", k)
       case _ =>
         fn match
-          case Trees.Ident("$text" | "$bytes" | "$code", _) =>
+          case Trees.Ident("$text" | "$bytes" | "$code" | "$array", _) =>
             all(args, sc)(as => bind(Rhs.Move(as.head), t, sc)(k))
-          case Trees.Ident("$slice", _) =>
-            all(args, sc)(as => bind(Rhs.Call("fx_bytes_slice", as, runtime = true), t, sc)(k))
+          case Trees.Ident(name @ ("$block" | "$unset"), _) =>
+            all(args, sc)(as => arrayMade(name, as, typeOf(t, sc), t.span)(bind(_, t, sc)(k)))
           case Trees.Ident("$bits" | "$float", _) => all(args, sc)(as => bind(Rhs.Prim(PrimOp.Bits, as), t, sc)(k))
           case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
             nestedCall(sc.env(name), t, sc)(k)
@@ -860,7 +872,7 @@ final class Lower(
 
   /** A variant's field types for data arguments `args`; inside a layer, recursive fields hold the seed. */
   private[backend] def fieldTypes(data: SymbolId, args: List[Type], variant: SymbolId): List[Type] =
-    val sigma = symbols.typeParamsOf(data).zip(args).toMap
+    val sigma = symbols.argumentsOf(data, args)
     symbols.fieldsOf(variant).map(f => concrete(f.info, sigma)).toList
 
   /** The field types of each variant of `data` for the arguments `args`. */
@@ -940,7 +952,7 @@ final class Lower(
               replaced match
                 case Type.TypeRef(d, dargs)
                     if symbols(d).kind == SymKind.Data &&
-                      symbols.typeParamsOf(d).size == args.size + dargs.dropRight(args.size).size =>
+                      symbols.parametersOf(d).size == args.size + dargs.dropRight(args.size).size =>
                   Type.TypeRef(d, dargs.dropRight(args.size) ++ args.map(subst(_, seen)))
                 case other => other
         case other => other.mapChildren(subst(_, seen))

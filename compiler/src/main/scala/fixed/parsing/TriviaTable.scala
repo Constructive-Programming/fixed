@@ -1,6 +1,6 @@
 package fixed.parsing
 
-import fixed.util.Span
+import fixed.source.Span
 
 /** What the scanner skipped before a token: line comments and blank-line runs (what formatters and
   * LSP tooling need). Trailing trivia belongs to the next token, keeping lookups O(1); inline

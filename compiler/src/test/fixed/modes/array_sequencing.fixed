@@ -1,0 +1,93 @@
+use std.io.Console
+
+// `Sequencing` of an array, for each kind of element: a number, a flat record, one that holds references, a string, a
+// list, a function, an array and a record too large to be flat. `shared` keeps the array, so its references are counted
+// once more; `alone` gives it up, so they move.
+data Point:
+    Point(x: f32, y: f32, z: f32)
+
+data Named:
+    Named(id: u64, name: String, tags: List of u64)
+
+data Large:
+    Large(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, name: String)
+
+data Chain of A:
+    Link(value: A, rest: Chain of A)
+    End
+
+Chain satisfies Sequencing of A:
+    Link as cons
+    End as empty
+    fn head = match self:
+        Chain.Link(h, _) => Optional.some(h)
+        Chain.End => Optional.none
+    fn tail = match self:
+        Chain.Link(_, t) => t
+        Chain.End => Chain.End
+
+fn texts(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
+fn octets(n: u64) -> Array of u8 = Updating.tabulate(n, (i) -> (i % 256).toU8())
+fn large(n: u64) -> Large = Large.Large(n, 1, 2, 3, 4, 5, 6, 7, n.show())
+fn named(n: u64) -> Named = Named.Named(n, n.show(), [n, n])
+
+fn joined(parts: List of String, by: String) -> String = parts.fold("", (all, p) -> if all == "": p else: all.concat(by).concat(p))
+fn line(parts: List of String) -> () with Console = Console.printLine(joined(parts, ", "))
+
+fn text(xs: Array of A, f: A -> String) -> String =
+    let one = (i: u64) -> xs.get(i).fold(f, () -> "-")
+    joined([xs.size().show(), one(0), one(1), one(2)], " ")
+
+// In generic code: the witness of `A` says how large an element is and what it holds.
+fn first(xs: Array of A, f: A -> String) -> String = xs.head().fold(f, () -> "none")
+fn second(xs: Array of A, f: A -> String) -> String = xs.tail().head().fold(f, () -> "none")
+fn onto(x: A, xs: Array of A) -> Array of A = Sequencing.cons(x, xs)
+fn nothing(_like: Array of A) -> Array of A = Sequencing.empty
+
+// Through the table of a type parameter.
+fn turned(xs: S is Sequencing of A) -> S = xs.head().fold((h) -> S.cons(h, xs.tail().tail()), () -> S.empty)
+
+rec fn drained(xs: Array of A, left: u64) -> u64 = if left == 0: xs.size() else: drained(xs.tail(), left - 1)
+
+fn shared(xs: Array of A, x: A, f: A -> String) -> () with Console =
+    line([first(xs, f), second(xs, f), text(xs.tail(), f), text(onto(x, xs), f), text(turned(xs), f)])
+    line([text(xs, f), text(nothing(xs), f), text(nothing(xs).tail(), f), text(onto(x, nothing(xs)), f)])
+
+fn alone(make: () -> Array of A, x: A, f: A -> String) -> () with Console =
+    line([text(make().tail(), f), text(onto(x, make()), f), text(onto(x, make().tail().tail()), f), drained(make(), 2).show(), drained(make(), 5).show()])
+
+fn both(make: () -> Array of A, x: A, f: A -> String) -> () with Console =
+    shared(make(), x, f)
+    alone(make, x, f)
+
+// At known types, where the size of an element is a constant.
+fn bytes(xs: Array of u8) -> Array of u8 = Sequencing.cons(9, xs.tail())
+fn points(xs: Array of Point) -> Array of Point = Sequencing.cons(Point.Point(0.5, 1.5, 2.5), xs.tail())
+fn names(xs: Array of Named) -> Array of Named = Sequencing.cons(named(9), xs.tail())
+
+// A tail of another type gives its elements to an array made once.
+fn from(x: A, xs: List of A) -> Array of A = Sequencing.cons(x, xs)
+fn fromChain(x: A, xs: Chain of A) -> Array of A = Sequencing.cons(x, xs)
+fn into(x: A, xs: List of A, like: T is Sequencing of A) -> T = T.cons(x, like.tail()).tail().head().fold((_) -> T.cons(x, xs), () -> T.cons(x, xs))
+
+fn main() -> () with Console =
+    both(() -> octets(3), 9, (b) -> b.show())
+    both(() -> Updating.tabulate(3, (i) -> i.wrappingMul(1000000007)), 9, (n) -> n.show())
+    both(() -> Updating.tabulate(3, (i) -> i % 2 == 0), true, (b) -> b.show())
+    both(() -> Updating.tabulate(3, (i) -> Point.Point(i.toF32(), 0.5, 0.25)), Point.Point(9.0, 9.0, 9.0), (p) -> p.show())
+    both(() -> Updating.tabulate(3, named), named(9), (n) -> n.show())
+    both(() -> Updating.tabulate(3, (i) -> "s".concat(i.show())), "nine", (s) -> s)
+    both(() -> Updating.tabulate(3, (i) -> [i, i.wrappingAdd(1)]), [9], (l) -> l.show())
+    both(() -> Updating.tabulate(3, (i) -> (n: u64) -> n.wrappingAdd(i)), (n) -> n.wrappingMul(9), (f) -> f(10).show())
+    both(() -> Updating.tabulate(3, (i) -> onto("in", texts(i))), texts(1), (a) -> a.show())
+    both(() -> Updating.tabulate(3, large), large(9), (l) -> l.show())
+    Console.printLine(bytes(octets(3)).show())
+    Console.printLine(points(Updating.tabulate(2, (i) -> Point.Point(i.toF32(), 0.0, 0.0))).show())
+    Console.printLine(names(Updating.tabulate(2, named)).show())
+    Console.printLine(from("a", ["b", "c"]).show())
+    Console.printLine(from(large(1), [large(2)]).show())
+    Console.printLine(from(1 is u16, []).show())
+    Console.printLine(fromChain(named(1), Chain.Link(named(2), Chain.Link(named(3), Chain.End))).show())
+    Console.printLine(into("a", ["b", "c"], Chain.Link("z", Chain.End)).show())
+    Console.printLine(into(1 is u64, [2, 3], from(4, [5])).show())
+    Console.printLine(into(named(1), [named(2)], from(named(4), [])).show())

@@ -1,9 +1,9 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{Argument, Context, Met, SymKind, SymbolId, render}
+import fixed.ast.*
+import fixed.core.{SymKind, SymbolId, render}
+import fixed.source.Span
 import fixed.typer.Ranges.{establish, passed, unproved, valueParams}
-import fixed.util.Span
 
 /** Refinements on the parameters of a function type, `f: (u64 is below(n)) -> f64`, of a parameter of a top-level `fn` or
   * of a capability's member (`spec/effects.md` Rule E3.6.e): who calls `f` establishes them, and what is passed for `f`
@@ -37,7 +37,7 @@ object Callbacks:
         }
         val asked = passed(own, values)(using inner)
         asked.foldLeft(typed) { case (si, (o, v, _)) =>
-          establish(si, Met(si.symbols.refinementsOf(o), asked), si.symbols(o).info, v)(using
+          establish(si, Met(si.symbols.refinementsOf(o), asked), si.symbols(o).info, v, span)(using
             inner.copy(met = inner.met ++ met)
           )
         }

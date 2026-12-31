@@ -2,11 +2,10 @@ package fixed.qtt
 
 import scala.collection.mutable
 
-import fixed.CompilationUnit
 import fixed.ast.{ResumptionKind, Tree, Trees}
-import fixed.core.{Phase, SymKind, SymbolId}
-import fixed.typer.{Members, Patterns, Resolution, Stdlib, Unfolding}
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.core.{SymKind, SymbolId}
+import fixed.diagnostics.*
+import fixed.typer.{Members, Patterns, Program, Resolution, Stdlib, TyperState, Unfolding}
 
 /** The kind of each `handle`, keyed by tree identity (`docs/plans/phase-3.4-qtt.md` 3.4.M1), for the
   * backend (`MemoryReport`). Binder and parameter quantities stay inside the walk.
@@ -115,31 +114,30 @@ object HandlerKind:
 /** Runs after the typer, on the trees the backend lowers: the unit's functions and the prelude's,
   * each in its own scope.
   */
-object QuantityPhase extends Phase:
-  def run(unit: CompilationUnit): CompilationUnit =
-    if unit.typing.isEmpty then unit
-    else
-      val declaredMultishot = LinearEffects.declaredMultishot(unit, unit.symbols)
-      val contracts = LinearEffects.declaredContracts(unit, unit.symbols)
-      val walk = Quantities(unit, contracts)
-      val diags = walk.run()
-      val linear = LinearCheck.run(unit, unit.symbols, unit.typing.get)
-      val (ownership, owned) = Ownership.run(unit, Some(walk.handlersTable))
-      val table = QuantityTable(
-        walk.handlersTable,
-        linear.declaredLinear,
-        linear.inferredOps,
-        linear.verifiedClauses,
-        ownership,
-        declaredMultishot,
-        contracts
-      )
-      unit.copy(quantities = Some(table)).report(diags ++ linear.diags ++ owned)
+object QuantityPhase:
+  /** The quantities of `unit`, which the typer left with `state`, and what is wrong with them. */
+  def run(unit: Quantified, state: TyperState): (QuantityTable, List[Diagnostic]) =
+    val declaredMultishot = LinearEffects.declaredMultishot(unit, unit.symbols)
+    val contracts = LinearEffects.declaredContracts(unit, unit.symbols)
+    val walk = Quantities(unit, contracts)
+    val diags = walk.run()
+    val linear = LinearCheck.run(unit, unit.symbols, state)
+    val (ownership, owned) = Ownership.run(unit, Some(walk.handlersTable))
+    val table = QuantityTable(
+      walk.handlersTable,
+      linear.declaredLinear,
+      linear.inferredOps,
+      linear.verifiedClauses,
+      ownership,
+      declaredMultishot,
+      contracts
+    )
+    (table, diags ++ linear.diags ++ owned)
 
 /** One walk per round; rounds repeat until no parameter quantity changes (recursion, Rule Q5.2).
   * Every quantity only grows, and the lattice has height 3, so this terminates.
   */
-final private class Quantities(unit: CompilationUnit, contracts: Map[(SymbolId, String), ResumptionKind]):
+final private class Quantities(unit: Program, contracts: Map[(SymbolId, String), ResumptionKind]):
   import Quantity.*
 
   private enum Bound:

@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
+import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.source.SourceFile
 
 /** Typing of the resource-ownership surface (`docs/plans/resource-ownership.md`): `Resource of E` rows, `Cleanup of T`
   * rows and the coherence of singular capabilities. Ownership itself is checked after typing (`fixed.qtt`).

@@ -4,13 +4,14 @@ import scala.collection.mutable
 
 import fixed.backend.Atom.Var
 import fixed.backend.Expr.Let
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Which calls run in parallel lanes (`spec/quantities.md` Rule Q5.13, `docs/plans/parallel-lanes.md`), and the code that
   * does so. Decided on reference-counted code, as [[Lanes]] is, and by what it asks of a lane. Two kinds of calls are the
   * sides of a fork:
-  *   - those a function makes of itself, two or more that do not use each other's results: a tree's `fold`, and a program's
-  *     own recursions;
+  *   - those a function makes of itself, two or more that do not use each other's results, and what it calls between them: a
+  *     tree's `fold`, and a program's own recursions;
   *   - the lanes of a `par` (Rule Q5.13.e.1), each a function of its own that lowering gives a name ([[laneName]]). One that
   *     cannot run in parallel is an error ([[refusals]]).
   *
@@ -25,6 +26,11 @@ private[backend] object Forks:
 
   /** As many sides as the runtime's `MAX_SIDES`; a call after them is an ordinary one. */
   private val most = 8
+
+  /** The runtime call before the call of a function whose sides, where one fails, are all to be done again: the next fork
+    * then gives the highest value for each result, and so it does where it runs nothing ([[Reductions]]).
+    */
+  val retried = "fx_runs"
 
   /** The name of the `n`th function lowered, for a lane of the `par` at offset `at`, or for the `tabulate` after it, whose
     * steps are the lanes.
@@ -50,33 +56,76 @@ private[backend] object Forks:
   /** Whether `f` is the read of a side's result, whose first argument is the fork's. */
   def reads(f: String): Boolean = f.startsWith("fx::side:")
 
-  /** A call that is a side, bound to `x`, and the steps before it that it needs or that would fail first. */
-  final private case class Side(steps: List[(Var, Rhs)], call: Rhs.Call, x: Var)
+  /** A call that is a side, bound to `x`, and the steps before it that it needs or that would fail first. `ahead`: a
+    * failure of it does not count until the function has come to the call, which then runs again: something before it that
+    * it does not wait for may fail, or a step only says that it does.
+    */
+  final private case class Side(steps: List[(Var, Rhs)], call: Rhs.Call, x: Var, ahead: Boolean = false)
+
+  /** The sides of a fork; and where the search for more ended before the last call of the function, with why, and whether a
+    * call of a function in that place would be one of the sides (`apart`).
+    */
+  final private case class Found(sides: List[Side], stop: Option[(Var, String)] = None, apart: Boolean = false)
 
   /** The program with the second versions, `second` of each function that has one, those that cannot abort (`total`),
-    * and the IR of the calls that forks make of the runtime (`offers`).
+    * and the IR of the calls that forks make of the runtime (`offers`), with the functions that the IR of each calls
+    * (`leads`).
     */
   final case class Built(
       placed: Frames,
       counted: List[Fn],
       total: Set[String],
       second: Map[String, String] = Map.empty,
-      offers: Map[String, String] = Map.empty
-  )
+      offers: Map[String, String] = Map.empty,
+      leads: Map[String, List[String]] = Map.empty
+  ):
+    /** What runs of this where `roots` are called from outside: the functions they reach, and the forks in those. */
+    def from(roots: Set[String]): Built =
+      val to = counted.map { f =>
+        val forks = Core.lets(f.body).collect { case (_, Rhs.Call(g, _, true)) if leads.contains(g) => g }
+        f.name -> (Core.callees(f.body) ++ forks.flatMap(leads), forks)
+      }.toMap
+      val run = Core.fix(roots)(s => s ++ s.flatMap(to.get(_).toList.flatMap(_._1)))
+      val made = run.flatMap(to.get(_).toList.flatMap(_._2))
+      val offered = offers.filter((g, _) => !leads.contains(g) || made(g))
+      copy(counted = counted.filter(f => run(f.name)), offers = offered)
 
-  /** A call in a function, bound to `x`, of `loop`, a function with sides; and why it stays sequential, if so. */
+  /** Why the call of `side` in `f` waits for what stands `between` though it reads none of that: it, or one of the steps
+    * it runs first, relies on what an earlier one states ([[Needs]]), or it is of code that [[apart]] took
+    * out and no lane may run.
+    */
+  private def stays(check: Lanes.Check, f: Fn, between: List[(Var, Rhs)], side: Side): Option[String] =
+    if Needs.Of(f).wait(between, side.steps, side.x) then
+      Some("its next call of itself relies on what an earlier one states")
+    else
+      check.byName.get(side.call.fn).filter(_.name.contains(part))
+        .flatMap(check.why(_, None, Some(side.call.args)).refused)
+        .map(why => s"an `if` or a `match` between its calls of itself is not for lanes: $why")
+
+  /** What the name of a function that [[apart]] makes has. */
+  private val part = ":if."
+
+  /** A call in a function, bound to `x`, of `loop`, a function that calls itself more than once on a path; and why it
+    * stays sequential, if so.
+    */
   def calls(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
-    val why = verdicts(p)
+    val why = verdicts(p).view.mapValues(v => (v.refused, v.open.values.headOption, None)).toMap
+    val check = Lanes.Check(p)
+    val lost = p.counted.filterNot(f => why.contains(f.name)).flatMap(f =>
+      searched(f, Some(check))(_ == f.name).flatMap(_.stop).headOption
+        .map((at, reason) => f.name -> (Some(reason), None, Some(at.name)))
+    )
+    val all = why ++ lost
     (for
       f <- p.counted
       case (x, Rhs.Call(g, _, false)) <- Core.lets(f.body) if g != f.name
-      refused <- why.get(g)
-    yield Lanes.Site(f.name, x.name, g, refused.refused, refused.open.values.headOption)).groupBy(_.caller)
+      (refused, open, at) <- all.get(g)
+    yield Lanes.Site(f.name, x.name, g, refused, open, at)).groupBy(_.caller)
 
   /** The lanes of the `par`s in each function, with why one cannot run in parallel. */
   def lanes(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
     val check = Lanes.Check(p)
-    val byName = p.counted.map(f => f.name -> f).toMap
+    import check.byName
 
     /** The lanes that the body of `g` calls. */
     def asks(g: Fn) = Regions.calls(g.body).collect { case (x, g, _) if lane(g) => (x, g) }
@@ -89,9 +138,9 @@ private[backend] object Forks:
     p.counted.map { f =>
       val asked = asks(f)
       val alone = (asked ++ behind(f)).groupBy((_, g) => par(g)).filter(_._2.sizeIs < 2).keySet
-      val found = pars(f, byName).flatMap(_.map(s => s.x.name -> s)).toMap
+      val found = pars(f, check).flatMap(_.map(s => s.x.name -> s)).toMap
       f.name -> asked.filter((_, g) => steps(g) || !alone(par(g))).map((x, g) =>
-        if steps(g) then Lanes.Site(f.name, x, g, filling(g, byName, check))
+        if steps(g) then Lanes.Site(f.name, x, g, filling(g, check))
         else
           found.get(x).fold(
             Lanes.Site(f.name, x, g, Some("something must run between the lanes, such as the release of a resource"))
@@ -134,7 +183,7 @@ private[backend] object Forks:
         at,
         s"$what cannot run in parallel: $why",
         Some(
-          "a lane may read what is made outside it, or pass it on whole into its result, but not take it apart to keep a part"
+          "a lane may read what is made outside it, and give back a part of it, but not keep a part of it in what it makes"
         )
       )
     ).toList.distinct.sortBy(_.span.start)
@@ -142,11 +191,11 @@ private[backend] object Forks:
   /** Why the steps of a `tabulate` that `par` stands before, and `lane` calls, cannot run in parallel: the first reason of
     * the loops that it runs to fill an array (Rule Q5.13.e.2).
     */
-  private def filling(lane: String, byName: Map[String, Fn], check: Lanes.Check): Option[String] =
+  private def filling(lane: String, check: Lanes.Check): Option[String] =
     val reached = Core.fix(Set(lane))(fs =>
-      fs ++ fs.flatMap(byName.get).filter(Lanes.loop(_).isEmpty).flatMap(f => Regions.direct(f.body))
+      fs ++ fs.flatMap(check.byName.get).filter(Lanes.loop(_).isEmpty).flatMap(f => Regions.direct(f.body))
     )
-    reached.toList.sorted.flatMap(byName.get).flatMap(f =>
+    reached.toList.sorted.flatMap(check.byName.get).flatMap(f =>
       Lanes.loop(f).map(l => check.why(f, Some(l.array)).refused)
     ) match
       case Nil => Some("it fills no array in one loop")
@@ -180,34 +229,54 @@ private[backend] object Forks:
   /** The functions with calls of themselves that are sides, and what lanes may do with each. */
   private def verdicts(p: Lending.Prepared): Map[String, Lanes.Verdict] =
     val check = Lanes.Check(p)
-    p.counted.filter(forks).map(f =>
+    import check.byName
+    p.counted.filter(forks(_, Some(check))).map(f =>
       f.name ->
         (if hole(f) then Lanes.Verdict(Some("its result goes into a cell of its caller"), Map.empty)
          else if bare(f, p.placed) then
            Lanes.Verdict(Some("its calls of itself build cells without a count word"), Map.empty)
-         else check.why(f, None))
+         else
+           val between = sited(f, Some(check))(_ == f.name).flatten.filter(_.call.fn != f.name).distinctBy(_.x)
+           val all = check.why(f, None) :: between.map(s => check.why(byName(s.call.fn), None, Some(s.call.args)))
+           Lanes.Verdict(all.flatMap(_.refused).headOption, all.flatMap(_.open).toMap))
     ).toMap
 
   /** The parameters that `f` borrows if it only reads them, whatever its callers do ([[Consume]]): all, if it has sides.
     * The copy a `fip fn` runs owns them as before: a value given up inside a `fip fn` is freed by who reads it.
     */
   def standing(f: Fn): Set[Int] =
-    if Regions.origin(f.name) == f.name && !hole(f) && forks(f) then f.params.indices.toSet else Set.empty
+    if Regions.origin(f.name) == f.name && !hole(f) && hasSelfFork(f) then f.params.indices.toSet else Set.empty
 
-  private[backend] def hasSelfFork(f: Fn): Boolean = forks(f)
+  private[backend] def hasSelfFork(f: Fn): Boolean = forks(f, None)
 
-  private def forks(f: Fn): Boolean = sited(f, Map(f.name -> f))(g => g == f.name).nonEmpty
+  private def forks(f: Fn, check: Option[Lanes.Check]): Boolean = sited(f, check)(_ == f.name).nonEmpty
 
   /** The lanes of each `par` in `f` that are calls one after another. */
-  private def pars(f: Fn, byName: Map[String, Fn]): List[List[Side]] = sited(f, byName)(lane)
+  private def pars(f: Fn, check: Lanes.Check): List[List[Side]] = sited(f, Some(check))(lane)
 
-  /** The forks at the calls in `f` of functions that `first` admits, `byName` giving their signatures. */
-  private def sited(f: Fn, byName: Map[String, Fn])(first: String => Boolean): List[List[Side]] =
-    def in(e: Expr, taken: Set[String]): List[List[Side]] =
+  /** `f`, and as a function of its own each `if` and `match` in it that keeps two calls of itself in order for no more than
+    * what it does: it calls a function, or builds a value and may fail. A call between them is a side.
+    */
+  def apart(f: Fn): List[Fn] =
+    searched(f, None)(_ == f.name).filter(_.apart).flatMap(_.stop).headOption.fold(List(f)) { (x, _) =>
+      val (code, copy) = f.name.splitAt(Steps.origin(f.name).length)
+      Core.lets(f.body).collectFirst { case (`x`, r) => Let(x, r, Expr.Ret(x)) }.fold(List(f)) { body =>
+        val own = Fn(s"$code$part${x.name}$copy", body.freeVars.toList.sortBy(_.name), x.ctype, Needs.own(body))
+        val call = Rhs.Call(own.name, own.params, runtime = false)
+        own :: apart(f.copy(body = Needs.without(f.body, x, call)))
+      }
+    }
+
+  /** The forks at the calls in `f` of functions that `first` admits; before there is a `check`, by the code alone. */
+  private def sited(f: Fn, check: Option[Lanes.Check])(first: String => Boolean): List[List[Side]] =
+    searched(f, check)(first).map(_.sides).filter(_.nonEmpty)
+
+  private def searched(f: Fn, check: Option[Lanes.Check])(first: String => Boolean): List[Found] =
+    def in(e: Expr, taken: Set[String]): List[Found] =
       e match
         case Let(x, c @ Rhs.Call(g, _, false), b) if first(g) && !taken(x.name) =>
-          val all = sides(x, c, b, byName)
-          (if all.isEmpty then Nil else List(all)) ++ in(b, taken ++ all.map(_.x.name))
+          val found = sides(f, x, c, b, check)
+          found :: in(b, taken ++ found.sides.map(_.x.name))
         case Let(_, r, b)    => Core.branches(r).flatMap(in(_, taken)) ++ in(b, taken)
         case Expr.Dup(_, b)  => in(b, taken)
         case Expr.Drop(_, b) => in(b, taken)
@@ -222,58 +291,117 @@ private[backend] object Forks:
     Regions.calls(f.body).exists((x, g, _) => g == f.name && placed.bare.getOrElse(g, Set.empty)(x))
 
   /** The sides of the fork at the call `c`, bound to `first`: it and those calls in `rest`, what follows it, that belong
-    * with it, surely run once it has returned, and need neither its result nor each other's, nor rely on what they state
-    * ([[Relied.mark]]); none if there is no such call. A call belongs with one of the same function, and a lane with those of its `par`. Nothing between them can fail but
-    * their own steps, which each side runs first: so what fails first is the same in lanes.
+    * with it, surely run once it has returned, and need neither its result nor each other's, nor are kept from it by
+    * [[stays]]; none if there is no such call. A lane belongs with those of its `par`, a call with those of
+    * the same function and the calls of others between them: a tree's `f(value)` between its left and its right. One of them
+    * on plain words is a step of the sides that need its result, as `right(i)` in `f(left(i)) + f(right(i))`.
+    *
+    * An `if` or a `match` that only computes is a step too, and each side that needs it repeats it ([[Between]]). What can
+    * fail between them is their steps, which each side runs first, one that ends by an abort of its own included, and
+    * checks of the results of earlier sides, as in `sum(l) + v + sum(r)`. A side does not wait for these
+    * ([[Side.ahead]]): the function makes them once the sides have run, and a side that failed runs again where its call
+    * stands. So what fails first is the same in lanes. Its result is plain words, which need no release if one fails. The
+    * same holds of a side before one that needs the result of another function's call, which may fail before both.
     */
-  private def sides(first: Var, c: Rhs.Call, rest: Expr, byName: Map[String, Fn]): List[Side] =
+  private def sides(f: Fn, first: Var, c: Rhs.Call, rest: Expr, check: Option[Lanes.Check]): Found =
+    val own = c.fn
+    val byName = check.fold(Map(f.name -> f))(_.byName)
     val names = (as: List[Atom]) => as.flatMap(Core.vars).map(_.name).toSet
     val belongs =
-      if lane(c.fn) then (g: String) => lane(g) && par(g) == par(c.fn) && !steps(g) else (g: String) => g == c.fn
+      if lane(c.fn) then (g: String) => lane(g) && par(g) == par(c.fn) && !steps(g) else (g: String) => !lane(g)
     val fits = (r: Rhs.Call, x: Var) =>
-      byName.get(r.fn).exists(g => g.params.map(_.ctype) == r.args.map(_.tpe) && g.ret == x.ctype)
-    val checks = (r: Rhs) =>
-      r match
-        case Rhs.Prim(op, _) => Aborts.checks(op)
-        case _               => false
+      byName.get(r.fn).forall(g => g.params.map(_.ctype) == r.args.map(_.tpe) && g.ret == x.ctype)
+    val inner = (r: Rhs) => Core.branches(r).flatMap(_.freeVars).map(_.name).toSet
     def needed(steps: List[(Var, Rhs)], as: List[Atom]): List[(Var, Rhs)] =
       steps.foldLeft((List.empty[(Var, Rhs)], names(as))) { case ((kept, used), (x, r)) =>
-        if used(x.name) || checks(r) then ((x, r) :: kept, used ++ names(Core.atoms(r))) else (kept, used)
+        if used(x.name) || Between.checks(r) || Between.quits(r) then
+          ((x, r) :: kept, used ++ names(Core.atoms(r)) ++ inner(r))
+        else (kept, used)
       }._1
 
-    /** `late`: the variables that hold a result of a side or a part of one; `steps`: the others so far, the last first. */
-    def follow(e: Expr, late: Set[String], steps: List[(Var, Rhs)]): List[Side] =
+    def again(e: Expr): Boolean = RecursiveInline.hasSelfCall(e, own)
+
+    /** The end of the search at `x`, bound to `r` before `b`, if a call of the function follows, or is in `r`. */
+    def ended(x: Var, r: Rhs, b: Expr, late: Boolean, apart: Boolean): Found =
+      val inside = Core.branches(r).exists(again) || late && Between.quits(r)
+      val why = r match
+        case _ if inside                        => "a condition decides whether its next call of itself runs"
+        case Rhs.Call(g, _, false) if g == own  => "its next call of itself needs the result of an earlier one"
+        case _: Rhs.If | _: Rhs.Switch if apart =>
+          "an `if` or a `match` between its calls of itself does more than compute"
+        case _: Rhs.If | _: Rhs.Switch =>
+          "an `if` or a `match` between its calls of itself needs the result of an earlier one"
+        case _: Rhs.Call if late => "a call between its calls of itself needs the result of an earlier one"
+        case _                   => "a call between its calls of itself is not for lanes"
+      val stop = Option.when(inside || again(b) || r == Rhs.Call(own, Core.atoms(r), false))(x -> why)
+      Found(Nil, stop, apart && !inside)
+
+    /** `late`: the variables that hold a result of a side or a part of one; `steps`: the others so far, the last first;
+      * `failing`: the first check of a late one so far; `past`: all since the first side, that included.
+      */
+    def follow(
+        e: Expr,
+        late: Set[String],
+        steps: List[(Var, Rhs)],
+        failing: Option[Var],
+        past: List[(Var, Rhs)]
+    ): Found =
       e match
-        case Expr.Ret(_)     => Nil
-        case Expr.Dup(_, b)  => follow(b, late, steps)
-        case Expr.Drop(_, b) => follow(b, late, steps)
+        case Expr.Ret(_)     => Found(Nil)
+        case Expr.Dup(_, b)  => follow(b, late, steps, failing, past)
+        case Expr.Drop(_, b) => follow(b, late, steps, failing, past)
         case Let(flag, Rhs.Call(Aborts.test, _, true), Let(_, Rhs.If(c, _, on), _)) if c == flag =>
-          follow(on, late, steps)
-        case Let(x, _, _) if Relied.mark(x) => Nil
-        case Let(x, r, b)                   =>
+          follow(on, late, steps, failing, past)
+        case Let(x, r: Rhs.Needs, b) => follow(b, late, steps, failing, (x, r) :: past)
+        case Let(x, r, b)            =>
           val early = names(Core.atoms(r)).intersect(late).isEmpty
+          def after(failing: Option[Var]) = follow(b, late + x.name, steps, failing, (x, r) :: past)
+          def step(r: Rhs) = follow(b, late, (x, r) :: steps, failing, (x, r) :: past)
           r match
             case c: Rhs.Call if !c.runtime && belongs(c.fn) && early && fits(c, x) =>
-              Side(needed(steps, c.args), c, x) :: follow(b, late + x.name, steps)
-            case _: Rhs.Prim | _: Rhs.Move | Accessors.Read(_, _) | FlatValues.Word(_, _) if early =>
-              follow(b, late, (x, r) :: steps)
-            case FlatValues.Word(_, _) | FlatValues.Joined(_) => follow(b, late + x.name, steps)
-            case _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Con | _: Rhs.Hole | _: Rhs.Fill | _: Rhs.Closure =>
-              follow(b, late + x.name, steps)
-            case _: Rhs.Prim if !checks(r) => follow(b, late + x.name, steps)
-            case _                         => Nil
-    if !fits(c, first) then Nil
+              if failing.isDefined && Core.refsVar(x).isDefined then
+                Found(
+                  Nil,
+                  failing.filter(_ => c.fn == own || again(b)).map(_ ->
+                    "arithmetic between its calls of itself may fail")
+                )
+              else
+                val words = c.fn != own && !(x :: c.args).exists(Core.refsVar(_).isDefined)
+                val more = if words then step(r) else after(failing)
+                val has = (s: Side) => s.steps.exists(_._1 == x)
+                val (use, others) = more.sides.partition(has)
+                val before = needed(steps, c.args)
+                if use.nonEmpty && others.forall(s => Core.refsVar(s.x).isEmpty) then
+                  more.copy(sides = more.sides.map(s => s.copy(ahead = s.ahead || !has(s))))
+                else
+                  val ahead = failing.isDefined || before.exists((_, r) => Between.quits(r))
+                  val side = Side(before, c, x, ahead)
+                  check.flatMap(stays(_, f, past, side)).fold(
+                    more.copy(sides = side :: more.sides.takeWhile(!has(_)))
+                  )(why => Found(Nil, Option.when(c.fn == own || again(b))(x -> why)))
+            case _: Rhs.If | _: Rhs.Switch if early && Aborts.leavesOne(r) =>
+              val on = Core.branches(r).filterNot(Aborts.stops).head
+              val test = Var(s"${x.name}.on", CType.Unit) -> Between.deciding(r)
+              follow(Aborts.followed(on, x, b), late, test :: steps, failing, past)
+            case _ if early && Between.repeats(r) && inner(r).intersect(late).isEmpty => step(Between.repeated(r))
+            case _ if Between.quiet(r) => after(failing.orElse(Option.when(Between.checks(r))(x)))
+            case _                     =>
+              ended(x, r, b, !early, early && Core.branches(r).nonEmpty && inner(r).intersect(late).isEmpty)
+    if !fits(c, first) then Found(Nil)
     else
-      follow(rest, Set(first.name), Nil).take(most - 1) match
-        case Nil  => Nil
-        case more => Side(Nil, c, first) :: more
+      val found = follow(rest, Set(first.name), Nil, None, List(first -> c))
+      val more = found.sides.take(most - 1)
+      more.take(more.lastIndexWhere(s => lane(c.fn) || s.call.fn == c.fn) + 1) match
+        case Nil  => found.copy(sides = Nil)
+        case more => found.copy(sides = Side(Nil, c, first) :: more)
 
   /** `p` with the forks: in second versions of the functions whose sides lead back to them, in the others in place.
-    * `total`: the functions that cannot abort.
+    * `cut`: the program, its loops cut into runs, and the functions that cannot abort.
     */
-  def apply(p: Lending.Prepared, total: Set[String]): Built =
-    val byName = p.counted.map(f => f.name -> f).toMap
+  def apply(cut: Reductions.Built): Built =
+    val (p, total) = (cut.p, cut.total)
     val check = Lanes.Check(p)
+    import check.byName
     val selves = verdicts(p).filter(_._2.refused.isEmpty).map((f, v) => f -> v.open.keySet)
 
     /** On what terms the calls `all` of `f` may run in lanes; none if they may not. */
@@ -282,17 +410,18 @@ private[backend] object Forks:
       else
         val each = all.map(s => judged(check, byName(s.call.fn), s))
         Option.when(each.forall(_.refused.isEmpty))(Terms(each.flatMap(_.open.keySet).toSet, each.map(_.gifts)))
-    val asked = p.counted.filter(f => pars(f, byName).exists(may(f, _).isDefined)).toSet
-    val back = asked.map(f => f.name -> loop(f, byName)).toMap
+    val asked = p.counted.filter(f => pars(f, check).exists(may(f, _).isDefined)).toSet
+    val back = asked.map(f => f.name -> loop(f, check)).toMap
     val second = (selves.keySet ++ back.values.flatten).map(f => f -> s"$f#lanes").toMap
     val inPlace = asked.map(_.name) -- second.keySet
     if second.isEmpty && inPlace.isEmpty then Built(p.placed, p.counted, total)
     else
       val to = (g: String) => second.getOrElse(g, g)
-      def split(f: Fn) = Split(f, to, p, total, back.get(f.name).exists(_.isEmpty))(may(f, _), byName)
+      def split(f: Fn) =
+        Split(f, to, p, total, back.get(f.name).exists(_.isEmpty), cut.partial(f.name))(may(f, _), check)
       val forked = p.counted.filter(f => second.contains(f.name) || inPlace(f.name)).map(f => f -> split(f))
       val others = p.counted.filterNot(f => inPlace(f.name)).map(f =>
-        if second.contains(f.name) then f else f.copy(body = Regions.retarget(f.body, to))
+        if second.contains(f.name) then cut.leaves.getOrElse(f.name, f) else f.copy(body = Regions.retarget(f.body, to))
       )
       val drawn = others ++ forked.flatMap((_, s) => s.fn :: s.sides.toList)
       val byNow = drawn.map(f => f.name -> f).toMap
@@ -306,7 +435,8 @@ private[backend] object Forks:
           passed.map(_._2),
         areas = copied(p.placed.areas ++ forked.flatMap(_._2.built)),
         frame = copied(p.placed.frame),
-        bare = copied(p.placed.bare) ++ made.flatMap((n, f) => p.placed.bare.get(f).map(n -> _))
+        bare = copied(p.placed.bare) ++ made.flatMap((n, f) => p.placed.bare.get(f).map(n -> _)),
+        framed = copied(p.placed.framed.groupMap(_._1)(_._2)).toSet.flatMap((f, at) => at.map(f -> _))
       )
       val whole = total ++ second.collect { case (f, n) if total(f) => n } ++ forked.flatMap(_._2.total)
       Built(
@@ -318,16 +448,17 @@ private[backend] object Forks:
           "fx_fork",
           "declare i64 @fx_fork(ptr, ptr, i64, i32, ptr, ptr)\n" +
             s"@fx_forked = external ${Lanes.threadLocal}global [${most * Size.most} x i64]\n"
-        )
+        ),
+        forked.flatMap(_._2.leads).toMap
       )
 
   /** The functions that direct calls lead to from the lanes of the `par`s in `f` and on to `f`, `f` included; none if they do
     * not lead there. A loop whose steps have a `par` calls itself, but no lane does.
     */
-  private def loop(f: Fn, byName: Map[String, Fn]): Set[String] =
-    val to = byName.view.mapValues(g => Regions.direct(g.body).toSet).toMap
+  private def loop(f: Fn, check: Lanes.Check): Set[String] =
+    val to = check.byName.view.mapValues(g => Regions.direct(g.body).toSet).toMap
     val from = to.toList.flatMap((g, hs) => hs.map(_ -> g)).groupMap(_._1)(_._2)
-    val lanes = pars(f, byName).flatten.map(_.call.fn).toSet
+    val lanes = pars(f, check).flatten.map(_.call.fn).toSet
     def reached(start: Set[String], next: String => Iterable[String]) = Core.fix(start)(s => s ++ s.flatMap(next))
     reached(lanes, to.getOrElse(_, Nil)) & reached(Set(f.name), from.getOrElse(_, Nil))
 
@@ -337,17 +468,26 @@ private[backend] object Forks:
   final private case class Terms(open: Set[Var], gifts: List[Map[Int, Int]])
 
   /** `f` with its forks, under the name `to` gives it: `to` gives the second version of any function that has one. `may`
-    * says where lanes may run some calls of `f`, `flat` that no lane of a `par` in it leads back to it.
+    * says where lanes may run some calls of `f`, `flat` that no lane of a `par` in it leads back to it, `again` that its
+    * caller does all again where a side fails ([[retried]]).
     */
-  final private class Split(f: Fn, to: String => String, p: Lending.Prepared, whole: Set[String], flat: Boolean)(
+  final private class Split(
+      f: Fn,
+      to: String => String,
+      p: Lending.Prepared,
+      whole: Set[String],
+      flat: Boolean,
+      again: Boolean
+  )(
       may: List[Side] => Option[Terms],
-      byName: Map[String, Fn]
+      check: Lanes.Check
   ):
     /** The functions of the sides, the areas of the calls in them, and which cannot abort. */
     val sides = mutable.ListBuffer.empty[Fn]
     val built = mutable.ListBuffer.empty[(String, Map[String, Frames.Area])]
     val total = mutable.ListBuffer.empty[String]
     val offers = mutable.LinkedHashMap.empty[String, String]
+    val leads = mutable.Map.empty[String, List[String]]
 
     /** The lanes that sides call in the version whose references the parent makes, and which. */
     val passed = mutable.ListBuffer.empty[(String, Map[Int, Int])]
@@ -359,7 +499,7 @@ private[backend] object Forks:
       e match
         case Let(x, _, b) if as.contains(x.name)                            => Let(x, as(x.name), go(b, as))
         case Let(x, r @ Rhs.Call(g, _, false), b) if g == f.name || lane(g) =>
-          val all = Forks.sides(x, r, b, byName)
+          val all = Forks.sides(f, x, r, b, Some(check)).sides
           (if all.isEmpty then None else may(all)).fold(Let(x, r, go(b, as)))(terms => fork(all, b, as, terms))
         case Let(x, r, b)    => Let(x, r.mapBranches(go(_, as)), go(b, as))
         case Expr.Dup(x, b)  => Expr.Dup(x, go(b, as))
@@ -395,12 +535,14 @@ private[backend] object Forks:
       sides ++= runs
       runs.lazyZip(all).lazyZip(areaOf).foreach { (r, s, a) =>
         a.foreach(_ => built += r.name -> Map(s.x.name -> Frames.Area.Dest))
-        if whole(s.call.fn) then total += r.name
+        if whole(s.call.fn) && (s.steps.isEmpty || whole(f.name)) then total += r.name
       }
       offers(s"fx::sides:$at") = offer(at, vars, runs.zip(areaOf), all, open, shares)
+      leads(s"fx::sides:$at") = runs.map(_.name)
       val instead = all.lazyZip(areaOf).toList.zipWithIndex.map { case ((s, a), i) =>
         val side = s"fx::side:$at:$i"
         offers(side) = read(side, i, places(all)(i), s, a)
+        leads(side) = List(s.call.fn)
         s.x.name -> Rhs.Call(side, got :: s.call.args ++ areas(List(a)) ++ sizing(s.x.ctype), runtime = true)
       }.toMap
       Let(
@@ -415,10 +557,7 @@ private[backend] object Forks:
       if gifts.nonEmpty then passed += fn -> gifts
       val call: Expr = Let(s.x, s.call.copy(fn = givenName(fn, gifts)), Expr.Ret(s.x))
       s.steps.zipWithIndex.foldRight(call) { case (((x, r), n), b) =>
-        r match
-          case Rhs.Prim(op, _) if p.a.arithmetic.isDefined && Aborts.checks(op) =>
-            Let(x, r, Aborts.check(s.x.ctype, b, n))
-          case _ => Let(x, r, b)
+        Let(x, r, if Aborts.mayAbort(r, p.a.arithmetic.isDefined, whole) then Aborts.check(s.x.ctype, b, n) else b)
       }
 
     /** The IR of the call that offers the sides `runs`, each with the place of its result, to the runtime, which gets what
@@ -478,7 +617,9 @@ private[backend] object Forks:
         )
         val to = s"%to$i = getelementptr inbounds i64, ptr %out, i64 ${first(i)}"
         s"side$i:\n$room  $to\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($passed)\n  $put\n${noted(i)}" +
-          s"  ret void\nfree$i:\n${freed(r.ret, i, first(i), vars)}  ret void\n"
+          s"  ret void\nfree$i:\n${
+              if p.lends(all(i).call.fn).isEmpty then freed(r.ret, i, first(i), vars) else ""
+            }  ret void\n"
       }
       val sides = runs.indices.flatMap(i => List(s"i64 $i, label %side$i", s"i64 ${-1 - i}, label %free$i")).tail
       def kind(w: Var) = s"%k${vars.indexOf(w)}"
@@ -491,7 +632,8 @@ private[backend] object Forks:
       }.mkString
       val untested = all.exists(s => whole(s.call.fn))
       val ends = flat && all.head.call.fn != f.name
-      val flags = (if untested then 0 else 1) + (if ends then 2 else 0) + (first.last << 8)
+      val flags = (if untested then 0 else 1) + (if ends then 2 else 0) + (if all.exists(_.ahead) then 4 else 0) +
+        (if again then 8 else 0) + (first.last << 8)
       val array = s"[${runs.size} x ptr]"
       val dests = runs.map(_._2)
       val placed = dests.zipWithIndex.map((a, i) =>
@@ -519,7 +661,9 @@ private[backend] object Forks:
           (if sizing(s.x.ctype).isDefined then Size.most else s.x.ctype.words.size)
       )
 
-    /** The IR that frees the result of side `i`, of type `t`, in `out` from word `first` on, and leaves null there. */
+    /** The IR that frees the result of side `i`, of type `t`, in `out` from word `first` on, and leaves null there. A side
+      * that lends its result ([[Results]]) has none to free.
+      */
     private def freed(t: CType, i: Int, first: Int, vars: List[Var]): String =
       val parts = t.words
       val all = parts.map(EmitLLVM.llType).mkString("{ ", ", ", " }")

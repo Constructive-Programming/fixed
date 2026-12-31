@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.Type
+import fixed.source.Span
 import fixed.typer.Resolution
-import fixed.util.Span
 
 /** Where the cleanups [[Cleanups]] builds run: at the end of a function, a block, a case or a clause, after a dropped
   * value or a borrowed temporary, and, while an owner is live and not yet moved, on every abort that passes it

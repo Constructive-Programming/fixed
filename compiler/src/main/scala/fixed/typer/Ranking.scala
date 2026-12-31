@@ -2,8 +2,8 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.SymbolId
-import fixed.prover.{CmpOp, Formula, Props, Term}
-import fixed.util.Span
+import fixed.prover.{CmpOp, Formula, Term}
+import fixed.source.Span
 
 import Ranking.{Amount, Call, Tried, arithmetic}
 import Totality.{Code, Edge, Node}
@@ -85,7 +85,7 @@ final private[typer] class Ranking(s: TyperState):
       for
         at <- e.args.flatMap(s.contextOf).take(1)
         (condition, scope) <- at.facts
-        case Trees.BinOp(op, a, b, _) <- Trees.subtrees(condition) if Props.comparison.contains(op)
+        case Trees.BinOp(op, a, b, _) <- Trees.subtrees(condition) if Conditions.comparison.contains(op)
         (x, y) <- read(a, scope, c).zip(read(b, scope, c))
       yield (op, x, y)
 
@@ -177,7 +177,7 @@ final private[typer] class Ranking(s: TyperState):
         for
           x <- e.args.headOption if params.get(e.to).exists(_.sizeIs == e.args.size)
           at <- s.contextOf(x)
-          range = RangeGoal(if c.prelude then ofPrelude else s, at, None, x.span, branches = true)
+          range = RangeGoal(if c.prelude then ofPrelude else s, at, e.span, callee = true)
           own = c.params.map(p => Trees.Ident(p, Span.NoSpan))
           now <- term(m(c.node), own, whole(c.node), range)
           next <- term(m(e.to), e.args, at.local, range)

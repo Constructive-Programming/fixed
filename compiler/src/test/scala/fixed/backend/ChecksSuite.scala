@@ -57,8 +57,8 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
   test("Rule S4.16.h: an index read once is tested once, in the same array only"):
     val calls = List("br i1 %in[.]", "%array.get_64[.]\\d+ =", "call [^@]*@fx_array_(own|alone)")
     def counts(f: String) = calls.map(count(f, _))
-    assertEquals(counts("bump[Array of u64]"), List(1, 2, 1))
-    assertEquals(counts("bump[Array of u64]!0,1"), List(0, 2, 1))
+    assertEquals(counts("bump[Array of u64]#x[0:cell]"), List(1, 2, 1))
+    assertEquals(counts("bump[Array of u64]!0,1#x[0:cell]"), List(0, 2, 1))
     fns.filter((n, _) => n.startsWith("other[") || n.startsWith("apart[")).foreach((n, f) =>
       assertEquals(calls.map(count(n, _)), List(if n.contains("!0") then 0 else 1, 1, 1), f)
     )

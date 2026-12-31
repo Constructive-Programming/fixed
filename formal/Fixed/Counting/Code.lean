@@ -5,9 +5,10 @@ namespace Fixed.Counting
 
 abbrev Var := Nat
 
-/-- `counted`: a reference or a slot (`CType.counted`). `hole`: a hole's address. -/
+/-- `counted`: a reference or a slot (`CType.counted`). `hole`: a hole's address. `words`: several words
+    that travel together (`CType.Words`), whose references no count names while they do. `other`: a scalar. -/
 inductive Cls where
-  | counted | hole | other
+  | counted | hole | words | other
   deriving DecidableEq, Repr, Inhabited
 
 /-- An operand. `none` holds no reference that is counted: a scalar, a unit, a string literal. -/
@@ -74,6 +75,8 @@ structure Fn where
   name : String
   /-- It takes a destination, the area to build its result in or null for the heap. -/
   dest : Bool := false
+  /-- It lends its result: a part of what it borrows, or a constant. -/
+  lends : Bool := false
   params : List Param
   body : Expr
   names : Array String

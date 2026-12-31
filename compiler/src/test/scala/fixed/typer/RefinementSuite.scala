@@ -1,9 +1,8 @@
 package fixed.typer
-
-import fixed.Main
 import fixed.ast.Trees
+import fixed.diagnostics.{DiagCode, Diagnostic}
 import fixed.prover.Result
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
+import fixed.source.SourceFile
 
 /** Refinements of integer parameters (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"): a premise
   * of the range goals of the body (Rule E3.6.d, item 3), an obligation at each call, proved from what the caller knows
@@ -112,22 +111,45 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
     open.foreach(c => assertEquals(refinementErrors(age + c).size, 1, c))
 
   test("E107: an integer literal of a data type, which has an order of its own, is no number for the prover"):
-    def members(names: String, sig: String) = names.split(" ").map(n => s"    fn $n$sig = self\n").mkString
-    val m =
-      "data M:\n    M(n: i64)\n\nM satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" +
-        members("add sub mul", "(other: M) -> M with Overflow") +
-        members("div rem", "(other: M) -> M with Arithmetic") +
-        members("negate", " -> M with Overflow") + members("wrappingNegate saturatingNegate", " -> M") +
-        members("wrappingAdd wrappingSub wrappingMul saturatingAdd saturatingSub saturatingMul", "(other: M) -> M") +
-        members("wrappingDiv wrappingRem saturatingDiv", "(other: M) -> M with DivideByZero") +
-        "\nM satisfies Ord:\n    fn compare(other: M) -> is Ordering = other.n.compare(self.n)\n\n" +
-        "cap C:\n    fn put(a: N is Numeric + between(0, 9)) -> N\n\n" +
-        "fn age(a: N is Numeric + between(0, 9)) -> N = a\nfn eat(m: M) -> M = m\n"
+    val m = numericData +
+      "\nM satisfies Ord:\n    fn compare(other: M) -> is Ordering = other.n.compare(self.n)\n\n" +
+      "cap C:\n    fn put(a: N is Numeric + between(0, 9)) -> N\n\n" +
+      "fn age(a: N is Numeric + between(0, 9)) -> N = a\nfn eat(m: M) -> M = m\n"
     val calls = List("age(5 is M)", "eat(age(5))", "c.put(5 is M)")
     calls.foreach { call =>
       val found = diags(between + m + s"fn f(c: is C) -> M with Overflow = $call\n").filter(_.isError)
       assertEquals(found.map(_.code), List(DiagCode.E107), s"$call: $found")
     }
+
+  private val composed = "fn from(lo: u64) -> cap of u64 =\n    prop low: lo <= Self\n" +
+    "fn percent() -> cap of u64 =\n    prop high: Self <= 100\n    from(1)\n" +
+    "fn chance(least: u64) -> cap of u64 = percent() + from(least)\n"
+
+  test("a generator's body may end in a sum of generator calls: it claims what they claim and its own props"):
+    val code = composed + "fn left(p: u64 is chance(3)) -> u64 = (100 / p).wrappingAdd(100 - p).wrappingAdd(p - 3)\n"
+    assertEquals(diags(code + "fn run() -> bool = left(3) == left(100)\n"), Nil)
+    List("2", "101").foreach(n =>
+      assertEquals(refinementErrors(s"${code}fn run() -> u64 = left($n)\n").map(_._1), List(n))
+    )
+
+  test("T002: a generator made from a function that makes no capability, or from itself"):
+    val plain = diags("fn plain() -> u64 = 3\nfn a() -> cap of u64 = plain()\n")
+    assertEquals(plain.map(d => (d.code, d.message)), List((DiagCode.T002, "plain makes no capability")))
+    val ring = diags("fn a() -> cap of u64 = b()\nfn b() -> cap of u64 = a()\n")
+    assertEquals(ring.map(_.message), List("a", "b").map(n => s"$n is made from itself, so it states nothing"))
+
+  test("what is known of an array's elements is known of the element that a fold, a map or a read takes"):
+    val small = "fn small() -> cap of u64 =\n    prop under: Self < 5\n"
+    val made = "fn made(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i % 5)\n"
+    val uses = "fn total(a: Array of u64 is small()) -> u64 = a.fold(0, (s, x) -> s.wrappingAdd(x + 1))\n" +
+      "fn twice(a: Array of u64 is small()) -> Array of u64 = a.map((x) -> x * 2)\n" +
+      "fn read(a: Array of u64 is small(), i: u64) -> u64 with OutOfBounds = a.at(i) + 1\n"
+    val own = "fn total(n: u64) -> u64 = made(n).map((x) -> x * 2).fold(0, (s, x) -> s.wrappingAdd(x + 1))\n" +
+      "fn read(n: u64, i: u64) -> u64 with OutOfBounds =\n    let a = made(n)\n    a.at(i) + 1\n"
+    List(small + uses, made + own, small + made + uses + "fn run(n: u64) -> u64 = total(made(n))\n")
+      .foreach(code => assertEquals(diags(code), Nil, code))
+    val wide = small + made.replace("% 5", "% 7") + uses + "fn run(n: u64) -> u64 = total(made(n))\n"
+    assertEquals(refinementErrors(wide).map(_._1), List("made(n)"))
 
   test("a type parameter keeps a refinement that names another parameter only if the call passes that one too"):
     val above = "fn above(lo: N is Ord) -> cap of N =\n    prop above: lo < Self\n" +
@@ -176,7 +198,7 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
       d.suggestion,
       Some("known here: m < k, k < 3000; test the argument with an `if` whose condition the prover reads")
     )
-    assertEquals((DiagCode.E107.errorClass, Main.exitCode(List(d))), (11, 11))
+    assertEquals((DiagCode.E107.errorClass, Diagnostic.exitCode(List(d))), (11, 11))
     assertEquals(
       refinementErrors(between + "fn h() -> u64 = f(2000)\n" + triple),
       List("2000" -> s"$notProved: counterexample: the argument may be 2000")
@@ -242,7 +264,7 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
     )
     val alias = diags(between + "type Small = u64 + between(0, 9)\nfn f(n: Small) -> u64 = n * 3\n")
     assert(!alias.exists(_.code == DiagCode.E107), s"an alias names a refined type: $alias")
-    assert(alias.exists(_.code == DiagCode.E080), s"through an alias the refinement is not a premise: $alias")
+    assert(alias.exists(_.code == DiagCode.T002), s"an alias of a refined type has no value yet: $alias")
     val unknown = between + "fn s(n: u64 is between(0, 9)) -> u64 = n\nfn t(m: u64) -> u64 = if m < 5: s(m) else: 0\n" +
       "fn odd() -> cap of (N is Numeric + Eq) =\n    prop odd: self.wrappingMul(3) == 1\nfn o(n: u64 is odd()) -> u64 = n * 3\n" +
       "fn p() -> u64 = o(3)\n"

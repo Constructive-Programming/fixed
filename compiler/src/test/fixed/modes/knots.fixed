@@ -1,0 +1,43 @@
+use std.io.Console
+
+// Rule 7.4.n: a computation without an end needs no function that calls itself by name, so what may be given itself
+// performs `Diverge`. A function given itself may end: here each knot counts down.
+
+data Fix:
+    Fix(f: (Fix, u64) -> u64 with Diverge)
+
+fn call(x: Fix, n: u64) -> u64 with Diverge =
+    match x:
+        Fix.Fix(f) => f(x, n)
+
+fn triangle(n: u64) -> u64 with Diverge =
+    call(Fix.Fix((own, k) -> if k == 0: 0 else: k.wrappingAdd(call(own, k.wrappingSub(1)))), n)
+
+fn read(x: Fix, n: u64) -> u64 with Diverge = (x.f())(x, n)
+
+effect Next:
+    fn next -> (u64 -> u64 with Next + Diverge)
+
+fn down(n: u64) -> u64 with Next + Diverge = if n == 0: 7 else: (Next.next())(n.wrappingSub(1))
+
+fn tied(n: u64) -> u64 with Diverge =
+    handle down(n):
+        Next.next() => resume(down)
+        return(v) => v
+
+// An operation that takes a function that performs its own effect is no knot: the handler that runs it calls itself.
+effect Fork:
+    fn fork(f: () -> u64 with Fork) -> u64
+
+rec fn all(g: () -> u64 with Fork) -> u64 with Diverge =
+    handle g():
+        Fork.fork(f) => resume(all(f))
+        return(v) => v
+
+fn nested() -> u64 with Fork = Fork.fork(() -> Fork.fork(() -> 4).wrappingAdd(1))
+
+fn main() -> () with Console + Diverge =
+    Console.printLine(triangle(100).show())
+    Console.printLine(read(Fix.Fix((_own, k) -> k), 5).show())
+    Console.printLine(tied(9).show())
+    Console.printLine(all(() -> nested()).show())

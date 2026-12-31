@@ -2,7 +2,7 @@ package fixed.backend
 
 import java.nio.file.Path
 
-import fixed.CompilationUnit
+import fixed.driver.CompilationUnit
 
 /** Seed bounds, tail-only fusion, leaf end inlining and direct evidence promotion on the continuation style
   * workloads (`bench/comparison/continuations/styles`), with their runtime counters and exact answers.

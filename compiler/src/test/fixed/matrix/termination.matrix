@@ -90,6 +90,31 @@ fn fill(a: Array of u64, i: u64) -> Array of u64 = if i < a.size(): fill(a.set(i
 @more
 => T027 (gap 13) | T027 (gap 13)
 
+## row an unfold of a record taken apart
+@code
+data At:
+    At(k: u64, v: u64)
+
+fn made(n: u64) -> List of u64 =
+    List.unfold(At.At(n, 1), (at, build) ->
+        match at:
+            At.At(k, v) => if k == 0: List.Nil else: List.Cons(v, build(At.At(k - 1, v))))
+@call made(3).fold(0, (s, x) -> s.wrappingAdd(x))
+@more
+=> yes | yes
+
+## row an unfold of a record read by its fields
+@code
+data At:
+    At(k: u64, v: u64)
+
+fn made(n: u64) -> List of u64 =
+    List.unfold(At.At(n, 1), (at, build) ->
+        if at.k == 0: List.Nil else: List.Cons(at.v, build(At.At(at.k - 1, at.v))))
+@call made(3).fold(0, (s, x) -> s.wrappingAdd(x))
+@more
+=> yes | yes
+
 ## row through data that holds a function of itself
 @code
 data F:
@@ -102,4 +127,35 @@ fn app(x: F) -> u64 =
 fn ends(n: u64) -> u64 = if n == 0: 1 else: app(F.F((y) -> app(y)))
 @call ends(0)
 @more
-=> yes (gap 1) | yes (gap 1)
+=> E080 | E080
+
+## row the same with Diverge
+@code
+data F:
+    F(f: F -> u64 with Diverge)
+
+fn app(x: F) -> u64 with Diverge =
+    match x:
+        F.F(f) => f(x)
+
+fn ends(n: u64) -> u64 with Diverge = if n == 0: 1 else: app(F.F((y) -> app(y)))
+@call ends(0)
+@more  + Diverge
+=> yes | E113
+
+## row through an operation that gives a function of its own effect
+@code
+effect Next:
+    fn next -> (() -> u64 with Next)
+
+fn again() -> u64 with Next = (Next.next())()
+
+fn ends(n: u64) -> u64 =
+    if n == 0: 1
+    else:
+        handle again():
+            Next.next() => resume(again)
+            return(v) => v
+@call ends(0)
+@more
+=> E080 | E080

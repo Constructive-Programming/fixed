@@ -141,7 +141,7 @@ fn get(w: Low of (4, 9)) -> u64 = w.lo
 fn main() -> () with Console = Console.printLine(get(Low.Low(5) is Low of (4, 9)).show())
 @out
 4
-=> T001 T006 (gap 26) | T001 (gap 26)
+=> yes | yes
 
 ## row trust: a false `assume`, used by the application
 @lib
