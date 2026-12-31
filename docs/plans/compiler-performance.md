@@ -6,15 +6,22 @@ Work on the compiler and its runtime alone: no syntax, rule, public contract, be
 changes. Each candidate has a gate, set before it was built. One that misses its gate is not kept, and its measurements
 stay here so that it is not tried again without a new reason.
 
-All measurements compare with `54946628` on one machine, with one lane, unless the text says otherwise. Times are medians
-of at least 21 interleaved rounds after a warm-up round, and every run's output is compared. Counters come from
-`fixed ship --stats`.
+The measurements compare with `54946628`, the commit that this work started from. They were made before `6073fd21`, with
+codata, was merged in, unless a section names another commit. The machine is an AMD Ryzen Threadripper PRO 3955WX with
+Linux 6.18, clang 23.1.6 and Java 25; other work ran on it. Programs are built by `fixed ship` without options, for the
+portable target, and run with `FIXED_RT_LANES=1`. Inputs are those next to the programs, or are named.
+
+Every run's output is compared. Counters come from `fixed ship --stats`, instructions from `perf stat`. Times are
+medians of interleaved runs after a warm-up round. A section that keeps or refuses a candidate by the time of one build
+has at least 21 rounds. Means of placements have 5 to 21 rounds for each placement. The comparison of all programs has 9
+rounds of CPU time, and that of build times 21 rounds after 6 warm-up rounds in one process for each compiler.
 
 Where a program's code lies in memory can change its time as much as a pass does. The code of `queens` in
 `bench/languages/search.fixed` was the same to the last instruction in two builds and took 94 and 104 ms, because a
-change elsewhere in the program had moved it by 96 bytes. "Mean of n placements" is therefore the mean time of n builds
-of the same LLVM code, each with its code moved by 16 bytes more. Where it differs from the time of one build, it is the
-one to trust.
+change elsewhere in the program had moved it by 96 bytes. "Mean of n placements" is therefore the mean, over n builds of
+the same LLVM code, of the median time of each. The first build is as `fixed ship` makes it, and in each other one the
+program's code starts 16 bytes later than in the one before (`.skip` at the start of its text). This averages over one
+cause of noise, the alignment of the code, and not over others, such as the order of functions.
 
 ## Outcomes
 
@@ -26,7 +33,7 @@ one to trust.
 | [Helpers that rebuild a cell](#helpers-that-rebuild-a-cell) | about one allocation for each key inserted in `rbset`, text and build time within 5% and 10% | kept: 3,607,321 to 200,002 allocations, 16.5% faster |
 | [Handlers with no saved continuation](#handlers-with-no-saved-continuation) | the subset sum with effects at least twice as fast, and a second program that gains | kept: 7.8 times as fast, 12,579,999 to 2 allocations; the second 3.5 times as fast |
 | [A loop variable for each field of a one-word record](#fields-of-a-one-word-record) | a second program besides GCD clearly faster, or a loop that can now use SIMD | refused: the second gains 2.7%, no loop uses SIMD |
-| [Bounds for the counts of `registration` and the sum of `temps`](#checks-that-stay) | any gain from their checks at all | refused: none without any check |
+| [Bounds for the counts of `registration` and the sum of `temps`](#checks-that-stay) | any gain from their checks at all | refused: no gain seen with the checks taken out |
 | [Other vector settings](#vector-settings) | a setting that no kernel loses by | refused: each setting costs some kernel 3% to 12% |
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
@@ -54,8 +61,8 @@ right before the `concat`.
 
 ## First round apart
 
-`(acc * 31 + 7) % 1000003` checks its product and its sum in each round, though every sum after the first round is below
-1000003. The start may be any `u64`: 595,056,260,442,243,600 passes and one more fails. `FirstStep` compiles the later
+`(acc * 31 + 7) % 1000003` checked its product in each round, though the remainder that each round hands to the next is
+below 1000003, and 31 times that fits. The sum had no check: the largest product that fits, plus 7, fits too. The start may be any `u64`: 595,056,260,442,243,600 passes and one more fails. `FirstStep` compiles the later
 rounds as a function of their own, and leaves out there the checks that the ranges after one round show to pass
 (`spec/compilation_model.md` Rule CM5.5). The ranges are computed once, from any values at all, so they hold after every
 round. `formal/Fixed/FirstStep.lean` proves that the split loop gives the result or the failure of the loop, that each
@@ -71,7 +78,8 @@ faster with 7% more text. The later rounds carry `llvm.loop.unroll.disable` (`Lo
 | `fresh_map` | 40.3 to 38.3 | 9.55 to 8.78 (-8.0%) | 25,143 to 25,735 |
 | `generic_chain` | 60.2 to 54.2 | 9.45 to 8.82 (-6.7%) | 24,287 to 24,751 |
 
-It splits one loop in each of these four, and none in the other programs that the tests export.
+It splits one loop in each of these four, and none in the other programs that the tests export. The largest loop split
+has 13 bindings. A loop of more than 48 is left whole, so that one check does not double a long body.
 
 It does not apply where a sum has no bound: `temps`, the direct subset sum and the decimal loop, whose summand is any
 `u32`, keep every check.
@@ -125,6 +133,15 @@ do the same for any number of resumptions and for failures on either side.
 Modes 1, 2 and 5 of the second program keep their code: mode 1 never yields, and in modes 2 and 5 a recursion goes on
 after the call that performs the operation, so what follows is not known in one place.
 
+The copies and what follows each operation have at most 256 bindings for one handler. They are counted before each is
+made, so a long chain of operations or of calls stops early and keeps its continuations.
+
+`bench/comparison/continuations/borders`, which came with `main`, puts a handler around `resume`. The pass leaves such a
+`handle` as it is, since the resumed code finds other handlers than the operation had.
+
+`local_clause_equiv` is about the machine of `formal/Fixed/Continuation.lean`. That the pass finds such a `handle`, and
+that no called function needs its handlers, is checked in `LocalClauses` and by tests, and not proved.
+
 The pass does not remove a check that a handler is there. It leaves any handler alone for which a failure or a lookup in
 a called function would need it.
 
@@ -151,15 +168,19 @@ and they take the time. No loop became one that LLVM can vectorize. A pass for o
 
 The counts of `registration` cannot exceed the number of pixels, but only an invariant over the whole histogram says so:
 `ofSize(1024)` bounds its length and not its counts. The sum of `temps` has no bound at all. Before any proof was tried,
-both programs were built with every overflow check removed, which is unsound and gives the most that a proof could gain:
+the LLVM code of both programs was built with the overflow flag of each checked addition and product replaced by
+`false`. That is unsound, and only a probe of what these checks cost here:
 
-| Program | checks removed | Time, mean of placements |
-|---|---:|---:|
-| `registration` | 8 | +5.0% (4), fastest -0.9% |
-| `temps` | 4 | +9.7% (8), fastest +12.5% |
+| Program | checks removed | Time, mean of placements | Fastest placement |
+|---|---:|---:|---:|
+| `registration`, 256 | 8 | 142.0 to 142.1 ms, +0.1% (6) | 138.0 to 140.3 ms |
+| `temps`, 2,000,000 | 4 | 2.98 to 3.27 ms, +9.8% (8) | 2.97 to 3.24 ms |
 
-No proof can make these programs faster, so all their checks stay. LLVM's report lists no vectorized loop for `temps`,
-with or without the checks.
+A first run gave +5.0% (4) for `registration` and +9.7% (8) for `temps`. So with these inputs, this compiler and this
+processor, the programs are not faster without the checks, and `temps` is slower. That is an observation and no bound: a
+proof would also change what LLVM knows (`nuw`, ranges), and layout and other optimisations may act together with it.
+LLVM's report lists no vectorized loop for `temps`, with or without the checks. It was not reason enough to build the
+proofs, so the checks stay.
 
 ## Vector settings
 
@@ -177,7 +198,7 @@ with this on, as `fixed ship` does, and off, for the portable target. Times are 
 
 The projections gain and the filters lose. LLVM has no setting for this on one function, and `fixed` gets no new
 switch, so the setting stays. No order of a sum, no comparison and no handling of NaN or -0 was changed for speed.
-`walnut_fdk` and `lodopab_fbp` need data that is not in the repository and were not measured.
+`walnut_fdk` and `lodopab_fbp` need data that is not in the repository and were not part of this.
 
 ## One store of proofs per compile
 
@@ -217,8 +238,19 @@ in `props.lock` would fill a reviewed file with goals of no final program. Neith
 
 ## All changes together
 
-56 programs of `bench` with 89 inputs were built before and after all changes. Every answer is the same. `lodopab_fbp`
-and `walnut_fdk` stop at once without their scan data, so they are compared for size alone.
+56 programs of `bench` with 89 inputs were built before and after all changes. Every answer is the same. These builds
+are of `54946628` and `d260afcb`. `lodopab_fbp` and `walnut_fdk` stop at once without their scan data, which is not in the
+repository, so they are compared for size alone here. `beer_lambert` was run without its input, too.
+
+The three were then run with their input, the scans from a local copy and the counts of `beer_lambert` made by its
+generator. Both builds print the same, within 1e-9 of what is expected. Median CPU time of 9 pairs of runs in random order
+on one processor, after a warm-up; these are not part of the counts and times below:
+
+| Program | before, ms | after, ms |
+|---|---:|---:|
+| `beer_lambert` | 41.61 | 41.64 |
+| `lodopab_fbp` | 663.84 | 663.32 |
+| `walnut_fdk` | 2126.84 | 2125.48 |
 
 | | Result | Budget |
 |---|---:|---:|
@@ -230,7 +262,7 @@ and `walnut_fdk` stop at once without their scan data, so they are compared for 
 | Memory allocated by the build, largest growth (`runtime/rbset`) | +19% | none set |
 
 No run executes more instructions than before by 0.02% or more. These execute at least 5% fewer. The times are medians of
-9 rounds of one build each, so the table shows direction and size; the sections above have the exact comparisons.
+9 rounds of CPU time of one build each, so the table shows direction and size; the sections above have the exact comparisons.
 
 | Program | Instructions | Time |
 |---|---:|---:|

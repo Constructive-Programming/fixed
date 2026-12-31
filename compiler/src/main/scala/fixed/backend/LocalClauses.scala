@@ -57,6 +57,13 @@ final private[backend] class LocalClauses(
     private val shots = collection.mutable.Set.empty[CType]
 
     private def refuse: Nothing = break(None)
+    private val room = YieldRests.Room(YieldRests.maxAdded)
+
+    /** `e`, which is to be put in a copy: refused before it is, where the copies get too large. */
+    private def spend(e: Expr): Expr =
+      spend(Core.lets(e).size)
+      e
+    private def spend(lets: Int): Unit = if !room.take(lets) then refuse
 
     /** Each clause with `resume` as a call of [[resumed]]. */
     private val clauses: Map[BigInt, Clause] = h.clauses.map { (op, c) =>
@@ -111,6 +118,7 @@ final private[backend] class LocalClauses(
 
     /** The call of the copy of `g` for this handler. */
     private def copied(g: String, as: List[Atom], known: Known, now: Installed): Rhs =
+      spend(1)
       val means = as.map(meaning(_, known))
       val copy = copies.getOrElse(
         g, {
@@ -132,21 +140,22 @@ final private[backend] class LocalClauses(
       def next(b: Expr, x: Var, m: Meaning) = last(b, known.updated(x.name, m), now, f)
       e match
         case Ret(a) if YieldRests.dead(a, f.ret) => e
-        case Ret(a)                              => renamed(h.returned, inside.updated(h.value.name, a))
+        case Ret(a)                              => renamed(spend(h.returned), inside.updated(h.value.name, a))
         case Let(_, fail, _) if Aborts.fails(e)  =>
           (fail, caught(fail)) match
             case (_, Nil)                                                                       => e
             case (Runtime("fx_abort", Atom.IntC(k, _) :: _), List(c)) if c == k || c == code(c) =>
-              renamed(h.aborts(c), inside)
+              renamed(spend(h.aborts(c)), inside)
             case _ => refuse
         case Let(x, rhs, Ret(r)) if r == x && Core.branches(rhs).nonEmpty =>
+          spend(1)
           val out = fresh(h.out)
           Let(out, rhs.mapBranches(last(_, known, now, f)), Ret(out))
         case Let(x, Rhs.Call(g, as, false), b) if yields(g) =>
           operation(g, as, known) match
             case Some((op, arg)) =>
               called ++= Core.callees(arg)
-              onto(arg)(a => clause(clauses.getOrElse(op, refuse), a, x, last(b, known, now, f), f))
+              onto(spend(arg))(a => clause(clauses.getOrElse(op, refuse), a, x, last(b, known, now, f), f))
             case _ if b == Ret(x) =>
               val out = fresh(h.out)
               Let(out, copied(g, as, known, now), Ret(out))
@@ -164,7 +173,7 @@ final private[backend] class LocalClauses(
         case Let(x, Rhs.Call("fx_ev_get", List(effect, op), true), b) if now(effect -> op) => next(b, x, Meaning.Clause)
         case Let(x, rhs, b)                                                                =>
           if !runs(rhs) then refuse
-          called ++= Core.callees(Let(x, rhs, Ret(Atom.UnitC)))
+          called ++= Core.callees(spend(Let(x, rhs, Ret(Atom.UnitC))))
           Let(x, rhs, last(b, known, now, f))
         case _ => refuse
 
@@ -174,7 +183,7 @@ final private[backend] class LocalClauses(
 
     /** `c` on `arg`, where `after` is what follows the operation, whose value is `x`. */
     private def clause(c: Clause, arg: Atom, x: Var, after: => Expr, f: Fn): Expr =
-      val code = renamed(c.code, inside.updated(c.raw.name, arg))
+      val code = renamed(spend(c.code), inside.updated(c.raw.name, arg))
       if !Core.calls(List(Fn("", Nil, CType.Unit, code)), resumed) then code
       else
         val rest = after

@@ -453,3 +453,36 @@ class LocalClausesSuite extends munit.FunSuite, EmitHarness:
         |""",
       "381096 1\n"
     )
+
+  test("a handler whose copies would be too large, each operation with the clause and all that follows"):
+    val rounds = 90
+    left(
+      "direct_large",
+      s"""fn many(x: u64) -> u64 with Choice =
+         |    let s0 = x
+         |${(1 to rounds).map(i =>
+          s"    let s$i = if Choice.choose(): s${i - 1}.wrappingAdd($i) else: s${i - 1}.wrappingMul(3)\n"
+        ).mkString}    s$rounds
+         |
+         |fn main() -> () with Console =
+         |    let r = handle many(1):
+         |        Choice.choose() => resume(true).wrappingMul(5).wrappingAdd(3).wrappingMul(7).wrappingAdd(1)
+         |    Console.printLine(r.show())
+         |""".stripMargin,
+      s"${(1 to rounds).foldLeft(BigInt(1 +
+          rounds * (rounds + 1) / 2))((r, _) => ((r * 5 + 3) * 7 + 1) % (BigInt(1) << 64))}\n"
+    )
+
+  test("a chain of functions that only call the next one, too long for its copies"):
+    val links = 300
+    left(
+      "direct_chain",
+      s"""fn f0(x: u64) -> u64 with Choice = if Choice.choose(): x else: x.wrappingMul(3)
+         |${(1 to links).map(i => s"fn f$i(x: u64) -> u64 with Choice = f${i - 1}(x.wrappingAdd($i))\n").mkString}
+         |fn main() -> () with Console =
+         |    let r = handle f$links(1):
+         |        Choice.choose() => resume(true).wrappingMul(10).wrappingAdd(resume(false))
+         |    Console.printLine(r.show())
+         |""".stripMargin,
+      s"${(1 + links * (links + 1) / 2) * 13}\n"
+    )

@@ -110,3 +110,13 @@ class FirstStepSuite extends munit.FunSuite with EmitHarness:
       )
     val depth = Versions.depths(fns)
     assertEquals(fns.map(f => depth.get(f.name)), List(Some(0), Some(1), Some(1)))
+
+  test("Rule CM5.5: a long loop is not copied for one check"):
+    val long = (1 to 60).map(i => s".wrappingAdd($i)").mkString
+    val step = (tail: String) => s"((acc * 31 + 7) % 1000003)$tail"
+    val main = caught("u64", List(0 -> 5, 3 -> 5))
+    val cases = List(BigInt(5), model(3, 5, 0, max)(List(_ * 31, _ + 7, _ % 1000003, _ + 60 * 61 / 2)))
+    val source = program("u64", step(long), main)
+    val _ = check("first_long", source, cases.mkString("", "\n", "\n"))
+    assertEquals(later("first_long", source), None)
+    assertEquals(later("first_short", program("u64", step(".wrappingAdd(1)"), main)), Some(0))

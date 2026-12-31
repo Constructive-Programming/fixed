@@ -31,8 +31,8 @@ private[backend] object FirstStep:
   def apply(fns: List[Fn], keep: String => Boolean): List[Fn] =
     fns.flatMap(f => if keep(f.name) || !loops(f) then List(f) else split(f))
 
-  /** Whether `f` works on numbers alone and calls itself once, as the last thing it does. A [[Needs]] in it is of code in
-    * the same round, and is copied with that.
+  /** Whether `f` is small, works on numbers alone and calls itself once, as the last thing it does. A [[Needs]] in it is
+    * of code in the same round, and is copied with that. The loops of the benchmarks that gain have at most 13 `let`s.
     */
   private def loops(f: Fn): Boolean =
     def last(e: Expr): Boolean = e match
@@ -40,7 +40,8 @@ private[backend] object FirstStep:
       case Let(x, r, Ret(y)) if x == y                => Core.branches(r).exists(last)
       case Let(_, _, b)                               => last(b)
       case _                                          => false
-    !(f.ret :: f.params.map(_.ctype)).exists(_.refs) && last(f.body) &&
+    Core.lets(f.body).sizeIs <= YieldRests.maxLets && !(f.ret :: f.params.map(_.ctype)).exists(_.refs) &&
+    last(f.body) &&
     Core.lets(f.body).count {
       case (_, Rhs.Call(f.name, _, _) | Rhs.Catch(f.name, _)) => true; case _ => false
     } == 1
