@@ -1,6 +1,6 @@
 package fixed.typer
 
-import cats.syntax.traverse.*
+import cats.Monad
 import fixed.ast.*
 import fixed.ast.Trees.*
 import fixed.core.SymKind
@@ -150,7 +150,9 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
     */
   private def code(t: Tree, env: Map[String, Tree], taken: Set[String], at: Span): Option[Tree] =
     def in(u: Tree) = code(u, env, taken, at)
-    def args(as: Option[List[Tree]]) = as.traverse(_.traverse(in))
+    def args(as: Option[List[Tree]]) = as match
+      case None     => Some(None)
+      case Some(xs) => xs.traverse(in).map(Some(_))
     t match
       case Block(List(e), _)     => in(e)
       case Ident(n, _)           => env.get(n).map(literal(_, at)).orElse(Option.when(!taken(n))(Ident(n, at)))
@@ -169,6 +171,14 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
       case _                                                          => None
 
 private[typer] object Requirements:
+  extension [A](xs: List[A])
+    /** Traverse in order, stopping calls to `f` on the first failure for Option and Either. Cats’ list traversal uses
+      * `cats.Later`, whose lazy field calls Unsafe and warns on stderr in the native image.
+      */
+    private def traverse[F[_], B](f: A => F[B])(using m: Monad[F]): F[List[B]] =
+      val reversed = xs.foldLeft(m.pure(List.empty[B]))((acc, x) => m.flatMap(acc)(ys => m.map(f(x))(_ :: ys)))
+      m.map(reversed)(_.reverse)
+
   /** Calls by place, each with the parameters whose requirements are not proved, and why. */
   type Calls = Map[Span, List[(String, String)]]
 
