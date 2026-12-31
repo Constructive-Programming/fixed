@@ -44,6 +44,19 @@ class RequirementSuite extends munit.FunSuite, EmitHarness:
     assertEquals(errors("fn g(a: Line, b: Line) -> f64 with OutOfBounds = a |> dot(b)"), List(E107 -> "dot"))
     assertEquals(errors("prop p: forall (n: u64) -> n > 3 implies part(n, 3, 1) == n - 3"), Nil)
 
+  test("a program typed again for a call that tests asks the prover for no goal twice"):
+    val asked = scala.collection.mutable.ListBuffer.empty[fixed.prover.Obligation]
+    val code = s"$prelude\nfn g(n: u64, i: u64) -> u64 with OutOfBounds = part(n, i, 2)\nfn main() -> () = ()\n"
+    val unit = fixed.driver.CompilationUnit(
+      fixed.source.SourceFile.fromString("<unit>", code),
+      prover = (ob, steps) =>
+        asked += ob
+        fixed.prover.Prover.prove(ob, steps)
+    )
+    assertEquals(fixed.driver.Compiler.compile(unit).diagnostics.filter(_.isError), Nil)
+    assert(asked.nonEmpty)
+    assertEquals(asked.diff(asked.distinct).toList, Nil)
+
   test("a requirement by a generator made from others has the props of each"):
     val both = "fn inner(n: u64) -> cap of u64 = indexBelow(n) + above(0)\n\n" +
       "fn mid(n: u64, i: u64 is inner(n) else OutOfBounds) -> u64 = n / i\n"
