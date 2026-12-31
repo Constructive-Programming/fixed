@@ -23,7 +23,7 @@ final case class Summary(
   * each call of a `fn` by name, caller first, the effect summary table of each `fn`, and each `fold` whose steps keep
   * the size of what they pass on, with the calls that rests on ([[Folds]]), the size each data type gives itself ([[OwnSizes]]),
   * the props of the program's capabilities with the types that uphold them ([[MemberLaws]]), those of the `==` that
-  * the program writes ([[DataEquality]]), each bounded `unfold`'s seed bounds ([[UnfoldBounds]]), and the calls of each
+  * the program writes ([[DataEquality]]), what each step of an `unfold` keeps of its seed ([[UnfoldBounds]]), and the calls of each
   * local function in which a goal needs them ([[LocalCalls]]).
   */
 final case class BuilderFacts(
@@ -34,7 +34,7 @@ final case class BuilderFacts(
     ownSizes: OwnSizes.Table = Map.empty,
     laws: List[MemberLaw] = Nil,
     equalities: List[DataEquality.Written] = Nil,
-    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
+    unfoldBounds: Map[Span, List[UnfoldBounds.SeedBound]] = Map.empty,
     locals: Map[Span, List[LocalCall]] = Map.empty
 ):
   private lazy val callees = calls.groupMap(_._1)(_._2)

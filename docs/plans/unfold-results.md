@@ -37,7 +37,8 @@ as it shows a measure of Rule 7.4.h, and the two share the code (`typer/Ranking.
 - Here: `i <= start`, the parameter's refinement gives `start < parent.size()`, so `parent.at(i)` is safe.
 - Sound by induction on the depth, as the existing cases. The guard compares the new seed with the old, so nothing is
   assumed about what is stored in `parent`.
-- Small: a case in `transOf`, for which the tails must keep the conditions above them; tests; Rule E3.6.d.
+- Small: one more case of how a seed goes, and its tests; Rule E3.6.d. `UnfoldBounds` was written anew on 2026-12-31: it
+  reads a seed with the code that finds the measures of a recursion (`typer/Origins.scala`).
 
 ## Fact 2: a property of every leaf is a property of the result
 

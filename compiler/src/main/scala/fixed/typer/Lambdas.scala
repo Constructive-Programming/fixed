@@ -60,7 +60,7 @@ private[typer] object Lambdas:
         )
       }
     val bodyProto = expectedResult.fold(Proto.Wildcard)(Proto.ExpectedType(_))
-    val known = Ranges.lambda(t, inner)
+    val known = Ranges.lambda(s1, t, inner)
     val (s2, bodyType, row) = Effects.isolated(s1)(Typer.typedExpr(_, t.body, bodyProto)(using known))
     val _ = s2.types.withElements(t, Elem(t.body, known))
 

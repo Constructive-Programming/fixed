@@ -113,7 +113,7 @@ final private[typer] class RangeGoal(
         typed(s.symbols(id).info).foreach(vars(name(id)) = _)
         hyps ++= reliance.on(reliance.bound(id), List(Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)))
       }
-      UnfoldBounds.assumeSeed(this, id)
+      UnfoldBounds.assumeSeed(this, id, s.known)
       if arrays && (ctx.steady.contains(id) || s.lets.get(id).exists((init, _) => s.steady.contains(init.span))) then
         val (x, scope) = named(id)
         Folds.fieldParts(s, s.symbols(id).info).foreach((m, vt) => size(x, m, scope, vt))
