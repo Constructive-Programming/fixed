@@ -54,7 +54,7 @@ and returns codata takes what follows its call along.
 ## 5. Not done
 
 - **More of the stream library.** `std.stream` (`spec/stdlib.md` §4.19) has the stages of one element at a time. Chunks,
-  resources and concurrency need decisions of their own.
+  resources and concurrency need decisions of their own: [notes](../plans/streams.md).
 - **Fusion across packages.** It needs the bodies of the package at the compile of the importer, or a pass at the link.
 - **Consumers without `Diverge`.** `take(n)` ends, but its type does not say so. A consumer that runs for at most `n`
   observations can recurse on the number.
