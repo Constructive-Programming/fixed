@@ -701,7 +701,7 @@ object Typer:
     found match
       case Some((s1, member)) =>
         s1.types.recordMethod(t, member)
-        val (s2, ty) = applyArgs(s1, member, t.args, t.span)(using UnfoldBounds.passing(s1, t))
+        val (s2, ty) = applyArgs(s1, member, t.args, t.span)
         val s3 =
           if s1.symbols(owner).kind == SymKind.Effect then
             s2.copy(operations = OperationCall(t, owner, member) :: s2.operations)
@@ -712,7 +712,7 @@ object Typer:
               t.span
             )
           else s2
-        (Ranges.built(UnfoldBounds.found(s3, owner, t), owner, t), ty)
+        (Ranges.built(s3, owner, t), ty)
 
       /** In a prop of a refinement capability `Self` is the value, so `Self.width` reads its field. */
       case None if t.qualifier == "Self" && summon[Context].lookup("Self").isDefined =>

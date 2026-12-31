@@ -19,15 +19,6 @@ object TyperPhase:
       diagnostics: List[Diagnostic]
   )
 
-  private def fnBodyMap(
-      s: TyperState,
-      decls: List[Tree],
-      lookup: String => Option[SymbolId]
-  ): Map[SymbolId, Trees.FnLike] =
-    decls.collect { case f: Trees.FnDecl => f }.flatMap(f =>
-      lookup(f.name).filter(id => s.symbols(id).kind == SymKind.Fn).map(id => id -> (f: Trees.FnLike))
-    ).toMap
-
   /** The code `written` of `unit`, typed with what the phases after it say of it ([[Later]]). */
   def run(unit: Program, written: Tree, later: Later): Typed =
     val external = unit.externalModules
@@ -112,11 +103,13 @@ object TyperPhase:
     */
   private[fixed] lazy val prelude: TyperState = prelude(Stdlib.goals)
 
+  private lazy val preludeCode = Trees.CompilationUnit(Stdlib.prelude, Span.NoSpan)
+
   /** The typed prelude, with the goals that are not `recorded` decided by the prover. */
   private[fixed] def prelude(recorded: Map[String, fixed.prover.Result]): TyperState =
     val s = rounds(Trees.CompilationUnit(Nil, Span.NoSpan), Namer.bare, RangeGoals(recorded = recorded), None)
     s.copy(
-      known = Ranges.facts(s),
+      known = Ranges.facts(s, preludeCode),
       obligations = Nil,
       rowChecks = Nil,
       boundChecks = Nil,
@@ -183,7 +176,7 @@ object TyperPhase:
           resourceUnit,
           source
         )
-      val found = Ranges.facts(typed)
+      val found = Ranges.facts(typed, if base.isEmpty then preludeCode else tree)
       val ended = typed.copy(known = found)
       val unit = source.map((u, later) => u.asking(asked(ended)) -> later)
       val learnt = found.copy(
@@ -299,16 +292,12 @@ object TyperPhase:
         items
       )
     val laws = unit.toList.flatMap((u, later) => later.props.laws(u.typed(stated).asking(asked(stated))))
-    val fnBodies = fnBodyMap(stated, items, stated.symbols.scope.get)
-    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(stated.copy(laws = laws, fnBodies = fnBodies))(
-      typeFnBody
-    )
+    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(stated.copy(laws = laws))(typeFnBody)
     val withPrelude = if !ofPrelude then bodies
     else
       inPrelude(bodies) { s =>
-        val preludeBodies = fnBodyMap(s, Stdlib.prelude, s.symbols.prelude.get)
         val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }
-          .foldLeft(s.copy(fnBodies = s.fnBodies ++ preludeBodies))(typeFnBody)
+          .foldLeft(s)(typeFnBody)
         val laws = preludeLaws.filterNot(preludeDefaults.contains)
         laws.foldLeft(Declarations.check(fns, preludeSatisfactions ++ preludeDefaults))(PropTyper.capProps)
       }
