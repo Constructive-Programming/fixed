@@ -13,6 +13,10 @@
 {"kind":"prop","file":"walnut_fdk.fixed","name":"rowFits","status":"proved","steps":23,"key":"5163fd384aace0012888a21334c8cecb","prover":"princess-2026-05-20+33","budget":100000,"check":"9552fcb5a86216aba0ee7fea0056ee81"}
 {"kind":"prop","file":"walnut_fdk.fixed","name":"within","status":"proved","steps":28,"key":"206bdd8b6b7d790c44ee945a07fc7f84","prover":"princess-2026-05-20+33","budget":100000,"check":"d0724873b4c347355ecf9069be967c2c"}
 {"kind":"goal","file":"beer_lambert.fixed","key":"017964770ba2490db5b70b97e9c01dc7","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9b4f2f61c9232b48de887ca3ac01460d"}
+{"kind":"goal","file":"beer_lambert.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"5a0976db55109c8a2d51eaa9dd71cd80"}
+{"kind":"goal","file":"beer_lambert.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"11425dae33174260850e9cab3195e458"}
+{"kind":"goal","file":"beer_lambert.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"f6732e53f42d9bcd577a9095dc42c235"}
+{"kind":"goal","file":"beer_lambert.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"834272a9e4376fa7b0ed5bad5e01c1fb"}
 {"kind":"goal","file":"beer_lambert.fixed","key":"a949737acf212bacaff8fa69366c37b6","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"52001842e2a6dc892731b671a2aba594"}
 {"kind":"goal","file":"beer_lambert.fixed","key":"fdbf3fb9e9a6a84b98c4eca32082fa87","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"dd92eed86c941588e5172bfada166460"}
 {"kind":"goal","file":"components.fixed","key":"0830b4183ea7792444d5204decf6b13f","status":"proved","steps":9,"prover":"princess-2026-05-20+33","check":"13493d165122c81e2a133a5cc883c98d"}
@@ -24,6 +28,7 @@
 {"kind":"goal","file":"components.fixed","key":"1cc4b85c5c1ef94d31c1dca38b2a6880","status":"open","steps":58,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2c1a6203b476a3fcfd2efef725a3b8d4"}
 {"kind":"goal","file":"components.fixed","key":"1ee82b9405ffc183705c29f463fc2632","status":"proved","steps":8,"prover":"princess-2026-05-20+33","check":"7db6559905696baac15ba784daf59d0b"}
 {"kind":"goal","file":"components.fixed","key":"27e2300fae6243dd1c2fd46063d69b0f","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"305cc4548e9d6b81a3c99a31ba6c94c2"}
+{"kind":"goal","file":"components.fixed","key":"2a0139ce526cdf949ccc92cf44f5af2a","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"51fca3974a08547263bd132c0aafa840"}
 {"kind":"goal","file":"components.fixed","key":"2fdedbe07a1810d597a344cd4b14a05b","status":"open","steps":25,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"75d018d5c82e62c1178d260e77045a7d"}
 {"kind":"goal","file":"components.fixed","key":"33dbd8ecb8b00c84a11f941212e06a23","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ed2d2ee1a1a12934173f80f0a951ce65"}
 {"kind":"goal","file":"components.fixed","key":"3620f92dced0603abc2007c18aea427b","status":"open","steps":28,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"02a6418016024112c169d53711efab1c"}
@@ -31,18 +36,23 @@
 {"kind":"goal","file":"components.fixed","key":"37998b6f189138afb3db542f04b0d78a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7765258dff89681e9de0500c83a4c804"}
 {"kind":"goal","file":"components.fixed","key":"38a04ba3f6728bfba5b2b595283d66f7","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"835f1da49e55deb20df5857792b9aef1"}
 {"kind":"goal","file":"components.fixed","key":"38f17ef22214a7298b8362d4f319cfcf","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"dda0100460b4b5663364c7acb7afe3af"}
+{"kind":"goal","file":"components.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"d58c0ceca3064e21bbb8d83e45c8c631"}
+{"kind":"goal","file":"components.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"765fa9bd1f44152488abcc872b8905af"}
 {"kind":"goal","file":"components.fixed","key":"548ce2991e4e15e2712da852a8bf7109","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"e446756e6f0bcde8f99ece9432e9d29a"}
 {"kind":"goal","file":"components.fixed","key":"55f25d60b3eb96bf9b36d48c950d35cb","status":"open","steps":26,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"25309a441bf482e40ea4257891116b1d"}
 {"kind":"goal","file":"components.fixed","key":"5617c8cc812b9612e47e7792afb17e1a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"685bd35d40c839613e5f1b56f396d7fb"}
+{"kind":"goal","file":"components.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"4c6b000a87311fbf8346c3fbdbd04935"}
 {"kind":"goal","file":"components.fixed","key":"5a097c32de0dcf5c48763505dda8df71","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"e903392ab072a6f7e9d64cfabcdf4bb0"}
 {"kind":"goal","file":"components.fixed","key":"5b033c49bd865b51d566b50fa91f57db","status":"proved","steps":56,"prover":"princess-2026-05-20+33","check":"1f141215c846dca2541ddc7abf353c62"}
 {"kind":"goal","file":"components.fixed","key":"5bd856578df6fa51ffc16a8f5796b529","status":"open","steps":58,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"fcab8523593f4f78d41ecb1fd6ff3da7"}
 {"kind":"goal","file":"components.fixed","key":"5d2c2fc9511288c8bdf569452be73a74","status":"proved","steps":47,"prover":"princess-2026-05-20+33","check":"86e13aec49a0e85cbd3a991f1a8a89ac"}
 {"kind":"goal","file":"components.fixed","key":"5f5299e7c70c8fd8491d8b5ec5f61657","status":"open","steps":25,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"4d1ff90a8a0e3602d93b370e29b84cfd"}
+{"kind":"goal","file":"components.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"b23ee9ee22518f54610a8bbad596e49b"}
 {"kind":"goal","file":"components.fixed","key":"63d8bef4f6d22e5edf58a5503a3c4cdf","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"540fca697271a5077d65a5d97cd0633e"}
 {"kind":"goal","file":"components.fixed","key":"65bac59b881c4aeac1f8e3c1fc1ae440","status":"proved","steps":7,"prover":"princess-2026-05-20+33","check":"2e207d399a8d99fc1cf6b2e12b119a88"}
 {"kind":"goal","file":"components.fixed","key":"68a51750f3c7cb3ddd75e8e2bb7e67b3","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"229260963c711e5141b221af362bf880"}
 {"kind":"goal","file":"components.fixed","key":"693258d11ec33493b206880bb0168161","status":"refuted","steps":17,"prover":"princess-2026-05-20+33","check":"efccf650626e8a165907748a325f2a4b"}
+{"kind":"goal","file":"components.fixed","key":"69c82dc0fe47002e3f97e5272b62165b","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"a30805c8c9be50d2503f3fef864a55c5"}
 {"kind":"goal","file":"components.fixed","key":"6d7a242421abd99dbeafcd3d209e8185","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"98098b5d4f4525562531207539d08d0f"}
 {"kind":"goal","file":"components.fixed","key":"6f7e8d9705ebf510a1a076d623f3921a","status":"refuted","steps":15,"prover":"princess-2026-05-20+33","check":"1b5458170f229263df28f0b50e441602"}
 {"kind":"goal","file":"components.fixed","key":"7aa8372f2ef96bd843f8ac07f625f775","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"6d58dacd59722564acdb73ee32ce0c18"}
@@ -65,6 +75,7 @@
 {"kind":"goal","file":"components.fixed","key":"b83461e35956c4db6bb4610139186936","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"6197a04b23cc94dafc0c49a417fe6ae3"}
 {"kind":"goal","file":"components.fixed","key":"bfde04241f2f81e1b222c21c5a18e320","status":"open","steps":24,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"a4e2ebb20c223f4420cd77060a342110"}
 {"kind":"goal","file":"components.fixed","key":"c0297d499f87e4e4098ad5bbed926bb8","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"f0cad9fb8c51eb016611a67a18e1f009"}
+{"kind":"goal","file":"components.fixed","key":"ce35811687b1573154f4b8fafd528e10","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"1ab5b58211ca2d34daae80be7fe330f1"}
 {"kind":"goal","file":"components.fixed","key":"cfe0b8092ada1d6d672c13af50e74a9d","status":"open","steps":26,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f90fb0cb5c8ecba6b0a820069dc27af3"}
 {"kind":"goal","file":"components.fixed","key":"d2c17e4363c8fdca37c9f1dc437ea80b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"6ee5fed4425574f7c6f7986e21ce5f0e"}
 {"kind":"goal","file":"components.fixed","key":"d5f23c5149f73fe870f77c9de35c26b2","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"1bad275718c04d1763eb8cf7820fe472"}
@@ -80,6 +91,7 @@
 {"kind":"goal","file":"filter_chain.fixed","key":"0e187302b1d56923cb0f9dd9c05143bd","status":"open","steps":23,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"5b3ceed22739ad0b12c4676ff029987d"}
 {"kind":"goal","file":"filter_chain.fixed","key":"0ede106d4a7a258d0ae6d45ac451ceee","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"fbf62b904efd1c936b864a697d9a2435"}
 {"kind":"goal","file":"filter_chain.fixed","key":"0fb9c9e644fb802b93f86da8d12553f6","status":"proved","steps":22,"prover":"princess-2026-05-20+33","check":"bab5158e14ec413e9846f4b58cff1521"}
+{"kind":"goal","file":"filter_chain.fixed","key":"100822e8ba6b9f48154c14330af6599b","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b47d420d7f1006ab9f632a22de7ce100"}
 {"kind":"goal","file":"filter_chain.fixed","key":"10586eb46b4e99a9dec8c714e1ea0914","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"c4f80a0ed2cd41c2f1a3f1e2cdbfb115"}
 {"kind":"goal","file":"filter_chain.fixed","key":"115410e6d984ba0d1365dfd079f958f1","status":"proved","steps":5,"prover":"princess-2026-05-20+33","check":"cfe4039638b7ddc7a5d25d47cd42c1a1"}
 {"kind":"goal","file":"filter_chain.fixed","key":"134e11b3c940e1c3cce5fa341f550bec","status":"proved","steps":94,"prover":"princess-2026-05-20+33","check":"d344400b738ffa89737bf6e22ead6203"}
@@ -90,6 +102,7 @@
 {"kind":"goal","file":"filter_chain.fixed","key":"1b727902fa1157037e7b6c55e4f3fe07","status":"proved","steps":22,"prover":"princess-2026-05-20+33","check":"b892b1140b21bb5bcab854c28738de10"}
 {"kind":"goal","file":"filter_chain.fixed","key":"1c32c204497ad1b761e2012a391f92b1","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"fd7120b529d13e4f952c7ae068b7b594"}
 {"kind":"goal","file":"filter_chain.fixed","key":"1f88b230722d3d904eb069b652f66a79","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"0f6e6b20a6f9c11b9781f45dcbf37e64"}
+{"kind":"goal","file":"filter_chain.fixed","key":"24a1f856d0907c256cddaf6ccb242d21","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"c61c28d535850f89e66ea10171c1745c"}
 {"kind":"goal","file":"filter_chain.fixed","key":"27e2300fae6243dd1c2fd46063d69b0f","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"ae00b51d2a5416c69ac739bec2cd97b4"}
 {"kind":"goal","file":"filter_chain.fixed","key":"29fbcc9cc2902e62e97837ca0b155de0","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"5b5f569b7d9a07db4e008a0adb73e4a1"}
 {"kind":"goal","file":"filter_chain.fixed","key":"2a2a6e562807f9bd59e9777f4111d6b5","status":"proved","steps":115,"prover":"princess-2026-05-20+33","check":"ee933707beb069c3b205c17a2f488e89"}
@@ -105,23 +118,28 @@
 {"kind":"goal","file":"filter_chain.fixed","key":"383c22270db67c2fb1c2a6168b99b9e9","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1d7ae300a912682b811644a8325bcd2a"}
 {"kind":"goal","file":"filter_chain.fixed","key":"38a04ba3f6728bfba5b2b595283d66f7","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"e3e5b0f6acba10532e4b149de0d1d421"}
 {"kind":"goal","file":"filter_chain.fixed","key":"38ae85051d2b8f1d5a4858f70be69f26","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"e0029aeab317385b2ead6c6eb57abe16"}
+{"kind":"goal","file":"filter_chain.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"cfc366ab35df6e667dc22649e8150ec3"}
 {"kind":"goal","file":"filter_chain.fixed","key":"3de40b7397a84ae0d615fb4655034dd6","status":"proved","steps":48,"prover":"princess-2026-05-20+33","check":"d7ddeb8780b6326da4f9cdb2f2f3e817"}
 {"kind":"goal","file":"filter_chain.fixed","key":"3de8ccfcd0ff9f308d31ad568bd9508a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"8db7763921360ff6449b10d8f41c7f5f"}
 {"kind":"goal","file":"filter_chain.fixed","key":"4052f869e64d0204ec05b673d552e241","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"d54dcb511fcf4822dccd567dcc32b306"}
 {"kind":"goal","file":"filter_chain.fixed","key":"41660c99c671af4210a15aed78e431f8","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"0e7d51ff96c163c64f73dcc33a42a40c"}
 {"kind":"goal","file":"filter_chain.fixed","key":"42ffa4fbe9e2d4ad65e3e18028f6bf7c","status":"proved","steps":58,"prover":"princess-2026-05-20+33","check":"db0f34528ade1b040aae4f3ceccd77c6"}
+{"kind":"goal","file":"filter_chain.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"06182c5e3d45570e2c24774118adbf63"}
 {"kind":"goal","file":"filter_chain.fixed","key":"45d4b10a1066341e0ddbea4e1791dd85","status":"proved","steps":22,"prover":"princess-2026-05-20+33","check":"7525fd588bef1a24d453496d3221fc0e"}
 {"kind":"goal","file":"filter_chain.fixed","key":"45f935cfc04697113d907adfd2da8bd8","status":"proved","steps":22,"prover":"princess-2026-05-20+33","check":"149300873bbd0c924c7f5e738f696aa9"}
 {"kind":"goal","file":"filter_chain.fixed","key":"4c2c90434832de1e170b7fe596d8e690","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"cef1a3e849e5baa0f54969092ad6138d"}
 {"kind":"goal","file":"filter_chain.fixed","key":"4d58413d78022a4df25bb380aebec28b","status":"refuted","steps":14,"prover":"princess-2026-05-20+33","check":"d807e5f2b45b4f6b76f99d6ffff2ab63"}
 {"kind":"goal","file":"filter_chain.fixed","key":"4e0964b19512a97bba9ba1ca64d58c5d","status":"proved","steps":49,"prover":"princess-2026-05-20+33","check":"264bf5dbdcf5e3cc5905c95f1b36ce77"}
+{"kind":"goal","file":"filter_chain.fixed","key":"4f27fc3acd6e393d7f4267f254bba495","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"dc34a21a767cd9280872974dd69d0bfb"}
 {"kind":"goal","file":"filter_chain.fixed","key":"5031238f460ed166a8e5b1ef7c4a6552","status":"proved","steps":48,"prover":"princess-2026-05-20+33","check":"2d438f7d41bfa5a98230c515ed08bce4"}
 {"kind":"goal","file":"filter_chain.fixed","key":"5416979c7f5eaceee7fed241621289d0","status":"open","steps":93,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"8f0d14d5805c1e43107d698ddb8698ae"}
 {"kind":"goal","file":"filter_chain.fixed","key":"56870f3d822499c8f98a6f99e34e56b6","status":"open","steps":93,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"ad47da9cb21d5fa265420a45b9fa3e59"}
 {"kind":"goal","file":"filter_chain.fixed","key":"57bc0929225134f9a7682c14dd3b2a69","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"53d9e57c79bbef71102d368fe9b5abf6"}
+{"kind":"goal","file":"filter_chain.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"b7b41f372a027acfa1c2781559358028"}
 {"kind":"goal","file":"filter_chain.fixed","key":"588b2ba8c651d17847a283ff42e222d2","status":"proved","steps":101,"prover":"princess-2026-05-20+33","check":"f9769e3a347e9ab74eb214b943973fe1"}
 {"kind":"goal","file":"filter_chain.fixed","key":"5b5434b58739d482c3a1bdce928cf0f7","status":"proved","steps":22,"prover":"princess-2026-05-20+33","check":"f9fbcc169e5b25b50963c2a0b89eacb9"}
 {"kind":"goal","file":"filter_chain.fixed","key":"5cd03b43aa277aac97fa873ae47a29e2","status":"proved","steps":213,"prover":"princess-2026-05-20+33","check":"4280b96494b4b3736e427258d26f7d51"}
+{"kind":"goal","file":"filter_chain.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"9f614fe566891cd41d38a8f907e05ae1"}
 {"kind":"goal","file":"filter_chain.fixed","key":"67982e91ac206cc34267e6262a1ffa1b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"bd25429fe3ecb725642ec45af9007b18"}
 {"kind":"goal","file":"filter_chain.fixed","key":"6988e0235db381e38bea9e80fe3aa2b5","status":"proved","steps":132,"prover":"princess-2026-05-20+33","check":"7cf729d66acdc03ff5190a4b9c37f398"}
 {"kind":"goal","file":"filter_chain.fixed","key":"6c0c1f23d44d85aca1da63b433ba6c30","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"product of two variables","check":"68df7c02a1a3cc8b074854fa15800b62"}
@@ -208,15 +226,19 @@
 {"kind":"goal","file":"filter_grid.fixed","key":"3847b63be02d0e9c1d6a4c21701f291b","status":"refuted","steps":19,"prover":"princess-2026-05-20+33","check":"94c0e4ff563158b1805c1d681394aef6"}
 {"kind":"goal","file":"filter_grid.fixed","key":"38a04ba3f6728bfba5b2b595283d66f7","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"64886e222538368d717337dd958479d4"}
 {"kind":"goal","file":"filter_grid.fixed","key":"38ae85051d2b8f1d5a4858f70be69f26","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7226635e18f2750bb5c02a521db434f6"}
+{"kind":"goal","file":"filter_grid.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"b21294099dc19e66ebcfc21f1ba066ca"}
 {"kind":"goal","file":"filter_grid.fixed","key":"3de8ccfcd0ff9f308d31ad568bd9508a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"6a0c0f8891ccdea82fbb9e423a32923e"}
+{"kind":"goal","file":"filter_grid.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"b2c9b65cc788484a2976a3e7ebc33b38"}
 {"kind":"goal","file":"filter_grid.fixed","key":"49d032a4b08c69b5ca78506cd7f3ff15","status":"proved","steps":28,"prover":"princess-2026-05-20+33","check":"3b03200f45407c3aacc5d14e4c6e6758"}
 {"kind":"goal","file":"filter_grid.fixed","key":"4b2ed8bb811a883f617b5242140cb7c0","status":"refuted","steps":15,"prover":"princess-2026-05-20+33","check":"7b56ab547491eea4dc99a91ea3500898"}
 {"kind":"goal","file":"filter_grid.fixed","key":"4d58413d78022a4df25bb380aebec28b","status":"refuted","steps":14,"prover":"princess-2026-05-20+33","check":"b4742dcd648575d557e91398e5eee0e0"}
 {"kind":"goal","file":"filter_grid.fixed","key":"4e3a642c11ff51e177aa668274fae39a","status":"proved","steps":11,"prover":"princess-2026-05-20+33","check":"1bef0f58feefe62ca21733000f7be934"}
 {"kind":"goal","file":"filter_grid.fixed","key":"55f5e131eecfc10ef0a8a266b148c13a","status":"refuted","steps":15,"prover":"princess-2026-05-20+33","check":"315e985f793a98d60c7128a2cc2dd7ca"}
 {"kind":"goal","file":"filter_grid.fixed","key":"57bc0929225134f9a7682c14dd3b2a69","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"411e4e1c27edf17f779b2bdf4461cbe4"}
+{"kind":"goal","file":"filter_grid.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"73952d17a3e20425d4b3dcbd9a0f9f61"}
 {"kind":"goal","file":"filter_grid.fixed","key":"59dd7f8f8e367e4d93bdb59cfbd25a98","status":"refuted","steps":15,"prover":"princess-2026-05-20+33","check":"5a7cba3b13cfaae1e1d968498ccb383b"}
 {"kind":"goal","file":"filter_grid.fixed","key":"5ff54f2d78a817724d96fdb95e53b8e4","status":"refuted","steps":19,"prover":"princess-2026-05-20+33","check":"6add6f6920f0cc4cf06fed0f353e32e1"}
+{"kind":"goal","file":"filter_grid.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"972484c9d662a824e56343c69daba5ae"}
 {"kind":"goal","file":"filter_grid.fixed","key":"67982e91ac206cc34267e6262a1ffa1b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"e91542669ab190862ddddce8e8166223"}
 {"kind":"goal","file":"filter_grid.fixed","key":"77dddd800631af6944a08b6d13148adb","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"2c9fa8d5ed155e015027bf2598f3afda"}
 {"kind":"goal","file":"filter_grid.fixed","key":"796f719cdbb6ed54731a722984ca253b","status":"proved","steps":29,"prover":"princess-2026-05-20+33","check":"84d24ab9881528a4a71c63e5910a1fd1"}
@@ -264,18 +286,25 @@
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"05f838a8959c0d69604453999f21bb06","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"3264ee9d2e870f0bd9cb3da70600603b"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"085d36c3b6c14a31f9e5f0bf4c59ead3","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"af3006787ed4461cbe998fee4017c1ef"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"0b888a3ff83b4796f003669bfc433215","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"2f0c70d3b53434bc20fb2070045d5516"}
+{"kind":"goal","file":"lodopab_fbp.fixed","key":"100822e8ba6b9f48154c14330af6599b","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2756b75610c2b3b2a9ed36936e02209a"}
+{"kind":"goal","file":"lodopab_fbp.fixed","key":"24a1f856d0907c256cddaf6ccb242d21","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b88f7383bd7e5fa29254679c1203d442"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"2c044b67428d38052e031c947cb1bf9e","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"4fb63cbe1a17d70034d364bd67f88827"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"305acca532a6320426c3edcef6a7c77f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"1ed682e32c6a9f0b4565c64a44d42b15"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"383c22270db67c2fb1c2a6168b99b9e9","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"07f4869bcacedcbf2f7bb848f186a2f8"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"38a04ba3f6728bfba5b2b595283d66f7","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"90c4b0f0151001fe3c93eee317e9e12b"}
+{"kind":"goal","file":"lodopab_fbp.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"6c783a6646d6013e0fce405e42141b11"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"3d217d6cec1a92878e9bff1443746ef1","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"8fafcd60e3728390e9d84bdb16511590"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"3ec4d210c783db5c4a98e49b614944de","status":"open","steps":27,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"30a08799eaa6e31d0d0a3db9d785ab1e"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"4118b1c3fb10fe48bbe3d0e61e1388ff","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"347f4a0df662f81d80d092e8b383f4d5"}
+{"kind":"goal","file":"lodopab_fbp.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"4ef65b5285567ea54d722f63d9d7a390"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"4999afa0e9fa8f846703be60dc153aa6","status":"proved","steps":22,"prover":"princess-2026-05-20+33","check":"e5d7447b912197cb2cbb47bdb33b2d5d"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"4e8bc1901ff62c4a51a8539d782157fe","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"af860e062b0321b62bab25f53d3b4680"}
+{"kind":"goal","file":"lodopab_fbp.fixed","key":"4f27fc3acd6e393d7f4267f254bba495","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1f171d6e577ee4a96f33efef0a582e22"}
+{"kind":"goal","file":"lodopab_fbp.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"d5f704b745862037d25beb53fd42975a"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"5ec16613edbe64c2b524eee740217ab5","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"53f64b61f8669e1ac57c2f93d2415955"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"602838af61b30ac1a9de300239f87b34","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"f64baa321adf948a39389d5ec1b1b08d"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"61acb389a0db36748e286ee9b84dcaea","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"1c7ac64931e6166f917a00b0d74b735f"}
+{"kind":"goal","file":"lodopab_fbp.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"a6f81049095a9a13d6e2bdb908d3e7fe"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"64890ce00e23172de35ba8574434c37f","status":"proved","steps":22,"prover":"princess-2026-05-20+33","check":"20b0ee7f1ca40878ca0be3d328dab0d8"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"6b98e0f560dd224a3bf109f7e556afbf","status":"open","steps":26,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"71d0df1d9e8463571a8d2fc6b5c994f6"}
 {"kind":"goal","file":"lodopab_fbp.fixed","key":"6c07cc378e861b1a8c5ab386e309005e","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"2212030de48c681e53641860e71241c2"}
@@ -307,6 +336,7 @@
 {"kind":"goal","file":"median_filter.fixed","key":"00cb635e028835b5f2ddd97d68e40781","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ede77ca6269ee97b97e877ba2ac66984"}
 {"kind":"goal","file":"median_filter.fixed","key":"00d9372568b858f7ac82c2b6443e5503","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"b87577dd74561deb4bf153a9125058ce"}
 {"kind":"goal","file":"median_filter.fixed","key":"044efa3a1c4e349f5303b629b9024811","status":"refuted","steps":14,"prover":"princess-2026-05-20+33","check":"f28a3047b884e4f984df0a8650d99272"}
+{"kind":"goal","file":"median_filter.fixed","key":"08ec71463a70b3c7aeed863362ad6fd1","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"1a42c01a23b3f90f9880feda9100bd63"}
 {"kind":"goal","file":"median_filter.fixed","key":"090cb583eda222497ae464edf1af5cf1","status":"open","steps":29,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b8902b787cb6e99169203311dfa4f812"}
 {"kind":"goal","file":"median_filter.fixed","key":"0dfc935485526c4864f792a419e82967","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"bc8a7da4244b85655c2c679613af5f66"}
 {"kind":"goal","file":"median_filter.fixed","key":"11327743edae8c91cd1fdca16e39d4b5","status":"refuted","steps":15,"prover":"princess-2026-05-20+33","check":"f8ac9de45a2f639cf810e9552f34f60d"}
@@ -332,6 +362,7 @@
 {"kind":"goal","file":"median_filter.fixed","key":"5e04c05b1506037155374449d6f1bd52","status":"open","steps":33,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1b8550ef8b38adff7f7777f0fc407c30"}
 {"kind":"goal","file":"median_filter.fixed","key":"5eaf28a378a5218031a298e8f9dad9fc","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"3a5bc089586d9255cf4bfaa12ba556fc"}
 {"kind":"goal","file":"median_filter.fixed","key":"5f90afc5621d718de865b07f27e5b4c1","status":"refuted","steps":20,"prover":"princess-2026-05-20+33","check":"f1223c54c000a10581c2be22152729eb"}
+{"kind":"goal","file":"median_filter.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"9818ec27b0e8859875420f1e6aa5c59f"}
 {"kind":"goal","file":"median_filter.fixed","key":"635f2872cbd0253fc01ec3994c4f7963","status":"refuted","steps":15,"prover":"princess-2026-05-20+33","check":"b13f1a0b0abd77822580c284f3d35bfc"}
 {"kind":"goal","file":"median_filter.fixed","key":"677ce9775eb31543470ce84b32fd0482","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"a2fbd1a1e61cccdfda9c5f05c22d85a6"}
 {"kind":"goal","file":"median_filter.fixed","key":"6e4e6a8b458187928f8ab682307a1b45","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"550f3a3eb66902272c75f739d8074813"}
@@ -349,12 +380,14 @@
 {"kind":"goal","file":"median_filter.fixed","key":"9c965285877643956e0ab213cedb13d8","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"1a53c721661aa647ac86ff7cf1a99e2b"}
 {"kind":"goal","file":"median_filter.fixed","key":"9d2da1356278294b2df3a222fc73650e","status":"open","steps":29,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"7fd6797afea100e4fcf84abcfc4f4827"}
 {"kind":"goal","file":"median_filter.fixed","key":"a0b83f91dbd9b20a6ef37f0032569670","status":"open","steps":27,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"dc9249f04ea03be1dffa9bb53e8858b5"}
+{"kind":"goal","file":"median_filter.fixed","key":"a22d51542faa40a081272ff73bc3793e","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"5235e2030e7f861b847ea21a9e5a8224"}
 {"kind":"goal","file":"median_filter.fixed","key":"a648915adf0abfc5ea6d926c97268dec","status":"open","steps":41,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"7af0fd5e3269ee11161af631e7481158"}
 {"kind":"goal","file":"median_filter.fixed","key":"a757b957a401e098920dd80f407113e4","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"287c80c92a5ea041e8ec70550f65fd86"}
 {"kind":"goal","file":"median_filter.fixed","key":"a9358391935197791e96a0bdc27037f4","status":"open","steps":33,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"aa0a487bb5e1e9295a6eb5838eba6d9c"}
 {"kind":"goal","file":"median_filter.fixed","key":"abc9515c8253d92a5b0882d4452df195","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"7b507ee90d552f7fdcbbc47a0f598b8f"}
 {"kind":"goal","file":"median_filter.fixed","key":"acfbbedf2e24d691ef90f712c3c9b3f8","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9562267fb40c994568bebf6303b45ea3"}
 {"kind":"goal","file":"median_filter.fixed","key":"b576f0246cb6e84120f631362f193ef0","status":"open","steps":26,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b881032794d5fe742360f91caf631932"}
+{"kind":"goal","file":"median_filter.fixed","key":"be4270d3e0777bdbc83b339160168c91","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"644c0be64b975b7d545a126fac73bc7f"}
 {"kind":"goal","file":"median_filter.fixed","key":"c3e40e5351db006b3b6df5e70ff91a5b","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"277e8be6f71fbfd6207a5d13504e849c"}
 {"kind":"goal","file":"median_filter.fixed","key":"cbea541aaa5c932f7ce27003c097604f","status":"refuted","steps":21,"prover":"princess-2026-05-20+33","check":"cfa36681114ec4594aa96272f5e9c236"}
 {"kind":"goal","file":"median_filter.fixed","key":"cfaf5e3df83632c23403c70a63c6e03a","status":"open","steps":28,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"7b48ef048a792099556965cbc4e4feae"}
@@ -378,7 +411,9 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"052b5724a57584184933a2ae48954ebb","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ad3586730f6957b22d0e159ec6a96920"}
 {"kind":"goal","file":"mri_sense.fixed","key":"07d3a4b6f19aad724a54389b64bc86a4","status":"open","steps":34,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1ca77a819c41a23a10cde91d43b40465"}
 {"kind":"goal","file":"mri_sense.fixed","key":"09bf06b48d835f19191bd6929cba642e","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f4bae54351442a9b1d8907877a683d82"}
+{"kind":"goal","file":"mri_sense.fixed","key":"0bdfe58fde1c6c2bf0ee49f281b4eec6","status":"refuted","steps":18,"prover":"princess-2026-05-20+33","check":"16f213d2f1b5ff07c865db63ceb281cc"}
 {"kind":"goal","file":"mri_sense.fixed","key":"0e187302b1d56923cb0f9dd9c05143bd","status":"open","steps":23,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"d172b8233a38459b4ca1aeb3b00a277c"}
+{"kind":"goal","file":"mri_sense.fixed","key":"100822e8ba6b9f48154c14330af6599b","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2ae87198383158bedca9b5c9669079b9"}
 {"kind":"goal","file":"mri_sense.fixed","key":"12d211efa7f339af06b10c3fe0bddf21","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"dd1b083b8622ee57ef7a250b872cf2b0"}
 {"kind":"goal","file":"mri_sense.fixed","key":"12d9a20f80890ca1167f4c2e917f8a26","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"2183e2de429971c861b6ce9744e4d3ae"}
 {"kind":"goal","file":"mri_sense.fixed","key":"16ee17e640f61c4534f7ae349a44927a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"7c18a79f509ab2734e003447c2361dfa"}
@@ -392,12 +427,12 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"22d6c2fb95376379e5003f919d1686fa","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"fc20c81efbb93cfd09b4f6d0ea5fca5f"}
 {"kind":"goal","file":"mri_sense.fixed","key":"241226fd1799fdcd540d1d16fdcc8546","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"a88aedfba55b380a4313bb8794beec33"}
 {"kind":"goal","file":"mri_sense.fixed","key":"24875df3caa8cee8cda6f413047426d7","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"75d0bfa339f497c07e51cdcf31b5ad51"}
+{"kind":"goal","file":"mri_sense.fixed","key":"24a1f856d0907c256cddaf6ccb242d21","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1aff387d6c59af3c38327e30611e4e62"}
 {"kind":"goal","file":"mri_sense.fixed","key":"24ee4f33c8aadc237f4563bd246a8a4f","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"55d6d81897c2294537fd9a38f9505609"}
 {"kind":"goal","file":"mri_sense.fixed","key":"26404a3ba847118080cb9b7b576c9bd7","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"371575e1eda38b19ed651cd4fdefc450"}
 {"kind":"goal","file":"mri_sense.fixed","key":"2672ff8bc652cd43a4f3c530446588bf","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"99ab357c1383beb3327444198dfad275"}
 {"kind":"goal","file":"mri_sense.fixed","key":"280d029fbf3e811ee78fbd1bb064ce0c","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"c8e185dd552b3e1becdaefb690959ece"}
 {"kind":"goal","file":"mri_sense.fixed","key":"28d2128540a748881ebd83d150085d57","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"5443583f97a8cf525bd85a8170c29e24"}
-{"kind":"goal","file":"mri_sense.fixed","key":"291d933a57bd7e4fd8da6e012c37ed20","status":"open","steps":20,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"48b6d6494bbd893bbd18f3a8a16ef379"}
 {"kind":"goal","file":"mri_sense.fixed","key":"295157c045e4a4b946a0034d5a65c908","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"67d74648e55e0ee10428b1e37bcaf030"}
 {"kind":"goal","file":"mri_sense.fixed","key":"298ff2c4870d2d3482e4363e8077b850","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"55db659f7c264207e0add01b156ced6e"}
 {"kind":"goal","file":"mri_sense.fixed","key":"2ada43baf2ff3a8a2e09d2f5d0d469d5","status":"proved","steps":10,"prover":"princess-2026-05-20+33","check":"8126a7f5f66248ee559d5807e9f3f113"}
@@ -413,16 +448,20 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"3801bbaaaba535c78e9c5cc6b9cf613a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"01033e3bf53479ded95799bd40e7e0fe"}
 {"kind":"goal","file":"mri_sense.fixed","key":"39045cbdbfb754db98c3c6e4709378d7","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"bb1038fb3f22d47a640ab84a8e5b6441"}
 {"kind":"goal","file":"mri_sense.fixed","key":"397404e415fdabaa9b689e0858df79c4","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"2638a05fc26c556878df0101ce04b797"}
-{"kind":"goal","file":"mri_sense.fixed","key":"3a54e779d36bcf599162a6c41e08266b","status":"open","steps":19,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"4357b95fa1f13573235056418be68a2b"}
+{"kind":"goal","file":"mri_sense.fixed","key":"398bbb6371c6586acf4502869349a407","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"915f3b9833378667ccb0dfbcefa83587"}
+{"kind":"goal","file":"mri_sense.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"11fcef9a3000bcf29420951811773fd8"}
 {"kind":"goal","file":"mri_sense.fixed","key":"3f6e8d70b8f0a828551bc5d200d3560a","status":"open","steps":67,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"9df4ccbf4c7fc18e749037f9a258de22"}
+{"kind":"goal","file":"mri_sense.fixed","key":"40b060682ccc47246980b4732d5d4c2d","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"b6d1b42bbc1186eb16af0a56f58f3f00"}
 {"kind":"goal","file":"mri_sense.fixed","key":"42c3b5a2be925763b81844ab399dd086","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"629963438293552cc77733a825857ba5"}
 {"kind":"goal","file":"mri_sense.fixed","key":"431cf3dad341e5e7b8d3e0a6b9ff343d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"3ffc2b4d41b92fe03e065a2d180d124c"}
+{"kind":"goal","file":"mri_sense.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"b30851e1c5759cda8a11a1d643285eef"}
 {"kind":"goal","file":"mri_sense.fixed","key":"4411b532c867ea01e36dc76c83aa5730","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"208a8577a4a372d63470ba270ec559d4"}
 {"kind":"goal","file":"mri_sense.fixed","key":"4661a8bac9c19a4a0732e93dd24964f6","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"00d715728aaeebf87bb72ff31837aafe"}
 {"kind":"goal","file":"mri_sense.fixed","key":"48dba233dac669ed4f5fca1cca58e935","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"86372c10d34132ace4de18c041e868a9"}
 {"kind":"goal","file":"mri_sense.fixed","key":"4a3fb13e5b03b7963fed0c9322e7db8b","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"f06419e1e6a18807bdba9105d96acb64"}
 {"kind":"goal","file":"mri_sense.fixed","key":"4c91df34392f0e68c0df08332655a8fb","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"01099c2b5033f3db949553b58d17d3d9"}
 {"kind":"goal","file":"mri_sense.fixed","key":"4e7ade126ad0507eedf32f3b7f7851c9","status":"refuted","steps":36,"prover":"princess-2026-05-20+33","check":"21b9dfe9f0f62de7047c3fb7ee5b40f8"}
+{"kind":"goal","file":"mri_sense.fixed","key":"4f27fc3acd6e393d7f4267f254bba495","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"dc725267f5bea03f03429ef2c50f1f9f"}
 {"kind":"goal","file":"mri_sense.fixed","key":"5032e0fb33bf03fde2747a501fae0214","status":"refuted","steps":48,"prover":"princess-2026-05-20+33","check":"bbc556a67c600d9effa4e270c9634797"}
 {"kind":"goal","file":"mri_sense.fixed","key":"506f9a8fac2b8482e75aa36f04612e89","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"321f9b6a59fbef5d9b31596da2e12334"}
 {"kind":"goal","file":"mri_sense.fixed","key":"50d2e049125c488961947b75e0e7d92c","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"e9cf6581ed1ae1adc8f9c5e3a8cda8df"}
@@ -436,12 +475,14 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"577d3c6c46fd50a145c1133c55981ed7","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"1ffdcc5217ac1b391a536e56e65acc9b"}
 {"kind":"goal","file":"mri_sense.fixed","key":"57b691a5c47f94f0ad1590c7224bf988","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"b7578f4fca0c019efc064911479bf995"}
 {"kind":"goal","file":"mri_sense.fixed","key":"581ef75c99936c5399b521ea4771f37a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"1581b75ffd3ec317f63f9c937722702c"}
+{"kind":"goal","file":"mri_sense.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"8d6aa04af49b907084075306ec95af94"}
 {"kind":"goal","file":"mri_sense.fixed","key":"592ea730e1ba09435102b58f662ef826","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"60a24c829fb77d8e9a69a6910b3405f4"}
-{"kind":"goal","file":"mri_sense.fixed","key":"59cf282d05d7e5e6a4770ed3f300770d","status":"refuted","steps":20,"prover":"princess-2026-05-20+33","check":"378ff878c0c37ed6e4fda8c892d8545f"}
 {"kind":"goal","file":"mri_sense.fixed","key":"59e731c4a20d64018074f6118475bb0c","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"19dbd8645eabc2da8b85b8754bfe8efa"}
 {"kind":"goal","file":"mri_sense.fixed","key":"5f240c63b60b7bbe60febf72453fefdb","status":"refuted","steps":50,"prover":"princess-2026-05-20+33","check":"4196100ec4e7ac197fe82e47d8a7fec0"}
 {"kind":"goal","file":"mri_sense.fixed","key":"5fd7321942b70bd8eccc2258b087af82","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"fe44a4926180102caed4d2a4174f3448"}
 {"kind":"goal","file":"mri_sense.fixed","key":"623702b2bd74fe5c8fb39bc1fa48e8f5","status":"refuted","steps":19,"prover":"princess-2026-05-20+33","check":"d4e1a2694ccc2c8692d44f63770e35cb"}
+{"kind":"goal","file":"mri_sense.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"475005a332d5964080ad2f147da6e4e0"}
+{"kind":"goal","file":"mri_sense.fixed","key":"645e990cde2397401df4ea613b23732c","status":"refuted","steps":15,"prover":"princess-2026-05-20+33","check":"8284634671bd3b6a27fafacd8f04f024"}
 {"kind":"goal","file":"mri_sense.fixed","key":"648d48eba93a9a2bfa960d25f8fe637f","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"400eea369d8230eeafdbf5cabc52bb5b"}
 {"kind":"goal","file":"mri_sense.fixed","key":"650c7ad47d0550ece3b85efd4487a7e6","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"200081bb9cd8201865e538791efb8506"}
 {"kind":"goal","file":"mri_sense.fixed","key":"683f7b2638629814d898011de9b917e7","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"c48da4f3868f40001edd1cd4116f8657"}
@@ -451,11 +492,17 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"6c0c1f23d44d85aca1da63b433ba6c30","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"product of two variables","check":"a48ce7df572b6fbbf22913418910a458"}
 {"kind":"goal","file":"mri_sense.fixed","key":"6e84a3c491d6d73521307ee94c500294","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"4c97692393db52827381c9728270d119"}
 {"kind":"goal","file":"mri_sense.fixed","key":"6f85cffa9773197e6f666b4d74ae1126","status":"proved","steps":46,"prover":"princess-2026-05-20+33","check":"d62d7bb551244934467b43d5f8462592"}
+{"kind":"goal","file":"mri_sense.fixed","key":"6feadfb586e02a2470d2eb2f8de572ea","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"9ca0821bb4ec18d1a58b5d95f3cbd844"}
 {"kind":"goal","file":"mri_sense.fixed","key":"7066b04fbd83bbe1d9cb68f021a336b3","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"e008f46faf48f241a5eb120180dd7bd6"}
+{"kind":"goal","file":"mri_sense.fixed","key":"70d24cb1b43dccde46a2ec5d4918a0fa","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"d0dfb1095c32e935e794f318baaa6070"}
 {"kind":"goal","file":"mri_sense.fixed","key":"71a5e39c5c98938f19a655aa223dc910","status":"open","steps":34,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2795c2919d3ff074e769c2c7a06b1944"}
 {"kind":"goal","file":"mri_sense.fixed","key":"7205b8f109b6fe83c40202eac1837e16","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"6db0d317022fb5963b2fe5ee22fa96db"}
 {"kind":"goal","file":"mri_sense.fixed","key":"728292a9b25531401498179d8c097492","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"4cf9048377897316c4191dea707d32f8"}
+{"kind":"goal","file":"mri_sense.fixed","key":"735c6af0edf6eb174725996b92e9926e","status":"open","steps":19,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"ac7edd552bea5dcbae614d2201bcda80"}
+{"kind":"goal","file":"mri_sense.fixed","key":"753fdd45fe91ac79a6e6678143488282","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"8a4621cd26f817ec7209873c9f92e42d"}
 {"kind":"goal","file":"mri_sense.fixed","key":"76f5277570544c5b9e27c654d5119fcd","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"c2ca56992096005d2a6347e86c1f961e"}
+{"kind":"goal","file":"mri_sense.fixed","key":"774a8df9b9a181859d14105791e9db49","status":"open","steps":21,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"4af5cd3e77b5c841c400b83aabca8451"}
+{"kind":"goal","file":"mri_sense.fixed","key":"77b5b6aa8969d6d526f70901027b9952","status":"open","steps":17,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"20f0ba1eb855745ee2e49afd506ab697"}
 {"kind":"goal","file":"mri_sense.fixed","key":"7a10427b6fb4b4954cf650767c726f92","status":"proved","steps":13,"prover":"princess-2026-05-20+33","check":"e961443a525631afa507a2dac0fa5931"}
 {"kind":"goal","file":"mri_sense.fixed","key":"7b7a89ec7c07af1f607179a0fda8e1be","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"47a29c654d5b85e9605834ad4d1cc375"}
 {"kind":"goal","file":"mri_sense.fixed","key":"7e444a7339726996a941c8a1d7446fe1","status":"refuted","steps":48,"prover":"princess-2026-05-20+33","check":"75fbfe14a20bf228d7c62dd91d9bea6b"}
@@ -465,6 +512,7 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"836171da612daa16c13891aa826d9a06","status":"open","steps":69,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"ba17cc62b2b75c9ce678722137ac8d92"}
 {"kind":"goal","file":"mri_sense.fixed","key":"84a8d6a51758076ba4e240cb41d78074","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ffbd3da99f9148c9eff420ea16c2258c"}
 {"kind":"goal","file":"mri_sense.fixed","key":"86c2c7abe26d0762ad3b798b6282f130","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"ce861583d97f3777fd5f630076a7b4d3"}
+{"kind":"goal","file":"mri_sense.fixed","key":"89377de7c51f523f31a10989c77cfd3a","status":"refuted","steps":15,"prover":"princess-2026-05-20+33","check":"b08d14d04520016fd495a74854b93d6e"}
 {"kind":"goal","file":"mri_sense.fixed","key":"8b3c826c1beec5448d593a91c95de9e5","status":"refuted","steps":30,"prover":"princess-2026-05-20+33","check":"b9f2760f531f6e0c314ff2a114be8287"}
 {"kind":"goal","file":"mri_sense.fixed","key":"8b48e62031f608da645c93f6e8854125","status":"refuted","steps":28,"prover":"princess-2026-05-20+33","check":"069545040c47d98b8f3645b13bb6947d"}
 {"kind":"goal","file":"mri_sense.fixed","key":"905b9566af8e45e01fcffc257071c323","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"19a266b554d72b81d300781b9097828b"}
@@ -473,25 +521,34 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"919ebf858728027180ff81f9ca2d5e4c","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"09215b33aec68d4d1af81d06c899e677"}
 {"kind":"goal","file":"mri_sense.fixed","key":"954fbcb23fe26d353cc1ab1a69967394","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"cfacf22bf2396dd396bed2b9249e1f6d"}
 {"kind":"goal","file":"mri_sense.fixed","key":"95d82c7a41d4f2deffc8a570d8a4b784","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"faaae5697e278aa6bc14f93183e1f891"}
+{"kind":"goal","file":"mri_sense.fixed","key":"971591d9a412e405e4061b46a6ce99e2","status":"refuted","steps":17,"prover":"princess-2026-05-20+33","check":"107f3abf132bb3e7877b65936ccdc8a3"}
 {"kind":"goal","file":"mri_sense.fixed","key":"99563e1f6e82a5a12cf6ea09119e91f3","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"e6a696007c7ee5339d3c1170fac32f2f"}
 {"kind":"goal","file":"mri_sense.fixed","key":"9a69d9cdd398373b74eba451fc70448d","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"e48edaed90aa6a1077988d3b9dc18d04"}
 {"kind":"goal","file":"mri_sense.fixed","key":"9c26154b5fb2c3149e5150d64d4fa777","status":"open","steps":69,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b77057726d134dea469668ac89b41abe"}
+{"kind":"goal","file":"mri_sense.fixed","key":"9c3bbaa2dbafb9ed093511575dbe5762","status":"open","steps":20,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"16c94b8894e32018429c294c96448067"}
 {"kind":"goal","file":"mri_sense.fixed","key":"a014bc88645751cbaac77cffd507e2bd","status":"proved","steps":52,"prover":"princess-2026-05-20+33","check":"48dfc89af3d6da9b1aa461ce1f816ae1"}
 {"kind":"goal","file":"mri_sense.fixed","key":"a22568ec3818d7aa7987380f01982cf7","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"34b1311393683d7c003826f2a7f7f0f9"}
+{"kind":"goal","file":"mri_sense.fixed","key":"a2b3c24703049415e757e7f4253ebcf3","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"6dc723357d16d45ef065029defb487a4"}
 {"kind":"goal","file":"mri_sense.fixed","key":"a42f382a1215347f71d6a5b533126b45","status":"open","steps":29,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b2e9ed7528e27cbda0f9fd2cf2a66c22"}
+{"kind":"goal","file":"mri_sense.fixed","key":"a7145341abe08ebd8c4976314d27c9dc","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"2deb42fcf4a795baf89b568eb2e6d435"}
 {"kind":"goal","file":"mri_sense.fixed","key":"a77e3792893a87b57673491da78f2fe9","status":"open","steps":34,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"8e1335339b2d80ca7eed601a30c004a3"}
+{"kind":"goal","file":"mri_sense.fixed","key":"a8b71fc86284b61168c6aba0908557d9","status":"refuted","steps":20,"prover":"princess-2026-05-20+33","check":"ddbabd0e166fd2d3e06ba968c9c60cd1"}
 {"kind":"goal","file":"mri_sense.fixed","key":"a949737acf212bacaff8fa69366c37b6","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"16c3680cd7355025e0143a5acffd8064"}
 {"kind":"goal","file":"mri_sense.fixed","key":"aa0464e6589053109d6064990bb3cbd0","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"3683d722a3f16925ea8ac66ecb8fedbd"}
 {"kind":"goal","file":"mri_sense.fixed","key":"acd7677e14ecca80d89d26a8f4132a4b","status":"proved","steps":10,"prover":"princess-2026-05-20+33","check":"27a4e683623806d50018d8c7959d1039"}
 {"kind":"goal","file":"mri_sense.fixed","key":"ad2f6be6147c1947cf23c6d888bb0cef","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"bf31a9635f52a459841ecdfa0acfee28"}
+{"kind":"goal","file":"mri_sense.fixed","key":"af24907d814ee1acabeebf76e5c3c492","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"69a1e6916ee885ea20b45be14a27bdbc"}
 {"kind":"goal","file":"mri_sense.fixed","key":"b146e95e2cad29c875c3baf86bebd765","status":"refuted","steps":28,"prover":"princess-2026-05-20+33","check":"7c70bac140f4bf60a1c10bb122018b79"}
-{"kind":"goal","file":"mri_sense.fixed","key":"b2d08475ac6da9bff98de2226e35b456","status":"refuted","steps":19,"prover":"princess-2026-05-20+33","check":"643df223397afbe07bf4c8f8d9302399"}
+{"kind":"goal","file":"mri_sense.fixed","key":"b4fb367f7c93810804a7bf2f6122542d","status":"open","steps":18,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"4b2089ba18c5e88e4f47965e2bd498c7"}
 {"kind":"goal","file":"mri_sense.fixed","key":"b5007e28eb97d2dc0f30ab8114c49243","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"c45964a5555327633de5262ac4d8ac48"}
 {"kind":"goal","file":"mri_sense.fixed","key":"b79ce66a693f317bb2f42b68ad29b545","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"341f855d08f99c780c902d528424ae76"}
+{"kind":"goal","file":"mri_sense.fixed","key":"b844e1e1073786a0655c4b6cfac7cfd8","status":"open","steps":15,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"59d845010c19e7adc2816b8edae76976"}
 {"kind":"goal","file":"mri_sense.fixed","key":"bb657dfb420e5d5d6854366e45362c9d","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"9ffbcdfb564815cb01048da51aa79546"}
 {"kind":"goal","file":"mri_sense.fixed","key":"bd65360b56f8c96f3b864a1a80d491ca","status":"refuted","steps":26,"prover":"princess-2026-05-20+33","check":"3e27ef6992ac74715da578a0e40115cd"}
+{"kind":"goal","file":"mri_sense.fixed","key":"c11999bceb19893738b2fd35aa29eaab","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"8ced5bff6fcfff6a44cb9c61d7b6bc9f"}
 {"kind":"goal","file":"mri_sense.fixed","key":"c25b25d275faa901f0def9650b314700","status":"open","steps":15,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1c62feb6ab33116c4ef4abce51d08400"}
 {"kind":"goal","file":"mri_sense.fixed","key":"c2d74c3552e1fb05f0e0b17c04e189a0","status":"proved","steps":7,"prover":"princess-2026-05-20+33","check":"4a20e9041afbe44d81ee02864262a656"}
+{"kind":"goal","file":"mri_sense.fixed","key":"c4a1af7d7be1da9c4fec93dcb3750f02","status":"proved","steps":7,"prover":"princess-2026-05-20+33","check":"0896b5b6fe41206f63c6defffb71a87e"}
 {"kind":"goal","file":"mri_sense.fixed","key":"c6e811f01c80a010abe852cddef81cab","status":"proved","steps":23,"prover":"princess-2026-05-20+33","check":"71426f56752c77a373e8353af73f071d"}
 {"kind":"goal","file":"mri_sense.fixed","key":"c72ac13f2f73b2783e293182dddce995","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"f5d632e34c191781d15d897874ea7b45"}
 {"kind":"goal","file":"mri_sense.fixed","key":"c7f4ff177254dcd683c7286392d089e5","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"1f07ce5bc713b75c876aa4536731e6d7"}
@@ -500,10 +557,12 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"cbe3ff792953bac17361f95f4b1661ac","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"b040f444c0c8c8da2db4fd02071fb6d6"}
 {"kind":"goal","file":"mri_sense.fixed","key":"ccac62de07761d54420dcb195ffca203","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"8a547308f6e8dfe5a51e872cae4eb32c"}
 {"kind":"goal","file":"mri_sense.fixed","key":"ceabcaaa9f8a3b5eaa2a261ec27e8d31","status":"proved","steps":10,"prover":"princess-2026-05-20+33","check":"118b9c0216d1be0be19cfa859cb5f086"}
+{"kind":"goal","file":"mri_sense.fixed","key":"d50c2e037431e6b8bc5bab1b48a7067e","status":"refuted","steps":19,"prover":"princess-2026-05-20+33","check":"34a1c1269fa8f157ed42e05c8b2ad7b5"}
 {"kind":"goal","file":"mri_sense.fixed","key":"d548bef309adc91a507d707e53d7a721","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"102b88469b5aca35d3b2ae67bf8d1962"}
 {"kind":"goal","file":"mri_sense.fixed","key":"d6c27b01261e842d8a28272cd68b3749","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"d8bf1df3721f2df1a142b9f25181cc37"}
 {"kind":"goal","file":"mri_sense.fixed","key":"d9536a7b81ba4817f82bca0e4a771889","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"06809582022f89aa69e196dca9a5903f"}
 {"kind":"goal","file":"mri_sense.fixed","key":"da4987c340bf92b11e79f036166e4d12","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"64bab8228455db9cc7b5667b7fb360c9"}
+{"kind":"goal","file":"mri_sense.fixed","key":"dab05b5af99a6baf868a77ba113f8245","status":"open","steps":15,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"11ca8f3a6632c01a1329571801645f0d"}
 {"kind":"goal","file":"mri_sense.fixed","key":"dc67f16cec138f753b6313a341064a3a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"0d9be09c1c1dbbee83064f3a49094c48"}
 {"kind":"goal","file":"mri_sense.fixed","key":"ddb6730d647ec70b8e1b4ea6cb3bd7bf","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"76cc15940210c3a69ba3cffc9b698dfe"}
 {"kind":"goal","file":"mri_sense.fixed","key":"ddea3dc5d5a619b1ab0cc6a763a01c2e","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"397bc912b9871d9d688a5c259ac506d4"}
@@ -522,6 +581,7 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"f1031516b3c3bc95335de46d68d1e8de","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"185c165fc46c67513231e39564a2995a"}
 {"kind":"goal","file":"mri_sense.fixed","key":"f10c8e19154aa949b9a0fba271c6c412","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"f729184612c1bb6f90345cde4a850240"}
 {"kind":"goal","file":"mri_sense.fixed","key":"f3e6a49e3e07994ec2a37c800e6674eb","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"758111a21cd4261112e136d1903c32e7"}
+{"kind":"goal","file":"mri_sense.fixed","key":"f4ecffa06dbc57fd0561c120fee88f37","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"e444df1c521fc72a3cd399166419b7e9"}
 {"kind":"goal","file":"mri_sense.fixed","key":"f5615f2d6f4b20a75f4a83cc74626ba4","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"1ccc0715e31679a73c4b79af379968b4"}
 {"kind":"goal","file":"mri_sense.fixed","key":"f5a5f75694824c7af1459c31c55a7fd1","status":"proved","steps":36,"prover":"princess-2026-05-20+33","check":"8e5ba864d6b5c2b079d71fff4c823cf3"}
 {"kind":"goal","file":"mri_sense.fixed","key":"f5d6106199046064e2c4d37341a7da3a","status":"open","steps":29,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2fd635bc073dbb5799d6df9fcf32a839"}
@@ -532,6 +592,7 @@
 {"kind":"goal","file":"mri_sense.fixed","key":"fe2308a786f3db752a50681c60ae9399","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7840a6d6aede75abfcd69c7a0c54e425"}
 {"kind":"goal","file":"mri_sense.fixed","key":"fe50cd7ff44230bb8733a487f8b6b2ed","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"a50456b3d52b89b851ebb80a9e24a2da"}
 {"kind":"goal","file":"mri_sense.fixed","key":"fe7ba7c70322a0540f5353e62516e55a","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1918ff7a05f75be611c4d567a70d2aa7"}
+{"kind":"goal","file":"mri_sense.fixed","key":"ffd3b665310305e9c824ac9ee561affd","status":"refuted","steps":21,"prover":"princess-2026-05-20+33","check":"1fb98e4826ff79666074fa5fa6cca345"}
 {"kind":"goal","file":"mri_sense.fixed","key":"ffdfde70c02b2534ef6df806c61ef537","status":"proved","steps":10,"prover":"princess-2026-05-20+33","check":"cf611696fa3f12b5317072a2c77c7de2"}
 {"kind":"goal","file":"octree_cast.fixed","key":"01fc76d685a0d2c7457cd06d169f68ea","status":"open","steps":283,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"48093cf926bbae8392d837fea1b12bb7"}
 {"kind":"goal","file":"octree_cast.fixed","key":"02185749906709cfffa35a34708836ce","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"efedd0c0bb1722867895a0c5ff47dce6"}
@@ -541,6 +602,7 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"068f841fae26df0d21a0b958016bd208","status":"open","steps":168,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"aca371446adbe21363b2894713b86d9a"}
 {"kind":"goal","file":"octree_cast.fixed","key":"079ab88da10d59fc1d49d4120f06e0d4","status":"open","steps":145,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"5a61d209689c6aaf388b57c0140e48ff"}
 {"kind":"goal","file":"octree_cast.fixed","key":"08e1d866650bddd57c34180900762175","status":"open","steps":86,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"885a6857558a1a9f5f22443b31feb9f9"}
+{"kind":"goal","file":"octree_cast.fixed","key":"08ec71463a70b3c7aeed863362ad6fd1","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"90e71f887b476f4c03bce33a7dde2904"}
 {"kind":"goal","file":"octree_cast.fixed","key":"09202da4f241c1a634bb22ddef3473f0","status":"proved","steps":999,"prover":"princess-2026-05-20+33","check":"387de8e91fa3ed523d1e7192afd20e61"}
 {"kind":"goal","file":"octree_cast.fixed","key":"09b9ba0cb7a870286ce8dd985d1aeaf8","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"950bb8b89298ea8ebe001b72c9dd7cf8"}
 {"kind":"goal","file":"octree_cast.fixed","key":"09c182ed08d8cdd0c3fc09ac1b3922dc","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"d6bcc76dce5d4e51dd2be137333c891e"}
@@ -570,6 +632,7 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"1e914df2dee3149da7f83db9fc13e200","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"169d58ad770159f85249f9fb6753e59b"}
 {"kind":"goal","file":"octree_cast.fixed","key":"1f5a2225f1f52a397f6ed4135cbe362c","status":"open","steps":317,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"00cb0261e2265f100160163211a03414"}
 {"kind":"goal","file":"octree_cast.fixed","key":"1f5bc35d114e0600fa1d970d7e37255a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"651661488a2f036294561b67fa5c8bd8"}
+{"kind":"goal","file":"octree_cast.fixed","key":"20038c1465ce0c55c7d69a3bb967d6ac","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"9e9490ac0ea94c78aee375155b2c062f"}
 {"kind":"goal","file":"octree_cast.fixed","key":"2124df8850ac711a6254e21bb4d2c1ad","status":"open","steps":166,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"727aad7a19bdd1f643280d9e661a2f8e"}
 {"kind":"goal","file":"octree_cast.fixed","key":"222132ff37771494c763418ef956b905","status":"open","steps":245,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f5e2bc250fe4d784b8c7b5fb9b7fec79"}
 {"kind":"goal","file":"octree_cast.fixed","key":"239d8487d711c1c029832a238e46f226","status":"open","steps":330,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"518eb4732521fe53d6ac813e994516ce"}
@@ -594,9 +657,11 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"3adcb689f7122f0f31955ca1c6f544bc","status":"open","steps":134,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"4881e9d9e6147a61fcd00f4886726650"}
 {"kind":"goal","file":"octree_cast.fixed","key":"3c1abc83493dff0ee7552e2edd313f60","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"0d141fe7b19a64b6d884b9794eb8849c"}
 {"kind":"goal","file":"octree_cast.fixed","key":"3c80fd7b7d08b4b778bf6115c83849d1","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"9d4b7fa01a41b1bfde9be947abb21c1c"}
+{"kind":"goal","file":"octree_cast.fixed","key":"3d8ad7b37c03935405f657ff8d126ab7","status":"refuted","steps":17,"prover":"princess-2026-05-20+33","check":"db3228244df00dd4c08d5b7c6ac2e194"}
 {"kind":"goal","file":"octree_cast.fixed","key":"3dbe20c9fdf8b254cf3b0c2ac49ffafb","status":"open","steps":232,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"7f6ff924f2866ca86afac738eac635f3"}
 {"kind":"goal","file":"octree_cast.fixed","key":"3f0fd8a15975e0374d3e0cbb47204741","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"53337105289568ceb383889a8d7c85a5"}
 {"kind":"goal","file":"octree_cast.fixed","key":"402617f49ad3b0f1a94430848ffbaf3c","status":"open","steps":472,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"73126016d20409556258e43ad41a934e"}
+{"kind":"goal","file":"octree_cast.fixed","key":"40b060682ccc47246980b4732d5d4c2d","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"a8a920a06832eacc668ae15ae0ad3685"}
 {"kind":"goal","file":"octree_cast.fixed","key":"40bacd07ab18d597264813e78c0b5f06","status":"open","steps":155,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6c4fad9280e74b3bc9454a90947d00c6"}
 {"kind":"goal","file":"octree_cast.fixed","key":"4119fd3d9e99c6fa8e5e007ae5d7c543","status":"open","steps":91,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"669f8ca62ddedee7188c55cc8f8425b2"}
 {"kind":"goal","file":"octree_cast.fixed","key":"41fab155b3785392f0675bd41565671f","status":"open","steps":86,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"03319239e3cc6dff6962ea77b6377e1f"}
@@ -622,10 +687,13 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"5d1564de200f55412416624322bbe2f7","status":"open","steps":235,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6973c68639c3c0cc7b778908b68a7e00"}
 {"kind":"goal","file":"octree_cast.fixed","key":"5f8429a0c6540f0da8a174423962e93f","status":"open","steps":106,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"efb0980ee816c6e58b6accde4570d1c4"}
 {"kind":"goal","file":"octree_cast.fixed","key":"60b1c808fd60e68831bdece8c7615a9f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"834965af81e9d94d0ca7016c7551ed1b"}
+{"kind":"goal","file":"octree_cast.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"ec7398760daef9c5a8d35c5ab67bd4e4"}
 {"kind":"goal","file":"octree_cast.fixed","key":"6425bf5fcf9df90537b1d8c0a3b083f7","status":"open","steps":22,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"059e4a15acee41ae454054055d698250"}
+{"kind":"goal","file":"octree_cast.fixed","key":"64c2aaa2d4a5ab9357d2d0fc365eb0bc","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"41796b0520267ed1493fe24947224f33"}
 {"kind":"goal","file":"octree_cast.fixed","key":"65dd9973d1810a740cd05261e3059ae1","status":"open","steps":196,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"07e19f67186d631b06a5a9f0a2290a37"}
 {"kind":"goal","file":"octree_cast.fixed","key":"66a6d3f951bd2214f267c42f25cd6e69","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ebfd339de546e0496d1078fc0339f338"}
 {"kind":"goal","file":"octree_cast.fixed","key":"671dee6651da8ed02e9c68393037fac7","status":"open","steps":103,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b215f7e07523a791caf31810809d0861"}
+{"kind":"goal","file":"octree_cast.fixed","key":"67c9c208183a1ce203e7f43ff314803d","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"a15e28890ff2b08c527d5d6fa6857165"}
 {"kind":"goal","file":"octree_cast.fixed","key":"687df17ae0f3ad706deadaa6c4acfb07","status":"open","steps":197,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"77d3178c40095444f61c15c0c3dca7e6"}
 {"kind":"goal","file":"octree_cast.fixed","key":"688fa8bc24f5e56dc80dae6542163c9a","status":"open","steps":545,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"4546f75eac104b113c978fb377a7548a"}
 {"kind":"goal","file":"octree_cast.fixed","key":"6b2c75ecf973f6ad254a1d55c9d4fe8c","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"055349d0b9b4f4ee336ce6c706dcd775"}
@@ -654,6 +722,7 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"7e08f632e62b92841c0806b924dc7016","status":"open","steps":21,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"48f513429a593269a96b6810f76d2306"}
 {"kind":"goal","file":"octree_cast.fixed","key":"7f45463b7485717fe2587997d8e6d07a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9ea609e75fe350383061afa6361c4839"}
 {"kind":"goal","file":"octree_cast.fixed","key":"8014e487b2b9034643f6678cc40abeb7","status":"open","steps":169,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"da6c69e6737a6949ef9bd8b1514b28c6"}
+{"kind":"goal","file":"octree_cast.fixed","key":"805b9bbc416e2320ad7dfadf8a9b2810","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"81b3bff83ddcbc8b9c4d2e4b8b960c15"}
 {"kind":"goal","file":"octree_cast.fixed","key":"811cdc208dcc7007b15653e4112fd80b","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"product of two variables","check":"0831d8017bf0e755e9e9d675c159f1bf"}
 {"kind":"goal","file":"octree_cast.fixed","key":"81ad5eb4aa3c73477caebeceababc51f","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6f17ffb5ccac8555fb83a2eccbe46386"}
 {"kind":"goal","file":"octree_cast.fixed","key":"82dbf1ca23d8d2fa0f9d2091738b35e4","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"0551fa28cb170d0c4ae72fb85faa3775"}
@@ -685,6 +754,8 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"9f18e17df69693905a6f638f7a98dea1","status":"open","steps":202,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"7aa6d0de494d883a3a6f66b88c154906"}
 {"kind":"goal","file":"octree_cast.fixed","key":"9f9e3e1b1385e101fb618b7124dad969","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"280325b23eaf8bb23b24d8664a35f070"}
 {"kind":"goal","file":"octree_cast.fixed","key":"a093735272ab736487d532ef5ad9be71","status":"open","steps":118,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"9a9be699ffc31655292cb395d8841154"}
+{"kind":"goal","file":"octree_cast.fixed","key":"a1012cb281fd2979f3d712d5e3a705f0","status":"refuted","steps":9,"prover":"princess-2026-05-20+33","check":"572ff04320cb2a326446b51b144e7b8e"}
+{"kind":"goal","file":"octree_cast.fixed","key":"a22d51542faa40a081272ff73bc3793e","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"5f4c8df7a34eb3118f17ee20d110d5f5"}
 {"kind":"goal","file":"octree_cast.fixed","key":"a68473af3125e7a2b1f68ceefb78dc2e","status":"open","steps":322,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1216d49ed07bd4aeb472dabedfe8fcce"}
 {"kind":"goal","file":"octree_cast.fixed","key":"a7e2c9aac41a359538b90f35a0ebb764","status":"open","steps":343,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"08f36b2c7a0ba98dc7dddeac2df55d40"}
 {"kind":"goal","file":"octree_cast.fixed","key":"a80027997c47643a3e6fc56ef268e5e6","status":"open","steps":322,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f45a5e3ddc6cae52950b3c8def087d3d"}
@@ -699,7 +770,9 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"b3f215e8ef68458e8ad9d4ce4c12896d","status":"open","steps":282,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6a2767df37952382a95088be6b92222e"}
 {"kind":"goal","file":"octree_cast.fixed","key":"b7e8c14c79e6c936bf784752ed4257c7","status":"open","steps":86,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6eeabf4ec1e740734f4bfd6853b89eb4"}
 {"kind":"goal","file":"octree_cast.fixed","key":"b8653560d89a9ce9c7b673fef23a1c14","status":"open","steps":129,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6847145f21acf759efaef844d2db78ab"}
+{"kind":"goal","file":"octree_cast.fixed","key":"bb924b9d52fddc4e20445d02f4cd2394","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"929bda8a4cd0b5971cc2c513e0dc9cef"}
 {"kind":"goal","file":"octree_cast.fixed","key":"bcc951db96b6010868e37cfe05a82b9e","status":"refuted","steps":17,"prover":"princess-2026-05-20+33","check":"d3aed6d2bf4d332f1bc2b394ca5a635b"}
+{"kind":"goal","file":"octree_cast.fixed","key":"be4270d3e0777bdbc83b339160168c91","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"95c6af2d1633e9935599fa655e59c978"}
 {"kind":"goal","file":"octree_cast.fixed","key":"be6fcd6094ddc3bd615b14e117d0786b","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"b1567bdd36138f03ba4b17d02853d30f"}
 {"kind":"goal","file":"octree_cast.fixed","key":"be8977ba9fa297b3dae8461931115e95","status":"open","steps":98,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"31f0a10b1f5ddcd6753a29797862d285"}
 {"kind":"goal","file":"octree_cast.fixed","key":"bee74c6c1398dbc2baf07b2ba3e225a4","status":"open","steps":98,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"5abfb85d6e1bc8397e0e0eb41eb41670"}
@@ -721,6 +794,7 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"cd60e290b331a783412a218bc091c3ca","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"fb4f20e56bdba59b0505a09e9b22bc7f"}
 {"kind":"goal","file":"octree_cast.fixed","key":"ce228eba207b6b70674258a2b99c856e","status":"proved","steps":3,"prover":"princess-2026-05-20+33","check":"d96db35e2fb0bf15c8ea735124986150"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d165d49e9de767b8348be8cfeea39c7d","status":"refuted","steps":14,"prover":"princess-2026-05-20+33","check":"1bc17ae7ae7e5b30b0def379c2aa48b0"}
+{"kind":"goal","file":"octree_cast.fixed","key":"d1e33837c28174e4a03fabb525bbc4ec","status":"refuted","steps":18,"prover":"princess-2026-05-20+33","check":"7d17f74413ceba7d0cf30414b6cf76d7"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d2089639b32e2eba60fe8e9f319cdc39","status":"open","steps":322,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"36575bdc7287bf573da09cbb09a69ba4"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d25c3b97e8a0009d916e812d1b1205c5","status":"open","steps":280,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"8570636205cceb39d319fadcc33e2b26"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d4106766377546dcfa2762a8c47d1c95","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"000715bb7c1a6aafe901276305b7cb13"}
@@ -728,6 +802,7 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"d5ed54e60f248af507e36b6c8b6c7289","status":"open","steps":150,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"91316cfea742072ff0f4373e69d3d0f0"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d6605c4c8f581c3690744ddfb3025d47","status":"open","steps":86,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"0d07f936adb514de0becdf6077ea929d"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d6887116aab5aa63d4aa747adb7c421f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9296d83980f86e20e100746fb3a10529"}
+{"kind":"goal","file":"octree_cast.fixed","key":"d6b49b2899eb7b7763c014f92e80a663","status":"open","steps":17,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"60ffa702c21cdf250b5f15d6b72e19ab"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d74ffed231549505ae06f83a3e76cdf1","status":"refuted","steps":28,"prover":"princess-2026-05-20+33","check":"6b91e4f7622a0459be6a84ca3b05eeef"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d78a4b5ad92a7917927cd80a79459e6e","status":"open","steps":104,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"5ab6b2b055d136dfc63ac1d4fadee29f"}
 {"kind":"goal","file":"octree_cast.fixed","key":"d8e769a537278000e50e6e399ddba873","status":"proved","steps":101,"prover":"princess-2026-05-20+33","check":"501056af361f0b8bbc0ddc2aebdfc784"}
@@ -743,6 +818,7 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"e458fb388a96a85e537e9f658a68f80c","status":"open","steps":507,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"e550cce69e3cda3e1a4f705597efa335"}
 {"kind":"goal","file":"octree_cast.fixed","key":"e5914291d7038e4d5c18959a0cace9c6","status":"open","steps":874,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"cc607600d6e88d3ec043acbce453810c"}
 {"kind":"goal","file":"octree_cast.fixed","key":"e6729efa107fa95eff0b29447f9a59ff","status":"open","steps":57,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"58cfca1810774066a3760e2b51ad0a00"}
+{"kind":"goal","file":"octree_cast.fixed","key":"e9674b60a12985cdf96dfe796b1810df","status":"open","steps":18,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"3b29f509351508df66342f90e5804c61"}
 {"kind":"goal","file":"octree_cast.fixed","key":"e96e8a0d4d79a00d1f78c768d3940604","status":"open","steps":98,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"49bd4c4260dcaf63d32014daba838e38"}
 {"kind":"goal","file":"octree_cast.fixed","key":"e9748e47e4f5197085fab04c99d2a135","status":"proved","steps":59,"prover":"princess-2026-05-20+33","check":"385a9626ccde42cc4f66f8ce832e83cd"}
 {"kind":"goal","file":"octree_cast.fixed","key":"e97ad87298704e9bcd7e6d6dbd4c5869","status":"open","steps":91,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f8798f04cfc857cfcdb1717a8ab7cf27"}
@@ -765,16 +841,20 @@
 {"kind":"goal","file":"octree_cast.fixed","key":"fae1dd77bd436bf81dd6ae2e06d1d428","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"bd7455dc5d84fd067fba88af6618ffc9"}
 {"kind":"goal","file":"octree_cast.fixed","key":"fd5bddb0be3297e904e491c6857c5573","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"9e829c773c8e55e288ce092277788e34"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"015f7b8d6b5d70f51dfc002471069497","status":"open","steps":169,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b3189ecd877c9aed32832b8938e8bce8"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"02d3b0cef9aba72ef0be12ecf1039893","status":"open","steps":336,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"733d2b52e028d0dcb01525ebc521185d"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"05f838a8959c0d69604453999f21bb06","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"5f8d920cbb8839dfe86c20c6e48031a7"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"06289ee9c929c8fa2561840019b87753","status":"open","steps":97,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"83bde0f39b25dd10c1b3dc14506f748a"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"0675a6d933c15ecdd95ae25aecd88fc0","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"c18d04275238eeaaf11f2ab33a49acd8"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"07858913033930df477ed3c5f03cd8af","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"4f9103e74d0c8d5b155faf8a44ea0517"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"0b13697b81160aea1f9c3454255daefd","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"a593b6951554fa7e32d93366380b33fd"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"0ceb8b43df0d67e330800c0fc2a9dcca","status":"open","steps":346,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"4d707753f3f825542685796fed86d93b"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"0bdab647a54c220ebc3b19eec31c7861","status":"open","steps":263,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6cee1c2c140a8b376140c6b22421e1f9"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"0d7a888443ccf62df44caee642607c6c","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"ed934a6bbf3626350412ba55c2c48e42"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"0db5392bac0f7698f3d49ae8344925e2","status":"open","steps":21,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"698910e6c8a939a8a80034f489f0dc9d"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"12eb9854fd4350d25b7d24327f74fc35","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"49fd2a232147dbdb0c0c7e6f7372cbe0"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"137f5a2b7e13cc480ccfa2a600221e8a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"18e9311ecedb4f2352300159ad9d966e"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"144c0e6f5da4f62e1e81b0c8c0309b89","status":"proved","steps":97,"prover":"princess-2026-05-20+33","check":"1ea6055f1efa568c308e5ab8ae6a4709"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"151dae89da410a97065b15e8c164ca7b","status":"open","steps":384,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"aeea1bbdf54399a3737f2022bc894ae3"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"16fdb80c2ce8cae98424330c000c8879","status":"open","steps":311,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b16908765bffcf04b58b7f6a73c515c6"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"17996282ac5e050aa1ecd4a35a20bb9d","status":"proved","steps":91,"prover":"princess-2026-05-20+33","check":"75d267ccc7f55d28602bcef2da1ca2d9"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"1a3fe40d491ca7e2a9e4bcada8a5a4f4","status":"open","steps":41,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6da6e1e53fbbd4e75536afd264ed405b"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"1ae6a59353e71961d16bbda7b9d4bd6c","status":"open","steps":166,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"a54b74c2f16489022501fa934ae5078d"}
@@ -784,26 +864,29 @@
 {"kind":"goal","file":"phantom_cone.fixed","key":"1f5bc35d114e0600fa1d970d7e37255a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"e02d014e22ec05b685b1c5f162a0c45c"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"204f2354ce99d74ab9feea6147c1cc1b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"3127716e58df4278bd1e75e7f6a5c718"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"2124df8850ac711a6254e21bb4d2c1ad","status":"open","steps":166,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"d1969ca31ba87ba54dbe593309b12e4c"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"227faacdbe35396517f76116a595f93a","status":"open","steps":362,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"49109b0518a2eaf0b165aff7067f5ac0"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"24a059cf08857f75c49bb1f4cff904ba","status":"proved","steps":9,"prover":"princess-2026-05-20+33","check":"518f3adb77d7a35c3fd72ee50c89eeda"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"24e85c42ba1780d02851fa2d8192bd15","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"fb7037f65f92a6630882b836dedca305"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"26fd61215d7b31d99b558e7dc417d2af","status":"proved","steps":101,"prover":"princess-2026-05-20+33","check":"27c753122b300d48ac1f41d261599b61"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"2790f10aa05e248280e2acfe4352949b","status":"open","steps":362,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"dc116be61ad01232964ed3b367da5689"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"28bad2922d0edfc37574835e8130b4af","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"a69aca28cd7357417364134cb9f7edd6"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"2c4cb0fbc426704e1b4ae8a85e6f3c41","status":"proved","steps":93,"prover":"princess-2026-05-20+33","check":"14acf6b3c6cbcda6d1de5da24f531291"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"2cb5019b440950165c84bda6a2b0a6ef","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"717f4d2adc7c1099d607e085c235a189"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"2e97fc95f809c627114ce06cc1f68f8a","status":"open","steps":22,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"553ae44526db0c8344028aea27b83f13"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"2ee73f4258076064c5dca2e7248a8e4b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"579e038be9d3151ab3a4ba6cb1351f03"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"2f302e262199892e1204133a6cd12bd3","status":"open","steps":263,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"ed046a28e541f5f4d5eb6af9830e4917"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"3168489cd28eefedee9b66b4c705e0d0","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"22d507aab79dc762a6a3499777e97d86"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"32c2c3dc60f1bacf5605f087a7de6470","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6fc9776a892e919d6219af0e96c3253a"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"32cd8e4b3be98d591bc7aedfbb918c6e","status":"open","steps":22,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"52b7eef2150498b97b1ffbe4c145d50c"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"34c11dbd6468edf835a7d71741b13a9b","status":"proved","steps":97,"prover":"princess-2026-05-20+33","check":"f683ff18ab461749db085db06615897b"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"356872857666f497f4ca0f2d5306ca1c","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"066f438fc88a6f89269f1c01d750b64b"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"3601bac762b07ba7a82cc459284fd717","status":"open","steps":267,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"745dbb70b2db55a3f4196fab5bab0761"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"37413da77b68875567fdeedc84ed1707","status":"open","steps":97,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"863224bb273e1b0d04357581b38c790b"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"382a1d2a724ddc58040256525dae7485","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"4cf0e10fb65ef0a87aabe7601476321c"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"38a04ba3f6728bfba5b2b595283d66f7","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"80fcf55a066f0be404dde46b7d53466a"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"903e1100b3b8d50442f8295a0234370a"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"3fc34db46f028e38ad0e14c9b5673584","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"c234f046b1e00476b290d650d8957f3b"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"41a9d38db651cb7311a05d5b7e35a77d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"c333188df2802299cac3e6377c5f73be"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"421fe24350bdc144e38a12cae3fcd3c7","status":"open","steps":109,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"88cca2bce2b8d2bcfb0cd92e31cc67ed"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"54cab28e9758fa7b99a16475b6a3c282"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"460aa9425660b34f5feac63ac51acdcb","status":"open","steps":237,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"c4472b112cfffe89fbdb3fcaa8dc3b97"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"473e6ed0d267cf4103ebafb0fb829640","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9df41c04eba4e370950da7c272943d53"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"47d834a9085e7ce2f18aac86006dfa3a","status":"open","steps":95,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"bda75bba6496ed6b51ee572dcce7e9c2"}
@@ -813,6 +896,7 @@
 {"kind":"goal","file":"phantom_cone.fixed","key":"4c57ef5647f10188c3f9f09f96f45e36","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"cf729ce302a37494c13888c8e25de66d"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"4db32c99828f876e3756e2259e16029b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ac9457369326c64cf9ba2aa406967702"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"4dd9c6cb88a18c67f6bd053717dd6196","status":"open","steps":211,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f6ba7203699d95cba15713469e27ac63"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"4e942369f588d701b6026d601343b0af","status":"open","steps":346,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"74dc0cc4392d5103a19a66526b40b7f8"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"50a26294ddffb8cbea3e969b734aa9f0","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"891e3f46ea20e6b949b8a3204b2350cc"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"5115aa0025b600b0ad3666b5dda0b87e","status":"open","steps":181,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"4cfa6d855d5ce09916b83c2973d041dc"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"520222e9708130e378c557b8f5763b3f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"97afde141dc0cd0d30c60ccce2f45f75"}
@@ -821,21 +905,22 @@
 {"kind":"goal","file":"phantom_cone.fixed","key":"53c672a02deb319fbcd9eed81433530e","status":"open","steps":200,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"55c6f7e88fb59d1210a80b636d3321a2"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"54448f8581e4955f6f66b50da2e8c50e","status":"open","steps":63,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"7f835f625514a5475f2e7b0e87d0afd9"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"569cfcf16b0da136dccbcdb7a0a0cc3f","status":"open","steps":93,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"36ecda5698e748ee71eb2b4fec9235ee"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"4fefbcde2ca03bab8a98fe055a3c2e52"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"5974d2d5011b40b194ea58fe5599f278","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"fec2f210c390d369bde4b1085b4bc5da"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"59ac974eaa486054d34a75ca00286279","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"product of two variables","check":"4c688524623602854208a0d283a8c115"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"5a741a7f6e1d8f73d0cb0d6d90513217","status":"proved","steps":52,"prover":"princess-2026-05-20+33","check":"a886377411d329f34afab4e77974f8c8"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"5ab0421ae42c57e356209e80b8c012ba","status":"open","steps":288,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2d575e3f42ff73a3958d6cfe4959ab45"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"5b8a6907d42fb83f38c31d20df9fe947","status":"open","steps":364,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f67a43d615d446b3612a4dd4b39b2eea"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"5f585b574e462e2e20752c265b45f247","status":"proved","steps":34,"prover":"princess-2026-05-20+33","check":"99599ba39aa7da1a1117bfd9666c39bd"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"60818c5900b1c65ae7e6ba21f6e41f33","status":"open","steps":160,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"881ba788ef6b9718f3732b70b3fe2b84"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"60b1c808fd60e68831bdece8c7615a9f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"066d7ff05defcadc0d0e8a649ccd8080"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"61ef9f4e4dcc9659aa6f888cd18656a8","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"d9961263964cb3c8250367dd770cd36e"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"626ac64f33c2fef66560381c618bdac5","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"cb32cd357c5cb81458db402a12a6e48a"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"62bd1f6e36bdaab27eb4a2702dbdc795","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"5dfc621a54959aa2054defae39de1c49"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"eb9bfd608cc673c9a549f4f7fb760f1f"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"62dd55055ba74f1a2b86c39b5b83166a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"f061b508476c1ed4f3fc45bcca194d85"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"6425bf5fcf9df90537b1d8c0a3b083f7","status":"open","steps":22,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b6f10bce913231e9e0c433bf9e04e539"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"6550a01fb59c700a5bee4247dd04cbfc","status":"open","steps":63,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"807beca5b6a24cb7b3d4d46ca96a003e"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"67071aa0e388d4bd37e8cc7535010ce5","status":"proved","steps":28,"prover":"princess-2026-05-20+33","check":"be018479d89c9c7c4d1cbb5434cec4fc"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"6ae2d3ddd4d1a393fd226c478272be24","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"284811dd0ea648ba4b1fa62f08345f0b"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"6c4c897b051c75563b71ece0468ab406","status":"open","steps":41,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"37acf116068da481e816e2256bda37b2"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"6cc2c46542c29356114d16ca1d5fe819","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"7e4f4d423ebe77b528de0dee7936f3ab"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"6f4dcb62c7a354ba8b8406ea87856f3d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"546ea34e92a0d1042e04f4368432bfe7"}
@@ -861,9 +946,8 @@
 {"kind":"goal","file":"phantom_cone.fixed","key":"802aa2fed28269670604d4de8c65a872","status":"open","steps":186,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f7b63ec2f3526e8881b467d8fda8ebfb"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"811cdc208dcc7007b15653e4112fd80b","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"product of two variables","check":"a913be70a176116e681252cfb754cb81"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"8540b9bbb8dde1966a0d7cda5ff39c20","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"716476e5ff58ad28532a89df6298783b"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"858b750aca89a5b4a94749427c9ebab2","status":"open","steps":372,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"5f2b17598d18399793b41d5049374c39"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"859953038486a1c607ee92042b99dbe9","status":"open","steps":340,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b0f88e1f96d1d4762272c23dc8231881"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"85fc6da4e88b11e2029bf2823a0f13b9","status":"open","steps":117,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"51d3648a03942d79248db033dc790477"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"88291e7c801f48b84ba678c26f4de93c","status":"open","steps":326,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1d5f56ab534a1d4abcf1e075a28df5c8"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"893b533380c229ff7b2bf18e4470678f","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"0037d9b51ade2568e86be83bbff4fbba"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"8a95e1f0767c7385f210b98f23fae285","status":"open","steps":320,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b727080991e01e8aa5a4dab47d85817b"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"8ffccf3f28fdf75c2470390d97f844af","status":"proved","steps":59,"prover":"princess-2026-05-20+33","check":"c02b7faccf325914453f0f0beca2ee49"}
@@ -874,27 +958,26 @@
 {"kind":"goal","file":"phantom_cone.fixed","key":"95ee8d6f91fb010ffeaa4b6bc00350d0","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"4dddfbc5b8ca5c9299092e559fcabab1"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"960a1b367de1f2694e08b87590cc3dc8","status":"proved","steps":52,"prover":"princess-2026-05-20+33","check":"5c7137a55bcde899715c7efa3ef2a82d"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"9800057daec4944cf143303be43e2080","status":"open","steps":168,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"e0d4143b439cd5b8d27b9936b9a16dda"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"9bb59a93e863aed517bbf4d821a77bd9","status":"open","steps":326,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"67c22c00699e8248b28f6a0ee2f5d1f0"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"9bd9942f0f4512b9f87d80c825d32fbc","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"f64b393175ef1706f7af87d9bf85ac99"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"9c140a58615396906fc3bf1231ef21c1","status":"open","steps":22,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"154e82b8e744114127a2398a9b9a298f"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"9ed0dcc2f3e65ebe46016faf6ac37288","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"495c2e00719d6536279deb930da04acc"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"a2e91484d9537ac1d291a5f10fce1255","status":"open","steps":326,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"e1d8ac456ec08ee0963828f3f9213a04"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"a52610cf18ffeed506d58a9de9a795a7","status":"proved","steps":142,"prover":"princess-2026-05-20+33","check":"853b2c37ac34a2f34baf5a26b9e319f3"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"a7fffdc457caa7344eedfbda38d4703c","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"9e934c7a6499a797294796f2aa2214a2"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"a8824fcb22c3b3b98a49aa10aebfb1e9","status":"open","steps":163,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b3972a585ef1272fdbe13d3935463998"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"a949737acf212bacaff8fa69366c37b6","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"70760e064b38a977077c34432ffca115"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"a9f4b42d05acce070e0fcf0949c38cdb","status":"open","steps":322,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"40d21c7f903189aaca76a4cc0e52f074"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"ab909921b6586af503e6774a852ae4d4","status":"open","steps":169,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b358a8c76ece7315ea8556474b9df58e"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"abf904a19ee79c79e88d8ece2aa0f235","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"4d9db9d9559997755f2a96bdd797f475"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"ac8149fc878a16186cbcb421bf9fecb1","status":"open","steps":315,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"fe350f74861751dba425f972c87343b9"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"ad82190062393c3b0c63e42858ec91f3","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"product of two variables","check":"b7c6afcefec006e7e2e3fea3ed1747f4"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"ae6897eba4296807d96b6c019e71d956","status":"open","steps":284,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6d1a1a415e1e36d8f9844e020936d73c"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"aecbfa3f54b6e9da1de873d6bb879d3d","status":"proved","steps":113,"prover":"princess-2026-05-20+33","check":"99d40d575f697b6be155603950949db2"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"b1c9154e8a89fb6217b1dea0a60412a9","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"212ec732183103e89a77a6d23b1678ca"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"b569a2385d24844d21f07e48b3c0a895","status":"open","steps":85,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"35835f475a40717cd90ee7f98293defa"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"b7a01d0a96f912f7a4dd57ff26c3947f","status":"open","steps":109,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6d2077ce55fe4804178ebed47b87fb37"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"b7e8c14c79e6c936bf784752ed4257c7","status":"open","steps":86,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"ec1b5ab28161b44bced7eee474af9389"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"b8a2c854a505a40f46e3396f541b71ae","status":"open","steps":336,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"24b5fde4bf7d3fc96f8d8d05594c9e8c"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"bb3e94fd6b37431ca70fbfd00fac2128","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"da5159a0fae10f59a7f248c91b9fb321"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"bc34e9745a84cb17e313e8c0d86feb82","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7f124a1e3c906c0c65bd7b0ceb9bd387"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"c07c3b73ae02e4c4a0f655f3f8dec117","status":"open","steps":340,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"3557dd5f00ec73bb4eb30c7e27250296"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"c30a060c691f6e4fc5d36a898e0d7f81","status":"proved","steps":25,"prover":"princess-2026-05-20+33","check":"091d80c55a2a89cfaef610183a6fa9b9"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"c3a6a1eefa4855ea00bed138ec01cf09","status":"proved","steps":142,"prover":"princess-2026-05-20+33","check":"2b7e37ca2a9005e379f9b0611ba9193f"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"c51c7f1e8a6074fe1793f101522b62c8","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"fa988a89288711dfb46093104484eadd"}
@@ -903,9 +986,12 @@
 {"kind":"goal","file":"phantom_cone.fixed","key":"c69f5d1af1377639ca747191127507c0","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"74721f64790e4adfc30289c58182899d"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"c6e811f01c80a010abe852cddef81cab","status":"proved","steps":23,"prover":"princess-2026-05-20+33","check":"37f6561c84b454af11a72777a59e72f2"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"c6eaf7f4d06494bd0cd7223c9d24e0fa","status":"open","steps":41,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"d036263523b9e1727e7fff4198c038f7"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"c7c99b1507f265c2e92cb4f3c9add713","status":"open","steps":364,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"788d5d2e8211af1cae9b2665f0f11ffa"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"cd60e290b331a783412a218bc091c3ca","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"671f26d7d00297cd6816d88475efdd01"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"ceaeee88f7afb8e1644d7c59d1945236","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"5b8961af053c608ad58c6a229f865410"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"cfe2bf9101d7980699edb16105a4d7e9","status":"open","steps":372,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"bc267892faeaba41adc06fb7a23b0c2b"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"d172cbb7f71c8b64c0fb1e35a642bafd","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"032074abaed311aa4abda04978709991"}
+{"kind":"goal","file":"phantom_cone.fixed","key":"d2883027c15e27611b581d63a6623380","status":"open","steps":311,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"e1c40d5df17d10283d4220233c31ffc1"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"d3ba245da36e622b176143af01fe387c","status":"open","steps":97,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"adf68c2c4cc56a03261643458531da1e"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"d4106766377546dcfa2762a8c47d1c95","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"857b21170a6b2c33df04c76a6a449935"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"d46d5aa22700c2639d128d5380e87125","status":"proved","steps":39,"prover":"princess-2026-05-20+33","check":"8769b17859bc7291e80026c74190fc16"}
@@ -915,7 +1001,6 @@
 {"kind":"goal","file":"phantom_cone.fixed","key":"d9d4ddc6422e5fb6c811d91f169531e9","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"6ba130786d758a5c1da10f83c84dd5fd"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"da598eb323fd72c17c0f05c8235cb9a4","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"6f8ef92bc2ef5e69fd6a8b328cb4bc6d"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"db4ca5ca3b27eca85898d5674fdb423b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"0bd05b7721219266ac6843286c7683c9"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"dba05f4efbdd1a883e983197dcb1d8f2","status":"open","steps":267,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"489434c9ea1cf25d252d1e5e6a2f9e39"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"dde7ef61ffa418efe66a68e59238cb49","status":"proved","steps":52,"prover":"princess-2026-05-20+33","check":"f43f0b3ff79c05a000fb74697b1a0160"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"dfc698e3629491f5cd4e6bd71018f5d8","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9cb80abfe71a7ce8fedb6d7b7133cef5"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"e17471d5e9b030a477cd2be935039c5f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7da953231a77af3002258ed4c4d16d17"}
@@ -932,9 +1017,7 @@
 {"kind":"goal","file":"phantom_cone.fixed","key":"f768ed30dc1eb20e56bb3e8f260690d0","status":"proved","steps":26,"prover":"princess-2026-05-20+33","check":"4505ba499a40d900b23d64ded7c13c26"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"f8f26c759b36eea41d863f5fe31e9fd8","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"f1b29295149dffdc16db6941dc9e2535"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"fb60d37251ca0ca492e39990527dd6ab","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"5fb790b4614be0bb7d540d84b21dfb2e"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"fc9f44f26fd591fa8ebe51c20312069b","status":"open","steps":384,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"41f4d8733521c5e0cc9985fb8af23ef4"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"fd5bddb0be3297e904e491c6857c5573","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"d4a6607fbd2ef39e02dcd811737c11fa"}
-{"kind":"goal","file":"phantom_cone.fixed","key":"feb9003160f17ed2da231c8969885604","status":"open","steps":315,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"181fa056543668652f716a8b49422e14"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"fef80c07b17f70e66e022d15bfb9aad1","status":"proved","steps":34,"prover":"princess-2026-05-20+33","check":"4c80f70aebe6273f729756f0e5c61b34"}
 {"kind":"goal","file":"phantom_cone.fixed","key":"fefc210860f25b8acd2b25161496b129","status":"open","steps":211,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"f533f66b6980c434819e2d1f312d270a"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"00fd773cdb307531c32dfc013fe7523b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"44594a29f198a0e8e9bb879e76bf1e6b"}
@@ -949,7 +1032,6 @@
 {"kind":"goal","file":"phantom_fbp.fixed","key":"10586eb46b4e99a9dec8c714e1ea0914","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"2b5536142e984cb8a9037732185d65d3"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"10cbe6f89588bbfbf1e26846287f5c8d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"3e793211c786db309c40e3fded8eb232"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"201f85410683d1189ac286e8bdc17730","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ef4ff308519e3523b84534790b035323"}
-{"kind":"goal","file":"phantom_fbp.fixed","key":"244430c32117056756d7207d6be75228","status":"open","steps":25,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"8158978fa22f77db6e48a176401063fc"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"29379b2cb77c9c48aa98e8af1f0a52d0","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"22604bfbed5649967972ea14386314e9"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"2a93c882e637da46b9722e309f5731c6","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"e9c3772d3d877855bf5b37c586e06d29"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"30931b894228fab3f28498711bd149f7","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"fab0949cf5b6a224f9e0ee5cc24fb20a"}
@@ -958,21 +1040,26 @@
 {"kind":"goal","file":"phantom_fbp.fixed","key":"397404e415fdabaa9b689e0858df79c4","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"0efaf8248313d5f9475c720f0982c891"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"3a2a136db8aea803355b1bd1e6b97ad7","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"5d11b31f882b7051ae5d2389dc50dcfa"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"3af5ff80df4a317fb28d7a83141e53c2","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"15a4f548e19e3d033466091a18dd9682"}
+{"kind":"goal","file":"phantom_fbp.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"7e4731f2c3b43f7582bb6a030ed9ccfd"}
+{"kind":"goal","file":"phantom_fbp.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"a7c37ac3878e4ecae152e2bad0c8b76e"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"43c2315112f64589f666e12f8f6e2b20","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"4e3eac56c571c3153839105d00a01d3a"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"4a3b03cd3952c52466ba252d12ad7735","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"d8608988775bc6ef21647767aabef025"}
+{"kind":"goal","file":"phantom_fbp.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"8087ff7c96f43106d57b370e841d03f5"}
+{"kind":"goal","file":"phantom_fbp.fixed","key":"5d7ef0dcb378aee646ad176b5778e2fc","status":"open","steps":25,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"9a0b0a2319aa4c25279562c3c57d1c25"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"5f6a173977815aad3b706b6a5f42aa7d","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"c350d4b8d497538a53039758964fc1dc"}
+{"kind":"goal","file":"phantom_fbp.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"4f1989850c811362e515b4e38d94e052"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"63d8bef4f6d22e5edf58a5503a3c4cdf","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"121d41aac2fd0487d0243e972248ab32"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"69ac918b48c3dd688203e330b7e4d37a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"55d1ee1a0c524eb6a878141e95a8211a"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"6c3dd215a405a07b1156396a4f218b42","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"e5b5d5f34f93aac897d07b71fa9471cf"}
-{"kind":"goal","file":"phantom_fbp.fixed","key":"798a7fd7cd81cc512c96d63846006375","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"4f4c94a6523ab64feefa0e5a58cd3156"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"9a259b1025a1c8e3a785d944ba317f57","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"90f45864230d28781d005a70f6e4a75b"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"9b22f7aa90a7ee0ca4ff0f55ca865d62","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"8efc0e9763b2087b99de3f1b3adb871d"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"a5216537785142a6359c8e6e2efdbdf4","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"f8e298ced4023db06d90518a97922ba7"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"a949737acf212bacaff8fa69366c37b6","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"525a0284c13afa03a928ddaeb49ea1c5"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"a9aaafbaf32dcc741f90ec041ca53b5d","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"e56878d4d9bf2f611927fcccc005a503"}
-{"kind":"goal","file":"phantom_fbp.fixed","key":"aeb46d1124e19d8bef235db58b884c1b","status":"open","steps":25,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"ba61118a1eeb6a070725b08e71f83406"}
+{"kind":"goal","file":"phantom_fbp.fixed","key":"aa1b692ce0b926eb5680b5ac8bf1f10c","status":"open","steps":25,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6600f9b97069999342d9f78d3dfec88c"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"b458f38aa1b8b68a64a34fa3cff49a7b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"06b853d3c43977b54387691572df1124"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"c2a40636a53ccb452b0131ea08ec4616","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9c81b4558c00256f52df2ff8a7dbef74"}
+{"kind":"goal","file":"phantom_fbp.fixed","key":"ca1dea6b557a183eede7e6f1d7cd351f","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"20a250e514899eefdc0472e7dd5c1eb0"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"ca8088bf3dd506241b5d0827f68a227a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"275906b5d9cbcdb2fc8e1f3fc2f43602"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"caa0d0f8117c7378a9456801ef942714","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"37aea2709b6be86e7ac81f62a1163ccd"}
 {"kind":"goal","file":"phantom_fbp.fixed","key":"d0d5fcc3e02bc9519ec2670aad265fcc","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"ce7b6f6569aa2d35e2b084b0f0c8971f"}
@@ -996,46 +1083,50 @@
 {"kind":"goal","file":"registration.fixed","key":"15566af9b6951b75f60f1ae1649bd53f","status":"proved","steps":10,"prover":"princess-2026-05-20+33","check":"dcc01c7c11a644a8ac7d40d61a587a58"}
 {"kind":"goal","file":"registration.fixed","key":"159186c1d2b1b1777ab7029cce151885","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"2aa204748a4511d9b39b4e75ad92d25d"}
 {"kind":"goal","file":"registration.fixed","key":"2143e21f07f295d3db9a119220ad724e","status":"proved","steps":8,"prover":"princess-2026-05-20+33","check":"0eb0227b5504e1ff734b271e442e5eaf"}
+{"kind":"goal","file":"registration.fixed","key":"28505523c1cbdd8efb95e10ed2b203cf","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"d9a10a55de881abcdeb3282ab459b577"}
 {"kind":"goal","file":"registration.fixed","key":"28d920e1b59154113c0dd2439c93a443","status":"proved","steps":3,"prover":"princess-2026-05-20+33","check":"0ca09e277b289fb188113db60c025718"}
 {"kind":"goal","file":"registration.fixed","key":"2f9a4447b4425705f65e3448f92ca694","status":"refuted","steps":13,"prover":"princess-2026-05-20+33","check":"ed9e70fa2abea12b060a5daf5f308988"}
-{"kind":"goal","file":"registration.fixed","key":"320e07763c01b532e34b70ce902c1840","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"118784b2d0ff4337f7037fc01e163a97"}
 {"kind":"goal","file":"registration.fixed","key":"324415495f37a02934932bcc2f0a33ae","status":"proved","steps":13,"prover":"princess-2026-05-20+33","check":"d27f90db711e4fa6f3e7d7afe869ede2"}
 {"kind":"goal","file":"registration.fixed","key":"38a04ba3f6728bfba5b2b595283d66f7","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"0e44467a80de5c55de6ce274ab44a7ac"}
 {"kind":"goal","file":"registration.fixed","key":"397404e415fdabaa9b689e0858df79c4","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"66fa0d92c7e1b4b8328911b8186d335e"}
 {"kind":"goal","file":"registration.fixed","key":"3c5b3a16ef66c67ebc2824b0f0b6aa5c","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"1ec024417196667530eef2d8ea663171"}
+{"kind":"goal","file":"registration.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"4eaedee7b94513771f2eb680b05242d4"}
+{"kind":"goal","file":"registration.fixed","key":"3d3f352bd00ee043fb0d7b6ed8eb2160","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"5fcdc3f57ba33065e344bfa7be4303bd"}
+{"kind":"goal","file":"registration.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"4ae415ad448e88b7ada4647bb5539e15"}
 {"kind":"goal","file":"registration.fixed","key":"44b83478e1d74542c282410fce9ccfea","status":"proved","steps":24,"prover":"princess-2026-05-20+33","check":"b0a349d60fb94f4c0876cc109d8e21e6"}
 {"kind":"goal","file":"registration.fixed","key":"47db76f24e0b43042a2f98a898250a8d","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"d989d34b943c4eac4204d9a155330822"}
 {"kind":"goal","file":"registration.fixed","key":"4d58413d78022a4df25bb380aebec28b","status":"refuted","steps":14,"prover":"princess-2026-05-20+33","check":"fc02a3239e84845a1ad4188d404e01c9"}
 {"kind":"goal","file":"registration.fixed","key":"4d7011ef54fea9478e0d18de9458f449","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"d4aa66150d166b7923d33cf1849dd479"}
-{"kind":"goal","file":"registration.fixed","key":"5f6972b5dc61b3e846000440b3993b3d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7e935c7c8ff1045d077919085badb2e7"}
+{"kind":"goal","file":"registration.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"f108211ae2c1f1c98ab92895ab8f505c"}
 {"kind":"goal","file":"registration.fixed","key":"5f6a173977815aad3b706b6a5f42aa7d","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"50bbde085b30ed57ca28ef4d37efbab5"}
+{"kind":"goal","file":"registration.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"0d5abe692f8575bc957911415c817d4f"}
 {"kind":"goal","file":"registration.fixed","key":"63012031312041e1cce541da533f20df","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"d432e4dc33f98089ff5bf6e006f0d4c9"}
 {"kind":"goal","file":"registration.fixed","key":"63d8bef4f6d22e5edf58a5503a3c4cdf","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"e143ac17affeb50ef212b5a7e28710af"}
 {"kind":"goal","file":"registration.fixed","key":"6871f5ebc947caa7ed95e58b14d1ea48","status":"refuted","steps":36,"prover":"princess-2026-05-20+33","check":"a3ee192e79dfa16baff2f150d1e6958f"}
+{"kind":"goal","file":"registration.fixed","key":"6a4a95b3308337081b67921673fd3510","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"64b6ca9b33e4c582f28d803cec26d10f"}
 {"kind":"goal","file":"registration.fixed","key":"6caacf84c2a696777a8609e91913161d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"2eca3ccf66e3633ab3ef1af59a43d93a"}
-{"kind":"goal","file":"registration.fixed","key":"6cb90f34401d5d7554324d36119ad242","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"b8584700623c46d0f986e8e168be26e2"}
 {"kind":"goal","file":"registration.fixed","key":"6db03de5da19aa60a2c70e447a97b77f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"5810fa6b23c1b2e313ed25640827e442"}
 {"kind":"goal","file":"registration.fixed","key":"74ba1cd7781963a84125fe33f34382dd","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"97dae34e7a551f23d0ad70568c784240"}
-{"kind":"goal","file":"registration.fixed","key":"7ad281b9b620d1e3bb6dc8ca29c2cced","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"abfb0fcefbc6437fa9d6e60df90fa383"}
-{"kind":"goal","file":"registration.fixed","key":"871eb633f8614247da7610a438c13042","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7e487d4615666033beff3708f44607c6"}
-{"kind":"goal","file":"registration.fixed","key":"8f9aa144f7aeb2a8ce56a88d73660c0d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"477e50b6e82308671f60532939c1e954"}
+{"kind":"goal","file":"registration.fixed","key":"87580842bb8dc3ff58cf45dcd2a58d48","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"0cdf871060c0c6aa6bbd330f398cf27f"}
 {"kind":"goal","file":"registration.fixed","key":"930ddd9dfbde7e281c7e9cd1e6ac4f81","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"0b93407f598d847f5bf9b69257a3787a"}
 {"kind":"goal","file":"registration.fixed","key":"960ad2d8e64873b2fd5c8ef12e4041d5","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"50d8774305ec8a93ff1c3befbe69eb77"}
+{"kind":"goal","file":"registration.fixed","key":"9acd3cb10c1cd3281175fade7a57736c","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"8e86f567863ca2e8f9d5057586c9f225"}
 {"kind":"goal","file":"registration.fixed","key":"a31f97551e3c54ee8a005824852f0e10","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"8b0dc18129a0a41b7eed2fb7f06998cc"}
+{"kind":"goal","file":"registration.fixed","key":"a5c26f907343e1d2799b88efabed3536","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"a510839c987a6d455fd60a3500d28a86"}
 {"kind":"goal","file":"registration.fixed","key":"a949737acf212bacaff8fa69366c37b6","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"e0d0126d6984659efdf53be33f69b461"}
 {"kind":"goal","file":"registration.fixed","key":"aa00389f1f5b189d883601613e327692","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"9b904f5a5c99ab83cab4ce48cff2da72"}
 {"kind":"goal","file":"registration.fixed","key":"ae7b4a793f9356490a34e68d5ea55497","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"236507871da767f473a362e332c68c04"}
+{"kind":"goal","file":"registration.fixed","key":"af395e90494eedb0cfe71467060c8743","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9dcbf1b1a9c14b826855a8db087ed997"}
 {"kind":"goal","file":"registration.fixed","key":"afe6e5fa64da3a218b76475918be4cd8","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"7589407890f9469622ad6933f50fcdfe"}
 {"kind":"goal","file":"registration.fixed","key":"b679abb33b27670f5e418a6c332a28b2","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"8c65b31af08ca23be3507bb63d5b8417"}
 {"kind":"goal","file":"registration.fixed","key":"c18517d2cb3cc6f95810dd7b57357df7","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"441ce66cc7d80155b5fdc40d7f8c2728"}
-{"kind":"goal","file":"registration.fixed","key":"c1dd067dfedd5ad1156f31e2e01b57e0","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"c4c9f9d0c1d1d5a18def14cf7f4fa9c4"}
 {"kind":"goal","file":"registration.fixed","key":"ca8088bf3dd506241b5d0827f68a227a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"778198adeed34454b5f61646ab860210"}
 {"kind":"goal","file":"registration.fixed","key":"caa0d0f8117c7378a9456801ef942714","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"4634637b26ea9a77ce90986ddeed8379"}
 {"kind":"goal","file":"registration.fixed","key":"cd38ad30eba3d1ca65aafedc56014e05","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9872a32001f0ec29e47dcdd7abb324f8"}
+{"kind":"goal","file":"registration.fixed","key":"d403941c450e299a939d4b9b14c60344","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7c8d34ca9b6c133f51470355ffe073f3"}
 {"kind":"goal","file":"registration.fixed","key":"d421fd0c1f4bb5bfd3aaa04e9899e6a5","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"b55a5e53933a9aef765f2b9c4cbf4c3d"}
 {"kind":"goal","file":"registration.fixed","key":"d6ea1220b8d8b7db0346a0e1607efc37","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"57dd541fd41434e5f29a16bd792a2fa1"}
 {"kind":"goal","file":"registration.fixed","key":"dc745943cdd78acfd413277534f7e252","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"b5cc0f36961793f75de660573406122f"}
-{"kind":"goal","file":"registration.fixed","key":"e00d274a8d52284d7cefeb358d7b509f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"43cf1e77608066641b533acdaf811d1c"}
 {"kind":"goal","file":"registration.fixed","key":"e465fd9492a393de8b7b2131d14c420c","status":"proved","steps":25,"prover":"princess-2026-05-20+33","check":"dc2ebd255399e2a11684ab6611929d04"}
 {"kind":"goal","file":"registration.fixed","key":"ebcafcdc86f42e79fe8f43882f8d0500","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7f5ea11408096644c26f4823ad7adeba"}
 {"kind":"goal","file":"registration.fixed","key":"ebf890e3ae01b9ca49f579ff30fd2294","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"8eed30d6ae277b5b01c2a97ca90daad6"}
@@ -1057,11 +1148,15 @@
 {"kind":"goal","file":"sirt.fixed","key":"38a04ba3f6728bfba5b2b595283d66f7","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"c450b06785da098e61303bdbc0ac9ea2"}
 {"kind":"goal","file":"sirt.fixed","key":"397404e415fdabaa9b689e0858df79c4","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"6aeecfd451209d4d666c39379543672a"}
 {"kind":"goal","file":"sirt.fixed","key":"3af5ff80df4a317fb28d7a83141e53c2","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"45161bf42759c94537cdab45c5d851e3"}
+{"kind":"goal","file":"sirt.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"fe61e782f7ac5be9b4736471579403c6"}
+{"kind":"goal","file":"sirt.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"84274c007466e9a5d52973c27fbaaa9b"}
 {"kind":"goal","file":"sirt.fixed","key":"43c2315112f64589f666e12f8f6e2b20","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"d876df0752780142694dc3c3bb13b15b"}
 {"kind":"goal","file":"sirt.fixed","key":"4a3b03cd3952c52466ba252d12ad7735","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"8381db2f8a5485c7866a1288ad201e9d"}
 {"kind":"goal","file":"sirt.fixed","key":"4aaadff5f982cd4bdc7a225db64c37be","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"221ec64dd65594c3c425153e72b8c32b"}
 {"kind":"goal","file":"sirt.fixed","key":"5195f5b63fc372ad9c0a947226356ac7","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"03534dbee56f81685982cc827936bf9d"}
+{"kind":"goal","file":"sirt.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"602b2f1e7c1cc18889c9bb6a8f5e7069"}
 {"kind":"goal","file":"sirt.fixed","key":"5f6a173977815aad3b706b6a5f42aa7d","status":"refuted","steps":11,"prover":"princess-2026-05-20+33","check":"94c23b6d1d9224063eeb2187060cd80d"}
+{"kind":"goal","file":"sirt.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"99363e959402310a30766a69816f13c4"}
 {"kind":"goal","file":"sirt.fixed","key":"63d8bef4f6d22e5edf58a5503a3c4cdf","status":"refuted","steps":16,"prover":"princess-2026-05-20+33","check":"f3d43dbcd35460559dd8b41567a068f1"}
 {"kind":"goal","file":"sirt.fixed","key":"67c23e3828fe567e3d8b91d40da7fd62","status":"open","steps":25,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"d70dc9c96a63f7065c0583b81698e931"}
 {"kind":"goal","file":"sirt.fixed","key":"69ac918b48c3dd688203e330b7e4d37a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"e83180a6fb5783657567e3be88eee75c"}
@@ -1103,18 +1198,19 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"034cf8745844c71bb126b0e958a9f278","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"235a53ceb6d5ec1c4524979fa6c9451d"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"05b17eb256416983c839ad96f9990927","status":"open","steps":114,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"857c6a85cc8be8edae14017ecc803dda"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"05f838a8959c0d69604453999f21bb06","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"d292753bbe02aee1cd93a4606222e8ea"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"0623088aa1d15e9a4cb171cf4d7e8e47","status":"proved","steps":14,"prover":"princess-2026-05-20+33","check":"46053b40c697c4137a9c37095896d27a"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"0866ba8b8ef2dd96e680ac852195960e","status":"open","steps":134,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"3786cfd1c97ea945e4c89c0d42739134"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"08cbb6600f0e525dba423091135689bb","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"51fc0a6baa1a5e0ec3148da60bba18bc"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"0ac8d2f50061aa04e3349a4becb483f5","status":"proved","steps":14,"prover":"princess-2026-05-20+33","check":"abf69d0ae7804f3241b5427debba5dfb"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"0b001a946d8d789b534f383be853ada8","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"2c3da849a962e251c79f310927fb2159"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"0c8a171a1333404ebb38783cf241c1fb","status":"open","steps":170,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"261886e9d575e3444844554f04196b69"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"0d7a888443ccf62df44caee642607c6c","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"a3afa84761bc866795db492036864771"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"0db5392bac0f7698f3d49ae8344925e2","status":"open","steps":21,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1dda512fd4b88ae3c4ddc84ab98cf2ba"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"1088767a6d1f38ad56e066891e92495a","status":"proved","steps":216,"prover":"princess-2026-05-20+33","check":"69d5a0892b0dbffd24b15770179967f8"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"1230a83081419168dc68f147e6403b55","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"31f3b3b1a2b9ad167483f8825e414d9d"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"12eb9854fd4350d25b7d24327f74fc35","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"8cc01191eec5bf25eeace659ce48988e"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"14b1322166364914c24d7dcf4dcdd978","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"5fb43836278f47d0ca2ce33ca67946fc"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"1540efde8c37bc5d728efea4bcd55b4c","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"d45fd1528d863bbbf0d4a3683e752e05"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"155cd3638b68066bf5fa0535baad76bb","status":"proved","steps":107,"prover":"princess-2026-05-20+33","check":"72e6d1fa1140a4f0dbaa7efd5d1871f5"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"15ea6dbb914dbb39d95c60c36f1723a6","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"835f4db3ff13f144fc5ddb9c95ee9bb9"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"16f9b5b3ae4b59a24bb0981ad0620b0f","status":"open","steps":170,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"8f1a533d942413948fd331794df3cb93"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"1737fdbbce163b0eac6b26c94990a11e","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"d0419a4fda0ec29485bdc2740772012b"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"17996282ac5e050aa1ecd4a35a20bb9d","status":"proved","steps":91,"prover":"princess-2026-05-20+33","check":"bbb4c36cc63c6ed5be3db20529575b5e"}
@@ -1126,10 +1222,10 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"1f5bc35d114e0600fa1d970d7e37255a","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"daef07e07e5cdbf2c7958c0acee7e835"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"2124df8850ac711a6254e21bb4d2c1ad","status":"open","steps":166,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"ddafbe18626ad719a62460c86461b6ef"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"21627d597a94b441d548c7b2da378f5c","status":"open","steps":128,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"9b120ac1078bcc60cd29a0bb69b0019b"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"22552edd5cde15d0687bdea60e5384df","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"bbd370b481f8f5166260966e71dec62c"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"2268c195f48b85772879b8cbbd6db6ec","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"cf5bef9e088bb1d80e89c35bc2519bc6"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"232b75743d4e03af79843495106fd126","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"ab41f5e0481ca317576aeeab25e6da4e"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"237e9dc459f79063b27f0089c5210df6","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"1034a7697118e77dc6a773c14a633cd9"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"2489f7571241a6b881a170d752954d4d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"928646a5acc665709f1d3e59c6351758"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"24a059cf08857f75c49bb1f4cff904ba","status":"proved","steps":9,"prover":"princess-2026-05-20+33","check":"78bc3187d5d59d5e31c1a1f40dee81c5"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"26fd61215d7b31d99b558e7dc417d2af","status":"proved","steps":101,"prover":"princess-2026-05-20+33","check":"6efa19133e96e32094f2895318998461"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"27367a4e82f303aa86653639266ead93","status":"proved","steps":19,"prover":"princess-2026-05-20+33","check":"27e21e9f585938b761cc2972d34ee19a"}
@@ -1140,6 +1236,7 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"30985971671d7ebc80286738fa799676","status":"proved","steps":74,"prover":"princess-2026-05-20+33","check":"b4b29ca10eef1054dccb0e86cc3fb259"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"30f1089bf4d0b9636b91c96b31fd2aaf","status":"open","steps":148,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"0356a74b379aaf6d16ab568cf16252cc"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"3168489cd28eefedee9b66b4c705e0d0","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"407881222cbb8fbbf7193b00c662cbb4"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"32c2c3dc60f1bacf5605f087a7de6470","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"9fb5545ecabafca5418e487d342624e9"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"32c332892682a6b3ab314a2e3101dd30","status":"open","steps":142,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1502ca892394d0cef940882e28d01f76"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"32cd8e4b3be98d591bc7aedfbb918c6e","status":"open","steps":22,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2951706dfffbdd93435a7049f6aabb39"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"33ff86e8283c5446b5b08f0f242f28d4","status":"open","steps":82,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"424f8d43d6c85f1773c4cb26d3650c8b"}
@@ -1148,12 +1245,13 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"382a1d2a724ddc58040256525dae7485","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"3af53af095a8312253a9be23fc1b36fd"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"399f453ba710768e0a24278bdd9e55ba","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"48af3742da475cff3cf77dd2acab3afb"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"3c4b3441bd3753abb98d605984ae4cd3","status":"open","steps":136,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"418733e1920ba07c05dcea3a4700eb10"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"3cd02adfff20ae43e303c3b83bfb0ff2","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"d2140598b8f0fcb77ce85c38372a96f8"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"3ebc31f80d044dda5236d644d2421062","status":"open","steps":143,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"73fd6c6ccdd8db635c651a56b4cabc5a"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"40756a33d9c2d7376a6035ae41572305","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"3734ed0a94588e79b3f879d927aa27bd"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"412fd05e7525cd2fda1cc08c068947db","status":"proved","steps":216,"prover":"princess-2026-05-20+33","check":"a6615fe5cf8124b49d2905c0f3dcebde"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"418b1fb9f1eb695525fda9bb640747db","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"24a97e82ee273de91120ce50492bf4ab"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"426a5d9b51b2da431a3dc64bbd39c99e","status":"open","steps":64,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2c8d7706d2cd8a6ef34efb87d95c3766"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"430de7dff20ead00eb24d882ee808166","status":"open","steps":166,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"e6c9af90daa9b8309f97d373fd52277f"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"4320be07dd918f1fde6aca371bbe3df2","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"72856defe3076819f557fbe7cd85b501"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"43578dec66c22c4584eac7af624b99de","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"aba96db0edab419173f7f40790cde697"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"459ce10e25d3b7cc2c96e3c758f6ca78","status":"proved","steps":222,"prover":"princess-2026-05-20+33","check":"dfb37b7308241cb24100eb5dde423095"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"45b8f1c3800088957a1b8fbec1a707a2","status":"open","steps":114,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1ee13dbf824fa04cdc3a0221562e6837"}
@@ -1178,6 +1276,7 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"575f74a25c598a5b58cbc2969fc9a944","status":"open","steps":64,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"3a81eb575ea12f1f0ac0fabf11551422"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"57643aaad5b98eb6a708b311bf223498","status":"open","steps":82,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"974f61b5dfbe9ae279d7d9acedee0df3"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"5772c4b5a66789c9c4d74c2a0ac2d5e5","status":"proved","steps":107,"prover":"princess-2026-05-20+33","check":"338aaa33a4d3d85a6aa18b8d98bb147c"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"58676c07b8e8e3c051f8ac8f5dad1368","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"3b63c6e0f0460ba902680a31f87936f2"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"591112ce33606cae8d987c1c18e97029","status":"open","steps":161,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"d903aeee7316b898649972eb99e373df"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"595c2a713d4dabc13957b37871bdf4f1","status":"open","steps":146,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"8a8db1ad1b9d62fd731762c295f1ef9e"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"59ac974eaa486054d34a75ca00286279","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"product of two variables","check":"ca30c5b8c533187abf998cf7d7f0be7a"}
@@ -1190,10 +1289,13 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"60b1c808fd60e68831bdece8c7615a9f","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ce9ece8797f833e0681933b636863786"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"60cf975c69490f64bb6ddaebb5f17669","status":"proved","steps":107,"prover":"princess-2026-05-20+33","check":"46a3a3dc4b701331856195589a47417b"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"61acb389a0db36748e286ee9b84dcaea","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"f264eff20fb582ce3d42ac27284886eb"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"62cdf17afd8f036c26255eee08f07f97","status":"refuted","steps":12,"prover":"princess-2026-05-20+33","check":"ebfb1b640d933517e9b4483dd104be01"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"63e1cd68c35b7b63937de6aa8235f55b","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"c7ea5818a22a831b22bdd4a8a3ed0e4c"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"6550a01fb59c700a5bee4247dd04cbfc","status":"open","steps":63,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"b5640e2294ad69fd67a86a970eb32202"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"67071aa0e388d4bd37e8cc7535010ce5","status":"proved","steps":28,"prover":"princess-2026-05-20+33","check":"4324e1a55a9e8a223bfbb6fc76da1262"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"69f233f59303f94740b6c6305907e982","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"648e146b4d7f018093c0eabd44b729cc"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"6a52065486dbe6c0b02b8d613434f048","status":"open","steps":122,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"437bdbe9ee44d1a44e9a96f5d8968ea5"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"6ae2d3ddd4d1a393fd226c478272be24","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"bf3a80c25653fb64855c327781484dd0"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"6c07cc378e861b1a8c5ab386e309005e","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"38dfcea100f301284c1fe1abe82ee5f9"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"6c4c897b051c75563b71ece0468ab406","status":"open","steps":41,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"8bf5dea7d3485fb93b58f6b675f689c7"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"6cc2c46542c29356114d16ca1d5fe819","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"f7b5c375f4a1571138c8193a7b6054e1"}
@@ -1201,6 +1303,7 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"6d5da328c9da4431ae2df4c73acbf4db","status":"open","steps":138,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"32f2f8446db6d84e01161684c23a8c54"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"71e0718a3b6d578de82fea6dd7a04993","status":"proved","steps":174,"prover":"princess-2026-05-20+33","check":"a8e21ca2ff8dcb4c6c9e216808cd1257"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"733baebf82a55f926abe96f5341f42f1","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"580bc056864490fff7e424d3840f40cd"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"74b9afd3505f8aa3c4a334ae9a96ff3d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"e86924065cdc5b794f7818931c275b92"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"7563b8a260f53a2da2858c61338e3e09","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"ab2b091cec80d70967a3debd2f8e0a75"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"75c1bc93d70e292c3ecb2f0a1979ffee","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"27c7d622899e64eb429d4860d8087667"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"79ecdbb72efbeb4e6d8d7bd5dbefd576","status":"open","steps":77,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"dbd14e2dc275ffc9a3d44055a45d2400"}
@@ -1210,12 +1313,11 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"7d0e28c2cced8272a076650ece4f01c8","status":"open","steps":77,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"1c9b7cda9be139673c921a84753e915d"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"7d91773ac8d5186bddb5f6fa5cf1de93","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9a22074855d7c1e12d32fbf0d781a482"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"7e201e96f6bd1c1de2cc4acbac8171d2","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"6c8988ea0cccfd0f675dd470898d6360"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"7ec0f116c10f2884e459ff3f058ae2d2","status":"proved","steps":216,"prover":"princess-2026-05-20+33","check":"2e6537e7c105f6a73b5eaf10214ee983"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"7f45463b7485717fe2587997d8e6d07a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"173d62ae9f60b4270a736bdb3e10e682"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"80038c7f1e2243990d6c8d0c5205280f","status":"open","steps":122,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"5a3e6eb208d5f9277dacd9fff8f97b81"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"811cdc208dcc7007b15653e4112fd80b","status":"open","steps":0,"prover":"princess-2026-05-20+33","reason":"product of two variables","check":"15d4b74a857c0bc986f7730333d5b6cf"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"81f528d384dc6c6b5c802ad973505048","status":"open","steps":62,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"54c0a0b94d7dc49be1538f5899abc259"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"830029effd50bec3bb90c62171fa8fec","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"c3fdf0afe63a5b698ac678e54375f81e"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"83ad3846362343091e6c852eec4fde07","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"408ab23a8374639985ff0e133e0c933e"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"866d778728d02f0b1646f7e8e539ed3b","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"3245b91872bb01e20059130847aca0a0"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"86a8a8f27aec308f0f0abfb2ed4cda2f","status":"open","steps":128,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"a3a2c8b783be2a0ee297db01e7c1cc5f"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"87290660c318dd014c62923e6ffccb01","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"2d02886dde731aa2a6c5fa4e9618bfd8"}
@@ -1233,17 +1335,17 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"914d9e30e6cffa672605ec32d505a8d7","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"fa866866924459f534c820223d9c69e7"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"963c4f249aeae2fb963fa712673a990e","status":"open","steps":122,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"a92ba3a79e16c1e720340c56948f0c7b"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"96b137ab224cb8b7fee8a1f0d9cbda6e","status":"open","steps":146,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"2da59e222586ac51bcb3d701571f5617"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"974b7c8a8428fbd6f494805dd920c78d","status":"proved","steps":14,"prover":"princess-2026-05-20+33","check":"3c524ab66201bf2a19379b850c951ef2"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"9800057daec4944cf143303be43e2080","status":"open","steps":168,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"db06fe0c28e130e25bc9bf5d67a4c377"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"9a0b5a39a751d9082b59cd220def3d84","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"36e81ed569b538973d98e3afceaa4835"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"9a604f3c9e84cbdeebe5a09f9638d0d9","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"6b3830ff3c0888464bd22ba67bca57f9"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"9aefe410906edee07d22e8aad747039c","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"5a5f8189970d5ff38e826910c3595a3b"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"9c140a58615396906fc3bf1231ef21c1","status":"open","steps":22,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"6dbc9e9518f1173d676ebe0f21c7cb42"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"9c83e8f815bd57e8103eded0b3beffa8","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"93e464358bf30b1113a6b2c8d76c72e9"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"9cfde7fbb0285cf9bb21add5ae6a3c2a","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"45c6c341de19adb690aa26dfef248f29"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"9ed0dcc2f3e65ebe46016faf6ac37288","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"93616be9abce67613437e997b4956680"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"9eef1e0f3d45aae586099f34e398efa4","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"517e66b8b4ca4118361ab28bca5f9e04"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"9f3008b35e30960224761d9ee3b7553f","status":"open","steps":33,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"61e15e90600e93475ea42b00890bb152"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"a1131abed41053ad7e8ac035cdbeb900","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"71ea33f1f018ae9fb25d44938ba59108"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"a13e07630061cf1d846cf1bc14745bd2","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"381fa0e95c1ed1e521d429eae0241c3c"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"a4fd87e810a8af4a886ae5deaa5a6870","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"bad34c2d294dec2b902783463447e188"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"a6dc0e92cf0dc226e03b019f193cf86e","status":"open","steps":122,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"26e0dd8757ee7c5fcce7eedd1bb2d74c"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"a8824fcb22c3b3b98a49aa10aebfb1e9","status":"open","steps":163,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"25e945a532ac2e8245eda2617ba98691"}
@@ -1256,7 +1358,6 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"b1c9154e8a89fb6217b1dea0a60412a9","status":"proved","steps":4,"prover":"princess-2026-05-20+33","check":"6576870f9a30f51f4c36aa1479f2706e"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"b2b47d022f4a72a8868e4eaf34ce9921","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"868f4b7824e9a5bf102d50d91bad1071"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"b37dc1d8cc4aefade99d8b2dd0270f33","status":"open","steps":112,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"650123274854e3e5277cc8b44148d923"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"b558b62b49b9e70d57e4b687f907375b","status":"proved","steps":14,"prover":"princess-2026-05-20+33","check":"46f4d53dfca20a766c4ed5d01edef8fa"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"b576f0246cb6e84120f631362f193ef0","status":"open","steps":26,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"cd2a1853c8ace2a116e046f33f3cb59c"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"b5972018b7a35039f60e50504442d53e","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"74d50cf19640b082f1608807a27e195e"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"b5fcfa95cfd456656b85d3f64044e0fd","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"359bdd46d868f490e9da67d796d2d146"}
@@ -1269,7 +1370,6 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"ba87c8581a09f6881d9d48dd94bc93cd","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"d63d887088574ee0fbbfef66cea57851"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"c034e7b418fdba8c93160e2c5b98efe4","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"a6fe09b5f084966671b9a8c528c7564d"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"c038b98be8214cd233e9f84a1057b77e","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"3ed21cd1adc2d74be445f7127335b553"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"c04c502f839c79c5a82605a61f2bfbce","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"9afdf5fae3265a06bbb057ea978450f3"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"c0f27232787f091d7a7276c59c9acb4a","status":"proved","steps":6,"prover":"princess-2026-05-20+33","check":"6b191ccd6cec64484bb4dee96d858dd0"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"c1ecc9c3df12b35dc32cc3332dfa93a1","status":"open","steps":63,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"9b7767960dec2a808d9ec6108922787d"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"c30a060c691f6e4fc5d36a898e0d7f81","status":"proved","steps":25,"prover":"princess-2026-05-20+33","check":"77c1d5dcd87ce82ffaca0249d836e974"}
@@ -1287,10 +1387,11 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"d1c76c60c4638adcb344d1ae4019cf64","status":"open","steps":135,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"c18b77a196b58e508108662ec2db9b7f"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"d4106766377546dcfa2762a8c47d1c95","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"81feabc11236f258b507a8d0d3725c84"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"d5a58a7da835da8eaf07747f184d65ba","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"df57fb1caeb0c6bcbc43598253c1cf39"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"d86b144d8048f3b54d55dfd570e4e091","status":"proved","steps":216,"prover":"princess-2026-05-20+33","check":"b0896e51835d923438eebd454f375669"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"d91ff50b81eda4d3c10c5adb02b315da","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"c326ca47f958ee8d229d9e38d7d43fd5"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"da598eb323fd72c17c0f05c8235cb9a4","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"6fc343d79e48236a65d55229efcf59d2"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"dcb3c7fbb57b6a14615581c374a7ef28","status":"open","steps":168,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"49eefbc379daf6eceaac44604858c9a4"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"dd55a2533b49354f783377fd64e088db","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"b5c1a26a0512a0e6924b71d5b76825ab"}
-{"kind":"goal","file":"walnut_fdk.fixed","key":"dd57b7a63467ee9a4d48d04ead23a0f3","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"39aeb4e96b1db2097fde7540020dcca9"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"de84955c031ce1ec7b447705311965bd","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"9ff76d0ce1de204199137217d9704cf4"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"df62e774989e90b175d7056981926383","status":"open","steps":39,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"a5995289122ecf733808ec1cf8f79c40"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"e03b571b2887ad0f4c3bfe64de47bd44","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"aa98f48869f200f2f3762c4fc3358019"}
@@ -1312,6 +1413,7 @@
 {"kind":"goal","file":"walnut_fdk.fixed","key":"f8f26c759b36eea41d863f5fe31e9fd8","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"bdc5fd8cbf776f835aeaa889249bb795"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"f94633c988bd923c262e664f072fac7d","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"7f65a1250a2c70a9841edaf539f69004"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"f96346cd99827892623f1bbabe6712dc","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"e6164063159e0aca76c9cc02f7e95579"}
+{"kind":"goal","file":"walnut_fdk.fixed","key":"fa7a951a60275f48b039ae8986eb2247","status":"proved","steps":2,"prover":"princess-2026-05-20+33","check":"abaa90136652fb208d80b647499ca298"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"fd5bddb0be3297e904e491c6857c5573","status":"proved","steps":1,"prover":"princess-2026-05-20+33","check":"df63f94dfe87cdb426506e302808ca38"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"fe14ad9afa4be79ccd092800ba3cb1f1","status":"proved","steps":0,"prover":"princess-2026-05-20+33","check":"3c041c66217e274ed3c8c03cea3d0f67"}
 {"kind":"goal","file":"walnut_fdk.fixed","key":"ffdc914d939f8beb94d8369367d9cef4","status":"open","steps":41,"prover":"princess-2026-05-20+33","reason":"countermodel has uninterpreted symbols","check":"49ff33c00bc1f1335f666fefe5595b79"}

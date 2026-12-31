@@ -20,7 +20,7 @@ fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 
     ).fold((i) -> i, (i) -> i)
 ```
 
-That it ends is proved now (`spec/type_system.md` Rule 7.4.i, shape 1). Two facts were missing:
+That it ends is proved now (`spec/type_system.md` Rule 7.4.i). Two facts were missing:
 
 1. **The read is safe.** Inside the step, `i` is a position of `parent`. Without it `parent.at(i)` can perform
    `OutOfBounds`, and such a step does not fuse with the `fold` (Rule 7.4.b.1, condition 4). With
@@ -31,8 +31,8 @@ That it ends is proved now (`spec/type_system.md` Rule 7.4.i, shape 1). Two fact
 
 `typer/UnfoldBounds.scala` already gives a step the premise `c <= start` where every recursive seed is `c - k`, `c` or
 a constant. The change is one more transition: a seed that a condition on the way compares with the counter, `p < c`,
-does not increase it, and one with `p > c` does not decrease it. The test is the one that shape 1 of Rule 7.4.i makes,
-so the two share it.
+does not increase it, and one with `p > c` does not decrease it. Since 2026-12-31 the prover shows which way a seed goes,
+as it shows a measure of Rule 7.4.h, and the two share the code (`typer/Ranking.scala`).
 
 - Here: `i <= start`, the parameter's refinement gives `start < parent.size()`, so `parent.at(i)` is safe.
 - Sound by induction on the depth, as the existing cases. The guard compares the new seed with the old, so nothing is

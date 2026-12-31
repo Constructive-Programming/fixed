@@ -124,6 +124,14 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
     val found = errors(src)
     assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)
 
+  test("a seed that stays where it starts is found so in each round, also where one bound would give the other"):
+    val src = chain + "fn stays() -> u32 =\n" +
+      "    Chain.unfoldN(9, 1 is u32, Chain.End(0), (k, build) ->\n" +
+      "        if k == 0: Chain.Next(0, build(k.wrappingAdd(1)))\n" +
+      "        else: Chain.Next(100 / k, build(k))\n" +
+      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    assertEquals(errors(src), Nil)
+
   private val board =
     "data Board:\n    State(rows: u32, cols: u32, left: u32, right: u32, bit: u32)\n\n" +
       "fn available(s: Board) -> bool with DivideByZero =\n" +
@@ -214,6 +222,7 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
       walk("if p < c: Path.Up(5000, build(p)) else: Path.First(c)", "(a) -> a, (t, r) -> t"),
       walk(usual, "(a) -> a, (t, r) -> r.wrappingAdd(1)"),
       walk(usual, "(a) -> 1001, (t, r) -> r"),
+      walk("if p < c: Path.Up(p, build(p)) else: other").replace("next: u64 -> u64)", "next: u64 -> u64, other: Path)"),
       walk(usual, form = "unfoldN(9, i, Path.First(1001), ")
     )
     breaks.foreach(p => assertEquals(errors(p).map(_._1).distinct, List(DiagCode.E107), p))

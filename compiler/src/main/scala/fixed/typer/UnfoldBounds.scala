@@ -137,32 +137,30 @@ object UnfoldBounds:
         tails <- collectTails(step.body, env)
         seeds <- collectAll(tails, { case (tail, at) => seedsOf(s, owner, tail, at) }).map(_.flatten)
         bounds <- if shape.components.isEmpty then Some(Nil) else boundsFor(s, shape, seeds, how, args, caller)
+        termination = UnfoldTermination(s, step)
       yield SeedFacts(shape.components.flatMap { c =>
-        startOf(s, owner, shape, c, step, caller)(bounds.find(_.path == c.path))
+        val at = shape match
+          case _: PrimShape  => Nil
+          case t: TupleShape => List(Origins.Step(None, c.index, t.size))
+          case d: DataShape  => List(Origins.Step(Some(d.variant), c.index, d.fieldCount))
+        startOf(s, c, caller)(bounds.find(_.path == c.path))(termination.keeps(owner, step, at, _))
       })
 
-  /** `known` of component `c`, with its start as a bound where no recursive seed passes it ([[UnfoldTermination.moves]])
+  /** `known` of component `c`, with its start as a bound on each side where no recursive seed passes it, as `keeps` says,
     * and nothing better is known.
     */
-  private def startOf(
-      s: TyperState,
-      owner: SymbolId,
-      shape: Shape,
-      c: Component,
-      step: Trees.LambdaExpr,
-      caller: Map[String, SymbolId]
-  )(known: Option[SeedBound]): Option[SeedBound] =
-    val at = shape match
-      case _: PrimShape => Nil
-      case _            => List(c.index)
-    val b = known.getOrElse(SeedBound(c.path, c.vt.spelling, None, None, None, None, None))
-    val start = constInCaller(s, c.init, caller).toLeft(SeedTerm(c.init, caller, BigInt(0)))
-    UnfoldTermination.moves(s, owner, step, at) match
-      case Some(UnfoldTermination.Dir.Down) if b.upper.isEmpty && b.upperFrom.isEmpty =>
+  private def startOf(s: TyperState, c: Component, caller: Map[String, SymbolId])(known: Option[SeedBound])(
+      keeps: CmpOp => Boolean
+  ): Option[SeedBound] =
+    val b = known.getOrElse(SeedBound(c.path, c.vt.spelling))
+    val start = constInCaller(s, c.init, caller).toLeft(SeedTerm(c.init, caller))
+    val above =
+      if b.upper.isEmpty && b.upperFrom.isEmpty && keeps(CmpOp.Le) then
         Some(b.copy(upper = start.left.toOption, upperFrom = start.toOption))
-      case Some(UnfoldTermination.Dir.Up) if b.lower.isEmpty && b.lowerFrom.isEmpty =>
-        Some(b.copy(lower = start.left.toOption, lowerFrom = start.toOption))
-      case _ => known
+      else known
+    if b.lower.isEmpty && b.lowerFrom.isEmpty && keeps(CmpOp.Ge) then
+      Some(above.getOrElse(b).copy(lower = start.left.toOption, lowerFrom = start.toOption))
+    else above
 
   private def shapeOf(s: TyperState, seedType: Type, seedArg: Tree): Option[Shape] =
     s.unifier.resolve(seedType) match

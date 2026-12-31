@@ -1,11 +1,12 @@
 package fixed.typer
 
-import cats.Monad
 import fixed.ast.*
 import fixed.ast.Trees.*
 import fixed.core.SymKind
 import fixed.diagnostics.{DiagCode, Diagnostic, Severity}
 import fixed.source.Span
+
+import Lists.traverse
 
 /** A requirement that an effect stands for where a call does not prove it (`spec/effects.md` Rule E3.6.e.16): `fn dot(a:
   * Line, b: is Line + sameSizeAs(a) else OutOfBounds)`. The program is typed as if there were no `else`. Each call that
@@ -171,13 +172,6 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
       case _                                                          => None
 
 private[typer] object Requirements:
-  extension [A](xs: List[A])
-    /** Traverse with the first failure in order, for Option and Either. Cats’ list traversal uses
-      * `cats.Later`, whose lazy field calls Unsafe and warns on stderr in the native image.
-      */
-    private def traverse[F[_], B](f: A => F[B])(using m: Monad[F]): F[List[B]] =
-      xs.foldRight(m.pure(List.empty[B]))((x, rest) => m.flatMap(f(x))(y => m.map(rest)(y :: _)))
-
   /** Calls by place, each with the parameters whose requirements are not proved, and why. */
   type Calls = Map[Span, List[(String, String)]]
 

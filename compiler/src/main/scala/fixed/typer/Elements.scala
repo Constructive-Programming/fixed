@@ -126,7 +126,8 @@ private[typer] object Elements:
       case Type.ArrowType(_, ret, _) => ret
     }.map(s.unifier.resolve).flatMap { case Type.PrimType(p) => bounded(p); case _ => None }.getOrElse(VarType.I64)
     val value = Invariants.Value.Num(Term.Var(element))
-    val _ = g.adopted(Obligation(List(element -> vt), List(g.inRange(Term.Var(element), vt)), Formula.Lit(true)))
+    val _ =
+      g.adopted(Obligation(List(element -> vt), List(Conditions.inRange(Term.Var(element), vt)), Formula.Lit(true)))
     known.flatMap(q => g.claim(single(q), value).toOption).foreach(fs =>
       g.adopted(Obligation(Nil, fs, Formula.Lit(true)))
     )

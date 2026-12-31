@@ -481,7 +481,7 @@ What it found in the compiler, none of it worked around in the program:
    - The step then called itself through two functions that only call on, and `Forks` looks for direct calls. `Forwarders` makes such a call a direct one, where it leads back to its caller.
 
    Now the kernel makes 34,232 cells, none of them a closure, and no `dup`. The build of a tree of a cube of 512 alone takes 54 million cycles in place of 104, on one thread. The cycles of the whole kernel do not change on one thread, as the build is 2 % of them.
-2. **A seed that is a record is seen to run out only where a `match` takes it apart.** Mended on 2026-12-30. With `at.side` in place of `match at: Cube.Cube(x, y, z, side)` the same `unfold` performed `Diverge`, though Rule 7.4.i, case 1, admits a counter in a single-variant wrapper. The check followed names and patterns to a part of the seed; now it follows the read of a field too (`readInfo` in `typer/UnfoldTermination.scala`).
+2. **A seed that is a record is seen to run out only where a `match` takes it apart.** Mended on 2026-12-30. With `at.side` in place of `match at: Cube.Cube(x, y, z, side)` the same `unfold` performed `Diverge`, though Rule 7.4.i, case 1, admits a counter in a single-variant wrapper. The check followed names and patterns to a part of the seed; now it follows the read of a field too (since 2026-12-31 in `typer/Origins.scala`, for recursive functions as well).
 
 ## 7. Decisions for the owner
 

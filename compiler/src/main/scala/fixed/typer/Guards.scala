@@ -17,33 +17,50 @@ object Guards:
   /** An earlier guarded case: its pattern, its guard, and the scope the guard was typed in. */
   final case class Earlier(pattern: Tree, guard: Tree, scope: Map[String, SymbolId])
 
-  /** A `match`'s scrutinee of type `t`, and the binding it is, if it is one. */
-  final case class Scrutinee(t: Type, root: Option[SymbolId])
+  /** A `match`'s scrutinee of type `t`, and the binding that it is or is a field of, if it is one. */
+  final case class Scrutinee(t: Type, root: Option[(SymbolId, Path)])
 
   object Scrutinee:
     /** `scrutinee` of type `t`, read in `outer`. */
     def of(s: TyperState, scrutinee: Tree, t: Type)(using outer: Context): Scrutinee =
-      val root = Trees.bare(scrutinee) match
+      def part(e: Tree): Option[(SymbolId, Path)] = Trees.bare(e) match
         case Trees.Ident(n, _) =>
-          outer.lookup(n).filter(id => Set(SymKind.Local, SymKind.ValueParam)(s.symbols(id).kind))
+          outer.lookup(n).filter(id => Set(SymKind.Local, SymKind.ValueParam)(s.symbols(id).kind)).map(_ -> Nil)
+        case m: Trees.MethodCall =>
+          for
+            step <- Origins.field(s, m)
+            (root, path) <- part(m.receiver)
+            of <- s.typeOf(m.receiver)
+          yield (root, path :+ (step -> of))
         case _ => None
-      Scrutinee(t, root)
+      Scrutinee(t, part(scrutinee))
 
-  /** `ci`, the context of a case with pattern `pat` on `sc`, with its binders as paths of the scrutinee binding. */
+  /** `ci`, the context of code after pattern `pat` took `sc` apart, with its binders as paths of the scrutinee binding. */
   def paths(s: TyperState, sc: Scrutinee, pat: Tree, ci: Context): Context =
-    val named = sc.root.toList.flatMap { d =>
-      pat match
-        case Trees.BinderPat(n, _)   => ci.lookup(n).map(_ -> (d, "")).toList
-        case p: Trees.DataVariantPat =>
-          variant(s, p, sc.t)(using ci).toList.flatMap { v =>
-            val within = if only(s, sc.t) then "" else s"/${v.name}"
-            p.fields.getOrElse(Nil).zip(s.symbols.fieldsOf(v.id).toList).collect {
-              case (Trees.BinderPat(n, _), f) => ci.lookup(n).map(_ -> (d, s"$within.${f.name}"))
-            }.flatten
-          }
-        case _ => Nil
-    }
+    val named = sc.root.toList.flatMap((root, path) =>
+      parts(s, pat, sc.t)(using ci).map((id, more) => id -> (root -> (path ++ more)))
+    )
     ci.copy(paths = ci.paths ++ named)
+
+  /** The names that pattern `p` of a value of type `t` binds, each with where the part it names stands in the value. */
+  def parts(s: TyperState, p: Tree, t: Type)(using ctx: Context): List[(SymbolId, Path)] =
+    def within(variant: Option[SymbolId], size: Int, ps: List[(Tree, Int)]) = ps.flatMap((q, i) =>
+      parts(s, q, s.typeOf(q).getOrElse(Type.NeverType)).map((id, path) =>
+        id -> ((Origins.Step(variant, i, size) -> t) :: path)
+      )
+    )
+    p match
+      case Trees.BinderPat(n, _)   => ctx.lookup(n).map(_ -> Nil).toList
+      case Trees.TuplePat(ps, _)   => within(None, ps.size, ps.zipWithIndex)
+      case v: Trees.DataVariantPat =>
+        val ps = v.fields.getOrElse(Nil)
+        variant(s, v, t).toList.flatMap(found => within(Some(found.id), ps.size, ps.zipWithIndex))
+      case Trees.StructDestructurePat(_, ps, _, _) =>
+        Ranges.dataType(s, t).flatMap(s.symbols.variantsOf(_).nextOption()).toList.flatMap { v =>
+          val names = s.symbols.fieldsOf(v.id).map(_.name).toList
+          within(Some(v.id), names.size, ps.map((n, q) => q -> names.indexOf(n)))
+        }
+      case _ => Nil
 
   /** The premises `earlier` gives a case with pattern `pat` on a scrutinee of type `t`, each with its scope. */
   def premises(s: TyperState, earlier: List[Earlier], pat: Tree, t: Type)(using

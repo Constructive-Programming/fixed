@@ -556,6 +556,14 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.Measure.kids_end
 
+/-- info: 'Fixed.Measure.quick_ends' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.quick_ends
+
+/-- info: 'Fixed.Measure.fold_tree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.fold_tree
+
 /-- info: 'Fixed.Packages.export_needs_witness' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Packages.export_needs_witness

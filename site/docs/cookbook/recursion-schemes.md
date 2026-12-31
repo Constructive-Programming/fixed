@@ -6,7 +6,8 @@ Recursion goes through the data type's derived `fold`, `unfold` and
 structural: each call around the cycle passes a strict sub-value bound
 by a `match` on a parameter, or the parameter whole, and every way round
 has at least one call that passes something smaller. A smaller integer
-counts too ([below](#recursion-on-an-integer)). So `fn left = via(self)` in a satisfaction,
+counts too ([below](#recursion-on-an-integer)), and so does a
+[smaller list or tree](#a-smaller-value-that-is-no-part). So `fn left = via(self)` in a satisfaction,
 with `via` matching its tree and calling `l.left()` on a branch, is
 structural.
 Other recursion between functions needs `with Diverge`; without it,
@@ -114,7 +115,8 @@ fn oddsOnto(n: u64, old: List of u64) -> List of u64 =
 ```
 
 `oddsOnto(5, [100])` is `[5, 3, 1, 100]`. An `unfold` ends if the
-compiler sees each seed run out, as `k - 1` does here; otherwise it
+compiler sees each seed run out, as `k - 1` does here, by the rules for
+[recursive functions](#structural-recursion); otherwise it
 performs `Diverge`. `unfoldN(limit, seed, end, step)` needs no such
 proof: `build` gives `end` at depth `limit`.
 
@@ -426,6 +428,36 @@ rec fn merge(xs: List of u64, ys: List of u64) -> List of u64 =
             List.Cons(y, u) => if x < y: List.Cons(x, merge(t, ys)) else: List.Cons(y, merge(xs, u))
 ```
 
+## A smaller value that is no part
+
+A quicksort calls itself with lists that are no parts of its parameter,
+but lists that `filter` makes:
+
+```fixed
+rec fn sorted(xs: List of u64) -> List of u64 =
+    match xs:
+        List.Nil => List.Nil
+        List.Cons(h, t) =>
+            let above = sorted(t.filter((x) -> x >= h))
+            sorted(t.filter((x) -> x < h)).foldRight(List.Cons(h, above), (x, r) -> List.Cons(x, r))
+```
+
+The compiler counts constructors. `filter` keeps some of the elements of
+`t`, so its list is no longer than `t`, which is shorter than `xs`. It
+reads this from the body of `filter`, as it would from that of your own
+function: `t.map(f)`, a function that drops the first elements, or a list
+of trees still to visit serve in the same way.
+
+```fixed
+rec fn sum(todo: List of (Tree of u64), total: u64) -> u64 with Overflow =
+    match todo:
+        List.Nil => total
+        List.Cons(Tree.Branch(left, x, right), rest) =>
+            sum(List.Cons(left, List.Cons(right, rest)), total + x)
+        List.Cons(Tree.Leaf(x), rest) => sum(rest, total + x)
+        List.Cons(Tree.Empty, rest) => sum(rest, total)
+```
+
 ## Recursion on an integer
 
 A function may also call itself with a smaller integer. The compiler
@@ -462,6 +494,32 @@ The compiler takes a comparison that the function tests, here `i >= n`
 or `low >= high`, and proves that the distance between its two sides is
 at least 0 and falls. The sides are made of parameters, `let`s, names
 bound outside the function, constants, sizes, `+`, `-` and `*`.
+
+The bound may be the size of an array that each call changes, since `set`
+keeps the size. A counter may also be a field of a record or an element
+of a tuple:
+
+```fixed
+rec fn squares(a: Array of u64, i: u64) -> Array of u64 with Overflow =
+    if i < a.size(): squares(a.set(i, i * i), i + 1) else: a
+
+data Fib:
+    Fib(left: u64, now: u64, next: u64)
+
+rec fn fib(at: Fib) -> u64 with Overflow =
+    if at.left == 0: at.now else: fib(Fib.Fib(at.left - 1, at.next, at.now + at.next))
+```
+
+A generic function is judged at each type it is called with, since a
+bound like `Integral` gives laws and no range:
+
+```fixed
+rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow =
+    if i < n: up(i + 1, n) else: i
+```
+
+A `pub fn` may be called at any type by another package, so there such a
+counter needs `with Diverge`.
 
 A function may have several counters, and several functions may count
 together:
