@@ -6,7 +6,7 @@
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-31
 
-**Changes from v0.5.98.** Rule PR8.2.b: `s.concat(x.show())` for a `u32` `x` writes the digits at the end of the text it makes, and makes no text for `x.show()` alone. Rule MM14.3: a handler whose whole continuation is known makes no continuation cell. No program changes its result.
+**Changes from v0.5.98.** Rule PR8.2.b: `s.concat(x.show())` for a `u32` `x` writes the digits at the end of the text it makes, and makes no text for `x.show()` alone. Rule MM14.3: a handler whose whole continuation is known makes no continuation cell. Rule MM3.4: a list that the same function writes out and folds may not be built. Rules MM5.4, MM5.5, MM6.1 to MM6.4, MM16.1, MM16.2, MM18.5 and PR7.3.a say what of them is not built. No program changes its result.
 
 **Changes from v0.5.97.** The memory report lists codata that is built, under `unfused` (`spec/type_system.md` Rule 7.7.d).
 
@@ -291,7 +291,7 @@ The reason is cost: a small value without references gains nothing from a cell a
 
 ### 3.4 Values only read are not built (Rule MM3.4)
 
-A value built by a constructor is **not materialised** when, in the function that builds it, each of its uses is a read of one of its fields or a `match` on it: it has no cell, on the heap or on a frame, and no header. Each field read takes the value the constructor was given, and each `match` takes the branch of the variant built; a reference field is an ordinary variable, counted as any other. Any other use keeps the cell: a return (also through a branch), a capture by a closure, a field of another value, an argument of a call, an abort's payload, a hole into one of its fields (§7.1), a `clone` (Rule MM5.5.a: its result is a heap cell, also where it is only read). A name for the same value is not a use of its own: a `match` pattern that binds the whole value names the value, so its uses are the value's uses. Before the rule is applied, a call of a **reader** is inlined where that makes the value only read: a reader is a function that calls no other function (a runtime operation, such as `show` of a number, is not a call here), builds no closure, takes no witness, table or value of parameter type, and is neither `fip` nor a baseline version (Rule CM3.1), so that its parameters and result have the types of the call's; its call is inlined where it is passed a value its caller builds and both only read it, or where it returns a value it builds and the caller only reads the result. A value placed in another that is not materialised is then only read too, so a record of records only read is not materialised at all. Where every branch of an `if` or a `match` builds the value, and the one use of the result is a `match` right after it, that `match` moves into the branches first, each of which then takes the case of the variant it builds; it does not where two branches would take the same case, whose code would be there twice. So `let o = if c: Maybe.Just(x) else: Maybe.Nothing` and then a `match` on `o` builds nothing. The rule is applied after fusion (`spec/type_system.md` Rule 7.4.b.1), before classes are assigned (§5), so a value that is kept is classed and placed as before. An immediate (§3.3) has no cell anyway; the rule does not see it. A constructor of an instance whose layout its arguments' witnesses decide (`spec/compilation_model.md` Rule CM3.7) is taken by the rule as a cell is: whether it would be a cell or an immediate, a value only read needs neither.
+A value built by a constructor is **not materialised** when, in the function that builds it, each of its uses is a read of one of its fields or a `match` on it: it has no cell, on the heap or on a frame, and no header. Each field read takes the value the constructor was given, and each `match` takes the branch of the variant built; a reference field is an ordinary variable, counted as any other. Any other use keeps the cell: a return (also through a branch), a capture by a closure, a field of another value, an argument of a call, an abort's payload, a hole into one of its fields (§7.1), a `clone` (Rule MM5.5.a: its result is a heap cell, also where it is only read). A name for the same value is not a use of its own: a `match` pattern that binds the whole value names the value, so its uses are the value's uses. Before the rule is applied, a call of a **reader** is inlined where that makes the value only read: a reader is a function that calls no other function (a runtime operation, such as `show` of a number, is not a call here), builds no closure, takes no witness, table or value of parameter type, and is neither `fip` nor a baseline version (Rule CM3.1), so that its parameters and result have the types of the call's; its call is inlined where it is passed a value its caller builds and both only read it, or where it returns a value it builds and the caller only reads the result. A value placed in another that is not materialised is then only read too, so a record of records only read is not materialised at all. Where every branch of an `if` or a `match` builds the value, and the one use of the result is a `match` right after it, that `match` moves into the branches first, each of which then takes the case of the variant it builds; it does not where two branches would take the same case, whose code would be there twice. So `let o = if c: Maybe.Just(x) else: Maybe.Nothing` and then a `match` on `o` builds nothing. The cells of a list that the function writes out and that only derived `fold`s read are not built either, where the `fold` is compiled as the calls of its callbacks (`spec/compilation_model.md` Rule CM5.5, `backend/Spines.scala`). The rule is applied after fusion (`spec/type_system.md` Rule 7.4.b.1), before classes are assigned (§5), so a value that is kept is classed and placed as before. An immediate (§3.3) has no cell anyway; the rule does not see it. A constructor of an instance whose layout its arguments' witnesses decide (`spec/compilation_model.md` Rule CM3.7) is taken by the rule as a cell is: whether it would be a cell or an immediate, a value only read needs neither.
 
 The reason is cost: a record that lives in one loop step costs a cell and, if it holds references, their counts; its fields cost registers.
 
@@ -396,6 +396,8 @@ A set G of long-lived allocations is a **cohesive group** iff:
 
 A cohesive group is allocated in a fresh counted region `r` (§6.4). Typical case: a syntax tree built by an `unfold`, returned up several frames, kept for a long time and then dropped as a whole. Without `Region`, each of its cells would be a separate `Heap` object with its own header.
 
+*Not built:* the compiler finds such groups and the memory report names the class `Region`, but there are no counted regions (§6.4) yet, so their cells are on the heap, each with its own count.
+
 ### 5.5 Evacuation (Rule MM5.5)
 
 Values are immutable and have no identity, so the compiler may **copy** a value from one class to another without changing the meaning of the program. This is **evacuation**. The compiler inserts it where a value's assigned class turns out too short for a use that the analysis could not foresee at the allocation point, for example:
@@ -405,6 +407,8 @@ Values are immutable and have no identity, so the compiler may **copy** a value 
 - a subtree extracted from a packed blob to outlive it (§16.2).
 
 Evacuation makes analysis imprecision a performance cost, never a soundness hole. It is reported per site (§19).
+
+*Not built:* the compiler inserts no evacuation. Where one of these uses is possible, the value is placed on the heap when it is made. The only evacuation is the one a program asks for (Rule MM5.5.a).
 
 **Rule MM5.5.a (`clone` is evacuation asked for by the program).** A call of `clone` (`spec/stdlib.md` §4.11) yields a value of class `Heap`. Where the receiver is in another class, this is an evacuation to the heap at the place the program wrote; where the receiver is built by the expression `clone` is called on, class assignment (§5.3) gives that value the class `Heap` and nothing is copied. The program uses it for a value it knows to be long-lived where the analysis would choose a shorter class and evacuate later, perhaps more than once. The report lists these sites with the evacuations the compiler inserted (§19). (Owner's decision, fourth round of P6.)
 
@@ -435,7 +439,7 @@ warning[W110]: value copied to the heap inside a fold step
    = help: run `fixed compile --explain-memory` for the full reason chain
 ```
 
-The example shows the specified form.
+The example shows the specified form. *Not built:* since the compiler inserts no evacuation, it never gives this warning (`spec/reports.md`).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 12.
 
@@ -451,6 +455,8 @@ All regions — data stacks, lane stacks and counted regions — use one mechani
 
 No large address-space reservation is required, so the same runtime works on 32-bit, embedded, GPU and unified-memory targets. Lanes (§17) are cheap because their first chunk is small, and continuation cells (§14.3) need no stack of their own.
 
+*As built:* the two scratch stacks of each thread and lane work so, except that chunks are not aligned to their size, since nothing looks for a chunk by a pointer yet.
+
 ### 6.2 Data stacks (Rule MM6.2)
 
 Each thread and lane has two **scratch stacks** and zero or more **growable stacks**:
@@ -461,7 +467,7 @@ Each thread and lane has two **scratch stacks** and zero or more **growable stac
 
 Per-step temporaries go on a scratch stack and the growing carried value on a growable stack, so step scratch never sits above the value that has to grow. A linked value that grows cell by cell has the same problem in another form: on the same stack as the temporaries of its steps, each temporary would stay below the next cell until the caller's scope ends. The two scratch stacks keep them apart.
 
-*As built:* the scratch stacks are `fx_frame_a` and `fx_frame_b`, and `fx_frame_own` gives the one for a function's own cells from its destination. A function without the destination parameter (Rule MM7.1, "As built") keeps its own cells on the first.
+*As built:* the scratch stacks are `fx_frame_a` and `fx_frame_b`, and `fx_frame_own` gives the one for a function's own cells from its destination. A function without the destination parameter (Rule MM7.1, "As built") keeps its own cells on the first. *Not built:* growable stacks.
 
 ### 6.3 Growth and relocation (Rule MM6.3)
 
@@ -471,6 +477,8 @@ A value under construction is not observable until it is finished: data is immut
 - Two growables may share one growable stack. If the lower one must grow, it moves above the other and leaves a hole. Holes total at most the final size, so waste is bounded by 2×.
 
 **Number of growable stacks (N).** The compiler colours values under construction that are live at the same time, giving each the lowest free index (Goose's walk). Sharing a stack through relocation lets the compiler lower N at the cost of the bounded holes; the trade-off is implementation-defined until measured (§21). M10 records simultaneous growth as a requirement; M11 commits N once it knows which values are contiguous (§20.1).
+
+*Not built:* this section waits for the growable stacks.
 
 ### 6.4 Counted regions (Rule MM6.4)
 
@@ -483,6 +491,8 @@ A `Region(r)` has a descriptor holding a count and an **outset**: the set of oth
 - Owned `Heap` references held by values of `r` go on the region's drop list (Rule MM4.2), walked when the count reaches zero.
 
 Retention: one live reference into `r` keeps all of `r` alive. Rule MM5.4(3) and copy-out (§16.2) bound this.
+
+*Not built:* no region has a descriptor, a count or an outset.
 
 ### 6.5 The native stack (Rule MM6.5)
 
@@ -903,7 +913,7 @@ rec fn serve(state: State) -> ! with Console + Diverge =
 
 A call is in **tail position** when its result is the result of the function body with nothing left to do after it: it is the last expression of the body, or of a branch of an `if` or a `match` that is itself in tail position, and it is not inside a handler's body, whose handler must still be removed after it. Releases of owned values do not disturb the position: the compiler performs them before the call (§4). A call whose result is an argument of something else (`1 + f(n)`, `Cons(x, f(t))`) is not in tail position.
 
-Any other tail call carries no guarantee: the compiler may turn it into a jump and need not. Where a tail call goes round a cycle of functions (`a` calls `b` in tail position, `b` calls `a`) and the compiler does not turn it into a jump, it gives `warning[W087]: tail call to <b> in the cycle <a>, <b> takes a stack frame`, at the call. (Owner's decision, fourth round of P6: self tail calls guaranteed, plus a warning; a guarantee for every tail call stays possible later and would break no program.)
+Any other tail call carries no guarantee: the compiler may turn it into a jump and need not. Where a tail call goes round a cycle of functions (`a` calls `b` in tail position, `b` calls `a`) and the compiler does not turn it into a jump, it gives `warning[W087]: tail call to <b> in the cycle <a>, <b> takes a stack frame`, at the call. (Owner's decision, fourth round of P6: self tail calls guaranteed, plus a warning; a guarantee for every tail call stays possible later and would break no program.) *Not built:* the compiler does not give `W087` (`spec/reports.md`).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 44.
 
@@ -1110,6 +1120,8 @@ When the selected satisfier has a packed layout (nested data inline, variable-si
 
 Relative-offset links make a blob position-independent: it can be relocated (§6.3), evacuated or copied to another memory pool as plain bytes.
 
+*Not built:* no type has a packed layout with links, so there are no blobs, and nothing to copy out of one (§16.2).
+
 ### 16.2 Copy-out (Rule MM16.2)
 
 A subtree that must outlive the blob's owner is **copied out** (evacuated) into the class its use requires. It is never kept as an interior pointer. This prevents a small subtree from keeping a large blob alive.
@@ -1250,7 +1262,7 @@ An RC operation at a concrete type names the value, and the operation and why: `
 ### 18.5 Polymorphic `fip`, `fip(n)` and `fip` on members (Rule MM18.5)
 
 - **Polymorphic.** `fip` is checked on the function's one body, with every witness operation on a value of parameter type counted as an RC operation (Rule MM18.1(2)). A `fip fn` is therefore in place for every instantiation: it may move values of parameter type and may not duplicate or discard them. A call through a capability table is allowed only if the requirement is itself `fip`. Clones inherit the result.
-- **`fip(n) fn`.** As `fip fn`, except that item 1 of Rule MM18.1 allows at most `n` fresh `Heap` or `Region` cells per call, for a literal `n`. This is FP²'s `fip(n)`.
+- **`fip(n) fn`.** As `fip fn`, except that item 1 of Rule MM18.1 allows at most `n` fresh `Heap` or `Region` cells per call, for a literal `n`. This is FP²'s `fip(n)`. *Not built:* the parser takes `fip` and `fip(strict)` alone, and `fip(1) fn` is a syntax error (`P001`).
 - **On members.** The modifiers may be written on a capability method requirement, where they oblige every satisfying type, and on a `satisfies` method. *Not built:* the parser refuses `fip` in a capability body (`P014`) and in a `satisfies` block (`P016`).
 
 `fip` is the zero case of the allocation contract of `spec/cost.md` (Rule CT4.3), which also states bounds that depend on sizes. This resolves OQ-MM1.

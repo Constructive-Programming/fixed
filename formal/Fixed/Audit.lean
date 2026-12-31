@@ -20,6 +20,7 @@ import Fixed.Memory.Runtime.Spare
 import Fixed.Memory.Runtime.Results
 import Fixed.Layout
 import Fixed.LocalClause
+import Fixed.Spines
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation
@@ -916,6 +917,22 @@ import Fixed.Packages
 /-- info: 'Fixed.LocalClause.uninstalled_needs_no_border' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Fixed.LocalClause.uninstalled_needs_no_border
+
+/-- info: 'Fixed.Spines.read_eval' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Spines.read_eval
+
+/-- info: 'Fixed.Spines.fold_unfolds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Spines.fold_unfolds
+
+/-- info: 'Fixed.Spines.fold_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Spines.fold_correct
+
+/-- info: 'Fixed.Spines.part_refused' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Spines.part_refused
 
 /-- info: 'Fixed.RecursiveInline.helper_equiv' depends on axioms: [propext] -/
 #guard_msgs in

@@ -72,6 +72,13 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   of resumptions, also none, for a failure that the `handle` catches in one of them, and for a clause that fails after
   some. `uninstalled`: the copy finds the handlers of other effects that the subject found, though it installs none;
   `uninstalled_needs_no_border`: not at a border of `Handlers.lean`. Runs without an end are not covered.
+- `Spines.lean`: a `fold` of cells that the same function has made, without the cells (`backend/Spines.scala`,
+  `spec/compilation_model.md` Rule CM5.5). `read_eval`: for a Core of cells, branches, calls, and operations that may fail
+  and act on a world, running code while some of its cells are in sight leaves the same operations in the same order, with
+  the same value or failure, for any functions and number of steps. `fold_unfolds`: of the two loops of a derived `fold`
+  and any list in sight, that leaves the callbacks alone; `fold_correct`: with the result of the recursive definition.
+  `part_refused`: a list whose end is not in sight is left whole. Scope: the model, without reference counts, the limit on
+  size, or the Scala pass.
 - `Continuation.lean`: multi-prompt delimited continuations with mixed per-operation contracts
   (`spec/effects.md` Rules E3.5, E6.4, E7.4; `spec/quantities.md` Rule Q5.11). `bubble_equiv`:
   direct delimited semantics and yield-bubbling agree on every expression and observation.

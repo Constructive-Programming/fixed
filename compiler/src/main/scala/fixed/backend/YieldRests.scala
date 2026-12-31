@@ -66,8 +66,10 @@ private[backend] object YieldRests:
     /** Whether `lets` more may be added, which are then. */
     def take(lets: Int): Boolean = lets <= left.get && left.addAndGet(-lets) >= 0
 
-  /** Code of `fns` put in another place, with new names for what it binds. */
-  abstract class Moving(fns: List[Fn], tracked: String => Boolean, onFresh: (Var, Var) => Unit):
+  /** Code of `fns` put in another place, with new names for what it binds. They end in `mark`, which is of one pass, and
+    * a number: the names of two passes differ, though each counts from 1.
+    */
+  abstract class Moving(fns: List[Fn], tracked: String => Boolean, onFresh: (Var, Var) => Unit, mark: Char):
     protected val byName: Map[String, Fn] = fns.map(f => f.name -> f).toMap
     private val ids = Iterator.from(1)
     protected def next(): Int = ids.next()
@@ -83,19 +85,23 @@ private[backend] object YieldRests:
     protected def fresh(v: Var): Var = fresh(v, v.ctype)
 
     protected def fresh(v: Var, t: CType): Var =
-      val to: Var = Var(s"${v.name}$$r${next()}", t)
+      val to: Var = Var(s"${v.name}$$$mark${next()}", t)
       onFresh(v, to)
       to
 
+    protected def instead(a: Atom, sub: Map[String, Atom]): Atom = a match
+      case v: Var => sub.getOrElse(v.name, v)
+      case other  => other
+
     /** `e` with its free variables replaced as `sub` says, and every variable it binds a new one. */
-    protected def renamed(e: Expr, sub: Map[String, Atom]): Expr =
-      def atom(a: Atom): Atom = a match
-        case v: Var => sub.getOrElse(v.name, v)
-        case other  => other
+    protected def renamed(e: Expr, sub: Map[String, Atom]): Expr = Needs.copied(renaming(e, sub, _))
+
+    private def renaming(e: Expr, sub: Map[String, Atom], named: (Var, Var) => Unit): Expr =
+      def atom(a: Atom): Atom = instead(a, sub)
       e match
         case Ret(a)         => Ret(atom(a))
-        case Dup(x, b)      => Dup(x, renamed(b, sub))
-        case Drop(x, b)     => Drop(x, renamed(b, sub))
+        case Dup(x, b)      => Dup(x, renaming(b, sub, named))
+        case Drop(x, b)     => Drop(x, renaming(b, sub, named))
         case Let(x, rhs, b) =>
           val to = x.ctype match
             case CType.Slot(w) =>
@@ -107,7 +113,8 @@ private[backend] object YieldRests:
                 }
               )
             case _ => fresh(x)
-          Let(to, rhs.mapAtoms(atom).mapBranches(renamed(_, sub)), renamed(b, sub.updated(x.name, to)))
+          named(x, to)
+          Let(to, rhs.mapAtoms(atom).mapBranches(renaming(_, sub, named)), renaming(b, sub.updated(x.name, to), named))
 
     /** Whether `e`, which reads `params`, may be moved. A slot may be bound in it, as the payload of a failure, if its
       * witness is too.
@@ -133,7 +140,7 @@ private[backend] object YieldRests:
       skip: String => Boolean,
       tracked: String => Boolean,
       onFresh: (Var, Var) => Unit
-  ) extends Moving(fns, tracked, onFresh):
+  ) extends Moving(fns, tracked, onFresh, 'r'):
     private val copies = scala.collection.mutable.ListBuffer.empty[Fn]
 
     /** `fns` with rests moved, if any of them yields. */

@@ -52,6 +52,9 @@ private[backend] trait Fusion:
     */
   private[backend] val mandatoryDerived = mutable.Set.empty[String]
 
+  /** The two loops of each derived `fold` of linear data ([[Spines]]). */
+  private[backend] val foldLoops = mutable.Set.empty[String]
+
   /** The derived unfolds whose step may return `build(seed)` itself: the next seed in the layer's place. */
   private[backend] val skipping = mutable.Set.empty[String]
 

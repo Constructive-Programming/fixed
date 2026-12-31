@@ -193,6 +193,10 @@ measurement):
   adding `Diverge` of its own (while preserving any effects `step`
   performs). A right fold of a list, `para`, and effectful steps are
   not fused.
+- A `fold` with a function for each variant, or a `foldRight`, of a short
+  list that the same function writes out may build no list: only the calls
+  of its functions are left (`spec/compilation_model.md` Rule CM5.5). This
+  is no guarantee, and a left fold of such a list stays a loop.
 - The fold may be in another function the structure is passed to (a
   consumer, `fn total(xs: List of N is Numeric, z: N) -> N`), and the
   `map`s in functions between (transformers, `fn twice(xs) =

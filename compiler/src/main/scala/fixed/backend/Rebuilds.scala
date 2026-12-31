@@ -17,7 +17,7 @@ final private[backend] class Rebuilds(
     cellSize: (Var, Int) => Option[Int],
     tracked: String => Boolean,
     onFresh: (Var, Var) => Unit
-) extends YieldRests.Moving(fns, tracked, onFresh):
+) extends YieldRests.Moving(fns, tracked, onFresh, 'b'):
 
   /** A function goes only where its requests for clones weigh what they did (Rule CM5.4). */
   private lazy val depths = Versions.depths(fns)

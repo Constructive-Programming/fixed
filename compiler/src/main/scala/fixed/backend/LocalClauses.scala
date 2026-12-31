@@ -32,7 +32,7 @@ final private[backend] class LocalClauses(
     tracked: String => Boolean,
     arithmetic: Set[BigInt],
     onFresh: (Var, Var) => Unit
-) extends YieldRests.Moving(fns, tracked, onFresh):
+) extends YieldRests.Moving(fns, tracked, onFresh, 'c'):
   import LocalClauses.*
 
   /** `fns`, less those that ran before and do no more. */

@@ -32,6 +32,7 @@ cause of noise, the alignment of the code, and not over others, such as the orde
 | [Conditional increment by a choice of 0 or 1](#conditional-increment) | `inversions` at least 10% faster | refused: 2.4% |
 | [Helpers that rebuild a cell](#helpers-that-rebuild-a-cell) | about one allocation for each key inserted in `rbset`, text and build time within 5% and 10% | kept: 3,607,321 to 200,002 allocations, 16.5% faster |
 | [Handlers with no saved continuation](#handlers-with-no-saved-continuation) | the subset sum with effects at least twice as fast, and a second program that gains | kept: 7.8 times as fast, 12,579,999 to 2 allocations; the second 3.5 times as fast |
+| [A `fold` of a list written out beside it](#folds-of-a-list-in-sight) | one allocation or none for each round of the two probes with `fold`, no program of `bench` larger or slower | kept: 4,000,001 to 1 and 4,000,002 to 2 allocations, 7.5 and 8.7 times as fast |
 | [A loop variable for each field of a one-word record](#fields-of-a-one-word-record) | a second program besides GCD clearly faster, or a loop that can now use SIMD | refused: the second gains 2.7%, no loop uses SIMD |
 | [Bounds for the counts of `registration` and the sum of `temps`](#checks-that-stay) | any gain from their checks at all | refused: no gain seen with the checks taken out |
 | [Other vector settings](#vector-settings) | a setting that no kernel loses by | refused: each setting costs some kernel 3% to 12% |
@@ -62,11 +63,12 @@ right before the `concat`.
 ## First round apart
 
 `(acc * 31 + 7) % 1000003` checked its product in each round, though the remainder that each round hands to the next is
-below 1000003, and 31 times that fits. The sum had no check: the largest product that fits, plus 7, fits too. The start may be any `u64`: 595,056,260,442,243,600 passes and one more fails. `FirstStep` compiles the later
-rounds as a function of their own, and leaves out there the checks that the ranges after one round show to pass
-(`spec/compilation_model.md` Rule CM5.5). The ranges are computed once, from any values at all, so they hold after every
-round. `formal/Fixed/FirstStep.lean` proves that the split loop gives the result or the failure of the loop, that each
-range holds, and the boundary above.
+below 1000003, and 31 times that fits. The sum had no check: the largest product that fits, plus 7, fits too. The start
+may be any `u64`: 595,056,260,442,243,600 passes and one more fails. `FirstStep` compiles the later rounds as a function
+of their own, and leaves out there the checks that the ranges after one round show to pass (`spec/compilation_model.md`
+Rule CM5.5). The ranges are computed once, from any values at all, so they hold after every round.
+`formal/Fixed/FirstStep.lean` proves that the split loop gives the result or the failure of the loop, that each range
+holds, and the boundary above.
 
 LLVM unrolls a loop without checks, and the copies of a chain of remainders wait for each other: `nat_loop` was then 19%
 faster with 7% more text. The later rounds carry `llvm.loop.unroll.disable` (`LoopHints`), which is faster and smaller.
@@ -144,6 +146,73 @@ that no called function needs its handlers, is checked in `LocalClauses` and by 
 
 The pass does not remove a check that a handler is there. It leaves any handler alone for which a failure or a lookup in
 a called function would need it.
+
+## Folds of a list in sight
+
+`bench/comparison/placement` builds a list of two cells and reads it twice, a million times. With two recursive readers
+the integer list was on a frame. With two `fold`s it was on the heap and so was a copy of it. The derived `fold` of
+linear data reverses the list and then folds from its end, so that the native stack stays bounded (`spec/type_system.md`
+Rule 7.4.b.3). The first `fold` must not change the list, so it copies it; the second reverses the original in place.
+Cells reused in place are never on a frame, so all four allocations of a round were on the heap.
+
+Where the list is written out in the function that folds it, `Spines` runs the two loops while compiling
+(`spec/compilation_model.md` Rule CM5.5). It takes the branch of each cell in sight, puts the fields it was built with
+in place of the reads, and leaves the calls of the callbacks, from the last cell to the first. Then nothing reads the
+cells or their reversed copies. The pass starts from the loops that `Generated` records, and gives up on a call that
+would keep a loop or one of the cells. It puts at most 256 bindings in one function, so a list of 300 cells stays in the
+loops.
+
+`formal/Fixed/Spines.lean` proves for a small Core that what such an evaluation leaves does the same operations in the
+same order, with the same failure or value (`read_eval`), and that for the two loops and any list in sight it leaves the
+callbacks alone and gives the `fold` of Rule 7.4.a (`fold_unfolds`, `fold_correct`). That the Scala pass is this
+evaluation, and reference counts, are left to the tests (`SpinesSuite`).
+
+Medians of the CPU time of 21 pairs of runs in random order after 2 warm-ups, on one processor of a shared machine,
+with the merge with `main` (`6073fd21`) as the baseline:
+
+| `bench/comparison/placement` | Heap | Frame | Duplications | CPU time, ms |
+|---|---:|---:|---:|---:|
+| `pint`: `fold`, `u64` | 4,000,001 to 1 | 0 | 0 | 24.27 to 3.23 |
+| `pstr`: `fold`, `String` | 4,000,002 to 2 | 0 | 4,000,000 to 0 | 26.80 to 3.07 |
+| `rint`: recursion, `u64` | 1 | 2,000,000 | 0 | 7.51 to 7.49 |
+| `rstr`: recursion, `String` | 2,000,002 | 0 | 2,000,000 | 15.77 to 15.86 |
+
+The same holds for lists of 1 to 5 cells read 1 to 3 times. Before, each of these 15 programs took one allocation for
+each cell and each read.
+
+With this pass alone switched off and on, the LLVM code of the 341 programs of `bench`, `examples` and the mode tests that
+build as one file is the same but for eleven: `pint` and `pstr` (8.7% and 9.1% less text) and nine mode tests (6.3% less to
+1.6% more). So it gives nothing to the other benchmarks, which do not fold lists that they write out.
+
+A wider form, which also put any small function that matches on a cell in place of its call, was refused. It changed what
+35 tests check: readers that the reader rule (`spec/memory_management.md` Rule MM3.4) leaves alone on purpose, copies for
+kept values, and `fip` refusals.
+
+### What stays on the heap
+
+The memory report of `6073fd21` for the programs of `bench` and `examples` (70 of 77; seven examples give none) lists 443
+allocation sites:
+
+| Class | Sites | On a frame or in a destination | On the heap |
+|---|---:|---:|---:|
+| `Region` | 36 | 0 | 36 |
+| `Frame` | 60 | 20 | 40 |
+| `Dest` | 221 | 36 | 185 |
+| `Heap` | 126 | 1 | 125 |
+
+These count places in the programs, not allocations. None of the following was changed. Each needs a design of its own:
+
+- A frame cell that holds a borrowed heap reference, and frame cells reused in place (F2 and F3 in
+  `docs/decisions/P6-resolution-round-2026-11-20.md`). They would put `rstr`, and folds of lists that come from
+  elsewhere, on frames. Both change what a reset of a frame may forget and which cells `Reuse` may meet, which the
+  counted checker and the tests of the runtime rule out today.
+- A bounded copy to the heap at the end of a scope (F4), and with it `W110`.
+- A value that a loop carries is always long-lived (`spec/memory_management.md` Rules MM5.1 and MM5.2), also where each
+  round lets go of the one before.
+- Counted regions, which the class `Region` is for.
+
+`spec/memory_management.md` now says of each of these and of growable stacks, blobs, `fip(n)` and `W087` that it is not
+built.
 
 ## Fields of a one-word record
 

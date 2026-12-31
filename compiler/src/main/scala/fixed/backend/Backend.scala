@@ -339,7 +339,17 @@ object Backend:
         lower.spans.get(from.name).foreach(lower.spans(to.name) = _)
         if lower.yieldTables(from.name) then lower.yieldTables += to.name
       val running = (fns: List[Fn]) => Core.running(fns, versionRoots)
-      val inlined = if recursiveInline then RecursiveInline(apart, inFip, tracked, copyMeta) else apart
+      val inlined =
+        if !recursiveInline then apart
+        else
+          val unfolded = Spines(
+            apart,
+            tracked,
+            copyMeta,
+            f => lower.foldLoops(Steps.origin(f)),
+            f => inFip(f) || Forks.lane(f)
+          ).run(running)
+          RecursiveInline(unfolded, inFip, tracked, copyMeta)
       val yielding = if unit.packageName.isEmpty && recursiveInline then
         Yields.yieldingFunctions(inlined, lower.yieldSites.toMap, lower.yieldTables.toSet)
       else Set.empty[String]

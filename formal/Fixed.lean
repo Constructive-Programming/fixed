@@ -38,6 +38,7 @@ import Fixed.Memory.Runtime.Spare
 import Fixed.Memory.Runtime.Results
 import Fixed.Layout
 import Fixed.LocalClause
+import Fixed.Spines
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation

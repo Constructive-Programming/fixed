@@ -54,6 +54,14 @@ library, that proves properties of small models of Fixed.
   handlers that the subject found, except at a border (`uninstalled`,
   `uninstalled_needs_no_border`). Runs without an end are not covered.
 
+- **A fold of a list in sight.** Where a function writes out a list and
+  folds it, the compiler may run the loops of the `fold` itself and leave
+  only the calls of its functions. For a small core language, what is left
+  does the same operations in the same order, with the same value or failure
+  (`read_eval` in `formal/Fixed/Spines.lean`). For any such list no loop and
+  no cell is left (`fold_unfolds`), and the result is that of the recursive
+  definition (`fold_correct`). Reference counts are not part of this model.
+
 - **The runtime heap.** A model of the compiler's C runtime, function by
   function: moved fields, static and frame cells, fields filled after their
   cell is built, cells rebuilt in place. Whatever a program does within the

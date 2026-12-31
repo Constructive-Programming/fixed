@@ -32,6 +32,11 @@ and output, so the baseline need not be zero. Both string inputs gave
 the same counts. These counts describe the whole run, whereas
 `--explain-memory` reports static allocation sites.
 
+Since then the compiler unfolds a derived fold of a list written out in the
+same function. `pint` makes 1 heap allocation and `pstr` 2, for the input
+and output, with no frame cell and no duplication. The recursive readers
+keep the counts above.
+
 See the [compiler performance record](../../../docs/plans/compiler-performance.md)
 for the scope of the optimization and the cases that still require general
 fold lowering.
