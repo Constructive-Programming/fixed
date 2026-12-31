@@ -52,19 +52,18 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
   private def valuesOf(d: SymbolId): List[Type] =
     symbols.valueParamsOf(d).map(p => Type.ValueArg(SymbolicTerm.BoundVar(p)))
 
-  private val represented = mutable.HashMap.empty[List[Type], Option[Type]]
+  /** The type of each bound set met, or its candidates that give different results with nothing to choose one. */
+  private val represented = mutable.HashMap.empty[List[Type], Either[List[Denotation], Type]]
 
-  /** The bound sets [[satisfying]] found candidates for that give different results, with nothing to choose one. */
-  private val differing = mutable.HashMap.empty[List[Type], List[Denotation]]
-
-  private def caps(bounds: List[Type]): Option[Type] = represented.getOrElseUpdate(bounds, satisfying(bounds))
+  private def caps(bounds: List[Type]): Option[Type] =
+    represented.getOrElseUpdate(bounds, satisfying(bounds)).toOption
 
   /** The candidates of bound `t` that give different results and that nothing chooses between (`spec/type_system.md`
     * Rule 6.5.5.a), or none.
     */
   def undecided(t: Type): List[Denotation] =
     val bounds = Representation.bounds(t)
-    if bounds.isEmpty || caps(bounds).isDefined then Nil else differing.getOrElse(bounds, Nil)
+    represented.getOrElseUpdate(bounds, satisfying(bounds)).left.getOrElse(Nil)
 
   /** The data types of the values the program gives a field whose type is a bound, by the field's
     * [[Representation.closedBounds]]: each restricts that choice point to its type (`spec/type_system.md` Rule 5.1.2).
@@ -84,7 +83,7 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
       yield Representation.closedBounds(unit, bound) -> held
     pairs.groupMap(_._1)(_._2).view.mapValues(_.toSet).toMap
 
-  private def satisfying(bounds: List[Type]): Option[Type] =
+  private def satisfying(bounds: List[Type]): Either[List[Denotation], Type] =
     val wanted = Members.expandAliases(symbols, bounds).collect { case Type.CapRef(c, args, _) => (c, args.map(apply)) }
 
     /** `d` at the arguments its satisfactions bind from the bounds' ([[bound]]), else at the arguments the bounds give
@@ -107,7 +106,7 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
     val closedKey = Representation.closedBounds(unit, wanted.map(_._1))
     val overridden = selections.get(closedKey).flatMap(id => found.find(_.id == id))
     overridden match
-      case Some(d) => Some(at(d))
+      case Some(d) => Right(at(d))
       case None    =>
         val fallback = Set("Parsed", "Decoded", "Array", "Raster").flatMap(symbols.prelude.get)
         val preferred = found.filterNot(d =>
@@ -116,19 +115,18 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
           )
         )
         preferred match
-          case List(d) => Some(at(d))
+          case List(d) => Right(at(d))
           case Nil     =>
             wanted match
-              case List((c, args)) if constructor(c).isDefined => Some(Type.CapRef(c, args))
-              case _                                           => None
+              case List((c, args)) if constructor(c).isDefined => Right(Type.CapRef(c, args))
+              case _                                           => Left(Nil)
           case many =>
             placed.getOrElse(closedKey, Set.empty).toList.flatMap(id => many.find(_.id == id)) match
-              case List(d) => Some(at(d))
+              case List(d) => Right(at(d))
               case _       =>
                 val differ =
                   many.exists(d => closedKey.exists(c => unit.typing.exists(Satisfaction.rounds(_, d.id, c))))
-                if differ then differing(bounds) = many
-                None
+                Left(if differ then many else Nil)
 
   /** The parameters of `d` that a satisfaction of `d` binds where it reaches `cap` at `args`: `Array satisfies
     * RandomAccess of (A, u64)` against `RandomAccess of (f32, u64)` binds `A` to `f32`, also through `extends`

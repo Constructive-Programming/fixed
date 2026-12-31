@@ -201,7 +201,7 @@ final case class ExportedSatisfies(
     contentHash: String,
     visible: Boolean = true,
     items: List[String] = Nil,
-    rounds: Boolean = false
+    rounds: Boolean
 )
 
 final case class PackageExports(

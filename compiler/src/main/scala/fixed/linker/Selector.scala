@@ -486,13 +486,13 @@ object Selector:
       positive.map((m, w) => w * valueOf(m)).sum / sumW
     else members.map(valueOf).min
 
-  /** Disambiguation (`spec/type_system.md` Rule 6.5.5). Never halts on a tie. */
   /** Viable candidates that give different results, which no score may choose between (`spec/type_system.md` Rule
     * 6.5.5.a): one of them rounds its values in a capability of the bound set.
     */
   private def differing(cp: ChoicePoint, viable: List[Candidate]): Boolean =
     viable.size > 1 && viable.exists(c => cp.canonicalBounds.exists(c.roundedBounds))
 
+  /** Disambiguation (`spec/type_system.md` Rule 6.5.5). Never halts on a tie. */
   private def disambiguate(
       cp: ChoicePoint,
       viable: List[Candidate],

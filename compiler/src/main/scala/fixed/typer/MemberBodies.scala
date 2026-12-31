@@ -45,7 +45,7 @@ object MemberBodies:
   val empty: MemberBodies = MemberBodies(Map.empty, Map.empty)
 
   /** The member of `Numeric` that each arithmetic operator runs. */
-  private val operators =
+  val operators: Map[Trees.BinOperator, String] =
     import Trees.BinOperator.*
     Map(Add -> "add", Sub -> "sub", Mul -> "mul", Div -> "div", Mod -> "rem")
 

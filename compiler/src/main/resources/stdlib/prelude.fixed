@@ -1436,34 +1436,6 @@ rec fn $d64Shown(negative: bool, c: u64, e: i64, left: u64) -> String =
     if left == 0 || c % 10 != 0: $shownDecimal(negative, $digits(c), e)
     else: $d64Shown(negative, c / 10, e.wrappingAdd(1), left - 1)
 
-// Ten to `k` as a double, exact up to 22.
-fn $d64TenFloat(k: u64) -> f64 = match k:
-    0 => 1.0
-    1 => 10.0
-    2 => 100.0
-    3 => 1000.0
-    4 => 10000.0
-    5 => 100000.0
-    6 => 1000000.0
-    7 => 10000000.0
-    8 => 100000000.0
-    9 => 1000000000.0
-    10 => 10000000000.0
-    11 => 100000000000.0
-    12 => 1000000000000.0
-    13 => 10000000000000.0
-    14 => 100000000000000.0
-    15 => 1000000000000000.0
-    16 => 10000000000000000.0
-    17 => 100000000000000000.0
-    18 => 1000000000000000000.0
-    19 => 10000000000000000000.0
-    20 => 100000000000000000000.0
-    21 => 1000000000000000000000.0
-    _ => 10000000000000000000000.0
-
-// The float nearest to a decimal64, whose significand has `bits` bits (Rule S4.19.e): where the coefficient and the
-// power of ten are exact doubles, one operation rounds as it should.
 // The magnitude of the integer that a decimal64 is, where it is one not above `limit`.
 fn $d64Whole(b: u64, limit: u64) -> Maybe of u64 =
     let c = $d64Coefficient(b)
@@ -1474,11 +1446,13 @@ fn $d64Whole(b: u64, limit: u64) -> Maybe of u64 =
         let p = $d64Ten(e - 398)
         if p == 0: Maybe.Nothing else: if c > limit / p: Maybe.Nothing else: Maybe.Just(c.wrappingMul(p))
 
+// The float nearest to a decimal64, whose significand has `bits` bits (Rule S4.19.e): where the coefficient and the
+// power of ten are exact doubles, one operation rounds as it should.
 fn $d64Float(b: u64, bits: u64, least: i64) -> f64 with Rounding =
     let c = $d64Coefficient(b)
     let e = $d64Exponent(b)
-    let x = if bits == 53 && c < 9007199254740992 && 376 <= e && e <= 420:
-        if e < 398: c.toF64() / $d64TenFloat(398 - e) else: c.toF64() * $d64TenFloat(e - 398)
+    let x = if bits == 53 && c < 9007199254740992 && 379 <= e && e <= 417:
+        if e < 398: c.toF64() / $d64Ten(398 - e).toF64() else: c.toF64() * $d64Ten(e - 398).toF64()
     else:
         let ds = $digits(c)
         let q = $toSigned(e).wrappingSub(398)

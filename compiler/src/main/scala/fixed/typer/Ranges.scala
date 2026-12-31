@@ -67,7 +67,7 @@ object Ranges:
   def literal(s: TyperState, lit: Tree, t: Type)(using ctx: Context): TyperState =
     val at = OpenTypes.of(s, lit.span, t)
     if !ctx.erased && requirement(s, at) then
-      builderCall(perform(s, lit, true, false, rounding(s, lit)), lit, Some(at))
+      builderCall(perform(rounded(s, lit), lit, true, false), lit, Some(at))
     else s
 
   /** Whether an operation or a literal at `t` performs the requirement's row: at a type parameter or a capability, and at
@@ -739,29 +739,19 @@ object Ranges:
   private def effect(s: TyperState, name: String): Option[EffectBound] =
     s.symbols.prelude.get(name).map(EffectBound(_, Nil))
 
-  /** Perform `Overflow` if `overflow`, `DivideByZero` if `zero`, at `t`, and record those checks; `more` besides. */
-  private def perform(
-      s: TyperState,
-      t: Tree,
-      overflow: Boolean,
-      zero: Boolean,
-      more: List[EffectBound] = Nil
-  ): TyperState =
+  /** Perform `Overflow` if `overflow`, `DivideByZero` if `zero`, at `t`, and record those checks. */
+  private def perform(s: TyperState, t: Tree, overflow: Boolean, zero: Boolean): TyperState =
     val fx = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, n) => n }.flatMap(effect(s, _))
     val recorded = s.copy(types = s.types.resolved(t, Resolution.Arith(overflow, zero)))
-    Effects.perform(recorded, EffectRow(fx ++ more), t.span)
+    Effects.perform(recorded, EffectRow(fx), t.span)
 
-  /** `Rounding` where `t`, on a type that may not have its exact value, is no literal, `%` or negation, which every such
-    * type has (`spec/effects.md` Rule E3.6.k); a literal at a type parameter is its `fromI64`.
+  /** `s` after the `Rounding` of operation or literal `t`, on a type that may not have its exact value: not of `%` or a
+    * negation, which every such type has (`spec/effects.md` Rule E3.6.k), nor in a prop body.
     */
-  private def rounding(s: TyperState, t: Tree): List[EffectBound] = t match
-    case Trees.BinOp(op, _, _, _) if op != Trees.BinOperator.Mod => effect(s, "Rounding").toList
-    case _: Trees.IntLit                                         => effect(s, "Rounding").toList
-    case _                                                       => Nil
-
-  /** `s` after the [[rounding]] of `t`, of which a prop body performs none. */
-  private def rounded(s: TyperState, t: Tree)(using ctx: Context): TyperState =
-    if ctx.erased then s else Effects.perform(s, EffectRow(rounding(s, t)), t.span)
+  private def rounded(s: TyperState, t: Tree)(using ctx: Context): TyperState = t match
+    case Trees.BinOp(Trees.BinOperator.Mod, _, _, _) | _: Trees.UnaryOp => s
+    case _ if ctx.erased                                                => s
+    case _ => Effects.perform(s, EffectRow(effect(s, "Rounding").toList), t.span)
 
   /** `s` without the `Rounding` of `t`, a call of a prelude member on the primitive type `on` whose result every such
     * value has: all of an integer type's, and a conversion to a float type whose significand holds each value.

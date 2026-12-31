@@ -621,10 +621,12 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typed.symbols.satisfactionsOf(json).map(typed.symbols.render).toSet, Set("Show", "Eq"))
 
   test("3.1.M3: the prelude passes the declaration checks (its satisfies and capability default bodies)"):
-    val (table, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
+    val (named, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
+    val (table, bodies) = MemberBodies.enter(named, Stdlib.prelude, prelude = true)
     val declared = Invariants.declared(table, Map.empty, Nil)
     val state = TyperState(table).copy(
       inPrelude = true,
+      bodies = bodies,
       invariants = Invariants.of(table, declared),
       generators = Invariants.generators(table, declared)
     )

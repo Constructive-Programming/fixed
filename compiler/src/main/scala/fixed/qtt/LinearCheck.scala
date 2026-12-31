@@ -5,7 +5,8 @@ import fixed.core.*
 import fixed.diagnostics.*
 import fixed.source.Span
 import fixed.typer.{
-  ClauseInfo, Members, OperationCall, Ranges, Resolution, Satisfaction, Stdlib, TyperPhase, TyperState, Unfolding
+  ClauseInfo, MemberBodies, Members, OperationCall, Ranges, Resolution, Satisfaction, Stdlib, TyperPhase, TyperState,
+  Unfolding
 }
 
 import LinearSupport.{isInt, patternNames, shadowNames}
@@ -244,15 +245,10 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
     else
       val tpe = zonk(unit.typeOf(b.lhs).getOrElse(Type.UnitType))
       val method = b.op match
-        case Add      => Some(("Numeric", "add"))
-        case Sub      => Some(("Numeric", "sub"))
-        case Mul      => Some(("Numeric", "mul"))
-        case Div      => Some(("Numeric", "div"))
-        case Mod      => Some(("Numeric", "rem"))
         case Eq | Neq => Some(("Eq", "eq"))
         case Lt | Gt  => Some(("StrictPartialOrd", "lt"))
         case Le | Ge  => Some(("PartialOrd", "le"))
-        case _        => None
+        case op       => MemberBodies.operators.get(op).map("Numeric" -> _)
       val checks =
         if isInt(tpe, zonk) && Set(Add, Sub, Mul, Div, Mod)(b.op) then
           val recorded = unit.resolutionOf(b).collect { case Resolution.Arith(o, z) => (o, z) }

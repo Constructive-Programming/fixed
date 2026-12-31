@@ -907,12 +907,7 @@ object Totality:
             case Eq | Neq => inference.derivedNamed("eq")
             case Lt | Gt  => inference.derivedNamed("lt", "compare")
             case Le | Ge  => inference.derivedNamed("le", "compare")
-            case Add      => inference.preludeMember("Numeric", "add").toList
-            case Sub      => inference.preludeMember("Numeric", "sub").toList
-            case Mul      => inference.preludeMember("Numeric", "mul").toList
-            case Div      => inference.preludeMember("Numeric", "div").toList
-            case Mod      => inference.preludeMember("Numeric", "rem").toList
-            case And | Or => Nil
+            case _        => MemberBodies.operators.get(op).toList.flatMap(inference.preludeMember("Numeric", _))
 
           /** `l > r` and `l >= r` compare `r` with `l`. */
           val operands = if op == Gt || op == Ge then List(rhs, lhs) else List(lhs, rhs)

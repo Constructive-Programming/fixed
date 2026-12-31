@@ -224,10 +224,9 @@ object TyperPhase:
             )
           ),
           removed,
-          goals,
-          tree
+          goals
         )
-      else if clean && more.isEmpty && now == solved && settled && held then finished(typed, removed, goals, tree)
+      else if clean && more.isEmpty && now == solved && settled && held then finished(typed, removed, goals)
       else
         until(
           round + 1,
@@ -240,18 +239,10 @@ object TyperPhase:
   /** The last round's state, with a `W081` for each removed effect and the lock's note on an undeclared effect whose
     * range goal ran out of budget.
     */
-  private def finished(
-      typed: TyperState,
-      removed: Map[Span, List[EffectBound]],
-      goals: RangeGoals,
-      tree: Tree
-  ): TyperState =
-    lazy val groups =
-      Trees.subtrees(tree).collect { case f: Trees.FnDecl =>
-        f.span -> Effects.groups(typed.symbols, f.withClause)
-      }.toMap
+  private def finished(typed: TyperState, removed: Map[Span, List[EffectBound]], goals: RangeGoals): TyperState =
+    def groups(at: Span) = typed.rowChecks.filter(_.span == at).flatMap(_.groups)
     val warnings = removed.toList.sortBy(_._1.start)
-      .flatMap((at, es) => Effects.idle(typed, groups.getOrElse(at, Nil), es).map(at -> _))
+      .flatMap((at, es) => Effects.idle(typed, groups(at), es).map(at -> _))
       .map((at, name) =>
         Diagnostic(Severity.Warning, DiagCode.W081, at, s"unused declared effect $name, removed from its row")
       )

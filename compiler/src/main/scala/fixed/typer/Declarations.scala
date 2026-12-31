@@ -16,7 +16,7 @@ object Declarations:
   def check(s: TyperState, items: List[Tree]): TyperState =
     items.foldLeft(s) {
       case (si, d: Trees.SatisfiesDecl) =>
-        Merges.stated(PropTyper.satisfiesProps(twoBodies(satisfiesBodies(satisfies(si, d, items), d), d, items), d), d)
+        Merges.stated(PropTyper.satisfiesProps(twoBodies(satisfiesBodies(satisfies(si, d), d), d, items), d), d)
       case (si, d: Trees.CapDecl) =>
         PropTyper.capProps(si.symbols.scope.get(d.name).fold(si)(cap => capBodies(restating(si, cap), cap, d)), d)
       case (si, d: Trees.DataDecl) => PropTyper.dataProps(si, d)
@@ -154,7 +154,7 @@ object Declarations:
     * inherited through `extends` are covered by their own satisfactions or by derivation. What is no capability,
     * a refinement among it (Rule 6.3.4), is `T010`: nothing else reads such a block.
     */
-  private def satisfies(s: TyperState, d: Trees.SatisfiesDecl, items: List[Tree]): TyperState =
+  private def satisfies(s: TyperState, d: Trees.SatisfiesDecl): TyperState =
     def refused(why: String, hint: String) =
       s.error(DiagCode.T010, d.capRef.span, s"${d.typeName} cannot satisfy $why", Some(hint))
     def refinement(name: String) = refused(
@@ -178,8 +178,8 @@ object Declarations:
         val named = s.symbols.scope.get(name)
         named.flatMap(s.symbols.capability) match
           case Some(cap) if s.ownLaws.exists((c, own) => c == cap && own.valueParams.nonEmpty) => refinement(name)
-          case Some(cap) => mappings(s, d, cap, items)
-          case None      =>
+          case Some(cap)                                                                       => mappings(s, d, cap)
+          case None                                                                            =>
             named.map(s.symbols(_)).fold(s)(n =>
               if n.kind == SymKind.TypeAlias then alias(name, n.info) else other(name)
             )
@@ -188,7 +188,7 @@ object Declarations:
         other(name)
       case _ => s
 
-  private def mappings(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId, items: List[Tree]): TyperState =
+  private def mappings(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): TyperState =
     val requirements = s.symbols.membersOf(cap).filter(_.kind == SymKind.StaticMethod).map(m => m.name -> m).toMap
     val mapped = d.mappings.collect { case m: Trees.SatisfiesMapping => m }
     val capName = s.symbols(cap).name
@@ -225,7 +225,7 @@ object Declarations:
     val unmapped = requirements.values.filterNot(m =>
       builtIn || mapped.exists(_.capCtor == m.name) || written.contains(m.name) || s.symbols.hasDefault(m.id)
     )
-    val missing = unmapped.map(_.name).toList.sorted ++ undefined(s1, d, cap, items)
+    val missing = unmapped.map(_.name).toList.sorted ++ undefined(s1, d, cap)
     if missing.isEmpty then elementless(s1, d, cap)
     else
       s1.error(
@@ -316,7 +316,7 @@ object Declarations:
     * nearer capability redeclares (`Optional.fold` over `Folding.fold`) is that one. A capability
     * the type satisfies in a declaration of its own is checked there.
     */
-  private def undefined(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId, items: List[Tree]): List[String] =
+  private def undefined(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): List[String] =
     val data = s.symbols.dataNamed(d.typeName)
     val self = Merges.named(s.symbols, d.typeName)
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _, _) => c }.toSet
@@ -330,15 +330,7 @@ object Declarations:
       root != cap && own(root)
     val written = writtenEntries(s, d, cap).map(e => s.members.identity(e.member.id)).toSet
 
-    /** Members another block of the type writes a body for: `M satisfies Numeric` writes `fromI64`, of `FromInteger`,
-      * which `M satisfies Integral` reaches. Only a written body counts, so two blocks that reach a capability and do
-      * not write its members are each still missing them (P6 D17).
-      */
-    val elsewhere = items.collect {
-      case o: Trees.SatisfiesDecl if (o ne d) && o.typeName == d.typeName =>
-        Merges.capOf(s, o).toList.flatMap(writtenEntries(s, o, _)).map(e => s.members.identity(e.member.id))
-    }.flatten.toSet
-    def defined(m: Denotation) = written(s.members.identity(m.id)) || elsewhere(s.members.identity(m.id)) ||
+    def defined(m: Denotation) = written(s.members.identity(m.id)) || s.bodies.of(s, self, m.id).isDefined ||
       s.symbols.hasDefault(m.id) ||
       data.exists(Satisfaction.derives(s, _, m)) || fromCompare(m) || fromLt(m)
 
