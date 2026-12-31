@@ -149,7 +149,7 @@ object UnfoldTermination:
       case f: Trees.FnDecl  => w.locals.updated(f.name, LocalInfo.Other)
       case _                => w.locals)
 
-  private def all(found: List[Option[List[RecSite]]]): Option[List[RecSite]] =
+  private[typer] def all[A](found: List[Option[List[A]]]): Option[List[A]] =
     Option.when(found.forall(_.isDefined))(found.flatten.flatten)
 
   /** Collect every recursive-seed expression returned by `t` in layer position. Returns `None` if an

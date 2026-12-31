@@ -6,8 +6,7 @@ import fixed.core.{SymbolId, Type}
   * the facts that code before gave because it did not stop, with that code. `callee` allows references to refined
   * functions in call position. `paths` traces pattern binders to the scrutinee. `receiving`: the enclosing operation
   * clause and whether it handles the prelude's Fail.fail. `elementLambda`: the lambda that takes elements. `filling`: the `tabulate` call whose arguments are typed;
-  * `filled`: each position parameter of each enclosing `tabulate` lambda, the count it is below, the call and the scope
-  * around it. `passing`: the lambdas passed for a parameter with a refined function type, by the call that is typed,
+  * `filled`: each count of each enclosing `tabulate`, the call and the scope around it. `passing`: the lambdas passed for a parameter with a refined function type, by the call that is typed,
   * with that type's parameters; `met`: what each parameter of an enclosing such lambda met. `folding`, `steady`: a
   * [[Steady]] value's step, passed. `cases`: each callback of a derived `fold` or `para` that is typed, with the value
   * it takes apart and the path of each of its parameters that is a field of it. `seedBounds`: the bounds of the seed
@@ -29,7 +28,7 @@ final case class Context(
     self: Option[Type] = None,
     receiving: Option[(fixed.ast.Tree, Boolean)] = None,
     filling: Option[fixed.ast.Trees.StaticCall] = None,
-    filled: List[(SymbolId, fixed.ast.Tree, fixed.ast.Trees.StaticCall, Map[String, SymbolId])] = Nil,
+    filled: List[(fixed.ast.Tree, fixed.ast.Trees.StaticCall, Map[String, SymbolId])] = Nil,
     passing: List[(fixed.ast.Tree, List[(SymbolId, Met)])] = Nil,
     met: Map[SymbolId, Met] = Map.empty,
     folding: Option[(fixed.ast.Trees.LambdaExpr, String, Steady)] = None,

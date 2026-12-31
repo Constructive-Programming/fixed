@@ -14,12 +14,11 @@ object UnfoldResults:
   /** The constructors of the value that `D.unfold(…)` or `D.unfoldN(…)` builds. */
   private def built(s: TyperState, data: SymbolId, t: Tree): Option[List[Trees.StaticCall]] =
     def constructors(value: Tree): Option[List[Trees.StaticCall]] =
-      val found = Ranges.tails(value).filterNot(s.typeOf(_).contains(Type.NeverType)).map {
+      UnfoldTermination.all(Ranges.tails(value).filterNot(s.typeOf(_).contains(Type.NeverType)).map {
         case Trees.StaticCall(_, Unfolding.skip, _, _)                              => Some(Nil)
         case c: Trees.StaticCall if UnfoldTermination.isDataConstructor(s, c, data) => Some(List(c))
         case _                                                                      => None
-      }
-      Option.when(found.forall(_.isDefined))(found.flatten.flatten)
+      })
     for
       call <- Option(Trees.bare(t)).collect { case c: Trees.StaticCall => c }
       how <- Unfolding.layered(call.method)

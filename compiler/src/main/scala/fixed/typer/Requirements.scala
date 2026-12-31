@@ -172,12 +172,11 @@ final private[typer] class Requirements(fns: Map[String, FnDecl], items: List[Tr
 
 private[typer] object Requirements:
   extension [A](xs: List[A])
-    /** Traverse in order, stopping calls to `f` on the first failure for Option and Either. Cats’ list traversal uses
+    /** Traverse with the first failure in order, for Option and Either. Cats’ list traversal uses
       * `cats.Later`, whose lazy field calls Unsafe and warns on stderr in the native image.
       */
     private def traverse[F[_], B](f: A => F[B])(using m: Monad[F]): F[List[B]] =
-      val reversed = xs.foldLeft(m.pure(List.empty[B]))((acc, x) => m.flatMap(acc)(ys => m.map(f(x))(_ :: ys)))
-      m.map(reversed)(_.reverse)
+      xs.foldRight(m.pure(List.empty[B]))((x, rest) => m.flatMap(f(x))(y => m.map(rest)(y :: _)))
 
   /** Calls by place, each with the parameters whose requirements are not proved, and why. */
   type Calls = Map[Span, List[(String, String)]]

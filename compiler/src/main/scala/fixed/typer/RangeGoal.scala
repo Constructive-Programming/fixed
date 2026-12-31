@@ -468,8 +468,7 @@ final private[typer] class RangeGoal(
         relied ++= kept
         size(init, m, scope, vt)
       }
-    case _: Trees.Apply | _: Trees.MemberCall
-        if arrays && tableAt(t, scope).exists(_._1.sizes.toMap.contains(m)) =>
+    case _: Trees.Apply | _: Trees.MemberCall if arrays && tableAt(t, scope).exists(_._1.sizes.toMap.contains(m)) =>
       tableAt(t, scope).flatMap((tb, args) =>
         tb.sizes.toMap.get(m).map { z =>
           relied += t
@@ -640,7 +639,7 @@ final private[typer] class RangeGoal(
     * passed, the runtime refuses a longer one, and no side of a grid with a cell exceeds it. That each position is below
     * its count is what the member states ([[Callbacks]]).
     */
-  def positions(): Unit = ctx.filled.foreach { (_, count, call, around) =>
+  def positions(): Unit = ctx.filled.foreach { (count, call, around) =>
     term(count, around).foreach { c =>
       relied += call
       lawless += call

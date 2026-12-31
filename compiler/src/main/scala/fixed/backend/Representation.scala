@@ -19,11 +19,9 @@ import fixed.typer.{Members, Merges, Satisfaction}
 final class Representation(unit: Quantified, selections: Map[List[SymbolId], SymbolId] = Map.empty):
   private val symbols = unit.symbols
 
-  /** Every data type of the program, the prelude and the stdlib modules, whether in scope or not:
-    * a program's declaration of the same name hides a prelude type's name, not its satisfactions.
-    */
-  /** The data types that a bound may stand for: not those that read an array's bytes, which only their constructors make
-    * (`spec/stdlib.md` Rule S4.16.j).
+  /** The data types that a bound may stand for, of the program, the prelude and the stdlib modules, whether in scope or
+    * not: a program's declaration of the same name hides a prelude type's name, not its satisfactions. Those that read an
+    * array's bytes are none, as only their constructors make them (`spec/stdlib.md` Rule S4.16.j).
     */
   private val topLevelData: List[Denotation] =
     val readers = Set("U16s", "F32s").flatMap(symbols.prelude.get)

@@ -184,9 +184,8 @@ object Declarations:
               if n.kind == SymKind.TypeAlias then alias(name, n.info) else other(name)
             )
       case Trees.RefinementCall(name, _, _) => refinement(name)
-      case Trees.PrimitiveType(name, _)     =>
-        other(name)
-      case _ => s
+      case Trees.PrimitiveType(name, _)     => other(name)
+      case _                                => s
 
   private def mappings(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): TyperState =
     val requirements = s.symbols.membersOf(cap).filter(_.kind == SymKind.StaticMethod).map(m => m.name -> m).toMap
