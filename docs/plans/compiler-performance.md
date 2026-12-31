@@ -184,6 +184,10 @@ With this pass alone switched off and on, the LLVM code of the 341 programs of `
 build as one file is the same but for eleven: `pint` and `pstr` (8.7% and 9.1% less text) and nine mode tests (6.3% less to
 1.6% more). So it gives nothing to the other benchmarks, which do not fold lists that they write out.
 
+The pass costs no build time that could be told from noise. `rbset`, `nat_loop` and `scale` took 0.8% less in the mean of
+31 rounds in warm processes with it than without, one compiler against itself differed by up to 2.3% for one program, and
+an earlier run of 15 rounds had 1.4% more for seven programs. The build allocates at most 0.5% more.
+
 A wider form, which also put any small function that matches on a cell in place of its call, was refused. It changed what
 35 tests check: readers that the reader rule (`spec/memory_management.md` Rule MM3.4) leaves alone on purpose, copies for
 kept values, and `fip` refusals.
