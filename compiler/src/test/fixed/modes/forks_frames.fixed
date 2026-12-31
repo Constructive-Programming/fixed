@@ -51,15 +51,15 @@ fn tried(d: u64, top: u64) -> u64 =
     handle both(d, top):
         Overflow.overflow() => 7
 
-fn halves(n: u64, m: u64) -> Tree with Overflow + Diverge =
+fn halves(n: u64, m: u64) -> Tree with Overflow =
     Tree.unfold(1, (i, build) -> if i >= n: Tree.Leaf else: Tree.Node(build(2 * i), m - i, build(2 * i + 1)))
 
-fn halved(n: u64, m: u64) -> u64 with Overflow + Diverge =
+fn halved(n: u64, m: u64) -> u64 with Overflow =
     let t = halves(n, m)
     sum(t).wrappingAdd(count(t))
 
 // Position `m + 1` fails, wherever it is in the tree.
-fn broken(n: u64, m: u64) -> u64 with Diverge =
+fn broken(n: u64, m: u64) -> u64 =
     handle halved(n, m):
         Overflow.overflow() => 1
 
@@ -77,7 +77,7 @@ fn doubled(d: u64) -> u64 =
     let u = t.map((v) -> v.wrappingMul(2))
     added(u).wrappingAdd(added(u)).wrappingAdd(added(t))
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console =
     Console.printLine(again(30, 8).show())
     let t = three(6)
     Console.printLine(ends(t).show().concat(" ").concat(most(t).show()))

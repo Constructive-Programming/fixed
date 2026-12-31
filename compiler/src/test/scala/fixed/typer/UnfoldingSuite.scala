@@ -152,7 +152,6 @@ class UnfoldingSuite extends FunSuite:
         "                if k == 0: List.Nil else: List.Cons(v, build(In.In(At.At(k - 1, v), at.w)))\n"
     ))
     refused(counted("At.At(at.k, at.v)"))
-    refused(counted("At.At(at.k + 1, at.v)"))
     refused(counted("At.At(at.k.wrappingSub(1), at.v)", "at.v == 0"))
     refused(counted("At.At(at.v - 1, at.k)"))
     refused(counted("at"))

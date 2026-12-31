@@ -75,6 +75,12 @@ What a fold still does not say well:
 
 Both must be solved before recursion can go.
 
+**A counter ends by its overflow** (owner's decision of 2026-12-31). A recursion whose integer only rises, or only falls, needs
+`Overflow` in its row and not `Diverge`, wherever it starts and whatever bounds it: `spin(n + 1)` and, on an `i64`,
+`spin(n - 1)` end at the last value of the type, where the operation aborts. Before, a counter had to fall from 0 or above, so
+`spin(n + 1)` was `T027`. The proof is `Measure.finite` in `formal/`. `Diverge` still says that a function may not return at all;
+it does not say how long one takes that does.
+
 ## 4. Choices in building it (the author's)
 
 - **The mark is in the grammar, the warning is not a choice.** `rec` stands next to `fn`, after `pub` and `fip`. It is a

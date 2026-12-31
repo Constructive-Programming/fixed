@@ -467,8 +467,8 @@ rec fn sum(todo: List of (Tree of u64), total: u64) -> u64 with Overflow =
 ## Recursion on an integer
 
 A function may also call itself with a smaller integer. The compiler
-must be able to prove that the parameter is at least 0 and the argument
-below it:
+must be able to prove that the argument is less than the parameter at
+every call:
 
 ```fixed
 rec fn gcd(a: u64, b: u64) -> u64 =
@@ -477,13 +477,17 @@ rec fn gcd(a: u64, b: u64) -> u64 =
 
 The proof uses what the program tests (`b == 0`), the refinements of the
 parameters and the props in scope. `gcd` needs only the test of `b`: a
-law of `Integral` says that a remainder is below its divisor. With an
-`i64`, test `n <= 0` and not `n == 0`, since the parameter may start
-below 0.
+law of `Integral` says that a remainder is below its divisor.
+
+An integer type has a least value, so an integer that only falls cannot
+fall for ever. Below that value the subtraction performs `Overflow`,
+which aborts. So a countdown on an `i64` that tests `n == 0` is accepted
+with `Overflow` in its row, although `n` may start below 0. With the test
+`n <= 0` the prover shows that `n - 1` fits, and the effect is gone.
 
 ## Counting up
 
-A function may also count up to a bound:
+An integer that only rises ends the calls too:
 
 ```fixed
 rec fn countup(i: u64, n: u64) -> u64 with Overflow =
@@ -496,14 +500,14 @@ rec fn search(low: u64, high: u64, target: u64) -> u64 with Overflow =
         if middle < target: search(middle + 1, high, target) else: search(low, middle, target)
 ```
 
-The compiler takes a comparison that the function tests, here `i >= n`
-or `low >= high`, and proves that the distance between its two sides is
-at least 0 and falls. The sides are made of parameters, `let`s, names
-bound outside the function, constants, sizes, `+`, `-` and `*`.
+In `countup` the parameter `i` rises at every call. In `search` neither
+`low` nor `high` moves at every call. There the compiler takes the
+comparison that the function tests, `low >= high`, and proves that the
+distance between its two sides falls. The sides are made of parameters,
+`let`s, constants, sizes, `+`, `-` and `*`.
 
-The bound may be the size of an array that each call changes, since `set`
-keeps the size. A counter may also be a field of a record or an element
-of a tuple:
+The bound of a counter may be anything, also what an effect gives. A
+counter may also be a field of a record or an element of a tuple:
 
 ```fixed
 rec fn squares(a: Array of u64, i: u64) -> Array of u64 with Overflow =
@@ -540,38 +544,49 @@ rec fn even(i: u64) -> u64 with Overflow = if i > 9: 0 else: odd(i + 1)
 rec fn odd(i: u64) -> u64 with Overflow = even(i + 1)
 ```
 
-In `scan` the distance from `y` to `height` falls at one call and stays
-at the other, where the distance from `x` to `width` falls. A counter
-may be set back only where one before it moves on. A list and a counter
+In `scan` the counter `y` rises at one call and stays at the other,
+where `x` rises. A counter may be set back only where one before it moves on. A list and a counter
 go together in the same way.
 
 A call of a function to itself in tail position, as in `countup`, is a jump and takes no stack.
 
 ## When you need a loop
 
-A loop whose distance may be negative is rejected:
+A counter that may stand still is rejected:
+
+```fixed
+rec fn climb(i: u64, n: u64, step: u64) -> u64 with Overflow =
+    if i >= n: i else: climb(i + step, n, step)
+```
+
+The compiler reports:
+
+```text
+error[T027]: `climb` calls itself
+  hint: `climb` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is less than the parameter in that position at every call, or greater at every call: test it with an `if` whose condition the prover reads, or declare `with Diverge` in its row (and its callers') if it may not return. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
+```
+
+With a `step` of 0, `i` never reaches `n`. Test it, `if i >= n || step == 0`,
+or bound the loop by folding a `Nat` unfolded from an iteration count, as
+`fibIter` in `examples/01_basics.fixed` does, or declare `with Diverge`
+on the function and on its callers:
+
+```fixed
+rec fn climb(i: u64, n: u64, step: u64) -> u64 with Diverge + Overflow =
+    if i >= n: i else: climb(i + step, n, step)
+```
+
+That a function ends does not say when. This one misses its end where
+`i` starts above `n`, and then counts up to the largest `u64`, where it
+aborts:
 
 ```fixed
 rec fn meet(i: u64, n: u64) -> u64 with Overflow =
     if i == n: i else: meet(i + 1, n)
 ```
 
-The compiler reports:
-
-```text
-error[T027]: `meet` calls itself
-  hint: `meet` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at least 0 and below the parameter in that position, nor that the distance between `i` and `n` is at least 0 and falls at every call: test it with `<` or `>=`, since `==` does not show which of the two is the larger, or declare `with Diverge` in its row (and its callers') if it may not return. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
-```
-
-If `i` starts above `n`, it never meets `n`. Test `i >= n` instead,
-or bound the loop by folding a `Nat` unfolded from an iteration count, as
-`fibIter` in `examples/01_basics.fixed` does, or declare `with Diverge`
-on the function and on its callers:
-
-```fixed
-rec fn meet(i: u64, n: u64) -> u64 with Diverge + Overflow =
-    if i == n: i else: meet(i + 1, n)
-```
+Its row says so: `Overflow` is there because the prover does not show
+that `i + 1` fits. With the test `i >= n` it does, and the row is empty.
 
 A function can also run for ever without calling itself by name: it takes
 a function out of a value, and gives it that value.
