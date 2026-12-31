@@ -45,9 +45,7 @@ final case class ClauseInfo(
   * bodies, which a call may know as it knows a `fn`. `choices`: what the typing before showed of each
   * `unfold` ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call;
   * `generators`: the props of each function that makes a capability ([[Invariants]]). `effectful`: the constants whose value performs an effect (`spec/type_system.md` Rule 5.13, item
-  * 2). `released`: the arithmetic effects that a `release` may perform, which no table removes. `fnBodies`: the
-  * declaration of each top-level `fn`; `unfoldBounds`: each bounded `unfold` of this round whose step keeps seed
-  * bounds ([[UnfoldBounds]]). `written`: the result as written of each `fn` whose body settled it ([[Results]]).
+  * 2). `released`: the arithmetic effects that a `release` may perform, which no table removes. `written`: the result as written of each `fn` whose body settled it ([[Results]]).
   * `knots`: the fields and operations whose use performs `Diverge` ([[Positivity]]). `locals`: the calls of each
   * local function, by its span; none where a use is no call ([[LocalCalls]]).
   */
@@ -99,8 +97,6 @@ final case class TyperState(
     choices: Unfolding.Choices = Unfolding.Choices(),
     effectful: Set[String] = Set.empty,
     released: Set[SymbolId] = Set.empty,
-    fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
-    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
     written: Map[SymbolId, Type] = Map.empty,
     imported: List[Imports.Laws] = Nil,
     ownLaws: List[(SymbolId, Trees.CapDecl)] = Nil,
@@ -132,7 +128,8 @@ final case class TyperState(
       paramBounds = p => rigidBounds.getOrElse(p.toInt, Members.boundsOf(symbols, p)),
       ancestors = Members.ancestors(symbols, _),
       rowVars = symbols(_).kind == SymKind.TypeParam,
-      inferredEffects = Resources.cleanupEffect(symbols).contains
+      inferredEffects = Resources.cleanupEffect(symbols).contains,
+      rowParam = Rows.parameter(symbols, _, _)
     )
 
   /** Unify `expected` with `actual` without reporting: the extended state, if they unify and every

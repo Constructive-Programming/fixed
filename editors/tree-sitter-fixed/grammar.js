@@ -44,6 +44,7 @@ const core = {
     $.cap_decl,
     $.effect_decl,
     $.data_decl,
+    $.codata_decl,
     $.type_decl,
     $.fn_decl,
     $.fn_decl_no_params,
@@ -111,6 +112,16 @@ const declarations = {
       repeat1(choice($.variant, $.prop_decl)),
       $._dedent
     ),
+  codata_decl: $ => seq(
+    optional('pub'),
+    'codata',
+    field('name', $.type_identifier),
+    optional(seq('of', $.of_args)),
+    ':',
+    choice($.codata_block, $.observation)
+  ),
+  codata_block: $ => seq($._indent, repeat1($.observation), $._dedent),
+  observation: $ => seq(field('name', $.identifier), ':', field('type', $._type), optional($.with_clause)),
   field_decl: $ => seq(field('name', $.identifier), ':', field('type', $._type), optional(seq('=', $._expression))),
   variant: $ => prec.right(seq(
     field('name', $.type_identifier),
@@ -189,7 +200,7 @@ const declarations = {
   fip_modifier: $ => seq('fip', optional(seq('(', choice('strict', $.number), ')'))),
   type_params: $ => seq('<', commaSep1($.type_identifier), optional(','), '>'),
   fn_params: $ => seq('(', optional(commaSep1($.fn_param)), optional(','), ')'),
-  // `consume`, `rec` and `singular` are contextual: identifiers wherever the modifier does not fit.
+  // `consume`, `rec`, `codata` and `singular` are contextual: identifiers wherever the modifier does not fit.
   fn_param: $ => seq(optional('consume'), field('name', choice($.identifier, alias('consume', $.identifier))), ':', field('type', $._type), optional(seq('else', $.effect_bound)), optional($.with_clause), optional(seq('=', $._expression))),
   _return_type: $ => choice(
     $._type,
@@ -311,6 +322,7 @@ const expressions = {
     $.identifier,
     // Statements are not separated here, so `singular cap` must win over an expression.
     prec(-1, alias('singular', $.identifier)),
+    prec(-1, alias('codata', $.identifier)),
     prec(-1, alias('rec', $.identifier)),
     $.type_identifier,
     $.number,

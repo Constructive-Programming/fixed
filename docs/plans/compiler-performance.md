@@ -188,6 +188,9 @@ the whole compile, as it did for the rounds of one form. A goal is looked up by 
 budget and one prover, so the result is that of a proof made again. Its counterexample keeps its values, so the messages
 are the same. Nothing is kept between compiles, and `props.lock` holds what it did.
 
+The same change reached `main` on its own as `00ca525c`, with a test that `Prover.prove` gets no goal twice
+(`RequirementSuite`). The merge keeps that code and both tests.
+
 Of the 43 programs of `examples`, `bench/imaging` and `bench/runtime`, six are typed again and asked the prover again:
 
 | Program | goals decided | decided again | time to decide them again, s |

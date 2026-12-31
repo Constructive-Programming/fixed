@@ -313,7 +313,8 @@ object Backend:
     for
       s <- Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat)
       lower = s.lower
-      looked = HandlerBorders.looked(s.fns)
+      fused = if fusion then CodataFusion(s.fns, lower) else s.fns
+      looked = HandlerBorders.looked(fused)
       words <- if flat then FlatValues(looked, lower) else Right(looked)
     yield
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)

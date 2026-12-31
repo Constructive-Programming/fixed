@@ -593,8 +593,120 @@ The same holds for an effect whose operation gives a function that
 performs that effect. A function under the result of a field,
 `children: u64 -> Tree`, is no such case.
 
-`Diverge` has no handler, so it reaches `main`'s row. Codata, for
-unbounded processes, is an open question
-([implementation plan, "Codata"](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)).
+`Diverge` has no handler, so it reaches `main`'s row.
+
+## Streams: `codata`
+
+A `data` type says how its values are built. A `codata` type says what
+you can ask of a value, and each answer is computed when you ask. So a
+value can stand for something that has no end:
+
+```fixed
+data Step of (E, A):
+    Done
+    Skip(rest: Stream of (E, A))
+    Emit(head: A, rest: Stream of (E, A))
+
+codata Stream of (E, A):
+    step: Step of (E, A) with E
+
+fn from(start: u64) -> Stream of (E, u64) =
+    Stream.unfold(start, (i, build) -> Step.Emit(i, build(i.wrappingAdd(1))))
+
+fn filtered(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Skip(r) => Step.Skip(build(r))
+            Step.Emit(a, r) => if keep(a): Step.Emit(a, build(r)) else: Step.Skip(build(r)))
+
+fn mapped(s: Stream of (E, A), f: A -> B with E) -> Stream of (E, B) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Skip(r) => Step.Skip(build(r))
+            Step.Emit(a, r) => Step.Emit(f(a), build(r)))
+
+fn take(s: Stream of (E, A), n: u64) -> Stream of (E, A) =
+    Stream.unfold((n, s), (p, build) ->
+        let (left, t) = p
+        if left == 0: Step.Done
+        else:
+            match t.step:
+                Step.Done => Step.Done
+                Step.Skip(r) => Step.Skip(build((left, r)))
+                Step.Emit(a, r) => Step.Emit(a, build((left.wrappingSub(1), r))))
+
+rec fn total(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
+    match s.step:
+        Step.Done => acc
+        Step.Skip(r) => total(r, acc)
+        Step.Emit(a, r) => total(r, acc.wrappingAdd(a))
+
+fn main() -> () with Console + Diverge =
+    let sum = from(1) |> filtered((x) -> x.and(1) == 1) |> mapped((x) -> x.wrappingMul(3)) |> take(5) |> total(0)
+    Console.printLine(sum.show())
+```
+
+This prints `75`. `unfold` makes a stream from a seed and a step; the step
+runs when `s.step` is read, and `build(next)` stands for the stream from
+the next seed. `E` is the row of effects that a read performs, so the
+function you give to `mapped` may print or fail, and the row of `total`
+says so.
+
+`build` may stand only in the result of the step. This step reads the
+stream it has not made yet:
+
+```fixed
+codata Numbers:
+    next: u64
+
+fn wrong(n: u64) -> Numbers = Numbers.unfold(n, (i, build) -> build(i).next)
+```
+
+```text
+error[T036]: `build` is used before the observation has a result, which may then never come
+```
+
+**What it costs.** Where the compiler knows the stages, as here, it makes
+one loop out of them: no closure and no cell for an element. Stages that
+you write fuse as well as any others. Where it does not know them, for
+instance because a `fold` over a list adds them at run time or because
+they come from another package, a stream is a closure, and
+`fixed compile <file> --explain-memory` names it under `unfused` with the
+reason. See the
+[measurements](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/streams-2026-12-31.md).
+
+A stream made of known stages takes the time of the same loop in C.
+
+**Without `Skip`.** `Step` can do with `Done` and `Emit`. A stage that
+drops elements then looks for the next one itself:
+
+```fixed
+data Step of (E, A):
+    Done
+    Emit(head: A, rest: Stream of (E, A))
+
+codata Stream of (E, A):
+    step: Step of (E, A) with E + Diverge
+
+rec fn sought(s: Stream of (E, A), keep: A -> bool with E) -> Step of (E, A) with E + Diverge =
+    match s.step:
+        Step.Done => Step.Done
+        Step.Emit(a, r) => if keep(a): Step.Emit(a, r) else: sought(r, keep)
+
+fn filtered(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match sought(t, keep):
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(a, build(r)))
+```
+
+It fuses to the same loop. The search may never find an element, so
+`step` has `Diverge`; with `Skip`, a single read always ends.
+
+A function that reads a stream to its end has `Diverge`, since the stream
+may have none. The compiler also gives the warning for recursion there
+(`W117`), although no `fold` can take its place.
 
 > Source: [`examples/07_recursive_data.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/07_recursive_data.fixed)

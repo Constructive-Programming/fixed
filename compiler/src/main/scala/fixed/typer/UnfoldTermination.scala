@@ -14,6 +14,7 @@ import Totality.{Code, Edge, Node}
   */
 final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
   private lazy val ranking = Ranking(s, tree)
+  def places: Origins = ranking.places
   import ranking.places.Built
 
   /** Whether the layered `unfold` of `data` by `step` ends. */
@@ -24,11 +25,11 @@ final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
     s.contextOf(l.body).flatMap(at => l.params.lastOption.flatMap(p => at.local.get(p.name)).flatMap(built(l.body, _)))
   )
 
-  /** Whether every next seed of the layered `unfold` of `data` by `step` has, at `steps`, a value that is `op` the one
-    * there in the seed it comes from.
+  /** Whether each of `next`, the next seeds of `step`, has at `steps` a value that is `op` the one there in the seed it
+    * comes from.
     */
-  def keeps(data: SymbolId, step: Trees.LambdaExpr, steps: List[Origins.Step], op: CmpOp): Boolean =
-    layers(data, step.body).exists(next => ranking.keep(calls(step, next), steps, op))
+  def keeps(step: Trees.LambdaExpr, next: List[Tree], steps: List[Origins.Step], op: CmpOp): Boolean =
+    ranking.keep(calls(step, next), steps, op)
 
   /** Whether each lambda that `step` may be ends, whose next seeds are `seeds`, or none where one is not seen. */
   private def ends(step: Tree)(seeds: Trees.LambdaExpr => Option[List[Tree]]): Boolean = step match
@@ -54,7 +55,7 @@ final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
     case _                   => Nil
 
   /** The next seeds in the layers of `data` that `body` returns. */
-  private def layers(data: SymbolId, body: Tree): Option[List[Tree]] =
+  def layers(data: SymbolId, body: Tree): Option[List[Tree]] =
     val self = Members.declaredSelf(s.symbols, data)
 
     /** The seeds in `a`, which stands for a value of type `t`. */

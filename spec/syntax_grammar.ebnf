@@ -3,9 +3,15 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.36
+   Status:        DRAFT v0.4.37
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-30
+   Last revised:  2026-12-31
+
+   Refinements in v0.4.37
+   ----------------------
+   `CodataDecl` (new; spec/type_system.md §7.7): a type given by its
+   observations. `codata` is contextual: a word before the name of a
+   type at the start of a declaration, an identifier elsewhere.
 
    Refinements in v0.4.36
    ----------------------
@@ -612,7 +618,8 @@ DEDENT          = (* synthetic token: closing of an indented block *) ;
    `par` added in v0.4.26 — arguments in parallel lanes.
    `Part` and `self` listed in v0.4.22 — reserved by the compiler from the
    start: `Part` a capability's element type, `self` a member's receiver.
-   Contextual words, not reserved: `assume` (before `prop`), `strict` (inside
+   Contextual words, not reserved: `assume` (before `prop`), `codata`
+   (before a type name), `strict` (inside
    `fip( … )`). `inspect` and `trace` are ordinary identifiers. *)
 
 
@@ -633,6 +640,7 @@ TopItem
     | Visibility? ( CapDecl
                   | EffectDecl
                   | DataDecl
+                  | CodataDecl
                   | TypeAlias
                   | ConstDecl
                   | FnDecl
@@ -843,6 +851,22 @@ Variant
 
 FieldDecl
     = LOWER_IDENT ":" TypeExpr ( "=" Expr )?
+    ;
+
+(* v0.4.37. A type given by what can be observed of its values
+   (spec/type_system.md §7.7). `codata` is contextual. *)
+CodataDecl
+    = "codata" UPPER_IDENT DataParams? ":" CodataBody
+    ;
+
+CodataBody
+    = Observation
+    | NEWLINE INDENT Observation ( NEWLINE Observation )* NEWLINE? DEDENT
+    ;
+
+(* The row is what a value performs when it is observed. *)
+Observation
+    = LOWER_IDENT ":" TypeExpr WithClause?
     ;
 
 

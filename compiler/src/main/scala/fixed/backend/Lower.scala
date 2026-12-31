@@ -121,11 +121,6 @@ final class Lower(
 
   /** Closure variables whose call may start a yield in a package compiled apart. */
   val yieldClosures: mutable.Set[String] = mutable.HashSet.empty
-  private[backend] def markYieldClosure(a: Atom): Unit =
-    if unit.packageName.nonEmpty then
-      a match
-        case v: Var => yieldClosures += v.name
-        case _      => ()
 
   /** Capability tables whose entry may perform a capturing operation. */
   val yieldTables: mutable.Set[String] = mutable.HashSet.empty
@@ -955,6 +950,8 @@ final class Lower(
   private[backend] def ctype(t: Type, span: Span): CType =
     Scalars.scalar(t).getOrElse(t match
       case _ if arrayElement(t).isDefined => CType.Boxed
+
+      case _ if observed(t) => CType.Boxed
 
       /** Pointer or immediate: Rule CM3.5 as [[Immediates]] applies it to the data type. */
       case _ if isByteBuffer(t) || dataOf(t).isDefined =>

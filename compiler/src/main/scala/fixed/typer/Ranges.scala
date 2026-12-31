@@ -195,7 +195,7 @@ object Ranges:
     passed(callee(s, t).toList.flatMap(valueParams(s, _)), t.args)
 
   /** The context of lambda `t`'s body: its last parameter is an element if [[elementArg]] says so. */
-  def lambda(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Context =
+  def lambda(s: TyperState, t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Context =
     val element =
       for
         (_, made, met) <- ctx.elementLambda.toList.filter(_._1 eq t)
@@ -208,11 +208,8 @@ object Ranges:
       val own = passed(ms.map(_._1), t.params.map(p => Trees.Ident(p.name, p.span)))(using inner)
       t.params.zip(ms).flatMap((p, m) => inner.local.get(p.name).map(_ -> m._2.copy(args = own ++ m._2.args)))
     }
-    val seeds = ctx.unfolding.toList.flatMap { (step, bounds) =>
-      if step eq t then
-        t.params.headOption.flatMap(p => inner.local.get(p.name).map(_ -> bounds)).toList
-      else Nil
-    }.toMap
+    val seed =
+      t.params.headOption.filter(_ => s.known.unfoldBounds.contains(t.span)).flatMap(p => inner.local.get(p.name))
     inner
       .copy(
         elements = element.flatMap((p, e, _) => e.map((p, _, ctx.local))) ++ inner.elements,
@@ -220,8 +217,7 @@ object Ranges:
         met = inner.met ++ met ++ element.flatMap((p, _, m) => m.map(p -> _)),
         steady = inner.steady ++ Folds.accumulator(t, inner),
         paths = inner.paths ++ Folds.fields(t, inner),
-        seedBounds = inner.seedBounds ++ seeds,
-        unfolding = None
+        seeds = inner.seeds ++ seed.map(_ -> t.span)
       )
 
   /** The context of the arguments of static call `t` of a member of `owner`: the lambda of `Updating.tabulate(n, f)`
@@ -688,8 +684,10 @@ object Ranges:
       s"$name is used as a value, and a refinement is established only at a call by name"
     unproved(s, span, msg)
 
-  /** What round `s` learnt: the summary of each builder a body calls, the calls, and the effect summary tables. */
-  def facts(s: TyperState): BuilderFacts =
+  /** What round `s` of the code `tree` learnt: the summary of each builder a body calls, the calls, the effect summary
+    * tables and the rest of [[BuilderFacts]].
+    */
+  def facts(s: TyperState, tree: Tree): BuilderFacts =
     val summaries = s.calls.map(_._2).flatMap(id => s.types.boundOf(id).flatMap(summaryOf(s, id, _)).map(id -> _))
     BuilderFacts(
       summaries.toMap,
@@ -697,7 +695,7 @@ object Ranges:
       s.tables,
       s.steady,
       s.ownSizes,
-      unfoldBounds = s.unfoldBounds,
+      unfoldBounds = UnfoldBounds(s, tree).found,
       locals = LocalCalls.found(s)
     )
 

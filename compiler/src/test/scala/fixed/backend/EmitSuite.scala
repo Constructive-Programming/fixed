@@ -71,14 +71,15 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `strings` and `acc_loop`: the accumulator of each step is a record, its words (Rule CM3.9). `rbset`: by default each node
     * that an insertion passes, 2,497,983 black ones, counted by instrumenting `ins` in `c/rbset.c`, which builds the same
     * tree (a count of its calls on a black node whose key differs), and 909,336 red ones; and for `balL` and `balR` a
-    * cell in each call, 2,497,983, a second one where they rotate, and the root in `black`: 2,875,720. All are tested. `para`
-    * releases a node before its callback runs, so `ins` rebuilds none in place: its cell comes back from the free list,
-    * which takes fewer instructions than the test.
+    * cell in each call, 2,497,983, a second one where they rotate, and the root in `black`: 2,875,720. All are tested. With
+    * `--no-specialise` `para` releases a node first, and its cell comes back from the free list.
     */
   private val reuseSites = Map(
     "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "stream" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "stream_search" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "records" -> (List(0L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 3000000L)),
     "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "shared_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 200L * 10000, 0L)),
@@ -155,6 +156,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   private val allocations = Map(
     "nat_loop" -> 3L,
     "list_pipeline" -> 3L,
+    "stream" -> 3L,
+    "stream_search" -> 3L,
     "points" -> (2L * 5000 + 200L * 5000 + 3),
     "acc_loop" -> 2L,
     "bintrees" -> (((1L << 20) - 1) + 4),

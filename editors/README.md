@@ -157,7 +157,7 @@ reserved words. In the tree-sitter queries, `self` and `Part` are coloured as bu
 productions; the TextMate, Pygments, highlight.js and Laika grammars scope them
 as keywords wherever the reserved token appears.
 `assume` is recognized only before `prop`, and `strict` only inside
-`fip(...)`, `singular` only before `cap`, `rec` only before `fn` or `Self.fn`, and
+`fip(...)`, `singular` only before `cap`, `codata` only before a type name, `rec` only before `fn` or `Self.fn`, and
 `consume` only before a parameter. The tree-sitter grammar encodes the contexts in the grammar, so
 those words remain identifiers outside them.
 

@@ -42,7 +42,7 @@
           }
         },
         {
-          "match": "\\b(cap|data|effect|type)\\s+([A-Z][A-Za-z0-9_]*)",
+          "match": "\\b(cap|data|codata|effect|type)\\s+([A-Z][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "storage.type.fixed" },
             "2": { "name": "entity.name.type.fixed" }

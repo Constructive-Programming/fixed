@@ -16,8 +16,8 @@ import laika.parse.text.CharGroup
   *
   * This is lexical, not a parser: `is`, `of`, `with`, `as`, `using` are
   * contextual in Fixed, so they are scoped as keywords wherever they appear.
-  * The contextual words `assume`, `strict`, `singular`, `rec` and `consume` are
-  * deliberately not in the keyword set; only `assume prop`, `singular cap`,
+  * The contextual words `assume`, `strict`, `singular`, `codata`, `rec` and `consume` are
+  * deliberately not in the keyword set; only `assume prop`, `singular cap`, `codata` before a type,
   * `rec` before `fn` or `Self`, and `consume` before a parameter are recognised.
   */
 object FixedSyntax extends SyntaxHighlighter {
@@ -153,6 +153,12 @@ object FixedSyntax extends SyntaxHighlighter {
       .map { case a ~ b ~ c ~ d ~ e => Seq(a, b, c, d, e) }
   }
 
+  private val codata: CodeSpanParser = CodeSpanParser {
+    val name = identifier.withCategory(CodeCategory.TypeName)
+    (literal("codata").asCode(CodeCategory.Keyword) ~ ws.asCode() ~ name)
+      .map { case a ~ b ~ c => Seq(a, b, c) }
+  }
+
   private val rec: CodeSpanParser = CodeSpanParser {
     val kw = literal("rec").asCode(CodeCategory.Keyword)
     val name = identifier.withCategory(CodeCategory.DeclarationName)
@@ -192,6 +198,7 @@ object FixedSyntax extends SyntaxHighlighter {
     stringLiteral,
     assumeProp,
     singularCap,
+    codata,
     rec,
     consumeParameter,
     declaration,

@@ -350,3 +350,27 @@ private[backend] trait LowerEvidence:
       val args = slot.args.map(a => concrete(TypeOps.subst(a, g.sigma), sc.sigma, sc.bounds))
       evidenceAt(slot, evidenceKey(slot.effect, LinearEffects.argsKey(symbols, args), slot.op), sc, at)
     }
+
+  private[backend] def markYieldClosure(a: Atom): Unit =
+    if unit.packageName.nonEmpty then
+      a match
+        case v: Atom.Var => yieldClosures += v.name
+        case _           => ()
+
+  /** Closure variables whose function type has an open row variable may perform a capturing operation once a
+    * caller fixes that row; in a package, mark them as possible yield sources before any copy renames them.
+    * A named row variable can be fixed by any caller; an unnamed one only by a caller outside the package, so
+    * it counts only when its owner is an exported function of the package. The typer's placeholder
+    * ([[fixed.typer.Rows.key]]) belongs to no function, so it counts.
+    */
+  private[backend] def markRowVariableClosures(): Unit =
+    def exposed(e: fixed.core.EffectBound): Boolean =
+      isRowVariable(e) && {
+        val owner = symbols(e.sym).owner
+        !symbols.isUnnamedRow(e.sym) || owner == SymbolId.Prelude || exported(symbols(owner).name)
+      }
+    if unit.packageName.nonEmpty then
+      types.foreach {
+        case (name, Type.ArrowType(_, _, fx)) if fx.effects.exists(exposed) => yieldClosures += name
+        case _                                                              => ()
+      }

@@ -26,6 +26,7 @@ private[fixed] object Unfolding:
   private val plainly = "$unfolded"
   private val forever = "$unfoldedForever"
   private val limited = "$unfoldedN"
+  private val delayed = "$unfoldedCodata"
 
   /** The member that a layered call is of, whether its step may return `$skip`, and whether `$done`. */
   final case class Layered(bounded: Boolean, skips: Boolean, stops: Boolean):
@@ -41,10 +42,13 @@ private[fixed] object Unfolding:
   def layered(method: String): Option[Layered] = layers.get(method)
 
   /** Whether `name` is a prelude function of a plain form, whose result has the type at which it is used. */
-  def plain(name: String): Boolean = name == plainly || name == forever || name == limited
+  def plain(name: String): Boolean = name == plainly || name == forever || name == limited || name == delayed
 
   /** Whether the compiled function `name` is one of them, whichever version. */
   def plainCall(name: String): Boolean = name.contains(plainly)
+
+  /** Whether it is a version of the one for codata. */
+  def codataCall(name: String): Boolean = name == delayed || name.startsWith(s"$delayed[")
 
   /** The calls, by place, that typing showed to need another form: `ordered` ones a plain form, since the layered one
     * runs the children after the other fields, and `endless` ones a row with `Diverge`. `rows`: the row of a step that
@@ -221,16 +225,37 @@ private[fixed] object Unfolding:
         symbols(d).kind == SymKind.Data && !symbols.variantsOf(d).exists(_.name == c.method)
       )
       data.filter(_ => refused(c).isEmpty).fold(c) { d =>
-        val steps =
-          if choices.ordered(c.span) then Left(("an effect of the step would run before a child is built", step.span))
-          else Steps(d, Set(name, c.qualifier), c.qualifier).in(step)
-        steps match
-          case Right(f) =>
-            val ends = lambdas(f).flatMap(l => Ranges.tails(l.body)).collect { case s: StaticCall => s.method }.toSet
-            val how = Layered(bounded, ends(skip), ends(done))
-            StaticCall(c.qualifier, Selection(how.method, Some(args(f))), c.span)
-          case Left((why, at)) => Ascribed(plain, Built(c.qualifier, why, at), c.span)
+        if Codata.is(symbols, d) then
+          Codata.delayed(symbols, d, c, self).fold(
+            _ => c,
+            f =>
+              Ascribed(
+                Apply(Ident(delayed, c.span), List(c.args.toList.flatten.head, f), c.span),
+                Built(c.qualifier, "", c.span),
+                c.span
+              )
+          )
+        else layers(c, d, name, step, bounded)(args)(plain)
       }
+
+    private def layers(
+        c: StaticCall,
+        d: SymbolId,
+        name: String,
+        step: Tree,
+        bounded: Boolean
+    )(args: Tree => List[Tree])(
+        plain: Tree
+    ): Tree =
+      val steps =
+        if choices.ordered(c.span) then Left(("an effect of the step would run before a child is built", step.span))
+        else Steps(d, Set(name, c.qualifier), c.qualifier).in(step)
+      steps match
+        case Right(f) =>
+          val ends = lambdas(f).flatMap(l => Ranges.tails(l.body)).collect { case s: StaticCall => s.method }.toSet
+          val how = Layered(bounded, ends(skip), ends(done))
+          StaticCall(c.qualifier, Selection(how.method, Some(args(f))), c.span)
+        case Left((why, at)) => Ascribed(plain, Built(c.qualifier, why, at), c.span)
 
     /** The layers of a step of data type `data`, which `names` name and `owner` names in the constructors made here. */
     final private class Steps(data: SymbolId, names: Set[String], owner: String):

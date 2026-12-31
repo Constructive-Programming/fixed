@@ -307,7 +307,9 @@ object Rc:
     /** `lending`: the value of `e` is lent, so nothing makes a reference for it. */
     def go(e: Expr, owned: Set[Var], lending: Boolean): Expr =
       e match
-        case Let(_, Rhs.Switch(_, Nil), _)                  => e
+
+        /** Never returns: nothing counts what follows, so no cell ends there for a `Reuse` to take. */
+        case Let(_, Rhs.Switch(_, Nil), _)                  => Results.unreused(e)
         case Ret(a: Var) if !lending && lentWords(a)        => go(rejoined(a)(Ret(_)), owned, lending)
         case Let(x, FlatValues.Joined(ws), body) if lent(x) =>
           walked(x, Rhs.Call(FlatValues.joinLent, ws, runtime = true), body, owned, lending)
