@@ -77,6 +77,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "stream" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "stream_search" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "records" -> (List(0L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 3000000L)),
     "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "shared_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 200L * 10000, 0L)),
@@ -155,6 +157,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   private val allocations = Map(
     "nat_loop" -> 3L,
     "list_pipeline" -> 3L,
+    "stream" -> 3L,
+    "stream_search" -> 3L,
     "points" -> (2L * 5000 + 200L * 5000 + 3),
     "acc_loop" -> 2L,
     "bintrees" -> (((1L << 20) - 1) + 4),

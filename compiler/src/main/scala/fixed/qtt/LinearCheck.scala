@@ -747,6 +747,7 @@ final private class LinearChecker(unit: Quantified, symbols: SymbolTable, typing
     val extra = res match
       case Some(Resolution.Field(_, _))       => Nil
       case Some(Resolution.Intrinsic(_))      => Nil
+      case Some(Resolution.Observe(_, _))     => List(Issue(m.span, s"observes codata by `${m.method}`"))
       case Some(Resolution.DerivedFold(_, _)) =>
         args.filter(isArrowType).flatMap(safeCallbackArg(_, ctx))
       case Some(Resolution.CapMember(cap, member)) =>

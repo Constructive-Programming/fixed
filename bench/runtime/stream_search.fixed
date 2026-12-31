@@ -1,0 +1,75 @@
+// stream.fixed with steps that have no `Skip` (spec/type_system.md Rule 7.7.d): `filtered` and `flat` look for their next
+// element in a recursive function that returns the step. Fusion makes the same loops of it, and no cell.
+// Measures what a search for the next element costs.
+// Size: numbers n, r times; input: n (10,000), r (200)
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Step of (E, A):
+    Done
+    Emit(head: A, rest: Stream of (E, A))
+codata Stream of (E, A):
+    step: Step of (E, A) with E + Diverge
+fn range(n: u64) -> Stream of (E, u64) =
+    Stream.unfold(0, (i, build) -> if i >= n: Step.Done else: Step.Emit(i, build(i.wrappingAdd(1))))
+rec fn sought(s: Stream of (E, A), keep: A -> bool with E) -> Step of (E, A) with E + Diverge =
+    match s.step:
+        Step.Done => Step.Done
+        Step.Emit(a, r) => if keep(a): Step.Emit(a, r) else: sought(r, keep)
+fn filtered(s: Stream of (E, A), keep: A -> bool with E) -> Stream of (E, A) =
+    Stream.unfold(s, (t, build) ->
+        match sought(t, keep):
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(a, build(r)))
+fn mapped(s: Stream of (E, A), f: A -> B with E) -> Stream of (E, B) =
+    Stream.unfold(s, (t, build) ->
+        match t.step:
+            Step.Done => Step.Done
+            Step.Emit(a, r) => Step.Emit(f(a), build(r)))
+data Flat of (E, A, B):
+    Within(inner: Stream of (E, B), outer: Stream of (E, A))
+    Between(outer: Stream of (E, A))
+rec fn opened(p: Flat of (E, A, B), f: A -> Stream of (E, B) with E) -> Maybe of (Tuple of (B, Flat of (E, A, B))) with E + Diverge =
+    match p:
+        Flat.Within(inner, outer) =>
+            match inner.step:
+                Step.Done => opened(Flat.Between(outer), f)
+                Step.Emit(b, r) => Maybe.Just((b, Flat.Within(r, outer)))
+        Flat.Between(outer) =>
+            match outer.step:
+                Step.Done => Maybe.Nothing
+                Step.Emit(a, r) => opened(Flat.Within(f(a), r), f)
+fn flat(s: Stream of (E, A), f: A -> Stream of (E, B) with E) -> Stream of (E, B) =
+    Stream.unfold(Flat.Between(s), (p, build) ->
+        match opened(p, f):
+            Maybe.Nothing => Step.Done
+            Maybe.Just(q) =>
+                let (b, next) = q
+                Step.Emit(b, build(next)))
+rec fn checksum(s: Stream of (E, u64), acc: u64) -> u64 with E + Diverge =
+    match s.step:
+        Step.Done => acc
+        Step.Emit(a, r) => checksum(r, acc.wrappingMul(31).wrappingAdd(a) % 1000003)
+
+fn pipeline(n: u64, start: u64) -> u64 with Diverge =
+    range(n)
+        |> filtered((x) -> x.and(1) == 1)
+        |> flat((x) -> range(2) |> mapped((k) -> x.wrappingAdd(k)))
+        |> mapped((x) -> x.wrappingMul(3))
+        |> checksum(start)
+
+rec fn rounds(n: u64, r: u64, acc: u64) -> u64 with Diverge =
+    if r == 0: acc else: rounds(n, r.wrappingSub(1), acc.wrappingAdd(pipeline(n, r)))
+
+fn main() -> () with Console + Decode + Diverge =
+    let n = readSize()
+    Console.printLine(rounds(n, readSize(), 0).show())

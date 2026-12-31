@@ -206,7 +206,8 @@ private[backend] trait Callees:
         /** The callee, its hidden arguments, the bounds to build it at if it is an instance, and its key if a clone. */
         val (built, ws, at, cloneKey) = version match
           case Some(Right((keyed, ws))) =>
-            (if deeper || imported then None else specialised(name, keyed.map(_._2), abortiveAtTypeParam(id))) match
+            (if deeper || imported then None
+             else specialised(name, keyed.map(_._2), abortiveAtTypeParam(id) || streams(id, keyed.map(_._2)))) match
               case Some(key) =>
                 /** The clone: this function lowered again at the key's types (Rule CM5.1). */
                 (s"$name[$key]", Nil, Some(bounds ++ keyed.filter((d, _) => TypeOps.anonymous(d))), Some(key))

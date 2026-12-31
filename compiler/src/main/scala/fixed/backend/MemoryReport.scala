@@ -171,7 +171,7 @@ object MemoryReport:
       unit.quantities.flatMap(_.handler(h)).map(k => Value.Obj(List("at" -> at(h.span), "kind" -> Value.Str(kind(k)))))
     }.flatten
     val unfolds = unit.tree.toList.flatMap(Trees.subtrees).collect {
-      case Trees.Ascribed(_, b: Trees.Built, called) =>
+      case Trees.Ascribed(_, b: Trees.Built, called) if b.why.nonEmpty =>
         Value.Obj(
           List("at" -> at(called), "form" -> Value.Str("one call for each level"), "because" -> at(b.span)) :+
             "reason" -> Value.Str(b.why)

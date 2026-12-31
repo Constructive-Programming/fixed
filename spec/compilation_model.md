@@ -2,10 +2,12 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.57
+**Status:** Draft v0.3.58
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-31
 **Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
+
+**Changes from v0.3.57.** New Rule CM3.10: how a value of codata is held.
 
 **Changes from v0.3.56.** Rule CM4.3: a package keeps its evidence plumbing, also where its own code looks no handler up; code of another package may. A handler that resumes elsewhere is a border (`spec/effects.md` Rule E7.8, item 5).
 
@@ -404,6 +406,12 @@ Calls through a closure or a capability table follow the same rule (Rules CM4.2 
 The reason for the rule is cost. A record in a loop, or in the accumulator of a fold, was a cell that each round took apart and built again, although the compiler had proved that it has one owner and one size (`docs/decisions/P2-baseline-and-clones.md`, "Decision 2 reversed").
 
 Proved for models of the rule: a field read finds the field (`read_field`), the map of a cell follows from the sizes alone (`cell_map`), every count stays exact when such a value is shared, dropped or stored (`share_ok`, `unshare_ok`, `build_ok`), every variant has the type's one map (`written_map`), and a dead cell of the same number of words can be refilled (`refill_ok`), in `formal/Fixed/Layout.lean` and `formal/Fixed/Memory/Runtime/Flat.lean`; code that holds addresses does what code that holds the values does (`address_ok`, `formal/Fixed/Address.lean`).
+
+### 3.10 Codata (Rule CM3.10)
+
+A value of `codata` (`spec/type_system.md` §7.7) is held as data with one variant, whose fields are the functions of its observations, so Rules CM3.8 and CM3.9 hold for it. With one observation the value **is** that function: one reference to a closure, with no cell around it. An observation calls the function with the evidence of its row.
+
+The interface of a package gives a `codata` declaration as it is written, and the values of a package are closures for its importer. A function that takes or gives codata always gets the clones that its callers ask for, since fusion (Rule 7.7.d there) reads them.
 
 ## 4. Witnesses
 

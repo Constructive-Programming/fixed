@@ -52,6 +52,7 @@ These records measure `bench/runtime` programs in default and `--no-specialise` 
 | [runtime-2026-11-26-round6.md](runtime-2026-11-26-round6.md) | Runtime benchmarks in each mode vs C |
 | [runtime-2026-12-15-round7.md](runtime-2026-12-15-round7.md) | Equality round and `fip` work: fields moved out of decomposed cells, branch borrowing, static values uncounted, runtime skips counts to static/frame; compares with round6; [P6](../decisions/P6-resolution-round-2026-11-20.md) 2026-12-16/2026-12-22 records; [implementation-plan.md](../plans/implementation-plan.md) Phase 4.2 |
 | [runtime-2026-12-29-site.md](runtime-2026-12-29-site.md) | Default mode at `5469326e`, for the [benchmarks page](../../site/docs/benchmarks.md); its local changes are the site and `bench/languages`, not the compiler; compare ratios with older records, not times: another machine |
+| [streams-2026-12-31.md](streams-2026-12-31.md) | Streams of `codata` with and without fusion, beside thunks and loops written by hand; time and allocations; [P14](../decisions/P14-codata.md) |
 | [sums-2026-12-30.md](sums-2026-12-30.md) | Counted loops cut into runs: wall times at 1, 4 and 16 lanes, and what one lane pays; [quantities.md](../../spec/quantities.md) Q5.13.a, site 3; [parallel-lanes.md](../plans/parallel-lanes.md) |
 
 ## Imaging

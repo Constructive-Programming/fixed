@@ -125,8 +125,7 @@ object Specialise:
 
   /** The closures, `handle` subjects and fused loops ([[Fusion]]) whose code is part of `f`'s. */
   private def built(f: Fn): List[String] =
-    Core.lets(f.body).collect {
-      case (_, Rhs.Closure(c, _, _))                            => c
+    Core.closures(f) ++ Core.lets(f.body).collect {
       case (_, Rhs.Catch(c, _))                                 => c
       case (_, Rhs.Call(c, _, false)) if Fusion.loop(c, f.name) => c
     }

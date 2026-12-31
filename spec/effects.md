@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.82
+**Status:** Draft v0.3.83
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-31
+
+**Changes from v0.3.82.** Rule E8.6: an argument for a parameter of a data type that stands in a row is compared as a row.
 
 **Changes from v0.3.81.** Rule E3.6.d, item 5, written anew: what the step of an `unfold` keeps of the integers in its seed. New: an integer at any depth of the seed, not of the first level alone; a lower bound under a limit that is no constant, as the upper one was; the lower bound of a value that is multiplied and starts at an unknown one of an unsigned type; a next seed that a function makes, also one with `let`s and calls in it; one bad component no longer takes the bounds of the others.
 
@@ -1032,7 +1034,7 @@ There is no stack handler frame and no prompt field in evidence entries. Evidenc
 A call `E.op(args)` compiles to:
 
 1. Look up the current entry for the effect instance and operation from the caller's evidence vector (hidden parameters, `spec/compilation_model.md` Rule CM4.3) or, inside the body of a function value, in the current handlers (`fx_ev_get`; `fx_ev_rest` for the handlers of a row variable beside the effect, Rule E7.8; from outside of a border, at each call of the clause).
-2. Call the operation's clause: directly where the handler is known (a specialised clone or a direct parameter promoted by `DirectEvidence`), or indirectly through the evidence slot in baseline code. No handler frame pointer is passed; the clause closure holds its captures and, for a capturing clause, the prompt id.
+2. Call the operation's clause: directly where the handler is known (a specialised clone or a direct parameter promoted by `DirectEvidence`, for a loop that fusion made of a list or of codata), or indirectly through the evidence slot in baseline code. No handler frame pointer is passed; the clause closure holds its captures and, for a capturing clause, the prompt id.
 3. Receive a result value (for non-abortive ops) or transfer control (for abortive ops).
 
 ### 7.3 Handler installation (Rule E7.3)
@@ -1175,6 +1177,8 @@ Two function types that are compared have their rows compared, wherever they sta
 - **Given.** A function that is a result, a field, or an argument of a data type that only gives its values (`List of _`, `Maybe of _`): fewer effects fit where more are allowed.
 - **Taken.** A function that is a parameter of the function: the reverse. A function that accepts a callback with `Ask` can be used where one that accepts a pure callback is expected.
 - **Both.** An argument of a data type that both gives and takes it (`data Cell of A: Cell(get: () -> A, set: (A) -> ())`), and an argument of a capability: the rows must be equal.
+
+A parameter of a data type that stands in a row, such as `E` in `codata Stream of (E, A)` with `step: Step of (E, A) with E`, takes a row: `Stream of (Console, u64)`, and `Stream of ((), u64)` for the empty one. Two such arguments are compared as rows, so one with an open row variable takes the effects it lacks.
 
 A data type's direction for each of its parameters is found from its fields. A value that is given for a capability with a function type as argument (`plain()` for `T is Slot of (() -> u64 with Ask)`) takes the row of the argument in its own type, so what comes back as `T` has it too. A row that does not fit is `T002` where the types differ and `E080` where one known effect is not allowed.
 

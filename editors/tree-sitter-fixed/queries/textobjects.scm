@@ -8,6 +8,7 @@
 [
   (cap_decl)
   (data_decl)
+  (codata_decl)
   (effect_decl)
   (satisfies_decl)
   (type_decl)

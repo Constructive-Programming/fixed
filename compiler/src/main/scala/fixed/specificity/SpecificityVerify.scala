@@ -249,11 +249,12 @@ private[specificity] object SpecificityVerify:
       ra: Option[Resolution],
       rb: Option[Resolution]
   ): Boolean =
+    def slot(v1: SymbolId, i1: Int, v2: SymbolId, i2: Int) = i1 == i2 && os.symbols(v1).name == ts.symbols(v2).name
     (ra, rb) match
-      case (None, None)                                                     => true
-      case (Some(Resolution.Arith(o1, z1)), Some(Resolution.Arith(o2, z2))) => o1 == o2 && z1 == z2
-      case (Some(Resolution.Field(v1, i1)), Some(Resolution.Field(v2, i2))) =>
-        i1 == i2 && os.symbols(v1).name == ts.symbols(v2).name
+      case (None, None)                                                                 => true
+      case (Some(Resolution.Arith(o1, z1)), Some(Resolution.Arith(o2, z2)))             => o1 == o2 && z1 == z2
+      case (Some(Resolution.Field(v1, i1)), Some(Resolution.Field(v2, i2)))             => slot(v1, i1, v2, i2)
+      case (Some(Resolution.Observe(v1, i1)), Some(Resolution.Observe(v2, i2)))         => slot(v1, i1, v2, i2)
       case (Some(Resolution.DerivedFold(d1, p1)), Some(Resolution.DerivedFold(d2, p2))) =>
         p1 == p2 && os.symbols(d1).name == ts.symbols(d2).name
       case (Some(Resolution.NestedFn(f1)), Some(Resolution.NestedFn(f2))) =>
