@@ -32,7 +32,7 @@ final private[backend] class Spines(
   private val fitting = mutable.Map.empty[String, Boolean]
 
   def run(running: List[Fn] => Set[String]): List[Fn] =
-    val now = fns.map(f => if skip(f.name) then f else Walk().of(f))
+    val now = fns.map(f => if skip(f.name) then f else Walk(f).done)
     if now.corresponds(fns)(_ eq _) then fns else needed(now, running)
 
   private def fits(f: Fn): Boolean = fitting.getOrElseUpdate(
@@ -56,19 +56,23 @@ final private[backend] class Spines(
       used ++= e.freeVars.map(_.name)
       e
 
-  /** `code`, with `rest` of what it returns in place of the return. */
+  /** `code`, with `rest` of what it returns in place of the return, or as it is from where it always fails. */
   private def followed(code: Expr, rest: Atom => Expr): Expr = code match
-    case Let(x, rhs, b) => Let(x, rhs, followed(b, rest))
-    case Ret(a)         => rest(a)
-    case _              => code
+    case _ if Aborts.fails(code) => code
+    case Let(x, rhs, b)          => Let(x, rhs, followed(b, rest))
+    case Ret(a)                  => rest(a)
+    case _                       => code
 
-  final private class Walk:
+  final private class Walk(f: Fn):
     private val room = YieldRests.Room(YieldRests.maxAdded)
 
     /** How many loops are unfolded in the code so far. */
     private val unfolded = AtomicInteger()
 
-    def of(f: Fn): Fn =
+    /** The cells with a field that is written later. */
+    private val holed = Core.lets(f.body).collect { case (_, Rhs.Hole(v: Var, _, _)) => v.name }.toSet
+
+    def done: Fn =
       val body = walk(f.body, Map.empty)
       if body == f.body then f else f.copy(body = swept(body, mutable.Set.empty))
 
@@ -77,9 +81,10 @@ final private[backend] class Spines(
         inside(c, x.ctype, cells).fold(Let(x, c, walk(b, cells))) { code =>
           followed(code, a => Let(x, Rhs.Move(a), walk(Needs.instead(b, x, code), cells)))
         }
-      case Let(x, c: Rhs.Con, b) if x.ctype == CType.Boxed => Let(x, c, walk(b, cells.updated(x.name, c)))
-      case Let(x, rhs, b)                                  => Let(x, rhs.mapBranches(walk(_, cells)), walk(b, cells))
-      case _                                               => e
+      case Let(x, c: Rhs.Con, b) if x.ctype == CType.Boxed && !holed(x.name) && !tracked(x.name) =>
+        Let(x, c, walk(b, cells.updated(x.name, c)))
+      case Let(x, rhs, b) => Let(x, rhs.mapBranches(walk(_, cells)), walk(b, cells))
+      case _              => e
 
     /** The code of `c`, which gives a `t`, if it unfolds a loop and has no use for the cells that `c` is given. */
     private def inside(c: Rhs.Call, t: CType, cells: Cells): Option[Expr] =

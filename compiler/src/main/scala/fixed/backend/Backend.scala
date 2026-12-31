@@ -406,7 +406,7 @@ object Backend:
       val versions =
         Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots, sizes, grown)
       val versioned = versions.run()
-      val placed = running(inlined) -- running(direct)
+      val placed = running(apart) -- running(direct)
       val present = (placed ++ versioned.map(_.name)).map(Steps.origin)
       val cloneNamed = typeClones.toList.groupMap(_._2)(_._1)
       val typeAxis = s.candidates.map((f, cs) =>
