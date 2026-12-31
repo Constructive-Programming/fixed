@@ -24,11 +24,28 @@ class PreludeScopeSuite extends munit.FunSuite, TyperTestSupport:
     val program = names.map(n => s"data $n:\n    Own$n(n: u64)\n").mkString + functions.mkString +
       "fn main() -> u64 = [1, 2].fold(0, (a, x) -> x)\n"
     val (_, table, s) = typed(program)
-    assertEquals(s.diags.map(_.code), List.fill(names.size + functions.size)(DiagCode.W060), "each name hides one")
+    val ofModules = Stdlib.compiled.values.flatten.flatMap(Hiding.declared).map(_._1).filterNot(_.startsWith("$"))
+    val all = names.size + functions.size
+    assertEquals(names.distinct.size + functions.distinct.size, all, "no two modules declare one name")
+    assertEquals(
+      s.diags.map(_.code),
+      List.fill(all - ofModules.size)(DiagCode.W060),
+      "each name but a module's hides one"
+    )
     assert(table.denotations.exists(_.name == "prelude.repeatStr"), "the prelude's repeatStr is renamed")
 
     /** The prelude's `satisfies` bodies were typed: their `Optional.some` resolves to its own `Maybe`. */
     assert(s.constructors.exists((_, d, _) => table(d).name == "prelude.Maybe"), s.constructors)
+
+  test("a program has a name of a module by a `use` alone, and may declare it without a warning"):
+    val used = "use std.stream.{Stream, range}\nfn f() -> Stream of (E, u64) = range(0, 3)\n"
+    assertEquals(typed(used)._3.diags, Nil)
+    val own = "data Stream:\n    Of(n: u64)\nfn range(s: Stream) -> u64 = s.n\nfn f() -> u64 = range(Stream.Of(3))\n"
+    assertEquals(typed(own)._3.diags, Nil)
+    assertEquals(
+      typed("fn f() -> u64 = range(0, 3)\n")._3.diags.map(d => d.code -> d.message),
+      List(DiagCode.T001 -> "not found: range")
+    )
 
   test("a program's own cap Show is not derived: a data type without a body for show lacks it"):
     val code = "cap Show:\n    fn show -> String\ndata Box:\n    Empty\nBox satisfies Show\n"

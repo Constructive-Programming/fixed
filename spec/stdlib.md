@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.73
+**Status:** Draft v0.3.74
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-30
+**Last revised:** 2026-12-31
+
+**Changes from v0.3.73.** New §4.19 (owner's request of 2026-12-31): the module `std.stream`, the first module of the library that is written in Fixed. New Rule S1.2: what such a module is.
 
 **Changes from v0.3.72.** New Rule S4.14.d (owner's decision of 2026-12-30): the generator `ofSize`.
 
@@ -219,6 +221,8 @@ This document is the normative source for which built-in stdlib types are `data`
 The prelude is the package `std.prelude`. Every declaration this document gives is `pub` in it (`spec/type_system.md` §8.6), and the code below writes `pub` on each. Its names are in scope everywhere, after a package's own declarations and `use`s. A package may declare a name the prelude declares, which then means the package's entity there (with `warning[W060]`); the prelude's stays reachable as `std.prelude.<Name>` through `use std.prelude.List as PreludeList`. Literals, operators, the built-in `show` and the derivation rules always mean the prelude's entities (`spec/type_system.md` §4.3).
 
 **Naming (Rule S1.1).** Value-level names are written in camelCase: functions, members of capabilities and of data types, effect operations, parameters, fields, bindings and props (`fromI64`, `isEmpty`, `foldRight`, `printLine`). Type-level names are written in PascalCase: data types, variants, capabilities, effects, type variables and named satisfactions. The standard library, the examples and this specification follow the convention without exception. The grammar fixes only the case of the first letter (`spec/syntax_grammar.ebnf`); the rest is a convention, which the compiler may report as a warning and never as an error.
+
+**Modules (Rule S1.2).** A module of the standard library, `std.<name>`, holds what only some programs need. A program has its names by a `use` alone: without one they mean nothing, and a program that declares such a name hides nothing and gets no `W060`. A module's code is compiled with the program, as the prelude's is, so its functions are specialised and fused as the program's own (`spec/type_system.md` Rule 7.7.d). `std.io` declares effects (`spec/effects.md`); `std.stream` is §4.19.
 
 It does **not** specify:
 - The full method surface of each cap beyond the declarations shown here; the prelude source is [`compiler/src/main/resources/stdlib/prelude.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/compiler/src/main/resources/stdlib/prelude.fixed).
@@ -1642,6 +1646,45 @@ fn joined(a: M is Monoid, b: M, c: M) -> M = a.combine(b).combine(c)
 ```
 
 Planned after these: `parFind(pred)`, which equals `find(pred)`: the lowest position wins, not the first in time.
+
+### 4.19 The module `std.stream`
+
+Streams: values made one at a time, as they are asked for (`spec/type_system.md` §7.7). The source is [`compiler/src/main/resources/stdlib/stream.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/compiler/src/main/resources/stdlib/stream.fixed).
+
+```fixed
+data Step of (E, A):
+    Done
+    Emit(head: A, rest: Stream of (E, A))
+
+codata Stream of (E, A):
+    step: Step of (E, A) with E + Diverge
+```
+
+**Rule S4.19.a (A step gives an element or the end).** `Step` has no variant for "nothing yet". A stage that drops elements looks for the next one before it answers, and may never find it, so `step` has `Diverge`. `E` is what a read of the stream performs: a function given to a stage runs when an element is read, and not when the stage is made.
+
+| Function | Gives |
+|---|---|
+| `empty()` | no element |
+| `range(from: u64, until: u64)` | `from`, `from + 1` and so on, below `until` |
+| `iterate(x, f)` | `x`, `f(x)`, `f(f(x))` and so on, without an end |
+| `repeatEval(f)` | what `f()` gives, called for each element, without an end |
+| `emits(xs: List of A)` | the elements of `xs` |
+| `map(s, f)` | `f(a)` for each element `a` |
+| `filter(s, keep)` | the elements that `keep` holds of |
+| `take(s, n)`, `drop(s, n)` | the first `n` elements; the ones after them |
+| `takeWhile(s, keep)`, `dropWhile(s, skip)` | the elements before the first that `keep` does not hold of; those from the first that `skip` does not hold of |
+| `scan(s, z, f)` | `z`, then each `f(state, a)`: one element more than `s` |
+| `zipWith(s, t, f)` | `f(a, b)` for the elements at one position, until either ends; `s` is read first |
+| `append(s, t)` | the elements of `s`, then those of `t` |
+| `flatMap(s, f)` | the elements of each stream `f(a)`, one stream after the other |
+| `fold(s, z, f)` | `f` over the elements from the first, beginning with `z` |
+| `foreach(s, f)` | nothing: calls `f` for each element |
+| `toList(s)` | the elements as a list |
+| `head(s)` | the first element, or `Maybe.Nothing` |
+
+**Rule S4.19.b (What is read).** A stage reads nothing before an element of its own is asked for, and `take(s, n)` reads no more than `n` elements of `s`. A stream is a value and not a position in one: read twice, it runs its effects twice.
+
+**Rule S4.19.c (Consumers).** The last four rows of the table are functions with `E + Diverge`. All but `head` read `s` to its end. They are functions and no satisfaction of `Folding` or `Functor`, whose members have no row for what a read performs. They are called as `s |> fold(z, f)`.
 
 ## 5. Prelude satisfactions
 

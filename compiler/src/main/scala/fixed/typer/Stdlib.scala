@@ -8,8 +8,8 @@ import fixed.parsing.Parser
 import fixed.prover.{PropsLock, Result}
 import fixed.source.SourceFile
 
-/** The standard library under `resources/stdlib/`, parsed once. `prelude` is in
-  * scope everywhere; each module is reachable through `use <module>.<Name>`.
+/** The standard library under `resources/stdlib/`, parsed once. The names of `prelude` are in scope everywhere, but for
+  * those of its modules ([[compiled]]); each module is reachable through `use <module>.<Name>`.
   */
 object Stdlib:
   lazy val prelude: List[Tree] = written.flatMap {
@@ -17,7 +17,7 @@ object Stdlib:
       val (cap, fns, _) = FieldFolds.lifted(d, written)
       cap :: fns
     case other => List(other)
-  }
+  } ++ compiled.values.flatten
 
   /** The members that the prelude derives from the fields of a value, by capability and member. */
   lazy val derivations: Map[(String, String), FieldFolds.Lifted] =
@@ -27,6 +27,15 @@ object Stdlib:
   private lazy val written: List[Tree] = load("prelude")
 
   lazy val modules: Map[String, List[Tree]] = Map("std.io" -> load("io"))
+
+  /** The modules written in Fixed. They are code of the prelude, compiled with it, whose names a program has only by a
+    * `use`: so no two of them, nor the prelude, declare one name.
+    */
+  lazy val compiled: Map[String, List[Tree]] =
+    Map("std.stream" -> load("stream")).transform((_, items) =>
+      val symbols = Namer.declared(items)
+      items.map(Unfolding(_, symbols))
+    )
 
   /** Top-level functions with bodies, by symbol: the prelude's, each found in the prelude's scope,
     * and `unit`'s, found in the program's.

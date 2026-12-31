@@ -37,10 +37,24 @@ C with function pointers.
 elements has to look for the next one, which may not end. Both fuse to the same loops: a function that calls itself last
 and returns codata takes what follows its call along.
 
-## 4. Not done
+## 4. The library
 
-- **A stream library.** The prelude has no `Stream`: stages are a few lines each, and chunks, resources and concurrency
-  need decisions of their own.
+`std.stream` is a module of the standard library (owner's request of 2026-12-31).
+
+- **`Step` has no `Skip`** *(author's choice)*. A stage and a consumer then have two cases to write and not three, and a
+  known pipeline is the same loop. The price is `Diverge` on `step`.
+- **The names are those of fs2** (`map`, `filter`, `flatMap`, `scan`, `takeWhile`) *(author's choice)*. They are common words,
+  so a program has them by a `use` alone.
+- **It is compiled with the program**, as the prelude is: the bodies of another package do not reach the importer, so a
+  stream library in a package of its own would not fuse. It adds about 0.2 s to a compile of 3.8 s.
+- **One loop for a stage that searches.** Where the consumer does nothing before it asks for an element, `fold` over
+  `filter` is one loop (`CodataFusion.shortened`). The measurements are in
+  [the baseline](../baselines/streams-2026-12-31.md).
+
+## 5. Not done
+
+- **More of the stream library.** `std.stream` (`spec/stdlib.md` §4.19) has the stages of one element at a time. Chunks,
+  resources and concurrency need decisions of their own.
 - **Fusion across packages.** It needs the bodies of the package at the compile of the importer, or a pass at the link.
 - **Consumers without `Diverge`.** `take(n)` ends, but its type does not say so. A consumer that runs for at most `n`
   observations can recurse on the number.
