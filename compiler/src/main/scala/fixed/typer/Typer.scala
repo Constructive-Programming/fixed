@@ -849,7 +849,7 @@ object Typer:
     * they leave it unconstrained (no bound, not numeric), it becomes `!` unless a later use
     * solves it (a clause returned a lambda's parameter), since then every way out diverges
     * (`Unifier.diverging`). Its row is the subject's minus the effects the clauses name, plus the
-    * clause bodies' rows (Rule E6.6).
+    * clause bodies' rows (Rule E6.6), which `resume` performs in a function of a clause (Rule E6.4.a).
     */
   private def typedHandle(s: TyperState, h: Trees.HandleExpr, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, subject, raw) = Effects.isolated(s)(typedExpr(_, h.subject, Proto.Wildcard))
@@ -860,20 +860,35 @@ object Typer:
       case (None, _) if subject != Type.NeverType => (s1, subject)
       case (_, Proto.ExpectedType(e))             => (s1, e)
       case (_, Proto.Wildcard)                    => s1.fresh
-    val s3 = h.returnClause.fold(s2) { rc =>
-      val (si, ci) = Patterns.bindIrrefutable(s2, rc.param, subject, "a `return` clause")
-      typedExpr(si, rc.body, Proto.ExpectedType(result))(using ci)._1
-    }
-    val (typed, handled) = Traverse[List].mapAccumulate(s3, h.operationClauses)(typedClause(_, _, result, performed))
+    val (s3, _, returns) = Effects.isolated(s2)(sj =>
+      h.returnClause.fold(sj -> ()) { rc =>
+        val (si, ci) = Patterns.bindIrrefutable(sj, rc.param, subject, "a `return` clause")
+        typedExpr(si, rc.body, Proto.ExpectedType(result))(using ci)._1 -> ()
+      }
+    )
+
+    /** The clauses, whose `resume` performs `more`, and the row of the `handle`: typed again where that row has more. */
+    @annotation.tailrec
+    def clauses(more: Performed): (TyperState, List[Option[Effects.Handled]], Performed) =
+      val (typed, handled, own) = Effects.isolated(s3)(
+        Traverse[List].mapAccumulate(_, h.operationClauses)(typedClause(_, _, result, performed, more))
+      )
+      val passed = performed.filterNot((e, _) => handled.flatten.exists(Effects.handles(typed, _, e)))
+      val row = (passed ++ own ++ returns).distinct
+      val missing = if moves then Effects.known(typed, row).filterNot((e, _) => more.exists(_._1 == e)) else Nil
+      if missing.isEmpty then (typed, handled, row) else clauses(more ++ missing)
+    lazy val moves = h.operationClauses.exists(c => Effects.resumesElsewhere(c.body)(_ => true))
+    val named = h.operationClauses.flatMap(c => ctx.lookup(c.effect))
+    val outside = performed.filterNot((e, _) => named.contains(e.sym)) ++ returns
+    val (typed, handled, row) = clauses(if moves then Effects.known(s3, outside) else Nil)
     val names = handled.flatten
     val s4 = Effects.unreachableClauses(typed, h.operationClauses.zip(handled))
-    val passed = performed.filterNot((e, _) => names.exists(Effects.handles(typed, _, e)))
     val fresh = pt == Proto.Wildcard && result != subject
     val s5 = s4.unifier.resolve(result) match
       case Type.TypeVar(id) if fresh && s4.unifier.boundsOf(id).isEmpty && !s4.unifier.numericVars(id) =>
         TyperState.lenses.diverging.modify(_.incl(id))(s4)
       case _ => s4
-    (Effects.coverage(s5.copy(row = passed ++ s5.row), names, h.span), result)
+    (Effects.coverage(s5.copy(row = row ++ s5.row), names, h.span), result)
 
   /** An operation clause, its parameters bound to the operation's arguments for each instance of
     * the effect the subject performs; the (effect, instance, operation) it handles. Where the subject
@@ -882,7 +897,7 @@ object Typer:
     * then part of what it handles; a clause that fits several is `E096`. Otherwise the instance is
     * `None`: the clause handles every instance of the effect, unified with its own, as before.
     */
-  private def typedClause(s: TyperState, c: Trees.OperationClause, result: Type, performed: List[(EffectBound, Span)])(
+  private def typedClause(s: TyperState, c: Trees.OperationClause, result: Type, performed: Performed, more: Performed)(
       using ctx: Context
   ): (TyperState, Option[Effects.Handled]) =
     ctx.lookup(c.effect).filter(s.symbols(_).kind == SymKind.Effect) match
@@ -929,7 +944,7 @@ object Typer:
                 }
                 val failFail = Suppressed.failClause(s, effect, c.op)
                 typedExpr(si, c.body, Proto.ExpectedType(result))(using
-                  inner.copy(resume = Some((opResult, result)), receiving = Some((c, failFail)))
+                  inner.copy(resume = Some((opResult, result, more)), receiving = Some((c, failFail)))
                 )._1
             val info = ClauseInfo(
               effect,
@@ -965,16 +980,16 @@ object Typer:
     case Type.TupleType(items) => items
     case other                 => List(other)
 
-  /** `resume(v)` inside an operation clause; an abortive operation (`-> !`) has nothing to resume. */
+  /** `resume(v)` inside an operation clause; an abortive operation (`-> !`) has nothing to resume. It performs what the
+    * `handle` does (Rule E6.4.a), which only matters where the code around it has a row of its own.
+    */
   private def typedResume(s: TyperState, value: Option[Tree], span: Span)(using ctx: Context): (TyperState, Type) =
     ctx.resume match
       case None => (s.error(DiagCode.T009, span, "resume outside a handler's operation clause"), Type.NeverType)
-      case Some((Type.NeverType, _)) =>
-        (
-          s.error(DiagCode.T019, span, "resume in the clause of an abortive operation (its result is !)"),
-          Type.NeverType
-        )
-      case Some((opResult, result)) =>
+      case Some((Type.NeverType, _, _)) =>
+        val why = "resume in the clause of an abortive operation (its result is !)"
+        (s.error(DiagCode.T019, span, why), Type.NeverType)
+      case Some((opResult, result, performed)) =>
         val s1 =
           value.fold(unify(s, span, opResult, Type.UnitType))(v => typedExpr(s, v, Proto.ExpectedType(opResult))._1)
-        (s1, result)
+        (if performed.isEmpty then s1 else s1.copy(row = performed ++ s1.row), result)

@@ -111,6 +111,33 @@ fn main() -> () with Console = Console.printLine(go().show())
 42
 => yes | yes
 
+## row resumes the library's code under a handler of its own
+@lib
+pub multishot effect Gen:
+    fn gen(s: String) -> String
+
+pub effect Ask:
+    fn ask() -> u64
+
+pub fn f() -> String with Gen + Ask = Gen.gen("a").concat(Ask.ask().show())
+
+pub fn asked(g: () -> X with Ask + E, n: u64) -> X with E =
+    handle g():
+        Ask.ask() => resume(n)
+@app
+use std.io.Console
+use lib.{f, asked, Ask, Gen}
+fn go() -> String with Ask =
+    handle f():
+        Gen.gen(s) =>
+            let one = handle resume(s):
+                Ask.ask() => resume(Ask.ask().wrappingAdd(1))
+            one.concat(asked(() -> resume("b"), 7)).concat(resume("c"))
+fn main() -> () with Console = Console.printLine(asked(go, 2))
+@out
+a3b7c2
+=> yes | yes
+
 ## row handles an operation that the library's fold performs, and resumes twice
 @lib
 pub multishot effect Fun:

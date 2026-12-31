@@ -128,7 +128,7 @@ object Rc:
               (wide && (f == "fx_yield_catch" || f == "fx_yielding"))) =>
         val aborts = f == "fx_abort_catch" || f == Aborts.test
         Let(flag, test, Let(out, Rhs.If(c, if aborts then undropped(yes, v) else yes, dispatch(no, v, wide)), b))
-      case Let(x, rhs @ Rhs.Call("fx_ev_leave" | "fx_abort_caught_end", _, true), b) if wide =>
+      case Let(x, rhs @ Rhs.Call("fx_ev_leave" | "fx_ev_back" | "fx_abort_caught_end", _, true), b) if wide =>
         Let(x, rhs, dispatch(b, v, wide))
       case Let(x, rhs @ Rhs.Field(o: Atom.Var, _, _), b) if o == v && wide =>
         Let(x, rhs, dispatch(b, v, wide))

@@ -37,7 +37,7 @@ private[backend] trait LowerEvidence:
     val row = fx.map(t => concrete(t, sc.sigma, sc.bounds))
     row.effects.flatMap { e =>
       val ak = LinearEffects.argsKey(symbols, e.args)
-      evidenceOperations(e.sym).map(op => EvidenceSlot(evidenceKey(e.sym, ak, op), e.sym, e.args, op))
+      evidenceOperations(e.sym).map(op => met(EvidenceSlot(evidenceKey(e.sym, ak, op), e.sym, e.args, op)))
     }.distinctBy(_.key)
 
   private[backend] def evidenceKey(effect: SymbolId, argsKey: String, op: String): String =
@@ -246,7 +246,7 @@ private[backend] trait LowerEvidence:
   private def handlerSlots(row: EffectRow, sc: Scope): List[EvidenceSlot] =
     evidenceSlots(row, sc).filterNot(slot => isCleanupEffect(slot.effect))
 
-  private def slotId(slot: EvidenceSlot): List[Atom] =
+  private[backend] def slotId(slot: EvidenceSlot): List[Atom] =
     val op = evidenceOperations(slot.effect).indexOf(slot.op)
     List(instanceId(slot.effect, slot.args), Atom.IntC(BigInt(op), CType.Int(64, signed = true)))
 
@@ -277,20 +277,13 @@ private[backend] trait LowerEvidence:
           val clause = evidenceAt(slot, slot.key, sc, at)
           Expr.Let(fresh("put", CType.Unit), runtime("fx_ev_put", slotId(slot) ++ List(clause, rest)), next)
         }
-      def bracketed(base: Atom.Var) = groups.foldRight(
-        call(sc.copy(rest = Some(base)))(r =>
-          Expr.Let(fresh("left", CType.Unit), runtime("fx_ev_leave", List(saved)), k(r))
-        )
+      def bracketed(in: Scope) = groups.foldRight(
+        call(in)(r => Expr.Let(fresh("left", CType.Unit), runtime("fx_ev_leave", List(saved)), k(r)))
       ) { (slots, body) =>
         val rest = fresh("rest", handlers)
         Expr.Let(rest, runtime("fx_ev_now", Nil), put(slots, rest, body))
       }
-      def enter(from: Atom.Var) = Expr.Let(saved, runtime("fx_ev_enter", List(from)), bracketed(from))
-      sc.rest match
-        case Some(v) => enter(v)
-        case None    =>
-          val now = fresh("now", handlers)
-          Expr.Let(now, runtime("fx_ev_now", Nil), enter(now))
+      withRest(sc)(in => Expr.Let(saved, runtime("fx_ev_enter", in.rest.toList), bracketed(in)))
 
   /** What a function value of row `fx` reads on entry: its `Cleanup` evidence comes as hidden parameters, and the
     * clause of each other operation from the current handlers.
@@ -315,7 +308,9 @@ private[backend] trait LowerEvidence:
         }
         Expr.Let(now, runtime("fx_ev_now", Nil), chain(body))
       }
-      looked.foldRight(after) { case ((slot, v), next) => Expr.Let(v, runtime("fx_ev_get", slotId(slot)), next) }
+      looked.foldRight(after) { case ((slot, v), next) =>
+        Expr.Let(v, runtime("fx_ev_get", slotId(slot) ++ lateArgs(slot.key, sc)), next)
+      }
 
   /** Lower a call whose evidence comes from `ref`, prepending it to the call arguments. A call of a generic version
     * (`generic`, [[GenericCallee]]) passes the evidence of that version's own slots ([[genericEvidenceArgs]]).

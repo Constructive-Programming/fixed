@@ -75,6 +75,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `mixed_ops_equiv`: on one prompt, linear, multishot and abortive operations dispatch by contract; the
   linear operation runs in place, the multishot one bubbles and resumes twice, the abortive one aborts
   without frames, and the optimized mixed machine agrees with the uniform direct and yield semantics.
+- `Handlers.lean`: which handlers resumed code finds (`spec/effects.md` Rules E7.4 and E7.8), with the register of the current
+  handlers that compiled code reads. `finds_nearest`: whatever a program did, with any number of continuations resumed anywhere, a
+  lookup finds the nearest handler on the stack where it runs, if a handler whose clause may resume elsewhere is a border.
+  `whole_is_wrong`: with a register that is saved whole and restored it does not.
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.

@@ -23,6 +23,7 @@ import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation
 import Fixed.Continuation
+import Fixed.Handlers
 import Fixed.Memory.Runtime.Arrays
 import Fixed.Memory.Runtime.Ends
 import Fixed.Parallel
@@ -801,6 +802,22 @@ import Fixed.Packages
 /-- info: 'Fixed.Continuation.mixed_ops_equiv' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Continuation.mixed_ops_equiv
+
+/-- info: 'Fixed.Handlers.Fits.moved' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Handlers.Fits.moved
+
+/-- info: 'Fixed.Handlers.finds_nearest' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Handlers.finds_nearest
+
+/-- info: 'Fixed.Handlers.whole_is_wrong' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Handlers.whole_is_wrong
+
+/-- info: 'Fixed.Handlers.border_is_right' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Handlers.border_is_right
 
 /-- info: 'Fixed.Memory.Runtime.capture_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

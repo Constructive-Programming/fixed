@@ -50,7 +50,8 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     private[backend] val flat: Boolean = false
-) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, Fusion, Arith, Operators,
+) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, HandlerBorders, Fusion, Arith,
+      Operators,
       ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
   private[backend] type Env = Map[String, Var]
@@ -66,6 +67,7 @@ final class Lower(
       pending: List[Cleanups.Pending] = Nil,
       atCall: Option[Cleanups.AtCall] = None,
       rest: Option[Var] = None,
+      hidden: List[Var] = Nil,
       fields: Map[String, K => Expr] = Map.empty,
       done: List[(Tree, Atom)] = Nil
   ):
@@ -452,7 +454,9 @@ final class Lower(
       typed(fresh(p.name, ctype(pt, p.span)), pt, p.span)
     }
     spans(name) = body.span
-    val bound = sig.params.map(_.name).zip(vars).foldLeft(outer.copy(pending = Nil))((s, b) => s.bind(b._1, b._2))
+    val bound = sig.params.map(_.name).zip(vars).foldLeft(outer.copy(pending = Nil, hidden = sig.hidden))((s, b) =>
+      s.bind(b._1, b._2)
+    )
     val exiting = exitCleanupParams(body)
     val sc = withPending(body.params.filterNot(p => exiting(p.name)).map(p => p -> p.name), body.body.toList, bound)
     val rt = ctype(concrete(sig.ret, outer.sigma, outer.bounds), body.span)
@@ -552,37 +556,17 @@ final class Lower(
         val argTree = v.getOrElse(Trees.UnitLit(span))
         if clauseTails.containsKey(t) then expr(argTree, sc)(k)
         else
-          inCapturingClause.value match
-            case Some(target) =>
-              def call(arg: Atom): Rhs = target match
-                case CapturingResume.Closure(kFn)     => Rhs.CallClosure(kFn, List(arg))
-                case CapturingResume.Direct(code, fs) => Rhs.Call(code, fs :+ arg, runtime = false)
-              expr(argTree, sc)(arg => bind(call(arg), t, sc)(k))
-
+          resumed(argTree, t, sc)(k).getOrElse(
             /** The check of a linear clause skips an excluded path, where a `resume` may be anywhere. */
-            case None if pathExcluded(t) => panic(s"unreachable at ${position(span)}", t, sc)(k)
-            case None                    => unsupported(span, "`resume` outside a handler clause", k)
+            if pathExcluded(t) then panic(s"unreachable at ${position(span)}", t, sc)(k)
+            else unsupported(span, "`resume` outside a handler clause", k)
+          )
       case other => unsupported(other.span, other.getClass.getSimpleName, k)
 
   /** The trees in tail position of the verified linear clauses, with the type of their value: a direct tail
     * `resume(v)` yields `v`, so it is the operation's result and not the answer that the typer gives them.
     */
   private[backend] val clauseTails = java.util.IdentityHashMap[Tree, Type]()
-
-  /** How a capturing handler clause reaches its continuation while its body is lowered. */
-  private[backend] enum CapturingResume:
-    /** Through a continuation closure variable (the escaping or captured case). */
-    case Closure(kFn: Var)
-
-    /** Through a direct call of a generated resume function, with the fixed chain and snapshot arguments. */
-    case Direct(code: String, fixed: List[Var])
-
-  /** The continuation target of the capturing handler clause whose body is being lowered, if any. */
-  private[backend] val inCapturingClause = scala.util.DynamicVariable(Option.empty[CapturingResume])
-
-  /** Lower a clause body with `resume` targeting `resume` (none in a linear, abortive or return clause). */
-  private[backend] def inClause[A](resume: Option[CapturingResume])(body: => A): A =
-    inCapturingClause.withValue(resume)(body)
 
   /** Bind `a` widened to `t` and hand it to `rest`. */
   private[backend] def widenFor(a: Atom, t: CType)(rest: Atom => Expr): Expr =
@@ -833,7 +817,7 @@ final class Lower(
     val entry = Entry(expanded(rowOf(l), sc), sc)
     val (params, inner0) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
     params.zip(paramTypes).foreach((p, t) => typed(p, t, l.span))
-    val inner = entry.scope(inner0).copy(pending = Nil)
+    val inner = entry.scope(inner0).copy(pending = Nil, hidden = sc.hidden ++ own)
     closure(
       own ++ entry.hidden ++ params,
       entry.read(tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span))),

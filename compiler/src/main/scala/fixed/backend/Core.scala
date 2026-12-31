@@ -289,11 +289,14 @@ object Core:
       case Expr.Ret(_)                     => Nil
 
   /** `e` with `f` applied to the right-hand side of every `let`, branches included. */
-  def mapLets(e: Expr)(f: (Atom.Var, Rhs) => Rhs): Expr =
+  def mapLets(e: Expr)(f: (Atom.Var, Rhs) => Rhs): Expr = rebuilt(e)((x, rhs, b) => Expr.Let(x, f(x, rhs), b))
+
+  /** `e` with `f` in place of every `let`, given what it binds and what follows, both done. */
+  def rebuilt(e: Expr)(f: (Atom.Var, Rhs, Expr) => Expr): Expr =
     e match
-      case Expr.Let(x, rhs, body) => Expr.Let(x, f(x, rhs.mapBranches(mapLets(_)(f))), mapLets(body)(f))
-      case Expr.Dup(x, b)         => Expr.Dup(x, mapLets(b)(f))
-      case Expr.Drop(x, b)        => Expr.Drop(x, mapLets(b)(f))
+      case Expr.Let(x, rhs, body) => f(x, rhs.mapBranches(rebuilt(_)(f)), rebuilt(body)(f))
+      case Expr.Dup(x, b)         => Expr.Dup(x, rebuilt(b)(f))
+      case Expr.Drop(x, b)        => Expr.Drop(x, rebuilt(b)(f))
       case Expr.Ret(_)            => e
 
   /** `a` and `b` merged by key, `f` joining the values of a key in both; the smaller is added to the larger. */

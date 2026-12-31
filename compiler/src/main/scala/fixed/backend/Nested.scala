@@ -123,7 +123,7 @@ private[backend] trait Nested:
         def named(c: Var, in: Scope) =
           val bound = in.bind(f.name, c)
           if hidden.isEmpty then bound else bound.copy(generic = bound.generic.updated(c, d.id))
-        val baseInner = entry.scope(named(env, sc)).copy(pending = Nil)
+        val baseInner = entry.scope(named(env, sc)).copy(pending = Nil, hidden = sc.hidden ++ hidden)
         val (params, inner) =
           withParams(ps.map(p => p.name -> ctype(concrete(p.info, sc.sigma, sc.bounds), f.span)), baseInner)
         params.zip(ps).zip(f.params).foreach { case ((v, p), q) =>

@@ -261,8 +261,40 @@ object Yields:
         rt: CType,
         kind: FrameKind,
         sites: Set[Int],
-        wrap: Expr
+        wrap: Expr,
+        level: Option[Level]
     )
+
+    /** A `Catch` between `left = enter` and `inner = fx_ev_back(left)`, which runs code at another level of the current
+      * handlers ([[HandlerBorders]]). A yield goes back before it is tested; the frame then keeps `inner`, the register
+      * of the code that yields, and enters again with it.
+      */
+    final private case class Level(inner: Var, left: Var, enter: Rhs.Call):
+      private val start: Var = Var(s"${inner.name}.at", inner.ctype)
+      private val args = if enter.fn == "fx_ev_go" then enter.args else enter.args.init
+      private val again = if enter.fn == "fx_ev_go" then "fx_ev_again" else enter.fn
+      def live: Set[Var] = args.flatMap(Core.vars).toSet + inner
+      def back(e: Expr): Expr = Let(inner, Rhs.Call("fx_ev_back", List(left), runtime = true), e)
+      def entered(e: Expr): Expr = Let(left, Rhs.Call(again, args :+ start, runtime = true), e)
+      def unpacked(live: List[Var]): List[Var] = live.map(v => if v == inner then start else v)
+
+    private val entries: Map[(String, String), Rhs.Call] =
+      original.flatMap(f =>
+        Core.lets(f.body).collect {
+          case (x, enter @ Rhs.Call("fx_ev_outside" | "fx_ev_go", _, true)) => (f.name, x.name) -> enter
+        }
+      ).toMap
+
+    /** The level that `e`, what follows a `Catch` in `fnName`, goes back from, if any, and the rest of `e`. */
+    private def levelOf(fnName: String, e: Expr): (Option[Level], Expr) = e match
+      case Let(inner, Rhs.Call("fx_ev_back", List(left: Var), true), b) =>
+        (entries.get((fnName, left.name)).map(Level(inner, left, _)), b)
+      case Let(p, rhs, b) if beforeTests(rhs) =>
+        val (level, rest) = levelOf(fnName, b)
+        (level, Let(p, rhs, rest))
+      case _ => (None, e)
+
+    private def back(level: Option[Level])(e: Expr): Expr = level.fold(e)(_.back(e))
     private val pending = scala.collection.mutable.LinkedHashMap.empty[Int, PendingFrame]
     private val siteMeta: Map[Int, YieldSite] = sites.values.map(s => s.id -> s).toMap
     private val ids = Iterator.from(1)
@@ -292,9 +324,10 @@ object Yields:
       val own = pending.values.filter(_.sites.contains(id)).toList
       (own, !unknown && own.forall(_.sites == Set(id)))
 
-    private def freshFrameInfo(fnName: String, x: Var, body: Expr): (Int, List[Var], String) =
-      val (tag, live) = liveAndTag(x, body)
-      (tag, live, frameKey(fnName, tag)._1)
+    /** The tag of a new frame for `body`, what it keeps, and the code that makes it at a yield. */
+    private def newFrame(fnName: String, x: Var, body: Expr, level: Option[Level]): (Int, List[Var], Expr) =
+      val (tag, live) = liveAndTag(x, body, level.fold(Set.empty)(_.live))
+      (tag, live, wrapFrame(tag, live, frameKey(fnName, tag)._1))
 
     private def siteDispatcherName(site: Int, subject: CType, ret: CType): String =
       if ret == subject then Yields.dispatcherName(site)
@@ -340,9 +373,9 @@ object Yields:
         Let(out, Rhs.If(Atom.Var(yld.name, CType.Bool), wrap, cont), Ret(out))
       )
 
-    private def liveAndTag(x: Var, body: Expr): (Int, List[Var]) =
+    private def liveAndTag(x: Var, body: Expr, more: Set[Var]): (Int, List[Var]) =
       val tag = tags.next()
-      (tag, sortLive((body.freeVars - x) ++ witnessVars(x.ctype)))
+      (tag, sortLive((body.freeVars - x) ++ witnessVars(x.ctype) ++ more))
 
     private def witnessVars(t: CType): List[Var] = t match
       case CType.Slot(w) => List(Var(w, CType.Witness))
@@ -510,7 +543,9 @@ object Yields:
       * does: `x` is then zero, and the dispatch in `cont` sees the flags. The one of an abort is read outside of the
       * branch on it, which has a copy: after a branch that tests it, [[Aborts]] would leave the function before the
       * dispatch. */
-    private def wordsResume(x: Var, wrap: Option[(CType, Expr)], cont: Expr)(rhs: Var => Rhs): Expr =
+    private def wordsResume(x: Var, wrap: Option[(CType, Expr)], cont: Expr, level: Option[Level])(
+        rhs: Var => Rhs
+    ): Expr =
       val (wRef, raw) = wordSlot()
       val ab = fresh("ab", CType.Bool)
       val aborts = fresh("aborts", CType.Bool)
@@ -523,80 +558,38 @@ object Yields:
           val yld = fresh("yld", CType.Bool)
           val value = fresh("value", x.ctype)
           Let(yld, yielding, tested(Let(x, Rhs.If(yld, zero, unboxed(value, Ret(value))), cont)))
-      Let(wRef, Rhs.Move(Atom.StaticWitness("ref")), Let(raw, rhs(wRef), after))
-
-    private def resumeCatch(inner: Atom, p: FrameParams, x: Var): Rhs =
-      resumeRhs(fromCatch = true, inner, p, atomWitness(x.ctype))
+      Let(wRef, Rhs.Move(Atom.StaticWitness("ref")), Let(raw, rhs(wRef), back(level)(after)))
 
     private def resumeRhs(fromCatch: Boolean, inner: Atom, p: FrameParams, wRet: Atom): Rhs =
       if fromCatch then Rhs.Catch(resume, List(inner, p.wArg, p.arg, wRet))
       else if isPackage then Rhs.CallClosure(inner, List(p.wArg, p.arg, wRet))
       else Rhs.Call(resume, List(inner, p.wArg, p.arg, wRet), runtime = false)
 
-    private def frameFn(frameName: String, p: FrameParams, body: Expr): Fn =
-      Fn(frameName, List(p.kCell, p.wArg, p.arg, p.wRet), p.retT, body)
+    /** Unpack `cell`, and enter the level that its frame ran code at. */
+    private def reentered(cell: Var, innerVar: Var, live: List[Var], level: Option[Level])(k: Atom => Expr): Expr =
+      unpack(cell, level.fold(live)(_.unpacked(live)), innerVar)(inner => level.fold(k(inner))(_.entered(k(inner))))
 
-    /** Unpack `p.kCell` and branch on whether `x` is a multi-word value. */
-    private def unpackFrame(p: FrameParams, innerVar: Var, live: List[Var], x: Var)(
-        onWords: Atom => Expr,
-        onOther: Atom => Expr
-    ): Expr =
-      unpack(p.kCell, live, innerVar) { inner =>
+    /** The frame function of `f`: the code of a split continuation, or, for a capturing `handle`'s catch, what follows
+      * the catch, again.
+      */
+    private def buildGeneric(f: PendingFrame): Fn =
+      import f.{x, level}
+      val (frameName, p) = frameKey(f.fnName, f.tag)
+      val (fromCatch, onYield) = f.kind match
+        case FrameKind.Split(caught) => (caught, Some((p.retT, f.wrap)))
+        case FrameKind.Capturing     => (true, None)
+      def wrapped(e: Expr): Expr = onYield.fold(e)(wrapOnYield(_, _)(e))
+      val after = retargetResult(f.expr, f.rt, p.wRet)
+      val body = reentered(p.kCell, fresh("inner", CType.Boxed), f.live, level) { inner =>
         words(x.ctype) match
-          case Some(_) => onWords(inner)
-          case None    => onOther(inner)
-      }
-
-    /** A frame function resuming a non-capturing split at `x`: `cont` is the split continuation. */
-    private def makeFrame(
-        fnName: String,
-        tag: Int,
-        x: Var,
-        cont: Expr,
-        live: List[Var],
-        rt: CType,
-        fromCatch: Boolean,
-        wrap: Expr
-    ): Fn =
-      val (frameName, p) = frameKey(fnName, tag)
-      val contRet = retargetResult(cont, rt, p.wRet)
-      val innerVar = fresh("inner", CType.Boxed)
-
-      def resumeCall(inner: Atom, wr: Atom): Rhs = resumeRhs(fromCatch, inner, p, wr)
-
-      val body = unpackFrame(p, innerVar, live, x)(
-        inner =>
-          if fromCatch then wordsResume(x, Some((p.retT, wrap)), contRet)(resumeCall(inner, _))
-          else
+          case Some(_) if fromCatch => wordsResume(x, onYield, after, level)(resumeRhs(fromCatch, inner, p, _))
+          case Some(_)              =>
             val (wRef, raw) = wordSlot()
-            Let(
-              wRef,
-              Rhs.Move(Atom.StaticWitness("ref")),
-              Let(raw, resumeCall(inner, wRef), wrapOnYield(p.retT, wrap)(unboxWordsBind(raw, x, contRet)))
-            )
-        ,
-        inner =>
-          Let(x, resumeRhs(fromCatch, inner, p, atomWitness(x.ctype)), wrapOnYield(p.retT, wrap)(contRet))
-      )
-      frameFn(frameName, p, body)
-
-    /** A frame function resuming a capturing `handle` catch at `x`, rerunning `bodyFinal`. */
-    private def makeCapturingFrame(
-        fnName: String,
-        tag: Int,
-        x: Var,
-        bodyFinal: Expr,
-        live: List[Var],
-        rt: CType
-    ): Fn =
-      val (frameName, p) = frameKey(fnName, tag)
-      val bodyRet = retargetResult(bodyFinal, rt, p.wRet)
-      val innerVar = fresh("inner", CType.Boxed)
-      val body = unpackFrame(p, innerVar, live, x)(
-        inner => wordsResume(x, None, bodyRet)(resumeRhs(fromCatch = true, inner, p, _)),
-        inner => Let(x, resumeCatch(inner, p, x), bodyRet)
-      )
-      frameFn(frameName, p, body)
+            val resumed = Let(raw, resumeRhs(fromCatch, inner, p, wRef), wrapped(unboxWordsBind(raw, x, after)))
+            Let(wRef, Rhs.Move(Atom.StaticWitness("ref")), resumed)
+          case None => Let(x, resumeRhs(fromCatch, inner, p, atomWitness(x.ctype)), back(level)(wrapped(after)))
+      }
+      Fn(frameName, List(p.kCell, p.wArg, p.arg, p.wRet), p.retT, body)
 
     private def isVar(a: Atom, v: Var): Boolean = a match
       case Atom.Var(n, _) => n == v.name
@@ -681,20 +674,21 @@ object Yields:
         val rhsSplit = splitBranches(fnName, rhs, x.ctype)
         rhsSplit match
           case catchRhs @ Rhs.Catch(_, _) =>
-            if isCapturingBody(body) then
-              capturingSite(body) match
-                case Some(s) if (subjectEsc(s) - s).isEmpty || building(x, body) =>
-                  val rewritten = rewriteCapturing(body, None).getOrElse(
+            val (level, after) = levelOf(fnName, body)
+            if isCapturingBody(after) then
+              capturingSite(after) match
+                case Some(s) if (subjectEsc(s) - s).isEmpty || building(x, after) =>
+                  val rewritten = rewriteCapturing(after, None).getOrElse(
                     sys.error(s"internal: a capturing handler in `${fnName}` has no outer yield test to rewrite")
                   )
-                  Let(x, catchRhs, splitExpr(fnName, rewritten, rt))
-                case other => splitCapturingCatch(fnName, x, catchRhs, body, rt, other)
-            else if rhsHasYield(catchRhs) && body != Ret(x) && !building(x, body) then
-              splitGeneric(fnName, x, catchRhs, body, rt, fromCatch = true)
+                  Let(x, catchRhs, back(level)(splitExpr(fnName, rewritten, rt)))
+                case other => splitCapturingCatch(fnName, x, catchRhs, after, rt, other, level)
+            else if rhsHasYield(catchRhs) && (level.isDefined || body != Ret(x)) && !building(x, body) then
+              splitGeneric(fnName, x, catchRhs, after, rt, fromCatch = true, level)
             else Let(x, catchRhs, splitExpr(fnName, body, rt))
           case _ =>
             if rhsHasYield(rhsSplit) && body != Ret(x) && !building(x, body) then
-              splitGeneric(fnName, x, rhsSplit, body, rt, fromCatch = false)
+              splitGeneric(fnName, x, rhsSplit, body, rt, fromCatch = false, None)
             else Let(x, rhsSplit, splitExpr(fnName, body, rt))
 
     private def isCapturingBody(body: Expr): Boolean =
@@ -715,17 +709,17 @@ object Yields:
         rhs: Rhs,
         body: Expr,
         rt: CType,
-        fromCatch: Boolean
+        fromCatch: Boolean,
+        level: Option[Level]
     ): Expr =
-      val (tag, live, frameName) = freshFrameInfo(fnName, x, body)
+      val (tag, live, wrap) = newFrame(fnName, x, body, level)
       val cont = splitExpr(fnName, body, rt)
       val siteSet0 = {
         val s = rhsYieldSites(rhs)
         if s.isEmpty || s.contains(AllSites) then Set(AllSites) else s
       }
-      val wrap = wrapFrame(tag, live, frameName)
-      pending(tag) = PendingFrame(tag, fnName, x, cont, live, rt, FrameKind.Split(fromCatch), siteSet0, wrap)
-      Let(x, rhs, wrapOnYield(rt, wrap)(cont))
+      pending(tag) = PendingFrame(tag, fnName, x, cont, live, rt, FrameKind.Split(fromCatch), siteSet0, wrap, level)
+      Let(x, rhs, back(level)(wrapOnYield(rt, wrap)(cont)))
 
     private def splitCapturingCatch(
         fnName: String,
@@ -733,24 +727,20 @@ object Yields:
         rhs: Rhs.Catch,
         body: Expr,
         rt: CType,
-        site: Option[Int]
+        site: Option[Int],
+        level: Option[Level]
     ): Expr =
-      val (tag, live, frameName) = freshFrameInfo(fnName, x, body)
-      val wrap = wrapFrame(tag, live, frameName)
-      val rewritten = rewriteCapturing(body, Some(wrap))
-        .getOrElse(sys.error(s"internal: a capturing handler in `${fnName}` has no outer yield test to rewrite"))
-      val bodyFinal = splitExpr(fnName, rewritten, rt)
       val siteSet0 = site match
         case Some(s) =>
           val outer = subjectEsc(s) - s
           if outer.isEmpty || outer.contains(AllSites) then Set(AllSites) else outer
         case None => Set(AllSites)
-      pending(tag) = PendingFrame(tag, fnName, x, bodyFinal, live, rt, FrameKind.Capturing, siteSet0, wrap)
-      Let(x, rhs, bodyFinal)
-
-    private def buildGeneric(f: PendingFrame): Fn = f.kind match
-      case FrameKind.Split(fromCatch) => makeFrame(f.fnName, f.tag, f.x, f.expr, f.live, f.rt, fromCatch, f.wrap)
-      case FrameKind.Capturing        => makeCapturingFrame(f.fnName, f.tag, f.x, f.expr, f.live, f.rt)
+      val (tag, live, wrap) = newFrame(fnName, x, body, level)
+      val rewritten = rewriteCapturing(body, Some(wrap))
+        .getOrElse(sys.error(s"internal: a capturing handler in `${fnName}` has no outer yield test to rewrite"))
+      val bodyFinal = splitExpr(fnName, rewritten, rt)
+      pending(tag) = PendingFrame(tag, fnName, x, bodyFinal, live, rt, FrameKind.Capturing, siteSet0, wrap, level)
+      Let(x, rhs, back(level)(bodyFinal))
 
     private def resumeArgs(opRet: CType): (Var, Var) =
       (fresh("resume.k", CType.Boxed), fresh("resume.arg", opRet))
@@ -772,7 +762,7 @@ object Yields:
             else Rhs.Call(dispatch, List(innerVar, arg), runtime = false)
           (rhs, wrapOnYield(f.rt, f.wrap)(f.expr))
         case FrameKind.Capturing => (Rhs.Catch(dispatch, List(innerVar, arg)), f.expr)
-      val body = unpack(k, f.live, innerVar)(_ => Let(f.x, call, after))
+      val body = reentered(k, innerVar, f.live, f.level)(_ => Let(f.x, call, back(f.level)(after)))
       Fn(frameName, List(k, arg), f.rt, body)
 
     private def makeConcreteDispatcher(

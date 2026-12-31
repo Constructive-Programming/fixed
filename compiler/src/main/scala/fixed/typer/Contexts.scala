@@ -17,7 +17,7 @@ final case class Context(
     local: Map[String, SymbolId],
     global: Map[String, SymbolId],
     owner: SymbolId,
-    resume: Option[(Type, Type)] = None,
+    resume: Option[(Type, Type, Performed)] = None,
     facts: List[(fixed.ast.Tree, Map[String, SymbolId])] = Nil,
     passed: List[(fixed.ast.Tree, fixed.source.Span)] = Nil,
     elements: List[(SymbolId, Elem, Map[String, SymbolId])] = Nil,

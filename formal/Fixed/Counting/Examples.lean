@@ -135,6 +135,13 @@ def frame := "L bk r fx_yield_take 0 0 0 0 L bf k 0 1 bk L ou r fx_yield_put 0 0
 #guard problems 2 (made ++ yielded frame "R _") = some []
 #guard problems 2 (made ++ yielded "R _" frame) = some ["f: fx_yield_take makes a value while an abort may be pending"]
 
+/-- Code at another level of the handlers may abort. What `fx_ev_back` gives is released all the same. -/
+def leveled (last : String) :=
+  "fn f 1 oz 0 L bl r fx_ev_go 0 0 0 0 L bv c made 0 L bi r fx_ev_back 0 0 0 1 bl " ++
+    s!"L ot r fx_aborting 0 0 0 0 L ou i ot {last} X bi X bv R _ R _"
+#guard problems 2 (made ++ leveled "X bi R _") = some []
+#guard problems 2 (made ++ leveled "R _") = some ["f: branches of ou leave bi owned differently"]
+
 /-- A cell `bx` with a hole, whose address is `hx`. -/
 def holed := "L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 "
 
