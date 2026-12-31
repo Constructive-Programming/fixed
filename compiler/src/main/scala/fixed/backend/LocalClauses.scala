@@ -56,10 +56,7 @@ final private[backend] class LocalClauses(
     /** The types of the values that the clauses resume with. */
     private val shots = collection.mutable.Set.empty[CType]
 
-    private def refuse: Nothing =
-      if sys.env.contains("LC") then
-        System.err.println(h.driver.name + " " + Thread.currentThread.getStackTrace.slice(2, 5).toList)
-      break(None)
+    private def refuse: Nothing = break(None)
 
     /** Each clause with `resume` as a call of [[resumed]]. */
     private val clauses: Map[BigInt, Clause] = h.clauses.map { (op, c) =>

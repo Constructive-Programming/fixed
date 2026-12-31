@@ -116,11 +116,11 @@ the operation, with a call of that function for each `resume` (`spec/compilation
 left out). `local_clause_equiv` in `formal/Fixed/LocalClause.lean`, proved before the pass was written, says that both
 do the same for any number of resumptions and for failures on either side.
 
-| Program | Allocations | Time, mean of 6 placements | LLVM text, bytes |
+| Program | Cells | Time, mean of 6 placements | LLVM text, bytes |
 |---|---:|---:|---:|
 | `comparison/subset-sum/effects`, 24 weights | 12,579,999 to 2 | 319.8 to 41.2 ms (-87.1%) | 36,270 to 25,466 |
-| `comparison/continuations/effects`, mode 3, `fork` | to 2 | 90.9 to 25.9 ms (-71.5%) | 61,795 to 46,211 |
-| the same, mode 4, `pruned` | to 2 | 28.3 to 8.4 ms (-70.3%) | |
+| `comparison/continuations/effects`, mode 3, `fork` | 8,190,000 in frames to 0 | 90.9 to 25.9 ms (-71.5%) | 61,795 to 46,211 |
+| the same, mode 4, `pruned` | 1,540,541 in frames to 0 | 28.3 to 8.4 ms (-70.3%) | |
 
 Modes 1, 2 and 5 of the second program keep their code: mode 1 never yields, and in modes 2 and 5 a recursion goes on
 after the call that performs the operation, so what follows is not known in one place.
@@ -211,3 +211,44 @@ of the program before the edit. Messages and locks were equal in every run.
 A check with the lock still decides goals that only an early round of typing has, since the lock holds those of the last
 round. A store that outlives a compile would answer them, but the compiler has no process that does, and to record them
 in `props.lock` would fill a reviewed file with goals of no final program. Neither was built.
+
+## All changes together
+
+56 programs of `bench` with 89 inputs were built before and after all changes. Every answer is the same. `lodopab_fbp`
+and `walnut_fdk` stop at once without their scan data, so they are compared for size alone.
+
+| | Result | Budget |
+|---|---:|---:|
+| Program text, geometric mean | -1.1% | |
+| Program text, largest growth (`runtime/fresh_map`) | +2.4% | +5% |
+| Peak memory of a program, largest growth (`imaging/octree_cast`) | +2.2% | +5% |
+| Time to build in a warm process, geometric mean of 12 programs | -7.0% | +3% |
+| The same, slowest against before (`runtime/nat_loop`) | +2.9% | +10% |
+| Memory allocated by the build, largest growth (`runtime/rbset`) | +19% | none set |
+
+No run executes more instructions than before by 0.02% or more. These execute at least 5% fewer. The times are medians of
+9 rounds of one build each, so the table shows direction and size; the sections above have the exact comparisons.
+
+| Program | Instructions | Time |
+|---|---:|---:|
+| `comparison/subset-sum/effects` | -91.3% | -85.9% |
+| `comparison/continuations/effects`, `fork` and `pruned` | -77.3%, -80.1% | -71.2%, -70.6% |
+| `comparison/continuations/extended/effects`, workloads 3, 7 and 8 | -80.3%, -67.7%, -32.2% | -59.8%, -67.1%, -5.1% |
+| `comparison/bitops/queens/queens_lowbit_handlers_tabulate` | -58.7% | -46.4% |
+| `runtime/nat_loop` | -37.2% | -31.4% |
+| `languages/kernels` and `comparison/scale`, decimal | -28.7%, -28.4% | -12.5%, -22.0% |
+| `runtime/rbset` | -26.8% | -20.1% |
+| `runtime/generic_chain`, `runtime/list_pipeline` | -10.0%, -5.5% | -7.4%, -9.6% |
+
+Eight programs looked 3% to 16% slower in that run. Over 8 placements each is within 2% of before, and four of them
+have the same code to the last instruction.
+
+Changes that could affect each other were also built with one of them switched off:
+
+- Helpers and recursive inlining, on six tree and pair programs: `rbset` gains only with both, because the copy of the
+  insertion is what a helper is put into. The others keep their counters.
+- Direct handlers with `--no-ownership-clones`, `--no-frames`, `--no-recursive-inline`, `--no-specialise` and
+  `--no-flat-values`, on 24 programs: all answers agree. Without recursive inlining, what follows an operation is not in
+  one place, and the large programs keep their continuations.
+- Vector kernels, `queens` and `histogram_native` on one and four lanes: no difference above 2%, but for `queens` with
+  handlers, which takes 45% and 46% less time.
