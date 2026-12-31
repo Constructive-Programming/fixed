@@ -1,10 +1,10 @@
 package fixed.typer
 
-import cats.syntax.all.*
 import fixed.ast.*
 import fixed.core.{SymbolId, Type}
 import fixed.prover.CmpOp
 
+import Lists.flatTraverse
 import Totality.{Code, Edge, Node}
 
 /** Rule 7.4.i: whether an `unfold` ends. Its step is a function of the seed that calls itself with every next seed, and

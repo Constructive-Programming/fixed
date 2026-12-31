@@ -8,6 +8,7 @@ import fixed.ast.*
 import fixed.core.*
 import fixed.source.Span
 
+import Lists.traverse
 import Origins.{Found, Place, Scope, Source, Step}
 import Weights.{Fields, Functions, Weight}
 
@@ -171,7 +172,7 @@ final private[typer] class Weights(s: TyperState, places: Origins, functions: Fu
             )
         case _ => None
     }
-    each.sequence.filter(_.nonEmpty).flatMap { all =>
+    each.traverse(identity).filter(_.nonEmpty).flatMap { all =>
       val more =
         all.collect { case (made, whole, None, _) => made.beyond(whole) }.reduceOption(_.max(_)).getOrElse(Weight(0))
       val own = all.flatMap(_._4).map(Left(_)).toSet[Either[SymbolId, Source]]

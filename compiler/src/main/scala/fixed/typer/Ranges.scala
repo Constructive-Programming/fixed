@@ -202,7 +202,7 @@ object Ranges:
         p <- t.params.lastOption.flatMap(p => inner.local.get(p.name))
       yield (p, made, met)
     val filled = ctx.filling.filter(_.args.exists(_.lastOption.exists(_ eq t))).toList.flatMap(c =>
-      t.params.zip(c.args.toList.flatten.init).flatMap((p, n) => inner.local.get(p.name).map((_, n, c, ctx.local)))
+      c.args.toList.flatten.init.map((_, c, ctx.local))
     )
     val met = ctx.passing.filter(_._1 eq t).flatMap { (_, ms) =>
       val own = passed(ms.map(_._1), t.params.map(p => Trees.Ident(p.name, p.span)))(using inner)

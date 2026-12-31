@@ -2,11 +2,13 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.72
+**Status:** Draft v0.5.73
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.36.
 **Last revised:** 2026-12-31
 
-**Changes from v0.5.71.** Rule 7.4.h, case 1 (owner's decisions of 2026-12-31): a measure may read the elements of a tuple and the fields of a record, the size of any value that a call passes, and the **weight** of a value, by which a recursion on the smaller elements of a list ends. A generic function is judged at the types it is called with. Before, each of these was `T027`. Rule 7.4.i: an `unfold` ends by the same check as a recursive function, in place of two shapes of its own. So its step may count towards any bound of Rule 7.4.h and take a part or a lighter value of the seed, and a bound that an effect gives (`if i < Src.next()`) leaves `Diverge` in the row, which it did not before. An `unfold` that would end only by the abort of an operation whose effect is in the row (`build(k - 1)` without a test for 0) needs no `Diverge`, as such a function did not. What v0.5.62 says of the `unfold`, a next value that a test compares, holds of a recursive function too.
+**Changes from v0.5.72.** Rule 7.4.h, case 1 (owner's decisions of 2026-12-31): a measure may read the elements of a tuple and the fields of a record, the size of any value that a call passes, and the **weight** of a value, by which a recursion on the smaller elements of a list ends. A generic function is judged at the types it is called with. Before, each of these was `T027`. Rule 7.4.i: an `unfold` ends by the same check as a recursive function, in place of two shapes of its own. So its step may count towards any bound of Rule 7.4.h and take a part or a lighter value of the seed, and a bound that an effect gives (`if i < Src.next()`) leaves `Diverge` in the row, which it did not before. An `unfold` that would end only by the abort of an operation whose effect is in the row (`build(k - 1)` without a test for 0) needs no `Diverge`, as such a function did not. What v0.5.62 says of the `unfold`, a next value that a test compares, holds of a recursive function too.
+
+**Changes from v0.5.71.** Rule 6.3.4 (owner's decision of 2026-12-31): says that a capability with value parameters is planned; no rule changes.
 
 **Changes from v0.5.70.** Rule 7.4.i, shape 1 (owner's decision of 2026-12-30): a guard may include the number it compares with, so `if n < 2` serves as `if n <= 1` does. Before, the step needed `Diverge`.
 
@@ -1027,6 +1029,8 @@ fn pick(i: u64 is below(n), n: u64) -> u64 = ...   // error: n is written after 
 #### 6.3.4 Nothing satisfies a refinement (Rule 6.3.4)
 
 *(Owner's decision of 2026-12-30.)* A capability has no arguments of its own. `cap Above(n: u64)` is sugar for a function that generates a refinement (§6.3), so `Above(5)` refines a type, as `u64 is above(5)` does, and is nothing that a type satisfies. A `satisfies` declaration names a capability without such parameters; a value in its `of` clause is another thing (`cap Fix of (n: u64, A)`, `One satisfies Fix of (3, u8)`). Anything else is `error[T010]`, at the name after `satisfies`: a refinement with its arguments, whatever they are (`One satisfies Above(5)`, `u64 satisfies above(5)`), the same without them (`One satisfies Above`), and a primitive or data type.
+
+A capability with value parameters, `cap Row(s: Schema)`, that types satisfy at an index is planned for stage 5 of `docs/decisions/P10-indexed-types.md` *(owner's decision of 2026-12-31)*. Until then this rule holds.
 
 An alias of several capabilities, or of one with its arguments, is a bound (§5.8) and not a capability, so `satisfies` does not take it either *(owner's decision of 2026-12-30)*. The hint names the two ways to write it: one `satisfies` for each capability, or a capability that extends them. An alias of a capability's name alone (`type Map = Indexed`) is that capability, and a type satisfies it.
 

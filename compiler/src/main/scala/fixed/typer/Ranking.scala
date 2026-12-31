@@ -1,11 +1,11 @@
 package fixed.typer
 
-import cats.syntax.all.*
 import fixed.ast.*
 import fixed.core.*
 import fixed.prover.{CmpOp, Formula, Term}
 import fixed.source.Span
 
+import Lists.traverse
 import Origins.{Found, Place, Scope}
 import Ranking.{Amount, Call, Measure, Tried, arithmetic}
 import Totality.{Code, Edge, Node}

@@ -92,24 +92,23 @@ private[fixed] object Premises:
     */
   private val required = Set("Integral", "DenseIndexed", "Updating", "Grid", "Monoid")
 
-  /** Every capability of the prelude that states laws, but for `==` and the orders ([[discharges]]), each with whether
-    * a satisfaction must discharge them. The laws of another may stay open (`spec/properties.md` Rule P3.1.b).
+  /** Every capability of the prelude that states laws, but for `==` and the orders ([[discharges]]). The
+    * laws of one that is not [[required]] may stay open (`spec/properties.md` Rule P3.1.b).
     */
-  private lazy val tags: Map[String, Boolean] =
+  private lazy val tags: List[Trees.CapDecl] =
     val ordered = fixed.typer.MemberTables.ladder.map(_._1).toSet
-    fixed.typer.TyperPhase.preludeLaws.map(_.name).filterNot(ordered).map(n => n -> required(n)).toMap
+    fixed.typer.TyperPhase.preludeLaws.filterNot(d => ordered(d.name))
 
   /** The laws of the [[tags]] and of the capabilities of other packages are ordinary obligations per satisfaction,
     * including through extends. Keep them out of the order laws, which are offered as proved on abstract bounds.
     */
   def tagged(unit: Program): List[Home] =
-    val ofPrelude = tags.toList.flatMap { (tag, required) =>
+    val ofPrelude =
       for
-        cap <- unit.symbols.prelude.get(tag).toList
-        d <- fixed.typer.TyperPhase.preludeLaws.find(_.name == tag).toList
-        home <- tagged(unit, cap, tag, PropDecls.declaredIn(d.body), required)
+        d <- tags
+        cap <- unit.symbols.prelude.get(d.name).toList
+        home <- tagged(unit, cap, d.name, PropDecls.declaredIn(d.body), required(d.name))
       yield home
-    }
     val ofPackages = unit.typing.toList.flatMap(_.imported).flatMap { l =>
       val (unread, read) = l.props.partition(p => l.unread(p.name))
       tagged(unit, l.cap, l.decl.name, read, required = false) ++
@@ -306,7 +305,7 @@ private[fixed] object Premises:
     */
   private def lawHomes(unit: Program): List[Home] =
     val symbols = unit.symbols
-    fixed.typer.TyperPhase.preludeLaws.filterNot(d => tags.contains(d.name)).flatMap(d =>
+    fixed.typer.TyperPhase.preludeLaws.filterNot(tags.contains).flatMap(d =>
       symbols.prelude.get(d.name).map(cap =>
         Home(d.name, PropDecls.declaredIn(d.body), Some(PropTyper.capSelf(unit.symbols, cap)), Nil, Some(cap))
       )
