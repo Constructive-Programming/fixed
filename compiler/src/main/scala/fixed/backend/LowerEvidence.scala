@@ -79,7 +79,7 @@ private[backend] trait LowerEvidence:
         case _ => e.function
     }
     wanted match
-      case Some(Type.ArrowType(_, _, expected)) if expected.effects.nonEmpty =>
+      case Some(Type.ArrowType(_, _, expected)) =>
         val own = ownHidden(of)
         val actual = arrowOfType(of)
         val taken = evidenceSlots(cleanupRow(actual.fx), sc)
