@@ -65,6 +65,13 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Concurrent.lean`: `par` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
   `race` has one result. `race_differs`: with it there may be two. `leftFirst_ends`: a handler that runs
   the left side only gives a result the program may have.
+- `LocalClause.lean`: a handler with clauses that resume, built with no saved continuation
+  (`backend/LocalClauses.scala`), over the machine of `Continuation.lean`. `local_clause_equiv`: where each operation is
+  followed by the rest of the subject as a function, the `handle` and a copy of its subject that runs the clause at the
+  operation, with a call of the rest for each `resume`, reach the same outcomes on every stack. This holds for any number
+  of resumptions, also none, for a failure that the `handle` catches in one of them, and for a clause that fails after
+  some. `uninstalled`: the copy finds the handlers of other effects that the subject found, though it installs none;
+  `uninstalled_needs_no_border`: not at a border of `Handlers.lean`. Runs without an end are not covered.
 - `Continuation.lean`: multi-prompt delimited continuations with mixed per-operation contracts
   (`spec/effects.md` Rules E3.5, E6.4, E7.4; `spec/quantities.md` Rule Q5.11). `bubble_equiv`:
   direct delimited semantics and yield-bubbling agree on every expression and observation.

@@ -19,6 +19,7 @@ import Fixed.Memory.Runtime.Framed
 import Fixed.Memory.Runtime.Spare
 import Fixed.Memory.Runtime.Results
 import Fixed.Layout
+import Fixed.LocalClause
 import Fixed.Address
 import Fixed.Memory.Runtime.Flat
 import Fixed.Memory.Runtime.Continuation
@@ -899,6 +900,22 @@ import Fixed.Packages
 /-- info: 'Fixed.FirstStep.unproved_start_differs' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Fixed.FirstStep.unproved_start_differs
+
+/-- info: 'Fixed.LocalClause.local_clause_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.LocalClause.local_clause_equiv
+
+/-- info: 'Fixed.LocalClause.resumptions' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.LocalClause.resumptions
+
+/-- info: 'Fixed.LocalClause.uninstalled' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.LocalClause.uninstalled
+
+/-- info: 'Fixed.LocalClause.uninstalled_needs_no_border' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.LocalClause.uninstalled_needs_no_border
 
 /-- info: 'Fixed.RecursiveInline.helper_equiv' depends on axioms: [propext] -/
 #guard_msgs in

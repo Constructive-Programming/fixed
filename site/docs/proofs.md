@@ -43,6 +43,16 @@ library, that proves properties of small models of Fixed.
   and local `fx_kframe` theorems below, all 15 continuation theorems are
   audited for custom axioms in `formal/Fixed/Audit.lean`.
 
+- **Handlers without a saved continuation.** Where each operation is
+  followed by the rest of the subject as a function, a `handle` and a copy
+  of its subject that runs the clause at the operation, with a call of the
+  rest for each `resume`, reach the same outcomes on every stack
+  (`local_clause_equiv` in `formal/Fixed/LocalClause.lean`). This covers
+  any number of resumptions, also none, a failure that the `handle` catches
+  in one of them, and a clause that fails after some. The copy finds the
+  handlers that the subject found, except at a border (`uninstalled`,
+  `uninstalled_needs_no_border`). Runs without an end are not covered.
+
 - **The runtime heap.** A model of the compiler's C runtime, function by
   function: moved fields, static and frame cells, fields filled after their
   cell is built, cells rebuilt in place. Whatever a program does within the
