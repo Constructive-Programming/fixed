@@ -2,8 +2,8 @@ package fixed.typer
 
 import scala.collection.mutable
 
-import fixed.ast.Trees
-import fixed.core.{SymKind, SymbolId, Type}
+import fixed.ast.{Tree, Trees}
+import fixed.core.{SymKind, SymbolId, Type, TypeF, render}
 import fixed.diagnostics.*
 
 import Totality.{Code, Edge, Node}
@@ -16,19 +16,50 @@ import TotalityReport.Shape
   */
 final private[typer] class TotalityReport(
     s: TyperState,
+    tree: Tree,
     codes: List[Code],
     edges: collection.Map[Node, Vector[Edge]],
     copied: Code => Option[Type],
     descending: Node => Boolean
 ):
   private val symbols = s.symbols
-  private val ranking = Ranking(s)
+  private val ranking = Ranking(s, tree, types)
 
   private def reach(from: Node, along: Edge => Boolean = _ => true): Set[Node] =
     val seen = mutable.Set.empty[Node]
     def visit(n: Node): Unit = edges(n).filter(along).foreach(e => if seen.add(e.to) then visit(e.to))
     visit(from)
     seen.toSet
+
+  /** The functions that run at types no one knows here: those a call or a use reaches from code that has no type
+    * parameter, or that another package may call.
+    */
+  private lazy val unknown: Set[Node] =
+    val nested = edges.values.flatten.filterNot(_.call).map(_.to).toSet
+    codes.filterNot(c => nested(c.node)).flatMap { c =>
+      if Trees.isPublic(c.fn) then reach(c.node) + c.node
+      else if c.at.nonEmpty || parameters(c).isEmpty then reach(c.node)
+      else Nil
+    }.toSet
+
+  /** The type parameters in the types of the names that `c`'s body sees, those of a function around it too. */
+  private def parameters(c: Code): List[SymbolId] =
+    c.fn.body.flatMap(s.contextOf).toList.flatMap(_.local.values).flatMap { id =>
+      val found: List[SymbolId] = symbols(id).info.folded {
+        case TypeF.TypeRefF(q, Nil) if symbols(q).kind == SymKind.TypeParam => List(q)
+      }
+      found
+    }.distinct
+
+  /** Whether nothing runs `c`, a function with type parameters, but instantiations of it. */
+  private def pattern(c: Code): Boolean = c.at.isEmpty && !unknown(c.node) && parameters(c).nonEmpty
+
+  /** What the type parameters of `c` stand for where its cycle is judged: what its instantiation gives them. Where no
+    * code calls it, each that has arithmetic is read as a `u64`.
+    */
+  private def types(c: Code): Map[SymbolId, Type] =
+    if !pattern(c) then c.at
+    else parameters(c).filter(q => Members.isNumeric(s, Type.TypeRef(q, Nil))).map(_ -> Type.PrimType("u64")).toMap
 
   /** Whether `c`'s row has the prelude's `Diverge`. */
   private def diverges(c: Code): Boolean =
@@ -55,7 +86,8 @@ final private[typer] class TotalityReport(
     val done = mutable.Set.empty[Node]
 
     /** An instantiation in its function's place, so that a cycle is named and reported as the declarations go. */
-    val ordered = codes.toList.sortBy(c => codes.indexWhere(o => (o.fn eq c.fn) && o.name == c.name))
+    val ordered = codes.filterNot(c => pattern(c) && codes.exists(o => (o.fn eq c.fn) && o.at.nonEmpty))
+      .sortBy(c => codes.indexWhere(o => (o.fn eq c.fn) && o.name == c.name))
     val cycles = ordered.flatMap { c =>
       if done(c.node) || !reaches(c.node)(c.node) then Nil
       else
@@ -74,7 +106,7 @@ final private[typer] class TotalityReport(
             DiagCode.T027,
             at,
             naming(cycle, ""),
-            Some(constant(cycle).getOrElse(Shape(s, c, calls, ranking.tried(inside(cycle))).hint))
+            Some(constant(cycle).getOrElse(Shape(s, c, calls, types(c), ranking.tried(inside(cycle))).hint))
           ))
     }
     val recursive = ordered.filter(c => reaches(c.node)(c.node)).map(_.fn.span).toSet
@@ -123,7 +155,7 @@ final private[typer] class TotalityReport(
         DiagCode.W117,
         c.fn.span,
         naming(cycle, ": recursion is discouraged in Fixed, and a future version may not allow recursive calls at all"),
-        Some(Shape(s, c, calls, None).instead)
+        Some(Shape(s, c, calls, types(c), None).instead)
       )
     }
 
@@ -172,6 +204,7 @@ object TotalityReport:
       s: TyperState,
       c: Code,
       calls: Vector[Edge],
+      types: Map[SymbolId, Type],
       tried: Option[Ranking.Tried]
   ):
     private val symbols = s.symbols
@@ -262,7 +295,7 @@ object TotalityReport:
                 case _             =>
                   "in the row of a function that does the recursion (a capability member's row is the capability's)"
               val counts =
-                if calls.exists(_.args.exists(Ranking.integer(s, _))) then
+                if calls.exists(_.args.exists(Ranking.integer(s, _, types))) then
                   val distance = tried.fold("")(d =>
                     s", nor that the distance between `${d.a}` and `${d.b}` is at least 0 and falls at every call"
                   )
@@ -270,7 +303,10 @@ object TotalityReport:
                     if tried.exists(_.equality) then
                       "test it with `<` or `>=`, since `==` does not show which of the two is the larger,"
                     else "test it with an `if` whose condition the prover reads,"
-                  ", and the prover does not show that an integer it passes is at least 0 and below the parameter in " +
+                  val at = types.map((q, t) => s"`${symbols(q).name}` is `${symbols.render(t)}`").toList.sorted
+                  s"${
+                      if at.isEmpty then "" else at.mkString(" where ", " and ", "")
+                    }, and the prover does not show that an integer it passes is at least 0 and below the parameter in " +
                     s"that position$distance: $test or"
                 else ":"
               (
@@ -283,7 +319,7 @@ object TotalityReport:
     private def computed(e: Edge): Boolean =
       e.args.exists {
         case m @ Trees.MethodCall(Trees.Ident(p, _), _, _, _) => (params(p) || fields.contains(p)) &&
-          !Ranking.integer(s, m)
+          !Ranking.integer(s, m, types)
         case _ => false
       }
 

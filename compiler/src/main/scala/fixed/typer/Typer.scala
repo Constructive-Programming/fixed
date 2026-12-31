@@ -256,7 +256,7 @@ object Typer:
     /** The step of a plain `unfold` calls members of what `build` returns, so the result comes before the arguments. */
     val s0 = (t.fn, called, pt.expected) match
       case (Trees.Ident(n, _), Type.ArrowType(_, r, fx), Some(e)) if Unfolding.plain(n) =>
-        s.stepRows.get(t.span).foldLeft(unify(sf, t.span, e, r))(Effects.absorb(_, _, fx))
+        s.choices.rows.get(t.span).foldLeft(unify(sf, t.span, e, r))(Effects.absorb(_, _, fx))
       case _ => sf
     val (s2, ty) = applyArgs(s0, called, Some(t.args), t.span, pt)(using Ranges.passing(s0, t))
     val s3 = t.args match
@@ -701,8 +701,12 @@ object Typer:
         val s3 =
           if s1.symbols(owner).kind == SymKind.Effect then
             s2.copy(operations = OperationCall(t, owner, member) :: s2.operations)
-          else if Unfolding.layered(t.method).exists(!_.bounded) && s2.errors == s1.errors then
-            UnfoldTermination.check(s2, owner, t)
+          else if Unfolding.layered(t.method).isDefined && s2.choices.endless(t.span) then
+            Effects.perform(
+              s2.copy(types = s2.types.resolved(t, Resolution.UnprovedUnfold)),
+              Effects.diverge(s2),
+              t.span
+            )
           else s2
         (Ranges.built(UnfoldBounds.found(s3, owner, t), owner, t), ty)
 

@@ -49,14 +49,14 @@ object TyperPhase:
     val unit = source.written(tree)
     val recorded = PropsLock.recordedGoals(unit.reusable)
     val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.recorded))
-    val state = rounds(tree, symbols, goals, Some(prelude), Some(unit -> later), choices.rows)
+    val state = rounds(tree, symbols, goals, Some(prelude), Some(unit -> later), choices)
     val needed = Unfolding.revised(choices, tree, state)
     if needed != choices then typed(source, written, later, needed)
     else
       val recursion = if state.errors == 0 then Totality.check(tree, state) else Nil
       val decided = goals.decided
       val known =
-        settled(tree, symbols, state)(rounds(tree, _, goals, Some(prelude), Some(unit -> later), choices.rows))
+        settled(tree, symbols, state)(rounds(tree, _, goals, Some(prelude), Some(unit -> later), choices))
       val wrong = if known eq state then Nil else known.diags.filter(_.isError)
       Typed(tree, known, decided, namerDiags ++ state.diags ++ recursion ++ wrong)
 
@@ -133,7 +133,7 @@ object TyperPhase:
       goals: RangeGoals,
       base: Option[TyperState],
       source: Option[(Program, Later)] = None,
-      stepRows: Map[Span, EffectRow] = Map.empty
+      choices: Unfolding.Choices = Unfolding.Choices()
   ): TyperState =
     val start = base.fold(BuilderFacts.empty)(_.known.copy(locals = Map.empty))
     val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
@@ -166,7 +166,7 @@ object TyperPhase:
               goals = goals,
               solved = solved,
               bodies = bodies,
-              stepRows = stepRows,
+              choices = choices,
               released = released,
               knots = knots
             ),

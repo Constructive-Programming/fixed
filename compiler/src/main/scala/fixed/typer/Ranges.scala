@@ -346,6 +346,13 @@ object Ranges:
       case other            => List(other)
   )
 
+  /** The type of the prover that a primitive type has, or a type parameter that is one of `types`. */
+  private[typer] def primitive(s: TyperState, t: Type, types: Map[SymbolId, Type]): Option[VarType] =
+    s.unifier.resolve(t) match
+      case Type.PrimType(p)     => VarType.named(p)
+      case Type.TypeRef(p, Nil) => types.get(p).flatMap(primitive(s, _, types))
+      case _                    => None
+
   /** Whether `t` is the built-in array. */
   private[typer] def isArray(s: TyperState, t: Type): Boolean = isOwn(s, s.unifier.resolve(t), "Array")
 
@@ -555,6 +562,21 @@ object Ranges:
         of.zip(arg(recv)).map((n, r) => s"$r.$n").zip(args(as.getOrElse(Nil)))
       case _ => None
     callee.zip(s.typeOf(t)).map { case ((f, a), ty) => s"$f$a:${s.symbols.render(ty)}" }
+
+  /** Whether `t` calls nothing but functions and members without an effect besides the arithmetic ones, which abort, and
+    * `Diverge`: where it gives a value at all, it gives the same again.
+    */
+  private[typer] def repeats(s: TyperState, t: Tree): Boolean =
+    Trees.subtrees(t).forall {
+      case Trees.Apply(f, _, _) => s.typeOf(f).exists(!Unfolding.loud(s, _))
+      case m: Trees.MethodCall  => s.types.resolution(m).exists {
+          case Resolution.CapMember(_, id) => !Unfolding.loud(s, s.symbols(id).info)
+          case _: Resolution.Field         => true
+          case _                           => false
+        }
+      case _: Trees.StaticCall => false
+      case _                   => true
+    }
 
   /** The body `body` of `fn` `id` establishes the refinements of its result on each value it returns, or that value is
     * `E107`.

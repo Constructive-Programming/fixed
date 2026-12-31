@@ -79,7 +79,7 @@ class UnfoldingSuite extends FunSuite:
     ))
     refused(counted("At.At(at.k, at.v)"))
     refused(counted("At.At(at.k + 1, at.v)"))
-    refused(counted("At.At(at.k - 1, at.v)", "at.v == 0"))
+    refused(counted("At.At(at.k.wrappingSub(1), at.v)", "at.v == 0"))
     refused(counted("At.At(at.v - 1, at.k)"))
     refused(counted("at"))
     refused(unfold(

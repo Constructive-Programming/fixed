@@ -53,10 +53,7 @@ object Totality:
       self: Option[SymbolId]
   ):
     /** Its parameters by position: `self` first in the body of an instance member. */
-    def params: List[String] =
-      fn match
-        case _: Trees.InstanceMethod => "self" :: fn.params.map(_.name)
-        case _                       => fn.params.map(_.name)
+    def params: List[String] = parameters(fn)
 
     /** The types its type parameters stand for: an instantiation's, else none. */
     def at: Map[SymbolId, Type] =
@@ -71,6 +68,12 @@ object Totality:
         case Node.Fn(id, _)     => id
         case Node.Body(_, m, _) => m
         case Node.Default(m)    => m
+
+  /** The parameters of `fn` by position: `self` first in the body of an instance member. */
+  private[typer] def parameters(fn: Trees.FnLike): List[String] =
+    fn match
+      case _: Trees.InstanceMethod => "self" :: fn.params.map(_.name)
+      case _                       => fn.params.map(_.name)
 
   /** What a local name holds: parameter `i` of the function being walked, or a strict sub-value of
     * it (a variable a pattern binds inside a `match` on one of those), or anything else.
@@ -88,6 +91,7 @@ object Totality:
     * `call` is false only for the declaration of a nested `fn` by its enclosing function; `table` is
     * true for a call through the table of `Self` in a default body (Rule 7.4.j), and `open` for a call whose body the
     * type of a caller's caller gives: one on a value of a type parameter or a bound, or of a type that is not read.
+    * `derived` is true for one that a member the compiler derives may make, on parts of `args`.
     */
   final private[typer] case class Edge(
       to: Node,
@@ -97,7 +101,8 @@ object Totality:
       same: Map[Int, Int],
       call: Boolean,
       table: Boolean,
-      open: Boolean
+      open: Boolean,
+      derived: Boolean = false
   )
 
   /** Whether `n` is a `release` body, at any head and instantiation. */
@@ -113,7 +118,7 @@ object Totality:
       case _                                                            => None
 
   def check(tree: Tree, s: TyperState): List[Diagnostic] =
-    val graph = Graph(s)
+    val graph = Graph(s, tree)
     val items = tree match
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
@@ -130,7 +135,7 @@ object Totality:
     graph.settle()
     graph.report
 
-  final private class Graph(s: TyperState) extends TotalityReleases:
+  final private class Graph(s: TyperState, tree: Tree) extends TotalityReleases:
     protected val symbols = s.symbols
     val codes: mutable.ArrayBuffer[Code] = mutable.ArrayBuffer.empty
 
@@ -512,7 +517,10 @@ object Totality:
         env.get(n).map(j -> _)
       }.flatten
         .collect { case (j, Origin.Arg(i, false)) => j -> i }.toMap
-      val e = Edge(target, span, args, descent, same, call, table, open)
+      val within = derived.exists((t, m) =>
+        this.derived(m) && args.headOption.flatMap(typeAt(from, _)).forall(of => abstractType(of) || of != t)
+      )
+      val e = Edge(target, span, args, descent, same, call, table, open, within)
       val cur = edges(from.node)
       if !cur.exists(o => o.to == e.to && o.span == e.span && o.table == e.table && o.call == e.call) then
         edges(from.node) = cur :+ e
@@ -981,7 +989,7 @@ object Totality:
       }
 
     /** The cycles of the graph and their diagnostics ([[TotalityReport]]). */
-    def report: List[Diagnostic] = TotalityReport(s, codes.toList, edges, inherited, descending).report
+    def report: List[Diagnostic] = TotalityReport(s, tree, codes.toList, edges, inherited, descending).report
 
     /** The type whose body `c` is, if [[inherit]] copied it: not an instantiation of a nested function there, which
       * the default it is copied from need not reach, so that a cycle through it is the type's.

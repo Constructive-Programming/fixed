@@ -70,8 +70,8 @@ What a fold still does not say well:
 
 - **Two structures that shrink in turn.** The merge needs a fold that returns a function, and a type annotation.
 - **A walk by an integer that carries a proof.** `root` in `components`, the one benchmark that still recurses, follows `i: u64 is within(parent)`. As a `fold` of
-  an `unfold` it loses the refinement of the seed, and the `unfold` is under `Diverge`, since the prover's measures of
-  Rule 7.4.h are not used for the seeds of Rule 7.4.i.
+  an `unfold` it loses the refinement of the seed. It had `Diverge` too, until the measures of Rule 7.4.h were used for the seeds of
+  an `unfold` (Rule 7.4.i, 2026-12-31).
 
 Both must be solved before recursion can go.
 

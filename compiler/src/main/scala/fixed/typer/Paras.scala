@@ -48,7 +48,8 @@ private[fixed] object Paras:
             }._2
           }
         }.filter((_, results) =>
-          results.sizeCompare(args) == 0 && args.zip(results).forall((a, r) => !Unfolding.loud(typed, a) && calls(a, r))
+          results.sizeCompare(args) == 0 &&
+            args.zip(results).forall((a, r) => !typed.typeOf(a).exists(Unfolding.loud(typed, _)) && calls(a, r))
         )
       case _ => None
     }).toMap

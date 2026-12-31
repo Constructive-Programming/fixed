@@ -27,7 +27,7 @@ import fixed.typer.Ranges.{
   * accept every prop it recorded. `arrays`: every array is the built-in one ([[read]]), so sizes are known.
   * `receiver`: that of the member call whose refinement is the goal, each of whose `at` that ran before had its position
   * in range ([[ran]]).
-  * `callee`: the site is the name of what a call runs ([[Relied]]).
+  * `callee`: the site is the name of what a call runs ([[Relied]]). `types`: what type parameters stand for in it.
   */
 final private[typer] class RangeGoal(
     s: TyperState,
@@ -36,7 +36,8 @@ final private[typer] class RangeGoal(
     accepted: Span => Boolean = _ => true,
     arrays: Boolean = false,
     receiver: Option[Tree] = None,
-    callee: Boolean = false
+    callee: Boolean = false,
+    types: Map[SymbolId, Type] = Map.empty
 ):
   val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
   val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
@@ -75,7 +76,7 @@ final private[typer] class RangeGoal(
   /** The invariants of the data value `root` of type `t`, whose field `suffix` names, as premises (Rule E3.6.d, item 2;
     * [[Invariants.facts]]): once for each value and variant. `by`: the code that gave a value with no name.
     */
-  private def invariants(root: String, t: Type, suffix: String, by: List[Span] = Nil): Unit =
+  private[typer] def invariants(root: String, t: Type, suffix: String, by: List[Span] = Nil): Unit =
     if suffix.nonEmpty && invariantsOf.add(root + suffix.takeWhile(_ != '.')) then
       val (vs, fs) = Invariants.facts(s, t, root, suffix, accepted)
       vars ++= vs
@@ -86,9 +87,7 @@ final private[typer] class RangeGoal(
     Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(vt.lo)), Formula.Cmp(CmpOp.Le, v, Term.Const(vt.hi)))
 
   /** The type of the prover that a primitive type has. */
-  private[typer] def typed(t: Type): Option[VarType] = s.unifier.resolve(t) match
-    case Type.PrimType(p) => VarType.named(p)
-    case _                => None
+  private[typer] def typed(t: Type): Option[VarType] = Ranges.primitive(s, t, types)
 
   private def intType(t: Tree): Option[VarType] = s.types.get(t).flatMap(typed).filter(_ != VarType.Bool)
 
@@ -183,6 +182,15 @@ final private[typer] class RangeGoal(
       Invariants.Value.Sized(Term.Var(size))
     }).getOrElse(Invariants.Value.Unknown)
 
+  /** The integer that a goal calls `name`, of type `t`, or the size or side `m` of what it calls so. */
+  def named(name: String, t: Type, m: Option[String]): Option[Term] = m.fold(held(name, t) match
+    case Invariants.Value.Num(v) => Some(v)
+    case _                       => None) { m =>
+    val v = if ofGrid(s, dataType(s, t), m) then s"$name.$m()" else s"$name.$m"
+    vars(v) = VarType.U64
+    Some(Term.Var(v))
+  }
+
   /** `t` as a refinement reads it: a data value by its fields, any other as [[value]]. */
   def operand(t: Tree, scope: Map[String, SymbolId]): Invariants.Value =
     val data = s.typeOf(t).filter(Invariants.value(s, _, "").isDefined)
@@ -257,8 +265,9 @@ final private[typer] class RangeGoal(
       if sure then intType(t).foreach(vt => hyps ++= reliance.on(List(t.span), List(inRange(v, vt))))
       v
     s.types.expanded(t).getOrElse(t) match
-      case Trees.IntLit(v, _) => Option.unless(s.typeOf(t).exists(Ranges.requirement(s, _)))(Term.Const(v))
-      case Trees.Ident(n, _)  =>
+      case Trees.IntLit(v, _) =>
+        Option.unless(s.typeOf(t).exists(of => typed(of).isEmpty && Ranges.requirement(s, of)))(Term.Const(v))
+      case Trees.Ident(n, _) =>
         binding(n, scope).filter(_._2 != VarType.Bool).map { (name, vt) =>
           vars(name) = vt
           Term.Var(name)
@@ -646,7 +655,7 @@ final private[typer] class RangeGoal(
   /** The terms of the calls that [[callName]] names, so that each is one term wherever it is written. */
   private val calls = scala.collection.mutable.Map.empty[String, Term]
 
-  /** Call `a`'s term: its callee's result ([[returned]]) or a value of its type; in a prop body one term for every
+  /** Call `a`'s term: its callee's result ([[returned]]) or a value of its type; one term for every
     * call [[callName]] names alike, the callee's variables renamed apart once.
     */
   private def called(a: Tree, scope: Map[String, SymbolId]): Option[Term] =
@@ -681,7 +690,7 @@ final private[typer] class RangeGoal(
     }
 
   private def callName(t: Tree, scope: Map[String, SymbolId]): Option[String] =
-    if ctx.erased then
+    if ctx.erased || callee && Ranges.repeats(s, t) then
       Ranges.callName(s, t, n => scope.get(n).orElse(ctx.global.get(n)).map(name), name, path(_, scope))
     else None
 
