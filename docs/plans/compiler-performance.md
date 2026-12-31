@@ -248,7 +248,7 @@ Changes that could affect each other were also built with one of them switched o
 - Helpers and recursive inlining, on six tree and pair programs: `rbset` gains only with both, because the copy of the
   insertion is what a helper is put into. The others keep their counters.
 - Direct handlers with `--no-ownership-clones`, `--no-frames`, `--no-recursive-inline`, `--no-specialise` and
-  `--no-flat-values`, on 24 programs: all answers agree. Without recursive inlining, what follows an operation is not in
+  `--no-flat-values`, on 23 programs: all answers agree. Without recursive inlining, what follows an operation is not in
   one place, and the large programs keep their continuations.
 - Vector kernels, `queens` and `histogram_native` on one and four lanes: no difference above 2%, but for `queens` with
   handlers, which takes 45% and 46% less time.
