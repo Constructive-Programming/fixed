@@ -218,6 +218,54 @@ These count places in the programs, not allocations. None of the following was c
 `spec/memory_management.md` now says of each of these and of growable stacks, blobs, `fip(n)` and `W087` that it is not
 built.
 
+### Why the borrowed fields experiment stays out
+
+A second experiment based on `3a2af4a1` let a frame cell borrow a heap reference until its last use. The owner
+had to remain in scope. To limit retention, the prototype asked whether *some* caller kept the owner or *some*
+path used it later. The measurements below are local. The prototype was never part of a hosted run.
+
+| Check | `3a2af4a1` | Prototype | Decision |
+|---|---:|---:|---|
+| `rstr`, heap cells / frame cells / duplicates | 2,000,002 / 0 / 2,000,000 | 2 / 2,000,000 / 0 | Meets the target |
+| `rint`, `pint`, `pstr` | 1, 1, 2 heap cells | Same | No extra frames or duplicates |
+| `retain`, instructions / median peak KiB | 525.43 M / 8,212 | 525.43 M / 8,272 | No clear gain or loss |
+| `points`, instructions | 43.44 M | 48.44 M | +11.5% |
+| `shared_map`, instructions | 88.64 M | 98.64 M | +11.3% |
+| Warm build time, geometric mean | 1.00× | 0.983× | Within the 3% limit |
+| Counted checker, 20 program and mode combinations | 0 problems | 3 problems | Reject |
+
+The checks used nine pairs for the probes, three for each Fixed entry in the hosted suite replayed locally
+and for the two extra scans, and 51 for peak RSS on `retain`. The latter made 8,000,042 heap allocations
+in both builds. Warm builds used six warm-ups and 31 alternating pairs for `rbset`, `nat_loop` and `scale`.
+The largest increase in JVM allocation on these three was 2.5%. All 45 rows and the two scans gave the expected answers.
+A repeat with two identical controls and the prototype in random order gave 8,212 KiB for all three medians
+on `retain` over 81 rounds.
+
+Two failures matter independently of the model.
+
+- With the same `points` LLVM IR and only the runtime bitcode changed, instructions rose from 43.44 M
+  to 48.44 M. The change to `fx_drop_moved` makes ordinary frame cells pay for the possibility of a counted
+  child. Any further experiment should preserve the existing path for cells proved to have none.
+- `retain` builds two lists of 100,000 strings, reads them through a wrapper and builds another list after
+  reading each. It does this 20 times. Two variations use the original lists again only on another branch,
+  or only at another call site. On the input `hello`, which takes neither extra read, the prototype saved
+  40 heap cells but doubled reference duplications to 16 million. Instructions rose from 525 M to 696 M
+  and peak RSS from about 8 to 11 MiB. The stricter trial kept the benefit on `rstr` and restored both variations
+  to 525 M instructions and about 8 MiB. For a future trial require that **every** caller already keeps the
+  argument through the call or that the owner has a later use on **every** path after the holder’s last use.
+
+The checker rejected `rstr` in the default, plain and cells configurations. It needs a proof that every
+owner outlives each use of the loan, including a test that it rejects a premature drop. The existing
+checker stays in force. The prototype failed three tests in `FrameSuite`, two for the placement of a result
+and one for a checked parameter. Both `fip` suites passed (48 tests). Address, undefined-behavior and leak checks
+passed on `rstr`, `pstr`, `retain` and `points` with a separate allocation per cell.
+
+Defer in-place reuse on frames (F3). Flat accumulator state already avoids heap traffic in the loop. The
+left-fold control used one heap allocation and seven million frame allocations. The single and repeated
+right folds used 3,500,001 and 7,000,001 heap allocations. First find this pattern on a measured hot path.
+Safe reuse would also need unconditional exclusivity, equal sizes, a common area and a way to distinguish
+a mutable frame cell from a static cell. The shared count sentinel alone cannot establish that.
+
 ## Fields of a one-word record
 
 A pair of two `u32` is one word (`spec/compilation_model.md` Rule CM3.5). A loop that has such a pair as its state joins
@@ -360,3 +408,46 @@ Changes that could affect each other were also built with one of them switched o
   one place, and the large programs keep their continuations.
 - Vector kernels, `queens` and `histogram_native` on one and four lanes: no difference above 2%, but for `queens` with
   handlers, which takes 45% and 46% less time.
+
+## Hosted comparison after the merge
+
+The [base run](https://github.com/Constructive-Programming/fixed/actions/runs/53005260249)
+used `6073fd21` on an AMD EPYC 9V74. The [PR run](https://github.com/Constructive-Programming/fixed/actions/runs/53045885717)
+used `3a2af4a1` on an AMD EPYC 7763. Each native job checked 2,457 samples over 21 rounds. The two
+jobs ran on different machines. To compare a row, choose the external implementation with the lowest median
+wall time on the PR runner. Within each job divide Fixed’s wall time by that peer’s in each round and take
+the median. A ratio below one favors Fixed. The median ratio can differ from the ratio of the two medians.
+
+Fixed’s ratio was below one in 22 of 43 rows with a peer, up from 20 against the same controls. Two more
+rows measure `foldSetBits` without a peer. Cases at different lane counts and alternate implementations
+are separate rows. There is no single speedup for the suite.
+
+| Case, one lane | Peer | Base ratio | PR ratio | Fixed on PR, ms | Peer on PR, ms |
+|---|---|---:|---:|---:|---:|
+| Subset sum, effects | Goose | 13.91 | 1.92 | 43.06 | 22.93 |
+| Subset sum, direct | Goose | 1.71 | 1.65 | 37.83 | 22.93 |
+| `rbset` | C | 1.25 | 1.00 | 86.67 | 84.98 |
+| `nat_loop` | C | 1.27 | 1.15 | 10.33 | 8.96 |
+| Decimal | Goose | 1.18 | 1.13 | 59.11 | 52.39 |
+| `octree_cast` | C | 0.89 | 0.97 | 261.97 | 269.40 |
+| `phantom_cone` | C | 1.10 | 1.17 | 349.01 | 298.46 |
+
+The handler version of subset sum dropped from 12,579,999 heap allocations to 2. `rbset` went from
+3,607,321 to 200,002 and decimal from 4,000,002 to 2,000,002. The middle half of the `rbset` ratios
+on the PR runner spanned 0.98 to 1.04. Treat that as a tie. The two largest increases relative to peers were `octree_cast` (+9.1%) and
+`phantom_cone` (+5.9%). Locally both compilers emitted identical LLVM IR after normalizing source paths
+for each kernel. Over 21 interleaved pairs on one core, median CPU time changed from 239.61 to 239.59 ms
+and from 276.76 to 275.21 ms respectively. The hosted differences did not reproduce here.
+
+On the same local machine, warm compile and link time fell 2.8% in the geometric mean of 12 programs
+against `6073fd21`, which already includes proof reuse. The three handler builds took 12.7% to 19.8% less
+time. The largest increase was 8.2% on `languages/kernels`, within the 10% limit. A separate 31-pair repeat
+of three variable builds measured `kernels` at −1.1%, `strings` at +1.7% and `filter_chain` at −0.6%.
+The compiler allocated 156.7 to 186.9 MB while building `rbset` (+19.3%). These are cumulative JVM allocations,
+distinct from the runtime counters above.
+
+To repeat the hosted run, dispatch the Benchmarks workflow on each revision with 21 rounds and an empty
+filter. The native artifact includes the raw samples, per-program counters and toolchain information.
+Both published summaries matched a fresh call to `summarize` in [ci.py](../../bench/comparison/ci.py).
+The front-end job measures individual phases. Its timings also vary between runners, even for the scanner
+and parser, whose sources are identical in the two revisions.
