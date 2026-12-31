@@ -1,9 +1,7 @@
 package fixed.typer
 
-import scala.collection.mutable
-
 import fixed.ast.{Tree, Trees}
-import fixed.core.{SymKind, SymbolId, Type, TypeF, render}
+import fixed.core.*
 import fixed.diagnostics.*
 
 import Totality.{Code, Edge, Node}
@@ -26,7 +24,7 @@ final private[typer] class TotalityReport(
   private val ranking = Ranking(s, tree, types)
 
   private def reach(from: Node, along: Edge => Boolean = _ => true): Set[Node] =
-    val seen = mutable.Set.empty[Node]
+    val seen = scala.collection.mutable.Set.empty[Node]
     def visit(n: Node): Unit = edges(n).filter(along).foreach(e => if seen.add(e.to) then visit(e.to))
     visit(from)
     seen.toSet
@@ -44,21 +42,17 @@ final private[typer] class TotalityReport(
 
   /** The type parameters in the types of the names that `c`'s body sees, those of a function around it too. */
   private def parameters(c: Code): List[SymbolId] =
-    c.fn.body.flatMap(s.contextOf).toList.flatMap(_.local.values).flatMap { id =>
-      val found: List[SymbolId] = symbols(id).info.folded {
-        case TypeF.TypeRefF(q, Nil) if symbols(q).kind == SymKind.TypeParam => List(q)
-      }
-      found
-    }.distinct
+    c.fn.body.flatMap(s.contextOf).toList.flatMap(_.local.values)
+      .flatMap(id => symbols.typeParamsIn(symbols(id).info)).distinct
 
   /** Whether nothing runs `c`, a function with type parameters, but instantiations of it. */
-  private def pattern(c: Code): Boolean = c.at.isEmpty && !unknown(c.node) && parameters(c).nonEmpty
+  private def template(c: Code): Boolean = c.at.isEmpty && !unknown(c.node) && parameters(c).nonEmpty
 
   /** What the type parameters of `c` stand for where its cycle is judged: what its instantiation gives them. Where no
     * code calls it, each that has arithmetic is read as a `u64`.
     */
   private def types(c: Code): Map[SymbolId, Type] =
-    if !pattern(c) then c.at
+    if !template(c) then c.at
     else parameters(c).filter(q => Members.isNumeric(s, Type.TypeRef(q, Nil))).map(_ -> Type.PrimType("u64")).toMap
 
   /** Whether `c`'s row has the prelude's `Diverge`. */
@@ -83,10 +77,10 @@ final private[typer] class TotalityReport(
 
   def report: List[Diagnostic] =
     val reaches = codes.map(c => c.node -> reach(c.node)).toMap
-    val done = mutable.Set.empty[Node]
+    val done = scala.collection.mutable.Set.empty[Node]
 
     /** An instantiation in its function's place, so that a cycle is named and reported as the declarations go. */
-    val ordered = codes.filterNot(c => pattern(c) && codes.exists(o => (o.fn eq c.fn) && o.at.nonEmpty))
+    val ordered = codes.filterNot(c => template(c) && codes.exists(o => (o.fn eq c.fn) && o.at.nonEmpty))
       .sortBy(c => codes.indexWhere(o => (o.fn eq c.fn) && o.name == c.name))
     val cycles = ordered.flatMap { c =>
       if done(c.node) || !reaches(c.node)(c.node) then Nil

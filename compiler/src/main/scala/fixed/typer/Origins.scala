@@ -1,9 +1,7 @@
 package fixed.typer
 
-import scala.collection.mutable
-
-import fixed.ast.{Tree, Trees}
-import fixed.core.{SymKind, SymbolId, Type}
+import fixed.ast.*
+import fixed.core.*
 
 import Origins.{Found, Place, Scope, Source, Step}
 
@@ -12,45 +10,34 @@ import Origins.{Found, Place, Scope, Source, Step}
   */
 final private[typer] class Origins(s: TyperState, trees: List[Tree]):
 
-  /** The value a name that a pattern binds is taken from, and where in it; and the nested functions. */
-  private lazy val bound: (Map[SymbolId, (Source, List[Step])], Map[SymbolId, Trees.FnLike]) =
-    val (from, fns) = (mutable.Map.empty[SymbolId, (Source, List[Step])], mutable.Map.empty[SymbolId, Trees.FnLike])
-    def bind(p: Tree, of: Source, at: Scope, steps: List[Step]): Unit = p match
-      case Trees.BinderPat(n, _) => at.get(n).foreach(from(_) = (of, steps))
-      case Trees.TuplePat(ps, _) => ps.zipWithIndex.foreach((q, i) => bind(q, of, at, steps :+ Step(None, i, ps.size)))
-      case Trees.DataVariantPat(_, v, Some(ps), _) =>
-        for
-          variant <- s.typeOf(p).flatMap(Ranges.dataType(s, _)).flatMap(s.symbols.variantsOf(_).find(_.name == v))
-          (q, i) <- ps.zipWithIndex
-        do bind(q, of, at, steps :+ Step(Some(variant.id), i, ps.size))
-      case _ => ()
-    def scope(t: Tree): Scope = s.contextOf(t).fold(Map.empty)(_.local)
-    trees.iterator.flatMap(Trees.subtrees).foreach {
+  /** The value a name that a pattern binds is taken from, and where in it. */
+  private lazy val bound: Map[SymbolId, (Source, List[Step])] =
+    def taken(pattern: Tree, of: Source, next: Tree) =
+      for
+        at <- s.contextOf(next).toList
+        t <- s.typeOf(of.code).toList
+        (id, path) <- Guards.parts(s, pattern, t)(using at)
+      yield id -> (of -> path.map(_._1))
+    trees.iterator.flatMap(Trees.subtrees).flatMap {
       case Trees.MatchExpr(of, cases, _) =>
         val source = Source(of)
-        cases.foreach(c => bind(c.pattern, source, scope(c.body), Nil))
-      case Trees.Block(stmts, _) => stmts.zip(stmts.drop(1)).foreach {
-          case (Trees.LetExpr(p, of, _), next) => bind(p, Source(of), scope(next), Nil)
-          case (f: Trees.FnDecl, next)         => scope(next).get(f.name).foreach(fns(_) = f)
-          case _                               => ()
+        cases.flatMap(c => taken(c.pattern, source, c.body))
+      case Trees.Block(stmts, _) => stmts.zip(stmts.drop(1)).flatMap {
+          case (Trees.LetExpr(p, of, _), next) => taken(p, Source(of), next)
+          case _                               => Nil
         }
-      case _ => ()
-    }
-    (from.toMap, fns.toMap)
-
-  def function(id: SymbolId): Option[Trees.FnLike] = bound._2.get(id)
+      case _ => Nil
+    }.toMap
 
   /** `t` in `scope` as a part of what a name is bound to, or of a value that has none. */
   def of(t: Tree, scope: Scope): Option[Place] = t match
     case Trees.Ident(n, _)       => scope.get(n).map(named)
     case Trees.Ascribed(a, _, _) => of(a, scope)
-    case m: Trees.MethodCall     =>
-      s.types.resolution(m).collect { case Resolution.Field(v, i) => Step(Some(v), i, s.symbols.fieldsOf(v).size) }
-        .flatMap(step => of(m.receiver, scope).map(_ / step))
-    case _ => None
+    case m: Trees.MethodCall     => Origins.field(s, m).flatMap(step => of(m.receiver, scope).map(_ / step))
+    case _                       => None
 
   def named(id: SymbolId): Place =
-    s.lets.get(id).fold(bound._1.get(id).fold(Place(Left(id))) { (from, steps) =>
+    s.lets.get(id).fold(bound.get(id).fold(Place(Left(id))) { (from, steps) =>
       val root = s.contextOf(from.code).flatMap(at => of(from.code, at.local)).getOrElse(Place(Right(from)))
       root.copy(steps = root.steps ++ steps)
     })((init, at) => of(init, at).getOrElse(Place(Left(id))))
@@ -80,10 +67,7 @@ final private[typer] class Origins(s: TyperState, trees: List[Tree]):
           case None    => None
       else Some(Found.Other)
     case _ =>
-      val made = t match
-        case Trees.Ident(n, _) => scope.get(n).flatMap(s.lets.get)
-        case _                 => None
-      made match
+      s.letOf(t, scope) match
         case Some((init, in)) => at(init, in, steps)
         case None             => of(t, scope).map(p => Found.At(p.copy(steps = p.steps ++ steps)))
 
@@ -123,14 +107,18 @@ final private[typer] class Origins(s: TyperState, trees: List[Tree]):
       case _ => Nil
     (Nil, t) :: parts
 
-  /** `step` as a goal names it ([[Guards.paths]]). */
-  def spelled(step: Step): String = step.variant.fold(s".${step.field}") { v =>
+private[typer] object Origins:
+  type Scope = Map[String, SymbolId]
+
+  /** The step that `m` reads, where it reads a field. */
+  def field(s: TyperState, m: Trees.MethodCall): Option[Step] =
+    s.types.resolution(m).collect { case Resolution.Field(v, i) => Step(Some(v), i, s.symbols.fieldsOf(v).size) }
+
+  /** `step` as a goal names it. */
+  def spelled(s: TyperState, step: Step): String = step.variant.fold(s".${step.field}") { v =>
     val within = if s.symbols.variantsOf(s.symbols(v).owner).size == 1 then "" else s"/${s.symbols(v).name}"
     s"$within.${s.symbols.fieldsOf(v).drop(step.field).nextOption().fold("")(_.name)}"
   }
-
-private[typer] object Origins:
-  type Scope = Map[String, SymbolId]
 
   /** Field `field` of the `fields` of a value of `variant`, or of a tuple. */
   final case class Step(variant: Option[SymbolId], field: Int, fields: Int)

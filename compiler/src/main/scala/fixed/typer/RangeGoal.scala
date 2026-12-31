@@ -27,7 +27,8 @@ import fixed.typer.Ranges.{
   * accept every prop it recorded. `arrays`: every array is the built-in one ([[read]]), so sizes are known.
   * `receiver`: that of the member call whose refinement is the goal, each of whose `at` that ran before had its position
   * in range ([[ran]]).
-  * `callee`: the site is the name of what a call runs ([[Relied]]). `types`: what type parameters stand for in it.
+  * `callee`: the site is the name of what a call runs ([[Relied]]), and calls alike without an effect give one value
+  * ([[callName]]). `types`: what type parameters stand for in it.
   */
 final private[typer] class RangeGoal(
     s: TyperState,
@@ -54,11 +55,17 @@ final private[typer] class RangeGoal(
   def name(id: SymbolId): String = ctx.paths.get(id).fold(alias(id).getOrElse {
     ids(naming.top(id)) = id
     naming.top(id)
-  }) { (d, suffix) =>
+  }) { (d, path) =>
     val root = name(d)
     if typed(s.symbols(d).info).isEmpty then premise(d)
-    invariants(root, s.symbols(d).info, suffix)
-    root + suffix
+    partOf(root, path)
+  }
+
+  /** The name of the part at `path` of the value that a goal calls `root`, with the invariants of each value around it. */
+  def partOf(root: String, path: Path): String = path.foldLeft(root) { case (name, (step, of)) =>
+    val suffix = Origins.spelled(s, step)
+    invariants(name, of, suffix)
+    name + suffix
   }
 
   /** The premises that hold because code before this site returned. */
@@ -76,7 +83,7 @@ final private[typer] class RangeGoal(
   /** The invariants of the data value `root` of type `t`, whose field `suffix` names, as premises (Rule E3.6.d, item 2;
     * [[Invariants.facts]]): once for each value and variant. `by`: the code that gave a value with no name.
     */
-  private[typer] def invariants(root: String, t: Type, suffix: String, by: List[Span] = Nil): Unit =
+  private def invariants(root: String, t: Type, suffix: String, by: List[Span] = Nil): Unit =
     if suffix.nonEmpty && invariantsOf.add(root + suffix.takeWhile(_ != '.')) then
       val (vs, fs) = Invariants.facts(s, t, root, suffix, accepted)
       vars ++= vs
@@ -182,11 +189,15 @@ final private[typer] class RangeGoal(
       Invariants.Value.Sized(Term.Var(size))
     }).getOrElse(Invariants.Value.Unknown)
 
+  /** The variable for the size or side `m` of a value of data type `d` that a goal calls `name`. */
+  private def sized(name: String, d: Option[SymbolId], m: String): String =
+    if ofGrid(s, d, m) then s"$name.$m()" else s"$name.$m"
+
   /** The integer that a goal calls `name`, of type `t`, or the size or side `m` of what it calls so. */
-  def named(name: String, t: Type, m: Option[String]): Option[Term] = m.fold(held(name, t) match
+  def valued(name: String, t: Type, m: Option[String]): Option[Term] = m.fold(held(name, t) match
     case Invariants.Value.Num(v) => Some(v)
     case _                       => None) { m =>
-    val v = if ofGrid(s, dataType(s, t), m) then s"$name.$m()" else s"$name.$m"
+    val v = sized(name, dataType(s, t), m)
     vars(v) = VarType.U64
     Some(Term.Var(v))
   }
@@ -470,7 +481,7 @@ final private[typer] class RangeGoal(
       }.flatten)
     case _ =>
       path(t, scope).map { p =>
-        val v = if ofGrid(s, dataOf(t, scope), m) then s"$p.$m()" else s"$p.$m"
+        val v = sized(p, dataOf(t, scope), m)
         vars(v) = vt
         if measuredOnce.add(v) then
           val from = t match
@@ -681,7 +692,7 @@ final private[typer] class RangeGoal(
   }
 
   /** An integer of type `vt` known by its type's range only: one variable wherever it is written where it is a
-    * field read or, in a prop body, a call with named arguments ([[callName]]), else a fresh one.
+    * field read or a call that [[callName]] names, else a fresh one.
     */
   private def rangeOnly(t: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
     path(t, scope).orElse(callName(t, scope)).fold(fresh(vt)) { name =>
@@ -794,8 +805,7 @@ final private[typer] class RangeGoal(
     val from = t match
       case m: Trees.MethodCall if member(m, "Updating", "set") || member(m, "Grid", "set") => made(m.receiver, scope)
       case Trees.Ascribed(a, _, _)                                                         => made(a, scope)
-      case Trees.Ident(n, _) => scope.get(n).flatMap(s.lets.get).toList.flatMap(made)
-      case _                 => Nil
+      case _ => s.letOf(t, scope).toList.flatMap(made)
     (t, scope) :: from
 
   /** The code before the site that ran if the condition `c`, known at `at`, holds. */

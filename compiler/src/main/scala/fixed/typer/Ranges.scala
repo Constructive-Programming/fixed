@@ -237,8 +237,7 @@ object Ranges:
     if tabulate then ctx.copy(filling = Some(t)) else ctx
 
   /** `let (x, y) = (a, b)`: each binder equals its component's term, as the binder of a plain `let` its
-    * initialiser's ([[let]]). `let (x, y) = s` where `s` is a binding records each binder as the path of its
-    * component of `s` in the context's `paths`, as a `match` does ([[RangeGoal]]).
+    * initialiser's ([[let]]). Any other pattern records its binders as a `match` does ([[Guards.paths]]).
     */
   def components(s: TyperState, let: Trees.LetExpr, bound: Context)(using ctx: Context): (TyperState, Context) =
     (let.pattern, let.init) match
@@ -248,22 +247,9 @@ object Ranges:
           case _                          => None
         }
         (s.copy(lets = s.lets ++ lets), bound)
-      case (Trees.TuplePat(ps, _), init) =>
-        val root = Trees.bare(init) match
-          case Trees.Ident(n, _) =>
-            ctx.lookup(n).filter(id => ctx.local.get(n).contains(id)).map { id =>
-              ctx.paths.get(id).fold(id -> "")((d, suffix) => d -> suffix)
-            }
-          case _ => None
-        root match
-          case None              => (s, bound)
-          case Some((d, suffix)) =>
-            val paths = ps.zipWithIndex.flatMap {
-              case (Trees.BinderPat(n, _), i) => bound.lookup(n).map(_ -> (d, s"$suffix.$i"))
-              case _                          => None
-            }.toMap
-            (s, bound.copy(paths = bound.paths ++ paths))
-      case _ => (s, bound)
+      case (_: Trees.BinderPat, _) => (s, bound)
+      case (pattern, init)         =>
+        s -> s.typeOf(init).fold(bound)(t => Guards.paths(s, Guards.Scrutinee.of(s, init, t), pattern, bound))
 
   /** `t`, a call of capability member `member`: for `a.at(i)` with `a` a binding, whether the prover shows
     * `0 <= i < a.size()` (`spec/stdlib.md` Rule S4.16.e), and for `g.at(x, y)` on a grid that `x` is below its width
@@ -353,6 +339,9 @@ object Ranges:
       case Type.TypeRef(p, Nil) => types.get(p).flatMap(primitive(s, _, types))
       case _                    => None
 
+  private[typer] def integer(s: TyperState, t: Type, types: Map[SymbolId, Type]): Boolean =
+    primitive(s, t, types).exists(_ != VarType.Bool)
+
   /** Whether `t` is the built-in array. */
   private[typer] def isArray(s: TyperState, t: Type): Boolean = isOwn(s, s.unifier.resolve(t), "Array")
 
@@ -377,6 +366,10 @@ object Ranges:
     e.foreach(s.types.withElements(t, _))
     s
 
+  /** The [[tails]] of `t` that return. */
+  private[typer] def returns(s: TyperState, t: Tree): List[Tree] =
+    tails(t).filterNot(s.typeOf(_).contains(Type.NeverType))
+
   /** The expressions whose value is `b`'s. */
   private[fixed] def tails(b: Tree): List[Tree] = b match
     case Trees.IfExpr(_, a, c, _)                => tails(a) ++ tails(c)
@@ -398,7 +391,7 @@ object Ranges:
       t: Tree,
       outer: Int
   ): Option[List[(Tree, List[(Tree, Map[String, SymbolId])], Map[String, SymbolId])]] =
-    val ends = tails(t).filterNot(s.typeOf(_).contains(Type.NeverType)).map(e => s.contextOf(e).map(e -> _))
+    val ends = returns(s, t).map(e => s.contextOf(e).map(e -> _))
     Option.when(ends.forall(_.isDefined))(ends.flatten.map((e, at) =>
       (e, at.facts.dropRight(outer), at.local)
     ))
@@ -574,8 +567,7 @@ object Ranges:
           case _: Resolution.Field         => true
           case _                           => false
         }
-      case _: Trees.StaticCall => false
-      case _                   => true
+      case _ => true
     }
 
   /** The body `body` of `fn` `id` establishes the refinements of its result on each value it returns, or that value is
@@ -588,7 +580,7 @@ object Ranges:
 
   /** Each value of type `ret` that `body` returns has the refinements of `met`. */
   private[typer] def returning(s: TyperState, met: Met, ret: Type, body: Tree)(using ctx: Context): TyperState =
-    tails(body).filterNot(s.typeOf(_).contains(Type.NeverType)).foldLeft(s)((si, e) =>
+    returns(s, body).foldLeft(s)((si, e) =>
       establish(si, met, ret, e, e.span)(using si.contextOf(e).getOrElse(ctx))
     )
 

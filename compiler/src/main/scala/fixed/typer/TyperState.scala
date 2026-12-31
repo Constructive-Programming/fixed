@@ -5,7 +5,7 @@ import scala.collection.immutable.IntMap
 import cats.Traverse
 import dev.constructive.eo.generics.lens
 import fixed.ast.{Tree, Trees}
-import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.*
 import fixed.diagnostics.*
 import fixed.prover.Obligation
 import fixed.source.Span
@@ -148,6 +148,11 @@ final case class TyperState(
   def typeOf(tree: Tree): Option[Type] = types.get(tree).map(unifier.zonk)
 
   def contextOf(tree: Tree): Option[Context] = types.contextOf(tree)
+
+  /** What `t`, the name of a `let` in `scope`, is bound to, and the names there. */
+  def letOf(t: Tree, scope: Map[String, SymbolId]): Option[(Tree, Map[String, SymbolId])] = t match
+    case Trees.Ident(n, _) => scope.get(n).flatMap(lets.get)
+    case _                 => None
 
   /** The prelude's capability and its member that call `m` runs, by name. */
   def memberOf(m: Tree): Option[(String, String)] = types.resolution(m).collect { case Resolution.CapMember(_, id) =>

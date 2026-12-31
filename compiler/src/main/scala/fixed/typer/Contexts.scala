@@ -2,6 +2,9 @@ package fixed.typer
 
 import fixed.core.{SymbolId, Type}
 
+/** Where a part stands in a value: each step to it, with the type of the value that it is a step into. */
+type Path = List[(Origins.Step, Type)]
+
 /** Local bindings overlay the global scope. Facts and enclosing lambda elements retain their defining scopes. `passed`:
   * the facts that code before gave because it did not stop, with that code. `callee` allows references to refined
   * functions in call position. `paths` traces pattern binders to the scrutinee. `receiving`: the enclosing operation
@@ -25,7 +28,7 @@ final case class Context(
     elementLambda: Option[(fixed.ast.Tree, Option[Elem], Option[Met])] = None,
     callee: Option[fixed.source.Span] = None,
     erased: Boolean = false,
-    paths: Map[SymbolId, (SymbolId, String)] = Map.empty,
+    paths: Map[SymbolId, (SymbolId, Path)] = Map.empty,
     self: Option[Type] = None,
     receiving: Option[(fixed.ast.Tree, Boolean)] = None,
     filling: Option[fixed.ast.Trees.StaticCall] = None,
@@ -36,7 +39,7 @@ final case class Context(
     steady: Map[SymbolId, Steady] = Map.empty,
     seedBounds: Map[SymbolId, List[SeedBound]] = Map.empty,
     unfolding: Option[(fixed.ast.Tree, List[SeedBound])] = None,
-    cases: List[(fixed.ast.Tree, SymbolId, List[Option[String]])] = Nil,
+    cases: List[(fixed.ast.Tree, SymbolId, List[Option[Path]])] = Nil,
     body: Option[SymbolId] = None,
     inside: List[fixed.source.Span] = Nil
 ):

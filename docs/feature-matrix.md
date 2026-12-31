@@ -411,9 +411,8 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 6 | A generic function: a condition proves no refinement and no invariant that says the same, and its entries are not read at the type of the call. That an operation at a type parameter keeps its effect is right, and no part of this gap (owner, 2026-12-30) | lost proofs | 2, 3 |
 
-**C. Recursions whose end is not seen.** They need `Diverge`, and with it they get no lanes. None is open since 2026-12-31: a
-measure reads the size of what a call passes, the fields of a record and the weight of a value, a generic function is judged at the types
-of its calls, and an `unfold` ends by the same check. What stays `T027` is listed in Rule 7.4.h of `spec/type_system.md`, "Not shown".
+**C. Recursions whose end is not seen.** They need `Diverge`, and with it they get no lanes. None is open since 2026-12-31; what stays
+`T027` by design is listed in Rule 7.4.h of `spec/type_system.md`, "Not shown".
 
 **D. Lanes that are lost.** The result is right, and the work runs in order or the `par` is refused.
 

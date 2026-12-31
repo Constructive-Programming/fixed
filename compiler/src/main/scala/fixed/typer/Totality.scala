@@ -246,9 +246,7 @@ object Totality:
       */
     private lazy val followed: Set[SymbolId] =
       val fnParams =
-        (codes.toList.collect { case Code(Node.Fn(id, _), _, _, _, _) => id } ++ nestedFns).distinct.flatMap(f =>
-          (Members.paramTypes(symbols(f).info) ++ returned(f)).flatMap(typeParams)
-        )
+        (codes.toList.collect { case Code(Node.Fn(id, _), _, _, _, _) => id } ++ nestedFns).distinct.flatMap(mentioned)
       val bodyParams = codes.toList.flatMap { c =>
         val capPs = c.self.toList.flatMap(symbols.typeParamsOf)
         c.node match
@@ -275,7 +273,7 @@ object Totality:
             case _                       => typeAt(from, tree).map(List(_))
         }
         val found = actual.map(_.flatMap(matching(p, _)))
-        typeParams(p).foreach { q =>
+        symbols.typeParamsIn(p).foreach { q =>
           val at =
             found.map(_.collect { case (`q`, a) => a }.toSet).filter(ts => ts.nonEmpty && ts.forall(_.depth <= depth))
           noteInstances(q, at)
@@ -324,7 +322,7 @@ object Totality:
         case Node.Fn(_, at)      => at.keySet
         case Node.Body(_, _, at) => at.keySet
         case _                   => Set.empty[SymbolId]
-      val qs = ps.flatMap((p, _) => typeParams(p)).distinct.filterNot(already)
+      val qs = ps.flatMap((p, _) => symbols.typeParamsIn(p)).distinct.filterNot(already)
       val one = (q: SymbolId) => found.get(q).collect { case List(t) if closed(t) && t.depth <= depth => t }
       Option.when(qs.nonEmpty && qs.forall(one(_).isDefined) && made(base)) {
         val own = qs.map(q => q -> one(q).get).toMap

@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
+import cats.syntax.all.*
+import fixed.ast.*
 import fixed.core.{SymbolId, Type}
 
 import Totality.{Code, Edge, Node}
@@ -12,7 +13,7 @@ import Totality.{Code, Edge, Node}
   */
 final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
   private lazy val ranking = Ranking(s, tree)
-  private lazy val places = Origins(s, Nil)
+  import ranking.places.Built
 
   /** Whether the layered `unfold` of `data` by `step` ends. */
   def layered(data: SymbolId, step: Tree): Boolean = ends(step)(l => layers(data, l.body))
@@ -47,11 +48,7 @@ final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
       )
     case _ => false
 
-  /** The branches of `t` that return. */
-  private def returns(t: Tree): List[Tree] = Ranges.tails(t).filterNot(s.typeOf(_).contains(Type.NeverType))
-
-  private def all[A](as: List[A])(f: A => Option[List[Tree]]): Option[List[Tree]] =
-    as.foldLeft(Option(List.empty[Tree]))((before, a) => before.flatMap(b => f(a).map(b ++ _)))
+  private def returns(t: Tree): List[Tree] = Ranges.returns(s, t)
 
   private def arguments(t: Type): List[Type] = t match
     case Type.TypeRef(_, as) => as
@@ -66,19 +63,19 @@ final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
       if t == self then Some(returns(a))
       else if Members.foldedSelf(s.symbols, data, t, Type.UnitType) == t then Some(Nil)
       else
-        all(returns(a)) {
+        returns(a).flatTraverse {
           case Trees.Ascribed(inner, _, _) => held(t, inner)
-          case Trees.ListExpr(es, _)       => all(es)(held(arguments(t).last, _))
-          case places.Built(Some(v), args) => fields(v, t, args)
+          case Trees.ListExpr(es, _)       => es.flatTraverse(held(arguments(t).last, _))
+          case Built(Some(v), args)        => fields(v, t, args)
           case _                           => None
         }
     def fields(v: SymbolId, t: Type, args: List[Tree]) =
       val at = s.symbols.argumentsOf(s.symbols(v).owner, arguments(t))
-      all(s.symbols.fieldsOf(v).toList.map(_.info.substituted(at)).zip(args))(held(_, _))
-    all(returns(body)) {
+      s.symbols.fieldsOf(v).toList.map(_.info.substituted(at)).zip(args).flatTraverse(held(_, _))
+    returns(body).flatTraverse {
       case Trees.StaticCall(_, Unfolding.done, _, _)                => Some(Nil)
       case Trees.StaticCall(_, Unfolding.skip, Some(List(seed)), _) => Some(returns(seed))
-      case places.Built(Some(v), args)                              => fields(v, self, args)
+      case Built(Some(v), args)                                     => fields(v, self, args)
       case _                                                        => None
     }
 
@@ -87,8 +84,11 @@ final private[typer] class UnfoldTermination(s: TyperState, tree: Tree):
     def builds(f: Tree) = f match
       case Trees.Ident(n, _) => n == s.symbols(build).name && s.contextOf(f).forall(_.local.get(n).contains(build))
       case _                 => false
-    t match
-      case Trees.Apply(f, List(e), _) if builds(f) => calls(e, build).map(returns(e) ++ _)
-      case Trees.Pipe(e, f, _) if builds(f)        => calls(e, build).map(returns(e) ++ _)
-      case _ if builds(t)                          => None
-      case _                                       => all(Trees.children(t))(calls(_, build))
+    val passed = t match
+      case Trees.Apply(f, List(e), _) => Some(f -> e)
+      case Trees.Pipe(e, f, _)        => Some(f -> e)
+      case _                          => None
+    passed.filter((f, _) => builds(f)) match
+      case Some((_, e))   => calls(e, build).map(returns(e) ++ _)
+      case _ if builds(t) => None
+      case _              => Trees.children(t).flatTraverse(calls(_, build))

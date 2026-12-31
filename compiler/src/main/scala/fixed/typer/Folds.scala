@@ -39,9 +39,9 @@ object Folds:
       val (table, value) = s.symbols.enter("self", ctx.owner, SymKind.Local, of, t.span)
       val variants = s.symbols.variantsOf(data).toList
       val cases = variants.zip(t.args.toList.flatten).map { (v, step) =>
-        val within = if variants.sizeIs == 1 then "" else s"/${v.name}"
-        val paths = s.symbols.fieldsOf(v.id).toList.flatMap { f =>
-          val path = Some(s"$within.${f.name}")
+        val fields = s.symbols.fieldsOf(v.id).toList
+        val paths = fields.zipWithIndex.flatMap { (f, i) =>
+          val path = Some(List(Origins.Step(Some(v.id), i, fields.size) -> of))
           if Members.foldedSelf(s.symbols, data, f.info, Type.UnitType) == f.info then List(path)
           else if form == Paras.Form.Fold then List(None)
           else List(path, None)
@@ -52,7 +52,7 @@ object Folds:
     case _ => (s, ctx)
 
   /** The parameters of lambda `t` that are fields of the value a derived `fold` takes apart, each as its path. */
-  def fields(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Map[SymbolId, (SymbolId, String)] =
+  def fields(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Map[SymbolId, (SymbolId, Path)] =
     ctx.cases.filter(_._1 eq t).flatMap((_, value, paths) =>
       t.params.zip(paths).flatMap((p, path) => inner.local.get(p.name).zip(path.map(value -> _)))
     ).toMap

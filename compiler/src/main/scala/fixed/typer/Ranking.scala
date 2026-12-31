@@ -1,12 +1,13 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{SymbolId, Type}
-import fixed.prover.{CmpOp, Formula, Term, VarType}
+import cats.syntax.all.*
+import fixed.ast.*
+import fixed.core.*
+import fixed.prover.{CmpOp, Formula, Term}
 import fixed.source.Span
 
 import Origins.{Found, Place, Scope}
-import Ranking.{Amount, Call, Tried, arithmetic}
+import Ranking.{Amount, Call, Measure, Tried, arithmetic}
 import Totality.{Code, Edge, Node}
 import Weights.Weight
 
@@ -19,9 +20,9 @@ import Weights.Weight
   * `tree`: the program. `types`: what a function's type parameters stand for where it is judged.
   */
 final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map[SymbolId, Type] = _.at):
-  private val places = Origins(s, tree :: Stdlib.prelude)
+  private[typer] val places = Origins(s, tree :: Stdlib.prelude)
   private val weights =
-    val functions = Weights.Functions(s, tree, places)
+    val functions = Weights.Functions(s, tree)
     List(false, true).map(Weights(s, places, functions, _))
 
   /** Whether nothing makes `calls`, of functions to each other, for ever. The first measure that falls anywhere serves:
@@ -29,9 +30,8 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
     */
   def ends(calls: List[Call]): Boolean =
     cycles(calls).forall { cycle =>
-      val in = Cycle(cycle)
-      in.measures.filter(m => cycle.forall(m.level)).map(m => cycle.filterNot(m.falls)).find(_.sizeIs < cycle.size)
-        .exists(ends)
+      Cycle(cycle).measures.flatMap(falls => cycle.traverse(call => falls(call).map(call -> _)))
+        .map(_.collect { case (call, false) => call }).find(_.sizeIs < cycle.size).exists(ends)
     }
 
   /** The first comparison read at `calls`. */
@@ -93,9 +93,8 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
       case m: Trees.MethodCall if Ranges.measured(s, m).isDefined =>
         part(m.receiver, Ranges.measured(s, m), scope, c).orElse(fixed(t, scope))
       case _ =>
-        part(t, None, scope, c).orElse(fixed(t, scope)).orElse(t match
-          case Trees.Ident(n, _) => scope.get(n).flatMap(s.lets.get).flatMap((init, at) => read(init, at, c))
-          case _                 => None)
+        part(t, None, scope, c).orElse(fixed(t, scope))
+          .orElse(s.letOf(t, scope).flatMap((init, at) => read(init, at, c)))
 
     private def part(t: Tree, size: Option[String], scope: Scope, c: Code): Option[Amount] =
       places.of(t, scope).filter(position(_, c.node).isDefined).map(Amount.Part(_, size))
@@ -122,8 +121,8 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
       * cycle, what they pass for it.
       */
     def measures: Iterator[Measure] =
-      lines.iterator.map(Parts(_)) ++ values.iterator.flatMap(m => weights.map(Weighed(m, _))) ++
-        amounts.iterator.map(Amounts(_))
+      lines.iterator.map(inParts) ++ values.iterator.flatMap(m => weights.map(byWeight(m, _))) ++
+        amounts.iterator.map(byAmount)
 
     /** Each parameter with those the other functions pass for it, whole or in part. */
     private def lines: List[Map[Node, Int]] =
@@ -159,7 +158,7 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
         )
       )
       val counters = components.filter((n, _, t) =>
-        codes.find(_.node == n).flatMap(c => Ranges.primitive(s, t, types(c))).exists(_ != VarType.Bool)
+        codes.find(_.node == n).exists(c => Ranges.integer(s, t, types(c)))
       ).map((n, p, _) => n -> Amount.Part(p, None))
       (counters ++ distances).distinct.flatMap((n, a) => spread(Map(n -> a))(passed)).distinct
 
@@ -197,40 +196,30 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
     private def named(t: Tree, scope: Scope, c: Code): Iterator[Amount] =
       Trees.subtrees(t).iterator.collect { case n: Trees.Ident => n }.flatMap(n =>
         part(n, None, scope, c).iterator ++
-          scope.get(n.name).flatMap(s.lets.get).iterator.flatMap((init, at) => named(init, at, c))
+          s.letOf(n, scope).iterator.flatMap((init, at) => named(init, at, c))
       )
 
-    /** One value of each function, which `falls` in a call where that passes less, in an order in which nothing falls for
-      * ever, and is `level` there where it passes no more.
-      */
-    sealed trait Measure:
-      def level(call: Call): Boolean
-      def falls(call: Call): Boolean
+    /** By the parameter `at` of each function: a call passes a strict sub-value, or it whole. */
+    private def inParts(at: Map[Node, Int])(call: Call): Option[Boolean] =
+      val (c, e) = call
+      def passes(from: Map[Int, Int]) = from.get(at(e.to)).contains(at(c.node))
+      if passes(e.descent) then Some(true) else Option.when(passes(e.same))(false)
 
-    /** The parameter `at` of each function: a call passes it whole, or a strict sub-value. */
-    final private class Parts(at: Map[Node, Int]) extends Measure:
-      private def passes(from: Map[Int, Int], call: Call) = from.get(at(call._2.to)).contains(at(call._1.node))
-      def level(call: Call): Boolean = passes(call._2.same, call) || falls(call)
-      def falls(call: Call): Boolean = passes(call._2.descent, call)
+    /** By what the value `m` of each function weighs. */
+    private def byWeight(m: Map[Node, Place], weights: Weights)(call: Call): Option[Boolean] =
+      val (c, e) = call
+      for
+        x <- argument(m(e.to), e)
+        at <- s.contextOf(x)
+        next <- weights.at(x, at.local, m(e.to).steps)
+        less <- weights.falls(next, Weight.of(m(c.node)), at.local)
+      yield less
 
-    /** The value `m` of each function, by its weight. */
-    final private class Weighed(m: Map[Node, Place], by: Weights) extends Measure:
-      private def less(call: Call): Option[Boolean] =
-        val (c, e) = call
-        for
-          x <- argument(m(e.to), e)
-          at <- s.contextOf(x)
-          next <- by.at(x, at.local, m(e.to).steps)
-          less <- by.falls(next, Weight.of(m(c.node)), at.local)
-        yield less
-      def level(call: Call): Boolean = less(call).isDefined
-      def falls(call: Call): Boolean = less(call).contains(true)
-
-    final private class Amounts(m: Map[Node, Amount]) extends Measure:
-      def level(call: Call): Boolean = holds(m, call)((now, next) => Formula.Cmp(CmpOp.Le, next, now))
-      def falls(call: Call): Boolean = holds(m, call)((now, next) =>
+    private def byAmount(m: Map[Node, Amount])(call: Call): Option[Boolean] =
+      val falls = holds(m, call)((now, next) =>
         Formula.And(Formula.Cmp(CmpOp.Ge, now, RangeGoal.zeroC), Formula.Cmp(CmpOp.Lt, next, now))
       )
+      if falls then Some(true) else Option.when(holds(m, call)((now, next) => Formula.Cmp(CmpOp.Le, next, now)))(false)
 
     /** The state for a call in the prelude's code: no budget of a package decides its goals and no lock records them, but
       * the compiler brings their results ([[Stdlib.goals]]). The prelude's own state decides them with its other goals.
@@ -267,7 +256,6 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
             }
           )
         yield
-          at.local.values.foreach(id => same(id, range))
           range.assumeFacts()
           range.proves(goal(now, next), "T027") && range.onCalls.isEmpty
       shown.contains(true)
@@ -286,28 +274,16 @@ final private[typer] class Ranking(s: TyperState, tree: Tree, types: Code => Map
         lazy val (t, in) = (Trees.Ident(name, Span.NoSpan), Map(name -> id))
         if p.steps.isEmpty then size.fold(range.term(t, in))(range.sizeIn(t, _, in))
         else
-          val (called, of) = p.steps.foldLeft(range.name(id) -> s.symbols(id).info) { case ((n, t), step) =>
-            range.invariants(n, t, places.spelled(step))
-            (n + places.spelled(step), places.typed(t, step))
-          }
-          range.named(called, of, size)
+          val types = p.steps.scanLeft(s.symbols(id).info)(places.typed)
+          range.valued(range.partOf(range.name(id), p.steps.zip(types)), types.last, size)
       }
-
-    /** That what a pattern within a pattern binds to `id` is the part it takes; [[Guards.paths]] says it of the others. */
-    private def same(id: SymbolId, range: RangeGoal): Unit =
-      val p = places.named(id)
-      if p.steps.sizeIs > 1 && !range.ctx.paths.contains(id) &&
-        range.typed(s.symbols(id).info).exists(_ != VarType.Bool)
-      then
-        range.hyps ++= valueAt(Place(Left(id)), None, range).zip(valueAt(p, None, range))
-          .map(Formula.Cmp(CmpOp.Eq, _, _))
 
     /** `a` as Fixed text. */
     def shown(a: Amount): String = a match
       case Amount.Number(v)     => v.toString
       case Amount.Fixed(t, _)   => text(t)
       case Amount.Part(p, size) =>
-        val fields = p.steps.map(step => places.spelled(step).dropWhile(_ != '.')).mkString
+        val fields = p.steps.map(step => Origins.spelled(s, step).dropWhile(_ != '.')).mkString
         s"${p.root.fold(s.symbols(_).name, _ => "")}$fields${size.fold("")(m => s".${m.stripSuffix("()")}()")}"
       case Amount.Made(op, l, r) =>
         val sign = if op == Trees.BinOperator.Add then "+" else if op == Trees.BinOperator.Sub then "-" else "*"
@@ -324,9 +300,14 @@ private[typer] object Ranking:
   /** A call and the function that makes it. */
   type Call = (Code, Edge)
 
+  /** One value of each function, in an order in which nothing falls for ever: whether a call passes less than its
+    * function has, or no more; none where it may pass more.
+    */
+  private type Measure = Call => Option[Boolean]
+
   /** Whether `x` has a bounded integer type where the type parameters stand for `types`. */
   def integer(s: TyperState, x: Tree, types: Map[SymbolId, Type]): Boolean =
-    s.typeOf(x).flatMap(Ranges.primitive(s, _, types)).exists(_ != VarType.Bool)
+    s.typeOf(x).exists(Ranges.integer(s, _, types))
 
   /** The sides `a` and `b` of a comparison, and whether it is `==` or `!=`. */
   final case class Tried(a: String, b: String, equality: Boolean)

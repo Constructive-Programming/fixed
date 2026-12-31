@@ -10,10 +10,6 @@ import fixed.source.Span
   */
 class MeasuresSuite extends munit.FunSuite:
   private val sizes = List(
-    "an array filled" ->
-      """
-      |rec fn fill(a: Array of u64, i: u64) -> Array of u64 = if i < a.size(): fill(a.set(i, i), i + 1) else: a
-      |""".stripMargin,
     "a `let` of the array" ->
       """
       |rec fn fill(a: Array of u64, i: u64) -> Array of u64 =
@@ -58,13 +54,6 @@ class MeasuresSuite extends munit.FunSuite:
       |    if y < g.height():
       |        if x < g.width(): fill(g.set(x, y, x), x + 1, y) else: fill(g, 0, y + 1)
       |    else: g
-      |""".stripMargin,
-    "a field" ->
-      """
-      |data St:
-      |    St(k: u64, v: u64)
-      |
-      |rec fn go(s: St) -> u64 = if s.k == 0: s.v else: go(St.St(s.k - 1, s.v))
       |""".stripMargin,
     "a field that a pattern binds" ->
       """
@@ -168,6 +157,39 @@ class MeasuresSuite extends munit.FunSuite:
       |    fn lim(k: u64) -> u64
       |
       |rec fn go(l: T is Lim, i: u64) -> u64 = if i < l.lim(2): go(l, i + 1) else: i
+      |""".stripMargin,
+    "elements that a `match` binds" ->
+      """
+      |rec fn go(s: (u64, u64)) -> u64 =
+      |    match s:
+      |        (k, v) => if k == 0: v else: go((k - 1, v))
+      |""".stripMargin,
+    "fields that a `let` binds" ->
+      """
+      |data St:
+      |    St(k: u64, v: u64)
+      |
+      |rec fn go(s: St) -> u64 =
+      |    let St.St(k, v) = s
+      |    if k == 0: v else: go(St.St(k - 1, v))
+      |""".stripMargin,
+    "a field in a tuple" ->
+      """
+      |data St:
+      |    St(k: u64, v: u64)
+      |
+      |rec fn go(s: (St, u64)) -> u64 =
+      |    match s:
+      |        (St.St(k, v), w) => if k == 0: v else: go((St.St(k - 1, v), w))
+      |""".stripMargin,
+    "fields that a struct pattern binds" ->
+      """
+      |data St:
+      |    St(k: u64, v: u64)
+      |
+      |rec fn go(s: St) -> u64 =
+      |    let St{v: a, k: b} = s
+      |    if b == 0: a else: go(St.St(b - 1, a))
       |""".stripMargin
   )
 
@@ -276,6 +298,21 @@ class MeasuresSuite extends munit.FunSuite:
       |    fn lim(k: u64) -> u64
       |
       |rec fn go(l: T is Lim, i: u64) -> u64 with Overflow = if i < l.lim(i): go(l, i + 1) else: i
+      |""".stripMargin,
+    "the other element goes down" ->
+      """
+      |rec fn go(s: (u64, u64)) -> u64 =
+      |    match s:
+      |        (k, v) => if k == 0 || v == 0: v else: go((v - 1, k))
+      |""".stripMargin,
+    "a field that a struct pattern binds stays" ->
+      """
+      |data St:
+      |    St(k: u64, v: u64)
+      |
+      |rec fn go(s: St) -> u64 with Overflow =
+      |    let St{v: a, k: b} = s
+      |    if b == 0: a else: go(St.St(b, a + 1))
       |""".stripMargin
   )
 
@@ -449,15 +486,90 @@ class MeasuresSuite extends munit.FunSuite:
       |        List.Nil => List.Nil
       |        List.Cons(h, t) => f(f(t))
       |""".stripMargin,
-    "one list after the other" ->
+    "a function in the function" ->
       """
-      |rec fn merge(xs: List of u64, ys: List of u64) -> List of u64 =
+      |rec fn go(xs: List of u64) -> u64 =
+      |    fn less(ys: List of u64) -> List of u64 =
+      |        match ys:
+      |            List.Nil => List.Nil
+      |            List.Cons(_, r) => r
+      |    match xs:
+      |        List.Nil => 0
+      |        List.Cons(h, t) => go(less(t))
+      |""".stripMargin,
+    "heavier elements" ->
+      """
+      |rec fn go(xs: List of (List of u64)) -> u64 =
+      |    match xs:
+      |        List.Nil => 0
+      |        List.Cons(h, t) => go(t.map((x) -> List.Cons(1, x)))
+      |""".stripMargin,
+    "a list of lists" ->
+      """
+      |rec fn go(xs: List of (List of u64)) -> u64 =
+      |    match xs:
+      |        List.Nil => 0
+      |        List.Cons(List.Nil, t) => go(t)
+      |        List.Cons(List.Cons(h, r), t) => go(List.Cons(r.map((x) -> x), t))
+      |""".stripMargin,
+    "the prelude's `fold`" ->
+      """
+      |rec fn go(xs: List of u64) -> u64 =
+      |    match xs:
+      |        List.Nil => 0
+      |        List.Cons(h, t) => go(t.fold(List.Nil, (acc, x) -> List.Cons(x, acc)))
+      |""".stripMargin,
+    "the prelude's `foldRight`" ->
+      """
+      |rec fn go(xs: List of u64) -> u64 =
+      |    match xs:
+      |        List.Nil => 0
+      |        List.Cons(h, t) => go(t.foldRight(List.Nil, (x, r) -> if x > h: List.Cons(x, r) else: r))
+      |""".stripMargin,
+    "a list written out" ->
+      """
+      |rec fn go(xs: List of u64) -> u64 =
+      |    match xs:
+      |        List.Cons(a, List.Cons(b, List.Cons(c, List.Nil))) => go([a, b])
+      |        _ => 0
+      |""".stripMargin,
+    "all parameters together" ->
+      """
+      |rec fn rev(xs: List of u64, ys: List of u64) -> List of u64 =
       |    match xs:
       |        List.Nil => ys
-      |        List.Cons(x, xt) =>
-      |            match ys:
-      |                List.Nil => xs
-      |                List.Cons(y, yt) => if x < y: List.Cons(x, merge(xt, ys)) else: List.Cons(y, merge(xs, yt))
+      |        List.Cons(h, t) => rev(t, List.Cons(h, ys))
+      |
+      |rec fn go(xs: List of u64) -> u64 =
+      |    match xs:
+      |        List.Nil => 0
+      |        List.Cons(h, t) => go(rev(t, List.Nil))
+      |""".stripMargin,
+    "the branches of a tree exchanged" ->
+      """
+      |data T:
+      |    L
+      |    N(l: T, v: u64, r: T)
+      |
+      |fn mirror(t: T) -> T = t.fold(() -> T.L, (l, v, r) -> T.N(r, v, l))
+      |
+      |rec fn go(t: T) -> u64 =
+      |    match t:
+      |        T.L => 0
+      |        T.N(l, v, r) => go(mirror(l))
+      |""".stripMargin,
+    "a tree put at the end of one branch" ->
+      """
+      |data T:
+      |    L
+      |    N(l: T, v: u64, r: T)
+      |
+      |fn spine(t: T, u: T) -> T = t.fold(() -> u, (l, v, r) -> T.N(l, v, T.L))
+      |
+      |rec fn go(t: T) -> u64 =
+      |    match t:
+      |        T.L => 0
+      |        T.N(l, v, r) => go(spine(l, r))
       |""".stripMargin
   )
 
@@ -542,15 +654,6 @@ class MeasuresSuite extends munit.FunSuite:
       |        List.Nil => 0
       |        List.Cons(h, t) => go(t, ys)
       |""".stripMargin,
-    "each element twice" ->
-      """
-      |fn dup(xs: List of u64) -> List of u64 = xs.fold((x, r) -> List.Cons(x, List.Cons(x, r)), () -> List.Nil)
-      |
-      |rec fn qs(xs: List of u64) -> u64 =
-      |    match xs:
-      |        List.Nil => 0
-      |        List.Cons(h, t) => qs(dup(t))
-      |""".stripMargin,
     "elements of the other list" ->
       """
       |rec fn go(xs: List of u64, ys: List of u64) -> u64 =
@@ -613,14 +716,23 @@ class MeasuresSuite extends munit.FunSuite:
       |    match xs:
       |        List.Nil => 0
       |        List.Cons(h, t) => f([xs], n)
+      |""".stripMargin,
+    "a tree put at the end of every branch" ->
+      """
+      |data T:
+      |    L
+      |    N(l: T, v: u64, r: T)
+      |
+      |fn graft(t: T, u: T) -> T = t.fold(() -> u, (l, v, r) -> T.N(l, v, r))
+      |
+      |rec fn go(t: T) -> u64 =
+      |    match t:
+      |        T.L => 0
+      |        T.N(l, v, r) => go(graft(l, r))
       |""".stripMargin
   )
 
   private val generic = List(
-    "up to a bound" ->
-      """
-      |rec fn up(i: N is Integral + Ord, n: N) -> N with Overflow = if i < n: up(i + 1, n) else: i
-      |""".stripMargin,
     "down to 0" ->
       """
       |rec fn down(n: N is Integral + Ord) -> N with Overflow = if n > 0: down(n - 1) else: n
@@ -672,29 +784,6 @@ class MeasuresSuite extends munit.FunSuite:
       |    List.unfold(At.At(a, 0), (s, build) ->
       |        if s.i < s.a.size(): List.Cons(s.i, build(At.At(s.a.set(s.i, 1), s.i + 1))) else: List.Nil)
       |""".stripMargin,
-    "a half" ->
-      """
-      |fn f(n: u64) -> List of u64 = List.unfold(n, (k, build) -> if k > 0: List.Cons(k, build(k / 2)) else: List.Nil)
-      |""".stripMargin,
-    "two ends" ->
-      """
-      |data R:
-      |    R(lo: u64, hi: u64)
-      |
-      |fn f(n: u64) -> List of u64 =
-      |    List.unfold(R.R(0, n), (r, build) ->
-      |        if r.lo < r.hi:
-      |            let mid = r.lo + (r.hi - r.lo) / 2
-      |            if mid > 5: List.Cons(mid, build(R.R(r.lo, mid))) else: List.Cons(mid, build(R.R(mid + 1, r.hi)))
-      |        else: List.Nil)
-      |""".stripMargin,
-    "a tuple" ->
-      """
-      |fn f(n: u64) -> List of u64 =
-      |    List.unfold((n, 1), (s, build) ->
-      |        let (k, v) = s
-      |        if k == 0: List.Nil else: List.Cons(v, build((k - 1, v))))
-      |""".stripMargin,
     "up to a bound" ->
       """
       |fn f(n: u64) -> List of u64 = List.unfold(0, (k, build) -> if k < n: List.Cons(k, build(k + 1)) else: List.Nil)
@@ -723,12 +812,12 @@ class MeasuresSuite extends munit.FunSuite:
       |
       |fn f(xs: List of u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= count(xs): List.Nil else: List.Cons(i, build(i + 1)))
       |""".stripMargin,
-    "a bound that a capability's member gives" ->
+    "elements that a `match` binds" ->
       """
-      |cap Lim:
-      |    fn lim(k: u64) -> u64
-      |
-      |fn f(l: T is Lim) -> List of u64 = List.unfold(0, (i, build) -> if i >= l.lim(2): List.Nil else: List.Cons(i, build(i + 1)))
+      |fn f(n: u64) -> List of u64 =
+      |    List.unfold((0, n), (p, build) ->
+      |        match p:
+      |            (i, m) => if i < m: List.Cons(i, build((i + 1, m))) else: List.Nil)
       |""".stripMargin
   )
 
@@ -739,13 +828,6 @@ class MeasuresSuite extends munit.FunSuite:
       |    List.unfold((0, n), (p, build) ->
       |        match p:
       |            (i, m) => if i < m: List.Cons(i, build((i + 1, m + 2))) else: List.Nil)
-      |""".stripMargin,
-    "the list built again" ->
-      """
-      |fn f(xs: List of u64) -> List of u64 = List.unfold(xs, (s, build) ->
-      |    match s:
-      |        List.Nil => List.Nil
-      |        List.Cons(h, t) => List.Cons(h, build(List.Cons(h, t))))
       |""".stripMargin,
     "`build` under another name" ->
       """

@@ -2,8 +2,10 @@ package fixed.typer
 
 import scala.collection.mutable
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{SymKind, SymbolId, Type}
+import cats.Monoid
+import cats.syntax.all.*
+import fixed.ast.*
+import fixed.core.*
 import fixed.source.Span
 
 import Origins.{Found, Place, Scope, Source, Step}
@@ -29,30 +31,24 @@ final private[typer] class Weights(s: TyperState, places: Origins, functions: Fu
         case Type.TypeRef(p, _) => s.symbols(p).kind != SymKind.TypeParam
         case _                  => true))
 
-  private val constructors = mutable.Map.empty[SymbolId, Fields]
-
   /** What a constructor of `variant`, or of a tuple of `size` elements, weighs, and which of its fields count. */
   private def constructor(variant: Option[SymbolId], size: Int): Fields =
-    variant.fold(Fields(0, List.fill(size)(true)))(v =>
-      constructors.getOrElseUpdate(
-        v, {
-          val fields = s.symbols.fieldsOf(v).map(_.info).toList
-          val counted = fields.map(counts)
-          val same = fields.count(_ == Members.declaredSelf(s.symbols, s.symbols(v).owner))
-          Fields(if counted.contains(true) then same.max(1) else 0, counted)
-        }
-      )
-    )
+    variant.fold(Fields(0, List.fill(size)(true))) { v =>
+      val fields = s.symbols.fieldsOf(v).map(_.info).toList
+      val counted = fields.map(counts)
+      val same = fields.count(_ == Members.declaredSelf(s.symbols, s.symbols(v).owner))
+      Fields(if counted.contains(true) then same.max(1) else 0, counted)
+    }
 
   /** `w` with what the constructors `at` say in place of the values they build. */
   private def spread(w: Weight, at: Map[Place, Step]): Weight =
-    Weight.sum(Weight(w.least) :: w.parts.toList.map { (p, k) =>
+    w.parts.toList.foldMap { (p, k) =>
       at.get(p).fold(Weight(0, Map(p -> k))) { step =>
         val of = constructor(step.variant, step.fields)
         val inside = of.counted.zipWithIndex.collect { case (true, i) => p / step.copy(field = i) -> k }
         spread(Weight(of.weight * k, inside.toMap), at)
       }
-    })
+    } + Weight(w.least)
 
   /** `w`, spread, with what it has of `p` as so many times `p`; none where a part of that does not count in `p`. */
   private def gathered(w: Weight, p: Place, at: Map[Place, Step]): Option[Weight] =
@@ -92,7 +88,7 @@ final private[typer] class Weights(s: TyperState, places: Origins, functions: Fu
       places.of(t, scope).map(Weight.of).orElse(t match
         case Trees.Ascribed(a, _, _)                           => weight(a, scope)
         case places.Built(v, args)                             => built(constructor(v, args.size), args, scope)
-        case Trees.ListExpr(es, _)                             => Weight.all(es.map(e => built(cons, List(e), scope)))
+        case Trees.ListExpr(es, _)                             => es.foldMapA(e => built(cons, List(e), scope))
         case _: (Trees.IfExpr | Trees.MatchExpr | Trees.Block) =>
           branches(t)((w, in) => leaving(w, in, scope)).flatMap(_.reduceOption(_.max(_)))
         case m: Trees.MethodCall => member(m, scope).orElse(called(m, scope))
@@ -102,14 +98,11 @@ final private[typer] class Weights(s: TyperState, places: Origins, functions: Fu
   private lazy val cons: Fields = constructor(list.flatMap(s.symbols.variantsOf(_).find(_.name == "Cons")).map(_.id), 2)
 
   private def built(as: Fields, args: List[Tree], scope: Scope): Option[Weight] =
-    Weight.all(as.counted.zip(args).collect { case (true, a) => weight(a, scope) }).map(_ + Weight(as.weight))
+    as.counted.zip(args).collect { case (true, a) => a }.foldMapA(weight(_, scope)).map(_ + Weight(as.weight))
 
   /** What `read` makes of the weight at the end of each branch of `t` that returns and the names there, for every one. */
   private def branches[A](t: Tree)(read: (Weight, Scope) => Option[A]): Option[List[A]] =
-    Ranges.leaves(s, t, 0).flatMap(ends =>
-      val found = ends.map((end, _, in) => weight(end, in).flatMap(read(_, in)))
-      Option.when(found.forall(_.isDefined))(found.flatten)
-    )
+    Ranges.leaves(s, t, 0).flatMap(_.traverse((end, _, in) => weight(end, in).flatMap(read(_, in))))
 
   /** The most that what `t` holds at `steps` weighs. */
   def at(t: Tree, scope: Scope, steps: List[Step]): Option[Weight] = places.at(t, scope, steps).flatMap {
@@ -130,35 +123,35 @@ final private[typer] class Weights(s: TyperState, places: Origins, functions: Fu
   private def member(m: Trees.MethodCall, scope: Scope): Option[Weight] =
     val beside = (s.types.resolution(m), Folds.start(s, m)) match
       case (Some(Resolution.DerivedFold(data, Paras.Form.Fold)), _) => folded(data, m.args.toList.flatten)
-      case (_, Some((init, (step, passed)))) if isList(m.receiver)  =>
-        weight(init, scope).filter(_ => adds(step, passed))
-      case _ if s.memberOf(m).contains("Functor" -> "map") && derives(m, scope) =>
+      case (_, Some((init, (each, passed)))) if isList(m.receiver)  =>
+        weight(init, scope).filter(_ => adds(each, passed))
+      case _ if s.memberOf(m).contains("Functor" -> "map") && derives(m) =>
         val plain = s.typeOf(m).exists { case Type.TypeRef(_, as) => as.lastOption.exists(light); case _ => false }
         Option.when(!deep || plain)(Weight(0))
       case _ => None
     beside.flatMap(b => weight(m.receiver, scope).map(_ + b))
 
   /** Whether the `map` that `m` calls is the derived one, which keeps every constructor. */
-  private def derives(m: Trees.MethodCall, scope: Scope): Boolean =
-    isList(m.receiver) || functions.of(m, scope).isEmpty &&
+  private def derives(m: Trees.MethodCall): Boolean =
+    isList(m.receiver) || functions.of(m).isEmpty &&
       s.typeOf(m.receiver).flatMap(Ranges.dataType(s, _)).exists(s.symbols(_).owner == SymbolId.Root)
 
-  /** Whether the step `l` of a `fold` of a list gives at most what was `passed` to it, its element and one constructor. */
+  /** Whether `l`, which a `fold` of a list calls with each element, gives at most what was `passed` to it, its element and one constructor. */
   private def adds(l: Trees.LambdaExpr, passed: String): Boolean =
     s.contextOf(l.body).map(_.local).exists { in =>
       val passes = l.params.filter(p => deep || p.name == passed).flatMap(p => in.get(p.name))
       weight(l.body, in).flatMap(falls(_, Weight(1) + Weight.each(passes), in)).isDefined
     }
 
-  /** What a derived `fold` by `steps` of a value of type `data` weighs at most beside that value: what the steps add for
-    * a variant with nothing folded, where no step adds more to what its variant weighs.
+  /** What a derived `fold` by `callbacks` of a value of type `data` weighs at most beside that value: what they add for
+    * a variant with nothing folded, where none adds more to what its variant weighs.
     */
-  private def folded(data: SymbolId, steps: List[Tree]): Option[Weight] =
+  private def folded(data: SymbolId, callbacks: List[Tree]): Option[Weight] =
     val self = Members.declaredSelf(s.symbols, data)
-    val each = s.symbols.variantsOf(data).toList.zip(steps).map { (v, step) =>
+    val each = s.symbols.variantsOf(data).toList.zip(callbacks).map { (v, callback) =>
       val fields = s.symbols.fieldsOf(v.id).map(_.info).toList
       val plain = fields.forall(f => f == self || Members.foldedSelf(s.symbols, data, f, Type.UnitType) == f)
-      step match
+      callback match
         case l: Trees.LambdaExpr if plain =>
           for
             in <- s.contextOf(l.body).map(_.local)
@@ -178,8 +171,9 @@ final private[typer] class Weights(s: TyperState, places: Origins, functions: Fu
             )
         case _ => None
     }
-    Option.when(each.nonEmpty && each.forall(_.isDefined))(each.flatten).flatMap { all =>
-      val more = all.collect { case (made, whole, None, _) => made.beyond(whole) }.foldLeft(Weight(0))(_.max(_))
+    each.sequence.filter(_.nonEmpty).flatMap { all =>
+      val more =
+        all.collect { case (made, whole, None, _) => made.beyond(whole) }.reduceOption(_.max(_)).getOrElse(Weight(0))
       val own = all.flatMap(_._4).map(Left(_)).toSet[Either[SymbolId, Source]]
       Option.when(
         !more.parts.keySet.map(_.root).exists(own) &&
@@ -189,11 +183,11 @@ final private[typer] class Weights(s: TyperState, places: Origins, functions: Fu
 
   /** What a call of a function whose body is known weighs, over its arguments. */
   private def called(t: Tree, scope: Scope): Option[Weight] =
-    functions.of(t, scope).flatMap { (fn, args) =>
+    functions.of(t).flatMap { (fn, args) =>
       val passes =
         parameters(fn).zip(args).collect { case (Some(id), a) => Left(id) -> a }.toMap[Either[SymbolId, Source], Tree]
       result(fn).flatMap(w =>
-        Weight.all(w.parts.toList.map((p, k) => passes.get(p.root).flatMap(at(_, scope, p.steps)).map(_ * k)))
+        w.parts.toList.foldMapA((p, k) => passes.get(p.root).flatMap(at(_, scope, p.steps)).map(_ * k))
           .map(_ + Weight(w.least))
       )
     }
@@ -206,7 +200,8 @@ final private[typer] class Weights(s: TyperState, places: Origins, functions: Fu
   private val (reading, again) = (mutable.Set.empty[(Span, String)], mutable.Set.empty[(Span, String)])
 
   /** For one that calls itself: the first of its parameters, or all of them together, that its body does not exceed where
-    * its own calls do not.
+    * its own calls do not. `again` tells which do: each supposition reads every function below it once more, so a chain
+    * of functions that do not would be read twice as often for each link.
     */
   private def result(fn: Trees.FnLike): Option[Weight] =
     val key = fn.span -> fn.name
@@ -249,16 +244,19 @@ private[typer] object Weights:
     def *(k: Int): Weight = Weight(least * k, parts.map((p, n) => p -> n * k).filter(_._2 > 0))
 
   object Weight:
+    given Monoid[Weight] = Monoid.instance(Weight(0), _ + _)
     def of(p: Place): Weight = Weight(0, Map(p -> 1))
-    def each(ids: List[SymbolId]): Weight = sum(ids.map(id => of(Place(Left(id)))))
-    def sum(ws: List[Weight]): Weight = ws.foldLeft(Weight(0))(_ + _)
-    def all(ws: List[Option[Weight]]): Option[Weight] = Option.when(ws.forall(_.isDefined))(sum(ws.flatten))
+    def each(ids: List[SymbolId]): Weight = ids.foldMap(id => of(Place(Left(id))))
 
   /** The functions of `tree` and the prelude that a call names or runs, with their bodies. */
-  final class Functions(s: TyperState, tree: Tree, places: Origins):
+  final class Functions(s: TyperState, tree: Tree):
     private lazy val named: Map[SymbolId, Trees.FnLike] =
       Stdlib.functions(Some(tree), s.symbols) ++ Trees.subtrees(tree)
-        .collect { case f: Trees.FnLike if f.body.isDefined => s.bodies.symbolOf(f).map(_ -> f) }.flatten
+        .collect {
+          case f: Trees.FnLike if f.body.isDefined =>
+            s.bodies.symbolOf(f).orElse(s.types.resolution(f).collect { case Resolution.NestedFn(id) => id }).map(_ ->
+              f)
+        }.flatten
 
     /** The bodies of the prelude's data types, by the type and the member's name. */
     private lazy val members: Map[(String, String), List[Trees.FnLike]] =
@@ -267,9 +265,9 @@ private[typer] object Weights:
         .groupMap(_._1)(_._2)
 
     /** The function whose body call `t` runs, and what it passes. */
-    def of(t: Tree, scope: Scope): Option[(Trees.FnLike, List[Tree])] =
-      s.contextOf(t).flatMap(at => Ranges.run(s, t)(using at.copy(local = scope))).flatMap((id, args) =>
-        named.get(id).orElse(places.function(id)).map(_ -> args.map(_._2))
+    def of(t: Tree): Option[(Trees.FnLike, List[Tree])] =
+      s.contextOf(t).flatMap(at => Ranges.run(s, t)(using at)).flatMap((id, args) =>
+        named.get(id).map(_ -> args.map(_._2))
       ).orElse(t match
         case m: Trees.MethodCall =>
           for
