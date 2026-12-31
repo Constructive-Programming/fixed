@@ -112,7 +112,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `spec/compilation_model.md` §5.5). Over a first-order call-by-value ANF model with deterministic pure/trapping
   operations and fueled evaluation (modelling divergence): `splice_equiv` and `split_equiv` prove ANF splicing
   and continuation splitting across `if` preserve exact outcomes; `inline_call_equiv` proves once-only ANF
-  self-inlining preserves values, traps, and divergence; `share_dominating_equiv` proves replacing a later
+  self-inlining preserves values, traps, and divergence; `helper_equiv` proves the same of another function's body in
+  place of its call (`backend/Rebuilds.scala`), and `helper_needs_its_body` why that function may not call itself; `share_dominating_equiv` proves replacing a later
   self-call with the result of a dominating pure deterministic call on the same argument preserves values, traps,
   and divergence for duplicable values; `affine_add_assoc`, `affine_add_sub_cancel`, and `affine_fib_overlap`
   verify modular `BitVec w` affine identities; `saturating_not_affine`, `effectful_share_differs`,

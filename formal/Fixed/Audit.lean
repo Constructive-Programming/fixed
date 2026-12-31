@@ -900,6 +900,14 @@ import Fixed.Packages
 #guard_msgs in
 #print axioms Fixed.FirstStep.unproved_start_differs
 
+/-- info: 'Fixed.RecursiveInline.helper_equiv' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.helper_equiv
+
+/-- info: 'Fixed.RecursiveInline.helper_needs_its_body' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.RecursiveInline.helper_needs_its_body
+
 /-- info: 'Fixed.RecursiveInline.splice_equiv' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.RecursiveInline.splice_equiv

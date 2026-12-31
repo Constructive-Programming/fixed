@@ -340,7 +340,13 @@ object Backend:
       val yielding = if unit.packageName.isEmpty && recursiveInline then
         Yields.yieldingFunctions(inlined, lower.yieldSites.toMap)
       else Set.empty[String]
-      val rested = YieldRests.Mover(inlined, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
+      val (rebuilt, grown) =
+        if unit.packageName.nonEmpty || !recursiveInline then (inlined, Set.empty[String])
+        else
+          val size = (v: Atom.Var, tag: Int) => lower.types.get(v.name).flatMap(lower.cellSize(_, tag))
+          Rebuilds(inlined, f => inFip(f) || Forks.lane(f) || yielding(f), size, tracked, copyMeta)
+            .run(Core.running(_, versionRoots))
+      val rested = YieldRests.Mover(rebuilt, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
       val cleaned = if unit.packageName.nonEmpty then rested else CurrentHandlers.stripUnusedEvidence(rested)
       val fns =
         Yields(
@@ -371,7 +377,7 @@ object Backend:
       lazy val before = s.fns.map(f => f.name -> Core.lets(f.body).size).toMap
       val sizes = (f: String) => before.getOrElse(f, 0)
       val versions =
-        Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots, sizes)
+        Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots, sizes, grown)
       val versioned = versions.run()
       val present = versioned.map(f => Steps.origin(f.name)).toSet
       val cloneNamed = typeClones.toList.groupMap(_._2)(_._1)

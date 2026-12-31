@@ -17,6 +17,7 @@ of at least 21 interleaved rounds after a warm-up round, and every run's output 
 | [Digits at the end of a text](#digits-at-the-end-of-a-text) | half the allocations of the decimal loop, at least 10% faster | kept: 4,000,002 to 2,000,002 allocations, 18.3% faster |
 | [First round apart](#first-round-apart) | checksum loop at least 10% faster, no failure moved | kept: about 30% faster |
 | [Conditional increment by a choice of 0 or 1](#conditional-increment) | `inversions` at least 10% faster | refused: 2.4% |
+| [Helpers that rebuild a cell](#helpers-that-rebuild-a-cell) | about one allocation for each key inserted in `rbset`, text and build time within 5% and 10% | kept: 3,607,321 to 200,002 allocations, about 24% faster |
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
 
@@ -71,6 +72,29 @@ It does not apply where a sum has no bound: `temps`, the direct subset sum and t
 depends on the data. On `bench/runtime/inversions` LLVM already chooses without a branch: 131,000 mispredicted branches in
 12.5 million rounds. Instructions stayed at 76.2 million, wall time went from 17.70 to 17.27 ms. Below the gate, so it
 was removed.
+
+## Helpers that rebuild a cell
+
+An insertion into the red-black tree of `bench/runtime/rbset` takes each node of its path apart in one function and
+rebuilds it in another, `balL` or `balR`. A cell that dies in one function cannot be reused in another, so each node
+was freed and allocated. `Rebuilds` puts the body of the helper in place of its call, only on the path that rebuilds, and
+only for a helper that makes more cells than it takes apart (`spec/compilation_model.md` Rule CM5.5). The passes
+that decide about reuse and counts are unchanged. `helper_equiv` in `formal/Fixed/RecursiveInline.lean` proves that the
+body gives what the call gives.
+
+| `bench/runtime/rbset`, 200,000 keys | before | prototype | as built |
+|---|---:|---:|---:|
+| Allocations | 3,607,321 | 200,002 | 200,002 |
+| Instructions, millions | 529.5 | 384.3 | 387.5 |
+| LLVM text, bytes | 45,929 | 87,631 | 48,008 |
+| Program text, bytes | 22,401 | 24,865 | 22,433 |
+| Time against before | | -24.6% | -23.7% |
+
+The prototype was refused for its size: it had two more clones of the insertion for trees that nobody else holds, which
+only saved tests. A function that holds a helper therefore gets no such clones.
+
+The other programs of `bench/runtime` keep their code, but for the changes of the sections above. Two tests with
+counters guard this: an insertion makes one cell for each new key, and an older version of a tree stays as it was.
 
 ## One store of proofs per compile
 

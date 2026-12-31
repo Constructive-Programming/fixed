@@ -58,38 +58,28 @@ private[backend] object YieldRests:
 
   private def dead(a: Atom, t: CType): Boolean = a == Atom.UnitC && t != CType.Unit
 
-  /** @param yields  the functions that may yield
-    * @param skip    functions left as they are, by name
-    * @param tracked whether a variable's source type carries an ownership obligation
-    * @param onFresh copies what is known of a variable to a new one that stands for it
-    */
-  final class Mover(
-      fns: List[Fn],
-      yields: Set[String],
-      skip: String => Boolean,
-      tracked: String => Boolean,
-      onFresh: (Var, Var) => Unit
-  ):
-    private val byName = fns.map(f => f.name -> f).toMap
+  /** How many `let`s may still be added to a function and its copies. */
+  final class Room(lets: Int):
+    private val left = AtomicInteger(lets)
+
+    /** Whether `lets` more may be added, which are then. */
+    def take(lets: Int): Boolean = lets <= left.get && left.addAndGet(-lets) >= 0
+
+  /** Code of `fns` put in another place, with new names for what it binds. */
+  abstract class Moving(fns: List[Fn], tracked: String => Boolean, onFresh: (Var, Var) => Unit):
+    protected val byName: Map[String, Fn] = fns.map(f => f.name -> f).toMap
     private val ids = Iterator.from(1)
-    private val copies = scala.collection.mutable.ListBuffer.empty[Fn]
+    protected def next(): Int = ids.next()
 
-    /** `fns` with rests moved, if any of them yields. */
-    def run(): List[Fn] =
-      val moved = fns.map { f =>
-        if !yields(f.name) || skip(f.name) || !plain(f.ret) then f else f.copy(body = Walk(f.name).walk(f.body, f.ret))
-      }
-      moved ++ copies
+    protected def fresh(v: Var): Var = fresh(v, v.ctype)
 
-    private def fresh(v: Var): Var = fresh(v, v.ctype)
-
-    private def fresh(v: Var, t: CType): Var =
-      val to: Var = Var(s"${v.name}$$r${ids.next()}", t)
+    protected def fresh(v: Var, t: CType): Var =
+      val to: Var = Var(s"${v.name}$$r${next()}", t)
       onFresh(v, to)
       to
 
     /** `e` with its free variables replaced as `sub` says, and every variable it binds a new one. */
-    private def renamed(e: Expr, sub: Map[String, Atom]): Expr =
+    protected def renamed(e: Expr, sub: Map[String, Atom]): Expr =
       def atom(a: Atom): Atom = a match
         case v: Var => sub.getOrElse(v.name, v)
         case other  => other
@@ -113,7 +103,7 @@ private[backend] object YieldRests:
     /** Whether `e`, which reads `params`, may be moved. A slot may be bound in it, as the payload of a failure, if its
       * witness is too.
       */
-    private def movable(e: Expr, params: List[Var]): Boolean =
+    protected def movable(e: Expr, params: List[Var]): Boolean =
       val (outer, bound) = (params ++ e.freeVars, Core.lets(e).map(_._1))
       val witnesses = bound.filter(_.ctype == CType.Witness).map(_.name).toSet
       def local(t: CType) = t match
@@ -122,6 +112,27 @@ private[backend] object YieldRests:
         case _             => plain(t)
       !handles(e) && outer.forall(v => plain(v.ctype)) && bound.forall(v => local(v.ctype)) &&
       !(outer ++ bound).exists(v => tracked(v.name))
+
+  /** @param yields  the functions that may yield
+    * @param skip    functions left as they are, by name
+    * @param tracked whether a variable's source type carries an ownership obligation
+    * @param onFresh copies what is known of a variable to a new one that stands for it
+    */
+  final class Mover(
+      fns: List[Fn],
+      yields: Set[String],
+      skip: String => Boolean,
+      tracked: String => Boolean,
+      onFresh: (Var, Var) => Unit
+  ) extends Moving(fns, tracked, onFresh):
+    private val copies = scala.collection.mutable.ListBuffer.empty[Fn]
+
+    /** `fns` with rests moved, if any of them yields. */
+    def run(): List[Fn] =
+      val moved = fns.map { f =>
+        if !yields(f.name) || skip(f.name) || !plain(f.ret) then f else f.copy(body = Walk(f.name).walk(f.body, f.ret))
+      }
+      moved ++ copies
 
     private def reaches(from: Set[String], to: String): Boolean = Core.reach(from, byName).contains(to)
 
@@ -138,10 +149,7 @@ private[backend] object YieldRests:
       case Ret(_)     => true
 
     /** The rests moved within `self`, a function or a copy of one, with `left` `let`s still to add. */
-    final private class Walk(self: String, left: AtomicInteger = AtomicInteger(maxAdded)):
-
-      private def afford(lets: Int): Boolean =
-        lets <= left.get && left.addAndGet(-lets) >= 0
+    final private class Walk(self: String, left: Room = Room(maxAdded)):
 
       def walk(e: Expr, rt: CType): Expr = e match
         case Let(x, rhs, code) if code != Ret(x) && mayYield(rhs) =>
@@ -165,7 +173,7 @@ private[backend] object YieldRests:
             case _                        =>
               val cases = Core.branches(rhs)
               Option.when(cases.forall(!handles(_)) &&
-                afford(cases.map(returns(_, rest.x.ctype)).sum * size(rest.code)))(
+                left.take(cases.map(returns(_, rest.x.ctype)).sum * size(rest.code)))(
                 branched(rhs, rest, rt)(followed(_, rest, rt))
               )
 
@@ -174,17 +182,17 @@ private[backend] object YieldRests:
         val added = size(g.body) + returns(g.body, rest.x.ctype) * size(rest.code)
         if size(g.body) > maxLets || !movable(g.body, g.params) || reaches(callees - g.name, g.name) then None
         else if !callees(g.name) then
-          Option.when(afford(added))(
+          Option.when(left.take(added))(
             followed(renamed(g.body, g.params.map(_.name).zip(args).toMap), rest, rt)
           )
         else
           val back = Core.callees(rest.code)
           Option.when(
-            !back(self) && !reaches(back, self) && loops(g.name, g.body, tail = true) && afford(added)
+            !back(self) && !reaches(back, self) && loops(g.name, g.body, tail = true) && left.take(added)
           )(copied(g, args, rest, rt))
 
       private def copied(g: Fn, args: List[Atom], rest: Rest, rt: CType): Expr =
-        val name = s"${g.name}@rest:${ids.next()}"
+        val name = s"${g.name}@rest:${next()}"
         val params = g.params.map(fresh)
         val live = rest.live
         val carried = live.map(fresh)
@@ -198,7 +206,7 @@ private[backend] object YieldRests:
       private def result(rest: Rest, rt: CType): Var =
         Core.result(rest.code) match
           case v: Var if v.ctype == rt => fresh(v)
-          case _                       => Var(s"rest.${ids.next()}", rt)
+          case _                       => Var(s"rest.${next()}", rt)
 
       private def branched(rhs: Rhs, rest: Rest, rt: CType)(f: Expr => Expr): Expr =
         val out = result(rest, rt)

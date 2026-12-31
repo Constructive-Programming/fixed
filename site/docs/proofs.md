@@ -135,7 +135,8 @@ library, that proves properties of small models of Fixed.
   with deterministic pure and trapping operations and fueled evaluation
   (`formal/Fixed/RecursiveInline.lean`): ANF splicing (`splice_equiv`),
   continuation splitting across `if` (`split_equiv`), once-only self-inlining
-  (`inline_call_equiv`), and replacing a later self-call with the result of a
+  (`inline_call_equiv`), the body of a helper in place of its call
+  (`helper_equiv`), and replacing a later self-call with the result of a
   dominating pure deterministic call on the same argument
   (`share_dominating_equiv`) preserve values, traps, and divergence identically
   for duplicable values. Modular `BitVec w` affine identities

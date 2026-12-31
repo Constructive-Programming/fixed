@@ -87,6 +87,7 @@ final case class Candidate(key: String, removed: Int, weight: Long, reason: Stri
   * @param absent the size of a baseline that is not among `fns` ([[FlatValues]]), in Core `let`s
   * @param ownership whether clones of the ownership axis are chosen (`--no-ownership-clones`); the
   *   mandatory ones a `fip` body forces are built either way
+  * @param grown the functions with the body of another in them ([[Rebuilds]]), which get none of these either
   */
 final class Versions(
     d: Demands,
@@ -99,7 +100,8 @@ final class Versions(
     known: String => Boolean = _ => false,
     ownership: Boolean = true,
     roots: List[String] = Nil,
-    absent: String => Int = _ => 0
+    absent: String => Int = _ => 0,
+    grown: String => Boolean = _ => false
 ):
   private type Mask = List[Set[Option[Need.Part]]]
   private type Key = (String, Mask)
@@ -224,13 +226,14 @@ final class Versions(
 
   private def choose(f: String): List[Key] =
     val size = byName.get(f).fold(absent(f))(g => Core.lets(g.body).size)
-    val open = weights.filter((k, _) => family(k._1) == f && !clones(k) && !unused(k))
+    val (whole, open) =
+      weights.filter((k, _) => family(k._1) == f && !clones(k) && !unused(k)).partition((k, _) => grown(k._1))
     val already = clones.count(c => family(c._1) == f && !forced(c)) * size + spent.getOrElse(f, 0)
     val (chosen, why) =
       if ownership then
         Versions.rank(open, removed, keyText, Versions.Charges(size = size, spent = already, budget = budget))
       else (Nil, open.keys.map(_ -> "no ownership clones").toMap)
-    reasons ++= why
+    reasons ++= why ++ whole.keys.map(_ -> "holds a helper")
     chosen
 
   /** Sites whose decision differs between the clone for `k` and the shared version. */
