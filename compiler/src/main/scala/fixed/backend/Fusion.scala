@@ -702,8 +702,8 @@ private[backend] trait Fusion:
     */
   private def crossesLeave(e: Expr, s: Site): Boolean =
     def leave(rhs: Rhs): Boolean = rhs match
-      case Rhs.Call("fx_ev_leave", _, _) => true
-      case _                             => false
+      case Rhs.Call("fx_ev_leave" | "fx_ev_back", _, _) => true
+      case _                                            => false
     def go(cur: Expr, seen: Boolean): Boolean =
       cur match
         case Expr.Let(x, rhs, b) =>

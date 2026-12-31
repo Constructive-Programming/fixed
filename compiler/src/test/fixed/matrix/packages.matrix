@@ -111,6 +111,68 @@ fn main() -> () with Console = Console.printLine(go().show())
 42
 => yes | yes
 
+## row resumes the library's code under a handler of its own
+@lib
+pub multishot effect Gen:
+    fn gen(s: String) -> String
+
+pub effect Ask:
+    fn ask() -> u64
+
+pub fn f() -> String with Gen + Ask = Gen.gen("a").concat(Ask.ask().show())
+
+pub fn asked(g: () -> X with Ask + E, n: u64) -> X with E =
+    handle g():
+        Ask.ask() => resume(n)
+@app
+use std.io.Console
+use lib.{f, asked, Ask, Gen}
+fn go() -> String with Ask =
+    handle f():
+        Gen.gen(s) =>
+            let one = handle resume(s):
+                Ask.ask() => resume(Ask.ask().wrappingAdd(1))
+            one.concat(asked(() -> resume("b"), 7)).concat(resume("c"))
+fn main() -> () with Console = Console.printLine(asked(go, 2))
+@out
+a3b7c2
+=> yes | yes
+
+## row handles an operation that the library's fold performs, and resumes twice
+@lib
+pub multishot effect Fun:
+    fn fun(n: u64) -> u64
+
+pub fn inner(n: u64) -> String with Fun =
+    [10, n].fold("a", (a: String, x: u64) -> a.concat(Fun.fun(x).show()))
+@app
+use std.io.Console
+use lib.{inner, Fun}
+fn main() -> () with Console =
+    let v = handle inner(1):
+        Fun.fun(o) => resume(o).concat(resume(2))
+    Console.printLine(v)
+@out
+a101a102a21a22
+=> yes | yes
+
+## row keeps a function that replaces an element in a field of the library
+@lib
+pub data Kept of (X, Y):
+    Kept(k: X -> Y, note: String)
+
+pub fn put(a: Array of X, i: u64, x: X) -> Array of X = if i < a.size(): a.set(i, x) else: a
+@app
+use std.io.Console
+use lib.{Kept, put}
+fn size(o: Array of String) -> u64 =
+    let y = Kept.Kept((p: Array of String) -> put(p, 0, "b").size(), "")
+    (y.k)(put(o, 77, "c"))
+fn main() -> () with Console = Console.printLine(size(Updating.tabulate(3, (i) -> i.show())).show())
+@out
+3
+=> yes | yes
+
 ## row the same, generic
 @lib
 pub linear effect Ask:

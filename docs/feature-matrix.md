@@ -28,7 +28,9 @@ slots: `effect`, `op`, `clause`, `next`, `rest`, `seq`) with O(1) counted snapsh
 theorems). General yielding, capturing and multi-shot clauses are implemented in the backend, including lowering through yield-bubbling
 frames, direct scalar operation dispatch (`fx_yield_start_op`/`fx_yield_start`), per-site monomorphic `fx.resume.<site>` dispatchers
 (and link-tagged closures in package mode), host/WASI/GPU runtime parity, cross-package linking, and lane-local capturing handlers in
-`tabulate` and `par` (`compiler/src/test/fixed/matrix/contracts.matrix` rows 287–299 report `yes`). This matrix was not re-measured, so
+`tabulate` and `par` (`compiler/src/test/fixed/matrix/contracts.matrix` rows 287–299 report `yes`). Since 2026-12-31 resumed code
+finds the handlers around `resume`, not those of the time when it was suspended (`spec/effects.md` Rule E6.4.b), modeled in
+`formal/Fixed/Handlers.lean`. This matrix was not re-measured, so
 its other cells report the 2026-12-26 compiler.
 
 | Mark | Meaning |
@@ -462,6 +464,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | counts × lanes that count for themselves | `Runtime.Fork.Ok.keep_step`, `Fork.run_join` | a proposal, not built: a lane may make the reference itself, at any moment, with one atomic addition |
 | effects × reuse, `race` × `par` | `Runtime.abort_drop_ok`, `Concurrent.quiet_unique` | an abort part-way frees what was built; `Concurrent` may not enter a lane |
 | resumption semantics × contracts | `Continuation.bubble_equiv`, `tail_resume_equiv`, `multishot_equiv`, `abort_interacts_cleanly`, `mixed_ops_equiv` | direct delimited and yield-bubbling agree; tail resume runs in place; multi-shot chains are immutable; aborts interact cleanly; mixed operations follow their per-operation contracts |
+| handlers × multi-shot `resume` | `Handlers.finds_nearest`, `whole_is_wrong` | resumed code finds the handlers where it runs, if a handler whose clause may resume elsewhere is a border of the register |
 | continuation cells × counts | `Runtime.capture_ok`, `dup_shot_ok`, `resume_unique_ok`, `resume_shared_ok`, `drop_unresumed_ok` | capturing, duplicating for another shot, resuming uniquely or shared, and dropping an unresumed chain preserve exact counts and leak nothing |
 | yield points × reuse and frames | `Runtime.excl_reuse_unsound`, `guarded_reuse_ok`, `frame_across_yield_unsound` | a value live across a yield needs guarded reuse; a `Frame` cell live across a reset must be promoted to `Heap` |
 

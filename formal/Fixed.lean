@@ -4,6 +4,7 @@ import Fixed.Indexed
 import Fixed.Quantity
 import Fixed.Parallel
 import Fixed.Continuation
+import Fixed.Handlers
 import Fixed.Concurrent
 import Fixed.Derived
 import Fixed.Derivation

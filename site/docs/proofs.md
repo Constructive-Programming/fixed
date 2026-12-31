@@ -37,7 +37,9 @@ library, that proves properties of small models of Fixed.
   (`abort_interacts_cleanly`). On one prompt, linear, multishot and
   abortive operations follow their own contracts, and the optimized
   mixed machine agrees with the uniform direct and yield-bubbling
-  semantics (`mixed_ops_equiv`). Together with the ten continuation-cell
+  semantics (`mixed_ops_equiv`). Resumed code finds the nearest
+  handler around `resume`, wherever and however often it is resumed
+  (`finds_nearest`). Together with the ten continuation-cell
   and local `fx_kframe` theorems below, all 15 continuation theorems are
   audited for custom axioms in `formal/Fixed/Audit.lean`.
 

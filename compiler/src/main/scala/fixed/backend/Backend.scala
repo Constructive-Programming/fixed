@@ -276,7 +276,7 @@ object Backend:
     * versions, lends its result, nor one that builds it in its caller's area.
     */
   private[backend] def counted(p: Lending.Prepared, exported: Set[String]): Lending.Prepared =
-    val fns = Aborts(CurrentHandlers.restored(p.placed.fns), p.a.arithmetic.isDefined)
+    val fns = Aborts(CurrentHandlers.restored(p.placed.fns, p.a.pkg.nonEmpty), p.a.arithmetic.isDefined)
     val unseen = Results.unseen(fns) ++ exported
     val owning = (f: String) =>
       unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))
@@ -313,7 +313,8 @@ object Backend:
     for
       s <- Specialise(unit, budget, fusion, scalar, roots, checking, selections, flat)
       lower = s.lower
-      words <- if flat then FlatValues(s.fns, lower) else Right(s.fns)
+      looked = HandlerBorders.looked(s.fns)
+      words <- if flat then FlatValues(looked, lower) else Right(looked)
     yield
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val versionRoots =
@@ -339,7 +340,7 @@ object Backend:
         Yields.yieldingFunctions(inlined, lower.yieldSites.toMap)
       else Set.empty[String]
       val rested = YieldRests.Mover(inlined, yielding, f => inFip(f) || Forks.lane(f), tracked, copyMeta).run()
-      val cleaned = CurrentHandlers.stripUnusedEvidence(rested)
+      val cleaned = if unit.packageName.nonEmpty then rested else CurrentHandlers.stripUnusedEvidence(rested)
       val fns =
         Yields(
           cleaned,
@@ -347,7 +348,8 @@ object Backend:
           lower.yieldSites.toMap,
           lower.yieldClosures.toSet,
           lower.yieldTables.toSet,
-          lower.flat
+          lower.flat,
+          Core.running(cleaned, versionRoots)
         )
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a

@@ -88,3 +88,23 @@ class FunctionRowSuite extends munit.FunSuite:
     val out = "    let g = handle (() -> Ask.ask().wrappingAdd(Ask.ask())):\n        Ask.ask() => resume(1)\n    g()"
     refused(make + "fn f() -> u64 =\n    let g = make()\n    g()" -> E080)
     assert(errors("fn f() -> u64 =\n" + out).exists(_._1 == E080))
+
+  test("Rule E6.4.a: `resume` performs in a function of a clause what its `handle` performs"):
+    val gen = "multishot effect Gen:\n    fn gen(n: u64) -> u64\n\ndata Box:\n    Box(f: (u64) -> u64)\n\n" +
+      "fn some() -> u64 with Gen = Gen.gen(1)\n\nfn more() -> u64 with Gen + Ask = Gen.gen(Ask.ask())\n\n"
+    val clause = "    handle SUBJECT:\n        Gen.gen(n) =>\n            let b = Box.Box((x) -> resume(x))\n"
+    def in(subject: String, last: String): String = gen + "fn f() -> u64 with Ask =\n" +
+      clause.replace("SUBJECT", subject) + s"            $last"
+    accepted(
+      in("some()", "(b.f)(n)"),
+      gen +
+        "fn f() -> u64 with Ask =\n    handle more():\n        Gen.gen(n) =>\n            let k = (x) -> resume(x)\n" +
+        "            k(n)",
+      gen + "fn f() -> u64 with Ask =\n    handle more():\n        Gen.gen(n) => handle resume(n):\n" +
+        "            Ask.ask() => resume(2)"
+    )
+    refused(
+      in("more()", "(b.f)(n)") -> E080,
+      in("some()", "(b.f)(Ask.ask())") -> E080,
+      in("some()", "(b.f)(n)") + "\n        return(v) => v.wrappingAdd(Ask.ask())" -> E080
+    )
