@@ -337,7 +337,7 @@ object Namer:
     val (c1, t) = fnSignature(c, fn, anonymousBounds = true, refinable = true)
     if !generates(fn) then (c1, t)
     else
-      val (c2, sum) = Traverse[List].mapAccumulate(c1, fn.body.flatMap(generatorSum).getOrElse(Nil))(capBound)
+      val (c2, sum) = Traverse[List].mapAccumulate(c1, madeFrom(fn))(capBound)
       val from = sum.flatten.collect { case r: Type.RefinementType => r }
       (c2.copy(table = c2.table.generator(id, from)), t)
 
@@ -474,9 +474,7 @@ object Namer:
       case Trees.NamedAlias(name, caps, span) => open(caps)(Trees.NamedAlias(name, _, span))
       case Trees.IsBound(caps, span)          => open(caps)(Trees.IsBound(_, span))
       case _                                  => None
-    split.filter { r =>
-      r.calls.nonEmpty && r.calls.forall { case _: Trees.RefinementCall => true; case _ => false }
-    }
+    split.filter(r => r.calls.nonEmpty && r.calls.forall(refines))
 
   /** A type parameter is refined only in a member of a capability, where each call says what type it is. */
   private def refinable(c: Ctx, kind: SymKind): Boolean =
@@ -901,10 +899,7 @@ object Namer:
 
   /** A `with` clause: its effect row. */
   private def effects(c: Ctx, tree: Tree): (Ctx, EffectRow) =
-    val bounds = tree match
-      case Trees.WithClause(row, _) => effectList(row)
-      case other                    => effectList(other)
-    val (c1, resolved) = Traverse[List].mapAccumulate(c, bounds) {
+    val (c1, resolved) = Traverse[List].mapAccumulate(c, effectList(tree)) {
       case (ci, Trees.EffectBound(name, ofArg, span)) =>
         ci.lookup(name).filter(ci.table(_).kind != SymKind.TypeParam) match
           case Some(_) =>

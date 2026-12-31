@@ -9,7 +9,7 @@ import fixed.prover.{
   Sort, UnfoldedCalls, VarType, Witness
 }
 import fixed.source.Span
-import fixed.typer.{IntegralLaws, Program, PropEvidence}
+import fixed.typer.{IntegralLaws, MemberLaw, Program, PropEvidence, Verdict}
 
 /** The static prover's place in the package compile (`spec/properties.md` Rule P7.1, step 1): right after the typer,
   * every prop of the unit whose body lies in the fragment ([[PropBody]]) goes to the prover with its premises
@@ -179,7 +179,7 @@ object Props extends PropEvidence:
     }
 
   /** The satisfactions for which the typer does not show `v`, a prop of a capability that is open by itself. */
-  private def unheld(unit: Program, v: PropVerdict): List[fixed.typer.MemberLaw.Shown] =
+  private def unheld(unit: Program, v: PropVerdict): List[MemberLaw.Shown] =
     if v.status != PropStatus.Open then Nil else satisfied(unit, v).filterNot(_.holds)
 
   /** `W108` at each `assume prop` of a satisfaction that names `v`, which the prover shows for its type. */
@@ -190,7 +190,7 @@ object Props extends PropEvidence:
     }
 
   /** What the typer found of `v` for each satisfaction that must uphold it, where `v` is a prop of a capability. */
-  private def satisfied(unit: Program, v: PropVerdict): List[fixed.typer.MemberLaw.Shown] =
+  private def satisfied(unit: Program, v: PropVerdict): List[MemberLaw.Shown] =
     unit.typing.toList.flatMap(_.known.laws).filter(_.prop == v.span).flatMap(_.shown)
 
   /** `W116` at a satisfaction that leaves open a law it need not discharge, of a capability of the prelude (Rule P3.1.b). */
@@ -483,7 +483,7 @@ object Props extends PropEvidence:
   /** What the prover makes of `p`, typed in `unit` with `self` as its `Self`, by the bodies its calls run: its status, and
     * the counterexample where it refutes it.
     */
-  def shows(unit: Program, p: Trees.PropDecl, self: Type): PropEvidence.Verdict =
+  def shows(unit: Program, p: Trees.PropDecl, self: Type): Verdict =
     val own = Premises.Home(p.name, List(p), Some(self), Nil, None)
     obligation(unit, own, p, Nil).map(_.matching(Nil)).fold(
       _ => (PropStatus.Open, None),

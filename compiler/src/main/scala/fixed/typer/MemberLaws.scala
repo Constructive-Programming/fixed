@@ -105,7 +105,7 @@ object MemberLaws:
       t: Trees.SatisfiesDecl,
       of: Type,
       evidence: PropEvidence
-  ): PropEvidence.Verdict =
+  ): Verdict =
     val own = p.copy(body = copied(p.body))
     val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, t.typeName)
     if typed.errors > 0 then (PropStatus.Open, None)

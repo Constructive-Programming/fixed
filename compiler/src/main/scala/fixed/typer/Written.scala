@@ -10,10 +10,12 @@ private[typer] object Written:
   def generates(fn: Trees.FnLike): Boolean =
     fn.returnType.exists { case _: Trees.CapType => true; case _ => false }
 
-  /** The calls whose sum ends the body `t` of a cap-generating function, if one does. */
-  def generatorSum(t: Tree): Option[List[Tree]] = Trees.bare(t) match
-    case Trees.Block(ts, _)                            => ts.lastOption.flatMap(generatorSum)
-    case Trees.BinOp(Trees.BinOperator.Add, a, b, _)   => generatorSum(a).zip(generatorSum(b)).map(_ ++ _)
+  /** The calls that the cap-generating function `fn` is made from: those whose sum ends its body. */
+  def madeFrom(fn: Trees.FnLike): List[Trees.RefinementCall] = fn.body.flatMap(summands).getOrElse(Nil)
+
+  private def summands(t: Tree): Option[List[Trees.RefinementCall]] = Trees.bare(t) match
+    case Trees.Block(ts, _)                            => ts.lastOption.flatMap(summands)
+    case Trees.BinOp(Trees.BinOperator.Add, a, b, _)   => summands(a).zip(summands(b)).map(_ ++ _)
     case Trees.Apply(Trees.Ident(name, _), args, span) => Some(List(Trees.RefinementCall(name, args, span)))
     case _                                             => None
 
@@ -49,7 +51,8 @@ private[typer] object Written:
     case Trees.CharLit(v, _)   => Some(SymbolicTerm.LitChar(v))
     case _                     => None
 
-  def effectList(row: Tree): List[Tree] =
-    row match
-      case Trees.EffectRow(effects, _) => effects
-      case single                      => List(single)
+  /** The effects that a `with` clause or its row names. */
+  def effectList(row: Tree): List[Tree] = row match
+    case Trees.WithClause(r, _)      => effectList(r)
+    case Trees.EffectRow(effects, _) => effects
+    case single                      => List(single)
