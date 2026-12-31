@@ -731,6 +731,7 @@ object Typer:
   private def typedBlock(s: TyperState, stmts: List[Tree], pt: Proto)(using ctx: Context): (TyperState, Type) =
     val lastStmt = stmts.lastOption
     val (s1, _, last) = stmts.foldLeft((s, ctx, Type.UnitType: Type)) { case ((si, ci, _), stmt) =>
+      val _ = si.types.withContext(stmt, ci)
       stmt match
         case b @ Trees.DoBind(pat, expr, _) =>
           val (si1, m) = typedExpr(si, expr, Proto.Wildcard)(using ci)

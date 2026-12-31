@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.*
-import fixed.core.{SymbolId, Type}
+import fixed.core.*
 import fixed.prover.CmpOp
 
 import Lists.flatTraverse

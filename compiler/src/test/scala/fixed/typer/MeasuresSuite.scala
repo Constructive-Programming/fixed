@@ -78,6 +78,16 @@ class MeasuresSuite extends munit.FunSuite:
       |    let (k, v) = s
       |    if k == 0: v else: go((k - 1, v))
       |""".stripMargin,
+    "a part of a tuple, other names after it" ->
+      """
+      |rec fn go(p: (List of u64, u64)) -> u64 =
+      |    let (xs, n) = p
+      |    let k = 1
+      |    fn more(x: u64) -> u64 = x.wrappingAdd(k)
+      |    match xs:
+      |        List.Nil => n
+      |        List.Cons(_, t) => go((t, more(n)))
+      |""".stripMargin,
     "a field as the bound" ->
       """
       |data Im:
