@@ -118,6 +118,29 @@ compiler sees each seed run out, as `k - 1` does here; otherwise it
 performs `Diverge`. `unfoldN(limit, seed, end, step)` needs no such
 proof: `build` gives `end` at depth `limit`.
 
+A remainder is below its divisor, so Euclid's algorithm needs no
+`Diverge` either. The greatest common divisor is the last remainder
+that is not 0:
+
+```fixed
+fn remainders(a: u32, b: u32) -> List of u32 =
+    List.unfold((a, b), (pair, build) ->
+        let (x, y) = pair
+        if y == 0: List.Nil else: List.Cons(y, build((y, x % y))))
+
+fn gcd(a: u32, b: u32) -> u32 = remainders(a, b).fold(a, (_, r) -> r)
+```
+
+The test may also state the step itself. Below, nothing is known of
+`parent`, but the walk goes on only to a smaller number:
+
+```fixed
+fn path(parent: u64 -> u64, from: u64) -> List of u64 =
+    List.unfold(from, (i, build) ->
+        let p = parent(i)
+        List.Cons(i, if p < i: build(p) else: List.Nil))
+```
+
 Unfold followed by fold is a **hylomorphism**. Factorial as a
 hylomorphism:
 
@@ -155,6 +178,13 @@ measurement):
   arithmetic in the step performs `Overflow` and blocks fusion unless
   the static prover removes the effect, and an `unfold` whose
   termination is not established performs `Diverge` and is not fused.
+  A step that reads an array is fused where the prover shows every
+  position in range, since such a read has no effect: in a walk
+  that goes on only while `p < i`, each `i` is at most the first one.
+  The result of the `fold` can promise a refinement too, `-> u64 is
+  within(parent)`: the compiler proves it of each leaf the step returns
+  and of each function of the `fold`. `root` in
+  `bench/imaging/components.fixed` is such a walk.
   A step that returns `build(…)` alone is fused too; one that returns a
   finished value, or looks at what `build` returns, is not.
   `unfoldN(limit, seed, end, step)` bounds the unfolding depth without
@@ -405,13 +435,9 @@ below it:
 ```fixed
 rec fn gcd(a: u64, b: u64) -> u64 =
     if b == 0: a else: gcd(b, a % b)
-
-rec fn root(parent: RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 with OutOfBounds =
-    let p = parent.at(i)
-    if p < i: root(parent, p) else: i
 ```
 
-The proof uses what the program tests (`p < i`), the refinements of the
+The proof uses what the program tests (`b == 0`), the refinements of the
 parameters and the props in scope. `gcd` needs only the test of `b`: a
 law of `Integral` says that a remainder is below its divisor. With an
 `i64`, test `n <= 0` and not `n == 0`, since the parameter may start

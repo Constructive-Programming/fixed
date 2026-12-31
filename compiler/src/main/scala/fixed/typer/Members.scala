@@ -293,7 +293,7 @@ object Members:
   def ancestors(symbols: SymbolTable, bound: Type): List[Type] =
     def reach(b: Type, seen: Set[SymbolId]): List[Type] = b match
       case Type.CapRef(c, args, _) if !seen(c) =>
-        val at = symbols.argumentsOf(c, args)
+        val at = symbols.argumentsOf(c, Satisfaction.typeArgs(args))
         val supers = symbols(c).info match
           case Type.IsBound(bs) if at.size == symbols.typeParamsOf(c).size => expandAliases(symbols, bs)
           case _                                                           => Nil

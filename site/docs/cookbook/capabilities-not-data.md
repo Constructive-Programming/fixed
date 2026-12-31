@@ -66,8 +66,10 @@ has no `Part` (`T034`).
 ## Bundle capabilities
 
 A `type` alias names a bundle of capabilities. It is an alias only:
-it creates no new type and no wrapper. From
-`examples/02_collections.fixed`:
+it creates no new type and no wrapper. It is a bound, so a type does
+not satisfy it (`error[T010]`): write one `satisfies` for each of its
+capabilities, or declare `cap Whole extends Ca + Cb` and satisfy that.
+From `examples/02_collections.fixed`:
 
 ```fixed
 type ArrayLike = Sequencing + RandomAccess + Sized + Empty
@@ -139,12 +141,28 @@ Boxed satisfies Updating of (u64, u64):
     fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))
 ```
 
+`validIndex` is the law of `DenseIndexed`: `get` has a value at every
+position below the size. The compiler reads that from the bodies of `get`
+and `size` here. Where it cannot, the type gets `error[E112]`: write
+`assume prop validIndex` once you have checked the law yourself. A type
+that writes its own `at` has to give a value at each position too.
+
 `at` aborts with `OutOfBounds` when the position is outside the array.
-Where the compiler proves that it is inside, the packed array reads
-with no test ([`stdlib.md` Rule S4.16.e](../stdlib.md)):
+Where the compiler proves that it is inside, the read has no such
+effect, on any type, and the packed array reads with no test
+([`stdlib.md` Rule S4.16.e](../stdlib.md)):
 
 ```fixed
-fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with OutOfBounds =
+fn total(a: is RandomAccess of (u64, u64)) -> u64 =
+    if 1 < a.size(): a.at(0).wrappingAdd(a.at(1)) else: 0
+```
+
+A position that `tabulate` passes is proved too, whatever type is built:
+its signature says that `f` gets positions only, and a type that writes
+its own `tabulate` has to prove that of each call of `f`:
+
+```fixed
+fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
     Updating.tabulate(a.size(), (i) -> a.at(i) * 2.0)
 ```
 
@@ -161,7 +179,7 @@ For values by column and row, the prelude has `Grid`
 ```fixed
 type Image = Grid of f32
 
-fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
+fn mirrored(img: Image) -> Image with Overflow =
     Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))
 ```
 
@@ -175,6 +193,11 @@ bound selects, is an ordinary data type over the packed array: a
 program can write its own the same way, generic over the element. Its
 constructor is checked: `Raster.Raster(2, 2, cells)` compiles only
 where `cells` is known to hold four values.
+
+The prelude's `U16s` and `F32s` are such types too. They read the bytes of
+an array as little-endian numbers, by position and without a copy:
+`U16s.U16s(Console.readAll())` is a `RandomAccess of (u16, u64)`, so
+`counts.at(i)` needs no byte offset.
 
 The prelude's `Bytes` is such a bound with a name, not a type:
 
@@ -196,6 +219,38 @@ it is passed to, or a member called on it: after
 the argument itself: `doubled(Updating.tabulate(3, (i) -> i.toF32()))`
 needs no `let`
 ([`type_system.md` §6.5.1](../type_system.md)).
+
+## Sets of small numbers
+
+A set such as the columns that queens attack fits in a word, with a bit for
+each place. `BitSet` lets the program speak of places, and name the word
+only where it makes the first set:
+
+```fixed
+// The squares of the next row that no queen attacks.
+fn free(all: S is BitSet, cols: S, left: S, right: S, queen: S) -> S =
+    let c = cols.union(queen)
+    let l = left.union(queen).up(all)
+    let r = right.union(queen).down()
+    all.minus(c).minus(l).minus(r)
+
+fn afterCorner(n: u64) -> u32 with Overflow =
+    let all = u32.upTo(n)
+    let none = all.minus(all)
+    free(all, none, none, none, u32.single(0))
+```
+
+`u32` has 32 places, `u64` has 64, and `BitArray`, an array of words, has
+any number, at the cost of an array for each new set. All give the same
+answers. `u32.upTo(40)` performs `Overflow`: a set that does not fit never
+loses a place. `up` takes the set to stay within, and there is no complement,
+because the width of the word would show in both
+([`stdlib.md`](../stdlib.md) Rule S4.9.n).
+
+A type of your own can satisfy `BitSet`. The compiler checks its bodies
+against the six laws: one that breaks a law is an error with the values that
+show it, and a law the compiler cannot decide is `warning[W116]`
+([properties](properties.md)).
 
 ## Tables that never change
 

@@ -62,7 +62,7 @@ fn prefix(slot: u64) -> u32 with Overflow =
 fn boards() -> Words with Overflow =
     Updating.tabulate(256, (id) -> prefix(id))
 
-fn main() -> () with Console + Overflow + OutOfBounds =
+fn main() -> () with Console + Overflow =
     let counts = boards()
     let total = indices(counts.size()).fold(0 is u32, (sum, i) -> sum + counts.at(i))
     Console.printLine(total.show())

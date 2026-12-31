@@ -257,11 +257,12 @@ object PropTyper:
     )
 
   /** The laws a satisfaction of `cap` by `self` discharges (`spec/stdlib.md` §4.7, Rule S4.8.a), as capability and law
-    * names: those of `StrictPartialOrd`, `PartialOrd` and `Ord` that `cap` reaches, and `Eq`'s where `self` declares its `eq`.
+    * names: those of the prelude's and the imported packages' capabilities that `cap` reaches, `Eq`'s only where `self`
+    * declares its `eq`.
     */
   def discharged(s: TyperState, cap: SymbolId, self: Type): List[(String, String)] =
-    lawsReached(s, cap).filter(d => d.name != "Eq" || declaresEq(s, self)).flatMap(d =>
-      PropDecls.declaredIn(d.body).map(d.name -> _.name)
+    lawsReached(s, cap).filter((name, _) => name != "Eq" || declaresEq(s, self)).flatMap((name, props) =>
+      props.map(name -> _.name)
     )
 
   /** Whether the data type `self` declares its `eq` (whatever its arguments), or a program's satisfaction writes the
@@ -272,11 +273,16 @@ object PropTyper:
     case p: Type.PrimType    => s.declaredEq(p)
     case _                   => false
 
-  /** The one law of [[discharged]] that `l` names, by its name and, where written, its capability's; else the code and
-    * the message: none (`T001`), or two capabilities that name it alike (`E067`).
+  /** The one law of [[discharged]] or of the program's own capabilities that `cap` reaches that `l` names, by its name
+    * and, where written, its capability's; else the code and the message: none (`T001`), or two capabilities that name it alike (`E067`).
     */
   def law(s: TyperState, l: Trees.LawRef, cap: SymbolId, self: Type): Either[(DiagCode, String), (String, String)] =
-    val all = discharged(s, cap, self)
+    val own =
+      for
+        (c, d) <- s.ownLaws if s.members.closure(cap).contains(c.toInt)
+        p <- PropDecls.declaredIn(d.body) if !p.assumed
+      yield d.name -> p.name
+    val all = discharged(s, cap, self) ++ own
     all.filter((c, n) => n == l.name && l.cap.forall(_ == c)) match
       case List(one) => Right(one)
       case Nil       =>
@@ -287,11 +293,19 @@ object PropTyper:
         val named = many.map((c, n) => s"`assume prop $c.$n`").mkString(" or ")
         Left((DiagCode.E067, s"`assume prop ${l.name}` names a law of several capabilities: write $named"))
 
-  /** The prelude's capabilities with laws (`Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord`) that `cap` reaches. */
-  private def lawsReached(s: TyperState, cap: SymbolId): List[Trees.CapDecl] =
-    TyperPhase.preludeLaws.filter(d =>
-      s.symbols.prelude.get(d.name).exists(c => s.members.closure(cap).contains(c.toInt))
-    )
+  /** Where the satisfaction `d` of `cap` by `self` writes `assume prop` for the law `named`, as capability and law. */
+  def assumption(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId, self: Type, named: (String, String))
+      : Option[Span] =
+    PropDecls.declaredIn(d.mappings).collectFirst {
+      case p @ Trees.PropDecl(_, l: Trees.LawRef, _, _) if law(s, l, cap, self).contains(named) => p.span
+    }
+
+  /** The prelude's capabilities with laws, and those of the packages imported, that `cap` reaches, each with them. */
+  private def lawsReached(s: TyperState, cap: SymbolId): List[(String, List[Trees.PropDecl])] =
+    val reached = s.members.closure(cap)
+    TyperPhase.preludeLaws.filter(d => s.symbols.prelude.get(d.name).exists(c => reached.contains(c.toInt)))
+      .map(d => d.name -> PropDecls.declaredIn(d.body)) ++
+      s.imported.filter(l => reached.contains(l.cap.toInt)).map(l => l.decl.name -> l.props)
 
   /** `T003` for a prop of a satisfaction of `cap` by `self` with the qualified name of a law the type discharges
     * (`Rev satisfies PartialOrd` with `prop transitive` is `Rev.PartialOrd.transitive`, `spec/stdlib.md` Rule S4.8.a),

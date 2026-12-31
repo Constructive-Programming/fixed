@@ -26,6 +26,8 @@ PINS = {
     RUST + "vec.rs": "86fc48054e53b24d76ebc2b60dfd0e8130e54ce1cdca4a04d4343bd64b2a9166",
 }
 ROUNDS = 7
+# The last commit whose memory/histogram.fixed builds xor from arithmetic and counts with a `rec fn`.
+ARITHMETIC = "fb3b7c71"
 
 
 def upstream(path):
@@ -35,6 +37,12 @@ def upstream(path):
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f"Unexpected upstream source: {path}")
     return data.decode()
+
+
+def arithmetic_histogram():
+    """The old histogram, which the xor and recursion experiments measure."""
+    return subprocess.check_output(
+        ["git", "show", ARITHMETIC + ":bench/comparison/memory/histogram.fixed"], cwd=HERE, text=True)
 
 
 def replace_once(text, old, new):

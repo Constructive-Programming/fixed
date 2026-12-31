@@ -41,12 +41,36 @@ final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], va
   def shown(name: String): String =
     Obligation.show(Obligation(Nil, hyps, Formula.Cmp(CmpOp.Eq, Term.Var(name), value)))
 
+object Returned:
+
+  /** The result `v` with those of `vars` that it or a premise names, as a branch left has others; none if it is
+    * [[unknown]].
+    */
+  def of(v: Term, vars: List[(String, VarType)], hyps: List[Formula]): Option[Returned] =
+    val used = hyps.flatMap(Obligation.names).toSet ++ Obligation.names(Formula.Cmp(CmpOp.Eq, v, v))
+    Option.unless(unknown(v, hyps))(Returned(vars.filter((n, _) => used(n)), hyps, v))
+
+  /** A variable no premise of `hyps` says anything of. */
+  def unknown(v: Term, hyps: List[Formula]): Boolean = v match
+    case Term.Var(n) => n.startsWith("#") && !hyps.exists(Obligation.names(_)(n))
+    case _           => false
+
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn`, and each body of a member
   * ([[MemberBodies]]), and arithmetic effect it performs, an entry per site, over the `fn`'s parameters; a site without
   * one (a closure, a capability member, a cycle, a lambda) makes the effect never removable. A call proves the callee's
   * entries ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
   */
 object EffectTables:
+  /** The table of what call `t` runs ([[Ranges.run]]), outside a cycle, and its parameters with their arguments; none in
+    * a prop body for a `fn` with a refined parameter, which its table takes as true and nothing establishes there.
+    */
+  def at(s: TyperState, t: Tree)(using ctx: Context): Option[(EffectTable, List[Argument])] =
+    for
+      (id, args) <- Ranges.run(s, t) if !s.known.reaches(id, ctx.caller)
+      if !ctx.erased || args.forall((p, _, _) => s.symbols.refinementsOf(p).isEmpty)
+      tb <- s.known.tables.get(id).orElse(s.tables.get(id))
+    yield tb -> args
+
   /** The effects a table covers. */
   val arithmetic: List[String] = List("Overflow", "DivideByZero")
 

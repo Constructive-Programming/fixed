@@ -15,7 +15,7 @@ fn swapped(t: Track of A) -> Track of A with OutOfBounds =
 
 fn third(t: Track of A) -> is Optional of A = t.cells.get(2)
 
-fn corner(g: is Grid of A) -> A with Overflow + OutOfBounds = g.at(g.width - 1, g.height - 1)
+fn corner(g: is Grid of A) -> A with Overflow = g.at(g.width - 1, g.height - 1)
 
 fn table(w: u64, h: u64) -> is Grid of u64 with Overflow = Grid.tabulate(w, h, (x, y) -> y * 10 + x)
 

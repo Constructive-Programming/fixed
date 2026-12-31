@@ -168,6 +168,15 @@ def answer(n):
     return f"{n}\n".encode()
 
 
+def subset_sums(n):
+    """The ways to pick some of the numbers 1 to n that add up to half of them all, by a table of sums."""
+    ways = [1] + [0] * (n * (n + 1) // 4)
+    for weight in range(1, n + 1):
+        for total in range(len(ways) - 1, weight - 1, -1):
+            ways[total] += ways[total - weight]
+    return ways[-1]
+
+
 def number_suite(suite, module, sources, cases):
     """Programs that read `10 * count + mode` and print one number."""
     builds = {impl: Fixed(path) if path.suffix == ".fixed" else peer(impl, path) for impl, path in sources.items()}
@@ -187,10 +196,14 @@ def all_cases():
     cases = [(1, "startup", 0), *((mode, *case) for mode, case in scale.CASES.items())]
     yield from number_suite("scale", scale, scale.SOURCES, cases)
 
-    sources = {"fixed-direct": continuations.DIR / "direct.fixed",
-               "fixed-effects": continuations.DIR / "effects.fixed", **continuations.PEERS}
-    cases = [(mode, *case) for mode, case in continuations.CASES.items()]
-    yield from number_suite("continuations", continuations, sources, cases)
+    folder = HERE / "subset-sum"
+    for impl, build in (("fixed-direct", Fixed(folder / "direct.fixed")),
+                        ("fixed-effects", Fixed(folder / "effects.fixed")),
+                        *((language, peer(language, folder / f"main.{extension}")) for language, extension in
+                          (("rust", "rs"), ("bend", "bend"), ("goose", "goose"))),
+                        ("blood", peer("blood", HERE / "blood/src/subset_sum.blood"))):
+        yield Case("effects", "subset-sum", impl, build, b"24\n", lambda: answer(subset_sums(24)),
+                   not isinstance(build, Fixed))
 
     trees = b"".join(map(answer, memory.tree_answers()))
     # Folds, as Fixed discourages recursion. The file starts with its first declaration, which `indices` precedes.
@@ -207,17 +220,15 @@ def all_cases():
 
     bitops = HERE / "bitops"
     keys = answer(multicore.ANSWERS[24])
-    yield Case("bitops", "histogram", "fixed", Fixed(bitops / "histogram/histogram_native.fixed",
+    yield Case("bitops", "histogram", "fixed", Fixed(memory.DIR / "histogram.fixed",
                ("generate(4194304)", "generate(16777216)")), b"", keys, parallel=True)
     yield Case("bitops", "histogram", "c", histogram_c, b"", keys, True)
     for language, build in (("bend", bend_histogram),
                             ("goose", peer("goose", bitops / "histogram/histogram.goose")),
                             ("blood", peer("blood", HERE / "blood/src/histogram.blood"))):
         yield Case("bitops", "histogram", language, build, b"", keys, True, True)
-    for style in ("plain", "foldsetbits", "handlers"):
-        yield Case("bitops", "queens-13", f"fixed-{style}",
-                   Fixed(bitops / f"queens/queens_lowbit_{style}_tabulate.fixed"),
-                   b"13\n", b"73712\n", parallel=True)
+    yield Case("bitops", "queens-13", "fixed", Fixed(bitops / "queens/queens.fixed"),
+               b"13\n", b"73712\n", parallel=True)
     yield Case("bitops", "queens-13", "rust-rayon", rayon_queens, b"13\n", b"73712\n", True, True)
     idiomatic = continuations.DIR / "idiomatic"
     for language, source in (("bend", idiomatic / "queens.bend"), ("goose", idiomatic / "queens.goose"),
@@ -226,9 +237,8 @@ def all_cases():
     # The answers of bitops/fold_set_bits/samples.csv, on which three implementations agree.
     for name, mode, words, digest in (("set-bits-sparse", 0, 20_000_000, 318691936213),
                                       ("set-bits-dense", 1, 2_000_000, 5008711193084634028)):
-        for impl, source in (("fixed", "foldSetBits"), ("fixed-loop", "explicit_direct")):
-            yield Case("bitops", name, impl, Fixed(bitops / f"fold_set_bits/{source}.fixed"),
-                       answer(10 * words + mode), answer(digest), impl == "fixed-loop")
+        yield Case("bitops", name, "fixed", Fixed(bitops / "fold_set_bits/foldSetBits.fixed"),
+                   answer(10 * words + mode), answer(digest))
 
 
 # --- Measuring --------------------------------------------------------------

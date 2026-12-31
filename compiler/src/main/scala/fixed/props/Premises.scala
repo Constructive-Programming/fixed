@@ -39,6 +39,14 @@ private[fixed] object Premises:
     /** Whether its props are a satisfaction's laws ([[discharges]]). */
     def law: Boolean = typed.nonEmpty
 
+  /** Whether `p`, a prop of a cap-generating function, is a condition on the values of its refinement, proved where one
+    * is established, and no claim of its own (`spec/properties.md` Rule P3.4.a).
+    */
+  private def condition(p: Trees.PropDecl): Boolean = Trees.subtrees(p.body).exists {
+    case Trees.Ident("Self", _) | Trees.StaticCall("Self", _, _, _) => true
+    case _                                                          => false
+  }
+
   /** The homes of `unit`'s props, in source order, named as [[PropDecls.declared]] names them. */
   def homes(unit: Program): List[Home] =
     val symbols = unit.symbols
@@ -53,10 +61,13 @@ private[fixed] object Premises:
         case d: Trees.DataDecl =>
           symbols.dataNamed(d.name).map(id => Home(name, props, Some(selfOf(id)), capsOf(selfOf(id)), Some(id)))
         case c: Trees.CapDecl =>
-          val shown = props.filter(p => !p.assumed && laws.exists(l => l.prop == p.span && l.everywhere))
-            .map(_.name).toSet
+          val held = laws.filter(_.everywhere).map(l => l.prop -> l.shown.exists(_.status == PropStatus.Assumed)).toMap
+          val shown = props.filter(p => !p.assumed && held.get(p.span).contains(false)).map(_.name).toSet
+
+          /** One that a satisfaction trusts and no other leaves open is `assumed`. */
+          val stated = props.map(p => p.copy(assumed = p.assumed || held.get(p.span).contains(true)))
           capNamed(c.name).map(cap =>
-            Home(name, props, Some(PropTyper.capSelf(unit.symbols, cap)), closure(cap), Some(cap), shown = shown)
+            Home(name, stated, Some(PropTyper.capSelf(unit.symbols, cap)), closure(cap), Some(cap), shown = shown)
           )
         case s: Trees.SatisfiesDecl =>
           val self = symbols.dataNamed(s.typeName).map(selfOf).getOrElse(Type.PrimType(s.typeName))
@@ -70,46 +81,69 @@ private[fixed] object Premises:
             case Type.IsBound(bs) => bs.collect { case Type.CapRef(c, _, _) => c }.flatMap(closure)
             case other            => capsOf(other)
           }
-          Some(Home(name, props, self, caps, None))
+          Some(Home(name, props.filterNot(condition), self, caps, None))
         case _: Trees.PropDecl => Some(Home(name, props, None, Nil, None))
         case _                 => None
     }
 
-  /** The capabilities that are a tag with laws, each with whether a satisfaction must discharge them: density may stay
-    * open, the laws of `Integral` (`spec/stdlib.md` Rule S4.9.k), those of `Monoid` (Rule S4.18.b), and
-    * those of a size, which the typer shows of bodies (Rule S4.16.c, `fixed.typer.OwnSizes`), may not.
+  /** The capabilities whose laws a satisfaction must discharge: the laws of `Integral` (`spec/stdlib.md` Rule S4.9.k),
+    * those of `Monoid` (Rule S4.18.b), and those of a size and of a position, which the typer shows of bodies (Rule S4.16.i,
+    * `fixed.typer.OwnSizes`).
     */
-  private val tags =
-    Map("DenseIndexed" -> false, "Integral" -> true, "Updating" -> true, "Grid" -> true, "Monoid" -> true)
+  private val required = Set("Integral", "DenseIndexed", "Updating", "Grid", "Monoid")
 
-  /** The laws of the [[tags]] are ordinary obligations per satisfaction, including through extends.
-    * Keep them out of the order laws, which are offered as proved on abstract bounds.
+  /** Every capability of the prelude that states laws, but for `==` and the orders ([[discharges]]), each with whether
+    * a satisfaction must discharge them. The laws of another may stay open (`spec/properties.md` Rule P3.1.b).
     */
-  def tagged(unit: Program): List[Home] = tags.toList.flatMap(tagged(unit, _, _))
+  private lazy val tags: Map[String, Boolean] =
+    val ordered = fixed.typer.MemberTables.ladder.map(_._1).toSet
+    fixed.typer.TyperPhase.preludeLaws.map(_.name).filterNot(ordered).map(n => n -> required(n)).toMap
 
-  private def tagged(unit: Program, tag: String, required: Boolean): List[Home] =
+  /** The laws of the [[tags]] and of the capabilities of other packages are ordinary obligations per satisfaction,
+    * including through extends. Keep them out of the order laws, which are offered as proved on abstract bounds.
+    */
+  def tagged(unit: Program): List[Home] =
+    val ofPrelude = tags.toList.flatMap { (tag, required) =>
+      for
+        cap <- unit.symbols.prelude.get(tag).toList
+        d <- fixed.typer.TyperPhase.preludeLaws.find(_.name == tag).toList
+        home <- tagged(unit, cap, tag, PropDecls.declaredIn(d.body), required)
+      yield home
+    }
+    val ofPackages = unit.typing.toList.flatMap(_.imported).flatMap { l =>
+      val (unread, read) = l.props.partition(p => l.unread(p.name))
+      tagged(unit, l.cap, l.decl.name, read, required = false) ++
+        tagged(unit, l.cap, l.decl.name, unread, required = false).map(
+          _.copy(runtime = Some(s"it names something that package ${l.pkg} does not export"))
+        )
+    }
+    ofPrelude ++ ofPackages.filter(_.props.nonEmpty)
+
+  /** The laws `stated` by `cap`, named `tag`, for each satisfaction of `unit` that reaches it. */
+  private def tagged(
+      unit: Program,
+      cap: SymbolId,
+      tag: String,
+      stated: List[Trees.PropDecl],
+      required: Boolean
+  ): List[Home] =
     val symbols = unit.symbols
-    val blocks = unit.items.collect { case d: Trees.SatisfiesDecl if reaches(unit, d, tag) => d }
+    val blocks = unit.items.collect { case d: Trees.SatisfiesDecl if reaches(unit, d, cap) => d }
     for
       d <- blocks
       s <- unit.typing.toList
-      cap <- symbols.prelude.get(tag).toList
-      decl <- fixed.typer.TyperPhase.preludeLaws.find(_.name == tag).toList
       owner <- Merges.capOf(s, d).toList
     yield
       val self =
         symbols.dataNamed(d.typeName).map(Members.declaredSelf(symbols, _)).getOrElse(Type.PrimType(d.typeName))
-      val props = PropDecls.declaredIn(decl.body).map { q =>
-        val assumed = PropDecls.declaredIn(d.mappings).collectFirst {
-          case p @ Trees.PropDecl(_, l: Trees.LawRef, _, _)
-              if PropTyper.law(s, l, owner, self).contains(decl.name -> q.name) => p.span
-        }
+      val props = stated.map { q =>
+        val assumed = PropTyper.assumption(s, d, owner, self, tag -> q.name)
         q.copy(span = assumed.getOrElse(d.span), assumed = assumed.nonEmpty)
       }
       val home =
-        if blocks.count(_.typeName == d.typeName) == 1 then decl.name
+        if blocks.count(_.typeName == d.typeName) == 1 then tag
         else if owner == cap then PropDecls.written(d.capRef)
-        else s"${PropDecls.written(d.capRef)}.${decl.name}"
+        else s"${PropDecls.written(d.capRef)}.$tag"
       Home(
         s"${d.typeName}.$home",
         props,
@@ -130,8 +164,10 @@ private[fixed] object Premises:
 
   /** Whether the capability of `d` reaches one of the prelude's capabilities `roots`. */
   private def reaches(unit: Program, d: Trees.SatisfiesDecl, roots: String*): Boolean =
-    val ids = roots.flatMap(unit.symbols.prelude.get)
-    unit.typing.exists(s => Merges.capOf(s, d).exists(c => ids.exists(r => s.members.closure(c).contains(r.toInt))))
+    roots.flatMap(unit.symbols.prelude.get).exists(reaches(unit, d, _))
+
+  private def reaches(unit: Program, d: Trees.SatisfiesDecl, root: SymbolId): Boolean =
+    unit.typing.exists(s => Merges.capOf(s, d).exists(s.members.closure(_).contains(root.toInt)))
 
   /** The definitions of the written `eq`, `lt` and `le` of each data type among `p`'s `Self` and binders
     * ([[definitions]]): with them the prop of a function's substitution can be proved, not only assumed (owner's

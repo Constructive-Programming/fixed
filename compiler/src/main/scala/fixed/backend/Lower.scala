@@ -827,9 +827,9 @@ final class Lower(
   private def lambda(l: Trees.LambdaExpr, sc: Scope)(k: K): Expr =
     val of = typeOf(l, sc)
     val own = ownHidden(of)
-    val (paramTypes, ret, pure) = of.function match
-      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable))
-      case _                          => (Nil, Type.UnitType, false)
+    val (paramTypes, ret, row) = of.function match
+      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, Some(fx.effects.filterNot(emptyRowVariable)))
+      case _                          => (Nil, Type.UnitType, None)
     val entry = Entry(expanded(rowOf(l), sc), sc)
     val (params, inner0) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
     params.zip(paramTypes).foreach((p, t) => typed(p, t, l.span))
@@ -838,7 +838,7 @@ final class Lower(
       own ++ entry.hidden ++ params,
       entry.read(tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span))),
       ctype(ret, l.span),
-      pure,
+      row.exists(_.isEmpty),
       diag = Some(s"lambda @ ${diagLocation(l.span)}")
     )(k)
 

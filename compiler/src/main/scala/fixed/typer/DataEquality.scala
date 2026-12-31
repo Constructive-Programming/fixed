@@ -86,8 +86,9 @@ object DataEquality:
 
   /** What the equality of `x` and `y` says of what is known of them. */
   def same(x: Value, y: Value): List[Formula] = (x, y) match
-    case (Value.Num(a), Value.Num(b))                           => List(Formula.Cmp(CmpOp.Eq, a, b))
-    case (Value.Sized(a, _), Value.Sized(b, _))                 => List(Formula.Cmp(CmpOp.Eq, a, b))
-    case (Value.Bool(a), Value.Bool(b))                         => List(Formula.Iff(a, b))
-    case (Value.Data(v, fs, _), Value.Data(w, gs, _)) if v == w => fs.zip(gs).flatMap((f, g) => same(f._2, g._2))
-    case _                                                      => Nil
+    case (Value.Num(a), Value.Num(b))                                         => List(Formula.Cmp(CmpOp.Eq, a, b))
+    case (Value.Sized(a, _), Value.Sized(b, _))                               => List(Formula.Cmp(CmpOp.Eq, a, b))
+    case (Value.Bool(a), Value.Bool(b))                                       => List(Formula.Iff(a, b))
+    case (Value.Data(v, fs, _), Value.Data(w, gs, _)) if v == w && v.nonEmpty =>
+      fs.zip(gs).flatMap((f, g) => same(f._2, g._2))
+    case _ => Nil

@@ -58,7 +58,7 @@ fn volume(
             f(i % width, i / width % height, i / width / height)
         ))
 
-fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 with OutOfBounds =
+fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 =
     v.cells.at((z * v.height + y) * v.width + x)
 
 // The size: the first line of standard input (0 if it is not a number).
@@ -114,7 +114,7 @@ fn between(a: f64, b: f64, f: f64) -> f64 = a + (b - a) * f
 
 // The four neighbours of column `x + fx` and row `y + fy` in plane `z`, weighted.
 fn bilinear(v: Volume, x: u64 is beforeColumn(v), y: u64 is beforeRow(v), z: u64 is plane(v), fx: f64, fy: f64)
-    -> f64 with OutOfBounds =
+    -> f64 =
     between(
         between(voxel(v, x, y, z), voxel(v, x + 1, y, z), fx),
         between(voxel(v, x, y + 1, z), voxel(v, x + 1, y + 1, z), fx),
@@ -141,7 +141,7 @@ fn inside(b: Box, p: Vec) -> bool =
         b.low.z.ieeeLe(p.z) && p.z.ieeeLt(b.high.z)
 
 // The volume at `p`, in voxels, between its eight neighbours; 0 past the edge.
-fn trilinear(img: Volume, p: Vec) -> f64 with Overflow + OutOfBounds =
+fn trilinear(img: Volume, p: Vec) -> f64 with Overflow =
     if (0.0).ieeeLe(p.x) && p.x.ieeeLt((img.width - 1).toF64()) &&
         (0.0).ieeeLe(p.y) && p.y.ieeeLt((img.height - 1).toF64()) &&
         (0.0).ieeeLe(p.z) && p.z.ieeeLt((img.depth - 1).toF64()):
@@ -325,7 +325,7 @@ fn behind(r: Ray, b: Box, k: u64) -> u64 with Overflow =
     else: last
 
 // Samples `from` to `to - 1`, each read from the volume, behind what the ray has `seen`.
-fn read(img: Volume, shade: f64 -> Colour, r: Ray, seen: Colour, from: u64, to: u64) -> Colour with Overflow + OutOfBounds =
+fn read(img: Volume, shade: f64 -> Colour, r: Ray, seen: Colour, from: u64, to: u64) -> Colour with Overflow =
     span(from, to).fold(seen, (c, k) -> over(c, shade(trilinear(img, sample(r, k)))))
 
 // The leaf of side `side` with the voxel (x, y, z), as far as a sample has eight neighbours.
@@ -347,7 +347,7 @@ data Walk:
     Next(rest: Walk)
 
 // The leaf with sample `k`, passed: what the ray has seen behind it.
-fn passed(img: Volume, tree: Octree, shade: f64 -> Colour, r: Ray, all: Box, k: u64, seen: Colour) -> Way with Arithmetic + OutOfBounds =
+fn passed(img: Volume, tree: Octree, shade: f64 -> Colour, r: Ray, all: Box, k: u64, seen: Colour) -> Way with Arithmetic =
     let p = sample(r, k)
     let (x, y) = (p.x.truncateToU64(), p.y.truncateToU64())
     let z = p.z.truncateToU64()
@@ -361,7 +361,7 @@ fn passed(img: Volume, tree: Octree, shade: f64 -> Colour, r: Ray, all: Box, k: 
             Way.Way(next, read(img, shade, r, seen, k, next))
 
 // The colour of a ray, from leaf to leaf of the octree: a step for each sample at most, and one to end.
-fn cast(img: Volume, tree: Octree, shade: f64 -> Colour, r: Ray) -> Colour with Arithmetic + OutOfBounds =
+fn cast(img: Volume, tree: Octree, shade: f64 -> Colour, r: Ray) -> Colour with Arithmetic =
     let all = bounds(img)
     let (from, to) = (enters(r, all), leaves(r, all))
     if to.ieeeLt(from): clear()
@@ -375,7 +375,7 @@ fn cast(img: Volume, tree: Octree, shade: f64 -> Colour, r: Ray) -> Colour with 
         ).fold((seen) -> seen, (seen) -> seen)
 
 // The colour of a ray, sample after sample.
-fn plain(img: Volume, shade: f64 -> Colour, r: Ray) -> Colour with Overflow + OutOfBounds =
+fn plain(img: Volume, shade: f64 -> Colour, r: Ray) -> Colour with Overflow =
     let all = bounds(img)
     let (from, to) = (enters(r, all), leaves(r, all))
     if to.ieeeLt(from): clear()
@@ -387,7 +387,7 @@ fn plain(img: Volume, shade: f64 -> Colour, r: Ray) -> Colour with Overflow + Ou
 
 type Image = Grid of Colour
 
-fn image(n: u64, colour: Ray -> Colour with Arithmetic + OutOfBounds) -> Image with Arithmetic + OutOfBounds =
+fn image(n: u64, colour: Ray -> Colour with Arithmetic) -> Image with Arithmetic =
     let c = camera()
     let m = 2 * n
     Grid.tabulate(m, m, (i, j) -> colour(ray(c, i, j, m, n)))

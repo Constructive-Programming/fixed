@@ -138,6 +138,10 @@ cap Empty:
 cap Sized of (Part, Size is Numeric):
     fn size -> Size
 
+// A refinement: exactly `n` elements (spec/stdlib.md Rule S4.14.d).
+fn ofSize(n: u64) -> cap of (C is Sized of (A, u64)) =
+    prop long: Self.size() == n
+
 // Only an explicit satisfaction connects size to successful zero-based lookup (Rule S4.16).
 type DenseIndex = Numeric + PartialOrd
 
@@ -155,8 +159,13 @@ cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
     prop inside: 0 <= Self && Self < c.size()
 
+// A position of what has `n` of them.
+fn indexBelow(n: N is Integral) -> cap of N =
+    prop inside: 0 <= Self && Self < n
+
+// `tabulate` calls `f` at positions only, so a read in `f` may rest on that, whatever type is built.
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
     prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
     prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
@@ -175,8 +184,12 @@ fn columnOf(g: G is Grid of A) -> cap of u64 =
 fn rowOf(g: G is Grid of A) -> cap of u64 =
     prop inside: Self < g.height()
 
+fn ofSides(w: u64, h: u64) -> cap of (G is Grid of A) =
+    prop sides: Self.width() == w && Self.height() == h
+
 cap Grid of A:
-    Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) -> Self with Overflow
+    Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A)
+        -> Self is ofSides(width, height) with Overflow
     fn width -> u64
     fn height -> u64
     fn at(x: u64, y: u64) -> A with OutOfBounds
@@ -452,6 +465,34 @@ cap BitComposition extends BitSize:
 cap BitRotation:
     fn rotateLeft(distance: u64) -> Self
     fn rotateRight(distance: u64) -> Self
+
+// A set of places 0, 1, 2 and so on (spec/stdlib.md Rule S4.9.n). `upTo` and `single` perform `Overflow` where the
+// provider has no such place. The other members are pure, so that a search step that uses them can fuse. The laws
+// compare two sets by what one has and the other has not, since a provider owes no `Eq`.
+cap BitSet:
+    // The places below `size`.
+    Self.fn upTo(size: u64) -> Self with Overflow
+    Self.fn single(place: u64) -> Self with Overflow
+    fn isEmpty -> bool
+    fn union(other: Self) -> Self
+    fn minus(other: Self) -> Self
+    // The set of the least place alone; empty for an empty set.
+    fn lowest -> Self
+    // Each place one higher, those in `within` kept.
+    fn up(within: Self) -> Self
+    // Each place one lower, 0 dropped.
+    fn down -> Self
+    prop unites: forall (a: Self, b: Self) ->
+        a.minus(a.union(b)).isEmpty() && b.minus(a.union(b)).isEmpty() && a.union(b).minus(a).minus(b).isEmpty()
+    prop removes: forall (a: Self, b: Self) ->
+        a.minus(b).minus(a).isEmpty() && b.minus(b.minus(a.minus(b))).isEmpty() && a.minus(a.minus(b).union(b)).isEmpty()
+    prop least: forall (s: Self) -> s.lowest().isEmpty() == s.isEmpty() && s.lowest().minus(s).isEmpty()
+    // With `least`: the least place and the rest are parts of the set that share none and leave none out.
+    prop partitions: forall (s: Self) -> s.minus(s.lowest().union(s.minus(s.lowest()))).isEmpty()
+    prop staysWithin: forall (s: Self, within: Self) -> s.up(within).minus(within).isEmpty()
+    // `up` then `down` gives back each place that was kept, and no other.
+    prop restores: forall (s: Self, within: Self) ->
+        s.up(within).down().minus(s).isEmpty() && s.minus(s.up(within).down()).up(within).isEmpty()
 
 // A number read from its decimal text (spec/stdlib.md §4.9), the whole string: for an integer type
 // digits only, leading zeros accepted, one leading `-` for a signed type; for `f32` and `f64`
@@ -1170,6 +1211,25 @@ data Raster of A:
         if r.width == 0: r.cells.size() == 0
         else: r.cells.size() / r.width == r.height && r.cells.size() % r.width == 0
 
+// Bytes read as numbers, little-endian, by position (spec/stdlib.md Rule S4.16.j); what is left of the last one is none.
+data U16s:
+    U16s(bytes: Array of u8)
+
+data F32s:
+    F32s(bytes: Array of u8)
+
+// The provider of `BitSet` for any number of places (spec/stdlib.md Rule S4.9.n): 64 in each word, the lowest first. A
+// word past the end is empty, so sets of different lengths combine.
+data BitArray:
+    BitArray(words: Array of u64)
+
+fn $word(s: BitArray, i: u64) -> u64 = s.words.get(i).fold((w) -> w, () -> 0)
+
+// The position of the first word that is not empty among the last `left`, or the number of words.
+fn $firstWord(s: BitArray, left: u64) -> u64 =
+    let i = s.words.size().wrappingSub(left)
+    if left == 0 || $word(s, i) != 0: i else: $firstWord(s, left - 1)
+
 // Rule 7.4.h: a function whose row has `Diverge` may recurse without restriction (it may not
 // return). It has no operations, and no handler removes it.
 effect Diverge
@@ -1200,10 +1260,18 @@ Array satisfies Parallel:
     fn parMap(f: Part -> B) = par Updating.tabulate(self.size(), (i) -> f($element(self, i)))
     fn parFoldMap(f: Part -> (M is Monoid)) = if self.size() == 0: M.zero else: $spanned(self, 0, self.size(), f)
 Array satisfies Clone
+U16s satisfies RandomAccess of (u16, u64):
+    fn size = self.bytes.size() / 2
+    fn get(i: u64) =
+        if i < self.bytes.size() / 2: Optional.some(self.bytes.u16Le(i * 2)) else: Optional.none
+F32s satisfies RandomAccess of (f32, u64):
+    fn size = self.bytes.size() / 4
+    fn get(i: u64) =
+        if i < self.bytes.size() / 4: Optional.some(self.bytes.f32Le(i * 4)) else: Optional.none
 // The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) =
-        if width == 0: Raster.Raster(width, height, Updating.tabulate(0, (_i) -> f(0, 0)))
+        if width == 0: Raster.Raster(width, height, Updating.tabulate(0, (i) -> f(i, i)))
         else: Raster.Raster(width, height, Updating.tabulate(width * height, (i) -> f(i % width, i / width)))
     fn width = self.width
     fn height = self.height
@@ -1465,6 +1533,47 @@ u64 satisfies BitComposition:
                 let bit = rem.and(rem.wrappingNegate())
                 List.Cons(bit, rem.xor(bit))
         , List.Nil).fold(init, f)
+u32 satisfies BitSet:
+    Self.fn upTo(size: u64) = if size > 32: Overflow.overflow() else: u32.max.shiftLeft(size).not()
+    Self.fn single(place: u64) = if place >= 32: Overflow.overflow() else: (1 is u32).shiftLeft(place)
+    fn isEmpty = self == 0
+    fn union(other: u32) = self.or(other)
+    fn minus(other: u32) = self.and(other.not())
+    fn lowest = self.and(self.wrappingNegate())
+    fn up(within: u32) = self.shiftLeft(1).and(within)
+    fn down = self.shiftRightLogical(1)
+u64 satisfies BitSet:
+    Self.fn upTo(size: u64) = if size > 64: Overflow.overflow() else: u64.max.shiftLeft(size).not()
+    Self.fn single(place: u64) = if place >= 64: Overflow.overflow() else: (1 is u64).shiftLeft(place)
+    fn isEmpty = self == 0
+    fn union(other: u64) = self.or(other)
+    fn minus(other: u64) = self.and(other.not())
+    fn lowest = self.and(self.wrappingNegate())
+    fn up(within: u64) = self.shiftLeft(1).and(within)
+    fn down = self.shiftRightLogical(1)
+BitArray satisfies BitSet:
+    Self.fn upTo(size: u64) = BitArray.BitArray(Updating.tabulate(size / 64 + 1, (i) ->
+        if i < size / 64: u64.max else: u64.max.shiftLeft(size % 64).not()))
+    Self.fn single(place: u64) = BitArray.BitArray(Updating.tabulate(place / 64 + 1, (i) ->
+        if i < place / 64: 0 else: (1 is u64).shiftLeft(place % 64)))
+    fn isEmpty = $firstWord(self, self.words.size()) == self.words.size()
+    fn union(other: BitArray) =
+        let size = if self.words.size() < other.words.size(): other.words.size() else: self.words.size()
+        BitArray.BitArray(Updating.tabulate(size, (i) -> $word(self, i).or($word(other, i))))
+    fn minus(other: BitArray) =
+        BitArray.BitArray(Updating.tabulate(self.words.size(), (i) -> $word(self, i).minus($word(other, i))))
+    fn lowest =
+        let first = $firstWord(self, self.words.size())
+        BitArray.BitArray(Updating.tabulate(self.words.size(), (i) -> if i == first: $word(self, i).lowest() else: 0))
+    // As long as `within`, which may have a word more than `self`.
+    fn up(within: BitArray) = BitArray.BitArray(Updating.tabulate(within.words.size(), (i) ->
+        let carried = if i == 0: 0 else: $word(self, i - 1).shiftRightLogical(63)
+        $word(self, i).shiftLeft(1).or(carried).and($word(within, i))))
+    fn down = BitArray.BitArray(Updating.tabulate(self.words.size(), (i) ->
+        $word(self, i).shiftRightLogical(1).or($word(self, i.wrappingAdd(1)).shiftLeft(63))))
+// Equal where the places are, whatever the number of words.
+BitArray satisfies Eq:
+    fn eq(other: BitArray) = self.minus(other).isEmpty() && other.minus(self).isEmpty()
 i8 satisfies BitRotation
 i16 satisfies BitRotation
 i32 satisfies BitRotation

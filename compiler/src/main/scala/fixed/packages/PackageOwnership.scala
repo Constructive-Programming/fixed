@@ -60,7 +60,8 @@ object PackageOwnership:
   /** `E107` for each refinement of a parameter of an exported function or of a member of an exported capability: its
     * interface has the type without it, so a caller in another package would not establish what the body takes as true
     * (`spec/effects.md` Rule E3.6.e). A refinement of a function's result is only not known there; that of a member's is one
-    * that a satisfaction in another package would not establish, and that a bound in this one takes as true.
+    * that a satisfaction in another package would not establish, and that a bound in this one takes as true; so is that of
+    * a parameter of a function that a member takes, which a body calls.
     */
   def checkRefinedParameters(unit: Quantified): List[Diagnostic] =
     def named(name: String) = unit.symbols.scope.get(name).toList
@@ -71,8 +72,12 @@ object PackageOwnership:
     }
     for
       (id, span) <- exported
-      own = Option.when(unit.symbols(id).kind != SymKind.Fn)((id, "the result", "a body"))
-      (p, on, other) <- unit.symbols.membersOf(id).map(p => (p.id, s"parameter ${p.name}", "a caller")).toList ++ own
+      params = unit.symbols.membersOf(id).toList
+      taken = params.flatMap(f =>
+        unit.symbols.membersOf(f.id).map(p => (p.id, s"parameter ${p.name} of ${f.name}", "a body"))
+      )
+      own = if unit.symbols(id).kind == SymKind.Fn then Nil else (id, "the result", "a body") :: taken
+      (p, on, other) <- params.map(p => (p.id, s"parameter ${p.name}", "a caller")) ++ own
       r <- unit.symbols.refinementsOf(p).headOption
     yield
       val message =

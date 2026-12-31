@@ -380,9 +380,13 @@ extension (table: SymbolTable)
         case (a: Type.ValueArg) :: Nil => s" of (${render(a)})"
         case a :: Nil                  => s" of ${render(a)}"
         case _                         => as.map(render).mkString(" of (", ", ", ")")
+    def operand(st: SymbolicTerm): String = st match
+      case _: SymbolicTerm.Op => s"(${term(st)})"
+      case _                  => term(st)
     def term(st: SymbolicTerm): String =
       st match
         case SymbolicTerm.BoundVar(sym) => table(sym).name
+        case SymbolicTerm.Op(op, l, r)  => s"${operand(l)} ${op.symbol} ${operand(r)}"
         case SymbolicTerm.LitString(v)  => ArtifactJson.quote(v)
         case SymbolicTerm.LitChar('\'') => "'\\''"
         case SymbolicTerm.LitChar(v)    => s"'${ArtifactJson.quote(v.toString).drop(1).dropRight(1)}'"

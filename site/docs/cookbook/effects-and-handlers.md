@@ -105,7 +105,10 @@ This ordinary effect clause is not inferred linear because it performs
 `Console` before resuming, so it lowers through yield-bubbling
 continuation frames: the operation starts a yield, the suspended
 continuation is captured in Perceus cells, the clause prints the
-message, and `resume(())` reinstates the continuation. A clause whose
+message, and `resume(())` reinstates the continuation. A yield saves one
+cell for each call on the way to the handler that has work left; the
+compiler merges small functions and loops on that way, so a choice in the
+step of a `fold` usually saves one cell. A clause whose
 body only evaluates the resume value and resumes in tail position is
 verified and lowered directly, with no continuation cell.
 

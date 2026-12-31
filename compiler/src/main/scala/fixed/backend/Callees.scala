@@ -224,7 +224,13 @@ private[backend] trait Callees:
             instance(callee)(function(decls(name), Scope(Map.empty, sigma, b), callee, Nil, entries))
           )
         )
-        Right((callee, ws))
+
+        /** A result that this function's caller chooses ([[baselineOf]]) is no result of a callee that chose its own. */
+        Either.cond(
+          !isTypeParam(resultType) || fns.get(callee).forall(_.ret.slot),
+          (callee, ws),
+          s"$callText, which chooses the type of its result"
+        )
 
   /** Each type parameter of function `id` at the type its reference `ref` has here; `()` where that does not fix it. */
   private[backend] def solvedAt(id: SymbolId, ref: Tree, sc: Scope): Map[SymbolId, Type] =

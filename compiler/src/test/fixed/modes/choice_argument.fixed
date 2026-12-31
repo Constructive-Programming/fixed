@@ -12,7 +12,7 @@ cap Reader:
 Scale satisfies Reader:
     fn read(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) = a.at(2) * self.by
 
-fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with OutOfBounds =
+fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
     Updating.tabulate(a.size(), (i) -> a.at(i) * 2.0)
 
 fn alias(a: Image) -> f32 with OutOfBounds = a.at(2)

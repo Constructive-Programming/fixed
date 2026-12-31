@@ -49,8 +49,11 @@ It needs Linux, `clang` and `rustc` on `PATH`, and the three compilers below. Th
   Each tree is read twice: read once, Fixed fuses the `unfold` with the `fold` and makes none.
 - The one-thread queens try all 13 squares of a row. The versions on several threads take the free squares of a row
   by bit operations.
-- The queens in Fixed are an `unfoldN` and a `fold`, which the compiler fuses. Fibonacci and the tree shapes are
-  recursive functions, as in the other languages, but do not run the same calls: the Fixed compiler inlines the
-  recursion a few levels and makes identical pure calls once (`--no-recursive-inline` turns this off).
+- The queens, Fibonacci and the tree shapes in Fixed are an `unfold` and a `fold`, which the compiler fuses into a
+  recursive function. The other languages write that function. Fixed does not run the same calls for Fibonacci and the
+  tree shapes: the compiler inlines the recursion a few levels and makes identical pure calls once
+  (`--no-recursive-inline` turns this off).
+- `samples.csv` was measured before 2026-12-30, when Fibonacci and the tree shapes in Fixed were a `rec fn` each. The
+  folds run about the same number of instructions.
 - Goose, Blood and Bend copy an array before they change it. Rust uses `Arc::make_mut` and Fixed `set`, which copy
   because the array is shared.

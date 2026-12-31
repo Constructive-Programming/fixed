@@ -9,7 +9,7 @@ import fixed.prover.{
   Sort, UnfoldedCalls, VarType, Witness
 }
 import fixed.source.Span
-import fixed.typer.{IntegralLaws, Program, PropEvidence}
+import fixed.typer.{IntegralLaws, MemberLaw, Program, PropEvidence, Verdict}
 
 /** The static prover's place in the package compile (`spec/properties.md` Rule P7.1, step 1): right after the typer,
   * every prop of the unit whose body lies in the fragment ([[PropBody]]) goes to the prover with its premises
@@ -58,11 +58,20 @@ object Props extends PropEvidence:
       unaided(verdicts)
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
-    val found = verdicts.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
-      merged(unit, verdicts) ++ unshown(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++
+    val denied = verdicts.flatMap(v => unheld(unit, v).flatMap(_.broken).headOption.map(v.name -> _)).toMap
+    val settled = verdicts.map(v =>
+      denied.get(v.name).fold(v)(c =>
+        v.copy(result = Result.Refuted(Map.empty, v.result.steps), status = PropStatus.Failed, counterexample = Some(c))
+      )
+    )
+    val own = verdicts.filterNot(v => denied.contains(v.name))
+    val found = own.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
+      props.zip(verdicts).collect { case (pp, v) if pp.left && v.status == PropStatus.Open => leftOpen(v) } ++
+      merged(unit, verdicts) ++ verdicts.flatMap(v => unshown(unit, v) ++ unneeded(unit, v)) ++ substituted ++
+      Premises.needless(unit) ++
       Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit)
-    (verdicts, found)
+    (settled, found)
 
   /** The props at the top level that a goal of the unit may rest on (Rule P7.2.c): those `proved` and `assumed`, as
     * [[run]] finds them, since the premises of one are only those before it. The typer asks for them before it types a
@@ -100,7 +109,15 @@ object Props extends PropEvidence:
         val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
         val before = if h.name.isEmpty then laws.takeWhile(_._1.span.start < p.span.start) else laws
         val ob = h.runtime.fold(obligation(unit, h, p, homes, bodies).map(_.matching(before.map(_._2))))(Left(_))
-        Pending(PropDecls.named(h.name, p), p, ob, h.law && h.requireDischarge, invariant, h.shown(p.name))
+        Pending(
+          PropDecls.named(h.name, p),
+          p,
+          ob,
+          h.law && h.requireDischarge,
+          invariant,
+          h.shown(p.name),
+          h.tag && !h.requireDischarge
+        )
       }
     }
 
@@ -122,6 +139,8 @@ object Props extends PropEvidence:
         (if cap == "Integral" then "the operators of a data type are outside the prover's fragment: "
          else if cap == "Monoid" then
            "bring the bodies of `zero` and `combine` into the prover's fragment, or "
+         else if cap == "DenseIndexed" then
+           "write `get` with `Optional.some` at each position below the size, or as a `get` of a field, or "
          else if Set("Updating", "Grid")(cap) then
            "write the bodies over an `Updating` or `Grid` field, or with the sizes the prover reads, or "
          else
@@ -144,18 +163,41 @@ object Props extends PropEvidence:
       case p :: rest                               => clean(byName.getOrElse(p, Nil) ++ rest, seen + p)
     clean(byName.getOrElse(name, Nil), Set(name))
 
-  /** `W116` at each satisfaction that leaves a prop of its capability open (`spec/properties.md` Rule P3.1.a). */
-  private def unshown(unit: Program, verdicts: List[PropVerdict]): List[Diagnostic] =
-    for
-      l <- unit.typing.toList.flatMap(_.known.laws)
-      v <- verdicts.find(v => v.span == l.prop && v.status == PropStatus.Open).toList
-      case (at, t, false) <- l.shown
-    yield
-      val self = unit.symbols.render(t)
+  /** At each satisfaction, for each prop of its capability that the prover does not show there: `E102` with the
+    * counterexample where it refutes it, else `W116` (`spec/properties.md` Rule P3.1.a).
+    */
+  private def unshown(unit: Program, v: PropVerdict): List[Diagnostic] =
+    unheld(unit, v).map { s =>
+      val self = unit.symbols.render(s.of)
       val message = s"prop ${v.name} is open for $self: the prover does not show it of the bodies that $self gives"
-      val hint =
-        s"a call on a value known only by a bound does not use ${v.name}; `assume prop` in the capability trusts it"
-      Diagnostic(Severity.Warning, DiagCode.W116, at, message, Some(hint))
+      val law = v.name.split('.').last
+      val hint = s"a call on a value known only by a bound does not use ${v.name}; test it, and write " +
+        s"`assume prop $law` in the satisfaction to trust it for $self, or `assume prop` in the capability for every type"
+      s.broken.fold(Diagnostic(Severity.Warning, DiagCode.W116, s.at, message, Some(hint)))(c =>
+        Diagnostic(Severity.Error, DiagCode.E102, s.at, s"prop failed: ${v.name} for $self; counterexample: $c")
+      )
+    }
+
+  /** The satisfactions for which the typer does not show `v`, a prop of a capability that is open by itself. */
+  private def unheld(unit: Program, v: PropVerdict): List[MemberLaw.Shown] =
+    if v.status != PropStatus.Open then Nil else satisfied(unit, v).filterNot(_.holds)
+
+  /** `W108` at each `assume prop` of a satisfaction that names `v`, which the prover shows for its type. */
+  private def unneeded(unit: Program, v: PropVerdict): List[Diagnostic] =
+    satisfied(unit, v).filter(s => s.assumed && s.status == PropStatus.Proved).map { s =>
+      val message = s"prop ${v.name} is proved for ${unit.symbols.render(s.of)}; `assume` is unnecessary"
+      Diagnostic(Severity.Warning, DiagCode.W108, s.at, message)
+    }
+
+  /** What the typer found of `v` for each satisfaction that must uphold it, where `v` is a prop of a capability. */
+  private def satisfied(unit: Program, v: PropVerdict): List[MemberLaw.Shown] =
+    unit.typing.toList.flatMap(_.known.laws).filter(_.prop == v.span).flatMap(_.shown)
+
+  /** `W116` at a satisfaction that leaves open a law it need not discharge, of a capability of the prelude (Rule P3.1.b). */
+  private def leftOpen(v: PropVerdict): Diagnostic =
+    val message = s"prop ${v.name} is open: the prover does not show it of the bodies of this satisfaction"
+    val hint = s"test it, and write `assume prop ${v.name.split('.').last}` in the satisfaction to trust it"
+    Diagnostic(Severity.Warning, DiagCode.W116, v.span, message, Some(hint))
 
   /** The merges and bodies whose equivalence a prop states that is neither `proved` nor `assumed`
     * (`spec/type_system.md` Rules 6.2.c, 6.2.g): read after the prover, so that no merge rests on a status not known.
@@ -169,8 +211,9 @@ object Props extends PropEvidence:
     ))
 
   /** A prop on its way to the prover: its qualified name, its declaration, its obligation, whether it is a law a
-    * satisfaction discharges ([[Premises.discharges]]), and whether it is the invariant
-    * of a data type.
+    * satisfaction discharges ([[Premises.discharges]]), whether it is the invariant
+    * of a data type, whether the typer showed it, and whether it is a law that a satisfaction may leave open
+    * (`left`, [[Premises.tagged]]).
     */
   final private case class Pending(
       name: String,
@@ -178,7 +221,8 @@ object Props extends PropEvidence:
       ob: Either[String, Lowered],
       law: Boolean,
       invariant: Boolean,
-      shown: Boolean
+      shown: Boolean,
+      left: Boolean
   ):
     /** The result of the prop's first attempt: a law of a size that the typer showed of the satisfaction's bodies is
       * `proved` (`fixed.typer.OwnSizes`), and so is a prop of a capability that it showed of every satisfaction's
@@ -293,7 +337,7 @@ object Props extends PropEvidence:
     */
   private def lockKeys(props: List[Pending]): Map[String, String] =
     val all = props.map(pp => s"${pp.name} ${pp.decl.assumed} ${pp.ob.fold(identity, _.key)}").mkString("\n")
-    props.collect { case Pending(n, _, Right(_), _, _, _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
+    props.collect { case Pending(n, _, Right(_), _, _, _, _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
 
   /** The lock's lines where every prop in the fragment has one under its key and none is `failed`, else none: a result
     * read from the lock is final, so a prop proved again beside it, a failed one included, would see its premises
@@ -436,12 +480,19 @@ object Props extends PropEvidence:
       PropStatus.Proved)
     Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)), laws.toMap)
 
-  /** Whether the prover shows `p`, typed in `unit` with `self` as its `Self`, by the bodies its calls run. */
-  def shows(unit: Program, p: Trees.PropDecl, self: Type): Boolean =
-    obligation(unit, Premises.Home(p.name, List(p), Some(self), Nil, None), p, Nil).map(_.matching(Nil)).exists { l =>
-      val found = prove(unit, l.withPremises(l.premises.filter(_.law).map(_.name).toSet), unit.proverSteps)
-      orInduct(unit, l, Set.empty)(found)._1.proved
-    }
+  /** What the prover makes of `p`, typed in `unit` with `self` as its `Self`, by the bodies its calls run: its status, and
+    * the counterexample where it refutes it.
+    */
+  def shows(unit: Program, p: Trees.PropDecl, self: Type): Verdict =
+    val own = Premises.Home(p.name, List(p), Some(self), Nil, None)
+    obligation(unit, own, p, Nil).map(_.matching(Nil)).fold(
+      _ => (PropStatus.Open, None),
+      { l =>
+        val found = prove(unit, l.withPremises(l.premises.filter(_.law).map(_.name).toSet), unit.proverSteps)
+        val result = orInduct(unit, l, Set.empty)(found)._1
+        (PropStatus.of(result, assumed = false), counterexample(result, l.plain))
+      }
+    )
 
   /** The obligation of `p`, declared in `own`, and its candidate premises, the `bodies` of its calls among them; `Left` with the reason outside the
     * fragment. Its data values are `free` ([[Obligation]]) where no data type it or a candidate names has an invariant

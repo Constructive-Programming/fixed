@@ -186,6 +186,10 @@ final case class Obligation(
       Obligation.evalFormula(goal, values).contains(false)
 
 object Obligation:
+  /** Whether the size `n` is a constant or one of `premises` speaks of it. */
+  def spoken(n: Term, premises: List[Formula]): Boolean =
+    val vs = names(n)
+    vs.isEmpty || premises.exists(h => vs.exists(names(h)))
 
   /** That each of `values` is there: what is read as a field of a variant stands in a value of that variant. A statement
     * about every value of a type says nothing where there is none, and a type may have no value at all, as one whose
