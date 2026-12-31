@@ -136,7 +136,13 @@ object TyperPhase extends Phase:
       stepRows: Map[Span, EffectRow] = Map.empty
   ): TyperState =
     val start = base.fold(BuilderFacts.empty)(_.known)
-    val (symbols, bodies) = MemberBodies.enter(named, itemsOf(tree))
+    val (symbols, bodies) = base match
+      case Some(b) =>
+        val (table, own) = MemberBodies.enter(named, itemsOf(tree))
+        (table, b.bodies ++ own)
+      case None =>
+        val (table, own) = MemberBodies.enter(named.copy(scope = named.prelude), preludeSatisfactions, prelude = true)
+        (table.copy(scope = named.scope), own)
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
     val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
     val released = Resources.released(symbols, EffectTables.arithmetic.flatMap(symbols.prelude.get))

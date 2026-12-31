@@ -16,7 +16,7 @@ object Declarations:
   def check(s: TyperState, items: List[Tree]): TyperState =
     items.foldLeft(s) {
       case (si, d: Trees.SatisfiesDecl) =>
-        Merges.stated(PropTyper.satisfiesProps(twoBodies(satisfiesBodies(satisfies(si, d), d), d, items), d), d)
+        Merges.stated(PropTyper.satisfiesProps(twoBodies(satisfiesBodies(satisfies(si, d, items), d), d, items), d), d)
       case (si, d: Trees.CapDecl) =>
         PropTyper.capProps(si.symbols.scope.get(d.name).fold(si)(cap => capBodies(restating(si, cap), cap, d)), d)
       case (si, d: Trees.DataDecl) => PropTyper.dataProps(si, d)
@@ -153,15 +153,14 @@ object Declarations:
     * parameters, and every such requirement is mapped or `impossible` (Rule 8.1.b). Requirements
     * inherited through `extends` are covered by their own satisfactions or by derivation.
     */
-  private def satisfies(s: TyperState, d: Trees.SatisfiesDecl): TyperState =
-    d.capRef match
-      case Trees.CapRef(capName, _, _) =>
-        s.symbols.scope.get(capName).flatMap(s.symbols.capability) match
-          case None      => s
-          case Some(cap) => mappings(s, d, cap)
-      case _ => s
+  private def satisfies(s: TyperState, d: Trees.SatisfiesDecl, items: List[Tree]): TyperState =
+    capOf(s, d).fold(s)(mappings(s, d, _, items))
 
-  private def mappings(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): TyperState =
+  private def capOf(s: TyperState, d: Trees.SatisfiesDecl): Option[SymbolId] = d.capRef match
+    case Trees.CapRef(capName, _, _) => s.symbols.scope.get(capName).flatMap(s.symbols.capability)
+    case _                           => None
+
+  private def mappings(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId, items: List[Tree]): TyperState =
     val requirements = s.symbols.membersOf(cap).filter(_.kind == SymKind.StaticMethod).map(m => m.name -> m).toMap
     val mapped = d.mappings.collect { case m: Trees.SatisfiesMapping => m }
     val capName = s.symbols(cap).name
@@ -193,7 +192,7 @@ object Declarations:
     val unmapped = requirements.values.filterNot(m =>
       builtIn || mapped.exists(_.capCtor == m.name) || written.contains(m.name) || s.symbols.hasDefault(m.id)
     )
-    val missing = unmapped.map(_.name).toList.sorted ++ undefined(s1, d, cap)
+    val missing = unmapped.map(_.name).toList.sorted ++ undefined(s1, d, cap, items)
     if missing.isEmpty then elementless(s1, d, cap)
     else
       s1.error(
@@ -261,17 +260,17 @@ object Declarations:
 
   /** Whether the compiler or the prelude's code provides capability `cap` for the primitive type or `String` named `t`
     * (`spec/stdlib.md` §4): `Show`, `Clone` and `StrictPartialOrd` for all of them, `Eq`, `PartialOrd`,
-    * `Ord` and `Substitutive` for all but `f32` and `f64` (§4.9), `Numeric` for the numeric types, `Parseable` for
-    * them too, `Concat` for `String`, `Boolean` for `bool`, `Limits` and `ToInteger` for the integer types,
+    * `Ord` and `Substitutive` for all but `f32` and `f64` (§4.9), `Numeric` and `FromInteger` for the numeric types,
+    * `Parseable` for them too, `Concat` for `String`, `Boolean` for `bool`, `Limits` and `ToInteger` for the integer types,
     * `Float` for `f32` and `f64`, `ToFloat` for the numeric types.
     */
   private def provided(t: String, cap: String): Boolean =
     cap match
-      case "Show" | "Clone" | "StrictPartialOrd"        => true
-      case "Eq" | "PartialOrd" | "Ord" | "Substitutive" => t != "f32" && t != "f64"
-      case "Numeric" | "Parseable" | "ToFloat"          => !Set("String", "Array", "bool", "char")(t)
-      case "Concat"                                     => t == "String"
-      case "Boolean"                                    => t == "bool"
+      case "Show" | "Clone" | "StrictPartialOrd"               => true
+      case "Eq" | "PartialOrd" | "Ord" | "Substitutive"        => t != "f32" && t != "f64"
+      case "Numeric" | "FromInteger" | "Parseable" | "ToFloat" => !Set("String", "Array", "bool", "char")(t)
+      case "Concat"                                            => t == "String"
+      case "Boolean"                                           => t == "bool"
       case "Limits" | "ToInteger" | "Bits" | "BitSize" | "BitComposition" | "BitRotation" =>
         fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
       case "SignedBits" => fixed.prover.VarType.named(t).exists(_.lo < 0)
@@ -284,7 +283,7 @@ object Declarations:
     * nearer capability redeclares (`Optional.fold` over `Folding.fold`) is that one. A capability
     * the type satisfies in a declaration of its own is checked there.
     */
-  private def undefined(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): List[String] =
+  private def undefined(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId, items: List[Tree]): List[String] =
     val data = s.symbols.dataNamed(d.typeName)
     val self = Merges.named(s.symbols, d.typeName)
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _, _) => c }.toSet
@@ -297,7 +296,17 @@ object Declarations:
       val root = s.symbols(s.members.identity(m.id)).owner
       root != cap && own(root)
     val written = writtenEntries(s, d, cap).map(e => s.members.identity(e.member.id)).toSet
-    def defined(m: Denotation) = written(s.members.identity(m.id)) || s.symbols.hasDefault(m.id) ||
+
+    /** Members another block of the type writes a body for: `M satisfies Numeric` writes `fromI64`, of `FromInteger`,
+      * which `M satisfies Integral` reaches. Only a written body counts, so two blocks that reach a capability and do
+      * not write its members are each still missing them (P6 D17).
+      */
+    val elsewhere = items.collect {
+      case o: Trees.SatisfiesDecl if (o ne d) && o.typeName == d.typeName =>
+        capOf(s, o).toList.flatMap(writtenEntries(s, o, _)).map(e => s.members.identity(e.member.id))
+    }.flatten.toSet
+    def defined(m: Denotation) = written(s.members.identity(m.id)) || elsewhere(s.members.identity(m.id)) ||
+      s.symbols.hasDefault(m.id) ||
       data.exists(Satisfaction.derives(s, _, m)) || fromCompare(m) || fromLt(m)
 
     /** `le` of `PartialOrd`, which a type that writes no `le` takes from its `lt` as `a == b || a < b` (`spec/stdlib.md`

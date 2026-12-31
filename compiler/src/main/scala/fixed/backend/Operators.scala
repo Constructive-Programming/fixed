@@ -103,7 +103,7 @@ private[backend] trait Operators:
       case f: CType.Float                                             => k(Atom.FloatC(BigDecimal(v), f))
       case _: CType.Slot | CType.Boxed | _: CType.Imm | _: CType.Flat =>
         val n = Atom.IntC(v, CType.Int(64, signed = true))
-        tableCall(TableCall(t, symbols.prelude("Numeric"), "fromI64", List(n)), l, sc)(k)
+        tableCall(TableCall(t, symbols.prelude("FromInteger"), "fromI64", List(n)), l, sc)(k)
 
       /** In a clone, a literal of a type parameter that does not fit the instance's type: `fromI64` overflows. */
       case CType.Int(bits, signed) if !Arith.fits(v, bits, signed) =>

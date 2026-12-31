@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.51
+**Status:** Draft v0.3.52
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.3.51.** Rule CM8.4: a choice point whose candidates give different results (`spec/type_system.md` Rule 6.5.5.a, the prelude's `Decimal` without `ExactDecimal`) is decided only by a pin; without one it is `E064`, class 16. The statement that results do not depend on the selection now names that exception.
 
 **Changes from v0.3.50.** Rule CM3.6, as built: a part of an array is copied as a block by one runtime function, `fx_array_part`, for every element. It replaces `fx_bytes_slice`, `fx_bytes_cons` and `fx_bytes_empty`. Rule CM4.3: an entry of `Sequencing.cons` takes nothing for the type of its tail, which is the satisfying type.
 
@@ -939,11 +941,11 @@ For each choice point the link step selects one candidate.
 - **Candidates.** The satisfactions of the choice point's bound set in the link unit that count at the choice point (`spec/type_system.md` Rule 8.6.a), and the built-in candidates of `spec/type_system.md` §6.6, which count as declared in the standard library package (Rule 6.5.5). The selector chooses freely among satisfactions of different data types. Among several satisfactions of one pair it does not choose: the one that enters the pool is resolved at the site that created the choice point, by `spec/type_system.md` Rule 8.4 there. If it does not decide, that data type is not a candidate at this choice point (`spec/type_system.md` §6.5.2). The link resolves no satisfaction, and selection never meets two satisfactions of one pair.
 - **Viability.** A candidate that fails a cost prop of the requirements of its capabilities is not viable (`spec/cost.md` Rule CT8.1, which also says what this check at link catches that the package compile did not). Nor is a candidate whose variant fields refine a requirement parameter (`spec/type_system.md` Rule 8.1.a) so that an argument of one of the choice point's abstract constructor calls is rejected; the argument types come from the summaries (Rule CM8.3). Zero viable candidates is a link error, which names the choice point and the candidate that came closest.
 - **Score.** The application may supply a cost function and its configuration as explicit linker inputs, including during `fixed ship` and `fixed release`. The default is target CPU cycles. Apply `spec/cost.md` Rules CT8.2–CT8.2.b to the usage vector and profile records. A custom function governs only measured representation selection at link. Package compilation uses the default. Validate the function and its results as link inputs (class 17).
-- **Disambiguation.** Apply `spec/type_system.md` Rule 6.5.5 in order, including the root-package preference. A viable pin survives a change of objective. A previous unpinned choice receives the tie preference only under the same objective identity (Rule CM8.5), using scores recomputed for the current inputs.
+- **Disambiguation.** Apply `spec/type_system.md` Rule 6.5.5 in order, including the root-package preference. A viable pin survives a change of objective. A previous unpinned choice receives the tie preference only under the same objective identity (Rule CM8.5), using scores recomputed for the current inputs. Where the viable candidates give different results (`spec/type_system.md` Rule 6.5.5.a: a bound set that reaches `Decimal` and not `ExactDecimal`, and candidates that are not all exact), only a viable pin decides; without one the choice point is `E064`, class 16, and the message names the candidates.
 
-Selection never halts on a tie. The lock file gives hysteresis: a clear winner that becomes a tie neither halts the build nor flips the choice. The only selection error is zero viable candidates. Choice points selected at package compile use the same rule without the first two steps, since a package has no lock file.
+Selection never halts on a tie. The lock file gives hysteresis: a clear winner that becomes a tie neither halts the build nor flips the choice. The selection errors are zero viable candidates and candidates that give different results with no pin (`E064`). Choice points selected at package compile use the same rule without the first two steps, since a package has no lock file.
 
-Results do not depend on which candidate is selected, except through their declared props: the selection is a decision among alternatives that are all correct, so it takes anything measured (`spec/properties.md` Rule P7.8).
+Results do not depend on which candidate is selected, except through their declared props: the selection is a decision among alternatives that are all correct, so it takes anything measured (`spec/properties.md` Rule P7.8). Candidates that give different results are the exception the manifesto names, and the program, not the score, chooses among them (`spec/type_system.md` Rule 6.5.5.a).
 
 ### 8.5 The lock file (Rule CM8.5)
 

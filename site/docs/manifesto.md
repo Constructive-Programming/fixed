@@ -85,7 +85,11 @@ several consequences:
 
 This last rule can require additional annotation. A type may satisfy a
 capability in more than one way, so the intended implementation must sometimes
-be named. The `using` syntax is specified but not yet implemented.
+be named. The `using` syntax is specified but not yet implemented. Types that
+give different results may also compete for one value: a `Decimal` may be a
+`BigDecimal`, which keeps every digit, or a `Decimal64`, which keeps sixteen.
+The program then chooses by the type of the values it builds, by a pin in the
+lock file, or by asking for `ExactDecimal`; the compiler does not choose for it.
 
 ## Structure instead of recursion
 

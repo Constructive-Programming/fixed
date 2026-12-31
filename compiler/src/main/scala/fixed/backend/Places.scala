@@ -1,8 +1,8 @@
 package fixed.backend
 
-import fixed.ast.Tree
+import fixed.ast.{Tree, Trees}
 import fixed.core.*
-import fixed.util.{DiagCode, Span}
+import fixed.util.{DiagCode, Diagnostic, Span}
 
 /** Whether a value fits the type of the place it goes to, where a bound is that type (`spec/compilation_model.md` Rule
   * CM4.5).
@@ -28,6 +28,34 @@ private[backend] trait Places:
         span,
         s"a value of type $v where the type is `$d` is not supported by the backend slice yet: write `$v` as the type"
       )
+
+  /** `E064` for each choice point the program meets whose candidates give different results, when nothing chooses one
+    * (`spec/type_system.md` Rule 6.5.5.a): a variant built or matched with a field of its bound, or a top-level `fn`
+    * whose body leaves its anonymous result to selection. Reported before lowering, so no `B005` repeats it.
+    */
+  private[backend] lazy val unchosen: List[Diagnostic] =
+    def fields(data: SymbolId, name: String) =
+      symbols.variantsOf(data).find(_.name == name).toList.flatMap(v => symbols.fieldsOf(v.id).map(_.info))
+    def variant(t: Tree, name: String) = unit.typeOf(t).toList.flatMap {
+      case Type.TypeRef(data, _) => fields(data, name)
+      case _                     => Nil
+    }
+    val met = unit.items.flatMap(Trees.subtrees).flatMap {
+      case s: Trees.StaticCall     => variant(s, s.method).map(_ -> s.span)
+      case p: Trees.DataVariantPat => variant(p, p.variant).map(_ -> p.span)
+      case f: Trees.FnDecl         => f.body.flatMap(unit.typeOf).map(_ -> f.span).toList
+      case _                       => Nil
+    }
+    met.map((t, span) => (t, span, represent.undecided(t))).filter(_._3.nonEmpty).distinctBy(_._1).map {
+      (t, span, cs) =>
+        problem(
+          DiagCode.E064,
+          span,
+          s"the candidates of `${symbols.render(t)}` give different results (${cs.map(_.name).mkString(", ")}), and the " +
+            "program does not choose one: build its values from one type, pin one in the lock file, or require " +
+            "`ExactDecimal`"
+        )
+    }
 
   /** [[fits]] for each value that `body` returns at the result type `declared`. */
   private[backend] def returned(body: Option[Tree], declared: Type, sc: Scope): Unit =

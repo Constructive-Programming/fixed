@@ -164,6 +164,18 @@ object Selector:
           s"no viable representation satisfies ${cp.canonicalBounds.mkString(" + ")} at choice point '${cp.id}'$suffix"
         )
       )
+    else if differing(cp, viable) &&
+      !priorEntry.flatMap(_.pin).exists(p => viable.exists(c => c.satisfactionId == p || c.dataType == p))
+    then
+      Left(
+        Diagnostic(
+          Severity.Error,
+          DiagCode.E064,
+          Span.NoSpan,
+          s"the candidates of ${cp.canonicalBounds.mkString(" + ")} at choice point '${cp.id}' give different results " +
+            s"(${viable.map(_.dataType).mkString(", ")}), and the program does not choose one: pin one in the lock file"
+        )
+      )
     else
       scoreCandidates(cp, viable, usageMap, profile, refCosts, objective).map { bundle =>
         val evaluations = checked.map { (c, reasons) =>
@@ -474,6 +486,12 @@ object Selector:
     else members.map(valueOf).min
 
   /** Disambiguation (`spec/type_system.md` Rule 6.5.5). Never halts on a tie. */
+  /** Viable candidates that give different results, which no score may choose between (`spec/type_system.md` Rule
+    * 6.5.5.a): a bound set with `Decimal` and not `ExactDecimal`, and candidates not all exact.
+    */
+  private def differing(cp: ChoicePoint, viable: List[Candidate]): Boolean =
+    viable.size > 1 && cp.canonicalBounds.contains("Decimal") && !viable.forall(_.satisfiedBounds("ExactDecimal"))
+
   private def disambiguate(
       cp: ChoicePoint,
       viable: List[Candidate],

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.59
+**Status:** Draft v0.3.60
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.3.59.** New §4.19: `data Decimal64`, IEEE 754-2008 decimal64 written in Fixed in the prelude, one `u64` in the binary-integer encoding, with `Eq`, `Substitutive`, `Ord`, `Show`, `Limits`, `Numeric` and `Decimal`. It has no NaN, infinity or negative zero; an operation that overflows performs `Overflow`. §4.9: the new `cap FromInteger` holds `fromI64`, and `Numeric` extends it, so a type that satisfies `Numeric` and `Decimal` has one `fromI64` (before, `Numeric.fromI64` and `Decimal.fromI64` were two members of one name, `E067` where both met); the table of `Numeric` holds `fromI64` last. §4.15: `cap Decimal` extends `FromInteger + Parseable + ToFloat` and may round; the new `cap ExactDecimal extends Decimal` promises every digit, and `BigDecimal` satisfies it (Rule S4.15.f). Through a bound, `fromI64` declares `Overflow`, as through `Numeric`; a call on `BigDecimal` or `Decimal64` performs what the prelude's body performs, so `fromI64` nothing (`spec/effects.md` Rule E3.6.c). §4.9: an operator or a literal at a data type that satisfies `Numeric` has the row of the member it runs, where it had the requirement's. `toF64` of a `Decimal` is `ToFloat`'s, an `f64`, infinite of the value's sign beyond the largest finite one, where it was `none`; `toF32` is new. `Json.Number`'s choice point has two candidates, `BigDecimal` and `Decimal64`, which give different results, so the program chooses (§3.2; `spec/type_system.md` Rule 6.5.5.a, `E064`). §5: `Decimal64` is a candidate at a choice point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits` or `Decimal`.
 
 **Changes from v0.3.58.** Rules S4.14.b and S4.14.c (new) and Rule S4.16.c: `Array of A` satisfies `Sequencing` for every `A` it can hold. Before, only `Array of u8` did, and `cons`, `empty`, `head` and `tail` at another element were `B005`. The tail given to a `cons` may be a sequence of any type and of any element. Before, one of another type than the result gave wrong values or stopped the program where its elements were not `u8`, and so did a `cons` with a body that reads its tail.
 
@@ -209,7 +211,8 @@ It does **not** specify:
 | `ParseError`  | data | Closed sum (`Invalid` + `OutOfRange`); the error of `parse` (Rule S4.9.e) |
 | `Order`       | data | Closed sum (`Less` + `Equal` + `Greater`); the prelude's satisfier of `Ordering` (§3.6) |
 | `ArithmeticError` | data | Closed sum (`Overflowed` + `DividedByZero`); the error of `arithmeticOrError` (§4.13) |
-| `BigDecimal`  | data | `SimpleInt` + `Split` + `Large`, one variant per value; the prelude's satisfier of `Decimal` (§4.15) |
+| `BigDecimal`  | data | `SimpleInt` + `Split` + `Large`, one variant per value; the prelude's satisfier of `ExactDecimal` (§4.15) |
+| `Decimal64`   | data | One `u64`, IEEE 754-2008 decimal64 in its binary-integer encoding, one encoding per value; a `Numeric` and a `Decimal` of sixteen digits (§4.19) |
 | `Optional`    | cap  | Abstract presence-or-absence; representation chosen per use            |
 | `Result`      | cap  | Abstract success-or-failure; representation chosen per use             |
 | `Pair`        | cap  | Abstract two-projection container; `Tuple` is the prelude's satisfier |
@@ -221,7 +224,8 @@ It does **not** specify:
 | `StrictPartialOrd` | cap | `<`/`>` operator support and the laws of a strict partial order, needs no `Eq` (§4.8) |
 | `PartialOrd`  | cap  | `<=`/`>=` operator support and the laws that tie `<` to `==`, extends `StrictPartialOrd` and `Eq` (§4.8) |
 | `Ord`         | cap  | `compare` and totality, extends `PartialOrd` (§4.8)                     |
-| `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends nothing (§4.9) |
+| `FromInteger` | cap  | `fromI64`, the member an integer literal calls; `Numeric` and `Decimal` extend it (§4.9) |
+| `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends only `FromInteger` (§4.9) |
 | `Integral`    | cap  | `Numeric` and `Ord` with the laws of a commutative ring with a discrete order; the integer types (Rule S4.9.k) |
 | `Substitutive`| cap  | Equal values cannot be told apart; derived with `Eq`, declared with the props of its readers (§4.7.a) |
 | `Ordered`     | data | The subset of `f32` or `f64` with `Eq` and `Ord`: no NaN, no `-0.0`; built by `ordered()` (Rule S4.9.g) |
@@ -235,12 +239,13 @@ It does **not** specify:
 | `BitSize`     | cap  | Full representation width `bitSize -> u64` (Rule S4.9.m); every integer type satisfies it |
 | `BitComposition` | cap | Extends `BitSize` with `countOnes`, `leadingZeros`, `trailingZeros`, `bitIndex`, `foldSetBits` (Rule S4.9.m); every integer type satisfies it |
 | `BitRotation` | cap  | Modular bit rotations `rotateLeft`, `rotateRight` (Rule S4.9.m); independent of `Bits` and `BitSize`; every integer type satisfies it |
-| `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
+| `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9), and of `Decimal64` (§4.19) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
 | `Text`        | cap  | Members of `String` that are not operators: `bytes`, `trim`, `trimAscii` (§3.7), `padLeft`, `padRight` (Rule S4.10.c) |
 | `Show`        | cap  | `.show -> String` (§4.10)                                                |
 | `Clone`       | cap  | Explicit `.clone()`: an equal value on the heap, for a value the program knows is long-lived (§4.11) |
-| `Decimal`     | cap  | A decimal number of any precision, read and shown as ECMA-404 text; no arithmetic (§4.15) |
+| `Decimal`     | cap  | A decimal number read and shown as ECMA-404 text, which a satisfier may round; extends `FromInteger`, `Parseable` and `ToFloat`; no arithmetic (§4.15) |
+| `ExactDecimal` | cap | Extends `Decimal`, no member: a decimal of any precision, every digit kept (Rule S4.15.f) |
 
 > **Update from prior drafts.** Earlier drafts of `docs/plans/implementation-plan.md` listed `Pair` and `Ordering` as data types. The classification above supersedes that — they are caps, with `Tuple` (new) as the canonical concrete satisfier of `Pair`. See §6 for migration guidance.
 
@@ -270,7 +275,7 @@ pub data Json:
 
 The three anonymous bounds are choice points (`spec/type_system.md` Rule 4.1.a, P6 D3): one representation for every `Json` number, one for the elements of every array, and one for the fields of every object, chosen when the application is linked. They carry `Show + Eq` because the derived `Json satisfies Show` and `Json satisfies Eq` (§5) call `show` and `eq` on them (`spec/type_system.md` Rule 5.1.3).
 
-A number is a decimal of any precision (owner's decision of 2026-12-01, §4.15), not an `f64`: ECMA-404 gives no limits. Its bound carries `Ord` and `Substitutive` too (the same decision): numbers compare, and two equal numbers cannot be told apart. The prelude's `BigDecimal` is the one candidate for `Number`'s choice point, so a number is built with its members (`Json.Number(BigDecimal.fromI64(30))`, `BigDecimal.parse(text)`), equal by value where built by `parse` or a conversion (`1.0` and `1` are one number, Rule S4.15.a) and shown in its canonical text (Rule S4.15.c). The prelude has no JSON reader yet. As built, the derived `Json.show` and `==` of the prelude's `Json` are not compiled: `Object`'s field has no representation in the slice, since no data type satisfies `Map` (`B005`).
+A number is a decimal of any precision (owner's decision of 2026-12-01, §4.15), not an `f64`: ECMA-404 gives no limits. Its bound carries `Ord` and `Substitutive` too (the same decision): numbers compare, and two equal numbers cannot be told apart. The prelude has two candidates for `Number`'s choice point: `BigDecimal`, which keeps every digit, and `Decimal64`, which keeps sixteen (§4.19). They give different results, so the program chooses (Rule S4.15.f, `spec/type_system.md` Rule 6.5.5.a): it builds its numbers from one of them (`Json.Number(BigDecimal.fromI64(30))`, `Json.Number(Decimal64.fromI64(30))`), or pins one in the lock file at link; a program that meets a number and does neither is `E064`, and one that builds numbers from both is `E064` too. A number is equal by value where built by `parse` or a conversion (`1.0` and `1` are one number, Rule S4.15.a) and shown in its canonical text (Rule S4.15.c). The prelude has no JSON reader yet. As built, the derived `Json.show` and `==` of the prelude's `Json` are not compiled: `Object`'s field has no representation in the slice, since no data type satisfies `Map` (`B005`).
 
 ### 3.3 `data Tuple`
 
@@ -644,8 +649,10 @@ The prover shows the three from the body, in the compiler's tests. The induction
 ### 4.9 `cap Numeric`
 
 ```fixed
-pub cap Numeric:
+pub cap FromInteger:
     Self.fn fromI64(n: i64) -> Self with Overflow
+
+pub cap Numeric extends FromInteger:
     fn add(other: Self) -> Self with Overflow
     fn sub(other: Self) -> Self with Overflow
     fn mul(other: Self) -> Self with Overflow
@@ -693,9 +700,9 @@ a % b      ≡   a.rem(b)
 
 Per the v0.4.6 grammar (`UnaryExpr`), prefix `-` is single-arity: `--a` is not admitted; iterate via parens (`-(-a)`) or call `.negate` directly.
 
-Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. Float literals desugar to a `fromF64` overload (forthcoming; `Numeric` has no `fromF64` yet).
+Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. The member is `FromInteger`'s, which `Numeric` and `Decimal` (§4.15) both extend, so a type that satisfies both has one `fromI64` and one table entry for it (user's request of 2026-12-30; before, each capability declared its own, and a type of both had two members of one name, `E067` at a call, `spec/type_system.md` Rule 6.2.b). The primitive numeric types satisfy `FromInteger`, the compiler providing it with `Numeric`; a satisfaction of `Numeric` or `Decimal` may write `fromI64` in its own block, and a type that satisfies both writes it once. The table of `Numeric` holds the entries of `FromInteger` after its own, `fromI64` last *(author's choice)*. Float literals desugar to a `fromF64` overload (forthcoming; `Numeric` has no `fromF64` yet).
 
-All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). A program's data type satisfies it with a `satisfies Numeric` block of its own, as decision item 13 of 2026-12-01, evening, has a program wrap a float to get another arithmetic (a primitive's restating block is `E066`): its values then take the operators, which run the block's members (`a + b` its `add`, `-a` its `negate`), a named bound `T is Numeric` and an anonymous one, and integer literals, each its `fromI64` (`5 is M`, `a + 1` with `a: M`, a literal at `T` where a call passes `M`), in the range of `i64` (`T023`), directly, in a clone and through a table alike (`modes/numeric_data`) *(coordinator's queue, item 28)*. An operator or a literal there has the requirement's row, as at a type parameter (Rule E3.6.c): `x + x` performs `Overflow` even where the block's `add` declares none, while `x.add(x)` has the row the block declares *(author's choice)*. An integer literal pattern on such a type is `T002` (``match its variants``): a pattern is structural and calls no member. A float literal there is `B005`, as at a type parameter, until `fromF64` exists. Its `checked…` members are the defaults unless it writes them (`modes/numeric_data`). `Numeric` holds arithmetic only and extends nothing (owner's decision of 2026-11-27, "Equality", item 7). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order (a program may give them one, with `W112`, Rule S4.9.f), and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
+All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). A program's data type satisfies it with a `satisfies Numeric` block of its own, as decision item 13 of 2026-12-01, evening, has a program wrap a float to get another arithmetic (a primitive's restating block is `E066`): its values then take the operators, which run the block's members (`a + b` its `add`, `-a` its `negate`), a named bound `T is Numeric` and an anonymous one, and integer literals, each its `fromI64` (`5 is M`, `a + 1` with `a: M`, a literal at `T` where a call passes `M`), in the range of `i64` (`T023`), directly, in a clone and through a table alike (`modes/numeric_data`) *(coordinator's queue, item 28)*. An operator or a literal there is a call of the member it runs and has that call's row (Rule E3.6.c, item 1): `x + x` performs what the block's `add` performs, nothing where its body performs nothing, as `x.add(x)` does (user's request of 2026-12-30; before, the operator had the requirement's row, as at a type parameter). As built, an operator or a literal whose type is known only once the unit's types are solved keeps the requirement's row (`Ranges.settle`) *(state of the implementation)*. An integer literal pattern on such a type is `T002` (``match its variants``): a pattern is structural and calls no member. A float literal there is `B005`, as at a type parameter, until `fromF64` exists. Its `checked…` members are the defaults unless it writes them (`modes/numeric_data`). `Numeric` holds arithmetic only and extends only `FromInteger`, whose one member it declared before (owner's decision of 2026-11-27, "Equality", item 7; the split, user's request of 2026-12-30). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order (a program may give them one, with `W112`, Rule S4.9.f), and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
 
 **Rule S4.9.f (Comparing floats).** A plain float is compared by name (owner's decision of 2026-11-27, "Equality", item 8). The IEEE 754 comparisons are members without laws of a capability that `f32` and `f64` satisfy, the compiler providing them:
 
@@ -884,7 +891,7 @@ pub cap Parseable:
     Self.fn parse(text: String) -> is Result of (ParseError, Self)
 ```
 
-`u64.parse(s)` is `Result.ok` of the value where `s` is decimal digits only, the whole string, leading zeros accepted (`"007"` is `7`), and the value is in the type's range; a signed type also accepts one leading `-` (`"-0"` is `0`). Anything else is a `Result.err` of a `ParseError` (Rule S4.9.e): `ParseError.OutOfRange` where the text is of that form but its value is outside the type (`"256"` as `u8`, `"-129"` as `i8`); `ParseError.Invalid` otherwise: the empty string, white space anywhere (`trim` it first, §3.7), a `+`, a `-` on an unsigned type (`"-1"` as `u8`), any other byte. The integer types satisfy it, and so do `f32` and `f64` (Rule S4.9.c). The result is the prelude's `Result`: a program that declares a `cap Result` of its own cannot take it as that one (`T010`); the data type that holds it is the prelude's `Parsed` unless the program declares its own (Rule S4.9.d). `Parseable` is in the prelude for now, while the decision puts it in the standard library outside it: the compiler's modules (`std.io`) hold declarations without bodies or satisfactions (state: `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
+`u64.parse(s)` is `Result.ok` of the value where `s` is decimal digits only, the whole string, leading zeros accepted (`"007"` is `7`), and the value is in the type's range; a signed type also accepts one leading `-` (`"-0"` is `0`). Anything else is a `Result.err` of a `ParseError` (Rule S4.9.e): `ParseError.OutOfRange` where the text is of that form but its value is outside the type (`"256"` as `u8`, `"-129"` as `i8`); `ParseError.Invalid` otherwise: the empty string, white space anywhere (`trim` it first, §3.7), a `+`, a `-` on an unsigned type (`"-1"` as `u8`), any other byte. The integer types satisfy it, and so do `f32` and `f64` (Rule S4.9.c) and `Decimal64` (Rule S4.19.b). The result is the prelude's `Result`: a program that declares a `cap Result` of its own cannot take it as that one (`T010`); the data type that holds it is the prelude's `Parsed` unless the program declares its own (Rule S4.9.d). `Parseable` is in the prelude for now, while the decision puts it in the standard library outside it: the compiler's modules (`std.io`) hold declarations without bodies or satisfactions (state: `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
 
 **Rule S4.9.c (Parsing a float).** `f64.parse(s)` and `f32.parse(s)` accept the whole string `-?digits[.digits][(e|E)-?digits]` (`digits` is one or more of `0`..`9`; owner's decision of 2026-11-25): `"1.5E3"`, `"007.250"`, `"-2.5e-1"`. Everything else is `Result.err(ParseError.Invalid)`, as for an integer: the empty string, a leading `+`, `.5`, `5.`, `1e`, `1e+5`, `inf`, `nan`, `_`, hexadecimal forms, a `,` for the point, white space or any other byte before, inside or after. The value is the decimal number rounded to the nearest value of the type, ties to even; an `f32` is rounded once, from the decimal text, not through `f64`. `"-0"` is negative zero. A number whose rounded magnitude exceeds the largest finite value of the type fails with `ParseError.OutOfRange` (no infinity): `"1.7976931348623158e308"` is the largest `f64` and `"1.7976931348623159e308"` is out of range, as `"-1e309"` is. A number below the least normal value rounds to the nearest subnormal, or to zero below half the least subnormal (gradual underflow, as IEEE 754 rounds): `"4.9e-324"` is the least `f64` subnormal and `"2.4e-324"` is zero *(author's choice: the decision says an underflow is zero; rounding to the nearest subnormal keeps the rule "nearest value" and reads back what `show` prints of a subnormal)*. A digit string of any length is read exactly before it is rounded.
 
@@ -1138,31 +1145,34 @@ An ordered sequence of `Part`s. `cons` and `empty` are its constructor requireme
 
 A list literal is not built at an array type (`spec/type_system.md` Rule 5.10): it is a `List`, and `T002` or `T010` where an array is wanted. When it is built at an array type, it is to be one allocation and `n` stores. The `n` calls of `cons` that §4.14 describes give the same value and would cost `O(n^2)`.
 
-### 4.15 `cap Decimal` and `data BigDecimal`
+### 4.15 `cap Decimal`, `cap ExactDecimal` and `data BigDecimal`
 
-A decimal number of any precision, the number of JSON (owner's decisions of 2026-12-01,
+A decimal number, the number of JSON (owner's decisions of 2026-12-01,
 `docs/decisions/P6-resolution-round-2026-11-20.md`, "`Json` numbers and the capability `Decimal`"
 and "`Decimal`: names and the prelude's candidate"). ECMA-404 gives a notation and no limits; the
 capability reads it, shows it, compares and converts values, and has no arithmetic: a later version
-with exact arithmetic replaces its inside without changing its surface.
+with exact arithmetic replaces its inside without changing its surface. `Decimal` takes three of its
+members from the capabilities it extends: `fromI64` from `FromInteger` (§4.9), `parse` from
+`Parseable` (Rule S4.9.b) and `toF64` and `toF32` from `ToFloat` (Rule S4.9.j), so a type that
+satisfies `Numeric` too has one member of each name (user's request of 2026-12-30). A satisfier may
+round (`Decimal64`, §4.19); `ExactDecimal` is the decimal of any precision (Rule S4.15.f).
 
 ```fixed
-pub cap Decimal:
-    Self.fn parse(text: String) -> is Result of (ParseError, Self)
-    Self.fn fromI64(n: i64) -> Self
+pub cap Decimal extends FromInteger + Parseable + ToFloat:
     Self.fn fromU64(n: u64) -> Self
     Self.fn fromF64(x: f64) -> is Optional of Self
     fn toI64 -> is Optional of i64
     fn toU64 -> is Optional of u64
-    fn toF64 -> is Optional of f64
     fn isInteger -> bool
+
+pub cap ExactDecimal extends Decimal
 
 pub data BigDecimal:
     SimpleInt(value: i64)
     Split(coefficient: i64, exponent: i32)
     Large(negative: bool, digits: Array of u8, exponent: i64)
 
-pub BigDecimal satisfies Decimal
+pub BigDecimal satisfies ExactDecimal
 pub BigDecimal satisfies Show       // the canonical text
 pub BigDecimal satisfies Eq         // derived: equality of values, by Rule S4.15.a
 pub BigDecimal satisfies Ord        // `compare` is by value; `lt` and `le` from it
@@ -1170,8 +1180,11 @@ pub BigDecimal satisfies Ord        // `compare` is by value; `lt` and `le` from
 
 `BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive`: it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values, the only ones a program can build (Rule S4.15.a, `E111` otherwise); Rule S4.15.d makes them premises.
 
-No member performs an effect. `BigDecimal` is the prelude's one satisfier of `Decimal`, so a choice
-point bounded by `Decimal` (`Json.Number`, §3.2) is represented by it.
+No member of `BigDecimal` performs an effect. `fromI64` is `FromInteger`'s, declared `with Overflow`:
+a call through a bound (`D.fromI64(n)` with `D is Decimal`) has that row, and a call on `BigDecimal`
+itself performs nothing, as its body performs nothing (`spec/effects.md` Rule E3.6.c). `BigDecimal` is the prelude's one satisfier
+of `ExactDecimal`; at a choice point bounded by `Decimal` alone, `Decimal64` is a candidate beside it
+(Rule S4.15.f).
 
 **Rule S4.15.a (One value, one representation).** A `Split` or `Large` stands for its coefficient
 (`coefficient`, or `digits` read as an integer, most significant first, and negated where `negative`)
@@ -1199,7 +1212,7 @@ that calls `largeCanonical` on the same three fields, else `E111`. `parse` and t
 every value in the variant given above. So `Ord`, `Eq` and `Substitutive` agree on every value there
 is (owner's decision of 2026-12-01).
 
-**Rule S4.15.b (`parse`).** `BigDecimal.parse(text)` (or `Decimal.parse`, or `D.parse` for `D is Decimal`) reads the whole string as
+**Rule S4.15.b (`parse`).** `BigDecimal.parse(text)` (or `ExactDecimal.parse`, or `D.parse` for `D is ExactDecimal`) reads the whole string as
 an ECMA-404 number and nothing more: `-?`, then `0` or a digit 1-9 and digits, then optionally `.`
 and digits, then optionally `e` or `E`, an optional `+` or `-`, and digits. A leading `+`, a leading
 zero (`01`), `.5`, `5.`, `1.e5`, `Infinity`, `NaN`, white space, `_` and any other byte are
@@ -1208,7 +1221,8 @@ zero (`01`), `.5`, `5.`, `1.e5`, `Infinity`, `NaN`, white space, `_` and any oth
 the length of its digits; zero is zero whatever its exponent (`0e99999999999999999999` is `0`). The
 exponent is never expanded into digits: `1e999999999999` takes the room of its one digit. The limit
 of the type is the `i64` exponent of `Large`, for every value (it replaces the `i32` limit of item 4
-of the decision).
+of the decision). Every satisfier of `Decimal` reads this grammar; one that rounds rounds the value
+it reads, and has limits of its own (`Decimal64`, Rule S4.19.b).
 
 **Rule S4.15.c (`show`).** The canonical text of the value, which `parse` reads back to the same
 value and `f64.parse` reads (Rule S4.9.c): a `-` for a negative value, then, with `k` significant
@@ -1225,15 +1239,30 @@ a point and the others if any, `e`, a `-` if negative, and `n - 1` (`1e21`, `1.5
 `fromF64(x)` is the shortest decimal that reads back to `x`, the digits `x.show()` prints (§4.10):
 `fromF64(0.1)` is `0.1`, not the binary value; `none` for NaN and the infinities, zero for negative
 zero. `toI64` and `toU64` are `some` only for an integer in the type's range (`1e2` is `100`, `1.5`
-and `-1` as `u64` are `none`). `toF64` is `f64.parse(d.show())` (Rule S4.9.c): the nearest `f64`,
-ties to even, `none` above the largest finite value, zero (of the value's sign) below half the least
-subnormal. `isInteger` holds for an integer, zero among them.
+and `-1` as `u64` are `none`). `toF64` is the `f64` nearest the value, ties to even, as `f64.parse`
+rounds its text (Rule S4.9.c), the infinity of the value's sign above the largest finite value (it
+was `none` before `Decimal` extended `ToFloat`), and zero of the value's sign below half the least
+subnormal; `toF32` is the nearest `f32`, rounded once from the decimal, not through `f64`.
+`isInteger` holds for an integer, zero among them.
+
+**Rule S4.15.f (Exact and rounding decimals).** `Decimal` states no precision (user's request of
+2026-12-30): `Decimal64` satisfies it and rounds to sixteen digits (§4.19), so `D.parse(t)`,
+`D.fromU64(n)` and `D.fromF64(x)` at `Decimal64` and at `BigDecimal` give different values for an
+input of more digits. `ExactDecimal` extends `Decimal` with no member of its own: it promises that
+`parse`, `fromI64`, `fromU64` and `fromF64` keep every digit, so two of its satisfiers give equal
+values for one input. A program's own type that satisfies `ExactDecimal` keeps the promise; the
+compiler does not check it *(author's choice)*. A choice point bounded by `Decimal` and not by
+`ExactDecimal` whose candidates are not all exact is therefore not decided by its score: the program
+chooses, as the manifesto requires of candidates with different results (`spec/type_system.md` Rule
+6.5.5.a). One bounded by `ExactDecimal` is decided as any other, and the prelude's one candidate there
+is `BigDecimal`. `fn price() -> is Decimal = Decimal.fromU64(7)` is `E064`;
+`fn price() -> is ExactDecimal = ExactDecimal.fromU64(7)` is a `BigDecimal`.
 
 **As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`). `parse` reads the
 bytes of the text (Rule S3.7.c) and copies the digits once, into the array of a `Large` or a
 temporary one; `show` writes bytes that are `ascii()`. `compare` compares the exponents and the arrays of
-digits, not texts. `toU64` and `toF64` read the text that `show` gives, and `fromF64` the text of the
-number. A program's own data type that satisfies `Decimal` writes its bodies in the same way. Not
+digits, not texts. `toU64` reads the text that `show` gives, `toF64` and `toF32` round the digits once
+with the code of `f64.parse`, and `fromF64` reads the text of the number. A program's own data type that satisfies `Decimal` writes its bodies in the same way. Not
 built: `Ord` and `Substitutive` in `Json.Number`'s bound, which wait for the equality work. State:
 `docs/plans/implementation-plan.md`, Phase 4.2, item 39.
 
@@ -1527,6 +1556,110 @@ fn joined(a: M is Monoid, b: M, c: M) -> M = a.combine(b).combine(c)
 
 Planned after these: `parFind(pred)`, which equals `find(pred)`: the lowest position wins, not the first in time.
 
+### 4.19 `data Decimal64`
+
+IEEE 754-2008 decimal64 (user's request of 2026-12-30), written in Fixed in the prelude: a decimal
+number of sixteen significant digits and exponents of its last digit from -398 to 369, so from
+`1e-398` to `9.999999999999999e384` in magnitude. A value is one `u64` in the interchange encoding
+whose coefficient is a binary integer (BID), so a `Decimal64` is an immediate: a data type of one
+variant and one field has the layout of its field. Its arithmetic gives the results of IEEE 754
+rounded to the nearest, without its special values: an infinity is `Overflow`, a division by zero is
+`DivideByZero`, and there is no NaN and no negative zero.
+
+```fixed
+pub data Decimal64:
+    Decimal64(bits: u64)
+
+    prop canonical: forall (d: Self) -> decimal64Canonical(d.bits)
+
+pub fn decimal64Canonical(bits: u64) -> bool = ...
+
+pub Decimal64 satisfies Eq              // derived: equality of values, by Rule S4.19.a
+pub Decimal64 satisfies Substitutive
+pub Decimal64 satisfies Ord             // `compare` by value; its laws assumed (Rule S4.19.d)
+pub Decimal64 satisfies Show            // the canonical text of Rule S4.15.c
+pub Decimal64 satisfies Limits          // ±9.999999999999999e384
+pub Decimal64 satisfies Numeric
+pub Decimal64 satisfies Decimal         // and so `Parseable` and `ToFloat` (Rule S4.19.f)
+```
+
+`Decimal64` satisfies `Decimal` and not `ExactDecimal`, since it rounds (Rule S4.15.f). It is a
+candidate for the choice point of `Json.Number`, beside `BigDecimal`: a program that builds its
+numbers from `Decimal64` (`Json.Number(Decimal64.fromI64(30))`) has numbers of sixteen digits, which
+`Decimal`'s members read (`n.toI64()`, `n.toF64()`), and the program chooses between the two (§3.2,
+`spec/type_system.md` Rule 6.5.5.a). `fromI64` is the one member of `FromInteger` that `Numeric`
+and `Decimal` share (§4.9). It is a candidate at a choice point bounded by `Numeric`, `Parseable`,
+`ToFloat`, `Limits` or `Decimal` (§5, "Bare bounds").
+
+**Rule S4.19.a (One value, one encoding).** Bit 63 is the sign. Where bits 62 and 61 are not both
+1, the exponent plus 398 is in bits 62 to 53 and the coefficient in the low 53 bits; else the
+exponent plus 398 is in bits 60 to 51 and the coefficient is 2^53 plus the low 51 bits. The value is
+the coefficient times ten to the exponent, negated where the sign is set. Each value has one
+encoding: the coefficient is at most `9999999999999999` and has no trailing zero, except at the
+greatest exponent, 369, where a value of more digits needs them (`9.999999999999999e384` is
+`9999999999999999e369`, `1e384` is `1000000000000000e369`); zero is 0 times ten to 0 without its
+sign. The encodings of IEEE 754 for NaN, the infinities, negative zero, a coefficient beyond
+`9999999999999999` and a value with trailing zeros are not values. So the derived `Eq`, field by
+field, is equality of values, and `Substitutive` holds. The invariant is the prop `canonical`, a
+call of the prelude's predicate `decimal64Canonical` (`spec/properties.md` Rule P3.2.c). The prover
+takes it as an unknown truth value, as it takes the bit operations, so a program's
+`Decimal64.Decimal64(b)` is `E111`, except in the branch of an `if` that calls
+`decimal64Canonical(b)`. The prelude's code builds every value in that branch too.
+
+**Rule S4.19.b (Rounding, `parse` and `show`).** Every result is the exact value rounded once: to
+sixteen significant digits, to the nearest, of two as near the one with an even last digit; and
+where the value is below `1e-398` in magnitude, to a multiple of `1e-398` (gradual underflow), and
+so to zero below half of it. `parse` reads the ECMA-404 grammar of `Decimal` (Rule S4.15.b): no
+leading zero (`"007"` is `ParseError.Invalid`), an exponent with an optional sign (`"1e+5"` is
+`100000`), a digit string of any length, and `ParseError.Invalid` for anything else. A
+text whose rounded value exceeds `9.999999999999999e384` in magnitude is `ParseError.OutOfRange`;
+`"-0"` is zero. `show` is the text Rule S4.15.c gives for the value, the one `BigDecimal` prints: `1.50` prints
+`1.5`, `1e21` and `1.5e-7` as written, and `Decimal64.parse(t).show()` equals
+`BigDecimal.parse(t).show()` for a text whose value has at most sixteen digits and is in range.
+
+**Rule S4.19.c (Arithmetic).** `+`, `-`, `*` and `/` round the exact result by Rule S4.19.b. A
+result whose rounded magnitude exceeds `Decimal64.max` performs `Overflow`; `/` by zero performs
+`DivideByZero`, `0 / 0` too. `%` is the remainder of the quotient truncated toward zero: the sign of
+the dividend, exact, and `DivideByZero` by zero (C's `fmod`, not the `remainder` of IEEE 754).
+`negate` performs nothing. `fromI64` rounds to sixteen digits and performs nothing, though the
+requirement declares `Overflow`. A call of either on a `Decimal64` (`x.negate()`, `-x`,
+`Decimal64.fromI64(n)`, a literal at the type) therefore performs nothing, as a call of a program's
+member performs what its body performs (`spec/effects.md` Rule E3.6.c). A decimal has no modulus, so
+each `wrapping…` member is its `saturating…` member: a result beyond the range is the greatest value
+of its sign *(author's choice)*; `wrappingDiv` and `saturatingDiv` by zero perform `DivideByZero`,
+and `wrappingRem` is `rem`. The `checked…` members are the defaults of §4.9. A float literal at
+`Decimal64` is `B005`, as at any data type of `Numeric`, until a float literal calls `fromF64`
+(§4.9).
+
+**Rule S4.19.d (Order).** `compare` is by value: by sign, then by magnitude with the exponents
+aligned; `-1 < 0`, `0.1 < 0.25`, `1e384 < 9.999999999999999e384`. The laws of §4.8 are written
+`assume prop` in the satisfaction, and `modes/decimal64` checks them over every triple of
+seventeen values: both encodings, zero written two ways, the least and the greatest magnitude. For the prover a `Decimal64` comparison is uninterpreted.
+
+**Rule S4.19.e (Floats).** `toF64` is the `f64` nearest the value, ties to even: the value of
+`f64.parse(x.show())` (Rule S4.9.c) where it is `ok`, and infinity of the value's sign where it is
+`ParseError.OutOfRange`, above the largest finite `f64`; zero of the value's sign below half the
+least subnormal. `toF32` is the nearest `f32`, rounded once
+from the decimal.
+
+**Rule S4.19.f (`Decimal`'s other members).** `fromU64(n)` rounds `n` to sixteen digits, as
+`fromI64` does (`Decimal64.fromU64(u64.max)` is `18446744073709550000`). `fromF64(x)` is
+`Decimal64.parse(x.show())`: the shortest decimal that reads back to `x`, rounded to sixteen digits
+(`fromF64(0.1)` is `0.1`, `fromF64(1.7976931348623157e308)` is `1.797693134862316e308`), `none` for
+NaN and the infinities, zero for negative zero; every finite `f64` is in range. `toI64` and `toU64`
+are `some` only for an integer in the type's range (`1e19` is `none` as `i64` and
+`10000000000000000000` as `u64`), and `isInteger` holds for an integer, zero among them. None
+performs an effect.
+
+**As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`, the functions
+`$d64…`) over `u64` alone, with no allocation. Coefficients are aligned by powers of ten from a
+`match`, divided by constant powers of ten (which the backend turns into multiplications), tested
+for a trailing zero by a multiplication and a rotation, and multiplied in limbs of eight digits;
+`/` is a long division in steps of up to nineteen digits; `toF64` takes the exact path of Clinger
+where coefficient and exponent allow it. `parse` reads the bytes of the text once and `show` writes
+bytes that are `ascii()`. The test is `modes/decimal64`. State and measurements:
+`docs/plans/implementation-plan.md`, Phase 4.2, item 57.
+
 ## 5. Prelude satisfactions
 
 The prelude declares these satisfactions, all `pub`. A satisfaction must define every member of its capability that has no default body, by a mapping, a method, auto-derivation (`spec/type_system.md` §7.4) or a built-in. The typer rejects one that leaves a member out (`spec/type_system.md` Rule 6.1.1, P6 D17). The comments say where each member comes from.
@@ -1556,10 +1689,18 @@ pub List satisfies Filtering:           // not auto-derived: §7.4 derives no `F
 pub Json satisfies Show                 // auto-derived (§4.10): every field satisfies Show (§3.2)
 pub Json satisfies Eq                   // auto-derived (§4.7): every field satisfies Eq (§3.2)
 
-pub BigDecimal satisfies Decimal        // built in (§4.15): the compiler provides every member,
+pub BigDecimal satisfies ExactDecimal   // built in (§4.15): the compiler provides every member,
 pub BigDecimal satisfies Show           // `show` (the canonical text)
 pub BigDecimal satisfies Eq             // and `compare`; `eq` is auto-derived (Rule S4.15.a)
 pub BigDecimal satisfies Ord
+
+pub Decimal64 satisfies Eq              // derived (Rule S4.19.a); Fixed code in the prelude (§4.19):
+pub Decimal64 satisfies Substitutive    // `compare`, `show`, `parse`, `toF64`, `toF32`, `min`,
+pub Decimal64 satisfies Ord             // `max`, every member of `Numeric` but the `checked…`
+pub Decimal64 satisfies Show            // and those of `Decimal` (`fromI64` in `Numeric`'s block)
+pub Decimal64 satisfies Limits
+pub Decimal64 satisfies Numeric
+pub Decimal64 satisfies Decimal
 
 pub Tuple satisfies Pair:
     Tuple as pair                       // `first` and `second` are the accessors of Rule 7.4.d
@@ -1606,8 +1747,15 @@ its satisfaction of a capability that Rule 7.4 derives from fields, `Show`, `Eq`
 the satisfaction is derived, written, or provided by the compiler (`Json satisfies Show`,
 `ParseError satisfies Show`, `BigDecimal satisfies Ord`): a bare `is Show` or `is Ord` is not made
 ambiguous by them, and is `String`. A satisfaction of another capability counts (`BigDecimal
-satisfies Decimal` makes `BigDecimal` the candidate for `is Decimal + Show + Eq + Ord + Substitutive`), as does `Clone`,
-which is derived only on request *(author's choice)*.
+satisfies ExactDecimal` makes `BigDecimal` a candidate for `is Decimal + Show + Eq + Ord + Substitutive`), as does `Clone`,
+which is derived only on request *(author's choice)*. So `Decimal64` is a candidate at a choice
+point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits` or several of them, the prelude's one,
+and canonical there: the result of `fn three() -> is Numeric + ToFloat with Overflow = Numeric.fromI64(3)`
+is a `Decimal64` where the program declares no data type of `Numeric`, and was `E060` before; one
+the program declares wins a tie of scores (Rule 6.5.5 of `spec/type_system.md`). It is no candidate
+for a bare `Show`, `Eq` or `Ord`, as `BigDecimal` is none. At a bound that reaches `Decimal` and not
+`ExactDecimal`, `BigDecimal` and `Decimal64` are both candidates, which give different results: the
+program chooses (Rule S4.15.f).
 
 **Canonical satisfaction.** A satisfaction is *canonical* when it is declared in its capability's own package. The term means exactly rule 5 of the disambiguation in `spec/type_system.md` Rule 6.5.5 (rule 4 puts a data type of the program's own before it): when representation selection finds two candidates of different data types with equal scores, neither of them the program's own, the canonical one wins. It gives no other preference. A program that declares its own satisfying type competes with the canonical one on score, and wins a tie (rule 4). In the prelude, `Maybe` is canonical for `Optional`, `Order` for `Ordering` and `Tuple` for `Pair`. `Parsed` is the prelude's satisfaction of `Result of (ParseError, A)` (Rule S4.9.d); for a `Result` with another error type there is none, and a program that constructs one through the capability declares a satisfying data type (`examples/03_option_result.fixed` shows the pattern), or the choice point has no viable candidate (`spec/type_system.md` §6.5.3). Until representation selection is built, a type the program declares comes before `Parsed` (Rule S4.9.d); for `Optional`, `Ordering` and `Pair` a program's own satisfying type and the prelude's are both candidates, which the slice does not compile (`B005`).
 

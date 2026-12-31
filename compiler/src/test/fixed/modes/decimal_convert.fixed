@@ -1,6 +1,7 @@
 // `Decimal`'s conversions and order on the prelude's `BigDecimal` (spec/stdlib.md §4.15): exact
 // from integers, the shortest digits of a float, `some` only where the target holds the value, the
-// nearest float as `f64.parse` of the text gives it, and the order of values across variants.
+// nearest float as `f64.parse` of the text gives it (infinite beyond the largest), and the order of values across
+// variants.
 use std.io.Console
 
 fn dec(text: String) -> BigDecimal = match BigDecimal.parse(text):
@@ -13,7 +14,7 @@ fn float(text: String) -> f64 = match f64.parse(text):
 
 fn fromFloat(text: String) -> String = BigDecimal.fromF64(float(text)).fold((d) -> d.show(), () -> "none")
 
-fn toFloat(text: String) -> String = dec(text).toF64().fold((v) -> v.show(), () -> "none")
+fn toFloat(text: String) -> String = dec(text).toF64().show()
 
 fn toI64(text: String) -> String = dec(text).toI64().fold((v) -> v.show(), () -> "none")
 
@@ -21,8 +22,9 @@ fn toU64(text: String) -> String = dec(text).toU64().fold((v) -> v.show(), () ->
 
 fn order(a: String, b: String) -> String = dec(a).compare(dec(b)).fold(() -> "<", () -> "=", () -> ">")
 
-// A choice point bounded by `Decimal`, represented by `BigDecimal`.
-fn seven() -> is Decimal = Decimal.fromU64(7)
+// A choice point bounded by `ExactDecimal`, represented by `BigDecimal`; one bounded by `Decimal` would have to choose
+// between `BigDecimal` and `Decimal64` (E064).
+fn seven() -> is ExactDecimal = ExactDecimal.fromU64(7)
 
 fn line(parts: List of String) -> String = join(parts, " ")
 

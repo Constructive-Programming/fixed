@@ -64,6 +64,28 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
       assert(problems.head.message.startsWith(s"a value of type $t where the type is `is Show`"), problems.head.message)
     }
 
+  test("Rule 6.5.5.a: a Json number is the decimal the program builds it from, and E064 where nothing chooses"):
+    val show = "fn show(j: Json) -> String = match j:\n    Json.Number(n) => n.show()\n    _ => \"other\"\n\n"
+    val main = "fn main() -> () with Console + Overflow = Console.printLine(show(%s))\n"
+    def src(body: String, arg: String) = s"use std.io.Console\n\n$show$body${main.format(arg)}"
+    val text =
+      "match Decimal64.parse(\"0.12345678901234567890\"):\n    Parsed.Ok(v) => v\n    Parsed.Err(_) => Decimal64.fromI64(0)"
+    check("json_decimal64", src(s"fn d() -> Decimal64 = $text\n\n", "Json.Number(d())"), "0.1234567890123457\n")
+    val e064 = (body: String, arg: String) =>
+      Backend.build(Native.compiled("<unit>", src(body, arg))).fold(identity, _ => Nil).filter(_.isError)
+    val unchosen = List(
+      "" -> "Json.Null",
+      "fn b() -> Json = Json.Number(BigDecimal.fromI64(2))\n\n" -> "Json.Number(Decimal64.fromI64(1))",
+      "fn s() -> is Decimal + Show = Decimal.fromU64(7)\n\n" -> "Json.Null"
+    )
+    unchosen.foreach { (body, arg) =>
+      val problems = e064(body, arg)
+      assertEquals(problems.map(_.code).distinct, List(DiagCode.E064), body + arg)
+      assert(problems.head.message.contains("(BigDecimal, Decimal64)"), problems.head.message)
+    }
+    val exact = "fn s() -> is ExactDecimal + Show = ExactDecimal.fromU64(7)\n\n"
+    check("exact_decimal", src(exact, "Json.Number(BigDecimal.fromU64(s().toU64().fold((n) -> n, () -> 0)))"), "7\n")
+
   test("equal cells of two constants are one"):
     val src = head + "let a: List of P = [P.P(1.0, 1), P.P(1.0, 1)]\nlet b: List of P = [P.P(1.0, 1)]\n" +
       "fn main() -> () with Console =\n    Console.printLine(a.size().show())\n    Console.printLine(b.size().show())\n"

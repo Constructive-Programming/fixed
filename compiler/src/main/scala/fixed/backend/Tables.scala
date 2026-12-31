@@ -134,11 +134,15 @@ private[backend] trait Tables extends Satisfied:
     tabled.filterNot(c => tabled.exists(d => d != c && Tables.reached(symbols, d).contains(c)))
 
   /** Whether `N.fromI64` on type parameter `p` is `Numeric`'s: `p` is bounded by the prelude's
-    * `Numeric` and by no other capability that declares a `fromI64` of its own.
+    * `Numeric` and by no other capability that declares a `fromI64` of its own (`FromInteger`'s, which `Numeric`
+    * extends, is the same member: `N is Numeric + Decimal`).
     */
   protected def numericParam(p: Type): Boolean =
     val (numeric, others) = boundCaps(p).partition(Tables.reached(symbols, _).contains(symbols.prelude("Numeric")))
-    numeric.nonEmpty && !others.exists(Tables.members(symbols, _).contains("fromI64"))
+    val shared = symbols.prelude("FromInteger")
+    numeric.nonEmpty && !others.exists(c =>
+      Tables.members(symbols, c).contains("fromI64") && !Tables.reached(symbols, c).contains(shared)
+    )
 
   /** The table parameter of type parameter `p` for capability `cap`. */
   protected def tableOf(p: Type, cap: SymbolId): Atom.Var =

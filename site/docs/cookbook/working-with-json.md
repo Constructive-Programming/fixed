@@ -128,7 +128,7 @@ let user = Json.Object([
 ## Numbers of any precision
 
 JSON gives numbers a notation and no limits. The prelude's
-`BigDecimal` (the satisfier of `cap Decimal`,
+`BigDecimal` (the satisfier of `cap ExactDecimal`,
 [`stdlib.md` §4.15](../stdlib.md)) reads that notation exactly and
 keeps one representation per value, so `==` compares values:
 
@@ -141,14 +141,48 @@ match BigDecimal.parse("10e-1"):
 `parse` accepts the ECMA-404 grammar and nothing more (`+1`, `01` and
 `.5` are `not a number`); an exponent is never expanded, and one
 beyond `i64` is `out of range`. `show` prints the canonical text
-(`1.0` prints as `1`, `1e21` stays `1e21`). `toF64`, `toI64` and
-`toU64` give `some` only where the value fits; `fromF64(0.1)` is the
-decimal `0.1`, the shortest digits of the float. Generic code over
-`D is Decimal` calls the same members as `D.parse(text)` or
-`D.fromI64(n)`.
+(`1.0` prints as `1`, `1e21` stays `1e21`). `toI64` and `toU64` give
+`some` only where the value fits; `toF64` is the nearest `f64`, infinite
+beyond the largest; `fromF64(0.1)` is the decimal `0.1`, the shortest
+digits of the float. Generic code over `D is Decimal` calls the same
+members as `D.parse(text)` or `D.fromI64(n)` (the latter `with Overflow`,
+as through `Numeric`).
 
 Numbers compare too: `BigDecimal` satisfies `Ord` (`<`, `<=`) and
 `Substitutive`, so a `Json.Number` holds a value with both.
+
+## Fixed-size decimals
+
+Where sixteen digits are enough, as for prices, rates and amounts, the
+prelude's `Decimal64` ([`stdlib.md` §4.19](../stdlib.md)) is IEEE
+754 decimal64 in one `u64`: no allocation, and arithmetic in tens of
+cycles. `0.1 + 0.2 == 0.3` holds, results round to the nearest, the
+even digit on a tie, and an overflow performs `Overflow` rather than
+giving an infinity:
+
+```fixed
+fn price(text: String) -> Decimal64 =
+    Decimal64.parse(text).fold((d) -> d, (_) -> Decimal64.fromI64(0))
+
+fn main() -> () with Console + Overflow =
+    let total = price("19.99") * price("3")
+    Console.printLine(total.show())                           // prints 59.97
+    match Json.Number(total):                                 // a Json number that is a Decimal64
+        Json.Number(n) => Console.printLine(n.isInteger().show()) // prints false
+        _ => Console.printLine("not a number")
+```
+
+`Decimal64` satisfies both `Numeric` and `Decimal` (they share
+`fromI64`), so generic code over `T is Numeric` and over `D is Decimal`
+takes it, and so does `Json.Number`. A Json number is one type for the
+whole program, and `BigDecimal` and `Decimal64` give different results
+for a number of more than sixteen digits, so the program chooses
+([`type_system.md` Rule 6.5.5.a](../type_system.md)): building its
+numbers from `Decimal64`, as above, makes every Json number a
+`Decimal64`; building them from `BigDecimal` keeps every digit. A
+program that reads Json numbers and builds none, or builds them from
+both, is `E064`. Code that needs every digit asks for
+`is ExactDecimal`, which only `BigDecimal` satisfies.
 
 For parsing, pair the type with the `Fail` effect: a parser is a
 function `with Fail of String`, and the caller converts to the error

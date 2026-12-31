@@ -22,11 +22,38 @@ final case class MemberBodies(symbols: Map[(Span, String), SymbolId], runs: Map[
       case other              => other
     runs.get(self -> s.members.identity(member))
 
+  /** The body that operator or integer literal `t` runs on a value of type `on`, with its arguments: a member of
+    * `Numeric` (`a + b` its `add`, `-a` its `negate`, a literal its `fromI64`).
+    */
+  def ran(s: TyperState, t: Tree, on: Type): Option[(SymbolId, List[Tree])] =
+    val called = t match
+      case Trees.BinOp(op, l, r, _) => MemberBodies.operators.get(op).map((_, SymKind.Method, List(l, r)))
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, e, _) => Some(("negate", SymKind.Method, List(e)))
+      case lit: Trees.IntLit                            => Some(("fromI64", SymKind.StaticMethod, List(lit)))
+      case _                                            => None
+    for
+      (name, kind, args) <- called
+      numeric <- s.symbols.prelude.get("Numeric")
+      entry <- s.members.definedBy(numeric, kind, name).headOption
+      body <- of(s, on, entry.member.id)
+    yield body -> args
+
+  /** These bodies, the prelude's, with `more`, a program's. */
+  def ++(more: MemberBodies): MemberBodies = MemberBodies(symbols ++ more.symbols, runs ++ more.runs)
+
 object MemberBodies:
   val empty: MemberBodies = MemberBodies(Map.empty, Map.empty)
 
-  /** `symbols` with a symbol for each body among the program's `items`, before a round types them. */
-  def enter(symbols: SymbolTable, items: List[Tree]): (SymbolTable, MemberBodies) =
+  /** The member of `Numeric` that each arithmetic operator runs. */
+  private val operators =
+    import Trees.BinOperator.*
+    Map(Add -> "add", Sub -> "sub", Mul -> "mul", Div -> "div", Mod -> "rem")
+
+  /** `symbols` with a symbol for each body among the program's `items`, before a round types them. The prelude's own
+    * bodies (`prelude`) are the only ones that may run where they run: no program satisfies a prelude capability for a
+    * prelude type.
+    */
+  def enter(symbols: SymbolTable, items: List[Tree], prelude: Boolean = false): (SymbolTable, MemberBodies) =
     val members = MemberTables(symbols)
     val satisfactions =
       for
@@ -66,7 +93,7 @@ object MemberBodies:
         case (m, Some(from)) <- MemberTables.givenBodies(symbols, members)(cap, d)
       yield (Merges.named(symbols, d.typeName), m.id) -> byDefault.get(from.id)
     val runs = (mine.map((k, b) => k -> Some(b)) ++ inherited).groupMap(_._1)(_._2).collect {
-      case (key, bs) if own(symbols, key) && bs.distinct.sizeIs == 1 => key -> bs.head
+      case (key, bs) if (prelude || own(symbols, key)) && bs.distinct.sizeIs == 1 => key -> bs.head
     }
     (table, MemberBodies(symbolOf, runs.collect { case (key, Some(b)) => key -> b }))
 

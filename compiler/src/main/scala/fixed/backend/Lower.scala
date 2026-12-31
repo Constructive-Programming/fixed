@@ -282,6 +282,7 @@ final class Lower(
   def program: Either[List[Diagnostic], List[Fn]] = fixed.util.Deep.run {
     if !decls.contains("main") && roots.isEmpty then
       Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
+    else if unchosen.nonEmpty then Left(unchosen)
     else
       twoInstantiations()
       if decls.contains("main") then

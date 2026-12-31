@@ -191,7 +191,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
         else if tpe == Type.UnitType || tpe == Type.NeverType then Nil
         else if isFloat(tpe) then Nil
         else
-          val numeric = symbols.prelude.get("Numeric")
+          val numeric = symbols.prelude.get("FromInteger")
           val member = numeric.flatMap(c => symbols.membersOf(c).find(_.name == "fromI64"))
           val row = member.toList.flatMap(m => typeRow(symbols(m.id).info, l.span, ctx))
           val body = member.toList.flatMap(m => methodBodyIssues(tpe, numeric.get, m.id, Nil, ctx, l.span))

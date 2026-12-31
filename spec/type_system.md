@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.54
+**Status:** Draft v0.5.55
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.31.
-**Last revised:** 2026-12-29
+**Last revised:** 2026-12-30
+
+**Changes from v0.5.54.** New Rule 6.5.5.a (user's request of 2026-12-30, after the manifesto: "If a capability has more than one candidate, with distinct results or effects, the program must disambiguate"): a choice point whose candidates give different results, `BigDecimal` and `Decimal64` at a bound of `Decimal` (`spec/stdlib.md` Rule S4.15.f), is not decided by score; the program chooses, by the type of the values it builds, by a pin in the lock file or by the narrower bound `ExactDecimal`, else `E064`. Rule 4.1.a: a value of a data type that the program gives a field-local choice point restricts it to that type, as a body restricts a function's result (Rule 5.1.2); two such types leave no viable candidate. §8.5, case 3, says so.
 
 **Changes from v0.5.53.** New Rule 7.4.m (owner's decision of 2026-12-29): a data type that asks for `Parallel`, and whose shape can be shared out, gets `parMap` and `parFoldMap`. Before, it was `T010`. Rule 7.4.l: a satisfaction of `Parallel` asks for `Folding` too. Rule 7.4.h.2, as built: a member of a generic type that calls itself on a field needs its mark; before, a missing `rec` was not found there and a written one was `W118`.
 
@@ -214,7 +216,7 @@ data Color2 of N is Numeric:                   // N: chosen by each user of Colo
     RGB2(red: N, green: N, blue: N)
 ```
 
-A user who wants to choose writes the variable in `of`. Rules 5.9, 7.4.c and 7.4.d speak of `of` parameters, and a field-local variable is not one. It is never phantom, because it occurs in a field. It is never the target of an auto-derived `Functor`. An accessor of its field returns a value of the choice point's type.
+A user who wants to choose writes the variable in `of`. A program may also choose by what it builds: a value of a data type that a constructor call gives the field restricts the choice point to that type, as a body that constructs data restricts a function's result (Rule 5.1.2): `Json.Number(Decimal64.fromI64(30))` makes every Json number a `Decimal64`. Two such calls that give two data types leave no viable candidate (§6.5.3) *(as built, `E064`, Rule 6.5.5.a, where the bound is one of candidates that give different results; another bound is not decided by the slice, `B005`)*. Rules 5.9, 7.4.c and 7.4.d speak of `of` parameters, and a field-local variable is not one. It is never phantom, because it occurs in a field. It is never the target of an auto-derived `Functor`. An accessor of its field returns a value of the choice point's type.
 
 Reason: a per-value variable would need a witness in every cell. A per-use variable is an `of` parameter, which the user can already write.
 
@@ -1042,7 +1044,7 @@ Refinement caps (Marker class, §6.4) are viable iff their `prop` obligations ve
 
 **Refined fields.** A candidate whose variant refines a constructor-requirement parameter (Rule 8.1.a) is viable only if every abstract constructor call of the choice point passes arguments of the refined field types. The package records those argument types in the summary of the choice point, so that the link step can check them without bodies.
 
-If zero candidates are viable, the choice point has no representation: `error[E060]: no representation satisfies <bound set>`, listing each cap and the candidates that came closest. At package compile this is a compile error. At link it is a link error (`spec/compilation_model.md` Rule CM8.4). **This is the only error selection can report.**
+If zero candidates are viable, the choice point has no representation: `error[E060]: no representation satisfies <bound set>`, listing each cap and the candidates that came closest. At package compile this is a compile error. At link it is a link error (`spec/compilation_model.md` Rule CM8.4). **This is the only error selection can report**, besides candidates that give different results and that the program does not choose between (`E064`, Rule 6.5.5.a).
 
 #### 6.5.4 Scoring (Rule 6.5.4)
 
@@ -1095,9 +1097,27 @@ These rules rank candidates of *different* data types. Two satisfactions of the 
 
 Rules 1 and 2 apply at link, where the lock file is. A choice point decided at package compile has no lock file, and rules 3–6 decide it. Such a choice is invisible to the program (Rule 5.1.1, item 3).
 
-The only error is zero viable candidates (§6.5.3).
+The only error is zero viable candidates (§6.5.3), and the one of Rule 6.5.5.a.
 
 Reason: a tie between correct candidates is a question of speed, not of meaning, so stopping the build for it gives the user work without protecting anything. The lock file makes the outcome reproducible and visible instead.
+
+**Rule 6.5.5.a (Candidates that give different results).** The rules above choose among candidates that give the same results, so only speed is at stake. The manifesto requires more where they do not: "If a capability has more than one candidate, with distinct results or effects, the program must disambiguate which candidate is selected" (user's request of 2026-12-30). The prelude names the one such bound: a bound set that reaches `Decimal` and not `ExactDecimal`, whose satisfiers may round (`spec/stdlib.md` Rule S4.15.f). Its viable candidates give the same results only if all of them satisfy `ExactDecimal`. Where they do not and there are several, rules 2 to 6 do not apply, and the program chooses in one of three ways:
+
+1. it builds the values of the choice point from one candidate: a function's body that constructs a data type (Rule 5.1.2), or a constructor call that gives a value of a data type to a field-local choice point (Rule 4.1.a);
+2. a pin in the lock file (rule 1), at link;
+3. it writes the narrower bound where it writes the bound: `-> is ExactDecimal`, whose one prelude candidate is `BigDecimal`.
+
+Otherwise the choice point is `error[E064]` (class 16, `spec/reports.md` Rule RP5.5), at the first use of the choice point in the program, naming the candidates and these three ways. So is one whose values the program builds from two of its candidates. A program that never meets the choice point (it builds no `Json.Number` and matches none) is not affected.
+
+```fixed
+fn total(j: Json) -> String = match j:
+    Json.Number(n) => n.show()              // E064 if nothing below builds a number
+    _ => "none"
+
+fn price() -> Json = Json.Number(Decimal64.fromI64(1999))   // every Json number is a Decimal64
+```
+
+*As built:* the backend slice reports `E064` before it lowers the program, for a constructor call or a pattern of a variant with such a field and for a top-level `fn` whose body leaves such a result to selection; the link step reports it at a choice point of the program with no viable pin. A capability of the program cannot yet declare that its satisfiers give different results: the prelude's `Decimal` is the only one *(author's choice)*.
 
 #### 6.5.6 Commit
 
@@ -1930,7 +1950,7 @@ A call `Cap.ctor(args...)` resolves by the **expected type** at the call site: t
 
 1. **A concrete data type** `T` (`fn f() -> Maybe of u64 = Optional.some(42)`). The call resolves to the variant that the satisfaction of (`T`, `Cap`) maps to `ctor`. `T` is fixed as soon as its data type is known: at the field `cells: Array of A` of a generic constructor, the call builds an `Array` while `A` is still to be solved. Rule 8.4 picks the satisfaction. If no satisfaction of the pair is in scope, the call is a type error. Where the satisfaction is built in without a variant mapping (`Array satisfies Sequencing of A`), a static constructor requirement call (`Sequencing.cons`, `Sequencing.empty`) takes the expected type `T` as its result, selecting `T`'s own representation (the array's flat buffer, not a default sequence); at an expected bound that reaches the capability (`Bytes`, Rule 5.8.a) it takes that bound.
 2. **A type parameter** `R` of the enclosing function (`-> R is Optional of u64`). The call stays abstract. It resolves at the caller, through the capability table in `R`'s witness (Rule 5.1.2).
-3. **An anonymous bound** (`-> is Optional of u64`, a field `xs: is Optional of u64`), a bound on a parameter of the function the call is passed to, or no requirement at all (Rule 5.1.1, item 2). The call is a choice point (Rule 5.1.1, item 2), and representation selection decides it (§6.5). If the body also constructs a data type directly for the same result, that type is the choice (Rule 5.1.2). Several satisfying types are not an ambiguity here: they are the candidates. The only failure is zero viable candidates (§6.5.3).
+3. **An anonymous bound** (`-> is Optional of u64`, a field `xs: is Optional of u64`), a bound on a parameter of the function the call is passed to, or no requirement at all (Rule 5.1.1, item 2). The call is a choice point (Rule 5.1.1, item 2), and representation selection decides it (§6.5). If the body also constructs a data type directly for the same result, that type is the choice (Rule 5.1.2), and so is a data type that a constructor call gives a field-local choice point (Rule 4.1.a). Several satisfying types are not an ambiguity here: they are the candidates. The only failures are zero viable candidates (§6.5.3) and candidates that give different results, which the program does not choose between (Rule 6.5.5.a).
 
 The call's arguments are typed against the requirement's parameters. In case 1 they are also typed against the variant's fields, which may refine the parameters (Rule 8.1.a). In case 3 that check is part of viability (§6.5.3). In case 2 the caller's type fixes the variant.
 

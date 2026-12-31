@@ -67,7 +67,7 @@ object Ranges:
       case Type.TypeVar(id) if s.unifier.defaults.get(id).contains(f64) => s
       case Type.TypeVar(_) if constant(s, t)                            => folded(s, t, unsolved = true)
       case Type.TypeVar(id) if s.unifier.numericVars(id)                => unsolved(s, t, id, div)
-      case _ => kept(s, t, resolved, Resolution.Arith(true, div))
+      case _ => builderCall(kept(s, t, resolved, Resolution.Arith(true, div)), t, Some(resolved))
 
   /** The `checks` of operation `t` on `ty` that no rule removed: performed in code that runs; in a prop body, which
     * never runs, `E103` (`spec/properties.md` Rule P4.2).
@@ -101,7 +101,7 @@ object Ranges:
       case _ if ctx.erased         => s
       case Type.TypeVar(_)         => s.copy(assumed = (lit, false) :: s.assumed)
       case r if !requirement(s, r) => s
-      case _                       => perform(s, lit, true, false)
+      case r                       => builderCall(perform(s, lit, true, false), lit, Some(r))
 
   /** Whether an operation or a literal at `t` performs the requirement's row: at a type parameter or a capability, and at
     * a program's data type that satisfies `Numeric`, whose members the operation runs.
@@ -507,10 +507,12 @@ object Ranges:
   private[typer] def passed(params: List[SymbolId], args: List[Tree])(using ctx: Context): List[Argument] =
     params.zip(args).map((p, a) => (p, a, ctx.local))
 
-  /** The `fn` that call `t` names or the body of a member that it runs ([[MemberBodies]]), and each of its parameters
-    * with its argument. In a prop body, no member with a refined parameter, which its body takes as true.
+  /** The `fn` that call `t` names or the body of a member that it runs ([[MemberBodies]]), an operator or a literal of
+    * type `typed` too, and each of its parameters with its argument. In a prop body, no member with a refined parameter.
     */
-  private[typer] def run(s: TyperState, t: Tree)(using ctx: Context): Option[(SymbolId, List[Argument])] =
+  private[typer] def run(s: TyperState, t: Tree, typed: Option[Type] = None)(using
+      ctx: Context
+  ): Option[(SymbolId, List[Argument])] =
     def member(on: Option[Type], args: List[Tree]) =
       s.types.resolution(t).collect { case Resolution.CapMember(_, m) => m }
         .filterNot(m => ctx.erased && valueParams(s, s.members.identity(m)).exists(s.symbols.refinementsOf(_).nonEmpty))
@@ -519,7 +521,7 @@ object Ranges:
       case a: Trees.Apply      => callee(s, a).map(_ -> a.args)
       case m: Trees.MethodCall => member(s.typeOf(m.receiver), m.receiver :: m.args.toList.flatten)
       case c: Trees.StaticCall => member(s.staticSelf(c), c.args.toList.flatten)
-      case _                   => None
+      case _                   => typed.flatMap(s.bodies.ran(s, t, _))
     found.map((id, args) => (id, valueParams(s, id), args)).collect {
       case (id, params, args) if params.sizeCompare(args) == 0 =>
         id -> passed(params, args)
@@ -537,8 +539,8 @@ object Ranges:
     * summary, its parameters equal to the arguments, read in the caller's scope. A call in a prop body too: the callee's
     * table may remove its effects there, which must be shown absent (`spec/properties.md` Rule P4.2).
     */
-  def builderCall(s: TyperState, t: Tree)(using ctx: Context): TyperState =
-    run(s, t).fold(s) { (id, args) =>
+  def builderCall(s: TyperState, t: Tree, on: Option[Type] = None)(using ctx: Context): TyperState =
+    run(s, t, on).fold(s) { (id, args) =>
       val fits = !s.known.reaches(id, ctx.caller)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
       val taken = Option.when(fits)(s.known.summaries.get(id).orElse(now)).flatten

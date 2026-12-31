@@ -863,12 +863,12 @@ final private[qtt] class Walk(
         s"`${m.method}` may hand on a part of this value, which it only borrows, so it cannot take one that carries an obligation; use a `match`"
       )
 
-  /** The program's body that `member` runs on a value of type `of`. */
+  /** The program's body that `member` runs on a value of type `of`: not the prelude's, whose span names its file. */
   private def bodyOf(member: SymbolId, of: Option[Type]): Option[SymbolId] =
     for
       s <- unit.typing
       t <- of
-      body <- s.bodies.of(s, t, member)
+      body <- s.bodies.of(s, t, member) if s.symbols(body).span.file.isEmpty
     yield body
 
   /** A member whose body hands on a part of what it borrows, of a type that stands for an owner at call `m`. */

@@ -64,6 +64,25 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(nested), List(unused("Diverge")), "an alias of an alias")
     assertEquals(diags("fn f(x: u64, y: u64) -> u64 with DivideByZero = x.div(y)\n"), Nil, "u64's div: no MIN / -1")
 
+  test("Rule E3.6.c: a call on a prelude data type performs what the prelude's body performs"):
+    assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.negate()\n"), Nil, "its negate never overflows")
+    assertEquals(diags("fn f() -> BigDecimal = BigDecimal.fromI64(7)\n"), Nil)
+    assertEquals(diags("fn f() -> Decimal64 = Decimal64.fromI64(7)\n"), Nil)
+    assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = -x\n"), Nil, "an operator runs the member")
+    assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x.add(x)\n"), List(undeclared("Overflow", "f")))
+    assertEquals(diags("fn f(x: Decimal64) -> Decimal64 = x + x\n"), List(undeclared("Overflow", "f")))
+
+  test("Rule E3.6.c, item 1: an operator or a literal at a program's type has the row of the member it runs"):
+    val binary = "add sub mul div rem wrappingAdd wrappingSub wrappingMul wrappingDiv wrappingRem " +
+      "saturatingAdd saturatingSub saturatingMul saturatingDiv"
+    val block = "data M:\n    M(v: u8)\n\nM satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M = M.M(0)\n" +
+      binary.split(" ").map(m => s"    fn $m(other: M) -> M = self\n").mkString +
+      List("negate", "wrappingNegate", "saturatingNegate").map(m => s"    fn $m() -> M = self\n").mkString
+    assertEquals(diags(block + "fn f(x: M, y: M) -> M = -(x + y * x) / y % x - 5\n"), Nil)
+    val adding =
+      block.replace("fn add(other: M) -> M = self", "fn add(other: M) -> M with Overflow = M.M(self.v + other.v)")
+    assertEquals(diags(adding + "fn f(x: M) -> M = x + x\n"), List(undeclared("Overflow", "f")))
+
   test("Rule E3.6.c: a generic Numeric body performs the requirements' rows, whatever the type supplied"):
     val generic = "fn twice(x: N is Numeric) -> N = x + x\nfn g() -> f64 = twice(1.5)\n"
     assertEquals(diags(generic), List(undeclared("Overflow", "twice")))
