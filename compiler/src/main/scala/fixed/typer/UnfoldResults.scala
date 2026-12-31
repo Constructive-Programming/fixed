@@ -4,6 +4,8 @@ import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, Type}
 import fixed.source.Span
 
+import Lists.flatTraverse
+
 /** The refinement of what a derived `fold` gives of an `unfold` it is called on (`spec/effects.md` Rule E3.6.e, "Where a
   * refinement is established"). By induction on the value that the `unfold` builds: an integer field has the refinement
   * where each constructor that the step returns gives it one that has, and a recursive field is folded to a value that
@@ -13,13 +15,13 @@ object UnfoldResults:
 
   /** The constructors of the value that `D.unfold(…)` or `D.unfoldN(…)` builds. */
   private def built(s: TyperState, data: SymbolId, t: Tree): Option[List[Trees.StaticCall]] =
+    val variants = s.symbols.variantsOf(data).map(_.name).toSet
     def constructors(value: Tree): Option[List[Trees.StaticCall]] =
-      val found = Ranges.tails(value).filterNot(s.typeOf(_).contains(Type.NeverType)).map {
-        case Trees.StaticCall(_, Unfolding.skip, _, _)                              => Some(Nil)
-        case c: Trees.StaticCall if UnfoldTermination.isDataConstructor(s, c, data) => Some(List(c))
-        case _                                                                      => None
+      Ranges.returns(s, value).flatTraverse {
+        case Trees.StaticCall(_, Unfolding.skip, _, _) => Some(Nil)
+        case c: Trees.StaticCall if variants(c.method) => Some(List(c))
+        case _                                         => None
       }
-      Option.when(found.forall(_.isDefined))(found.flatten.flatten)
     for
       call <- Option(Trees.bare(t)).collect { case c: Trees.StaticCall => c }
       how <- Unfolding.layered(call.method)

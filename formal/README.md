@@ -75,6 +75,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   `mixed_ops_equiv`: on one prompt, linear, multishot and abortive operations dispatch by contract; the
   linear operation runs in place, the multishot one bubbles and resumes twice, the abortive one aborts
   without frames, and the optimized mixed machine agrees with the uniform direct and yield semantics.
+- `Handlers.lean`: which handlers resumed code finds (`spec/effects.md` Rules E7.4 and E7.8), with the register of the current
+  handlers that compiled code reads. `finds_nearest`: whatever a program did, with any number of continuations resumed anywhere, a
+  lookup finds the nearest handler on the stack where it runs, if a handler whose clause may resume elsewhere is a border.
+  `whole_is_wrong`: with a register that is saved whole and restored it does not.
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
@@ -130,7 +134,9 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   ANF rewrites under explicit purity, determinism, and duplicability assumptions, not a verified translation
   from the Scala pass or LLVM code generation.
 - `Measure.lean`: the measures of `spec/type_system.md` Rule 7.4.h. `remove`: a measure that rises at no call takes away the calls at which it
-  falls, and if the others end, all do. `fill_ends`, `kids_end`: two recursions the compiler refuses that do end.
+  falls, and if the others end, all do. `fill_ends`, `kids_end`: filling an array and
+  a walk over children in a list end. `fold_list`, `fold_tree`: what a `fold` builds weighs no more than what it folds, if no step gives
+  more than its variant weighs; `quick_ends`: so a quicksort ends.
 - `Packages.lean`: `export_needs_witness`, `at_instance` and `all_released`: what an interface must carry about witnesses and releases.
 - `Layout.lean`: how many words a value takes (`spec/compilation_model.md` Rules CM3.8 and CM3.9). `size_small`:
   every type has a size, of one to eight words, given those of its parameters. `size_subst`: code compiled once for all

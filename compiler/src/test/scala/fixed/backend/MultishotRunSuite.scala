@@ -216,7 +216,7 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
   test("an escaping multi-shot continuation closure can be invoked again after the handle returns"):
     val src = header +
       """data Saved:
-        |    Saved(step: () -> u64)
+        |    Saved(step: () -> u64 with Console)
         |
         |multishot effect Choose:
         |    fn flip() -> bool
@@ -655,6 +655,40 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
     check("multishot_evidence_strip", src, "3\n", in = List(Mode.Default, Mode.NoSpecialise))
     val text = ir("multishot_evidence_strip", src, Mode.Default)
     assert(!text.contains("fx_ev_"), text)
+
+  test("the clauses that code of a level reaches by name are not a cell of the frame, which ends before the level"):
+    val src = header +
+      """multishot effect Word:
+        |    fn word(s: String) -> String
+        |    fn tell(s: String, n: u64) -> ()
+        |
+        |multishot effect Many:
+        |    fn many(a: Array of String) -> Array of String
+        |
+        |rec fn times(n: u64, z: Y, f: Y -> Y) -> Y = if n == 0: z else: times(n - 1, z, f)
+        |
+        |fn main() -> () with Console =
+        |    let v = handle 1:
+        |        Many.many(_a) =>
+        |            let none = List.Nil
+        |            let all = none
+        |            let start = Maybe.Nothing
+        |            all.fold(start, (_r: Maybe of String, x: Array of String) ->
+        |                let y = resume(x)
+        |                y)
+        |        Word.word(_s) =>
+        |            let y = Maybe.Nothing
+        |            y
+        |        Word.tell(_s, _n) => resume()
+        |        return(_r) => Maybe.Nothing
+        |    Console.printLine("a")
+        |""".stripMargin
+    check("multishot_level_names", src, "a\n")
+    val calls = "@\"fx_u_handle\\.named[^\"]*\"\\((.*)\\)$".r.unanchored
+    val named = ir("multishot_level_names", src, Mode.Default).linesIterator.filter(_.contains("= call")).collect {
+      case calls(args) => args
+    }.toList
+    assertEquals(named, List(""))
 
   test("an outer abort escaping a local multishot clause resets fx_kframe on every iteration"):
     val src = header +

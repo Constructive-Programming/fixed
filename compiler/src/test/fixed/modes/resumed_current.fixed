@@ -1,0 +1,91 @@
+/// A clause resumes its operation under other handlers than those of the `handle`: the resumed code performs its
+/// operations under the handlers that are there at the `resume` (Rule E7.4).
+use std.io.Console
+
+multishot effect Gen:
+    fn gen(x: u64) -> u64
+
+effect Ask:
+    fn ask() -> u64
+
+effect Name:
+    fn name(s: String) -> String
+
+multishot effect Pick:
+    fn pick() -> u64
+
+effect Stop:
+    fn stop(s: String) -> !
+
+data Pair(a: u64, s: String, b: u64)
+
+fn run(f: () -> X) -> X = f()
+
+fn work() -> u64 with Gen + Ask = Gen.gen(10).wrappingAdd(Ask.ask())
+
+fn both() -> u64 with Gen + Pick = Gen.gen(10).wrappingAdd(Pick.pick())
+
+fn twice() -> u64 with Gen + Ask =
+    let x = Gen.gen(1)
+    let a = Ask.ask()
+    let y = Gen.gen(2)
+    let b = Ask.ask()
+    x.wrappingMul(1000).wrappingAdd(a.wrappingMul(100)).wrappingAdd(y.wrappingMul(10)).wrappingAdd(b)
+
+fn named() -> Pair with Gen + Name =
+    let s = Name.name("a")
+    let n = Gen.gen(1)
+    Pair.Pair(n, s.concat(Name.name("b")), n)
+
+fn stopped() -> String with Gen + Stop = if Gen.gen(1) == 1: Stop.stop("in") else: "none"
+
+fn shown(p: Pair) -> String = p.a.show().concat(p.s).concat(p.b.show())
+
+/// The function that is left of `work` after its operation, which asks each time it is called.
+fn suspended() -> (u64 -> u64 with Ask) with Ask =
+    handle work():
+        Gen.gen(_o) =>
+            let k = (x: u64) -> resume(x)
+            (x: u64) -> k(x)(0)
+        return(r) => (_x: u64) -> r
+
+fn escaped() -> (u64 -> u64 with Ask) =
+    handle suspended():
+        Ask.ask() => resume(1)
+
+fn main() -> () with Console =
+    let line = (s: String) -> Console.printLine(s)
+    let a = handle (handle work():
+        Gen.gen(o) => handle resume(o):
+            Ask.ask() => resume(2)):
+        Ask.ask() => resume(1)
+    line(a.show())
+    let b = handle (handle both():
+        Gen.gen(o) => handle resume(o):
+            Pick.pick() => resume(2).wrappingAdd(resume(3))):
+        Pick.pick() => resume(1).wrappingAdd(resume(1))
+    line(b.show())
+    let c = handle (handle twice():
+        Gen.gen(o) => handle resume(o):
+            Ask.ask() => resume(Ask.ask().wrappingAdd(1))):
+        Ask.ask() => resume(1)
+    line(c.show())
+    let d = handle (handle named():
+        Gen.gen(o) =>
+            let p = handle run(() -> resume(o)):
+                Name.name(s) => resume(s.concat("!"))
+            let q = resume(p.b.wrappingAdd(4))
+            Pair.Pair(p.a, p.s.concat(q.s), q.b)):
+        Name.name(s) => resume(s.concat("?"))
+    line(shown(d))
+    let e = handle (handle stopped():
+        Gen.gen(o) => (handle resume(o):
+            Stop.stop(s) => s.concat("ner")).concat(resume(2))):
+        Stop.stop(s) => s.concat("out")
+    line(e)
+    let k = escaped()
+    let f = handle k(5):
+        Ask.ask() => resume(2)
+    let g = handle k(5):
+        Ask.ask() => resume(3)
+    line(f.show().concat(" ").concat(g.show()))

@@ -1,6 +1,7 @@
 package fixed.typer
 
 import cats.Traverse
+import fixed.ast.Trees
 import fixed.core.*
 import fixed.diagnostics.DiagCode
 import fixed.source.Span
@@ -12,6 +13,20 @@ final case class Widened(row: EffectRow, more: EffectBound, at: Span)
   * by which a function with fewer effects fits where more are allowed.
   */
 private[typer] object Rows:
+
+  /** The types written on a clause's parameters (`HandlerParam`), translated in the clause's scope. */
+  def written(s: TyperState, c: Trees.OperationClause)(using
+      ctx: Context
+  ): (TyperState, List[Option[Type]]) =
+    if c.paramTypes.isEmpty then (s, c.params.map(_ => None))
+    else
+      Traverse[List].mapAccumulate(s, c.paramTypes) {
+        case (si, None)    => (si, None)
+        case (si, Some(t)) =>
+          val (table, ty, diags) = Namer.translate(si.symbols, ctx.frames, ctx.owner, t)
+          val (sj, rowed) = inferred(si.copy(symbols = table).report(diags), ty)
+          (sj, Some(rowed))
+      }
 
   /** The prelude's name of the row variable that stands in rows made while typing. No program can write it. */
   val key: String = "with"

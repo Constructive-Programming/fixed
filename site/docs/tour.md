@@ -220,9 +220,9 @@ untouched. `unfold` goes the other way and builds a value.
 
 A fold ends by its form, runs in bounded stack on a list, fuses with what
 builds the list, and is simple for the prover. A `rec fn` has to earn the
-same: it must take a part of its argument or count towards a bound.
-Otherwise it does not compile until its type says `with Diverge`, that it
-may never return.
+same: it must pass on something smaller than its argument, or count
+towards a bound. Otherwise it does not compile until its type says
+`with Diverge`, that it may never return.
 
 More: [Recursion is marked, and discouraged](cookbook/recursion-schemes.md#recursion-is-marked-and-discouraged).
 

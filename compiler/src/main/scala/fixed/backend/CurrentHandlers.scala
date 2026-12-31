@@ -7,11 +7,11 @@ private[backend] object CurrentHandlers:
 
   def runtime(f: String, args: List[Atom]): Rhs = Rhs.Call(f, args, runtime = true)
 
-  /** `fns` with the current handlers of before each `Catch` restored after it, if any function sets them. */
-  def restored(fns: List[Fn]): List[Fn] =
-    val used =
-      Core.calls(fns, "fx_ev_enter")
-    if !used then fns
+  /** `fns` with the current handlers of before each `Catch` restored after it, if any function sets them. Of a package
+    * (`isPackage`) one that it calls may.
+    */
+  def restored(fns: List[Fn], isPackage: Boolean): List[Fn] =
+    if !isPackage && !Core.calls(fns, "fx_ev_enter") then fns
     else
       val ids = Iterator.from(1)
       fns.map(f => f.copy(body = go(f.body, ids)))
@@ -53,35 +53,24 @@ private[backend] object CurrentHandlers:
 
   /** Remove evidence-stack plumbing that no remaining handler can observe.  If no function enters or puts a handler,
     * or reads the stack, capturing handlers need neither snapshots nor restores; `fx_ev_leave` is an unused unit let,
-    * and any snapshot value still passed to code that never reads it becomes a static empty cell. */
+    * and any snapshot value still passed to code that never reads it becomes a static empty cell. For a whole program:
+    * what a package calls may read the stack. */
   def stripUnusedEvidence(fns: List[Fn]): List[Fn] =
-    def calls(rhs: Rhs): Boolean = rhs match
-      case Rhs.Call(f, _, true) => f == "fx_ev_enter" || f == "fx_ev_put" || f == "fx_ev_get" || f == "fx_ev_rest"
-      case _                    => false
-    val active = fns.exists(f => Core.lets(f.body).exists((_, rhs) => calls(rhs)))
-    if active then fns
-    else
-      def used(x: Atom.Var, e: Expr): Boolean = e.freeVars.exists(_.name == x.name)
-      def go(e: Expr): Expr = e match
-        case Let(x, rhs, body) =>
-          val b = go(body)
-          rhs match
-            case Rhs.Call("fx_ev_leave", _, true) =>
-              if used(x, b) then Let(x, Rhs.Move(Atom.UnitC), b) else b
-            case Rhs.Call(f, _, true) if f == "fx_ev_now" || f == "fx_ev_snapshot" || f == "fx_ev_restore" =>
-              if used(x, b) then Let(x, Rhs.Con(0, Nil), b) else b
-            case _ =>
-              Let(x, rhs.mapBranches(go), b)
-        case Expr.Dup(x, b) =>
-          val inner = go(b)
-          Expr.Dup(x, inner)
-        case Expr.Drop(x, b) =>
-          val inner = go(b)
-          Expr.Drop(x, inner)
-        case Expr.Ret(_) => e
-      fns.map(f => f.copy(body = go(f.body)))
+    val active = List("fx_ev_enter", "fx_ev_put", "fx_ev_get", "fx_ev_rest", "fx_ev_outside", "fx_ev_go")
+      .exists(Core.calls(fns, _))
+    def without(x: Atom.Var, value: Rhs, b: Expr): Expr =
+      if b.freeVars.exists(_.name == x.name) then Let(x, value, b) else b
+    def strip(e: Expr): Expr = Core.rebuilt(e) {
+      case (x, Rhs.Call("fx_ev_leave", _, true), b) => without(x, Rhs.Move(Atom.UnitC), b)
+      case (x, Rhs.Call("fx_ev_now" | "fx_ev_snapshot" | "fx_ev_restore", _, true), b) =>
+        without(x, Rhs.Con(0, Nil), b)
+      case (x, rhs, b) => Let(x, rhs, b)
+    }
+    if active then fns else fns.map(f => f.copy(body = strip(f.body)))
 
-  /** Whether `body` is a capturing handler's after-body, which manages the evidence stack itself. */
+  /** Whether `body`, which follows a `Catch`, sets the current handlers itself: a capturing handler's after-body does,
+    * and code that runs at another level goes back.
+    */
   private def manages(body: Expr): Boolean =
     def go(e: Expr): Boolean = e match
       case Let(ab, call: Rhs.Call, Let(_, Rhs.If(cond, _, rest), _))
@@ -90,8 +79,8 @@ private[backend] object CurrentHandlers:
               case Atom.Var(n, _) => n == ab.name
               case _ => false) =>
         go(rest)
-      case Let(_, call: Rhs.Call, _) if call.fn == "fx_yield_catch" && call.runtime => true
-      case Let(_, _: Rhs.Catch, _)                                                  => false
-      case Let(_, _, b)                                                             => go(b)
-      case _                                                                        => false
+      case Let(_, call: Rhs.Call, _) if (call.fn == "fx_yield_catch" || call.fn == "fx_ev_back") && call.runtime => true
+      case Let(_, _: Rhs.Catch, _) => false
+      case Let(_, _, b)            => go(b)
+      case _                       => false
     go(body)

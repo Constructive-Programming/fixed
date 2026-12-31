@@ -14,6 +14,8 @@ The [extended suite](extended/README.md) adds Fibonacci, abortive handlers,
 generators, varying capture depths, repeated resumption, large arrays, BST
 enumeration, serial and parallel N-Queens and nested handlers.
 
+[Borders](borders/README.md) measures a `resume` under a handler that its clause puts around it.
+
 How much does expressing a computation with effects cost compared with writing
 the control flow by hand? [Fixed with handlers](effects.fixed) and
 [direct Fixed](direct.fixed) are paired for that comparison. See the [combined results](FIXED-RESULTS.md) for both builds and allocation counts.

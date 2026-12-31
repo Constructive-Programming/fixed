@@ -1,12 +1,12 @@
 package fixed.typer
 
-import fixed.ast.Trees
+import fixed.ast.{Tree, Trees}
 import fixed.compileCode
 import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
-/** Seed bounds of bounded unfolds (`UnfoldBounds`): what each step keeps as a case of a bounded loop, and the
-  * soundness limits of that induction (checked arithmetic is never discharged where a step may overflow).
+/** What a step of an `unfold` keeps of the integers in its seed (`UnfoldBounds`), and where that induction ends: no
+  * checked arithmetic loses its effect where a step may overflow.
   */
 class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
 
@@ -41,16 +41,18 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
 
   test("bounded unfoldN: a tuple seed keeps keys <= n and slots <= 35"):
     val s = typedUnit(treeStep(bstBody))
-    val bounds = s.unfoldBounds.values.flatMap(_.bounds).toList
-    val keys = bounds.find(_.path == ".0").getOrElse(fail(s"no keys bound in $bounds"))
-    val slots = bounds.find(_.path == ".1").getOrElse(fail(s"no slots bound in $bounds"))
-    assert(
-      keys.upperFrom.exists(_.tree match
-        case Trees.Ident("n", _) => true
-        case _                   => false),
-      keys
+    val shown = s.known.unfoldBounds.values.flatten.map { b =>
+      def code(t: Tree) = t match
+        case Trees.Ident(n, _)  => n
+        case Trees.IntLit(v, _) => v.toString
+        case _                  => "?"
+      val steps = b.limit.fold("")((t, _) => s" + ${b.rise} * (${code(t)} - 1)")
+      s"${b.path} ${b.op} ${b.base.fold(_.toString, (t, _) => code(t))}$steps"
+    }.toSet
+    assertEquals(
+      shown,
+      Set(".0 Le n", ".0 Ge n + -1 * (35 - 1)", ".1 Le 1 + 1 * (35 - 1)", ".1 Ge 1 + -1 * (35 - 1)")
     )
-    assertEquals(slots.upper, Some(BigInt(35)), slots)
 
   test("bounded unfoldN: a symbolic limit and a non-increasing component keep c <= x0"):
     val src =
@@ -88,18 +90,25 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
       "    else: 0\n"
     assertEquals(errors(src), Nil)
 
-  test("bounded unfoldN: a helper body may not capture a name it does not take as a parameter"):
-    val src = branches +
-      "fn mk2(x: u32) -> (u32, u32) = (x, 1 is u32)\n\n" +
-      "fn mk(x: u32) -> (u32, u32) = mk2(x)\n\n" +
-      "fn count(n: u32) -> u32 =\n" +
-      "    Branches.unfoldN(35, (n, 1 is u32), Branches.Answer(0), (state, build) ->\n" +
-      "        let (keys, slots) = state\n" +
-      "        if keys == 0: Branches.Answer(0)\n" +
-      "        else: Branches.Split(build(mk(slots + 1)), build(mk(slots + 1)))\n" +
-      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
-    val found = errors(src)
-    assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)
+  test("bounded unfoldN: a function that makes the next seed is read with what it is passed"):
+    def count(first: String, twice: String) =
+      s"""${branches}fn inner(x: u32, keys: u32) -> (u32, u32) = $twice
+         |fn made(slots: u32, y: u32) -> (u32, u32) =
+         |    let keys = slots
+         |    inner(y, keys)
+         |fn count(n: u32) -> u32 =
+         |    Branches.unfoldN(35, (n, $first is u32), Branches.Answer(0), (state, build) ->
+         |        let (keys, slots) = state
+         |        if keys == 0: Branches.Answer(0)
+         |        else: Branches.Split(build(made(keys, slots + 1)), build(made(keys, slots + 1)))
+         |    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))
+         |""".stripMargin
+    assertEquals(errors(count("1", "(keys, x)")), Nil)
+    assertEquals(errors(count("4294967290", "(keys, 1 is u32)")), Nil)
+    List(count("4294967290", "(keys, x)"), count("1", "(x, keys)")).foreach { p =>
+      val found = errors(p)
+      assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), s"$p $found")
+    }
 
   private val chain =
     "data Chain:\n    End(value: u32)\n    Next(value: u32, rest: Chain)\n\n"
@@ -123,6 +132,14 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
       "    ).fold((v) -> v, (v) -> v, (a, b) -> a.wrappingAdd(b))\n"
     val found = errors(src)
     assert(found.exists((code, msg) => code == DiagCode.E080 && msg.contains("Overflow")), found)
+
+  test("a seed that stays where it starts is found so in each round, also where one bound would give the other"):
+    val src = chain + "fn stays() -> u32 =\n" +
+      "    Chain.unfoldN(9, 1 is u32, Chain.End(0), (k, build) ->\n" +
+      "        if k == 0: Chain.Next(0, build(k.wrappingAdd(1)))\n" +
+      "        else: Chain.Next(100 / k, build(k))\n" +
+      "    ).fold((v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+    assertEquals(errors(src), Nil)
 
   private val board =
     "data Board:\n    State(rows: u32, cols: u32, left: u32, right: u32, bit: u32)\n\n" +
@@ -214,6 +231,7 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
       walk("if p < c: Path.Up(5000, build(p)) else: Path.First(c)", "(a) -> a, (t, r) -> t"),
       walk(usual, "(a) -> a, (t, r) -> r.wrappingAdd(1)"),
       walk(usual, "(a) -> 1001, (t, r) -> r"),
+      walk("if p < c: Path.Up(p, build(p)) else: other").replace("next: u64 -> u64)", "next: u64 -> u64, other: Path)"),
       walk(usual, form = "unfoldN(9, i, Path.First(1001), ")
     )
     breaks.foreach(p => assertEquals(errors(p).map(_._1).distinct, List(DiagCode.E107), p))

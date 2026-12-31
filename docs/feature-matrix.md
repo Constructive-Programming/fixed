@@ -28,7 +28,9 @@ slots: `effect`, `op`, `clause`, `next`, `rest`, `seq`) with O(1) counted snapsh
 theorems). General yielding, capturing and multi-shot clauses are implemented in the backend, including lowering through yield-bubbling
 frames, direct scalar operation dispatch (`fx_yield_start_op`/`fx_yield_start`), per-site monomorphic `fx.resume.<site>` dispatchers
 (and link-tagged closures in package mode), host/WASI/GPU runtime parity, cross-package linking, and lane-local capturing handlers in
-`tabulate` and `par` (`compiler/src/test/fixed/matrix/contracts.matrix` rows 287–299 report `yes`). This matrix was not re-measured, so
+`tabulate` and `par` (`compiler/src/test/fixed/matrix/contracts.matrix` rows 287–299 report `yes`). Since 2026-12-31 resumed code
+finds the handlers around `resume`, not those of the time when it was suspended (`spec/effects.md` Rule E6.4.b), modeled in
+`formal/Fixed/Handlers.lean`. This matrix was not re-measured, so
 its other cells report the 2026-12-26 compiler.
 
 | Mark | Meaning |
@@ -154,7 +156,7 @@ pattern, and the refined parameter of a lambda.
 | division by a constant argument | yes | · | **gap** |
 | refined argument | yes | yes | yes |
 | refined result, then `+ 1` | yes | **gap**: `E107`, the condition in its body proves no refinement (2026-12-29; it was accepted unproved) | **gap** |
-| a count up to a bound ends | yes | `T027` | · |
+| a count up to a bound ends (2026-12-31) | yes | yes, judged at the types of its calls | yes |
 | law of the program's own capability, `area() < 100` | yes, by the member's body | yes, where every satisfaction upholds it | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
 | callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)`, where a `u64` is expected | · | · | yes |
@@ -190,9 +192,14 @@ programs, the pure generic `a.set`, did not type check as written.)
 |---|---|---|
 | on parts, or by a measure | yes | yes |
 | `with Diverge` | yes | seq, or `E113` |
-| through a list of closures, or a member | `T027` | · |
+| through a list of closures, or a member, with nothing smaller | `T027`, rightly: it has no end | · |
 | through the children of a node, `List of R`, in a `fold` | yes | yes |
-| filling an array, `f(a.set(i, v), i + 1)` | `T027` | · |
+| filling an array, `f(a.set(i, v), i + 1)` | yes (2026-12-31) | yes |
+| by a count in a record, `f(St(s.k - 1, s.v))` | yes (2026-12-31) | yes |
+| on a list that gets shorter and is no part, `f(t.filter(p))` | yes (2026-12-31) | yes |
+| on one that may stay as long, `f(Cons(h + 1, t))` | `T027` | · |
+| by a counter of a type parameter's type | yes (2026-12-31) | yes |
+| an `unfold` between two ends, `build(At(lo, mid))` | yes (2026-12-31) | yes |
 | an `unfold` of a record that a `match` takes apart | yes | yes |
 | the same, the record read by its fields | yes | yes |
 | through data that holds a function of itself, also behind a capability | `E080` without `Diverge` | · |
@@ -406,11 +413,8 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 6 | A generic function: a condition proves no refinement and no invariant that says the same, and its entries are not read at the type of the call. That an operation at a type parameter keeps its effect is right, and no part of this gap (owner, 2026-12-30) | lost proofs | 2, 3 |
 
-**C. Recursions whose end is not seen.** They need `Diverge`, and with it they get no lanes.
-
-| # | Gap | Kind | Cut |
-|---|---|---|---|
-| 13 | Filling an array, `f(a.set(i, v), i + 1)` up to `a.size()`, is `T027`: the size of the result of `set` is not known there | refused | 5 |
+**C. Recursions whose end is not seen.** They need `Diverge`, and with it they get no lanes. None is open since 2026-12-31; what stays
+`T027` by design is listed in Rule 7.4.h of `spec/type_system.md`, "Not shown".
 
 **D. Lanes that are lost.** The result is right, and the work runs in order or the `par` is refused.
 
@@ -450,7 +454,8 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | the same, where `op` may overflow | `Reduce.assoc_unsigned`, `signed_differs`, `product_differs` | right for a checked unsigned sum, as built; **wrong for a signed one** (gap 18) and for a checked product, which stay in order |
 | a value so far that is an element × lanes | `Reduce.call_pick`, `call_first`, `last_differs`; `Results.join_take` | right for the first of the highest by a key and for the first match; **wrong for the last of the highest**, if each run starts with what the loop starts with, so that stays in order. The first match is not built |
 | measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
-| measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gap 13: the recursion ends, so to accept it is sound. The second is accepted since 2026-12-27 (`spec/type_system.md` Rule 7.4.h, case 1); it was gap 10 |
+| measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | both recursions end, so to accept them is sound (`spec/type_system.md` Rule 7.4.h, case 1) |
+| measures × `fold` and `filter` | `Measure.fold_list`, `fold_tree`, `quick_ends` | what a `fold` builds weighs no more than what it folds, if its step gives no more than the variant weighs: so a quicksort ends |
 | generics × packages | `Packages.export_needs_witness` | no code without the witness is right for two types with one representation, so an importer passes it |
 | generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
 | resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |
@@ -459,6 +464,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | counts × lanes that count for themselves | `Runtime.Fork.Ok.keep_step`, `Fork.run_join` | a proposal, not built: a lane may make the reference itself, at any moment, with one atomic addition |
 | effects × reuse, `race` × `par` | `Runtime.abort_drop_ok`, `Concurrent.quiet_unique` | an abort part-way frees what was built; `Concurrent` may not enter a lane |
 | resumption semantics × contracts | `Continuation.bubble_equiv`, `tail_resume_equiv`, `multishot_equiv`, `abort_interacts_cleanly`, `mixed_ops_equiv` | direct delimited and yield-bubbling agree; tail resume runs in place; multi-shot chains are immutable; aborts interact cleanly; mixed operations follow their per-operation contracts |
+| handlers × multi-shot `resume` | `Handlers.finds_nearest`, `whole_is_wrong` | resumed code finds the handlers where it runs, if a handler whose clause may resume elsewhere is a border of the register |
 | continuation cells × counts | `Runtime.capture_ok`, `dup_shot_ok`, `resume_unique_ok`, `resume_shared_ok`, `drop_unresumed_ok` | capturing, duplicating for another shot, resuming uniquely or shared, and dropping an unresumed chain preserve exact counts and leak nothing |
 | yield points × reuse and frames | `Runtime.excl_reuse_unsound`, `guarded_reuse_ok`, `frame_across_yield_unsound` | a value live across a yield needs guarded reuse; a `Frame` cell live across a reset must be promoted to `Heap` |
 

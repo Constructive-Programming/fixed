@@ -1,8 +1,14 @@
-/// A program with a clause that resumes twice still fills an array in lanes, which no operation suspends.
+/// A program with a clause that resumes twice still fills an array in lanes, which no operation suspends. The other array
+/// is filled by a function that an operation does suspend: `parFoldMap` never runs that one.
 use std.io.Console
 
 multishot effect Gen:
     fn gen(s: String) -> String
+
+multishot effect Size:
+    fn size(s: u64) -> u64
+
+fn made() -> Array of u64 with Size = Updating.tabulate(2, (i) -> Size.size(i))
 
 fn main() -> () with Console =
     let a = Updating.tabulate(4, (i) -> i) is Array of u64
@@ -10,3 +16,7 @@ fn main() -> () with Console =
     let v = handle Gen.gen("a"):
         Gen.gen(o) => resume(o).concat(resume("b"))
     Console.printLine(v)
+    let w = handle made():
+        Size.size(o) => resume(resume(o).size())
+    Console.printLine(w.show())
+    Console.printLine(a.parFoldMap((x) -> x.show()))

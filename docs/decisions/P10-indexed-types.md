@@ -2,6 +2,7 @@
 
 **Status:** Proposed, 2026-12-23. Nothing here is built, and stage 0 is not started. §13 lists what is decided and what is open.
 **Decided by the owner (2026-12-23):** Fixed takes this direction, since a prop is already a statement in the code with a status; shapes come before integers that carry their range; computed types are part of this document, as a step of representation selection (§9); a signature binds an index by its first use, with a warning for a name used once (§4); `_` means "some size" (§7); a satisfaction of an indexed capability may come from any package, and a contradiction is a compile error (§9.3).
+**Decided by the owner (2026-12-31):** a capability takes value parameters, `cap Row(s: Schema)` with types that satisfy it, in stage 5 and not before (§9).
 **Affects (when adopted):** `spec/type_system.md` (§4.1, §5.9, §6.5, Rules 6.3.1, 6.3.3, 7.3.a to 7.3.c, OQ-T3), `spec/properties.md` (Rules P3.2, P7.2), `spec/effects.md` (Rule E3.6.e), `spec/quantities.md` (Rule Q5.3), `spec/compilation_model.md` (Rules CM4.4, CM5.1, CM6.5, CM8.1, CM8.4), `spec/syntax_grammar.ebnf` (§10). It closes OQ-P7.5 of `docs/decisions/P7-stratified-verification.md`.
 
 ## Summary
@@ -189,7 +190,7 @@ Leaving the index out cannot mean this: `Bounded of N` already means the default
 
 ## 9. Selection by an index
 
-> **Today** (owner's decision of 2026-12-30): a capability has no arguments of its own, `cap Row(s: Schema)` is a function that generates a refinement, and no type satisfies one. So `Done satisfies Row(Schema.End)` is refused with `T010` (`spec/type_system.md` Rule 6.3.4). This section proposes otherwise and is not decided. If it is taken, stage 5 brings the form, and with it the check of the capability's laws at the index of each satisfaction.
+> **Today** (owner's decision of 2026-12-30): a capability has no arguments of its own, `cap Row(s: Schema)` is a function that generates a refinement, and no type satisfies one. So `Done satisfies Row(Schema.End)` is refused with `T010` (`spec/type_system.md` Rule 6.3.4). It stays refused until stage 5 (owner's decision of 2026-12-31), which brings the form of this section, and with it the check of the capability's laws at the index of each satisfaction.
 
 A **computed type** is a type that follows from a value: the type of a row from its schema, the type of the arguments from a format. Fixed already has a process that finds a type nobody wrote: representation selection (`spec/type_system.md` §6.5). It takes a bound, forms the pool of satisfactions, drops those that are not viable and scores the rest. An index adds one step before the score:
 
@@ -291,7 +292,7 @@ With the index in the bound, each branch must know that `s` is its pattern. A `m
 | 2 | sums, products, measures and `v.n` as terms, for refinements too; `E113` | `flat`, `turn`, `tail`; `below(xs.size())` |
 | 3 | `_` | `readVolume`; `walnut_fdk` with `Volume of (w, h, d)` and one refinement instead of twelve, no check and no 1 % more instructions than now |
 | 4 | indexes and invariants in the interface of a package | a `pub fn` over `Volume of (w, h, d)` used from another package; a call there that does not prove a premise is refused |
-| 5 | §9 for an index known when compiling: data values as index terms, patterns, the index step in the typer | `Format`: the wrong argument is refused at a known format; `Row`: a constant schema with two layouts, the score chooses, also when one of them comes from another package; two satisfactions in scope that contradict each other are `E114`; an unknown index stays opaque |
+| 5 | §9 for an index known when compiling: value parameters of a capability, `cap Row(s: Schema)`, and satisfactions at an index; data values as index terms, patterns, the index step in the typer | `Format`: the wrong argument is refused at a known format; `Row`: a constant schema with two layouts, the score chooses, also when one of them comes from another package; two satisfactions in scope that contradict each other are `E114`; an unknown index stays opaque |
 | 6 | the equation of a `match` branch for its types | `build` with `row: A is Row(done)`, for a schema from the input |
 
 Stage 5 needs stage 1 only, so it may come before 2, 3 or 4.
@@ -320,6 +321,10 @@ Decided by the owner on 2026-12-23:
 - ~~**OQ-P10.1 — How a signature binds an index.**~~ By its first use, as a type variable, with the warning of §4.
 - ~~**OQ-P10.2 — `_` for "some size".**~~ Yes, as in §7.
 - ~~**OQ-P10.5 — Who adds a satisfaction of an indexed capability.**~~ Any package. What counts is what is in scope, and a contradiction is a compile error (§9.3).
+
+Decided by the owner on 2026-12-31:
+
+- **Value parameters of a capability.** Yes, in stage 5 (§9). Until then a type that satisfies `Row(Schema.End)` is `T010`.
 
 Open:
 

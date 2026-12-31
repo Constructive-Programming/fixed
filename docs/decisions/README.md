@@ -30,7 +30,7 @@ parts of P1–P5, and [P12](P12-effect-rows.md) replaces P6 D14.
 | [P7 · Stratified verification](P7-stratified-verification.md) | Proposal for levels of verification | [Properties](../../spec/properties.md) |
 | [P8 · Property-based testing](P8-pbt-repositioning.md) | Revises the role of testing in reporting verification results | [Reports](../../spec/reports.md) |
 | [P9 · Algebraic properties](P9-algebraic-props.md) | Adopted design and implementation stages | [Properties](../../spec/properties.md) |
-| [P10 · Indexed types](P10-indexed-types.md) | Accepted direction for shapes and selection by index. See §13 for open questions. | [Type system](../../spec/type_system.md) |
+| [P10 · Indexed types](P10-indexed-types.md) | Accepted direction for shapes and selection by index; value parameters of a capability come in stage 5. See §13 for open questions. | [Type system](../../spec/type_system.md) |
 | [P11 · Metaprogramming](P11-metaprogramming.md) | Staged design, including what the compiler already derives | [Standard library](../../spec/stdlib.md) |
 | [P14 · Codata](P14-codata.md) | Built: types given by observation, and streams that fuse | [Type system](../../spec/type_system.md) §7.7 |
 | [P12 · Effect rows](P12-effect-rows.md) | Implemented change making rows part of the type | [Effects](../../spec/effects.md) and [type system](../../spec/type_system.md) |

@@ -43,6 +43,15 @@ object Reads:
         case ("Float", "truncateToU8")      => noted(truncation(s, t, VarType.U8))
         case _                              => s
 
+  /** `t` and the values that it is made of by `set`, each in its scope. */
+  def made(s: TyperState, t: Tree, scope: Map[String, SymbolId]): List[(Tree, Map[String, SymbolId])] =
+    val from = t match
+      case m: Trees.MethodCall if s.memberOf(m).exists(Set("Updating" -> "set", "Grid" -> "set")) =>
+        made(s, m.receiver, scope)
+      case Trees.Ascribed(a, _, _) => made(s, a, scope)
+      case _                       => s.letOf(t, scope).toList.flatMap(made(s, _, _))
+    (t, scope) :: from
+
   /** For `t`, the truncation of a float to a `vt`: whether the conditions known there show that it fits (Rule
     * E3.6.e.7). The row keeps `Overflow`.
     */

@@ -1,0 +1,17 @@
+/// Only code that never runs suspends here: the code of the `handle` is one call that performs nothing.
+use std.io.Console
+
+multishot effect Choose:
+    fn flip() -> bool
+
+fn coin() -> u64 with Choose = if Choose.flip(): 1 else: 2
+
+fn still(n: u64) -> u64 with Choose = n
+
+fn unused() -> u64 with Choose = coin()
+
+fn main() -> () with Console =
+    let v = handle still(20):
+        Choose.flip() => resume(true).wrappingAdd(resume(false))
+        return(x) => x.wrappingAdd(1)
+    Console.printLine(v.show())

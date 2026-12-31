@@ -71,15 +71,24 @@ private[fixed] object Unfolding:
       case StaticCall(_, "unfold" | "unfoldN", _, _) => true
       case _                                         => false
 
-  /** `choices` with what the state `typed` of `tree`, whose forms they chose, shows. */
+  /** `choices` with what the state `typed` of `tree`, whose forms they chose, shows; whether an `unfold` ends, only of
+    * code without an error.
+    */
   def revised(choices: Choices, tree: Tree, typed: TyperState): Choices =
+    val termination = UnfoldTermination(typed, tree)
+    def endless(at: Span, ends: => Boolean) = Option.when(typed.errors == 0 && !ends)(at)
     Trees.subtrees(tree).foldLeft(choices.copy(eager = choices.eager ++ Paras.eager(tree, typed))) {
       case (c, StaticCall(_, m, Some(args), at)) if layered(m).isDefined && reorders(typed, args) =>
         c.copy(ordered = c.ordered + at)
+      case (c, t @ StaticCall(_, m, Some(args), at)) if layered(m).exists(!_.bounded) && !choices.endless(at) =>
+        val data = typed.typeOf(t).collect { case Type.TypeRef(d, _) => d }
+        c.copy(endless = c.endless ++ endless(at, data.forall(termination.layered(_, args.last))))
       case (c, Apply(Ident(name, _), args, at)) if plain(name) =>
-        val endless = name == plainly && !UnfoldTermination.plain(typed, args.head, args.last)
         val row = Option.when(!c.rows.contains(at))(handled(typed, args.last)).flatten
-        c.copy(endless = if endless then c.endless + at else c.endless, rows = c.rows ++ row.map(at -> _))
+        c.copy(
+          endless = c.endless ++ endless(at, name != plainly || termination.plain(args.last)),
+          rows = c.rows ++ row.map(at -> _)
+        )
       case (c, _) => c
     }
 
@@ -95,18 +104,17 @@ private[fixed] object Unfolding:
       ))
     }.filter(_.effects.nonEmpty)
 
-  /** Whether function `f` has an effect besides the arithmetic ones and `Diverge`. A row that no type decided has no more
-    * than it shows.
+  /** Whether a function of type `f` has an effect besides the arithmetic ones and `Diverge`. A row that no type decided
+    * has no more than it shows.
     */
-  private[typer] def loud(s: TyperState, f: Tree): Boolean =
+  private[typer] def loud(s: TyperState, f: Type): Boolean =
     val quiet = ("Diverge" :: EffectTables.arithmetic).flatMap(s.symbols.prelude.get).toSet
-    s.typeOf(f).map(_.function).exists {
+    f.function match
       case Type.ArrowType(_, _, fx) =>
         Effects.expand(s, fx.effects).exists(e =>
           !quiet(e.sym) && !e.args.exists { case Type.TypeVar(_) => true; case _ => false }
         )
       case _ => false
-    }
 
   /** Whether a step among `args` has an effect besides the arithmetic ones, and a constructor it returns a
     * field with a call after a child: the layered form would run that call before the child is built.
@@ -125,7 +133,7 @@ private[fixed] object Unfolding:
         from >= 0 && (as.drop(from + 1).exists(runs) || fields(from) != self && runs(as(from)))
       case _ => false
     args.exists {
-      case f: LambdaExpr => loud(s, f) && Ranges.tails(f.body).exists(late)
+      case f: LambdaExpr => s.typeOf(f).exists(loud(s, _)) && Ranges.tails(f.body).exists(late)
       case i: IfExpr     => reorders(s, List(i.thenBranch, i.elseBranch))
       case _             => false
     }

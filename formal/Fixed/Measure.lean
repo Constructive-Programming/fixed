@@ -1,8 +1,8 @@
 /- Measures: why a recursion that `spec/type_system.md` Rule 7.4.h accepts ends.
 
    A state is a function of the cycle with its arguments; `call s t` says that `s` calls `t`. A measure is an integer
-   for each state. At a call it falls, being 0 or above before, or it does not rise. Not modelled: how the prover
-   shows this, and which measures the compiler tries. -/
+   for each state. At a call it falls, being 0 or above before, or it does not rise. A weight is one, and what a `fold`
+   says of it is below. Not modelled: how the prover shows this, and which measures the compiler tries. -/
 namespace Fixed.Measure
 
 variable {S : Type}
@@ -65,8 +65,7 @@ theorem resets : ¬Ends fun (s t : Int × Int) => t = (s.1 + 1, 0) ∨ t = (0, s
     | intro s _ ih => exact ih _ (.inl rfl)
   exact this (0, 0) (e _)
 
-/-- **Filling an array.** `f(a.set(i, v), i + 1)` up to `a.size()` ends, given that `set` keeps the size. The compiler
-    refuses it (`T027`, gap 13 of `docs/feature-matrix.md`) as it does not read the size of that argument. -/
+/-- **Filling an array.** `f(a.set(i, v), i + 1)` up to `a.size()` ends, given that `set` keeps the size. -/
 theorem fill_ends {A : Type} (size : A → Int) (set : A → Int → A) (keeps : ∀ a i, size (set a i) = size a) :
     Ends fun (s t : A × Int) => s.2 < size s.1 ∧ t = (set s.1 s.2, s.2 + 1) :=
   one (fun s => size s.1 - s.2) (by rintro ⟨a, i⟩ _ ⟨h, rfl⟩; simp only [keeps] at *; omega)
@@ -76,11 +75,55 @@ inductive Rose where
   | node (kids : List Rose)
 
 /-- **Children in a list.** An element of a list that is a part of a value is a part of it too. So a recursion over the
-    children ends, which is `T027` today (gap 10). -/
+    children ends. -/
 theorem kids_end : Ends fun (s t : Rose) => ∃ kids, s = .node kids ∧ t ∈ kids :=
   one (fun s => sizeOf s) (by
     rintro _ t ⟨kids, rfl, h⟩
     have := List.sizeOf_lt_of_mem h
     simp only [Rose.node.sizeOf_spec]; omega)
+
+/-- **The weight of what a `fold` of a list gives.** If the step adds at most one element, the result is no longer than
+    the list and the first value together. -/
+theorem fold_list {A B : Type} (step : A → List B → List B) (init : List B)
+    (adds : ∀ a r, (step a r).length ≤ r.length + 1) (xs : List A) :
+    (xs.foldr step init).length ≤ xs.length + init.length := by
+  induction xs with
+  | nil => simp
+  | cons a t ih => have := adds a (t.foldr step init); simp only [List.foldr_cons, List.length_cons]; omega
+
+/-- A quicksort calls itself with elements of the tail. -/
+theorem quick_ends (small : Int → Int → Bool) :
+    Ends fun (s t : List Int) => ∃ h r, s = h :: r ∧ t = r.foldr (fun x k => if small h x then x :: k else k) [] :=
+  one (fun s => s.length) (by
+    rintro _ _ ⟨h, r, rfl, rfl⟩
+    have := fold_list (fun x k => if small h x then x :: k else k) [] (by intro a k; split <;> simp) r
+    simp only [List.length_cons, List.length_nil] at *; omega)
+
+/-- A node weighs as many as it has branches, and what these weigh. -/
+inductive Bin where
+  | leaf
+  | node (l r : Bin)
+
+def Bin.weight : Bin → Nat
+  | leaf => 0
+  | node l r => 2 + l.weight + r.weight
+
+def Bin.fold {R : Type} (leaf : R) (node : R → R → R) : Bin → R
+  | .leaf => leaf
+  | .node l r => node (l.fold leaf node) (r.fold leaf node)
+
+/-- **The weight of what a derived `fold` gives.** `more` is what the step for a leaf gives. The one for a node may use
+    each result once at most (`p`, `q`), and gives `more` for each it uses and what else it makes, `c`, no more in all
+    than a node weighs and `more`. Then the result weighs at most the tree and `more`. -/
+theorem fold_tree (atLeaf : Bin) (atNode : Bin → Bin → Bin) (c p q : Nat) (hp : p ≤ 1) (hq : q ≤ 1)
+    (gives : ∀ l r, (atNode l r).weight ≤ c + p * l.weight + q * r.weight)
+    (fits : c + (p + q) * atLeaf.weight ≤ 2 + atLeaf.weight) (t : Bin) :
+    (t.fold atLeaf atNode).weight ≤ t.weight + atLeaf.weight := by
+  induction t with
+  | leaf => simp [Bin.fold]
+  | node l r hl hr =>
+    have := gives (l.fold atLeaf atNode) (r.fold atLeaf atNode)
+    simp only [Bin.fold, Bin.weight]
+    rcases (by omega : p = 0 ∨ p = 1) with rfl | rfl <;> rcases (by omega : q = 0 ∨ q = 1) with rfl | rfl <;> omega
 
 end Fixed.Measure

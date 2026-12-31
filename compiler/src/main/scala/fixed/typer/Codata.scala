@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.*
 import fixed.ast.Trees.*
-import fixed.core.{SymKind, SymbolId, SymbolTable}
+import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
 import fixed.diagnostics.DiagCode
 import fixed.source.Span
 
@@ -15,6 +15,11 @@ private[fixed] object Codata:
   def is(symbols: SymbolTable, data: SymbolId): Boolean =
     symbols(data).kind == SymKind.Data &&
       symbols.variantsOf(data).exists(_.name == Trees.codataVariant(symbols(data).name))
+
+  /** The type `t` of a codata value known as `pt` expects it, before the functions in it extend its row (Rule 7.7.b). */
+  def expecting(s: TyperState, t: Type, pt: Proto): TyperState = (t, pt.expected) match
+    case (Type.TypeRef(data, _), Some(e)) if is(s.symbols, data) => s.tryUnify(e, t).getOrElse(s)
+    case _                                                       => s
 
   /** Why an `unfold` of codata is not accepted: where, what, and how it is written. */
   final case class Refused(code: DiagCode, at: Span, what: String, how: String)

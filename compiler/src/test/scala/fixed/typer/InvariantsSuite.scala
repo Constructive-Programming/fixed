@@ -321,6 +321,25 @@ class InvariantsSuite extends munit.FunSuite:
     val bd = "fn f(b: BigDecimal) -> i64 = match b:\n    BigDecimal.Split(c, _) => 100 / c\n    _ => 0\n"
     assertEquals(undeclared(bd), Nil, "the prelude's `splitCanonical`: a coefficient is not zero")
 
+  test("Rule E3.6.d: a name that a pattern binds is a path of the value, at any depth"):
+    val code = s"${pos}data Q:\n    Q(k: u8, p: Pos)\ndata Two:\n    Two(p: Pos, q: Q)\n"
+    val of = (t: String) => (e: String) => s"${code}fn f(t: $t) -> u8 =\n    $e\n"
+    val shown = List(
+      of("(Pos, u8)")("match t:\n        (Pos.Pos(k), n) => n / k"),
+      of("(Pos, u8)")("let (Pos.Pos(k), n) = t\n    n / k"),
+      of("(Pos, u8)")("let (p, n) = t\n    n / p.k"),
+      of("Two")("match t.p:\n        Pos.Pos(k) => 10 / k"),
+      of("Two")("match t:\n        Two.Two(_, Q.Q(n, Pos.Pos(k))) => n / k"),
+      of("Pos")("let Pos{k: d} = t\n    10 / d"),
+      of("Q")("let Q{p: Pos.Pos(d), k: n} = t\n    n / d")
+    )
+    shown.foreach(c => assertEquals(undeclared(c), Nil, c))
+    val open = List(
+      of("Q")("let Q{p: Pos.Pos(n), k: d} = t\n    n / d"),
+      of("(Pos, u8)")("match t:\n        (Pos.Pos(k), n) => k / n")
+    )
+    open.foreach(c => assertEquals(undeclared(c), List(zero), c))
+
   test("Rule E3.6.d: a field read of a value without a name knows its invariants, or its fields"):
     val code = pos + "data Q:\n    Q(k: u8)\ndata Two:\n    Two(p: Pos, q: Q)\nfn two(t: Two) -> Two = t\n" +
       "fn q(k: u8) -> Q = Q.Q(k)\n"

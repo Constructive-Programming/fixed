@@ -5,7 +5,7 @@ import scala.collection.immutable.IntMap
 import cats.Traverse
 import dev.constructive.eo.generics.lens
 import fixed.ast.{Tree, Trees}
-import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.*
 import fixed.diagnostics.*
 import fixed.prover.Obligation
 import fixed.source.Span
@@ -42,12 +42,10 @@ final case class ClauseInfo(
   * errors are `E107` ([[typeErrors]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]).
   * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`;
   * `shown`: the laws of a size that a satisfaction's bodies show ([[OwnSizes]]). `bodies`: the program's member
-  * bodies, which a call may know as it knows a `fn`. `stepRows`: the row of the step of each plain `unfold` at a
-  * place ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call;
+  * bodies, which a call may know as it knows a `fn`. `choices`: what the typing before showed of each
+  * `unfold` ([[Unfolding.Choices]]). `invariants`: the props of each data type; `predicates`: what a condition may call;
   * `generators`: the props of each function that makes a capability ([[Invariants]]). `effectful`: the constants whose value performs an effect (`spec/type_system.md` Rule 5.13, item
-  * 2). `released`: the arithmetic effects that a `release` may perform, which no table removes. `fnBodies`: the
-  * declaration of each top-level `fn`; `unfoldBounds`: each bounded `unfold` of this round whose step keeps seed
-  * bounds ([[UnfoldBounds]]). `written`: the result as written of each `fn` whose body settled it ([[Results]]).
+  * 2). `released`: the arithmetic effects that a `release` may perform, which no table removes. `written`: the result as written of each `fn` whose body settled it ([[Results]]).
   * `knots`: the fields and operations whose use performs `Diverge` ([[Positivity]]). `locals`: the calls of each
   * local function, by its span; none where a use is no call ([[LocalCalls]]).
   */
@@ -96,11 +94,9 @@ final case class TyperState(
     ownSizes: OwnSizes.Table = Map.empty,
     shown: Set[(Span, String)] = Set.empty,
     bodies: MemberBodies = MemberBodies.empty,
-    stepRows: Map[Span, EffectRow] = Map.empty,
+    choices: Unfolding.Choices = Unfolding.Choices(),
     effectful: Set[String] = Set.empty,
     released: Set[SymbolId] = Set.empty,
-    fnBodies: Map[SymbolId, Trees.FnLike] = Map.empty,
-    unfoldBounds: Map[Span, UnfoldBounds.SeedFacts] = Map.empty,
     written: Map[SymbolId, Type] = Map.empty,
     imported: List[Imports.Laws] = Nil,
     ownLaws: List[(SymbolId, Trees.CapDecl)] = Nil,
@@ -151,6 +147,11 @@ final case class TyperState(
   def typeOf(tree: Tree): Option[Type] = types.get(tree).map(unifier.zonk)
 
   def contextOf(tree: Tree): Option[Context] = types.contextOf(tree)
+
+  /** What `t`, the name of a `let` in `scope`, is bound to, and the names there. */
+  def letOf(t: Tree, scope: Map[String, SymbolId]): Option[(Tree, Map[String, SymbolId])] = t match
+    case Trees.Ident(n, _) => scope.get(n).flatMap(lets.get)
+    case _                 => None
 
   /** The prelude's capability and its member that call `m` runs, by name. */
   def memberOf(m: Tree): Option[(String, String)] = types.resolution(m).collect { case Resolution.CapMember(_, id) =>

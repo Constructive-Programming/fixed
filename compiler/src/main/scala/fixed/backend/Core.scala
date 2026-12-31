@@ -279,7 +279,6 @@ object Core:
   def calls(fns: List[Fn], runtime: String): Boolean =
     fns.exists(f => lets(f.body).exists { case (_, Rhs.Call(`runtime`, _, true)) => true; case _ => false })
 
-  /** The codes of the closures that `f` makes. */
   def closures(f: Fn): List[String] = lets(f.body).collect { case (_, made: Rhs.Closure) => made.code }
 
   /** Every `let` of `e` that has code, branches included, in order. */
@@ -292,11 +291,14 @@ object Core:
       case Expr.Ret(_)                     => Nil
 
   /** `e` with `f` applied to the right-hand side of every `let`, branches included. */
-  def mapLets(e: Expr)(f: (Atom.Var, Rhs) => Rhs): Expr =
+  def mapLets(e: Expr)(f: (Atom.Var, Rhs) => Rhs): Expr = rebuilt(e)((x, rhs, b) => Expr.Let(x, f(x, rhs), b))
+
+  /** `e` with `f` in place of every `let`, given what it binds and what follows, both done. */
+  def rebuilt(e: Expr)(f: (Atom.Var, Rhs, Expr) => Expr): Expr =
     e match
-      case Expr.Let(x, rhs, body) => Expr.Let(x, f(x, rhs.mapBranches(mapLets(_)(f))), mapLets(body)(f))
-      case Expr.Dup(x, b)         => Expr.Dup(x, mapLets(b)(f))
-      case Expr.Drop(x, b)        => Expr.Drop(x, mapLets(b)(f))
+      case Expr.Let(x, rhs, body) => f(x, rhs.mapBranches(rebuilt(_)(f)), rebuilt(body)(f))
+      case Expr.Dup(x, b)         => Expr.Dup(x, rebuilt(b)(f))
+      case Expr.Drop(x, b)        => Expr.Drop(x, rebuilt(b)(f))
       case Expr.Ret(_)            => e
 
   /** `a` and `b` merged by key, `f` joining the values of a key in both; the smaller is added to the larger. */
@@ -408,10 +410,10 @@ object Core:
       case _                            => Nil
     }.toSet
 
-  /** The functions of `fns` that run: those `main` reaches, or all where there is no `main`. */
-  def running(fns: List[Fn]): Set[String] =
+  /** The functions of `fns` that run: those `main` and `roots` reach, or all where there is no `main`. */
+  def running(fns: List[Fn], roots: Iterable[String] = Nil): Set[String] =
     val byName = fns.map(f => f.name -> f).toMap
-    if byName.contains("main") then reach(Set("main"), byName) else byName.keySet
+    if byName.contains("main") then reach(roots.toSet + "main", byName) else byName.keySet
 
   /** Every function reachable from `from`, closures' code included. */
   def reach(from: Set[String], byName: collection.Map[String, Fn]): Set[String] =

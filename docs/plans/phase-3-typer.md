@@ -108,6 +108,9 @@ compiler/src/main/scala/fixed/
     TotalityConcrete.scala          — concrete receiver inference behind bounds and generic bodies
     TotalityTypes.scala             — shared type-shape helpers for the totality check
     Ranking.scala                   — whether the calls of a cycle end by measures: parts of parameters, counters (2026-12-26)
+    Weights.scala                   — the measure of a list or tree that gets smaller without being a part (2026-12-31)
+    Origins.scala                   — which part of which value a name stands for (2026-12-31)
+    UnfoldTermination.scala         — the next seeds of an `unfold`, for `Ranking` (Rule 7.4.i)
     TotalityReport.scala            — its cycles and T027 / T028 with their hints (split out, 2026-12-08)
     Unifier.scala                   — persistent substitution over TypeVars (M3)
     Members.scala                   — member lookup, instantiation, derived fold / unfold (M4)

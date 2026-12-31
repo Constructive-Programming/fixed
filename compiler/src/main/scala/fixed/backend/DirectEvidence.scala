@@ -42,8 +42,8 @@ private[backend] object DirectEvidence:
 
   private object GetPair:
     def unapply(rhs: Rhs): Option[(BigInt, BigInt)] = rhs match
-      case Rhs.Call("fx_ev_get", List(Atom.IntC(effect, _), Atom.IntC(op, _)), _) => Some(effect -> op)
-      case _                                                                      => None
+      case Rhs.Call("fx_ev_get", Atom.IntC(effect, _) :: Atom.IntC(op, _) :: _, _) => Some(effect -> op)
+      case _                                                                       => None
 
   /** Promote every bracket that satisfies the soundness conditions, one at a time until none is left. */
   def promote(fns: mutable.Map[String, Fn], yieldClosures: mutable.Set[String] = mutable.HashSet.empty): Unit =

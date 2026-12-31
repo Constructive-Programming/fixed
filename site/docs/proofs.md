@@ -37,7 +37,9 @@ library, that proves properties of small models of Fixed.
   (`abort_interacts_cleanly`). On one prompt, linear, multishot and
   abortive operations follow their own contracts, and the optimized
   mixed machine agrees with the uniform direct and yield-bubbling
-  semantics (`mixed_ops_equiv`). Together with the ten continuation-cell
+  semantics (`mixed_ops_equiv`). Resumed code finds the nearest
+  handler around `resume`, wherever and however often it is resumed
+  (`finds_nearest`). Together with the ten continuation-cell
   and local `fx_kframe` theorems below, all 15 continuation theorems are
   audited for custom axioms in `formal/Fixed/Audit.lean`.
 
@@ -169,9 +171,9 @@ library, that proves properties of small models of Fixed.
   end for lanes to give the sequential result, so `Diverge` may not enter one.
   A fold may be cut into runs if its operation is associative; a checked sum of
   unsigned numbers keeps its overflow then, and one of signed numbers does not.
-  The rule for recursions with counters accepts only recursions that end. An
-  interface of a package has to name the witnesses and the releases that its
-  importers need.
+  The rule for recursions with counters, or with lists that get shorter, accepts
+  only recursions that end. An interface of a package has to name the witnesses
+  and the releases that its importers need.
 
 The model of the runtime heap is also tested against the runtime itself: about 181 000 of
 its programs run on the C code, and on the GPU runtime compiled for the host, and every cell is compared after
