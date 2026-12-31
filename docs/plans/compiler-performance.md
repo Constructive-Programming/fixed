@@ -17,6 +17,8 @@ of at least 21 interleaved rounds after a warm-up round, and every run's output 
 | [Digits at the end of a text](#digits-at-the-end-of-a-text) | half the allocations of the decimal loop, at least 10% faster | kept: 4,000,002 to 2,000,002 allocations, 18.3% faster |
 | [First round apart](#first-round-apart) | checksum loop at least 10% faster, no failure moved | kept: about 30% faster |
 | [Conditional increment by a choice of 0 or 1](#conditional-increment) | `inversions` at least 10% faster | refused: 2.4% |
+| [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
+| [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
 
 ## Digits at the end of a text
 
@@ -69,3 +71,36 @@ It does not apply where a sum has no bound: `temps`, the direct subset sum and t
 depends on the data. On `bench/runtime/inversions` LLVM already chooses without a branch: 131,000 mispredicted branches in
 12.5 million rounds. Instructions stayed at 76.2 million, wall time went from 17.70 to 17.27 ms. Below the gate, so it
 was removed.
+
+## One store of proofs per compile
+
+A range goal is decided once per compile (`spec/effects.md` Rule E3.6.e). It was not: where the types show that an
+`unfold`, a `para` or a tested function needs another form ([`typer/Unfolding.scala`](../../compiler/src/main/scala/fixed/typer/Unfolding.scala)),
+`TyperPhase` types the whole unit again, and each time started with an empty store of results. The store now lasts for
+the whole compile, as it did for the rounds of one form. A goal is looked up by all that its proof reads, under one
+budget and one prover, so the result is that of a proof made again. Its counterexample keeps its values, so the messages
+are the same. Nothing is kept between compiles, and `props.lock` holds what it did.
+
+Of the 43 programs of `examples`, `bench/imaging` and `bench/runtime`, six are typed again and asked the prover again:
+
+| Program | goals decided | decided again | time to decide them again, s |
+|---|---:|---:|---:|
+| `mri_sense` | 568 | 706 | 8.0 |
+| `walnut_fdk` | 276 | 224 | 2.5 |
+| `lodopab_fbp` | 74 | 41 | 0.3 |
+| `02_collections` | 20 | 41 | 0.2 |
+| `inversions` | 14 | 14 | 0.1 |
+| `01_basics` | 6 | 6 | 0.0 |
+
+The time of a check, the median of 5 interleaved runs of each compiler. "Edited" is a changed divisor or size with the lock
+of the program before the edit. Messages and locks were equal in every run.
+
+| Program | first check, s | edited, s |
+|---|---:|---:|
+| `mri_sense` | 32.57 to 26.44 (-18.8%) | 39.42 to 26.90 (-31.8%) |
+| `walnut_fdk` | 15.74 to 13.14 (-16.5%) | 10.23 to 9.98 (-2.5%) |
+| `lodopab_fbp` | 6.80 to 6.73 (-1.1%) | 6.15 to 6.01 (-2.3%) |
+
+A check with the lock still decides goals that only an early round of typing has, since the lock holds those of the last
+round. A store that outlives a compile would answer them, but the compiler has no process that does, and to record them
+in `props.lock` would fill a reviewed file with goals of no final program. Neither was built.

@@ -35,10 +35,13 @@ object TyperPhase:
     if wrong.nonEmpty then Typed(plain, TyperState(Namer.bare), Nil, wrong)
     else
       val uses = ConstantUses(plain, external, unit.computed)
-      typed(unit, FieldFolds(PartFolds(uses, external.values.flatten)), required, later)
+      val recorded = PropsLock.recordedGoals(unit.reusable)
+      val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.recorded))
+      typed(unit, FieldFolds(PartFolds(uses, external.values.flatten)), required, later, goals)
 
   /** `written` typed with each `unfold` in the form that `choices` leaves it ([[Unfolding]]), and again where its types
     * show that one needs another; each of `tested` calls the version of its function that tests what `required` says.
+    * `goals` keeps what the prover found from one form to the next, as it does between rounds.
     */
   @scala.annotation.tailrec
   private def typed(
@@ -46,6 +49,7 @@ object TyperPhase:
       plain: Tree,
       required: Requirements,
       later: Later,
+      goals: RangeGoals,
       choices: Unfolding.Choices = Unfolding.Choices(),
       tested: Requirements.Calls = Map.empty
   ): Typed =
@@ -54,13 +58,11 @@ object TyperPhase:
     val tree = Unfolding(written, named, choices)
     val symbols = if tree eq written then named else Namer.index(tree, source.externalModules)._1
     val unit = source.written(tree)
-    val recorded = PropsLock.recordedGoals(unit.reusable)
-    val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.recorded))
     val state = rounds(tree, symbols, goals, Some(prelude), Some(unit -> later), choices)
     val needed = Unfolding.revised(choices, tree, state)
     val open = required.open(tree, state).removedAll(tested.keys)
-    if needed != choices then typed(source, plain, required, later, needed, tested)
-    else if open.nonEmpty then typed(source, plain, required, later, choices, tested ++ open)
+    if needed != choices then typed(source, plain, required, later, goals, needed, tested)
+    else if open.nonEmpty then typed(source, plain, required, later, goals, choices, tested ++ open)
     else
       val recursion = if state.errors == 0 then Totality.check(tree, state) else Nil
       val decided = goals.decided
