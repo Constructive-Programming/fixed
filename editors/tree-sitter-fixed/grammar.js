@@ -233,7 +233,7 @@ const declarations = {
 
 const blocks = {
   decl_block: $ => seq(':', choice($.block, $._statement)),
-  block: $ => seq($._indent, repeat1($._statement), $._dedent),
+  block: $ => seq($._indent, repeat1(seq($._statement, optional($._newline))), $._dedent),
   block_tail: $ => choice($._expression, $.block),
 };
 
