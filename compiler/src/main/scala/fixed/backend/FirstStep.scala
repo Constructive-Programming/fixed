@@ -15,10 +15,13 @@ import fixed.backend.Expr.{Let, Ret}
   */
 private[backend] object FirstStep:
 
-  private val mark = ":later"
+  private val mark = "@later"
 
-  /** The name of the rounds of loop `f` after the first; no name of a program has a colon. */
+  /** The name of the rounds of loop `f` after the first; what follows an `@` is no part of a program's name. */
   def later(f: String): String = f + mark
+
+  /** The loop whose later rounds `f` is. */
+  def loop(f: String): String = f.stripSuffix(mark)
 
   def isLater(f: String): Boolean = f.contains(mark)
 

@@ -583,7 +583,8 @@ object Versions:
     * `d`): a closure passed to a derived loop is one step deeper than the function that builds it,
     * any other closure is as deep, and a fused loop ([[Fusion]]) is one step deeper than its caller
     * (the second loop of a fused `fold`, `<loop>.up`, as deep as the first), and the direct copy of
-    * a closure's code ([[Steps]]) as deep as the code. Other functions are at depth 0.
+    * a closure's code ([[Steps]]), and the later rounds of a loop ([[FirstStep]]), as deep as the code. Other functions
+    * are at depth 0.
     */
   def depths(fns: List[Fn]): Map[String, Int] =
     val loops =
@@ -610,7 +611,7 @@ object Versions:
           from(code, k + (if steps(x.name) then 1 else 0), seen + code)
         case (_, Rhs.Call(h, _, false)) if Steps.isExplicit(h) && !seen(h) =>
           from(h, k + (if loops.exists(f.contains) then 1 else 0), seen + h)
-        case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !seen(g) =>
+        case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !FirstStep.isLater(g) && !seen(g) =>
           from(g, if g.startsWith(s"$f.") then k else k + 1, seen + g)
       }.foldLeft(Map(f -> k))(_ ++ _)
     val closures = all.collect {
@@ -618,7 +619,10 @@ object Versions:
       case (f, (_, Rhs.Call(g, _, false))) if Fusion.loop(g, f) => g
     }.toSet
     val explicit = fns.map(_.name).filter(Steps.isExplicit).toSet
-    val copies = (closures.map(c => Steps.direct(c) -> c) ++ explicit.map(h => h -> Steps.origin(h))).toMap
+    val later = fns.map(_.name).filter(FirstStep.isLater)
+    val copies =
+      (closures.map(c => Steps.direct(c) -> c) ++ explicit.map(h => h -> Steps.origin(h)) ++
+        later.map(h => h -> FirstStep.loop(h))).toMap
     val code = fns.map(_.name).filterNot(f => closures(f) || copies.contains(f) || explicit(f))
       .foldLeft(Map.empty[String, Int])((m, f) => m ++ from(f, 0, Set(f)))
     copies.flatMap((d, c) => code.get(c).map(d -> _)) ++ code

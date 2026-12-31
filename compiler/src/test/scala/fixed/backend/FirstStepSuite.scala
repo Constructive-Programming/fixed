@@ -102,3 +102,11 @@ class FirstStepSuite extends munit.FunSuite with EmitHarness:
         |""".stripMargin
     val _ = check("first_divisor", source, "4\nzero\n5\n4068\nno\n")
     assertEquals(later("first_divisor", source), None)
+
+  test("Rule CM5.4: the later rounds of a loop are as deep as the loop, so their requests weigh the same"):
+    val fns = List("main" -> "fused.1", "fused.1" -> FirstStep.later("fused.1"), FirstStep.later("fused.1") -> "one")
+      .map((f, g) =>
+        Fn(f, Nil, CType.Unit, Expr.Let(Atom.Var("x", CType.Unit), Rhs.Call(g, Nil, false), Expr.Ret(Atom.UnitC)))
+      )
+    val depth = Versions.depths(fns)
+    assertEquals(fns.map(f => depth.get(f.name)), List(Some(0), Some(1), Some(1)))
