@@ -72,7 +72,7 @@ object EffectTables:
     yield tb -> args
 
   /** The effects a table covers. */
-  val arithmetic: List[String] = List("Overflow", "DivideByZero")
+  val arithmetic: List[String] = List("Overflow", "DivideByZero", "Rounding")
 
   /** ponytail: more entries for one effect make it never removable, as composed tables grow; raise where needed. */
   private val limit = 32

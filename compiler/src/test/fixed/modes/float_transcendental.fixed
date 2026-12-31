@@ -5,17 +5,17 @@
 // members a table serves where the code is not specialised.
 use std.io.Console
 
-fn near(x: f64, want: f64) -> bool = (x - want).abs() < 0.000000000000001
+fn near(x: f64, want: f64) -> bool with Rounding = (x - want).abs() < 0.000000000000001
 
-fn nearS(x: f32, want: f32) -> bool = (x - want).abs() < 0.000001
+fn nearS(x: f32, want: f32) -> bool with Rounding = (x - want).abs() < 0.000001
 
-fn wave(x: F is Float + Numeric) -> F with Overflow = x.sin() * x.sin() + x.cos() * x.cos()
+fn wave(x: F is Float + Numeric) -> F with Arithmetic = x.sin() * x.sin() + x.cos() * x.cos()
 
-fn roundTrip(x: F is Float) -> F = x.exp().log()
+fn roundTrip(x: F is Float) -> F with Rounding = x.exp().log()
 
 fn down(x: F is Float) -> F = x.floor()
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let zero = 0.0 is f64
     let one = 1.0 is f64
     let half = 0.5 is f64

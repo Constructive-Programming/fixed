@@ -14,9 +14,9 @@ fn upto(n: u64) -> List of u64 =
 
 type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
 
-fn lineIntegrals(counts: is RandomAccess of (u16, u64)) -> Line =
+fn lineIntegrals(counts: is RandomAccess of (u16, u64)) -> Line with Rounding =
     Updating.tabulate(counts.size(), (i) -> -((counts.at(i).toF64() / 65535.0).log()))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let lines = lineIntegrals(U16s.U16s(Console.readAll()))
     Console.printLine(upto(lines.size()).fold(0.0, (acc, i) -> acc + lines.at(i)).show())

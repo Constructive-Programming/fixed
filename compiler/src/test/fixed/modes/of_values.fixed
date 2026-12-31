@@ -31,7 +31,7 @@ fn sum(xs: List of Low of (2, 9)) -> u64 with Overflow = xs.fold(0, (acc, x) -> 
 fn low(x: is Lowest) -> u64 = x.lowest
 fn tagged(t: Tag of ("mm", u64, -5)) -> String = t.name.concat(t.from.show())
 fn top(g: Gen of u8) -> u8 = g.hi
-fn topOf(_x: N is Numeric + Ord + Show, g: Gen of (N, 0, 100)) -> N with Overflow = g.hi
+fn topOf(_x: N is Numeric + Ord + Show, g: Gen of (N, 0, 100)) -> N with Arithmetic = g.hi
 fn small() -> i16 = 1
 fn flags(f: Flags) -> String = f.on.show().concat(f.f.show()).concat(f.c.show()).concat(f.q)
 
@@ -39,7 +39,7 @@ fn built() -> Low of (3, 5) with Console =
     Console.printLine("built")
     Low.Low(4)
 
-fn run() -> () with Console + Overflow + Fail of u64 =
+fn run() -> () with Console + Arithmetic + Fail of u64 =
     Console.printLine(s"${quotient(Low.Low(8), 80)} ${rest(Low.Low(8))} ${both(Low.Low(0))}")
     Console.printLine(s"${make(5).i} ${make(5).lo} ${built().lo}")
     let known = Low.Low(4)
@@ -92,7 +92,7 @@ fn more() -> () with Console =
     let p = Open.Open(1)
     Console.printLine(s"${p.a} ${two(Low.Low(2) is Low of (2, 4), Low.Low(3)).hi}")
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     more()
     handle run():
         Fail.fail(n) => Console.printLine(s"refused ${n}")

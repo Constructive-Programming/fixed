@@ -14,8 +14,8 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
     "    fn combine(other: Self) = Sum.Sum(self.n.wrappingAdd(other.n))\n\n"
 
   private def program(body: String, before: String): String =
-    s"$prelude${before}fn it(n: u64) -> u64 with Overflow = $body\n\n" +
-      "fn main() -> () with Console + Overflow + Decode =\n" +
+    s"$prelude${before}fn it(n: u64) -> u64 with Arithmetic = $body\n\n" +
+      "fn main() -> () with Console + Arithmetic + Decode =\n" +
       "    Console.printLine(it(u64.parse(Console.readLine()).fold((v) -> v, (_) -> 0)).show())\n"
 
   /** Whether the loop of `body`, a number made of `n`, is cut. */
@@ -102,7 +102,7 @@ class ReductionsSuite extends munit.FunSuite, EmitHarness:
     ).foreach { (before, is) =>
       val src = program("start(Updating.tabulate(4, (i) -> i), n)", before)
       assertEquals(
-        ir("reductions", src.replace("Overflow", "Overflow + OutOfBounds"), Mode.Default).contains("#runs"),
+        ir("reductions", src.replaceAll("Overflow|Arithmetic", "$0 + OutOfBounds"), Mode.Default).contains("#runs"),
         is,
         before
       )

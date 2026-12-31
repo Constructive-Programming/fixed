@@ -17,9 +17,19 @@ class DifferingResultsSuite extends munit.FunSuite:
       canonicalBounds = bounds,
       capabilityMembers = Map("Decimal" -> List("parse"))
     )
-    def cand(name: String, order: Int, bounds: Set[String]) =
-      Candidate(s"stdlib::$name", name, "stdlib", "stdlib", order, isBuiltin = true, satisfiedBounds = bounds)
-    val (big, small) = (cand("BigDecimal", 0, Set("Decimal", "ExactDecimal")), cand("Decimal64", 1, Set("Decimal")))
+    def cand(name: String, order: Int, bounds: Set[String], rounded: Set[String] = Set.empty) =
+      Candidate(
+        s"stdlib::$name",
+        name,
+        "stdlib",
+        "stdlib",
+        order,
+        isBuiltin = true,
+        satisfiedBounds = bounds,
+        roundedBounds = rounded
+      )
+    val big = cand("BigDecimal", 0, Set("Decimal", "ExactDecimal", "Show"))
+    val small = cand("Decimal64", 1, Set("Decimal", "Show"), rounded = Set("Decimal"))
     def select(
         bounds: List[String],
         lock: AppLock.LockFile = AppLock.Empty,
@@ -32,6 +42,8 @@ class DifferingResultsSuite extends munit.FunSuite:
         assertEquals((d.code, d.code.errorClass), (DiagCode.E064, 16))
         assert(d.message.contains("BigDecimal, Decimal64"), d.message)
       case other => fail(s"expected single E064 diagnostic, got $other")
+    assert(select(List("Show")).isRight, "neither rounds in a member of Show")
+    assert(select(List("Decimal"), cands = List(big, small.copy(roundedBounds = Set.empty))).isRight, "neither rounds")
     val pin = AppLock.Entry(
       "app::price::result",
       "stdlib::Decimal64",

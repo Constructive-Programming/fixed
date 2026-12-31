@@ -318,7 +318,7 @@ class EffectInstanceLinkSuite extends fixed.SlowTests:
         """use std.io.Console
           |use lib.{B, S, adder, applied, half, joined, many, turned, twice}
           |fn compose(f: u64 -> u64 with E, g: u64 -> u64 with E) -> (u64 -> u64 with E) = (x) -> g(f(x))
-          |fn main() -> () with Console + Overflow + Diverge =
+          |fn main() -> () with Console + Arithmetic + Diverge =
           |    let name = "n".concat("!")
           |    Console.printLine(twice(inspect((x) -> x * 7), 2).show())
           |    Console.printLine(compose(adder(5), (x) -> x * 7)(1).show())

@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.6.47
+**Status:** Draft v0.6.48
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-12-30
+**Last revised:** 2026-12-31
+
+**Changes from v0.6.47.** Rule Q5.13.a.1: `Rounding` may stand in a lane row, and asks nothing of the lane (`spec/effects.md` Rule E3.6.k).
 
 **Changes from v0.6.46.** Rule Q5.10.a: a `prop` in a block is a statement and drops no value. Before, as built, it was `W070`.
 
@@ -453,7 +455,7 @@ A side also depends on code before it where the *proof* of one of its operations
 
 Sites 1, 2 and 4 need no props. Each lane computes exactly the sub-result that sequential evaluation computes, and the node function combines the sub-results in the same order. A floating-point sum inside one element of a `tabulate` is computed in one lane, so its result does not change. Site 3 changes the association order, so its result differs from the sequential one unless `op` is associative. That is why it needs an operation of the machine that is, or props of the facts lane, `proved` or `assumed`: an open prop does not qualify (Rule P7.7.c). The props come from the static prover, which runs before this pass (§4). Floating-point addition is the standard case that is rejected: it is not associative, so the fold stays in order, whatever the size of the array. A program that accepts a sum that depends on the grouping asks for it with `parFoldMap` and a `Monoid` whose laws it assumes (`spec/stdlib.md` Rule S4.18).
 
-**Rule Q5.13.a.1 (lane row).** A **lane row** has only effects whose operations are all abortive (`spec/effects.md` Rule E3.3), such as `Overflow`, `DivideByZero`, `OutOfBounds` and `Fail of E`, with their handlers outside the fork. An effect the lane handles itself is not in the row. These never enter a lane: `Diverge`, since a lane that does not end would hide the abort of a lower one; an effect with an operation that returns, such as `Console`; `Cleanup` and any row with a resource obligation (Rule Q7.6); `Concurrent` (`spec/effects.md` Rule E4.7).
+**Rule Q5.13.a.1 (lane row).** A **lane row** has only effects whose operations are all abortive (`spec/effects.md` Rule E3.3), such as `Overflow`, `DivideByZero`, `OutOfBounds` and `Fail of E`, with their handlers outside the fork, and `Rounding`, which has no operation. An effect the lane handles itself is not in the row. These never enter a lane: `Diverge`, since a lane that does not end would hide the abort of a lower one; an effect with an operation that returns, such as `Console`; `Cleanup` and any row with a resource obligation (Rule Q7.6); `Concurrent` (`spec/effects.md` Rule E4.7).
 
 An effect row is a typing fact (`spec/effects.md` §5), not a prop, so "pure" needs no verification status. The row of a function type is all that a call through it performs: a parameter written without `with` has a row variable (`spec/effects.md` Rule E8.5), not an empty row. A row variable in the row of a lane is judged where the functions that it stands for are known, in the clones of the function: one that performs an unhandled operation that resumes is `E113`. A loop that calls a function not known at compile time stays sequential. A lane starts without current handlers (`spec/effects.md` Rule E7.8), but may install and handle its own local capturing or multi-shot handlers (`tabulate`, `par`), because the yield state, current handlers and `fx_kframe` area are thread-local (`LANE`) and reset on lane abort (`lane_try`); only an unhandled resuming effect escaping a lane is `E113`.
 
@@ -722,7 +724,7 @@ An argument meets an `exclusive` demand only if no other argument or capture of 
 ### 10.1 `examples/01_basics.fixed` — `fibIter`
 
 ```fixed
-fn fibIter(n: N is Numeric) -> N with Overflow + Diverge =
+fn fibIter(n: N is Numeric) -> N with Arithmetic + Diverge =
     Nat.unfold(n, (k: N, build) ->
         if k == 0:
             Nat.Zero

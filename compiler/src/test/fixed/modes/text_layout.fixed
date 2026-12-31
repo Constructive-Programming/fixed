@@ -3,7 +3,7 @@ use std.io.Console
 // `spec/stdlib.md` Rule S4.10.c: the layouts of `f"…"`, as C prints them, and the members that they call.
 fn line(n: N is Integral + Show, x: f64) -> String = f"$n%5d|$x%.2f"
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let (n, x) = (42, 3.14159)
     Console.printLine(f"$n%d|$n%5d|$n%05d|$n%-5d|${-42 is i64}%05d|100%%")
     Console.printLine(f"$x%f|$x%.0f|$x%8.3f|$x%-8.1f|$x%08.2f|$x%e|${12345.678}%.3e|${-0.001}%.2f")

@@ -11,7 +11,7 @@ data Opt:
 data Spot:
     At(x: u64, y: f64, name: String, turn: f64)
 
-fn spot(x: u64, degrees: f64, name: String) -> Spot =
+fn spot(x: u64, degrees: f64, name: String) -> Spot with Rounding =
     Spot.At(x.wrappingMul(x) % 1000, -0.0, name, (degrees * f64.pi / 180.0).cos())
 
 // Literals: a proof sees their numbers.
@@ -61,7 +61,7 @@ rec fn tree(d: u64, k: u64) -> u64 =
         let (a, b) = par (tree(d - 1, k), tree(d - 1, k.wrappingAdd(1)))
         a.wrappingAdd(b) % 1000003
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(shadowed(1).show())
     Console.printLine(local().show())
     Console.printLine(inner().show())

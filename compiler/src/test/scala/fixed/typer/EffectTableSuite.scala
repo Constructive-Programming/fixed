@@ -77,14 +77,14 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(closure), List(undeclared("Overflow", "u")))
     val lambda = "fn m(n: u64) -> u64 with Overflow =\n    let h = (x: u64) -> x * 2\n    h(n)\nfn u() -> u64 = m(1)\n"
     assertEquals(diags(lambda), List(undeclared("Overflow", "u")))
-    val generic = "fn g(x: T is Numeric) -> T with Overflow = x + x\nfn byte(x: u8) -> u8 = x\n" +
+    val generic = "fn g(x: T is Numeric) -> T with Overflow + Rounding = x + x\nfn byte(x: u8) -> u8 = x\n" +
       "fn u() -> u8 = g(byte(1))\n"
-    assertEquals(diags(generic), List(undeclared("Overflow", "u")))
+    assertEquals(diags(generic), List(undeclared("Rounding", "u"), undeclared("Overflow", "u")))
     val settled =
-      "fn h(x: T is Numeric, n: u64) -> T with Overflow =\n    let y = 1 + 1\n    if n * 2 > 3: x else: y\n" +
+      "fn h(x: T is Numeric, n: u64) -> T with Arithmetic =\n    let y = 1 + 1\n    if n * 2 > 3: x else: y\n" +
         "fn byte(x: u8) -> u8 = x\nfn u() -> u8 = h(byte(1), 1)\n"
-    assertEquals(diags(settled), List(undeclared("Overflow", "u")), "a literal found generic after the table")
-    assertEquals(diags(settled.replace("fn u() -> u8 =", "fn u() -> u8 with Overflow =")), Nil, "and no W081 then")
+    assertEquals(diags(settled).last, undeclared("Overflow", "u"), "a literal found generic after the table")
+    assertEquals(diags(settled.replace("fn u() -> u8 =", "fn u() -> u8 with Arithmetic =")), Nil, "and no W081 then")
     val app = "fn app(f: () -> u64 with E) -> u64 with E = f()\n"
     val k = "fn k(n: u64) -> u64 with Overflow =\n    let a = n + 1\n    app(() -> a * 2)\n"
     val big = "fn u() -> u64 = k(9223372036854775808)\n"

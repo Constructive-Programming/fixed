@@ -1,7 +1,7 @@
 // A function whose result is `C of T`, for a `C` and a `T` that the call gives: each part has the form of its own type.
 use std.io.Console
 fn each(xs: C is Functor of u64, f: u64 -> T) -> C of T = xs.map(f)
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let hs = each([1, 2, 3], (i) -> s"<$i>")
     Console.printLine(hs.fold("", (n: String, h) -> n.concat(h)))
     let fs = each([1, 2, 3], (i) -> i.toF64() * 1.5)

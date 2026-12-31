@@ -45,11 +45,11 @@ fn volume(
 fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 =
     v.cells.at((z * v.height + y) * v.width + x)
 
-fn doubled(p: Volume) -> Volume is sized(4, 4, 4) with Overflow =
+fn doubled(p: Volume) -> Volume is sized(4, 4, 4) with Arithmetic =
     let v = volume(p.width, p.height, p.depth, (i, j, k) -> voxel(p, i, j, k) * 2.0)
     volume(4, 4, 4, (_i, _j, _k) -> if v.width > 3 && v.height > 2 && v.depth > 1: voxel(v, 3, 2, 1) else: 0.0)
 
-fn main() -> () with Console + Decode + Overflow =
+fn main() -> () with Console + Decode + Arithmetic =
     let n = u64.parse("6").fold((n) -> n, (_) -> 0)
     let v = doubled(volume(n, 4, 5, (x, y, z) -> (x + y + z).toF64()))
     Console.printLine(voxel(v, 2, 3, 1).show())

@@ -269,6 +269,12 @@ final case class SymbolTable(
     val name = apply(id).name.stripPrefix("prelude.")
     if prelude.get(name).contains(id) then name else ""
 
+  /** Whether code of row `fx` does no more than give its value: the prelude's `Rounding` marks a value, and does nothing
+    * (`spec/effects.md` Rule E3.6.k).
+    */
+  def silent(fx: EffectRow): Boolean = fx.effects.forall(e => silent(e.sym))
+  def silent(effect: SymbolId): Boolean = prelude.get("Rounding").contains(effect)
+
   /** Whether no capability of the program or of its packages has a method `name`, which the prelude has. The prelude's
     * own capabilities do not count: `Decimal.toI64` gives an `Optional`, which no condition on a number can mean.
     */

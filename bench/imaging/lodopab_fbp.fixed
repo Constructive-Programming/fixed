@@ -33,20 +33,20 @@ fn readImage(start: u64, width: u64, height: u64, values: is Samples + atLeast(s
 // Half the side of the image and half the length of the detector, its diagonal, in metres.
 fn halfSide() -> f64 = 0.13
 
-fn halfDetector() -> f64 = halfSide() * (2.0).sqrt()
+fn halfDetector() -> f64 with Rounding = halfSide() * (2.0).sqrt()
 
 // The centre of cell `i` of `n` across [-half, half].
-fn centre(i: u64, n: u64, half: f64) -> f64 = (i.toF64() + 0.5) * 2.0 * half / n.toF64() - half
+fn centre(i: u64, n: u64, half: f64) -> f64 with Rounding = (i.toF64() + 0.5) * 2.0 * half / n.toF64() - half
 
 // The Ram-Lak filter in space, for detectors `step` apart, at distance k: 1/4 at 0, 0 at the even ones.
-fn ramLak(n: u64, step: f64) -> Line =
+fn ramLak(n: u64, step: f64) -> Line with Rounding =
     Updating.tabulate(n, (k) ->
         if k == 0: 0.25 / step
         else if k % 2 == 0: 0.0
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(sino: Image, step: f64) -> Image with Overflow =
+fn filtered(sino: Image, step: f64) -> Image with Arithmetic =
     let n = sino.width
     let h = ramLak(n, step)
     Grid.tabulate(n, sino.height, (d, k) ->
@@ -54,14 +54,14 @@ fn filtered(sino: Image, step: f64) -> Image with Overflow =
     )
 
 // The angle of row `k` of `n`, at the middle of its share of the half turn.
-fn angle(k: u64, n: u64) -> f64 = (k.toF64() + 0.5) * f64.pi / n.toF64()
+fn angle(k: u64, n: u64) -> f64 with Rounding = (k.toF64() + 0.5) * f64.pi / n.toF64()
 
-fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).cos())
+fn cosines(n: u64) -> Line with Rounding = Updating.tabulate(n, (k) -> angle(k, n).cos())
 
-fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).sin())
+fn sines(n: u64) -> Line with Rounding = Updating.tabulate(n, (k) -> angle(k, n).sin())
 
 // The image of side n; the data set's first axis, the row here, is the one the cosine goes with.
-fn backProjected(q: Image, n: u64, step: f64) -> Image with Overflow =
+fn backProjected(q: Image, n: u64, step: f64) -> Image with Arithmetic =
     let angles = q.height
     let (cs, sn) = (cosines(angles), sines(angles))
     let last = (q.width - 1).toF64()
@@ -86,7 +86,7 @@ fn notEmpty() -> cap of Values =
     prop some: Self.size() > 0
 
 // The peak signal-to-noise ratio of `a` against `truth`, in decibels.
-fn psnr(a: Values, truth: is Values + notEmpty() + sameSizeAs(a) else OutOfBounds) -> f64 =
+fn psnr(a: Values, truth: is Values + notEmpty() + sameSizeAs(a) else OutOfBounds) -> f64 with Rounding =
     let n = truth.size()
     let most = upto(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
     let least = upto(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
@@ -96,7 +96,7 @@ fn psnr(a: Values, truth: is Values + notEmpty() + sameSizeAs(a) else OutOfBound
     )
     10.0 * ((most - least) * (most - least) * n.toF64() / sum).log() / (10.0).log()
 
-fn main() -> () with Console + Overflow + OutOfBounds =
+fn main() -> () with Console + Arithmetic + OutOfBounds =
     let values = F32s.F32s(Console.readAll())
     let (angles, detectors) = (1000, 513)
     let side = 362

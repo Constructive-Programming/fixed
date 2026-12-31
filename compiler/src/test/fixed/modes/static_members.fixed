@@ -49,7 +49,7 @@ fn checked(x: T is FromN, n: u8) -> String = match T.check(n):
 
 fn wrapped(x: T is Wrap of u8) -> String = T.wrap(4).first().show().concat(T.kind().show())
 
-fn parsed(x: T is Parseable + Show, s: String) -> String = match T.parse(s):
+fn parsed(x: T is Parseable + Show, s: String) -> String with Rounding = match T.parse(s):
     Res.Good(v) => v.show()
     Res.Bad(e) => e.show()
 
@@ -57,7 +57,7 @@ fn one() -> u8 = 1
 
 fn top(x: T is Limits + Show) -> String = T.max.show()
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(K.nine().val().show())
     Console.printLine(made(K.K(0), 2))
     Console.printLine(checked(K.K(0), 5))

@@ -26,29 +26,29 @@ fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
     else if x + d - 2 >= n: n - 1
     else: x + d - 2
 
-fn gradient(n: u64) -> Image with Overflow =
+fn gradient(n: u64) -> Image with Arithmetic =
     Grid.tabulate(n, n, (x, y) -> ((x * 3 + y * 5 + x * y / 64) % 256).toF32())
 
 // The sum of the 5×5 neighbourhood of pixel (x, y), each weighed by `w` at its place.
-fn weighed(img: Image, w: is Values + ofSize(25), x: u64 is columnOf(img), y: u64 is rowOf(img)) -> f32 with Overflow =
+fn weighed(img: Image, w: is Values + ofSize(25), x: u64 is columnOf(img), y: u64 is rowOf(img)) -> f32 with Arithmetic =
     upto(5).fold(0.0, (acc, dy) ->
         let row = near(y, dy, img.height)
         upto(5).fold(acc, (a, dx) -> a + img.at(near(x, dx, img.width), row) * w.at(dy * 5 + dx))
     )
 
 // The Gaussian's 5×5 weights: products of 1 4 6 4 1, over 256.
-fn gaussian() -> is Line + ofSize(25) =
+fn gaussian() -> is Line + ofSize(25) with Rounding =
     let one = line(1.0, 4.0, 6.0)
     Updating.tabulate(25, (i) -> one.at(i / 5) * one.at(i % 5) / 256.0)
 
 fn line(a: f32, b: f32, c: f32) -> is Line + ofSize(5) =
     Updating.tabulate(5, (i) -> if i == 2: c else if i == 1 || i == 3: b else: a)
 
-fn blur(img: Image) -> Image with Overflow =
+fn blur(img: Image) -> Image with Arithmetic =
     let w = gaussian()
     Grid.tabulate(img.width, img.height, (x, y) -> weighed(img, w, x, y))
 
-fn sobel(img: Image) -> Image with Overflow =
+fn sobel(img: Image) -> Image with Arithmetic =
     Grid.tabulate(img.width, img.height, (x, y) ->
         let (l, r) = (near(x, 1, img.width), near(x, 3, img.width))
         let (up, down) = (near(y, 1, img.height), near(y, 3, img.height))
@@ -63,11 +63,11 @@ fn greatest(img: Values) -> f32 =
     upto(img.size()).fold(0.0, (m, i) -> if m.ieeeLt(img.at(i)): img.at(i) else: m)
 
 // The level of a value, of 256.
-fn level(v: f32, scale: f32) -> u64 with Overflow =
+fn level(v: f32, scale: f32) -> u64 with Arithmetic =
     let l = (v * scale).truncateToU64()
     if l < 256: l else: 255
 
-fn histogram(img: Values, scale: f32) -> is Counts + ofSize(256) with Overflow =
+fn histogram(img: Values, scale: f32) -> is Counts + ofSize(256) with Arithmetic =
     upto(img.size()).fold(zeros(), (h, i) ->
         let b = level(img.at(i), scale)
         let c = h.at(b)
@@ -83,15 +83,15 @@ fn cumulative(h: is Counts + ofSize(256)) -> is Counts + ofSize(256) with Overfl
         c.set(i + 1, next)
     )
 
-fn equalised(img: Values) -> Line with Overflow =
+fn equalised(img: Values) -> Line with Arithmetic =
     let scale = 255.0 / greatest(img)
     let cdf = cumulative(histogram(img, scale))
     let total = img.size().toF32()
     Updating.tabulate(img.size(), (i) -> cdf.at(level(img.at(i), scale)).toF32() * 255.0 / total)
 
-fn checksum(img: Values) -> f64 =
+fn checksum(img: Values) -> f64 with Rounding =
     upto(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
 
-fn main() -> () with Console + Decode + Overflow =
+fn main() -> () with Console + Decode + Arithmetic =
     let n = readSize()
     Console.printLine(checksum(equalised(sobel(blur(gradient(n))).pixels)).show())

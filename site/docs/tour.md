@@ -17,10 +17,10 @@ A function says what it does with a value, not which type holds it.
 ```fixed
 use std.io.Console
 
-fn total(numbers: is Folding of (Number is Numeric)) -> Number with Overflow =
+fn total(numbers: is Folding of (Number is Numeric)) -> Number with Arithmetic =
     numbers.fold(0, (sum, number) -> sum + number)
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     Console.printLine(total([3, 4, 5]).show())
     Console.printLine(total([0.5, 0.25]).show())
 ```
@@ -30,7 +30,8 @@ fn main() -> () with Console + Overflow =
 0.75
 ```
 
-`+` may overflow, and the type says so: `with Overflow`. A program that
+`+` may overflow, and on floats it rounds. The type says so: `Arithmetic`
+names `Overflow`, `DivideByZero` and `Rounding` together. A program that
 may fail in a way its type does not name is refused. No number type is
 named here, nor in the rest of this tour: each function asks for the
 capability it needs, such as `Numeric`, `Integral` or `Ord`. If you ask for
@@ -672,10 +673,10 @@ that does not fit its value is a compile error:
 ```fixed
 use std.io.Console
 
-fn row(name: String, share: Share is ToFloat, count: Count is Integral + Show) -> String =
+fn row(name: String, share: Share is ToFloat, count: Count is Integral + Show) -> String with Rounding =
     f"$name%-8s ${share.toF64()}%6.2f $count%05d"
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(row("walnut", 3.14159, 42))
     let side = 7
     Console.printLine(s"$side squared is ${side * side}")

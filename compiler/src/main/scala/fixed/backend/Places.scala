@@ -53,8 +53,8 @@ private[backend] trait Places:
           DiagCode.E064,
           span,
           s"the candidates of `${symbols.render(t)}` give different results (${cs.map(_.name).mkString(", ")}), and the " +
-            "program does not choose one: build its values from one type, pin one in the lock file, or require " +
-            "`ExactDecimal`"
+            "program does not choose one: build its values from one type, pin one in the lock file, or require a " +
+            "capability that only one of them has"
         )
     }
 

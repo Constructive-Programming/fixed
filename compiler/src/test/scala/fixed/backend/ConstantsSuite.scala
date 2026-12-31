@@ -11,7 +11,7 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
 
   test("a table of records is static data: a program that reads it allocates and counts nothing"):
     val src = head + "let table: is Sequencing + Folding of P = [P.P(1.5, 2), P.P(-0.5, 3)]\n" +
-      "fn main() -> () with Console = Console.printLine((table.fold(0.0, (a, p) -> a + p.x * p.k.toF64()) > 1.0).show())\n"
+      "fn main() -> () with Console + Rounding = Console.printLine((table.fold(0.0, (a, p) -> a + p.x * p.k.toF64()) > 1.0).show())\n"
     val counts = check("constant_table", src, "true\n")
     modes.foreach(m => assertEquals(List("allocs", "dups", "drops").map(counts(m)), List(0L, 0L, 0L), m))
     val text = ir("constant_table", src, Mode.Default)
@@ -66,24 +66,28 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule 6.5.5.a: a Json number is the decimal the program builds it from, and E064 where nothing chooses"):
     val show = "fn show(j: Json) -> String = match j:\n    Json.Number(n) => n.show()\n    _ => \"other\"\n\n"
-    val main = "fn main() -> () with Console + Overflow = Console.printLine(show(%s))\n"
+    val main = "fn main() -> () with Console + Arithmetic = Console.printLine(show(%s))\n"
     def src(body: String, arg: String) = s"use std.io.Console\n\n$show$body${main.format(arg)}"
     val text =
       "match Decimal64.parse(\"0.12345678901234567890\"):\n    Parsed.Ok(v) => v\n    Parsed.Err(_) => Decimal64.fromI64(0)"
-    check("json_decimal64", src(s"fn d() -> Decimal64 = $text\n\n", "Json.Number(d())"), "0.1234567890123457\n")
+    check(
+      "json_decimal64",
+      src(s"fn d() -> Decimal64 with Rounding = $text\n\n", "Json.Number(d())"),
+      "0.1234567890123457\n"
+    )
     val e064 = (body: String, arg: String) =>
       Backend.build(Native.compiled("<unit>", src(body, arg))).fold(identity, _ => Nil).filter(_.isError)
     val unchosen = List(
       "" -> "Json.Null",
       "fn b() -> Json = Json.Number(BigDecimal.fromI64(2))\n\n" -> "Json.Number(Decimal64.fromI64(1))",
-      "fn s() -> is Decimal + Show = Decimal.fromU64(7)\n\n" -> "Json.Null"
+      "fn s() -> is Decimal + Show with Rounding = Decimal.fromU64(7)\n\n" -> "Json.Null"
     )
     unchosen.foreach { (body, arg) =>
       val problems = e064(body, arg)
       assertEquals(problems.map(_.code).distinct, List(DiagCode.E064), body + arg)
       assert(problems.head.message.contains("(BigDecimal, Decimal64)"), problems.head.message)
     }
-    val exact = "fn s() -> is ExactDecimal + Show = ExactDecimal.fromU64(7)\n\n"
+    val exact = "fn s() -> is ExactDecimal + Show with Rounding = ExactDecimal.fromU64(7)\n\n"
     check("exact_decimal", src(exact, "Json.Number(BigDecimal.fromU64(s().toU64().fold((n) -> n, () -> 0)))"), "7\n")
 
   test("equal cells of two constants are one"):
@@ -129,6 +133,7 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
     val floats = List("x + y", "x - y", "x * y", "x / y", "-x", "x.sqrt()", "y.floor()", "y.abs()", "x.ieeeLt(y)")
     val integers = List("x.wrappingAdd(y)", "x.wrappingSub(y)", "x.wrappingMul(y)", "x < y", "x >= y", "x / 7", "x % 7")
     val truths = Set("x.ieeeLt(y)", "x < y", "x >= y")
+    val rounds = Set("x + y", "x - y", "x * y", "x / y", "x.sqrt()")
     val numbers = List("f64" -> "0.7, -2.45", "f32" -> "0.7, -2.45").map(floats -> _) ++
       List("u8" -> "200, 77", "i8" -> "-128, 77", "i64" -> "-9223372036854775808, 3", "u64" -> "3, 5").map(integers ->
         _)
@@ -136,11 +141,11 @@ class ConstantsSuite extends munit.FunSuite, EmitHarness:
     val (code, prints) = cases.zipWithIndex.map { case ((op, t, args), i) =>
       val result = if truths(op) then "bool" else t
       (
-        s"fn f$i(x: $t, y: $t) -> $result = $op\nlet c$i: $result = f$i($args)\n",
+        s"fn f$i(x: $t, y: $t) -> $result${if rounds(op) then " with Rounding" else ""} = $op\nlet c$i: $result = f$i($args)\n",
         s"    Console.printLine(c$i.show())\n    Console.printLine(f$i($args).show())\n"
       )
     }.unzip
-    val src = s"use std.io.Console\n\n${code.mkString}\nfn main() -> () with Console =\n${prints.mkString}"
+    val src = s"use std.io.Console\n\n${code.mkString}\nfn main() -> () with Console + Rounding =\n${prints.mkString}"
     val (warnings, _) = Backend.build(Native.compiled("<unit>", src)).fold(ds => fail(ds.toString), identity)
     assertEquals(warnings, Nil)
     val (exit, out, err) = run("constant_ops", src, "", Mode.Default)

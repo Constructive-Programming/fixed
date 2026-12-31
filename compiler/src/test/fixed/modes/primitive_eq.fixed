@@ -23,7 +23,7 @@ fn atMost(a: N is PartialOrd, b: N) -> bool = a <= b
 data P:
     P(x: f64)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let nan = 0.0 / 0.0
     Console.printLine(same(1.0, 1.0).show())
     Console.printLine(same(nan, nan).show())

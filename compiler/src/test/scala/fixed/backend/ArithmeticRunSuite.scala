@@ -69,38 +69,38 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     }
 
   test("in generic code the position is the generic operation's, through its table or in a clone"):
-    val src = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+    val src = header + "fn twice(x: N is Numeric) -> N with Arithmetic = x + x\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(twice(byte(100)).show())\n    Console.printLine(twice(byte(200)).show())\n"
     aborts("generic_add", src, "200\n", overflow("x + x"))
-    val lit = header + "fn more(x: N is Numeric) -> N with Overflow = x + 300\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+    val lit = header + "fn more(x: N is Numeric) -> N with Arithmetic = x + 300\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(more(1).show())\n    Console.printLine(more(byte(1)).show())\n"
     aborts("generic_literal", lit, "301\n", overflow("300"))
-    val conv = header + "fn conv(n: i64, x: N is Numeric) -> N with Overflow = N.fromI64(n)\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn word(x: u64) -> u64 = x\n\nfn main() -> () with Console + Overflow =\n" +
+    val conv = header + "fn conv(n: i64, x: N is Numeric) -> N with Arithmetic = N.fromI64(n)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn word(x: u64) -> u64 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(conv(255, byte(1)).show())\n    Console.printLine(conv(300, byte(1)).show())\n"
     aborts("narrowing", conv, "255\n", overflow("N.fromI64(n)"))
     val unsigned = conv.replace("conv(300, byte(1))", "conv(-1, word(1))")
     aborts("to_unsigned", unsigned, "255\n", overflow("N.fromI64(n)"))
-    val handled = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
+    val handled = header + "fn twice(x: N is Numeric) -> N with Arithmetic = x + x\n\n" +
       "fn halves(x: N is Numeric, y: N) -> N with Arithmetic = x / y + x % y\n\n" +
-      "fn safeTwice(x: u8) -> u8 =\n    handle twice(x):\n        Overflow.overflow() => 0\n\n" +
+      "fn safeTwice(x: u8) -> u8 with Rounding =\n    handle twice(x):\n        Overflow.overflow() => 0\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(halves(byte(255), byte(16)).show())\n" +
       "    Console.printLine(safeTwice(byte(100)).show())\n    Console.printLine(safeTwice(byte(200)).show())\n"
     val _ = check("generic_handled", handled, "30\n200\n0\n")
 
   test("Rule CM4.6: a table entry checks at the position its caller passes; one level, two, a closure"):
-    val twice = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
-      "fn outer(x: N is Numeric) -> N with Overflow = twice(x) - x\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+    val twice = header + "fn twice(x: N is Numeric) -> N with Arithmetic = x + x\n\n" +
+      "fn outer(x: N is Numeric) -> N with Arithmetic = twice(x) - x\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(outer(byte(100)).show())\n    Console.printLine(outer(byte(200)).show())\n"
     aborts("table_two", twice, "100\n", overflow("x + x"))
     val outer = twice.replace("x + x", "x * 1").replace("twice(x) - x", "twice(x) + x")
     aborts("table_outer", outer, "200\n", overflow("twice(x) + x"))
-    val nested = header + "fn f(x: N is Numeric, y: N) -> N with Overflow = (x * y) + x\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+    val nested = header + "fn f(x: N is Numeric, y: N) -> N with Arithmetic = (x * y) + x\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(f(byte(10), byte(10)).show())\n    Console.printLine(f(byte(20), byte(20)).show())\n"
     aborts("table_nested", nested, "110\n", overflow("x * y"))
     val zero = header + "fn half(x: N is Numeric, y: N) -> N with Arithmetic = x / y\n\n" +
@@ -109,8 +109,8 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(outer(byte(100), byte(5)).show())\n    Console.printLine(outer(byte(1), byte(0)).show())\n"
     aborts("table_zero", zero, "20\n", Panic("integer division by zero", "x / y"), plain = true)
     val closure = header +
-      "fn total(xs: List of N, z: N is Numeric) -> N with Overflow = xs.fold(z, (a, b) -> a + b)\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "fn total(xs: List of N, z: N is Numeric) -> N with Arithmetic = xs.fold(z, (a, b) -> a + b)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(total([byte(100), byte(100)], byte(0)).show())\n" +
       "    Console.printLine(total([byte(200), byte(100)], byte(0)).show())\n"
     aborts("table_closure", closure, "200\n", overflow("a + b"), plain = true)
@@ -130,7 +130,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     /** With a `handle` of `Overflow` in the program, every check aborts (`fx_abort_arith`) with it. */
     val handled = twice.replace(
       "fn byte",
-      "fn safe(x: u8) -> u8 =\n    handle twice(x):\n        Overflow.overflow() => 0\n\nfn byte"
+      "fn safe(x: u8) -> u8 with Rounding =\n    handle twice(x):\n        Overflow.overflow() => 0\n\nfn byte"
     )
       .replace(
         "    Console.printLine(outer(byte(100))",
@@ -153,9 +153,9 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
 
   test("a handler reached only through a closure or a table entry catches"):
     val src = header + "fn safe(x: u8) -> u8 =\n    handle x + x:\n        Overflow.overflow() => 0\n\n" +
-      "fn sum(a: N is Numeric, b: N) -> N = a.checkedAdd(b).fold((v) -> v, () -> a)\n\n" +
+      "fn sum(a: N is Numeric, b: N) -> N with Rounding = a.checkedAdd(b).fold((v) -> v, () -> a)\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn each(xs: List of u8) -> u8 = xs.fold(1, (_acc, x) -> safe(x))\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(each([200]).show())\n" +
+      "fn main() -> () with Console + Rounding =\n    Console.printLine(each([200]).show())\n" +
       "    Console.printLine(each([100]).show())\n    Console.printLine(sum(byte(200), byte(100)).show())\n" +
       "    Console.printLine(sum(byte(20), byte(10)).show())\n"
     val _ = check("arith_reached", src, "0\n200\n200\n30\n")
@@ -483,7 +483,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     ).replace("M.M(", "W.W(").replace("self.n.", "self.a.").replace("other.n)", "other.a)")
 
   test("§4.9: a program's Numeric type runs: an immediate, a generic one, in generic code and in guards"):
-    val use = "fn twice(a: T is Numeric) -> T with Overflow = a + a * 2\n\n"
+    val use = "fn twice(a: T is Numeric) -> T with Arithmetic = a + a * 2\n\n"
     val m = header + "data M:\n    M(n: i64)\n\n" + numeric + use +
       "fn f(m: M) -> u8 with Overflow =\n    match m:\n        x if x - 1 == (3 is M) => 2\n" +
       "        x if (x + x * 2).n > 10 => 1\n        M.M(k) if -m == M.M(k) => 3\n        _ => 0\n\n" +
@@ -496,7 +496,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     val _ = check("numeric_immediate", m, "16\nnone\n123\n0\n")
     assert(ir("numeric_immediate", m, Mode.Default).contains("@\"fx_u_M satisfies Numeric: add\"(i64"), "M is an i64")
     val w = header + "data W of (A is Numeric):\n    W(a: A)\n\n" + generic + use +
-      "fn lift(n: i64) -> T is Numeric with Overflow = T.fromI64(n)\n\n" +
+      "fn lift(n: i64) -> T is Numeric with Arithmetic = T.fromI64(n)\n\n" +
       "fn main() -> () with Console + Overflow + Arithmetic =\n    let x = W.W(5 is i32)\n" +
       "    Console.printLine((twice(x) - -x / W.W(3) % x).a.show())\n    let u = (7 is W of u8) + 1\n" +
       "    Console.printLine(u.a.show())\n    let c = match u.checkedMul(W.W(200)):\n" +

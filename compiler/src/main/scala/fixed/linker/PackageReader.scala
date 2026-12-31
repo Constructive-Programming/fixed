@@ -141,6 +141,7 @@ object PackageReader:
           dt <- reqField(o, "typeName").flatMap(_.asStr)
           cap <- reqField(o, "capName").flatMap(_.asStr)
           ts <- optStr(o, "tableSymbol").map(_.getOrElse(""))
+          rounds <- optBool(o, "rounds").map(_.contains(true))
           propStatuses <- decodeMap(o.get("propStatuses"))((_, jv) => jv.asStr)
         yield
           val (repr, ws, card, assumed) = dataTypes.getOrElse(dt, ("cell", "", "unknown", Nil))
@@ -153,6 +154,7 @@ object PackageReader:
             satisfactionPackage = pkgName,
             declarationOrder = idx,
             satisfiedBounds = Set(cap),
+            roundedBounds = Set(cap).filter(_ => rounds),
             failedContracts = failed,
             footprintBytes = fp,
             localityScore = loc,
@@ -291,6 +293,7 @@ object PackageReader:
         order <- optNum(m, "declarationOrder").map(_.map(_.toInt).getOrElse(idx))
         builtin <- optBool(m, "isBuiltin").map(_.getOrElse(false))
         bounds <- decodeList(m.get("satisfiedBounds"))(_.asStr).map(_.toSet)
+        rounded <- decodeList(m.get("roundedBounds"))(_.asStr).map(_.toSet)
         refProps <- decodeMap(m.get("refinementProps"))((_, jv) => jv.asStr).map(_.toList.sortBy(_._1))
         claims <- decodeObjList(m.get("costClaims")) { (cm, _) =>
           for
@@ -320,6 +323,7 @@ object PackageReader:
         declarationOrder = order,
         isBuiltin = builtin,
         satisfiedBounds = bounds,
+        roundedBounds = rounded,
         refinementProps = refProps,
         costClaims = claims,
         failedContracts = failed,

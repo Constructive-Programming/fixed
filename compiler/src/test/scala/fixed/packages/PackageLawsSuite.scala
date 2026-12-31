@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 import fixed.SlowTests
 import fixed.diagnostics.{DiagCode, Diagnostic}
 import fixed.driver.{CompiledPackage, PackageCompiler}
+import fixed.linker.PackageReader
 import fixed.prover.PropStatus
 
 /** The props of a dependency's capability as obligations of a program's own types (`spec/properties.md` Rules P3.1.b
@@ -113,3 +114,19 @@ class PackageLawsSuite extends SlowTests:
       assertEquals(top.unit.props, Nil)
       assertEquals(top.warnings, Nil)
     }
+
+  test("Rule 6.5.5.a: the interface says which satisfaction rounds, so the link finds the results that differ"):
+    def linked(near: String) = withTempDir { dir =>
+      val types = "Self.fn of2(a: f64, b: f64) -> Self"
+      val code = s"pub cap Half extends Mean\n\npub cap Mean:\n    $types with Rounding\n\n" +
+        "pub data Exact:\n    Exact(a: f64, b: f64)\n\npub data Near:\n    Near(m: f64)\n\n" +
+        s"pub Exact satisfies Mean:\n    $types = Exact.Exact(a, b)\n\npub Near satisfies Half:\n    $types = $near\n"
+      val exported = built(dir, "lib", code, Nil).fold(e => fail(e.message), _.artifact.interface)
+      exported.exports.satisfies.map(s => s.typeName -> s.rounds).toMap ->
+        PackageReader.parseInterface(PackageCodec.interfaceJson(exported), isRoot = true).map(_.candidates)
+          .fold(e => fail(e), _.map(c => c.dataType -> c.roundedBounds).toMap)
+    }
+    val (rounds, read) = linked("Near.Near((a + b) / 2.0)")
+    assertEquals(rounds, Map("Exact" -> false, "Near" -> true))
+    assertEquals(read, Map("Exact" -> Set.empty, "Near" -> Set("Half")))
+    assertEquals(linked("Near.Near(a)")._1, Map("Exact" -> false, "Near" -> false))

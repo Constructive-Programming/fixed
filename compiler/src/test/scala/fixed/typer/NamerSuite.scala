@@ -21,9 +21,9 @@ class NamerSuite extends munit.FunSuite, TyperTestSupport:
       triples(table),
       List(
         ("greet", SymKind.Fn, "String -> () with Console"),
-        ("fibIter", SymKind.Fn, "N -> N with Overflow + Diverge"),
-        ("printFibs", SymKind.Fn, "u64 -> () with Console + Overflow + Diverge"),
-        ("main", SymKind.Fn, "() -> () with Console + Decode + Overflow + Diverge"),
+        ("fibIter", SymKind.Fn, "N -> N with Overflow + DivideByZero + Rounding + Diverge"),
+        ("printFibs", SymKind.Fn, "u64 -> () with Console + Overflow + DivideByZero + Rounding + Diverge"),
+        ("main", SymKind.Fn, "() -> () with Console + Decode + Overflow + DivideByZero + Rounding + Diverge"),
         ("name", SymKind.ValueParam, "String"),
         ("N", SymKind.TypeParam, "is Numeric + Eq"),
         ("n", SymKind.ValueParam, "N"),

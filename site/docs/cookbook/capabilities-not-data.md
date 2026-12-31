@@ -15,15 +15,18 @@ A bound `is Folding of (N is Numeric)` admits any collection that can
 be folded:
 
 ```fixed
-fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =
+fn sum(numbers: is Folding of (N is Numeric)) -> N with Arithmetic =
     numbers.fold(0, (acc, x) -> acc + x)
 ```
 
 This compiles. Called on `[1, 2, 3]` it gives `6`, and on
 `[1.5, 2.0]` it gives `3.5`. Integer `+` performs the effect
-`Overflow` when the result leaves the range of the type
-([`effects.md` §3.6](../effects.md)), so generic code over
-`N is Numeric` declares it.
+`Overflow` when the result leaves the range of the type, and `+` on
+floats performs `Rounding`, since the result is the nearest value of
+the type ([`effects.md` §3.6](../effects.md)). Generic code over
+`N is Numeric` may do either, so it declares both. `Arithmetic` is the
+name of `Overflow`, `DivideByZero` and `Rounding` together, and a
+function that declares it may perform any of the three.
 
 A capability can declare constructors with `Self.fn`, so code can
 build values of it as well as read them. These two declarations are
@@ -98,7 +101,7 @@ pointer, so a loop over its fields reads memory in order. A bound of the two
 selects the array ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
 
 ```fixed
-fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
+fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with Rounding =
     Updating.tabulate(n, (i) -> i.toF32() * 0.5)
 ```
 
@@ -162,7 +165,7 @@ its signature says that `f` gets positions only, and a type that writes
 its own `tabulate` has to prove that of each call of `f`:
 
 ```fixed
-fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
+fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with Rounding =
     Updating.tabulate(a.size(), (i) -> a.at(i) * 2.0)
 ```
 
@@ -261,7 +264,7 @@ says what you do with it and not how it is stored:
 data Ellipse:
     Ellipse(value: f64, a: f64, b: f64, cos: f64, sin: f64)
 
-fn ellipse(value: f64, a: f64, b: f64, degrees: f64) -> Ellipse =
+fn ellipse(value: f64, a: f64, b: f64, degrees: f64) -> Ellipse with Rounding =
     let t = degrees * f64.pi / 180.0
     Ellipse.Ellipse(value, a, b, t.cos(), t.sin())
 
@@ -273,7 +276,7 @@ let head: is Sequencing + Folding of Ellipse = [
 let width: u64 = 64 * 4
 let pixels: u64 = width * width
 
-fn total() -> f64 = head.fold(0.0, (sum, e) -> sum + e.value)
+fn total() -> f64 with Rounding = head.fold(0.0, (sum, e) -> sum + e.value)
 ```
 
 You write the type. The compiler
@@ -399,7 +402,7 @@ data Meters:
 data Feet:
     Feet(n: f64)
 
-fn toFeet(m: Meters) -> Feet = Feet.Feet(m.n * 3.28084)
+fn toFeet(m: Meters) -> Feet with Rounding = Feet.Feet(m.n * 3.28084)
 ```
 
 `Meters` and `Feet` are different types: passing one for the other does

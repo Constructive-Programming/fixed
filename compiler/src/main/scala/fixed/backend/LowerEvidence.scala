@@ -117,6 +117,17 @@ private[backend] trait LowerEvidence:
   private[backend] def cleanupRow(row: EffectRow): EffectRow =
     EffectRow(row.effects.filter(e => isCleanupEffect(e.sym)))
 
+  /** Whether code of row `fx` does no more than give its value ([[fixed.core.SymbolTable.silent]]): a row variable is
+    * one that was solved to such effects only, or was left to what no value ever had.
+    */
+  private[backend] def silent(fx: EffectRow): Boolean =
+    def none(t: Type): Boolean = unit.typing.fold(t)(_.unifier.resolve(t)) match
+      case Type.TypeVar(_) | Type.UnitType => true
+      case Type.TupleType(items)           => items.forall(none)
+      case Type.TypeRef(sym, _)            => symbols.silent(sym)
+      case _                               => false
+    fx.effects.forall(e => symbols.silent(e.sym) || isRowVariable(e) && e.args.forall(none))
+
   private[backend] def isRowVariable(e: fixed.core.EffectBound): Boolean = symbols(e.sym).kind == SymKind.TypeParam
 
   /** Whether any function value's effect row needs evidence of a handler installed at run time. False in programs

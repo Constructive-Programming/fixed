@@ -245,6 +245,7 @@ class TotalitySuite extends munit.FunSuite:
 
   test("Rule 7.4.h: an arithmetic operator on a value of a bound is a call of `Numeric`'s member, an edge"):
     val use = (e: String) => s"fn sum(a: is Numeric) -> u8 with Arithmetic =\n    let _b = $e\n    1\n"
+    val negating = use("-a").replace("Arithmetic", "Overflow")
     accepted(numeric + use("a + a"))
     val loop = numeric.replace("fn add(other: M) -> M = self", "fn add(other: M) -> M with Arithmetic = M.M(sum(self))")
     assertEquals(rejected(loop + use("a + a")).map(_.message), List("`M.add` and `sum` call each other"))
@@ -253,11 +254,11 @@ class TotalitySuite extends munit.FunSuite:
         numeric.replace(s"fn $m(other: M) -> M = self", s"fn $m(other: M) -> M with Arithmetic = M.M(sum(self))")
       assertEquals(rejected(back + use(s"a $op a")).map(_.message), List(s"`M.$m` and `sum` call each other"), op)
     }
-    val negated = numeric.replace("fn negate -> M = self", "fn negate -> M with Arithmetic = M.M(sum(self))")
-    assertEquals(rejected(negated + use("-a")).map(_.message), List("`M.negate` and `sum` call each other"))
+    val negated = numeric.replace("fn negate -> M = self", "fn negate -> M with Overflow = M.M(sum(self))")
+    assertEquals(rejected(negated + negating).map(_.message), List("`M.negate` and `sum` call each other"))
 
     /** `-1` is a literal, no negation; arithmetic on a primitive reaches no program body. */
-    accepted(negated + use("a + -1"))
+    accepted(numeric + use("a + -1"))
     accepted(loop + use("2 + 3"))
 
   test("Rule 7.4.h: on a program's `Numeric` type, a named bound's node is per instantiation, a literal `fromI64`"):
@@ -298,9 +299,9 @@ class TotalitySuite extends munit.FunSuite:
         "M.M(n)",
         "W.W(lift(n))"
       ).replace("M.M(", "W.W(").replace("self.n.", "self.a.").replace("other.n)", "other.a)")
-    val use = "fn twice(a: T is Numeric) -> T with Overflow = a + a * 2\n\n"
+    val use = "fn twice(a: T is Numeric) -> T with Arithmetic = a + a * 2\n\n"
     val w = "data W of (A is Numeric):\n    W(a: A)\n\n" + generic + use +
-      "fn lift(n: i64) -> T is Numeric with Overflow = T.fromI64(n)\n\n" +
+      "fn lift(n: i64) -> T is Numeric with Arithmetic = T.fromI64(n)\n\n" +
       "fn main() -> () with Overflow + Arithmetic =\n    let x = W.W(5 is i32)\n" +
       "    let _ = twice(x)\n    let _ = -x / W.W(3) % x\n    let u = (7 is W of u8) + 1\n" +
       "    let _ = u.checkedMul(W.W(200))\n    ()\n"
@@ -810,26 +811,26 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(eqT027("W { a: self } == W { a: t }"), List("`L.eq` calls itself"))
 
   test("Rule 7.4.h: a type parameter only the result names is the type the call's context expects"):
-    val lift = "fn lift(n: i64) -> T is Numeric with Overflow = T.fromI64(n)\n\n"
+    val lift = "fn lift(n: i64) -> T is Numeric with Arithmetic = T.fromI64(n)\n\n"
     val own = numeric.replace(
       "Self.fn fromI64(n: i64) -> Self = M.M(0)",
-      "Self.fn fromI64(n: i64) -> Self with Overflow = lift(n)"
+      "Self.fn fromI64(n: i64) -> Self with Overflow + Rounding = lift(n)"
     )
     assertEquals(rejected(lift + own).map(_.message), List("`lift` and `M.fromI64` call each other"))
-    val through = lift + "fn via(n: i64) -> U is Numeric with Overflow = lift(n)\n\n" +
+    val through = lift + "fn via(n: i64) -> U is Numeric with Arithmetic = lift(n)\n\n" +
       own.replace("= lift(n)", "= via(n)")
     assertEquals(rejected(through).size, 1, "through a generic caller that passes its own result's parameter")
     val generic = numeric
       .replace("data M:\n    M(n: u8)", "data M of (A is Numeric):\n    M(a: A)")
       .replace(
         "Self.fn fromI64(n: i64) -> Self = M.M(0)",
-        "Self.fn fromI64(n: i64) -> Self with Overflow = M.M(lift(n))"
+        "Self.fn fromI64(n: i64) -> Self with Overflow + Rounding = M.M(lift(n))"
       )
       .replace(
         "Maybe of M",
         "Maybe of Self"
       ).replace("(other: M)", "(other: Self)").replace("-> M = self", "-> Self = self")
-    accepted(lift + generic + "fn main() -> () with Overflow =\n    let _m = 7 is M of u8\n    ()\n")
+    accepted(lift + generic + "fn main() -> () with Arithmetic =\n    let _m = 7 is M of u8\n    ()\n")
 
   test("Rule 7.4.h: a static member called by its capability's name runs the body of the data type the call builds"):
     def boxed(tabulate: String) =

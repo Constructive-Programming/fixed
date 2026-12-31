@@ -131,7 +131,7 @@ data Tagged of (Tag, Value):
 // =========================================================================
 
 // --- Only needs Folding: works on ANY collection ---
-fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =
+fn sum(numbers: is Folding of (N is Numeric)) -> N with Arithmetic =
     numbers.fold(0, (acc, x) -> acc + x)
 
 fn product(numbers: is Folding of i64) -> i64 with Overflow =
@@ -141,7 +141,7 @@ fn count(collection: is Folding) -> u64 with Overflow =
     collection.fold(0, (acc, _) -> acc + 1)
 
 // --- Needs Functor: transform elements ---
-fn double(numbers: is Functor of (N is Numeric) + Show) -> is Functor + Show with Overflow =
+fn double(numbers: is Functor of (N is Numeric) + Show) -> is Functor + Show with Arithmetic =
     numbers.map((x) -> x * 2)
 
 // --- Needs Functor: transform elements ---

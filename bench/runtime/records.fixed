@@ -28,13 +28,13 @@ fn orders(n: u64) -> List of Order =
             List.Cons(Order.Order(i, 1.5, i % 7, "standard"), build(i + 1))
     )
 
-fn discount(o: Order) -> Order =
+fn discount(o: Order) -> Order with Rounding =
     Order.Order(o.id, if o.qty > 3: o.price * 0.9 else: o.price, o.qty, o.note)
 
-fn total(os: is Folding of Order) -> f64 =
+fn total(os: is Folding of Order) -> f64 with Rounding =
     os.fold(0.0, (acc, o) -> acc + o.price * 2.0)
 
-fn round(n: u64) -> f64 =
+fn round(n: u64) -> f64 with Rounding =
     total(orders(n).map((o) -> discount(o)))
 
 fn upto(n: u64) -> List of u64 =
@@ -45,6 +45,6 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, build(i + 1))
     )
 
-fn main() -> () with Console + Decode =
+fn main() -> () with Console + Decode + Rounding =
     let n = readSize()
     Console.printLine(upto(readSize()).fold(0.0, (acc, _) -> acc + round(n)).show())

@@ -21,7 +21,7 @@ fn nums(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i)
 fn from(n: u64, k: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i.wrappingAdd(k))
 fn bytes(n: u64) -> Array of u8 = Updating.tabulate(n, (_i) -> 7)
 fn flags(n: u64) -> Array of bool = Updating.tabulate(n, (i) -> i == 1)
-fn floats(n: u64) -> Array of f64 = Updating.tabulate(n, (i) -> i.toF64() / 2.0)
+fn floats(n: u64) -> Array of f64 with Rounding = Updating.tabulate(n, (i) -> i.toF64() / 2.0)
 fn texts(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
 fn recs(n: u64) -> Array of P = Updating.tabulate(n, (i) -> P.P(i, i.show()))
 fn maybes(n: u64) -> Array of (Maybe of u64) = Updating.tabulate(n, (i) -> if i == 1: Maybe.Nothing else: Maybe.Just(i))
@@ -40,7 +40,7 @@ fn order(o: is Ordering) -> String = o.fold(() -> "lt", () -> "eq", () -> "gt")
 
 fn row(n: u64, f: u64 -> A) -> Row of A = Row.Row(Updating.tabulate(n, (i) -> f(i)), "r")
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     Console.printLine(nums(3).show().concat(nums(0).show()).concat(nums(1).show()))
     Console.printLine(bytes(2).show())
     Console.printLine(flags(3).show())

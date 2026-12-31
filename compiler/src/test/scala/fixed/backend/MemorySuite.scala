@@ -256,8 +256,8 @@ class MemorySuite extends munit.FunSuite:
         m
       )
       val report = MemoryReport.text(u, a)
-      assert(report.contains(s"at: ${line("refused")}:43\n        reason: a step"), report)
-      assert(report.contains(s"at: ${line("read")}:40\n        reason: `both"), report)
+      assert(report.contains(s"at: ${line("refused")}:45\n        reason: a step"), report)
+      assert(report.contains(s"at: ${line("read")}:42\n        reason: `both"), report)
     }
 
   /** `modes/fusion_strings`: the two folds of a call's result left unfused are reported at their

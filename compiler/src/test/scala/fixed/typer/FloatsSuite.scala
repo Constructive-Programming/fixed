@@ -41,7 +41,7 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
   test("Ordered is built by ordered() alone: T033 at a call, a value or a satisfies mapping; a pattern reads it"):
     val code = "fn c() -> Ordered of f64 = Ordered.Ordered(1.5)\n" +
       "fn d(x: f64) -> is Optional of (Ordered of f64) = x.ordered()\n" +
-      "fn e(o: Ordered of f64) -> f64 = match o:\n    Ordered.Ordered(v) => v + 1.0\n" +
+      "fn e(o: Ordered of f64) -> f64 with Rounding = match o:\n    Ordered.Ordered(v) => v + 1.0\n" +
       "fn g() -> f64 -> Ordered of f64 = Ordered.Ordered\n" +
       "cap Wrap of T:\n    Self.fn wrap(value: T) -> Self\nOrdered satisfies Wrap of F:\n    Ordered as wrap\n"
     assertEquals(diags(code).sortBy(_._2), List((DiagCode.T033, 1), (DiagCode.T033, 5), (DiagCode.T033, 9)))
@@ -56,13 +56,18 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
       "    Ordered.Ordered(1.5) | Ordered.Ordered(3.5) => 2\n    _ => 0\n"
     assertEquals(diags(code), List((DiagCode.E098, 2), (DiagCode.E098, 5), (DiagCode.E098, 11), (DiagCode.E098, 14)))
 
-  test("Rule S4.9.h: sqrt and abs are members of a float at its own type, pi a static; none performs; T001 elsewhere"):
-    val members = "fn a(x: f64) -> f64 = x.sqrt()\nfn b(x: f32) -> f32 = x.abs()\nfn c() -> f64 = f64.pi\n" +
-      "fn d() -> f32 = f32.pi * 2.0\nfn e(x: F is Float) -> F = x.sqrt().abs()\nfn f(_x: F is Float) -> F = F.pi\n" +
-      "fn g(x: f64) -> f64 = e(x) + f(x)\n"
-    assertEquals(diags(members), Nil, "typed, with no effect in any row")
-    val wrong = "fn w(n: u64) -> u64 = n.sqrt()\nfn v() -> u64 = u64.pi\nfn e(x: f64) -> f32 = x.sqrt()\n" +
-      "fn s(x: bool) -> bool = x.abs()\n"
+  test("Rule S4.9.h: sqrt and abs are members of a float at its own type, pi a static; sqrt rounds; T001 elsewhere"):
+    val members =
+      "fn a(x: f64) -> f64 with Rounding = x.sqrt()\nfn b(x: f32) -> f32 = x.abs()\nfn c() -> f64 = f64.pi\n" +
+        "fn d() -> f32 with Rounding = f32.pi * 2.0\nfn e(x: F is Float) -> F with Rounding = x.sqrt().abs()\n" +
+        "fn f(_x: F is Float) -> F = F.pi\n" +
+        "fn g(x: f64) -> f64 with Rounding = e(x) + f(x)\n"
+    assertEquals(diags(members), Nil, "typed, with no other effect in any row")
+    val silent = members.replace(" with Rounding", "")
+    assertEquals(diags(silent).distinct, List(1, 4, 5, 7).map(DiagCode.E080 -> _), "sqrt and the operators round")
+    val wrong =
+      "fn w(n: u64) -> u64 = n.sqrt()\nfn v() -> u64 = u64.pi\nfn e(x: f64) -> f32 with Rounding = x.sqrt()\n" +
+        "fn s(x: bool) -> bool = x.abs()\n"
     assertEquals(
       typedUnit(wrong).diags.map(d => (d.code, d.message)),
       List(
@@ -74,14 +79,16 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
     )
 
   test(
-    "Rules S4.9.i, S4.9.j: sin, cos, exp, log, floor perform nothing; truncations overflow; toF64, toF32 on numbers"
+    "Rules S4.9.i, S4.9.j: sin, cos, exp, log round, floor does not; truncations overflow; toF64, toF32 on numbers"
   ):
-    val members = "fn a(x: f64) -> f64 = x.sin() + x.cos() + x.exp() + x.log() + x.floor()\n" +
-      "fn b(x: f32) -> f32 = x.sin().floor()\nfn c(x: F is Float) -> F = x.exp().log()\n" +
+    val members = "fn a(x: f64) -> f64 with Rounding = x.sin() + x.cos() + x.exp() + x.log() + x.floor()\n" +
+      "fn b(x: f32) -> f32 with Rounding = x.sin().floor()\nfn c(x: F is Float) -> F with Rounding = x.exp().log()\n" +
       "fn d(x: f64) -> i64 with Overflow = x.truncateToI64()\nfn e(x: F is Float) -> u64 with Overflow = x.truncateToU64()\n" +
-      "fn f(n: u16) -> f64 = n.toF64()\nfn g(n: i64) -> f32 = n.toF32()\nfn h(x: f32) -> f64 = x.toF64()\n" +
-      "fn i(n: N is ToFloat) -> f64 = n.toF64()\n"
-    assertEquals(diags(members), Nil, "typed; only the truncations perform, Overflow")
+      "fn f(n: u16) -> f64 = n.toF64()\nfn g(n: i64) -> f32 with Rounding = n.toF32()\nfn h(x: f32) -> f64 = x.toF64()\n" +
+      "fn i(n: N is ToFloat) -> f64 with Rounding = n.toF64()\n"
+    assertEquals(diags(members), Nil, "typed; the truncations perform Overflow, the rest Rounding or nothing")
+    assertEquals(diags(members.replace(" with Rounding", "")).map(_._2).distinct, List(1, 2, 3, 7, 9))
+    assertEquals(diags("fn a(x: f64) -> f64 = x.floor()\n"), Nil)
     val wrong = "fn w(n: u64) -> u64 = n.sin()\nfn s(x: bool) -> f64 = x.toF64()\n" +
       "fn t(x: String) -> f64 = x.toF64()\n"
     assertEquals(
@@ -144,19 +151,25 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(ambiguous.map(_.code), List(DiagCode.E067))
     assert(ambiguous.head.message.contains("Float.abs, Mag.abs"), ambiguous)
     assert(ambiguous.head.suggestion.exists(h => h.contains("Mag.abs(x, …)") && h.contains("rename")), ambiguous)
-    assertEquals(diags(mag + "fn f(n: f64) -> f64 = Mag.abs(n)\nfn g(n: f64) -> f64 = Float.abs(n) + twice(n)\n"), Nil)
+    assertEquals(
+      diags(mag + "fn f(n: f64) -> f64 = Mag.abs(n)\nfn g(n: f64) -> f64 with Rounding = Float.abs(n) + twice(n)\n"),
+      Nil
+    )
 
   test(
     "Rule 5.7: a member of a literal's default type bounds the literal; a later use still fixes it, else the default"
   ):
     val takes = "fn takesF32(x: f32) -> f32 = x\nfn takesU8(x: u8) -> u8 = x\nfn takesF64(x: f64) -> f64 = x\n"
-    val members = "fn a() -> bool =\n    let z = 2.0\n    let _ = z.sqrt().abs() + 2.0.sqrt() + (0.0 - 9.0).abs()\n" +
-      "    z.isNaN()\nfn b() -> f64 = (1.0 + 2.0).sqrt()\nfn c() -> f32 = (2.0 is f32).sqrt()\n"
+    val members =
+      "fn a() -> bool with Rounding =\n    let z = 2.0\n    let _ = z.sqrt().abs() + 2.0.sqrt() + (0.0 - 9.0).abs()\n" +
+        "    z.isNaN()\nfn b() -> f64 with Rounding = (1.0 + 2.0).sqrt()\n" +
+        "fn c() -> f32 with Rounding = (2.0 is f32).sqrt()\n"
     assertEquals(diags(takes + members), Nil, "modes/literal_members runs them")
-    val orders = "fn d() -> f32 =\n    let z = 2.0\n    let r = z.sqrt()\n    let _ = takesF32(z)\n    r\n" +
-      "fn e() -> f32 =\n    let z = 2.0\n    let _ = takesF32(z)\n    z.sqrt()\n" +
-      "fn g() -> f32 =\n    let z = 2.0\n    let _ = z.show()\n    let _ = z.add(1.0)\n    takesF32(z)\n" +
-      "fn h() -> f64 =\n    let n = 4\n    (n + 2.5).sqrt()\n"
+    val orders =
+      "fn d() -> f32 with Rounding =\n    let z = 2.0\n    let r = z.sqrt()\n    let _ = takesF32(z)\n    r\n" +
+        "fn e() -> f32 with Rounding =\n    let z = 2.0\n    let _ = takesF32(z)\n    z.sqrt()\n" +
+        "fn g() -> f32 with Rounding =\n    let z = 2.0\n    let _ = z.show()\n    let _ = z.add(1.0)\n    takesF32(z)\n" +
+        "fn h() -> f64 with Rounding =\n    let n = 4\n    (n + 2.5).sqrt()\n"
     assertEquals(diags(takes + orders), Nil, "the call and the use fix f32 in either order")
     val twice = "cap Twice:\n    fn twice -> Self\ni64 satisfies Twice:\n    fn twice -> i64 = self\n"
     val refused = "fn i() -> u8 =\n    let n = 4\n    let _ = n.twice()\n    takesU8(n)\n" +
@@ -175,11 +188,12 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
     )
     val mag = "cap Mag:\n    fn abs -> Self\nf64 satisfies Mag:\n    fn abs -> f64 = self\n"
     assertEquals(typedUnit(mag + "fn f() -> f64 = 2.0.abs()\n").diags.map(_.code), List(DiagCode.E067), "as on f64")
-    val once = twice + "fn f() -> f64 =\n    let n = 4\n    let _ = n.twice()\n    n + 2.5\n"
+    val once = twice + "fn f() -> f64 with Rounding =\n    let n = 4\n    let _ = n.twice()\n    n + 2.5\n"
     assertEquals(diags(once), List((DiagCode.T010, 7)), "one T010, at the call")
     val conv = "cap Conv of A:\n    fn conv -> A\ni64 satisfies Conv of u8:\n    fn conv -> u8 = 1\n" +
       "fn f() -> u8 =\n    let n = 4\n    n.conv()\n"
     assertEquals(typedUnit(conv).diags.map(_.code), List(DiagCode.T001), "a capability with arguments is not reached")
-    val qualified = "fn f() -> f64 = Float.sqrt(2.0)\nfn g() -> f32 =\n    let z = 2.0\n    let r = Float.abs(z)\n" +
-      "    let _ = takesF32(z)\n    r\n"
+    val qualified =
+      "fn f() -> f64 with Rounding = Float.sqrt(2.0)\nfn g() -> f32 =\n    let z = 2.0\n    let r = Float.abs(z)\n" +
+        "    let _ = takesF32(z)\n    r\n"
     assertEquals(diags(takes + qualified), Nil, "the qualified form too")

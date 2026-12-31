@@ -55,7 +55,7 @@ data ListF of A:
 // The recursion is handled by the data type's fold — not by the caller.
 // In each callback, the children have ALREADY been folded to type R.
 
-fn eval(expr: Expr) -> f64 =
+fn eval(expr: Expr) -> f64 with Rounding =
     expr.fold(
         (v) -> v,                        // Lit: just the value
         (left, right) -> left + right,   // Add: children already folded to f64
@@ -210,7 +210,7 @@ fn natMul(a: Nat, b: Nat) -> Nat =
     )
 
 // Build a balanced sum tree from a range — anamorphism on Expr
-fn balancedSum(start: u64, end: u64) -> Expr with Overflow =
+fn balancedSum(start: u64, end: u64) -> Expr with Arithmetic =
     Expr.unfold(
         (start, end),
         (pair, build) ->
@@ -320,7 +320,7 @@ fn showTree(tree: Tree of (A is Show)) -> String =
 // Main
 // =========================================================================
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     Console.printLine("=== Catamorphism (fold) ===")
     let expr = Expr.Add(
         Expr.Mul(Expr.Lit(3.0), Expr.Lit(4.0)),

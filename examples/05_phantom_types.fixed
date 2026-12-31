@@ -119,13 +119,13 @@ cap Quantity of (Unit):                    // Unit inferred phantom (unused in f
 // Arithmetic on quantities — only valid when units match (Quine's "reflection").
 // `U` is a free type variable: both `a` and `b` must share it, so the compiler
 // rejects `add(meters, seconds)` at compile time.
-fn add(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U =
+fn add(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U with Rounding =
     Quantity.new(a.value + b.value)
 
-fn sub(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U =
+fn sub(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U with Rounding =
     Quantity.new(a.value - b.value)
 
-fn scale(q: is Quantity of U, factor: f64) -> is Quantity of U =
+fn scale(q: is Quantity of U, factor: f64) -> is Quantity of U with Rounding =
     Quantity.new(q.value * factor)
 
 fn negate(q: is Quantity of U) -> is Quantity of U =
@@ -136,19 +136,19 @@ fn negate(q: is Quantity of U) -> is Quantity of U =
 fn divideUnits(
     distance: is Quantity of Meters,
     time: is Quantity of Seconds,
-) -> is Quantity of MetersPerSecond =
+) -> is Quantity of MetersPerSecond with Rounding =
     Quantity.new(distance.value / time.value)
 
 fn acceleration(
     velocity: is Quantity of MetersPerSecond,
     time: is Quantity of Seconds,
-) -> is Quantity of MetersPerSecondSq =
+) -> is Quantity of MetersPerSecondSq with Rounding =
     Quantity.new(velocity.value / time.value)
 
 fn force(
     mass: is Quantity of Kilograms,
     accel: is Quantity of MetersPerSecondSq,
-) -> is Quantity of Newtons =
+) -> is Quantity of Newtons with Rounding =
     Quantity.new(mass.value * accel.value)
 
 fn showQuantity(q: is Quantity of U, unitName: String) -> String =
@@ -160,13 +160,13 @@ fn kinematicDistance(
     v0: is Quantity of MetersPerSecond,
     a: is Quantity of MetersPerSecondSq,
     t: is Quantity of Seconds,
-) -> is Quantity of Meters =
+) -> is Quantity of Meters with Rounding =
     // d = v0*t + 0.5*a*t^2
     let v0t = Quantity.new(v0.value * t.value)  // Meters
     let at2 = Quantity.new(0.5 * a.value * t.value * t.value)  // Meters
     add(v0t, at2)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     // --- Door state machine ---
     let door = Door.new("front")     // Door of Locked
     let door = unlock(door)           // Door of Unlocked

@@ -488,10 +488,10 @@ object Selector:
 
   /** Disambiguation (`spec/type_system.md` Rule 6.5.5). Never halts on a tie. */
   /** Viable candidates that give different results, which no score may choose between (`spec/type_system.md` Rule
-    * 6.5.5.a): a bound set with `Decimal` and not `ExactDecimal`, and candidates not all exact.
+    * 6.5.5.a): one of them rounds its values in a capability of the bound set.
     */
   private def differing(cp: ChoicePoint, viable: List[Candidate]): Boolean =
-    viable.size > 1 && cp.canonicalBounds.contains("Decimal") && !viable.forall(_.satisfiedBounds("ExactDecimal"))
+    viable.size > 1 && viable.exists(c => cp.canonicalBounds.exists(c.roundedBounds))
 
   private def disambiguate(
       cp: ChoicePoint,

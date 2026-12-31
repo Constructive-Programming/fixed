@@ -619,6 +619,7 @@ final class Lower(
         fn match
           case Trees.Ident("$text" | "$bytes" | "$code" | "$array", _) =>
             all(args, sc)(as => bind(Rhs.Move(as.head), t, sc)(k))
+          case Trees.Ident("$marked" | "$unmarked", _)      => expr(args.head, sc)(k)
           case Trees.Ident(name @ ("$block" | "$unset"), _) =>
             all(args, sc)(as => arrayMade(name, as, typeOf(t, sc), t.span)(bind(_, t, sc)(k)))
           case Trees.Ident("$bits" | "$float", _) => all(args, sc)(as => bind(Rhs.Prim(PrimOp.Bits, as), t, sc)(k))
@@ -820,13 +821,13 @@ final class Lower(
       }
 
   /** A lambda becomes a code function taking the closure first; its captures ([[closure]]) are
-    * loaded from the closure on entry. The code of one whose row is empty is in `pureCode`.
+    * loaded from the closure on entry. The code of one whose row is [[silent]] is in `pureCode`.
     */
   private def lambda(l: Trees.LambdaExpr, sc: Scope)(k: K): Expr =
     val of = typeOf(l, sc)
     val own = ownHidden(of)
     val (paramTypes, ret, row) = of.function match
-      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, Some(fx.effects.filterNot(emptyRowVariable)))
+      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, Some(fx))
       case _                          => (Nil, Type.UnitType, None)
     val entry = Entry(expanded(rowOf(l), sc), sc)
     val (params, inner0) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
@@ -836,17 +837,9 @@ final class Lower(
       own ++ entry.hidden ++ params,
       entry.read(tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span))),
       ctype(ret, l.span),
-      row.exists(_.isEmpty),
+      row.exists(silent),
       diag = Some(s"lambda @ ${diagLocation(l.span)}")
     )(k)
-
-  /** A row variable that stands for no effect: solved to none, or left to what no value ever had. */
-  private[backend] def emptyRowVariable(e: fixed.core.EffectBound): Boolean =
-    def empty(t: Type): Boolean = unit.typing.fold(t)(_.unifier.resolve(t)) match
-      case Type.TypeVar(_) | Type.UnitType => true
-      case Type.TupleType(items)           => items.forall(empty)
-      case _                               => false
-    symbols(e.sym).kind == SymKind.TypeParam && e.args.forall(empty)
 
   /** Fresh variables for parameters `named`, and `sc` with them bound. */
   private[backend] def withParams(named: List[(String, CType)], sc: Scope): (List[Var], Scope) =

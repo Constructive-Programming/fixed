@@ -100,9 +100,6 @@ object SourceExtractor:
         .flatMap(_.canonicalBounds)
         .flatMap(name => symbols.denotations.find(d => d.kind == SymKind.Cap && d.name == name).map(_.id))
         .toSet
-        .flatMap(c =>
-          Set(c) ++ symbols.prelude.get("ExactDecimal").filter(_ => symbols.prelude.get("Decimal").contains(c))
-        )
 
     val topData = Representation.topData(symbols)
 
@@ -126,6 +123,8 @@ object SourceExtractor:
             declarationOrder = idx,
             isBuiltin = d.owner == SymbolId.Prelude,
             satisfiedBounds = satNames,
+            roundedBounds =
+              satisfied.filter(c => unit.typing.exists(Satisfaction.rounds(_, d.id, c))).map(symbols(_).name),
             footprintBytes = footprint,
             localityScore = locality,
             cardinality = cardStr,

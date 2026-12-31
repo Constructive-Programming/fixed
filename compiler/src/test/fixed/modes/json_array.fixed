@@ -18,13 +18,13 @@ fn word() -> is Eq = "a"
 fn later() -> is Ord = "b"
 
 // A number's canonical text, whether it equals 1 and 2, and its nearest float.
-fn number(j: Json) -> String = match j:
+fn number(j: Json) -> String with Rounding = match j:
     Json.Number(n) =>
         let eqs = (n == BigDecimal.fromI64(1)).show().concat("/").concat((n == BigDecimal.fromI64(2)).show())
         n.show().concat(":").concat(eqs).concat(":").concat(n.toF64().show())
     _ => "other"
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let a = Json.Array([Json.Number(BigDecimal.fromI64(1)), Json.Null])
     Console.printLine(count(a).show())
     match a:

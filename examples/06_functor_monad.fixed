@@ -102,13 +102,13 @@ fn foldM(
 
 // --- do notation example ---
 
-fn safeDivide(a: f64, b: f64) -> is Optional of f64 =
+fn safeDivide(a: f64, b: f64) -> is Optional of f64 with Rounding =
     if b.ieeeEq(0.0):
         Optional.none
     else:
         Optional.some(a / b)
 
-fn compute() -> is Optional of f64 =
+fn compute() -> is Optional of f64 with Rounding =
     // `do` desugars to flatMap chains:
     //   safeDivide(100.0, 3.0).flatMap((x) ->
     //     safeDivide(x, 2.0).flatMap((y) ->
@@ -125,7 +125,7 @@ fn compute() -> is Optional of f64 =
 // fmap id == id
 // fmap (f . g) == fmap f . fmap g
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     compute().fold(
         (result) -> Console.printLine("Result: ".concat(result.show())),
         () -> Console.printLine("Division by zero encountered"),

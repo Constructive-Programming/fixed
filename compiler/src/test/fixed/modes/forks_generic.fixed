@@ -19,7 +19,7 @@ fn safe(t: T of A, one: u8) -> u8 =
 // The result is of the parameter's type too.
 fn last(t: T of A, or: A) -> A = t.fold(() -> or, (_, v, _) -> v)
 
-fn total(t: T of (A is Numeric)) -> A with Overflow = t.fold(() -> A.fromI64(0), (l, v, r) -> l.add(v).add(r))
+fn total(t: T of (A is Numeric)) -> A with Arithmetic = t.fold(() -> A.fromI64(0), (l, v, r) -> l.add(v).add(r))
 
 // Its own recursion, that hands on a value of the type.
 rec fn count(t: T of A, x: A) -> u64 =
@@ -32,7 +32,7 @@ rec fn count(t: T of A, x: A) -> u64 =
 
 fn times(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
-fn main() -> () with Console + Overflow + Diverge =
+fn main() -> () with Console + Arithmetic + Diverge =
     let few = grow(5, 3)
     let many = grow(24, 3)
     let words = grow(24, "w".concat("!"))

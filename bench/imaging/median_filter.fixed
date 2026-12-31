@@ -27,9 +27,9 @@ fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
     else if x + d - 2 >= n: n - 1
     else: x + d - 2
 
-fn clean(x: u64, y: u64) -> f32 with Overflow = ((x * 97 + y * 61 + x * y / 8) % 8192 + 20000).toF32()
+fn clean(x: u64, y: u64) -> f32 with Arithmetic = ((x * 97 + y * 61 + x * y / 8) % 8192 + 20000).toF32()
 
-fn noisy(n: u64) -> Image with Overflow =
+fn noisy(n: u64) -> Image with Arithmetic =
     Grid.tabulate(n, n, (x, y) ->
         let r = (x * 7919 + y * 104729 + x * y * 31) % 211
         if r < 10: 0.0 else if r < 20: 65535.0 else: clean(x, y)
@@ -47,7 +47,7 @@ fn median(img: Image, x: u64 is columnOf(img), y: u64 is rowOf(img)) -> f32 with
 fn filtered(img: Image) -> Image with Overflow =
     Grid.tabulate(img.width, img.height, (x, y) -> median(img, x, y))
 
-fn main() -> () with Console + Decode + Overflow =
+fn main() -> () with Console + Decode + Arithmetic =
     let img = filtered(noisy(readSize()))
     let sum = range(0, img.height).fold(0.0, (acc, y) ->
         range(0, img.width).fold(acc, (s, x) -> s + (img.at(x, y) - clean(x, y)).abs().toF64())

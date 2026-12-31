@@ -9,6 +9,6 @@ One satisfies RandomAccess of (u64, u64):
     fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none
     assume prop validIndex
 
-fn first(c: C is RandomAccess of (N is Show, I is DenseIndex)) -> String with Overflow = c.get(0).fold((v) -> v.show(), () -> "none")
+fn first(c: C is RandomAccess of (N is Show, I is DenseIndex)) -> String with Arithmetic = c.get(0).fold((v) -> v.show(), () -> "none")
 
-fn main() -> () with Console + Overflow = Console.printLine(first(One.One(42)))
+fn main() -> () with Console + Arithmetic = Console.printLine(first(One.One(42)))

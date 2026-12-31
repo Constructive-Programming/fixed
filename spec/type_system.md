@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.72
+**Status:** Draft v0.5.73
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.36.
 **Last revised:** 2026-12-31
+
+**Changes from v0.5.72.** Rule 6.5.5.a holds for every capability, a program's own included, and is read from the rows (owner's decision of 2026-12-31, on the effect `Rounding`, `spec/effects.md` Rule E3.6.k): candidates give different results where one of them rounds in a member that gives a `Self`. Before, the prelude's `Decimal` and `ExactDecimal` were named by the rule. So two candidates of `is Numeric`, one of them `Decimal64`, are `E064` too; before, a score decided. Rule 5.13, item 2: `Rounding` in a constant.
 
 **Changes from v0.5.71.** New Rule 6.5.5.a (user's request of 2026-12-30, after the manifesto: "If a capability has more than one candidate, with distinct results or effects, the program must disambiguate"): a choice point whose candidates give different results, `BigDecimal` and `Decimal64` at a bound of `Decimal` (`spec/stdlib.md` Rule S4.15.f), is not decided by score; the program chooses, by the type of the values it builds, by a pin in the lock file or by the narrower bound `ExactDecimal`, else `E064`. Rule 4.1.a: a value of a data type that the program gives a field-local choice point restricts it to that type, as a body restricts a function's result (Rule 5.1.2); two such types leave no viable candidate. §8.5, case 3, says so.
 
@@ -381,7 +383,7 @@ Two forms:
 
 ```fixed
 fn count(c: is Folding) -> u64                          // anonymous: any Folding
-fn fibIter(n: N is Numeric) -> N with Overflow + Diverge  // named: input and output share type
+fn fibIter(n: N is Numeric) -> N with Arithmetic + Diverge  // named: input and output share type
 fn evenDoubled(numbers: C is Filtering of (N is Numeric) + Functor of N) -> C
 //              ^reused C    ^reused N as element type
 ```
@@ -721,7 +723,7 @@ fn covered(x: u64) -> bool = x < width
 **Rule 5.13.** A top-level `let name: T = e` (grammar `ConstDecl`) declares the constant `name`. It means the function `fn name() -> T = e`, called wherever `name` is written: the same types, bounds, choice points and proofs hold for both, and neither can be told from the other by what a program prints. From this follows:
 
 1. **The type is written** *(author's choice)*. No declaration at the top level has a type that another body decides, so a change inside `e` cannot change what a reader of `name` is checked against, and an importer reads `T` from the interface. `T` may be an anonymous bound: the constant is then a choice point, as a function's result is (Rule 5.1.2), and `e` fixes it: `let limit: is Show = 120` is an integer that the program may only show. The part of a type may be such a bound too, `is Folding of (is Show)`. A type variable with a name is another thing, the caller's (Rule 5.1.2, second case): `let ts: is Folding of (T is Show) = [1, 2]` is `T010`, since `T` is not known to be the type of `1`.
-2. **It has no effect.** The effect row is empty: a use of `name` performs nothing. `e` itself may perform four effects, since the compiler runs it and sees whether one of them happens: `Diverge`, `Overflow`, `DivideByZero` and `OutOfBounds`. Any other effect in `e` is `E080` at the constant. A `handle` inside `e` is no effect of `e`. Arithmetic on literals is checked here (`T025`, §5.7).
+2. **It has no effect.** The effect row is empty: a use of `name` performs nothing. `e` itself may perform four effects, since the compiler runs it and sees whether one of them happens: `Diverge`, `Overflow`, `DivideByZero` and `OutOfBounds`. `Rounding` in `e` counts as nothing: the constant is the value that `e` gives (`spec/effects.md` Rule E3.6.k). Any other effect in `e` is `E080` at the constant. A `handle` inside `e` is no effect of `e`. Arithmetic on literals is checked here (`T025`, §5.7).
 
    A constant whose `e` performs one of the four is **computed or it is an error**, `E114: `name` has no value`, with the reason: the arithmetic overflows, a division is by zero, an index is out of bounds, or the limit on steps is reached (`spec/compilation_model.md` Rule CM5.9). The error is given where the constant is declared, used or not, so an importer never meets it.
 
@@ -1173,11 +1175,17 @@ The only error is zero viable candidates (§6.5.3), and the one of Rule 6.5.5.a.
 
 Reason: a tie between correct candidates is a question of speed, not of meaning, so stopping the build for it gives the user work without protecting anything. The lock file makes the outcome reproducible and visible instead.
 
-**Rule 6.5.5.a (Candidates that give different results).** The rules above choose among candidates that give the same results, so only speed is at stake. The manifesto requires more where they do not: "If a capability has more than one candidate, with distinct results or effects, the program must disambiguate which candidate is selected" (user's request of 2026-12-30). The prelude names the one such bound: a bound set that reaches `Decimal` and not `ExactDecimal`, whose satisfiers may round (`spec/stdlib.md` Rule S4.15.f). Its viable candidates give the same results only if all of them satisfy `ExactDecimal`. Where they do not and there are several, rules 2 to 6 do not apply, and the program chooses in one of three ways:
+**Rule 6.5.5.a (Candidates that give different results).** The rules above choose among candidates that give the same results, so only speed is at stake. The manifesto requires more where they do not: "If a capability has more than one candidate, with distinct results or effects, the program must disambiguate which candidate is selected" (user's request of 2026-12-30). The effect `Rounding` tells where they do not (owner's decision of 2026-12-31; `spec/effects.md` Rule E3.6.k). A candidate **rounds** in a capability where some member of it
+
+- gives a `Self`, or a type that contains one, by its signature in the capability;
+- is declared there `with Rounding`; and
+- performs `Rounding` in the body that the candidate has for it (`spec/effects.md` Rule E3.6.e.4 says what a body performs; one whose body is not at hand, in a package without it, is taken to perform what the member declares).
+
+So `Decimal64` rounds in `Decimal` and in `Numeric`, and `BigDecimal` in neither. Where a choice point has several viable candidates and one of them rounds in a capability of its bound set, inherited ones included, the candidates give different results: rules 2 to 6 do not apply, and the program chooses in one of three ways:
 
 1. it builds the values of the choice point from one candidate: a function's body that constructs a data type (Rule 5.1.2), or a constructor call that gives a value of a data type to a field-local choice point (Rule 4.1.a);
 2. a pin in the lock file (rule 1), at link;
-3. it writes the narrower bound where it writes the bound: `-> is ExactDecimal`, whose one prelude candidate is `BigDecimal`.
+3. it writes a narrower bound, which only one of the candidates satisfies: `-> is ExactDecimal`, whose one prelude candidate is `BigDecimal` (`spec/stdlib.md` Rule S4.15.f).
 
 Otherwise the choice point is `error[E064]` (class 16, `spec/reports.md` Rule RP5.5), at the first use of the choice point in the program, naming the candidates and these three ways. So is one whose values the program builds from two of its candidates. A program that never meets the choice point (it builds no `Json.Number` and matches none) is not affected.
 
@@ -1186,10 +1194,28 @@ fn total(j: Json) -> String = match j:
     Json.Number(n) => n.show()              // E064 if nothing below builds a number
     _ => "none"
 
-fn price() -> Json = Json.Number(Decimal64.fromI64(1999))   // every Json number is a Decimal64
+fn price() -> Json with Rounding = Json.Number(Decimal64.fromI64(1999))   // every Json number is a Decimal64
 ```
 
-*As built:* the backend slice reports `E064` before it lowers the program, for a constructor call or a pattern of a variant with such a field and for a top-level `fn` whose body leaves such a result to selection; the link step reports it at a choice point of the program with no viable pin. A capability of the program cannot yet declare that its satisfiers give different results: the prelude's `Decimal` is the only one *(author's choice)*.
+A capability of a program is no different:
+
+```fixed
+cap Mean:
+    Self.fn of2(a: f64, b: f64) -> Self with Rounding
+    fn text -> String
+
+data Exact:                        // keeps both numbers
+    Exact(a: f64, b: f64)
+
+data Near:                         // keeps (a + b) / 2.0, so its `of2` rounds
+    Near(m: f64)
+
+fn mean(a: f64, b: f64) -> is Mean with Rounding = Mean.of2(a, b)     // E064: Exact and Near
+```
+
+What a member that gives no `Self` returns is not asked: `show` and `toF64` read a value, and two candidates that hold the same value may be read alike or not without the choice being one of meaning *(author's choice)*. The rule sees rounding only. Candidates that differ in another way, such as two orders of a set, are told apart by the laws of their capability or not at all.
+
+*As built:* the backend slice reports `E064` before it lowers the program, for a constructor call or a pattern of a variant with such a field and for a top-level `fn` whose body leaves such a result to selection; the link step reports it at a choice point of the program with no viable pin. A package's interface says of each satisfaction whether it rounds (`spec/compilation_model.md` Rule CM7.1), so the link reads no body.
 
 #### 6.5.6 Commit
 

@@ -90,7 +90,7 @@ object ParametricCount:
 
   private def analyseMember(symbols: SymbolTable, tp: SymbolId, info: Type, isInstance: Boolean): Option[Observation] =
     info match
-      case Type.ArrowType(lhs, rhs, fx) if fx.effects.isEmpty =>
+      case Type.ArrowType(lhs, rhs, fx) if symbols.silent(fx) =>
         val args = lhs match
           case Type.TupleType(es) => es
           case Type.UnitType      => Nil

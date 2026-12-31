@@ -19,12 +19,12 @@ class RequirementSuite extends munit.FunSuite, EmitHarness:
       |fn above(k: u64) -> cap of u64 =
       |    prop over: Self > k
       |
-      |fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 =
+      |fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 with Rounding =
       |    upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
       |
       |fn part(n: u64, i: u64 is indexBelow(n) else OutOfBounds, d: u64 is above(0) else DivideByZero) -> u64 = (n - i) / d
       |
-      |fn ramp(n: u64) -> Array of f64 = Updating.tabulate(n, (i) -> i.toF64())
+      |fn ramp(n: u64) -> Array of f64 with Rounding = Updating.tabulate(n, (i) -> i.toF64())
       |""".stripMargin
 
   private def errors(code: String, main: String = "fn main() -> () = ()") =
@@ -33,15 +33,15 @@ class RequirementSuite extends munit.FunSuite, EmitHarness:
 
   test("a call that proves the requirement performs nothing, another performs its effect"):
     List(
-      "fn g(n: u64) -> f64 = dot(ramp(n), ramp(n))",
-      "fn g(a: Line, b: Line) -> f64 = if a.size() == b.size(): dot(a, b) else: 0.0",
-      "fn g(a: Line, b: Line) -> f64 with OutOfBounds = dot(a, b)",
+      "fn g(n: u64) -> f64 with Rounding = dot(ramp(n), ramp(n))",
+      "fn g(a: Line, b: Line) -> f64 with Rounding = if a.size() == b.size(): dot(a, b) else: 0.0",
+      "fn g(a: Line, b: Line) -> f64 with OutOfBounds + Rounding = dot(a, b)",
       "fn g(n: u64) -> u64 = if n > 3: part(n, 3, 2) else: 0",
       "fn g(n: u64, d: u64) -> u64 with DivideByZero = if n > 3: part(n, 3, d) else: 0",
       "fn g(n: u64, d: u64) -> u64 with OutOfBounds + DivideByZero = part(n, 3, d)"
     ).foreach(c => assertEquals(errors(c), Nil, c))
-    assertEquals(errors("fn g(a: Line, b: Line) -> f64 = dot(a, b)"), List(E080 -> "dot(a, b)"))
-    assertEquals(errors("fn g(a: Line, b: Line) -> f64 with OutOfBounds = a |> dot(b)"), List(E107 -> "dot"))
+    assertEquals(errors("fn g(a: Line, b: Line) -> f64 with Rounding = dot(a, b)"), List(E080 -> "dot(a, b)"))
+    assertEquals(errors("fn g(a: Line, b: Line) -> f64 with OutOfBounds + Rounding = a |> dot(b)"), List(E107 -> "dot"))
     assertEquals(errors("prop p: forall (n: u64) -> n > 3 implies part(n, 3, 1) == n - 3"), Nil)
 
   test("a requirement by a generator made from others has the props of each"):
@@ -55,11 +55,14 @@ class RequirementSuite extends munit.FunSuite, EmitHarness:
     ).foreach((c, want) => assertEquals(errors(s"$both\n$c"), want, c))
 
   test("the error of a call says which requirement is not proved, and no warning speaks of the test"):
-    val unit = compileCode(s"$prelude\nfn g(a: Line, b: Line) -> f64 = dot(a, b)\n\nfn main() -> () = ()\n")
+    val unit =
+      compileCode(s"$prelude\nfn g(a: Line, b: Line) -> f64 with Rounding = dot(a, b)\n\nfn main() -> () = ()\n")
     val List(d) = unit.diagnostics.filter(_.isError): @unchecked
     assert(d.suggestion.exists(_.contains("sameSizeAs(a)")), d)
     val tested =
-      compileCode(s"$prelude\nfn g(a: Line, b: Line) -> f64 with OutOfBounds = dot(a, b)\n\nfn main() -> () = ()\n")
+      compileCode(
+        s"$prelude\nfn g(a: Line, b: Line) -> f64 with OutOfBounds + Rounding = dot(a, b)\n\nfn main() -> () = ()\n"
+      )
     assertEquals(tested.diagnostics, Nil)
 
   test("an `else` that no call could test is E115"):
@@ -78,14 +81,14 @@ class RequirementSuite extends munit.FunSuite, EmitHarness:
 
   test("a test that fails stops the call before its body, with the arguments evaluated once"):
     val main =
-      """fn shown(a: Array of f64, b: Array of f64) -> String =
+      """fn shown(a: Array of f64, b: Array of f64) -> String with Rounding =
         |    boundsOrNone(() -> dot(a, b)).fold((v) -> v.show(), () -> "stopped")
         |
         |fn told(n: u64) -> u64 with Console =
         |    Console.printLine(n.show())
         |    n
         |
-        |fn main() -> () with Console + OutOfBounds + DivideByZero =
+        |fn main() -> () with Console + OutOfBounds + Arithmetic =
         |    Console.printLine(shown(ramp(3), ramp(3)))
         |    Console.printLine(shown(ramp(3), ramp(4)))
         |    Console.printLine(shown(ramp(4), ramp(3)))

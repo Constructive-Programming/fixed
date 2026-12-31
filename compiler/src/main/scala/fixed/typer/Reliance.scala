@@ -96,7 +96,7 @@ final private[typer] class Reliance(s: TyperState, ctx: Context, site: Span, cal
         val member = s.types.resolution(t).collect { case Resolution.CapMember(_, m) => m }
         !Ranges.run(s, t)(using s.contextOf(t).getOrElse(ctx)).map(_._1).orElse(member).exists(id =>
           s.symbols(id).info match
-            case Type.ArrowType(_, _, row) => row.effects.isEmpty
+            case Type.ArrowType(_, _, row) => s.symbols.silent(row)
             case _                         => false
         )
       case _ => false

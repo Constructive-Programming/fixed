@@ -21,7 +21,7 @@ data Held:
 data Offset:
     Offset(width: i64, on: bool)
 
-fn ramp(width: u64, height: u64, depth: u64) -> Volume with Overflow =
+fn ramp(width: u64, height: u64, depth: u64) -> Volume with Arithmetic =
     let rows = height * depth
     if width == 0 || height == 0:
         Volume.Volume(0, height, depth, rows, Updating.tabulate(0, (_i) -> 0.0))
@@ -38,12 +38,12 @@ fn inside(p: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds 
     if x < p.width && y < p.height && z < p.depth: voxel(p, x, y, z) else: 0.0
 
 // The argument is a field, and a name bound to it.
-fn through(h: Held, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+fn through(h: Held, x: u64, y: u64, z: u64) -> f64 with Arithmetic + OutOfBounds =
     let v = h.volume
     if x < h.volume.width && y < h.volume.height && z < h.volume.depth: voxel(h.volume, x, y, z) + voxel(v, x, y, z)
     else: 0.0
 
-fn slices(p: Volume, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+fn slices(p: Volume, y: u64, z: u64) -> f64 with Arithmetic + OutOfBounds =
     if y < p.height && z < p.depth: upto(p.width).fold(0.0, (acc, x) -> acc + voxel(p, x, y, z)) else: 0.0
 
 fn wide(p: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =

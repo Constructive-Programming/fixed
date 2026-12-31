@@ -156,7 +156,10 @@ class GpuSuite extends munit.FunSuite, MatrixTests:
   test("an f64 sin, cos, exp or log is refused for amdgcn with B004, before any tool; f32 ones and floor are not"):
     val tools = Gpu.Tools(Some("gfx1151"), Some("/nonexistent/clang++"), Some("/nonexistent/hipcc"))
     val code =
-      ir(SourceFile.fromString("t.fixed", "fn main() -> f64 =\n    let h = 0.5 is f64\n    h.floor() + h.cos()\n"))
+      ir(SourceFile.fromString(
+        "t.fixed",
+        "fn main() -> f64 with Rounding =\n    let h = 0.5 is f64\n    h.floor() + h.cos()\n"
+      ))
     Gpu.ship(code, dir.resolve("cos.gpu"), tools) match
       case Left(d) =>
         assertEquals(d.message, "the amdgcn target does not build `cos` of an `f64` (the device library is not linked)")

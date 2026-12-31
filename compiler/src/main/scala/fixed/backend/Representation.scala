@@ -125,10 +125,9 @@ final class Representation(unit: Quantified, selections: Map[List[SymbolId], Sym
             placed.getOrElse(closedKey, Set.empty).toList.flatMap(id => many.find(_.id == id)) match
               case List(d) => Some(at(d))
               case _       =>
-                val exact = symbols.prelude.get("ExactDecimal")
-                val inexact = symbols.prelude.get("Decimal").exists(closedKey.contains) &&
-                  exact.exists(e => !many.forall(satisfies(_, e)))
-                if inexact then differing(bounds) = many
+                val differ =
+                  many.exists(d => closedKey.exists(c => unit.typing.exists(Satisfaction.rounds(_, d.id, c))))
+                if differ then differing(bounds) = many
                 None
 
   /** The parameters of `d` that a satisfaction of `d` binds where it reaches `cap` at `args`: `Array satisfies

@@ -70,7 +70,7 @@ data Expr:
 
 // `fold` is derived from the shape of `Expr`: one function per variant,
 // and each recursive field arrives already evaluated.
-fn eval(e: Expr) -> f64 =
+fn eval(e: Expr) -> f64 with Rounding =
     e.fold(
         (v) -> v,
         (l, r) -> l + r,
@@ -176,7 +176,8 @@ measurement):
   needs each intermediate value to occur once in the function, and the
   step and `map` functions to have an empty effect row; integer
   arithmetic in the step performs `Overflow` and blocks fusion unless
-  the static prover removes the effect, and an `unfold` whose
+  the static prover removes the effect, float arithmetic performs only
+  `Rounding`, a mark that blocks nothing, and an `unfold` whose
   termination is not established performs `Diverge` and is not fused.
   A step that reads an array is fused where the prover shows every
   position in range, since such a read has no effect: in a walk

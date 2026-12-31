@@ -24,4 +24,4 @@ fn report(n: f64, one: f64, two: f32) -> () with Console =
     Console.printLine(nan(n).show())
     Console.printLine(nan(two).show())
 
-fn main() -> () with Console = report(0.0 / 0.0, 1.5, 2.0)
+fn main() -> () with Console + Rounding = report(0.0 / 0.0, 1.5, 2.0)

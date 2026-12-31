@@ -28,10 +28,10 @@ fn count(t: T of A) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + 1 + 
 
 fn joined(t: T of String) -> String = t.fold(() -> "", (l, v, r) -> l.concat(v).concat(r))
 
-fn grow(d: u64, x: (A is Numeric)) -> T of A with Overflow =
+fn grow(d: u64, x: (A is Numeric)) -> T of A with Arithmetic =
     T.unfold(d, (k, build) -> if k == 0: T.Tip else: T.Bin(build(k - 1), x.add(x), build(k - 1)))
 
-fn total(t: T of (A is Numeric)) -> A with Overflow = t.fold(() -> A.fromI64(0), (l, v, r) -> l.add(v).add(r))
+fn total(t: T of (A is Numeric)) -> A with Arithmetic = t.fold(() -> A.fromI64(0), (l, v, r) -> l.add(v).add(r))
 
 fn strs(d: u64, s: String) -> T of String =
     T.unfold(Box.Box(d, s), (b, build) -> match b:
@@ -65,7 +65,7 @@ fn snocs(n: u64) -> u64 with Overflow =
     let s = Snoc.unfold(n, (k, build) -> if k == 0: Snoc.Empty else: Snoc.Snoc(build(k - 1), k))
     s.fold(() -> 0, (i, x) -> i + x) + s.fold(() -> 0, (i, _) -> i + 1)
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let g = grow(3, 5)
     Console.printLine(total(g).show().concat(" ").concat(count(g).show()))
     let s = strs(3, "ab")

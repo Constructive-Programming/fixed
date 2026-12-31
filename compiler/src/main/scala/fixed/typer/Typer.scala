@@ -394,10 +394,12 @@ object Typer:
     Members.satisfied(s, Type.PrimType(p), t.method) match
       case Nil => (s.error(DiagCode.T001, t.span, s"not found: member ${t.method} of $p"), Type.NeverType)
       case cs  =>
-        Choice.choose(s, cs, t.args, t.span) { c =>
+        val (chosen, (s2, ty)) = Choice.choose(s, cs, t.args, t.span) { c =>
           val (s1, member) = c()
           applyArgs(s1, member, t.args, t.span)
-        }._2
+        }
+        val called = Some(chosen.origin).collect { case Resolution.CapMember(_, m) => s2.symbols(m) }
+        (called.foldLeft(s2)(Ranges.exact(_, t, Type.PrimType(p), _)), ty)
 
   /** `x.m(args)` with `candidates` for `m`: the one [[Choice.choose]] takes, recorded for later phases. */
   private def chosen(
@@ -796,7 +798,9 @@ object Typer:
         row,
         body,
         if main || s.symbols.isPublic(id) then EffectRow.empty else fx
-      )(using inBody).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, main, fn.isConstant))
+      )(using inBody).checkRow(
+        RowCheck(row, fx, d.name, fn.span, true, main, fn.isConstant, Effects.groups(s.symbols, fn.withClause))
+      )
     }
 
   /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (capability member `member`'s

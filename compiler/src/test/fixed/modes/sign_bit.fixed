@@ -14,32 +14,32 @@ Own satisfies Grid of f64:
     fn height = self.h
     fn at(_x: u64, _y: u64) = self.only
     fn set(_x: u64, _y: u64, _v: f64) = self
-    fn pixels = line(1)
+    fn pixels = nearest(() -> line(1))
 
-fn any(n: u64) -> f64 = n.toF64()
+fn any(n: u64) -> f64 with Rounding = n.toF64()
 
-fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) / n.toF64()
+fn centre(i: u64, n: u64) -> f64 with Rounding = (i.toF64() + 0.5) / n.toF64()
 
-fn line(n: u64) -> Array of f64 = Updating.tabulate(n, (i) -> centre(i, n))
+fn line(n: u64) -> Array of f64 with Rounding = Updating.tabulate(n, (i) -> centre(i, n))
 
-fn sides(w: u64, h: u64) -> Raster of f64 with Overflow =
+fn sides(w: u64, h: u64) -> Raster of f64 with Arithmetic =
     Grid.tabulate(w, h, (x, y) -> (x + y).toF64() / w.toF64() + h.toF64())
 
-fn cycle(n: u64) -> f32 = (n % 360).toF32()
+fn cycle(n: u64) -> f32 with Rounding = (n % 360).toF32()
 
-fn own(n: u64) -> Own with Overflow = Grid.tabulate(n, n, (x, _y) -> x.toF64())
+fn own(n: u64) -> Own with Arithmetic = Grid.tabulate(n, n, (x, _y) -> x.toF64())
 
-fn past(n: u64) -> f64 = if n <= 9223372036854775808: n.toF64() else: 0.0
+fn past(n: u64) -> f64 with Rounding = if n <= 9223372036854775808: n.toF64() else: 0.0
 
 fn low(u: f64) -> u64 with Overflow = if (0.0).ieeeLe(u) && u.ieeeLt(9.0): u.truncateToU64() else: 1000
 
-fn below(u: f64, n: u64) -> u64 with Overflow =
+fn below(u: f64, n: u64) -> u64 with Arithmetic =
     if n < 100 && (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: 1000
 
-fn free(u: f64, n: u64) -> u64 with Overflow =
+fn free(u: f64, n: u64) -> u64 with Arithmetic =
     if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: 1000
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     Console.printLine(any(u64.max).show())
     Console.printLine(line(4).at(3).show())
     Console.printLine(centre(u64.max, 4).show())

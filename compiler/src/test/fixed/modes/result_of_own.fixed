@@ -13,12 +13,12 @@ Nums satisfies RandomAccess of (f32, u64):
     fn at(i: u64) -> f32 with OutOfBounds = self.all.at(i)
     fn size -> u64 = self.all.size()
 
-fn read(w: u64) -> Image with Overflow = Grid.tabulate(w, 1, (x, _y) -> x.toF64() * 0.5)
+fn read(w: u64) -> Image with Arithmetic = Grid.tabulate(w, 1, (x, _y) -> x.toF64() * 0.5)
 
-fn scaled(w: u64, values: is Samples) -> Image with Overflow =
+fn scaled(w: u64, values: is Samples) -> Image with Arithmetic =
     if w <= values.size(): read(w) else: read(1)
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let v = Nums.Nums(Updating.tabulate(4, (i) -> i.toF32()))
     Console.printLine(scaled(3, v).width.show())
     Console.printLine(scaled(5, v).width.show())

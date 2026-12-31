@@ -145,8 +145,10 @@ beyond `i64` is `out of range`. `show` prints the canonical text
 `some` only where the value fits; `toF64` is the nearest `f64`, infinite
 beyond the largest; `fromF64(0.1)` is the decimal `0.1`, the shortest
 digits of the float. Generic code over `D is Decimal` calls the same
-members as `D.parse(text)` or `D.fromI64(n)` (the latter `with Overflow`,
-as through `Numeric`).
+members as `D.parse(text)`, which performs `Rounding`, or `D.fromI64(n)`,
+which performs `Overflow` and `Rounding` as it does through `Numeric`: `D` may
+be a type that keeps a fixed number of digits. `BigDecimal` keeps every digit,
+so at that type neither rounds.
 
 Numbers compare too: `BigDecimal` satisfies `Ord` (`<`, `<=`) and
 `Substitutive`, so a `Json.Number` holds a value with both.
@@ -158,13 +160,14 @@ prelude's `Decimal64` ([`stdlib.md` §4.19](../stdlib.md)) is IEEE
 754 decimal64 in one `u64`: no allocation, and arithmetic in tens of
 cycles. `0.1 + 0.2 == 0.3` holds, results round to the nearest, the
 even digit on a tie, and an overflow performs `Overflow` rather than
-giving an infinity:
+giving an infinity. An operation that may round performs `Rounding`, as one
+on floats does ([`effects.md`](../effects.md) Rule E3.6.k):
 
 ```fixed
-fn price(text: String) -> Decimal64 =
+fn price(text: String) -> Decimal64 with Rounding =
     Decimal64.parse(text).fold((d) -> d, (_) -> Decimal64.fromI64(0))
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Arithmetic =
     let total = price("19.99") * price("3")
     Console.printLine(total.show())                           // prints 59.97
     match Json.Number(total):                                 // a Json number that is a Decimal64

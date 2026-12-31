@@ -173,7 +173,7 @@ object Merges:
     Members.qualified(s, self, cap, name).headOption match
       case Some(c) =>
         c()._2 match
-          case Type.ArrowType(lhs, _, fx) => Right((Members.params(lhs), fx.effects.nonEmpty))
+          case Type.ArrowType(lhs, _, fx) => Right((Members.params(lhs), !s.symbols.silent(fx)))
           case _                          => Right((Nil, false))
       case None if Satisfaction.holds(s, self, cap, Nil).isEmpty =>
         Left(s.error(DiagCode.T010, span, s"${s.symbols.render(self)} does not satisfy ${s.symbols(cap).name}"))

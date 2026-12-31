@@ -192,11 +192,11 @@ class ParameterSpecificitySuite extends munit.FunSuite:
     val code =
       """|type Image = RandomAccess of (f32, u64) + Updating of (f32, u64)
          |
-         |fn make() -> Image = Updating.tabulate(4, (i) -> i.toF32())
+         |fn make() -> Image with Rounding = Updating.tabulate(4, (i) -> i.toF32())
          |
          |fn pixel(img: Image, i: u64) -> f32 with OutOfBounds = img.at(i)
          |
-         |fn main() -> () with OutOfBounds =
+         |fn main() -> () with OutOfBounds + Rounding =
          |    let img = make()
          |    let _ = pixel(img, 0)
          |""".stripMargin
@@ -353,7 +353,7 @@ class ParameterSpecificitySuite extends munit.FunSuite:
          |
          |type Image = RandomAccess of (f32, u64) + Updating of (f32, u64)
          |
-         |fn make() -> Image = Updating.tabulate(4, (i) -> i.toF32())
+         |fn make() -> Image with Rounding = Updating.tabulate(4, (i) -> i.toF32())
          |
          |fn samplePair(img: Image) -> (f32, f32) with OutOfBounds =
          |    par((img.at(0), img.at(1)))
@@ -362,7 +362,7 @@ class ParameterSpecificitySuite extends munit.FunSuite:
          |    let _ = Tick.tick()
          |    img.at(0)
          |
-         |fn main() -> () with OutOfBounds =
+         |fn main() -> () with OutOfBounds + Rounding =
          |    let img = make()
          |    let _ = samplePair(img)
          |    let _ = handle sampleWithTick(img):

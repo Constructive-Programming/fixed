@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.74
+**Status:** Draft v0.3.75
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-31
+
+**Changes from v0.3.74.** The effect `Rounding` (owner's decisions of 2026-12-31, `spec/effects.md` Rule E3.6.k). §4.13: the effect, its place in `Arithmetic`, and the functions `rounded` and `nearest`. The requirements that may round declare it: `fromI64`, `add`, `sub`, `mul`, `div` and four `checked…` members of `Numeric` (§4.9), `sqrt`, `sin`, `cos`, `exp`, `log` (Rules S4.9.h and S4.9.i), `toF64` and `toF32` (Rule S4.9.j), `parse` (Rule S4.9.b), and `fromU64` and `fromF64` of `Decimal` (§4.15); `rem` declares `Overflow` and `DivideByZero`. `f32`, `f64` and `Decimal64` perform it, the integer types and `BigDecimal`'s own values do not. Rule S4.15.f: `Decimal` is no longer named by the rule that asks a program to choose; that one of the candidates rounds is what decides, for every capability.
 
 **Changes from v0.3.73.** New §4.19: `data Decimal64`, IEEE 754-2008 decimal64 written in Fixed in the prelude, one `u64` in the binary-integer encoding, with `Eq`, `Substitutive`, `Ord`, `Show`, `Limits`, `Numeric` and `Decimal`. It has no NaN, infinity or negative zero; an operation that overflows performs `Overflow`. §4.9: the new `cap FromInteger` holds `fromI64`, and `Numeric` extends it, so a type that satisfies `Numeric` and `Decimal` has one `fromI64` (before, `Numeric.fromI64` and `Decimal.fromI64` were two members of one name, `E067` where both met); the table of `Numeric` holds `fromI64` last. §4.15: `cap Decimal` extends `FromInteger + Parseable + ToFloat` and may round; the new `cap ExactDecimal extends Decimal` promises every digit, and `BigDecimal` satisfies it (Rule S4.15.f). Through a bound, `fromI64` declares `Overflow`, as through `Numeric`; a call on `BigDecimal` or `Decimal64` performs what the prelude's body performs, so `fromI64` nothing (`spec/effects.md` Rule E3.6.c). §4.9: an operator or a literal at a data type that satisfies `Numeric` has the row of the member it runs, where it had the requirement's. `toF64` of a `Decimal` is `ToFloat`'s, an `f64`, infinite of the value's sign beyond the largest finite one, where it was `none`; `toF32` is new. `Json.Number`'s choice point has two candidates, `BigDecimal` and `Decimal64`, which give different results, so the program chooses (§3.2; `spec/type_system.md` Rule 6.5.5.a, `E064`). §5: `Decimal64` is a candidate at a choice point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits` or `Decimal`.
 
@@ -680,17 +682,17 @@ The prover shows the three from the body, in the compiler's tests. The induction
 
 ```fixed
 pub cap FromInteger:
-    Self.fn fromI64(n: i64) -> Self with Overflow
+    Self.fn fromI64(n: i64) -> Self with Overflow + Rounding
 
 pub cap Numeric extends FromInteger:
-    fn add(other: Self) -> Self with Overflow
-    fn sub(other: Self) -> Self with Overflow
-    fn mul(other: Self) -> Self with Overflow
-    fn div(other: Self) -> Self with Arithmetic   // truncating for integers, IEEE for floats
-    fn rem(other: Self) -> Self with Arithmetic   // remainder; pairs with div
-    fn negate -> Self with Overflow                // additive inverse — `-x ≡ x.negate`
+    fn add(other: Self) -> Self with Overflow + Rounding
+    fn sub(other: Self) -> Self with Overflow + Rounding
+    fn mul(other: Self) -> Self with Overflow + Rounding
+    fn div(other: Self) -> Self with Arithmetic                  // truncating for integers, IEEE for floats
+    fn rem(other: Self) -> Self with Overflow + DivideByZero     // remainder; pairs with div
+    fn negate -> Self with Overflow                              // additive inverse — `-x ≡ x.negate`
 
-    // Members without `Overflow` (spec/effects.md Rule E3.6.i)
+    // Members without `Overflow` or `Rounding` (spec/effects.md Rule E3.6.i)
     fn wrappingAdd(other: Self) -> Self
     fn wrappingSub(other: Self) -> Self
     fn wrappingMul(other: Self) -> Self
@@ -702,20 +704,20 @@ pub cap Numeric extends FromInteger:
     fn saturatingMul(other: Self) -> Self
     fn saturatingNegate -> Self
     fn saturatingDiv(other: Self) -> Self with DivideByZero
-    fn checkedAdd(other: Self) -> is Optional of Self =
+    fn checkedAdd(other: Self) -> is Optional of Self with Rounding =
         handle self.add(other):
             Overflow.overflow() => Optional.none
             return(v) => Optional.some(v)
-    fn checkedSub(other: Self) -> is Optional of Self = ...
-    fn checkedMul(other: Self) -> is Optional of Self = ...
+    fn checkedSub(other: Self) -> is Optional of Self with Rounding = ...
+    fn checkedMul(other: Self) -> is Optional of Self with Rounding = ...
     fn checkedNegate -> is Optional of Self = ...
-    fn checkedDiv(other: Self) -> is Optional of Self = ...
+    fn checkedDiv(other: Self) -> is Optional of Self with Rounding = ...
     fn checkedRem(other: Self) -> is Optional of Self = ...
 ```
 
-Each `checked…` member has the default body shown for `checkedAdd`, around its own member; `checkedDiv` and `checkedRem` also map `DivideByZero.divideByZero()` to `Optional.none`. The body constructs the requirement's own anonymous result (`spec/type_system.md` Rule 5.1.2), which is why it does not call `arithmeticOrNone` (§4.13), whose result is another choice point. As built, the six default bodies are `arithmeticOrNone(() -> self.add(other))` and its kin, the same values (both choice points are represented by `Maybe`), and the prelude gives each primitive numeric type a `satisfies Numeric` block that writes the same six bodies; a table of `Numeric` holds them as six entries more, and a generic function that takes a `Numeric` table reaches `arithmeticOrNone` *(author's choice)*. A program's own satisfaction of `Numeric` may leave them out and runs the defaults at its type, in the typer and the backend alike, or writes its own (coordinator's queue, item 30; before, it had to write all six, or it was `T010`), and a program's capability with a member named `checkedAdd` that `i8` satisfies makes `a.checkedAdd(b)` on an `i8` `E067`, as for any two members of one name (`spec/type_system.md` Rule 6.2.b). On `f32` and `f64`, which perform neither effect, the result is always `some` (`1.5.checkedDiv(0.0)` is `some` of infinity).
+Each `checked…` member has the default body shown for `checkedAdd`, around its own member; `checkedDiv` and `checkedRem` also map `DivideByZero.divideByZero()` to `Optional.none`. The body constructs the requirement's own anonymous result (`spec/type_system.md` Rule 5.1.2), which is why it does not call `arithmeticOrNone` (§4.13), whose result is another choice point. As built, the six default bodies are `arithmeticOrNone(() -> self.add(other))` and its kin, the same values (both choice points are represented by `Maybe`), and the prelude gives each primitive numeric type a `satisfies Numeric` block that writes the same six bodies; a table of `Numeric` holds them as six entries more, and a generic function that takes a `Numeric` table reaches `arithmeticOrNone` *(author's choice)*. A program's own satisfaction of `Numeric` may leave them out and runs the defaults at its type, in the typer and the backend alike, or writes its own (coordinator's queue, item 30; before, it had to write all six, or it was `T010`), and a program's capability with a member named `checkedAdd` that `i8` satisfies makes `a.checkedAdd(b)` on an `i8` `E067`, as for any two members of one name (`spec/type_system.md` Rule 6.2.b). On `f32` and `f64`, which perform neither `Overflow` nor `DivideByZero`, the result is always `some` (`1.5.checkedDiv(0.0)` is `some` of infinity).
 
-**Effects.** The rows are those of `spec/effects.md` Rule E3.6.c. A satisfaction's member may perform less than its requirement declares: the integer types perform `Overflow` and `DivideByZero` exactly where Rule E3.6.b says, `f32` and `f64` perform neither, and an operation whose range is proved performs nothing (Rule E3.6.d). A call on a value of a type parameter has the requirement's row, whatever laws its bound has (`spec/effects.md` Rule E3.6.e.13). `wrapping…` computes modulo 2^n, `saturating…` gives the nearest value of the range, and `checked…` gives `Optional.none` where the plain member would perform an effect; on `f32` and `f64` the wrapping and saturating members are the IEEE 754 operations. The `checked…` members have default bodies (below); a program's satisfaction of `Numeric` defines the `wrapping…` and `saturating…` members, which have none, since they depend on the range of the type *(author's choice; the owner's confirmed choice puts them on `Numeric`)*.
+**Effects.** The rows are those of `spec/effects.md` Rule E3.6.c. A satisfaction's member may perform less than its requirement declares: the integer types perform `Overflow` and `DivideByZero` exactly where Rule E3.6.b says, `f32` and `f64` perform neither of them and `Rounding` where Rule E3.6.k says, and an operation whose range is proved performs nothing (Rule E3.6.d). A call on a value of a type parameter has the requirement's row, whatever laws its bound has (`spec/effects.md` Rule E3.6.e.13). `wrapping…` computes modulo 2^n, `saturating…` gives the nearest value of the range, and `checked…` gives `Optional.none` where the plain member would perform one of the two that abort; on `f32` and `f64` the wrapping and saturating members are the IEEE 754 operations. The `checked…` members have default bodies (below); a program's satisfaction of `Numeric` defines the `wrapping…` and `saturating…` members, which have none, since they depend on the range of the type *(author's choice; the owner's confirmed choice puts them on `Numeric`)*.
 
 Operator desugaring:
 
@@ -793,12 +795,12 @@ pub cap Float:
 ```fixed
 pub cap Float:
     …
-    fn sqrt -> Self          // IEEE 754 squareRoot, correctly rounded
-    fn abs -> Self           // the value with its sign bit cleared
-    Self.fn pi -> Self       // the value of the type nearest to π
+    fn sqrt -> Self with Rounding   // IEEE 754 squareRoot, correctly rounded
+    fn abs -> Self                  // the value with its sign bit cleared
+    Self.fn pi -> Self              // the value of the type nearest to π
 ```
 
-`x.sqrt()` of a negative number, `-inf` included, is NaN; `(-0.0).sqrt()` is `-0.0`; of NaN, NaN. `x.abs()` clears the sign bit and changes nothing else: `(-0.0).abs()` is `0.0`, and the result of NaN is NaN. `f64.pi` is `3.141592653589793` (the nearest `f64` to π) and `f32.pi` the nearest `f32`, which `show` prints as `3.1415927410125732` (a `f32` is shown through `f64`). None of the three performs an effect, so none is in a row. A float's members are called as other members are: directly (`x.sqrt()`, `f64.pi`), and through a bound (`x.sqrt()` and `F.pi` on `F is Float`), the same in every mode (`modes/float_math`). They compile to LLVM's `llvm.sqrt` and `llvm.fabs` of the type and to a constant, which every target the backend builds for (native, `wasm32`, `amdgcn`) lowers without the runtime. On an integer type, `bool` or any type without `Float` they are not found (`T001`). They are required members (owner's decision of 2026-12-01, evening, item 19, "A"; `docs/decisions/P6-resolution-round-2026-11-20.md`): a program's data type that satisfies `Float` writes them, as it writes the other five, none having a default, since the capability has no arithmetic to give one. This refuses two forms that compiled before:
+`x.sqrt()` of a negative number, `-inf` included, is NaN; `(-0.0).sqrt()` is `-0.0`; of NaN, NaN. `x.abs()` clears the sign bit and changes nothing else: `(-0.0).abs()` is `0.0`, and the result of NaN is NaN. `f64.pi` is `3.141592653589793` (the nearest `f64` to π) and `f32.pi` the nearest `f32`, which `show` prints as `3.1415927410125732` (a `f32` is shown through `f64`). `sqrt` performs `Rounding` (`spec/effects.md` Rule E3.6.k), and the other two perform nothing. A float's members are called as other members are: directly (`x.sqrt()`, `f64.pi`), and through a bound (`x.sqrt()` and `F.pi` on `F is Float`), the same in every mode (`modes/float_math`). They compile to LLVM's `llvm.sqrt` and `llvm.fabs` of the type and to a constant, which every target the backend builds for (native, `wasm32`, `amdgcn`) lowers without the runtime. On an integer type, `bool` or any type without `Float` they are not found (`T001`). They are required members (owner's decision of 2026-12-01, evening, item 19, "A"; `docs/decisions/P6-resolution-round-2026-11-20.md`): a program's data type that satisfies `Float` writes them, as it writes the other five, none having a default, since the capability has no arithmetic to give one. This refuses two forms that compiled before:
 
 - a `satisfies Float` block of a program's type that writes the five members of Rule S4.9.f only is `error[T010]: Fx does not satisfy Float: missing pi, abs, …`, the list naming every member of Rules S4.9.h to S4.9.j it lacks; a block that writes all fifteen runs, directly and through a bound (`modes/float_own`; `Self.fn pi -> Fx = Fx.Fx(f64.pi)` calls `f64`'s `pi`, not itself);
 - a program's own capability with a member named `abs`, `sqrt` or `pi`, satisfied on a float (`cap Mag: fn abs -> Self` with `f64 satisfies Mag`), makes the call on the float name two members, `error[E067]` (`` `abs` names 2 members here ``, `spec/type_system.md` Rule 6.2.b). Its hint gives the ways out: qualify the call (`Mag.abs(n)` or `Float.abs(n)`, Rule 6.2.e), rename one in a block of the bound, or merge them in a block of the bound where they are equivalent. A call through a bound on the program's capability (`x.abs()` with `x: F is Mag`) names one member and is not affected. The prover does not model a float (Rule S4.9.f): a prop that reads one of the three, `!(x.abs() < 0.0)` or `0.0 < f64.pi`, is `open`, and no fact about them is a premise, since `x.abs()` and `x.sqrt()` are NaN at NaN *(author's choice: none added)*. Like the other members of `Float`, they cannot be replaced (`E066`, the replacement of a built-in member below).
@@ -808,21 +810,21 @@ pub cap Float:
 ```fixed
 pub cap Float:
     …
-    fn sin -> Self           // radians
-    fn cos -> Self
-    fn exp -> Self           // e to the power of the value
-    fn log -> Self           // the natural logarithm
-    fn floor -> Self         // the greatest integral value not above the value
+    fn sin -> Self with Rounding    // radians
+    fn cos -> Self with Rounding
+    fn exp -> Self with Rounding    // e to the power of the value
+    fn log -> Self with Rounding    // the natural logarithm
+    fn floor -> Self                // the greatest integral value not above the value
 ```
 
-They are what the target's C maths library gives (`sin`, `cos`, `exp`, `log`; on `f32`, `sinf` and its kin), which IEEE 754 recommends and does not require to be correctly rounded: a result may differ from the nearest value in its last place between libraries. `floor` is exact. At the edges they follow C: `(0.0).log()` is `-inf`, a negative number's `log` is NaN, `exp` of a large value is `inf`, and NaN gives NaN; `(-0.0).floor()` is `-0.0`. None performs an effect. They compile to LLVM's `llvm.sin`, `llvm.cos`, `llvm.exp`, `llvm.log` and `llvm.floor` of the type; the first four become calls into the maths library, which every native and `wasm32` link has. The `amdgcn` backend selects `f32` forms as the device's own instructions (whose precision is the device's), and has no `f64` form without the device library, which is not linked: a program whose code has `sin`, `cos`, `exp` or `log` of an `f64` is `error[B004]: the amdgcn target does not build `cos` of an `f64` (the device library is not linked)` before any tool runs. `modes/float_transcendental` checks them directly and through a bound.
+They are what the target's C maths library gives (`sin`, `cos`, `exp`, `log`; on `f32`, `sinf` and its kin), which IEEE 754 recommends and does not require to be correctly rounded: a result may differ from the nearest value in its last place between libraries. `floor` is exact. At the edges they follow C: `(0.0).log()` is `-inf`, a negative number's `log` is NaN, `exp` of a large value is `inf`, and NaN gives NaN; `(-0.0).floor()` is `-0.0`. The first four perform `Rounding` and `floor` performs nothing. They compile to LLVM's `llvm.sin`, `llvm.cos`, `llvm.exp`, `llvm.log` and `llvm.floor` of the type; the first four become calls into the maths library, which every native and `wasm32` link has. The `amdgcn` backend selects `f32` forms as the device's own instructions (whose precision is the device's), and has no `f64` form without the device library, which is not linked: a program whose code has `sin`, `cos`, `exp` or `log` of an `f64` is `error[B004]: the amdgcn target does not build `cos` of an `f64` (the device library is not linked)` before any tool runs. `modes/float_transcendental` checks them directly and through a bound.
 
 **Rule S4.9.j (Conversions between numbers and floats).** A number becomes a float through a capability every numeric type satisfies, the compiler providing it; a float becomes an integer through three members of `Float` *(author's choice of names and form)*:
 
 ```fixed
 pub cap ToFloat:
-    fn toF64 -> f64          // the nearest f64
-    fn toF32 -> f32          // the nearest f32
+    fn toF64 -> f64 with Rounding   // the nearest f64
+    fn toF32 -> f32 with Rounding   // the nearest f32
 
 pub cap Float:
     …
@@ -831,7 +833,7 @@ pub cap Float:
     fn truncateToU8 -> u8 with Overflow     // toward zero
 ```
 
-`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. `truncateToI64`, `truncateToU64` and `truncateToU8` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. Where conditions bound the float on both sides, `if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: …`, the check is not compiled and the result is known to be below `n` (`spec/effects.md` Rule E3.6.e.7). A `u64` proved below 2^63 is converted as a signed integer (Rule E3.6.e.10 there). Any other takes the processor's conversion of unsigned integers; x86-64 without AVX-512 has none, so there a test takes the signed one below 2^63, and a larger value is halved with its lowest bit kept, converted and doubled, which rounds as the whole does. `modes/numeric_convert` checks both directions, the edges of the three integer types, of the significands and of 2^63 among them.
+`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. A conversion that is exact for every value of its source type performs nothing, and any other performs `Rounding` (`spec/effects.md` Rule E3.6.k): `n.toF64()` performs it for `n: u64` and not for `n: u32`. `truncateToI64`, `truncateToU64` and `truncateToU8` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. Where conditions bound the float on both sides, `if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: …`, the check is not compiled and the result is known to be below `n` (`spec/effects.md` Rule E3.6.e.7). A `u64` proved below 2^63 is converted as a signed integer (Rule E3.6.e.10 there). Any other takes the processor's conversion of unsigned integers; x86-64 without AVX-512 has none, so there a test takes the signed one below 2^63, and a larger value is halved with its lowest bit kept, converted and doubled, which rounds as the whole does. `modes/numeric_convert` checks both directions, the edges of the three integer types, of the significands and of 2^63 among them.
 
 **Rule S4.9.l (Conversions between integer types).** An integer becomes a value of another integer type through a capability that every integer type satisfies, the compiler providing it (owner's request of 2026-12-26; the names and the form are the author's choice, after `ToFloat`):
 
@@ -959,8 +961,10 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ```fixed
 pub cap Parseable:
-    Self.fn parse(text: String) -> is Result of (ParseError, Self)
+    Self.fn parse(text: String) -> is Result of (ParseError, Self) with Rounding
 ```
+
+`parse` performs `Rounding` on `f32`, `f64` and `Decimal64` and through a bound, and nothing on the integer types and `BigDecimal` (`spec/effects.md` Rule E3.6.k).
 
 `u64.parse(s)` is `Result.ok` of the value where `s` is decimal digits only, the whole string, leading zeros accepted (`"007"` is `7`), and the value is in the type's range; a signed type also accepts one leading `-` (`"-0"` is `0`). Anything else is a `Result.err` of a `ParseError` (Rule S4.9.e): `ParseError.OutOfRange` where the text is of that form but its value is outside the type (`"256"` as `u8`, `"-129"` as `i8`); `ParseError.Invalid` otherwise: the empty string, white space anywhere (`trim` it first, §3.7), a `+`, a `-` on an unsigned type (`"-1"` as `u8`), any other byte. The integer types satisfy it, and so do `f32` and `f64` (Rule S4.9.c) and `Decimal64` (Rule S4.19.b). The result is the prelude's `Result`: a program that declares a `cap Result` of its own cannot take it as that one (`T010`); the data type that holds it is the prelude's `Parsed` unless the program declares its own (Rule S4.9.d). `Parseable` is in the prelude for now, while the decision puts it in the standard library outside it: the compiler's modules (`std.io`) hold declarations without bodies or satisfactions (state: `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
 
@@ -1150,7 +1154,7 @@ Consequences already visible in `spec/type_system.md` §6.6: the built-in linked
 
 ### 4.13 Arithmetic effects and their handlers
 
-The prelude declares the effects of `spec/effects.md` Rule E3.6, their alias, and the handlers of Rule E3.6.h. The decision is the owner's (P6, fourth round, "Integer overflow and division"); the names `Arithmetic`, `ArithmeticError`, `arithmeticOrNone`, `arithmeticOrError` and `widen` are the author's choice.
+The prelude declares the effects of `spec/effects.md` Rule E3.6, their alias, and the handlers of Rule E3.6.h. The decision is the owner's (P6, fourth round, "Integer overflow and division"); the names `Arithmetic`, `ArithmeticError`, `arithmeticOrNone`, `arithmeticOrError`, `widen`, `rounded` and `nearest` are the author's choice, and `Rounding` is the owner's (2026-12-31).
 
 ```fixed
 pub effect Overflow:
@@ -1159,7 +1163,12 @@ pub effect Overflow:
 pub effect DivideByZero:
     fn divideByZero -> !
 
-pub type Arithmetic = Overflow + DivideByZero
+pub effect Rounding
+
+pub type Arithmetic = Overflow + DivideByZero + Rounding
+
+pub fn rounded(x: A) -> A with Rounding = ...                       // `x`, marked
+pub fn nearest(body: () -> A with Rounding + E) -> A with E = ...   // the value of `body`, unmarked
 
 pub data ArithmeticError:
     Overflowed
@@ -1169,13 +1178,13 @@ pub ArithmeticError satisfies Eq          // derived
 pub ArithmeticError satisfies Show        // derived
 pub ArithmeticError satisfies Clone
 
-pub fn arithmeticOrNone(body: () -> A with Arithmetic + E) -> is Optional of A with E =
+pub fn arithmeticOrNone(body: () -> A with Overflow + DivideByZero + E) -> is Optional of A with E =
     handle body():
         Overflow.overflow() => Optional.none
         DivideByZero.divideByZero() => Optional.none
         return(v) => Optional.some(v)
 
-pub fn arithmeticOrError(body: () -> A with Arithmetic + E) -> is Result of (ArithmeticError, A) with E =
+pub fn arithmeticOrError(body: () -> A with Overflow + DivideByZero + E) -> is Result of (ArithmeticError, A) with E =
     handle body():
         Overflow.overflow() => Result.err(ArithmeticError.Overflowed)
         DivideByZero.divideByZero() => Result.err(ArithmeticError.DividedByZero)
@@ -1188,7 +1197,8 @@ pub fn widen(body: () -> A with E) -> A with Overflow + E = ...   // typed and c
 - **To an optional value.** The result of `arithmeticOrNone` is the function's choice point (`spec/type_system.md` Rule 5.1.2); `Maybe` is the prelude's canonical satisfier of `Optional` (§3.5).
 - **To a result.** The prelude has no data type named `Either`; the result capability it names is `Result` (§4.2). `Result` has no canonical satisfier, so a program that calls `arithmeticOrError` declares a data type with a `pub` satisfaction of `Result`: the result is the choice point of a prelude function, for which a private satisfaction is no candidate (`spec/type_system.md` Rule 8.6.a).
 - **`widen`** (not built: `docs/plans/implementation-plan.md` row 22) is a form, not a handler: it computes the arithmetic of `body` at the next wider integer type and narrows the result once (`spec/effects.md` Rule E3.6.h). Its body is supplied by the compiler, as `inspect`'s is (§5); at `i64` and `u64` it needs a 128-bit integer type, which the language does not have (`T026`; §4.9).
-- **At `main`** both effects are handled by the runtime, which ends the program with the position of the operation (`spec/effects.md` Rule E3.6.j).
+- **`Rounding`** is a mark without an operation (`spec/effects.md` Rule E3.6.k), so no handler clause names it. `rounded(x)` is for a member of a program's own type that rounds, and `nearest(() -> …)` for code that shows or draws a rounded value where its row may not say so. The two handlers let it pass: in `arithmeticOrNone(() -> x / y)` with floats it is in `E`, since the optional holds a rounded value. The bodies of both functions are moves of their argument, which compile to nothing.
+- **At `main`** `Overflow` and `DivideByZero` are handled by the runtime, which ends the program with the position of the operation (`spec/effects.md` Rule E3.6.j).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 22.
 
@@ -1240,8 +1250,8 @@ round (`Decimal64`, §4.19); `ExactDecimal` is the decimal of any precision (Rul
 
 ```fixed
 pub cap Decimal extends FromInteger + Parseable + ToFloat:
-    Self.fn fromU64(n: u64) -> Self
-    Self.fn fromF64(x: f64) -> is Optional of Self
+    Self.fn fromU64(n: u64) -> Self with Rounding
+    Self.fn fromF64(x: f64) -> is Optional of Self with Rounding
     fn toI64 -> is Optional of i64
     fn toU64 -> is Optional of u64
     fn isInteger -> bool
@@ -1261,9 +1271,10 @@ pub BigDecimal satisfies Ord        // `compare` is by value; `lt` and `le` from
 
 `BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive`: it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values, the only ones a program can build (Rule S4.15.a, `E111` otherwise); Rule S4.15.d makes them premises.
 
-No member of `BigDecimal` performs an effect. `fromI64` is `FromInteger`'s, declared `with Overflow`:
-a call through a bound (`D.fromI64(n)` with `D is Decimal`) has that row, and a call on `BigDecimal`
-itself performs nothing, as its body performs nothing (`spec/effects.md` Rule E3.6.c). `BigDecimal` is the prelude's one satisfier
+`BigDecimal`'s `toF64` and `toF32` perform `Rounding`, and its other members perform nothing.
+`fromI64` is `FromInteger`'s, declared `with Overflow + Rounding`: a call through a bound
+(`D.fromI64(n)` with `D is Decimal`) has that row, and a call on `BigDecimal` itself performs
+nothing, as its body performs nothing (`spec/effects.md` Rule E3.6.c). `BigDecimal` is the prelude's one satisfier
 of `ExactDecimal`; at a choice point bounded by `Decimal` alone, `Decimal64` is a candidate beside it
 (Rule S4.15.f).
 
@@ -1329,15 +1340,20 @@ subnormal; `toF32` is the nearest `f32`, rounded once from the decimal, not thro
 **Rule S4.15.f (Exact and rounding decimals).** `Decimal` states no precision (user's request of
 2026-12-30): `Decimal64` satisfies it and rounds to sixteen digits (§4.19), so `D.parse(t)`,
 `D.fromU64(n)` and `D.fromF64(x)` at `Decimal64` and at `BigDecimal` give different values for an
-input of more digits. `ExactDecimal` extends `Decimal` with no member of its own: it promises that
-`parse`, `fromI64`, `fromU64` and `fromF64` keep every digit, so two of its satisfiers give equal
-values for one input. A program's own type that satisfies `ExactDecimal` keeps the promise; the
-compiler does not check it *(author's choice)*. A choice point bounded by `Decimal` and not by
-`ExactDecimal` whose candidates are not all exact is therefore not decided by its score: the program
-chooses, as the manifesto requires of candidates with different results (`spec/type_system.md` Rule
-6.5.5.a). One bounded by `ExactDecimal` is decided as any other, and the prelude's one candidate there
-is `BigDecimal`. `fn price() -> is Decimal = Decimal.fromU64(7)` is `E064`;
-`fn price() -> is ExactDecimal = ExactDecimal.fromU64(7)` is a `BigDecimal`.
+input of more digits. The members that differ are those whose requirement is `with Rounding`, and
+`Decimal64`'s bodies perform it where `BigDecimal`'s do not. So a choice point bounded by `Decimal`,
+of which `Decimal64` is a candidate beside another, is not decided by its score: the program chooses,
+as the manifesto requires of candidates with different results (`spec/type_system.md` Rule 6.5.5.a,
+which holds for every capability). `ExactDecimal` extends `Decimal` with no member of its own: it is
+the bound for code that needs every digit, and a type that satisfies it promises that its `parse`,
+`fromI64`, `fromU64` and `fromF64` keep them. The prelude's one candidate there is `BigDecimal`, which
+performs no `Rounding` in the four. The compiler does not refuse a satisfaction of `ExactDecimal` that
+does *(author's choice)*; beside `BigDecimal`, such a type makes the program choose, by the same rule.
+`fn price() -> is Decimal with Rounding = Decimal.fromU64(7)` is `E064`;
+`fn price() -> is ExactDecimal with Rounding = ExactDecimal.fromU64(7)` is a `BigDecimal`. A call
+through the bound has the requirement's row (`spec/effects.md` Rule E3.6.c, item 2), so the second
+declares `Rounding` too: a capability cannot restate the member of another without the effect. A
+program that wants the row empty names the type, `BigDecimal.fromU64(7)`.
 
 **As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`). `parse` reads the
 bytes of the text (Rule S3.7.c) and copies the digits once, into the array of a `Large` or a
@@ -1477,9 +1493,9 @@ Where the goal is proved, the read performs no `OutOfBounds` either, and the eff
 The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
 
 ```fixed
-fn total(a: Image) -> f64 = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))                     // no test, no effect
+fn total(a: Image) -> f64 with Rounding = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))       // no test, no `OutOfBounds`
 fn past(a: Image, i: u64) -> f64 with OutOfBounds = if i <= a.size(): a.at(i) else: 0.0          // tested
-fn counts(raw: Bytes) -> f64 with OutOfBounds =
+fn counts(raw: Bytes) -> f64 with Rounding + OutOfBounds =
     upto(raw.size() / 2).fold(0.0, (s, i) -> s + raw.u16Le(i * 2).toF64())                       // no test; `Bytes` is a bound, so the effect stays
 ```
 
@@ -1580,7 +1596,7 @@ U16s satisfies RandomAccess of (u16, u64):
 `F32s` is the same with 4 bytes and `f32Le`. The bytes are not copied. Bytes left after the last whole value are not part of it. A read is an `at`, so where its position is proved it performs no `OutOfBounds` (Rule S4.16.e), on every type, which a call of `u16Le` on a `Bytes` cannot promise:
 
 ```fixed
-fn total(counts: is RandomAccess of (u16, u64)) -> f64 = upto(counts.size()).fold(0.0, (s, i) -> s + counts.at(i).toF64())
+fn total(counts: is RandomAccess of (u16, u64)) -> f64 with Rounding = upto(counts.size()).fold(0.0, (s, i) -> s + counts.at(i).toF64())
 
 total(U16s.U16s(Console.readAll()))
 ```
@@ -1737,12 +1753,13 @@ text whose rounded value exceeds `9.999999999999999e384` in magnitude is `ParseE
 result whose rounded magnitude exceeds `Decimal64.max` performs `Overflow`; `/` by zero performs
 `DivideByZero`, `0 / 0` too. `%` is the remainder of the quotient truncated toward zero: the sign of
 the dividend, exact, and `DivideByZero` by zero (C's `fmod`, not the `remainder` of IEEE 754).
-`negate` performs nothing. `fromI64` rounds to sixteen digits and performs nothing, though the
-requirement declares `Overflow`. A call of either on a `Decimal64` (`x.negate()`, `-x`,
-`Decimal64.fromI64(n)`, a literal at the type) therefore performs nothing, as a call of a program's
-member performs what its body performs (`spec/effects.md` Rule E3.6.c). A decimal has no modulus, so
+The four perform `Rounding`, and `%`, which is exact, does not (`spec/effects.md` Rule E3.6.k).
+`negate` performs nothing. `fromI64` rounds to sixteen digits and performs `Rounding` alone, though
+the requirement declares `Overflow` too. A call on a `Decimal64` (`x.negate()`, `-x`,
+`Decimal64.fromI64(n)`, a literal at the type) performs what the body performs, as a call of a
+program's member does (`spec/effects.md` Rule E3.6.c). A decimal has no modulus, so
 each `wrapping…` member is its `saturating…` member: a result beyond the range is the greatest value
-of its sign *(author's choice)*; `wrappingDiv` and `saturatingDiv` by zero perform `DivideByZero`,
+of its sign *(author's choice)*, and neither performs `Rounding`, as a float's do not; `wrappingDiv` and `saturatingDiv` by zero perform `DivideByZero`,
 and `wrappingRem` is `rem`. The `checked…` members are the defaults of §4.9. A float literal at
 `Decimal64` is `B005`, as at any data type of `Numeric`, until a float literal calls `fromF64`
 (§4.9).
@@ -1764,8 +1781,8 @@ from the decimal.
 (`fromF64(0.1)` is `0.1`, `fromF64(1.7976931348623157e308)` is `1.797693134862316e308`), `none` for
 NaN and the infinities, zero for negative zero; every finite `f64` is in range. `toI64` and `toU64`
 are `some` only for an integer in the type's range (`1e19` is `none` as `i64` and
-`10000000000000000000` as `u64`), and `isInteger` holds for an integer, zero among them. None
-performs an effect.
+`10000000000000000000` as `u64`), and `isInteger` holds for an integer, zero among them. `parse`,
+`fromU64`, `fromF64`, `toF64` and `toF32` perform `Rounding`, and the others perform nothing.
 
 **As built.** The members are Fixed code in the prelude (`stdlib/prelude.fixed`, the functions
 `$d64…`) over `u64` alone, with no allocation. Coefficients are aligned by powers of ten from a
@@ -1869,12 +1886,13 @@ ambiguous by them, and is `String`. A satisfaction of another capability counts 
 satisfies ExactDecimal` makes `BigDecimal` a candidate for `is Decimal + Show + Eq + Ord + Substitutive`), as does `Clone`,
 which is derived only on request *(author's choice)*. So `Decimal64` is a candidate at a choice
 point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits` or several of them, the prelude's one,
-and canonical there: the result of `fn three() -> is Numeric + ToFloat with Overflow = Numeric.fromI64(3)`
-is a `Decimal64` where the program declares no data type of `Numeric`, and was `E060` before; one
-the program declares wins a tie of scores (Rule 6.5.5 of `spec/type_system.md`). It is no candidate
+and canonical there: the result of `fn three() -> is Numeric + ToFloat with Arithmetic = Numeric.fromI64(3)`
+is a `Decimal64` where the program declares no data type of `Numeric`, and was `E060` before. Where
+it declares one, the two give different results, since `Decimal64` rounds, and the program chooses
+(Rule 6.5.5.a of `spec/type_system.md`). It is no candidate
 for a bare `Show`, `Eq` or `Ord`, as `BigDecimal` is none. At a bound that reaches `Decimal` and not
-`ExactDecimal`, `BigDecimal` and `Decimal64` are both candidates, which give different results: the
-program chooses (Rule S4.15.f).
+`ExactDecimal`, `BigDecimal` and `Decimal64` are both candidates, and the program chooses for the
+same reason (Rule S4.15.f).
 
 **Canonical satisfaction.** A satisfaction is *canonical* when it is declared in its capability's own package. The term means exactly rule 5 of the disambiguation in `spec/type_system.md` Rule 6.5.5 (rule 4 puts a data type of the program's own before it): when representation selection finds two candidates of different data types with equal scores, neither of them the program's own, the canonical one wins. It gives no other preference. A program that declares its own satisfying type competes with the canonical one on score, and wins a tie (rule 4). In the prelude, `Maybe` is canonical for `Optional`, `Order` for `Ordering` and `Tuple` for `Pair`. `Parsed` is the prelude's satisfaction of `Result of (ParseError, A)` (Rule S4.9.d); for a `Result` with another error type there is none, and a program that constructs one through the capability declares a satisfying data type (`examples/03_option_result.fixed` shows the pattern), or the choice point has no viable candidate (`spec/type_system.md` §6.5.3). Until representation selection is built, a type the program declares comes before `Parsed` (Rule S4.9.d); for `Optional`, `Ordering` and `Pair` a program's own satisfying type and the prelude's are both candidates, which the slice does not compile (`B005`).
 

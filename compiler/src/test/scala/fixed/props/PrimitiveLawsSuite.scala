@@ -17,7 +17,7 @@ class PrimitiveLawsSuite extends munit.FunSuite:
 
   private val first = eqBlock +
     "\ncap H of (N is Eq):\n    fn h() -> u8\n    prop refl: forall (a: N) -> a == a\n\n" +
-    "fn same(a: N is Eq, b: N) -> bool = a == b\n\nfn main() -> bool = same(0.0 / 0.0, 0.0 / 0.0)\n"
+    "fn same(a: N is Eq, b: N) -> bool = a == b\n\nfn main() -> bool with Rounding = same(0.0 / 0.0, 0.0 / 0.0)\n"
 
   private val partialLaws = List(
     "Eq.reflexive",
@@ -290,7 +290,7 @@ class PrimitiveLawsSuite extends munit.FunSuite:
   test("item 11: a prop's comparison of floats is T010 without a program's Eq, and open with one, never proved"):
     val q = "cap Q:\n    fn q() -> u8\n    prop own: forall (a: f64) -> a == a\n    prop lit: 1.0 == 1.0\n" +
       "    prop call: nan() == nan()\n    prop tri: nan() < one() || one() < nan() || nan() == one()\n" +
-      "fn nan() -> f64 = 0.0 / 0.0\nfn one() -> f64 = 1.0\nfn main() -> () = ()\n"
+      "fn nan() -> f64 with Rounding = 0.0 / 0.0\nfn one() -> f64 = 1.0\nfn main() -> () = ()\n"
     assertEquals(codes(q), List.fill(4)(DiagCode.T010))
     val unit = compileCode(assuming(eqBlock + "\n", List("reflexive", "symmetric", "transitive")) + q)
     assertEquals(unit.diagnostics.map(_.code), List(DiagCode.W112))
@@ -298,7 +298,7 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     for p <- List("own", "lit", "call", "tri") do assertEquals(props.get(s"Q.$p"), Some(PropStatus.Open), p)
     val strict =
       "cap S:\n    fn s() -> u8\n    prop neg: !(one() < nan()) && !(nan() < two()) implies !(one() < two())\n" +
-        "fn nan() -> f64 = 0.0 / 0.0\nfn one() -> f64 = 1.0\nfn two() -> f64 = 2.0\nfn main() -> () = ()\n"
+        "fn nan() -> f64 with Rounding = 0.0 / 0.0\nfn one() -> f64 = 1.0\nfn two() -> f64 = 2.0\nfn main() -> () = ()\n"
     assertEquals(
       compileCode(strict).props.map(v => v.name -> v.status),
       List("S.neg" -> PropStatus.Open),
@@ -317,7 +317,7 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     assertEquals(diags(loud + "data D:\n    D(n: u8)\nD satisfies Loud\n"), Nil, "a program's data type")
     val own = "cap Own:\n    fn show -> String = \"own\"\nu8 satisfies Own\n"
     assertEquals(diags(own), Nil, "a capability's own `show` is another member")
-    val plus = "cap Plus extends Numeric:\n    fn add(other: Self) -> Self with Overflow = self\n"
+    val plus = "cap Plus extends Numeric:\n    fn add(other: Self) -> Self with Overflow + Rounding = self\n"
     assertEquals(diags(plus + "u8 satisfies Plus\n"), List(DiagCode.E066), "integer arithmetic")
     assertEquals(diags(plus + "f64 satisfies Plus\n"), List(DiagCode.E066), "float arithmetic too")
     val max =
@@ -333,7 +333,7 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     assertEquals(diags("Maybe satisfies Show:\n    fn show -> String = \"m\"\n"), List(DiagCode.W113), "prelude data")
     val same = "cap Same extends Eq:\n    fn eq(other: Self) -> bool = true\nParseError satisfies Same\n"
     assertEquals(diags(same), List(DiagCode.W113), "a prelude data type's eq: replaced, its laws decided")
-    val both = "cap PS extends Numeric + Show:\n    fn add(other: Self) -> Self with Overflow = self\n" +
+    val both = "cap PS extends Numeric + Show:\n    fn add(other: Self) -> Self with Overflow + Rounding = self\n" +
       "    fn show -> String = \"s\"\nu8 satisfies PS\n"
     assertEquals(diags(both), List(DiagCode.E066), "E066 alone")
     val dup = "cap Dup extends Clone:\n    fn tag -> u8\nParseError satisfies Dup:\n    fn tag = 0\n" +

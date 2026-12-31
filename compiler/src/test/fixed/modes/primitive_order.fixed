@@ -36,7 +36,7 @@ fn one() -> f64 = 1.0
 
 fn two() -> f64 = 2.0
 
-fn main() -> () with Console =
+fn main() -> () with Console + Rounding =
     let nan = 0.0 / 0.0
     Console.printLine((one() < two()).show())
     Console.printLine((two() > one()).show())

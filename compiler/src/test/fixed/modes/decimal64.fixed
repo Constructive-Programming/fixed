@@ -4,34 +4,34 @@
 // numbers that are `Decimal64`s, since the program builds them from it (spec/type_system.md Rule 6.5.5.a).
 use std.io.Console
 
-fn read(text: String) -> String = match Decimal64.parse(text):
+fn read(text: String) -> String with Rounding = match Decimal64.parse(text):
     Parsed.Ok(v) => v.show()
     Parsed.Err(e) => e.show()
 
-fn d(text: String) -> Decimal64 = match Decimal64.parse(text):
+fn d(text: String) -> Decimal64 with Rounding = match Decimal64.parse(text):
     Parsed.Ok(v) => v
     Parsed.Err(_) => Decimal64.fromI64(0)
 
 fn opt(o: is Optional of Decimal64) -> String = o.fold((v) -> v.show(), () -> "none")
 
-fn total(xs: List of (T is Numeric), zero: T) -> T with Overflow = xs.fold(zero, (acc: T, x: T) -> acc + x)
+fn total(xs: List of (T is Numeric), zero: T) -> T with Arithmetic = xs.fold(zero, (acc: T, x: T) -> acc + x)
 
 fn mean(a: T is Numeric, b: T) -> T with Overflow + Arithmetic = (a + b) / 2
 
 // The decimal64 nearest the float of `text`, none beyond the largest.
-fn near(text: String) -> String = match f64.parse(text):
+fn near(text: String) -> String with Rounding = match f64.parse(text):
     Parsed.Ok(x) => opt(Decimal64.fromF64(x))
     Parsed.Err(e) => e.show()
 
 fn whole(o: is Optional of (T is Show)) -> String = o.fold((v) -> v.show(), () -> "none")
 
 // A Json number holds the `Decimal64` itself, and `Decimal`'s members read it.
-fn json(x: Decimal64) -> String = match Json.Number(x):
+fn json(x: Decimal64) -> String with Rounding = match Json.Number(x):
     Json.Number(n) => join([n.show(), n.isInteger().show(), whole(n.toI64()), whole(n.toU64()), n.toF64().show()], "/")
     _ => "other"
 
 // The same text through `Decimal` at two satisfiers: `Decimal64` keeps sixteen digits, `BigDecimal` every one.
-fn digits(_x: T is Decimal + Show, text: String) -> String = match T.parse(text):
+fn digits(_x: T is Decimal + Show, text: String) -> String with Rounding = match T.parse(text):
     Parsed.Ok(v) => v.show()
     Parsed.Err(e) => e.show()
 

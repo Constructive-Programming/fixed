@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.80
+**Status:** Draft v0.3.81
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-31
+
+**Changes from v0.3.80.** The third arithmetic effect, `Rounding` (owner's decisions of 2026-12-31: "the marker should be an effect `Rounding` and f32 and f64 can then also implement it", and every operation that rounds performs it, with "a hierarchy of these marker effects, so code doesn't get too verbose"). New Rule E3.6.k: `Rounding` marks a value that is the nearest one its type has; it has no operation, no handler and no cost, `+`, `-`, `*` and `/` on `f32` and `f64` perform it, and so do the conversions that may round; `rounded` marks a value and `nearest` gives one without the mark. `Arithmetic` now names the three. New Rule E4.5.f: an alias of several effects in a `with` clause is a group, of which a body performs any part. Before, `f32` and `f64` performed no effect, and `Arithmetic` was `W081` where a body performed one of its two. Migration: a function that computes with floats, or that adds in generic code, declares `with Rounding` or `with Arithmetic`.
 
 **Changes from v0.3.79.** Rule E3.6.c: a satisfaction the prelude writes in Fixed for one of its data types performs what its body performs, as a program's does: a call of the member on that type (`x.negate()` with `x: Decimal64`) has the requirement's row less what the body's effect summary table removes (Rule E3.6.e.4). Before, such a call had the requirement's row. An operator or an integer literal at a data type is a call of the member it runs, and has that call's row (`-x` that of `negate`), as item 1 says; before, it had the requirement's row (`spec/stdlib.md` §4.9). `fromI64` is the member of the new `FromInteger` (`spec/stdlib.md` §4.9), `with Overflow`: on `BigDecimal` and `Decimal64` it performs nothing, since their bodies do not, while through a bound it has the requirement's `Overflow`. Before, `Decimal`'s own `fromI64` declared no effect.
 
@@ -159,7 +161,7 @@
 This document specifies Fixed's algebraic effect system end-to-end: declarations, the type-level effect-row machinery, the inference algorithm, the runtime semantics of handlers, and how all of the above is compiled to evidence vectors. It covers:
 
 - How `effect E: fn op(...) -> T` declarations are typed (§3).
-- The arithmetic effects `Overflow` and `DivideByZero` (§3.6).
+- The arithmetic effects `Overflow`, `DivideByZero` and `Rounding` (§3.6).
 - What an **effect row** is and how `+` composes them (§4).
 - The inference algorithm that derives a function's `with` clause from its body (§5).
 - The operational semantics of `handle SUBJECT: clauses` (§6).
@@ -327,7 +329,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 Code examples in the specs written before this section omit the arithmetic effects from their rows; where they do integer arithmetic on ranges nothing proves, read them with `with Overflow` (or `with Arithmetic`) added.
 
-**Rule E3.6 (The two effects).** The prelude declares (`spec/stdlib.md` §4.13):
+**Rule E3.6 (The three effects).** The prelude declares (`spec/stdlib.md` §4.13):
 
 ```fixed
 pub effect Overflow:
@@ -336,12 +338,14 @@ pub effect Overflow:
 pub effect DivideByZero:
     fn divideByZero -> !
 
-pub type Arithmetic = Overflow + DivideByZero
+pub effect Rounding
+
+pub type Arithmetic = Overflow + DivideByZero + Rounding
 ```
 
-`Overflow` means that an integer value does not fit the type it must have. `DivideByZero` means that a divisor is zero. The alias `Arithmetic` names both *(author's choice)*.
+`Overflow` means that an integer value does not fit the type it must have. `DivideByZero` means that a divisor is zero. `Rounding` means that a value is the nearest one that its type has to the exact result, and may be another number (Rule E3.6.k). The first two are operations that abort; the third is a mark. The alias `Arithmetic` names the three, and a row that is written with it admits any of them (Rule E4.5.f) *(author's choice)*.
 
-**Rule E3.6.a (Abortive).** Both operations are abortive (Rule E3.3): a handler clause for them cannot `resume`. Reasons:
+**Rule E3.6.a (Abortive).** The operations of `Overflow` and `DivideByZero` are abortive (Rule E3.3): a handler clause for them cannot `resume`. Reasons:
 
 - The handlers of Rule E3.6.h replace the whole computation by a value of another type; none resumes.
 - A resumable `Overflow` would let a handler supply the result of `a + b`. The value of an arithmetic expression would then depend on the handler installed where it runs, and every arithmetic operation would be a point where a continuation may be captured (Rule E7.4). An abortive operation is never resumed (Rule E6.2, step 4), so its continuation is never kept (Rule E7.4): the operation is a check and a branch, and only the failing path reaches the handler.
@@ -359,16 +363,16 @@ The operations take no argument, so a handler learns which effect occurred, not 
 | `a / b`, `a % b` | `Overflow` | `a` is the most negative value of a signed type and `b` is `-1` |
 | a narrowing conversion: `fromI64` at a type other than `i64`, and every conversion of `ToInteger` (`spec/stdlib.md` Rule S4.9.l) from an integer type to one whose range does not contain the source's range | `Overflow` | the value is outside the range of the target type |
 
-`f32` and `f64` perform neither effect: their arithmetic follows IEEE 754, which gives infinities, NaN and signed zeros instead. No other primitive type has arithmetic.
+`f32` and `f64` perform neither of these two: their arithmetic follows IEEE 754, which gives infinities, NaN and signed zeros instead. It rounds, so it performs `Rounding`, as Rule E3.6.k says. No other primitive type has arithmetic.
 
-The type that decides is the operands' type once types are solved, not the type known where the operation is typed (owner's decision of 2026-11-25, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24 and 25). An operation, or a call of a member of `Numeric`, typed while its type is still a unification variable (a numeric literal's, or that of a lambda's parameter without annotation) performs nothing if that type is later solved or defaulted to `f32` or `f64`: `let h = (x, y) -> x * y - 7 / x` applied as `h(1.5, 2.5)` has an empty row, and so has `let a = if b: 1 else: 2` followed by `a * a` and `a + y` with `y: f64`. The row of the enclosing lambda or body holds no effect for it. If the variable is solved or defaulted to an integer type (an integer literal's defaults to `i64`), the operation performs what the table says. A type parameter is not such a variable (Rule E3.6.c, item 2). As built, the type of such an operation is the one that the round before solved (Rule E3.6.e, "When the prover runs").
+The type that decides is the operands' type once types are solved, not the type known where the operation is typed (owner's decision of 2026-11-25, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24 and 25). An operation, or a call of a member of `Numeric`, typed while its type is still a unification variable (a numeric literal's, or that of a lambda's parameter without annotation) performs `Rounding` alone if that type is later solved or defaulted to `f32` or `f64`: `let h = (x, y) -> x * y - 7 / x` applied as `h(1.5, 2.5)` has the row `Rounding`, and so has `let a = if b: 1 else: 2` followed by `a * a` and `a + y` with `y: f64`. If the variable is solved or defaulted to an integer type (an integer literal's defaults to `i64`), the operation performs what the table says. A type parameter is not such a variable (Rule E3.6.c, item 2). As built, the type of such an operation is the one that the round before solved (Rule E3.6.e, "When the prover runs").
 
-**Rule E3.6.c (Rows through `Numeric`).** The requirements of `Numeric` declare the effects (`spec/stdlib.md` §4.9): `fromI64`, `add`, `sub`, `mul` and `negate` are `with Overflow`, and `div` and `rem` are `with Arithmetic`. A satisfaction's member may perform fewer effects than its requirement declares (Rule E4.4): the built-in satisfactions of `f32` and `f64` perform none, those of the integer types perform what Rule E3.6.b says, and a satisfaction written in Fixed, the program's or one the prelude writes for its own data type, performs what its body performs: a call of the member on the type, by its name (`x.negate()` with `x: Decimal64`, `BigDecimal.fromI64(n)`), by an operator (`-x`, `a + b`) or by an integer literal (its `fromI64`), has the requirement's row less what the body's effect summary table removes (Rule E3.6.e.4): an effect the body never performs, and one whose entries the call proves. `fromI64` is the member of `FromInteger`, which `Numeric` and `Decimal` extend (`spec/stdlib.md` §4.9), `with Overflow`; `BigDecimal.fromI64(n)` and `Decimal64.fromI64(n)` perform nothing, since their bodies do not (the one holds every integer, the other rounds), while a call through a bound (`D.fromI64(n)`) has the requirement's row. An operator or a literal whose type is known only once the unit's types are solved has the member's row too, from the round that knows the type (Rule E3.6.e, "When the prover runs"). The same holds of `ToInteger`, whose eight members are `with Overflow`.
+**Rule E3.6.c (Rows through `Numeric`).** The requirements of `Numeric` declare the effects (`spec/stdlib.md` §4.9): `fromI64`, `add`, `sub` and `mul` are `with Overflow + Rounding`, `div` is `with Arithmetic`, `rem` is `with Overflow + DivideByZero`, and `negate` is `with Overflow`. A satisfaction's member may perform fewer effects than its requirement declares (Rule E4.4): the built-in satisfactions of `f32` and `f64` perform `Rounding` alone (Rule E3.6.k), those of the integer types perform what Rule E3.6.b says, and a satisfaction written in Fixed, the program's or one the prelude writes for its own data type, performs what its body performs: a call of the member on the type, by its name (`x.negate()` with `x: Decimal64`, `BigDecimal.fromI64(n)`), by an operator (`-x`, `a + b`) or by an integer literal (its `fromI64`), has the requirement's row less what the body's effect summary table removes (Rule E3.6.e.4): an effect the body never performs, and one whose entries the call proves. `fromI64` is the member of `FromInteger`, which `Numeric` and `Decimal` extend (`spec/stdlib.md` §4.9), `with Overflow + Rounding`; `BigDecimal.fromI64(n)` performs nothing, since its body does not (it holds every integer), and `Decimal64.fromI64(n)` performs `Rounding` alone, while a call through a bound (`D.fromI64(n)`) has the requirement's row. An operator or a literal whose type is known only once the unit's types are solved has the member's row too, from the round that knows the type (Rule E3.6.e, "When the prover runs"). The same holds of `ToInteger`, whose eight members are `with Overflow`.
 
-1. **Known type.** An operation on a value whose type is known at the site (a primitive type, a data type) has the row of that type's member: `x + y` is pure for `x: f64` and performs `Overflow` for `x: u8`.
-2. **Type parameter or choice point.** An operation on a value of a type parameter or of a choice point (`x: T is Numeric`) has the row of the requirement, whatever type is supplied later. A generic function that adds declares `with Overflow`, even if every caller supplies `f64`. An integer literal there reaches its type through `fromI64` (`spec/type_system.md` §5.7) and performs `Overflow` like it, since a satisfaction other than the primitive types may have a narrow range. A literal that is a value argument of a type (an `of` value parameter or its default, `spec/type_system.md` §7.3: `data Bounded of (N is Numeric + Ord, lo: N = 16, …)`) is not such an operation: it is evaluated where the type is instantiated, where it is `T023` or fits, and performs nothing.
+1. **Known type.** An operation on a value whose type is known at the site (a primitive type, a data type) has the row of that type's member: `x + y` performs `Rounding` for `x: f64` and `Overflow` for `x: u8`.
+2. **Type parameter or choice point.** An operation on a value of a type parameter or of a choice point (`x: T is Numeric`) has the row of the requirement, whatever type is supplied later. A generic function that adds declares `with Overflow + Rounding` (`with Arithmetic` admits both), even if every caller supplies `f64`, or `u64`. An integer literal there reaches its type through `fromI64` (`spec/type_system.md` §5.7) and performs `Overflow` and `Rounding` like it, since a satisfaction other than the primitive types may have a narrow range or few digits. A literal that is a value argument of a type (an `of` value parameter or its default, `spec/type_system.md` §7.3: `data Bounded of (N is Numeric + Ord, lo: N = 16, …)`) is not such an operation: it is evaluated where the type is instantiated, where it is `T023` or fits, and performs nothing.
 
-This is the simplest sound rule: the row of a generic body does not depend on its instantiation, so a package compiled once gives each signature one row, and a row is part of the ABI (`spec/compilation_model.md` Rule CM6.7). Its cost: a caller that instantiates a generic numeric function at a float type handles or declares an effect that never happens there, and a callback that carries the effect keeps a fork site sequential (Rule E7.8, lanes). Code that must stay pure over floats is written at `f32` or `f64`, or over a capability whose members declare no effect. The alternative, a row that depends on the type argument ("`Overflow` if `T` is a bounded integer type"), is a form that effect rows do not have (§4).
+This is the simplest sound rule: the row of a generic body does not depend on its instantiation, so a package compiled once gives each signature one row, and a row is part of the ABI (`spec/compilation_model.md` Rule CM6.7). Its cost: a caller that instantiates a generic numeric function at a float type handles or declares an `Overflow` that never happens there, one that instantiates it at an integer type declares a `Rounding` that never happens, and a callback that carries `Overflow` keeps a fork site sequential (Rule E7.8, lanes; `Rounding` does not). Code that must perform no `Overflow` over floats is written at `f32` or `f64`, or over a capability whose members do not declare it. The alternative, a row that depends on the type argument ("`Overflow` if `T` is a bounded integer type"), is a form that effect rows do not have (§4).
 
 **Rule E3.6.d (Where the effect is absent).** An operation on a bounded integer type does not perform `Overflow`, or `DivideByZero`, and that effect is absent from its type, in these cases and no other:
 
@@ -426,7 +430,7 @@ fn percent(part: u64 is between(0, 1000000), whole: u64 is positive()) -> u64 =
 
   **Across packages.** The interface of a package has a signature's types without their refinements, so a caller in another package would not prove one. A refined parameter of a `pub fn`, and a refined parameter or result of a member of a `pub cap`, or a refined parameter of a function that such a member takes, in a package is therefore `E107`: a satisfaction in another package would not prove the last two. A refined result of a `pub fn` and a refined parameter of its function types are admitted, since the body proves those; what they say stays in the package. *(Author's choice, until interfaces carry refinements.)*
 
-**Rule E3.6.e.1 (The prover removes effects at a call).** The removal is not limited to the operators. Where a function's row declares `Overflow` or `DivideByZero` and the static prover shows, at a call site, that no operation of the effect can be performed by that call, the effect is absent from the row of that call. The same two statuses decide (`proved`, `assumed`), and the removal is recorded in the report. The callee keeps the effect in its declaration. The rule covers the two arithmetic effects only, for now; the owner expects the set to grow as the prover does (OQ-E11). (Owner's decision, fourth round of P6: "Declare it. This then points us \[to\] the prover being able to eliminate effects as well.") The effect summary table decided on 2026-11-24 makes this rule one instance of it (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 9): as built, a call of a `fn` by name is decided by the callee's table (Rule E3.6.e.4). A call through a capability table (a requirement of an abstract receiver) has no table: its satisfaction is not known at the call. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 32.
+**Rule E3.6.e.1 (The prover removes effects at a call).** The removal is not limited to the operators. Where a function's row declares `Overflow` or `DivideByZero` and the static prover shows, at a call site, that no operation of the effect can be performed by that call, the effect is absent from the row of that call. The same two statuses decide (`proved`, `assumed`), and the removal is recorded in the report. The callee keeps the effect in its declaration. The rule covers the two arithmetic effects only, for now; the owner expects the set to grow as the prover does (OQ-E11). `Rounding` it does not remove (Rule E3.6.k). (Owner's decision, fourth round of P6: "Declare it. This then points us \[to\] the prover being able to eliminate effects as well.") The effect summary table decided on 2026-11-24 makes this rule one instance of it (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 9): as built, a call of a `fn` by name is decided by the callee's table (Rule E3.6.e.4). A call through a capability table (a requirement of an abstract receiver) has no table: its satisfaction is not known at the call. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 32.
 
 **Rule E3.6.e.4 (The effect summary table)** (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 9; answers OQ-E11). The compiler derives, for each `fn` with a body and each arithmetic effect its body performs, a table of entries, one per site that performs the effect, each a condition over the variables of the `fn`, its parameters among them, whose proof shows that the site performs nothing:
 
@@ -483,7 +487,7 @@ The goals of Rule E3.6.e.6 and of reads (`spec/stdlib.md` Rules S4.16.e and S4.1
 They hold for every `e`, also one that a float does not have exactly. A conversion rounds to the nearest value, so it keeps order: were `u >= e`, then `e.toF64()` would be at most `u`. So `u < e.toF64()` gives `u < e`, and truncation moves a value that is not negative down. As in Rule E3.6.e.6, the row keeps `Overflow`. A truncation is not an entry of the table: a condition of the caller does not reach it.
 
 ```fixed
-fn between(a: RandomAccess of (f64, u64), u: f64) -> f64 with Overflow + OutOfBounds =
+fn between(a: RandomAccess of (f64, u64), u: f64) -> f64 with Arithmetic + OutOfBounds =
     let last = (a.size() - 1).toF64()
     if (0.0).ieeeLe(u) && u.ieeeLt(last):
         let i = u.truncateToU64()       // no check
@@ -495,7 +499,7 @@ fn between(a: RandomAccess of (f64, u64), u: f64) -> f64 with Overflow + OutOfBo
 
 **Rule E3.6.e.3 (A declared effect the body cannot perform).** Where a function with a body declares an effect in its `with` clause and the body cannot perform it — it performs no operation of the effect, and every call in it has a row without the effect, after handlers and after Rules E3.6.e and E3.6.e.1 and `spec/stdlib.md` Rule S4.16.e — the compiler gives the warning of Rule E5.2, `warning[W081]: unused declared effect <E>`, at the `with` clause, with the note that the compiler removes it, and removes the effect from the row of the function: callers neither handle nor declare it. The check reads the function's own body and the rows of the functions it calls, nothing deeper. It does not apply to a requirement of a capability, which has no body to read, to a default body or a `satisfies` body, whose row is fixed by the requirement, to a function type, or to a row variable. A `pub` function gets the warning, and its exported row keeps the declared effect, so that a later body that performs the effect does not break the packages that depend on it; the declared row is then a statement of the interface, of use to semantic versioning (confirmed by the owner). (Owner's decision, fourth round of P6: "a limited form of X where we can also warn the user the effect is not actually observable in the code and the compiler will remove it anyway.") Two more exceptions (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 3, as built): `main` keeps its declared row and gets the warning, as a `pub` function does; and no effect is removed in a unit that has errors other than undeclared effects, unproved refinements (`E107`) and arithmetic of a prop body not shown free of the arithmetic effects (`E103`), which leave the bodies typed whole and may disappear in a later round, as a callee's table grows (*author's choice*).
 
-**Rule E3.6.f (Rows in signatures).** The arithmetic effects are ordinary effects, and Rules E5.1–E5.3 apply to them unchanged. Every `fn`, public or private, top-level or nested, declares the effects its body performs, or `E080` is reported (Rule E5.2); only the row of a lambda is inferred (Rule E5.5). The alias writes both effects at once: `with Arithmetic`. A declared arithmetic effect that the prover removed from every operation of the body is `warning[W081]`.
+**Rule E3.6.f (Rows in signatures).** The arithmetic effects are ordinary effects, and Rules E5.1–E5.3 apply to them unchanged. Every `fn`, public or private, top-level or nested, declares the effects its body performs, or `E080` is reported (Rule E5.2); only the row of a lambda is inferred (Rule E5.5). The alias writes the three effects at once: `with Arithmetic`. A declared arithmetic effect that the prover removed from every operation of the body is `warning[W081]`; under the alias it is not, as long as the body performs one of the others (Rule E4.5.f).
 
 **Rule E3.6.g (Derived members, satisfactions and prop bodies).**
 
@@ -506,7 +510,7 @@ fn between(a: RandomAccess of (f64, u64), u: f64) -> f64 with Overflow + OutOfBo
 
 **Rule E3.6.h (Handlers and the widening form).** The prelude ships two handlers and one form (`spec/stdlib.md` §4.13):
 
-- `arithmeticOrNone(body)` runs `body` and returns `Optional.none` if it performs either effect, `Optional.some(v)` otherwise.
+- `arithmeticOrNone(body)` runs `body` and returns `Optional.none` if it performs `Overflow` or `DivideByZero`, `Optional.some(v)` otherwise. A `Rounding` that `body` performs passes to the row of the caller, since the value in the optional has the mark; so it does through `arithmeticOrError`.
 - `arithmeticOrError(body)` returns `Result.err(e)` with `e` an `ArithmeticError` (`Overflowed` or `DividedByZero`), `Result.ok(v)` otherwise.
 - `widen(body)` raises the integer size (not built, with `T026`: `docs/plans/implementation-plan.md` row 22). It is not a handler, because it changes the type of the arithmetic inside `body`; the compiler types and compiles it *(author's choice: a prelude function known to the compiler, like `inspect`, so the grammar does not change)*:
   1. Inside `body`, an arithmetic operation whose result type is a bounded integer type `A` of at most 32 bits is computed at the next wider type `W` of the same signedness (`i8` to `i16`, `i16` to `i32`, `i32` to `i64`, and likewise from `u8` up to `u64`). Its operands of type `A` are widened, which is exact, and literals take `W`. An intermediate result has type `W` and performs `Overflow` only if it does not fit `W`; one `+`, `-` or `*` of two widened operands always fits.
@@ -519,7 +523,40 @@ fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
     widen(() -> a * b / c)       // a * b at u64 cannot overflow; one narrowing at the end
 ```
 
-**Rule E3.6.i (Members without effects).** The explicit members of `Numeric` perform no `Overflow` (`spec/stdlib.md` §4.9): `wrapping…` gives the result modulo 2^n (`MIN / -1` is `MIN`), `saturating…` gives the nearest value of the range, and `checked…` gives `is Optional of Self`. `wrappingDiv`, `wrappingRem` and `saturatingDiv` still perform `DivideByZero`. On `f32` and `f64` the wrapping and saturating members are the IEEE 754 operations. A hash function or a checksum says what it means by calling them.
+**Rule E3.6.i (Members without effects).** The explicit members of `Numeric` perform no `Overflow` (`spec/stdlib.md` §4.9): `wrapping…` gives the result modulo 2^n (`MIN / -1` is `MIN`), `saturating…` gives the nearest value of the range, and `checked…` gives `is Optional of Self`. `wrappingDiv`, `wrappingRem` and `saturatingDiv` still perform `DivideByZero`. On `f32` and `f64` the wrapping and saturating members are the IEEE 754 operations. They perform no `Rounding` either: each says, by its name, which value stands where the exact one does not fit *(author's choice)*. `checkedAdd`, `checkedSub`, `checkedMul` and `checkedDiv` give the operator's value where they give one, so they are `with Rounding`, which the integer types do not perform. A hash function or a checksum says what it means by calling them.
+
+**Rule E3.6.k (`Rounding`).** (Owner's decisions of 2026-12-31.) `Rounding` marks that a value may be other than the exact result, because its type has no such value and the operation gave the nearest one. The effect has no operation. So nothing aborts, no handler clause names it, no evidence is passed for it (`spec/compilation_model.md` §4) and it costs nothing at run time: no instruction of a program stands for it. It says in the type of a function what IEEE 754 says of its operations: `(a + b) + c` and `a + (b + c)` may differ, and a sum depends on its order.
+
+It is performed by:
+
+| Operation | On | Not performed where |
+|---|---|---|
+| `+`, `-`, `*`, `/` and `add`, `sub`, `mul`, `div` | `f32`, `f64`, `Decimal64` | |
+| `checkedAdd`, `checkedSub`, `checkedMul`, `checkedDiv` | the same | |
+| `sqrt`, `sin`, `cos`, `exp`, `log` | `f32`, `f64` | |
+| `toF64`, `toF32` (`ToFloat`) | every type | each value of the source type is one of the target: `i8` to `u32` to `f64`, `i8`, `i16`, `u8` and `u16` to `f32`, `f32` to both, `f64` to `f64` |
+| `fromI64`, `fromU64`, `fromF64`, `parse` | `f32`, `f64`, `Decimal64` | |
+| each of these, and an integer literal (a `fromI64`), through a bound | a type parameter, a choice point | |
+
+Nothing else performs it *(author's choices)*: `%` and `-a`, which are exact; comparisons, `abs`, `floor` and the truncations to an integer, whose results are what they say; `show`, `fixed` and `scientific`, which give text; a literal at a known type and `pi`, which the program wrote; and the explicit members of Rule E3.6.i. No operation of an integer type performs it.
+
+1. **Declaring it.** It is an ordinary effect of a row: a `fn` whose body performs it declares it, alone or by `Arithmetic` (Rule E4.5.f), or `E080` is reported; a lambda's row holds it (Rule E5.5); a requirement of a capability that is without it admits no body that rounds.
+2. **Marking a value.** A program's own type marks what it rounds with `rounded(x)`, which gives `x` and performs `Rounding`: `fn mul(other: Cents) -> Cents = rounded(…)`.
+3. **Answering for it.** `nearest(body)` gives the value of `body` without the mark. The program states there that the nearest value is what the caller wants: a pixel drawn, a text shown, a `show` whose requirement declares no effect. Both are functions of the prelude (`spec/stdlib.md` §4.13).
+4. **Where it counts for nothing.** The mark says something of a value that a caller gets, so it is not checked where no caller gets one: a prop body, the predicate of a data invariant and an equivalence of a `merge` may round, and are read with the values they give (`spec/properties.md` Rule P4.2). It does not keep a callback or a fork site out of the lanes of a parallel run (Rule E7.8), a `fold` from being fused, or a constant from being evaluated once: only effects that can be observed do. As an outcome of a function it counts zero (`spec/reports.md` Rule RP4.1).
+5. **What it decides.** A capability that has several candidates, one of which rounds, has candidates that give different results: the program chooses (`spec/type_system.md` Rule 6.5.5.a).
+
+The prover does not remove it: it has no condition whose proof shows that a site is exact, so an effect summary table holds only whether a body performs it (Rule E3.6.e.4). `n.toF64()` with `n: u64 is below(1000)` is exact and performs `Rounding` *(as built: the source type decides)*.
+
+```fixed
+fn mean(a: f64, b: f64) -> f64 with Rounding = (a + b) / 2.0
+
+data Celsius:
+    Celsius(value: f64)
+
+Celsius satisfies Show:
+    fn show -> String = nearest(() -> self.value * 1.8 + 32.0).show().concat(" F")
+```
 
 **Rule E3.6.j (Unhandled at `main`).** `Overflow` and `DivideByZero` belong to the effects the runtime handles for `main` (Rule E5.4). Its handler prints `fixed: panic: arithmetic overflow at <file>:<line>:<column>`, or `fixed: panic: integer division by zero at <file>:<line>:<column>`, to the standard error, and ends the program with exit status `101`, the status of the runtime's panics today *(author's choice: the text and the status)*. The position is that of the operation, also of `Overflow.overflow()` or `DivideByZero.divideByZero()` performed by name (owner's decision of 2026-11-24, item 8). It travels as a hidden argument of the operation that a handler clause in the program does not see, so no value of the program depends on a source position, as for the diagnostic sinks (Rule E4.6) *(author's choice)*; through a capability table, as a hidden last argument of the entry, never a global the caller sets (owner's decision of 2026-11-25; the convention is `spec/compilation_model.md` Rule CM4.6). In generic code the position is that of the generic operation as written (`x + x` in a function, its lambda or a `satisfies` body), not that of a call of the generic function: a generic function that calls another reports the callee's operation where that fails *(author's choice)*. This is the exit status of the program that `fixed ship` built, not an exit code of the compiler: a run-time abort has no class in `spec/reports.md` Rule RP5.5, which covers the compiler's commands only.
 
@@ -559,8 +596,8 @@ Each step has to keep all of them: where one field changes its size, nothing is 
 Of any other array nothing is known but the range of its element type. What is not shown is `E107` at the element or the array. In return the refinement is a premise about `a.at(i)` wherever `a` has it, and about the element that the lambda of `a.map(f)` and of `a.fold(init, f)` takes. The proof takes `tabulate` and `set` for those of the built-in array. Where the type of such a call is another one, or a program declares a type of its own that satisfies `Updating` and the type is left to the compiler, a refinement is `E107` and `String.fromUtf8` keeps its `Decode` (`spec/stdlib.md` Rule S3.7.c).
 
 ```fixed
-fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) / n.toF64()
-fn line(n: u64) -> Array of f64 = Updating.tabulate(n, (i) -> centre(i, n))       // i < n, and n < 2^63: an array has n elements
+fn centre(i: u64, n: u64) -> f64 with Rounding = (i.toF64() + 0.5) / n.toF64()
+fn line(n: u64) -> Array of f64 with Rounding = Updating.tabulate(n, (i) -> centre(i, n))       // i < n, and n < 2^63: an array has n elements
 ```
 
 The rule changes no value, no row and no diagnostic. A proof may rest on an `assumed` claim, with the consequence that Rule E3.6.e.8 gives.
@@ -585,7 +622,7 @@ let b: u64 = validateAge(2999)       // E107: refinement between(0, 150) on N is
 **Rule E3.6.e.13 (A bound removes no effect)** (owner's decision of 2026-12-30). What a type parameter's bound says of its operations are laws (`spec/stdlib.md` Rule S4.9.k), and laws are algebra: they say what a result is where there is one, not that there is one. `Integral` says that `N` is no float and no decimal. It does not say which integers `N` has, nor what a conversion of `N` gives. So an operation, a literal and a conversion at `N` have the row of the requirement (Rule E3.6.c), whatever condition stands around them; a read by an index of type `N`, or by one converted from it, keeps its test; and a recursion that counts in `N` is not seen to end (`spec/type_system.md` Rule 7.4.h).
 
 ```fixed
-fn next(i: N is Integral, n: N) -> N with Overflow = if i < n: i + 1 else: i
+fn next(i: N is Integral, n: N) -> N with Overflow + Rounding = if i < n: i + 1 else: i
 fn next8(i: u8, n: u8) -> u8 = if i < n: i + 1 else: i          // performs nothing: the range of `u8` is known
 ```
 
@@ -627,11 +664,11 @@ type Line = RandomAccess of (f64, u64)
 fn sameSizeAs(a: Line) -> cap of Line =
     prop long: Self.size() == a.size()
 
-fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 =
+fn dot(a: Line, b: is Line + sameSizeAs(a)) -> f64 with Rounding =
     upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))        // no `OutOfBounds`
 
-fn both(a: Line, b: Line) -> f64 = if a.size() == b.size(): dot(a, b) else: 0.0
-fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                        // E107
+fn both(a: Line, b: Line) -> f64 with Rounding = if a.size() == b.size(): dot(a, b) else: 0.0
+fn wrong(a: Line, b: Line) -> f64 with Rounding = dot(a, b)          // E107
 ```
 
 1. **What the prover knows of the argument** is what it knows for a read (`spec/stdlib.md` Rules S4.16.e and S4.16.f): the size or sides of what `tabulate` builds and of what `set` gives, on every type, by the laws of Rule S4.16.i and the signature of `Grid.tabulate`. What the signature of another `fn` or member states of its result is known where a `let` names the call and where the call stands as an argument or is read: `dot(a, made(n))`, `made(n).at(0)`.
@@ -642,12 +679,12 @@ fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                        // E107
 **Rule E3.6.e.16 (A requirement that an effect stands for).** (Owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 3.) A refined parameter of a top-level `fn` may end in `else` and an effect:
 
 ```fixed
-fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 =
+fn dot(a: Line, b: is Line + sameSizeAs(a) else OutOfBounds) -> f64 with Rounding =
     upto(a.size()).fold(0.0, (s, i) -> s + a.at(i) * b.at(i))
 
-fn norm(a: Line) -> f64 = dot(a, a)                                   // proved: no effect
-fn both(a: Line, b: Line) -> f64 with OutOfBounds = dot(a, b)         // not proved: tested
-fn wrong(a: Line, b: Line) -> f64 = dot(a, b)                         // E080
+fn norm(a: Line) -> f64 with Rounding = dot(a, a)                          // proved: no `OutOfBounds`
+fn both(a: Line, b: Line) -> f64 with Rounding + OutOfBounds = dot(a, b)   // not proved: tested
+fn wrong(a: Line, b: Line) -> f64 with Rounding = dot(a, b)                // E080
 ```
 
 1. **The body** takes the requirement as true, as without `else`. The effect is not in the row of `dot`.
@@ -779,6 +816,19 @@ type X = Y + E1 + E2           // ✅ correct — Y is expanded, then E1 + E2 ad
 
 The corresponding question for `effect` declarations (whether `effect MyConsole extends Console: ...` is allowed) remains deferred per OQ-E3.
 
+**Rule E4.5.f (An alias of several effects is a group).** (Owner's request of 2026-12-31: "a hierarchy of these marker effects, so code doesn't get too verbose"; the form is the author's choice.) An alias in a `with` clause says that the body may perform the effects it expands to, any part of them. So it is unused, `W081` (Rule E5.2), only where the body performs none of them, and the warning then names the alias; an effect that is written by its own name is unused where the body does not perform it, as before. Where a part of a group is not performed, the compiler removes that part from the row of the function (Rule E3.6.e.3), so a caller of `fn half(x: f64) -> f64 with Arithmetic = x / 2.0` performs `Rounding` alone.
+
+Groups are the hierarchy of the effects. An alias may name others (Rule E4.5.d), so a program may put `Arithmetic` in a wider group of its own:
+
+```fixed
+type Arithmetic = Overflow + DivideByZero + Rounding     // the prelude's
+type Kernel = Arithmetic + OutOfBounds                   // a program's
+
+fn dot(a: Array of f64, b: Array of f64) -> f64 with Kernel = …
+```
+
+A handler clause still names one effect (Rule E4.5.c.1), and a function type in a parameter states what the caller's function may perform. A nominal form, `effect Rounding extends Arithmetic`, would say no more in a row, and stays deferred (OQ-E3).
+
 ### 4.6 Diagnostic sinks are not effects (Rule E4.6)
 
 `inspect(x)` and `trace("…")` write to the diagnostic channel (`spec/diagnostics.md`). They are not effects: they do not appear in any row, a pure function may call them, and no `handle` can intercept them. The text they produce never becomes a value the program holds, so a program's result cannot depend on them; that is what lets them stay out of rows without breaking parametricity or the independence of results from selection. A release build strips them unless a flag keeps them.
@@ -817,7 +867,7 @@ Error:
 
 Warning:
 
-- `warning[W081]: unused declared effect <E>`: an effect is declared in `R` but does not appear in `R_inferred`. It is a warning because an unused declaration may be intentional, for forward compatibility. (The code, confirmed by the owner as `E081`, is `W081` since the owner's decision of 2026-11-25 that every warning has a `W` code, Rule RP5.5. The compiler removes the effect from the row, Rule E3.6.e.3.) The effect is then removed from the row callers see inside the package, and kept in the exported row of a `pub` function (Rule E3.6.e.3).
+- `warning[W081]: unused declared effect <E>`: an effect is declared in `R` but does not appear in `R_inferred`. It is a warning because an unused declaration may be intentional, for forward compatibility. (The code, confirmed by the owner as `E081`, is `W081` since the owner's decision of 2026-11-25 that every warning has a `W` code, Rule RP5.5. The compiler removes the effect from the row, Rule E3.6.e.3.) The effect is then removed from the row callers see inside the package, and kept in the exported row of a `pub` function (Rule E3.6.e.3). An alias of several effects is unused only where the body performs none of them (Rule E4.5.f).
 
 ### 5.3 Handler clause coverage and subtraction (Rule E5.3)
 
@@ -838,7 +888,7 @@ Multiple clauses for the same effect are permitted (one per operation of that ef
 
 ### 5.4 Top-level handling (Rule E5.4)
 
-`fn main()` may declare any `with` clause. The compiler-installed runtime provides handlers for the **stdlib effect set**: `Console`, `FileSystem`, `Clock`, `Random`, `Async`, and the arithmetic effects `Overflow` and `DivideByZero`, whose handler ends the program with the position of the operation (Rule E3.6.j), `Decode` (`spec/stdlib.md` Rule S3.7.a) and `OutOfBounds` (`spec/stdlib.md` Rule S4.16.b), which end the program in the same way, and `Diverge`, which has no operation and needs no handler (`spec/type_system.md` Rule 7.4.h) — exact set defined by stdlib. Effects in `main`'s row that are not in the stdlib set are compile errors.
+`fn main()` may declare any `with` clause. The compiler-installed runtime provides handlers for the **stdlib effect set**: `Console`, `FileSystem`, `Clock`, `Random`, `Async`, the arithmetic effects `Overflow` and `DivideByZero`, whose handler ends the program with the position of the operation (Rule E3.6.j), `Decode` (`spec/stdlib.md` Rule S3.7.a) and `OutOfBounds` (`spec/stdlib.md` Rule S4.16.b), which end the program in the same way, and `Diverge` and `Rounding`, which have no operation and need no handler (`spec/type_system.md` Rule 7.4.h, Rule E3.6.k) — exact set defined by stdlib. Effects in `main`'s row that are not in the stdlib set are compile errors.
 
 Other top-level entry points (test mains, library entry points) may declare different sets, configurable at the runtime.
 
@@ -1174,7 +1224,7 @@ The functions in `gs` may perform the `Ask` of the caller of `f`, and the second
 **Deferred decisions (revisit when motivated by examples):**
 
 - **OQ-E5 — Resolved 2026-12-18.** Rule E3.5 guarantees exactly one tail resumption per invocation. OQ-Q5 is closed.
-- **OQ-E3 — Effect inheritance (deferred).** No `extends` for effects in v0.4.4. Adding `effect MyConsole extends Console: ...` is straightforward if stdlib needs it.
+- **OQ-E3 — Effect inheritance (deferred).** No `extends` for effects in v0.4.4. The need for a hierarchy that shortens rows (2026-12-31) is met by aliases, each a group (Rule E4.5.f). Adding `effect MyConsole extends Console: ...` is straightforward if stdlib needs it.
 - **OQ-E8 — Row-polymorphic data (deferred).** A data type cannot take a row variable, so a structure that stores callbacks (a task queue) fixes their row: `List of (() -> () with Async)`. A callback with an extra rigid row variable cannot be stored in it. `examples/08_effects_handlers.fixed`'s `runScheduler` hits this case and keeps one `E080` until it is resolved.
 - **OQ-E9 — Parameterised effect aliases.** Rule E4.5.b: the grammar gives aliases value parameters only. An alias over an effect's `of` argument needs a type parameter on `TypeAlias` and a use form (`with AppEffect of String` would parse as an `EffectBound`).
 - **OQ-E11 — Removing effects by proof, in general.** The owner's direction (fourth round of P6): the compiler removes more effects as the system improves, in the end also a resumable effect such as `Console` that a body declares and does not use. The start is narrow: arithmetic effects by proof (Rule E3.6.e.1), a refined second function for the others (Rule E3.6.e.2), and the removal of a declared effect that the body cannot perform, with the warning `W081` (Rule E3.6.e.3). Open: removal of any other effect by proof at a call, a condition on an effect stated in the callee's signature ("performs `Decode` only if …"), which ties to dependent types (`spec/type_system.md` OQ-T3), and how a removal shows in the interface. Answered by the owner's effect summary table (decided 2026-11-24, see `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 9): a table per function of the conditions under which each effect site cannot be reached or cannot fail, checked by the prover at a call, recorded in the interface for a `pub` function. Built for the arithmetic effects within one compilation unit (Rule E3.6.e.4); the interface waits for packages. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 32.

@@ -187,6 +187,9 @@ final case class ExportedEffect(
 
 final case class ExportedTypeAlias(name: String, rhs: String, contentHash: String)
 
+/** `rounds`: a value of the type may be another than that of a second type at the capability (`Satisfaction.rounds`, of
+  * it or of one that it extends).
+  */
 final case class ExportedSatisfies(
     identity: String,
     name: Option[String],
@@ -197,7 +200,8 @@ final case class ExportedSatisfies(
     propStatuses: Map[String, String],
     contentHash: String,
     visible: Boolean = true,
-    items: List[String] = Nil
+    items: List[String] = Nil,
+    rounds: Boolean = false
 )
 
 final case class PackageExports(
