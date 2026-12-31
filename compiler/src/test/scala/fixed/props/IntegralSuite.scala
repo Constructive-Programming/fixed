@@ -12,10 +12,15 @@ import fixed.typer.IntegralLaws
 class IntegralSuite extends munit.FunSuite:
   private val main = "fn main() -> () = ()\n"
 
-  /** The status of each prop of `code` by name, after checking that a second compile gives the same. */
+  /** The status of each prop of `code` by name, after checking that a second compile gives the same. `expected`: its
+    * diagnostics but for `W121`, which each open prop at the top level has (`PropExplainSuite`).
+    */
   private def statuses(code: String, expected: DiagCode*): Map[String, PropStatus] =
     val unit = compileCode(code + main)
-    assertEquals(unit.diagnostics.map(_.code), expected.toList, unit.diagnostics.map(_.message))
+    val found = unit.diagnostics.filter(_.code != DiagCode.W121)
+    assertEquals(found.map(_.code), expected.toList, found.map(_.message))
+    val open = unit.props.filter(p => p.status == PropStatus.Open && !p.name.contains('.')).map(_.name)
+    assertEquals(unit.diagnostics.count(_.code == DiagCode.W121), open.size, open)
     assertEquals(compileCode(code + main).props, unit.props)
     unit.props.map(p => p.name -> p.status).toMap
 

@@ -19,8 +19,36 @@ private[fixed] object Induction:
   /** ponytail: how many records in one another are read as their fields; two types that hold each other have no end. */
   private val nested = 4
 
-  /** The goal by induction in one order, one obligation for each case, and the functions and the lemmas they use. */
-  final case class Attempt(cases: List[Obligation], lemmas: Set[String])
+  /** The goal by induction in one order, one obligation for each case, and the functions and the lemmas they use.
+    * For what is said of an open prop (`W121`): the variables of the order, what each case was given ([[Told]]), the
+    * lemmas that no case has an instance of, and those of them that have none anywhere ([[Law.patterns]]).
+    */
+  final case class Attempt(
+      cases: List[Obligation],
+      lemmas: Set[String],
+      order: List[String] = Nil,
+      told: List[Told] = Nil,
+      idle: List[String] = Nil,
+      blind: Set[String] = Set.empty
+  )
+
+  /** What a case was given: the constructor of each data variable, its goal before its calls are variables, how many
+    * instances of each lemma and of the hypothesis, whether those of a lemma were cut at [[maxInstances]], and the
+    * calls of functions that call themselves, on more than variables, that nothing given is about: no body, and no
+    * instance of a lemma or of the hypothesis whose pattern is the call. With each, the lemmas with a pattern that is
+    * a call of its function on arguments of the same outer form, which all the same has no instance for it.
+    */
+  final case class Told(
+      at: List[(String, Term)],
+      goal: Formula,
+      lemmas: List[(String, Int)],
+      supposed: Int,
+      cut: Boolean,
+      silent: List[(Term.App, List[String])]
+  )
+
+  /** A case of an attempt: its obligation, the lemmas it has instances of, and whether it has a hypothesis. */
+  final private case class Shown(ob: Obligation, lemmas: List[String], inductive: Boolean, told: Told)
 
   /** That a term is smaller than the variable `x`, or the same, where it can be. */
   final private case class Smaller(x: String, falls: Term => Option[Formula], stays: Term => Option[Formula])
@@ -38,13 +66,29 @@ private[fixed] object Induction:
         val known = lemmas.flatMap(l => List(l, l.copy(body = unfolding.formula(l.body))).distinct)
           .flatMap(l => l :: turned(l).toList)
         val all =
-          orders(ob, moves(ob, goal, unfolding, split)).map(o => split.map(of(ob, goal, unfolding, known, o, _)))
-            .distinct
-        val inductive = all.filter(_.exists(_._2))
-        (if inductive.isEmpty then all.take(1) else inductive).map(found =>
-          Attempt(found.map(_._1._1).filter(_.goal != Formula.Lit(true)), found.flatMap(_._1._2).toSet)
-        )
+          orders(ob, moves(ob, goal, unfolding, split))
+            .map(o => o.map(_.x) -> split.map(of(ob, goal, unfolding, known, o, _)))
+            .distinctBy(_._2.map(s => (s.ob, s.lemmas, s.inductive)))
+        val inductive = all.filter(_._2.exists(_.inductive))
+        (if inductive.isEmpty then all.take(1) else inductive).map { (order, found) =>
+          val kept = found.filter(_.ob.goal != Formula.Lit(true))
+          val used = found.flatMap(_.lemmas).toSet
+          val idle = lemmas.map(_.name).distinct.filterNot(used)
+          val blind = lemmas.filter(_.patterns.isEmpty).map(_.name).toSet
+          Attempt(kept.map(_.ob), used, order, kept.map(_.told), idle, blind)
+        }
       }
+
+  /** The data variables of `prop` with the number of constructors of each, where the cases of all together are more
+    * than [[maxCases]], so that no induction is tried.
+    */
+  def tooMany(prop: Obligation): Option[List[(String, Int)]] =
+    val ob = flattened(prop)
+    val sizes = ob.vars.flatMap((n, s) => ob.data.find(d => s == Sort.Data(d.name)).map(d => n -> d.variants.size))
+    Option.when(sizes.map(_._2.toLong).product > maxCases)(sizes)
+
+  /** The most cases of an induction. */
+  def caseLimit: Int = maxCases
 
   /** `l` with the sides of its equation in the other order, so that a call of either side finds it. */
   private def turned(l: Law): Option[Law] = l.body match
@@ -76,7 +120,7 @@ private[fixed] object Induction:
     val found =
       for
         c <- split
-        calls = read(ob.goal, unfolding, c)._3
+        calls = read(ob.goal, unfolding, c).calls
         law <- hypotheses(ob, goal)
         move <- used(law, calls, c).flatMap(_.toList) if move._2 != c.at(move._1)
       yield move
@@ -85,14 +129,17 @@ private[fixed] object Induction:
   /** The goal `prop` in the case `c`, evaluated, the definitions of the calls that it leaves, and the calls of both, also
     * those of functions that do not call themselves.
     */
-  private def read(prop: Formula, unfolding: UnfoldedCalls, c: Case): (Formula, List[Formula], List[Term.App]) =
+  private def read(prop: Formula, unfolding: UnfoldedCalls, c: Case): Read =
     val stated = Laws.substituted(prop, c.at)
     val shown = unfolding.formula(stated)
     val had = Laws.calls(Laws.substituted(unfolding.formula(prop), c.at)).toSet
     val left = Laws.calls(shown).filter(a => unfolding.waits(a) || had(a))
     val bodies = left.flatMap(unfolding.defined)
     val named = unfolding.calling.formula(stated) :: left.flatMap(unfolding.calling.defined)
-    (shown, bodies, (shown :: bodies ++ named).flatMap(Laws.calls).distinct)
+    Read(shown, bodies, (shown :: bodies ++ named).flatMap(Laws.calls).distinct, left)
+
+  /** A case as [[read]]: its goal, the bodies of the calls `left` in it, and the calls of all of it. */
+  final private case class Read(shown: Formula, bodies: List[Formula], calls: List[Term.App], left: List[Term.App])
 
   /** The case `c` of `goal` by induction in `order`, with the lemmas it uses, and whether it has a hypothesis. */
   private def of(
@@ -102,8 +149,8 @@ private[fixed] object Induction:
       lemmas: List[Law],
       order: List[Smaller],
       c: Case
-  ): ((Obligation, List[String]), Boolean) =
-    val (shown, bodies, calls) = read(ob.goal, unfolding, c)
+  ): Shown =
+    val Read(shown, bodies, calls, left) = read(ob.goal, unfolding, c)
     def supposed(of: List[Term.App]): List[Formula] =
       val found =
         for
@@ -113,16 +160,50 @@ private[fixed] object Induction:
         yield unfolding.formula(Formula.Implies(less, Laws.substituted(own.instance(at), c.at)))
       found.distinct.take(maxInstances)
     val all = (calls ++ supposed(calls).flatMap(Laws.calls)).distinct
+    val found = lemmas.map(l => l -> Laws.bindings(l, all))
     val instances =
       for
-        l <- lemmas
-        at <- Laws.bindings(l, all).take(maxInstances)
+        (l, ats) <- found
+        at <- ats.take(maxInstances)
         f = unfolding.formula(l.instance(at)) if f != Formula.Lit(true)
       yield l.name -> f
     val smaller = supposed((calls ++ instances.flatMap((_, f) => Laws.calls(f))).distinct)
     val facts = bodies ++ smaller ++ instances.map(_._2)
     val one = opened(Obligation(c.vars, facts.filter(_ != Formula.Lit(true)).distinct, shown, ob.data))
-    (one -> instances.map(_._1), smaller.nonEmpty)
+    val own = hypotheses(ob, goal)
+    val subjects =
+      (for (l, ats) <- found; at <- ats.take(maxInstances); p <- l.patterns yield Laws.substituted(p, at)) ++
+        (for
+          l <- own
+          at <- used(l, all, c) if falls(order, at, c).nonEmpty
+          p <- l.patterns
+        yield Laws.substituted(p, at))
+    val said = left.toSet[Term] ++ subjects
+    def shaped(a: Term.App) = a.args.exists {
+      case _: Term.Var | _: Term.Const => false
+      case _                           => true
+    }
+    def alike(p: Term, t: Term): Boolean = (p, t) match
+      case (_: Term.Var, _)                         => true
+      case (Term.Ctor(d, v, _), Term.Ctor(e, w, _)) => d == e && v == w
+      case (Term.App(f, ps, _), Term.App(g, ts, _)) => f == g && ps.sizeCompare(ts) == 0
+      case _                                        => p == t
+    def about(a: Term.App)(l: Law) = l.patterns.exists {
+      case Term.App(f, ps, _) => f == a.fn && ps.sizeCompare(a.args) == 0 && ps.zip(a.args).forall(alike(_, _))
+      case _                  => false
+    }
+    val silent = Laws.calls(shown).distinct.filter(a => unfolding.recurs(a) && shaped(a) && !said(a)).map { a =>
+      a -> (lemmas.filter(about(a)).map(_.name).distinct ++ Option.when(own.exists(about(a)))("the hypothesis"))
+    }
+    val told = Told(
+      c.at.toList.filter((n, t) => t != Term.Var(n)).sortBy(_._1),
+      shown,
+      instances.map(_._1).distinct.map(n => n -> instances.count(_._1 == n)),
+      smaller.size,
+      found.exists(_._2.sizeIs > maxInstances),
+      silent
+    )
+    Shown(one, instances.map(_._1), smaller.nonEmpty, told)
 
   /** `ob` with a variable for each call that returns a data value: what holds of any value holds of that one. Two calls
     * of a function have the same value where their arguments do.

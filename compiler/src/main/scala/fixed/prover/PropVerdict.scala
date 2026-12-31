@@ -23,7 +23,8 @@ object PropStatus:
 
 /** What the static prover made of one prop: its qualified name, where it is declared, the result, the key of its line
   * in `props.lock`, whether the result was read from there, whether it is written with `assume`, its status, and the
-  * premises its proof rests on (Rule P7.2). A prop outside the fragment is `Open` with the reason and no step.
+  * premises its proof rests on (Rule P7.2), and, of an open prop, what the prover did (Rule P7.6.a). A prop outside the
+  * fragment is `Open` with the reason and no step.
   */
 final case class PropVerdict(
     name: String,
@@ -34,5 +35,6 @@ final case class PropVerdict(
     assumed: Boolean,
     status: PropStatus,
     premises: List[String] = Nil,
-    counterexample: Option[String] = None
+    counterexample: Option[String] = None,
+    explained: Option[String] = None
 )

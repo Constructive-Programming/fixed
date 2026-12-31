@@ -113,6 +113,32 @@ class CliSuite extends munit.FunSuite:
     assertEquals((c6, o6), (2, ""))
     assert(e6.startsWith("cannot read ./nonexistent-link:"), e6)
 
+  test("an open prop is said to be open, with why, on standard error; the lock says the same again"):
+    val code =
+      """data L:
+        |    N
+        |    C(h: u64, t: L)
+        |rec fn never(a: L) -> bool = match a:
+        |    L.N => false
+        |    L.C(_, t) => never(t)
+        |fn short(a: L) -> bool = match a:
+        |    L.N => true
+        |    L.C(_, t) => match t:
+        |        L.N => true
+        |        L.C(_, u) => match u:
+        |            L.N => true
+        |            L.C(_, _) => false
+        |prop brief: forall (a: L) -> short(a) || never(a)
+        |fn main() -> () = ()
+        |""".stripMargin
+    val src = writeFixture("open-prop.fixed", code).toString
+    val (c1, o1, e1) = runCli(src, "--no-prop-cache")
+    assertEquals(c1, 0)
+    assert(e1.contains("warning[W121]: prop brief is open: "), e1)
+    assert(o1.contains("1 open"), o1)
+    val (c2, _, e2) = runCli(src)
+    assertEquals((c2, e2), (0, e1))
+
   test("leading '--' from sbt 'run -- ...' works for subcommands, flags and files"):
     val src = writeFixture("sbt-ok.fixed", "fn main() -> () = ()\n").toString
     val ll = testDir.resolve("sbt-ok.ll").toString
