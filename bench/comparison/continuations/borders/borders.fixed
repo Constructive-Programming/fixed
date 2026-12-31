@@ -1,0 +1,65 @@
+// The cost of a `resume` under a handler that is not one of those around its `handle`
+// (spec/effects.md Rule E6.4.b). Each program shape runs with that handler and without it, and all
+// four print the same number.
+// Input, a number on each line: the shape (0 to 3), the operations of one run, each of which
+// resumes inside the one before, and the runs.
+use std.io.Console
+
+multishot effect Gen:
+    fn gen(i: u64) -> u64
+
+effect Ask:
+    fn ask -> u64
+
+effect Other:
+    fn other -> u64
+
+fn upTo(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
+
+fn work(n: u64) -> u64 with Gen + Ask + Other =
+    upTo(n).fold(Other.other(), (sum, i) -> sum.wrappingAdd(Gen.gen(i)).wrappingAdd(Ask.ask()))
+
+// Shapes 0 and 1: the function with the `handle` knows the `Ask` of `work`.
+fn plain(n: u64) -> u64 with Ask =
+    handle work(n):
+        Gen.gen(i) => resume(i).wrappingAdd(1)
+        Other.other() => resume(0)
+
+fn border(n: u64) -> u64 with Ask =
+    handle work(n):
+        Gen.gen(i) =>
+            let rest = handle resume(i):
+                Other.other() => resume(0)
+            rest.wrappingAdd(1)
+        Other.other() => resume(0)
+
+// Shapes 2 and 3: `Ask` is in the row variable of `f`.
+fn plainOpen(f: () -> u64 with Gen + Other + E) -> u64 with E =
+    handle f():
+        Gen.gen(i) => resume(i).wrappingAdd(1)
+        Other.other() => resume(0)
+
+fn borderOpen(f: () -> u64 with Gen + Other + E) -> u64 with E =
+    handle f():
+        Gen.gen(i) =>
+            let rest = handle resume(i):
+                Other.other() => resume(0)
+            rest.wrappingAdd(1)
+        Other.other() => resume(0)
+
+fn run(shape: u64, n: u64) -> u64 =
+    handle (if shape == 0: plain(n)
+        else if shape == 1: border(n)
+        else if shape == 2: plainOpen(() -> work(n))
+        else: borderOpen(() -> work(n))):
+        Ask.ask() => resume(3)
+
+fn readNumber() -> u64 with Console + Decode =
+    u64.parse(Console.readLine()).fold((v) -> v, (_) -> 0)
+
+fn main() -> () with Console + Decode =
+    let shape = readNumber()
+    let n = readNumber()
+    let runs = readNumber()
+    Console.printLine(upTo(runs).fold(0, (sum, _i) -> sum.wrappingAdd(run(shape, n))).show())
