@@ -61,7 +61,7 @@ A small finite domain, at most 1 024 cases, may be decided by trying every case;
 each case is one step of the prover's budget. The statuses are written to `props.lock` beside the
 source as versioned JSON Lines (a header, then sorted `prop`, `goal` and `budget` records with
 separate JSON strings for the exact filename and qualified name, `dependencies` arrays and
-`reason` fields), with the range goals of integer operations (whether an
+`reason` fields, and for an open prop what `W121` says as `explanation`), with the range goals of integer operations (whether an
 operation stays in its type's range, so that it performs no
 `Overflow`) and the budget the compile used: `--prover-steps=N` sets
 it, else the lock's value is kept (per exact filename), else 100 000 steps. The compiler
@@ -72,6 +72,18 @@ states, with its variables numbered, so an edit of one function leaves
 the records of the others' goals valid. Malformed or duplicate
 records are never reused, the lines of other files are kept as they are, updates are serialized under a sibling
 `props.lock.lock` and written atomically.
+
+When a prop at the top level stays open, `warning[W121]` says what the
+prover did with it ([`properties.md` Rule P7.6.a](../properties.md)): whether the budget
+ran out or the search ended first, and of the induction that got
+furthest the first case it did not show, with the goal, the lemmas
+that case was given, and each call that nothing was given of. Such a
+call is where a lemma is missing: write a prop that states what the
+call is, and the next compile gives it there. A larger
+`--prover-steps` only helps where the message says that the budget ran
+out. `props.lock` keeps the text, so the next compile says the same
+without proving again, and `--require-proved` gives it as the hint of
+`error[E106]`.
 
 Each record ends with `check`, a hash of its other fields. A record
 edited by hand or damaged by a merge no longer fits its hash, and is

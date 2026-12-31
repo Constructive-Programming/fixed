@@ -2,10 +2,12 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.2.50
+**Status:** Draft v0.2.51
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-31
 **Why this document exists.** Both analyses were proposed as optional plugins. Both turned out to be things the compiler needs for itself: counters are the input of measured selection and specialisation (`spec/properties.md` Rule P7.9), and counting inhabitants is already done three times (exhaustiveness, generators, layout). They are therefore compiler passes with reports, and tools outside the compiler read those reports and the package interface. The decisions are recorded in `docs/decisions/P5-reports-and-tools.md`.
+
+**Changes from v0.2.50.** Rule RP5.5: `W121`, what the prover did with an open prop (`spec/properties.md` Rule P7.6.a); under `--require-proved` it is the hint of `E106`.
 
 **Changes from v0.2.49.** Rule RP5.5: `T036`, a `build` of codata used before its result, the next free number, class 6.
 
@@ -463,6 +465,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W117` | recursion, which is discouraged, with the way to write it by `fold`, `para` or `unfold`; one for each cycle, at its first function | — | `spec/type_system.md` Rule 7.4.h.2 |
 | `W118` | a `rec fn` that does not call itself | — | `spec/type_system.md` Rule 7.4.h.2 |
 | `W119` | a parameter whose type fixes an unused capability in an intersection (expanding aliases for analysis only) or fixes a primitive used solely through capability members where a verified more general signature preserves typing, inferred caller types (including literals), selected members, effects, totality, refinements, props, quantities and ownership; advisory, with suggested signature and machine-readable `edits` in `--format json` (`warnings`). Enabled by default for high-confidence private functions (`--warn-parameter-specificity=default`); `--no-warn-parameter-specificity` or `--warn-parameter-specificity=off` disables it; `--warn-parameter-specificity=all` enables opt-in review of `pub` functions, uncalled private helpers, and conversion/formatting capabilities. An explicit type ascription in the body (e.g. `let x = x is u32`) retains an intentional concrete representation. | — | `docs/plans/parameter-specificity.md` |
+| `W121` | a prop at the top level that is open, without `--require-proved`: whether the budget ran out, and of the induction that showed the most cases the first case not shown, what it was given, and the calls that nothing is given of | — | `spec/properties.md` Rule P7.6.a |
 
 The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 

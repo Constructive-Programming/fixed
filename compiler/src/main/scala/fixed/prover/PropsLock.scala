@@ -72,7 +72,8 @@ object PropsLock:
       prover: String,
       budget: Long,
       used: List[String] = Nil,
-      file: String = ""
+      file: String = "",
+      explained: Option[String] = None
   ):
     def line: String =
       val (recordFile, recordName) =
@@ -81,7 +82,7 @@ object PropsLock:
           val cut = name.lastIndexOf(':')
           name.substring(0, cut) -> name.substring(cut + 1)
       PropsLock.renderRecord(
-        PropRecord(recordFile, recordName, status.word, normalised(result), key, prover, budget, used)
+        PropRecord(recordFile, recordName, status.word, normalised(result), key, prover, budget, used, explained)
       )
 
   sealed private trait Record:
@@ -95,7 +96,8 @@ object PropsLock:
       key: String,
       prover: String,
       budget: Long,
-      used: List[String]
+      used: List[String],
+      explained: Option[String] = None
   ) extends Record
 
   final private case class GoalRecord(
@@ -249,7 +251,8 @@ object PropsLock:
           v.key,
           Prover.version,
           steps,
-          if status == "failed" then Nil else v.premises
+          if status == "failed" then Nil else v.premises,
+          v.explained.filter(_ => status == "open")
         )
       }
       val goals = decided.map(goalRecord(file, _, _))
@@ -337,7 +340,7 @@ object PropsLock:
       catch case NonFatal(_) => ()
 
   private def entry(r: PropRecord): Entry =
-    Entry(r.name, statusOf(r.status), r.result, r.key, r.prover, r.budget, r.used, r.file)
+    Entry(r.name, statusOf(r.status), r.result, r.key, r.prover, r.budget, r.used, r.file, r.explained)
 
   private def statusOf(word: String): PropStatus = word match
     case "proved"  => PropStatus.Proved
@@ -413,7 +416,7 @@ object PropsLock:
           case Result.Open(why, _) => List("reason" -> Value.Str(why))
           case _                   => Nil
       else Nil
-    base ++ extra
+    base ++ extra ++ p.explained.map(e => "explanation" -> Value.Str(e))
 
   private def goalFields(g: GoalRecord): List[(String, Value)] =
     val base = List(
@@ -504,6 +507,13 @@ object PropsLock:
       case Some(Value.Str(s)) if s.nonEmpty => Some(s)
       case _                                => None
 
+  /** The text of the field `name` where there is one; none where the field is no text. */
+  private def optionalText(fields: Map[String, Value], name: String): Option[Option[String]] =
+    fields.get(name) match
+      case None               => Some(None)
+      case Some(Value.Str(s)) => Some(Some(s))
+      case _                  => None
+
   private def nonNegative(fields: Map[String, Value], name: String): Option[Long] =
     fields.get(name) match
       case Some(Value.Num(n)) if n >= 0 => Some(n)
@@ -529,7 +539,7 @@ object PropsLock:
 
   private def parseProp(fields: Map[String, Value]): Option[PropRecord] =
     val required = Set("kind", "file", "name", "status", "steps", "key", "prover", "budget")
-    val optional = Set("reason", "dependencies")
+    val optional = Set("reason", "dependencies", "explanation")
     if !allowed(fields, required, optional) then None
     else
       for
@@ -544,12 +554,10 @@ object PropsLock:
           case None                                     => Some(Nil)
           case Some(Value.Arr(items)) if items.nonEmpty => strings(Value.Arr(items))
           case _                                        => None
-        reason <- fields.get("reason") match
-          case None               => Some(None)
-          case Some(Value.Str(s)) => Some(Some(s))
-          case _                  => None
+        reason <- optionalText(fields, "reason")
+        explained <- optionalText(fields, "explanation").filter(_.isEmpty || status == "open")
         result <- propResult(status, steps, dependencies, reason)
-      yield PropRecord(file, name, status, result, key, prover, budget, dependencies)
+      yield PropRecord(file, name, status, result, key, prover, budget, dependencies, explained)
 
   private def propResult(
       status: String,

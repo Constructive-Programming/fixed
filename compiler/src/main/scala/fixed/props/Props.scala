@@ -49,7 +49,12 @@ object Props extends PropEvidence:
       val result = PropsLock.normalised(d.result)
       val shown = broken.get(pp.name).map(_.inputs).orElse(pp.ob.toOption.flatMap(l => counterexample(result, l.plain)))
       val assumed = pp.decl.assumed
-      PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, assumed, statuses(pp.name), d.used, shown)
+      val status = statuses(pp.name)
+      val told = Option.when(status == PropStatus.Open) {
+        val (recurs, tooMany) = pp.ob.fold(_ => false -> None, l => l.recurs -> l.tooMany)
+        d.told.getOrElse(PropExplain.text(result, unit.proverSteps, pp.ob.isRight, recurs, tooMany, d.inductions))
+      }
+      PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, assumed, status, d.used, shown, told)
     }
     val substituted = unit.typing.fold(Nil)(fixed.typer.Substitution.unproved(
       _,
@@ -65,13 +70,26 @@ object Props extends PropEvidence:
       )
     )
     val own = verdicts.filterNot(v => denied.contains(v.name))
+    val explained =
+      if unit.requireProved then Nil
+      else
+        props.zip(verdicts).collect {
+          case (pp, v) if atTop(pp) && !denied.contains(v.name) && unheld(unit, v).isEmpty => v
+        }.flatMap(PropExplain.diagnostic)
     val found = own.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
       props.zip(verdicts).collect { case (pp, v) if pp.left && v.status == PropStatus.Open => leftOpen(v) } ++
       merged(unit, verdicts) ++ verdicts.flatMap(v => unshown(unit, v) ++ unneeded(unit, v)) ++ substituted ++
+      explained ++
       Premises.needless(unit) ++
       Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit)
     (settled, found)
+
+  /** Whether `pp`, where it is open, has a `W121` (Rule P7.6.a): it stands at the top level, where it is a claim about
+    * the program's functions. A prop of a capability is a law for the types that satisfy it, open by itself, and
+    * reported at a satisfaction that does not show it (`W116`).
+    */
+  private def atTop(pp: Pending): Boolean = pp.name == pp.decl.name
 
   /** The props at the top level that a goal of the unit may rest on (Rule P7.2.c): those `proved` and `assumed`, as
     * [[run]] finds them, since the premises of one are only those before it. The typer asks for them before it types a
@@ -265,6 +283,9 @@ object Props extends PropEvidence:
         )
       else Nil
 
+    /** Its data variables with their numbers of constructors, where they are too many for an induction. */
+    def tooMany: Option[List[(String, Int)]] = Induction.tooMany(shaped)
+
     /** The names of everything that a proof may rest on. */
     def candidates: List[String] = (premises ++ lemmas).map(_.name).distinct
 
@@ -326,7 +347,9 @@ object Props extends PropEvidence:
       recorded: Boolean,
       result: Result,
       used: List[String],
-      tried: List[String] = Nil
+      tried: List[String] = Nil,
+      inductions: List[PropExplain.Tried] = Nil,
+      told: Option[String] = None
   )
 
   /** The key of each prop in the fragment in `props.lock` (Rule P7.1.b): the hash of its name and of what every prop
@@ -355,9 +378,9 @@ object Props extends PropEvidence:
       case Right(l)  =>
         val key = keys(pp.name)
         known.fold {
-          val (result, used) = orInduct(unit, l, Set.empty)(prove(unit, l.plain, unit.proverSteps))
-          Decided(key, false, pp.atSites(result), used)
-        }(k => Decided(key, true, k.result, k.used))
+          val (result, used, tries) = orInduct(unit, l, Set.empty)(prove(unit, l.plain, unit.proverSteps))
+          Decided(key, false, pp.atSites(result), used, inductions = tries)
+        }(k => Decided(key, true, k.result, k.used, told = k.explained))
 
   /** `ob` decided by the unit's prover; one with products of variables that it leaves open is tried again, in the rest of
     * the budget, with the lemmas for them ([[Products]]), as a range goal is. A counterexample of the lemmas' obligation
@@ -374,29 +397,43 @@ object Props extends PropEvidence:
   /** The proof of `l` by induction with the lemmas `names`, within `budget`: the first attempt whose cases are all proved,
     * with what it rests on; else the steps spent. Each attempt has an equal share of what is left.
     */
-  private def induct(unit: Program, l: Lowered, names: Set[String], budget: Long): (Result, List[String]) =
+  private def induct(
+      unit: Program,
+      l: Lowered,
+      names: Set[String],
+      budget: Long
+  ): (Result, List[String], List[PropExplain.Tried]) =
     @annotation.tailrec
-    def from(todo: List[Induction.Attempt], spent: Long): (Result, List[String]) = todo match
-      case Nil       => Result.Open("", spent) -> Nil
+    def from(
+        todo: List[Induction.Attempt],
+        spent: Long,
+        tries: List[PropExplain.Tried]
+    ): (Result, List[String], List[PropExplain.Tried]) = todo match
+      case Nil       => (Result.Open("", spent), Nil, tries.reverse)
       case a :: rest =>
         val share = (budget - spent) / todo.size
-        val tried = a.cases.foldLeft[Result](Result.Proved(0)) {
-          case (Result.Proved(n), c) => Prover.after(n)(prove(unit, c, share - n))
-          case (failed, _)           => failed
+        val (tried, shown) = a.cases.foldLeft[(Result, Int)](Result.Proved(0) -> 0) {
+          case ((Result.Proved(n), i), c) =>
+            Prover.after(n)(prove(unit, c, share - n)) match
+              case p: Result.Proved => p -> (i + 1)
+              case failed           => failed -> i
+          case (failed, _) => failed
         }
         tried match
-          case Result.Proved(n) => Result.Proved(spent + n) -> (l.defining ++ a.lemmas).distinct
-          case other            => from(rest, spent + other.steps)
-    if l.recurs then from(l.inductions(names).toList, 0) else Result.Open("", 0) -> Nil
+          case Result.Proved(n) => (Result.Proved(spent + n), (l.defining ++ a.lemmas).distinct, Nil)
+          case other            => from(rest, spent + other.steps, PropExplain.Tried(a, share, shown, other) :: tries)
+    if l.recurs then from(l.inductions(names).toList, 0, Nil) else (Result.Open("", 0), Nil, Nil)
 
   /** `r`, or a proof by induction in half of the budget that it left ([[induct]]). */
-  private def orInduct(unit: Program, l: Lowered, names: Set[String])(r: Result): (Result, List[String]) =
+  private def orInduct(unit: Program, l: Lowered, names: Set[String])(
+      r: Result
+  ): (Result, List[String], List[PropExplain.Tried]) =
     r match
       case Result.Open(why, spent) =>
         induct(unit, l, names, (unit.proverSteps - spent) / 2) match
-          case (p: Result.Proved, used) => Prover.after(spent)(p) -> used
-          case (other, _)               => Result.Open(why, spent + other.steps) -> Nil
-      case _ => r -> Nil
+          case (p: Result.Proved, used, _) => (Prover.after(spent)(p), used, Nil)
+          case (other, _, tries)           => (Result.Open(why, spent + other.steps), Nil, tries)
+      case _ => (r, Nil, Nil)
 
   /** Rounds of attempts with premises: an open prop not read from `props.lock` is tried again, in the rest of its
     * budget, with the candidates that are `proved` or `assumed` so far, whenever that set has grown (the `proved` ones
@@ -436,17 +473,18 @@ object Props extends PropEvidence:
           val proved = statuses.collect { case (n, PropStatus.Proved) => n }
           val sets = List(proved, offered).filter(_.nonEmpty).distinct
           val lemmas = sets.map(_.toSet.intersect(l.lemmas.map(_.name).toSet)).filter(_.nonEmpty).distinct
-          val inductive = lemmas.foldLeft(d.result -> List.empty[String]) { case ((r, used), names) =>
-            r match
-              case _: Result.Open => orInduct(unit, l, names)(r)
-              case _              => r -> used
+          val inductive = lemmas.foldLeft((d.result, List.empty[String], d.inductions)) {
+            case ((r, used, tries), names) =>
+              r match
+                case _: Result.Open => orInduct(unit, l, names)(r)
+                case _              => (r, used, tries)
           }
           val (result, used) = inductive match
-            case (Result.Open(_, n), _) =>
+            case (Result.Open(_, n), _, _) =>
               val premises = sets.map(_.intersect(l.premises.map(_.name))).filter(_.nonEmpty).distinct
-              if premises.isEmpty then inductive else search(unit, l, premises, n)
-            case shown => shown
-          d.copy(result = result, used = used, tried = offered)
+              if premises.isEmpty then inductive._1 -> inductive._2 else search(unit, l, premises, n)
+            case (shown, by, _) => shown -> by
+          d.copy(result = result, used = used, tried = offered, inductions = inductive._3)
       case _ => d
 
   /** A proof from premises within the rest of one prop's budget (Rule P7.2): from each of `sets` in turn (the `proved`
@@ -546,7 +584,7 @@ object Props extends PropEvidence:
     unit.typing.zip(own.self).flatMap((s, self) => fixed.typer.Merges.bodyOf(s, unit.items, self, call))
 
   /** A prop's diagnostics (Rules P7.1, P7.6): its counterexample, `W108` for an `assume` the prover made unnecessary,
-    * and `E106` under `--require-proved` for a prop that is assumed or open.
+    * and `E106` under `--require-proved` for a prop that is assumed or open, with what the prover did as its hint.
     */
   private def diagnostics(
       requireProved: Boolean,
@@ -556,7 +594,13 @@ object Props extends PropEvidence:
       Diagnostic(Severity.Warning, DiagCode.W108, v.span, s"prop ${v.name} is proved; `assume` is unnecessary")
     }
     val unproved = Option.when(requireProved && (v.status == PropStatus.Assumed || v.status == PropStatus.Open)) {
-      Diagnostic(Severity.Error, DiagCode.E106, v.span, s"prop ${v.name} is not proved (status: ${v.status.word})")
+      Diagnostic(
+        Severity.Error,
+        DiagCode.E106,
+        v.span,
+        s"prop ${v.name} is not proved (status: ${v.status.word})",
+        v.explained
+      )
     }
     val failed = v.counterexample.map(c =>
       Diagnostic(
