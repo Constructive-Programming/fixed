@@ -43,6 +43,7 @@ object FixedSite {
 
   private val compilerDetails: Seq[Page] = Seq(
     Page("compilation_model.md", "Compilation model"),
+    Page("compiler/architecture.md", "Architecture"),
     Page("compiler/compilation-targets.md", "Compilation targets"),
     Page("cost.md", "Cost contracts"),
     Page("diagnostics.md", "Diagnostics"),

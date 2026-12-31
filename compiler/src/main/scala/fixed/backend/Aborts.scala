@@ -1,5 +1,7 @@
 package fixed.backend
 
+import scala.collection.mutable
+
 import fixed.backend.Expr.Let
 
 /** After a potentially abortive call, test the failure flag and return a placeholder so drops still run; a call of a
@@ -37,12 +39,25 @@ object Aborts:
   def apply(fns: List[Fn], arithmetic: Boolean = false): List[Fn] =
     if !fns.exists(f => aborts(f.body, arithmetic)) then fns
     else
-      val ids = Iterator.from(1)
-      val known = Known(arithmetic, total(fns, arithmetic))
-      fns.map(f => f.copy(body = go(f.body, f.ret, ids, known)))
+      tested(fns, arithmetic, total(fns, arithmetic))
 
-  /** What aborts: checked integer operations if `arithmetic`, and a call of a function that is not `total`. */
-  final private case class Known(arithmetic: Boolean, total: Set[String])
+  /** `fns` with the tests, given the functions `total` of the program they belong to. */
+  def tested(fns: List[Fn], arithmetic: Boolean, total: Set[String]): List[Fn] =
+    val ids = Iterator.from(1)
+    fns.map { f =>
+      val known = Known(arithmetic, total)
+      val body = go(f.body, f.ret, ids, known)
+      f.copy(body = Needs.renamed(body, known.into.get))
+    }
+
+  /** What aborts: checked integer operations if `arithmetic`, and a call of a function that is not `total`. `into`: the
+    * branches that took in what follows them, under the name of that ([[Needs]]).
+    */
+  final private case class Known(
+      arithmetic: Boolean,
+      total: Set[String],
+      into: mutable.Map[String, String] = mutable.Map.empty
+  )
 
   /** The functions of `fns` proved unable to abort (`spec/memory_management.md` §7.1, holes): no
     * abort, no call of a closure or a table entry (its callee unknown), and calls only of proved
@@ -68,7 +83,8 @@ object Aborts:
         Let(flag, read, Let(x, inner, tested(rhs, x, body, rt, ids, known, pending = true)))
       case Let(x, rhs @ Rhs.Call(f, _, true), Expr.Ret(_)) if always(f) => Let(x, rhs, Expr.Ret(Atom.UnitC))
       case Let(x, rhs, body) if body != Expr.Ret(x) && leavesOne(rhs)   =>
-        val out: Atom.Var = Atom.Var(s"exit.${ids.next()}", rt)
+        val out: Atom.Var = Atom.Var(s"exit.0${ids.next()}", rt)
+        known.into(x.name) = out.name
         val moved = rhs.mapBranches(b => go(if stops(b) then b else followed(b, x, body), rt, ids, known))
         Let(out, moved, Expr.Ret(out))
       case Let(x, rhs, body) =>
@@ -111,8 +127,8 @@ object Aborts:
 
   /** `rest`, which returns an `rt`, behind the `n`th test of its function: skipped if the program is aborting. */
   private[backend] def check(rt: CType, rest: Expr, n: Int): Expr =
-    val flag: Atom.Var = Atom.Var(s"aborting.$n", CType.Bool)
-    val out: Atom.Var = Atom.Var(s"exit.$n", rt)
+    val flag: Atom.Var = Atom.Var(s"aborting.0$n", CType.Bool)
+    val out: Atom.Var = Atom.Var(s"exit.0$n", rt)
     Let(
       flag,
       Rhs.Call(test, Nil, runtime = true),

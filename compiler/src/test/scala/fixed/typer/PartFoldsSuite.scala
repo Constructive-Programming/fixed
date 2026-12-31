@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** `Folding` and `Parallel` for a type that asks for them (`spec/type_system.md` Rules 7.4.l and 7.4.m). What they
   * compute is in `modes/part_folds.fixed` and `modes/parallel_shapes.fixed`.

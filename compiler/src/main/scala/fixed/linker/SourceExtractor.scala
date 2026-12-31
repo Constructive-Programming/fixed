@@ -2,15 +2,15 @@ package fixed.linker
 
 import scala.collection.mutable
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.backend.Representation
 import fixed.core.{Cardinality, Denotation, SymKind, SymbolId, SymbolTable, Type}
 import fixed.linker.LinkModel.*
 import fixed.prover.PropStatus
+import fixed.qtt.Quantified
 import fixed.typer.{Members, Satisfaction}
 
-/** Extracts a linker [[PackageArtifact]] from a checked [[CompilationUnit]] and maps
+/** Extracts a linker [[PackageArtifact]] from a checked [[Quantified]] and maps
   * [[Selector.LinkSelection]] choices back to backend [[fixed.backend.Representation]] overrides
   * so real executables compile and run with the selected representations.
   */
@@ -24,7 +24,7 @@ object SourceExtractor:
   /** Extract choice points, candidate satisfactions, static usage summaries, cardinalities,
     * and facts-lane assumed props from a compiled unit.
     */
-  def extract(unit: CompilationUnit, packageName: String = "root"): PackageArtifact =
+  def extract(unit: Quantified, packageName: String = "root"): PackageArtifact =
     val symbols = unit.symbols
     val usageByCap = collectMemberUsage(unit)
     val assumedProps = unit.props.filter(_.status == PropStatus.Assumed).map(_.name).distinct.sorted
@@ -149,7 +149,7 @@ object SourceExtractor:
   /** Build backend [[fixed.backend.Representation]] overrides from a [[Selector.LinkSelection]].
     * Keys are sorted canonical capability `SymbolId` lists; values are chosen data type `SymbolId`s.
     */
-  def selectionOverrides(unit: CompilationUnit, selection: Selector.LinkSelection): Map[List[SymbolId], SymbolId] =
+  def selectionOverrides(unit: Quantified, selection: Selector.LinkSelection): Map[List[SymbolId], SymbolId] =
     val symbols = unit.symbols
     val capByName = symbols.denotations.filter(_.kind == SymKind.Cap).map(d => d.name -> d.id).toMap
     val dataByName = Representation.topData(symbols).map(d => d.name -> d.id).toMap
@@ -160,9 +160,9 @@ object SourceExtractor:
     }.toMap
 
   private def unitInstance(symbols: SymbolTable, d: Denotation): Type.TypeRef =
-    Type.TypeRef(d.id, List.fill(symbols.typeParamsOf(d.id).size)(Type.UnitType))
+    Type.TypeRef(d.id, symbols.parametersOf(d.id).map(_ => Type.UnitType))
 
-  private def dataSatisfies(unit: CompilationUnit, d: Denotation, cap: SymbolId): Boolean =
+  private def dataSatisfies(unit: Quantified, d: Denotation, cap: SymbolId): Boolean =
     val symbols = unit.symbols
     val members = unit.typing.map(_.members)
     val declared = symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).exists {
@@ -185,7 +185,7 @@ object SourceExtractor:
     else ((16 + maxFields * 8).toDouble, 4.0)
 
   /** Collect static method call counts across the AST as baseline usage weights. */
-  private def collectMemberUsage(unit: CompilationUnit): Map[String, Double] =
+  private def collectMemberUsage(unit: Quantified): Map[String, Double] =
     val counts = mutable.HashMap.empty[String, Double]
     def walkAny(v: Any): Unit = v match
       case m: Trees.MethodCall =>

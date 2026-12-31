@@ -87,8 +87,9 @@ enum Type:
   /** This type with each type parameter in `by`, applied to no arguments, replaced. */
   def substituted(by: Map[SymbolId, Type]): Type =
     this match
-      case TypeRef(p, Nil) if by.contains(p) => by(p)
-      case other                             => other.mapChildren(_.substituted(by))
+      case TypeRef(p, Nil) if by.contains(p)                    => by(p)
+      case ValueArg(SymbolicTerm.BoundVar(p)) if by.contains(p) => by(p)
+      case other                                                => other.mapChildren(_.substituted(by))
 
   /** This type with each type parameter in `by` replaced by another, also where it is applied. */
   def renamed(by: Map[SymbolId, SymbolId]): Type =
@@ -127,7 +128,7 @@ enum Type:
   /** [[mapChildren]] with a state threaded through the children, first to last. */
   def mapAccumChildren[S](s: S)(f: (S, Type) => (S, Type)): (S, Type) =
     val layer = TypeF.layer(this)
-    val (last, parts) = fixed.util.mapAccum(s, layer.toList)(f)
+    val (last, parts) = Traverse[List].mapAccumulate(s, layer.toList)(f)
     val next = parts.iterator
     (last, TypeF.build(layer.map(_ => next.next())))
 
@@ -212,7 +213,7 @@ object Names:
   final case class Item(
       member: Option[String],
       rename: Option[String],
-      span: fixed.util.Span,
+      span: fixed.source.Span,
       merge: Option[Merge] = None
   ):
     /** The member the item names: its own, or the one instance method among `methods` of the short form, the
@@ -245,6 +246,15 @@ object EffectRowF:
   given Traverse[EffectRowF] = Basis.traverse
   val empty: EffectRow = EffectRowF(Nil)
 
+/** The operators of arithmetic in a type. `symbol` is the source spelling. */
+enum Arithmetic(val symbol: String):
+  case Add extends Arithmetic("+")
+  case Sub extends Arithmetic("-")
+  case Mul extends Arithmetic("*")
+  case Div extends Arithmetic("/")
+  case Mod extends Arithmetic("%")
+
+/** A value argument in a type. `Op` is arithmetic on whole numbers (`spec/type_system.md` Rule 6.3.3). */
 enum SymbolicTerm:
   case LitInt(value: BigInt)
   case LitFloat(value: BigDecimal)
@@ -252,3 +262,16 @@ enum SymbolicTerm:
   case LitBool(value: Boolean)
   case LitString(value: String)
   case BoundVar(sym: SymbolId)
+  case Op(op: Arithmetic, left: SymbolicTerm, right: SymbolicTerm)
+
+  /** The parameters that the term names. */
+  def names: List[SymbolId] = this match
+    case BoundVar(p) => List(p)
+    case Op(_, l, r) => l.names ++ r.names
+    case _           => Nil
+
+  /** The term with `f` of each parameter that it names in its place. */
+  def renamed(f: SymbolId => SymbolId): SymbolicTerm = this match
+    case BoundVar(p)  => BoundVar(f(p))
+    case Op(op, l, r) => Op(op, l.renamed(f), r.renamed(f))
+    case literal      => literal

@@ -23,9 +23,9 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
   test("Rule E3.6.e.6: an operation proved at a call has no check in that call's version, one of a loop keeps it"):
     List("near!0,1", "small!0,1", "far!0,1").foreach(f => assertEquals(count(f, "with.overflow"), 0, f))
     assertEquals(count("far!1", "with.overflow"), 1, "`wide` proves the sum's operand, not the sum")
-    assertEquals(count("most!0", "with.overflow"), 0, "a position of `tabulate` is below 2^63")
+    assertEquals(count("most!0", "with.overflow"), 0, "a position of an array is below 2^63")
     assertEquals(count("past!1", "with.overflow"), 1, "the sum may be 2^64")
-    assertEquals(count("next", "with.overflow"), 1, "a program's own `tabulate` passes any position")
+    assertEquals(count("next", "with.overflow"), 1, "nothing bounds the count of a program's own `tabulate`")
     assertEquals(count("loops", "with.overflow"), 1, "`n - 1` is proved, `a + a` is not")
     assert(!fns.keys.exists(_.startsWith("loops!")), fns.keys)
 
@@ -57,8 +57,8 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
   test("Rule S4.16.h: an index read once is tested once, in the same array only"):
     val calls = List("br i1 %in[.]", "%array.get_64[.]\\d+ =", "call [^@]*@fx_array_(own|alone)")
     def counts(f: String) = calls.map(count(f, _))
-    assertEquals(counts("bump[Array of u64]"), List(1, 2, 1))
-    assertEquals(counts("bump[Array of u64]!0,1"), List(0, 2, 1))
+    assertEquals(counts("bump[Array of u64]#x[0:cell]"), List(1, 2, 1))
+    assertEquals(counts("bump[Array of u64]!0,1#x[0:cell]"), List(0, 2, 1))
     fns.filter((n, _) => n.startsWith("other[") || n.startsWith("apart[")).foreach((n, f) =>
       assertEquals(calls.map(count(n, _)), List(if n.contains("!0") then 0 else 1, 1, 1), f)
     )

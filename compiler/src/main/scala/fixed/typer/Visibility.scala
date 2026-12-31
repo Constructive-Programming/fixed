@@ -2,7 +2,8 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** `E063` (`spec/type_system.md` Rule 8.6.a): a `pub` declaration must not expose a private declaration
   * of its package in its signature, variant fields, or bounds. A `pub` satisfaction of a private data

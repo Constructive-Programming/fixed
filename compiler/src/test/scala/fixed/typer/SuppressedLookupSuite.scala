@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
+import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.source.SourceFile
 
 /** `Fail.suppressed()` and the entry intrinsics (`docs/plans/resource-ownership.md`): typed only inside the
   * prelude's `Fail.fail` clause that received the failure, never for a program's own `Fail` or `suppressed`;

@@ -1,10 +1,11 @@
 package fixed.typer
 
 import fixed.ast.Trees.PropDecl
-import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Denotation, SymKind, SymbolId, SymbolTable, Type}
-import fixed.prover.{CmpOp, Formula, Obligation, Props, Prover, Result, Term, VarType}
-import fixed.util.{DiagCode, Span}
+import fixed.ast.{IntLiteral, PropDecls, Tree, Trees}
+import fixed.core.{Denotation, SymKind, SymbolId, SymbolTable, SymbolicTerm, Type}
+import fixed.diagnostics.DiagCode
+import fixed.prover.*
+import fixed.source.Span
 
 /** The invariants of a data type (`spec/properties.md` Rules P3.2, P3.2.a): each prop of a `data` body that speaks of a
   * value of the type ([[ofValue]]) is checked where a value is built ([[site]], [[mapping]]).
@@ -24,7 +25,9 @@ object Invariants:
   enum Value:
     case Num(t: Term)
     case Bool(f: Formula)
-    case Data(variant: String, fields: List[(String, Value)])
+
+    /** `of`: the values of its type's `of` clause, by name. */
+    case Data(variant: String, fields: List[(String, Value)], of: List[(String, Value)] = Nil)
     case Sized(size: Term, name: Option[String] = None)
 
     /** A value of any other type that has a name: a binding, or a field of one. */
@@ -33,6 +36,9 @@ object Invariants:
 
   /** Declarations, each list with the scope its code is read in. */
   type Declared = List[(List[Tree], Map[String, SymbolId])]
+
+  /** The props of each declaration that has any. */
+  type PropsOf = Map[SymbolId, List[PropDecl]]
 
   /** The declarations a program builds on, each with the scope its code is read in: the prelude's, those of each package
     * it imports (`packages`) and its own `items`.
@@ -45,12 +51,21 @@ object Invariants:
     symbols.prelude ++ symbols.modules.getOrElse(name, Map.empty)
 
   /** The props of each data type that has any. */
-  def of(symbols: SymbolTable, declared: Declared): Map[SymbolId, List[PropDecl]] =
+  def of(symbols: SymbolTable, declared: Declared): PropsOf =
     declared.flatMap((ts, scope) =>
       ts.collect {
         case d: Trees.DataDecl if d.props.nonEmpty =>
           scope.get(d.name).filter(symbols(_).kind == SymKind.Data).map(_ -> d.props)
       }.flatten
+    ).toMap
+
+  /** The props of each cap-generating function (`fn between(lo, hi) -> cap of N = prop …`, `spec/type_system.md` §6.3). */
+  def generators(symbols: SymbolTable, declared: Declared): PropsOf =
+    declared.flatMap((ts, scope) =>
+      for
+        case f: Trees.FnDecl <- ts if Written.generates(f)
+        id <- scope.get(f.name).filter(symbols(_).kind == SymKind.Fn).toList
+      yield id -> PropDecls.ofFn(f)
     ).toMap
 
   /** A predicate: a top-level `fn` that gives a `bool` and performs nothing, so that two calls with equal arguments give
@@ -125,12 +140,22 @@ object Invariants:
     */
   def site(s: TyperState, owner: SymbolId, t: Trees.StaticCall)(using Context): TyperState =
     Option.when(s.symbols(owner).kind == SymKind.Data)(owner).fold(s) { data =>
+      val unknown = t.args.toList.flatten.map(TypeParamRefinements.unknownLiteral(s, _))
+      val args = s.types.methodSignature(t).map {
+        case Type.ArrowType(_, r, _) => r
+        case r                       => r
+      }.collect {
+        case Type.TypeRef(`data`, as)  => as
+        case Type.Layer(`data`, as, _) => as
+      }.getOrElse(Nil)
       each(s, Built(data, t.method, t.span)) { (si, p, v, _) =>
         def attempt(goal: Formula => Formula) =
           val fresh = Fresh()
+          val of = fresh.known(arguments(si, data, args))
           Ranges.siteKnows(si, t) { vals =>
-            val fields = fieldValues(si.symbols, v.id, vals, fresh)
-            claimed(si, p, data, v.name -> fields, fresh).map(f => (fresh.claim(goal(f)), fields))
+            val known = vals.zip(unknown).map((x, no) => if no then Value.Unknown else x)
+            val fields = fieldValues(si.symbols, v.id, known, fresh)
+            claimed(si, p, v, fields, of, fresh).map(f => (fresh.claim(goal(f)), fields))
           }
         val known = attempt(identity) match
           case Right((_: Result.Refuted, _, _)) if p.assumed => attempt(Formula.Not(_))
@@ -148,7 +173,10 @@ object Invariants:
     s.symbols.dataNamed(typeName).fold(s) { data =>
       each(s, Built(data, m.variant, m.span)) { (si, p, v, fresh) =>
         val fields = fieldValues(si.symbols, v.id, Nil, fresh)
-        val known = claimed(si, p, data, v.name -> fields, fresh).map { f =>
+        val of = si.symbols.valueParamsOf(data).map { q =>
+          si.symbols(q).name -> primitive(si.symbols(q).info).fold(Value.Unknown)(fresh.of)
+        }
+        val known = claimed(si, p, v, fields, of, fresh).map { f =>
           val ob = fresh.claim(if p.assumed then Formula.Not(f) else f)
           (if ob.vars.isEmpty then Ranges.closed(ob.goal) else si.goals.decide(ob, m.span, "E111")(), Nil)
         }
@@ -197,9 +225,30 @@ object Invariants:
 
   private type Fields = List[(String, Value)]
 
-  /** Prop `p` of a value being built: its variant and fields. */
-  private def claimed(s: TyperState, p: PropDecl, data: SymbolId, built: (String, Fields), fresh: Fresh) =
-    formula(s, p, data, Value.Data(built._1, built._2), Some(fresh))
+  /** Prop `p` of the value of variant `v` with `fields`, at the values `of` of its type's `of` clause. */
+  private def claimed(s: TyperState, p: PropDecl, v: Denotation, fields: Fields, of: Fields, fresh: Fresh) =
+    formula(s, p, v.owner, Value.Data(v.name, fields, of), Some(fresh))
+
+  /** The values of the `of` clause of `data` at `args`, by name, with the variables they need: a number the type has
+    * (`Low of (1, 9)`), or the variable of the parameter that stands there.
+    */
+  private def arguments(s: TyperState, data: SymbolId, args: List[Type])
+      : (List[(String, VarType)], List[(String, Value)]) =
+    val at = s.symbols.argumentsOf(data, args)
+    val found = s.symbols.valueParamsOf(data).zip(args).map { (p, a) =>
+      val known = primitive(s.unifier.zonk(s.symbols(p).info.substituted(at))).map(_ -> s.unifier.resolve(a))
+      s.symbols(p).name -> known.collect {
+        case (vt, Type.ValueArg(SymbolicTerm.BoundVar(q))) =>
+          val name = Ranges.spelled(s, q)
+          (List(name -> vt), valueOf(name, vt))
+        case (_, Type.ValueArg(t)) => (Nil, Refinements.value(t, _ => Value.Unknown))
+      }.getOrElse((Nil, Value.Unknown))
+    }
+    (found.flatMap(_._2._1), found.map((n, v) => n -> v._2))
+
+  private def primitive(t: Type): Option[VarType] = t match
+    case Type.PrimType(n) => VarType.named(n)
+    case _                => None
 
   /** Fresh variables of a claim, named apart from the caller's: one for each further binder and each missing field. */
   final private class Fresh:
@@ -209,6 +258,11 @@ object Invariants:
       val n = s"inv~${vars.size + 1}"
       vars += n -> vt
       valueOf(n, vt)
+
+    /** `found`'s values, over its variables. */
+    def known[A](found: (List[(String, VarType)], A)): A =
+      vars ++= found._1
+      found._2
 
     /** The obligation that `f` holds for every value of these variables. */
     def claim(f: Formula): Obligation = Obligation(vars.toList ++ calls(f), Nil, f)
@@ -224,9 +278,7 @@ object Invariants:
     */
   private def fieldValues(symbols: SymbolTable, v: SymbolId, args: List[Value], fresh: Fresh): Fields =
     symbols.fieldsOf(v).toList.zipWithIndex.map { (f, i) =>
-      val prim = f.info match
-        case Type.PrimType(n) => VarType.named(n)
-        case _                => None
+      val prim = primitive(f.info)
       val param = f.info match
         case Type.TypeRef(id, Nil) => symbols(id).kind == SymKind.TypeParam
         case _                     => false
@@ -337,7 +389,8 @@ object Invariants:
         val variants = s.symbols.variantsOf(data).toList
         val within = if variants.size == 1 then "" else suffix.takeWhile(_ != '.')
         variants.find(v => variants.size == 1 || within == s"/${v.name}").map { v =>
-          val sigma = s.symbols.typeParamsOf(data).zip(args).toMap
+          val sigma = s.symbols.argumentsOf(data, args)
+          val (named, of) = arguments(s, data, args)
           val typed = s.symbols.fieldsOf(v.id).toList.map { f =>
             val (of, name) = (s.unifier.zonk(f.info.substituted(sigma)), s"$prefix$within.${f.name}")
             def nested = Option.when(inner > 0 && DataEquality.variants(s, of).nonEmpty)(value(
@@ -346,11 +399,12 @@ object Invariants:
               name,
               inner = inner - 1
             )).flatten
-            f.name -> variable(s, of, name).map((n, vt, x) => (List(n -> vt), x)).orElse(nested)
+            f.name ->
+              variable(s, of, name).map((n, vt, x) => (List(n -> vt), x)).orElse(nested).orElse(sides(s, of, name))
           }
           (
-            typed.flatMap(_._2.toList.flatMap(_._1)),
-            Value.Data(v.name, typed.map((f, x) => f -> x.fold(Value.Unknown)(_._2)))
+            named ++ typed.flatMap(_._2.toList.flatMap(_._1)),
+            Value.Data(v.name, typed.map((f, x) => f -> x.fold(Value.Unknown)(_._2)), of)
           )
         }
       case _ => None
@@ -364,6 +418,27 @@ object Invariants:
       val size = s"$name.${Ranges.sizeOf}"
       Some((size, VarType.U64, Value.Sized(Term.Var(size), Some(name))))
     case _ => None
+
+  /** The fields of the variant that the constructor call `c` of the data type `data` builds: name, type and argument. */
+  def fields(s: TyperState, data: Option[SymbolId], c: Trees.StaticCall): List[(String, Type, Tree)] =
+    data.toList.flatMap(s.symbols.variantsOf).filter(_.name == c.method).flatMap(v => s.symbols.fieldsOf(v.id))
+      .zip(c.args.toList.flatten).map((f, a) => (f.name, f.info, a))
+
+  /** What a field reads of a value of type `t`, where that is a bound: its size or its sides, or nothing. A field of
+    * data has those of its own type, and the array has more ([[variable]]).
+    */
+  def measures(s: TyperState, t: Type): List[String] =
+    if Ranges.dataType(s, t).nonEmpty then Nil else Ranges.measuresOf(s, t)
+
+  /** The value named `name` of the bound `t`, by [[measures]], as the goals of a read name them; it is of no variant. */
+  private def sides(s: TyperState, t: Type, name: String): Option[(List[(String, VarType)], Value)] =
+    Option(measures(s, t)).filter(_.nonEmpty).map { ms =>
+      val vt = Ranges.sizeType(s, t).filter(_ => ms == List(Ranges.sizeOf)).getOrElse(VarType.U64)
+      (
+        ms.map(m => s"$name.$m" -> vt),
+        Value.Data("", ms.map(m => m.stripSuffix("()") -> Value.Num(Term.Var(s"$name.$m"))))
+      )
+    }
 
   /** The variable `n` of type `vt` as a value. */
   private def valueOf(n: String, vt: VarType): Value =
@@ -391,11 +466,11 @@ object Invariants:
           case (all, Nil)           => (None, all)
         for
           env <- Prover.all(others.map(b => binder(b, fresh).map(b.name -> _)))
-          scope = env.toMap ++ self.map(_ -> v)
+          scope = v.of.toMap ++ env ++ self.map(_ -> v)
           f <- reading.formula(body, scope)
           cond <- suchThat.fold(Right(None))(c => reading.formula(c, scope).map(Some(_)))
         yield cond.fold(f)(Formula.Implies(_, f))
-      case body => reading.formula(body, Map("self" -> v))
+      case body => reading.formula(body, v.of.toMap + ("self" -> v))
 
   /** Prop body `t` as a formula of the values `env` names. */
   def read(symbols: SymbolTable, t: Tree, env: Map[String, Value]): Either[String, Formula] =
@@ -418,7 +493,7 @@ object Invariants:
   private def logical(t: Tree)(leaf: Tree => Either[String, Formula]): Either[String, Formula] = Trees.bare(t) match
     case Trees.BoolLit(b, _)                          => Right(Formula.Lit(b))
     case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _) => logical(a)(leaf).map(Formula.Not(_))
-    case Props.Connective(a, b, f)                    => logical(a)(leaf).flatMap(x => logical(b)(leaf).map(f(x, _)))
+    case Conditions.Connective(a, b, f)               => logical(a)(leaf).flatMap(x => logical(b)(leaf).map(f(x, _)))
     case other                                        => leaf(other)
 
   /** The reading of a prop body. A `match` none of whose cases is taken, which totality excludes (`E091`), is false;
@@ -438,11 +513,11 @@ object Invariants:
     private def other(t: Tree, env: Env): Either[String, Formula] = t match
       case Trees.Block(List(e), _)  => formula(e, env)
       case Trees.IfExpr(c, a, b, _) =>
-        formula(c, env).flatMap(x => both(formula(a, env), formula(b, env))((y, z) => Props.choice(x, y, z)))
-      case Trees.MatchExpr(sc, cases, _)                             => value(sc, env).flatMap(matched(_, cases, env))
-      case Trees.BinOp(op, a, b, _) if Props.comparison.contains(op) =>
+        formula(c, env).flatMap(x => both(formula(a, env), formula(b, env))((y, z) => Formula.choice(x, y, z)))
+      case Trees.MatchExpr(sc, cases, _) => value(sc, env).flatMap(matched(_, cases, env))
+      case Trees.BinOp(op, a, b, _) if Conditions.comparison.contains(op) =>
         both(value(a, env), value(b, env))((_, _)).flatMap {
-          case (Value.Num(x), Value.Num(y)) => Right(Formula.Cmp(Props.comparison(op), x, y))
+          case (Value.Num(x), Value.Num(y)) => Right(Formula.Cmp(Conditions.comparison(op), x, y))
           case (Value.Bool(x), Value.Bool(y)) if Set(Trees.BinOperator.Eq, Trees.BinOperator.Neq)(op) =>
             val same = Formula.Iff(x, y)
             Right(if op == Trees.BinOperator.Eq then same else Formula.Not(same))
@@ -461,16 +536,15 @@ object Invariants:
     }
 
     def value(t: Tree, env: Env): Either[String, Value] =
-      import Trees.BinOperator.*
       Trees.bare(t) match
-        case Props.IntLiteral(v)                                          => Right(Value.Num(Term.Const(v)))
+        case IntLiteral(v)                                                => Right(Value.Num(Term.Const(v)))
         case Trees.BoolLit(b, _)                                          => Right(Value.Bool(Formula.Lit(b)))
         case Trees.Ident(n, _)                                            => known(env.get(n), t)
         case Trees.StaticCall("Self", f, args @ (None | Some(Nil)), span) =>
           value(Trees.MethodCall(Trees.Ident("Self", span), Trees.Selection(f, args), span), env)
         case m @ Trees.MethodCall(recv, f, None | Some(Nil), _) =>
           value(recv, env).flatMap {
-            case Value.Data(_, fields)                                   => known(fields.toMap.get(f), t)
+            case Value.Data(_, fields, of)                               => known((of ++ fields).toMap.get(f), t)
             case Value.Sized(n, _) if f == "size" && runs(m, "Sized", f) => Right(Value.Num(n))
 
             /** A conversion of `ToInteger` keeps the value. */
@@ -479,15 +553,8 @@ object Invariants:
           }
         case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) =>
           term(a, env).map(x => Value.Num(Term.Sub(Term.Const(0), x)))
-        case Trees.BinOp(op @ (Add | Sub | Mul | Div | Mod), a, b, _) =>
-          both(term(a, env), term(b, env)) { (x, y) =>
-            op match
-              case Add => Term.Add(x, y)
-              case Sub => Term.Sub(x, y)
-              case Mul => Term.Mul(x, y)
-              case Div => Term.Div(x, y)
-              case _   => Term.Mod(x, y)
-          }.map(Value.Num(_))
+        case Trees.BinOp(op, a, b, _) if Conditions.arithmetic.contains(op) =>
+          both(term(a, env), term(b, env))(Conditions.arithmetic(op)).map(Value.Num(_))
         case a @ Trees.Apply(Trees.Ident(f, _), args, _) if !env.contains(f) =>
           val vals = args.map(value(_, env).getOrElse(Value.Unknown))
           predicate(f, vals).map(Value.Bool(_)).toRight(outside(a))
@@ -509,20 +576,20 @@ object Invariants:
               for
                 g <- c.guard.fold(Right(Formula.Lit(true)))(formula(_, inner))
                 b <- formula(c.body, inner)
-              yield Props.choice(Formula.And(cond, g), b, r)
+              yield Formula.choice(Formula.And(cond, g), b, r)
           }
         }
       }
 
     /** When `p` matches `v`, and the values it binds; `None` where it never does. */
     private def pattern(v: Value, p: Tree): Either[String, Option[(Formula, Env)]] = (p, v) match
-      case (_: Trees.WildcardPat, _)                                => Right(Some(Formula.Lit(true) -> Map.empty))
-      case (Trees.BinderPat(n, _), _)                               => Right(Some(Formula.Lit(true) -> Map(n -> v)))
-      case (Trees.LiteralPat(Props.IntLiteral(k), _), Value.Num(x)) =>
+      case (_: Trees.WildcardPat, _)                          => Right(Some(Formula.Lit(true) -> Map.empty))
+      case (Trees.BinderPat(n, _), _)                         => Right(Some(Formula.Lit(true) -> Map(n -> v)))
+      case (Trees.LiteralPat(IntLiteral(k), _), Value.Num(x)) =>
         Right(Some(Formula.Cmp(CmpOp.Eq, x, Term.Const(k)) -> Map.empty))
       case (Trees.LiteralPat(Trees.BoolLit(b, _), _), Value.Bool(f)) =>
         Right(Some((if b then f else Formula.Not(f)) -> Map.empty))
-      case (Trees.DataVariantPat(_, name, fs, _), Value.Data(variant, fields)) =>
+      case (Trees.DataVariantPat(_, name, fs, _), Value.Data(variant, fields, _)) =>
         val subs = fs.getOrElse(Nil)
         if name != variant then Right(None)
         else if subs.size != fields.size then Left(outside(p))

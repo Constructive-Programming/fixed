@@ -4,12 +4,12 @@ import java.nio.file.Path
 
 import fixed.ast.{Tree, Trees}
 import fixed.parsing.Parser
-import fixed.util.SourceFile
+import fixed.source.SourceFile
 
 /** Loads compiled dependency interfaces, checks cycles and transitive staleness,
   * and materializes each `InterfaceTier` into stub declarations for `Namer.index`.
   */
-private[packages] object InterfaceLoader:
+object InterfaceLoader:
 
   /** Load all direct dependencies of `manifest`, validate names/cycles/staleness, and order topologically. The result has
     * only what an importer may read of each ([[InterfaceTier.forImporters]]).
@@ -132,10 +132,8 @@ private[packages] object InterfaceLoader:
       val colon = if c.members.isEmpty && c.props.isEmpty then "" else ":"
       emit(s"pub ${singular}cap ${c.name}$ofPart$extPart$colon")
       c.members.foreach { m =>
-        val ps = m.params.map(renderParam).mkString(", ")
-        val ret = if m.returnType == "()" then "" else s" -> ${m.returnType}"
-        val fx = if m.effects.isEmpty then "" else s" with ${m.effects.mkString(" + ")}"
-        emit(s"  ${if m.kind == "static" then "Self." else ""}fn ${m.name}($ps)$ret$fx")
+        val sig = renderSignature(m.params, m.returnType, m.effects)
+        emit(s"  ${if m.kind == "static" then "Self." else ""}fn ${m.name}$sig")
       }
       emitProps(emit, c.props)
     }
@@ -148,10 +146,8 @@ private[packages] object InterfaceLoader:
         val opMod = op.resumption match
           case Some(k) if !e.modifier.contains(k) => s"${k.word} "
           case _                                  => ""
-        val ps = op.params.map(renderParam).mkString(", ")
-        val ret = if op.returnType == "()" then "" else s" -> ${op.returnType}"
-        val fx = if op.effects.isEmpty then "" else s" with ${op.effects.mkString(" + ")}"
-        emit(s"  ${opMod}fn ${op.name}($ps)$ret$fx")
+        val sig = renderSignature(op.params, op.returnType, op.effects)
+        emit(s"  ${opMod}fn ${op.name}$sig")
       }
     }
 
@@ -164,13 +160,11 @@ private[packages] object InterfaceLoader:
         case "fip"         => "fip "
         case "fip(strict)" => "fip(strict) "
         case _             => ""
-      val ps = f.params.map(renderParam).mkString(", ")
-      val ret = if f.returnType == "()" then "" else s" -> ${f.returnType}"
-      val fx = if f.effects.isEmpty then "" else s" with ${f.effects.mkString(" + ")}"
+      val sig = renderSignature(f.params, f.returnType, f.effects)
       f.constant match
         case Some("")      => emit(s"pub let ${f.name}: ${f.returnType}")
         case Some(literal) => emit(s"pub let ${f.name}: ${f.returnType} = $literal")
-        case None          => emit(s"pub ${fip}fn ${f.name}($ps)$ret$fx")
+        case None          => emit(s"pub ${fip}fn ${f.name}$sig")
     }
 
     iface.exports.satisfies.foreach { s =>
@@ -188,9 +182,16 @@ private[packages] object InterfaceLoader:
     }
 
   private def renderOf(tps: List[String]): String = tps match
-    case Nil      => ""
-    case List(tp) => s" of $tp"
-    case many     => s" of (${many.mkString(", ")})"
+    case Nil                           => ""
+    case List(tp) if !tp.contains(':') => s" of $tp"
+    case many                          => s" of (${many.mkString(", ")})"
+
+  /** The parameters, result and row of a function. A result that is a function has parentheses, or the row would be its. */
+  private def renderSignature(params: List[ParamSpec], result: String, effects: List[String]): String =
+    val ret =
+      if result == "()" then "" else if result.contains("->") then s" -> ($result)" else s" -> $result"
+    val fx = if effects.isEmpty then "" else s" with ${effects.mkString(" + ")}"
+    s"(${params.map(renderParam).mkString(", ")})$ret$fx"
 
   private def renderParam(p: ParamSpec): String =
     s"${if p.consume then "consume " else ""}${p.name}: ${p.tpe}"
@@ -198,13 +199,13 @@ private[packages] object InterfaceLoader:
   private[packages] def renderPropExpr(e: TypedPropExpr): String = e match
     case TypedPropExpr.IntLit(v, _)       => v
     case TypedPropExpr.BoolLit(v, _)      => v.toString
-    case TypedPropExpr.StrLit(v, _)       => fixed.util.ArtifactJson.quote(v)
+    case TypedPropExpr.StrLit(v, _)       => fixed.json.ArtifactJson.quote(v)
     case TypedPropExpr.UnitLit(_)         => "()"
     case TypedPropExpr.Var(n, _)          => n
     case TypedPropExpr.BinOp(op, l, r, _) => s"(${renderPropExpr(l)} $op ${renderPropExpr(r)})"
     case TypedPropExpr.UnaryOp(op, o, _)  => s"($op${renderPropExpr(o)})"
     case TypedPropExpr.If(c, t, f, _)     =>
-      s"(if ${renderPropExpr(c)} then ${renderPropExpr(t)} else ${renderPropExpr(f)})"
+      s"(if ${renderPropExpr(c)}: ${renderPropExpr(t)} else: ${renderPropExpr(f)})"
     case TypedPropExpr.Call(c, as, _)       => s"$c(${as.map(renderPropExpr).mkString(", ")})"
     case TypedPropExpr.Method(r, m, as, _)  => s"${renderPropExpr(r)}.$m(${as.map(renderPropExpr).mkString(", ")})"
     case TypedPropExpr.Field(r, f, _)       => s"${renderPropExpr(r)}.$f"
@@ -212,5 +213,7 @@ private[packages] object InterfaceLoader:
       val bStr = bs.map(b => s"${b.name}: ${b.tpe}").mkString(", ")
       val stStr = st.fold("")(s => s" suchThat ${renderPropExpr(s)}")
       s"forall ($bStr)$stStr -> ${renderPropExpr(b)}"
-    case TypedPropExpr.Implies(a, c, _) => s"(${renderPropExpr(a)} implies ${renderPropExpr(c)})"
+
+    /** The grammar takes no parentheses around `implies`, which binds less than any operator. */
+    case TypedPropExpr.Implies(a, c, _) => s"${renderPropExpr(a)} implies ${renderPropExpr(c)}"
     case TypedPropExpr.Raw(src, _)      => src

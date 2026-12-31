@@ -11,9 +11,9 @@ fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
     else if x + d - 2 >= n: n - 1
     else: x + d - 2
 
-fn row(a: Image, x: u64) -> u64 with Overflow + OutOfBounds = if x < a.size(): a.at(near(x, 3, a.size())) else: 7
+fn row(a: Image, x: u64) -> u64 with Overflow = if x < a.size(): a.at(near(x, 3, a.size())) else: 7
 
-fn mirrored(a: Image, x: u64) -> u64 with OutOfBounds =
+fn mirrored(a: Image, x: u64) -> u64 =
     if x < a.size(): a.at(if x > 0: x - 1 else: x) else: 7
 
 fn kind(k: u64) -> u64 = match k:
@@ -21,7 +21,7 @@ fn kind(k: u64) -> u64 = match k:
     n if n < 3 => n
     _ => 1
 
-fn picked(k: u64) -> u64 with Overflow + OutOfBounds =
+fn picked(k: u64) -> u64 with Overflow =
     let b = Updating.tabulate(3, (i) -> i * 10)
     b.at(kind(k))
 
@@ -40,7 +40,7 @@ fn hidden(a: Image, x: u64) -> u64 with Overflow + OutOfBounds =
     else:
         i)
 
-fn main() -> () with Console + Overflow + OutOfBounds =
+fn main() -> () with Console + Overflow =
     let a = Updating.tabulate(3, (i) -> i * 7)
     let b = Updating.tabulate(9, (i) -> i)
     let none = Updating.tabulate(0, (i) -> i)

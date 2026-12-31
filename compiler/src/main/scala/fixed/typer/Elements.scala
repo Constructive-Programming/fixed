@@ -1,10 +1,10 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, Met, SymKind, SymbolId, SymbolicTerm, Type}
-import fixed.prover.{Formula, Obligation, Result, Term, VarType}
+import fixed.core.{SymKind, SymbolId, Type}
+import fixed.prover.{Formula, Obligation, Term, VarType}
+import fixed.source.Span
 import fixed.typer.Ranges.{bounded, isArray, tails, unproved}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** What holds of every element of an array of integers (`spec/effects.md` Rule E3.6.e.11): `Array of u8 is ascii()` on
   * a parameter or a result says that each element has the refinement. It is shown where the array's elements come from:
@@ -23,19 +23,15 @@ private[typer] object Elements:
     else
       all(s, arg, m, utf8 = false).fold(
         (at, why) => unproved(s, at, s"$on is not proved here: $why", Some(hint)),
-        calls => s.copy(onArrays = calls.map(_ -> onArray(arg.span, on)) ++ s.onArrays)
+        calls => Ranges.onArrays(s, calls, arg.span, on)
       )
 
   private val hint = "test the element with an `if` whose condition the prover reads, or write the refinement on the " +
     "parameter or the result that the array comes from"
 
-  private def onArray(at: Span, what: String): Diagnostic =
-    val how = "write the type `Array of …` where the value is"
-    val message = s"$what is not proved here: the proof takes a value for the built-in array"
-    Diagnostic(Severity.Error, DiagCode.E107, at, message, Some(how))
-
   /** `t`, a call of `String.fromUtf8`, performs no `Decode` where its bytes are shown to be `ascii`, or are the bytes of a
-    * `String` as they are.
+    * `String` as they are. A proof that takes one of its calls for the built-in array's holds where it is one, or no type
+    * of the program may be chosen for it.
     */
   def text(s: TyperState, t: Trees.StaticCall)(using ctx: Context): TyperState =
     val ascii = s.symbols.prelude.get("ascii").map(id => new Type.RefinementType(id, Nil, elements = true))
@@ -43,30 +39,29 @@ private[typer] object Elements:
       all(s, a, Met(List(r), Nil), utf8 = true).toOption
     )
     s.types.recordRead(t, shown.map(ReadGoal(None, _)))
-    shown.fold(s)(calls => Ranges.dropped(s, t.span, List("Decode")).copy(decoded = (t, calls) :: s.decoded))
+    if shown.exists(_.forall(s.typeOf(_).exists(builtIn(s, _)))) then Ranges.dropped(s, t.span, List("Decode")) else s
 
-  /** Once types are solved: a call that [[text]] proved by a value that is not the built-in array's, or that a program's
-    * own type may be chosen for, performs `Decode` after all.
+  /** Whether an array of type `t` is the built-in one: so is one whose type is left to the compiler, where no other data
+    * type satisfies `Updating`.
     */
-  def settle(s: TyperState): TyperState =
-    lazy val alone = !s.symbols.denotations.exists(d =>
-      d.kind == SymKind.Data && Type.TypeRef(d.id, Nil) != array(s) &&
-        Ranges.reaches(s, Type.TypeRef(d.id, Nil), "Updating")
-    )
-    def builtIn(t: Type) = t match
-      case _: (Type.TypeVar | Type.IsBound) => alone
-      case other                            => isArray(s, other)
-    s.decoded.foldLeft(s) { case (si, (t, calls)) =>
-      val decode = si.symbols.prelude.get("Decode").filterNot(_ => calls.forall(si.typeOf(_).exists(builtIn)))
-      Ranges.late(si, t.span, decode.map(EffectBound(_, Nil)).toList)
-    }
+  private def builtIn(s: TyperState, t: Type): Boolean = s.unifier.resolve(t) match
+    case _: (Type.TypeVar | Type.IsBound) =>
+      !s.symbols.denotations.exists(d =>
+        d.kind == SymKind.Data && !s.symbols.prelude.get("Array").contains(d.id) &&
+          Ranges.reaches(s, Type.TypeRef(d.id, Nil), "Updating")
+      )
+    case other => isArray(s, other)
 
-  private def array(s: TyperState) = Type.TypeRef(s.symbols.prelude("Array"), Nil)
+  /** Whether `a`, of type `t`, is a built-in array: one whose type is left to the compiler is an array if a `tabulate`
+    * made it ([[Ranges.built]]).
+    */
+  def inArray(s: TyperState, a: Tree, t: Type): Boolean =
+    isArray(s, t) || s.types.elementsOf(a).isDefined && builtIn(s, t)
 
   /** Whether each element of `t` has the refinements of `m`; where `utf8`, the bytes of a `String` pass too. */
   private def all(s: TyperState, t: Tree, m: Met, utf8: Boolean)(using ctx: Context): Shown = t match
     case _: Trees.IfExpr | _: Trees.MatchExpr | _: Trees.Block =>
-      each(tails(t).filterNot(never(s, _)))(e => all(s, e, m, utf8)(using at(s, e)))
+      every(tails(t).filterNot(never(s, _)))(e => all(s, e, m, utf8)(using at(s, e)))
     case Trees.Ascribed(a, _, _)                                                  => all(s, a, m, utf8)
     case c @ Trees.StaticCall(_, _, Some(List(_, f)), _) if s.types.isTabulate(c) => made(s, f, m).map(c :: _)
     case c @ Trees.MethodCall(a, _, Some(List(_, v)), _) if s.memberOf(c).contains("Updating" -> "set") =>
@@ -94,6 +89,11 @@ private[typer] object Elements:
       case _                                    => Nil
     mets.map(q => q.copy(refinements = q.refinements.filter(_.elements))).filter(_.refinements.nonEmpty)
 
+  /** The refinements of one element of `t` ([[of]]). */
+  def each(s: TyperState, t: Tree)(using Context): Option[Met] =
+    val mets = of(s, t)
+    Option.when(mets.nonEmpty)(single(Met(mets.flatMap(_.refinements), mets.flatMap(_.args))))
+
   /** The refinements that the type of parameter `id` states. */
   def declared(s: TyperState, id: SymbolId)(using ctx: Context): List[Met] =
     Met(s.symbols.refinementsOf(id), Nil) :: ctx.met.get(id).toList
@@ -102,25 +102,25 @@ private[typer] object Elements:
 
   /** What the function `f` of a `tabulate` returns has the refinements of `m`. */
   private def made(s: TyperState, f: Tree, m: Met)(using ctx: Context): Shown = f match
-    case l: Trees.LambdaExpr => each(tails(l.body).filterNot(never(s, _)))(e => has(s, e, m)(using at(s, e)))
+    case l: Trees.LambdaExpr => every(tails(l.body).filterNot(never(s, _)))(e => has(s, e, m)(using at(s, e)))
     case Trees.Ident(n, _)   =>
       val fixed = ctx.lookup(n).filter(s.symbols(_).kind == SymKind.Fn).toList.flatMap(s.symbols.refinementsOf)
-        .filter(r => !r.elements && !r.valueArgs.exists { case _: SymbolicTerm.BoundVar => true; case _ => false })
+        .filter(r => !r.elements && r.valueArgs.forall(_.names.isEmpty))
       follows(s, f, List(Met(fixed, Nil)), m)
     case _ => Left(f.span -> unknown)
 
-  private def each(ts: List[Tree])(shown: Tree => Shown): Shown =
+  private def every(ts: List[Tree])(shown: Tree => Shown): Shown =
     ts.foldLeft(Right(Nil): Shown)((acc, t) => acc.flatMap(calls => shown(t).map(calls ++ _)))
 
   /** The value `v` has the refinements of `m`, by what is known where it stands. */
   private def has(s: TyperState, v: Tree, m: Met)(using ctx: Context): Shown =
-    val g = RangeGoal(s, ctx, None, v.span, arrays = true, branches = true)
+    val g = RangeGoal(s, ctx, v.span, arrays = true)
     decided(g, v, g.operand(v, ctx.local), m, "the prover does not show it of this element")
 
   /** An element of `t`, of which `known` is known, has the refinements of `m`. */
   private def follows(s: TyperState, t: Tree, known: List[Met], m: Met)(using ctx: Context): Shown =
     val element = "#element"
-    val g = RangeGoal(s, ctx, None, t.span)
+    val g = RangeGoal(s, ctx, t.span)
     val vt = s.typeOf(t).map(s.unifier.resolve).collect {
       case Type.TypeRef(_, List(p))  => p
       case Type.ArrowType(_, ret, _) => ret
@@ -130,21 +130,20 @@ private[typer] object Elements:
     known.flatMap(q => g.claim(single(q), value).toOption).foreach(fs =>
       g.adopted(Obligation(Nil, fs, Formula.Lit(true)))
     )
-    decided(g, t, value, m, unknown)
+    g.elementOf(t, Some(Term.Var(element)), ctx.local)
+    decided(g, t, value, m, s.types.elementsOf(t).fold(unknown)(_ => "the prover does not show it of its elements"))
 
   private def decided(g: RangeGoal, at: Tree, v: Invariants.Value, m: Met, why: String): Shown =
     g.claim(single(m), v).left.map(at.span -> _).flatMap { fs =>
       g.assumeFacts()
-      g.positions()
-      g.decide(fs.reduce(Formula.And(_, _)), "E107")._1 match
-        case _: Result.Proved => Right(g.onCalls)
-        case _                => Left(at.span -> why)
+      val goal = fs.reduce(Formula.And(_, _))
+      Either.cond(g.placing(g.decide(goal, "E107")._1.proved)(identity), g.onCalls, at.span -> why)
     }
 
   /** `m` as said of one element. */
   def single(m: Met): Met = m.copy(refinements = m.refinements.map(_.copy(elements = false)))
 
-  private def never(s: TyperState, e: Tree): Boolean = s.typeOf(e).contains(Type.NeverType)
+  private[typer] def never(s: TyperState, e: Tree): Boolean = s.typeOf(e).contains(Type.NeverType)
   private def at(s: TyperState, e: Tree)(using ctx: Context): Context = s.contextOf(e).getOrElse(ctx)
   private def isString(s: TyperState, t: Type): Boolean = s.unifier.resolve(t) match
     case Type.TypeRef(d, _) => s.symbols.prelude.get("String").contains(d)

@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
 import fixed.prover.VarType
+import fixed.source.Span
 import fixed.typer.Members
-import fixed.util.Span
 
 /** Capability tables (`spec/compilation_model.md` Rule CM4.2) for the (type, capability) pairs code
   * asks for, built on demand. A table has one entry per member of the capability, in the canonical
@@ -257,7 +257,7 @@ private[backend] trait Tables extends Satisfied:
     * parameters themselves, or for a single one that has no table [[Generated.R]].
     */
   private[backend] def memberTypes(member: SymbolId): List[Type] =
-    symbols.typeParamsOf(member).map(Type.TypeRef(_, Nil)) match
+    symbols.ownArguments(member) match
       case List(p) if boundCaps(p).isEmpty => List(Generated.R)
       case ps                              => ps
 
@@ -299,13 +299,11 @@ private[backend] trait Tables extends Satisfied:
             ctype(t, Span.NoSpan)
           )
         ).orElse(impossibleConstructor(cap, ctor, t).map { message =>
-          val params = decl.toList.flatMap(_.info match
-            case Type.ArrowType(lhs, _, _) => Members.params(lhs)
-            case _                         => Nil)
+          val params = decl.toList.flatMap(d => Members.paramTypes(d.info))
           val capArgs = symbols.satisfactionsOf(Type.TypeRef(data, args)).collectFirst {
             case Type.CapRef(`cap`, as, _) if as.size == args.size => as
           }.getOrElse(args)
-          val outer = symbols.typeParamsOf(cap).zip(capArgs).toMap
+          val outer = symbols.argumentsOf(cap, capArgs)
           panickingEntry(name, params.map(_.substituted(outer)), ctype(t, Span.NoSpan), message)
         }).orElse(body(fromPrelude = true))
       case (_, "fold", Some(r)) if mappedFold(cap, t, arity).isDefined =>

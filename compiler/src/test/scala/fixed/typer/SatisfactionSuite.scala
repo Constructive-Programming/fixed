@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.compileCode
 import fixed.core.{SymbolId, Type}
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
 

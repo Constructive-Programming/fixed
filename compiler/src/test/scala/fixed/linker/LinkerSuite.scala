@@ -6,10 +6,10 @@ import java.nio.file.{Files, Path}
 
 import scala.sys.process.Process
 
-import fixed.Main
+import fixed.cli.Commands
+import fixed.diagnostics.DiagCode
 import fixed.linker.AppLock.ScoringMode
 import fixed.linker.LinkModel.*
-import fixed.util.DiagCode
 
 class LinkerSuite extends munit.FunSuite:
 
@@ -613,7 +613,7 @@ class LinkerSuite extends munit.FunSuite:
       val lockFile = dir.resolve("fixed.lock")
       val outLl = dir.resolve("linked.ll")
       val (code, stdout, stderr) = captureOut {
-        Main.run(
+        Commands.run(
           Array(
             "link",
             appPkg.toString,
@@ -704,7 +704,7 @@ class LinkerSuite extends munit.FunSuite:
 
       val exeFast = dir.resolve("app_fast")
       val (code1, out1, err1) = captureOut {
-        Main.run(
+        Commands.run(
           Array(
             "link",
             file.toString,
@@ -748,7 +748,7 @@ class LinkerSuite extends munit.FunSuite:
 
       val exeCompact = dir.resolve("app_compact")
       val (code2, out2, err2) = captureOut {
-        Main.run(
+        Commands.run(
           Array(
             "ship",
             file.toString,
@@ -774,7 +774,7 @@ class LinkerSuite extends munit.FunSuite:
 
       /** 3. CLI probe: compile --explain-selection (text). */
       val (code3, out3, err3) = captureOut {
-        Main.run(Array("compile", file.toString, "--explain-selection", s"--lock=$lockPath"))
+        Commands.run(Array("compile", file.toString, "--explain-selection", s"--lock=$lockPath"))
       }
       assertEquals(code3, 0, s"compile --explain-selection failed:\n$err3")
       assert(out3.contains("choice point app::buildBox::result"))
@@ -784,23 +784,23 @@ class LinkerSuite extends munit.FunSuite:
       val badProf = dir.resolve("bad-profile.json")
       val _ = Files.writeString(badProf, "{not valid json", UTF_8)
       val (code4, _, _) = captureOut {
-        Main.run(Array("link", file.toString, s"--lock=$lockPath", s"--profile=$badProf"))
+        Commands.run(Array("link", file.toString, s"--lock=$lockPath", s"--profile=$badProf"))
       }
       assertEquals(code4, 17)
 
       /** 5. CLI probe: empty flag value -> exit 2 (usage error). */
       val (code5, _, _) = captureOut {
-        Main.run(Array("link", file.toString, "--objective="))
+        Commands.run(Array("link", file.toString, "--objective="))
       }
       assertEquals(code5, 2)
 
       /** 6. CLI probe: space-separated flags (--lock <path> --cost-fn <preset>) and duplicate flag rejection (exit 2). */
       val (code6, _, err6) = captureOut {
-        Main.run(Array("link", file.toString, "--lock", lockPath.toString, "--cost-fn", "cycles"))
+        Commands.run(Array("link", file.toString, "--lock", lockPath.toString, "--cost-fn", "cycles"))
       }
       assertEquals(code6, 0, s"space-separated flags failed:\n$err6")
       val (code7, _, _) = captureOut {
-        Main.run(Array("link", file.toString, "--objective", "cycles", "--cost-fn", "energy"))
+        Commands.run(Array("link", file.toString, "--objective", "cycles", "--cost-fn", "energy"))
       }
       assertEquals(code7, 2)
     }
@@ -874,7 +874,7 @@ class LinkerSuite extends munit.FunSuite:
           s"""{"format":"fixed-package-manifest","version":1,"name":"$name","sources":["src.fixed"],"ship-bodies":false,"dependencies":$deps}"""
         )
         val _ = Files.writeString(src.resolve("src.fixed"), source)
-        val (status, _, errors) = captureOut(Main.run(Array("compile", src.toString, "-o", out.toString)))
+        val (status, _, errors) = captureOut(Commands.run(Array("compile", src.toString, "-o", out.toString)))
         assertEquals(status, 0, errors)
         assert(!Files.exists(out.resolve("body.json")))
         out
@@ -901,7 +901,7 @@ class LinkerSuite extends munit.FunSuite:
       )
       val exe = dir.resolve("client")
       val (status, _, errors) = captureOut {
-        Main.run(Array(
+        Commands.run(Array(
           "link",
           app.toString,
           lib.toString,
@@ -945,7 +945,7 @@ class LinkerSuite extends munit.FunSuite:
           |""".stripMargin
       )
       def compile(src: Path, out: Path): Unit =
-        val (status, _, errors) = captureOut(Main.run(Array("compile", src.toString, "-o", out.toString)))
+        val (status, _, errors) = captureOut(Commands.run(Array("compile", src.toString, "-o", out.toString)))
         assertEquals(status, 0, errors)
       compile(libSrc, libDir)
       assert(!Files.exists(libDir.resolve("body.json")))
@@ -954,7 +954,7 @@ class LinkerSuite extends munit.FunSuite:
       val exe = dir.resolve("multi_app")
       val lock = dir.resolve("fixed.lock")
       val (code, _, stderr) = captureOut {
-        Main.run(Array("link", appDir.toString, libDir.toString, "-o", exe.toString, "--lock", lock.toString))
+        Commands.run(Array("link", appDir.toString, libDir.toString, "-o", exe.toString, "--lock", lock.toString))
       }
       assertEquals(code, 0, s"multi-package link failed:\n$stderr")
       assert(Files.isExecutable(exe), "linked multi-package binary must exist and be executable")
@@ -962,7 +962,7 @@ class LinkerSuite extends munit.FunSuite:
       val args = Array("link", appDir.toString, libDir.toString, "--explain-selection", "--lock", lock.toString)
       val _ = Files.writeString(libSrc.resolve("ops.fixed"), "pub fn get(x: i64) -> bool = true\n")
       compile(libSrc, libDir)
-      assertEquals(captureOut(Main.run(args))._1, 17)
+      assertEquals(captureOut(Commands.run(args))._1, 17)
       val iface = libDir.resolve("interface.json")
       val _ = Files.writeString(iface, Files.readString(iface).replace("math.lib", "other.lib"))
       assert(PackageReader.readPackage(libDir).isLeft)

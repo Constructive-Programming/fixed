@@ -3,6 +3,7 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.backend.Atom.Var
+import fixed.typer.Unfolding
 
 /** Specialisation for known closures (Rule 7.4.b.2, Rule CM5.5). A derived `fold`, `foldLeft`,
   * `unfold` or `unfoldN` of a statically known data type is always compiled for each known lambda
@@ -85,7 +86,10 @@ object Steps:
     private val directNames = mutable.HashMap.empty[String, Option[String]]
     private val copies = mutable.LinkedHashMap.empty[(String, List[(Int, String)]), String]
     private val propagatable = mutable.HashMap.empty[(String, Int), Boolean]
-    private val mandatory: Set[String] = lower.map(_.mandatoryDerived.toSet).getOrElse(Set.empty)
+    private val derived: Set[String] = lower.map(_.mandatoryDerived.toSet).getOrElse(Set.empty)
+
+    /** Whether Rule 7.4.b.2 promises a copy of `g` for a known argument: a derived member, or a plain `unfold`. */
+    private def mandatory(g: String): Boolean = derived(g) || Unfolding.plainCall(g)
 
     /** Closure variables whose function type has an open row variable may perform a capturing operation once a
       * caller fixes that row; in a package, mark them as possible yield sources before any copy renames them.
@@ -203,18 +207,18 @@ object Steps:
                   * closure value: known closures can be propagated or materialised at the use.
                   */
                 Some(Set.empty)
-              case Rhs.Closure(code, caps, _)     => closureFlow(code, caps)
-              case Rhs.If(c, _, _)                => safeOne(c)
-              case Rhs.Switch(s, _)               => safeOne(s)
-              case Rhs.Con(_, fs)                 => safe(fs)
-              case Rhs.Field(o, _, _)             => safeOne(o)
-              case Rhs.CallTable(t, _, as, _)     => safe(t :: as)
-              case Rhs.Catch(fn, as) if hasFn(fn) => flowArgs(fn, as)
-              case Rhs.Catch(_, as)               => safe(as)
-              case Rhs.Reuse(c, _, fs, _)         => safe(c :: fs)
-              case Rhs.Hole(c, _, _)              => safeOne(c)
-              case Rhs.Fill(h, v)                 => safe(List(h, v))
-              case _: Rhs.Static | _: Rhs.Panic   => Some(Set.empty)
+              case Rhs.Closure(code, caps, _)                  => closureFlow(code, caps)
+              case Rhs.If(c, _, _)                             => safeOne(c)
+              case Rhs.Switch(s, _)                            => safeOne(s)
+              case Rhs.Con(_, fs)                              => safe(fs)
+              case Rhs.Field(o, _, _)                          => safeOne(o)
+              case Rhs.CallTable(t, _, as, _)                  => safe(t :: as)
+              case Rhs.Catch(fn, as) if hasFn(fn)              => flowArgs(fn, as)
+              case Rhs.Catch(_, as)                            => safe(as)
+              case Rhs.Reuse(c, _, fs, _)                      => safe(c :: fs)
+              case Rhs.Hole(c, _, _)                           => safeOne(c)
+              case Rhs.Fill(h, v)                              => safe(List(h, v))
+              case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Needs => Some(Set.empty)
             val branches = Core.branches(rhs).foldLeft(Option(Set.empty[(String, Int)])) { (acc, br) =>
               for got <- acc; more <- scan(br) yield got ++ more
             }
@@ -262,9 +266,13 @@ object Steps:
         s ++ closureOnlyAll.filter((h, k) => !fip(h) && forwardFlows.getOrElse((h, k), Set.empty).exists(s))
       )
 
-    /** The parameters of the known callbacks of a derived `para`: each may be the function that folds a field. */
+    /** The parameters of the known callbacks of a derived `para` and of a plain `unfold` ([[Unfolding]]): each may be the
+      * function that folds a field, or the one that builds a part.
+      */
     private lazy val foldingFields: Set[(String, Int)] =
-      val callbacks = forwarding(closureOnlyAll.filter((g, _) => mandatory(g) && g.contains(".para[")))
+      val callbacks = forwarding(
+        closureOnlyAll.filter((g, _) => mandatory(g) && (g.contains(".para[") || Unfolding.plainCall(g)))
+      )
       val codes = baseList.flatMap { f =>
         val lets = Core.lets(f.body)
         val built = lets.collect { case (x, Rhs.Closure(code, _, _)) => (x: Atom) -> code }.toMap
@@ -595,7 +603,7 @@ object Steps:
           codeFn <- base.get(code)
           if capVars.size == captures.size && codeFn.params.tail.size == args.size
           result <- rest match
-            case Expr.Let(r, Rhs.Call(callee, callArgs, false), Expr.Ret(ret)) if ret == r =>
+            case Needs.Past(_, Expr.Let(r, Rhs.Call(callee, callArgs, false), Expr.Ret(ret))) if ret == r =>
               Some((r, callee, callArgs))
             case _ => None
         yield (capVars, codeFn, result._2, result._3)

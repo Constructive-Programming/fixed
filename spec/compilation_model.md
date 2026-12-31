@@ -2,11 +2,22 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.52
+**Status:** Draft v0.3.57
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-30
+**Last revised:** 2026-12-31
+**Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
 
-**Changes from v0.3.51.** Rule CM8.4: a choice point whose candidates give different results (`spec/type_system.md` Rule 6.5.5.a, the prelude's `Decimal` without `ExactDecimal`) is decided only by a pin; without one it is `E064`, class 16. The statement that results do not depend on the selection now names that exception.
+**Changes from v0.3.56.** Rule CM8.4: a choice point whose candidates give different results (`spec/type_system.md` Rule 6.5.5.a, the prelude's `Decimal` without `ExactDecimal`) is decided only by a pin; without one it is `E064`, class 16. The statement that results do not depend on the selection now names that exception.
+
+**Changes from v0.3.55.** Rule CM7.2, as built: the compile of an importer checks its satisfactions against the props of an imported capability. A prop with `implies` or `if` no longer makes an interface unreadable. The format of the interface is unchanged.
+
+**Changes from v0.3.54.** The notes on the implementation name the files where they are now (`docs/plans/architecture.md`). No rule changes.
+
+**Changes from v0.3.53.** Rule CM4.4, as built: the values of an `of` clause are no part of the type that code is made for, so types that differ in them share their code, and the hidden argument is not built. An interface has the value parameters of a data type with their defaults (Rule CM7.1); before, it left them out.
+
+**Changes from v0.3.52.** Rule CM7.3: a shipped body says what the proof of a check that it does not have needs (`spec/quantities.md` Rule Q5.13.a).
+
+**Changes from v0.3.51.** Rule CM5.5 (owner's decision of 2026-12-30): the code of a program holds only the functions that run, and what limits a function put in the place of its calls is the code its copies add, not the number of its calls. Neither holds for a library.
 
 **Changes from v0.3.50.** Rule CM3.6, as built: a part of an array is copied as a block by one runtime function, `fx_array_part`, for every element. It replaces `fx_bytes_slice`, `fx_bytes_cons` and `fx_bytes_empty`. Rule CM4.3: an entry of `Sequencing.cons` takes nothing for the type of its tail, which is the satisfying type.
 
@@ -95,8 +106,6 @@
 **Changes from v0.3.8.** The owner's decision of 2026-12-16 ("1c: A"; the coordinator's queue, item 53c), §4.3: a nested function that is not generic calls itself by name directly, not through its closure, and so does a function nested in it that names it.
 
 **Changes from v0.3.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-25, evening): the test build becomes the falsifier build of `fixed falsify`, which keeps property-based testing compiler-owned (Rules CM3.2, CM5.2, CM7.2, §8); measurement moves to `fixed bench`, `fixed test` and instrumented runs (Rule CM8.6); `fixed verify` is retired (Rule CM8.2).
-
-**Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
 
 ## 1. Scope
 
@@ -493,6 +502,8 @@ The layout of an evidence vector for a signature follows the canonical order of 
 
 An `of` value parameter (`spec/type_system.md` §7.3) is erased from every value's representation, as before. A baseline version that **reads** one (`b.lo`) cannot treat it as a compile-time constant, because it is compiled for all values of the parameter. It receives the value as a hidden argument with demand `read`. A clone for a known value uses the constant. A function that does not read the parameter receives nothing.
 
+**As built.** The typer puts the literal where `b.lo` is read, so the code that follows never asks for the value, and the backend leaves it out of its types: `Bounded of (i64, 0, 10)` and `Bounded of (i64, 5, 100)` share every version. The hidden argument is not built, so a read in code that is compiled for all values is an error of the typer (`T005`, `spec/type_system.md` Rule 7.3.b). The interface of a package writes the value parameters of a `pub data` with their types and defaults, in the order of its `of` clause.
+
 ### 4.5 Who picks the representation of a result (Rule CM4.5)
 
 The signature decides. The body cannot change the calling convention.
@@ -650,7 +661,7 @@ The copies of the functions a `fip fn` reaches made for its region (`spec/memory
 
 The copies `F#kept[<parameters>]` for a value its callers keep (`spec/memory_management.md` Rule PR8.2.a) are not clones either, and are charged nothing. Every mode builds those that lanes need, so that each mode accepts the same programs; Rule CM5.7 says which modes build the others.
 
-A small function of the program with few calls may be compiled in the place of each of them, in every build mode, charged nothing: as built, one of at most 24 bindings with two or three calls, that never reaches itself, is not the code of a function value or of a table, and is not visible outside the link unit. This changes no result and no order of effects.
+In a program, one with a `main`, a function may be compiled in the place of each of its calls, in every build mode, charged nothing: as built, one with two calls or more whose copies after the first add at most 48 bindings together, that never reaches itself, is not the code of a function value or of a table, and is not visible outside the link unit. Only calls that may run count: a version that nothing reaches from `main` or from a `pub fn` is left out of the program's code. A library keeps every version it has, and its functions stay where they are, as its build does not see the calls of its importers. This changes no result and no order of effects.
 
 A small deterministic self-recursive function with non-tail self-calls — ordinary recursion and recursion produced by `unfold`/`fold` fusion alike — may be expanded by a bounded number of levels under code-growth limits and have a later self-call share the result of a dominating self-call on provably equal arguments, in every build mode, charged nothing (`backend/RecursiveInline.scala`). As built, this applies only to a direct-call, non-`fip`, scalar-returning function of at most 48 bindings and between 2 and 4 non-tail self-calls (expanded up to 2 rounds, capped at 160 bindings) whose body performs no observable effects, heap allocation, handlers, continuations, indirect calls, or `Resource`/`AffineResource` operations, and whose `Boxed` parameters (if any, such as a fused `unfoldN` bound) are passed unchanged on every self-call. Tail self-calls stay calls so constant-stack loop emission is preserved, every argument stays an ANF atom evaluated once in its original order, checked arithmetic and trap checks remain in evaluation order (modular affine equivalence excludes saturating arithmetic and `NaN` float comparisons), and functions that already qualify for parallel self-forks (`Forks`) keep a fork site. `--no-recursive-inline` turns this pass off for differential testing and measurement.
 
@@ -673,7 +684,7 @@ Nothing copies the demanded part of a shared value implicitly: the shared entry 
 | `--no-ownership-clones` | as default, without ownership clones other than those a `fip fn` body requests, and without the copies `F#kept[…]` but those that lanes need | as default |
 | with measured data (Rule CM8.6) | as default, with measured weights and the hot-function multiplier | as default, with measured weights |
 
-`--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. `--no-recursive-inline` turns off bounded recursive self-inlining and dominating pure-call sharing (Rule CM5.5) for differential testing and measurement. Every mode produces a correct program.
+`--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. `--no-recursive-inline` turns off bounded recursive self-inlining and dominating pure-call sharing (Rule CM5.5), and the merging of continuation frames (`spec/memory_management.md` Rule MM14.3), for differential testing and measurement. Every mode produces a correct program.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4 (Code generation), and "The CLI" (commands and flags).
 
@@ -706,7 +717,7 @@ A constant (`spec/type_system.md` Rule 5.13) is lowered as the function without 
 
 An exported constant keeps its function, `pkg::name`, which gives the static cell. An importer calls it, or has its literal (Rule CM7.1). Its value is not in the interface, so changing it is no change of the interface's hash, unless it is a literal constant, which every computed integer and truth value is.
 
-State of the implementation: built (`backend/Constants.scala`, `backend/ConstantPhases.scala`, `backend/StaticCells.scala`).
+State of the implementation: built (`backend/Constants.scala`, `driver/ConstantPhases.scala`, `backend/StaticCells.scala`).
 
 ## 6. Packages
 
@@ -857,12 +868,15 @@ An importer that builds clones of a body into its own code (Rule CM7.3) also rec
 
 They are stored as **typed expressions**: the pure subset a prop body may use (`spec/properties.md` §4 — no effects, `forall`, `implies`, `match`, `if`, calls), with every name resolved and every node typed. The static prover reads this form directly. For the falsifier (`fixed falsify`, `spec/properties.md` §8) the importer lowers it to Core like any other code.
 
+As built, the importer writes each expression back as source and types it again, with the names that the package exports and the prelude's in scope. A prop that names anything else does not type there and stays open (`spec/properties.md` Rule P3.1.b). The importer's `props.lock` records the result under a key that covers the prop, so a prop that changes is proved again.
+
 ### 7.3 Body tier (Rule CM7.3)
 
 Present by default. A package ships the **Core of the baseline version** of every function it compiles, public and private. An importer may build clones of a shipped function (§5) as if the function were its own, charged to the importer's budget for that function, and the application link builds its clones from it (Rule CM8.7).
 
 - A switch in the package's manifest turns the body tier off. Importers then use floor entries and exported versions only, and the application link builds no clones of the package's functions.
 - Shipping a body makes it part of the ABI for importers that built clones of it at package compile (Rule CM6.7).
+- A shipped body has a note before each operation that a proof freed from a check, where that proof reads code before it: the names of that code, and which of it may stop. An importer that lets calls run in lanes has no proofs of the package to ask, so it follows the notes (`spec/quantities.md` Rule Q5.13.a). A note is no code: it computes nothing and holds nothing.
 - Default-bodied capability methods do not need the body tier to be usable: a satisfying type's table points at the compiled default (Rule CM4.2). They need it only to be specialised.
 
 Bodies ship by default because the application link can only clone what it can read; a package that withholds them gives up specialisation across its edge, not correctness.

@@ -3,8 +3,8 @@ package fixed.typer
 import scala.collection.immutable.BitSet
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Denotation, EffectRow, SymKind, SymbolId, Type, TypeF, render}
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.core.{Denotation, EffectRow, SymKind, SymbolId, Type, TypeF, render}
+import fixed.diagnostics.*
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
   * run after body typing: `satisfies` blocks against their capability, inherited-member conflicts
@@ -151,14 +151,42 @@ object Declarations:
   /** `T satisfies C`: every mapping names a constructor requirement `C` itself declares (Rule
     * 8.1.a) at most once, a constructor mapping's variant fields fit the requirement's
     * parameters, and every such requirement is mapped or `impossible` (Rule 8.1.b). Requirements
-    * inherited through `extends` are covered by their own satisfactions or by derivation.
+    * inherited through `extends` are covered by their own satisfactions or by derivation. What is no capability,
+    * a refinement among it (Rule 6.3.4), is `T010`: nothing else reads such a block.
     */
   private def satisfies(s: TyperState, d: Trees.SatisfiesDecl, items: List[Tree]): TyperState =
-    capOf(s, d).fold(s)(mappings(s, d, _, items))
-
-  private def capOf(s: TyperState, d: Trees.SatisfiesDecl): Option[SymbolId] = d.capRef match
-    case Trees.CapRef(capName, _, _) => s.symbols.scope.get(capName).flatMap(s.symbols.capability)
-    case _                           => None
+    def refused(why: String, hint: String) =
+      s.error(DiagCode.T010, d.capRef.span, s"${d.typeName} cannot satisfy $why", Some(hint))
+    def refinement(name: String) = refused(
+      s"`$name`: what takes arguments refines a type, and no type satisfies a refinement",
+      "state the condition on a member of a capability without arguments, as in " +
+        "`cap Mk: fn mk(i: u64) -> u64 is above(5)`; a body that does not meet it is `E107`"
+    )
+    def alias(name: String, of: Type) =
+      val parts = Members.expandAliases(s.symbols, List(of).flatMap { case Type.IsBound(bs) => bs; case t => List(t) })
+      val each = parts.map(s.symbols.render)
+      if parts.isEmpty || !parts.forall { case _: Type.CapRef => true; case _ => false } then other(name)
+      else
+        val whole = if each.sizeIs > 1 then s", or declare `cap $name extends ${each.mkString(" + ")}`" else ""
+        refused(
+          s"`$name`: it is an alias of ${each.mkString(" + ")}, which is a bound",
+          s"write ${each.map(c => s"`${d.typeName} satisfies $c`").mkString(" and ")}$whole"
+        )
+    def other(name: String) = refused(s"`$name`: it is not a capability", "name a capability after `satisfies`")
+    d.capRef match
+      case Trees.CapRef(name, _, _) =>
+        val named = s.symbols.scope.get(name)
+        named.flatMap(s.symbols.capability) match
+          case Some(cap) if s.ownLaws.exists((c, own) => c == cap && own.valueParams.nonEmpty) => refinement(name)
+          case Some(cap) => mappings(s, d, cap, items)
+          case None      =>
+            named.map(s.symbols(_)).fold(s)(n =>
+              if n.kind == SymKind.TypeAlias then alias(name, n.info) else other(name)
+            )
+      case Trees.RefinementCall(name, _, _) => refinement(name)
+      case Trees.PrimitiveType(name, _)     =>
+        other(name)
+      case _ => s
 
   private def mappings(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId, items: List[Tree]): TyperState =
     val requirements = s.symbols.membersOf(cap).filter(_.kind == SymKind.StaticMethod).map(m => m.name -> m).toMap
@@ -174,7 +202,11 @@ object Declarations:
           case c: Trees.ConstructorMapping =>
             Invariants.mapping(
               constructor(
-                Floats.built(si, c.span, si.symbols.dataNamed(d.typeName)),
+                Floats.built(
+                  Callbacks.kept(si, requirements(name).id, c.span),
+                  c.span,
+                  si.symbols.dataNamed(d.typeName)
+                ),
                 d.typeName,
                 c,
                 requirements(name)
@@ -182,7 +214,8 @@ object Declarations:
               d.typeName,
               c
             )
-          case _ => si
+          case c: Trees.SelfMapping => Callbacks.kept(si, requirements(name).id, c.span)
+          case _                    => si
         (si1, seen + name)
     }
     val s1 = Invariants.satisfaction(s0, d, cap)
@@ -303,7 +336,7 @@ object Declarations:
       */
     val elsewhere = items.collect {
       case o: Trees.SatisfiesDecl if (o ne d) && o.typeName == d.typeName =>
-        capOf(s, o).toList.flatMap(writtenEntries(s, o, _)).map(e => s.members.identity(e.member.id))
+        Merges.capOf(s, o).toList.flatMap(writtenEntries(s, o, _)).map(e => s.members.identity(e.member.id))
     }.flatten.toSet
     def defined(m: Denotation) = written(s.members.identity(m.id)) || elsewhere(s.members.identity(m.id)) ||
       s.symbols.hasDefault(m.id) ||
@@ -357,7 +390,7 @@ object Declarations:
                   scala.collection.immutable.IntMap.empty,
                   Set(req.id, req.owner),
                   Some(self),
-                  args.lastOption
+                  Satisfaction.typeArgs(args).lastOption
                 )
               )
             val (s3, fields) = Members.fieldTypes(s2, data, args, v.id)
@@ -423,7 +456,7 @@ object Declarations:
     Merges.capOf(s, d).fold(s) { cap =>
       /** Rigid, like a capability's default body: the body is compiled once for every argument. */
       val self = s.symbols.dataNamed(d.typeName) match
-        case Some(data) => Type.TypeRef(data, s.symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil)))
+        case Some(data) => Type.TypeRef(data, s.symbols.ownArguments(data))
         case None       => Type.PrimType(d.typeName)
       val recvArgs = self match
         case Type.TypeRef(_, args) => args
@@ -616,7 +649,7 @@ object Declarations:
       d: Trees.SatisfiesDecl
   ): (Map[(SymbolId, List[Type]), (String, SymbolId)], Map[(SymbolId, List[Type]), List[(String, SymbolId)]]) =
     instance(s, d).fold((Map.empty, Map.empty)) { (c, args) =>
-      val outer = s.symbols.typeParamsOf(c).zip(args).toMap
+      val outer = s.symbols.argumentsOf(c, args)
       def key(e: MemberEntry) =
         val at = e.written.fold(args)(_.map(_.substituted(outer))).take(s.symbols.typeParamsOf(e.cap).size)
         (s.members.identity(e.member.id), at)

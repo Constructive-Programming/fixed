@@ -183,7 +183,7 @@ final private[qtt] class Types(symbols: SymbolTable):
 
   /** The field types of each variant of `data` at `args`. */
   def variants(data: SymbolId, args: List[Type]): List[(SymbolId, List[Type])] =
-    val by = symbols.typeParamsOf(data).zip(args).toMap
+    val by = symbols.argumentsOf(data, args)
     symbols.variantsOf(data).toList.map(v => v.id -> symbols.fieldsOf(v.id).toList.map(_.info.substituted(by)))
 
   /** The effects in the `E` of `Resource of E`. */
@@ -195,7 +195,7 @@ final private[qtt] class Types(symbols: SymbolTable):
 
   /** The effects `data`'s `release` performs at `args`, if it satisfies `Resource`. */
   def releaseRow(data: SymbolId, args: List[Type]): Option[List[EffectBound]] =
-    val by = symbols.typeParamsOf(data).zip(args).toMap
+    val by = symbols.argumentsOf(data, args)
     satisfies(data, resourceCap).map(_.flatMap(e => rowOf(e.substituted(by))))
 
   /** A finite summary over a declaration's own parameters. Only fields that actually store a parameter
@@ -211,7 +211,7 @@ final private[qtt] class Types(symbols: SymbolTable):
     case Type.TypeRef(p, Nil) if isParam(p) => Shape(false, false, Set(p))
     case Type.TypeRef(d, args) if isData(d) =>
       val summary = summaries.getOrElse(d, emptyShape)
-      symbols.typeParamsOf(d).zip(args).foldLeft(summary.copy(params = Set.empty)) {
+      symbols.argumentsOf(d, args).foldLeft(summary.copy(params = Set.empty)) {
         case (acc, (p, arg)) if summary.params(p) => acc.union(shape(arg, summaries))
         case (acc, _)                             => acc
       }

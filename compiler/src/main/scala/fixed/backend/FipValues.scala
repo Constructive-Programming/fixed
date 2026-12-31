@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.Diagnostic
+import fixed.diagnostics.Diagnostic
 
 /** The use of a nested `fip fn` as a value ([[FipCalls]], Rule MM18.3). */
 object FipValues:

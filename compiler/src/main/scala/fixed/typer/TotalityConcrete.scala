@@ -282,7 +282,7 @@ final private[typer] class TotalityConcrete(
     val cap = symbols(member).owner
     val dataMap = t match
       case Type.TypeRef(d, args) if symbols(d).kind == SymKind.Data && args.nonEmpty =>
-        symbols.typeParamsOf(d).zip(args).toMap
+        symbols.argumentsOf(d, args)
       case _ => Map.empty[SymbolId, Type]
     val caps = (cap :: symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _, _) => c }).distinct
     val capMap = caps.flatMap { c =>

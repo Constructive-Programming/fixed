@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** A cell a constructor reuses ends before it, under every name, and after what holds it (Rule MM11.5.a). The test
   * build's `FX_CHECK_EXCL` verifies `rc` is 1 at each reuse taken without a test. Each program here stopped the

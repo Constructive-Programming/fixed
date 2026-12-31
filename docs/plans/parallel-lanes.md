@@ -81,11 +81,206 @@ bound on the number of terms. A *type* can say it, since a type chooses its oper
    `kind`, read before the fork, tells whether a lane would change a count. Left: calls through a capability table,
    which need the row the capability declares.
 6. **Done:** `par f(a(x), b(y), …)`, on the same runtime call (below). `cap Monoid`: done. `cap Parallel`: done
-   ("`cap Parallel`" below). Left: integer sums (OQ-Q6).
+   ("`cap Parallel`" below). Sums: done (step 9).
 7. **Done.** Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
    stack, which two lanes cannot both push on. A side that another thread runs builds in an area of its own, whose
    chunks the parent links into its area at the join (`area_link`; `formal/Fixed/Memory/Runtime/Splice.lean`).
 8. GPU, `tabulate` first: one work item an element.
+9. **Done** (2026-12-30; owner's decisions of 2026-12-29). Sums over ranges and arrays (`backend/Reductions.scala`,
+   `docs/baselines/sums-2026-12-30.md`): see "Sums" below.
+
+## Sums (owner's decisions of 2026-12-29)
+
+1. **A failure in any run throws the runs away, and the whole loop runs again in order.** So the failure is always the
+   loop's, whatever failed. Only a program that fails pays for it.
+2. **A signed checked `+` stays in order for now.** To cut it, each run would also return the least and the greatest sum
+   it came to.
+3. **The rule is about laws, not about types.** Any `Monoid` counts, since its laws are proved or assumed.
+
+The pass works on the reference-counted code, before the forks. It takes a counted loop whose step passes the value so
+far through associative operations only, in the functions it calls too. It gives the loop three companions: one for
+the halves of a range, whose calls of itself are the sides of an ordinary fork; one that tests the length, put in place at
+the call, so that a short loop inside another costs what it did; and one that combines the runs. A `Monoid` counts only if it is
+`Substitutive`: its laws are equations by `==`, and with a coarser `==` the result would depend on the timing of the lanes.
+`foldMap` over a range now fuses, or there would be a list and no loop.
+A loop whose call of itself is proved safe by what its round found stays in order (`Needs.Of.next`, 2026-12-30): a run that
+starts in the middle would read where no round before it has tested.
+
+Fixed on 2026-12-30: a step that used the value so far again after adding to it, `(a + f(i)) + a`, was taken for a sum and
+gave a wrong number. The pass looked only for uses of the newest value; now a use of an older one is refused.
+
+Left: signed checked sums; a list that was built, which has no middle to start from; a value so far that is an element of
+the array ("Borrowed results" below, step 4); the shared version of generic code, where `combine` is called through a table.
+
+## Borrowed results (owner's decisions of 2026-12-30)
+
+`ws.fold(0, (a, s) -> …)` over an array of strings stayed in order, and the reason was not the string. The library reads an
+element with `$element(a, i)`, and the result of a function was always owned: it duplicated the string, and the step dropped
+it. The same loop over positions, with `ws.at(i)`, counted nothing and ran in lanes. `map` of such an array stayed in order
+for the same reason, and `parMap` and `parFoldMap` were `E113` there, also for `(w) -> w.concat("!")`, which
+`spec/stdlib.md` Rule S4.18 allows. Of 100 searches through a million strings, on a busy machine: `fold` 484 ms with one lane
+and 469 with 16; `at` 405 and 186.
+
+1. **A function lends its result** where each path that returns gives a part of what it borrows, or a constant. Its caller
+   makes a reference only if it keeps the result. A field that code reads itself is treated so already (Rule PR5.4.b); this
+   says the same of calls, and of the result of a branch. It is a rule for every function, not for `$element`: its body in
+   the place of the call does not help, since the result of an `if` is owned too.
+2. **The value so far may be borrowed too**, as a second step: the longest string, the first match. A run returns one of the
+   elements, and the parent makes one reference at the join.
+3. **A step that keeps many elements stays in order**: a filter, a grouping. The parent cannot know how many references to
+   make; that is Rule MM17.3.
+
+Order of work:
+
+1. **Done** (2026-12-30). Lean model, `Memory/Runtime/Results.lean`, on top of `Borrow.lean`, which is about borrowed arguments and
+   has plain values as results.
+2. **Done** (2026-12-30). The set of functions that lend (`Results.scala`): the greatest one that agrees with itself, on the
+   code before counts. `Rc` for calls, branches and values of several words, and the count checker (`formal/Counting`). The
+   rule is `spec/memory_management.md` Rule PR8.5.
+3. **Done** (2026-12-30). `fold`, `map`, `parMap` and `parFoldMap` of an array of strings and of records with strings, in lanes.
+4. A borrowed value so far. **Done** (2026-12-30) for the first of the highest by a key; the first match waits for lanes that
+   can be cancelled. See "A borrowed value so far" below.
+
+What the work showed:
+
+- **A fork must know which results are lent.** Where one side fails, the runtime frees the results of the others. A lent one is
+  not the side's to free: it was freed under its owner until the test `modes/lent_aborts` was written.
+- **A text that may grow** was owned by every function that ends in a `concat` of it. So `(w) -> w.concat("!")` took a reference
+  to each element. It is owned now only where some call gives the text for the last time (Rule PR8.2.b).
+- **The checker had a hole**, found by its random programs: a part of a cell on a frame counted as owned after a fill. Fixed.
+
+Measured on an array of a million elements, best of 15 runs, in ms, making the array included (33 with one lane, 17 with 16).
+The machine was in use, and the times with 16 lanes say little beyond the order of size.
+
+| Program | before, 1 lane | before, 16 | now, 1 | now, 16 |
+|---|---|---|---|---|
+| 100 × `ws.fold`, strings | 289 | 295 | 223 | 94 |
+| 100 × `ps.fold`, records with a string | 309 | 307 | 248 | 121 |
+| 50 × `ws.map((w) -> one(w == "777"))` | 171 | 166 | 147 | 63 |
+| 10 × `ws.map((w) -> w.concat("!"))` | 166 | 157 | 156 | 145 |
+| 10 × `ws.parMap((w) -> w.concat("!"))` | `E113` | `E113` | 155 | 144 |
+
+The benchmarks of `bench/` execute the same number of instructions as before, and the time to compile did not change.
+The last two rows gained nothing with 16 lanes, and their memory grew; the next section is about both.
+
+## A borrowed value so far
+
+Step 4 above: the longest string, the highest by a key, the first match. The model has all of them
+(`formal/Fixed/Reduce.lean`), the compiler all but the first match (`backend/Choice.scala`, `backend/Reductions.scala`).
+
+What these loops have in common is a step that either keeps the value so far or takes another one, and never makes one of
+both. So the result is one of the values that the loop came by, and it is lent if they are. The rule is about that shape. It
+is not about strings, and it holds for numbers: the greatest of `f(i)` is such a loop, and stayed in order before.
+
+1. **The highest by a key**: `if key(new) > key(best): new else best`, with the same `key` on both sides. There is no
+   identity, and none is needed: each run starts with what the loop starts with (`call_pick`). The key is any function of
+   the value that performs no effect but an abort, on integers (`order_key`). Not on floats, where NaN breaks the order.
+2. **Only where ties keep the first.** With `>=`, a run that finds nothing gives back the start, and that would take the
+   place of an equal value found before (`last_differs`). Such a loop stays in order.
+3. **The first match**: `match found: Some(_) => found, None => find(new)`. `None` is the identity (`call_first`).
+
+**Built** (2026-12-30; `spec/quantities.md` Rule Q5.13.a, site 3):
+
+1. The loop in order keeps its code. For the runs the compiler makes copies of the loop, and of the functions of its step, that
+   borrow the value so far and lend their result. Which functions lend is computed again with the copies (`Results.scala`).
+2. The operation that joins two runs is made of the step's own test, with the values of both runs in it. So the key must be
+   the same code on both sides, be it in a branch, behind `&&` or in a function of its own.
+3. The parent makes one reference at the join, if it keeps the result (`Results.join_take`). Rule PR8.5 gave this already.
+4. The key may fail. If a run fails, the loop runs again in order, as a checked sum does.
+
+What stays in order, beside the last of the highest: a step whose branch does work of its own that can fail, since a run may
+take a branch that the loop does not; and the shared version of generic code, where a value is one word of unknown kind.
+
+Checked with random steps, half of them near misses (another key on one side, `>=`, a value changed on the way), 16 lanes
+against `--no-parallel`: no difference. The same programs find the wrong sum above in the compiler of the day before.
+
+Measured on an array of a million records: 100 searches for the highest by a key, and 30 for the greatest string. Best of
+25 runs in ms. The machine was in use, less so than for the tables above.
+
+| | 1 lane | 4 | 8 | 16 |
+|---|---|---|---|---|
+| before | 450 | | | 451 |
+| now | 251 | 97 | 89 | 92 |
+
+One lane gains too: a run borrows the elements it takes, where the loop in order counted each. The program made 131 million
+references before and makes 1 million now. Why more than 4 lanes gain little was not looked into. The benchmarks of
+`bench/` execute the same number of instructions as before, and the time to compile did not change.
+**The first match waits for lanes that can be cancelled** (owner's decision of 2026-12-30). In order, `find` is not called
+after the first match. A run that starts later does not know of one, so a match near the start would cost a whole run where it
+cost next to nothing. A run that finds a match has to stop the runs after it. Stretches that double in length would only bound
+the waste, and were not chosen. The TODO is under "To explore" below; until then such a loop stays in order.
+
+## Memory that lanes share (owner's decision of 2026-12-30)
+
+**The problem.** A freed block went to the lists of the thread that freed it. The caller frees what lanes made, and the
+lanes of the next loop took new memory: 60 rounds of `ws.map((w) -> w.concat("!"))` needed 80 MB with one lane and
+1.6 GB with 16. `tabulate` of strings did the same before borrowed results.
+
+**Built** (2026-12-30; `spec/memory_management.md` Rules PR7.3.b and MM17.2.a):
+
+1. Free blocks go back to their chunk, and a chunk that has all its blocks is contiguous memory again, for any thread and
+   any size.
+2. The elements of a large array are released in lanes, once the program has started some; `--no-parallel` still means one
+   thread. A lane frees only what nothing else holds. Model first: `Memory/Runtime/Ends.lean`.
+
+**What did not work.** The first version gave blocks on in lists of 256, as they were freed. Memory was right, but 16 lanes
+took 1.9 s where they had taken 0.7 s. The lock cost nothing: the misses did. Each block was in the cache of the thread that
+freed it, and after some rounds the blocks of a list were all over memory, so no access could be foreseen. New memory
+is contiguous, which is why it had been faster. Release in lanes alone made that 0.5 s, whole chunks 0.3 s.
+
+Measured with an array of a million elements, and for the tree a complete one of depth 18: least time of 7 runs, and most
+memory. The machine was in use.
+
+| Program | before, 1 lane | before, 16 | now, 1 | now, 16 |
+|---|---|---|---|---|
+| 60 × `ws.map((w) -> w.concat("!"))` | 755 ms, 78 MB | 655 ms, 1660 MB | 593 ms, 80 MB | 335 ms, 84 MB |
+| 60 × `tabulate(n, (i) -> i.show())` | 1299 ms, 40 MB | 676 ms, 1673 MB | 1143 ms, 41 MB | 333 ms, 44 MB |
+| 60 × a tree on the heap, folded twice | 313 ms, 18 MB | 393 ms, 258 MB | 289 ms, 18 MB | 479 ms, 22 MB |
+
+With one lane, a release is faster because it frees each element when it finds it, where it used to go through the array
+first and then through the dead elements.
+
+**The price.** The tree takes about 20% longer with 16 lanes, though 12 times less memory: its caller frees it alone, and
+the lanes then write to memory that is in the caller's cache. Freeing a large tree in lanes would help; an array says how
+long it is, and a tree does not. Not planned until a program needs it. The benchmarks of `bench/` execute up to 2% more
+instructions with one lane where they free much (`rbset`, `strings`, `fail_chain`), and as many as before elsewhere. The
+cycles of `strings` moved between 2% fewer and 9% more with the alignment of its code alone. With 16 lanes the seven
+imaging programs that were timed show no difference beyond that of two runs, except perhaps `octree_cast`
+(27.2 and 30.7 ms at best, 35.5 and 37.6 in the middle).
+
+## What a lane needs of the code before it (owner's decision of 2026-12-30)
+
+A proof takes a check away, and may hold only because earlier code returned. No operand shows this, so a lane that starts
+early could read outside an array. The compiler first kept a list of such proofs beside the code, by place in the source,
+and the fork pass matched places with what was left after inlining, fusion and copying. Each pass that moved code was a new
+way to get this wrong.
+
+Now the need is in the code. Lowering puts a note before the check's place, `Rhs.Needs` (`backend/Needs.scala`), which
+names the `let`s that the proof reads. A note is not an operand: it keeps no dead code alive, costs nothing at run time and
+emits nothing. A pass that renames `let`s renames them in the notes, a pass that copies code copies its notes, and a pass
+that matches two `let`s in a row looks past them (`Needs.Past`). A name that is gone counts as code that has not returned,
+so a pass that forgets the notes costs a lane and never a check. The prover is asked for the exact need only where a lane
+depends on it, since asking for all of them doubled the time to compile the imaging kernels.
+
+What had to be right, each found by a program that lost a fork or read outside an array:
+
+- An abort test takes in what follows it under a new name (`Aborts.tested`).
+- Code that becomes a function of its own leaves its needs with its caller (`Needs.without`, `Needs.own`).
+- A value that is built and taken apart again is code that another pass may replace.
+- A check in a `handle` has no code of its own where the `handle` stands. The call of the handled code has its place.
+- A proof that reads only code which cannot stop still gets a note: in a loop, a test of the round before may be behind it.
+- A proof about the code that a call runs, that it ends or an entry of its table, orders the sides of a fork. For the next
+  round of a loop it says nothing, or no sum with a checked `+` would be cut.
+- Where a function's code takes the place of its call, a note that names the call names that code instead
+  (`Needs.instead`). Without this a value made before both sides kept them in order.
+- What a function states of its own result is proved at the call that it returns. That call needs nothing for it.
+- A pass that goes through a few `let`s it knows and stops at any other must know a note (`DirectEvidence`), or an
+  optimisation is lost.
+
+One cost is left. A function whose callers cannot all prove what a read in it needs has a second version, with the test
+(`spec/stdlib.md` Rule S4.16.g). The note of the read is in that version too, though its test is still there, so a loop of
+that version can stay in order. Of 1,291 random programs one loses the lanes of a loop this way and ten get more lanes. None
+of the 1,612 programs of the tests, the examples and the benchmarks changes by more than numbers and the order of operands.
 
 ## `par` (owner's decision of 2026-12-26)
 
@@ -346,6 +541,118 @@ What the first programs with such members showed, all repaired:
 
 A package can export `pub Tree satisfies Parallel` since members take `Cleanup of T` for their own type parameters (2026-12-29).
 
+## Proposal: a lane keeps what it is lent (2026-12-30, agreed, waits for the design of `race`)
+
+**Not to be built yet** (owner, 2026-12-30): the owner agrees with it once the design of `race` and of cancelled lanes is
+settled. The end of this section has the answers and the other open work on lanes and concurrency that it touches. Until then
+Rules MM17.1.a, MM17.2 and MM17.3 of `spec/memory_management.md` stand as they are.
+
+**The problem.** A lane changes no count of a value it is lent (decision 4). So it cannot put such a value into its result,
+except where the parent can make the reference before the fork (Rule MM17.1.a): the value is whole, a `par` passes it on, and
+every path uses it equally often. What that gives (2026-12-30; `ws` an array of strings, `ps` one of records with a `name`):
+
+| Program | Today | With the proposal |
+|---|---|---|
+| `par two(Row.Row(1, label), Row.Row(2, label))` | runs in lanes | the same |
+| `ws.parMap((w) -> Row.Row(1, w))` | `E113` | runs in lanes |
+| `ws.parMap((w) -> Row.Row(2, label))`, `label` from outside | `E113` | runs in lanes |
+| `ps.parMap((p) -> p.name)`, and with `Row.Row(p.age, p.name)` | `E113` | runs in lanes |
+| `ws.parMap((w) -> if short(w): w.concat("0") else: w)` | `E113` | runs in lanes |
+| `Updating.tabulate(n, (i) -> Row.Row(i, label))` | in order | runs in lanes |
+| `ws.parMap((w) -> w.bytes().size())` | `E113` | runs in lanes if a lane may give a reference back (point 4 below) |
+
+**The rule.** A lane may put a value it was lent, or a part of one, into its result, on any path and any number of times. The
+one condition is on what holds the value, a cell or the result of a call: the lane hands it on. It does not drop it, take it
+apart or test its count. Point 4 of the answers below lifts the first of these three.
+
+**Why it is sound.** What a lane does depends on the counts of its own cells only, so no lane reads the count that changes,
+and the lender keeps the value alive until the lanes have ended. It follows that a reference can be made at any moment of the
+fork and by anybody, and the heap at the end is the same. This is proved in `formal/Fixed/Memory/Runtime/Keeps.lean`:
+`Fork.Ok.keep` (making one leaves the fork in order), `Fork.Ok.keep_step` (it changes places with any step of any lane) and
+`Fork.run_join` (every run ends as if the parent had made all the references at the join). What needs an atomic operation is
+only the addition itself, since two lanes may add to one count.
+
+Not proved: a lent value that a lane writes into a slot of the array itself, as `ps.parMap((p) -> p.name)` does. The model
+has the reference in a cell of the lane. Not modelled: how the machine orders atomic operations, a lane that is stopped from
+outside, and a side that outlives its parent.
+
+**How a lane counts.** One atomic addition for a part, such as `p.name`: lanes seldom meet at one part. For a value that a
+loop captures, such as `label`, all lanes add to one count, so each lane adds up its references and adds the sum once, when
+it ends. Code outside lanes keeps its plain counts.
+
+Measured with a model in C, not with Fixed programs: two million elements, best of 9 runs, in ns per element, on 16 cores
+that were in light use. "In order" is a plain count, as today.
+
+| What each element keeps | In order | 1 lane | 4 lanes | 16 lanes |
+|---|---|---|---|---|
+| the captured value, an atomic addition each | 1.39 | 4.32 | 6.16 | 8.86 |
+| **the captured value, one sum a lane** | 1.39 | 1.21 | 0.57 | 0.22 |
+| **a part of its own, an atomic addition** | 2.16 | 4.41 | 1.32 | 0.77 |
+| a part, made by the parent before the fork | | 2.62 | 1.87 | 1.54 |
+| a part, noted by the lane for the parent (Rule MM17.3) | | 3.23 | 2.04 | 1.85 |
+| parts in random order, an atomic addition | 13.62 | 13.99 | 3.84 | 1.18 |
+| parts in random order, noted for the parent | | 5.56 | 4.54 | 4.06 |
+
+With 100 steps of work for each element and 16 lanes the ways are within 17% of each other, but for the first row, which
+takes nearly twice as long.
+
+**What it replaces.** Rule MM17.1.a and its code in `backend/Forks.scala` and `backend/Lanes.scala`: the count of references
+for each path, the versions of a lane that get theirs, the notes and the release after a lane that failed. Rule MM17.3, which
+was a hypothesis: `run_join` proves that its log gives the same heap, and the log is slower. Rule MM17.2 changes from
+"non-atomic everywhere" to "non-atomic but for what a lane keeps".
+
+**What it costs.** Code that runs beside other lanes needs the atomic form, also the code in the leaves of a tree, which
+today is the code of the sequential program. The column "1 lane" above shows it: about 2 ns more for each part that is kept.
+A function that is called in a lane and keeps its argument needs a version for lanes.
+
+**Who gains.** Of 282 programs (`bench`, `examples` and the modes corpus) 1,436 places fork and 1,372 do not, those in
+library code counted for each program. 43 of these, in 17 programs, are refused for a count. The only one in `bench` is in
+shared code that a clone replaces, so no benchmark would be faster. Some of the 43 take a value apart, which the proposal
+does not allow either. So the gain is in programs that get `E113` today, or run in order without a word, and in a simpler
+rule.
+
+**What it does not do.** A value that a lane keeps for a while and gives up again (`w.bytes().size()`), one that it takes
+apart to rebuild it (a tree with one more element), and reuse in place inside lanes. For the first there are two ways: the
+compiler sees that the cell ends in the lane and makes no reference for it, or a lane may give a reference back. The model
+allows the second at any moment (`release_gain`), and the owner agrees with it (point 4 below).
+
+### To review with it
+
+| Open work | Where it is | What the two have to do with each other |
+|---|---|---|
+| Cancel a lane that runs | TODO under "To explore" | A lane that is stopped may have a cell in hand that keeps a lent value, which it may not drop. It could look only between two elements, where it has none; or hand the cell to the parent; or give the reference back. And a lane that adds up its references must add the sum before it stops, or the value is freed while it is in use |
+| The first match, `parFind` | wait for cancelled lanes | Little: a run lends the element it finds, and the parent makes one reference (`Results.join_take`). What the later runs kept is released by the parent |
+| `race`, `Concurrent`, async I/O | outline, `spec/effects.md` Rule E4.7 | The proposal needs a lender that holds the value until the lanes have ended. If `race` goes on while the side that lost still runs, that is not so, and `spec/memory_management.md` §17.4 applies: atomic counts for all that the side reaches, or marks as in Lean 4. If `race` waits until that side has stopped, the proposal covers it |
+| Release of a large array in lanes | built, Rule PR7.3.b | A lane frees only what nothing else holds. An array of rows that all keep `label` would be built in lanes and released by one thread. Giving references back in lanes would change that too |
+| Results with a duty to release, before a lane that can abort | refused, `docs/plans/resource-ownership.md` | The same question as for a cancelled lane: who releases what a lane has made when the fork does not end well |
+| A filter or a grouping in lanes | in order ("Borrowed results", item 3) | The counts would no longer stand in the way. How two runs are joined stays open |
+| Numbered refusals | not started | L1 would mean less than it does now. A number never changes its meaning, so this decision comes first |
+| Lanes that call closures or members of a package | gap 16 of `docs/feature-matrix.md` | A version for lanes of a function that keeps its argument has the same obstacle |
+| `tabulate` on the GPU | step 8 of the order of work | One work item an element has no lane to add up in, so a captured value would cost what the first row of the table shows |
+
+**The owner's answers** (2026-12-30). Nothing of this is built before the design of point 1 is settled.
+
+1. **`race` cancels the other side.** It is not enough that it waits until that side ends by itself.
+2. **How a lane sees that it is cancelled is left for later**, with the design of cancelled lanes. The first proposal is that
+   it is observed as an effect, an interruption.
+3. **A lane may change a count with an atomic addition**, once point 1 is settled.
+4. **A lane may give a reference back**, once point 1 is settled. So the condition on what holds the value falls away for a
+   lane that drops it, and `ws.parMap((w) -> w.bytes().size())` can run in lanes. Taking it apart to reuse its cell stays
+   refused.
+
+What follows for the design (author's notes, not decided and not modelled):
+
+- **An interruption that is an abortive effect needs little that is new.** Such effects may enter a lane already (Rule
+  Q5.13.a.1), and a lane that aborts drops what it owns. With point 4 that includes the references it made to lent values, so
+  a cancelled lane may have such a cell in hand.
+- **A lane still runs between the moment it is cancelled and the moment it sees that.** Until then it reads what it was lent.
+  So either the program goes on after `race` only when the cancelled side has stopped, or what the side was lent has to live
+  without its lender, with the counts of `spec/memory_management.md` §17.4. This is what is left to settle of point 1.
+- **A drop in a lane may need no test for a lent cell.** While a lane holds a reference it made, the count is 2 or more: its
+  own and that of the lender. So a count of 1 says that the cell is the lane's alone, and it may be freed; any other is
+  lowered by an atomic subtraction. This does not hold for a captured value whose additions the lane has still to add, so the
+  two ways of counting need a design that fits both.
+
 ## Numbered refusals
 
 Asked for by the owner (2026-12-26), after the rule numbers of ParLang's `kernel-check`. The memory report and `E113` say in
@@ -386,12 +693,8 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   cell. `gathered` borrows the tree in any case, so it got no copy, and the count of the wave changed in a lane: `E113`.
   Now a parameter that is only read has a copy for lanes too, unless everything it reaches only reads it
   (`Kept.settled`).
-- **Results that keep a lent value.** A `par` has this for whole values (Rule MM17.1.a). `parMap((x) -> (x, label))` with a heap string `label` needs one more
-  reference to it per element, which decision 4 refuses. Rule MM17.3 is the candidate: each lane logs its
-  changes to lent counts, and the parent applies them at the join. The parent holds the value all the
-  while, so the log may be late. The hard part is `fx_drop`: a lane that drops its own cell reaches the
-  lent one through it, so the runtime needs a test for "not mine" (an address range, a bit in the header,
-  or the class known at compile time). First measure how many sites step 2 refuses for this reason.
+- **Results that keep a lent value.** A `par` has this for whole values (Rule MM17.1.a). For the rest see "Proposal: a lane keeps
+  what it is lent" above (2026-12-30, agreed, waits for the design of `race`).
 - **Reuse in place inside lanes.** Decision 4 loses it for the input of a parallel tree fold: the new tree
   is built before the old one is dropped. It needs a fact that a whole tree has no sharing, not only its
   root: from types (an affine capability), from how the tree was built (the result of an `unfold` whose
@@ -410,9 +713,21 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   loop from its count, and offer the larger of two sides first. A profile with measured cycles, which Rule Q5.13.d allows,
   would serve better still. Neither is worth building for forks alone: a trial is eight calls a site, and a site tries again
   after 255 calls.
-- **Atomic counts** only for values that are shared by lanes, marked before the fork as Lean 4 does, if
-  the log turns out worse. The marking walks the value.
+- **Atomic counts** only for values that are shared by lanes, marked before the fork as Lean 4 does. The marking walks the
+  value. The proposal above needs no marks where all lanes end before their parent goes on.
+- [ ] **TODO: cancel a lane that runs** (owner's decision of 2026-12-30). To be designed with `Concurrent` and `race`, as
+  one mechanism for all that need it:
+  - the first match, where a run that finds one cancels the runs after it and never one before it. So its result is still
+    that of the loop in order, and it needs no `Concurrent`;
+  - `parFind`, for the same reason;
+  - `race`, which cancels the side that lost.
+
+  The first proposal for how a lane sees it is an effect, an interruption (owner, 2026-12-30). To settle: at which
+  points a lane looks, and what that costs a tight loop; what a cancelled lane releases, and in which order. In the
+  runtime today a lane skips work that has not started after a failure at a lower position (Rule Q5.13.c), but nothing
+  stops a step that runs. What it has to do with values that a lane keeps is in "To review with it" above.
 - **`Concurrent`**: its operations with async I/O; how the side that lost a `race` is stopped, at which
   points it looks, and when its resources are released (`docs/plans/resource-ownership.md`). In the model
   a lane can drop what it owns at any point (`Fork.stop_ok`); payloads with obligations are not modelled.
-- **`parFind`**, the ordered form of a race: the lowest match wins. `same_result` should carry over.
+- **`parFind`**, the ordered form of a race: the lowest match wins. `same_result` should carry over. It waits for
+  the TODO above.

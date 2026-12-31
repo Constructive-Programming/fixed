@@ -1,7 +1,7 @@
 package fixed.qtt
 
 import fixed.compileCode
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Rules E3.5.a–c and Q7.4: the linear resumption contract, path sensitivity, transitive
   * evidence, inference for ordinary handlers and callbacks.

@@ -2,8 +2,8 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.compileCode
+import fixed.diagnostics.DiagCode
 import fixed.prover.{PropStatus, Prover, Result, Unread}
-import fixed.util.DiagCode
 
 /** The merge item, step 2 of the resolution and the equivalence of two bodies (`spec/type_system.md` Rules 6.2.b,
   * 6.2.c, 6.2.g and 6.2.h), through the typer and the static prover.
@@ -25,8 +25,8 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
   private def errors(code: String) = compileCode(code).diagnostics.filter(_.isError).map(d => (d.code, d.span.start))
 
   /** `code` compiled with the equivalence left to its `assume`. */
-  private def unread(code: String) = fixed.Compiler.compile(
-    fixed.CompilationUnit(fixed.util.SourceFile.fromString("<unit>", code), prover = Unread.prove)
+  private def unread(code: String) = fixed.driver.Compiler.compile(
+    fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString("<unit>", code), prover = Unread.prove)
   )
 
   private def statuses(code: String) = compileCode(code).props.map(v => v.name -> v.status)
@@ -75,13 +75,13 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
     val code = ring("self.n", "self.m", "prop size == Sized.size") + merging
 
     /** The prover refutes the equivalence, whose functions name bodies, and proves the rest as usual. */
-    val refuted = fixed.CompilationUnit(
-      fixed.util.SourceFile.fromString("<unit>", code),
+    val refuted = fixed.driver.CompilationUnit(
+      fixed.source.SourceFile.fromString("<unit>", code),
       prover = (ob, steps) =>
         if ob.toString.contains("#body") then Result.Refuted(ob.vars.map(_._1 -> BigInt(0)).toMap, 1)
         else Prover.prove(ob, steps)
     )
-    val unit = fixed.Compiler.compile(refuted)
+    val unit = fixed.driver.Compiler.compile(refuted)
     assertEquals(unit.props.map(_.status), List(PropStatus.Failed))
     val e108 = unit.diagnostics.filter(_.code == DiagCode.E108)
     assertEquals(e108.map(_.span.start), List(code.indexOf("Ring.Ring(7")))

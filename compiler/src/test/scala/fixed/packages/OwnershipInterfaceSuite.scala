@@ -4,8 +4,10 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
 import fixed.ast.Trees
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompiledPackage, PackageCompiler}
+import fixed.json.ArtifactJson
 import fixed.qtt.PortableType
-import fixed.util.{ArtifactJson, DiagCode}
 
 /** Item 52 in package interfaces: ownership contracts, cleanup rows, `consume` and `singular` survive export,
   * serialization and materialization, are validated on import, and bind dependent packages.
@@ -552,7 +554,11 @@ class OwnershipInterfaceSuite extends munit.FunSuite:
       val cap =
         "fn low() -> cap of u64 =\n    prop low: Self < 10\npub cap Slots:\n    fn put(n: u64 is low()) -> Self\n"
       for (name, code) <-
-          List("member" -> cap, "result" -> cap.replace("n: u64 is low()) -> Self", "n: u64) -> u64 is low()"))
+          List(
+            "member" -> cap,
+            "result" -> cap.replace("n: u64 is low()) -> Self", "n: u64) -> u64 is low()"),
+            "callback" -> cap.replace("n: u64 is low()", "f: (u64 is low()) -> u64")
+          )
       do
         val out = PackageCompiler.compile(pkg(root, name, code), root.resolve(s"out-$name"), emitLlvm = false)
         assertEquals(codes(out), List(DiagCode.E107), name)

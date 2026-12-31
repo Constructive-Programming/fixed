@@ -1,8 +1,8 @@
 package fixed.packages
 
 import fixed.backend.*
-import fixed.util.ArtifactJson
-import fixed.util.ArtifactJson.{Value, asObj, bool, listField, num, obj, str, tagged}
+import fixed.json.ArtifactJson
+import fixed.json.ArtifactJson.{Value, asObj, bool, listField, num, obj, str, tagged}
 
 /** Deterministic lossless JSON codec for polymorphic baseline Core (`fixed.backend.Fn`),
   * used by the optional body tier (`body.json`, Rule CM7.3).
@@ -262,6 +262,21 @@ private[packages] object CoreCodec:
     case Rhs.Fill(h, v)   => tagged("fill", "hole" -> encodeAtom(h), "value" -> encodeAtom(v))
     case Rhs.Static(cell) => tagged("static", "cell" -> encodeStatic(cell))
     case Rhs.Panic(m, d)  => tagged("panic", "message" -> Value.Str(m), "discharged" -> Value.Bool(d))
+    case Rhs.Needs(n)     =>
+      tagged(
+        "needs",
+        "site" -> encodeLets(n.site),
+        "on" -> Value.Arr(n.on.filter(_.needed).map(c => encodeLets(c.lets))),
+        "callee" -> Value.Bool(n.callee)
+      )
+
+  private def encodeLets(lets: Map[String, Boolean]): Value =
+    Value.Arr(lets.toList.sorted.map((x, b) => obj("name" -> Value.Str(x), "stops" -> Value.Bool(b))))
+
+  private def decodeLets(v: Value): Option[Map[String, Boolean]] =
+    listField(Map("lets" -> v), "lets")(l =>
+      for fs <- asObj(l); x <- str(fs, "name"); b <- bool(fs, "stops") yield x -> b
+    ).map(_.toMap)
 
   private def encodeIndirect(
       kind: String,
@@ -322,7 +337,12 @@ private[packages] object CoreCodec:
             Rhs.Static(c)
           }
         case "panic" => for m <- str(fs, "message"); d <- bool(fs, "discharged") yield Rhs.Panic(m, d)
-        case _       => None
+        case "needs" =>
+          for
+            site <- fs.get("site").flatMap(decodeLets); on <- listField(fs, "on")(decodeLets);
+            callee <- bool(fs, "callee")
+          yield Rhs.Needs(Needs(site, on.map(Needs.Code(_)(true)), callee))
+        case _ => None
       }
     }
 

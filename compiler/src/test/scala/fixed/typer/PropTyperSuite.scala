@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.Type
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** `prop` typing (`spec/properties.md` §3–§6): the props of a `cap`, a `data`, a `satisfies` block
   * and a `fn -> cap` body, `forall` binders, `implies`, and the errors a prop body reports.
@@ -158,7 +158,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |fn firstOk(p: Pair of i16) -> i16 = p.a
         |""".stripMargin
     val s = typedUnit(code)
-    val at = (d: fixed.util.Diagnostic) => code.take(d.span.start).count(_ == '\n') + 1
+    val at = (d: fixed.diagnostics.Diagnostic) => code.take(d.span.start).count(_ == '\n') + 1
     assertEquals(
       s.diags.map(d => (d.code, at(d), d.message.takeWhile(_ != ':'))).sortBy(_._2),
       List(
@@ -239,7 +239,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
       "        x < 252 implies x + 1 > x && x < 63 * 4 && triple(5000) >= 0 && inc(x) > 0 && xs.map(triple).size >= 0\n"
     val (without, unit) = (fixed.compileCode(head), fixed.compileCode(head + prop))
     assertEquals(unit.diagnostics, Nil)
-    val results = (u: fixed.CompilationUnit) => u.goals.map((_, r) => (r.productPrefix, r.steps)).sorted
+    val results = (u: fixed.driver.CompilationUnit) => u.goals.map((_, r) => (r.productPrefix, r.steps)).sorted
     assertEquals(
       results(unit).diff(results(without)).map(_._1),
       List("Proved", "Proved"),
@@ -247,4 +247,15 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     )
     val folded = fixed.compileCode(head + prop.replace("63 * 4", "64 * 4")).diagnostics.map(_.code)
     assertEquals(folded, List(DiagCode.T025), "constant arithmetic that does not fit is T025, as in code")
-    assertEquals(unit.props.map(_.name), List("between.inRange", "Checked.p"))
+    assertEquals(
+      unit.props.map(_.name),
+      List("Checked.p"),
+      "a prop of `Self` in a generator is a condition, not a claim"
+    )
+
+  test("Rule P3.4.a: `--require-proved` asks nothing of the condition that a generator states"):
+    val code = "fn below(n: u64) -> cap of u64 =\n    prop under: Self < n\n\n" +
+      "fn half(n: u64, i: u64 is below(n)) -> u64 = i / 2\n\nfn main() -> () = ()\n"
+    val source = fixed.source.SourceFile.fromString("required.fixed", code)
+    val unit = fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(source, requireProved = true))
+    assertEquals((unit.diagnostics.filter(_.isError), unit.props), (Nil, Nil))

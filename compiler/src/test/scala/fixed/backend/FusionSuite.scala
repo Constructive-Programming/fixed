@@ -41,6 +41,28 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
     assert(!Fusion.leafVariant(fields, self, rose, 0))
     assert(Fusion.leafVariant(fields, self, rose, 1))
 
+  test("a step that reads an array fuses where every read is proved in range, and only there"):
+    def program(guard: String) = header +
+      s"""type Labels = RandomAccess of (u64, u64) + Updating of (u64, u64)
+         |data Path:
+         |    First(at: u64)
+         |    Up(rest: Path)
+         |fn root(parent: is RandomAccess of (u64, u64), i: u64 is within(parent)) -> u64 with OutOfBounds + Diverge =
+         |    Path.unfold(i, (c, build) ->
+         |        let p = parent.at(c)
+         |        if $guard: Path.Up(build(p)) else: Path.First(c)
+         |    ).fold((a) -> a, (a) -> a)
+         |fn labels(n: u64) -> Labels = Updating.tabulate(n, (i) -> if i == 0: 0 else: i - 1)
+         |fn main() -> () with Console + OutOfBounds + Diverge =
+         |    let parent = labels(1000)
+         |    Console.printLine((if 999 < parent.size(): root(parent, 999) else: 7).show())
+         |""".stripMargin
+    val cells = List("p < c", "p != c").map { guard =>
+      val counts = check(s"fusion_reads_${guard.length}", program(guard), "0\n")
+      counts(Mode.Default)("allocs") + counts(Mode.Default)("frame_allocs")
+    }
+    assert(cells.head < 10 && cells.last >= 1000, cells)
+
   test("a fused unfold allocates no list; a list used twice or kept is built (Rule 7.4.b.1)"):
     val upto = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i, build) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, build(i + 1))\n    )\n\n"

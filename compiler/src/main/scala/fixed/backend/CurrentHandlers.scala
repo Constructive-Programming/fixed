@@ -84,10 +84,6 @@ private[backend] object CurrentHandlers:
   /** Whether `body` is a capturing handler's after-body, which manages the evidence stack itself. */
   private def manages(body: Expr): Boolean =
     def go(e: Expr): Boolean = e match
-      case Let(_, call: Rhs.Call, b) if call.fn == FlatValues.word && call.runtime =>
-        call.args match
-          case List(_, _) => go(b)
-          case _          => false
       case Let(ab, call: Rhs.Call, Let(_, Rhs.If(cond, _, rest), _))
           if call.fn == "fx_aborting" && call.args.isEmpty && call.runtime &&
             (cond match
@@ -95,5 +91,7 @@ private[backend] object CurrentHandlers:
               case _ => false) =>
         go(rest)
       case Let(_, call: Rhs.Call, _) if call.fn == "fx_yield_catch" && call.runtime => true
+      case Let(_, _: Rhs.Catch, _)                                                  => false
+      case Let(_, _, b)                                                             => go(b)
       case _                                                                        => false
     go(body)

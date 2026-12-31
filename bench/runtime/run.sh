@@ -74,10 +74,10 @@ cmds=()
 for m in "${modes[@]}"; do
   f=$(flags "$m")
   for p in "${progs[@]}"; do
-    cmds+=("compiler/run ship $f $src/$p.fixed -o $out/$p-$m$suffix")
-    cmds+=("compiler/run ship --stats $f $src/$p.fixed -o $out/$p-$m$suffix-stats")
+    cmds+=("compiler/runMain fixed.Main ship $f $src/$p.fixed -o $out/$p-$m$suffix")
+    cmds+=("compiler/runMain fixed.Main ship --stats $f $src/$p.fixed -o $out/$p-$m$suffix-stats")
     if [ "$wasm" = 1 ]; then
-      cmds+=("compiler/run ship --stats --target=wasm32-wasip1 $f $src/$p.fixed -o $out/$p-$m$suffix-stats.wasm")
+      cmds+=("compiler/runMain fixed.Main ship --stats --target=wasm32-wasip1 $f $src/$p.fixed -o $out/$p-$m$suffix-stats.wasm")
     fi
   done
 done

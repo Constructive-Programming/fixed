@@ -1,7 +1,7 @@
 package fixed.prover
 
-import fixed.util.ArtifactJson
+import fixed.json.ArtifactJson
 
-/** JSON codec for `props.lock`, delegating to [[fixed.util.ArtifactJson]]. */
-private[prover] object PropsLockJson:
+/** JSON codec for `props.lock`, delegating to [[fixed.json.ArtifactJson]]. */
+private[fixed] object PropsLockJson:
   export ArtifactJson.{Value, parse, quote, render}

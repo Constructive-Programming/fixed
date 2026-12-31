@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** The arithmetic effects at run time (`spec/effects.md` §3.6): the abort with its position and
   * status at `main`, handlers, members without effects, and fusion of steps proved in range.
@@ -59,8 +59,8 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
 
   test("Rule S4.16.b: an unhandled OutOfBounds from `at` ends the program with status 101"):
     val src = header + "data One:\n    One(value: u64)\n\nOne satisfies DenseIndexed of (u64, u64):\n" +
-      "    fn size = 1\n    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none\n\n" +
-      "fn main() -> () with Console + OutOfBounds =\n    Console.printLine(One.One(5).at(0).show())\n" +
+      "    fn size = 1\n    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none\n" +
+      "    assume prop validIndex\n\nfn main() -> () with Console + OutOfBounds =\n    Console.printLine(One.One(5).at(0).show())\n" +
       "    Console.printLine(One.One(5).at(1).show())\n"
     modes.foreach { mode =>
       val (code, out, err) = run("bounds", src, "", mode, false)
@@ -423,7 +423,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     val shadow = header + "fn twice(u64: String) -> String = u64.concat(u64)\n\n" +
       "fn main() -> () with Console =\n    Console.printLine(twice(\"ab\"))\n"
     val _ = check("limits_shadowed", shadow, "abab\n")
-    val bad = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString(
+    val bad = fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString(
       "g.fixed",
       "fn g() -> f64 = f64.max\n"
     )))

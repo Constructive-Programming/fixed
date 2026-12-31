@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Context, Proto, Type}
-import fixed.util.DiagCode
+import fixed.core.Type
+import fixed.diagnostics.DiagCode
 
 /** The suppressed-failure lookup (`docs/plans/resource-ownership.md`, "Failure precedence and suppression"): compiler
   * intrinsics with no syntax of their own. `Fail.suppressed()`, on the prelude's `Fail` only, is typed inside the

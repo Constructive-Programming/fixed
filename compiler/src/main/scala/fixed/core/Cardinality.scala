@@ -211,7 +211,7 @@ object Cardinality:
     val operations = operationsOf(symbols, effect)
     if operations.isEmpty then Some(Count.One)
     else
-      val sigma = symbols.typeParamsOf(effect.sym).zip(effect.args).toMap
+      val sigma = symbols.argumentsOf(effect.sym, effect.args)
       sum(operations.map(op => product(operands(substitute(op.info, sigma)).map(ofType(symbols, _)))))
 
   private[fixed] def operands(info: Type): List[Type] =
@@ -224,7 +224,7 @@ object Cardinality:
     symbols.builtinData(sym) || symbols.prelude.get("SuppressedFailure").contains(sym)
 
   private[fixed] def typeSubst(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Map[SymbolId, Type] =
-    symbols.typeParamsOf(sym).zip(args).toMap
+    symbols.argumentsOf(sym, args)
 
   private def refCount(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Option[Count] =
     val denotation = symbols(sym)
@@ -290,8 +290,8 @@ object Cardinality:
     product(fields.map(field => recurLabel(symbols, field, cycle)))
 
   /** The labels a field carries at one recursive step. A recursive position itself contributes no
-    * label; a tuple multiplies its parts; a function holding the recursive value is the known gap
-    * of `spec/type_system.md` OQ-T5 and is unbounded.
+    * label; a tuple multiplies its parts; a function holding the recursive value is
+    * unbounded (`spec/type_system.md` Rule 7.4.n).
     */
   private def recurLabel(symbols: SymbolTable, t: Type, cycle: Set[SymbolId]): Option[Count] =
     if !mentionsCycle(symbols, t, cycle) then ofType(symbols, t)

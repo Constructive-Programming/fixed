@@ -5,7 +5,7 @@ import java.nio.file.Path
 import fixed.ast.Trees
 import fixed.backend.Atom.{IntC, StaticTable, StaticWitness, StrC, Var}
 import fixed.core.Type.{PrimType, TypeRef}
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Witnesses and capability tables (`spec/compilation_model.md` §4) on hand-built Core, through
   * every backend pass, `clang` and a run with the leak check and `FX_CHECK_EXCL`; and the tables
@@ -264,7 +264,7 @@ class WitnessSuite extends munit.FunSuite:
 
   /** The static table of `cap` at `t` that `lower` builds. */
   private def tableOf(lower: Lower, t: fixed.core.Type, cap: String): Table =
-    Table(fixed.util.Deep.run(lower.table(t, symbols.scope(cap))).fold(fail(_), identity), symbols.scope(cap))
+    Table(fixed.stack.Deep.run(lower.table(t, symbols.scope(cap))).fold(fail(_), identity), symbols.scope(cap))
 
   /** Closure code `name`: the closure, then `params`; `lets`, then `result`, which gives its type. */
   private def code(name: String, params: List[Var])(lets: (Var, Rhs)*)(result: Atom): Fn =

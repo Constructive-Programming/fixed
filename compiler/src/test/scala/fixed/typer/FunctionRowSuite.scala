@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.DiagCode
-import fixed.util.DiagCode.*
+import fixed.diagnostics.DiagCode
+import fixed.diagnostics.DiagCode.*
 
 /** The rows of function types where they meet (`spec/effects.md` Rules E5.5.a and E8.5 to E8.7). */
 class FunctionRowSuite extends munit.FunSuite:

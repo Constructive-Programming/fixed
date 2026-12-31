@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
+import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.source.SourceFile
 
 /** Effect rows (`docs/plans/phase-3.2-effects.md`): declared-row checks, ambient pass-through,
   * handler subtraction, coverage and abortive `resume`.
@@ -175,8 +176,7 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
       s"fn f(b: $refined) -> String = String.fromUtf8(b)\n",
       s"fn f(b: $refined, c: u8) -> $refined = if b.size() > 0 && c < 9: b.set(0, c) else: b\n" +
         "fn g() -> String =\n    let a = f(Updating.tabulate(3, (_i) -> 65), 1)\n    String.fromUtf8(a)\n",
-      s"fn f(b: $refined) -> String with OutOfBounds =\n" +
-        "    String.fromUtf8(Updating.tabulate(b.size(), (i) -> b.at(i)))\n",
+      s"fn f(b: $refined) -> String = String.fromUtf8(Updating.tabulate(b.size(), (i) -> b.at(i)))\n",
       "fn f(t: String) -> String = String.fromUtf8(t.bytes())\n"
     )
     shown.foreach(src => assertEquals(codes(src), Nil, src))
@@ -192,10 +192,12 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
         |    fn get(i: u64) = if i < self.n: Optional.some(200) else: Optional.none
         |Mine satisfies Sized of (u8, u64):
         |    fn size = self.n
-        |Mine satisfies DenseIndexed of (u8, u64)
+        |Mine satisfies DenseIndexed of (u8, u64):
+        |    assume prop validIndex
         |Mine satisfies Updating of (u8, u64):
         |    Self.fn tabulate(size: u64, f: u64 -> u8) = Mine.Mine(size)
         |    fn set(index: u64, value: u8) = self
+        |    assume prop validIndex
         |fn f() -> String = String.fromUtf8(Updating.tabulate(3, (_i) -> 65))
         |""".stripMargin
     )

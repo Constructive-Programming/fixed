@@ -1,10 +1,9 @@
 package fixed.qtt
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
-import fixed.core.{Phase, SymKind, SymbolId, Type}
-import fixed.typer.{Resolution, TyperPhase}
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.core.*
+import fixed.diagnostics.*
+import fixed.typer.{Program, Resolution, TyperPhase}
 
 /** The notice `W111` (`spec/memory_management.md` Rule MM5.5.a): a `clone` whose result is only
   * read where it is made. The compiler honours every `clone` with a heap cell; where the result is
@@ -15,11 +14,10 @@ import fixed.util.{DiagCode, Diagnostic, Severity}
   * binds the name again, a receiver of parameter type and a type whose `clone` has a written body
   * (which may return another value) give no notice.
   */
-object CloneNotice extends Phase:
-  def run(unit: CompilationUnit): CompilationUnit =
-    unit.tree.fold(unit)(t => unit.report(Notices(unit).of(t).sortBy(_.span.start)))
+object CloneNotice:
+  def apply(unit: Program): List[Diagnostic] = unit.tree.toList.flatMap(Notices(unit).of(_).sortBy(_.span.start))
 
-final private class Notices(unit: CompilationUnit):
+final private class Notices(unit: Program):
   private type Tree = fixed.ast.Tree
 
   def of(t: Tree): List[Diagnostic] =

@@ -11,7 +11,7 @@ package fixed.prover
   * step each, so the result is the same on every run (Rule P7.1.a). The search proves nothing: it finds a
   * counterexample or none.
   */
-private[prover] object Witness:
+private[fixed] object Witness:
 
   /** A value: an integer (a `bool` as 0 or 1), or a data value built by a variant from its fields' values. */
   enum Value:
@@ -36,7 +36,7 @@ private[prover] object Witness:
   private val fuel = 64
 
   /** A definition: its binders and its body, a term or a condition. */
-  final private[prover] case class Definition(binders: List[String], body: Either[Term, Formula])
+  final private[fixed] case class Definition(binders: List[String], body: Either[Term, Formula])
 
   /** The search on `ob` within `budget` steps: `Refuted` with the integer values and the data values shown, at the
     * first case that confirms; else `Open` with a step per case tried. `None` where the cases would exceed
@@ -132,7 +132,7 @@ private[prover] object Witness:
     * ([[Obligation.evalTerm]] has neither: there a call, a data value and a variant test are undefined). A division or
     * modulo by zero, a missing variable and a call nested deeper than `fuel` are undefined too.
     */
-  final private[prover] case class Eval(defs: Map[(String, Int), Definition], shapes: Option[Obligation]):
+  final private[fixed] case class Eval(defs: Map[(String, Int), Definition], shapes: Option[Obligation]):
     private type Env = String => Option[Value]
 
     def term(t: Term, env: Env, fuel: Int): Option[Value] = t match

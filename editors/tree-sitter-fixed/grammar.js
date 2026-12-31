@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.24).
+ * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.36).
  *
  * This grammar is tuned for highlighting, not for conformance: it accepts
  * the shapes the spec allows without trying to be the reference parser. The
@@ -190,7 +190,7 @@ const declarations = {
   type_params: $ => seq('<', commaSep1($.type_identifier), optional(','), '>'),
   fn_params: $ => seq('(', optional(commaSep1($.fn_param)), optional(','), ')'),
   // `consume`, `rec` and `singular` are contextual: identifiers wherever the modifier does not fit.
-  fn_param: $ => seq(optional('consume'), field('name', choice($.identifier, alias('consume', $.identifier))), ':', field('type', $._type), optional($.with_clause), optional(seq('=', $._expression))),
+  fn_param: $ => seq(optional('consume'), field('name', choice($.identifier, alias('consume', $.identifier))), ':', field('type', $._type), optional(seq('else', $.effect_bound)), optional($.with_clause), optional(seq('=', $._expression))),
   _return_type: $ => choice(
     $._type,
     seq('cap', optional(choice(seq('of', $.of_args), seq('extends', $.cap_bound_chain))))
@@ -233,7 +233,7 @@ const declarations = {
 
 const blocks = {
   decl_block: $ => seq(':', choice($.block, $._statement)),
-  block: $ => seq($._indent, repeat1($._statement), $._dedent),
+  block: $ => seq($._indent, repeat1(seq($._statement, optional($._newline))), $._dedent),
   block_tail: $ => choice($._expression, $.block),
 };
 
@@ -315,6 +315,7 @@ const expressions = {
     $.type_identifier,
     $.number,
     $.string,
+    $.interpolated_string,
     $.char,
     $.boolean,
     $.unit,
@@ -375,10 +376,7 @@ const expressions = {
         $.type_identifier,
         '.',
         $.identifier,
-        '(',
-        optional(commaSep1($.handler_param)),
-        optional(','),
-        ')',
+        optional(seq('(', optional(commaSep1($.handler_param)), optional(','), ')')),
         '=>',
         $.block_tail
       ),
@@ -451,7 +449,8 @@ const types = {
         $._type_atom,
         repeat(
           choice(
-            seq('->', $._type_atom, optional($.with_clause)),
+            seq('->', $._type_atom),
+            $.with_clause,
             seq('of', $.of_args),
             seq('is', $.cap_bound_chain),
             seq('+', $.cap_bound),
@@ -510,7 +509,9 @@ const types = {
     // declaration: `effect Fail of E:` must stop at the body colon.
     $.of_simple_arg
   ),
-  of_simple_arg: $ => choice($._type, $.number, $.string, $.char, $.boolean),
+  of_simple_arg: $ => choice($._type, $._of_number, $.string, $.char, $.boolean),
+  // A value of an `of` clause may be negative: `Tag of ("mm", u64, -5)`.
+  _of_number: $ => seq(optional('-'), $.number),
   of_arg: $ =>
     choice(
       prec(
@@ -524,7 +525,7 @@ const types = {
       ),
       prec(2, seq(choice($.identifier, $.type_identifier), '=', $._expression)),
       $._type,
-      $.number,
+      $._of_number,
       $.string,
       $.char,
       $.boolean
@@ -541,7 +542,8 @@ const types = {
 };
 
 const tokens = {
-  identifier: $ => /[a-z_][A-Za-z0-9_]*/,
+  // The prelude's own functions start with `$`; no other source may use such a name.
+  identifier: $ => /\$?[a-z_][A-Za-z0-9_]*/,
   type_identifier: $ => /[A-Z][A-Za-z0-9_]*/,
   number: $ =>
     token(
@@ -551,6 +553,21 @@ const tokens = {
       )
     ),
   string: $ => token(seq('"', repeat(choice(/[^"\\\n]/, /\\./)), '"')),
+  // `s"…"`, `f"…"`, `raw"…"`, a program's own prefix, `unreachable"…"`: the prefix touches
+  // the quote, so both are one token. A layout after a hole (`$n%5d`) is read as text.
+  interpolated_string: $ => seq(
+    $.interpolation_start,
+    repeat(choice($.string_content, $.escape_sequence, $.interpolation)),
+    alias(token.immediate('"'), $.interpolation_end)
+  ),
+  interpolation_start: $ => /[a-z_][A-Za-z0-9_]*"/,
+  string_content: $ => token.immediate(prec(1, /[^"\\$\n]+/)),
+  // A `$` after a `\` opens a hole: in `raw"C:\$file"` the `\` is an ordinary character.
+  escape_sequence: $ => token.immediate(choice(/\\[^$\n]?/, '$$')),
+  interpolation: $ => choice(
+    seq(token.immediate('$'), alias(token.immediate(/[a-z_][A-Za-z0-9_]*/), $.identifier)),
+    seq(token.immediate('${'), $._expression, '}')
+  ),
   char: $ => token(seq("'", choice(/[^'\\\n]/, /\\./), "'")),
   boolean: $ => choice('true', 'false'),
   unit: $ => seq('(', ')'),

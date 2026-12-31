@@ -1,5 +1,5 @@
 # An operation that is safe by a fact, by who wrote the code that states the fact or that holds the operation. `test`: a read
-# that keeps its test. The body of a member keeps its test at every call: only a `fn` has a version without it (gap 28).
+# that keeps its test.
 
 ## program
 fn from(lo: u64) -> cap of u64 =
@@ -52,7 +52,7 @@ fn run(a: Array of u64, i: u64 is fits(a) + from(3), n: u64) -> u64 with OutOfBo
 fn again(a: Array of u64) -> cap of u64 = fits(a)
 
 fn run(a: Array of u64, i: u64 is again(a), n: u64) -> u64 with OutOfBounds = $op
-=> E080 (gap 25) | E080 (gap 25) | test (gap 25)
+=> yes | yes | yes
 
 ## row generated: an argument that is computed
 @code
@@ -60,7 +60,7 @@ fn past(lo: u64, a: Array of u64) -> cap of u64 =
     prop safe: lo < 2 implies ($self)
 
 fn run(a: Array of u64, i: u64 is past(3 - 2, a), n: u64) -> u64 with OutOfBounds = $op
-=> E080 T005 (gap 27) | E080 T005 (gap 27) | T005 (gap 27)
+=> yes | yes | yes
 
 ## row computed: an invariant with an `of` value
 @code
@@ -73,7 +73,7 @@ fn run(w: Low of (1, 9), n: u64) -> u64 with OutOfBounds =
     let i = w.i
     let a = w.a
     $op
-=> E080 (gap 26) | E080 (gap 26) | test (gap 26)
+=> yes | yes | yes
 
 ## row computed: the same, made
 @code
@@ -83,7 +83,7 @@ data Low of (lo: u64 = 1, hi: u64 = 9):
     prop ok: forall (w: Self) -> lo <= w.i
 
 fn run(i: u64, a: Array of u64) -> Low of (1, 9) with Fail of u64 = if i > 0: Low.Low(i, a) else: Fail.fail(i)
-=> E111 (gap 26) | E111 (gap 26) | E111 (gap 26)
+=> yes | yes | yes
 
 ## row inherited: a default body with its own condition
 @code
@@ -102,7 +102,7 @@ data One:
 One satisfies Step
 
 fn run(i: u64, n: u64, a: Array of u64) -> u64 with OutOfBounds = if $when: One.One.step(i, n, a) else: 0
-=> yes | yes | test (gap 28)
+=> yes | yes | yes
 
 ## row inherited: a refined parameter of a requirement
 @code

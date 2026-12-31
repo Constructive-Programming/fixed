@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.{DiagCode, Diagnostic}
+import fixed.diagnostics.{DiagCode, Diagnostic}
 
 /** Rule 7.4.h: a named function that can reach itself in the static call graph of named functions
   * is accepted when its recursion is structural (every call passes, in one position, a strict
@@ -835,7 +835,7 @@ class TotalitySuite extends munit.FunSuite:
     def boxed(tabulate: String) =
       "data Boxed:\n    Boxed(cells: Array of u64)\n\nBoxed satisfies Updating of (u64, u64):\n" +
         "    fn size = self.cells.size()\n    fn get(i: u64) = self.cells.get(i)\n" +
-        "    fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))\n" +
+        "    fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))\n    assume prop validIndex\n" +
         s"    Self.fn tabulate(n: u64, f: u64 -> u64) = $tabulate\n"
     accepted(boxed("Boxed.Boxed(Updating.tabulate(n, f))"))
     val own = compileCode(boxed("Updating.tabulate(n, f)") + "\nfn main() -> () = ()\n").diagnostics

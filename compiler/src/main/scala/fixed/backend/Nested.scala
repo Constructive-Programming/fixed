@@ -5,8 +5,8 @@ import scala.collection.mutable
 import fixed.ast.Trees
 import fixed.backend.Atom.Var
 import fixed.core.{SymKind, Type}
+import fixed.source.Span
 import fixed.typer.Resolution
-import fixed.util.Span
 
 /** Closures and nested functions (`spec/compilation_model.md`): a closure's code takes the closure first and loads
   * its captures from it; a nested `fn` is a closure bound to its name. In its own body, and in the functions nested
@@ -62,12 +62,12 @@ private[backend] trait Nested:
     if handler then handlerCodes += code
     name.foreach(nestedNames(code) = _)
     diag.foreach(diagNames(code) = _)
-    if pure then pureCode += code
     self.foreach { s =>
       selfCode(s.name) = code
       if diverging(s.name) then diverging += code
     }
     val lowered = owner.withValue(code)(body)
+    if pure then pureCode += code
     val captures = this.captures(lowered, self.toList ++ params)
     val witnessed = captures.exists(c => c.ctype == CType.Witness || c.ctype == CType.Table)
     fip.filterNot(_ => witnessed).foreach { case (level, (name, at)) =>

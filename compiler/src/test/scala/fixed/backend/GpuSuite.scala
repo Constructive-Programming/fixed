@@ -4,9 +4,9 @@ import java.nio.file.{Files, Path}
 
 import scala.sys.process.{Process, ProcessLogger}
 
+import fixed.driver.{CompilationUnit, Compiler}
 import fixed.matrix.MatrixTests
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** `fixed ship --target=amdgcn`: the emitted IR and the device runtime through `clang++ -x hip`,
   * `llvm-link`, `opt`, `llc`, `ld.lld` and `hipcc`, run by the HIP runtime on the machine's GPU, one test

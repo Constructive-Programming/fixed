@@ -1,8 +1,9 @@
 package fixed.typer
 
-import fixed.core.{SymKind, SymbolId, Type, render}
+import fixed.core.*
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 import fixed.typer.Typer.show
-import fixed.util.{DiagCode, Span}
 
 /** The errors of [[Typer.requireBound]] that name the bound or the declaration to write. */
 private[typer] object MissingBounds:

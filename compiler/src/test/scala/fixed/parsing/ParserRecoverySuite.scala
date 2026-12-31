@@ -1,7 +1,8 @@
 package fixed.parsing
 
 import fixed.ast.{Tree, Trees}
-import fixed.util.{DiagCode, SourceFile}
+import fixed.diagnostics.DiagCode
+import fixed.source.SourceFile
 import munit.FunSuite
 
 /** Parser: error recovery, ParseResult API and example-file integration. */

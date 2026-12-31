@@ -455,3 +455,216 @@ effect Signal:
           (fn_params)
           (primitive_type
             (identifier)))))))
+
+==================
+A requirement with an effect
+==================
+
+fn pick(i: u64 is below(9) else OutOfBounds) -> u64 = i
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (primitive_type
+          (identifier))
+        (cap_bound_chain
+          (cap_bound
+            (refinement_call
+              (identifier)
+              (args
+                (postfix_expression
+                  (number))))))
+        (effect_bound
+          (type_identifier))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (identifier)))))
+
+==================
+Interpolated strings
+==================
+
+let a = s"<$x>, ${f("}")} $$5\n// no comment"
+let b = raw"C:\$file"
+let c = f"${n}%5d|100%%"
+let d = s "x"
+
+---
+
+(source_file
+  (let_expr
+    (identifier)
+    (postfix_expression
+      (interpolated_string
+        (interpolation_start)
+        (string_content)
+        (interpolation
+          (identifier))
+        (string_content)
+        (interpolation
+          (postfix_expression
+            (identifier)
+            (call_suffix
+              (postfix_expression
+                (string)))))
+        (string_content)
+        (escape_sequence)
+        (string_content)
+        (escape_sequence)
+        (string_content)
+        (interpolation_end))))
+  (let_expr
+    (identifier)
+    (postfix_expression
+      (interpolated_string
+        (interpolation_start)
+        (string_content)
+        (escape_sequence)
+        (interpolation
+          (identifier))
+        (interpolation_end))))
+  (let_expr
+    (identifier)
+    (postfix_expression
+      (interpolated_string
+        (interpolation_start)
+        (interpolation
+          (postfix_expression
+            (identifier)))
+        (string_content)
+        (interpolation_end))))
+  (let_expr
+    (identifier)
+    (postfix_expression
+      (identifier)))
+  (postfix_expression
+    (string)))
+
+==================
+A handler clause without a parameter list
+==================
+
+let a = f(handle g():
+    Ask.ask => 1
+)
+
+---
+
+(source_file
+  (let_expr
+    (identifier)
+    (postfix_expression
+      (identifier)
+      (call_suffix
+        (handle_expr
+          (postfix_expression
+            (identifier)
+            (call_suffix))
+          (handler_clauses
+            (handler_clause
+              (type_identifier)
+              (identifier)
+              (block_tail
+                (postfix_expression
+                  (number))))))))))
+
+==================
+A function type with effects inside a tuple type
+==================
+
+fn build(step: (S, (S) -> Tree of A with Diverge) -> Tree of A with Diverge) -> u64
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (type_identifier)
+        (type_identifier)
+        (type_identifier)
+        (of_args
+          (of_simple_arg
+            (type_identifier)
+            (with_clause
+              (effect_row
+                (effect_bound
+                  (type_identifier))))))
+        (type_identifier)
+        (of_args
+          (of_simple_arg
+            (type_identifier)
+            (with_clause
+              (effect_row
+                (effect_bound
+                  (type_identifier))))))))
+    (primitive_type
+      (identifier))))
+
+==================
+A function of the prelude
+==================
+
+fn $size(x: Part) -> u64 = $count(x)
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (type_identifier)))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (identifier)
+        (call_suffix
+          (postfix_expression
+            (identifier)))))))
+
+==================
+Values of an of clause
+==================
+
+fn t(a: Tag of ("mm", u64, -5), b: Low of 3) -> u64 = 0
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (type_identifier)
+        (of_args
+          (of_arg
+            (string))
+          (of_arg
+            (primitive_type
+              (identifier)))
+          (of_arg
+            (number))))
+      (fn_param
+        (identifier)
+        (type_identifier)
+        (of_args
+          (of_simple_arg
+            (number)))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (number)))))

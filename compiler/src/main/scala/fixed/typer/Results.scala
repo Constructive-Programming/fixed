@@ -11,9 +11,9 @@ import fixed.core.*
 private[typer] object Results:
 
   /** The top-level `fn`s among `items` whose result in `s` still has a bound that the body's type settles, each with the
-    * result it has then; with `params`, a type parameter of the `fn` settles one too.
+    * result it has then.
     */
-  def settled(s: TyperState, items: List[Tree], params: Boolean): Map[SymbolId, Type] =
+  def settled(s: TyperState, items: List[Tree]): Map[SymbolId, Type] =
     items.collect { case fn: Trees.FnDecl => fn }.flatMap { fn =>
       for
         id <- s.symbols.scope.get(fn.name) if s.symbols(id).kind == SymKind.Fn
@@ -23,7 +23,7 @@ private[typer] object Results:
 
         /** A literal takes the type of another branch, so it is asked last. */
         (literals, others) = Ranges.tails(body).partition(Ranges.isLiteral)
-        ret = (others ++ literals).flatMap(s.typeOf).foldLeft(declared)(met(s.symbols, params)) if ret != declared
+        ret = (others ++ literals).flatMap(s.typeOf).foldLeft(declared)(met) if ret != declared
       yield id -> ret
     }.toMap
 
@@ -36,16 +36,13 @@ private[typer] object Results:
     }
 
   /** `declared` with each bound that a concrete part of `actual` stands for replaced by that part. */
-  private def met(table: SymbolTable, params: Boolean)(declared: Type, actual: Type): Type =
-    val param = actual match
-      case Type.TypeRef(p, _) => table(p).kind == SymKind.TypeParam
-      case _                  => false
+  private def met(declared: Type, actual: Type): Type =
     if Typer.isBound(declared) then
-      if actual.unresolved || param && !params || actual.contains(Type.NeverType) then declared else actual
+      if actual.unresolved || actual.contains(Type.NeverType) then declared else actual
     else
       (declared, actual) match
         case (Type.TypeRef(d, xs), Type.TypeRef(e, ys)) if d == e && xs.sizeIs == ys.size =>
-          Type.TypeRef(d, xs.zip(ys).map(met(table, params)))
+          Type.TypeRef(d, xs.zip(ys).map(met))
         case (Type.TupleType(xs), Type.TupleType(ys)) if xs.sizeIs == ys.size =>
-          Type.TupleType(xs.zip(ys).map(met(table, params)))
+          Type.TupleType(xs.zip(ys).map(met))
         case _ => declared

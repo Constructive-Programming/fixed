@@ -45,14 +45,14 @@ Each line was tried on `8ba8d04c`, with `data Vec of (A, n: u64)`, one field `ce
 | Program | Result | Verdict |
 |---|---|---|
 | a `Vec of (f64, 3)` where a `Vec of (f64, 4)` is expected | `T002` | right |
-| `Vec.Vec(c)` where a `Vec of (f64, 3)` is expected, ascribed or not | `T002`: expected `Vec of (f64, 3)`, got `Vec of f64` | **defect**, against Rule 7.3.c: no value of such a type can be built |
+| `Vec.Vec(c)` where a `Vec of (f64, 3)` is expected, ascribed or not | `T002`: expected `Vec of (f64, 3)`, got `Vec of f64` | **defect**, against Rule 7.3.c: no value of such a type can be built. Fixed on 2026-12-30 |
 | `fn f(v: Vec of (f64, zzz))`, and even `fn f(x: zzz)` | accepted | **defect**: an unknown lower-case name is taken for a primitive type |
-| `v.n` in a body | `T001` | **not built**; Rule 7.3.b has `b.lo` |
-| the invariant `full` | open, "`n` is outside the fragment", with no diagnostic | **not built** |
-| the same with a default, `n: u64 = 3`, and `Vec.Vec(c)` of any array | accepted | the invariant is open, so it is no premise and nothing false follows; but the type says 3 |
+| `v.n` in a body | `T001` | **not built**; Rule 7.3.b has `b.lo`. Built on 2026-12-30 where the type has the value |
+| the invariant `full` | open, "`n` is outside the fragment", with no diagnostic | **not built**; built on 2026-12-30 |
+| the same with a default, `n: u64 = 3`, and `Vec.Vec(c)` of any array | accepted | the invariant is open, so it is no premise and nothing false follows; but the type says 3. `E111` since 2026-12-30 |
 | `keep(n: u64, v: Vec of (f64, n))` called as `keep(5, v)` | `T002`, "expected `Vec of (f64, n)`" | the call does not put 5 for `n` |
 | `dot(a: Vec of (f64, n), b: Vec of (f64, n))` | declared, but no call passes | `n` is the unknown name of the third line |
-| `v.cells.at(2)` on a `Vec of (f64, 3)` | keeps its check | the 3 does not reach the prover |
+| `v.cells.at(2)` on a `Vec of (f64, 3)` | keeps its check | the 3 does not reach the prover. It does since 2026-12-30, and the check is gone |
 | `Vec of (f64, 1 + 2)`, `Vec of (f64, _)` | syntax error | not in the grammar |
 
 So the declaration and the comparison of two literals exist, and nothing between them.
@@ -188,6 +188,8 @@ Leaving the index out cannot mean this: `Bounded of N` already means the default
 - **`Array` and `List` get no index.** `size()` is an index term, and `Vec` above adds the index where a program wants it. An indexed `Array` would put a size into every signature of the library.
 
 ## 9. Selection by an index
+
+> **Today** (owner's decision of 2026-12-30): a capability has no arguments of its own, `cap Row(s: Schema)` is a function that generates a refinement, and no type satisfies one. So `Done satisfies Row(Schema.End)` is refused with `T010` (`spec/type_system.md` Rule 6.3.4). This section proposes otherwise and is not decided. If it is taken, stage 5 brings the form, and with it the check of the capability's laws at the index of each satisfaction.
 
 A **computed type** is a type that follows from a value: the type of a row from its schema, the type of the arguments from a format. Fixed already has a process that finds a type nobody wrote: representation selection (`spec/type_system.md` §6.5). It takes a bound, forms the pool of satisfactions, drops those that are not viable and scores the rest. An index adds one step before the score:
 

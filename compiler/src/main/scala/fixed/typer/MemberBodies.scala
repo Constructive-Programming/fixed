@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
-import fixed.util.Span
+import fixed.source.Span
 
 /** The bodies of the program's members as `fn`s that a call may know (`spec/effects.md` Rule E3.6.e.4): each body that a
   * satisfaction writes, and each default body of a capability, has a symbol whose parameters are the member's, `self`

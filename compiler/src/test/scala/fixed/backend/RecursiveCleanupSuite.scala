@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 class RecursiveCleanupSuite extends munit.FunSuite:
   private val nest = """use std.io.Console

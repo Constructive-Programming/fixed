@@ -4,10 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import fixed.Main
 import fixed.backend.Native
-import fixed.cli.{CommonOptions, ShipConfig}
-import fixed.linker.LinkCli
+import fixed.cli.{Commands, CommonOptions, LinkCli, ShipConfig}
 
 /** Multi-shot continuations across packages compiled apart: a library exports a capturing effect and a function
   * that performs it, and its importer installs the handler; a library that also handles the effect locally keeps
@@ -35,7 +33,7 @@ class MultishotLinkRunSuite extends munit.FunSuite:
     )
     val _ = Files.writeString(src.resolve("src.fixed"), source)
     val out = dir.resolve(name)
-    val (status, errors) = quiet(Main.run(Array("compile", src.toString, "-o", out.toString)))
+    val (status, errors) = quiet(Commands.run(Array("compile", src.toString, "-o", out.toString)))
     assertEquals(status, 0, errors)
     out
 
@@ -203,4 +201,96 @@ class MultishotLinkRunSuite extends munit.FunSuite:
         Map("lib" -> lib)
       )
       prints(dir, app, lib, "52\n")
+    }
+
+  test("a clause that resumes last in a library says nothing of its importer's clause"):
+    withTempDir("fixed-multishot-inferred") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        """pub multishot effect Gen:
+          |    fn gen(x: u64) -> u64
+          |
+          |pub fn work() -> String with Gen =
+          |    let n = Gen.gen(2)
+          |    n.show()
+          |
+          |pub fn direct() -> String = handle work():
+          |    Gen.gen(x) => resume(x)
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Gen, direct, work}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let both = handle work():
+          |        Gen.gen(x) => resume(x).concat(resume(7))
+          |    Console.printLine(both.concat(direct()))
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "272\n")
+    }
+
+  test("a failure after a resumption reaches the handler of its shot"):
+    withTempDir("fixed-multishot-failure") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        s"""$choice
+           |pub effect Stop:
+           |    fn stop(s: String) -> !
+           |
+           |pub fn work(n: u64) -> String with Choice + Stop =
+           |    let s = if Choice.flip(): "a" else: "b"
+           |    if n < 5: Stop.stop(s.concat("!")) else: s
+           |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Choice, Stop, work}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let v = handle work(2):
+          |        Choice.flip() => resume(true).concat(resume(false))
+          |        Stop.stop(s) => s
+          |    Console.printLine(v)
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "a!b!\n")
+    }
+
+  test("the row of a function that returns a function is its own, and an operation can return one"):
+    withTempDir("fixed-multishot-function") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        """pub multishot effect Pick:
+          |    fn pick(f: () -> u64, gs: List of (u64 -> u64)) -> (u64 -> u64)
+          |
+          |pub fn work(n: u64) -> (u64 -> u64) with Pick =
+          |    let f = Pick.pick(() -> n, [(x) -> x.wrappingMul(n)])
+          |    (x) -> f(x).wrappingAdd(100)
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use lib.{Pick, work}
+          |use std.io.Console
+          |fn main() -> () with Console =
+          |    let v = handle work(3):
+          |        Pick.pick(f, gs) =>
+          |            let one = resume((x) -> x.wrappingAdd(f()))
+          |            one.concat(resume((x) -> gs.fold(x, (y, g) -> g(y))))
+          |        return(g) => g(5).show().concat(";")
+          |    Console.printLine(v)
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      prints(dir, app, lib, "108;115;\n")
     }

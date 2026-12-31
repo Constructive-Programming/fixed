@@ -4,8 +4,9 @@ import scala.collection.mutable
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymbolId, render}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 import fixed.typer.{Members, Paras, Resolution, Unfolding}
-import fixed.util.{DiagCode, Span}
 
 /** One function body's walk: its expressions and calls, and the contract read off its final state. `captured` holds
   * the outer binders a local function sees.
@@ -146,7 +147,7 @@ final private[qtt] class Walk(
     * what it still holds is the body's to discharge.
     */
   def release(data: SymbolId): FnSummary =
-    val args = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
+    val args = symbols.ownArguments(data)
     val self = Binder(decl, "self", Type.TypeRef(data, args), 0)
     val env = bind(self, Map.empty)
     decl.body.foreach(body => expr(body, Pos.Escape, env))

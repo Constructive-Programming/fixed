@@ -4,8 +4,8 @@ import java.nio.file.{Files, Path}
 
 import fixed.backend.{EmitHarness, Mode}
 import fixed.compileCode
-import fixed.util.DiagCode
-import fixed.util.DiagCode.*
+import fixed.diagnostics.DiagCode
+import fixed.diagnostics.DiagCode.*
 
 /** Refinements whose arguments are parameters, on the parameters of a function type, on results and on data types
   * (`spec/type_system.md` Rule 6.3.3, `spec/effects.md` Rule E3.6.e).
@@ -153,10 +153,13 @@ class ParamRefinementSuite extends munit.FunSuite, EmitHarness:
         List(E103 -> "2 - f(x)")
     )
 
-  test("a proof that rests on the positions of a `tabulate` needs the built-in array"):
+  test("a proof may rest on the positions of a `tabulate`, whatever type it builds"):
     val call = "Updating.tabulate(m, (i) -> pick(m, i))"
-    accepted(s"fn g(m: u64) -> Array of u64 = $call", s"fn g(m: u64) -> u64 = ($call is Array of u64).size()")
-    refused(s"fn g(m: u64) -> is RandomAccess of (u64, u64) + Updating of (u64, u64) = $call" -> List(E107 -> "i"))
+    accepted(
+      s"fn g(m: u64) -> Array of u64 = $call",
+      s"fn g(m: u64) -> u64 = ($call is Array of u64).size()",
+      s"fn g(m: u64) -> is RandomAccess of (u64, u64) + Updating of (u64, u64) = $call"
+    )
 
   test("a volume whose accessors take refined positions reads without a check"):
     val program = Files.readString(Path.of("compiler/src/test/fixed/modes/param_refinements.fixed"))
@@ -167,4 +170,4 @@ class ParamRefinementSuite extends munit.FunSuite, EmitHarness:
     assertEquals(checks(program), 0)
     val open =
       compileCode(program.replace("y: u64 is row(v)", "y: u64")).diagnostics.filter(_.isError).map(_.message).distinct
-    assertEquals(open, List("effect Overflow is not declared by voxel"))
+    assertEquals(open, List("OutOfBounds", "Overflow").map(e => s"effect $e is not declared by voxel"))

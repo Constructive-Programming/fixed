@@ -4,7 +4,8 @@ import scala.collection.mutable.{HashMap, HashSet, LinkedHashSet}
 
 import fixed.backend.Atom.{UnitC, Var}
 import fixed.backend.Expr.{Drop, Dup, Let, Ret}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Flat values as their words (`spec/compilation_model.md` Rule CM3.9; `docs/plans/flat-values.md`, part 2b): Core to
   * Core, after lowering and before any analysis. Each variable of a [[CType.Flat]] type becomes one variable for each
@@ -68,11 +69,12 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
             else (ps ++ ws, bound, code)
           case _ => (ps :+ p, env, code)
     }
-    val noted = lower.noted(f.body, Map.empty)
+    val body = loaded(f, walk(f.body, env, Next.End(f.ret)))(taken)
+    val bound = Core.lets(body).map(_._1.name).toSet
     f.copy(
       params = params,
       ret = result(f.ret),
-      body = lower.marked(loaded(f, walk(noted, env, Next.End(f.ret)))(taken))
+      body = Needs.renamed(body, n => Some(all(n)).filter(!bound(n) && bound(_)))
     )
 
   /** `code` before what follows the loads of `f`'s captures, which stay first ([[Lifted.loaded]]). */
@@ -98,8 +100,11 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
       Var(n, w)
     }
 
+  /** The variable that has all words of `x` at once. */
+  private def all(x: String): String = s"$x.all"
+
   private def joined(x: Var, t: CType.Flat): Var =
-    val all = s"${x.name}.all"
+    val all = this.all(x.name)
     lower.spans.get(x.name).foreach(lower.spans(all) = _)
     Var(all, CType.Words(t.words))
 
@@ -285,23 +290,16 @@ final class FlatValues private (fns: List[Fn], lower: Lower):
         val (all, ws) = (joined(x, t), split(x, t))
         inSlot(t, rhs)(s => Let(all, Rhs.Move(s), taking(all, ws)(is(ws))))
       case (Rhs.Call(`read`, List(a, i), true), t: CType.Flat) =>
-        elements(i, t)(at =>
+        elements(one(i, env), t)(at =>
           bound(at.zip(t.words).map((j, w) => access("get", w, List(one(a, env), j))), t)
         )
       case (Rhs.Call(`write`, List(a, i, v), true), _) =>
         val t = v.tpe
         val ws = as(v, t, env)
-        elements(i, t)(at =>
+        elements(one(i, env), t)(at =>
           val puts = at.zip(ws).map((j, w) => access("put", w.tpe, List(one(a, env), j, w)))
           puts.init.foldRight(Let(x, puts.last, k(env)))(Let(lower.fresh("put", CType.Unit), _, _))
         )
-      case (Rhs.Call(note, _, true), _) if Relied.note(rhs).isDefined =>
-        val read = Relied.note(rhs).toList.flatten.map {
-          case v @ Var(_, t: CType.Flat) if t.words.sizeIs != 1 => joined(v, t)
-          case Var(n, t: CType.Flat)                            => Var(n, t.words.head)
-          case a                                                => a
-        }
-        Let(x, Rhs.Call(note, read, runtime = true), k(env))
       case (Rhs.Hole(c, slot, past), _) =>
         holes(x.name) = (c, slot, past)
         fitted(past)(p => Let(x, Rhs.Hole(c, slot, p), k(env)))
@@ -387,6 +385,13 @@ object FlatValues:
   val join = "fx_words"
   val word = "fx_word"
 
+  /** The same where no reference changes hands: the words joined are lent, and so is each taken out ([[Results]]). Reference
+    * counting writes these.
+    */
+  val joinLent = "fx_words_lent"
+  val wordLent = "fx_word_lent"
+  val operations: Set[String] = Set(join, word, joinLent, wordLent)
+
   /** The read and the write of an array's element of a flat type ([[Arrays.flat]]). */
   private val read = s"fx_array_get_${Arrays.flat}"
   private val write = s"fx_array_put_${Arrays.flat}"
@@ -409,23 +414,33 @@ object FlatValues:
 
   /** The words joined by `rhs`. */
   object Joined:
+    def apply(ws: List[Atom]): Rhs = Rhs.Call(join, ws, runtime = true)
     def unapply(rhs: Rhs): Option[List[Atom]] =
       rhs match
-        case Rhs.Call(`join`, as, true) => Some(as)
-        case _                          => None
+        case Rhs.Call(`join` | `joinLent`, as, true) => Some(as)
+        case _                                       => None
 
   /** The joined words that `rhs` reads one of, and which. */
   object Word:
-    def apply(of: Atom, i: Int): Rhs =
-      Rhs.Call(word, List(of, Atom.IntC(i, CType.Int(32, signed = false))), runtime = true)
+    def apply(of: Atom, i: Int, lent: Boolean = false): Rhs =
+      Rhs.Call(if lent then wordLent else word, List(of, Atom.IntC(i, CType.Int(32, signed = false))), runtime = true)
     def unapply(rhs: Rhs): Option[(Atom, Int)] =
       rhs match
-        case Rhs.Call(`word`, List(of, Atom.IntC(i, _)), true) => Some((of, i.toInt))
-        case _                                                 => None
+        case Rhs.Call(`word` | `wordLent`, List(of, Atom.IntC(i, _)), true) => Some((of, i.toInt))
+        case _                                                              => None
 
   /** `ws` taken out of `all`, before `rest`. */
   private def taking(all: Var, ws: List[Var])(rest: Expr): Expr =
     ws.zipWithIndex.foldRight(rest) { case ((w, i), b) => Let(w, Word(all, i), b) }
+
+  /** `as`, arguments of a closure, for `k`, a call of its code that takes each word of a value alone; `base` names them. */
+  def apart(base: String, as: List[Atom])(k: List[Atom] => Expr): Expr =
+    as.zipWithIndex.foldLeft(k) {
+      case (k, (v @ Var(_, CType.Words(ts)), i)) =>
+        val ws: List[Var] = ts.zipWithIndex.map((t, j) => Var(s"$base.a$i.$j", t))
+        more => taking(v, ws)(k(ws ++ more))
+      case (k, (a, _)) => more => k(a :: more)
+    }(Nil)
 
   /** `fns` with the parameters that are joined words as one parameter for each word, but for code that is called without
     * being known: once the closures that code calls are known ([[Steps]], [[Dispatch]]), most of it is not.

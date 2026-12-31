@@ -44,7 +44,7 @@ Neovim support is being prepared for `nvim-treesitter`; Helix support is a
 grammar and query set. The grammar parses every program of the repository
 (the examples, the runtime benchmarks, the prelude and the compiler's test programs)
 with zero `ERROR`/`MISSING` nodes, and the Pygments lexer reads them without an
-error token (`editors/check.sh`).
+error token (`editors/check.sh`, run by CI).
 
 All highlighters colour the reserved words of the grammar as keywords (`Self`,
 `self` and `Part` as built-ins) and the primitive types (`u8` … `u64`, `i8` … `i64`, `f32`, `f64`, `bool`, `char`) as

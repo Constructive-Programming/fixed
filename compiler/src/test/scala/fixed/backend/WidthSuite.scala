@@ -13,11 +13,11 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
     * everywhere ([[Accessors]]). The loop allocates its printed line only: its 100,000 steps' tuples
     * and `Maybe`s are immediates in every mode, also where its baseline versions run, and no `dup`
     * or `drop` of an immediate calls its witness (`EmitLLVM.count` tests its `kind`).
-    * At 16, `unnest` and `isJust` run as a clone at one call site and as the baseline version at
-    * another, on values the other built.
+    * At 4, `isJust` runs as a clone at one call site and as the baseline version at another, and
+    * the clone of `unnest` meets values that baseline versions built.
     */
   test("a parameterised immediate crosses between clones and baseline versions with one layout (Rule CM3.7)"):
-    val (tight, mixed) = (Mode(budget = 2), Mode(budget = 16))
+    val (tight, mixed) = (Mode(budget = 2), Mode(budget = 4))
     val loop =
       check("param_imm_loop", read("param_imm_loop", "fixed"), read("param_imm_loop", "expected"), in = modes :+ tight)
     (modes :+ tight).foreach(m => assertEquals((loop(m)("allocs"), loop(m)("frame_allocs")), (1L, 0L), m))
@@ -30,7 +30,7 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
     val generic = read("param_imm_generic", "fixed")
     val _ = check("param_imm_generic", generic, read("param_imm_generic", "expected"), in = List(tight, mixed))
     val defined = Native.definitions(ir("param_imm_generic", generic, mixed)).keySet
-    List("unnest", "unnest[i8,f32]", "isJust", "isJust[u8]").foreach(f =>
+    List("unnest[i8,f32]", "isJust", "isJust[i64]").foreach(f =>
       assert(defined(s"@\"fx_u_$f\""), s"$f: ${defined.toList.sorted}")
     )
 

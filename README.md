@@ -428,9 +428,13 @@ site has an [editor support page](https://fixed.constructive.dev/editors.html).
 ## Quality checks
 
 ```
-sbt check   # scalafmt + scalafix (lint, unused, import order) + PMD CPD (copy-paste); fails on any finding
-sbt fix     # apply scalafix rewrites and scalafmt formatting
+sbt check   # scalafmt + scalafix (lint, unused, import order) + PMD CPD (copy-paste) + architecture; fails on any finding
+sbt fix     # apply scalafix rewrites and scalafmt formatting, write the packages' uses to wiremap/
 ```
+
+`sbt architecture`, a part of the check, reads which package of the compiler uses which from the compiled classes. It
+fails if a use breaks a rule in `wiremap/model.txt`, if packages use one another in a circle, if a package has no rule, or
+if `wiremap/` is not what the code gives. `docs/plans/architecture.md` has the packages and the reasons.
 
 `sbt check` runs as a **pre-commit hook** (`.githooks/pre-commit`; loading the sbt build sets
 `git config core.hooksPath .githooks` automatically). **CI** (`.github/workflows/ci.yml`, on
@@ -460,7 +464,7 @@ Mutation testing (stryker4s) shows what the tests miss: it changes the compiler'
 reports the changes no test notices. It runs on demand, for the files and suites you name, and is no gate:
 
 ```sh
-.claude/skills/improve-test-leverage/scripts/qa.sh mutate util/SourceFile.scala util.SourceFileSuite
+.claude/skills/improve-test-leverage/scripts/qa.sh mutate source/SourceFile.scala source.SourceFileSuite
 ```
 
 Benchmarks (JMH, `bench/`): `sbt "bench/Jmh/run -prof gc fixed.bench.FrontEndBench"` —
@@ -522,4 +526,4 @@ Core sources:
 
 ## License
 
-Copyright 2026 Constructive Programming. Licensed under the Apache License, Version 2.0 ([`LICENSE`](LICENSE)).
+Copyright 2026 Constructive Programming. MIT licensed ([`LICENSE`](LICENSE)). A program that `fixed` builds contains its runtime: give the text of `LICENSE` with the program if you pass it on.

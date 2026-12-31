@@ -1,7 +1,8 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.diagnostics.{DiagCode, Diagnostic}
+import fixed.driver.{CompilationUnit, Compiler}
+import fixed.source.SourceFile
 
 /** `E091` and `E093` (`spec/pattern_matching.md` Rules M6.1, M6.4.c; `spec/effects.md` §5.3; the owner's decision of
   * 2026-12-16, "point 3: A"): the specs' numbers, their messages, and suggestions that compile once pasted.

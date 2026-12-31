@@ -1,7 +1,7 @@
 package fixed.parsing
 
 import fixed.ast.{ResumptionKind, Trees}
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
 class MultishotParserSuite extends FunSuite with ParserTestSupport:

@@ -57,7 +57,9 @@ private[backend] object Lifted:
       case Expr.Let(x, Rhs.Closure(to.name, captures, _), b) => called(b, to, known + (x -> captures))
       case Expr.Let(x, Rhs.CallClosure(c, as, _), b)
           if known.contains(c) && x.ctype.slot == to.ret.slot =>
-        Expr.Let(x, Rhs.Call(to.name, known(c) ++ as, false), called(b, to, known))
+        FlatValues.apart(x.name, as)(ws =>
+          Expr.Let(x, Rhs.Call(to.name, known(c) ++ ws, false), called(b, to, known))
+        )
       case Expr.Let(x, r, b) => Expr.Let(x, r.mapBranches(called(_, to, known)), called(b, to, known))
       case Expr.Dup(x, b)    => Expr.Dup(x, called(b, to, known))
       case Expr.Drop(x, b)   => Expr.Drop(x, called(b, to, known))

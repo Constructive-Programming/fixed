@@ -257,14 +257,24 @@ private[parsing] object DeclParsers:
   private[parsing] def parseFnParam(s0: ParserState)(using Reporter): Parsed[Trees.FnParam] =
     val owns = s0.current.lexeme == "consume" && s0.peek(1).kind == TokenKind.LowerIdent
     val start = if owns then consume(s0)._1 else s0
-    parseBinder(start, "parameter name")((b, sp) => Trees.FnParam(b.copy(isConsume = owns), sp))
+    parseBinder(start, "parameter name", parseRequiredType)((b, sp) => Trees.FnParam(b.copy(isConsume = owns), sp))
+
+  /** `TypeExpr (else EffectBound)?` */
+  private def parseRequiredType(s0: ParserState)(using Reporter): Parsed[Tree] =
+    val (s1, ty) = parseTypeExpr(s0)
+    val (s2, effect) = s1.optionally(TokenKind.KwElse)(parseEffectBound)
+    (s2, effect.fold(ty)(e => Trees.OrElse(ty, e, span(s1.current.span, e.span))))
 
   /** `name : Type (= default)?` */
-  private[parsing] def parseBinder[B <: Trees.Binder](s0: ParserState, what: String)(
+  private[parsing] def parseBinder[B <: Trees.Binder](
+      s0: ParserState,
+      what: String,
+      tpe: ParserState => Reporter ?=> Parsed[Tree] = parseTypeExpr(_)
+  )(
       mk: (Trees.Binding, Span) => B
   )(using Reporter): Parsed[B] =
     val (s1, nameTok) = expect(s0, TokenKind.LowerIdent, what)
-    val (s4, (ty, default)) = parseTypedBinderTail(s1)
+    val (s4, (ty, default)) = parseTypedBinderTail(s1, tpe)
     (s4, mk(Trees.Binding(nameTok.lexeme, ty, default), span(nameTok.span, s4.current.span)))
 
   /** Shared tail of fn decls and cap methods: `(-> TypeExpr)? WithClause? (= FnBody)?`. FnBody is an inline-or-block expression. */
@@ -277,9 +287,12 @@ private[parsing] object DeclParsers:
     (s3, (returnType, withClause, body))
 
   /** Shared tail of fn params, `of (...)` value params and data fields: `: TypeExpr (= Expr)?`. */
-  private[parsing] def parseTypedBinderTail(s0: ParserState)(using Reporter): Parsed[(Tree, Option[Tree])] =
+  private[parsing] def parseTypedBinderTail(
+      s0: ParserState,
+      tpe: ParserState => Reporter ?=> Parsed[Tree] = parseTypeExpr(_)
+  )(using Reporter): Parsed[(Tree, Option[Tree])] =
     val (s1, _) = expect(s0, TokenKind.Colon, "`:`")
-    val (s2, ty) = parseTypeExpr(s1)
+    val (s2, ty) = tpe(s1)
     val (s3, default) = s2.optionally(TokenKind.Eq)(parseExpr)
     (s3, (ty, default))
 
@@ -421,7 +434,8 @@ private[parsing] object DeclParsers:
       /** Single-ctor sugar — synthesise one variant with the type's name. */
       val (s4, fields) = parseFieldList(s3)
       val variant = Trees.DataVariant(nameTok.lexeme, fields, span(nameTok.span, s4.current.span))
-      (s4, Trees.DataDecl(nameTok.lexeme, ofParams, List(variant), Nil, span(startTok.span, s4.current.span)))
+      val variants = List(ofItself(nameTok.lexeme, ofParams)(variant))
+      (s4, Trees.DataDecl(nameTok.lexeme, ofParams, variants, Nil, span(startTok.span, s4.current.span)))
     else if s3.current.kind == TokenKind.Eq || s3.current.kind == TokenKind.LBrace then
       val name = nameTok.lexeme
       val s4 = expectLineEnd(
@@ -434,8 +448,33 @@ private[parsing] object DeclParsers:
       )
       (s4, Trees.DataDecl(name, ofParams, Nil, Nil, span(startTok.span, s4.current.span)))
     else
-      val (s4, (variants, props)) = s3.optionalOrEmpty(TokenKind.Colon)(parseDataBody)
+      val (s4, (written, props)) = s3.optionalOrEmpty(TokenKind.Colon)(parseDataBody)
+      val variants = written.map(ofItself(nameTok.lexeme, ofParams))
       (s4, Trees.DataDecl(nameTok.lexeme, ofParams, variants, props, span(startTok.span, s4.current.span)))
+
+  /** `v`, a variant of the data type `name of params`, with that type in the place of each `Self` of its fields' types
+    * (`spec/type_system.md` §5.4), and `Self of B` with `B` for the last type parameters.
+    */
+  private def ofItself(name: String, params: List[Tree])(v: Trees.DataVariant): Trees.DataVariant =
+    def in(t: Tree): Tree = t match
+      case Trees.SelfType(other, at) =>
+        val last = other.toList.flatMap { case Trees.TupleArrowLhs(ts, _) => ts; case one => List(one) }.map(in)
+        val own = params.collect {
+          case Trees.FnParam(p, _, _, _) => Trees.PrimitiveType(p, at)
+          case Trees.NamedAlias(p, _, _) => Trees.TypeRef(p, None, at)
+          case Trees.TypeRef(p, _, _)    => Trees.TypeRef(p, None, at)
+        }
+        val (more, args) = own.foldRight((last.reverse, List.empty[Tree])) {
+          case (_: Trees.TypeRef, (b :: rest, all)) => (rest, b :: all)
+          case (p, (rest, all))                     => (rest, p :: all)
+        }
+        val of = args ++ more.reverse match
+          case Nil       => None
+          case List(one) => Some(one)
+          case several   => Some(Trees.TupleArrowLhs(several, at))
+        Trees.TypeRef(name, of, at)
+      case _ => Trees.mapChildren(t)(in)
+    v.copy(fields = v.fields.map(f => f.copy(f.binding.copy(typeAnn = in(f.typeAnn)))))
 
   private[parsing] def parseOptionalDataOfClause(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
     accept(s0, TokenKind.KwOf) match
@@ -462,9 +501,9 @@ private[parsing] object DeclParsers:
     if TypeParsers.isNamed(s) then parseFnParam(s)
     else
       s.current.kind match
-        case LiteralStart() =>
-          parseAtomExpr(s)
-        case _ =>
+        case LiteralStart()  => parseAtomExpr(s)
+        case TokenKind.Minus => parseUnaryExpr(s)
+        case _               =>
           parseTypeExpr(s) match
             /** An effect row as one `of` argument (`Resource of (Console + Log)`): `TypeRef + EffectBound...`. */
             case (s1, Trees.TypeRef(name, ofArg, sp)) if s1.current.kind == TokenKind.Plus =>

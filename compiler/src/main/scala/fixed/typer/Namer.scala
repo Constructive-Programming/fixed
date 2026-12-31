@@ -1,8 +1,12 @@
 package fixed.typer
 
+import cats.Traverse
 import fixed.ast.*
 import fixed.core.*
-import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
+import fixed.diagnostics.*
+import fixed.prover.{Obligation, Term}
+import fixed.source.Span
+import fixed.typer.Written.*
 
 /** The signature pass (`docs/plans/phase-3-typer.md` §4.2, §5.1). Enters one symbol per top-level
   * declaration, per member (variant, method, effect operation), per parameter and per type
@@ -56,7 +60,7 @@ object Namer:
       else
         externalModules.toList.foldLeft(stdlib) { case (c, (pkg, decls)) =>
           val (c1, names) = c.nested(SymbolId.Prelude) { ci =>
-            val (ci1, entered) = mapAccum(ci, decls)(enterTopLevel)
+            val (ci1, entered) = Traverse[List].mapAccumulate(ci, decls)(enterTopLevel)
             val flat = entered.flatten
             val ids = flat.collect { case (_, id) if id != SymbolId.Root => id }
             val tagged = ids.foldLeft(ci1.table)((t, id) => t.withPackage(id, pkg).markPublic(id))
@@ -69,10 +73,24 @@ object Namer:
 
     /** The prelude's and dependencies' written types are not checked again with each program's. */
     val program = base.copy(owner = SymbolId.Root, table = base.table.copy(written = Nil))
-    val (entered, decls) = mapAccum(program, items)(enterTopLevel)
+    val (entered, decls) = Traverse[List].mapAccumulate(program, items)(enterTopLevel)
     val typed = typeAll(entered, decls.flatten)
     val table = unshadowed(typed.table, typed.global)
-    (table.copy(scope = typed.global, prelude = stdlib.global, modules = base.modules), typed.diags.reverse)
+    (
+      table.copy(scope = typed.global, prelude = stdlib.global, modules = base.modules),
+      typed.diags.reverse ++ repeated(unit)
+    )
+
+  /** `T003` at each parameter of a `fn` or a lambda in `unit` with the name of one before it, but `_`
+    * (`spec/type_system.md` Rule 4.3.d): what is known of a parameter is known by its name.
+    */
+  private def repeated(unit: Tree): List[Diagnostic] =
+    Trees.subtrees(unit).collect {
+      case fn: Trees.FnLike    => fn.params.map(p => p.name -> p.span)
+      case l: Trees.LambdaExpr => l.params.map(p => p.name -> p.span)
+    }.flatMap(ps => ps.filter(_._1 != "_").diff(ps.distinctBy(_._1))).map((name, at) =>
+      Diagnostic(Severity.Error, DiagCode.T003, at, s"duplicate definition: parameter $name", None)
+    )
 
   /** A prelude declaration whose name a top-level declaration of the program takes is renamed
     * `prelude.<name>`: the backend names functions, generated code and tables after it, and the two
@@ -89,12 +107,13 @@ object Namer:
     val (builtin1, arrayId) = builtin0.bind("String", stringId).enter("Array", SymKind.Data, Type.UnitType, Span.NoSpan)
     val (withArray, _) = builtin1.nested(arrayId)(_.enter("A", SymKind.TypeParam, Type.UnitType, Span.NoSpan))
     val withBuiltins = withArray.bind("Array", arrayId)
-    val (preluded, preludeDecls) = mapAccum(withBuiltins, Stdlib.prelude)(enterTopLevel)
-    val (withModules, moduleDecls) = mapAccum(preluded, Stdlib.modules.toList) { case (c, (module, decls)) =>
-      val (c1, entered) = c.nested(SymbolId.Prelude)(mapAccum(_, decls)(enterTopLevel))
-      val names = entered.flatten.collect { case (_, id) if id != SymbolId.Root => c1.table(id).name -> id }.toMap
-      (c1.copy(modules = c1.modules.updated(module, names)), entered.flatten)
-    }
+    val (preluded, preludeDecls) = Traverse[List].mapAccumulate(withBuiltins, Stdlib.prelude)(enterTopLevel)
+    val (withModules, moduleDecls) =
+      Traverse[List].mapAccumulate(preluded, Stdlib.modules.toList) { case (c, (module, decls)) =>
+        val (c1, entered) = c.nested(SymbolId.Prelude)(Traverse[List].mapAccumulate(_, decls)(enterTopLevel))
+        val names = entered.flatten.collect { case (_, id) if id != SymbolId.Root => c1.table(id).name -> id }.toMap
+        (c1.copy(modules = c1.modules.updated(module, names)), entered.flatten)
+      }
 
     /** A signature with a generic function reads the prelude's `Cleanup` ([[Generics.generic]]). */
     val named = withModules.copy(table = withModules.table.copy(prelude = preluded.global))
@@ -132,12 +151,12 @@ object Namer:
       : (SymbolTable, List[Type], List[Diagnostic]) =
     val functions = trees.exists { case _: Trees.ArrowType => true; case _ => false }
     if !functions then
-      val (c, ts) = mapAccum(Ctx.at(table, frames, owner), trees)(typeOf)
+      val (c, ts) = Traverse[List].mapAccumulate(Ctx.at(table, frames, owner), trees)(typeOf)
       (c.table, ts, c.diags.reverse)
     else
       val at = trees.head.span
       val (t0, holder) = table.enter("function type", owner, SymKind.Local, Type.UnitType, at)
-      val (c, ts) = mapAccum(Ctx.at(t0, frames, holder), trees) { (ci, tree) =>
+      val (c, ts) = Traverse[List].mapAccumulate(Ctx.at(t0, frames, holder), trees) { (ci, tree) =>
         typeOf(ci, tree) match
           case (cj, a: Type.ArrowType) => anonymous(cj, a, tree.span)
           case other                   => other
@@ -243,9 +262,9 @@ object Namer:
         (c1, Nil)
       case t: Trees.SatisfiesDecl => (c, List(t -> SymbolId.Root))
       case t: Trees.FnDecl        => declare(c, t, t.name, SymKind.Fn)
-      case t: Trees.CapDecl       => declare(c, t, t.name, SymKind.Cap)
-      case t: Trees.DataDecl      => declare(c, t, t.name, SymKind.Data)
-      case t: Trees.EffectDecl    => declare(c, t, t.name, SymKind.Effect)
+      case t: Trees.CapDecl       => declare(c, t, t.name, SymKind.Cap, t.ofParams)
+      case t: Trees.DataDecl      => declare(c, t, t.name, SymKind.Data, t.ofParams)
+      case t: Trees.EffectDecl    => declare(c, t, t.name, SymKind.Effect, t.ofParams)
       case t: Trees.TypeAlias     => declare(c, t, t.name, SymKind.TypeAlias)
 
       /** Parse errors (also the unsupported `mod` and `pub`) declare no name.
@@ -253,13 +272,14 @@ object Namer:
         */
       case _ => (c, Nil)
 
-  private def declare(c: Ctx, tree: Tree, name: String, kind: SymKind): (Ctx, List[(Tree, SymbolId)]) =
+  private def declare(c: Ctx, tree: Tree, name: String, kind: SymKind, of: List[Tree] = Nil)
+      : (Ctx, List[(Tree, SymbolId)]) =
     val c1 = c.lookup(name).filter(c.table(_).owner == SymbolId.Root) match
       case Some(_) => c.error(DiagCode.T003, tree.span, s"duplicate definition: $name")
       case None    => c
     val (c2, id) = c1.enter(name, kind, Type.UnitType, tree.span)
     val c3 = if Trees.isPublic(tree) then c2.copy(table = c2.table.markPublic(id)) else c2
-    (c3.bind(name, id), List(tree -> id))
+    (ofClause(c3, id, of).bind(name, id), List(tree -> id))
 
   private def typeDecl(c: Ctx, tree: Tree, id: SymbolId): Ctx =
     val (c1, info) = c.nested(id) { ci =>
@@ -298,7 +318,7 @@ object Namer:
         case t: Trees.DataDecl                       => dataSignature(ci, t, id)
         case t: Trees.EffectDecl                     => effectSignature(ci, t, id)
         case Trees.TypeAlias(_, valueParams, rhs, _) =>
-          val (ci1, _) = mapAccum(ci, valueParams)(valueParam(_, _))
+          val (ci1, _) = Traverse[List].mapAccumulate(ci, valueParams)(valueParam(_, _))
 
           /** An alias names a refined type without establishing it: `E107` is for the places a value meets it. */
           rhs match
@@ -310,19 +330,16 @@ object Namer:
     }
     if id == SymbolId.Root then c1 else c1.copy(table = c1.table.refine(id, info))
 
-  /** Whether `fn` makes a capability: nothing calls it when the program runs. */
-  private def generates(fn: Trees.FnLike): Boolean =
-    fn.returnType.exists { case _: Trees.CapType => true; case _ => false }
-
-  /** A top-level `fn`'s signature, whose parameters and result may be refined; a cap-generating one's `prop` bodies are
-    * recorded (`spec/type_system.md` §6.3).
+  /** A top-level `fn`'s signature, whose parameters and result may be refined; what a cap-generating one is
+    * made from is recorded (`spec/type_system.md` §6.3).
     */
   private def topLevelFn(c: Ctx, fn: Trees.FnDecl, id: SymbolId): (Ctx, Type) =
     val (c1, t) = fnSignature(c, fn, anonymousBounds = true, refinable = true)
-    fn.returnType match
-      case Some(_: Trees.CapType) =>
-        (c1.copy(table = c1.table.generator(id, fixed.prover.Props.ofFn(fn))), t)
-      case _ => (c1, t)
+    if !generates(fn) then (c1, t)
+    else
+      val (c2, sum) = Traverse[List].mapAccumulate(c1, madeFrom(fn))(capBound)
+      val from = sum.flatten.collect { case r: Type.RefinementType => r }
+      (c2.copy(table = c2.table.generator(id, from)), t)
 
   /** `(params) -> ret with fx`. Parameters become `ValueParam` symbols in scope for the rest of the
     * signature (refinement calls such as `between(lo, hi)` refer to them).
@@ -330,10 +347,14 @@ object Namer:
   private def fnSignature(c: Ctx, fn: Trees.FnLike, anonymousBounds: Boolean, refinable: Boolean)
       : (Ctx, Type) =
     val c0 = fn.typeParamsHint.foldLeft(c)((ci, name) => introduce(ci, name, Nil, fn.span)._1)
-    val (c1, params) = mapAccum(c0, fn.params)((ci, p) =>
+    val (c1, params) = Traverse[List].mapAccumulate(c0, fn.params)((ci, p) =>
       refinedParam(ci, p, refinable).getOrElse(valueParam(ci, p, anonymousBounds))
     )
-    val written = fn.returnType.map(t => refinedType(c1, t).filter(_ => refinable).getOrElse(Refined(t, Nil)))
+    val written = fn.returnType.map(t =>
+      refinedType(c1, t).filter(r =>
+        refinable || selfType(r.base) && c.table(c.owner).kind == SymKind.StaticMethod
+      ).getOrElse(Refined(t, Nil))
+    )
     val (c2, ret) = written.fold((c1, Type.UnitType)) { r =>
       val (ci, rs) = refinements(c1, r)
       refinedBase(if rs.isEmpty then ci else ci.copy(table = ci.table.refined(c.owner, rs)), r, rs)
@@ -364,7 +385,7 @@ object Namer:
   private def anonymous(c: Ctx, t: Type, span: Span): (Ctx, Type) =
     t match
       case Type.IsBound(bs) =>
-        val (c1, inner) = mapAccum(c, bs)(anonymous(_, _, span))
+        val (c1, inner) = Traverse[List].mapAccumulate(c, bs)(anonymous(_, _, span))
         val (c2, id) = c1.enter(c1.table.render(Type.IsBound(inner)), SymKind.TypeParam, Type.IsBound(inner), span)
         (c2, Type.TypeRef(id, Nil))
       case _: Type.TypeRef | _: Type.CapRef | _: Type.TupleType | _: Type.ArrowType =>
@@ -376,21 +397,22 @@ object Namer:
     val (c1, fx) = withClause.fold((c, EffectRow.empty))(effects(c, _))
     (c1, Type.ArrowType(lhs, rhs, fx))
 
-  /** A parameter of a top-level `fn` whose type is refined by generator calls (`n: u64 is between(0, 9)`), or is a
+  /** A parameter of a top-level `fn` or of a capability's method whose type is refined by generator calls (`n: u64 is between(0, 9)`), or is a
     * function type with such parameters (`f: (u64 is below(n)) -> f64`): its type is the one without them, and the
     * refinements are recorded on it (`spec/effects.md` Rule E3.6.e), or on a parameter of `f` for each of the type. An
     * argument names an earlier parameter, of the `fn` or of the same function type, and in a capability's method `self`.
+    * A static member's parameter has only the latter.
     */
   private def refinedParam(c: Ctx, p: Trees.FnParam, refinable: Boolean): Option[(Ctx, Type)] =
-    if !refinable || p.default.nonEmpty then None
+    if p.default.nonEmpty then None
     else
-      refinedType(c, p.typeAnn).map { r =>
+      refinedType(c, p.typeAnn).filter(_ => refinable).map { r =>
         val (c1, rs) = refinements(c, r)
         val (c2, written) = refinedBase(c1, r, rs)
         val (ca, t) = anonymous(c2, written, p.span)
         val (c3, id) = param(ca, p, t)
         (c3.copy(table = c3.table.refined(id, rs)), t)
-      }.orElse(if c.table(c.owner).kind == SymKind.Fn then refinedInputs(c, p) else None)
+      }.orElse(if refinable || c.table(c.owner).kind == SymKind.StaticMethod then refinedInputs(c, p) else None)
 
   private def refinedInputs(c: Ctx, p: Trees.FnParam): Option[(Ctx, Type)] = p.typeAnn match
     case a: Trees.ArrowType =>
@@ -442,6 +464,7 @@ object Namer:
       Option.unless(caps.exists(primitive))(Refined(base(others), calls, open = true))
     val split = t match
       case Trees.IsBound((n: Trees.PrimitiveType) :: calls, _) if integer(n.name) => Some(Refined(n, calls))
+      case Trees.IsBound((n: Trees.SelfType) :: calls, _)                         => Some(Refined(n, calls))
       case Trees.TypeRef("Array", Some(of), span) if c.lookup("Array") == c.table.prelude.get("Array") =>
         refinedType(c, of).collect:
           case Refined(n: Trees.PrimitiveType, calls, _, _) =>
@@ -451,16 +474,15 @@ object Namer:
       case Trees.NamedAlias(name, caps, span) => open(caps)(Trees.NamedAlias(name, _, span))
       case Trees.IsBound(caps, span)          => open(caps)(Trees.IsBound(_, span))
       case _                                  => None
-    split.filter { r =>
-      r.calls.nonEmpty && r.calls.forall { case _: Trees.RefinementCall => true; case _ => false }
-    }
+    split.filter(r => r.calls.nonEmpty && r.calls.forall(refines))
 
-  /** A type parameter is refined only in a capability's method, where each call says what type it is. */
+  /** A type parameter is refined only in a member of a capability, where each call says what type it is. */
   private def refinable(c: Ctx, kind: SymKind): Boolean =
-    kind == SymKind.Data || kind == SymKind.TypeParam && c.table(c.owner).kind == SymKind.Method
+    kind == SymKind.Data ||
+      kind == SymKind.TypeParam && Set(SymKind.Method, SymKind.StaticMethod)(c.table(c.owner).kind)
 
   private def refinements(c: Ctx, of: Refined): (Ctx, List[Type.RefinementType]) =
-    val (c1, bounds) = mapAccum(c, of.calls)(capBound)
+    val (c1, bounds) = Traverse[List].mapAccumulate(c, of.calls)(capBound)
     (c1, bounds.flatten.collect { case r: Type.RefinementType => r.copy(elements = of.elements) })
 
   private def integer(name: String): Boolean = fixed.prover.VarType.integer(name).isDefined
@@ -477,8 +499,8 @@ object Namer:
 
   /** A cap's info is its `extends` chain; its methods are entered as members. */
   private def capSignature(c: Ctx, cap: Trees.CapDecl): (Ctx, Type) =
-    val (c1, _) = ofParams(c, cap.ofParams)
-    val (c2, _) = mapAccum(c1, cap.valueParams)(valueParam(_, _))
+    val c1 = ofParams(c, cap.ofParams)
+    val (c2, _) = Traverse[List].mapAccumulate(c1, cap.valueParams)(valueParam(_, _))
     val (ce, supers) = capBounds(noMerge(c2, cap.extendsList), cap.extendsList.map(withoutMerges))
     val c3 = unestablished(ce, supers, cap.span)
     val c4 = cap.body.foldLeft(c3.copy(table = c3.table.refine(c.owner, Type.IsBound(supers)))) { (ci, item) =>
@@ -527,12 +549,12 @@ object Namer:
 
   /** A data type's info is `TypeRef(self, typeParams)`; each variant is a constructor. */
   private def dataSignature(c: Ctx, data: Trees.DataDecl, id: SymbolId): (Ctx, Type) =
-    val (c1, params) = ofParams(c, data.ofParams)
-    val self = Type.TypeRef(id, params)
+    val c1 = ofParams(c, data.ofParams)
+    val self: Type.TypeRef = Type.TypeRef(id, c1.table.ownArguments(id))
     val c2 = data.variants.foldLeft(c1) { (ci, v) =>
       val (ci1, vid) = ci.enter(v.name, SymKind.Variant, Type.UnitType, v.span)
       val (ci2, info) = ci1.nested(vid) { cv =>
-        val (cv1, fields) = mapAccum(cv, v.fields) { (cf, f) =>
+        val (cv1, fields) = Traverse[List].mapAccumulate(cv, v.fields) { (cf, f) =>
           val (cf1, t) = typeOf(cf, f.typeAnn)
           val (cf2, fid) = cf1.enter(f.name, SymKind.Field, t, f.span)
           (if f.default.isDefined then cf2.copy(table = cf2.table.markDefaulted(fid)) else cf2, t)
@@ -542,7 +564,11 @@ object Namer:
       }
       ci2.copy(table = ci2.table.refine(vid, info))
     }
-    (c2, self)
+
+    /** Written with its defaults, so that each is checked as an argument (Rule 7.3.a). */
+    val (values, types) = self.args.splitAt(c2.table.defaultsOf(id).size)
+    val defaults = values.zip(c2.table.defaultsOf(id)).map((p, d) => d.getOrElse(p))
+    (if defaults == values then c2 else c2.wrote(Type.TypeRef(id, defaults ++ types), data.span), self)
 
   /** `T005` for a field of `v` that holds a function which each call chooses a type for, alone or inside another type
     * (Rule 5.1.4, OQ-T8).
@@ -553,7 +579,7 @@ object Namer:
         case _: Type.ArrowType                                   => List(t)
         case _ if !t.any { case _: TypeF.ArrowTypeF[?] => true } => List(t)
         case _                                                   => t.children.flatMap(functions)
-    val (own, types) = mapAccum(c, fields)(anonymous(_, _, v.span))
+    val (own, types) = Traverse[List].mapAccumulate(c, fields)(anonymous(_, _, v.span))
     val parts = types.map(functions)
     val each = Generics.scoped(own.table, c.owner, parts.flatten)._2.iterator
     v.fields.zip(parts).foldLeft(c) { case (ci, (f, ps)) =>
@@ -563,13 +589,13 @@ object Namer:
     }
 
   private def effectSignature(c: Ctx, eff: Trees.EffectDecl, id: SymbolId): (Ctx, Type) =
-    val (c1, params) = ofParams(c, eff.ofParams)
+    val c1 = ofParams(c, eff.ofParams)
     val c2 = eff.members.foldLeft(c1) { (ci, m) =>
       m match
         case op: Trees.FnLike => member(ci, op, SymKind.Operation)._1
         case _                => ci
     }
-    (c2, Type.TypeRef(id, params))
+    (c2, Type.TypeRef(id, c1.table.ownArguments(id)))
 
   /** Enter a method, operation or nested `fn` and type its signature in its own frame. */
   private def member(c: Ctx, fn: Trees.FnLike, kind: SymKind): (Ctx, SymbolId) =
@@ -582,35 +608,32 @@ object Namer:
     }
     (c2.copy(table = c2.table.refine(id, info)), id)
 
-  private def primitive(t: Tree): Boolean = t match
-    case _: Trees.PrimitiveType => true
-    case _                      => false
-
-  private def refines(t: Tree): Boolean = t match
-    case _: Trees.RefinementCall => true
-    case _                       => false
+  /** The `of` clause of `id`, recorded before any type is read, so that one that names `id` has all its arguments
+    * wherever `id` is declared. The default of a value parameter is a literal.
+    */
+  private def ofClause(c: Ctx, id: SymbolId, params: List[Tree]): Ctx =
+    val (c1, clause) = Traverse[List].mapAccumulate(c, params) {
+      case (ci, Trees.FnParam(name, _, Some(d), _)) =>
+        val term = literalTerm(d)
+        val cj =
+          if term.isDefined then ci else ci.error(DiagCode.T005, d.span, s"the default of $name is not a literal")
+        (cj, OfParam.OfValue(term))
+      case (ci, _: Trees.FnParam) => (ci, OfParam.OfValue(None))
+      case (ci, _)                => (ci, OfParam.OfType)
+    }
+    c1.copy(table = c1.table.recordClause(id, clause))
 
   /** An `of (...)` declaration list: bare names and `N is C` introduce type variables, value
-    * parameters become `ValueParam`s. Returns the type parameters, in order.
+    * parameters become `ValueParam`s.
     */
-  private def ofParams(c: Ctx, params: List[Tree]): (Ctx, List[Type]) =
-    val (c1, ts) = mapAccum(c, params) { (ci, p) =>
+  private def ofParams(c: Ctx, params: List[Tree]): Ctx =
+    params.foldLeft(c) { (ci, p) =>
       p match
-        case fp: Trees.FnParam                                          => (valueParam(ci, fp)._1, None)
+        case fp: Trees.FnParam                                          => valueParam(ci, fp)._1
         case Trees.TypeRef(name, None, span) if ci.lookup(name).isEmpty =>
-          val (ci1, id) = introduce(ci, name, Nil, span)
-          (ci1, Some(Type.TypeRef(id, Nil)))
-        case other =>
-          val (ci1, t) = typeOf(ci, other)
-          (ci1, Some(t))
+          introduce(ci, name, Nil, span)._1
+        case other => typeOf(ci, other)._1
     }
-
-    /** Rule 7.3.a: trailing value parameters with a default may be left out where the type is applied. */
-    val least = params.lastIndexWhere {
-      case fp: Trees.FnParam => fp.default.isEmpty
-      case _                 => true
-    } + 1
-    (c1.copy(table = c1.table.recordArity(c.owner, least, params.size)), ts.flatten)
 
   private def typeOf(c: Ctx, tree: Tree): (Ctx, Type) =
     tree match
@@ -655,7 +678,7 @@ object Namer:
       /** A parameter list is a list, not a tuple: no limit on its size (Rule 5.12). */
       case Trees.ArrowType(lhs, rhs, withClause, _, _) =>
         val (c1, params) = lhs match
-          case Trees.TupleArrowLhs(types, _) => mapAccum(c, types)(typeOf)
+          case Trees.TupleArrowLhs(types, _) => Traverse[List].mapAccumulate(c, types)(typeOf)
           case _: Trees.UnitType             => (c, Nil)
           case single                        =>
             val (ci, t) = typeOf(c, single)
@@ -663,7 +686,7 @@ object Namer:
         val (c2, r) = typeOf(c1, rhs)
         arrow(c2, Type.TupleType(params), r, withClause)
       case Trees.TupleArrowLhs(types, span) =>
-        val (c1, ts) = mapAccum(c, types)(typeOf)
+        val (c1, ts) = Traverse[List].mapAccumulate(c, types)(typeOf)
         tupleArity(ts.size) match
           case Some(m) => (c1.error(DiagCode.T031, span, m), Type.NeverType)
           case None    => (c1, Type.TupleType(ts))
@@ -674,7 +697,7 @@ object Namer:
             val (c1, ts) = typeArgs(c, Some(a))
             (c1, Type.CapType(Some(ts match { case List(t) => t; case _ => Type.TupleType(ts) })))
           case Some(Trees.CapReturnSpec.Extends(caps)) =>
-            val (c1, bounds) = mapAccum(c, caps)(capBound)
+            val (c1, bounds) = Traverse[List].mapAccumulate(c, caps)(capBound)
             (c1, Type.CapType(Some(Type.IsBound(bounds.flatten))))
       case Trees.ParenTypeApp(inner, ofArg, span) =>
         val (c0, t) = typeOf(c, inner)
@@ -685,7 +708,9 @@ object Namer:
           case _                                   => c0
         val (c2, args) = typeArgs(c1, Some(ofArg))
         t match
-          case Type.TypeRef(id, Nil)   => (c2.wrote(Type.TypeRef(id, args), span), Type.TypeRef(id, args))
+          case Type.TypeRef(id, Nil) =>
+            val applied = reference(c2, id, args)
+            (c2.wrote(applied, span), applied)
           case Type.CapRef(id, Nil, _) => (c2.wrote(Type.CapRef(id, args), span), Type.CapRef(id, args))
           case _: Type.PrimType | Type.UnitType | Type.NeverType | _: Type.TupleType | _: Type.ArrowType |
               _: Type.TypeRef | _: Type.CapRef =>
@@ -696,20 +721,18 @@ object Namer:
       case row: Trees.EffectRow =>
         val (c1, fx) = effects(c, row)
         (c1, rowArgument(c1, fx.effects))
-      case _: Trees.IntLit | _: Trees.FloatLit | _: Trees.StringLit | _: Trees.CharLit | _: Trees.BoolLit =>
-        val (c1, term) = symbolicTerm(c, tree)
-        (c1, term.fold(Type.NeverType)(Type.ValueArg(_)))
 
       /** Gap nodes were already reported by the parser. */
       case _: Trees.Error => (c, Type.NeverType)
       case other          =>
-        (c.error(DiagCode.T005, other.span, "not supported in type position yet"), Type.NeverType)
+        val unsupported = (c.error(DiagCode.T005, other.span, "not supported in type position yet"), Type.NeverType)
+        literalTerm(other).fold(unsupported)(v => (c, Type.ValueArg(v)))
 
   /** `of A` / `of (A, B)` / `of ()` as an argument list. */
   private def typeArgs(c: Ctx, ofArg: Option[Tree]): (Ctx, List[Type]) =
     ofArg match
       case None                                => (c, Nil)
-      case Some(Trees.TupleArrowLhs(types, _)) => mapAccum(c, types)(typeOf)
+      case Some(Trees.TupleArrowLhs(types, _)) => Traverse[List].mapAccumulate(c, types)(typeOf)
       case Some(t)                             =>
         val (c1, ty) = typeOf(c, t)
         (c1, List(ty))
@@ -725,7 +748,7 @@ object Namer:
 
   /** A resolved name: a cap becomes `CapRef`, with the block `names` written on it, anything else `TypeRef`. */
   private def reference(c: Ctx, id: SymbolId, args: List[Type], names: Names = Names.none): Type =
-    c.table.capability(id).fold[Type](Type.TypeRef(id, args))(Type.CapRef(_, args, names))
+    c.table.capability(id).fold[Type](Type.TypeRef(id, c.table.arranged(id, args)))(Type.CapRef(_, args, names))
 
   /** One entry of an `is` / `extends` / alias chain: a capability, a refinement call, a primitive or
     * a named type. Returns `None` (after reporting) when unresolvable.
@@ -740,7 +763,7 @@ object Namer:
             (c1.error(DiagCode.T005, span, s"a block of ${c1.table(id).name}, which is not a capability"), None)
           case other => other
       case Trees.RefinementCall(name, args, span) =>
-        val (c1, terms) = mapAccum(c, args)(symbolicTerm)
+        val (c1, terms) = Traverse[List].mapAccumulate(c, args)(symbolicTerm)
         c1.resolve(name, span, "capability generator")(Type.RefinementType(_, terms.flatten))
       case Trees.PrimitiveType(name, span) => (c.reservedName(name, span), Some(Type.PrimType(name)))
       case other                           =>
@@ -748,7 +771,7 @@ object Namer:
 
   /** The items of a block; the other member's capability of a merge item resolved (`T001`, `T005`). */
   private def blockNames(c: Ctx, items: List[Tree]): (Ctx, Names) =
-    val (c1, resolved) = mapAccum(c, items.collect { case i: Trees.AdaptItem => i }) { (ci, item) =>
+    val (c1, resolved) = Traverse[List].mapAccumulate(c, items.collect { case i: Trees.AdaptItem => i }) { (ci, item) =>
       item.merge match
         case None              => (ci, Some(Names.Item(item.member, item.rename, item.span)))
         case Some((cap, name)) =>
@@ -774,7 +797,7 @@ object Namer:
 
   /** The entries of a sum as written, a capability written twice with a block on either reported. */
   private def capBounds(c: Ctx, caps: List[Tree]): (Ctx, List[Type]) =
-    val (c1, bounds) = mapAccum(c, caps)(capBound)
+    val (c1, bounds) = Traverse[List].mapAccumulate(c, caps)(capBound)
     val all = bounds.flatten
     val merging = all.exists { case r: Type.CapRef => r.names.merges.nonEmpty; case _ => false }
     val c2 = if merging then c1.wrote(Type.IsBound(all), caps.head.span) else c1
@@ -787,12 +810,6 @@ object Namer:
         ci.error(DiagCode.T005, i.span, "a merge item is written in a bound, not in `extends`")
       case (ci, _) => ci
     }
-
-  /** A summand of `extends` without its merge items, which [[noMerge]] reported. */
-  private def withoutMerges(t: Tree): Tree = t match
-    case a: Trees.AdaptedCap =>
-      a.copy(items = a.items.filter { case i: Trees.AdaptItem => i.merge.isEmpty; case _ => true })
-    case other => other
 
   /** `T003` where a sum writes one capability twice, with a block on either: they are one summand
     * (Rule 6.2), whose names a single block states.
@@ -830,32 +847,59 @@ object Namer:
 
   /** Where a refinement is established. */
   private[typer] val places = "the compiler establishes a refinement by generator calls only on a parameter of a " +
-    "top-level fn or of a capability's method, without a default, on a parameter of a top-level fn's function type, " +
-    "and on the result of either, so far"
+    "top-level fn or of a capability's method, without a default, on a parameter of the function type of one or of a " +
+    "static member's, and on the result of a top-level fn or of a method, so far"
+
+  /** Arithmetic in an argument of a refinement (`spec/type_system.md` Rule 6.3.3): of integer literals it is one, any
+    * other stands as written, for the prover.
+    */
+  private def arithmetic(c: Ctx, op: Trees.BinOperator, a: Tree, b: Tree, span: Span): (Ctx, Option[SymbolicTerm]) =
+    import SymbolicTerm.{LitInt, Op}
+    def operand(ci: Ctx, t: Tree) = symbolicTerm(ci, t) match
+      case (cj, Some(v)) if !whole(cj, v) =>
+        (cj.error(DiagCode.T005, t.span, "arithmetic in a refinement argument is on integers"), None)
+      case other => other
+    val (c1, x) = operand(c, a)
+    val (c2, y) = operand(c1, b)
+    val divides = op == Trees.BinOperator.Div || op == Trees.BinOperator.Mod
+    x.zip(y).fold((c2, None)) {
+      case (_, LitInt(w)) if divides && w == 0 =>
+        (c2.error(DiagCode.T025, span, "constant arithmetic: division by zero"), None)
+      case (LitInt(v), LitInt(w)) =>
+        (c2, Obligation.constant(Conditions.arithmetic(op)(Term.Const(v), Term.Const(w))).map(LitInt(_)))
+      case (_, _: (SymbolicTerm.BoundVar | Op)) if divides =>
+        (c2.error(DiagCode.T005, b.span, "a refinement argument divides by a constant only"), None)
+      case (v, w) => (c2, Some(Op(Conditions.inType(op), v, w)))
+    }
+
+  /** Whether `v` is a whole number: a literal, arithmetic, or a parameter of an integer type. */
+  private def whole(c: Ctx, v: SymbolicTerm): Boolean = v match
+    case _: (SymbolicTerm.LitInt | SymbolicTerm.Op) => true
+    case SymbolicTerm.BoundVar(p)                   => Members.expandAliases(c.table, List(c.table(p).info)).exists {
+        case Type.PrimType(n) => integer(n)
+        case _                => false
+      }
+    case _ => false
 
   /** A refinement-call argument as a symbolic term. */
   private def symbolicTerm(c: Ctx, tree: Tree): (Ctx, Option[SymbolicTerm]) =
-    tree match
-      case Trees.IntLit(v, _)                                            => (c, Some(SymbolicTerm.LitInt(v)))
-      case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(v, _), _) => (c, Some(SymbolicTerm.LitInt(-v)))
-      case Trees.FloatLit(v, _)                                          => (c, Some(SymbolicTerm.LitFloat(v)))
-      case Trees.BoolLit(v, _)                                           => (c, Some(SymbolicTerm.LitBool(v)))
-      case Trees.StringLit(v, _)                                         => (c, Some(SymbolicTerm.LitString(v)))
-      case Trees.CharLit(v, _)                                           => (c, Some(SymbolicTerm.LitChar(v)))
-      case Trees.Ident(name, span)                                       =>
+    Trees.bare(tree) match
+      case t if literalTerm(t).isDefined => (c, literalTerm(t))
+      case Trees.Ident(name, span)       =>
         c.resolve(name, span, "value")(identity) match
           case (c1, Some(id)) if !Set(SymKind.ValueParam, SymKind.Local)(c1.table(id).kind) =>
             (c1.error(DiagCode.T005, span, s"refinement argument $name is not a parameter"), None)
           case (c1, id) => (c1, id.map(SymbolicTerm.BoundVar(_)))
+      case Trees.BinOp(op, a, b, span) if Conditions.arithmetic.contains(op) => arithmetic(c, op, a, b, span)
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, span)                   =>
+        arithmetic(c, Trees.BinOperator.Sub, Trees.IntLit(0, span), a, span)
       case other =>
-        (c.error(DiagCode.T005, other.span, "refinement argument must be a literal or a parameter"), None)
+        val what = "refinement argument must be a literal, a parameter or arithmetic on these"
+        (c.error(DiagCode.T005, other.span, what), None)
 
   /** A `with` clause: its effect row. */
   private def effects(c: Ctx, tree: Tree): (Ctx, EffectRow) =
-    val bounds = tree match
-      case Trees.WithClause(row, _) => effectList(row)
-      case other                    => effectList(other)
-    val (c1, resolved) = mapAccum(c, bounds) {
+    val (c1, resolved) = Traverse[List].mapAccumulate(c, effectList(tree)) {
       case (ci, Trees.EffectBound(name, ofArg, span)) =>
         ci.lookup(name).filter(ci.table(_).kind != SymKind.TypeParam) match
           case Some(_) =>
@@ -909,11 +953,6 @@ object Namer:
       case _                                                            => Nil
     if c.table(e.sym).kind != SymKind.TypeAlias then List(e)
     else Some(parts(c.table(e.sym).info)).filter(_.nonEmpty).getOrElse(List(e))
-
-  private def effectList(row: Tree): List[Tree] =
-    row match
-      case Trees.EffectRow(effects, _) => effects
-      case single                      => List(single)
 
   /** Bind type variable `name` with `bounds`. Re-stating a variable of the current signature
     * (`-> N is positive()`) adds the bounds to it; re-binding an outer or global name is an error.

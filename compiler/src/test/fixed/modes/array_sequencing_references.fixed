@@ -1,0 +1,49 @@
+use std.io.Console
+
+// `Sequencing` of an array whose elements are references: a string, a list, a function, an array and a record too large
+// to be flat (`array_sequencing` has the flat ones, and says what `shared` and `alone` are for).
+data Large:
+    Large(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, name: String)
+
+fn texts(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
+fn large(n: u64) -> Large = Large.Large(n, 1, 2, 3, 4, 5, 6, 7, n.show())
+
+fn joined(parts: List of String, by: String) -> String = parts.fold("", (all, p) -> if all == "": p else: all.concat(by).concat(p))
+fn line(parts: List of String) -> () with Console = Console.printLine(joined(parts, ", "))
+
+fn text(xs: Array of A, f: A -> String) -> String =
+    let one = (i: u64) -> xs.get(i).fold(f, () -> "-")
+    joined([xs.size().show(), one(0), one(1), one(2)], " ")
+
+// In generic code: the witness of `A` says how large an element is and what it holds.
+fn first(xs: Array of A, f: A -> String) -> String = xs.head().fold(f, () -> "none")
+fn second(xs: Array of A, f: A -> String) -> String = xs.tail().head().fold(f, () -> "none")
+fn onto(x: A, xs: Array of A) -> Array of A = Sequencing.cons(x, xs)
+fn nothing(_like: Array of A) -> Array of A = Sequencing.empty
+
+// Through the table of a type parameter.
+fn turned(xs: S is Sequencing of A) -> S = xs.head().fold((h) -> S.cons(h, xs.tail().tail()), () -> S.empty)
+
+rec fn drained(xs: Array of A, left: u64) -> u64 = if left == 0: xs.size() else: drained(xs.tail(), left - 1)
+
+fn shared(xs: Array of A, x: A, f: A -> String) -> () with Console =
+    line([first(xs, f), second(xs, f), text(xs.tail(), f), text(onto(x, xs), f), text(turned(xs), f)])
+    line([text(xs, f), text(nothing(xs), f), text(nothing(xs).tail(), f), text(onto(x, nothing(xs)), f)])
+
+fn alone(make: () -> Array of A, x: A, f: A -> String) -> () with Console =
+    line([text(make().tail(), f), text(onto(x, make()), f), text(onto(x, make().tail().tail()), f), drained(make(), 2).show(), drained(make(), 5).show()])
+
+fn both(make: () -> Array of A, x: A, f: A -> String) -> () with Console =
+    shared(make(), x, f)
+    alone(make, x, f)
+
+// A tail of another type gives its elements to an array made once.
+fn from(x: A, xs: List of A) -> Array of A = Sequencing.cons(x, xs)
+
+fn main() -> () with Console =
+    both(() -> Updating.tabulate(3, (i) -> "s".concat(i.show())), "nine", (s) -> s)
+    both(() -> Updating.tabulate(3, (i) -> [i, i.wrappingAdd(1)]), [9], (l) -> l.show())
+    both(() -> Updating.tabulate(3, (i) -> (n: u64) -> n.wrappingAdd(i)), (n) -> n.wrappingMul(9), (f) -> f(10).show())
+    both(() -> Updating.tabulate(3, (i) -> onto("in", texts(i))), texts(1), (a) -> a.show())
+    both(() -> Updating.tabulate(3, large), large(9), (l) -> l.show())
+    Console.printLine(from(large(1), [large(2)]).show())

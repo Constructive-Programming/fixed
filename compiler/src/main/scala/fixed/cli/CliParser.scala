@@ -6,7 +6,7 @@ import scala.annotation.tailrec
 
 import dev.constructive.eo.edit.*
 import fixed.backend.{Constants, Mode, Steps}
-import fixed.typer.SpecificityMode
+import fixed.specificity.SpecificityMode
 
 /** Pure command-line parser and validator for `fixed`.
   *

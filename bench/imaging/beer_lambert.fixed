@@ -1,5 +1,5 @@
 // Beer-Lambert: detector counts, raw little-endian `u16` on standard input, to line integrals `-log(I / I0)`,
-// one image row after another, then their sum. Measures binary input (`readAll`, `u16Le`) and a float kernel of one
+// one image row after another, then their sum. Measures binary input (`readAll`, `U16s`) and a float kernel of one
 // input and one output per pixel. No count is 0 (`c/beer_lambert.gen.c` writes them).
 // Size: the number of counts, half the input's bytes; input: 4,194,304 counts
 use std.io.Console
@@ -12,11 +12,11 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, build(i + 1))
     )
 
-fn main() -> () with Console + Overflow + OutOfBounds =
-    let raw = Console.readAll()
-    let n = raw.size() / 2
-    let lines = lineIntegrals(raw, n)
-    Console.printLine(upto(n).fold(0.0, (acc, i) -> acc + lines.at(i)).show())
+type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
 
-fn lineIntegrals(raw: Bytes, n: u64) -> is RandomAccess of (f64, u64) + Updating of (f64, u64) with Overflow + OutOfBounds =
-    Updating.tabulate(n, (i) -> -((raw.u16Le(i * 2).toF64() / 65535.0).log()))
+fn lineIntegrals(counts: is RandomAccess of (u16, u64)) -> Line =
+    Updating.tabulate(counts.size(), (i) -> -((counts.at(i).toF64() / 65535.0).log()))
+
+fn main() -> () with Console =
+    let lines = lineIntegrals(U16s.U16s(Console.readAll()))
+    Console.printLine(upto(lines.size()).fold(0.0, (acc, i) -> acc + lines.at(i)).show())

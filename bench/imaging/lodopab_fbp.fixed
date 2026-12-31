@@ -8,6 +8,8 @@ use std.io.Console
 
 type Image = Grid of f64
 type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
+type Values = RandomAccess of (f64, u64)
+type Samples = RandomAccess of (f32, u64)
 
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i, build) ->
@@ -17,9 +19,16 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, build(i + 1))
     )
 
-// The `f32` values of `raw` from the one at `start`, as an image.
-fn readImage(raw: Bytes, start: u64, width: u64, height: u64) -> Image with Overflow + OutOfBounds =
-    Grid.tabulate(width, height, (x, y) -> raw.f32Le((start + y * width + x) * 4).toF64())
+// Row `y` of `h` rows of `w` cells, and cell `x` of it, lie within the `w * h` cells.
+prop rowFits: forall (x: N is Integral, w: N, y: N, h: N) -> x < w && y < h && 0 <= w implies y * w + x < w * h
+
+fn atLeast(n: u64) -> cap of Samples =
+    prop enough: n <= Self.size()
+
+// The `values` from the one at `start`, as an image.
+fn readImage(start: u64, width: u64, height: u64, values: is Samples + atLeast(start + width * height) else OutOfBounds)
+    -> Image with Overflow =
+    Grid.tabulate(width, height, (x, y) -> values.at(start + y * width + x).toF64())
 
 // Half the side of the image and half the length of the detector, its diagonal, in metres.
 fn halfSide() -> f64 = 0.13
@@ -37,7 +46,7 @@ fn ramLak(n: u64, step: f64) -> Line =
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(sino: Image, step: f64) -> Image with Overflow + OutOfBounds =
+fn filtered(sino: Image, step: f64) -> Image with Overflow =
     let n = sino.width
     let h = ramLak(n, step)
     Grid.tabulate(n, sino.height, (d, k) ->
@@ -52,7 +61,7 @@ fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).cos())
 fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).sin())
 
 // The image of side n; the data set's first axis, the row here, is the one the cosine goes with.
-fn backProjected(q: Image, n: u64, step: f64) -> Image with Overflow + OutOfBounds =
+fn backProjected(q: Image, n: u64, step: f64) -> Image with Overflow =
     let angles = q.height
     let (cs, sn) = (cosines(angles), sines(angles))
     let last = (q.width - 1).toF64()
@@ -70,8 +79,14 @@ fn backProjected(q: Image, n: u64, step: f64) -> Image with Overflow + OutOfBoun
         ) * scale
     )
 
+fn sameSizeAs(a: Values) -> cap of Values =
+    prop long: Self.size() == a.size()
+
+fn notEmpty() -> cap of Values =
+    prop some: Self.size() > 0
+
 // The peak signal-to-noise ratio of `a` against `truth`, in decibels.
-fn psnr(a: RandomAccess of (f64, u64), truth: RandomAccess of (f64, u64)) -> f64 with OutOfBounds =
+fn psnr(a: Values, truth: is Values + notEmpty() + sameSizeAs(a) else OutOfBounds) -> f64 =
     let n = truth.size()
     let most = upto(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
     let least = upto(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
@@ -82,11 +97,11 @@ fn psnr(a: RandomAccess of (f64, u64), truth: RandomAccess of (f64, u64)) -> f64
     10.0 * ((most - least) * (most - least) * n.toF64() / sum).log() / (10.0).log()
 
 fn main() -> () with Console + Overflow + OutOfBounds =
-    let raw = Console.readAll()
+    let values = F32s.F32s(Console.readAll())
     let (angles, detectors) = (1000, 513)
     let side = 362
     let step = 2.0 * halfDetector() / detectors.toF64()
-    let sino = readImage(raw, 0, detectors, angles)
-    let truth = readImage(raw, angles * detectors, side, side)
+    let sino = readImage(0, detectors, angles, values)
+    let truth = readImage(angles * detectors, side, side, values)
     let image = backProjected(filtered(sino, step), side, step)
     Console.printLine(psnr(image.pixels, truth.pixels).show())

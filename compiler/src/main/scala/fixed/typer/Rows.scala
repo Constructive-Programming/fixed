@@ -1,7 +1,9 @@
 package fixed.typer
 
+import cats.Traverse
 import fixed.core.*
-import fixed.util.{DiagCode, Span, mapAccum}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** The row of a function type inside another type at `at`, and what it got beside to fit a wider one. */
 final case class Widened(row: EffectRow, more: EffectBound, at: Span)
@@ -94,10 +96,10 @@ private[typer] object Rows:
             (s1.copy(widened = Widened(f.fx, fx.effects.last, at) :: s1.widened), wide)
           case other => other
       case Type.TupleType(items) =>
-        val (s1, opened) = mapAccum(s, items)(part(_, _, offered, at))
+        val (s1, opened) = Traverse[List].mapAccumulate(s, items)(part(_, _, offered, at))
         (s1, Type.TupleType(opened))
       case Type.TypeRef(data, args) =>
-        val (s1, opened) = mapAccum(s, args.zip(Variance.of(s.symbols, data))) {
+        val (s1, opened) = Traverse[List].mapAccumulate(s, args.zip(Variance.of(s.symbols, data))) {
           case (si, (a, Variance.Out)) => part(si, a, offered, at)
           case (si, (a, Variance.In))  => part(si, a, !offered, at)
           case (si, (a, _))            => (si, a)
@@ -127,6 +129,15 @@ private[typer] object Rows:
   private def resumes(s: TyperState, effect: SymbolId): Boolean =
     val operations = s.symbols.membersOf(effect).filter(_.kind == SymKind.Operation)
     s.symbols(effect).kind == SymKind.Effect && operations.exists(o => !Members.abortive(s.symbols, effect, o.name))
+
+  /** What to say where effect `e` is not declared: of `Diverge`, which knots of the program perform it (Rule 7.4.n). */
+  def undeclared(s: TyperState, e: EffectBound): Option[String] =
+    if Effects.diverge(s).effects.contains(e) then
+      val knots = s.knots.toList.sortBy(_.toInt).map(s.symbols(_)).map(k => s"`${s.symbols(k.owner).name}.${k.name}`")
+      Option.when(knots.nonEmpty)(
+        s"what uses ${knots.mkString(" or ")} performs `Diverge`: a function can be given itself there"
+      )
+    else hint(s, e.args)
 
   /** What to write where one of the types `ts` that do not agree has the unnamed row variable. */
   def hint(s: TyperState, ts: List[Type]): Option[String] =
@@ -166,7 +177,7 @@ private[typer] object Variance:
   def of(symbols: SymbolTable, data: SymbolId): List[Variance] = in(symbols, data, Set.empty)
 
   private def in(symbols: SymbolTable, data: SymbolId, open: Set[SymbolId]): List[Variance] =
-    val params = symbols.typeParamsOf(data)
+    val params = symbols.parametersOf(data)
     val fields = if symbols(data).kind != SymKind.Data then Nil
     else symbols.variantsOf(data).toList.flatMap(v => symbols.fieldsOf(v.id).map(_.info))
     val within = open + data

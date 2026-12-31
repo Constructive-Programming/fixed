@@ -116,12 +116,12 @@ object Resources:
     */
   def releaseRow(symbols: SymbolTable, data: SymbolId, args: List[Type]): Option[Type] =
     resourceCap(symbols).flatMap(res => satisfied(symbols, data, res)).collect { case List(row) =>
-      row.substituted(symbols.typeParamsOf(data).zip(args).toMap)
+      row.substituted(symbols.argumentsOf(data, args))
     }
 
   /** [[releaseRow]] of data type `data` at its own type parameters. */
   def ownReleaseRow(symbols: SymbolTable, data: SymbolId): Option[Type] =
-    releaseRow(symbols, data, symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil)))
+    releaseRow(symbols, data, symbols.ownArguments(data))
 
   /** The effects among `effects` that the `release` of some data type may perform; a row variable stands for any. */
   def released(symbols: SymbolTable, effects: List[SymbolId]): Set[SymbolId] =
@@ -190,7 +190,7 @@ object Resources:
       case Type.TupleType(items)                  => items.flatMap(instantiate(sums, _))
       case p @ Type.TypeRef(s, Nil) if isParam(s) => cleanup.toList.map(EffectBound(_, List(p)))
       case Type.TypeRef(d, args) if isData(d)     =>
-        val sub = symbols.typeParamsOf(d).zip(args).toMap
+        val sub = symbols.argumentsOf(d, args)
         sums(d).flatMap {
           case EffectBound(c, List(Type.TypeRef(p, Nil))) if cleanup.contains(c) && sub.contains(p) =>
             instantiate(sums, sub(p))

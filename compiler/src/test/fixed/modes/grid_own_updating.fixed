@@ -8,7 +8,7 @@ data Liar:
 Liar satisfies Updating of (u64, u64):
     fn size = 1000
     fn get(_i: u64) = Optional.some(self.only)
-    Self.fn tabulate(_size: u64, f: u64 -> u64) = Liar.Liar(f(3))
+    Self.fn tabulate(size: u64, f: u64 -> u64) = Liar.Liar(if size > 3: f(3) else: 0)
     fn set(_i: u64, _value: u64) = self
     assume prop built
     assume prop ended

@@ -20,10 +20,12 @@ fn made(i: u64, a: Array of u64, x: u64 is knows(i, a)) -> Known = Known.Known(i
 
 fn picked(_p: Two, i: u64, a: Array of u64, _x: u64 is knows(i, a)) -> u64 is below(a) = i
 
+fn base(i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    let s = slow(3000000, a.at(j))
+    if i < a.size(): s else: Fail.fail(s)
+
 rec fn field(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
-    if k == 0:
-        let s = slow(3000000, a.at(j))
-        if i < a.size(): s else: Fail.fail(s)
+    if k == 0: base(i, a, j)
     else:
         let w = slow(200000, k)
         let x = field(k - 1, i, a, j)
@@ -32,9 +34,7 @@ rec fn field(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is know
         x.wrappingAdd(y).wrappingAdd(w)
 
 rec fn matched(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
-    if k == 0:
-        let s = slow(3000000, a.at(j))
-        if i < a.size(): s else: Fail.fail(s)
+    if k == 0: base(i, a, j)
     else:
         let w = slow(200000, k)
         let x = matched(k - 1, i, a, j)
@@ -43,9 +43,7 @@ rec fn matched(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is kn
             Known.Known(h, _, b) => x.wrappingAdd(matched(k - 1, i, b, h)).wrappingAdd(w)
 
 rec fn built(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
-    if k == 0:
-        let s = slow(3000000, a.at(j))
-        if i < a.size(): s else: Fail.fail(s)
+    if k == 0: base(i, a, j)
     else:
         let w = slow(200000, k)
         let x = built(k - 1, i, a, j)
@@ -54,9 +52,7 @@ rec fn built(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is know
         x.wrappingAdd(y).wrappingAdd(w)
 
 rec fn inline(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
-    if k == 0:
-        let s = slow(3000000, a.at(j))
-        if i < a.size(): s else: Fail.fail(s)
+    if k == 0: base(i, a, j)
     else:
         let w = slow(200000, k)
         let x = inline(k - 1, i, a, j)
@@ -67,22 +63,356 @@ fn taken(i: u64, a: Array of u64, _x: u64 is knows(i, a)) -> u64 is below(a) = i
 
 // The code of `unused` needs no value of `x`, only what its type states.
 rec fn unused(k: u64, i: u64, a: Array of u64, h: u64, x: u64 is knows(h, a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
-    if k == 0:
-        let s = slow(3000000, a.at(taken(h, a, x)))
-        if i < a.size(): s else: Fail.fail(s)
+    if k == 0: base(i, a, taken(h, a, x))
     else:
         let w = slow(200000, k)
         let y = unused(k - 1, i, a, h, x)
         let z = unused(k - 1, i, a, i, y)
         y.wrappingAdd(z).wrappingAdd(w)
 
-fn shown(r: () -> u64 with Fail of u64 + OutOfBounds) -> String =
+// The next call needs none of what stands between, but a side would run it first where it can fail.
+rec fn tested(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0: base(i, a, j)
+    else:
+        let w = slow(200000, k)
+        let x = tested(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        let _ = if p.a.at(p.i) > 90: Fail.fail(1) else: 0
+        x.wrappingAdd(tested(k - 1, i, a, j)).wrappingAdd(w)
+
+rec fn added(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds + Overflow =
+    if k == 0: base(i, a, j)
+    else:
+        let w = slow(200000, k)
+        let x = added(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        let c = p.a.at(p.i) + k
+        x.wrappingAdd(added(k - 1, i, a, j)).wrappingAdd(w).wrappingAdd(c)
+
+fn checked(p: Known, k: u64) -> u64 with Fail of u64 + OutOfBounds = if p.a.at(p.i) > 90: Fail.fail(k) else: k
+
+rec fn called(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0: base(i, a, j)
+    else:
+        let w = slow(200000, k)
+        let x = called(k - 1, i, a, j)
+        let c = checked(Known.Known(i, x, a), k)
+        x.wrappingAdd(called(k - 1, i, a, j)).wrappingAdd(w).wrappingAdd(c)
+
+// The test between the two calls does not read the first.
+rec fn early(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j))
+    else:
+        let x = early(k - 1, i, a, j)
+        let _ = if i < a.size(): 0 else: Fail.fail(k)
+        let y = early(k - 1, i, a, i)
+        x.wrappingAdd(y)
+
+// The test reads the first.
+rec fn late(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j)).wrappingAdd(i)
+    else:
+        let x = late(k - 1, i, a, j)
+        let _ = if x < a.size(): 0 else: Fail.fail(k)
+        let y = late(k - 1, i, a, x)
+        x.wrappingAdd(y)
+
+// The second call is in a function with a name, which its call after the test proves.
+rec fn inner(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j))
+    else:
+        let go = (h: u64) -> inner(k - 1, i, a, h)
+        let x = go(j)
+        let _ = if i < a.size(): 0 else: Fail.fail(k)
+        x.wrappingAdd(go(i))
+
+// The call of the function with a name rests on the result of the first call.
+rec fn named(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0: base(i, a, j)
+    else:
+        let go = (b: Array of u64, h: u64) -> named(k - 1, i, b, h)
+        let x = named(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        x.wrappingAdd(go(p.a, p.i))
+
+// The same with a nested function that keeps the value.
+rec fn kept(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds + Diverge =
+    if k == 0: base(i, a, j)
+    else:
+        let x = kept(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        rec fn go() -> u64 with Fail of u64 + OutOfBounds + Diverge = kept(k - 1, i, p.a, p.i)
+        x.wrappingAdd(go())
+
+// A condition that always holds names the first result.
+rec fn holds(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0: base(i, a, j)
+    else:
+        let x = holds(k - 1, i, a, j)
+        let _ = if x >= 0: 0 else: Fail.fail(k)
+        let y = holds(k - 1, i, a, i)
+        x.wrappingAdd(y)
+
+fn die(k: u64) -> ! with Fail of u64 = Fail.fail(k)
+
+// The test ends in a call that does not return, which no side repeats.
+rec fn dies(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j))
+    else:
+        let x = dies(k - 1, i, a, j)
+        let _ = if i < a.size(): 0 else: die(k)
+        let y = dies(k - 1, i, a, i)
+        x.wrappingAdd(y)
+
+// The same with a read that needs no test in place of the argument.
+rec fn reads(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j))
+    else:
+        let x = reads(k - 1, i, a, j)
+        let c = if i < a.size(): slow(20, k) else: die(k)
+        let d = if a.at(i) > 50: Fail.fail(9) else: 2
+        let y = reads(k - 1, i, a, j)
+        x.wrappingAdd(y).wrappingAdd(c).wrappingAdd(d)
+
+// The read is within a `handle`.
+rec fn handled(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0: base(i, a, j)
+    else:
+        let x = handled(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        let c = if k > 1:
+            handle slow(10, if p.a.at(p.i) == 77: Fail.fail(1) else: 2):
+                Fail.fail(e) => e
+                return(v) => v
+        else: 4
+        x.wrappingAdd(handled(k - 1, i, a, j)).wrappingAdd(c)
+
+// The same with a read that needs only the test before the `handle`.
+rec fn guarded(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0: base(i, a, j)
+    else:
+        let x = guarded(k - 1, i, a, j)
+        let _ = if i < a.size(): 0 else: die(k)
+        let c = if k > 1:
+            handle slow(4, a.at(i)):
+                Fail.fail(e) => e
+                return(v) => v
+        else: 6
+        x.wrappingAdd(guarded(k - 1, i, a, j)).wrappingAdd(c)
+
+// A read of `p` needs no test, and so the one of `a` after it does.
+rec fn second(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0: base(i, a, j)
+    else:
+        let x = second(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        let v = p.a.at(p.i)
+        let _ = if a.at(i) > 90: Fail.fail(1) else: 0
+        x.wrappingAdd(second(k - 1, i, a, j)).wrappingAdd(v)
+
+// The value that a small function proves goes into a cell.
+data Wide:
+    Wide(i: u64, x: u64, a: Array of u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64)
+
+    prop ok: forall (w: Self) -> 0 <= w.x && w.i < w.a.size()
+
+fn limit(i: u64, a: Array of u64) -> u64 is knows(i, a) with OutOfBounds =
+    if i < a.size(): 0 else: OutOfBounds.outOfBounds()
+
+rec fn wide(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(2000000, a.at(j))
+    else:
+        let x = wide(k - 1, i, a, j)
+        let c = limit(i, a)
+        let p = Wide.Wide(i, c, a, k, k, k, k, k, k)
+        let y = wide(k - 1, i, p.a, p.i)
+        x.wrappingAdd(y).wrappingAdd(c)
+
+// What shows that the read is safe is that the arithmetic between the calls had a value.
+rec fn less(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with OutOfBounds + Overflow =
+    if k == 0: slow(1000000, z)
+    else:
+        let x = less(k - 1, i, a, z)
+        let q = a.size() - (i + (x % 2 + 1))
+        let p = Known.Known(i, q, a)
+        let y = less(k - 1, i, a, p.a.at(p.i))
+        x.wrappingAdd(y).wrappingAdd(q)
+
+data Divisor:
+    Divisor(d: u64, q: u64)
+
+    prop ok: forall (w: Self) -> w.d > 0 && 0 <= w.q
+
+rec fn over(k: u64, d: u64, z: u64) -> u64 with DivideByZero =
+    if k == 0: slow(1000000, z)
+    else:
+        let x = over(k - 1, d, z)
+        let q = x / d
+        let p = Divisor.Divisor(d, q)
+        let y = over(k - 1, d, 100 / p.d)
+        x.wrappingAdd(y).wrappingAdd(q)
+
+// The second call ends only for a `j` that passes the test.
+rec fn ended(k: u64, j: u64) -> u64 with Fail of u64 =
+    if k == 0: slow(1000000, j)
+    else:
+        let x = ended(k - 1, 0)
+        let _ = if j < k: 0 else: die(j)
+        x.wrappingAdd(ended(j, 0))
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i, build) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, build(i + 1))
+    )
+
+fn total(xs: List of u64, i: u64, a: Array of u64, q: u64 is knows(i, a)) -> u64 with OutOfBounds =
+    let s = xs.fold(0, (t, e) -> t.wrappingAdd(e))
+    slow(9, a.at(i)).wrappingAdd(s).wrappingAdd(q)
+
+fn shows(i: u64, a: Array of u64) -> u64 is knows(i, a) with Fail of u64 = if i < a.size(): 0 else: Fail.fail(7)
+
+// `total` has a fold, so its code stands in place of the call, and so does its read.
+rec fn within(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(1000000, z)
+    else:
+        let x = within(k - 1, i, a, z)
+        let c = shows(i, a)
+        let w = total(upto(2), i, a, c)
+        let y = within(k - 1, i, a, z)
+        x.wrappingAdd(y).wrappingAdd(w)
+
+data Summed:
+    Summed(i: u64, x: u64, s: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> 0 <= w.x && w.i < w.a.size()
+
+data Held:
+    Held(p: Summed, z: u64)
+
+fn summed(xs: List of u64, i: u64, a: Array of u64, x: u64) -> Summed with Overflow =
+    let s = xs.fold(0, (t, e) -> t.wrappingAdd(e))
+    let r = a.size() - (i + x)
+    let q = r - 1
+    Summed.Summed(i, q, s, a)
+
+// As before, with the proof inside the function: `p` is built where the call was, and only its words are left.
+rec fn parts(k: u64, i: u64, a: Array of u64, z: u64) -> Two with OutOfBounds + Overflow =
+    if k == 0: Two.Two(slow(1000000, z), 1)
+    else:
+        let x = parts(k - 1, i, a, z)
+        let p = summed(upto(3), i, a, x.i % 2)
+        let h = Held.Held(p, k)
+        let y = parts(k - 1, i, a, h.p.a.at(h.p.i) % 4)
+        Two.Two(x.i.wrappingAdd(y.i).wrappingAdd(h.p.s), 2)
+
+fn gate(xs: List of u64, i: u64, a: Array of u64, h: u64, e: u64 is knows(h, a)) -> u64 is knows(i, a) with Fail of u64 =
+    let _s = xs.fold(e, (t, e) -> t.wrappingAdd(e))
+    shows(i, a)
+
+// A proof holds for the argument of `gate` as well: that its call has one does not mean that it can't stop.
+rec fn gated(k: u64, i: u64, a: Array of u64, z: u64) -> Two with Fail of u64 + OutOfBounds =
+    if k == 0: Two.Two(slow(1000000, z), 1)
+    else:
+        let e = shows(0, a)
+        let x = gated(k - 1, i, a, z)
+        let c = gate(upto(2), i, a, 0, e)
+        let p = Summed.Summed(i, c, 3, a)
+        let y = gated(k - 1, i, a, p.a.at(p.i) % 4)
+        Two.Two(x.i.wrappingAdd(y.i), 2)
+
+// The two calls run side by side: `p` is built before both, by a function whose code takes the place of its call.
+rec fn ahead(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with OutOfBounds + Overflow =
+    if k == 0: slow(1000000, z)
+    else:
+        let p = summed(upto(3), i, a, z % 2)
+        let x = ahead(k - 1, i, a, z)
+        let y = ahead(k - 1, i, a, p.a.at(p.i))
+        x.wrappingAdd(y).wrappingAdd(p.s)
+
+// And here: what `gate` states of its result needs `gate`, and nothing needs that.
+rec fn gates(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(1000000, z)
+    else:
+        let e = shows(0, a)
+        let x = gates(k - 1, i, a, z)
+        let c = gate(upto(2), i, a, 0, e)
+        let y = gates(k - 1, i, a, z)
+        x.wrappingAdd(y).wrappingAdd(c)
+
+fn turns(xs: List of u64, h: u64, a: Array of u64, s: u64, _q: u64 is knows(h, a)) -> u64 with OutOfBounds =
+    xs.fold(s, (t, e) -> t.wrappingAdd(slow(9, a.at(h).wrappingAdd(e))))
+
+fn pair(ns: List of u64, xs: List of u64, h: u64, a: Array of u64) -> u64 with Fail of u64 + OutOfBounds =
+    let s = ns.fold(0, (t, e) -> t.wrappingAdd(e))
+    let c = shows(h, a)
+    turns(xs, h, a, s, c)
+
+// The first `pair` keeps its call of `turns`, whose list is no `unfold`; in the second one a loop took its place.
+rec fn copies(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: slow(1000000, z)
+    else:
+        let v = pair(upto(2), List.Cons(z, List.Nil), 0, a)
+        let x = copies(k - 1, i, a, z)
+        let w = pair(upto(2), upto(3), i, a)
+        let y = copies(k - 1, i, a, z)
+        x.wrappingAdd(y).wrappingAdd(w).wrappingAdd(v)
+
+// Each round reads at an `i` that the round before has tested, so no run may start in the middle.
+fn rounds(n: u64, a: Array of u64) -> u64 with Fail of u64 + OutOfBounds =
+    rec fn turn(i: u64, acc: u64) -> u64 with Fail of u64 + OutOfBounds =
+        if i >= n: acc
+        else:
+            let v = slow(9, a.at(i))
+            if i + 1 >= a.size(): Fail.fail(7)
+            else: turn(i + 1, acc.wrappingAdd(v))
+    if 0 < a.size(): turn(0, 0) else: 7
+
+rec fn climbs(a: Array of u64, i: u64 is below(a), n: u64, acc: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if i >= n: acc
+    else:
+        let v = slow(9, a.at(i))
+        let _ = if i + 1 >= a.size(): Fail.fail(8) else: 0
+        climbs(a, i + 1, n, acc.wrappingAdd(v))
+
+// `unreachable` stops as an abort does: here the last element ends the loop, or the call before, sooner.
+rec fn vouched(a: Array of u64, i: u64 is below(a), n: u64, acc: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if i >= n: acc
+    else:
+        let v = slow(9, a.at(i))
+        let _ = if a.at(i) == 3: Fail.fail(i) else: 0
+        let w = if i + 1 >= a.size(): unreachable else: 1
+        vouched(a, i + 1, n, acc.wrappingAdd(v).wrappingAdd(w))
+
+rec fn walled(a: Array of u64, i: u64 is below(a), n: u64, acc: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if i >= n: acc
+    else:
+        let v = slow(9, a.at(i))
+        let _ = if a.at(i) == 3: Fail.fail(i) else: 0
+        if i + 1 >= a.size():
+            let _z = slow(3, v)
+            unreachable
+        else: walled(a, i + 1, n, acc.wrappingAdd(v))
+
+rec fn trusted(k: u64, i: u64, a: Array of u64, z: u64) -> u64 with Fail of u64 + OutOfBounds =
+    if k == 0: if i < a.size(): slow(1000000, z) else: Fail.fail(9)
+    else:
+        let x = trusted(k - 1, i, a, z)
+        let w = if i >= a.size(): unreachable else: 1
+        let y = trusted(k - 1, i, a, a.at(i) % 4)
+        x.wrappingAdd(y).wrappingAdd(w)
+
+fn shown(r: () -> u64 with Fail of u64 + OutOfBounds + Overflow + DivideByZero + Diverge) -> String with Diverge =
     handle r():
-        Fail.fail(_) => "failed"
+        Fail.fail(e) => s"failed $e"
         OutOfBounds.outOfBounds() => "outside"
+        Overflow.overflow() => "too much"
+        DivideByZero.divideByZero() => "by zero"
         return(v) => v.show()
 
-fn main() -> () with Console =
+fn main() -> () with Console + Diverge =
     let a = Updating.tabulate(4, (i) -> i)
     let i = u64.parse("900000000000").fold((n) -> n, (_) -> 1)
     Console.printLine(shown(() -> field(4, i, a, 2)))
@@ -90,3 +420,33 @@ fn main() -> () with Console =
     Console.printLine(shown(() -> built(4, i, a, 2)))
     Console.printLine(shown(() -> inline(4, i, a, 2)))
     Console.printLine(shown(() -> if 2 < a.size(): unused(4, i, a, 2, 0) else: 0))
+    Console.printLine(shown(() -> tested(4, i, a, 2)))
+    Console.printLine(shown(() -> added(4, i, a, 2)))
+    Console.printLine(shown(() -> called(4, i, a, 2)))
+    let _ = [3, i].map((n) ->
+        Console.printLine(shown(() -> early(4, n, a, 2)))
+        Console.printLine(shown(() -> late(4, n, a, 2)))
+        Console.printLine(shown(() -> inner(4, n, a, 2)))
+        Console.printLine(shown(() -> named(4, n, a, 2)))
+        Console.printLine(shown(() -> kept(4, n, a, 2)))
+        Console.printLine(shown(() -> holds(4, n, a, 2)))
+        Console.printLine(shown(() -> dies(4, n, a, 2)))
+        Console.printLine(shown(() -> reads(4, n, a, 2)))
+        Console.printLine(shown(() -> handled(4, n, a, 2)))
+        Console.printLine(shown(() -> guarded(4, n, a, 2)))
+        Console.printLine(shown(() -> second(4, n, a, 2)))
+        Console.printLine(shown(() -> wide(4, n, a, 2)))
+        Console.printLine(shown(() -> less(3, n, Updating.tabulate(5, (i) -> i), 1)))
+        Console.printLine(shown(() -> over(3, i.wrappingSub(n), 1)))
+        Console.printLine(shown(() -> ended(4, n.wrappingSub(1))))
+        Console.printLine(shown(() -> within(3, n, a, 2)))
+        Console.printLine(shown(() -> gated(3, n, a, 2).i))
+        Console.printLine(shown(() -> ahead(3, n, Updating.tabulate(6, (i) -> i), 2)))
+        Console.printLine(shown(() -> gates(3, n, a, 2)))
+        Console.printLine(shown(() -> copies(3, n, a, 2)))
+        Console.printLine(shown(() -> parts(3, n, Updating.tabulate(6, (i) -> i), 2).i))
+        Console.printLine(shown(() -> rounds(n, a)))
+        Console.printLine(shown(() -> if 0 < a.size(): climbs(a, 0, n, 0) else: 0))
+        Console.printLine(shown(() -> if 0 < a.size(): vouched(a, 0, n, 0) else: 0))
+        Console.printLine(shown(() -> if 0 < a.size(): walled(a, 0, n, 0) else: 0))
+        Console.printLine(shown(() -> trusted(3, n, a, 2))))

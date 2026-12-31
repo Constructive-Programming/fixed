@@ -1,8 +1,9 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Proto, SymKind, SymbolId, Type, TypeF, render}
-import fixed.util.{DiagCode, Span}
+import fixed.ast.*
+import fixed.core.{SymKind, SymbolId, Type, TypeF, render}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** Pattern binding and `match` typing (`spec/pattern_matching.md` §3–§6), with the exhaustiveness check of §6.1;
   * the refinement-aided check of Rule M6.2 is not built.
@@ -56,7 +57,9 @@ object Patterns:
                 val s5 = again.foldLeft(s4) { case (si, (n, p)) =>
                   si.error(DiagCode.E099, p.span, s"field $n is named twice in a pattern of $typeName")
                 }
-                fields.foldLeft((s5.record(pat, t), ctx)) { case ((si, ci), (name, p)) =>
+                val ids = known.map(f => f.name -> f.id).toMap
+                val s6 = reading(s5, fields.flatMap((n, p) => ids.get(n).map(p -> _)))
+                fields.foldLeft((s6.record(pat, t), ctx)) { case ((si, ci), (name, p)) =>
                   byName.get(name) match
                     case Some(ft) => bind(si, p, ft)(using ci)
                     case None     => (si.error(DiagCode.T001, p.span, s"not found: field $name of $typeName"), ci)
@@ -131,7 +134,13 @@ object Patterns:
           if p.fields.isDefined && pats.size != fieldTypes.size then
             s4.error(DiagCode.T006, p.span, s"${v.name} has ${fieldTypes.size} field(s), the pattern ${pats.size}")
           else s4
-        bindAll(s5, pats.zip(fieldTypes ++ extra))
+        val s6 = reading(s5, pats.zip(s.symbols.fieldsOf(v.id).map(_.id)))
+        bindAll(s6, pats.zip(fieldTypes ++ extra))
+
+  /** What taking the fields `read`, each with the pattern it goes to, out of a value performs; `_` takes nothing. */
+  private def reading(s: TyperState, read: List[(Tree, SymbolId)]): TyperState =
+    val (pats, ids) = read.filter { case (_: Trees.WildcardPat, _) => false; case _ => true }.unzip
+    pats.headOption.fold(s)(p => Effects.perform(s, Effects.using(s, ids), p.span))
 
   /** Data type `d` at fresh arguments. */
   private def fresh(s: TyperState, d: SymbolId): (TyperState, Type.TypeRef) =
@@ -697,4 +706,4 @@ object Patterns:
     val table = TyperPhase.without(s.removed)(rowed, rowed(id))
     val s1 = s.copy(symbols = table, types = s.types.resolved(fn, Resolution.NestedFn(id))).report(diags)
     val inner = ctx.bind(fn.name, id)
-    (Typer.typedFnBody(s1, id, fn)(using inner.copy(receiving = None)), inner)
+    (Typer.typedFnBody(s1, id, fn)(using inner.copy(receiving = None, inside = fn.span :: ctx.inside)), inner)

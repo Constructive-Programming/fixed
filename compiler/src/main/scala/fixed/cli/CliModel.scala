@@ -3,7 +3,7 @@ package fixed.cli
 import java.nio.file.Path
 
 import fixed.backend.{Constants, Mode}
-import fixed.typer.SpecificityMode
+import fixed.specificity.SpecificityMode
 
 /** Output format for commands and reports (`--format text|json`). */
 enum OutputFormat:

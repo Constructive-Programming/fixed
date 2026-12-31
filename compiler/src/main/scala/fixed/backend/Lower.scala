@@ -2,13 +2,13 @@ package fixed.backend
 
 import scala.collection.mutable
 
-import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.*
+import fixed.diagnostics.*
 import fixed.qtt.LinearEffects
-import fixed.typer.{Members, OperationCall}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.source.Span
+import fixed.typer.{Members, OperationCall, Stdlib, TyperPhase}
 
 /** Metadata for a capturing handler site, passed from lowering to yield splitting. */
 final case class YieldSite(
@@ -42,7 +42,7 @@ final case class YieldSite(
   * cell that is only read is not built, after fusion ([[ScalarReplace]]).
   */
 final class Lower(
-    private[backend] val unit: CompilationUnit,
+    private[backend] val unit: Checked,
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
     scalar: Boolean = true,
@@ -51,7 +51,7 @@ final class Lower(
     selections: Map[List[SymbolId], SymbolId] = Map.empty,
     private[backend] val flat: Boolean = false
 ) extends Cases, RowByRow, Nested, Places, Immediates, Accessors, Methods, Handlers, Fusion, Arith, Operators,
-      ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
+      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions,
       Derivations:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
@@ -162,6 +162,9 @@ final class Lower(
   val diverging: mutable.Set[String] = mutable.HashSet.empty
   private[backend] def diverges(row: fixed.core.EffectRow): Boolean =
     row.effects.exists(e => symbols.prelude.get("Diverge").contains(e.sym))
+
+  /** The code of `zero` and `combine` of each type lowered whose `combine` lanes may regroup ([[Reductions]]). */
+  val monoids: mutable.Map[(Type, String), String] = mutable.HashMap.empty
 
   /** The name in the source of each nested function's code, `fip` or not, for messages. */
   val nestedNames: mutable.Map[String, String] = mutable.HashMap.empty
@@ -275,11 +278,8 @@ final class Lower(
 
   private[backend] def functionNamed(name: String): Fn = fns(name)
 
-  /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
-  def known(t: Type): Boolean = typeParamsIn(t).isEmpty
-
   /** Every function instance reachable from `main` (or from `roots` in a library package), or the problems found. */
-  def program: Either[List[Diagnostic], List[Fn]] = fixed.util.Deep.run {
+  def program: Either[List[Diagnostic], List[Fn]] = fixed.stack.Deep.run {
     if !decls.contains("main") && roots.isEmpty then
       Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else if unchosen.nonEmpty then Left(unchosen)
@@ -289,6 +289,15 @@ final class Lower(
         val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
       roots.filterNot(_ == "main").foreach(r => attempt(root(r)).left.foreach(unlowered(r) = _))
       finishSuppressed()
+      val relied = (unit.typing.toList :+ TyperPhase.prelude).flatMap(_.goals.relied)
+      val span = spans.getOrElse(_, Span.NoSpan)
+      val trees = unit.tree.toList ++ Stdlib.prelude ++ unit.externalModules.values.flatten
+      lazy val lambdas = trees.flatMap(Trees.subtrees).collect { case l: Trees.LambdaExpr => l.span }
+      val around = mutable.HashMap.empty[Span, Option[Span]]
+      val lambda = (t: Span) =>
+        around.getOrElseUpdate(t, lambdas.filter(_.encloses(t)).minByOption(l => l.end - l.start))
+      val names = Iterator.from(1).map[Var](i => Var(s"needs.$i", CType.Unit))
+      fns.mapValuesInPlace((_, f) => Needs.placed(f, relied, span, lambda, names))
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
       if scalar then scalarReplace()
@@ -498,7 +507,7 @@ final class Lower(
       case b: Trees.BinOp                      => binOp(b, sc)(k)
       case Trees.Ascribed(e, l: Trees.Lane, _) => lane(e, l, sc)(k)
       case Trees.Ascribed(e, _, _)             =>
-        unit.typeOf(t).foreach(fits(typeOf(e, sc), _, sc, t.span))
+        declared(t).foreach(fits(typeOf(e, sc), _, sc, t.span))
         expr(e, sc)(k)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0 => intLit(-l.value, l, sc)(k)
       case u: Trees.UnaryOp                                                           => unaryOp(u, sc)(k)
@@ -538,20 +547,25 @@ final class Lower(
           case Some(lit) => panicMessage(u, lit, sc)(k)
           case None      => panic(s"unreachable at ${position(u.span)}", u, sc)(k)
       case Trees.Resume(v, span) =>
-        if inLinearClause.value then expr(v.getOrElse(Trees.UnitLit(span)), sc)(k)
+        val argTree = v.getOrElse(Trees.UnitLit(span))
+        if clauseTails.containsKey(t) then expr(argTree, sc)(k)
         else
-          val argTree = v.getOrElse(Trees.UnitLit(span))
           inCapturingClause.value match
             case Some(target) =>
               def call(arg: Atom): Rhs = target match
                 case CapturingResume.Closure(kFn)     => Rhs.CallClosure(kFn, List(arg))
                 case CapturingResume.Direct(code, fs) => Rhs.Call(code, fs :+ arg, runtime = false)
               expr(argTree, sc)(arg => bind(call(arg), t, sc)(k))
-            case None => unsupported(span, "`resume` outside a handler clause", k)
+
+            /** The check of a linear clause skips an excluded path, where a `resume` may be anywhere. */
+            case None if pathExcluded(t) => panic(s"unreachable at ${position(span)}", t, sc)(k)
+            case None                    => unsupported(span, "`resume` outside a handler clause", k)
       case other => unsupported(other.span, other.getClass.getSimpleName, k)
 
-  /** Whether lowering a verified linear clause body, where a direct tail `resume(v)` yields v. */
-  private[backend] val inLinearClause = scala.util.DynamicVariable(false)
+  /** The trees in tail position of the verified linear clauses, with the type of their value: a direct tail
+    * `resume(v)` yields `v`, so it is the operation's result and not the answer that the typer gives them.
+    */
+  private[backend] val clauseTails = java.util.IdentityHashMap[Tree, Type]()
 
   /** How a capturing handler clause reaches its continuation while its body is lowered. */
   private[backend] enum CapturingResume:
@@ -564,9 +578,9 @@ final class Lower(
   /** The continuation target of the capturing handler clause whose body is being lowered, if any. */
   private[backend] val inCapturingClause = scala.util.DynamicVariable(Option.empty[CapturingResume])
 
-  /** Lower a clause body with `resume` targeting `resume` (or a linear/return clause when `None`). */
+  /** Lower a clause body with `resume` targeting `resume` (none in a linear, abortive or return clause). */
   private[backend] def inClause[A](resume: Option[CapturingResume])(body: => A): A =
-    inLinearClause.withValue(false)(inCapturingClause.withValue(resume)(body))
+    inCapturingClause.withValue(resume)(body)
 
   /** Bind `a` widened to `t` and hand it to `rest`. */
   private[backend] def widenFor(a: Atom, t: CType)(rest: Atom => Expr): Expr =
@@ -811,9 +825,9 @@ final class Lower(
   private def lambda(l: Trees.LambdaExpr, sc: Scope)(k: K): Expr =
     val of = typeOf(l, sc)
     val own = ownHidden(of)
-    val (paramTypes, ret, pure) = of.function match
-      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable))
-      case _                          => (Nil, Type.UnitType, false)
+    val (paramTypes, ret, row) = of.function match
+      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, Some(fx.effects.filterNot(emptyRowVariable)))
+      case _                          => (Nil, Type.UnitType, None)
     val entry = Entry(expanded(rowOf(l), sc), sc)
     val (params, inner0) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
     params.zip(paramTypes).foreach((p, t) => typed(p, t, l.span))
@@ -822,7 +836,7 @@ final class Lower(
       own ++ entry.hidden ++ params,
       entry.read(tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span))),
       ctype(ret, l.span),
-      pure,
+      row.exists(_.isEmpty),
       diag = Some(s"lambda @ ${diagLocation(l.span)}")
     )(k)
 
@@ -861,7 +875,7 @@ final class Lower(
 
   /** A variant's field types for data arguments `args`; inside a layer, recursive fields hold the seed. */
   private[backend] def fieldTypes(data: SymbolId, args: List[Type], variant: SymbolId): List[Type] =
-    val sigma = symbols.typeParamsOf(data).zip(args).toMap
+    val sigma = symbols.argumentsOf(data, args)
     symbols.fieldsOf(variant).map(f => concrete(f.info, sigma)).toList
 
   /** The field types of each variant of `data` for the arguments `args`. */
@@ -919,7 +933,9 @@ final class Lower(
 
   private[backend] def fresh(base: String, t: CType): Var = Var(s"$base.${ids.next()}", t)
 
-  private[backend] def typeOf(t: Tree, sc: Scope): Type = typeAt(unit.typeOf(t).getOrElse(Type.NeverType), sc)
+  private[backend] def typeOf(t: Tree, sc: Scope): Type = typeAt(declared(t).getOrElse(Type.NeverType), sc)
+
+  private def declared(t: Tree): Option[Type] = Option(clauseTails.get(t)).orElse(unit.typeOf(t))
 
   /** A typer type `t` at the scope's concrete types. */
   private[backend] def typeAt(t: Type, sc: Scope): Type = concrete(t, sc.sigma, sc.bounds)
@@ -941,7 +957,7 @@ final class Lower(
               replaced match
                 case Type.TypeRef(d, dargs)
                     if symbols(d).kind == SymKind.Data &&
-                      symbols.typeParamsOf(d).size == args.size + dargs.dropRight(args.size).size =>
+                      symbols.parametersOf(d).size == args.size + dargs.dropRight(args.size).size =>
                   Type.TypeRef(d, dargs.dropRight(args.size) ++ args.map(subst(_, seen)))
                 case other => other
         case other => other.mapChildren(subst(_, seen))

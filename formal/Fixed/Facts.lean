@@ -38,7 +38,7 @@ theorem false_premise {p : Prop} [Decidable p] (h : ¬p) (v : α) : (unchecked p
 
 /-- **After what ended.** `post` is what `x` gives where it returns: the refinement of its result, or the
     condition that an early abort tested. What follows may rely on it. So it is sound to hand such facts to the
-    code after an early abort, which the compiler does not do yet (gap 9 of `docs/feature-matrix.md`). -/
+    code after an early abort (Rule E3.6.d, item 2). -/
 theorem after_ok {x : Out ε α} {k : α → Out ε β} {post : α → Prop} (hx : x ≠ .wrong)
     (hp : ∀ v, x = .ok v → post v) (hk : ∀ v, post v → k v ≠ .wrong) : x.bind k ≠ .wrong := by
   cases x with

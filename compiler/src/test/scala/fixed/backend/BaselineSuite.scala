@@ -2,8 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.CompilationUnit
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
+import fixed.driver.CompilationUnit
 
 /** Baseline versions (`spec/compilation_model.md` Rule CM3.1) in the Core lowered with no clone
   * chosen (`--no-specialise`, and round 0 of the default mode): one version per polymorphic

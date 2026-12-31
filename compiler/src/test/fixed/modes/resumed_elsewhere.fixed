@@ -1,0 +1,20 @@
+/// A handler that resumes last says nothing of another handler of the same operation, which resumes twice.
+use std.io.Console
+
+multishot effect Gen:
+    fn gen(s: String) -> String
+
+fn made() -> Array of String with Gen = Updating.tabulate(2, (i) -> i.show().concat(Gen.gen("a")))
+
+fn shown(v: Array of String) -> String = v.fold("", (acc, x) -> acc.concat(x).concat(";"))
+
+fn main() -> () with Console =
+    let twice = handle made():
+        Gen.gen(o) =>
+            let first = resume("-")
+            let second = resume(o)
+            if shown(second) == "": second else: first
+    Console.printLine(shown(twice))
+    let once = handle made():
+        Gen.gen(o) => resume(o)
+    Console.printLine(shown(once))

@@ -14,9 +14,7 @@ import java.util.concurrent.locks.ReentrantLock
 
 import scala.util.control.NonFatal
 
-import fixed.CompilationUnit
-import fixed.parsing.Scanner
-import fixed.util.{Reporter, SourceFile}
+import fixed.source.SourceFile
 
 import PropsLockJson.Value
 
@@ -55,7 +53,7 @@ import PropsLockJson.Value
   * fit is not taken, and the next write drops it; a counterexample, which only ever refuses a prop, then blocks
   * whatever `code` says, and keeps its `check`, so that no compile vouches for it. The hash has no key: it finds an
   * edit or a bad merge, not a forgery, against which `--no-prop-cache` proves everything again
-  * (`CompilationUnit.noPropCache`). One hash per record rather than per file lets branches merge.
+  * (`Program.noPropCache`). One hash per record rather than per file lets branches merge.
   *
   * Of a version 1 lock and of the older text format, neither of which has a `check`, only the budgets are taken. A
   * malformed record, a record with an invalid field or value, a duplicate identity or an unsupported format version
@@ -149,42 +147,32 @@ object PropsLock:
   def key(ob: Obligation): String = hash(ob.toString)
 
   /** `text` hashed with SHA-256, cut to 128 bits. */
-  def hash(text: String): String = fixed.util.ArtifactJson.sha256(text)
+  def hash(text: String): String = fixed.json.ArtifactJson.sha256(text)
 
-  /** The lock beside `source`, read for it. A compile reads it once, into [[CompilationUnit.lock]]. */
+  /** The lock beside `source`, read for it. A compile reads it once. */
   def read(source: SourceFile): Snapshot = path(source).fold(Snapshot(Nil))(readSnapshot(_, fileOf(source), None))
 
-  private def recordsOf(unit: CompilationUnit): List[Record] = unit.lock.getOrElse(read(unit.source)).records
+  /** A lock without a line. */
+  val none: Snapshot = Snapshot(Nil)
 
-  /** The records of `unit`'s file whose results a compile may take: none under `--no-prop-cache`. */
-  private def reusable(unit: CompilationUnit): List[Record] = if unit.noPropCache then Nil else recordsOf(unit)
-
-  /** The recorded results of `unit`'s props, by qualified name, for the prover's version and `budget`. */
-  def recorded(unit: CompilationUnit): Map[String, Entry] =
-    reusable(unit).collect {
+  /** The results of props that `lock` records, by qualified name, for the prover's version and `budget`. */
+  def recorded(lock: Snapshot, budget: Long): Map[String, Entry] =
+    lock.records.collect {
       case r: PropRecord
-          if r.prover == Prover.version && r.budget == unit.proverSteps &&
+          if r.prover == Prover.version && r.budget == budget &&
             r.status != "failed" =>
         r.name -> entry(r)
     }.toMap
 
-  /** The hash of what `unit` says: the tokens of each of its source files, so that a comment or the spacing inside a
-    * line does not change it. A dependency's code is not in it.
+  /** The counterexamples of `lock` that the falsifier recorded on code hashed `code`, and those whose record was changed
+    * since, by the prop's qualified name.
     */
-  def codeOf(unit: CompilationUnit): String =
-    val sources = (unit.source :: unit.items.flatMap(_.span.file)).distinctBy(_.path).sortBy(_.path)
-    val tokens = sources.flatMap(s => Scanner(s, Reporter(s)).tokenize())
-    hash(tokens.map(t => s"${t.kind} ${t.lexeme.length} ${t.lexeme}").mkString("\n"))
-
-  /** The counterexamples the falsifier recorded on the code `unit` still has, and those whose record was changed since,
-    * by the prop's qualified name; under `--no-prop-cache` too, since they only refuse.
-    */
-  def refuted(unit: CompilationUnit): Map[String, Broken] =
-    val found = recordsOf(unit).collect { case c: CounterexampleRecord => c }
+  def refuted(lock: Snapshot, code: => String): Map[String, Broken] =
+    val found = lock.records.collect { case c: CounterexampleRecord => c }
     if found.isEmpty then Map.empty
     else
-      val code = codeOf(unit)
-      found.filter(c => c.misfit.nonEmpty || c.code == code).map { c =>
+      val now = code
+      found.filter(c => c.misfit.nonEmpty || c.code == now).map { c =>
         val hint =
           if c.misfit.isEmpty then
             "`fixed falsify` found this input and `props.lock` records it: fix the prop or the code it calls"
@@ -192,8 +180,8 @@ object PropsLock:
         c.name -> Broken(c.inputs.map((n, v) => s"$n = $v").mkString(", "), hint)
       }.toMap
 
-  /** The results of `unit`'s range goals the lock records and a compile may take, by key. */
-  def recordedGoals(unit: CompilationUnit): Map[String, Result] = results(reusable(unit))
+  /** The results of range goals that `lock` records, by key. */
+  def recordedGoals(lock: Snapshot): Map[String, Result] = results(lock.records)
 
   /** The results of the range goals that `text`, written by [[goalsText]], records. */
   def goalsIn(text: String): Map[String, Result] = results(readJson(text, text.linesIterator.toList, None).records)
@@ -235,21 +223,22 @@ object PropsLock:
   def budget(lock: Snapshot, flag: Option[Long], manifestBudget: Option[Long]): Long =
     flag.orElse(manifestBudget).orElse(recordedBudget(lock)).getOrElse(Prover.defaultBudget)
 
-  /** The budget the lock records for the source of `unit`. */
-  def recordedBudget(unit: CompilationUnit): Option[Long] = recordedBudget(unit.lock.getOrElse(read(unit.source)))
-
-  private def recordedBudget(lock: Snapshot): Option[Long] =
+  /** The budget that `lock` records. */
+  def recordedBudget(lock: Snapshot): Option[Long] =
     lock.records.collectFirst { case b: BudgetRecord => b.budget }
 
-  /** `unit`, after rewriting the lock with its statuses, its range goals and its budget, and keeping the lines of
-    * other files. Nothing is written when the prover did not run (an earlier phase failed), when there is no lock,
-    * no prop and no range goal, or when the lock says it already. A lock that cannot be written is a warning on the standard error, not a failure of the
-    * compile.
+  /** Rewrites the lock beside `source` with the `verdicts` on its props, the range goals `decided` and the `steps` that
+    * a proof may take, and keeps the lines of other files; `read` is the lock as the compile read it. Nothing is written
+    * when there is no lock, no prop and no range goal, or when the lock says it already. A lock that cannot be written
+    * is a warning on the standard error, not a failure of the compile.
     */
-  def record(unit: CompilationUnit): CompilationUnit =
-    path(unit.source).filter(_ => !unit.hasErrors || unit.props.nonEmpty).foreach { target =>
-      val file = fileOf(unit.source)
-      val props = unit.props.map { v =>
+  def record(source: SourceFile, read: Option[Snapshot], steps: Long)(
+      verdicts: List[PropVerdict],
+      decided: List[(String, Result)]
+  ): Unit =
+    path(source).foreach { target =>
+      val file = fileOf(source)
+      val props = verdicts.map { v =>
         val status = v.status.word
         val result = normalised(v.result)
         PropRecord(
@@ -259,15 +248,15 @@ object PropsLock:
           result,
           v.key,
           Prover.version,
-          unit.proverSteps,
+          steps,
           if status == "failed" then Nil else v.premises
         )
       }
-      val goals = unit.goals.map(goalRecord(file, _, _))
-      val budget = BudgetRecord(file, unit.proverSteps)
+      val goals = decided.map(goalRecord(file, _, _))
+      val budget = BudgetRecord(file, steps)
       try
         withLock(target) {
-          val snapshot = readSnapshot(target, file, unit.lock)
+          val snapshot = readSnapshot(target, file, read)
           if snapshot.writable then
             val names = props.map(_.name).toSet
             val kept = snapshot.records.collect { case c: CounterexampleRecord if names(c.name) => c }
@@ -278,7 +267,6 @@ object PropsLock:
         }
       catch case NonFatal(e) => Console.err.println(s"warning: cannot write $target: $e")
     }
-    unit
 
   private def goalRecord(file: String, key: String, raw: Result): GoalRecord =
     val result = normalised(raw)
@@ -637,5 +625,5 @@ object PropsLock:
     }
 
   /** One prop's record from its line. */
-  private[prover] def parse(line: String): Option[Entry] =
+  private[fixed] def parse(line: String): Option[Entry] =
     parseJsonRecord(line).collect { case p: PropRecord => entry(p) }

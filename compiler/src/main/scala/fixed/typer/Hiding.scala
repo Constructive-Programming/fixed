@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.SymKind
-import fixed.util.{DiagCode, Diagnostic, Severity}
+import fixed.diagnostics.*
 
 /** `W060` (`spec/type_system.md` Rule 4.3.a): a top-level declaration of the program that takes a name the prelude
   * declares hides the prelude's in the package, and is always warned of.

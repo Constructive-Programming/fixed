@@ -4,9 +4,9 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, StandardCopyOption}
 
 import fixed.ast.ResumptionKind
+import fixed.json.ArtifactJson
+import fixed.json.ArtifactJson.*
 import fixed.qtt.PortableType
-import fixed.util.ArtifactJson
-import fixed.util.ArtifactJson.*
 
 /** Deterministic versioned reader/writer contract for Fixed package manifests (`fixed.json`),
   * interface tiers (`interface.json`), and optional body tiers (`body.json`).

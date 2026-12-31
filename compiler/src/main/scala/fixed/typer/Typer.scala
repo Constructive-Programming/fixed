@@ -2,9 +2,11 @@ package fixed.typer
 
 import scala.collection.immutable.IntMap
 
+import cats.Traverse
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, EffectRow, Proto, SymKind, SymbolId, Type, TypeF, render}
-import fixed.util.{DiagCode, Span, mapAccum}
+import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, Type, TypeF, render}
+import fixed.diagnostics.DiagCode
+import fixed.source.Span
 
 /** `op` on a value of type `value`, typed in `owner`, needs capability `cap` if `value` is abstract
   * (P6 D10).
@@ -53,10 +55,12 @@ object Typer:
         (u.message.fold(s)(typedExpr(s, _, Proto.Wildcard)._1), Type.NeverType)
       case Trees.Interpolated(_, args, _) =>
         (typedAll(s, args)._1, Type.TypeRef(s.symbols.prelude("String"), Nil))
-      case Trees.Pipe(lhs, rhs, span)                     => typedPipe(s, lhs, rhs, span)
-      case Trees.Ascribed(e, _: Trees.Lane, _)            => Effects.lane(s)(typedExpr(_, e, pt))
-      case Trees.Ascribed(e, b: Trees.Built, _)           => typedUnfolded(s, e, b)
-      case t: Trees.Ascribed                              => Ascriptions.typed(s, t)
+      case Trees.Pipe(lhs, rhs, span)           => typedPipe(s, lhs, rhs, span)
+      case Trees.Ascribed(e, _: Trees.Lane, _)  => Effects.lane(s)(typedExpr(_, e, pt))
+      case Trees.Ascribed(e, b: Trees.Built, _) => typedUnfolded(s, e, b)
+      case t: Trees.Ascribed                    =>
+        val (s1, ty) = Ascriptions.typed(s, t)
+        (Ranges.ascribed(s1, t), ty)
       case t: Trees.LambdaExpr                            => Lambdas.typed(s, t, pt)
       case t: Trees.MethodCall                            => typedMethodCall(s, t, pt = pt)
       case t: Trees.StaticCall if Suppressed.lookup(s, t) => Suppressed.typedLookup(s, t)
@@ -73,11 +77,12 @@ object Typer:
 
   /** `tree`, whose own type is `t`, at prototype `pt`. */
   private def typedAs(s1: TyperState, tree: Tree, t: Type, pt: Proto)(using ctx: Context): (TyperState, Type) =
-    val recorded = check(s1, tree.span, t, pt, tree).record(tree, t)
+    val recorded = OpenTypes.known(check(s1, tree.span, t, pt, tree).record(tree, t), tree.span, t)
     val checked = recorded.copy(types = recorded.types.withContext(tree, ctx))
     tree match
-      case _: Trees.IntLit => (Ranges.literal(checked, tree, t), t)
-      case _               => (checked, t)
+      case _: Trees.IntLit                                    => (Ranges.literal(checked, tree, t), t)
+      case c: Trees.StaticCall if checked.types.isTabulate(c) => (checked.copy(open = (c.span, t) :: checked.open), t)
+      case _                                                  => (checked, t)
 
   /** Reconcile an inferred type with the prototype; a function value's row meets the expected one. */
   private def check(s: TyperState, span: Span, t: Type, pt: Proto, tree: Tree): TyperState =
@@ -168,14 +173,15 @@ object Typer:
       case None     => (s.error(DiagCode.T001, span, s"not found: $name"), Type.NeverType)
       case Some(id) =>
         val d = s.symbols(id)
+        val used = Ranges.reference(s, id, span)
         d.kind match
-          case SymKind.ValueParam | SymKind.Local => (Ranges.reference(s, id, span), d.info)
+          case SymKind.ValueParam | SymKind.Local => (used, d.info)
           case SymKind.Fn                         =>
-            Members.instantiate(Ranges.reference(s, id, span), d.info, Members.Subst(IntMap.empty, Set(id)))
+            Members.instantiate(used, d.info, Members.Subst(IntMap.empty, Set(id)))
           case _ => (s.error(DiagCode.T008, span, s"$name is not a value"), Type.NeverType)
 
   private def typedAll(s: TyperState, trees: List[Tree])(using Context): (TyperState, List[Type]) =
-    mapAccum(s, trees)(typedExpr(_, _, Proto.Wildcard))
+    Traverse[List].mapAccumulate(s, trees)(typedExpr(_, _, Proto.Wildcard))
 
   private def typedBinOp(s: TyperState, t: Trees.BinOp, pt: Proto)(using ctx: Context): (TyperState, Type) =
     import Trees.BinOperator.*
@@ -256,14 +262,14 @@ object Typer:
     val s3 = t.args match
       case List(a) => checkTrace(s2, s1.errors, sink, a)
       case _       => s2
-    (Ranges.established(Ranges.builderCall(s3, t), t), ty)
+    (Ranges.established(Ranges.builderCall(LocalCalls.called(s3, t), t), t), ty)
 
   /** A plain `unfold` ([[Unfolding]]) of the data type `b` names. */
   private def typedUnfolded(s: TyperState, e: Tree, b: Trees.Built)(using ctx: Context): (TyperState, Type) =
     val (s1, of) = (ctx.self.filter(_ => b.of == "Self"), ctx.lookup(b.of)) match
       case (Some(self), _)  => (s, self)
       case (None, Some(id)) =>
-        val (si, args) = Members.freshArgs(s, id)
+        val (si, args) = Members.builtArgs(s, id, None)
         (si, Type.TypeRef(id, args))
       case (None, None) => (s, Type.NeverType)
     (typedExpr(s1, e, Proto.ExpectedType(of))._1, of)
@@ -309,8 +315,7 @@ object Typer:
     val (s1, _) = typedExpr(s, t.cond, Proto.ExpectedType(bool))
     val (s2, thenType) = typedExpr(s1, t.thenBranch, pt)(using ctx.knowing(t.cond))
     val decided = Some(thenType).filter(s2.unifier.resolve(_) != Type.NeverType)
-    val negated = Trees.UnaryOp(Trees.UnaryOperator.Not, t.cond, t.cond.span)
-    val (s3, elseType) = typedExpr(s2, t.elseBranch, pt.orExpect(decided))(using ctx.knowing(negated))
+    val (s3, elseType) = typedExpr(s2, t.elseBranch, pt.orExpect(decided))(using ctx.knowing(Passed.negated(t)))
     (s3, pt.orElse(decided.getOrElse(elseType)))
 
   /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type, chosen by [[Choice.choose]];
@@ -337,7 +342,7 @@ object Typer:
                 chosen(s2, t, resolved, Members.candidates(s2, s2.unifier.resolve(resolved), t.method), pt)
               case Nil if only.isEmpty && Suppressed.entryMethod(s1, resolved, t) => Suppressed.typedEntry(s1, t, pt)
               case Nil                                                            =>
-                literalMember(s1, t, resolved, only)
+                ValueArguments.read(s1, t, resolved).orElse(literalMember(s1, t, resolved, only))
                   .getOrElse(only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _)))
               case candidates => chosen(s1, t, resolved, candidates, pt)
 
@@ -347,7 +352,7 @@ object Typer:
   private def introduced(s: TyperState, t: Trees.MethodCall, resolved: Type): Option[TyperState] =
     (resolved, Members.introducing(s, t.method)) match
       case (Type.TypeVar(id), List(cap)) if s.unifier.choices(id) =>
-        val at = Type.CapRef(cap, s.symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))
+        val at = Type.CapRef(cap, s.symbols.ownArguments(cap))
         val (s1, bound) = Members.instantiate(s, at, Members.Subst(IntMap.empty, Set(cap)))
         val (u, v) = s1.unifier.choice(List(bound))
         s1.copy(unifier = u).tryUnify(resolved, v)
@@ -409,13 +414,17 @@ object Typer:
       sj.types.recordMethod(t, member)
       val (sk, taking) = Folds.taking(sj, c.origin, resolved, t)
       applyArgs(sk, member, t.args, t.span, pt)(using
-        Folds.passing(sk, c.origin, t)(using Ranges.elementArg(sk, resolved, c.origin, t)(using taking))
+        Folds.passing(sk, c.origin, t)(using
+          Ranges.elementArg(sk, resolved, c.origin, t)(using
+            MemberFacts.passing(sk, c.origin, Some(t.receiver), t.args)(using taking)
+          )
+        )
       )
     val (winner, (s2, result)) = Choice.choose(s1, candidates, t.args, t.span, Members.mergesOn(s1, resolved))(attempt)
     val s3 = winner.origin match
       case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
         requireBound(s2, memberBound(resolved, t, cap))
-      case Resolution.CapMember(_, m) => MemberFacts.met(Ranges.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
+      case Resolution.CapMember(_, m) => MemberFacts.met(Reads.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
       case _                          => s2
     val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
     val called = Ranges.builderCall(s3.copy(types = recorded), t)
@@ -563,7 +572,7 @@ object Typer:
     s1.fresh
 
   /** A type with no unresolved variable, bound or capability. */
-  private def concrete(t: Type): Boolean =
+  private[typer] def concrete(t: Type): Boolean =
     !t.unresolved && !t.contains(Type.NeverType)
 
   /** A bound a concrete type may satisfy, rather than a type of its own. */
@@ -627,7 +636,7 @@ object Typer:
   ): (TyperState, Type) =
     given Context = Ranges.filling(s0, owner, t)
     val s = Floats.built(s0, t.span, Some(owner))
-    val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
+    val at = pt.expected.map(s.unifier.resolve)
     val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
     val several = if resolved.isEmpty then Members.staticCandidates(s, owner, t.method) else Nil
     val instance = s.symbols(owner).kind == SymKind.Cap &&
@@ -637,7 +646,7 @@ object Typer:
       val (winner, (s2, ty)) = Choice.choose(s, several, t.args, t.span) { c =>
         val (si, member) = c()
         si.types.recordMethod(t, member)
-        applyArgs(si, member, t.args, t.span)
+        applyArgs(si, member, t.args, t.span)(using MemberFacts.passing(si, c.origin, None, t.args))
       }
 
       /** `Self.m(…)` is on the body's own `Self`. */
@@ -681,7 +690,7 @@ object Typer:
       (Ranges.built(s5, owner, t), resultType)
     else
       Unfolding.refused(t).filter(_ => s.symbols(owner).kind == SymKind.Data)
-        .fold(staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))) {
+        .fold(staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, at)))) {
           (at, what, how) => (s.error(DiagCode.T006, at, what, Some(how)), Type.NeverType)
         }
 
@@ -731,20 +740,20 @@ object Typer:
           (si3, ci1, m)
         case let: Trees.LetExpr =>
           val (si1, ci1) = typedLet(si, let)(using ci)
-          (si1.record(let, Type.UnitType), Ranges.after(let.init, ci1), Type.UnitType)
+          (si1.record(let, Type.UnitType), Passed.after(si1, let.init, ci, ci1), Type.UnitType)
         case fn: Trees.FnDecl =>
           val (si1, ci1) = Patterns.nestedFn(si, fn)(using ci)
           (si1, ci1, Type.UnitType)
         case e =>
           val expect = if lastStmt.exists(_ eq stmt) then pt else Proto.Wildcard
           val (si1, ty) = typedExpr(si, e, expect)(using ci)
-          (si1, Ranges.after(e, ci), ty)
+          (si1, Passed.after(si1, e, ci, ci), ty)
     }
     (s1, last)
 
   /** `let pat = init`: types `init` and binds the pattern's names. */
   private def typedLet(s: TyperState, let: Trees.LetExpr)(using ctx: Context): (TyperState, Context) =
-    val (s1, t) = typedExpr(s, let.init, Proto.Wildcard)
+    val (s1, t) = typedExpr(s, let.init, Proto.Wildcard)(using LocalCalls.initialiser(let))
     val (s3, ctx1) = Patterns.bindIrrefutable(s1, let.pattern, t, "let binding")
     val bound = let.pattern match
       case Trees.BinderPat(name, _) => ctx1.lookup(name)
@@ -755,7 +764,19 @@ object Typer:
   def typedFnBody(s: TyperState, id: SymbolId, fn: Trees.FnLike)(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
       val params = s.symbols.membersOf(id).filter(d => d.kind == SymKind.ValueParam || d.kind == SymKind.TypeParam)
-      val inner = Context(ctx.local ++ params.map(d => d.name -> d.id), ctx.global, id)
+      val inner = Context(
+        params.foldLeft(ctx)((c, d) => c.bind(d.name, d.id)).local,
+        ctx.global,
+        id,
+        facts = ctx.facts,
+        passed = ctx.passed,
+        elements = ctx.elements,
+        paths = ctx.paths,
+        filled = ctx.filled,
+        met = ctx.met,
+        steady = ctx.steady,
+        inside = ctx.inside
+      )
       val d = s.symbols(id)
       val (ret, fx) = d.info match
         case Type.ArrowType(_, ret, fx) => (Some(ret), fx)
@@ -790,9 +811,10 @@ object Typer:
   )(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
       val known = s.bodies.symbolOf(fn)
-      val (s1, inner) = known.fold(s.enterLocals(ctx, locals, body.span))(id =>
+      val (s0, inner) = known.fold(s.enterLocals(ctx, locals, body.span))(id =>
         Ranges.within(s.copy(symbols = s.symbols.refine(id, sig)), id, locals)
       )
+      val s1 = MemberFacts.taking(s0, member, fn, inner)
       val (s2, row) = typedResult(s1, body, Some(sig.rhs), s1.unifier.resolve(sig.rhs) == Type.NeverType)(using
         MemberFacts.implementing(s1, member, fn, inner)
       )
@@ -842,7 +864,7 @@ object Typer:
       val (si, ci) = Patterns.bindIrrefutable(s2, rc.param, subject, "a `return` clause")
       typedExpr(si, rc.body, Proto.ExpectedType(result))(using ci)._1
     }
-    val (typed, handled) = mapAccum(s3, h.operationClauses)(typedClause(_, _, result, performed))
+    val (typed, handled) = Traverse[List].mapAccumulate(s3, h.operationClauses)(typedClause(_, _, result, performed))
     val names = handled.flatten
     val s4 = Effects.unreachableClauses(typed, h.operationClauses.zip(handled))
     val passed = performed.filterNot((e, _) => names.exists(Effects.handles(typed, _, e)))
@@ -931,7 +953,7 @@ object Typer:
   ): (TyperState, List[Option[Type]]) =
     if c.paramTypes.isEmpty then (s, c.params.map(_ => None))
     else
-      mapAccum(s, c.paramTypes) {
+      Traverse[List].mapAccumulate(s, c.paramTypes) {
         case (si, None)    => (si, None)
         case (si, Some(t)) =>
           val (table, ty, diags) = Namer.translate(si.symbols, ctx.frames, ctx.owner, t)

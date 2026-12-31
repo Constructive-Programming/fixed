@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, SymKind, SymbolId, Type}
+import fixed.core.*
 
 /** The guard of an earlier `match` case as a premise of a later case's range goals (owner's decision of 2026-11-30,
   * item 8; `spec/effects.md` Rule E3.6.d, item 2): a later case holds that the earlier pattern did not match or its

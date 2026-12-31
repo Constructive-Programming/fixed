@@ -2,7 +2,7 @@ package fixed.parsing
 
 import scala.collection.immutable.BitSet
 
-import fixed.util.Span
+import fixed.source.Span
 
 /** Token kinds emitted by the Scanner.
   *

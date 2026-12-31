@@ -1,0 +1,39 @@
+/// A suspended call gives nothing, also where its result would be a cell as large as the frame that is then made: a
+/// record of ten fields, and a frame of the continuation, eight other values and `a`.
+use std.io.Console
+
+data Wide(a: u64, b: String, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64, j: String)
+
+multishot effect Ask:
+    fn ask(w: Wide) -> Wide
+
+fn wide(n: u64, s: String) -> Wide = Wide.Wide(n, s, 1, 2, 3, 4, 5, 6, 7, "l")
+
+fn seven(n: u64, m: u64) -> String with Ask =
+    let p = n.wrappingMul(m)
+    let q = n.wrappingAdd(m)
+    let r = p.wrappingMul(q)
+    let s = p.wrappingAdd(3)
+    let t = s.wrappingMul(7)
+    let a = Ask.ask(wide(n, "x"))
+    let b = Ask.ask(wide(9, "y"))
+    a.b.concat(b.b).concat([n, m, p, q, r, s, t].fold(0, (acc, x) -> acc.wrappingAdd(x)).show())
+
+fn eight(n: u64, m: u64) -> String with Ask =
+    let p = n.wrappingMul(m)
+    let q = n.wrappingAdd(m)
+    let r = p.wrappingMul(q)
+    let s = p.wrappingAdd(3)
+    let t = s.wrappingMul(7)
+    let u = t.wrappingAdd(1)
+    let a = Ask.ask(wide(n, "x"))
+    let b = Ask.ask(wide(9, "y"))
+    a.b.concat(b.b).concat([n, m, p, q, r, s, t, u].fold(0, (acc, x) -> acc.wrappingAdd(x)).show())
+
+fn main() -> () with Console =
+    let v = handle seven(2, 3):
+        Ask.ask(w) => resume(w).concat(resume(wide(1, "p")))
+    Console.printLine(v)
+    let w = handle eight(2, 3):
+        Ask.ask(w) => resume(w).concat(resume(wide(1, "p")))
+    Console.printLine(w)

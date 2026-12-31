@@ -2,10 +2,10 @@ package fixed.backend
 
 import scala.collection.mutable
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.*
 import fixed.backend.Atom.Var
 import fixed.core.*
-import fixed.util.Span
+import fixed.source.Span
 
 /** The diagnostic channel's runtime routines (spec/diagnostics.md Rules DG3.1–DG3.3): calls
   * through them read their value arguments and write only to the sink, so they count as absent

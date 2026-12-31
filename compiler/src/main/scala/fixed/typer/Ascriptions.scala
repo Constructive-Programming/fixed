@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Context, Proto, SymKind, Type, TypeF}
-import fixed.util.DiagCode
+import fixed.core.{SymKind, Type, TypeF}
+import fixed.diagnostics.DiagCode
 
 /** `e is T` (`spec/type_system.md` Rule 5.11): `e` is checked against `T`, and `e is T` has the type `T`. It is not a
   * conversion: it generates no code, and later phases read `e` through it.

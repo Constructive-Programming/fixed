@@ -75,7 +75,7 @@ library, that proves properties of small models of Fixed.
   stays valid (`kframe_heap_ref_requires_heap`).
 
 - **Parallel lanes.** The compiler computes the elements of a large array, and
-  the subtrees of a tree, in parallel, and the arguments of a call after `par`. The model came before the code. A lane
+  the subtrees of a tree, in parallel, a sum over a range or an array, and the arguments of a call after `par`. The model came before the code. A lane
   only borrows what existed before it started, and changes reference counts
   only of cells it made. Then no lane touches what another one writes, whatever
   the timing, and the counts need no atomic operations. Where an argument of `par` keeps an existing
@@ -83,8 +83,39 @@ library, that proves properties of small models of Fixed.
   a tree for its caller does so in memory of its own, which is linked to the
   caller's when the lanes end; the caller then frees all of it at once. The result is that of
   the sequential program, and if several parts fail, the failure that comes
-  first in that order is the one reported. A `race`, whose result does depend
+  first in that order is the one reported. A sum is cut into runs only if the way to combine is associative, and
+  if one run fails the loop runs again in order (`Reduce.call_same`). A search for the first of the highest
+  values is cut in the same way (`call_pick`). One for the first match could be (`call_first`); the compiler does not do so yet. A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
+  Lanes also free what a large array holds. A lane frees only what nothing else refers to, so
+  no two lanes want the same cell (`once`), and the caller frees the rest (`ends_ok`).
+
+- **Reading a tree without owning it.** A function that only reads a tree may
+  borrow it, even when a checked operation that can abort stands between its
+  calls of itself: it returns the same value, or stops at the same error, reads
+  no freed cell, and leaves the same memory once its caller has dropped the tree
+  (`same_end`, `lent_safe`, `same_heap`). This holds wherever the tree lies. Where
+  it lies decides the cost: a tree on a frame is freed with the frame in any case,
+  while one on the heap lives longer when it is borrowed. Borrowing alone does
+  not let the two calls run at the same time. So
+  the compiler lends a tree to such a function where every call passes one that is
+  on a frame. How it finds these functions is proved too, given where each argument
+  comes from: at every direct call the value is on an open frame or static
+  (`framed_lands`), so owning it would free nothing (`framed_free`). Test builds
+  check this as they run: they stop where such a value is on the heap. That the
+  function only reads the tree is proved of the inference that says so: no run
+  stores or returns it, or writes a part of it in place (`hits_need`, `spare_reads`).
+  The compiler then copies functions; that no copy does more is checked on every
+  test program, not proved.
+
+- **Returning a part without owning it.** A function that finds an element in an
+  array can return it without counting a reference: the result lives as long as
+  the array does, a caller that only reads it needs no count, and one that keeps
+  it makes the reference itself (`result_live`, `read_same`, `take_drop`). So parallel
+  lanes may call such a function on an array of strings that they share
+  (`lane_same`). The compiler does this for every
+  function that returns a part of what it borrows. That it places the counts as the
+  model does is checked on every test program, not proved.
 
 - **Values of several words.** The compiler and the runtimes compute the size of a
   type as the model does, and are tested against it.
@@ -147,12 +178,6 @@ its programs run on the C code, and on the GPU runtime compiled for the host, an
 every call.
 
 ## What is not proved
-
-**The compiler breaks one of these rules today.** Data that holds a function
-of itself can bring a computation without end into a lane, and then the end of the
-program depends on the number of threads. It is gap 1 of the
-[feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md).
-`--no-parallel` builds a program without lanes.
 
 These are proofs about the models, not about the compiler. Nothing proves
 that the compiler emits only programs that keep the ownership rules. That is

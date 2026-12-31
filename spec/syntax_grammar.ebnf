@@ -3,9 +3,30 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.32
+   Status:        DRAFT v0.4.36
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-28
+   Last revised:  2026-12-30
+
+   Refinements in v0.4.36
+   ----------------------
+   `RefinedType` may start with `Self` (owner's decision of 2026-12-30):
+   `-> Self is ofSides(width, height)`.
+
+   Refinements in v0.4.35
+   ----------------------
+   `FnParam` may end its type in `else` and an effect (owner's decision
+   of 2026-12-30; spec/effects.md Rule E3.6.e.16): what a call performs
+   that does not prove the refinement of the parameter.
+
+   Refinements in v0.4.34
+   ----------------------
+   OfArg: a number may be negative (`Signed of (-3, 9)`), as the default
+   of an OfValueParam could be already.
+
+   Refinements in v0.4.33
+   ----------------------
+   HandlerClause: the parameter list of an operation clause is optional,
+   as the compiler has always read it (`Overflow.overflow => …`).
 
    Refinements in v0.4.32
    ----------------------
@@ -875,7 +896,7 @@ FnParamList
 (* `consume` (contextual: an identifier elsewhere) transfers ownership of the argument to
    the callee (docs/plans/resource-ownership.md; spec/quantities.md §7). *)
 FnParam
-    = "consume"? LOWER_IDENT ":" TypeExpr ( "=" Expr )?
+    = "consume"? LOWER_IDENT ":" TypeExpr ( "else" EffectBound )? ( "=" Expr )?
     ;
 
 FnReturnType
@@ -1006,14 +1027,14 @@ NamedAlias
 (* A refinement of a type that is already known: `u8 is between(0, 150)`,
    `Bytes is validUtf8()`, `(List of u8) is nonEmpty()`
    (spec/type_system.md Rule 6.3.0; owner's decision, fourth round of P6).
-   A primitive type or a parenthesised type starts it without ambiguity.
+   A primitive type, `Self` or a parenthesised type starts it without ambiguity.
    An UPPER_IDENT before `is` parses as NamedAlias; the typer reads it as
    a refinement when the name is a type in scope and every bound of the
    chain is a RefinementCall. An `is` after `of` belongs to the argument:
    `List of u8 is positive()` refines the element; parentheses refine the
    whole type. *)
 RefinedType
-    = ( PrimitiveType | "(" TypeExpr ")" ) "is" RefinementCall ( "+" RefinementCall )*
+    = ( PrimitiveType | "Self" | "(" TypeExpr ")" ) "is" RefinementCall ( "+" RefinementCall )*
     ;
 
 (* `cap of T` and `cap extends C` admitted as TypeAtoms — needed for
@@ -1113,7 +1134,7 @@ OfArgList
    The parser disambiguates on the next token after the leading IDENT:
      - `IDENT : ...`        → OfValueParam with type
      - `IDENT = ...`        → OfValueParam with default but no type
-     - LITERAL              → LiteralExpr
+     - LITERAL, `-`         → LiteralExpr, a number with its sign
      - otherwise            → TypeExpr.
    Phantom-ness of type parameters is inferred from usage (see
    spec/type_system.md §5.9), not declared via syntax. *)
@@ -1121,7 +1142,7 @@ OfArgList
    argument (`Resource of (Console + Fail of IOError)`, spec/effects.md §8.4). *)
 OfArg
     = OfValueParam
-    | LiteralExpr
+    | "-"? LiteralExpr
     | EffectBound "+" EffectBound ( "+" EffectBound )*
     | TypeExpr
     ;
@@ -1530,7 +1551,7 @@ HandlerClauseList
     ;
 
 HandlerClause
-    = UPPER_IDENT "." LOWER_IDENT "(" HandlerParamList? ")" "=>" BlockTail
+    = UPPER_IDENT "." LOWER_IDENT ( "(" HandlerParamList? ")" )? "=>" BlockTail
     | "return" "(" Pattern ")" "=>" BlockTail
     ;
 

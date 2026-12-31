@@ -712,5 +712,5 @@ class MultishotRunSuite extends munit.FunSuite, EmitHarness:
         |""".stripMargin
     val u = Native.compiled("multishot_fip", src)
     Backend.linkages(u, Mode.Default, Mode.Default) match
-      case Left(ds) => assert(ds.nonEmpty && ds.forall(_.code == fixed.util.DiagCode.E110), ds)
+      case Left(ds) => assert(ds.nonEmpty && ds.forall(_.code == fixed.diagnostics.DiagCode.E110), ds)
       case Right(_) => fail("expected E110 for a fip function reaching a capturing operation")

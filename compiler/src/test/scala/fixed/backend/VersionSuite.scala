@@ -1,7 +1,7 @@
 package fixed.backend
 
-import fixed.CompilationUnit
 import fixed.backend.Native.list
+import fixed.driver.CompilationUnit
 
 /** Shared versions, exclusive clones under the clone budget, and closure entries
   * (`spec/quantities.md` Rule Q9.3, `spec/compilation_model.md` Rules CM5.3–CM5.6,

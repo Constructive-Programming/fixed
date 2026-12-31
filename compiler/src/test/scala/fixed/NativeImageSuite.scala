@@ -10,6 +10,7 @@ import scala.concurrent.duration.Duration
 import scala.jdk.CollectionConverters.*
 
 import fixed.backend.Native
+import fixed.cli.Commands
 
 /** The compiler built ahead of time (`sbt nativeImage`) against this one: the same exit code, output and files for each
   * command. It starts from no `props.lock`, since a lock hides a prover that does not work. `FIXED_NATIVE` names the
@@ -54,7 +55,7 @@ class NativeImageSuite extends munit.FunSuite:
 
   private def here(args: List[String]): (Int, String, String) =
     val (out, err) = (ByteArrayOutputStream(), ByteArrayOutputStream())
-    val code = Console.withOut(out)(Console.withErr(err)(Main.run(args.toArray)))
+    val code = Console.withOut(out)(Console.withErr(err)(Commands.run(args.toArray)))
     (code, out.toString(UTF_8), err.toString(UTF_8))
 
   private def there(args: List[String], beside: Path): (Int, String, String) =

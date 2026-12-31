@@ -233,10 +233,20 @@ private[backend] trait EmitSlots extends EmitWords:
         line(s"wend.$n:")
         Label(s"wend.$n")
 
+  /** The test, in a checked build, that parameter `p` has what [[Frames.framed]] says every call gives it. */
+  protected def framed(p: Var): Unit =
+    Core.witnessOf(p) match
+      case None =>
+        declared("fx_framed") = "declare void @fx_framed(ptr)"
+        line(s"  call void @fx_framed(ptr ${operand(p)})")
+      case Some(w) =>
+        declared("fx_slot_framed") = "declare void @fx_slot_framed(i64, ptr)"
+        line(s"  call void @fx_slot_framed(i64 ${operand(p)}, ptr ${operand(w)})")
+
   /** The tag of `v`, a slot of an instance whose layout its witness `w` decides (Rule CM3.7): the runtime's answer where
     * values are flat, else its low byte if the witness is an immediate's, or the `i16` of the cell it points to.
     */
-  protected def openTag(v: Atom, w: String, n: Int): String =
+  protected def openTag(v: Atom, w: String, n: String): String =
     val witness = operand(Var(w, CType.Witness))
     if flat then line(s"  %tag.$n = call i32 @fx_data_tag(i64 ${operand(v)}, ptr $witness)")
     else
@@ -324,7 +334,7 @@ private[backend] trait EmitSlots extends EmitWords:
     * field of `width` bytes at byte `at` of the slot, zero-extended, if the witness `w` is an
     * immediate's, else payload slot `slot` of the cell, past its header ([[header]]).
     */
-  private def openField(x: Var, args: List[String], atoms: List[Atom], n: Int): Unit =
+  private def openField(x: Var, args: List[String], atoms: List[Atom], n: String): Unit =
     val List(obj, w, at, width, _) = args: @unchecked
     val slot = atoms(4) match
       case Atom.IntC(v, _) => v.toInt

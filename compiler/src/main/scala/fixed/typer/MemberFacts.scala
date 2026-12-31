@@ -1,8 +1,9 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Argument, Context, Denotation, Met, SymKind, SymbolId, SymbolicTerm, Type, render}
-import fixed.typer.Ranges.{after, establish, passed, returning, run, unproved, usedAsValue, valueParams}
+import fixed.core.{Denotation, SymKind, SymbolId, Type, render}
+import fixed.typer.Passed.after
+import fixed.typer.Ranges.{establish, passed, returning, run, unproved, usedAsValue, valueParams}
 
 /** The refinements that a capability writes on a member's parameters and on its result (`spec/effects.md` Rule E3.6.e):
   * a call establishes the former and may use the latter, a body the reverse. They are those of the capability that
@@ -21,18 +22,18 @@ object MemberFacts:
       case Nil                            => s
       case _ if s.inPrelude && ctx.erased => s
       case p :: _ if t.args.isEmpty       =>
-        usedAsValue(s, s"parameter ${s.symbols(p).name}", s.symbols.refinementsOf(p), id, t.span)
+        usedAsValue(s, p, id, t.span)
       case refined =>
         val args = selfArgument(s, id, t.receiver, ctx) ++
           passed(params, t.args.toList.flatten)
-        val known = t.args.toList.flatten.foldLeft(after(t.receiver, ctx))((c, a) => after(a, c))
+        val known = t.args.toList.flatten.foldLeft(after(s, t.receiver, ctx, ctx))((c, a) => after(s, a, c, c))
         val asked = args.filter((p, _, _) => refined.contains(p)).flatMap((p, a, _) =>
           val (own, others) = s.symbols.refinementsOf(p).partition(ofSelf(s, _).nonEmpty)
           List((p, a, own, Some(t.receiver)), (p, a, others, None))
         )
         asked.foldLeft(s) { case (si, (p, a, rs, receiver)) =>
           val of = si.typeOf(a).filter { case _: Type.TypeVar => false; case _ => true }
-          establish(si, Met(rs, args), of.getOrElse(si.symbols(p).info), a, receiver)(using known)
+          establish(si, Met(rs, args), of.getOrElse(si.symbols(p).info), a, t.span, receiver)(using known)
         }
 
   /** The member that first declares `member`, with its value parameters. */
@@ -42,12 +43,28 @@ object MemberFacts:
 
   /** The `self` that a refinement of `member`'s parameters or of its result names, as `receiver`. */
   private def selfArgument(s: TyperState, member: SymbolId, receiver: Tree, ctx: Context): List[Argument] =
-    (member :: valueParams(s, member)).flatMap(s.symbols.refinementsOf).flatMap(ofSelf(s, _)).distinct
-      .map((_, receiver, ctx.local))
+    selves(s, member).map((_, receiver, ctx.local))
+
+  private def selves(s: TyperState, member: SymbolId): List[SymbolId] =
+    stated(s, member).flatMap(ofSelf(s, _)).distinct
+
+  /** The refinements that `member` writes: on its result, its parameters and those of their function types. */
+  private def stated(s: TyperState, member: SymbolId): List[Type.RefinementType] =
+    (member :: Callbacks.withInputs(s, valueParams(s, member))).flatMap(s.symbols.refinementsOf)
+
+  /** The context of the arguments `args` of a call of `origin`, on `receiver` where it has one ([[Callbacks.passing]]). */
+  def passing(s: TyperState, origin: Resolution, receiver: Option[Tree], args: Option[List[Tree]])(using
+      ctx: Context
+  ): Context = origin match
+    case Resolution.CapMember(_, member) =>
+      val (id, params) = declared(s, member)
+      val self = receiver.toList.flatMap(selfArgument(s, id, _, ctx))
+      Callbacks.passing(s, passed(params, args.toList.flatten) ++ self)
+    case _ => ctx
 
   /** The `self` that `r` names. */
   private def ofSelf(s: TyperState, r: Type.RefinementType): Option[SymbolId] =
-    r.valueArgs.collectFirst { case SymbolicTerm.BoundVar(p) if s.symbols(p).kind == SymKind.Local => p }
+    r.valueArgs.flatMap(_.names).find(s.symbols(_).kind == SymKind.Local)
 
   /** The member that first declares `member`, its parameters, and the arguments of a call that the body `fn` in the
     * scope `in` stands for.
@@ -67,6 +84,13 @@ object MemberFacts:
       inner.local.get(a.name).filter(_ => rs.nonEmpty).map(_ -> Met(rs, args))
     ))
 
+  /** `s` where the functions that the body `fn` of `member` takes have the refinements the member states of them
+    * ([[Callbacks.implementing]]).
+    */
+  def taking(s: TyperState, member: SymbolId, fn: Trees.FnLike, inner: Context): TyperState =
+    val (id, params) = declared(s, member)
+    Callbacks.implementing(s, params, selves(s, id), fn, inner)
+
   /** What call `t` states of its result: the refinements that the `fn` it names establishes, or that each body of the
     * member it calls does ([[implements]]), as the capability that first declares the member writes them
     * ([[Declarations]]). None in a prop body, where nothing establishes those of the callee's parameters.
@@ -74,22 +98,24 @@ object MemberFacts:
   private[typer] def promised(s: TyperState, t: Tree)(using ctx: Context): Option[Met] =
     def stated(id: SymbolId, args: List[Argument]) =
       Option(s.symbols.refinementsOf(id)).filter(_.nonEmpty).map(Met(_, args))
+    def ofMember(member: SymbolId, args: Option[List[Tree]], self: SymbolId => List[Argument]) =
+      val (id, params) = declared(s, member)
+      Option.when(params.sizeCompare(args.toList.flatten) == 0)(self(id) ++ passed(params, args.toList.flatten))
+        .flatMap(stated(id, _))
     (t, s.types.resolution(t)) match
       case _ if ctx.erased                                              => None
+      case (c: Trees.StaticCall, Some(Resolution.CapMember(_, member))) =>
+        ofMember(member, c.args, _ => Nil)
       case (c: Trees.StaticCall, _)                                     => s.types.qualified(c).flatMap(promised(s, _))
       case (m: Trees.MethodCall, Some(Resolution.CapMember(_, member))) =>
-        val ((id, params), args) = (declared(s, member), m.args.toList.flatten)
-        val named = passed(params, args)
-        val element = if s.memberOf(m).contains("DenseIndexed" -> "at") then Elements.of(s, m.receiver) else Nil
-        if element.nonEmpty then Some(Elements.single(Met(element.flatMap(_.refinements), element.flatMap(_.args))))
-        else if named.sizeCompare(args) == 0 then stated(id, selfArgument(s, id, m.receiver, ctx) ++ named)
-        else None
+        val element = if s.memberOf(m).contains("DenseIndexed" -> "at") then Elements.each(s, m.receiver) else None
+        element.orElse(ofMember(member, m.args, selfArgument(s, _, m.receiver, ctx)))
       case _ => run(s, t).flatMap(stated)
 
   /** `E107` at member `m` where it restates a parent's with a refinement of its own. */
   def restated(s: TyperState, m: Denotation): TyperState =
     val root = s.members.identity(m.id)
-    (m.id :: valueParams(s, m.id)).flatMap(s.symbols.refinementsOf).headOption.filter(_ => root != m.id).fold(s)(r =>
+    stated(s, m.id).headOption.filter(_ => root != m.id).fold(s)(r =>
       unproved(
         s,
         m.span,

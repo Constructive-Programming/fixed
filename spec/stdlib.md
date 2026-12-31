@@ -2,11 +2,39 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.3.60
+**Status:** Draft v0.3.74
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-30
+**Last revised:** 2026-12-31
 
-**Changes from v0.3.59.** New §4.19: `data Decimal64`, IEEE 754-2008 decimal64 written in Fixed in the prelude, one `u64` in the binary-integer encoding, with `Eq`, `Substitutive`, `Ord`, `Show`, `Limits`, `Numeric` and `Decimal`. It has no NaN, infinity or negative zero; an operation that overflows performs `Overflow`. §4.9: the new `cap FromInteger` holds `fromI64`, and `Numeric` extends it, so a type that satisfies `Numeric` and `Decimal` has one `fromI64` (before, `Numeric.fromI64` and `Decimal.fromI64` were two members of one name, `E067` where both met); the table of `Numeric` holds `fromI64` last. §4.15: `cap Decimal` extends `FromInteger + Parseable + ToFloat` and may round; the new `cap ExactDecimal extends Decimal` promises every digit, and `BigDecimal` satisfies it (Rule S4.15.f). Through a bound, `fromI64` declares `Overflow`, as through `Numeric`; a call on `BigDecimal` or `Decimal64` performs what the prelude's body performs, so `fromI64` nothing (`spec/effects.md` Rule E3.6.c). §4.9: an operator or a literal at a data type that satisfies `Numeric` has the row of the member it runs, where it had the requirement's. `toF64` of a `Decimal` is `ToFloat`'s, an `f64`, infinite of the value's sign beyond the largest finite one, where it was `none`; `toF32` is new. `Json.Number`'s choice point has two candidates, `BigDecimal` and `Decimal64`, which give different results, so the program chooses (§3.2; `spec/type_system.md` Rule 6.5.5.a, `E064`). §5: `Decimal64` is a candidate at a choice point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits` or `Decimal`.
+**Changes from v0.3.73.** New §4.19: `data Decimal64`, IEEE 754-2008 decimal64 written in Fixed in the prelude, one `u64` in the binary-integer encoding, with `Eq`, `Substitutive`, `Ord`, `Show`, `Limits`, `Numeric` and `Decimal`. It has no NaN, infinity or negative zero; an operation that overflows performs `Overflow`. §4.9: the new `cap FromInteger` holds `fromI64`, and `Numeric` extends it, so a type that satisfies `Numeric` and `Decimal` has one `fromI64` (before, `Numeric.fromI64` and `Decimal.fromI64` were two members of one name, `E067` where both met); the table of `Numeric` holds `fromI64` last. §4.15: `cap Decimal` extends `FromInteger + Parseable + ToFloat` and may round; the new `cap ExactDecimal extends Decimal` promises every digit, and `BigDecimal` satisfies it (Rule S4.15.f). Through a bound, `fromI64` declares `Overflow`, as through `Numeric`; a call on `BigDecimal` or `Decimal64` performs what the prelude's body performs, so `fromI64` nothing (`spec/effects.md` Rule E3.6.c). §4.9: an operator or a literal at a data type that satisfies `Numeric` has the row of the member it runs, where it had the requirement's. `toF64` of a `Decimal` is `ToFloat`'s, an `f64`, infinite of the value's sign beyond the largest finite one, where it was `none`; `toF32` is new. `Json.Number`'s choice point has two candidates, `BigDecimal` and `Decimal64`, which give different results, so the program chooses (§3.2; `spec/type_system.md` Rule 6.5.5.a, `E064`). §5: `Decimal64` is a candidate at a choice point bounded by `Numeric`, `Parseable`, `ToFloat`, `Limits` or `Decimal`.
+
+**Changes from v0.3.72.** New Rule S4.14.d (owner's decision of 2026-12-30): the generator `ofSize`.
+
+**Changes from v0.3.71.** New Rule S4.16.j (owner's decision of 2026-12-30): `U16s` and `F32s`, bytes read as numbers by position.
+
+**Changes from v0.3.70.** Rules S4.16.f and S4.16.i (owner's decision of 2026-12-30): the signature of `Grid.tabulate` states the sides of its result, with the new generator `ofSides`, in place of the law `built` of `Grid`. A grid type whose `tabulate` is not shown to give the sides it takes is `E107`, and there is no `assume` for it.
+
+**Changes from v0.3.69.** Rules S4.16.f and S4.16.i (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`): `Grid` has the law `built`, so the sides of what its `tabulate` builds are known on every type. A grid type whose `tabulate` does not give the sides it takes is `E102`, or `E112` where the compiler cannot tell.
+
+**Changes from v0.3.68.** Rules S4.16.c and S4.16.f (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`): the signature of `tabulate` states the positions it passes, with the new generator `indexBelow`, so a type that writes its own passes positions only (`E107` otherwise). Rule S4.16.e: a read at such a position performs no `OutOfBounds`, whatever type is built.
+
+**Changes from v0.3.67.** Rule S4.16.e (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 2): a read whose position is proved performs no `OutOfBounds`, on every type.
+
+**Changes from v0.3.66.** Rules S4.16.b and S4.16.i (owner's decision of 2026-12-30, `docs/plans/proved-reads.md`, stage 1): `validIndex` is a law that a satisfaction has to discharge, `E112` where it stays open (before, `W116`), and the compiler shows it of the bodies of `get` and `size`. An `at` that a type writes itself has a value at each position, or is `E112`.
+
+**Changes from v0.3.65.** Rule S4.16 (owner's decision of 2026-12-29): `validIndex` left open is `W116`; before, nothing reported it. Rule S4.9.n: the laws of `BitSet` are checked for a program's own provider (`spec/properties.md` Rule P3.1.b).
+
+**Changes from v0.3.64.** Rule S4.9.n (new; owner's decision of 2026-12-29, `docs/plans/bit-set.md`): `cap BitSet`, a set of small numbers as places and not as bits, on `u32`, `u64` and the new data type `BitArray`, which has any number of places. §5: `BitArray` declares its `Eq`, and a program that replaces a member of `BitSet` on one of the three gets `W113`.
+
+**Changes from v0.3.63.** Rule S4.16.g (owner's request of 2026-12-30, gap 28 of `docs/feature-matrix.md`): a call of a member runs a version of its body without the tests that the call proves, as a call of a `fn` does. Before, the body of a member kept every test.
+
+**Changes from v0.3.62.** Rule S4.18: `parMap` and `parFoldMap` take arrays of strings and of records with strings, where the function keeps no part of its argument (`spec/memory_management.md` Rule PR8.5). Before, they were `E113`.
+
+**Changes from v0.3.61.** Rule S4.9.k (owner's decision of 2026-12-30): `Integral` gives laws and no range. What v0.3.61 said, that a type that satisfies it is a range of integers with 0 to 127, is withdrawn: `Integral` removes no effect (`spec/effects.md` Rule E3.6.e.13).
+
+**Changes from v0.3.60.** Rule S4.9.k (gap 6 of `docs/feature-matrix.md`): a type that satisfies `Integral` is a range of integers with 0 to 127, on which the prover relies in generic code. Withdrawn in v0.3.62.
+
+**Changes from v0.3.59.** Rule S4.18.b: the compiler may regroup a `foldMap` over a range or an array (`spec/quantities.md` Rule Q5.13.a, site 3).
 
 **Changes from v0.3.58.** Rules S4.14.b and S4.14.c (new) and Rule S4.16.c: `Array of A` satisfies `Sequencing` for every `A` it can hold. Before, only `Array of u8` did, and `cons`, `empty`, `head` and `tail` at another element were `B005`. The tail given to a `cons` may be a sequence of any type and of any element. Before, one of another type than the result gave wrong values or stopped the program where its elements were not `u8`, and so did a `cons` with a body that reads its tail.
 
@@ -211,6 +239,7 @@ It does **not** specify:
 | `ParseError`  | data | Closed sum (`Invalid` + `OutOfRange`); the error of `parse` (Rule S4.9.e) |
 | `Order`       | data | Closed sum (`Less` + `Equal` + `Greater`); the prelude's satisfier of `Ordering` (§3.6) |
 | `ArithmeticError` | data | Closed sum (`Overflowed` + `DividedByZero`); the error of `arithmeticOrError` (§4.13) |
+| `BitArray`    | data | An `Array of u64` as a set; the prelude's satisfier of `BitSet` for any number of places (Rule S4.9.n) |
 | `BigDecimal`  | data | `SimpleInt` + `Split` + `Large`, one variant per value; the prelude's satisfier of `ExactDecimal` (§4.15) |
 | `Decimal64`   | data | One `u64`, IEEE 754-2008 decimal64 in its binary-integer encoding, one encoding per value; a `Numeric` and a `Decimal` of sixteen digits (§4.19) |
 | `Optional`    | cap  | Abstract presence-or-absence; representation chosen per use            |
@@ -239,6 +268,7 @@ It does **not** specify:
 | `BitSize`     | cap  | Full representation width `bitSize -> u64` (Rule S4.9.m); every integer type satisfies it |
 | `BitComposition` | cap | Extends `BitSize` with `countOnes`, `leadingZeros`, `trailingZeros`, `bitIndex`, `foldSetBits` (Rule S4.9.m); every integer type satisfies it |
 | `BitRotation` | cap  | Modular bit rotations `rotateLeft`, `rotateRight` (Rule S4.9.m); independent of `Bits` and `BitSize`; every integer type satisfies it |
+| `BitSet`      | cap  | A set of small numbers: `upTo`, `single`, `isEmpty`, `union`, `minus`, `lowest`, `up`, `down` (Rule S4.9.n); `u32`, `u64` and `BitArray` satisfy it |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9), and of `Decimal64` (§4.19) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
 | `Text`        | cap  | Members of `String` that are not operators: `bytes`, `trim`, `trimAscii` (§3.7), `padLeft`, `padRight` (Rule S4.10.c) |
@@ -685,7 +715,7 @@ pub cap Numeric extends FromInteger:
 
 Each `checked…` member has the default body shown for `checkedAdd`, around its own member; `checkedDiv` and `checkedRem` also map `DivideByZero.divideByZero()` to `Optional.none`. The body constructs the requirement's own anonymous result (`spec/type_system.md` Rule 5.1.2), which is why it does not call `arithmeticOrNone` (§4.13), whose result is another choice point. As built, the six default bodies are `arithmeticOrNone(() -> self.add(other))` and its kin, the same values (both choice points are represented by `Maybe`), and the prelude gives each primitive numeric type a `satisfies Numeric` block that writes the same six bodies; a table of `Numeric` holds them as six entries more, and a generic function that takes a `Numeric` table reaches `arithmeticOrNone` *(author's choice)*. A program's own satisfaction of `Numeric` may leave them out and runs the defaults at its type, in the typer and the backend alike, or writes its own (coordinator's queue, item 30; before, it had to write all six, or it was `T010`), and a program's capability with a member named `checkedAdd` that `i8` satisfies makes `a.checkedAdd(b)` on an `i8` `E067`, as for any two members of one name (`spec/type_system.md` Rule 6.2.b). On `f32` and `f64`, which perform neither effect, the result is always `some` (`1.5.checkedDiv(0.0)` is `some` of infinity).
 
-**Effects.** The rows are those of `spec/effects.md` Rule E3.6.c. A satisfaction's member may perform less than its requirement declares: the integer types perform `Overflow` and `DivideByZero` exactly where Rule E3.6.b says, `f32` and `f64` perform neither, and an operation whose range is proved performs nothing (Rule E3.6.d). A call on a value of a type parameter has the requirement's row. `wrapping…` computes modulo 2^n, `saturating…` gives the nearest value of the range, and `checked…` gives `Optional.none` where the plain member would perform an effect; on `f32` and `f64` the wrapping and saturating members are the IEEE 754 operations. The `checked…` members have default bodies (below); a program's satisfaction of `Numeric` defines the `wrapping…` and `saturating…` members, which have none, since they depend on the range of the type *(author's choice; the owner's confirmed choice puts them on `Numeric`)*.
+**Effects.** The rows are those of `spec/effects.md` Rule E3.6.c. A satisfaction's member may perform less than its requirement declares: the integer types perform `Overflow` and `DivideByZero` exactly where Rule E3.6.b says, `f32` and `f64` perform neither, and an operation whose range is proved performs nothing (Rule E3.6.d). A call on a value of a type parameter has the requirement's row, whatever laws its bound has (`spec/effects.md` Rule E3.6.e.13). `wrapping…` computes modulo 2^n, `saturating…` gives the nearest value of the range, and `checked…` gives `Optional.none` where the plain member would perform an effect; on `f32` and `f64` the wrapping and saturating members are the IEEE 754 operations. The `checked…` members have default bodies (below); a program's satisfaction of `Numeric` defines the `wrapping…` and `saturating…` members, which have none, since they depend on the range of the type *(author's choice; the owner's confirmed choice puts them on `Numeric`)*.
 
 Operator desugaring:
 
@@ -702,7 +732,7 @@ Per the v0.4.6 grammar (`UnaryExpr`), prefix `-` is single-arity: `--a` is not a
 
 Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. The member is `FromInteger`'s, which `Numeric` and `Decimal` (§4.15) both extend, so a type that satisfies both has one `fromI64` and one table entry for it (user's request of 2026-12-30; before, each capability declared its own, and a type of both had two members of one name, `E067` at a call, `spec/type_system.md` Rule 6.2.b). The primitive numeric types satisfy `FromInteger`, the compiler providing it with `Numeric`; a satisfaction of `Numeric` or `Decimal` may write `fromI64` in its own block, and a type that satisfies both writes it once. The table of `Numeric` holds the entries of `FromInteger` after its own, `fromI64` last *(author's choice)*. Float literals desugar to a `fromF64` overload (forthcoming; `Numeric` has no `fromF64` yet).
 
-All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). A program's data type satisfies it with a `satisfies Numeric` block of its own, as decision item 13 of 2026-12-01, evening, has a program wrap a float to get another arithmetic (a primitive's restating block is `E066`): its values then take the operators, which run the block's members (`a + b` its `add`, `-a` its `negate`), a named bound `T is Numeric` and an anonymous one, and integer literals, each its `fromI64` (`5 is M`, `a + 1` with `a: M`, a literal at `T` where a call passes `M`), in the range of `i64` (`T023`), directly, in a clone and through a table alike (`modes/numeric_data`) *(coordinator's queue, item 28)*. An operator or a literal there is a call of the member it runs and has that call's row (Rule E3.6.c, item 1): `x + x` performs what the block's `add` performs, nothing where its body performs nothing, as `x.add(x)` does (user's request of 2026-12-30; before, the operator had the requirement's row, as at a type parameter). As built, an operator or a literal whose type is known only once the unit's types are solved keeps the requirement's row (`Ranges.settle`) *(state of the implementation)*. An integer literal pattern on such a type is `T002` (``match its variants``): a pattern is structural and calls no member. A float literal there is `B005`, as at a type parameter, until `fromF64` exists. Its `checked…` members are the defaults unless it writes them (`modes/numeric_data`). `Numeric` holds arithmetic only and extends only `FromInteger`, whose one member it declared before (owner's decision of 2026-11-27, "Equality", item 7; the split, user's request of 2026-12-30). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order (a program may give them one, with `W112`, Rule S4.9.f), and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
+All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). A program's data type satisfies it with a `satisfies Numeric` block of its own, as decision item 13 of 2026-12-01, evening, has a program wrap a float to get another arithmetic (a primitive's restating block is `E066`): its values then take the operators, which run the block's members (`a + b` its `add`, `-a` its `negate`), a named bound `T is Numeric` and an anonymous one, and integer literals, each its `fromI64` (`5 is M`, `a + 1` with `a: M`, a literal at `T` where a call passes `M`), in the range of `i64` (`T023`), directly, in a clone and through a table alike (`modes/numeric_data`) *(coordinator's queue, item 28)*. An operator or a literal there is a call of the member it runs and has that call's row whose bound does not reach `Integral` (Rule E3.6.c, item 1): `x + x` performs what the block's `add` performs, nothing where its body performs nothing, as `x.add(x)` does (user's request of 2026-12-30; before, the operator had the requirement's row, as at a type parameter). One whose type is known only once the unit's types are solved has that row too, from the next round (Rule E3.6.e, "When the prover runs"). An integer literal pattern on such a type is `T002` (``match its variants``): a pattern is structural and calls no member. A float literal there is `B005`, as at a type parameter, until `fromF64` exists. Its `checked…` members are the defaults unless it writes them (`modes/numeric_data`). `Numeric` holds arithmetic only and extends only `FromInteger`, whose one member it declared before (owner's decision of 2026-11-27, "Equality", item 7; the split, user's request of 2026-12-30). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order (a program may give them one, with `W112`, Rule S4.9.f), and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
 
 **Rule S4.9.f (Comparing floats).** A plain float is compared by name (owner's decision of 2026-11-27, "Equality", item 8). The IEEE 754 comparisons are members without laws of a capability that `f32` and `f64` satisfy, the compiler providing them:
 
@@ -870,6 +900,47 @@ pub cap BitRotation:
 - **Prover range facts.** Restricted to built-in integer types (never inferred from user capability names or custom providers): for unsigned built-in integers, `x.and(y)` is proved `<= x` and `<= y` (so `x.and(255)` lies in `0..255`), and `x.shiftRightLogical(d)` is proved `<= x` (and `0` or `<= max >> k` for literal `k`). For all built-in integers of width `W`, `bitSize()` equals `W`, and `countOnes()`, `leadingZeros()`, `trailingZeros()` lie in `0..W`.
 - **Replacement.** None of the five capabilities may be replaced on a built-in primitive (`error[E066]`, §5). User data types and unrelated user capabilities with overlapping names retain their own implementations on every path.
 
+**Rule S4.9.n (Sets of small numbers).** A set of the places 0, 1, 2 and so on, for a program that means places and not bits (`docs/plans/bit-set.md`):
+
+```fixed
+pub cap BitSet:
+    // The places below `size`.
+    Self.fn upTo(size: u64) -> Self with Overflow
+    Self.fn single(place: u64) -> Self with Overflow
+    fn isEmpty -> bool
+    fn union(other: Self) -> Self
+    fn minus(other: Self) -> Self
+    // The set of the least place alone; empty for an empty set.
+    fn lowest -> Self
+    // Each place one higher, those in `within` kept.
+    fn up(within: Self) -> Self
+    // Each place one lower, 0 dropped.
+    fn down -> Self
+    prop unites: forall (a: Self, b: Self) ->
+        a.minus(a.union(b)).isEmpty() && b.minus(a.union(b)).isEmpty() && a.union(b).minus(a).minus(b).isEmpty()
+    prop removes: forall (a: Self, b: Self) ->
+        a.minus(b).minus(a).isEmpty() && b.minus(b.minus(a.minus(b))).isEmpty() && a.minus(a.minus(b).union(b)).isEmpty()
+    prop least: forall (s: Self) -> s.lowest().isEmpty() == s.isEmpty() && s.lowest().minus(s).isEmpty()
+    // With `least`: the least place and the rest are parts of the set that share none and leave none out.
+    prop partitions: forall (s: Self) -> s.minus(s.lowest().union(s.minus(s.lowest()))).isEmpty()
+    prop staysWithin: forall (s: Self, within: Self) -> s.up(within).minus(within).isEmpty()
+    // `up` then `down` gives back each place that was kept, and no other.
+    prop restores: forall (s: Self, within: Self) ->
+        s.up(within).down().minus(s).isEmpty() && s.minus(s.up(within).down()).up(within).isEmpty()
+
+pub data BitArray:
+    BitArray(words: Array of u64)
+```
+
+- **Providers.** `u32` has the places 0 to 31 and `u64` those from 0 to 63, one bit for each. `BitArray` has every place, 64 in each word, the lowest first; a word past the end of its array is empty. A program names the provider where it makes the first set, `u32.upTo(n)`. With no type named, `BitSet.upTo(n)` is a `BitArray`: a primitive type is no candidate of a choice point (`spec/type_system.md` §6.5).
+- **What does not fit is an effect.** `upTo(size)` performs `Overflow` where `size` is more than the number of places, and `single(place)` where the provider has no such place. Neither drops a place. On `BitArray` both always give a set.
+- **`up` takes its bound.** A place moves up only into `within`, so no provider's answer depends on its width. There is no complement, whose result would depend on it: `all.minus(s)` says which places are meant.
+- **Different lengths.** Two `BitArray`s may have different numbers of words. `union` has the places of both, `up(within)` reaches the words that only `within` has, and `==` compares places, not words. `BitArray` therefore declares its `Eq`; it has no order and is not `Substitutive`.
+- **Purity.** All members but `upTo` and `single` perform nothing, also through a bound `S is BitSet`, so an `unfold` whose step uses them can fuse with its `fold` (`spec/memory_management.md`). `isEmpty` is a member for that reason: `s == 0` at a type parameter is `fromI64(0)`, which performs `Overflow` (`spec/effects.md` Rule E3.6.c, item 2).
+- **Cost.** On a word each operation is one to three instructions. On `BitArray` each operation that gives a set builds an array.
+- **The laws.** Six props, stated with `minus` and `isEmpty`, since a provider owes no `Eq`. None is about `upTo` or `single`, which perform an effect that a prop may not (`E103`). The static prover decides none of the six for `u32`, `u64` or `BitArray`: it reads the operations of `Bits` and the elements of an array as unknown functions. They are open, not assumed, and nothing rests on them. A program's own provider is checked against them (`spec/properties.md` Rule P3.1.b): a law it breaks is `E102` where the prover finds the values, and a law left open is `W116`, unless the satisfaction writes `assume prop`. `modes/bit_set` runs them on sets at the word boundaries of each provider.
+- **Replacement.** As for `Show`: a program's member given through a capability that extends `BitSet` replaces the prelude's with `W113` (§5).
+
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 
 ```fixed
@@ -962,6 +1033,7 @@ pub cap Integral extends Numeric + Ord:
 - Five are the laws of division (owner's decision of 2026-12-23). `/` truncates toward zero, so the remainder is nearer zero than the divisor and has the sign of the dividend. They determine `a / b` and `a % b` wherever `b` is not zero, and say nothing where it is.
 - The six whose names start with `wrap` are the laws of the members that wrap (owner's request of 2026-12-27). Wrapping arithmetic is total, so they hold of every value. The prover uses them at an integer type, where a prop calls these members.
 - What a literal other than 0 and 1 stands for is no law.
+- **The laws are no evidence of a range** (owner's decision of 2026-12-30). `Integral` says that a type is no float and no decimal. Which integers the type has, and what a conversion of it gives, it does not say, so no effect and no check goes because of it (`spec/effects.md` Rule E3.6.e.13).
 
 **Rule S4.9.k.1 (Products, for the prover).** The prover decides sums by itself and knows of a product only what a prop says. The prelude has four props at the top level (`spec/properties.md` Rule P4.3.b) that say it:
 
@@ -1145,6 +1217,15 @@ An ordered sequence of `Part`s. `cons` and `empty` are its constructor requireme
 
 A list literal is not built at an array type (`spec/type_system.md` Rule 5.10): it is a `List`, and `T002` or `T010` where an array is wanted. When it is built at an array type, it is to be one allocation and `n` stores. The `n` calls of `cons` that §4.14 describes give the same value and would cost `O(n^2)`.
 
+**Rule S4.14.d (A stated size).** (Owner's decision of 2026-12-30.) The generator `ofSize` says how many elements a value has, as `ofSides` does for the sides of a `Grid` (Rule S4.16.f):
+
+```fixed
+fn ofSize(n: u64) -> cap of (C is Sized of (A, u64)) =
+    prop long: Self.size() == n
+```
+
+`-> is Counts + ofSize(256)` states it of a result, and `w: is Values + ofSize(25)` requires it of a parameter (`spec/effects.md` Rule E3.6.e). It is in the prelude until the standard library has modules (`docs/plans/implementation-plan.md`, item 59).
+
 ### 4.15 `cap Decimal`, `cap ExactDecimal` and `data BigDecimal`
 
 A decimal number, the number of JSON (owner's decisions of 2026-12-01,
@@ -1298,7 +1379,7 @@ It imposes no lookup cost and assumes no particular division semantics.
 The law observes the present branch of `Optional.fold` directly because a satisfaction can override `isDefined` (§4.1).
 A compiler eliminating a fallback must establish that the actual fold cannot invoke it (Rule P9.2).
 
-The compiler records `validIndex` per satisfaction. Its callbacks currently leave the obligation open unless the satisfaction explicitly writes `assume prop validIndex`. The compiler never supplies this assumption from the two parent bounds.
+The compiler records `validIndex` per satisfaction, which has to discharge it (Rule S4.16.i): code takes from it that a position below the size has a value. The compiler shows it of the bodies of `get` and `size` where it can. One that stays open is `error[E112]`, unless the satisfaction explicitly writes `assume prop validIndex`. The compiler never supplies this assumption from the two parent bounds.
 
 **Rule S4.16.a (Constant-time lookup).** `RandomAccess` is a tag over dense lookup, with one law: `get` takes constant time. It adds no member.
 
@@ -1319,7 +1400,7 @@ fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E
     fn at(index: I) -> A with OutOfBounds = self.get(index).fold((v) -> v, () -> OutOfBounds.outOfBounds())
 ```
 
-`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's, except on the built-in array. There the compiler puts the body in the place of the call, with `self` and `index` the call's own, so the abort names the position of the call; the `Optional` between `get` and `fold` is not built (`spec/memory_management.md` Rule MM3.4), and what remains is one comparison with the size. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. Where the prover shows the index in range, the built-in array reads it without a test (Rule S4.16.e).
+`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's, except on the built-in array. There the compiler puts the body in the place of the call, with `self` and `index` the call's own, so the abort names the position of the call; the `Optional` between `get` and `fold` is not built (`spec/memory_management.md` Rule MM3.4), and what remains is one comparison with the size. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. It has to have a value at each position: with `0 <= index && index < self.size()` as a premise, its body performs no `OutOfBounds`, or it is `error[E112]` at the `at`. The same holds of the `at` of a `Grid`, with `x < self.width() && y < self.height()`. That it gives the value `get` gives is not checked. Where the prover shows the index in range, the built-in array reads it without a test (Rule S4.16.e).
 
 **Rule S4.16.c (Building and replacing by position).**
 
@@ -1327,15 +1408,18 @@ fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E
 fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
     prop inside: 0 <= Self && Self < c.size()
 
+fn indexBelow(n: N is Integral) -> cap of N =
+    prop inside: 0 <= Self && Self < n
+
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
     prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
     prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
     prop ended: forall (c: Self, i: I) -> i < 0 || c.size() <= i implies c.get(i).fold((_) -> false, () -> true)
 ```
 
-`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for every `A` but a resource: numbers, records, strings, lists, functions, other arrays. An array runs no release, so an array of a resource, or of a type that holds one, is `B005`, and generic code that would keep one is `E085` at the call that gives it the resource. Code generic over `A` may hold, read and build such an array; how an element lies in it is `spec/compilation_model.md` Rule CM3.6. A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed: a `bool` in one byte, 0 or 1, a data type without references that fits 8 bytes in 1, 2, 4 or 8, a larger record in 8 bytes for each of its words, and anything over eight words, or recursive, as one reference; `set` writes in place when the array is held alone and copies it once otherwise.
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. It calls `f` at positions only: its signature says so, each call of `f` in the body of a satisfaction proves it, and what is passed for `f` may use it (`spec/effects.md` Rule E3.6.e, "A parameter of a function that a member takes"). So a type of one cell, whose `tabulate` calls `f(0)`, has to say what it holds for a size of 0. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for every `A` but a resource: numbers, records, strings, lists, functions, other arrays. An array runs no release, so an array of a resource, or of a type that holds one, is `B005`, and generic code that would keep one is `E085` at the call that gives it the resource. Code generic over `A` may hold, read and build such an array; how an element lies in it is `spec/compilation_model.md` Rule CM3.6. A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed: a `bool` in one byte, 0 or 1, a data type without references that fits 8 bytes in 1, 2, 4 or 8, a larger record in 8 bytes for each of its words, and anything over eight words, or recursive, as one reference; `set` writes in place when the array is held alone and copies it once otherwise.
 
 `Sequencing` is satisfied for the same elements (Rule S4.14.c). `==`, the order and `show` are those of the elements (Rule S4.7.f). `clone` gives the same array.
 
@@ -1378,20 +1462,25 @@ cap LittleEndian:
 
 - `a.size()` is one value wherever it is written, since a value never changes. This premise also holds for a range goal of an arithmetic operation.
 - Where a `let` binds `a` to `tabulate(n, f)`, its size is `n`; to `b.set(i, v)`, it is `b`'s size; to another binding, that binding's size.
-- In the lambda `f` of `tabulate(n, f)`, the position is below `n`, and below 2^63: the array is allocated before the first call of `f`, and one of 2^63 elements never is (Rule S4.16.b). `n` itself is below 2^63 there. So `i + 1` in `f` has no overflow check, whatever `n` is.
+- In the lambda `f` of `tabulate(n, f)`, the position is below `n`, as the signature states (Rule S4.16.c), and `n` is below 2^63: the array is allocated before the first call of `f`, and one of 2^63 elements never is (Rule S4.16.b). So `i * 2` in `f` has no overflow check, whatever `n` is.
 - An `if` or a `match` in the index, or in a `let` the index names, has the value of the branch taken, under that branch's conditions, as the result of a `fn` has (`spec/effects.md` Rule E3.6.e.4).
 
 For `a.u16Le(i)` and `a.f32Le(i)` (Rule S4.16.d) the goal is that the last byte is in range: `0 <= i && i + 1 < a.size()` and `0 <= i && i + 3 < a.size()`. The storage of an array has at least one byte for each element, so the goal is enough for every element type, and exact for `Bytes`.
 
-Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array; the size that `tabulate` and `set` give is also a law of every type (Rule S4.16.i), but the positions that `tabulate` passes are not. A read without a test rests on none of a program's laws: the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
+Where the goal is proved, the read on the built-in array compiles to a load with no test. The size that `tabulate` and `set` give is a law of every type (Rule S4.16.i), and each type's `tabulate` is proved to pass positions, and that of a grid to give the sides it takes; that the count is below 2^63 is true of the built-in array alone. A read without a test rests on none of a program's laws: the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
-The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
+Where the goal is proved, the read performs no `OutOfBounds` either, and the effect leaves its row as `Overflow` does (`spec/effects.md` Rule E3.6.e). This holds on every type, known or not: each satisfaction discharges `validIndex`, and an `at` of its own has a value at each position (Rules S4.16.b and S4.16.i). Two reads keep the effect:
+
+- one whose proof takes that the count of a `tabulate` is below 2^63, where the type built is not known to be the built-in one: no law states that;
+- `u16Le` and `f32Le` on a type that is not known to be the built-in array: `LittleEndian` has no law.
+
+The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
 
 ```fixed
-fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test
+fn total(a: Image) -> f64 = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))                     // no test, no effect
 fn past(a: Image, i: u64) -> f64 with OutOfBounds = if i <= a.size(): a.at(i) else: 0.0          // tested
 fn counts(raw: Bytes) -> f64 with OutOfBounds =
-    upto(raw.size() / 2).fold(0.0, (s, i) -> s + raw.u16Le(i * 2).toF64())                       // no test
+    upto(raw.size() / 2).fold(0.0, (s, i) -> s + raw.u16Le(i * 2).toF64())                       // no test; `Bytes` is a bound, so the effect stays
 ```
 
 **Rule S4.16.f (Values by column and row).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.5.)
@@ -1403,8 +1492,12 @@ fn columnOf(g: G is Grid of A) -> cap of u64 =
 fn rowOf(g: G is Grid of A) -> cap of u64 =
     prop inside: Self < g.height()
 
+fn ofSides(w: u64, h: u64) -> cap of (G is Grid of A) =
+    prop sides: Self.width() == w && Self.height() == h
+
 cap Grid of A:
-    Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) -> Self with Overflow
+    Self.fn tabulate(width: u64, height: u64, f: (u64 is indexBelow(width), u64 is indexBelow(height)) -> A)
+        -> Self is ofSides(width, height) with Overflow
     fn width -> u64
     fn height -> u64
     fn at(x: u64, y: u64) -> A with OutOfBounds
@@ -1414,7 +1507,7 @@ cap Grid of A:
         g.set(x, y, v).width() == g.width() && g.set(x, y, v).height() == g.height()
 ```
 
-`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position; it performs `Overflow` where `w * h` is not a `u64`. `at` tests each coordinate against its own side and aborts with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. Its coordinates are refined as the index of `Updating.set` is (Rule S4.16.c): each call proves `x < g.width` and `y < g.height`, by a test, by a `g.at(x, y)` that ran, or by what built `g`, or is `E107` at the coordinate. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
+`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position and calls `f` at positions only, as that of `Updating` does (Rule S4.16.c); it performs `Overflow` where `w * h` is not a `u64`. What it returns has the sides `w` and `h`: the body of each satisfaction proves it, or is `E107` (`spec/effects.md` Rule E3.6.e, "The result of a capability's method"). `at` tests each coordinate against its own side and aborts with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. Its coordinates are refined as the index of `Updating.set` is (Rule S4.16.c): each call proves `x < g.width` and `y < g.height`, by a test, by a `g.at(x, y)` that ran, or by what built `g`, or is `E107` at the coordinate. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
 
 A grid is not a `DenseIndexed`: that capability has one index, and a grid read by one is `pixels()`. Its costs are those of `RandomAccess` and `Updating` (§4.12).
 
@@ -1437,18 +1530,18 @@ The array under a `Raster` is read with no test: its index follows from the two 
 
 - The goal of `g.at(x, y)` is `x < g.width && y < g.height`: a read with one coordinate proved makes both tests.
 - Where a `let` binds `g` to `tabulate(w, h, f)`, its `width` is `w` and its `height` is `h`; to `b.set(x, y, v)`, they are `b`'s.
-- In the lambda `f` of `tabulate(w, h, f)`, `x` is below `w` and `y` below `h`, and `w` and `h` are below 2^63, since the `w * h` cells, at least one, are allocated before the first call of `f`.
+- In the lambda `f` of `tabulate(w, h, f)`, `x` is below `w` and `y` below `h`, as the signature states, and in a `Raster` `w` and `h` are below 2^63, since the `w * h` cells, at least one, are allocated before the first call of `f`.
 
 A read of a program's own grid runs that type's `at`, whatever is proved.
 
 ```fixed
 type Image = Grid of f32
 
-fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
-    Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))      // no test
+fn mirrored(img: Image) -> Image with Overflow =
+    Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))      // no test, no effect
 ```
 
-**Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. The same version leaves out the checks of the operations that the call proves (`spec/effects.md` Rule E3.6.e.6). A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a call that proves a further set runs the version that leaves out the most tests of those it proves, or the tested one *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.
+**Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The callee is a `fn`, or the body of the program that a member runs on the type of its receiver (`spec/effects.md` Rule E3.6.e.4). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a call of a member through a bound, whose body is not known there, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. The same version leaves out the checks of the operations that the call proves (`spec/effects.md` Rule E3.6.e.6). A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a call that proves a further set runs the version that leaves out the most tests of those it proves, or the tested one *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.
 
 ```fixed
 fn cell(img: Image, n: u64, x: u64, y: u64) -> f64 with Overflow + OutOfBounds = img.at(y * n + x)
@@ -1459,17 +1552,40 @@ fn corner(n: u64) -> f64 with Overflow + OutOfBounds =
 
 **Rule S4.16.h (An index already read).** (The same plan, slice S7.) On the built-in array, `a.at(i)` has no bounds test where, in the same function and on every path to it, an earlier `a.at(i)` read the same value `a` at the same value `i`. That read had its own test or was proved in range; one that fails does not continue, and the size of an array value does not change. So `let c = h.at(b)` and then `h.at(b) + c` test `b` once. The array that a `set` returns is another value, whose first read tests again. The row keeps `OutOfBounds`.
 
-**Rule S4.16.i (The laws of a size).** (Owner's request of 2026-12-24.) A program's data type that satisfies `Updating` or `Grid`, or a capability that extends one, discharges `built`, `kept` and `ended`, or `Grid`'s `kept`, as Rule S4.8.a says of the laws of an order: `proved`, `E102` where refuted, `E112` until the satisfaction writes `assume prop <law>` for it. The compiler shows a law from the bodies, once they are typed, by the goals of Rule S4.16.e:
+**Rule S4.16.i (The laws of a size).** (Owner's request of 2026-12-24.) A program's data type that satisfies `DenseIndexed`, `Updating` or `Grid`, or a capability that extends one, discharges `validIndex`, that and `built`, `kept` and `ended`, or `Grid`'s `kept`, as Rule S4.8.a says of the laws of an order: `proved`, `E102` where refuted, `E112` until the satisfaction writes `assume prop <law>` for it. The compiler shows a law from the bodies, once they are typed, by the goals of Rule S4.16.e:
 
-- `built`: the value that `tabulate` returns has the size of its first argument.
+- `validIndex`: each value that `get` returns is `Optional.some`, a `get` of a type that has the law at a position of its own wherever this one is a position, or stands where the position is known not to be one.
+- `built`: the value that `tabulate` returns has the size of its first argument. For a grid this is no law: the signature of its `tabulate` states it (Rule S4.16.f).
 - `kept`: the value that `set` returns has the size of `self`, or both its sides, in each branch.
 - `ended`: each value that `get` returns is `Optional.none`, a `get` of a type that has the law at a position that is one only where this one is, or stands where the position is known to be one.
 
 The size of a value is what the body of `size`, `width` or `height` gives, as a term over the fields of `self`: `b.size()` is `b.cells.size()` for the type above. A size that reads itself, of a part of the value or through another type's size, is no such term, and is not known. A field with the name of a side is that field, and not the side. A law that these do not show goes to the static prover as any prop does.
 
-The laws hold of every satisfaction, so a goal of `E107` takes the size of what `tabulate` and `set` give on any type. It takes the positions that `tabulate` passes, and the sides of what `Grid.tabulate` builds, from the built-in types alone: no law states those. A law that is assumed and false makes such a goal wrong, as any assumed claim does (`spec/properties.md` Rule P7.8.a).
+The laws hold of every satisfaction, so a goal of `E107` takes the size of what `tabulate` and `set` give on any type, and the sides of a grid. It takes that the count of a `tabulate` is below 2^63 from the built-in types alone: no law states that. A law that is assumed and false makes such a goal wrong, as any assumed claim does (`spec/properties.md` Rule P7.8.a).
 
 A type that writes its own `at` may let a read past its end return, and so may one that satisfies a program's capability with a member named `at`, `get`, `size`, `set`, `tabulate`, `width` or `height`, whose default may be what runs: nothing is taken from the bodies of such a type, and its laws are assumed. The body of its `set` therefore has no premise from the refinement, since a call may have proved it by such a read. The same holds of a type with `DenseIndexed` and no `Updating`, and of every type that satisfies `Grid`, whose `at` has no default: each tests or proves a position that it passes on. *(Author's choice.)*
+
+**Rule S4.16.j (Bytes read as numbers).** (Owner's decision of 2026-12-30.) The prelude's `U16s` and `F32s` read the bytes of an array as `u16` or `f32` values, little-endian, by position:
+
+```fixed
+data U16s:
+    U16s(bytes: Array of u8)
+
+U16s satisfies RandomAccess of (u16, u64):
+    fn size = self.bytes.size() / 2
+    fn get(i: u64) =
+        if i < self.bytes.size() / 2: Optional.some(self.bytes.u16Le(i * 2)) else: Optional.none
+```
+
+`F32s` is the same with 4 bytes and `f32Le`. The bytes are not copied. Bytes left after the last whole value are not part of it. A read is an `at`, so where its position is proved it performs no `OutOfBounds` (Rule S4.16.e), on every type, which a call of `u16Le` on a `Bytes` cannot promise:
+
+```fixed
+fn total(counts: is RandomAccess of (u16, u64)) -> f64 = upto(counts.size()).fold(0.0, (s, i) -> s + counts.at(i).toF64())
+
+total(U16s.U16s(Console.readAll()))
+```
+
+The constructor takes the packed array, `Array of u8`, which is what `Console.readAll` gives; a parameter typed `Bytes` may be of another type, and is `T002` there. Only the constructors make these types: no bound selects one, so `is RandomAccess of (u16, u64)` as the type of a field is still the packed array.
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 
@@ -1516,7 +1632,7 @@ fn $combined(parts: C is Folding of A, f: A -> (M is Monoid)) -> M =
 - A type that does not write `find` gets the one above. It calls `pred` on the parts in order, up to the first that `pred` accepts, and on none after it. A list also stops there.
 - A type of a program that satisfies `Folding` need not write `fold` and `foldRight` (`spec/type_system.md` Rule 7.4.l).
 
-**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; so is a `combine` over `wrappingSub`, of which no law speaks. The laws of a `combine` that calls itself, as the append of a list does, are shown by induction (`spec/properties.md` Rule P7.2.d).
+**Rule S4.18.b (The laws of a monoid).** A type that satisfies `Monoid`, or a capability that extends it, discharges `associates`, `zeroLeft` and `zeroRight` as Rule S4.8.a says of the laws of an order. The laws are equations of values by `==`. The prover reads the bodies of `zero` and `combine` (`spec/properties.md` Rule P4.2.b): a law that holds is proved, and one that does not is `E102` with the values that break it, for example a `combine` that takes the mean. A law it cannot decide is `E112` until the satisfaction writes `assume prop <law>` for it, then `assumed`; so is a `combine` over `wrappingSub`, of which no law speaks. The laws of a `combine` that calls itself, as the append of a list does, are shown by induction (`spec/properties.md` Rule P7.2.d). The compiler relies on these laws: where equal values are one value (`Substitutive`), it may compute a `foldMap` over a range or an array in runs and combine their results, with the same result (`spec/quantities.md` Rule Q5.13.a, site 3). An assumed law that does not hold gives a result that may differ from run to run.
 
 **`cap Parallel`** (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
 
@@ -1530,7 +1646,7 @@ cap Parallel extends Functor + Folding:
 
 - Computations that are not the same function over many parts are for `par`, which is syntax and no member: `par f(a(x), b(y))`. It has no function form, since a tuple has two elements (`spec/type_system.md` Rule 5.12), so a function could return the results of two sides at most.
 - `parFoldMap` needs the props of `Monoid` `proved` or `assumed`, which Rule S4.18.b asks of every satisfaction. Where one is assumed and does not hold, the result may differ from the sequential one.
-- `f` may not keep a counted part of its argument, nor a counted value made outside it, in its result: `words.parMap((w) -> Entry.Entry(w, 1))` is `E113` (`spec/memory_management.md` Rule MM17.3). It may read them, and build a new value from them, as `w.concat("!")` does.
+- `f` may not keep a counted part of its argument, nor a counted value made outside it, in its result: `words.parMap((w) -> Entry.Entry(w, 1))` is `E113` (`spec/memory_management.md` Rule MM17.3). It may read them, and build a new value from them: `words.parMap((w) -> w.concat("!"))` and `people.parFoldMap((p) -> p.name.concat("!"))` run in lanes over arrays of strings and of records with strings (`spec/memory_management.md` Rule PR8.5).
 - There are no task handles. A `fork` whose `join` comes later could be joined twice, or never, and its value would cross threads outside a fork.
 - `race` is not one of these: its result depends on timing, so it performs `Concurrent` (`spec/effects.md` Rule E4.7).
 
@@ -1658,7 +1774,7 @@ for a trailing zero by a multiplication and a rotation, and multiplied in limbs 
 `/` is a long division in steps of up to nineteen digits; `toF64` takes the exact path of Clinger
 where coefficient and exponent allow it. `parse` reads the bytes of the text once and `show` writes
 bytes that are `ascii()`. The test is `modes/decimal64`. State and measurements:
-`docs/plans/implementation-plan.md`, Phase 4.2, item 57.
+`docs/plans/implementation-plan.md`, Phase 4.2, item 60.
 
 ## 5. Prelude satisfactions
 
@@ -1730,6 +1846,9 @@ pub bool satisfies Eq
 pub char satisfies Eq
 pub char satisfies Ord
 
+pub u32 satisfies BitSet                // and `u64`, `BitArray` (Rule S4.9.n)
+pub BitArray satisfies Eq               // by places, not by words
+
 pub String satisfies Clone              // Clone is derived only on request (§4.11):
 pub List satisfies Clone                // each declaration, without a body, asks for the
 pub Maybe satisfies Clone               // derived `clone`. `Json` declares none until its
@@ -1761,7 +1880,7 @@ program chooses (Rule S4.15.f).
 
 Canonicity never chooses between two satisfactions of the same type and capability. Those differ in results, and only `using` and the scope decide between them (`spec/type_system.md` Rule 8.4). The prelude's satisfactions are always in scope (Rule 8.4).
 
-**A program's replacement of a built-in member** (owner's decision of 2026-12-01, evening, item 12). A program's satisfaction of a capability of its own that reaches one the type already has from the prelude (built in, derived, or declared here) may give the prelude's member a body, written in the block or by a default of that capability: `cap Loud extends Show: fn show -> String = "loud"` with `u8 satisfies Loud`. The program's member is then the type's member in the whole program, on every path: a direct call, a bound, a table, the derived members of a data type that call it on a field of that type (`show`, `==` and the order; a derived `clone` returns its receiver, §4.11), every place the compiler calls the member itself, and over a body the prelude writes for the member (`ParseError`'s `show`); each such block is `warning[W113]` (`spec/reports.md`), whose hint names a wrapper `data` type as the way to keep the prelude's. The laws of the capabilities the block reaches are obligations of the block, as for any declared satisfaction. It does not reach a member the prover, constant folding or a trusted law reads by its built-in meaning on a primitive: `eq` and the orders on a primitive other than a float and on `String` (`error[E066]`, Rule S4.9.f), the members of `ToInteger`, which the prover takes to keep the value (`error[E066]`), the members of `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation` on built-in integers (`error[E066]`, Rule S4.9.m), the members of `Numeric` and `Limits` on every primitive (`error[E066]`; on a float too, whose `+` and literals run the compiler's arithmetic: owner's decision of 2026-12-03, item 13, since it is not needed for soundness but a choice of reach and cost, which can be widened later without breaking a program), and the members of `Float`, which the trusted laws of the prelude's `Ordered` read (`error[E066]`). A static member is replaced as an instance member is (`Self.fn parse(text: String) -> ... ` in `u8 satisfies MyParse`, or a default `Self.fn yes -> Self` of `cap Yes extends Boolean`), and `u8.parse(s)` and `bool.yes()` run it; a call of a static member through a bound (`T.parse(s)`) runs the type's member, the program's where it replaces the compiler's. A block whose capability gives a member a default that another block of the type writes claims nothing: the written body runs, and only its block is `W113`. Satisfying the prelude's capability itself again (`u8 satisfies Show`) stays `E066`. The prelude capabilities a primitive satisfies, and which side each falls on: `Show`, `Clone` (on request), `Text` and `Concat` (`String`) and the instance members of `Boolean` (`bool`) are replaced with `W113`; `Parseable`, whose member is static, with `W113` too; `Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord` and `Substitutive` (which has no members) are `E066` on an integer, `char`, `bool` and `String`, and `W112` on a float (Rule S4.9.f); `Numeric`, `Limits`, `ToInteger`, `Float`, `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation` are `E066`. On a data type of the prelude every replaced member is `W113`, `eq` and the order included, whose laws are then decided as on a program's data type. The printed form of `inspect` and `trace` is not `show` (`spec/diagnostics.md` §4), so a replaced `show` does not change it.
+**A program's replacement of a built-in member** (owner's decision of 2026-12-01, evening, item 12). A program's satisfaction of a capability of its own that reaches one the type already has from the prelude (built in, derived, or declared here) may give the prelude's member a body, written in the block or by a default of that capability: `cap Loud extends Show: fn show -> String = "loud"` with `u8 satisfies Loud`. The program's member is then the type's member in the whole program, on every path: a direct call, a bound, a table, the derived members of a data type that call it on a field of that type (`show`, `==` and the order; a derived `clone` returns its receiver, §4.11), every place the compiler calls the member itself, and over a body the prelude writes for the member (`ParseError`'s `show`); each such block is `warning[W113]` (`spec/reports.md`), whose hint names a wrapper `data` type as the way to keep the prelude's. The laws of the capabilities the block reaches are obligations of the block, as for any declared satisfaction. It does not reach a member the prover, constant folding or a trusted law reads by its built-in meaning on a primitive: `eq` and the orders on a primitive other than a float and on `String` (`error[E066]`, Rule S4.9.f), the members of `ToInteger`, which the prover takes to keep the value (`error[E066]`), the members of `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation` on built-in integers (`error[E066]`, Rule S4.9.m), the members of `Numeric` and `Limits` on every primitive (`error[E066]`; on a float too, whose `+` and literals run the compiler's arithmetic: owner's decision of 2026-12-03, item 13, since it is not needed for soundness but a choice of reach and cost, which can be widened later without breaking a program), and the members of `Float`, which the trusted laws of the prelude's `Ordered` read (`error[E066]`). A static member is replaced as an instance member is (`Self.fn parse(text: String) -> ... ` in `u8 satisfies MyParse`, or a default `Self.fn yes -> Self` of `cap Yes extends Boolean`), and `u8.parse(s)` and `bool.yes()` run it; a call of a static member through a bound (`T.parse(s)`) runs the type's member, the program's where it replaces the compiler's. A block whose capability gives a member a default that another block of the type writes claims nothing: the written body runs, and only its block is `W113`. Satisfying the prelude's capability itself again (`u8 satisfies Show`) stays `E066`. The prelude capabilities a primitive satisfies, and which side each falls on: `Show`, `Clone` (on request), `Text` and `Concat` (`String`), `BitSet` (`u32`, `u64`) and the instance members of `Boolean` (`bool`) are replaced with `W113`; `Parseable`, whose member is static, with `W113` too; `Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord` and `Substitutive` (which has no members) are `E066` on an integer, `char`, `bool` and `String`, and `W112` on a float (Rule S4.9.f); `Numeric`, `Limits`, `ToInteger`, `Float`, `Bits`, `SignedBits`, `BitSize`, `BitComposition` and `BitRotation` are `E066`. On a data type of the prelude every replaced member is `W113`, `eq` and the order included, whose laws are then decided as on a program's data type. The printed form of `inspect` and `trace` is not `show` (`spec/diagnostics.md` §4), so a replaced `show` does not change it.
 
 **Diagnostic sinks.** The prelude also declares the two diagnostic sinks:
 

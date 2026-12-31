@@ -42,7 +42,7 @@ fn told(n: u64) -> String =
     handle risky(n).show():
         Overflow.overflow() => "overflow"
 
-fn main() -> () with Console + OutOfBounds + Overflow =
+fn main() -> () with Console + Overflow =
     upto(20).fold((), (_, n) -> if same(n): () else: Console.printLine(n.show()))
     Console.printLine(same(5000).show())
     Console.printLine(row(30000).parFoldMap((x) -> Sum.Sum(x)).v.show())

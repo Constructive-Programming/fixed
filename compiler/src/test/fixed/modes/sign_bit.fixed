@@ -1,17 +1,17 @@
 // Rule E3.6.e.10: the conversion of a `u64` below 2^63 to a float, or of a float to one, is that of a signed integer,
 // where the prover shows the bound: for the positions and the sides of a `tabulate` (line, sides), at a call (centre), for
 // a remainder (cycle) and for a truncation below a literal (low) or below a number that is (below). Near misses keep the
-// test of the sign: a number nothing bounds (any), a program's own `tabulate`, which passes any position (own), a bound of
-// 2^63 itself (past), and a truncation below any number (free).
+// test of the sign: a number nothing bounds (any), a position of a program's own `tabulate`, whose count nothing bounds
+// (own), a bound of 2^63 itself (past), and a truncation below any number (free).
 use std.io.Console
 
 data Own:
-    Own(only: f64)
+    Own(only: f64, w: u64, h: u64)
 
 Own satisfies Grid of f64:
-    Self.fn tabulate(_w: u64, _h: u64, f: (u64, u64) -> f64) = Own.Own(f(u64.max, 0))
-    fn width = 1
-    fn height = 1
+    Self.fn tabulate(w: u64, h: u64, f: (u64, u64) -> f64) = Own.Own(if w > 0 && h > 0: f(w - 1, 0) else: 0.0, w, h)
+    fn width = self.w
+    fn height = self.h
     fn at(_x: u64, _y: u64) = self.only
     fn set(_x: u64, _y: u64, _v: f64) = self
     fn pixels = line(1)
@@ -39,13 +39,13 @@ fn below(u: f64, n: u64) -> u64 with Overflow =
 fn free(u: f64, n: u64) -> u64 with Overflow =
     if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: 1000
 
-fn main() -> () with Console + Overflow + OutOfBounds =
+fn main() -> () with Console + Overflow =
     Console.printLine(any(u64.max).show())
     Console.printLine(line(4).at(3).show())
     Console.printLine(centre(u64.max, 4).show())
     Console.printLine(sides(4, 3).at(3, 2).show())
     Console.printLine(cycle(u64.max).show())
-    Console.printLine(own(3).only.show())
+    Console.printLine(own(u64.max).only.show())
     Console.printLine(past(9223372036854775808).show())
     Console.printLine(low(8.75).show())
     Console.printLine(below(98.5, 99).show())

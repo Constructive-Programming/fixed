@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.compileCode
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** Generic functions as values (`spec/type_system.md` Rule 5.1.4): which function type owns a type parameter, and what
   * is refused. What the programs compute is in `modes/generic_functions.fixed` and `modes/generic_resources.fixed`.

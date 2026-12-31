@@ -1,6 +1,7 @@
 package fixed.parsing
 
-import fixed.util.{DiagCode, Reporter, SourceFile, Span}
+import fixed.diagnostics.{DiagCode, Reporter}
+import fixed.source.{SourceFile, Span}
 import munit.FunSuite
 
 class ScannerSuite extends FunSuite:

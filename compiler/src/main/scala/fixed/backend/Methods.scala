@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.*
+import fixed.source.Span
 import fixed.typer.{Members, Resolution, Unfolding}
-import fixed.util.Span
 
 /** Calls with a receiver or a qualifier. `x.m(…)` ([[method]]) is a static member of an integer
   * type (`u64.max`, `u64.parse(s)`), a field read, a capability's table entry, a `satisfies` body,
@@ -244,12 +244,13 @@ private[backend] trait Methods:
     val args = m.args.getOrElse(Nil)
     val argTypes = args.map(typeOf(_, sc))
     val own = ownTypes(member, argTypes, typeOf(m, sc))
+    val reads = grants(member, recvType, m, sc)
 
     /** A `release` body's evidence ([[releaseRowOf]]), its `Cleanup of X` built here; nothing for another member. */
     val row = releaseRowOf(member, recvType)
     withCleanupEvidence(row, sc, m.span) { scc =>
       val evs = evidenceArgs(row, scc, m.span)
-      directBody(recvType, member, argTypes, typeOf(m, sc)) match
+      directBody(recvType, member, argTypes, typeOf(m, sc), reads) match
         case Some((f, ws)) =>
           memberEvidence(f, own, sc, m.span)(cleaned =>
             expr(m.receiver, sc)(rv =>
@@ -264,7 +265,7 @@ private[backend] trait Methods:
             own.headOption,
             evidence = evs,
             param = memberTypes(member).headOption.getOrElse(Generated.R)
-          )(dataBody(member, proved = isRaster(recvType) && inRange(m, sc)))(k)
+          )(dataBody(member, reads))(k)
     }
 
   /** `a` as a variable. */
@@ -333,7 +334,7 @@ private[backend] trait Methods:
     val args = at.args.getOrElse(Nil)
     ownStatic(t, at.method).map { m =>
       val argTypes = args.map(typeOf(_, sc))
-      directBody(t, m, argTypes, typeOf(at, sc)) match
+      directBody(t, m, argTypes, typeOf(at, sc), grants(m, t, at, sc)) match
         case Some((f, ws)) =>
           staticMember(f, ws, ownTypes(m, argTypes, typeOf(at, sc)), at, sc, Some(t -> m))(k)
         case _ => unsupported(at.span, s"`${symbols.render(t)}.${at.method}`", k)
@@ -542,7 +543,7 @@ private[backend] trait Methods:
     val fields = s.args.toList.flatten
     for
       (data, of) <- dataOf(typeOf(s, sc)).toList
-      params = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil): Type).zip(of).toMap
+      params = symbols.ownArguments(data).zip(of).toMap
       variant <- symbols.variantsOf(data).toList.lift(tag).toList
       (arg, field) <- fields.zip(symbols.fieldsOf(variant.id)) if !part(field.info, data)
     do fits(typeOf(arg, sc), fixed.typer.Members.replaced(field.info, params), sc, arg.span)

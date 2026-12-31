@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** `trim` and `trimAscii` on bytes that a test program cannot write as a literal: text that is not
   * valid UTF-8, read from the standard input (spec/stdlib.md Rule S3.7.b); and which types have
@@ -136,7 +136,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
   test("parse is a member of the integer and float types only"):
     val missing = Map("bool" -> "member parse of bool", "char" -> "member parse of char", "String" -> "String.parse")
     for (t, what) <- missing do
-      val bad = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString(
+      val bad = fixed.driver.Compiler.compile(fixed.driver.CompilationUnit(fixed.source.SourceFile.fromString(
         "g.fixed",
         s"fn g(s: String) -> is Result of (ParseError, $t) = $t.parse(s)\n"
       )))
@@ -336,7 +336,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "    rec fn size = match self:\n        Mine.Done => 0\n        Mine.More(_, t) => t.size().wrappingAdd(1)\n" +
       "    rec fn get(key: u64) = match self:\n        Mine.Done => Optional.none\n" +
       "        Mine.More(h, t) => if key == 0: Optional.some(h) else: t.get(key - 1)\n" +
-      "Mine satisfies Eq\nMine satisfies Ord\n" +
+      "    assume prop validIndex\nMine satisfies Eq\nMine satisfies Ord\n" +
       "Mine satisfies LittleEndian:\n    fn u16Le(at: u64) -> u16 with OutOfBounds = 0\n" +
       "    fn f32Le(at: u64) -> f32 with OutOfBounds = 0.0\n" +
       "fn text(b: B is Bytes) -> String with Decode = String.fromUtf8(b)\n" +

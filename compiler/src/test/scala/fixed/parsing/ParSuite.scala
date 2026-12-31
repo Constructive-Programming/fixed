@@ -1,7 +1,7 @@
 package fixed.parsing
 
 import fixed.ast.Trees
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
 /** What `par` stands before, and which arguments are its lanes (`spec/quantities.md` Rule Q5.13.e.1). */

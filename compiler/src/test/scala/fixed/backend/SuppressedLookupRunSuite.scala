@@ -272,7 +272,9 @@ class SuppressedLookupRunSuite extends munit.FunSuite, EmitHarness:
         |""".stripMargin
     val found = fixed.compileCode(resource).diagnostics.filter(_.isError)
     assert(
-      found.exists(d => d.code == fixed.util.DiagCode.E085 && d.message.contains("`payload()` at `Maybe of File`")),
+      found.exists(d =>
+        d.code == fixed.diagnostics.DiagCode.E085 && d.message.contains("`payload()` at `Maybe of File`")
+      ),
       found
     )
 

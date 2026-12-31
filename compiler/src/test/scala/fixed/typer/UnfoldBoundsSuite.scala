@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.compileCode
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 import munit.FunSuite
 
 /** Seed bounds of bounded unfolds (`UnfoldBounds`): what each step keeps as a case of a bounded loop, and the
@@ -144,6 +144,103 @@ class UnfoldBoundsSuite extends FunSuite, TyperTestSupport:
       "                if available(s): Moves.Either(build(place(s)), build(skip(s)))\n" +
       "                else: Moves.Forced(build(skip(s)))\n" +
       "    ).fold((v) -> v, (v) -> v, (a, b) -> a.wrappingAdd(b))\n"
+
+  test("a seed that the step finds smaller, by a comparison, never passes its start"):
+    def walk(next: String, up: String) =
+      s"""fn upTo(max: u64) -> cap of u64 =
+         |    prop inside: Self <= max
+         |data Path:
+         |    First(at: u64)
+         |    Up(twice: u64, rest: Path)
+         |fn walk(i: u64 is upTo(1000), next: u64 -> u64) -> u64 with Diverge =
+         |    Path.unfold(i, (c, build) ->
+         |        let p = $next
+         |        $up
+         |    ).fold((a) -> a, (t, r) -> t.wrappingAdd(r))
+         |""".stripMargin
+    val stays = List(
+      walk("next(c)", "if p < c: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if c <= p: Path.First(c) else: Path.Up(c * 2, build(p))"),
+      walk("next(c)", "if p < c && p > 3: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if p < c: Path.Up(c * 2, build(p)) else: Path.Up(c, build(c))")
+    )
+    stays.foreach(p => assertEquals(errors(p), Nil, p))
+    val mayPass = List(
+      walk("next(c)", "if p != c: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if p > c: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if p < 5000: Path.Up(c * 2, build(p)) else: Path.First(c)"),
+      walk("next(c)", "if p < c: Path.Up(c * 2, build(next(p))) else: Path.First(c)"),
+      walk("next(c)", "if p < c: Path.Up(c * 2, build(p)) else: Path.Up(c, build(p))"),
+      walk("next(c)", "if p < c || c == 7: Path.Up(c * 2, build(p)) else: Path.First(c)")
+    )
+    mayPass.foreach(p =>
+      assert(errors(p).exists((code, m) => code == DiagCode.E080 && m.contains("Overflow")), s"$p ${errors(p)}")
+    )
+
+  private object Folded:
+    def walk(step: String, folded: String = "(a) -> a, (t, r) -> r", form: String = "unfold(i, ") =
+      s"""fn upTo(max: u64) -> cap of u64 =
+         |    prop inside: Self <= max
+         |data Path:
+         |    First(at: u64)
+         |    Up(other: u64, rest: Path)
+         |fn walk(i: u64 is upTo(1000), next: u64 -> u64) -> u64 is upTo(1000) with Diverge =
+         |    Path.$form(c, build) ->
+         |        let p = next(c)
+         |        $step
+         |    ).fold($folded)
+         |""".stripMargin
+    val usual = "if p < c: Path.Up(p, build(p)) else: Path.First(c)"
+    val bounded = "unfoldN(9, i, Path.First(7), "
+
+  test("the fold of an unfold has a refinement that each leaf and each function of the fold keep"):
+    import Folded.*
+    val keeps = List(
+      walk(usual),
+      walk(usual, "(a) -> a, (t, r) -> if t < r: t else: r"),
+      walk(usual, "(a) -> a / 2, (t, r) -> 3"),
+      walk("if p < c: Path.Up(5000, build(p)) else: Path.First(c)"),
+      walk("if p < c: build(p) else: Path.First(c)"),
+      walk(usual, form = bounded)
+    )
+    keeps.foreach(p => assertEquals(errors(p), Nil, p))
+
+  test("the fold of an unfold has no refinement that a leaf or a function of the fold breaks"):
+    import Folded.*
+    val breaks = List(
+      walk("if p < c: Path.Up(p, build(p)) else: Path.First(p)"),
+      walk("if p < c: Path.Up(p, build(p)) else if p == 5: Path.First(c) else: Path.First(1001)"),
+      walk("if p != c: Path.Up(1, build(p)) else: Path.First(c)"),
+      walk("if p < c: Path.Up(5000, build(p)) else: Path.First(c)", "(a) -> a, (t, r) -> t"),
+      walk(usual, "(a) -> a, (t, r) -> r.wrappingAdd(1)"),
+      walk(usual, "(a) -> 1001, (t, r) -> r"),
+      walk(usual, form = "unfoldN(9, i, Path.First(1001), ")
+    )
+    breaks.foreach(p => assertEquals(errors(p).map(_._1).distinct, List(DiagCode.E107), p))
+
+  test("a seed that goes to a remainder stays below the divisor, by the laws of `Integral`"):
+    def randoms(ty: String, first: String, next: String) =
+      s"""fn randoms(n: u64, start: $ty) -> List of $ty =
+         |    List.unfoldN(n, $first is $ty, List.Nil, (x, build) ->
+         |        let next = $next
+         |        List.Cons(next, build(next)))
+         |""".stripMargin
+    val fits = List(
+      randoms("u32", "17", "(x * 25173 + 13849) % 65521"),
+      randoms("i32", "17", "(x * 25173 + 13849) % 65521"),
+      randoms("i32", "17", "(x * 25173 - 13849) % 65521")
+    )
+    fits.foreach(p => assertEquals(errors(p), Nil, p))
+    val may = List(
+      randoms("u32", "17", "(x * 65600 + 13849) % 65521"),
+      randoms("u32", "4000000000", "(x * 25173 + 13849) % 65521"),
+      randoms("u32", "start", "(x * 25173 + 13849) % 65521"),
+      randoms("u32", "17", "(x * 25173 + 13849) % 65521 + x"),
+      randoms("u32", "17", "(x - 1) % 65521")
+    )
+    may.foreach(p =>
+      assert(errors(p).exists((code, m) => code == DiagCode.E080 && m.contains("Overflow")), s"$p ${errors(p)}")
+    )
 
   test("bounded unfoldN: a data seed keeps s.bit >= 1, discharging available's DivideByZero"):
     assertEquals(errors(queens(" with Overflow")), Nil)

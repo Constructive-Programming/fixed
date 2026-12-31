@@ -4,9 +4,13 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
 import fixed.ast.ResumptionKind
+import fixed.backend
+import fixed.cli.{Commands, PackageCli}
+import fixed.diagnostics.DiagCode
+import fixed.driver.{CompiledPackage, PackageCompiler}
+import fixed.json.ArtifactJson
 import fixed.prover.{PropsLock, Prover}
-import fixed.util.{ArtifactJson, DiagCode, SourceFile}
-import fixed.{Main, backend}
+import fixed.source.SourceFile
 
 class PackageCompilationSuite extends munit.FunSuite:
 
@@ -57,7 +61,20 @@ class PackageCompilationSuite extends munit.FunSuite:
       backend.Core.lets(f.body).exists { (_, r) => r match { case _: backend.Rhs.Static => true; case _ => false } }
     )
     assert(cells.nonEmpty)
-    fns.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(f)))
+    fns.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(asked(f))))
+
+  /** `f` with only the code that its proofs were found to need ([[backend.Needs]]). */
+  private def asked(f: backend.Fn): backend.Fn =
+    f.copy(body = backend.Core.mapLets(f.body) {
+      case (_, backend.Rhs.Needs(n)) => backend.Rhs.Needs(n.copy(on = n.on.filter(_.needed)))
+      case (_, r)                    => r
+    })
+
+  test("a package's bodies say what the proof of a check that they do not have needs, and read it back"):
+    val src = Files.readString(Path.of("compiler/src/test/fixed/modes/forks_known.fixed"))
+    val fns = backend.Backend.analyse(backend.Native.compiled("<unit>", src)).fold(ds => fail(ds.toString), _.fns)
+    assert(fns.exists(f => backend.Needs.in(f.body).exists(_.on.exists(_.needed))))
+    fns.foreach(f => assertEquals(CoreCodec.decodeFn(CoreCodec.encodeFn(f)), Some(asked(f))))
 
   test("a computed constant is a literal in the interface, and an importer proves with it"):
     withTempDir("fixed-pkg-computed") { dir =>
@@ -272,6 +289,17 @@ class PackageCompilationSuite extends munit.FunSuite:
       assert(loadedB.llvmIr.exists(_.contains("@\"math.core::addOne\"")))
     }
 
+  test("Rule CM5.5: a library's functions are not marked to be put in the place of their calls"):
+    withTempDir("fixed-pkg-inline-"): dir =>
+      val src = "fn small(x: u64) -> u64 = if x > 3: x / 3 else: x.wrappingAdd(1)\n\n" +
+        "pub fn twice(x: u64) -> u64 = small(x).wrappingAdd(small(x / 2))\n"
+      writeFile(dir.resolve("lib/lib.fixed"), src)
+      val manifest = writeFile(dir.resolve("lib/fixed.json"), manifestJson("lib", List("lib.fixed")))
+      val out = dir.resolve("out")
+      assert(PackageCompiler.compile(manifest, out).isRight)
+      val code = PackageCodec.readPackage(out).toOption.get.llvmIr.get
+      assert(code.contains("fx_u_small") && !code.contains("alwaysinline"), code)
+
   test("Rule MM7.1: a `pub fn` takes the area for its result inside its package only, and may call back"):
     withTempDir("fixed-pkg-dest") { dir =>
       val lists =
@@ -381,6 +409,35 @@ class PackageCompilationSuite extends munit.FunSuite:
       )
     }
 
+  test("Rule CM7.1: an interface has the `of` values of a data type with their defaults, and an importer reads them"):
+    withTempDir("fixed-pkg-values") { dir =>
+      def compiled(name: String, code: String, deps: Map[String, String] = Map.empty) =
+        writeFile(dir.resolve(s"$name/$name.fixed"), code)
+        val mf = writeFile(dir.resolve(s"$name/fixed.json"), manifestJson(name, List(s"$name.fixed"), deps))
+        PackageCompiler.compile(mf, dir.resolve(s"out-$name"))
+      val made = compiled(
+        "values",
+        "pub data Kinds of (A is Show, z: i64 = -3, f: f64 = 1.5, on: bool = true, c: char = '\\'', q: String = \"a\\\"b\"):\n" +
+          "    Kinds(n: i64, a: A)\n    prop above: self.n > z\n\npub data One of (n: u64):\n    One(i: u64)\n\n" +
+          "pub fn kept(k: Kinds of u8, _o: One of (4)) -> Kinds of u8 = k\n"
+      )
+      val data =
+        made.fold(e => fail(e.toString), _.artifact.interface.exports.dataTypes.map(d => d.name -> d.typeParams).toMap)
+      assertEquals(
+        data("Kinds"),
+        List("A is Show", "z: i64 = -3", "f: f64 = 1.5", "on: bool = true", "c: char = '\\''", "q: String = \"a\\\"b\"")
+      )
+      assertEquals(data("One"), List("n: u64"))
+      val app = (code: String) =>
+        compiled("app", s"use values.{Kinds, One, kept}\n$code", Map("values" -> "../out-values"))
+      val read = app(
+        "pub fn f(k: Kinds of u8) -> i64 with Overflow = 6 / (k.n + 3) + kept(k, One.One(1)).z\n" +
+          "pub fn g(k: Kinds of u8) -> String = if k.on: k.q else: k.c.show()\n"
+      )
+      assert(read.isRight, read)
+      assert(app("pub fn f() -> Kinds of u8 = Kinds.Kinds(-3, 1)\n").isLeft, "the invariant at the default")
+    }
+
   test("Rule P7.6: `--no-prop-cache` proves a package's range goals without the lock that came with it"):
     withTempDir("fixed-pkg-forged") { dir =>
       def source(row: String) = writeFile(dir.resolve("src/add.fixed"), s"pub fn add(a: u8, b: u8) -> u8$row = a + b\n")
@@ -401,7 +458,7 @@ class PackageCompilationSuite extends munit.FunSuite:
       val _ = Files.writeString(lock, forged)
       PackageCompiler.compile(mf, out, noPropCache = true) match
         case Left(PackageError.CompilationFailed(ds, code)) =>
-          assertEquals((ds.map(_.code), code), (List(fixed.util.DiagCode.E080), 8))
+          assertEquals((ds.map(_.code), code), (List(fixed.diagnostics.DiagCode.E080), 8))
         case other => fail(s"expected E080, got $other")
     }
 
@@ -552,7 +609,7 @@ class PackageCompilationSuite extends munit.FunSuite:
         case _                                     => false)
     }
 
-  test("CLI probes: PackageCli.compile seam and standalone single-file Main.run workflow preserved"):
+  test("CLI probes: PackageCli.compile seam and standalone single-file Commands.run workflow preserved"):
     withTempDir("fixed-pkg-cli") { dir =>
       val pkgDir = dir.resolve("cli-pkg")
       writeFile(pkgDir.resolve("m.fixed"), "pub fn answer() -> i64 = 42\n")
@@ -572,9 +629,9 @@ class PackageCompilationSuite extends munit.FunSuite:
       assert(Files.isRegularFile(outDir.resolve("interface.json")))
       assert(Files.isRegularFile(outDir.resolve("body.json")))
 
-      assertEquals(Main.run(Array("compile", pkgDir.toString, "-o", outDir.toString)), 0)
+      assertEquals(Commands.run(Array("compile", pkgDir.toString, "-o", outDir.toString)), 0)
       val blocked = writeFile(dir.resolve("blocked"), "existing file")
-      assertEquals(Main.run(Array("compile", pkgDir.toString, "-o", blocked.toString)), 18)
+      assertEquals(Commands.run(Array("compile", pkgDir.toString, "-o", blocked.toString)), 18)
 
       /** Invalid manifest via PackageCli -> exit 2. */
       val badMf = writeFile(dir.resolve("bad-fixed.json"), "{}")
@@ -582,11 +639,11 @@ class PackageCompilationSuite extends munit.FunSuite:
         PackageCli.compile(badMf.toString, outDir.toString, None, requireProved = false, fixed.backend.Mode.Default)
       assertEquals(rcBad, 2)
 
-      /** Standalone single-file workflow preserved via Main.run -> exit 0. */
+      /** Standalone single-file workflow preserved via Commands.run -> exit 0. */
       val single = writeFile(dir.resolve("single.fixed"), "fn main() -> i64 = 7\n")
       assert(!PackageCli.isPackageTarget(single.toString))
       val outLl = dir.resolve("single.ll")
-      val rcSingle = Main.run(Array("compile", single.toString, "-o", outLl.toString))
+      val rcSingle = Commands.run(Array("compile", single.toString, "-o", outLl.toString))
       assertEquals(rcSingle, 0)
       assert(Files.isRegularFile(outLl))
     }

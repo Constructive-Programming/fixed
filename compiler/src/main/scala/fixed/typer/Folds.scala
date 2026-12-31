@@ -1,10 +1,12 @@
 package fixed.typer
 
-import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Steady, SymKind, SymbolId, Type}
+import fixed.ast.*
+import fixed.core.{SymKind, SymbolId, Type}
+import fixed.prover.VarType
+import fixed.source.Span
 
 /** The size of what a `fold` passes from step to step (`spec/effects.md` Rule E3.6.e.9): where each step returns a value
-  * of the size of the one it got, every one, and the result, has the size of the value the `fold` starts from. This holds of
+  * of the size of the one the `fold` starts from if it got one, every one, and the result, has that size. This holds of
   * the `fold` of every type, whose result type is a variable: it has no other value to return. A round finds it of a step
   * once its body is typed, and the next round's goals in the body take it ([[BuilderFacts]]).
   */
@@ -61,20 +63,59 @@ object Folds:
   def accumulator(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Option[(SymbolId, Steady)] =
     ctx.folding.filter(_._1 eq t).flatMap((_, x, st) => inner.local.get(x).map(_ -> st))
 
-  /** `s` with `fold` `t` where its steps keep the size, or both sides, of what they get. The proof takes nothing the round
-    * before found of this `fold`, so that a round's find does not depend on it.
+  /** The sizes and sides that a `fold` may keep of a value of type `t`, each with its type: its own, or those of the
+    * fields of a data type of one variant, `re.width`, and of the data in them. The sides that a program's grid type
+    * gives itself are none of a field.
     */
-  def folded(s: TyperState, t: Trees.MethodCall): TyperState =
-    val kept =
-      for
-        (_, (l, x)) <- start(s, t)
-        at <- s.contextOf(l.body)
-        acc <- at.local.get(x)
-        passed = s.unifier.resolve(s.symbols(acc).info)
-        found = Ranges.measuresOf(s, passed).map(m =>
-          RangeGoal(s, at.copy(steady = at.steady - acc), None, l.body.span, arrays = true, branches = true)
-            .keeps(l.body, x, m)
-        )
-        if found.nonEmpty && found.forall(_.isDefined)
-      yield found.flatten.flatten.distinct
-    kept.fold(s)(calls => s.copy(steady = s.steady.updated(t.span, calls)))
+  def parts(s: TyperState, t: Type, within: Set[SymbolId] = Set.empty): List[(String, VarType)] =
+    val vt = Ranges.sizeType(s, t).getOrElse(VarType.U64)
+    (Ranges.measuresOf(s, t), Ranges.dataType(s, t).filterNot(within)) match
+      case (Nil, Some(d)) if s.symbols.variantsOf(d).size == 1 =>
+        val sigma = s.unifier.resolve(t) match
+          case Type.TypeRef(_, args) => s.symbols.argumentsOf(d, args)
+          case _                     => Map.empty
+        for
+          v <- s.symbols.variantsOf(d).toList
+          f <- s.symbols.fieldsOf(v.id)
+          of = f.info.substituted(sigma) if !Ranges.ofGrid(s, Ranges.dataType(s, of), "width")
+          (m, vt) <- parts(s, of, within + d)
+        yield s"${f.name}.$m" -> vt
+      case (ms, _) => ms.map(_ -> vt)
+
+  /** [[parts]] of the fields alone. */
+  def fieldParts(s: TyperState, t: Type): List[(String, VarType)] = parts(s, t).filter(_._1.contains('.'))
+
+  /** What one induction found of the folds in its step, by their spans. */
+  type Shown = scala.collection.mutable.Map[Span, Option[List[Tree]]]
+
+  /** `s` with `fold` `t` where its steps keep the sizes it starts from. */
+  def folded(s: TyperState, t: Trees.MethodCall)(using ctx: Context): TyperState =
+    kept(s, t, ctx.local, Map.empty, scala.collection.mutable.Map.empty).fold(s)(calls =>
+      s.copy(steady = s.steady.updated(t.span, calls))
+    )
+
+  /** The calls relied on to show that the steps of `fold` `t`, in `scope`, keep the size, or both sides, of what it
+    * starts from, or those of its fields ([[parts]]): an induction, whose step may take what it gets to have them. The
+    * proof takes nothing the round before found of this `fold`, so that a round's find does not depend on it. `outer`:
+    * what the folds around `t` pass on, where this is part of their induction, which finds what it does of each `fold`
+    * in it once, `shown`.
+    */
+  def kept(
+      s: TyperState,
+      t: Trees.MethodCall,
+      scope: Map[String, SymbolId],
+      outer: Map[SymbolId, Steady],
+      shown: Shown
+  ): Option[List[Tree]] = shown.getOrElseUpdate(
+    t.span,
+    for
+      (init, (l, x)) <- start(s, t)
+      at <- s.contextOf(l.body)
+      acc <- at.local.get(x)
+      from = at.copy(steady = at.steady ++ outer + (acc -> Steady(init, scope, Nil)))
+      found = parts(s, s.symbols(acc).info).map((m, vt) =>
+        RangeGoal(s, from, l.body.span, arrays = true, inducing = Some(shown)).keeps(l.body, x, m, Some(vt))
+      )
+      if found.nonEmpty && found.forall(_.isDefined)
+    yield found.flatten.flatten.distinct
+  )

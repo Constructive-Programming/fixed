@@ -4,8 +4,9 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-import fixed.Main
 import fixed.backend.Native
+import fixed.cli.Commands
+import fixed.driver.PackageCompiler
 
 /** Rule CM7.1.a: what makes a package compiled against another one stale, and what does not. */
 class ImportHashSuite extends munit.FunSuite:
@@ -140,7 +141,7 @@ class ImportHashSuite extends munit.FunSuite:
       "use std.io.Console\nuse lib.{next, Meter}\nfn main() -> () with Console =\n" +
         "  let m = Meter.Meter(next(1))\n  Console.printLine(m.n.show())\n"
     def built(text: String) = compiled(source(at, "lib", text), at.resolve("lib"))
-    def linked = Main.run(Array("link", s"$at/app", s"$at/lib", "-o", s"$at/exe", "--lock", s"$at/lock"))
+    def linked = Commands.run(Array("link", s"$at/app", s"$at/lib", "-o", s"$at/exe", "--lock", s"$at/lock"))
     built(lib)
     compiled(source(at, "app", app, "lib" -> at.resolve("lib")), at.resolve("app"))
     assertEquals(quietly(linked), (0, ""))

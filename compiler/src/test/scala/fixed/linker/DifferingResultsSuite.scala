@@ -1,8 +1,8 @@
 package fixed.linker
 
+import fixed.diagnostics.DiagCode
 import fixed.linker.AppLock.ScoringMode
 import fixed.linker.LinkModel.*
-import fixed.util.DiagCode
 
 /** Selection at link among candidates that give different results (`spec/type_system.md` Rule 6.5.5.a). */
 class DifferingResultsSuite extends munit.FunSuite:

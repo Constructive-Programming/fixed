@@ -217,7 +217,7 @@ flowchart TB
 
         subgraph PerceusHeap["4. Perceus heap (Rule PR3.1; built)"]
             HeapCell1["Heap cell: header 16 bytes\n[ rc i64 | tag u16 | block words u16 | refs u32 ]\nthen one 8-byte slot per field"]
-            FreeLists["Free list per block size, up to 16 words,\nfed by 256 KiB chunks; larger cells from malloc (accc4fc)"]
+            FreeLists["Free list per block size, up to 16 words,\nfed by 256 KiB chunks, which lanes share once free; larger cells from malloc"]
             ReusePool["Reused in place (FBIP): without a test when\nexclusively owned, after rc == 1 otherwise"]
             FreeCell["free_cell: children whose count reaches 0 wait on\na work list, so any shape is freed in bounded native stack (b746e8d)"]
             HeapCell1 --- FreeLists

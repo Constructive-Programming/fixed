@@ -10,6 +10,10 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * runtime, but for its functions on strings, or to an entry of a capability table, may come back from any of them: a
   * handler's payload, for one.
   *
+  * [[Yields]] splits the code after this, so a resumed computation has no code here yet. The value given to `resume` is
+  * given to the runtime, and is what the operation gives. What `resume` gives is what the handled computation gives,
+  * wherever a `handle` with that prompt runs it.
+  *
   * The words of a flat value (Rule CM3.9) are joined into one, and lie in a cell one after another. Code that knows the
   * type reads one of them, and code that does not the value as a whole, so both find what the other put there: from a field
   * of unknown size on, a cell's parts are [[Reaching.anywhere]] in it.
@@ -80,6 +84,14 @@ final private[backend] class Reaching(fns: List[Fn]):
       case Drop(_, b)     => follow(f, b, into)
       case Let(x, rhs, b) =>
         put(Place.Local(f, x.name), made(f, x, rhs))
+        rhs match
+          case Rhs.Call("fx_yield_start" | "fx_yield_start_op", _, true) => put(into, at(Place.Outside))
+          case Rhs.Catch(g, _)                                           =>
+            Reaching.prompt(b).map(Place.Subject(_)).foreach { subject =>
+              if byName.contains(g) then put(subject, at(Place.Local(f, x.name)))
+              else put(Place.Local(f, x.name), at(subject))
+            }
+          case _ => ()
         Core.branches(rhs).foreach(follow(f, _, Place.Local(f, x.name)))
         follow(f, b, into)
 
@@ -137,7 +149,8 @@ final private[backend] class Reaching(fns: List[Fn]):
       case Rhs.Fill(h, v) =>
         of(f, h).foreach(hole => put(Place.Part(hole, if v.tpe.slot then anywhere else 0), of(f, v)))
         Set.empty
-      case _: Rhs.Prim | _: Rhs.If | _: Rhs.Switch | _: Rhs.Panic | _: Rhs.Field | _: Rhs.Static => Set.empty
+      case _: Rhs.Prim | _: Rhs.If | _: Rhs.Switch | _: Rhs.Panic | _: Rhs.Field | _: Rhs.Static | _: Rhs.Needs =>
+        Set.empty
 
   /** What the call of `g` in `f` gives, if `g` is known. */
   private def call(f: String, g: String, as: List[Atom]): Option[Set[Cell]] =
@@ -157,14 +170,20 @@ private[backend] object Reaching:
   /** The cells that the `let` of `x` in `fn` builds: closures of code `code`, or, if it is empty, data; or the hole there. */
   final case class Cell(fn: String, x: String, code: String)
 
-  /** Where a cell can be: in a variable of a function, in a field of a cell, in what a function returns, or in what the
-    * runtime and the entries of capability tables hold.
+  /** Where a cell can be: in a variable of a function, in a field of a cell, in what a function returns, in what the
+    * computation that a `handle` with a prompt runs returns, or in what the runtime and the entries of capability tables
+    * hold.
     */
   enum Place:
     case Local(fn: String, x: String)
     case Part(cell: Cell, slot: Int)
     case Result(fn: String)
+    case Subject(prompt: String)
     case Outside
 
   /** Whether runtime function `g` neither keeps what it is given nor returns a part of it. */
   private def plain(g: String): Boolean = RuntimeCalls.pure(g) || g == "fx_hole"
+
+  /** The prompt of the `handle` whose subject was run just before `after`, if one of its clauses captures. */
+  private def prompt(after: Expr): Option[String] =
+    Core.lets(after).collectFirst { case (_, Rhs.Call("fx_yield_catch", List(v: Atom.Var), true)) => v.name }

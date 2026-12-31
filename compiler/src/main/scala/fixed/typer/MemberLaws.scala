@@ -1,14 +1,13 @@
 package fixed.typer
 
-import fixed.CompilationUnit
-import fixed.ast.{Tree, Trees}
+import fixed.ast.*
 import fixed.core.*
-import fixed.prover.{Formula, Law, Laws, Premises, Products, Props, Term, VarType}
-import fixed.util.Span
+import fixed.prover.{Formula, Law, Laws, Products, PropStatus, Term, VarType}
+import fixed.source.Span
 
 /** A prop that capability `cap` of the program states of its members (`spec/properties.md` Rule P3.1.a), as `law` where
-  * a goal may take instances of it. `shown`: for each satisfaction of the program that must uphold it, by its span, the
-  * type and whether the prover shows the prop of the bodies that run there. `within`: the names of what those bodies
+  * a goal may take instances of it. `shown`: what the prover makes of the prop for each satisfaction of the program that
+  * must uphold it. `within`: the names of what those bodies
   * may run, so that no proof in one rests on the prop. `everywhere`: a value known by a bound of `cap` upholds it, since
   * there is a satisfaction, every one does, and another package can write none.
   */
@@ -16,52 +15,109 @@ final case class MemberLaw(
     cap: SymbolId,
     prop: Span,
     law: Option[Law],
-    shown: List[(Span, Type, Boolean)],
+    shown: List[MemberLaw.Shown],
     within: Set[String],
     everywhere: Boolean
 )
+
+object MemberLaw:
+  /** The `status` of the prop for the type `of`, by the bodies that run there, with the counterexample where it is
+    * `Failed`. `at`: the satisfaction, or the `assume prop` that names the prop in it, where `assumed`.
+    */
+  final case class Shown(
+      at: Span,
+      of: Type,
+      status: PropStatus,
+      assumed: Boolean = false,
+      broken: Option[String] = None
+  ):
+    def holds: Boolean = status.counts
 
 object MemberLaws:
 
   /** The props of the program's capabilities among `items`, after a round that typed them to `s`: each is typed again
     * with `Self` the type of a satisfaction, whose calls take the tables of the bodies they run.
     */
-  def of(s: TyperState, unit: CompilationUnit, items: List[Tree]): List[MemberLaw] =
+  def of(s: TyperState, unit: Program, items: List[Tree], evidence: PropEvidence): List[MemberLaw] =
     lazy val runs = mentions(items)
     for
       case d: Trees.CapDecl <- items
       cap <- s.symbols.scope.get(d.name).toList
-      p <- Props.declaredIn(d.body)
+      p <- PropDecls.declaredIn(d.body)
     yield
-      val law = Laws.ofMembers(unit.copy(typing = Some(s)), p, Premises.capSelf(unit.copy(typing = Some(s)), cap))
+      val law = evidence.memberLaw(unit.typed(s), p, PropTyper.capSelf(s.symbols, cap))
       val shown =
         for
           case t: Trees.SatisfiesDecl <- items
           c <- Merges.capOf(s, t).toList if s.members.closure(c).contains(cap.toInt)
-        yield (t.span, Merges.named(s.symbols, t.typeName), p.assumed || upholds(s, unit, p, cap, t.typeName))
-      val everywhere = p.assumed || shown.nonEmpty && shown.forall(_._3) && !d.isPublic
+        yield
+          val of = Merges.named(s.symbols, t.typeName)
+          if p.assumed then MemberLaw.Shown(t.span, of, PropStatus.Assumed)
+          else
+            val trust = PropTyper.assumption(s, t, c, of, d.name -> p.name)
+            val (status, broken) = upholds(s, unit, at(s, p, d, cap, t), cap, t, of, evidence) match
+              case (PropStatus.Open, _) if trust.nonEmpty => (PropStatus.Assumed, None)
+              case decided                                => decided
+            MemberLaw.Shown(trust.getOrElse(t.span), of, status, trust.nonEmpty, broken)
+      val everywhere = p.assumed || shown.nonEmpty && shown.forall(_.holds) && !d.isPublic
       MemberLaw(cap, p.span, law, shown, law.fold(Set.empty)(l => reached(runs, members(l))), everywhere)
 
   /** The names of the functions and members that `l` calls. */
   private def members(l: Law): Set[String] =
     Laws.calls(l.body).map(_.fn.takeWhile(_ != '[').split('.').last).toSet
 
-  /** Whether the prover shows prop `p` of `cap` for the type `typeName`: as a range goal, else as a prop over the bodies
-    * that the type gives.
+  /** The prop `p` of `d`, the capability `cap`, for the satisfaction `t`: each value parameter that `p` names is what the
+    * clause of `t` gives for it, itself or through `extends` (`One satisfies Fix of (3, u8)`).
     */
-  private def upholds(s: TyperState, unit: CompilationUnit, p: Trees.PropDecl, cap: SymbolId, typeName: String)
-      : Boolean =
+  private def at(s: TyperState, p: Trees.PropDecl, d: Trees.CapDecl, cap: SymbolId, t: Trees.SatisfiesDecl) =
+    val clause = Declarations.clauseOf(s.symbols, t, Nil)._2.toList
+    val known = clause.flatMap(Members.ancestors(s.symbols, _)).collect { case Type.CapRef(c, args, _) =>
+      s.symbols.membersOf(c).filter(_.kind == SymKind.ValueParam).map(_.id).toList
+        .zip(args.collect { case Type.ValueArg(v) => v })
+    }.flatten.toMap
+    def value(v: SymbolicTerm): Option[Tree] = v match
+      case SymbolicTerm.LitInt(n) if n < 0 =>
+        Some(Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(-n, t.span), t.span))
+      case SymbolicTerm.LitInt(n)   => Some(Trees.IntLit(n, t.span))
+      case SymbolicTerm.LitBool(b)  => Some(Trees.BoolLit(b, t.span))
+      case SymbolicTerm.BoundVar(q) => known.get(q).flatMap(value)
+      case _                        => None
+    val named = NameUses.free(p.body)
+    val equal = s.symbols.membersOf(cap).filter(q => q.kind == SymKind.ValueParam && named(q.name)).toList.flatMap(q =>
+      value(SymbolicTerm.BoundVar(q.id)).map(v =>
+        q.name -> Trees.BinOp(Trees.BinOperator.Eq, Trees.Ident(q.name, p.span), v, p.span)
+      )
+    ).toMap
+    val params = (d.valueParams ++ d.ofParams).collect { case f: Trees.FnParam if equal.contains(f.name) => f }
+    if params.isEmpty then p
+    else
+      val all = equal.values.reduce(Trees.BinOp(Trees.BinOperator.And, _, _, p.span))
+      p.copy(body = Trees.ForallExpr(params, Some(all), p.body, p.span))
+
+  /** What the prover makes of prop `p` of `cap` for the type `of` of the satisfaction `t`: as a range goal, else as a prop
+    * over the bodies that the type gives; with the counterexample where it refutes it.
+    */
+  private def upholds(
+      s: TyperState,
+      unit: Program,
+      p: Trees.PropDecl,
+      cap: SymbolId,
+      t: Trees.SatisfiesDecl,
+      of: Type,
+      evidence: PropEvidence
+  ): Verdict =
     val own = p.copy(body = copied(p.body))
-    val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, typeName)
-    typed.errors == 0 &&
-    (holds(typed, own.body) || Props.shows(unit.copy(typing = Some(typed)), own, Merges.named(s.symbols, typeName)))
+    val typed = PropTyper.upheld(s.copy(diags = Nil, errors = 0), own, cap, t.typeName)
+    if typed.errors > 0 then (PropStatus.Open, None)
+    else if holds(typed, own.body) then (PropStatus.Proved, None)
+    else evidence.shows(unit.typed(typed), own, of)
 
   private def holds(s: TyperState, t: Tree): Boolean = t match
     case f: Trees.ForallExpr                         => holds(s, f.body)
     case i: Trees.Implies                            => holds(s, i.consequent)
     case Trees.BinOp(Trees.BinOperator.And, a, b, _) => holds(s, a) && holds(s, b)
     case _                                           =>
-      s.contextOf(t).exists(ctx => RangeGoal(s, ctx, None, t.span, branches = true).holds(t))
+      s.contextOf(t).exists(ctx => RangeGoal(s, ctx, t.span).holds(t))
 
   /** `t` with nodes of its own, since the types of a tree are recorded by its identity. */
   private def copied(t: Tree): Tree = t match
@@ -115,8 +171,8 @@ object MemberLaws:
 
   private def upheld(s: TyperState, l: MemberLaw, on: Type): Boolean = Merges.satisfier(s, on) match
     case Some(t) =>
-      val at = l.shown.filter(_._2 == t)
-      at.nonEmpty && at.forall(_._3)
+      val at = l.shown.filter(_.of == t)
+      at.nonEmpty && at.forall(_.holds)
     case None => l.everywhere && PropTyper.capsOf(s, on).exists(s.members.closure(_).contains(l.cap.toInt))
 
 /** The calls of members with laws that a goal in `ctx` reads, each as the laws write it, with its value. */

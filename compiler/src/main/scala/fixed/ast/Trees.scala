@@ -2,7 +2,7 @@ package fixed.ast
 
 import dev.constructive.eo.generics.plate
 import dev.constructive.eo.optics.Plated
-import fixed.util.Span
+import fixed.source.Span
 
 /** How often an operation's continuation may be resumed: at most once in tail position (`Linear`),
   * zero or one time on a path (`Affine`), or any number of times (`Multishot`).
@@ -562,6 +562,11 @@ object Trees:
       args: List[Tree],
       span: Span
   ) extends Tree
+
+  /** `T is g(a) else E`, the type of a parameter: a call that does not prove `refined` tests it, and performs `effect`
+    * where it does not hold. The typer reads it before the names are resolved (`Requirements`).
+    */
+  final case class OrElse(refined: Tree, effect: Tree, span: Span) extends Tree
 
   /** Primitive type ref: `i64`, `String`, `bool`, etc. */
   final case class PrimitiveType(name: String, span: Span) extends Tree

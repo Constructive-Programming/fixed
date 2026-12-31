@@ -6,8 +6,8 @@ it for its own run (`scripts/coverage-plugin.sbt`).
 ```sh
 Q=.claude/skills/improve-test-leverage/scripts/qa.sh
 $Q times backend.ArithmeticRunSuite                       # seconds of each test, slowest first
-$Q mutate util/SourceFile.scala util.SourceFileSuite          # /var/tmp/fixed-qa/mutants.tsv
-$Q coverage util.SourceFileSuite                           # coverage these suites give
+$Q mutate source/SourceFile.scala source.SourceFileSuite          # /var/tmp/fixed-qa/mutants.tsv
+$Q coverage source.SourceFileSuite                           # coverage these suites give
 ```
 
 - **Time.** Measure on a quiet machine (`uptime`); run what you compare side by side or in the same state. A

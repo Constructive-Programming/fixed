@@ -12,7 +12,7 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * that is dead is dropped at the earliest point. A `Field` read (and those that read like one, [[Accessors.Read]]:
   * of an open instance, of an array's element) and an argument passed to a borrowed parameter
   * borrow: the variable is dropped only after the use, and a counted `Field` result is dup'ed to own it, unless its object is borrowed: then the field is borrowed too
-  * ([[lentFields]]). A `Hole` borrows its cell as a `Field` read does, and a `Fill` consumes its
+  * ([[Results.lentParts]]). So is the result of a function that lends it ([[Results]]). A `Hole` borrows its cell as a `Field` read does, and a `Fill` consumes its
   * value. A `Reuse` does not use its cell: the cell dies at its last other use, and its
   * drop there becomes the reuse token. A `Reuse` of a cell that does not end before it, as one live
   * after the branch that holds the `Reuse`, is an error of the pass that made it ([[Demands]] picks none).
@@ -21,6 +21,7 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * node if large functions make this show up.
   *
   * @param borrowed the indices of each function's borrowed parameters
+  * @param lends the functions that lend their result, and whose part it is ([[Results]])
   * @param frame the variables that surely hold cells of the function's own frame or static ones ([[Frames]]), parameters
   *   of a `#bare` clone included: never counted (Rule PR3.2)
   */
@@ -50,17 +51,22 @@ object Rc:
       fn: Fn,
       borrowed: String => Set[Int] = _ => Set.empty,
       frame: Set[String] = Set.empty,
-      built: Boolean = true
-  )
-      : Fn =
+      built: Boolean = true,
+      lends: Results.Lends = Results.none
+  ): Fn =
     val lent = fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && borrowed(fn.name)(i) => p }.toSet
     val owned = fn.params.filter(p => p.ctype.counted && !frame(p.name) && !captureless(fn, p)).toSet -- lent
-    val parts = held(fn.body, lentFields(fn.body, lent))
+    val parts = Results.held(fn.body, Results.lentParts(fn.body, lent, lends), lends)
     val uncounted = frame ++ statics(fn.body)
-    val walked = Walk(borrowed, parts, uncounted, places(fn.body)).go(fn.body, owned)
+    val walked =
+      Walk(borrowed, lends, parts, uncounted, places(fn.body), Iterator.from(1)).go(
+        fn.body,
+        owned,
+        lending = lends(fn.name).nonEmpty
+      )
     val counted = if built then caught(walked) else walked
     val taken = tokens(counted, Iterator.from(1))
-    reused(taken).filterNot(token).foreach(c =>
+    Results.reused(taken).filterNot(token).foreach(c =>
       sys.error(s"internal: `${fn.name}` reuses the cell of `${c.name}`, which does not end before it")
     )
     fn.copy(body = appended(moved(taken, Set.empty, Map.empty)))
@@ -143,7 +149,7 @@ object Rc:
     * reference, not a slot, whose `dup` and `drop` go through the witness, and not a cell some `Reuse` names.
     */
   private def statics(e: Expr): Set[String] =
-    val cells = reused(e).map(_.name)
+    val cells = Results.reused(e).map(_.name)
     val lets = Core.lets(e).filter((x, _) => x.ctype == CType.Boxed && !cells(x.name))
     val constants = lets.foldLeft(Set.empty[String]) {
       case (known, (x, _: Rhs.Static))                            => known + x.name
@@ -157,69 +163,11 @@ object Rc:
   /** Whether `v` is a reuse token [[tokens]] made: the memory of a cell whose children are gone. */
   private[backend] def token(v: Var): Boolean = v.name.contains(".tok")
 
-  /** The cells some `Reuse` in `e` names. */
-  private def reused(e: Expr): Set[Var] = Core.lets(e).collect { case (_, Rhs.Reuse(c: Var, _, _, _)) =>
-    c
-  }.toSet
-
   /** Whether `p` is the closure of code `fn` without captures: always static (Rule PR3.2.a). Its code never reads it,
     * which says so only while `Lower.closure` loads every capture from the closure and no pass removes a load. */
   private def captureless(fn: Fn, p: Var): Boolean =
     fn.name.startsWith("lambda.") && fn.params.headOption.contains(p) && p.name.startsWith("env.") &&
       !Core.operands(fn.body).contains(p)
-
-  /** `lent` and the counted fields read from them, transitively: the caller keeps the borrowed
-    * value, and so each part of it, alive for the whole call, and nothing here mutates it (a
-    * borrowed value is never dropped, so never a reuse token). A cell some `Reuse` names stays owned.
-    */
-  def lentFields(e: Expr, lent: Set[Var]): Set[Var] =
-    val cells = Core.lets(e).collect { case (_, Rhs.Reuse(c, _, _, _)) => c }.toSet[Atom]
-    val readOf: Rhs => Option[Var] =
-      case Accessors.Read(o: Var, _) => Some(o)
-      case _                         => None
-    Core.lets(e).foldLeft(lent) {
-      case (acc, (x, rhs)) if readOf(rhs).exists(acc) && x.ctype.counted && !cells(x) => acc + x
-      case (acc, _)                                                                   => acc
-    }
-
-  /** `lent` and the counted fields that the value they are read out of outlives (Rule PR5.4.b), with those read from
-    * them: on every path an owned value they are part of is used after their last use. It keeps them alive until then.
-    */
-  def held(e: Expr, lent: Set[Var]): Set[Var] =
-    val cells = reused(e)
-    val uses = Core.mapLets(e) {
-      case (_, Rhs.Reuse(_, tag, fs, _)) => Rhs.Con(tag, fs)
-      case (_, rhs)                      => rhs
-    }
-
-    /** The fields found, each with the owned value it is part of. */
-    def parts(e: Expr, found: Map[Var, Var]): Map[Var, Var] =
-      e match
-        case Let(x, rhs, body) =>
-          val here = rhs match
-            case Accessors.Read(o: Var, _) if x.ctype.counted && !cells(x) && !lent(x) =>
-              val root = found.getOrElse(o, o)
-              if outlived(body, x, root) then found.updated(x, root) else found
-            case _ => Core.branches(rhs).foldLeft(found)((acc, b) => parts(b, acc))
-          parts(body, here)
-        case Dup(_, b)  => parts(b, found)
-        case Drop(_, b) => parts(b, found)
-        case Ret(_)     => found
-    lent ++ parts(uses, Map.empty).keySet
-
-  /** Whether `root` is used after the last use of `x` on every path of `e` that uses `x`. */
-  private def outlived(e: Expr, x: Var, root: Var): Boolean =
-    e match
-      case Let(y, rhs, body) =>
-        val after = body.freeVars
-        val inside = Core.branches(rhs)
-        if after(x) then outlived(body, x, root)
-        else
-          after(root) || !Let(y, rhs, Ret(Atom.UnitC)).freeVars(x) ||
-          inside.exists(_.freeVars(root)) && inside.forall(outlived(_, x, root))
-      case Dup(_, b)  => outlived(b, x, root)
-      case Drop(_, b) => outlived(b, x, root)
-      case Ret(a)     => a != x
 
   /** For each variable of `e` read out of another, or another name of it: where its value lives, a root variable and the
     * slots below it.
@@ -344,67 +292,115 @@ object Rc:
 
   final private class Walk(
       borrowed: String => Set[Int],
+      lends: Results.Lends,
       lent: Set[Var],
       frame: Set[String],
-      places: Map[Var, (Var, List[Int])]
+      places: Map[Var, (Var, List[Int])],
+      ids: Iterator[Int]
   ):
 
     /** The variable `a` is, if reference counting tracks it: counted and not holding a frame cell. */
     private def tracked(a: Atom): Option[Var] = Core.countedVar(a).filterNot(v => frame(v.name))
 
-    def go(e: Expr, owned: Set[Var]): Expr =
+    /** `lending`: the value of `e` is lent, so nothing makes a reference for it. */
+    def go(e: Expr, owned: Set[Var], lending: Boolean): Expr =
       e match
-        case Let(_, Rhs.Switch(_, Nil), _) => e
-        case Ret(a)                        =>
+        case Let(_, Rhs.Switch(_, Nil), _)                  => e
+        case Ret(a: Var) if !lending && lentWords(a)        => go(rejoined(a)(Ret(_)), owned, lending)
+        case Let(x, FlatValues.Joined(ws), body) if lent(x) =>
+          walked(x, Rhs.Call(FlatValues.joinLent, ws, runtime = true), body, owned, lending)
+        case Let(x, Rhs.Call(FlatValues.word, as @ List(o: Var, _), true), body) if lent(o) =>
+          walked(x, Rhs.Call(FlatValues.wordLent, as, runtime = true), body, owned, lending)
+        case Let(x, rhs, body) if Core.branches(rhs).isEmpty && Core.atoms(rhs).exists(lentWords) =>
+          val taken = Core.atoms(rhs).collectFirst { case a: Var if lentWords(a) => a }
+          go(
+            taken.fold(e)(a => rejoined(a)(b => Let(x, rhs.mapAtoms(c => if c == a then b else c), body))),
+            owned,
+            lending
+          )
+        case Ret(a) =>
           val out = drops(owned -- tracked(a), e)
-          tracked(a).filter(lent).fold(out)(Dup(_, out))
+          tracked(a).filter(v => lent(v) && !lending).fold(out)(Dup(_, out))
         case Let(x, rhs @ (_: Rhs.If | _: Rhs.Switch), body) =>
           val live = free(body)
           val handed = consumed(rhs).toSet -- lent
           val (dead, waiting) = ready(owned -- live -- handed, owned & (live ++ handed), e)
-          val inside = waiting & reused(Let(x, rhs, Ret(x)))
+          val inside = waiting & Results.reused(Let(x, rhs, Ret(x)))
 
           /** A variable live after a branch is lent to it, with the fields it reads there: a guard borrows. Not so each
-            * field of a [[held]] one, whose value may end in the branch. */
+            * field of a [[Results.held]] one, whose value may end in the branch. */
           val again = renewed(handed, live, body)
           val kept = (handed & live) ++ again
           val inner =
-            if kept.isEmpty then this else Walk(borrowed, lent ++ lentFields(Let(x, rhs, Ret(x)), kept), frame, places)
-          val rest = after(again, (owned & live) ++ (waiting -- inside) ++ tracked(x), body)
-          drops(dead, Let(x, rhs.mapBranches(inner.go(_, handed -- kept ++ inside)), rest))
-        case Let(x, rhs, body) =>
-          val live = free(body)
-          val uses = consumed(rhs).groupMapReduce(identity)(_ => 1)(_ + _)
-          val read = reads(rhs)
-          val (dead, waiting) = ready(owned -- live -- uses.keySet -- read, owned & (live ++ uses.keySet ++ read), e)
-          val again = renewed(uses.keySet -- lent, live, body) -- read
-          val deadAfter = ((owned & read) -- live -- (uses.keySet -- read)) ++ again
+            if kept.isEmpty then this
+            else Walk(borrowed, lends, lent ++ Results.lentParts(Let(x, rhs, Ret(x)), kept, lends), frame, places, ids)
           val mine = tracked(x).filterNot(lent)
-          val inner = after(deadAfter, (owned & live) ++ waiting ++ mine, body)
-          val owning = rhs match
-            case Accessors.Read(_, _) => mine.fold(inner)(Dup(_, inner))
-            case _                    => inner
+          val rest = after(again, (owned & live) ++ (waiting -- inside) ++ mine, body, lending)
+          drops(dead, Let(x, rhs.mapBranches(inner.go(_, handed -- kept ++ inside, lending = lent(x))), rest))
+        case Let(x, rhs, body)      => walked(x, rhs, body, owned, lending)
+        case Dup(_, _) | Drop(_, _) => e
 
-          /** One more for a variable live after or lent by the caller, and for one this call also
+    /** Whether `a` is several words that are lent as one: who keeps them makes a reference for each ([[rejoined]]). */
+    private def lentWords(a: Atom): Boolean =
+      a match
+        case v: Var => !v.ctype.counted && lent(v)
+        case _      => false
+
+    /** The words of `a`, taken out and joined again as `k` gets them: [[go]] makes a reference for each it takes out. */
+    private def rejoined(a: Var)(k: Var => Expr): Expr =
+      val (all, ws) = fresh(a)
+      ws.zipWithIndex.foldRight(Let(all, Rhs.Call(FlatValues.join, ws, runtime = true), k(all)): Expr) {
+        case ((w, i), b) => Let(w, FlatValues.Word(a, i), b)
+      }
+
+    private def fresh(a: Var): (Var, List[Var]) =
+      val name = s"${a.name}.own${ids.next()}"
+      (Var(name, a.ctype), a.ctype.words.zipWithIndex.map((t, i) => Var(s"$name.$i", t)))
+
+    /** `x = rhs`, with no branches, before `body`. */
+    private def walked(x: Var, rhs: Rhs, body: Expr, owned: Set[Var], lending: Boolean): Expr =
+      val live = free(body)
+      val uses = consumed(rhs).groupMapReduce(identity)(_ => 1)(_ + _)
+      val read = reads(rhs)
+      val (dead, waiting) =
+        ready(owned -- live -- uses.keySet -- read, owned & (live ++ uses.keySet ++ read), Let(x, rhs, body))
+      val again = renewed(uses.keySet -- lent, live, body) -- read
+      val deadAfter = ((owned & read) -- live -- (uses.keySet -- read)) ++ again
+      val mine = tracked(x).filterNot(lent)
+      val inner = after(deadAfter, (owned & live) ++ waiting ++ mine, body, lending)
+      val (out, owning) =
+        if !Results.reads(rhs, lends) || lent(x) then (x, inner)
+        else if !x.ctype.counted && x.ctype.refs then
+          val (all, ws) = fresh(x)
+          val joined = Let(x, Rhs.Call(FlatValues.join, ws, runtime = true), inner)
+          val counts = ws.flatMap(tracked).foldRight(joined: Expr)(Dup(_, _))
+          (
+            all,
+            ws.zipWithIndex.foldRight(counts) { case ((w, i), b) =>
+              Let(w, FlatValues.Word(all, i, lent = true), b)
+            }
+          )
+        else (x, mine.fold(inner)(Dup(_, inner)))
+
+      /** One more for a variable live after or lent by the caller, and for one this call also
             * borrows: the callee may reuse what it owns while it reads the borrowed alias, so the
             * caller keeps that count across the call and drops it after (`deadAfter`). So it does for a cell it
             * reuses later.
             */
-          val held = live ++ lent ++ read ++ again
-          val dups = uses.toList.flatMap((v, n) => List.fill(n - 1 + (if held(v) then 1 else 0))(v))
-          drops(dead, dups.foldLeft(Let(x, rhs, owning): Expr)((acc, v) => Dup(v, acc)))
-        case Dup(_, _) | Drop(_, _) => e
+      val held = live ++ lent ++ read ++ again
+      val dups = uses.toList.flatMap((v, n) => List.fill(n - 1 + (if held(v) then 1 else 0))(v))
+      drops(dead, dups.foldLeft(Let(out, rhs, owning): Expr)((acc, v) => Dup(v, acc)))
 
     /** Those of `vs` dead in `body` but for a `Reuse` of their cell, which a call or a branch reads yet may end: a loop
       * owns what it reads ([[Consume]]), and a branch what only an erased argument uses after it. One count more is held
       * until then, whose end gives the token.
       */
-    private def renewed(vs: Set[Var], live: Set[Var], body: Expr): Set[Var] = vs -- live & reused(body)
+    private def renewed(vs: Set[Var], live: Set[Var], body: Expr): Set[Var] = vs -- live & Results.reused(body)
 
     /** `body` with `staying` owned, after the variables `vs` that died just before it. */
-    private def after(vs: Set[Var], staying: Set[Var], body: Expr): Expr =
+    private def after(vs: Set[Var], staying: Set[Var], body: Expr, lending: Boolean): Expr =
       val (dead, waiting) = ready(vs, staying, body)
-      drops(dead, go(body, staying ++ waiting))
+      drops(dead, go(body, staying ++ waiting, lending))
 
     /** The dead variables `vs` split into those dropped before `e` and those that wait: a slot whose
       * witness `e` binds (a closure's capture, loaded on entry) is dropped once the witness is bound, and a cell that a
@@ -412,7 +408,7 @@ object Rc:
       */
     private def ready(vs: Set[Var], staying: Set[Var], e: Expr): (Set[Var], Set[Var]) =
       lazy val bound = Core.lets(e).map(_._1).toSet
-      lazy val cells = reused(e)
+      lazy val cells = Results.reused(e)
       vs.partition(v => !Core.witnessOf(v).exists(bound) && !(staying.exists(holds(_, v)) && cells(v)))
 
     /** Whether `u` is the value `v` was read out of, however deep, or another name of `v`. */
@@ -424,7 +420,7 @@ object Rc:
 
     /** The drops of `vs`, then `e`: a value before the cells read out of it that `e` reuses. */
     private def drops(vs: Set[Var], e: Expr): Expr =
-      lazy val cells = reused(e)
+      lazy val cells = Results.reused(e)
       vs.toList.sortBy(v => (if cells(v) then place(v)._2.size + 1 else 0, v.name)).foldRight(e)(Drop(_, _))
 
     private def counted(as: List[Atom]) = as.flatMap(tracked)
@@ -449,8 +445,8 @@ object Rc:
         case Rhs.Field(_, _, _) | Rhs.Hole(_, _, _) => Nil
         case Rhs.Fill(_, v)                         => counted(List(v))
         case Rhs.If(c, t, f)                        => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
-        case Rhs.Switch(s, cases)         => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
-        case _: Rhs.Static | _: Rhs.Panic => Nil
+        case Rhs.Switch(s, cases) => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
+        case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Needs => Nil
 
     /** Counted variables `rhs` only borrows. */
     private def reads(rhs: Rhs): Set[Var] =

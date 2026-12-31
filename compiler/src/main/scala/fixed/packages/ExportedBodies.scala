@@ -1,9 +1,9 @@
 package fixed.packages
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.backend.Cleanups
 import fixed.core.{SymKind, SymbolId}
+import fixed.qtt.Quantified
 import fixed.typer.{Imports, MemberTables, Merges, Resources}
 
 /** A satisfaction that the interface lists, with the bodies the object code exports for it. */
@@ -17,18 +17,18 @@ final private[packages] case class ExportedBodies(
 ):
   def roots: List[String] = members.map(_._1) ++ release
 
-private[packages] object ExportedBodies:
+object ExportedBodies:
 
   /** The `pub` satisfactions of the package, and of each other that is one of `Resource` or `AffineResource` for a
     * `pub data` that capability alone, not `visible`: who owns a value has to clean it, whoever wrote the type
     * (`spec/compilation_model.md` Rule CM7.1).
     */
-  def of(unit: CompilationUnit): List[ExportedBodies] =
+  def of(unit: Quantified): List[ExportedBodies] =
     unit.items.collect { case s: Trees.SatisfiesDecl => s }.flatMap(s =>
       if s.isPublic then public(unit, s) else hidden(unit, s)
     )
 
-  private def public(unit: CompilationUnit, s: Trees.SatisfiesDecl): Option[ExportedBodies] =
+  private def public(unit: Quantified, s: Trees.SatisfiesDecl): Option[ExportedBodies] =
     val symbols = unit.symbols
     val cap = unit.typing.flatMap(Merges.capOf(_, s))
     val (name, args) = s.capRef match
@@ -38,7 +38,7 @@ private[packages] object ExportedBodies:
     val release = Option.when(releases)(Cleanups.releasePrefix + s.typeName)
     Some(ExportedBodies(s, name, args, visible = true, cap.toList.flatMap(members(unit, s, _)), release))
 
-  private def members(unit: CompilationUnit, s: Trees.SatisfiesDecl, cap: SymbolId): List[(String, String)] =
+  private def members(unit: Quantified, s: Trees.SatisfiesDecl, cap: SymbolId): List[(String, String)] =
     val symbols = unit.symbols
     val named = symbols.dataNamed(s.typeName).forall(d =>
       symbols.isPublic(d) || symbols.scope(s.typeName) != d || isForeign(unit, d)
@@ -53,10 +53,10 @@ private[packages] object ExportedBodies:
         Imports.exportName(symbols, s.typeName, m) -> s"${static}fn ${m.name}"
       }
 
-  private def isForeign(unit: CompilationUnit, d: SymbolId): Boolean =
+  private def isForeign(unit: Quantified, d: SymbolId): Boolean =
     unit.symbols.ownerPackage(d).isDefined || unit.symbols.prelude.values.exists(_ == d)
 
-  private def hidden(unit: CompilationUnit, s: Trees.SatisfiesDecl): Option[ExportedBodies] =
+  private def hidden(unit: Quantified, s: Trees.SatisfiesDecl): Option[ExportedBodies] =
     val symbols = unit.symbols
     for
       data <- symbols.dataNamed(s.typeName).filter(symbols.isPublic)

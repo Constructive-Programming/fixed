@@ -45,7 +45,7 @@ class FlatValuesSuite extends munit.FunSuite, EmitHarness:
     val main = "fn main() -> () with Console = Console.printLine(turn(Wave.Wave(1.5, 2.5), 7).re.show())\n"
     val src = "use std.io.Console\n\n" + wave + turn + main
     val text = (mode: Mode) => ir("flat_wave", src, mode)
-    assert(text(cells).contains("@\"fx_u_turn\"(ptr"), "with the flag a cell is passed")
+    assert(text(cells.copy(internal = false)).contains("@\"fx_u_turn\"(ptr"), "with the flag a cell is passed")
     assert(text(flat).contains("define internal { double, double } @\"fx_u_turn\"(double"), text(flat))
 
   test("Rule CM3.9: a function that takes a record is called directly in the loop it is given to, as any other"):

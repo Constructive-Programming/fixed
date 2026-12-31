@@ -4,7 +4,8 @@ import java.nio.file.{Files, Path}
 
 import scala.sys.process.Process
 
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.diagnostics.*
+import fixed.source.Span
 
 /** The build for the AMD GPU (`fixed ship --target=amdgcn`, `spec/memory_management.md` Rule
   * MM16.4): the program's IR and the device runtime (`runtime/fixed_rt_gpu.cpp`) through

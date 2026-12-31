@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Trees
 import fixed.core.{SymbolId, Type, render}
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** A plain float is compared by name; the subset `Ordered` is built by `ordered()` alone (`spec/stdlib.md` Rules
   * S4.9.f, S4.9.g, `spec/pattern_matching.md` §3).
@@ -22,7 +22,7 @@ object Floats:
     s.error(DiagCode.T010, c.span, s"`${c.op}` on $f: $f does not satisfy ${s.symbols(c.cap).name}", Some(members))
 
   /** `T033` at a use of `Ordered`'s constructor outside the prelude: a call, a value, a `satisfies` mapping. */
-  def built(s: TyperState, at: fixed.util.Span, data: Option[SymbolId]): TyperState =
+  def built(s: TyperState, at: fixed.source.Span, data: Option[SymbolId]): TyperState =
     if s.inPrelude || !data.exists(isOrdered(s, _)) then s
     else s.error(DiagCode.T033, at, "an Ordered is built by `ordered()` alone, which excludes NaN and -0.0")
 

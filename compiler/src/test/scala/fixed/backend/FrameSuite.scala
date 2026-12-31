@@ -2,6 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
+import fixed.cli.Commands
+
 /** Frame cells: the data stack (`spec/memory_management.md` Rules MM6.1, MM6.2) in the runtime,
   * driven by hand-written LLVM IR (bump allocation over several chunks, a mark and a reset, the
   * counters, the checked build's poison), and what [[Frames]] places on it, in both build modes,
@@ -199,15 +201,12 @@ class FrameSuite extends fixed.SlowTests:
     test(s"frame cells that only code compiled for them reaches have no count word ($mode)"):
       /** Every cell that `frame_bare` builds in its own function's area is bare: 8 bytes of descriptor
         * and 8 per field, 8 bytes less than with the count word. The 1,003 boxes that `make` builds in
-        * its caller's area have the count word: 6,015 cells, 136,424 bytes. By default the 1,000 layers of
-        * `steps`'s `unfold`, which the direct copy of its step builds in the loop's area ([[Steps]]), and the 1,000 cells
-        * of the list are frame cells too: 32 bytes each.
+        * its caller's area have the count word. No list is built for `steps`: its `unfold` performs no effect.
         */
-      val steps = if mode == Mode.Default then 2000L else 0L
       List(false, true).foreach { checks =>
         val (out, counts, ir) = ran("frame_bare", mode, checks)
         assertEquals(out, Files.readString(modes.resolve("frame_bare.expected")))
-        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L + steps, 136424L + 32 * steps), checks)
+        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L, 136424L), checks)
         assert(!ir.contains("call ptr @fx_frame_alloc("), "a cell of its function's own area has a count word")
       }
 
@@ -238,6 +237,70 @@ class FrameSuite extends fixed.SlowTests:
     )
       .fold(ds => fail(s"$ds"), identity)
     Frames(Consume(a)._1, a.memory)
+
+  /** Rule PR8.2.c, on `frame_lent`: `borrowed` as the build has it. */
+  List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
+    test(s"a function that only reads a value borrows it where every call gives it one on a frame ($mode)"):
+      val a = Backend.analyse(unit(modes.resolve("frame_lent.fixed")), mode.budget, scalar = false, flat = false)
+        .fold(ds => fail(s"$ds"), identity)
+      def lent(frames: Boolean) =
+        val p = Lending(a, frames)
+        p.placed.fns.filter(f => p.lent(f.name).exists(f.params(_).ctype.counted))
+          .map(_.name.replaceFirst("[!#].*", "")).filterNot(_.startsWith("handle.")).toSet
+      assertEquals(lent(frames = true), Set("check", "last", "sole"))
+      assertEquals(lent(frames = false), Set("check"), "`again` keeps its tree")
+  }
+
+  /** `frame_lent` as a test build has it, where the compiler takes the parameters `also`, too, to get a frame's value. */
+  private def claimed(also: String*): String =
+    val a = Backend.analyse(unit(modes.resolve("frame_lent.fixed")), scalar = false, flat = false)
+      .fold(ds => fail(s"$ds"), identity)
+    val p = Lending(a, frames = true)
+    val more = p.placed.fns.filter(f => also.contains(f.name.replaceFirst("[!#].*", ""))).map(_.name -> 0)
+    assert(more.sizeIs >= also.size, s"$also")
+    EmitLLVM(p.placed.copy(framed = p.placed.framed ++ more), internal = false, a.arithmetic).program(p.counted)
+
+  test("a checked build stops where a parameter said to get a value on a frame gets one on the heap"):
+    val right = claimed()
+    assert(right.contains("call void @fx_framed(ptr"), right)
+    assertEquals(run("framed", right, checks = true)._1, 0)
+    List("both", "texts").foreach { f =>
+      val (code, _, err) = run(s"framed-$f", claimed(f), checks = true)
+      assertEquals((f, code), (f, 103), err)
+      assert(err.contains("a value on the heap where every call gives one on a frame"), err)
+    }
+
+  /** A value on a frame, with a count word and without, a static one and null; then one on the heap and a released one. */
+  test("fx_framed takes a cell of a frame, a static cell and null, and no other"):
+    def ir(cell: String) =
+      s"""|@fx_frame_a = external thread_local(localexec) global { ptr, ptr, ptr }
+          |@static = global { i64, i16, i16, i32 } { i64 -1, i16 0, i16 0, i32 0 }
+          |declare ptr @fx_alloc(i32, i32, i64)
+          |declare void @fx_drop(ptr)
+          |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
+          |declare ptr @fx_frame_alloc_bare(ptr, i32, i32, i64)
+          |declare void @fx_frame_reset(ptr, ptr)
+          |declare void @fx_framed(ptr)
+          |
+          |define i8 @"fx_u_main"() {
+          |entry:
+          |  %m = load ptr, ptr @fx_frame_a
+          |$cell
+          |  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m)
+          |  ret i8 0
+          |}
+          |""".stripMargin
+    val (heap, frame) = (
+      "  %h = call ptr @fx_alloc(i32 1, i32 0, i64 8)\n  call void @fx_framed(ptr %h)\n  call void @fx_drop(ptr %h)",
+      "  %c = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 1, i32 0, i64 8)\n"
+    )
+    val good = frame + "  %b = call ptr @fx_frame_alloc_bare(ptr @fx_frame_a, i32 1, i32 0, i64 8)\n" +
+      List("%c", "%b", "@static", "null").map(v => s"  call void @fx_framed(ptr $v)").mkString("\n")
+    val released = frame + "  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m)\n  call void @fx_framed(ptr %c)"
+    val runs = List(good -> true, heap -> true, released -> true, heap -> false).zipWithIndex
+      .map { case ((cell, checks), i) => run(s"framed-cell$i", ir(cell), checks) }
+    assertEquals(runs.map(_._1), List(0, 103, 103, 0), runs)
+    assert(runs(2)._3.contains("a frame cell used after its scope ended"), runs(2))
 
   /** `f`, or its version for what a call of it proves ([[ReadVersions]]), whose cells are the same. */
   private def version(p: Frames, f: String): String =
@@ -478,7 +541,7 @@ class FrameSuite extends fixed.SlowTests:
   private def unit(path: Path) = Native.compiled(path.getFileName.toString, Files.readString(path))
 
   test("--no-frames keeps every cell on the heap"):
-    val (mode, rest) = fixed.Main.modeOf(List("ship", "--no-frames", "x.fixed"))
+    val (mode, rest) = Commands.modeOf(List("ship", "--no-frames", "x.fixed"))
     assertEquals((mode.frames, rest), (false, List("ship", "x.fixed")))
     val temps = unit(Path.of("bench", "runtime", "temps.fixed"))
     val ir =

@@ -96,6 +96,8 @@ object RuntimeCalls:
       Map(
         FlatValues.join -> Call(fresh = false, (0 until Size.most).toSet, "", ""),
         FlatValues.word -> reads(),
+        FlatValues.joinLent -> reads(),
+        FlatValues.wordLent -> reads(),
         "fx_slot_fit" -> builds("value", owns = Set(0))
       ) ++
       Variants.operations.map(_ -> reads()) ++
@@ -108,6 +110,7 @@ object RuntimeCalls:
         "fx_hole",
         "fx_lanes",
         "fx_fork",
+        Forks.retried,
         "fx_dup",
         "fx_panic_arith",
         "fx_panic_decode",
@@ -133,6 +136,8 @@ object RuntimeCalls:
         "fx_slot_copy",
         "fx_slot_dup",
         "fx_slot_drop",
+        "fx_framed",
+        "fx_slot_framed",
         "fx_unfit",
         "fx_data_get",
         "fx_data_tag",

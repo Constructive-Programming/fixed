@@ -34,6 +34,9 @@ final case class Need(root: Demand, parts: Map[Need.Part, Demand]):
 
 object Demands:
 
+  /** The analysis over hand-built Core, with no source types. */
+  def untyped(fns: List[Fn]): Demands = Demands(fns, _ => None, (_, _) => None, (_, _) => None)
+
   /** The analysis over `fns`, its result, and each type lowering recorded by its part key rendering. */
   def analyse(
       lower: Lower,
@@ -92,7 +95,7 @@ final class Demands(
 
     def overlaps(that: Path): Boolean = covers(that) || that.covers(this)
 
-  /** Path facts flowing forward along one path of a function body. */
+  /** Path facts flowing forward along one path of a function body. `yields`: the flags read of `fx_yielding`. */
   final private[backend] case class Ctx(
       paths: Map[String, Path],
       keys: Map[String, String],
@@ -100,7 +103,8 @@ final class Demands(
       tags: Map[String, Int],
       paired: Set[String],
       after: Set[String],
-      moved: List[Path] = Nil
+      moved: List[Path] = Nil,
+      yields: Set[Atom] = Set.empty
   ):
     def path(v: String): Path = paths.getOrElse(v, Path(v, Nil))
 
@@ -190,7 +194,8 @@ final class Demands(
       paths = ctx.paths.updated(x.name, path),
       keys = key.fold(ctx.keys)(k => ctx.keys.updated(x.name, k)),
       kept = keeps ++ ctx.kept,
-      moved = (owned(rhs) ++ inBranches).map(ctx.path) ++ ctx.moved
+      moved = (owned(rhs) ++ inBranches).map(ctx.path) ++ ctx.moved,
+      yields = if rhs == Yields.yielding then ctx.yields + x else ctx.yields
     )
 
   /** Counted variables a right-hand side keeps (stores, or passes to a parameter that keeps it). */
@@ -288,11 +293,15 @@ final class Demands(
       case Rhs.Field(_, _, _)         => Map.empty
       case Rhs.Hole(c, _, _)          => uses(List(c), Need.read)
       case Rhs.Fill(h, v)             => join(uses(List(h), Need.read), uses(List(v), Need.own))
-      case Rhs.If(c, t, f)            => join(uses(List(c), Need.read), join(walk(t, ctx, fn), walk(f, ctx, fn)))
-      case Rhs.Switch(s, cases)       =>
+
+      /** The result of a call that yields is null, no cell: the way out builds its frame from new ones. */
+      case Rhs.If(c, t, f) =>
+        val out = if ctx.yields(c) then ctx.copy(keys = Map.empty, tags = Map.empty) else ctx
+        join(uses(List(c), Need.read), join(walk(t, out, fn), walk(f, ctx, fn)))
+      case Rhs.Switch(s, cases) =>
         val tagged = (tag: Int) => Core.refsVar(s).fold(ctx)(v => ctx.copy(tags = ctx.tags.updated(v.name, tag)))
         cases.foldLeft(uses(List(s), Need.read))((acc, c) => join(acc, walk(c._2, tagged(c._1), fn)))
-      case _: Rhs.Static | _: Rhs.Panic => Map.empty
+      case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Needs => Map.empty
 
   /** A call of user function `f`: each argument meets its parameter's need, or the shared
     * version's need where it is not exclusive at this call (`ctx.after` is what is live after it).

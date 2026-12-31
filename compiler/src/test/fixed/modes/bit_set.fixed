@@ -1,0 +1,85 @@
+// Rule S4.9.n: `BitSet` on `u32`, `u64` and `BitArray`: the places on both sides of each word boundary, empty and full
+// sets, what does not fit, and the laws of the capability on every three of the sets below.
+use std.io.Console
+
+// The places of `s` below `size`, by what each `single` finds.
+fn places(s: S is BitSet, size: u64) -> List of u64 with Overflow =
+    List.unfold(0, (p, build) -> if p >= size: List.Nil else: List.Cons(p, build(p + 1)))
+        .foldRight(List.Nil is List of u64, (p, found) ->
+            if S.single(p).minus(s).isEmpty(): List.Cons(p, found) else: found)
+
+fn shown(ps: List of u64) -> String = ps.fold("", (text, p) -> text.concat(" ").concat(p.show()))
+
+fn line(name: String, s: S is BitSet, size: u64) -> () with Console + Overflow =
+    Console.printLine(name.concat(shown(places(s, size))))
+
+fn fits(name: String, body: () -> bool with Overflow) -> () with Console =
+    let text = arithmeticOrNone(body).fold((empty) -> if empty: "empty" else: "a set", () -> "overflow")
+    Console.printLine(name.concat(" ").concat(text))
+
+fn same(a: S is BitSet, b: S) -> bool = a.minus(b).isEmpty() && b.minus(a).isEmpty()
+
+// The laws that `cap BitSet` states.
+fn laws(a: S is BitSet, b: S) -> bool =
+    a.minus(a.union(b)).isEmpty() && b.minus(a.union(b)).isEmpty() && a.union(b).minus(a).minus(b).isEmpty() &&
+        a.minus(b).minus(a).isEmpty() && b.minus(b.minus(a.minus(b))).isEmpty() && a.minus(a.minus(b).union(b)).isEmpty() &&
+        a.lowest().isEmpty() == a.isEmpty() && a.lowest().minus(a).isEmpty() &&
+        a.minus(a.lowest().union(a.minus(a.lowest()))).isEmpty() &&
+        a.up(b).minus(b).isEmpty() && a.up(b).down().minus(a).isEmpty() && a.minus(a.up(b).down()).up(b).isEmpty()
+
+// `last` is the last place looked at, and `edge` the last one of a word.
+fn check(all: S is BitSet, edge: u64, last: u64) -> () with Console + Overflow =
+    let size = last + 1
+    let none = all.minus(all)
+    let ends = S.single(0).union(S.single(edge)).union(S.single(last))
+    line("ends:", ends, size)
+    line("lowest:", ends.lowest(), size)
+    line("next:", ends.minus(ends.lowest()).lowest(), size)
+    line("up:", ends.up(all), size)
+    line("up, up to the edge:", ends.up(S.upTo(edge + 1)), size)
+    line("down:", ends.down(), size)
+    line("edge, up:", S.single(edge).up(all), size)
+    line("all but the ends, down:", all.minus(ends).down().minus(S.upTo(edge - 2)), size)
+    let missing = places(all, size).fold(0 is u64, (n, _p) -> n + 1)
+    Console.printLine("all: ".concat(missing.show()))
+    line("none:", none, size)
+    Console.printLine((none.isEmpty() && S.upTo(0).isEmpty() && none.lowest().isEmpty() && none.down().isEmpty() &&
+        none.up(all).isEmpty() && !all.isEmpty() && !S.single(last).isEmpty()).show())
+    Console.printLine((same(all.up(all), all.minus(S.single(0))) && same(all.down(), all.minus(S.single(last)))).show())
+    let sets = List.Cons(none, List.Cons(all, List.Cons(ends, List.Cons(S.single(edge), List.Cons(S.single(last),
+        List.Cons(S.upTo(edge), List.Cons(all.minus(ends), List.Cons(S.upTo(1), List.Nil))))))))
+    let hold = sets.fold(true, (ok, a) -> sets.fold(ok, (ok, b) -> ok && laws(a, b)))
+    Console.printLine("laws: ".concat(hold.show()))
+
+fn main() -> () with Console + Overflow =
+    Console.printLine("u32")
+    check(u32.upTo(32), 15, 31)
+    fits("size 32", () -> u32.upTo(32).isEmpty())
+    fits("size 33", () -> u32.upTo(33).isEmpty())
+    fits("size 2^32", () -> u32.upTo(4294967296).isEmpty())
+    fits("place 31", () -> u32.single(31).isEmpty())
+    fits("place 32", () -> u32.single(32).isEmpty())
+    fits("place 2^32", () -> u32.single(4294967296).isEmpty())
+    Console.printLine("u64")
+    check(u64.upTo(64), 31, 63)
+    fits("size 64", () -> u64.upTo(64).isEmpty())
+    fits("size 65", () -> u64.upTo(65).isEmpty())
+    fits("place 63", () -> u64.single(63).isEmpty())
+    fits("place 64", () -> u64.single(64).isEmpty())
+    fits("place 2^64 - 1", () -> u64.single(18446744073709551615).isEmpty())
+    Console.printLine("BitArray")
+    check(BitArray.upTo(65), 63, 64)
+    check(BitArray.upTo(130), 63, 129)
+    check(BitArray.upTo(200), 127, 199)
+    line("size 63:", BitArray.upTo(63).minus(BitArray.upTo(61)), 130)
+    line("size 64:", BitArray.upTo(64).minus(BitArray.upTo(61)), 130)
+    line("size 65:", BitArray.upTo(65).minus(BitArray.upTo(61)), 130)
+    // Sets of different lengths.
+    let (short, long) = (BitArray.single(3), BitArray.single(130))
+    line("short and long:", short.union(long), 200)
+    line("long and short:", long.union(short), 200)
+    line("short less long:", short.union(BitArray.single(1)).minus(long.union(BitArray.single(1))), 200)
+    line("into a longer set:", BitArray.single(63).up(BitArray.upTo(65)), 200)
+    line("kept by a shorter set:", long.union(short).up(BitArray.upTo(64)), 200)
+    Console.printLine((short == short.union(long).minus(long)).show())
+    Console.printLine((short == long).show())

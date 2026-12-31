@@ -17,14 +17,14 @@ abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
     * Each of the two floats that `known_steps` shows drops the 4 arrays that its text takes. A caught failure is a cell.
     */
   private val traffic = Map(
-    "borrow_loops" -> ((8L, 29L), (20L, 53L)),
+    "borrow_loops" -> ((6L, 25L), (20L, 53L)),
     "borrow_excl" -> ((9L, 22L), (18L, 31L)),
     "borrow_deep" -> ((0L, 1499004L), (0L, 1499004L)),
-    "known_steps" -> ((0L, 24L), (19L, 58L)),
-    "fip_moves" -> ((6L, 28L), (11L, 37L)),
+    "known_steps" -> ((0L, 23L), (19L, 57L)),
+    "fip_moves" -> ((4L, 26L), (9L, 35L)),
     "match_guards" -> ((0L, 40L), (0L, 40L)),
-    "held_parts" -> ((90113L, 91261L), (179863L, 181011L)),
-    "kept_source" -> ((17L, 112L), (128L, 291L)),
+    "held_parts" -> ((90105L, 91253L), (179863L, 181011L)),
+    "kept_source" -> ((13L, 108L), (128L, 291L)),
     "kept_loops" -> ((9L, 7000004L), (6000017L, 13000016L))
   )
 

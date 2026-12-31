@@ -227,3 +227,23 @@ fn sort(xs: C is Sequencing + Sized of (A is Ord)) -> C is Sorted =
       (block
         (postfix_expression
           (identifier))))))
+
+==================
+A value before a line that starts with a parenthesis
+==================
+fn f(x: u64) -> u64 -> u64 =
+    let w = x
+    (p: u64) -> w
+---
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params (fn_param (identifier) (primitive_type (identifier))))
+    (primitive_type (identifier))
+    (primitive_type (identifier))
+    (block_tail
+      (block
+        (let_expr (identifier) (postfix_expression (identifier)))
+        (lambda
+          (lambda_params (lambda_param (identifier) (primitive_type (identifier))))
+          (block_tail (postfix_expression (identifier))))))))

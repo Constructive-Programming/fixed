@@ -1,6 +1,6 @@
 # Phase 5.1 — Numeric arrays, binary input and float maths
 
-**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built (2026-12-22; reads proved in range, within one body and at a call, Rules S4.16.e and S4.16.g); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f); S7 built (2026-12-22; redundant checks, Rules E3.6.e.6 and S4.16.h); S8 built (2026-12-22; truncated floats, Rule E3.6.e.7); S9 built (2026-12-22; what LLVM is told, Rule E3.6.e.8); S10 built (2026-12-22; `Grid.tabulate` and the limit of positions, Rules S4.16.e and S4.16.f); S11 built (2026-12-22; binary input, Rule S4.16.e); S12 built (2026-12-23; image output, `Console.writeByte`); S13 built (2026-12-26; conversions of `u64` to and from floats, Rule E3.6.e.10); one measured CT slice added to the benchmarks (2026-12-22, §6), and two cone-beam programs over volumes (2026-12-23, §6). Newest baseline: `docs/baselines/imaging-2026-12-26-registration.md`. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
+**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built (2026-12-22; reads proved in range, within one body and at a call, Rules S4.16.e and S4.16.g); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f); S7 built (2026-12-22; redundant checks, Rules E3.6.e.6 and S4.16.h); S8 built (2026-12-22; truncated floats, Rule E3.6.e.7); S9 built (2026-12-22; what LLVM is told, Rule E3.6.e.8); S10 built (2026-12-22; `Grid.tabulate` and the limit of positions, Rules S4.16.e and S4.16.f); S11 built (2026-12-22; binary input, Rule S4.16.e); S12 built (2026-12-23; image output, `Console.writeByte`); S13 built (2026-12-26; conversions of `u64` to and from floats, Rule E3.6.e.10); one measured CT slice added to the benchmarks (2026-12-22, §6), two cone-beam programs over volumes (2026-12-23, §6), and a volume cast through an octree (2026-12-29, §6). Newest baseline: `docs/baselines/imaging-2026-12-29-octree.md`. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
 **Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
 **Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts), Rule S4.16 (`DenseIndexed`); `spec/cost.md` Rule CT4.1 (cost props); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
 **Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
@@ -69,7 +69,7 @@ pub cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 
 // Building and replacing by position.                                                   (D2)
 pub cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
-    Self.fn tabulate(size: I, f: I -> A) -> Self
+    Self.fn tabulate(size: I, f: (I is indexBelow(size)) -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
 ```
 
@@ -250,7 +250,7 @@ User cycles in millions, each change alone by hand-edited code, then both as bui
 | `phantom_fbp` | 853.7 | 857.0 | 834.4 | 847.0 | 840.0 |
 | `lodopab_fbp` | 2220.6 | 2302.8 | 2272.1 | 2303.3 | 2276.2 |
 
-The checks left in `filter_chain` (the histogram's test and count, the truncations, the zero divisor) take 3.7 of its 60 million cycles together. They need facts of a fold's accumulator, so they stay.
+The checks left in `filter_chain` (the histogram's test and count, the truncations, the zero divisor) take 3.7 of its 60 million cycles together. They need facts of a fold's accumulator, so they stay. (Since 2026-12-30 no bounds test is left: the program states the size of the counts, and `level` holds its result below 256; `docs/plans/proved-reads.md`.)
 
 **The same program over `Grid`** (S10, built 2026-12-22). `filter_chain` written with `Grid.tabulate` and `img.at(x, y)` took 76.8 million cycles, 1.28 times C, against 58.7 for the flat form of `bench/imaging`. Two checks in the pixel loop explain it. Either one makes LLVM load the 25 weights of the blur again for each pixel, so the two changes gain more together:
 
@@ -295,7 +295,8 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 | `sirt` | size `n` (128) on stdin | the phantom and Radon transform of `phantom_fbp`; ten rounds of SIRT, each with a forward projection and a back-projection (added 2026-12-24) | the RMSE against the phantom equal to the C twin's within 1e-9 relative, 0.1407 at `n` = 128 |
 | `registration` | size `n` (256) on stdin | the phantom, and a second image of it turned, shifted and with other values for each tissue; rigid registration by mutual information: a pattern search at half the size, then at the full one, whose cost is a closure and whose six costs of a round run in one `par` (added 2026-12-26) | the target registration error, the most a corner is off, in pixels: equal to the C twin's within 1e-9 relative, 0.381 at `n` = 256; below 1 at `n` = 64 (`ImagingSuite`) |
 | `mri_sense` | size `n` (256), a power of two, on stdin | the phantom seen by eight coils and its Fourier transform at a quarter of the grid's points; CG-SENSE, ten rounds of conjugate gradients with a two-dimensional radix-2 FFT and its inverse for each coil in each; the coils are a tree whose halves run in a `par` (added 2026-12-27) | the RMSE of the magnitude against the phantom equal to the C twin's within 1e-9 relative, 0.00211 at `n` = 256; below 0.003 at `n` = 32 (`ImagingSuite`) |
-| `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `u16Le` | sum equal to the C twin's within 1e-9 relative |
+| `octree_cast` | size `n` (128), a power of two, on stdin | the three-dimensional phantom of `phantom_cone` on `n`³ voxels; an octree of its uniform parts, built from the leaves up by an `unfold`; the image of `2n` × `2n` rays that go from leaf to leaf, with a sample every half voxel and a closure for the colour of a value (added 2026-12-29; "A volume cast through an octree" below) | the mean of the image equal to the C twin's within 1e-9 relative; with `check` on a second line, the number of pixels that differ in any bit from the caster that visits every sample: 0 at `n` = 1 to 128 (`ImagingSuite` up to 32) |
+| `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `U16s` | sum equal to the C twin's within 1e-9 relative |
 | `components` | size `n` (2048) | a synthetic mask; 4-connected components by union-find in one array of parents; their areas (added after S12) | the sum of the squared areas equal to the C twin's |
 | `lodopab_fbp` | one measured sinogram and its ground truth, raw `f32` on stdin (below) | the reconstruction half of `phantom_fbp` at 1000 angles × 513 detectors, to 362 × 362 | PSNR equal to the C twin's within 1e-9 relative |
 | `phantom_cone` | size `n` (64) on stdin | a three-dimensional Shepp–Logan phantom; its cone-beam projections from `n` places on a circle, on a flat detector of `n` × `n`, by ray sampling with trilinear interpolation; FDK reconstruction (cosine weights, Ram-Lak in space along the rows, distance-weighted back-projection with bilinear interpolation) | the RMSE against the phantom equal to the C twin's within 1e-9 relative, 0.0846 at `n` = 64; below 0.12 at `n` = 24 (`ImagingSuite`) |
@@ -433,7 +434,7 @@ A first version, one loop with a column that wraps, was tried by hand on the emi
 
 The other 20 programs of `bench` have no such loop, and their code is the same to the byte. Against C: `docs/baselines/imaging-2026-12-28-rows.md`. What it does not do: a width known at compile time, whose division is a multiplication already; a second width in one loop; a division in a function that the step calls in turn.
 
-**Small functions in the place of their calls** (built, 2026-12-23; `LoopHints.inlined`), which is C above for any code. A function of at most 24 `let`s with two or three calls, that never reaches itself and that nothing names as a value, is marked `alwaysinline`. LLVM's own limit left `joined` a call in the loop of `components`. The code of a library package and device code carry no mark. Before and after, the least of 9 interleaved runs on a loaded machine, million user cycles:
+**Small functions in the place of their calls** (built, 2026-12-23; `LoopHints.inlined`), which is C above for any code. A function of at most 24 `let`s with two or three calls (another limit since 2026-12-30, below), that never reaches itself and that nothing names as a value, is marked `alwaysinline`. LLVM's own limit left `joined` a call in the loop of `components`. The code of a library package and device code carry no mark. Before and after, the least of 9 interleaved runs on a loaded machine, million user cycles:
 
 | Kernel | Before | After | Instructions (M) |
 |---|---:|---:|---:|
@@ -443,6 +444,44 @@ The other 20 programs of `bench` have no such loop, and their code is the same t
 The other kernels run the same number of instructions. The code of `components` grows by 5%, of `phantom_cone` and `walnut_fdk` by 1%, and of the others not at all. The gain on `components` is smaller than the 14 million cycles of the trial by hand, which had no direct abort exit.
 
 What the program could not say: `root` needed `Diverge`, since a recursion on an integer that a guard proves smaller was `T027` (accepted since 2026-12-26, `spec/type_system.md` Rule 7.4.h: `components` has no `Diverge`, and runs the same number of instructions); a mask was an array of `u8`, since `Array of bool` was `B005` (built since 2026-12-26, one byte for each element); and an array of zeros that starts a fold needs a function with a result type, since its literal is `i64` before the fold's step is read (`T010`).
+
+### A volume cast through an octree (`octree_cast`, 2026-12-29)
+
+The kernel for trees: one is built and then read by every ray.
+
+```
+data Octree:
+    Uniform(value: f64, side: u64)
+    Mixed(side: u64)
+    Split(half: u64, a: Octree, …, h: Octree)
+```
+
+- **The same image.** The octree must change no bit of it. A leaf is `Uniform` if every voxel that its samples read has one value, so also the first voxels behind it. The value between two others is `a + (b - a) * f`, which is `a` where both are equal; `a * (1 - f) + b * f`, as `phantom_cone` has it, may round. Sample `k` is at `origin + k * step` and not a running sum, so both casters take the same samples, and the samples in a leaf are one run. A uniform leaf that shows has its colour computed once and laid over once for each sample.
+- **The tree.** `Octree.unfold` over a cube of voxels. Its step builds the eight parts and looks at them: eight uniform ones of one value are one leaf. A leaf of 4³ voxels that is not uniform holds no voxels; the volume stays the only copy.
+- **The walk.** For each leaf a ray passes, a lazy `para` goes down from the root. The result, `Same(value, side)` or `Varied(side)`, is a flat value.
+- **What differs in C.** A node holds its parts in an array, and a position picks one by its index. Fixed has eight fields and three comparisons, as fields have no index. Node and leaf are cells of `malloc` in both.
+- **What it does not show.** The phantom has no noise, so most of it is uniform. A measured scan would need the least and the greatest value of each node, and a transfer function that answers for a range.
+
+Measured (`docs/baselines/imaging-2026-12-29-octree.md`): 984 million cycles, 1.02 times those of C, and 2009 million instructions, 1.28 times. Where the extra instructions come from was not taken apart. On 16 threads it takes 30.7 ms in place of 237.3, 7.7 times as fast. The program makes 71,684 cells and frees them all. In C the build of the tree is 2 % of the cycles, so what it loses there hardly shows in the total.
+
+That was at `5a729fa3`. With the compiler of `ecd0ee43` it takes 1058 million cycles to 973 of C, 1.09 times, at the same instructions: the first cause below is mended, so `cast` has two versions, and `cell` and `behind` have four calls where three are the most that `LoopHints.inlined` puts in place.
+
+Two of those four calls stand in the version of `passed` that nothing calls: 70 of the 260 functions in the program's code never ran. Since 2026-12-30 (owner's decision) the code of a program has only what `main` or a `pub fn` reaches (`Forks.Built.from`), and a function goes in the place of its calls while its copies add at most 48 `let`s, whatever their number. The kernel takes 964 million cycles to 975 of C, 0.99 times, and 1935 million instructions, and the code of the benchmarks is 29 % shorter before LLVM reads it. Over 31 benchmarks the mean of the cycles does not change by more than noise, and the programs grow by 0.1 %. A library has neither: its build does not see all calls, and its functions now carry no mark, as this document said before.
+
+Measured again at `29388a57` (`docs/baselines/imaging-2026-12-30-octree-parallel.md`): 951 million cycles, 0.98 times those of C, and 1935 million instructions, 1.24 times. It makes 34,232 cells and no `dup`. On 16 threads it takes 22.5 ms in place of 230.9, 10.3 times as fast, since the tree is built in parallel too.
+
+No read of `voxel` or `trilinear` can fail, and since 2026-12-31 their types say so (`docs/plans/proved-reads.md`): of the casters, only the build of the tree and the final sum still name `OutOfBounds`.
+
+What it found in the compiler, none of it worked around in the program:
+
+1. **An `unfold` whose step looks at what it built makes a closure for each part, and gets no lanes.** Mended the same day (`kryptt/unfold-lanes`). The build of the tree at `n` = 128 made 71,684 cells, of which 37,449 were closures, one for each cube it visits, and ran on one thread. The report said "one call for each level" and nothing of lanes. The causes, each behind the other:
+   - The step takes a record of several words. `FlatValues` took the words of a parameter apart before a closure's code loaded its captures, and `Steps` knows such code only by loads that come first. So a known closure with captures and such a parameter was not specialised, in any program. Mended with Rule 7.4.m on 2026-12-29; the closures of `build` stayed.
+   - The size limit for optional copies (32 operations) held for the step of the prelude's `$unfolded`, though Rule 7.4.b.2 promises the copy. For `para` this was mended on 2026-12-28.
+   - Since the same change of 2026-12-29 a function with a `with E` callback that calls itself called its shared version, and no longer the clone for its types: `recursionFrame` took the row `E` with room for more effects for a type that grows with each call.
+   - The step then called itself through two functions that only call on, and `Forks` looks for direct calls. `Forwarders` makes such a call a direct one, where it leads back to its caller.
+
+   Now the kernel makes 34,232 cells, none of them a closure, and no `dup`. The build of a tree of a cube of 512 alone takes 54 million cycles in place of 104, on one thread. The cycles of the whole kernel do not change on one thread, as the build is 2 % of them.
+2. **A seed that is a record is seen to run out only where a `match` takes it apart.** Mended on 2026-12-30. With `at.side` in place of `match at: Cube.Cube(x, y, z, side)` the same `unfold` performed `Diverge`, though Rule 7.4.i, case 1, admits a counter in a single-variant wrapper. The check followed names and patterns to a part of the seed; now it follows the read of a field too (`readInfo` in `typer/UnfoldTermination.scala`).
 
 ## 7. Decisions for the owner
 

@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.SymbolTable
-import fixed.util.DiagCode
+import fixed.diagnostics.DiagCode
 
 /** The prelude is resolved in its own scope: a program's declaration of a prelude name shadows it
   * in the program, and changes nothing the prelude's code, literals or built-in rules mean.
@@ -114,7 +114,7 @@ class PreludeScopeSuite extends munit.FunSuite, TyperTestSupport:
         ("join", "function", "fn join")
       ).map((n, k, at) =>
         (
-          fixed.util.Severity.Warning,
+          fixed.diagnostics.Severity.Warning,
           DiagCode.W060,
           code.indexOf(at),
           s"`$n` hides the prelude's $k `std.prelude.$n` in this package"

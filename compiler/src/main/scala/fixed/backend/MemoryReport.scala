@@ -1,8 +1,7 @@
 package fixed.backend
 
-import fixed.CompilationUnit
 import fixed.ast.Trees
-import fixed.util.Span
+import fixed.source.Span
 
 /** `fixed compile --explain-memory [--format json]` (`spec/memory_management.md` §19): per function,
   * its `fip` contract, each parameter's demand and escape, each allocation's class with its escapes
@@ -69,12 +68,12 @@ object MemoryReport:
         (if unknown.isEmpty then "a callback does more with the function of a field than call it"
          else s"the callback for ${unknown.mkString(" and ")} is not known where `para` is called")
 
-  def text(unit: CompilationUnit, a: Analysed, frames: Boolean = true): String = render(model(unit, a, frames), 0)
+  def text(unit: Checked, a: Analysed, frames: Boolean = true): String = render(model(unit, a, frames), 0)
 
-  def json(unit: CompilationUnit, a: Analysed, frames: Boolean = true): String = toJson(model(unit, a, frames))
+  def json(unit: Checked, a: Analysed, frames: Boolean = true): String = toJson(model(unit, a, frames))
 
-  private def model(unit: CompilationUnit, a: Analysed, frames: Boolean): Value =
-    val prepared = Lending(a, frames, Backend.rc)
+  private def model(unit: Checked, a: Analysed, frames: Boolean): Value =
+    val prepared = Lending(a, frames)
     val placed = prepared.placed
     val (forked, lanes) = (Forks.calls(prepared), Lanes.calls(prepared))
     def where(f: String, x: String) =
@@ -133,7 +132,9 @@ object MemoryReport:
         List(
           forked -> "its calls of itself",
           Forks.lanes(prepared) -> "the lanes of the `par`",
-          lanes -> "fills an array; its steps"
+          lanes -> "fills an array; its steps",
+          Reductions.calls(prepared) ->
+            "adds up what its steps give, by an associative operation, or takes the first of the highest; its steps"
         ).flatMap((sites, what) =>
           sites.getOrElse(f.name, Nil).map(s =>
             val unless =

@@ -1,0 +1,156 @@
+service ast on scala {
+  call source
+}
+service backend on scala {
+  call ast
+  call core
+  call diagnostics
+  call json
+  call prover
+  call qtt
+  call source
+  call stack
+  call typer
+}
+service cli on scala {
+  call ast
+  call backend
+  call core
+  call diagnostics
+  call driver
+  call linker
+  call packages
+  call prover
+  call qtt
+  call reports
+  call source
+  call specificity
+  call typer
+}
+service core on scala {
+  call json
+  call source
+}
+service diagnostics on scala {
+  call source
+}
+service driver on scala {
+  call ast
+  call backend
+  call core
+  call diagnostics
+  call json
+  call packages
+  call parsing
+  call props
+  call prover
+  call qtt
+  call source
+  call specificity
+  call stack
+  call typer
+}
+service fixed on scala {
+  call cli
+  call driver
+}
+service json on scala {
+  call source
+}
+service linker on scala {
+  call ast
+  call backend
+  call core
+  call diagnostics
+  call packages
+  call prover
+  call qtt
+  call source
+  call typer
+}
+service packages on scala {
+  call ast
+  call backend
+  call core
+  call diagnostics
+  call json
+  call parsing
+  call prover
+  call qtt
+  call source
+  call typer
+}
+service parsing on scala {
+  call ast
+  call diagnostics
+  call source
+}
+service props on scala {
+  call ast
+  call core
+  call diagnostics
+  call parsing
+  call prover
+  call source
+  call typer
+}
+service prover on scala {
+  call json
+  call source
+}
+service qtt on scala {
+  call ast
+  call core
+  call diagnostics
+  call prover
+  call source
+  call typer
+}
+service reports on scala {
+  call ast
+  call core
+  call diagnostics
+  call json
+  call prover
+  call qtt
+  call source
+  call typer
+}
+service source on scala
+service specificity on scala {
+  call ast
+  call core
+  call diagnostics
+  call json
+  call parsing
+  call prover
+  call qtt
+  call source
+  call typer
+}
+service stack on scala
+service typer on scala {
+  call ast
+  call core
+  call diagnostics
+  call parsing
+  call prover
+  call source
+}
+
+rule no call from ast, diagnostics, json except to source
+rule no call from backend except to ast, core, diagnostics, json, prover, qtt, source, stack, typer
+rule no call from cli except to ast, backend, core, diagnostics, driver, linker, packages, prover, qtt, reports, source, specificity, typer
+rule no call from core except to json, source
+rule no call from driver except to ast, backend, core, diagnostics, json, packages, parsing, props, prover, qtt, source, specificity, stack, typer
+rule no call from fixed except to cli, driver
+rule no call from linker except to ast, backend, core, diagnostics, packages, prover, qtt, source, typer
+rule no call from packages except to ast, backend, core, diagnostics, json, parsing, prover, qtt, source, typer
+rule no call from parsing except to ast, diagnostics, source
+rule no call from props except to ast, core, diagnostics, parsing, prover, source, typer
+rule no call from prover except to json, source
+rule no call from qtt except to ast, core, diagnostics, prover, source, typer
+rule no call from reports except to ast, core, diagnostics, json, prover, qtt, source, typer
+rule no call from source, stack
+rule no call from specificity except to ast, core, diagnostics, json, parsing, prover, qtt, source, typer
+rule no call from typer except to ast, core, diagnostics, parsing, prover, source

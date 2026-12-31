@@ -25,7 +25,7 @@ fn text(c: Cell) -> String = match c:
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i, build) -> if i >= n: List.Nil else: List.Cons(i, build(i + 1)))
 
 // Long enough for lanes.
-fn total(n: u64) -> u64 with OutOfBounds =
+fn total(n: u64) -> u64 =
     let all = cells(n)
     upto(n).fold(0, (s: u64, i) -> s.wrappingMul(3).wrappingAdd(all.at(i).k))
 

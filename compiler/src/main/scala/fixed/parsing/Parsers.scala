@@ -6,7 +6,8 @@ import scala.collection.immutable.BitSet
 import cats.Monoid
 import cats.data.NonEmptyList
 import fixed.ast.Tree
-import fixed.util.{DiagCode, Reporter, SourceFile, Span}
+import fixed.diagnostics.{DiagCode, Reporter}
+import fixed.source.{SourceFile, Span}
 
 /** Hand-written recursive-descent parser. The core is pure: every production is a
   * `ParserState => Parsed[A]` rule, with `Reporter` as a context parameter (the only impurity), and
@@ -22,7 +23,8 @@ object Parser:
 
   /** The vocabulary every parser file needs, re-exported so `DeclParsers`, `TypeParsers` and `ExprParsers` import only `Parser.*`. */
   export fixed.ast.{Tree, Trees}
-  export fixed.util.{DiagCode, Reporter, Span}
+  export fixed.diagnostics.{DiagCode, Reporter}
+  export fixed.source.Span
 
   /** Parser state. All mutation is replaced by `copy` of this case
     * class. `tokens` is the full materialised token stream; `idx` is

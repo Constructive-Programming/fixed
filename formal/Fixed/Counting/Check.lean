@@ -67,6 +67,8 @@ structure State where
   same : List (Var × Var) := []
   /-- A value read out of another, alive at least as long as the other is held. -/
   lender : List (Var × Var) := []
+  /-- The others that it is a part of on some path. -/
+  also : List (Var × List Var) := []
   /-- The variable that holds field `slot` of a variable. -/
   part : List ((Var × Nat) × Var) := []
   /-- Values no count changes: static and frame cells, and what is no reference. A frame cell that is moved
@@ -89,6 +91,8 @@ structure State where
   kept : List Pending := []
   /-- The variables that hold the result of a test. -/
   tests : List (Var × Test) := []
+  /-- What a branch gives, where that is owned before it too: handed over, or lent, as the other branches ask. -/
+  gives : Option (Atom × Facts) := none
   deriving Inhabited
 
 /-- What the checker assumes of a function until it finds otherwise. -/
@@ -98,6 +102,9 @@ structure Sig where
   facts : List Facts
   ret : Facts := static
   dest : Bool := false
+  /-- It lends its result, a part of these parameters. -/
+  lends : Bool := false
+  source : List Nat := []
   /-- Its destination is an area at every call. -/
   area : Bool := false
   /-- Entered with no abort pending, it leaves none. -/
@@ -106,6 +113,7 @@ structure Sig where
 
 inductive Demotion where
   | param (f : String) (i : Nat) (known : Facts) | ret (f : String) (known : Facts) | area (f : String) | quiet (f : String)
+  | source (f : String) (i : Nat)
   deriving Repr, Inhabited
 
 structure Global where
@@ -135,12 +143,16 @@ def State.known (s : State) (x : Var) : Facts :=
   let free := s.isFree x
   { f with free, dest := f.dest || free && f.lasting }
 
+/-- What `x` was read out of. -/
+def State.lenders (s : State) (x : Var) : List Var := (s.lender.lookup x).toList ++ (s.also.lookup x).getD []
+
 /-- Alive: owned, uncounted, or borrowed from what is alive. -/
 def State.usable (s : State) : Nat → Var → Bool
   | 0, _ => false
   | n + 1, x =>
     let r := s.root x
-    s.own.contains r || s.free.contains r || (s.lender.lookup r).any (s.usable n)
+    let ys := s.lenders r
+    s.own.contains r || s.free.contains r || !ys.isEmpty && ys.all (s.usable n)
 
 def fuel : Nat := 10000
 
@@ -156,9 +168,20 @@ def State.owner (s : State) : Nat → Var → Var
       | some y => if y = outer then r else s.owner n y
       | none => r
 
+/-- The values `x` is a part of, or is: those that `ends` holds of, or that are read out of no other. -/
+def State.origins (s : State) (ends : Var → Bool) : Nat → Var → List Var
+  | 0, x => [x]
+  | n + 1, x =>
+    let r := s.root x
+    let ys := (s.lenders r).filter (· ≠ outer)
+    if ends r || ys.isEmpty then [r] else ys.flatMap (s.origins ends n)
+
+/-- The variables that own `x`, one for each value that it may be a part of. -/
+def State.owners (s : State) (x : Var) : List Var := s.origins (fun r => s.own.contains r || s.free.contains r) fuel x
+
 /-- `x` may reach an unfilled hole. A cell with one has one reference, so what reaches it holds it. -/
 def State.holed (s : State) (x : Var) : Bool :=
-  s.open'.any fun (y, _) => s.owner fuel y = s.owner fuel x
+  !s.open'.isEmpty && (let ys := s.owners x; s.open'.any fun (y, _) => ys.contains (s.owner fuel y))
 
 /-- The holes of cells not given up yet. -/
 def State.unfilled (s : State) : List (Var × Option Nat) := s.open'.filter (s.usable fuel ·.1)
@@ -191,6 +214,9 @@ def take (s : State) (x : Var) (what : String) : M State := do
 
 def takeAtom (s : State) (a : Atom) (what : String) : M State :=
   match a with
+  | .var x .words =>
+    -- Several words that are lent: nobody made a reference for any of them.
+    if (s.lender.lookup (s.root x)).isSome then throw s!"{shown names x} {what}, but it is lent" else return s
   | .var x .counted => do
     if s.tokens.contains (s.root x) then throw s!"{shown names x}, a reuse token, {what}"
     take names s x what
@@ -213,11 +239,14 @@ def give (s : State) (x : Var) (c : Cls) (f : Facts := {}) : State :=
     if f.free then { s with free := x :: s.free } else { s with own := x :: s.own }
   else s
 
-/-- `x` is read out of `y`. -/
-def borrow (s : State) (x y : Var) : State :=
-  let r := s.root y
-  let s := { s with facts := (x, s.known r) :: s.facts }
-  if s.free.contains r then { s with free := x :: s.free } else { s with lender := (x, r) :: s.lender }
+/-- `x` is read out of `ys`, or is a part of one of them: of nothing, it is a constant. -/
+def borrow (s : State) (x : Var) (ys : List Var) : State :=
+  let ys := ys.map s.root
+  let known := ys.foldl (fun f y => f.both (s.known y)) static
+  let s := { s with facts := (x, known) :: s.facts, free := if known.free then x :: s.free else s.free }
+  match ys with
+  | [] => s
+  | y :: more => { s with lender := (x, y) :: s.lender, also := if more.isEmpty then s.also else (x, more) :: s.also }
 
 /-- After `x` was moved into cell `into`: what still names it borrows it from there. A frame cell with an
     open hole moves as a counted one does, so that `holed` finds who holds it. -/
@@ -233,8 +262,8 @@ def lend (s : State) (into : Var) (a : Atom) : State :=
 /-- After a fill: what a frame cell without open holes holds is uncounted, as it is. -/
 def settle (s : State) : State :=
   { s with free := (s.lender.filterMap fun (z, _) =>
-      let y := s.owner fuel z
-      if y ≠ s.root z && s.free.contains y && !s.aborted.holed y then some z else none) ++ s.free }
+      let free := fun y => y ≠ s.root z && s.free.contains y && !s.aborted.holed y
+      if (s.owners z).all free then some z else none) ++ s.free }
 
 /-- `a` goes into a cell of which `cell` is known. -/
 def store (s : State) (cell : Facts) (a : Atom) : M Unit := do
@@ -320,10 +349,18 @@ def call (s : State) (x : Var) (c : Cls) (f : String) (to : Place) (last : Bool)
   let jump := last && f == g.self.name
   if jump && to = .own then throw s!"{f} is given the frame that ends"
   let s ← pass names s f sig to jump as
-  let s := give s x c (sig.ret.got to g.sig.area)
+  let s := if sig.lends ∧ (c = .counted ∨ c = .words) then
+      borrow s x (sig.source.filterMap fun i => match (as[i]? : Option Atom) with | some (.var y .counted) => some y | _ => none)
+    else give s x c (sig.ret.got to g.sig.area)
   return if sig.quiet then { s with unsure := [] } else pend s x
 
 def isPanic (f : String) : Bool := f.startsWith "fx_panic" && f ≠ "fx_panic_begin"
+
+/-- What some states own and others do not, or not as often. -/
+def uneven (ends : List State) : Option Var :=
+  (ends.flatMap (·.own)).eraseDups.find? fun z =>
+    let counts := (ends.filter (!·.free.contains z)).map (·.own.count z)
+    !(counts.all (· = counts.headD 0) && ends.all fun t => !t.free.contains z || t.pending != .no)
 
 mutual
 /-- The state after `e`, a branch or a body, with its result given to `out`; `none` where `e` never
@@ -357,7 +394,14 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
         unless s.isFree y || s.own.contains (s.root y) do throw s!"{shown names y} is renamed, but not owned"
         return some { s with same := (x, s.root y) :: s.same }
       else some <$> takeAtom names s a "is converted"
-    | _ => return some (give s x c static)
+    | _ =>
+      let s := give (← takeAtom names s a "is renamed") x c static
+      -- A copy of a test's result asks the same.
+      return some (match a with
+        | .var y _ => match s.tests.lookup y with
+          | some t => { s with tests := (x, t) :: s.tests }
+          | none => s
+        | _ => s)
   | .prim aborts => return some (if aborts then pend s x else s)
   | .call f to as => some <$> call g names s x c f to last as
   | .catch f as => some <$> call g names s x c f .heap false as
@@ -393,7 +437,15 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
       if c ≠ .counted then return some s
       match s.part.lookup (s.root y, i) with
       | some f => return some { s with same := (x, s.root f) :: s.same }
-      | none => return some (borrow { s with part := ((s.root y, i), x) :: s.part } x y)
+      | none => return some (borrow { s with part := ((s.root y, i), x) :: s.part } x [y])
+    -- A word of several that are lent as one, a zero where the call that lends them aborted.
+    | .var y .words =>
+      if c ≠ .counted then return some s
+      need names s y "is read"
+      let s := borrow s x [y]
+      return some (match s.pending with
+        | .maybe zs => if zs.contains y then { s with pending := .maybe (x :: zs) } else s
+        | _ => s)
     | _ => return some s
   | .hole cell i => do
     match cell with
@@ -443,13 +495,17 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
       | _ =>
         enter s s!"{f} makes a value"
         return some (give s x c)
+    | "fx_words_lent", _ => do
+      let ys := as.filterMap fun | .var y .counted => some y | _ => none
+      for y in ys do need names s y "is lent among other words"
+      return some (borrow s x ys)
     | "fx_drop_moved", .var y _ :: _ => do
       let s ← take names s y "is taken apart"
       some <$> movedOut names s y mask
     | "fx_open_get", .var y .counted :: _ => do
       need names s y "is read"
       filled names s.aborted (.var y .counted) "is read"
-      return some (if c = .counted then borrow s x y else s)
+      return some (if c = .counted then borrow s x [y] else s)
     | _, _ =>
       if f.startsWith "fx_reuse" then
         match as with
@@ -467,7 +523,9 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
         -- What is lent has to live though the rest is gone: the runtime may free that before it reads on.
         let s ← takeAll names s takes s!"is passed to {f}"
         for a in lends do if let .var y .counted := a then need names s y s!"is lent to {f}"
-        let s := give s x c
+        -- Several constants are lent, or owned, alike.
+        let constant := f == "fx_words" && as.all fun | .var y .counted => s.isFree y && (s.known y).lasting | _ => true
+        let s := if constant then { s with free := x :: s.free } else give s x c
         return some (if aborts then pend s x else s)
   | .cond c' t e => do
     match c' with
@@ -490,23 +548,41 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
     branches s x c last (cases.map (s, ·))
 
 /-- Branches that each give a result to `x`: every one leaves the same references owned, but for the
-    values that are zeros there because an abort was pending. -/
+    values that are zeros there because an abort was pending. The result is lent if a branch gives what it does not
+    own: then none may give one that it does. -/
 partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (State × Expr)) : M (Option State) := do
-  let out := fun (a : Atom) (t : State) => do
-    let known := known t a
-    filled names t.aborted a "is a branch's result"
+  let handed := fun (a : Atom) (known : Facts) (t : State) => do
     let t' ← takeAtom names t a "is a branch's result"
-    let t' := if known.free then { t' with free := x :: t'.free } else match a, t.pending with
-      | .var y .counted, .maybe zs =>
+    -- Several words that are not lent have owners that nothing names here.
+    let constant := known.free && !(a matches .var _ .words)
+    return if constant then { t' with free := x :: t'.free } else match a, t.pending with
+      | .var y _, .maybe zs =>
         if (zs.map t.root).contains (t.root y) then { t' with pending := .maybe (x :: zs) } else t'
       | _, _ => t'
-    return ({ t' with tests := [] }, known)
+  let out := fun (a : Atom) (t : State) => do
+    let known := known t a
+    let t := { t with tests := [] }
+    filled names t.aborted a "is a branch's result"
+    if let .var y .words := a then
+      if (t.lender.lookup (t.root y)).isNone && t.isFree y then return ({ t with free := x :: t.free }, known)
+    if let .var y _ := a then
+      if !t.own.contains (t.root y) && t.usable fuel y then return (borrow t x [y], known)
+      if t.own.contains (t.root y) && s.own.contains (t.root y) then return ({ t with gives := some (a, known) }, known)
+    return (← handed a known t, known)
   let mut ends : List State := []
   let mut known := static
   for (t, e) in bs do
     if let some (t', f) ← expr t last out e then
       ends := t' :: ends
       known := known.both f
+  let given ← ends.mapM fun t => match t.gives with
+    | some (a, k) => handed a k { t with gives := none }
+    | none => pure t
+  let lends := ends.any fun t => t.gives.isNone && (t.lender.lookup x).isSome && !t.free.contains x
+  ends := if lends || (uneven given).isSome then ends.map fun t => match t.gives with
+      | some (.var y _, _) => borrow { t with gives := none } x [y]
+      | _ => t
+    else given
   let some first := ends.head? | return none
   unless ends.all (·.kept.length = first.kept.length) do throw "branches leave different aborts suspended"
   -- The holes left open, unless an abort is pending: the same after every branch, and from before it.
@@ -524,13 +600,10 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
   let moved := s.free.filter fun z => going.any (!·.free.contains z)
   let unsure := (ends.filter (·.pending != .no)).flatMap fun t =>
     (t.unsure ++ if t.pending == .yes then t.open'.map (·.1) else []).flatMap fun y => [y, t.owner fuel y]
+  if let some z := uneven ends then throw s!"branches of {shown names x} leave {shown names z} owned differently"
   let mut own : List Var := []
   for z in (ends.flatMap (·.own)).eraseDups do
-    let counts := (ends.filter (!·.free.contains z)).map (·.own.count z)
-    let n := counts.headD 0
-    unless counts.all (· = n) && ends.all fun t => !t.free.contains z || t.pending != .no do
-      throw s!"branches of {shown names x} leave {shown names z} owned differently"
-    own := List.replicate n z ++ own
+    own := List.replicate (((ends.filter (!·.free.contains z)).map (·.own.count z)).headD 0) z ++ own
   let waiting := ends.filter (·.pending != .no)
   let zero := fun z => waiting.all fun t =>
     t.free.contains z || match t.pending with | .maybe zs => (zs.map t.root).contains z | _ => false
@@ -539,13 +612,25 @@ partial def branches (s : State) (x : Var) (c : Cls) (last : Bool) (bs : List (S
     else if ends.all (·.pending == .yes) then .yes
     else .maybe ((x :: own).filter zero)
   let gone := s.own.filter fun z => ends.all (·.free.contains z)
-  return some (give { s with
+  let lent := ends.any fun t => (t.lender.lookup x).isSome && !t.free.contains x
+  let ours := fun z => s.own.contains z || s.free.contains z || (s.lender.lookup z).isSome
+  let parts := (ends.flatMap fun t => ((t.lenders x).flatMap (t.origins ours fuel)).filter fun z =>
+    ours z || !(t.known z).free).eraseDups
+  unless !lent || ends.all fun t => (t.lender.lookup x).isSome || t.free.contains x do
+    throw s!"branches of {shown names x} leave it owned differently"
+  let result := fun (t : State) =>
+    if lent then let t := borrow t x parts; { t with facts := (x, known) :: t.facts } else
+      let t := give t x c known
+      match parts with
+      | y :: more => if known.free then { t with lender := (x, y) :: t.lender, also := (x, more) :: t.also } else t
+      | [] => t
+  return some (result { s with
     own, pending, tests := [], kept := first.kept, free := gone ++ s.free.filter (!moved.contains ·)
     blanks := s.blanks.filter fun b => ends.all (·.blanks.contains b)
     open' := left, unsure := (unsure.filter (s.usable fuel)).eraseDups
     lender := ((one.lender.map (·.1)).filter fun z => s.own.contains z && !own.contains z || moved.contains z).filterMap (fun z =>
       let y := one.owner fuel z
-      if y ≠ z && ends.all (·.owner fuel z = y) then some (z, y) else none) ++ s.lender } x c known)
+      if y ≠ z && ends.all (·.owner fuel z = y) then some (z, y) else none) ++ s.lender })
 end
 
 /-- A whole function. -/
@@ -559,6 +644,7 @@ def function (entry : Bool) : M Unit := do
       else if p.borrowed then s := { s with lender := (p.var, outer) :: s.lender, free := outer :: s.free }
       else s := { s with own := p.var :: s.own }
     if p.borrowed && entry then throw "code called through a pointer borrows a parameter"
+  if f.lends && (entry || f.dest) then throw "code called through a pointer, or given a destination, lends its result"
   for (p, i) in f.params.zipIdx do
     if p.cls = .hole then
       let keeper := match f.params[i - 1]? with | some k => if k.cls = .counted then k.var else outer | none => outer
@@ -568,7 +654,7 @@ def function (entry : Bool) : M Unit := do
     let free := known.free
     let quiet := t.pending == .no
     unless known.outlives do throw s!"returns {match a with | .var y _ => shown names y | _ => "?"}, a cell of the frame that ends"
-    if sig.ret.both known != sig.ret then demote (.ret f.name known)
+    if !f.lends && sig.ret.both known != sig.ret then demote (.ret f.name known)
     if sig.quiet && !quiet then demote (.quiet f.name)
     match a, t.pending with
     | .var y .counted, .maybe zs =>
@@ -577,7 +663,17 @@ def function (entry : Bool) : M Unit := do
     | .var y .counted, .yes => unless free do throw s!"returns {shown names y} while an abort is pending"
     | _, _ => pure ()
     filled names (if free then t.aborted else t) a "is returned"
-    let t ← takeAtom names t a "is returned"
+    let t ← if f.lends then (do
+        if let .var y _ := a then
+          for z in t.origins t.own.contains fuel y do
+            match f.params.zipIdx.find? (·.1.var = z) with
+            | some (p, i) =>
+              unless p.borrowed && t.usable fuel y do throw s!"lends {shown names y}, which it does not borrow"
+              unless sig.source.contains i do demote (.source f.name i)
+            | none => unless (t.known z).free && (t.known z).lasting do
+                throw s!"lends {shown names y}, which is no part of what it borrows"
+        return t)
+      else takeAtom names t a "is returned"
     unless t.own.isEmpty do throw s!"ends still owning {t.own.map (shown names)}"
     let t := t.forsake f.params t.unfilled
     if t.pending != .yes ∧ ¬ t.unfilled.isEmpty then throw s!"ends with holes unfilled in {t.unfilled.map fun (y, _) => shown names y}"
@@ -636,7 +732,7 @@ def program (p : Program) : List String := Id.run do
     let entry := entries.contains f.name
     let facts := f.params.zipIdx.map fun (_, i) =>
       { static with free := if entry then i = 0 && closed.contains f.name else called.contains f.name }
-    sigs := sigs.insert f.name { params := f.params, facts, ret := { static with free := !entry }, dest := f.dest, area := f.dest && !entry && called.contains f.name }
+    sigs := sigs.insert f.name { params := f.params, facts, ret := { static with free := !entry }, dest := f.dest, area := f.dest && !entry && called.contains f.name, lends := f.lends }
   let mut errors := []
   for _ in [0:1000] do
     errors := []
@@ -652,6 +748,7 @@ def program (p : Program) : List String := Id.run do
           | .ret h known => set h fun s => { s with ret := s.ret.both known }
           | .area h => set h fun s => { s with area := false }
           | .quiet h => set h fun s => { s with quiet := false }
+          | .source h i => set h fun s => { s with source := if s.source.contains i then s.source else i :: s.source }
     unless again do return errors.reverse
   return "what holds of the functions is not found" :: errors.reverse
 

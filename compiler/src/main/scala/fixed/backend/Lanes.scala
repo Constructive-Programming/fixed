@@ -22,7 +22,7 @@ private[backend] object Lanes:
   def loop(f: Fn): Option[Loop] =
     LoopHints.bounds(f).flatMap { (index, bound) =>
       f.body match
-        case Expr.Let(_, _, Expr.Let(r, Rhs.If(_, end, step), Expr.Ret(out))) if out == r =>
+        case Needs.Past(_, Expr.Let(_, _, Expr.Let(r, Rhs.If(_, end, step), Expr.Ret(out)))) if out == r =>
           uncounted(end) match
             case Expr.Ret(a: Atom.Var) =>
               Some(Loop(f.params.indexOf(a), index, bound)).filter(at => at.array >= 0 && fills(f, at, step))
@@ -150,6 +150,8 @@ private[backend] object Lanes:
       "fx_unreachable",
       FlatValues.join,
       FlatValues.word,
+      FlatValues.joinLent,
+      FlatValues.wordLent,
       Accessors.instance,
       Accessors.build,
       Accessors.fit,
@@ -180,7 +182,8 @@ private[backend] object Lanes:
       "fx_yield_arg",
       "fx_kframe_mark",
       "fx_kframe_alloc",
-      "fx_kframe_reset"
+      "fx_kframe_reset",
+      Forks.retried
     ) ++ RuntimeCalls.pure ++ Arrays.accesses
 
   /** What lanes may do with a function: `refused`, why they may not run it; `open`, the counts they would change of
@@ -190,7 +193,7 @@ private[backend] object Lanes:
   final case class Verdict(refused: Option[String], open: Map[Atom.Var, String], gifts: Map[Int, Int] = Map.empty)
 
   /** What `p` lets a lane do. */
-  final class Check(p: Lending.Prepared):
+  final class Check(val p: Lending.Prepared):
     val byName = p.counted.map(f => f.name -> f).toMap
     private val dispatched = p.counted.filter(f => Dispatch.calls(f.name)).flatMap(f => Core.callees(f.body))
       .map(Steps.origin).toSet
@@ -207,9 +210,15 @@ private[backend] object Lanes:
       def giver(x: Atom.Var): Option[Int] = givers.get(x.name).filterNot(_ => immediate(x, witnesses))
 
     /** The references to values made outside that a lane has been given and has to pass on, by the variable that holds
-      * each, and how many of each parameter it has taken; `gives`: the value returned holds one.
+      * each, and how many of each parameter it has taken; `gives`: the value returned holds one; `lends`: it is such a
+      * value, or a part of one, and holds none ([[Results]]).
       */
-    final private case class Held(refs: Map[String, Int], taken: Map[Int, Int], gives: Boolean = false):
+    final private case class Held(
+        refs: Map[String, Int],
+        taken: Map[Int, Int],
+        gives: Boolean = false,
+        lends: Boolean = false
+    ):
       def has(x: Atom.Var): Boolean = refs.contains(x.name)
       def plus(x: Atom.Var): Held = copy(refs = refs.updated(x.name, refs.getOrElse(x.name, 0) + 1))
       def minus(x: Atom.Var): Held =
@@ -304,10 +313,14 @@ private[backend] object Lanes:
     private def walk(e: Expr, in: Scope, at: Held): Walked =
       val count = (x: Atom.Var, b: Expr) => in.held(x).toLeft(at).flatMap(walk(b, in, _))
       val bound = (x: Atom.Var, rhs: Option[Rhs], b: Expr, end: Held) =>
-        walk(b, binding(x, rhs, end.gives, in), if end.gives then end.plus(x).copy(gives = false) else end)
+        val now = if end.gives then end.plus(x) else end
+        walk(b, binding(x, rhs, end.gives || end.lends, in), now.copy(gives = false, lends = false))
       e match
-        case Expr.Ret(a)    => moved(List(a), in, at)
-        case Expr.Dup(x, b) =>
+
+        /** What is returned without a reference for it is lent: the count is right already. */
+        case Expr.Ret(a) if in.outside(a).exists(!at.has(_)) => Right(at.copy(lends = true))
+        case Expr.Ret(a)                                     => moved(List(a), in, at)
+        case Expr.Dup(x, b)                                  =>
           in.giver(x) match
             case Some(i) =>
               walk(b, in, at.plus(x).copy(taken = at.taken.updated(i, at.taken.getOrElse(i, 0) + 1)))
@@ -335,25 +348,28 @@ private[backend] object Lanes:
 
     /** What a lane holds after a branch, one of `all`: the same after each that returns. */
     private def joined(all: List[Expr], in: Scope, at: Held): Walked =
-      val ends = all.map(b => walk(b, in, at.copy(gives = false)).map(b -> _))
+      val ends = all.map(b => walk(b, in, at.copy(gives = false, lends = false)).map(b -> _))
       ends.collectFirst { case Left(why) => why }.toLeft {
         ends.collect { case Right(b, h) if !Aborts.stops(b) => h }
       }.flatMap {
         case Nil       => Right(at)
         case h :: rest =>
           val same = rest.forall(o => o.refs == h.refs && o.taken == h.taken)
-          Either.cond(same, h.copy(gives = (h :: rest).exists(_.gives)), uneven)
+          val all = h :: rest
+          Either.cond(same, h.copy(gives = all.exists(_.gives), lends = all.exists(_.lends)), uneven)
       }
 
-    /** `in` after `x` is bound to `rhs`: it is made outside if it is a part of such a value, or holds one (`gives`). */
-    private def binding(x: Atom.Var, rhs: Option[Rhs], gives: Boolean, in: Scope): Scope =
-      val source = rhs.collect {
-        case Rhs.Move(a)           => a
-        case Accessors.Read(o, _)  => o
-        case FlatValues.Word(o, _) => o
+    /** `in` after `x` is bound to `rhs`: it is made outside if it is a part of such a value, or holds or is one (`shares`). */
+    private def binding(x: Atom.Var, rhs: Option[Rhs], shares: Boolean, in: Scope): Scope =
+      val source = rhs.toList.flatMap {
+        case Rhs.Move(a)            => List(a)
+        case Accessors.Read(o, _)   => List(o)
+        case FlatValues.Word(o, _)  => List(o)
+        case Rhs.Call(g, as, false) => p.lends(g).toList.map(as)
+        case _                      => Nil
       }.flatMap(in.outside)
       val as = rhs.collect { case Rhs.Move(a: Atom.Var) => in.givers.get(a.name) }.flatten
-      if !x.ctype.refs || (source.isEmpty && !gives) then in
+      if !x.ctype.refs || (source.isEmpty && !shares) then in
       else in.copy(shared = in.shared + x.name, givers = in.givers ++ as.map(x.name -> _))
 
     /** `at` after the values `as` are handed over: one made outside only if the lane was given a reference to it. */
@@ -368,17 +384,20 @@ private[backend] object Lanes:
 
     /** What a lane holds after `rhs` itself, not its branches, or why that may not run in one. */
     private def right(rhs: Rhs, in: Scope, before: Held): Walked =
-      val at = before.copy(gives = false)
+      val at = before.copy(gives = false, lends = false)
       val built = Core.atoms(rhs).collectFirst { case _: Atom.DynTable => "builds a capability table" }
       built.toLeft(at).flatMap(_ =>
         rhs match
-          case Rhs.Move(a: Atom.Var) if at.has(a)                                              => moved(List(a), in, at)
-          case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Prim => Right(at)
-          case _: Rhs.If | _: Rhs.Switch                                                       => Right(at)
-          case FlatValues.Joined(ws)                                                           => moved(ws, in, at)
-          case Rhs.Call(g, as, false)                                                          => call(g, as, in, at)
-          case Rhs.Catch(g, as)                                                                => call(g, as, in, at)
-          case Rhs.Call(g, _, true) if !inLane(g)                                              =>
+          case Rhs.Move(a: Atom.Var) if at.has(a) => moved(List(a), in, at)
+          case _: Rhs.Static | _: Rhs.Panic | _: Rhs.Needs | _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Prim =>
+            Right(at)
+          case _: Rhs.If | _: Rhs.Switch               => Right(at)
+          case Rhs.Call(FlatValues.joinLent, ws, true) =>
+            Right(at.copy(lends = ws.exists(in.outside(_).isDefined)))
+          case FlatValues.Joined(ws)              => moved(ws, in, at)
+          case Rhs.Call(g, as, false)             => call(g, as, in, at)
+          case Rhs.Catch(g, as)                   => call(g, as, in, at)
+          case Rhs.Call(g, _, true) if !inLane(g) =>
             val by = RuntimeCalls.table.get(g).map(_.by).filter(_.nonEmpty)
             Left(s"calls ${by.getOrElse(s"the runtime's `$g`")}, which is not for lanes")
           case Rhs.Call(Accessors.build | Accessors.fit, as, true) => moved(as, in, at)
@@ -417,7 +436,7 @@ private[backend] object Lanes:
     * and the bound, and calls `f` for parts of them through a function that reads the other arguments from a record on
     * this stack, which is released after: the call may be in a loop.
     */
-  def call(x: String, f: String, loop: Loop, args: List[String], n: Int): Emitted =
+  def call(x: String, f: String, loop: Loop, args: List[String], n: String): Emitted =
     val name = s"@fx_lane.$n"
     val types = args.map(_.takeWhile(_ != ' '))
     val env = types.mkString("{ ", ", ", " }")

@@ -2,9 +2,9 @@ package fixed.backend
 
 import fixed.backend.Atom.Var
 import fixed.core.{SymbolId, Type, render}
+import fixed.source.Span
 import fixed.typer.Paras.Form
 import fixed.typer.Unfolding
-import fixed.util.Span
 
 /** Members the compiler derives or generates as Core functions: Rule 7.4.a `fold` (through functors
   * per Rule 7.4.a.1) and Rule 7.4.g `para`, Rule 7.4.b `unfold`, Rule 7.4.c `map`, and for list-shaped data
@@ -716,6 +716,9 @@ private[backend] trait Generated:
         (l :: r :: fx.effects.filterNot(isRowVariable).flatMap(_.args)).flatMap(typeParamsIn).distinct
       case _ => t.children.flatMap(typeParamsIn).distinct
 
+  /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
+  def known(t: Type): Boolean = typeParamsIn(t).isEmpty
+
   /** Whether `t` is a type parameter: a declared one, [[Generated.R]] or an implicit one. */
   protected def isTypeParam(t: Type): Boolean =
     t match
@@ -925,7 +928,7 @@ private[backend] trait Generated:
     symbols.variantsOf(data).exists(v => symbols.fieldsOf(v.id).exists(f => other(f.info)))
 
   /** The type parameters of `data`, as types. */
-  protected def ownParams(data: SymbolId): List[Type] = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
+  protected def ownParams(data: SymbolId): List[Type] = symbols.ownArguments(data)
 
   protected def declaredSelf(data: SymbolId): Type = fixed.typer.Members.declaredSelf(symbols, data)
 

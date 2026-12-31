@@ -1,0 +1,26 @@
+/// The answer of a `handle` that only one branch needs: the operation still ends at its own handler, which here does
+/// not resume.
+use std.io.Console
+
+multishot effect Coll:
+    fn put(a: Array of String) -> Array of String
+
+fn work(n: u64) -> Array of String with Coll =
+    if n == 0: Updating.tabulate(5, (_i) -> "") is Array of String
+    else:
+        let kept = Updating.tabulate(n, (_i) -> "") is Array of String
+        let _given = Coll.put(Updating.tabulate(3, (_i) -> "a") is Array of String)
+        kept
+
+fn chosen(xs: Array of u64, limit: u64) -> Array of String =
+    let start = Updating.tabulate(3, (i) -> i.show()) is Array of String
+    xs.fold(start, (acc, x) ->
+        let other = handle work(x):
+            Coll.put(_a) => acc
+        if x < limit: acc else: other)
+
+fn main() -> () with Console =
+    let xs = Updating.tabulate(3, (i) -> i) is Array of u64
+    Console.printLine(chosen(xs, 9).size().show())
+    Console.printLine(chosen(xs, 1).size().show())
+    Console.printLine(chosen(xs, 0).size().show())

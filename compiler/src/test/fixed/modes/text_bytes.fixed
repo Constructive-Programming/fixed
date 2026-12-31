@@ -17,7 +17,7 @@ fn same(text: String) -> String = String.fromUtf8(text.bytes())
 
 fn marked(a: Array of u8 is ascii(), at: u64) -> Array of u8 is ascii() = if at < a.size(): a.set(at, 33) else: a
 
-fn upper(a: Array of u8 is ascii()) -> String with OutOfBounds =
+fn upper(a: Array of u8 is ascii()) -> String =
     String.fromUtf8(Updating.tabulate(a.size(), (i) ->
         let c = a.at(i)
         if 97 <= c && c <= 122: c.wrappingSub(32) else: c))

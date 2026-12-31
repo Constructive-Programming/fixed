@@ -2,7 +2,8 @@ package fixed.core
 
 import scala.collection.immutable.{BitSet, IntMap}
 
-import fixed.util.Span
+import fixed.json.ArtifactJson
+import fixed.source.Span
 
 /** Identity of a definition; carries no semantic content. */
 opaque type SymbolId = Int
@@ -33,6 +34,11 @@ final case class Denotation(
     span: Span
 )
 
+/** A parameter of an `of` clause: a type, or a value with its default (`lo: N = 16`). */
+enum OfParam:
+  case OfType
+  case OfValue(default: Option[SymbolicTerm])
+
 /** Every symbol of a compilation, by id, plus what the Namer learns alongside: each owner's
   * members in entry order, the top-level scope, the prelude's own scope and the `satisfies`
   * declarations by satisfying type (a data type's symbol, not its name, which a program's own
@@ -58,9 +64,9 @@ final case class SymbolTable(
     defaulted: BitSet,
     written: List[(Type, Span)] = Nil,
     modules: Map[String, Map[String, SymbolId]] = Map.empty,
-    arities: IntMap[(Int, Int)] = IntMap.empty,
+    clauses: IntMap[List[OfParam]] = IntMap.empty,
     refinements: IntMap[List[Type.RefinementType]] = IntMap.empty,
-    generators: IntMap[List[fixed.ast.Trees.PropDecl]] = IntMap.empty,
+    generators: IntMap[List[Type.RefinementType]] = IntMap.empty,
     publicSymbols: BitSet = BitSet.empty,
     packageOf: IntMap[String] = IntMap.empty,
     trusted: List[(Type.RefinementType, Span)] = Nil
@@ -117,6 +123,50 @@ final case class SymbolTable(
   /** The type variables `owner` declared (`of` parameters, signature variables), in order. */
   def typeParamsOf(owner: SymbolId): List[SymbolId] = typeParams.getOrElse(owner.toInt, Nil)
 
+  /** The parameters of `id` in the order of its arguments in a type: a data type's value parameters, then its type
+    * parameters, so that the last argument is an element type (`spec/type_system.md` §7.3); any other's type parameters.
+    */
+  def parametersOf(id: SymbolId): List[SymbolId] = valueParamsOf(id) ++ typeParamsOf(id)
+
+  /** The `of` clause of data type `id`; empty for another declaration. */
+  private def clauseOf(id: SymbolId): List[OfParam] =
+    clauses.get(id.toInt).filter(_ => apply(id).kind == SymKind.Data).getOrElse(Nil)
+
+  /** The value parameters of the `of` clause of data type `id` (`lo: N = 16`), in order; none of another declaration. */
+  def valueParamsOf(id: SymbolId): List[SymbolId] =
+    if clauseOf(id).forall(_ == OfParam.OfType) then Nil
+    else membersOf(id).filter(_.kind == SymKind.ValueParam).map(_.id).toList
+
+  /** The defaults of [[valueParamsOf]] of `id`. */
+  def defaultsOf(id: SymbolId): List[Option[Type]] =
+    clauseOf(id).collect { case OfParam.OfValue(d) => d.map(Type.ValueArg(_)) }
+
+  /** What each parameter of `id` stands for in `id of args`. */
+  def argumentsOf(id: SymbolId, args: List[Type]): Map[SymbolId, Type] = parametersOf(id).zip(args).toMap
+
+  /** The arguments of `id` in its own declaration: its parameters. */
+  def ownArguments(id: SymbolId): List[Type] =
+    valueParamsOf(id).map(p => Type.ValueArg(SymbolicTerm.BoundVar(p))) ++ typeParamsOf(id).map(Type.TypeRef(_, Nil))
+
+  /** `args`, written for data type `id`, as the arguments of its type: with the default of each value left out at the end
+    * (Rule 7.3.a), in the order of [[parametersOf]]; as they are where their number does not fit or `id` takes no value.
+    */
+  def arranged(id: SymbolId, args: List[Type]): List[Type] =
+    val clause = clauseOf(id)
+    val all = args ++ clause.drop(args.size).collect { case OfParam.OfValue(Some(d)) => Type.ValueArg(d) }
+    if all.size != clause.size then args
+    else
+      val (values, types) = all.zip(clause).partition(_._2 != OfParam.OfType)
+      (values ++ types).map(_._1)
+
+  /** The arguments of data type `id` in the order they are written, from those of its type ([[arranged]]). */
+  private[fixed] def asWritten(id: SymbolId, args: List[Type]): List[Type] =
+    if args.size != clauseOf(id).size then args
+    else
+      val (values, types) = args.splitAt(valueParamsOf(id).size)
+      val (vs, ts) = (values.iterator, types.iterator)
+      clauseOf(id).map(p => if p == OfParam.OfType then ts.next() else vs.next())
+
   /** The symbols `owner` declared, in entry order. */
   def membersOf(owner: SymbolId): Iterator[Denotation] =
     children.getOrElse(owner.toInt, Vector.empty).iterator.map(apply)
@@ -144,18 +194,22 @@ final case class SymbolTable(
   def partsOf(data: SymbolId, args: List[Type]): List[Type] =
     if prelude.get("Array").contains(data) then args
     else
-      val sigma = typeParamsOf(data).zip(args).toMap
+      val sigma = argumentsOf(data, args)
       variantsOf(data).toList.flatMap(v => fieldsOf(v.id).map(_.info.substituted(sigma)))
 
   /** Record applied type `t`, written at `span`. */
   def recordWritten(t: Type, span: Span): SymbolTable = copy(written = (t, span) :: written)
 
-  /** Record that declaration `id`'s `of` clause takes `least` to `most` arguments. */
-  def recordArity(id: SymbolId, least: Int, most: Int): SymbolTable =
-    copy(arities = arities.updated(id.toInt, (least, most)))
+  /** Record the parameters of declaration `id`'s `of` clause. */
+  def recordClause(id: SymbolId, params: List[OfParam]): SymbolTable = copy(clauses = clauses.updated(id.toInt, params))
 
-  /** The fewest and most arguments declaration `id`'s `of` clause takes, if it is a data type, effect or capability. */
-  def arityOf(id: SymbolId): Option[(Int, Int)] = arities.get(id.toInt)
+  /** The fewest and most arguments declaration `id`'s `of` clause takes, if it is a data type, effect or capability:
+    * trailing value parameters with a default may be left out (Rule 7.3.a).
+    */
+  def arityOf(id: SymbolId): Option[(Int, Int)] = clauses.get(id.toInt).map { ps =>
+    val defaulted = ps.reverse.takeWhile { case OfParam.OfValue(Some(_)) => true; case _ => false }.size
+    (ps.size - defaulted, ps.size)
+  }
 
   /** Record that symbol `id` is marked `pub` (`spec/compilation_model.md` Rule CM6.2). */
   def markPublic(id: SymbolId): SymbolTable = copy(publicSymbols = publicSymbols.incl(id.toInt))
@@ -186,11 +240,12 @@ final case class SymbolTable(
   /** Record that refinement `r`, written at `span`, stands where nothing establishes it, which the typer reports. */
   def unestablished(r: Type.RefinementType, span: Span): SymbolTable = copy(trusted = (r, span) :: trusted)
 
-  /** Record the `prop` declarations of the cap-generating function `id` (`fn between(lo, hi) -> cap of N = prop …`). */
-  def generator(id: SymbolId, props: List[fixed.ast.Trees.PropDecl]): SymbolTable =
-    copy(generators = generators.updated(id.toInt, props))
+  /** Record the generator calls whose sum ends the body of the cap-generating function `id` (`= from(lo) + upto(hi)`). */
+  def generator(id: SymbolId, from: List[Type.RefinementType]): SymbolTable =
+    copy(generators = generators.updated(id.toInt, from))
 
-  def propsOf(generator: SymbolId): List[fixed.ast.Trees.PropDecl] = generators.getOrElse(generator.toInt, Nil)
+  /** The generator calls that `generator` states the sum of. */
+  def madeFrom(generator: SymbolId): List[Type.RefinementType] = generators.getOrElse(generator.toInt, Nil)
 
   /** A direct capability alias (type Map = Indexed) preserves the member identities and argument order. */
   def capability(id: SymbolId): Option[SymbolId] = apply(id).kind match
@@ -321,14 +376,20 @@ extension (table: SymbolTable)
   def render(t: Type): String =
     def args(as: List[Type]): String =
       as match
-        case Nil      => ""
-        case a :: Nil => s" of ${render(a)}"
-        case _        => as.map(render).mkString(" of (", ", ", ")")
+        case Nil                       => ""
+        case (a: Type.ValueArg) :: Nil => s" of (${render(a)})"
+        case a :: Nil                  => s" of ${render(a)}"
+        case _                         => as.map(render).mkString(" of (", ", ", ")")
+    def operand(st: SymbolicTerm): String = st match
+      case _: SymbolicTerm.Op => s"(${term(st)})"
+      case _                  => term(st)
     def term(st: SymbolicTerm): String =
       st match
         case SymbolicTerm.BoundVar(sym) => table(sym).name
-        case SymbolicTerm.LitString(v)  => s"\"$v\""
-        case SymbolicTerm.LitChar(v)    => s"'$v'"
+        case SymbolicTerm.Op(op, l, r)  => s"${operand(l)} ${op.symbol} ${operand(r)}"
+        case SymbolicTerm.LitString(v)  => ArtifactJson.quote(v)
+        case SymbolicTerm.LitChar('\'') => "'\\''"
+        case SymbolicTerm.LitChar(v)    => s"'${ArtifactJson.quote(v.toString).drop(1).dropRight(1)}'"
         case SymbolicTerm.LitInt(v)     => v.toString
         case SymbolicTerm.LitFloat(v)   => v.toString
         case SymbolicTerm.LitBool(v)    => v.toString
@@ -369,7 +430,7 @@ extension (table: SymbolTable)
       case Type.TupleType(elems)       => elems.map(render).mkString("(", ", ", ")")
       case Type.IsBound(bounds)        => bounds.map(render).mkString("is ", " + ", "")
       case Type.CapType(ret)           => ret.fold("cap")(r => s"cap of ${render(r)}")
-      case Type.TypeRef(sym, as)       => table(sym).name + args(as)
+      case Type.TypeRef(sym, as)       => table(sym).name + args(table.asWritten(sym, as))
       case c @ Type.CapRef(sym, as, _) =>
         if c.names.isEmpty then table(sym).name + args(as) else s"{${table(sym).name}${args(as)} ${c.names.shown}}"
       case Type.SelfType(of)               => of.fold("Self")(o => s"Self of ${render(o)}")
