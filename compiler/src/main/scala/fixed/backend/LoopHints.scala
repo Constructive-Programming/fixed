@@ -9,22 +9,26 @@ private[backend] object LoopHints:
   private val most = 8
 
   /** The metadata nodes of `loops`, one each, last in the module. */
-  def nodes(loops: Iterable[Int]): String =
-    if loops.isEmpty then ""
-    else
-      loops.toList.sorted.map(n => s"!$n = distinct !{!$n, !0}\n").mkString(
-        "!0 = !{!\"llvm.loop.unroll.full\"}\n",
-        "",
-        ""
-      )
+  def nodes(loops: Map[String, Int]): String =
+    loops.toList.sortBy(_._2).map((f, n) =>
+      s"!$n = distinct !{!$n, !{!\"llvm.loop.unroll.${if FirstStep.isLater(f) then "disable" else "full"}\"}}\n"
+    ).mkString
 
   /** What a jump back to the start of `loop` ends with. */
   def named(loop: Option[Int]): String = loop.fold("")(n => s", !llvm.loop !$n")
 
-  /** The folds over a small range known at compile time, each with its node's number: loops that run while one parameter
-    * is below another, every call from outside giving both as constants at most [[most]] apart.
+  /** The loops with a hint, each with its node's number: [[short]] ones, unrolled, and the later rounds of [[FirstStep]],
+    * not: copies of a chain of remainders wait for each other, so they are more code and slower.
     */
-  def short(fns: List[Fn]): Map[String, Int] =
+  def hinted(fns: List[Fn]): Map[
+    String,
+    Int
+  ] = (short(fns) ++ fns.map(_.name).filter(FirstStep.isLater)).distinct.zip(LazyList.from(1)).toMap
+
+  /** The folds over a small range known at compile time: loops that run while one parameter is below another, every call
+    * from outside giving both as constants at most [[most]] apart.
+    */
+  def short(fns: List[Fn]): List[String] =
     val counted = fns.flatMap(f => bounds(f).map(f.name -> _)).toMap
     val starts =
       for
@@ -33,7 +37,7 @@ private[backend] object LoopHints:
         if g != f.name && counted.contains(g)
       yield g -> as
     val from = starts.groupMap(_._1)(_._2)
-    fns.map(_.name).filter(g => from.get(g).exists(_.forall(steps(_, counted(g))))).zip(LazyList.from(1)).toMap
+    fns.map(_.name).filter(g => from.get(g).exists(_.forall(steps(_, counted(g)))))
 
   /** The function that `r` calls by its name, and the arguments. */
   def started(r: Rhs): Option[(String, List[Atom])] = r match

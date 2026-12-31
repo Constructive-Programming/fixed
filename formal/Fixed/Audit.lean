@@ -34,6 +34,7 @@ import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
 import Fixed.RecursiveInline
+import Fixed.FirstStep
 import Fixed.BitOps
 import Fixed.Measure
 import Fixed.Packages
@@ -866,6 +867,38 @@ import Fixed.Packages
 /-- info: 'Fixed.Memory.Runtime.kframe_heap_ref_requires_heap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.kframe_heap_ref_requires_heap
+
+/-- info: 'Fixed.FirstStep.peel_equiv' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.peel_equiv
+
+/-- info: 'Fixed.FirstStep.peel_zero' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.peel_zero
+
+/-- info: 'Fixed.FirstStep.mul_range' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.mul_range
+
+/-- info: 'Fixed.FirstStep.div_range' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.div_range
+
+/-- info: 'Fixed.FirstStep.rem_range' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.rem_range
+
+/-- info: 'Fixed.FirstStep.checksum_peel' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.checksum_peel
+
+/-- info: 'Fixed.FirstStep.checksum_boundary' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.checksum_boundary
+
+/-- info: 'Fixed.FirstStep.unproved_start_differs' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.FirstStep.unproved_start_differs
 
 /-- info: 'Fixed.RecursiveInline.splice_equiv' depends on axioms: [propext] -/
 #guard_msgs in

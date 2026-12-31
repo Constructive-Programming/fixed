@@ -73,8 +73,8 @@ final class EmitLLVM(
   /** The jumps back to the emitted function's `loop` block: each one's own block, and what it passes to the phis. */
   private val jumps = mutable.ListBuffer.empty[(Label, List[String])]
 
-  /** The loops LLVM unrolls ([[LoopHints.short]]). */
-  private val short = mutable.Map.empty[String, Int]
+  /** The loops with a hint ([[LoopHints.hinted]]). */
+  private val hinted = mutable.Map.empty[String, Int]
   private val inlined = mutable.Map.empty[String, String].withDefaultValue("")
 
   /** The loops that count columns and rows, which the code emitted then does not divide for. */
@@ -87,9 +87,9 @@ final class EmitLLVM(
   private val kframeFns = mutable.Set.empty[String]
 
   def program(fns: List[Fn]): String =
-    short ++= LoopHints.short(fns)
+    hinted ++= LoopHints.hinted(fns)
     entries ++= Core.indirectEntries(fns)
-    val counted = Rows(fns, entries.toSet ++ exports.keySet ++ short.keySet)
+    val counted = Rows(fns, entries.toSet ++ exports.keySet ++ hinted.keySet.filterNot(FirstStep.isLater))
     if counted.loops.nonEmpty then declared("rows") = Rows.declarations
     rows.withValue(counted)(module(counted.fns))
 
@@ -112,7 +112,7 @@ final class EmitLLVM(
     val globals = strings.map((s, name) => EmitLLVM.stringGlobal(name, s)).mkString + cells.lines +
       statics.values.mkString + built
     val decls = (EmitLLVM.always ++ declared.values).mkString("\n")
-    s"${InstanceIds.lines(failureKeys)}${if flat then ClosureLink.flat else ""}${EmitLLVM.types}$globals\n$decls\n\n$bodies${LoopHints.nodes(short.values)}"
+    s"${InstanceIds.lines(failureKeys)}${if flat then ClosureLink.flat else ""}${EmitLLVM.types}$globals\n$decls\n\n$bodies${LoopHints.nodes(hinted.toMap)}"
 
   /** Emit `fn`. When it is an indirect entry ([[Core.indirectEntries]]), a closure's code or a table entry, every parameter
     * after the closure or table, and the result, is an `i64` slot (Rule CM3.3(3)), so it narrows its parameters on entry
@@ -208,7 +208,7 @@ final class EmitLLVM(
         val next = carried(tail.fold(Nil)(_.params), args)
         jumps += label -> next
         reset()
-        line(rows.value.loops.get(f).fold(s"  br label %loop${LoopHints.named(short.get(f))}")(r =>
+        line(rows.value.loops.get(f).fold(s"  br label %loop${LoopHints.named(hinted.get(f))}")(r =>
           Rows.back(r, next(tail.fold(-1)(_.params.indexOf(r.index))))
         ))
         ("", None)

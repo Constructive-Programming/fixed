@@ -329,7 +329,8 @@ object Backend:
       val spread = Forwarders(if flat then FlatValues.spread(called) else called)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
       val inFip = Core.reach(spread.map(_.name).filter(fip).toSet, spread.map(f => f.name -> f).toMap)
-      val apart = spread.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
+      val split = FirstStep(spread, inFip)
+      val apart = split.flatMap(f => if inFip(f.name) then List(f) else Forks.apart(f))
       val trackedType = fixed.qtt.Ownership.ownershipTracked(unit.symbols)
       val tracked = (v: String) => lower.types.get(v).exists(trackedType)
       val copyMeta = (from: Atom.Var, to: Atom.Var) =>

@@ -147,6 +147,15 @@ library, that proves properties of small models of Fixed.
   proofs, this verifies the modeled ANF rewrites rather than a verified
   translation of the Scala compiler or LLVM code generation.
 
+- **First round of a loop apart.** Where every state that a round makes passes a
+  check, the later rounds may leave it out (`formal/Fixed/FirstStep.lean`,
+  `peel_equiv`). The loop gives the same result or fails in the same round, and
+  one of no rounds gives what it was given (`peel_zero`). The ranges that the
+  compiler computes for `+`, `-`, `*`, `/` and `%` hold (`mul_range`,
+  `div_range`, `rem_range`). A counterexample (`unproved_start_differs`) shows
+  why the first round keeps its checks. This is the model of the change, not of
+  the Scala code or of LLVM.
+
 - **Fixed-width bit manipulation.** Over `BitVec w` (`formal/Fixed/BitOps.lean`):
   poison-free safe-count LLVM shift lowering agrees with total `u64`-distance
   shifts (`safeShl_eq_total`, `safeLShr_eq_total`, `safeAShr_eq_total`,

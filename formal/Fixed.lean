@@ -13,6 +13,7 @@ import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
 import Fixed.RecursiveInline
+import Fixed.FirstStep
 import Fixed.BitOps
 import Fixed.Measure
 import Fixed.Packages

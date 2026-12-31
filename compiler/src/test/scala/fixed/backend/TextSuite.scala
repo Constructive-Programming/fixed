@@ -502,3 +502,16 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       )._1,
       "aloud\n"
     )
+
+  test("Rule PR8.2.b: numbers added to a text that grows stay in its cell, and a wrapper of a `u32` keeps its `show`"):
+    val grow = "rec fn numbers(n: u32, s: String) -> String = if n == 0: s else: numbers(n - 1, s.concat(n.show()))\n"
+    val (out, allocs) = printed(
+      "digits_grow",
+      grow + "fn main() -> () with Console = Console.printLine(numbers(20000, \"\"))\n"
+    )
+    assertEquals(out, (20000 to 1 by -1).mkString("", "", "\n"))
+    assert(allocs < 20, allocs.toString)
+    val port = "data Port:\n    Port(n: u32)\nPort satisfies Show:\n    fn show = \"port:\".concat(self.n.show())\n" +
+      "fn text(p: String, x: Port) -> String = p.concat(x.show())\n" +
+      "fn main() -> () with Console = Console.printLine(text(\"a \", Port.Port(80)))\n"
+    assertEquals(printed("digits_port", port)._1, "a port:80\n")
