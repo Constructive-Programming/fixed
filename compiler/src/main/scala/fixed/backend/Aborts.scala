@@ -19,10 +19,15 @@ object Aborts:
     Exports.imported(f) || f == "fx_abort" || f == "fx_abort_owned" || f == Cleanups.rejoin || f == "fx_abort_arith" ||
       f == "fx_abort_decode" || f == "fx_str_from_utf8" || f == "fx_read_line"
 
+  /** Whether `e` does nothing but record an abort. */
+  def fails(e: Expr): Boolean = e match
+    case Let(_, Rhs.Call(f, _, true), Expr.Ret(_)) => always(f)
+    case _                                         => false
+
   /** Whether `e` ends by an abort of its own, after which nothing runs: a branch that does leaves the function. */
   def stops(e: Expr): Boolean =
     e match
-      case Let(_, Rhs.Call(f, _, true), Expr.Ret(_)) if always(f)                            => true
+      case _ if fails(e)                                                                     => true
       case Let(_, rhs, _) if Core.branches(rhs).nonEmpty && Core.branches(rhs).forall(stops) => true
       case Let(_, _, b)                                                                      => stops(b)
       case Expr.Dup(_, b)                                                                    => stops(b)

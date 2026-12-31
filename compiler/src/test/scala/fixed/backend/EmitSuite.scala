@@ -68,8 +68,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * value folds the list).
     * `points` and `pairs`: the same, 200 × 5,000 failed tests with `--no-specialise`, and `tree_twice`, whose `map`
     * copies the shared tree, one per node, 1,000,000.
-    * `strings` and `acc_loop`: the accumulator of each step is a record, its words (Rule CM3.9). `rbset`: a cell in each call of
-    * `balL` and `balR`, 2,497,983, a second one where they rotate, and the root in `black`: 2,875,720, all tested. `para`
+    * `strings` and `acc_loop`: the accumulator of each step is a record, its words (Rule CM3.9). `rbset`: by default each node
+    * that an insertion passes, 2,497,983 black ones, counted by instrumenting `ins` in `c/rbset.c`, which builds the same
+    * tree (a count of its calls on a black node whose key differs), and 909,336 red ones; and for `balL` and `balR` a
+    * cell in each call, 2,497,983, a second one where they rotate, and the root in `black`: 2,875,720. All are tested. `para`
     * releases a node before its callback runs, so `ins` rebuilds none in place: its cell comes back from the free list,
     * which takes fewer instructions than the test.
     */
@@ -90,7 +92,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "pairs" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
-    "rbset" -> (List(0L, 2875720L, 0L, 0L), List(0L, 2875720L, 0L, 0L)),
+    "rbset" -> (List(0L, 6283039L, 0L, 0L), List(0L, 2875720L, 0L, 0L)),
     "strings" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "tree_twice" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L))
   )
@@ -114,8 +116,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * ([[Kept]]); without them each cell mapped costs a `dup` and a `drop`, and in `pairs` each cell summed too.
     */
   private val traffic = Map(
-    "generic_sum" -> ((0L, 7L), (8000001L, 8020808L)),
-    "rbset" -> ((6340195L, 6540197L), (6340195L, 6540197L)),
+    "generic_sum" -> ((0L, 6L), (8000001L, 8020807L)),
+    "rbset" -> ((0L, 200002L), (6340195L, 6540197L)),
     "bintrees" -> ((0L, 4L), (0L, 4L)),
     "shared_map" -> ((0L, 3L), (2000001L, 2000004L)),
     "pairs" -> ((0L, 3L), (2000000L, 2005003L)),
@@ -145,9 +147,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `pairs`: its list, 2 × 5,000, and per round the fresh list of `map`,
     * 200 × 5,000: by default a `Tuple of (u32, u32)` and a `Maybe of u32` are immediates
     * ([[Immediates]]: no function `main` reaches takes a witness), as `points`' `P` is. `rbset`: per key its new
-    * cell, and a cell for each node an insertion passes, which `para` released: 2,497,983 black ones, counted by
-    * instrumenting `ins` in `c/rbset.c`, which builds the same tree (a count of its calls on a black node whose key
-    * differs), and 909,336 red ones. `strings`:
+    * cell; each node an insertion passes is built in its own cell ([[Rebuilds]]). `strings`:
     * per key the number's string and the concatenation. `tree_twice`: per
     * node a cell (its step is inlined: no layer, no closure), and per node the copy `map` makes; 4 strings.
     * `records`: the text of its float takes four arrays. `fail_chain`: a cell for each failure.
@@ -165,10 +165,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "fresh_map" -> 3L,
     "generic_chain" -> 3L,
     "closures" -> (3L * 16 + 3),
-    "generic_sum" -> 40007L,
+    "generic_sum" -> 40006L,
     "inversions" -> (10001L + 5000L + 1L),
     "pairs" -> (2L * 5000 + 200L * 5000 + 3),
-    "rbset" -> (200000L + 2497983 + 909336 + 2),
+    "rbset" -> (200000L + 2),
     "strings" -> (2L * 1000000 + 2),
     "tree_twice" -> (1000000L + 1000000 + 4),
     "temps" -> 2L
@@ -177,7 +177,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   /** Allocations a benchmark adds with `--no-specialise`: the callbacks of `generic_sum`'s
     * baseline `above` and `total`, in each of their 400 calls, capture their witness or limit.
     * `pairs` adds none: its tuples and `Maybe`s are immediates in the baseline versions too, laid
-    * out by their witnesses ([[Accessors]]).
+    * out by their witnesses ([[Accessors]]). `rbset`'s step is a function of its own there, which frees a node before
+    * the one that takes its place is built.
     */
   private val noSpecialiseExtra = Map(
     "generic_sum" -> 800L,
@@ -185,7 +186,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "fail_chain" -> 4100000L,
     "fresh_map" -> 4000000L,
     "generic_chain" -> 4000200L,
-    "records" -> 2000000L
+    "records" -> 2000000L,
+    "rbset" -> (2497983L + 909336)
   )
 
   /** Extra frame cells ([[Frames]]) of the benchmarks that place some, in the default mode and with `--no-specialise`;
@@ -211,9 +213,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   )
 
   /** The digits of integers shown, where they are not those printed: `strings` shows each number below 1,000,000, and
-    * `records` a float, whose text takes 115 writes of digits and limbs.
+    * `records` a float, whose text takes 115 writes of digits and limbs. `generic_sum` appends its last number, of 6
+    * digits, to the text before it.
     */
-  private val digits = Map("strings" -> (5888890 + 5), "records" -> 115)
+  private val digits = Map("strings" -> (5888890 + 5), "records" -> 115, "generic_sum" -> 13)
 
   corpus(runtime).foreach { name =>
     test(s"$runtime/$name prints its expected result"):

@@ -44,7 +44,8 @@ library, that proves properties of small models of Fixed.
   audited for custom axioms in `formal/Fixed/Audit.lean`.
 
 - **Handlers without a saved continuation.** Where each operation is
-  followed by the rest of the subject as a function, a `handle` and a copy
+  followed by the rest of the subject as a function, as the compiler builds
+  a handler whose rest it knows, a `handle` and a copy
   of its subject that runs the clause at the operation, with a call of the
   rest for each `resume`, reach the same outcomes on every stack
   (`local_clause_equiv` in `formal/Fixed/LocalClause.lean`). This covers

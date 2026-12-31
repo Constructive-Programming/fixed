@@ -29,8 +29,7 @@ final private[backend] class Rebuilds(
     val placed = fns.map(f => if skip(f.name) then f else f.copy(body = Walk(f.name).last(f.body, Map.empty)))
     if placed == fns then (fns, Set.empty)
     else
-      val gone = running(fns) -- running(placed)
-      (placed.filterNot(f => gone(f.name)), placed.zip(fns).collect { case (f, g) if f != g => f.name }.toSet)
+      (needed(placed, running), placed.zip(fns).collect { case (f, g) if f != g => f.name }.toSet)
 
   final private class Walk(self: String):
     private val left = YieldRests.Room(Rebuilds.maxAdded)

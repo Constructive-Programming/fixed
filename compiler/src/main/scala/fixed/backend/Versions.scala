@@ -615,7 +615,7 @@ object Versions:
         case (_, Rhs.Call(h, _, false)) if Steps.isExplicit(h) && !seen(h) =>
           from(h, k + (if loops.exists(f.contains) then 1 else 0), seen + h)
         case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !FirstStep.isLater(g) && !seen(g) =>
-          from(g, if g.startsWith(s"$f.") then k else k + 1, seen + g)
+          from(g, if g.startsWith(s"$f.") || Steps.origin(g) == Steps.origin(f) then k else k + 1, seen + g)
       }.foldLeft(Map(f -> k))(_ ++ _)
     val closures = all.collect {
       case (_, (_, Rhs.Closure(code, _, _)))                    => code

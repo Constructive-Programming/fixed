@@ -24,6 +24,7 @@ one to trust.
 | [First round apart](#first-round-apart) | checksum loop at least 10% faster, no failure moved | kept: about 30% faster |
 | [Conditional increment by a choice of 0 or 1](#conditional-increment) | `inversions` at least 10% faster | refused: 2.4% |
 | [Helpers that rebuild a cell](#helpers-that-rebuild-a-cell) | about one allocation for each key inserted in `rbset`, text and build time within 5% and 10% | kept: 3,607,321 to 200,002 allocations, 16.5% faster |
+| [Handlers with no saved continuation](#handlers-with-no-saved-continuation) | the subset sum with effects at least twice as fast, and a second program that gains | kept: 7.8 times as fast, 12,579,999 to 2 allocations; the second 3.5 times as fast |
 | [A loop variable for each field of a one-word record](#fields-of-a-one-word-record) | a second program besides GCD clearly faster, or a loop that can now use SIMD | refused: the second gains 2.7%, no loop uses SIMD |
 | [Bounds for the counts of `registration` and the sum of `temps`](#checks-that-stay) | any gain from their checks at all | refused: none without any check |
 | [Other vector settings](#vector-settings) | a setting that no kernel loses by | refused: each setting costs some kernel 3% to 12% |
@@ -105,6 +106,27 @@ only saved tests. A function that holds a helper therefore gets no such clones.
 
 The other programs of `bench/runtime` keep their code, but for the changes of the sections above. Two tests with
 counters guard this: an insertion makes one cell for each new key, and an older version of a tree stays as it was.
+
+## Handlers with no saved continuation
+
+A choice that is resumed twice saved its continuation in cells, unwound to the handler, and ran the cells again for each
+shot. The plan's control, the subset sum with its effects expanded by hand, took an eighth of the time. `YieldRests`
+already puts all that follows an operation in one place. `LocalClauses` makes a function of it, and calls the clause at
+the operation, with a call of that function for each `resume` (`spec/compilation_model.md` Rule CM5.5 lists what is
+left out). `local_clause_equiv` in `formal/Fixed/LocalClause.lean`, proved before the pass was written, says that both
+do the same for any number of resumptions and for failures on either side.
+
+| Program | Allocations | Time, mean of 6 placements | LLVM text, bytes |
+|---|---:|---:|---:|
+| `comparison/subset-sum/effects`, 24 weights | 12,579,999 to 2 | 319.8 to 41.2 ms (-87.1%) | 36,270 to 25,466 |
+| `comparison/continuations/effects`, mode 3, `fork` | to 2 | 90.9 to 25.9 ms (-71.5%) | 61,795 to 46,211 |
+| the same, mode 4, `pruned` | to 2 | 28.3 to 8.4 ms (-70.3%) | |
+
+Modes 1, 2 and 5 of the second program keep their code: mode 1 never yields, and in modes 2 and 5 a recursion goes on
+after the call that performs the operation, so what follows is not known in one place.
+
+The pass does not remove a check that a handler is there. It leaves any handler alone for which a failure or a lookup in
+a called function would need it.
 
 ## Fields of a one-word record
 

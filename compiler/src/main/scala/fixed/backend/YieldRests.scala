@@ -35,7 +35,7 @@ private[backend] object YieldRests:
     case _                         => false
   }
 
-  private def plain(t: CType): Boolean = t match
+  private[backend] def plain(t: CType): Boolean = t match
     case _: CType.Slot | CType.Witness | CType.Table | CType.Position | CType.Hole => false
     case CType.Words(ts)                                                           => ts.forall(plain)
     case _                                                                         => true
@@ -50,13 +50,14 @@ private[backend] object YieldRests:
 
   /** How many returns of `e` a rest of type `t` follows: a unit of another type stands for dead code after an abort. */
   private def returns(e: Expr, t: CType): Int = e match
-    case LastBranch(rhs) => Core.branches(rhs).map(returns(_, t)).sum
-    case Let(_, _, b)    => returns(b, t)
-    case Ret(a)          => if dead(a, t) then 0 else 1
-    case Dup(_, b)       => returns(b, t)
-    case Drop(_, b)      => returns(b, t)
+    case _ if Aborts.fails(e) => 0
+    case LastBranch(rhs)      => Core.branches(rhs).map(returns(_, t)).sum
+    case Let(_, _, b)         => returns(b, t)
+    case Ret(a)               => if dead(a, t) then 0 else 1
+    case Dup(_, b)            => returns(b, t)
+    case Drop(_, b)           => returns(b, t)
 
-  private def dead(a: Atom, t: CType): Boolean = a == Atom.UnitC && t != CType.Unit
+  private[backend] def dead(a: Atom, t: CType): Boolean = a == Atom.UnitC && t != CType.Unit
 
   /** How many `let`s may still be added to a function and its copies. */
   final class Room(lets: Int):
@@ -70,6 +71,14 @@ private[backend] object YieldRests:
     protected val byName: Map[String, Fn] = fns.map(f => f.name -> f).toMap
     private val ids = Iterator.from(1)
     protected def next(): Int = ids.next()
+
+    /** `now`, less the functions that ran in `fns` and that no call or value needs any more. One that never ran keeps
+      * what it calls, as later passes read its code.
+      */
+    protected def needed(now: List[Fn], running: List[Fn] => Set[String]): List[Fn] =
+      val after = now.map(f => f.name -> f).toMap
+      val stay = Core.reach(running(now) ++ (after.keySet -- running(fns)), after)
+      now.filter(f => stay(f.name))
 
     protected def fresh(v: Var): Var = fresh(v, v.ctype)
 
@@ -219,6 +228,7 @@ private[backend] object YieldRests:
           rt: CType,
           loop: Option[(String, String, List[Var])] = None
       ): Expr = e match
+        case _ if Aborts.fails(e)            => e
         case Ret(a) if dead(a, rest.x.ctype) => e
         case Ret(a)                          =>
           val x = fresh(rest.x)
