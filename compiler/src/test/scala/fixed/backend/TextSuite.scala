@@ -437,3 +437,68 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     )
     assertEquals(allocs.map(_._1), List(100, 1000).map(n => "Cons(a, " * n + "Nil" + ")" * n + "\n"))
     assert(allocs.last._2 < 1020, allocs.toString)
+
+  private val (digitsAdded, digitsAppended) = ("@fx_str_concat_u32(ptr", "@fx_str_append_u32(ptr")
+
+  /** Whether `source` adds the digits of a `u32` to a text it keeps, and to one that ends there ([[Digits]]). */
+  private def digits(name: String, source: String): (Boolean, Boolean) =
+    val calls = ir(name, header + source, Mode.Default).linesIterator.filterNot(_.startsWith("declare")).mkString("\n")
+    (calls.contains(digitsAdded), calls.contains(digitsAppended))
+
+  test("Rule PR8.2.b: a `u32` shown at the end of a text prints as its own text joined to it, in every mode"):
+    val powers = Iterator.iterate(10L)(_ * 10).takeWhile(_ <= 0xffffffffL).toList
+    val values = (List(0L, 1L, 0x7fffffffL, 0x80000000L, 0xffffffffL) ++ powers.flatMap(p => List(p - 1, p))).distinct
+    val prefixes = List("", "a", "<C3><A9><F0><9F><98><80>", "<00>", "x<00>y", "k" * 60, "k" * 500)
+    val source = header +
+      s"""fn number(s: String) -> u32 = u32.parse(s).fold((n) -> n, (_) -> 7)
+         |fn kept(p: String, n: u32) -> String = p.concat(n.show()).concat("|").concat(p)
+         |fn ended(p: String, n: u32) -> String = p.concat("-").concat(n.show()).concat(n.show())
+         |fn apart(p: String, n: u32) -> String =
+         |    let s = n.show()
+         |    p.concat(s).concat(s)
+         |rec fn each(k: u64, p: String) -> () with Console + Decode =
+         |    if k == 0: ()
+         |    else:
+         |        let n = number(Console.readLine())
+         |        Console.printLine(kept(p, n))
+         |        Console.printLine(ended(p, n))
+         |        Console.printLine(apart(p, n))
+         |        each(k - 1, p)
+         |rec fn all(k: u64) -> () with Console + Decode =
+         |    if k == 0: ()
+         |    else:
+         |        each(${values.size + 1}, Console.readLine())
+         |        all(k - 1)
+         |fn main() -> () with Console + Decode = all(${prefixes.size})
+         |""".stripMargin
+    val input = bytes(prefixes.map(p => s"$p\n${values.mkString("\n")}\n4294967296\n").mkString)
+    val expected = prefixes.flatMap(p => (values :+ 7L).map(n => s"$p$n|$p\n$p-$n$n\n$p$n$n\n")).mkString
+    for (mode, i) <- (modes ++ cellModes :+ unfused).zipWithIndex do
+      val built = ir(s"digits_$i", source, mode)
+      val exe = Backend.ship(built, dir.resolve(s"digits_$i"), true, true).fold(d => fail(d.message), identity)
+      val (code, out, err) = Native.exec(Seq(exe.toAbsolutePath.toString), input, exe, Map("FIXED_RT_STATS" -> "1"))
+      val counts = Native.counters(String(err, "UTF-8"))
+      assertEquals(code, 0, String(err, "UTF-8"))
+      assertEquals(counts.get("allocs"), counts.get("frees"), mode.toString)
+      assertEquals(String(out, "ISO-8859-1"), String(bytes(expected), "ISO-8859-1"), mode.toString)
+
+  test("Rule PR8.2.b: only the prelude's `show` of `u32`, read nowhere else, is added as digits"):
+    val size = "fn text(p: String, n: u32) -> String = "
+    val line = "    Console.printLine(text(Console.readLine(), 3))\n"
+    def of(name: String, text: String) = digits(name, s"$text\nfn main() -> () with Console + Decode =\n$line")
+    assertEquals(of("digits_last", size + "p.concat(n.show())"), (false, true), "the text ends there")
+    assertEquals(of("digits_kept", size + "\"k\".concat(n.show()).concat(p)"), (true, false), "a literal")
+    assertEquals(of("digits_first", size + "n.show().concat(p)"), (false, false), "the first operand")
+    val shared = size + "\n    let s = n.show()\n    p.concat(s).concat(s)"
+    assertEquals(of("digits_shared", shared), (false, false), "a text read twice")
+    val same = size + "\n    let s = n.show()\n    s.concat(s)"
+    assertEquals(of("digits_same", same), (false, false), "a text joined to itself")
+    val loud = "cap Loud extends Show:\n    fn show -> String = \"loud\"\nu32 satisfies Loud\n"
+    assertEquals(of("digits_loud", loud + size + "p.concat(n.show())"), (false, false), "a program's own `show`")
+    assertEquals(
+      printed(
+        "digits_loud",
+        loud + "fn main() -> () with Console = Console.printLine(\"a\".concat(5.toU32().show()))\n"
+      )._1,
+      "aloud\n"
+    )

@@ -24,6 +24,8 @@ object RuntimeCalls:
       "fx_str_cmp",
       "fx_str_concat",
       append,
+      "fx_str_concat_u32",
+      "fx_str_append_u32",
       "fx_str_eq",
       Arrays.Part
     ) ++ EmitArrays.reads ++ Accessors.runtime ++ Variants.operations
@@ -51,6 +53,8 @@ object RuntimeCalls:
       "fx_dest_alloc" -> builds("cell"),
       "fx_str_concat" -> builds("string", "`concat`"),
       append -> builds("string", "`concat`", Set(0)),
+      "fx_str_concat_u32" -> builds("string", "`concat`"),
+      "fx_str_append_u32" -> builds("string", "`concat`", Set(0)),
       "fx_str_eq" -> reads("`==` on strings"),
       "fx_str_cmp" -> reads("the order of strings"),
       "fx_print_line" -> reads("`printLine`"),

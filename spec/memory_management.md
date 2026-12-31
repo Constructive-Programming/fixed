@@ -2,9 +2,11 @@
 
 > Part of the [Fixed specification guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/specification.md) · [documentation guide](https://github.com/Constructive-Programming/fixed/blob/main/docs/README.md).
 
-**Status:** Draft v0.5.97
+**Status:** Draft v0.5.98
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-31
+
+**Changes from v0.5.97.** Rule PR8.2.b: `s.concat(x.show())` for a `u32` `x` writes the digits at the end of the text it makes, and makes no text for `x.show()` alone. No program changes its result.
 
 **Changes from v0.5.96.** §14.3: what a snapshot of the handlers keeps ends at the border of the handler that resumes (`spec/effects.md` Rule E7.8, item 5), and each entry of a border owns one level cell.
 
@@ -945,6 +947,8 @@ Clones built for other reasons (`spec/compilation_model.md` §5) have copies as 
 - the memory of the argument is reused: the `set` of an array, a reuse token.
 
 `concat` borrows both texts. Where the first one ends right after it, held by the function that calls, the compiler gives it to the call instead (owner's request of 2026-12-28). If no one else holds that text then, a test of its count at run time, the second is added in its cell; else it is copied and dropped. A text too long for a free list gets a block of at most a quarter more than it needs each time it outgrows one. So a loop that adds to the end of one text, `dots(n - 1, s.concat("."))`, takes time linear in the length and not quadratic. A parameter that ends as the first text of a `concat`, in the function itself or in one that it hands the text to, is owned for that reason where some call gives it a text for the last time, though the function only reads it: `fn dotted(s: String) -> String = s.concat(".")` adds to the text of a caller that does not use it again. A text that is only borrowed is copied: in a lane, one made outside it, whose count a lane must not change. On a GPU the block of a long text doubles instead, because its arena takes no such block back before the program ends.
+
+Where the second text is the prelude's `show` of a `u32`, made right before the `concat` and read by nothing else, the call takes the number and writes its digits there (`backend/Digits.scala`), so that text gets no cell. The first text is borrowed or taken over as above. A `show` that the program gives to `u32` (`spec/stdlib.md` §5) and a text that is read again are called and made as written.
 
 `==` and the order of strings, `printLine`, `parse`, the size, the first byte and the rest of a `Bytes`, the comparison of decimals, and the reads of an array borrow. The compiler has one table of these signatures (`backend/RuntimeCalls.scala`); a function that is not in it owns all it is given. A closure and an entry of a capability table still own every argument, since the call does not show which function runs.
 

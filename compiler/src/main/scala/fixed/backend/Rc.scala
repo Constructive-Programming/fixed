@@ -137,7 +137,7 @@ object Rc:
       case _          => e
 
   /** `e` without the drop of `v` among the count operations it starts with. */
-  private def undropped(e: Expr, v: Var): Expr =
+  private[backend] def undropped(e: Expr, v: Var): Expr =
     e match
       case Drop(`v`, b)        => b
       case Drop(x, b)          => Drop(x, undropped(b, v))

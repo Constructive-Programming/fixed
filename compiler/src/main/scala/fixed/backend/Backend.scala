@@ -282,7 +282,7 @@ object Backend:
       unseen(f) || p.placed.takes(f) || Consume.fip(p.a, p.placed.origin(f)) || Consume.fip(p.a, p.version(f))
     val lends = Results(fns, p.lent, owning).withDefaultValue(Set.empty)
     p.copy(
-      counted = fns.map(f => Rc(f, p.lent, p.placed.frame.getOrElse(f.name, Set.empty), lends = lends)),
+      counted = Digits(fns.map(f => Rc(f, p.lent, p.placed.frame.getOrElse(f.name, Set.empty), lends = lends))),
       lends = lends
     )
 
