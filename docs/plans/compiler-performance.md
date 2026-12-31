@@ -10,6 +10,12 @@ All measurements compare with `54946628` on one machine, with one lane, unless t
 of at least 21 interleaved rounds after a warm-up round, and every run's output is compared. Counters come from
 `fixed ship --stats`.
 
+Where a program's code lies in memory can change its time as much as a pass does. The code of `queens` in
+`bench/languages/search.fixed` was the same to the last instruction in two builds and took 94 and 104 ms, because a
+change elsewhere in the program had moved it by 96 bytes. "Mean of n placements" is therefore the mean time of n builds
+of the same LLVM code, each with its code moved by 16 bytes more. Where it differs from the time of one build, it is the
+one to trust.
+
 ## Outcomes
 
 | Candidate | Gate | Result |
@@ -17,7 +23,10 @@ of at least 21 interleaved rounds after a warm-up round, and every run's output 
 | [Digits at the end of a text](#digits-at-the-end-of-a-text) | half the allocations of the decimal loop, at least 10% faster | kept: 4,000,002 to 2,000,002 allocations, 18.3% faster |
 | [First round apart](#first-round-apart) | checksum loop at least 10% faster, no failure moved | kept: about 30% faster |
 | [Conditional increment by a choice of 0 or 1](#conditional-increment) | `inversions` at least 10% faster | refused: 2.4% |
-| [Helpers that rebuild a cell](#helpers-that-rebuild-a-cell) | about one allocation for each key inserted in `rbset`, text and build time within 5% and 10% | kept: 3,607,321 to 200,002 allocations, about 24% faster |
+| [Helpers that rebuild a cell](#helpers-that-rebuild-a-cell) | about one allocation for each key inserted in `rbset`, text and build time within 5% and 10% | kept: 3,607,321 to 200,002 allocations, 16.5% faster |
+| [A loop variable for each field of a one-word record](#fields-of-a-one-word-record) | a second program besides GCD clearly faster, or a loop that can now use SIMD | refused: the second gains 2.7%, no loop uses SIMD |
+| [Bounds for the counts of `registration` and the sum of `temps`](#checks-that-stay) | any gain from their checks at all | refused: none without any check |
+| [Other vector settings](#vector-settings) | a setting that no kernel loses by | refused: each setting costs some kernel 3% to 12% |
 | [One store of proofs per compile](#one-store-of-proofs-per-compile) | a check after an edit at least 20% faster, a first check no slower | kept: 31.8% faster on `mri_sense` |
 | [Proofs kept between compiles](#one-store-of-proofs-per-compile) | the same | not built: no process lives longer than a compile |
 
@@ -88,13 +97,65 @@ body gives what the call gives.
 | Instructions, millions | 529.5 | 384.3 | 387.5 |
 | LLVM text, bytes | 45,929 | 87,631 | 48,008 |
 | Program text, bytes | 22,401 | 24,865 | 22,433 |
-| Time against before | | -24.6% | -23.7% |
+| Time against before, one build of each | | -24.6% | -23.7% |
+| Time against before, mean of 8 placements | | | -16.5% |
 
 The prototype was refused for its size: it had two more clones of the insertion for trees that nobody else holds, which
 only saved tests. A function that holds a helper therefore gets no such clones.
 
 The other programs of `bench/runtime` keep their code, but for the changes of the sections above. Two tests with
 counters guard this: an insertion makes one cell for each new key, and an older version of a tree stays as it was.
+
+## Fields of a one-word record
+
+A pair of two `u32` is one word (`spec/compilation_model.md` Rule CM3.5). A loop that has such a pair as its state joins
+the fields at the end of a round and takes them apart in the next. LLVM does not remove this. A prototype gave each field
+a parameter, in a function that only reads the record and calls itself with a new one. Of the programs of `examples` and
+`bench`, 7 loops in `bench/languages/{kernels,search}.fixed` and `bench/comparison/scale/main.fixed` have this form.
+
+| Program | Instructions, millions | Time, mean of placements |
+|---|---:|---:|
+| GCD, 1,000,000 pairs | 124.3 to 97.4 | -7.5% (8) |
+| GCD, without the first round apart | | -2.5% (8) |
+| Search-tree shapes, 18 keys | 544.0 to 495.4 | -2.7% (16) |
+| Search-tree shapes, 17 keys | | -1.3% (16) |
+| Integer recurrence | 64.2 to 64.2 | +1.2% (8) |
+| Generator | 113.6 to 113.6 | +1.1% (16) |
+
+One build of the shapes was 14.6% faster and another 13.1% slower, from placement alone. GCD is one chain of divisions,
+and they take the time. No loop became one that LLVM can vectorize. A pass for one benchmark is not worth its code.
+
+## Checks that stay
+
+The counts of `registration` cannot exceed the number of pixels, but only an invariant over the whole histogram says so:
+`ofSize(1024)` bounds its length and not its counts. The sum of `temps` has no bound at all. Before any proof was tried,
+both programs were built with every overflow check removed, which is unsound and gives the most that a proof could gain:
+
+| Program | checks removed | Time, mean of placements |
+|---|---:|---:|
+| `registration` | 8 | +5.0% (4), fastest -0.9% |
+| `temps` | 4 | +9.7% (8), fastest +12.5% |
+
+No proof can make these programs faster, so all their checks stay. LLVM's report lists no vectorized loop for `temps`,
+with or without the checks.
+
+## Vector settings
+
+LLVM joins equal operations next to each other into vector operations (SLP). The same LLVM code of each kernel was built
+with this on, as `fixed ship` does, and off, for the portable target. Times are means of 4 placements, with one lane.
+
+| Kernel | with SLP, ms | without, ms | |
+|---|---:|---:|---:|
+| `sirt` | 276.8 | 297.7 | +7.5% |
+| `phantom_fbp` | 214.9 | 228.1 | +6.1% |
+| `phantom_cone` | 283.2 | 292.0 | +3.1% |
+| `mri_sense` | 186.3 | 183.7 | -1.4% |
+| `filter_grid` | 29.1 | 26.0 | -10.5% |
+| `filter_chain` | 28.6 | 25.2 | -12.0% |
+
+The projections gain and the filters lose. LLVM has no setting for this on one function, and `fixed` gets no new
+switch, so the setting stays. No order of a sum, no comparison and no handling of NaN or -0 was changed for speed.
+`walnut_fdk` and `lodopab_fbp` need data that is not in the repository and were not measured.
 
 ## One store of proofs per compile
 

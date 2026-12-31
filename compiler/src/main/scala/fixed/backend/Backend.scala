@@ -379,7 +379,8 @@ object Backend:
       val versions =
         Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots, sizes, grown)
       val versioned = versions.run()
-      val present = versioned.map(f => Steps.origin(f.name)).toSet
+      val placed = inlined.map(_.name).toSet -- rebuilt.map(_.name)
+      val present = (placed ++ versioned.map(_.name)).map(Steps.origin)
       val cloneNamed = typeClones.toList.groupMap(_._2)(_._1)
       val typeAxis = s.candidates.map((f, cs) =>
         f -> cs.map(c =>

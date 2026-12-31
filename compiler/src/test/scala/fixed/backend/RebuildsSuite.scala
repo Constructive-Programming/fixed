@@ -76,3 +76,37 @@ class RebuildsSuite extends munit.FunSuite with EmitHarness:
 
     /** A recursive one stays a function. */
     assert(calls(tree.replace("fn lean(", "rec fn lean(").replace(turned, "lean(a, x, T.N(false, b, k, r))"))("lean"))
+
+  test("Rule CM5.8: a clone whose body took the place of its only call is not unused"):
+    val generic = tree.replace("data T:", "data T of A:").replace("k: u64, r: T)", "k: A, r: T of A)")
+      .replace("l: T,", "l: T of A,").replace("r: T of A) -> T =", "r: T of A) -> T of A =")
+      .replace(
+        "(t: T, x: u64) -> T =",
+        "(t: T of u64, x: u64) -> T of u64 ="
+      ).replace("text(t: T)", "text(t: T of u64)")
+    val main = "fn main() -> () with Console = Console.printLine(text(put(put(T.E, 3), 2)))\n"
+    val a = Backend.analyse(Native.compiled("rebuild_generic.fixed", generic + main)).fold(ds => fail(s"$ds"), identity)
+    assertEquals(a.fns.map(_.name).filter(_.startsWith("lean")), List("lean"))
+    assertEquals(a.candidates("lean").map(_.reason), List(""))
+
+  test("Rule CM5.5: a helper given a resource stays a function, and each resource is released once"):
+    val source = header +
+      """data Handle:
+        |    Handle(n: u64)
+        |Handle satisfies Resource of Console:
+        |    fn release = Console.printLine("release ".concat(self.n.show()))
+        |data Held:
+        |    Held(h: Handle, k: u64)
+        |fn made(consume h: Handle, k: u64) -> Held = if k > 9: Held.Held(h, 0) else: Held.Held(h, k)
+        |fn next(consume t: Held) -> Held with Overflow + Console =
+        |    match t:
+        |        Held.Held(h, k) => made(h, k + 4)
+        |fn main() -> () with Console + Overflow =
+        |    let a = next(next(Held.Held(Handle.Handle(1), 1)))
+        |    Console.printLine(a.k.show())
+        |    let b = next(Held.Held(Handle.Handle(2), 7))
+        |    Console.printLine(b.k.show())
+        |""".stripMargin
+    val _ = check("rebuild_resource", source, "9\n0\nrelease 2\nrelease 1\n", in = modes ++ cellModes)
+    val a = Backend.analyse(Native.compiled("rebuild_resource.fixed", source)).fold(ds => fail(s"$ds"), identity)
+    assert(a.fns.exists(_.name == "made"), a.fns.map(_.name))
