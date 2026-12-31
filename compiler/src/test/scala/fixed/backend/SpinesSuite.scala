@@ -197,6 +197,24 @@ class SpinesSuite extends munit.FunSuite with EmitHarness:
     val _ = check("spine_stops", source, "2\n5 failed\n", "input\n", all)
     assert(folds(source))
 
+  test("nothing is put after a function that always overflows once its `fold` is unfolded"):
+    val source = linear +
+      """fn stop(t: Two of u64) -> () with Console + Overflow =
+        |    Console.printLine(most(t).show())
+        |    Overflow.overflow()
+        |fn some(s: u64) -> u64 with Console + Overflow =
+        |    stop(Two.More(s, 1, Two.More(s, 2, Two.End)))
+        |    Console.printLine("not here")
+        |    s
+        |fn run(s: u64) -> () with Console =
+        |    let r = handle some(s).show():
+        |        Overflow.overflow() => "over"
+        |    Console.printLine(r)
+        |""".stripMargin + main("Console")
+    val _ = check("spine_overflows", source, "2\nover\n", "input\n", all)
+    assert(!folds(source))
+    assert(!ir("spine_overflows", source, Mode.Default).contains("not here"))
+
   test("Rule CM5.8: a clone whose `fold` took the place of its only call is not unused"):
     val source = linear + "fn count(t: Two of E) -> u64 = t.fold(() -> 0, (_, _, n) -> n.wrappingAdd(1))\n" +
       "fn run(s: u64) -> () with Console = Console.printLine(count(Two.More(s, 1, Two.More(s, 2, Two.End))).show())\n" +
